@@ -7,7 +7,7 @@ import { createExtendedEffects } from './extended.js';
 export const OPTIONS = Object.freeze([
   ['selection', '选中特效', '选中目标时的官阶光效'],
   ['sha', '杀特效', '杀的命中动画'], ['shan', '闪特效', '闪的动画'],
-  ['trick', '锦囊特效', '已识别的锦囊播放动画'], ['equip', '装备特效', '已识别的装备发动动画'],
+  ['trick', '锦囊特效', '已识别的锦囊动画与配套音效'], ['equip', '装备特效', '已识别的装备发动动画'],
   ['shake', '受击特效', '角色受击及场景震动'], ['heal', '回血特效', '桃与回血动画'],
   ['kill', '击杀特效', '击杀、连杀与高伤害动画'], ['skill', '武将特效', '武将技能与专用转场'],
   ['selfSkin', '己方动效', '自己皮肤的攻击、互动、技能动画'],
@@ -45,9 +45,11 @@ export const EFFECT_LEVELS = Object.freeze([
   { name: '全部', keys: OPTION_GROUPS[0].keys },
 ]);
 const VISUAL_KEYS = ['sha', 'shan', 'trick', 'equip', 'heal', 'skill', 'selection'];
-const TRICK_NAMES = new Set(['nanman', 'nanmanhit', 'wanjianqifa', 'wanjianqifa2', 'wanjianqifaScene', 'wanjianqifaHandCard',
+const TRICK_NAMES = new Set(['juedou', 'juedouSL', 'juedouSB', 'huogong', 'lebusishu02', 'shandian02',
+  'nanman', 'nanmanhit', 'wanjianqifa', 'wanjianqifa2', 'wanjianqifaScene', 'wanjianqifaHandCard',
   'wanjianqifaHit', 'wanjianqifaDodge', 'zjzb', 'yydl', 'chuqibuyi', 'hongyundangtou', 'younantongdang',
   'quanjiu', 'liangleichadao', 'wutianwujie', 'lgzw', 'ssyg', 'ljxs', 'xdqx', 'nswh']);
+const TRICK_PATHS = new Set(['EFF_LBSS', 'EFF_Plot_BLCD', 'EFF_shandian_01', 'OL_PaiJu_FireAttack']);
 const NOTICE_EVENTS = ['CHAT_MARQUEE_ADD', 'CHAT_MARQUEE2023_ADD', 'CHAT_MARQUEE2023_ACT_ADD'];
 const CONTROLLER_METHODS = ['ShowEffectByData', 'ShowEffectByDataWithJson', 'ShowMulitEffectByData'];
 const read = fn => { try { return fn(); } catch { return undefined; } };
@@ -55,7 +57,7 @@ const alive = item => item && (typeof item === 'object' || typeof item === 'func
 
 export function classifyEffect(data, name = '') {
   let path = typeof data === 'string' ? data : read(() => data.EffectPath) || '';
-  path = String(path).split(/[?#]/)[0].replace(/^.*\/animate\/game\/(?:neweffect|effect)\//, '').replace(/\.sk$/, '');
+  path = String(path).split(/[?#]/)[0].replace(/^.*\/animate\/game\/(?:neweffect|effect)\//, '').replace(/\.(?:sk|json)$/, '');
   if (/^(?:tiesuo0[1-5](?:Back|[HLB])?|jiu(?:0[12]|2)?|FX_PaiJu_card_fengyao)$/.test(name)
       || /^(?:EFF_jiu|EFF_hejiu)$/.test(path) || path === 'SkillEffect/FX_PaiJu_card_fengyao'
       || /(?:EF_Plot_tiesuo|Plot_tiesuolianhuan)/.test(path)) return '';
@@ -66,7 +68,7 @@ export function classifyEffect(data, name = '') {
   if (path.startsWith('EF_Equip_')) return 'equip';
   if (path.startsWith('SkillEffect/') || name === 'OL_FX_MatchGame_mozhangfei') return 'skill';
   if (path === 'Ol_guanjiexuanze') return 'selection';
-  if (TRICK_NAMES.has(name) || /^(?:EF_Plot_|Plot_|EF_NanManRuQin|EFF_NanManRuQing)/.test(path)) return 'trick';
+  if (TRICK_NAMES.has(name) || TRICK_PATHS.has(path) || /^(?:EF_Plot_|Plot_|EF_NanManRuQin|EFF_NanManRuQing)/.test(path)) return 'trick';
   return '';
 }
 
@@ -104,6 +106,7 @@ export function createEffectController(ctx, changed = () => {}) {
   const flags = Object.fromEntries(OPTIONS.map(([key]) => [key, ctx.settings.get(key, false) === true]));
   const patches = new Map(), masks = new Map(), counts = Object.fromEntries(OPTIONS.map(([key]) => [key, 0]));
   let closed = false, checking = false, warning = '', available = new Set(), currentScene = null;
+  let effectSound = null;
   const enabled = key => !closed && flags[key] === true;
   const warn = error => { warning = String(error?.message || error).slice(0, 180); };
   function nativeWrite(node, record, value) {
@@ -214,7 +217,19 @@ export function createEffectController(ctx, changed = () => {}) {
       // Seat and scene controllers share this prototype in the inspected
       // client; binding the actual method owner covers new controllers too.
       const owner = propertyOwner(target, method);
-      if (patch(owner, method, (_self, args, result) => inspectEffect(result, classifyEffect(args[0], args[method === 'ShowMulitEffectByData' ? 3 : 2])))) {
+      const nameIndex = method === 'ShowMulitEffectByData' ? 3 : 2;
+      if (patch(owner, method, null, '', (_self, args, invoke) => {
+        const data = args[0], category = classifyEffect(data, args[nameIndex]);
+        const previousSound = effectSound, sound = read(() => data.Sound);
+        // The native controller plays EffectData.Sound synchronously even
+        // when it schedules the animation for later. Card voices use a separate path.
+        effectSound = enabled(category) && typeof sound === 'string' && sound ? { category, file: `${sound}.ogg` } : null;
+        let result;
+        try { result = invoke(); }
+        finally { effectSound = previousSound; }
+        if (!closed) { try { inspectEffect(result, category); } catch (error) { warn(error); } }
+        return result;
+      })) {
         VISUAL_KEYS.forEach(key => available.add(key));
       }
     }
@@ -296,6 +311,15 @@ export function createEffectController(ctx, changed = () => {}) {
       extended.refresh(scene);
       const hasVisual = VISUAL_KEYS.some(enabled);
       if (hasVisual) {
+        const soundManager = read(() => ctx.window.Laya.SoundManager);
+        patch(soundManager, 'playSound', null, '', (_self, [url], invoke) => {
+          if (effectSound && enabled(effectSound.category) && typeof url === 'string') {
+            const path = url.split(/[?#]/)[0];
+            const resource = `voice/spelleffect/${effectSound.file}`;
+            if (path === resource || path.endsWith(`/${resource}`)) return null;
+          }
+          return invoke();
+        });
         const base = read(() => ctx.game.getClass('BaseEffect').prototype);
         if (base) patchBase(base);
       }

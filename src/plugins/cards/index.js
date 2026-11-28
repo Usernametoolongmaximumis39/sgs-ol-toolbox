@@ -6,7 +6,7 @@ import { scopedStyles } from '../../shared/scoped-styles.js';
 import { CARD_MINIATURE_STYLES, CARD_SUITS, colorCardRank, createCardMiniature } from '../../shared/card-miniatures.js';
 import { CARD_OVERLAY_STYLES, SEAT_REVEAL_STYLES } from '../../shared/card-reveals.js';
 import { CARDS_ICON } from '../../ui/plugin-icons.js';
-import { initialState, reduce, CARD_JOURNAL_EVENTS, indexHandCards, observedHandCandidates, handCandidates, zoneKey, metadata, sortCards, queryCardNames, queryCardPreview, deckComposition, wasSeen, ZONE_NAMES, REFERENCE, seatLabel } from './model.js';
+import { initialState, reduce, CARD_JOURNAL_EVENTS, indexHandCards, observedHandCandidates, handCandidates, zoneKey, metadata, sortCards, queryCardNames, queryCardPreview, deckComposition, wasSeen, ZONE_NAMES, seatLabel } from './model.js';
 import { createNativeEnhancements, REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS, revealColumns, revealOpacity, roundInfoBounds } from './native.js';
 import { skillHints, SKILL_HINT_GROUPS } from './skill-hints.js';
 
@@ -21,7 +21,11 @@ const STYLES = `
 .sgs-cards button:focus-visible,.sgs-cards input:focus-visible,.sgs-cards select:focus-visible{outline:2px solid var(--sgs-accent,#dbba70);outline-offset:2px}
 .sgs-cards h3{font-size:13px;font-weight:600;letter-spacing:.06em;margin:0 0 9px;color:var(--sgs-accent,#dbba70)}
 .sgs-card-section{padding:13px 0;border-bottom:1px solid var(--sgs-border,#665b42)}.sgs-card-section:last-child{border-bottom:0}
-.sgs-card-status{font-size:11px;color:var(--sgs-muted,#b7aa8c);margin:0 0 8px}.sgs-card-status.is-partial{color:var(--sgs-accent,#dbba70)}
+.sgs-card-slash{display:flex;align-items:center;gap:7px;min-height:34px;padding:3px 9px 3px 6px;white-space:nowrap;border:1px solid color-mix(in srgb,var(--sgs-accent,#dbba70) 30%,var(--sgs-border,#665b42));border-radius:7px;background:linear-gradient(120deg,var(--sgs-raised,#383327),var(--sgs-surface,#2c2922))}
+.sgs-card-slash-seal{display:grid;place-items:center;flex:none;width:25px;height:25px;color:var(--sgs-accent,#dbba70);font:calc(18px + var(--sgs-font-offset,0px))/1 "KaiTi","STKaiti","FangSong",serif;background:radial-gradient(ellipse,color-mix(in srgb,var(--sgs-accent,#dbba70) 14%,transparent),transparent 72%)}
+.sgs-card-slash-label{color:var(--sgs-muted,#b7aa8c);font-size:calc(11px + var(--sgs-font-offset,0px))}
+.sgs-card-slash-count{min-width:2ch;margin-left:auto;text-align:right;color:color-mix(in srgb,var(--sgs-accent,#dbba70) 46%,var(--sgs-text,#eee3cc));font:600 calc(19px + var(--sgs-font-offset,0px))/1 "Cambria","Georgia",serif;font-variant-numeric:tabular-nums}
+.sgs-card-slash[data-count-state=empty] .sgs-card-slash-count,.sgs-card-slash[data-count-state=unknown] .sgs-card-slash-count{color:var(--sgs-muted,#b7aa8c)}
 .sgs-card-muted,.sgs-card-empty{font-size:12px;color:var(--sgs-muted,#b7aa8c)}.sgs-card-empty{padding:6px 0}
 .sgs-card-grid{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.sgs-card-grid+.sgs-card-grid{margin-top:7px}
 .sgs-card-chip{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;border:1px solid var(--sgs-border,#665b42);border-radius:5px;background:var(--sgs-raised,#383327);padding:3px 6px;line-height:1.5;font-size:12px;max-width:100%}
@@ -34,10 +38,39 @@ ${CARD_MINIATURE_STYLES}
 .sgs-card-query-section>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--sgs-accent,#dbba70)}.sgs-card-query-section[open]>summary{margin-bottom:9px}
 .sgs-card-query{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}.sgs-card-query select[aria-label="按牌名筛选"],.sgs-card-query select[aria-label="按牌区筛选"]{grid-column:1/-1}.sgs-card-query select{width:100%;min-width:0;max-width:none}
 .sgs-card-seat-row{margin:10px 0}.sgs-card-seat-heading{font-size:12px;margin:0 0 5px;color:var(--sgs-muted,#b7aa8c)}
-.sgs-card-composition{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}.sgs-card-composition th,.sgs-card-composition td{padding:4px 2px;text-align:right;border-bottom:1px solid var(--sgs-border,#665b42)}.sgs-card-composition th:first-child,.sgs-card-composition td:first-child{text-align:left}.sgs-card-composition th{font-size:11px;font-weight:400;color:var(--sgs-muted,#b7aa8c)}.sgs-card-composition tr.is-empty{opacity:.5}.sgs-card-composition-scroll{max-height:260px;overflow:auto}.sgs-card-deck-summary{margin:0 0 8px;color:var(--sgs-accent,#dbba70)}
-.sgs-card-composition tr[data-card-category]{cursor:pointer}.sgs-card-composition tr.is-subgroup td:first-child{padding-left:12px}.sgs-card-composition tr.is-pinned{background:var(--sgs-raised,#383327)}
-.sgs-card-composition button.sgs-card-category{display:block;width:100%;min-height:24px;border:0;background:transparent;padding:3px 0;text-align:left;white-space:normal}.sgs-card-composition button.sgs-card-pin{min-width:24px;min-height:24px;padding:2px 4px;border:0;background:transparent;color:var(--sgs-muted,#b7aa8c)}.sgs-card-composition button.sgs-card-pin[aria-pressed=true]{color:var(--sgs-accent,#dbba70)}
-.sgs-card-category-cards{display:flex;flex-wrap:wrap;gap:5px;max-height:190px;overflow:auto;padding:6px 0}.sgs-card-catalog-item{display:flex;flex-direction:column;align-items:center;gap:2px}.sgs-card-catalog-item small{font-size:10px;color:var(--sgs-muted,#b7aa8c)}.sgs-card-catalog-item.is-seen .sgs-card-mini{opacity:.45}
+.sgs-card-deck-header{display:flex;align-items:baseline;justify-content:space-between;gap:5px;margin-bottom:7px;white-space:nowrap}
+.sgs-cards .sgs-card-deck-header h3{margin:0;font-size:calc(13px + var(--sgs-font-offset,0px))}
+.sgs-card-deck-summary{margin:0;color:var(--sgs-accent,#dbba70);font-size:calc(11px + var(--sgs-font-offset,0px));font-variant-numeric:tabular-nums}
+/* Keep four name tracks and five rank tracks inside the padded 280px panel. */
+.sgs-card-composition{--sgs-card-deck-min:calc(54px + var(--sgs-font-offset,0px) * 3);--sgs-card-deck-cap:54px}
+.sgs-card-composition,.sgs-card-group{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(var(--sgs-card-deck-min),var(--sgs-card-deck-cap)),1fr));grid-auto-flow:row dense;gap:4px}
+.sgs-card-composition.is-grouped{display:flex;flex-direction:column;gap:12px}
+.sgs-card-composition.is-suit{grid-template-columns:repeat(4,minmax(0,1fr))}
+.sgs-card-composition.is-number{--sgs-card-deck-min:calc(44px + var(--sgs-font-offset,0px) * 2);--sgs-card-deck-cap:43px}
+.sgs-card-cat-cell.is-wide{grid-column:span 2}
+.sgs-cards button.sgs-card-cat-cell{display:flex;align-items:center;justify-content:space-between;gap:2px;min-width:0;min-height:24px;padding:2px 5px;line-height:1.2;text-align:left;white-space:nowrap;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.sgs-cards button.sgs-card-cat-cell.is-subgroup{border-style:dashed}
+.sgs-cards button.sgs-card-cat-cell.is-pinned{border-color:var(--sgs-accent,#dbba70);background:var(--sgs-raised,#383327);background:color-mix(in srgb,var(--sgs-accent,#dbba70) 18%,var(--sgs-raised,#383327));box-shadow:inset 3px 0 var(--sgs-accent,#dbba70);font-weight:700}
+.sgs-cards button.sgs-card-cat-cell.is-expanded{outline:1px solid var(--sgs-accent,#dbba70);outline-offset:0}
+.sgs-cards button.sgs-card-cat-cell:focus-visible{outline:2px solid var(--sgs-accent,#dbba70);outline-offset:-2px}
+.sgs-card-cat-name{flex:none;font-size:calc(11px + var(--sgs-font-offset,0px))}
+.sgs-card-composition.is-suit .sgs-card-cat-name{font-size:calc(10.5px + var(--sgs-font-offset,0px) / 2)}
+.sgs-card-composition.is-number .sgs-card-cat-name,.sgs-card-cat-count{font-family:Arial,sans-serif;font-variant-numeric:tabular-nums}
+.sgs-card-cat-count{flex:none;color:var(--sgs-muted,#b7aa8c);font-size:calc(11px + var(--sgs-font-offset,0px) / 2)}
+.sgs-card-cat-cell.is-horse > span{font-family:Consolas,monospace;font-variant-numeric:tabular-nums}
+.sgs-card-cat-cell.is-pinned .sgs-card-cat-count{color:var(--sgs-accent,#dbba70)}
+.sgs-card-cat-cell.is-empty{opacity:.45}
+.sgs-card-cat-cell.is-empty.is-pinned,.sgs-card-cat-cell.is-empty.is-expanded{opacity:1}
+.sgs-card-cat-cell.is-empty.is-pinned > span,.sgs-card-cat-cell.is-empty.is-expanded > span{opacity:.7}
+.sgs-card-cat-cell.is-empty:focus-visible{opacity:1}
+.sgs-card-cat-cell.is-empty:focus-visible > span{opacity:.7}
+.sgs-card-cat-suit{font-family:Arial,sans-serif;font-size:.9em;color:var(--sgs-text,#eee3cc)}
+.sgs-card-cat-suit.is-red{color:var(--sgs-danger,#ef968a)}
+.sgs-card-composition.has-four-colors [data-card-category="suit:2"] .sgs-card-cat-suit{color:color-mix(in srgb,#589cf0 65%,var(--sgs-text,#eee3cc))}
+.sgs-card-composition.has-four-colors [data-card-category="suit:4"] .sgs-card-cat-suit{color:color-mix(in srgb,#54ac7e 65%,var(--sgs-text,#eee3cc))}
+.sgs-card-category-detail{grid-column:1/-1;min-width:0;border-top:1px solid var(--sgs-accent,#dbba70);padding-top:3px}
+.sgs-card-category-detail-title{margin:0;color:var(--sgs-muted,#b7aa8c);font-size:calc(11px + var(--sgs-font-offset,0px));overflow-wrap:anywhere}
+.sgs-card-category-cards{display:flex;flex-wrap:wrap;gap:5px;padding:4px 0}.sgs-card-catalog-item{display:flex;flex-direction:column;align-items:center}.sgs-card-catalog-item.is-seen .sgs-card-mini{opacity:.45}
 .sgs-card-possibilities>summary{cursor:pointer;font-size:11px;color:var(--sgs-muted,#b7aa8c);margin:5px 0}.sgs-card-reason{margin:5px 0;font-size:11px;color:var(--sgs-muted,#b7aa8c)}
 ${CARD_OVERLAY_STYLES}
 .sgs-card-hud{position:absolute;top:132px;left:12px;max-width:calc(100vw - 24px);pointer-events:none;display:grid;grid-template-columns:60px var(--sgs-card-pile-width,186px);grid-template-rows:var(--sgs-card-round-height,58px) 32px;gap:6px;padding:0;font-variant-numeric:tabular-nums}
@@ -63,17 +96,17 @@ ${SEAT_REVEAL_STYLES}
 .sgs-card-source-label{position:absolute;background:var(--sgs-bg,#201e1a);border:1px solid var(--sgs-border,#665b42);border-radius:3px;padding:1px 4px;font-size:10px;max-width:90px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sgs-card-skill-hint{padding:7px 0;border-bottom:1px solid color-mix(in srgb,var(--sgs-border) 30%,transparent);overflow-wrap:anywhere}.sgs-card-skill-hint:last-child{border-bottom:0}.sgs-card-skill-hint strong{display:block;color:var(--sgs-accent);font-size:12px;margin-bottom:3px}.sgs-card-skill-hint p{margin:0;color:var(--sgs-text);font-size:12px;line-height:1.65}
 
-.sgs-card-setting-grid{grid-template-columns:1fr;gap:0;margin:4px 0 0}.sgs-card-setting{justify-content:space-between;gap:12px;min-height:37px;padding:7px 2px;border-bottom:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 35%,transparent);font-size:12px;cursor:pointer}.sgs-card-setting:last-child{border:0}.sgs-card-setting span{min-width:0;color:var(--sgs-text,#eee3cc)}.sgs-card-settings{padding:0 10px;margin-top:10px;border-radius:9px;background:linear-gradient(140deg,color-mix(in srgb,var(--sgs-accent,#dbba70) 5%,transparent),#00000018);border:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 40%,transparent)}.sgs-cards .sgs-fold>summary{padding:10px 0}.sgs-cards .sgs-segments{flex-wrap:nowrap;gap:2px}.sgs-cards .sgs-segments>button{border:0;background:transparent;font-size:11px;border-radius:5px;padding:4px 6px;color:var(--sgs-muted,#b7aa8c)}.sgs-cards .sgs-segments>button.is-active,.sgs-cards .sgs-segments>button[aria-pressed=true]{background:linear-gradient(color-mix(in srgb,var(--sgs-accent,#dbba70) 18%,transparent),color-mix(in srgb,var(--sgs-accent,#dbba70) 7%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-accent,#dbba70) 14%,transparent);color:var(--sgs-accent,#dbba70)}.sgs-cards select.sgs-select{padding:5px 27px 5px 9px;background-color:var(--sgs-bg,#201e1a);border-color:color-mix(in srgb,var(--sgs-border,#665b42) 60%,transparent);font-size:11px}.sgs-card-section{border-bottom-color:color-mix(in srgb,var(--sgs-border,#665b42) 45%,transparent)}.sgs-card-composition th,.sgs-card-composition td{border-bottom-color:color-mix(in srgb,var(--sgs-border,#665b42) 35%,transparent)}.sgs-card-hud .sgs-card-hud-recent{background:linear-gradient(140deg,color-mix(in srgb,var(--sgs-raised,#383327) 93%,transparent),color-mix(in srgb,var(--sgs-bg,#201e1a) 93%,transparent));border-color:color-mix(in srgb,var(--sgs-border,#665b42) 75%,transparent);border-radius:8px;box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text,#eee3cc) 8%,transparent),0 3px 9px #0003}.sgs-card-hud-actions{gap:3px;padding:2px;border:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 60%,transparent);border-radius:7px;background:linear-gradient(color-mix(in srgb,var(--sgs-surface,#2c2922) 93%,transparent),color-mix(in srgb,var(--sgs-bg,#201e1a) 93%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text,#eee3cc) 8%,transparent),0 3px 9px #0003}.sgs-card-hud-actions>button{border:0;background:transparent;padding:0 3px;font-size:14px;color:var(--sgs-muted,#b7aa8c)}.sgs-card-hud-actions>button[aria-expanded=true]{color:var(--sgs-accent,#dbba70);background:color-mix(in srgb,var(--sgs-accent,#dbba70) 10%,transparent);box-shadow:inset 0 -1px color-mix(in srgb,var(--sgs-accent,#dbba70) 50%,transparent)}.sgs-card-hud-list{border-color:color-mix(in srgb,var(--sgs-border,#665b42) 75%,transparent);border-radius:8px;box-shadow:0 8px 24px #0004}
+.sgs-card-setting-grid{grid-template-columns:1fr;gap:0;margin:4px 0 0}.sgs-card-setting{justify-content:space-between;gap:12px;min-height:37px;padding:7px 2px;border-bottom:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 35%,transparent);font-size:12px;cursor:pointer}.sgs-card-setting:last-child{border:0}.sgs-card-setting span{min-width:0;color:var(--sgs-text,#eee3cc)}.sgs-card-settings{padding:0 10px;margin-top:10px;border-radius:9px;background:linear-gradient(140deg,color-mix(in srgb,var(--sgs-accent,#dbba70) 5%,transparent),#00000018);border:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 40%,transparent)}.sgs-cards .sgs-fold>summary{padding:10px 0}.sgs-cards .sgs-segments{flex-wrap:nowrap;gap:2px}.sgs-cards .sgs-segments>button{border:0;background:transparent;font-size:11px;border-radius:5px;padding:4px 6px;color:var(--sgs-muted,#b7aa8c)}.sgs-cards .sgs-segments>button.is-active,.sgs-cards .sgs-segments>button[aria-pressed=true]{background:linear-gradient(color-mix(in srgb,var(--sgs-accent,#dbba70) 18%,transparent),color-mix(in srgb,var(--sgs-accent,#dbba70) 7%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-accent,#dbba70) 14%,transparent);color:var(--sgs-accent,#dbba70)}.sgs-cards select.sgs-select{padding:5px 27px 5px 9px;background-color:var(--sgs-bg,#201e1a);border-color:color-mix(in srgb,var(--sgs-border,#665b42) 60%,transparent);font-size:11px}.sgs-card-section{border-bottom-color:color-mix(in srgb,var(--sgs-border,#665b42) 45%,transparent)}.sgs-card-hud .sgs-card-hud-recent{background:linear-gradient(140deg,color-mix(in srgb,var(--sgs-raised,#383327) 93%,transparent),color-mix(in srgb,var(--sgs-bg,#201e1a) 93%,transparent));border-color:color-mix(in srgb,var(--sgs-border,#665b42) 75%,transparent);border-radius:8px;box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text,#eee3cc) 8%,transparent),0 3px 9px #0003}.sgs-card-hud-actions{gap:3px;padding:2px;border:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 60%,transparent);border-radius:7px;background:linear-gradient(color-mix(in srgb,var(--sgs-surface,#2c2922) 93%,transparent),color-mix(in srgb,var(--sgs-bg,#201e1a) 93%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text,#eee3cc) 8%,transparent),0 3px 9px #0003}.sgs-card-hud-actions>button{border:0;background:transparent;padding:0 3px;font-size:14px;color:var(--sgs-muted,#b7aa8c)}.sgs-card-hud-actions>button[aria-expanded=true]{color:var(--sgs-accent,#dbba70);background:color-mix(in srgb,var(--sgs-accent,#dbba70) 10%,transparent);box-shadow:inset 0 -1px color-mix(in srgb,var(--sgs-accent,#dbba70) 50%,transparent)}.sgs-card-hud-list{border-color:color-mix(in srgb,var(--sgs-border,#665b42) 75%,transparent);border-radius:8px;box-shadow:0 8px 24px #0004}
 .sgs-card-setting-grid{grid-template-columns:minmax(0,1fr)}.sgs-card-reveal-setting{cursor:default;gap:4px 6px;flex-wrap:wrap;white-space:nowrap}.sgs-card-reveal-setting .sgs-segments{flex:none;margin-left:auto}.sgs-card-reveal-setting .sgs-segments>button{flex:0 1 auto;padding:4px 5px;min-height:24px;font-variant-numeric:tabular-nums}.sgs-card-reveal-size .sgs-segments{gap:1px;padding:2px}.sgs-card-reveal-size .sgs-segments>button{min-width:24px;min-height:24px;padding:4px 3px}
 @media(prefers-reduced-motion:no-preference){.sgs-cards button{transition:background 140ms,border-color 140ms}}
 `;
 
 const SHORT_NAMES = {
-  '火焰杀': '火杀', '雷电杀': '雷杀', '冰霜杀': '冰杀', '五谷丰登': '五谷', '桃园结义': '桃园',
+  '普通杀': '普杀', '火焰杀': '火杀', '雷电杀': '雷杀', '冰霜杀': '冰杀', '五谷丰登': '五谷', '桃园结义': '桃园',
   '无中生有': '无中', '过河拆桥': '过拆', '顺手牵羊': '顺手', '借刀杀人': '借刀',
   '南蛮入侵': '南蛮', '万箭齐发': '万箭', '无懈可击': '无懈', '铁索连环': '铁索',
   '乐不思蜀': '乐', '兵粮寸断': '兵粮', '诸葛连弩': '连弩', '雌雄双股剑': '双股',
-  '青龙偃月刀': '青龙', '丈八蛇矛': '丈八', '朱雀羽扇': '朱雀', '方天画戟': '方天',
+  '青釭剑': '青釭', '青龙偃月刀': '青龙', '丈八蛇矛': '丈八', '朱雀羽扇': '朱雀', '方天画戟': '方天',
   '贯石斧': '贯石', '麒麟弓': '麒麟', '古锭刀': '古锭', '寒冰剑': '寒冰',
   '八卦阵': '八卦', '仁王盾': '仁王', '白银狮子': '白银', '爪黄飞电': '爪黄',
   '木牛流马': '木牛', '三尖两刃刀': '三尖', '护心镜': '护心', '太平要术': '太平',
@@ -81,12 +114,30 @@ const SHORT_NAMES = {
   '联军盛宴': '盛宴', '挟天子以令诸侯': '挟天', '水淹七军': '水淹', '树上开花': '开花',
 };
 const miniatureName = name => SHORT_NAMES[name] ?? (/^卡牌 \d+$/.test(name) ? '未知' : Array.from(name).slice(0, 2).join(''));
+const DECK_SUIT_NAMES = { 1: '红桃', 2: '方块', 3: '黑桃', 4: '梅花' };
+const DECK_RANKS = [null, 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+function deckCategoryLabel(group, rowKey) {
+  if (group === 'suit') return DECK_SUIT_NAMES[rowKey] ? CARD_SUITS[rowKey] + DECK_SUIT_NAMES[rowKey][0] : '未知';
+  if (group === 'number') return DECK_RANKS[rowKey] ?? '未知';
+  return miniatureName(rowKey);
+}
+const isHorseCategory = key => key === '+1' || key === '-1';
+function deckCategoryTitle(group, rowKey) {
+  if (group === 'suit') return DECK_SUIT_NAMES[rowKey] ? CARD_SUITS[rowKey] + ' ' + DECK_SUIT_NAMES[rowKey] : '未知花色';
+  if (group === 'number') return DECK_RANKS[rowKey] ?? '未知点数';
+  return group === 'name' && isHorseCategory(rowKey) ? rowKey + '马' : rowKey;
+}
 const QUERY_PRIORITY = ['桃', '闪', '无懈可击', '酒', '乐不思蜀', '兵粮寸断', '无中生有', '顺手牵羊', '过河拆桥',
   '杀', '普通杀', '火杀', '雷杀', '冰杀', '红杀', '黑杀', '决斗', '南蛮入侵', '万箭齐发', '铁索连环', '诸葛连弩'];
 const SETTINGS = [['recent', '最近用牌', true], ['deck', '牌堆顶底', true], ['discard', '本回合弃牌', true],
   ['reveals', '他人明牌', true], ['labels', '来源标签', true], ['fourColors', '四色花色', false],
   ['handSort', '扩展理牌', true], ['countdown', '出牌读秒', true], ['skillCounts', '显示技能次数', true], ['skillHints', '技能提示', true]];
 const DECK_REFRESH_MS = 250;
+const DECK_DOUBLE_CLICK_MS = 220;
+const DECK_LONG_PRESS_MS = 450;
+const DECK_LONG_PRESS_SLOP_PX = 8;
+const DECK_CONTEXT_MENU_SUPPRESSION_MS = 800;
+const SLASH_REFRESH_MS = 500;
 const HUD_PAGE_SIZE = 60;
 const QUERY_PREVIEW_LIMIT = 30;
 const HINT_SKILL_IDS = [...new Set(Object.values(SKILL_HINT_GROUPS).flatMap(group => group.ids))];
@@ -100,6 +151,7 @@ export function activate(ctx) {
   let lastRecentKey, lastHudList, lastHudListKey, hudLimit = HUD_PAGE_SIZE;
   let discardMode = settings.get('discardMode', 'time'), recentMode = settings.get('recentMode', 'player'), deckGroup = settings.get('deckGroup', 'name');
   const pinnedDeckRows = new Set();
+  const comparePinned = (group, a, b) => Number(pinnedDeckRows.has(group + ':' + b)) - Number(pinnedDeckRows.has(group + ':' + a));
   const deckMetadata = new Map(), unknownDeckMetadata = new Map(), deckCompositions = new Map();
   let expandedDeckRow = null, deckUiGame = ctx.getState()?.deckStartSeq;
   let deckTimer = null, deckStatsState = null, deckStatsKey = '';
@@ -126,7 +178,8 @@ export function activate(ctx) {
   function resolveDeckMeta(id) {
     const info = getMeta(id), previous = unknownDeckMetadata.get(id);
     if (previous && (previous.name !== info.name || previous.suit !== info.suit ||
-      previous.number !== info.number || previous.cardClass !== info.cardClass)) deckCompositions.clear();
+      previous.number !== info.number || previous.cardClass !== info.cardClass ||
+      previous.type !== info.type || previous.subType !== info.subType)) deckCompositions.clear();
     if (info.suit && info.number && !/^(?:(?:牌 #|卡牌 )\d+|未知牌)$/.test(info.name)) {
       deckMetadata.set(id, info);
       unknownDeckMetadata.delete(id);
@@ -356,9 +409,10 @@ export function activate(ctx) {
         if (!groups.has(group)) continue;
         const composition = getDeckComposition(state, group);
         for (const row of composition.rows) if (pinnedDeckRows.has(group + ':' + row.key)) {
-          const label = group === 'suit' ? ({1:'红桃',2:'方块',3:'黑桃',4:'梅花'}[row.key] || '未知花色') : group === 'number' ? row.key + '点' : row.key;
+          const label = group === 'suit' ? DECK_SUIT_NAMES[row.key] ?? '未知花色'
+            : group === 'number' ? row.key + '点' : deckCategoryTitle(group, row.key);
           items.push({ label, value: composition.complete ? '未见 ' + row.unseen : '未见 ≤' + row.unseen,
-            detail: label + '：未见 ' + row.unseen + ' / 开局 ' + row.total + '。' + (composition.complete ? '' : '记录不完整，仅为上界。') + '未见不等于牌堆余量；本局临时关注。' });
+            detail: `${label}：未见 ${row.unseen} / ${row.total}${composition.complete ? '' : '（记录不完整）'}` });
         }
       }
     }
@@ -378,6 +432,12 @@ export function activate(ctx) {
     const state = currentState();
     updateCompact(state);
     for (const panel of deckPanels) panel.update(state);
+  }
+  function scheduleDeckRefresh() {
+    if (deckTimer === null) deckTimer = window.setTimeout(refreshDeck, DECK_REFRESH_MS);
+  }
+  function resetDeckPanelGestures() {
+    for (const panel of deckPanels) panel.resetGestures();
   }
   function refresh() {
     if (disposed) return;
@@ -405,7 +465,13 @@ export function activate(ctx) {
   function renderPanel(container) {
     const root = element('section', 'sgs-cards');
     mountStyle(container);
-    const status = element('p', 'sgs-card-status'); status.setAttribute('role', 'status'); root.append(status);
+    const slash = element('div', 'sgs-card-slash');
+    slash.setAttribute('role', 'group');
+    const slashSeal = element('span', 'sgs-card-slash-seal', '杀');
+    slashSeal.setAttribute('aria-hidden', 'true');
+    const slashCount = element('b', 'sgs-card-slash-count');
+    slash.append(slashSeal, element('span', 'sgs-card-slash-label', '剩余出杀'), slashCount);
+    root.append(slash);
     const settingsBox = element('details', 'sgs-card-settings sgs-fold'); settingsBox.append(element('summary', '', '显示与操作设置'));
     const settingsGrid = element('div', 'sgs-card-setting-grid');
     function revealSetting(key, title, label, levels, text, optionLabel = text) {
@@ -444,21 +510,31 @@ export function activate(ctx) {
       if (key === 'reveals') settingsGrid.append(opacity.row, size.row);
     }
     settingsBox.append(settingsGrid);
-    function section(title) {
-      const wrap = element('section', 'sgs-card-section'); wrap.append(element('h3', '', title));
+    function section(title, summary) {
+      const wrap = element('section', 'sgs-card-section');
+      const heading = element('h3', '', title);
+      if (summary) {
+        const header = element('div', 'sgs-card-deck-header');
+        header.append(heading, summary); wrap.append(header);
+      } else wrap.append(heading);
       const body = element('div'); wrap.append(body); root.append(wrap); return { wrap, body };
     }
-    const compositionSection = section('牌堆结构');
-    const deckSummary = element('p', 'sgs-card-deck-summary'), deckControls = element('div', 'sgs-card-controls sgs-segments');
+    const deckSummary = element('p', 'sgs-card-deck-summary');
+    const compositionSection = section('牌堆结构', deckSummary);
+    const deckControls = element('div', 'sgs-card-controls sgs-segments');
     const deckGroupButtons = [];
     for (const [value, title] of [['name', '牌名'], ['suit', '花色'], ['number', '点数']]) {
       const button = element('button', '', title); button.type = 'button';
-      button.addEventListener('click', () => { deckGroup = value; settings.set('deckGroup', value); refreshDeck(); });
+      button.addEventListener('click', () => {
+        resetDeckPanelGestures();
+        deckGroup = value; settings.set('deckGroup', value); refreshDeck();
+      });
       deckGroupButtons.push([value, button]); deckControls.append(button);
     }
-    const compositionTable = element('div', 'sgs-card-composition-scroll');
-    const compositionHint = element('p', 'sgs-card-reason');
-    compositionSection.body.append(deckSummary, deckControls, compositionTable, compositionHint);
+    const compositionScroll = element('div', 'sgs-card-composition-scroll');
+    const compositionGrid = element('div', 'sgs-card-composition');
+    compositionScroll.append(compositionGrid);
+    compositionSection.body.append(deckControls, compositionScroll);
     const inferenceSection = section('手牌推断');
     const inferenceRows = new Map();
     let inferenceSession, inferenceGame;
@@ -489,7 +565,7 @@ export function activate(ctx) {
           inferenceRows.set(seatId, row);
         }
         const title = `${seatLabel(state, seatId)}${state.seats[seatId]?.dead ? ' · 已阵亡' : ''}`;
-        const total = `推断候选 ${possible.length} 张（非确定手牌）`;
+        const total = `推断候选 ${possible.length} 张`;
         if (row.heading.textContent !== title) row.heading.textContent = title;
         if (row.summary.textContent !== total) row.summary.textContent = total;
         const cards = possible.slice(0, 60).map(id => {
@@ -501,7 +577,7 @@ export function activate(ctx) {
           row.key = key;
           const grid = element('div', 'sgs-card-grid');
           grid.append(...cards.map(card => drawCard(card, true, false, true)));
-          if (possible.length > cards.length) grid.append(element('span', 'sgs-card-muted', `另有 ${possible.length - cards.length} 张，请缩小筛选范围`));
+          if (possible.length > cards.length) grid.append(element('span', 'sgs-card-muted', `另有 ${possible.length - cards.length} 张`));
           row.list.replaceChildren(grid);
         }
         if (row.root !== nextRow) inferenceSection.body.insertBefore(row.root, nextRow);
@@ -555,12 +631,14 @@ export function activate(ctx) {
     const nameSelect = element('select', 'sgs-select'); nameSelect.setAttribute('aria-label', '按牌名筛选');
     const criteria = { name: '', exactName: true, suit: '', number: '', zone: '' };
     let nameOptionsKey = '', queryKey = '';
+    const queryOptions = new Map();
     queryForm.append(nameSelect);
     const queryResults = element('div'), queryCount = element('p', 'sgs-card-muted');
     function updateQuery(state = currentState(), view) {
       if (!visible()) return;
       if (!state.active || !querySection.open || (view ?? readBattleView(state)).shopVisible) {
         if (queryResults.hasChildNodes()) queryResults.replaceChildren();
+        if (queryCount.textContent) queryCount.textContent = '';
         queryKey = '';
         return;
       }
@@ -572,8 +650,7 @@ export function activate(ctx) {
       const allCards = Object.values(state.cards);
       const names = queryCardNames(allCards, readMeta);
       const rank = name => { const index = QUERY_PRIORITY.indexOf(name); return index < 0 ? QUERY_PRIORITY.length : index; };
-      names.sort((a, b) => Number(pinnedDeckRows.has('name:' + b)) - Number(pinnedDeckRows.has('name:' + a)) ||
-        rank(a) - rank(b) || a.localeCompare(b, 'zh-CN'));
+      names.sort((a, b) => comparePinned('name', a, b) || rank(a) - rank(b) || a.localeCompare(b, 'zh-CN'));
       const optionsKey = JSON.stringify(names);
       if (optionsKey !== nameOptionsKey) {
         nameOptionsKey = optionsKey;
@@ -581,6 +658,12 @@ export function activate(ctx) {
         for (const name of names) { const option = element('option', '', name); option.value = name; nameSelect.append(option); }
         if (!names.includes(criteria.name)) criteria.name = '';
         nameSelect.value = criteria.name;
+      }
+      for (const [group, { select, options }] of queryOptions) {
+        const ordered = options.slice().sort((a, b) => comparePinned(group, a.value, b.value));
+        if (ordered.every((option, index) => option === select.options[index + 1])) continue;
+        select.append(...ordered);
+        select.value = criteria[group];
       }
       const { ids, total } = queryCardPreview(allCards, criteria, readMeta, QUERY_PREVIEW_LIMIT);
       const cards = ids.map(id => {
@@ -591,13 +674,13 @@ export function activate(ctx) {
       const key = JSON.stringify([setting('fourColors', false), total, cards]);
       if (key === queryKey) return;
       queryKey = key;
-      queryCount.textContent = `符合条件 ${total} 张 · 虚线表示位置不确定`;
+      queryCount.textContent = `符合条件 ${total} 张`;
       queryResults.replaceChildren();
       const grid = element('div', 'sgs-card-grid');
       for (const { card, possible } of cards) grid.append(drawCard(card, possible, false, true));
       queryResults.append(grid);
-      if (!total) queryResults.append(element('div', 'sgs-card-empty', '暂无符合条件的卡牌；需先取得本局牌表'));
-      if (total > QUERY_PREVIEW_LIMIT) queryResults.append(element('p', 'sgs-card-muted', `显示前 ${QUERY_PREVIEW_LIMIT} 张，请组合筛选以缩小范围`));
+      if (!total) queryResults.append(element('div', 'sgs-card-empty', '暂无符合条件的卡牌'));
+      if (total > QUERY_PREVIEW_LIMIT) queryResults.append(element('p', 'sgs-card-muted', `显示前 ${QUERY_PREVIEW_LIMIT} 张`));
     }
     nameSelect.addEventListener('change', () => { criteria.name = nameSelect.value; updateQuery(); });
     querySection.addEventListener('toggle', () => {
@@ -605,13 +688,18 @@ export function activate(ctx) {
       settings.set('queryExpanded', querySection.open); updateQuery();
     });
     for (const [key, label, options] of [
-      ['suit', '花色', [[3, '♠ 黑桃'], [1, '♥ 红桃'], [4, '♣ 梅花'], [2, '♦ 方块']]],
-      ['number', '点数', Array.from({ length: 13 }, (_, index) => [index + 1, ({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }[index + 1] || String(index + 1))])],
+      ['suit', '花色', [3, 1, 4, 2].map(suit => [suit, deckCategoryTitle('suit', suit)])],
+      ['number', '点数', DECK_RANKS.slice(1).map((label, index) => [index + 1, label])],
       ['zone', '牌区', [[1, '牌堆'], [2, '弃牌'], [5, '手牌'], [6, '装备'], [7, '判定'], [4, '武将牌'], [10, '临时区']]],
     ]) {
       const select = element('select', 'sgs-select'); select.setAttribute('aria-label', `按${label}筛选`);
       const all = element('option', '', `全部${label}`); all.value = ''; select.append(all);
-      for (const [value, text] of options) { const option = element('option', '', text); option.value = String(value); select.append(option); }
+      const entries = options.map(([value, text]) => {
+        const option = element('option', '', text); option.value = String(value);
+        return option;
+      });
+      select.append(...entries);
+      if (key !== 'zone') queryOptions.set(key, { select, options: entries });
       select.addEventListener('change', () => { criteria[key] = select.value; updateQuery(); }); queryForm.append(select);
     }
     querySection.append(queryForm, queryCount, queryResults);
@@ -619,103 +707,270 @@ export function activate(ctx) {
     const diagnosticBody = element('div'); diagnostics.append(diagnosticBody); root.append(diagnostics, settingsBox);
     container.append(root);
     const panelBody = container.closest('.plugin-body');
+    const content = container.closest('.content');
     const host = container.getRootNode()?.host;
     const visible = () => root.isConnected && !panelBody?.hidden && !host?.matches('[data-collapsed], [data-edge-hidden]');
-    let renderedComposition, renderedControls;
+    function updateSlash(state) {
+      if (slash.hidden !== !state.active) slash.hidden = !state.active;
+      if (!state.active || !visible()) return;
+      const count = ctx.game?.getRemainingSlash?.();
+      const known = Number.isInteger(count) && count >= 0;
+      const countState = count === Infinity ? 'unlimited' : !known ? 'unknown' : count === 0 ? 'empty' : 'ready';
+      const text = count === Infinity ? '∞' : known ? String(count) : '—';
+      const label = count === Infinity ? '出杀次数不限' : known ? `剩余出杀次数：${text}` : '剩余出杀次数暂不可用';
+      if (slash.dataset.countState !== countState) slash.dataset.countState = countState;
+      if (slashCount.textContent !== text) slashCount.textContent = text;
+      if (slash.getAttribute('aria-label') !== label) slash.setAttribute('aria-label', label);
+    }
+    let pendingClickTimer = null, longPressTimer = null, pressOrigin = null;
+    let suppressNextClick = false, longPressContextMenu = null;
+    const canUseDeck = (state = currentState()) => !disposed && visible() && state.active && setting('deck');
+    const deckCell = event => event.target?.closest?.('button.sgs-card-cat-cell');
+    function cancelPendingClick() {
+      if (pendingClickTimer !== null) window.clearTimeout(pendingClickTimer);
+      pendingClickTimer = null;
+    }
+    function cancelLongPress() {
+      if (longPressTimer !== null) window.clearTimeout(longPressTimer);
+      longPressTimer = null;
+      pressOrigin = null;
+    }
+    function resetGestures() {
+      cancelPendingClick();
+      cancelLongPress();
+      suppressNextClick = false;
+      longPressContextMenu = null;
+    }
+    function toggleDetails(key) {
+      const state = currentState();
+      if (!canUseDeck(state)) return;
+      expandedDeckRow = expandedDeckRow === key ? null : key;
+      updateDeck(state);
+      if (expandedDeckRow) {
+        compositionGrid.querySelector('.sgs-card-category-detail')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+      }
+    }
+    function togglePinned(key) {
+      cancelPendingClick();
+      cancelLongPress();
+      if (!canUseDeck()) return;
+      if (pinnedDeckRows.has(key)) pinnedDeckRows.delete(key); else pinnedDeckRows.add(key);
+      refreshDeck(); updateQuery();
+    }
+
+    compositionGrid.addEventListener('click', event => {
+      // Pinning can move the pressed cell before the browser sends its click.
+      if (suppressNextClick && (event.detail !== 0 || event.pointerType)) {
+        suppressNextClick = false;
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      const cell = deckCell(event);
+      if (!cell) return;
+      event.stopPropagation();
+      cancelPendingClick();
+      if (!canUseDeck() || event.detail >= 2) return;
+      const key = cell.dataset.cardCategory;
+      if (event.detail === 0) {
+        cancelLongPress();
+        toggleDetails(key);
+        return;
+      }
+      pendingClickTimer = window.setTimeout(() => {
+        pendingClickTimer = null;
+        if (longPressTimer === null && compositionGrid.contains(cell)) toggleDetails(key);
+      }, DECK_DOUBLE_CLICK_MS);
+    });
+    function pinFromPointer(event) {
+      const cell = deckCell(event);
+      if (!cell) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const key = cell.dataset.cardCategory;
+      const previousPress = longPressContextMenu;
+      const sameTouchPointer = event.pointerType && event.pointerType !== 'mouse' && event.pointerId === previousPress?.pointerId;
+      if (event.type === 'contextmenu' && previousPress && Date.now() < previousPress.until &&
+        (key === previousPress.key || sameTouchPointer)) {
+        cancelPendingClick();
+        cancelLongPress();
+        return;
+      }
+      togglePinned(key);
+    }
+    compositionGrid.addEventListener('dblclick', pinFromPointer);
+    compositionGrid.addEventListener('contextmenu', pinFromPointer);
+    compositionGrid.addEventListener('keydown', event => {
+      const cell = deckCell(event);
+      if (!cell || event.key !== 'Enter' || !event.shiftKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) togglePinned(cell.dataset.cardCategory);
+    });
+
+    compositionGrid.addEventListener('pointerdown', event => {
+      if (event.isPrimary === false) return;
+      suppressNextClick = false;
+      longPressContextMenu = null;
+      cancelLongPress();
+      const cell = deckCell(event);
+      if (event.button !== 0 || !cell || !canUseDeck()) return;
+      const { pointerId, clientX, clientY } = event;
+      const key = cell.dataset.cardCategory;
+      pressOrigin = { cell, pointerId, clientX, clientY };
+      longPressTimer = window.setTimeout(() => {
+        cancelLongPress();
+        if (!canUseDeck() || !compositionGrid.contains(cell)) return;
+        suppressNextClick = true;
+        longPressContextMenu = { key, pointerId, until: Date.now() + DECK_CONTEXT_MENU_SUPPRESSION_MS };
+        togglePinned(key);
+      }, DECK_LONG_PRESS_MS);
+    });
+    compositionGrid.addEventListener('pointermove', event => {
+      if (pressOrigin && event.pointerId === pressOrigin.pointerId &&
+        Math.hypot(event.clientX - pressOrigin.clientX, event.clientY - pressOrigin.clientY) > DECK_LONG_PRESS_SLOP_PX) cancelLongPress();
+    });
+    function endLongPress(event) {
+      if (pressOrigin && event.pointerId === pressOrigin.pointerId) cancelLongPress();
+    }
+    compositionGrid.addEventListener('pointerup', endLongPress);
+    compositionGrid.addEventListener('pointercancel', endLongPress);
+    compositionGrid.addEventListener('pointerleave', event => {
+      if (event.target === pressOrigin?.cell || event.target === compositionGrid) endLongPress(event);
+    }, true);
+
+    let renderedComposition, renderedControls, renderedLimitations;
     function updateDeck(state) {
-      if (!visible() || !state.active || !setting('deck')) return;
+      if (!canUseDeck(state)) return;
+      if (pendingClickTimer !== null || longPressTimer !== null) {
+        // Keep the input target mounted until the pointer gesture resolves.
+        scheduleDeckRefresh();
+        return;
+      }
       const composition = getDeckComposition(state, deckGroup);
-      const expanded = composition.rows.find(row => deckGroup + ':' + row.key === expandedDeckRow);
+      const keyFor = row => deckGroup + ':' + row.key;
+      const expanded = composition.rows.find(row => keyFor(row) === expandedDeckRow);
       const details = expanded?.ids.map(id => state.cards[id]?.lastSeq);
-      const controls = JSON.stringify([deckGroup, expandedDeckRow, [...pinnedDeckRows], setting('fourColors', false), details]);
+      const fourColors = setting('fourColors', false);
+      const controls = JSON.stringify([deckGroup, expandedDeckRow, [...pinnedDeckRows], fourColors, details]);
       if (composition === renderedComposition && controls === renderedControls) return;
       renderedComposition = composition; renderedControls = controls;
-      deckSummary.textContent = composition.available ? '已见 ' + composition.seen + ' · 开局 ' + composition.total : '开局牌表未知';
-      deckGroupButtons.forEach(([value, button]) => { button.classList.toggle('is-active', value === deckGroup); button.setAttribute('aria-pressed', String(value === deckGroup)); });
-      const compositionScrollTop = compositionTable.scrollTop;
-      compositionTable.replaceChildren();
-      compositionHint.textContent = !composition.available ? '尚未收到本局开局牌表。' :
-        (composition.complete ? '' : '已见记录不完整。') + '未见/开局，未见不等于牌堆余量；杀为总计，属性与红黑分组交叉计数。';
-      if (composition.available) {
-        const table = element('table', 'sgs-card-composition'), head = element('thead'), heading = element('tr'), body = element('tbody');
-        for (const title of [{ name: '牌名', suit: '花色', number: '点数' }[deckGroup] || '牌名', '未见/开局', '']) heading.append(element('th', '', title));
-        head.append(heading); table.append(head, body);
-        const keyFor = row => deckGroup + ':' + row.key;
-        const rows = composition.rows.slice().sort((a,b) => Number(pinnedDeckRows.has(keyFor(b))) - Number(pinnedDeckRows.has(keyFor(a))));
-        for (const row of rows) {
-          const key = keyFor(row), pinned = pinnedDeckRows.has(key);
-          const tr = element('tr', [row.unseen === 0 ? 'is-empty' : '', row.subgroup ? 'is-subgroup' : '', pinned ? 'is-pinned' : ''].filter(Boolean).join(' '));
-          tr.dataset.cardCategory = key;
-          const title = deckGroup === 'suit' ? ({ 1: '♥ 红桃', 2: '♦ 方块', 3: '♠ 黑桃', 4: '♣ 梅花' }[row.key] || '未知花色')
-            : deckGroup === 'number' ? ({ 0: '未知点数', 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }[row.key] || row.key) : row.key;
-          const nameCell = element('td'), button = element('button', 'sgs-card-category', title); button.type = 'button';
-          button.setAttribute('aria-label', '查看类别 ' + title); button.setAttribute('aria-expanded', String(expandedDeckRow === key)); nameCell.append(button);
-          tr.addEventListener('click', () => {
-            expandedDeckRow = expandedDeckRow === key ? null : key;
-            updateDeck(currentState());
-            // Reveal the newly expanded details, including at the bottom of
-            // either scroll area. Message refreshes must not move the reader.
-            if (expandedDeckRow) compositionTable.querySelector('.sgs-card-category-cards')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
-          });
-          const pinCell = element('td'), pin = element('button', 'sgs-card-pin', pinned ? '★' : '☆'); pin.type = 'button';
-          pin.setAttribute('aria-label', (pinned ? '取消置顶类别 ' : '置顶类别 ') + title); pin.setAttribute('aria-pressed', String(pinned)); pin.title = '关注并置顶，收起 HUD 后显示未见张数；仅本局';
-          pin.addEventListener('click', event => {
-            event.stopPropagation();
-            if (pinned) pinnedDeckRows.delete(key); else pinnedDeckRows.add(key);
-            refreshDeck(); updateQuery(); compositionTable.scrollTop = 0;
-          }); pinCell.append(pin);
-          tr.append(nameCell, element('td', '', row.unseen + '/' + row.total), pinCell); body.append(tr);
-          if (expandedDeckRow === key) {
-            const detailRow = element('tr'), cell = element('td'); cell.colSpan = 3;
+      const summary = composition.available ? `已见 ${composition.seen} · 开局 ${composition.total}` : '开局牌表未知';
+      if (deckSummary.textContent !== summary) deckSummary.textContent = summary;
+      deckGroupButtons.forEach(([value, button]) => {
+        button.classList.toggle('is-active', value === deckGroup);
+        button.setAttribute('aria-pressed', String(value === deckGroup));
+      });
+
+      const scrollTop = content?.scrollTop;
+      const activeCell = root.getRootNode().activeElement;
+      let nextFocus;
+      const cells = document.createDocumentFragment();
+      const grouped = deckGroup === 'name';
+      const rowGroups = new Map();
+      for (const row of composition.rows) {
+        const group = grouped ? row.cardGroup : deckGroup;
+        if (!rowGroups.has(group)) rowGroups.set(group, []);
+        rowGroups.get(group).push(row);
+      }
+      for (const [group, rows] of rowGroups) {
+        const grid = grouped ? element('div', 'sgs-card-group') : cells;
+        if (grouped) {
+          grid.dataset.cardGroup = group;
+          cells.append(grid);
+        }
+        for (const row of rows.sort((a, b) => comparePinned(deckGroup, a.key, b.key))) {
+          const key = keyFor(row), pinned = pinnedDeckRows.has(key), isExpanded = key === expandedDeckRow;
+          const label = deckCategoryLabel(deckGroup, row.key), title = deckCategoryTitle(deckGroup, row.key);
+          const cell = element('button', 'sgs-card-cat-cell sgs-card-pin');
+          cell.type = 'button';
+          cell.classList.toggle('is-empty', row.unseen === 0);
+          cell.classList.toggle('is-subgroup', !!row.subgroup);
+          cell.classList.toggle('is-horse', grouped && isHorseCategory(row.key));
+          cell.classList.toggle('is-pinned', pinned);
+          cell.classList.toggle('is-expanded', isExpanded);
+          cell.classList.toggle('is-wide', row.unseen >= 100 || (deckGroup !== 'name' && label === '未知'));
+          cell.dataset.cardCategory = key;
+          cell.setAttribute('aria-label', '查看类别 ' + title);
+          cell.setAttribute('aria-pressed', String(pinned));
+          cell.setAttribute('aria-expanded', String(isExpanded));
+          cell.setAttribute('aria-keyshortcuts', 'Shift+Enter');
+          cell.title = `${title} · 未见 ${row.unseen} / 开局 ${row.total}\n左键${isExpanded ? '收起' : '查看'}详情，双击、长按或右键${pinned ? '取消关注' : '关注'}`;
+
+          const name = element('span', 'sgs-card-cat-name', label);
+          if (deckGroup === 'suit' && CARD_SUITS[row.key]) {
+            const symbol = element('span', 'sgs-card-cat-suit', label[0]);
+            symbol.classList.toggle('is-red', row.key === '1' || row.key === '2');
+            name.replaceChildren(symbol, label.slice(1));
+          }
+          cell.append(name, element('span', 'sgs-card-cat-count', String(row.unseen)));
+
+
+          grid.append(cell);
+          if (activeCell && compositionGrid.contains(activeCell) && activeCell.dataset.cardCategory === key) nextFocus = cell;
+
+          if (isExpanded) {
+            const detail = element('div', 'sgs-card-category-detail');
+            const heading = element('p', 'sgs-card-category-detail-title', `${title} · ${row.unseen}/${row.total}`);
             const list = element('div', 'sgs-card-category-cards'); list.setAttribute('aria-label', title + '类别牌');
+            const seenIds = new Set(row.seenIds);
             for (const id of row.ids) {
-              const seen = row.seenIds.includes(id), item = element('div', 'sgs-card-catalog-item' + (seen ? ' is-seen' : ''));
+              const item = element('div', 'sgs-card-catalog-item' + (seenIds.has(id) ? ' is-seen' : ''));
               item.append(makeCard(id, false, false, true, getDeckMeta)); list.append(item);
             }
-            cell.append(list); detailRow.append(cell); body.append(detailRow);
+            detail.append(heading, list); grid.append(detail);
           }
         }
-        compositionTable.append(table);
       }
-      compositionTable.scrollTop = compositionScrollTop;
+      compositionGrid.classList.toggle('is-grouped', grouped);
+      compositionGrid.classList.toggle('is-suit', deckGroup === 'suit');
+      compositionGrid.classList.toggle('is-number', deckGroup === 'number');
+      compositionGrid.classList.toggle('has-four-colors', fourColors);
+      compositionGrid.replaceChildren(cells);
+      compositionScroll.hidden = !composition.available;
+      nextFocus?.focus({ preventScroll: true });
+      if (content && content.scrollTop !== scrollTop) content.scrollTop = scrollTop;
     }
     function update(state = currentState(), view) {
       if (disposed) return;
-      const statusText = state.active ? `记录中 · ${state.historyComplete ? '已取得开局牌表' : '记录不完整，仅展示已确认信息'}${state.turn ? ` · 第 ${state.turn} 回合` : ''}` : '';
-      if (status.hidden !== !state.active) status.hidden = !state.active;
-      if (status.textContent !== statusText) status.textContent = statusText;
+      updateSlash(state);
       if (!visible()) return;
       view ??= readBattleView(state);
       updateHints(state, view);
       inputs.forEach(([key, fallback, input]) => { input.checked = setting(key, fallback); });
       opacity.update(revealOpacity(settings));
       size.update(revealColumns(settings));
-      for (const node of [querySection, diagnostics]) node.hidden = !state.active;
+      querySection.hidden = !state.active;
       compositionSection.wrap.hidden = !state.active || !setting('deck');
+      if (compositionSection.wrap.hidden) resetGestures();
       updateInference(state, view);
-      if (!state.active) {
-        updateQuery(state, view);
-        return;
+      const limitations = state.active ? state.limitations.map(item => item.detail) : [];
+      diagnostics.hidden = !limitations.length;
+      const limitationKey = JSON.stringify(limitations);
+      if (limitationKey !== renderedLimitations) {
+        renderedLimitations = limitationKey;
+        diagnosticBody.replaceChildren(...limitations.map(detail => element('p', 'sgs-card-reason', detail)));
       }
-      status.classList.toggle('is-partial', !state.historyComplete);
-      diagnosticBody.replaceChildren(element('p', 'sgs-card-reason', `功能参考 ${REFERENCE.version} · 最近记录序号 ${state.lastSeq}`));
-      for (const item of state.limitations) diagnosticBody.append(element('p', 'sgs-card-reason', item.detail));
-      if (!state.limitations.length) diagnosticBody.append(element('p', 'sgs-card-reason', '尚未发现记录缺口；实际信息以本局已收到的客户端消息为准。'));
       updateQuery(state, view);
     }
-    const deckPanel = { visible, update: updateDeck };
-    const visibilityObserver = new window.MutationObserver(() => { if (visible()) { update(); updateDeck(currentState()); } });
+    const deckPanel = { visible, update: updateDeck, updateSlash, resetGestures };
+    const visibilityObserver = new window.MutationObserver(() => {
+      if (!visible()) { resetGestures(); return; }
+      update(); updateDeck(currentState());
+    });
     if (panelBody) visibilityObserver.observe(panelBody, { attributes: true, attributeFilter: ['hidden'] });
     if (host) visibilityObserver.observe(host, { attributes: true, attributeFilter: ['data-collapsed', 'data-edge-hidden'] });
     deckPanels.add(deckPanel); panelRefreshers.add(update);
     update(); updateDeck(currentState()); native?.update();
     return () => {
+      resetGestures();
       visibilityObserver.disconnect(); deckPanels.delete(deckPanel); panelRefreshers.delete(update);
       hintRefreshers.delete(updateHints); root.remove();
     };
   }
   const unregister = ctx.ui.registerPanel({ id: 'cards', title: '卡牌', category: 'game', priority: 32768, render: renderPanel });
   const refreshPokerMode = () => {
+    resetDeckPanelGestures();
     heldKey = activeHudList = hoverHudList = null;
     refresh();
     refreshDeck();
@@ -740,16 +995,21 @@ export function activate(ctx) {
     if (gameChanged) {
       deckUiGame = state.deckStartSeq; pinnedDeckRows.clear(); expandedDeckRow = null; hudLimit = HUD_PAGE_SIZE;
     }
+    if (gameChanged || activityChanged) resetDeckPanelGestures();
     if (gameChanged || activityChanged || state.lastEvent === 'toolbox:snapshot') {
       deckMetadata.clear(); unknownDeckMetadata.clear(); deckCompositions.clear();
     }
     refresh();
     if (gameChanged || activityChanged) refreshDeck();
-    else if (deckTimer === null && state.active && setting('deck') &&
-      (pinnedDeckRows.size || [...deckPanels].some(panel => panel.visible()))) {
-      deckTimer = window.setTimeout(refreshDeck, DECK_REFRESH_MS);
+    else if (state.active && setting('deck') && (pinnedDeckRows.size || [...deckPanels].some(panel => panel.visible()))) {
+      scheduleDeckRefresh();
     }
   });
+  scope.interval(() => {
+    if (disposed || !deckPanels.size) return;
+    const state = currentState();
+    if (state.active) for (const panel of deckPanels) panel.updateSlash(state);
+  }, SLASH_REFRESH_MS);
   const releaseTheme = ctx.themes?.subscribe?.(applyTheme);
   applyTheme();
   scope.interval(() => {
@@ -766,8 +1026,8 @@ export function activate(ctx) {
 }
 
 export default {
-  manifest: { id: 'cards', name: '卡牌', version: '0.1.100', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
-    releaseNotes: "修复手牌推断展开后可能在刷新时自己收起的问题，减少牌桌和面板上的重复刷新。推断仍不是确定手牌，已有设置保持不变。", minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
+  manifest: { id: 'cards', name: '卡牌', version: '0.1.104', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
+    releaseNotes: "修复手牌推断展开后可能在刷新时自己收起的问题。牌堆结构的牌名页按基本牌、锦囊牌和装备牌排列，可按「+1 马」「-1 马」合并查看。减少牌桌和面板上的重复刷新。", minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
     description: '记牌、明牌、牌堆查询与理牌读秒' },
   initialState, reduce, activate,
 };

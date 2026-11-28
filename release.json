@@ -1,17 +1,17 @@
 {
-  "version": "0.6.310",
+  "version": "0.6.317",
   "editions": {
     "full": {
-      "bytes": 3449333,
+      "bytes": 3465085,
       "plugins": 19,
-      "sha256": "3a97a5694053a8be285388499c520d9277e0bb4c627b7af4147eefd3244bbbbd",
+      "sha256": "1adf19d5bf3b3e75319543f9f3cedfc9ac255ca60d6cf69638f97c33c804c87e",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 669621,
+      "bytes": 670623,
       "plugins": 0,
-      "sha256": "eb782abf1b6a02644c702f9c9a8ba06637019f06fe2b98689665a78e94c50149",
+      "sha256": "cdf29a077e46be5e0e17847be4d00302677e78e12682bec044ca2be01d114a53",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -19,8 +19,8 @@
   "plugins": [
     {
       "id": "social",
-      "version": "0.1.35",
-      "sha256": "88f38af9972c7b032bf7e8e7796b52f097d65494af027cee18419867df072e71"
+      "version": "0.1.36",
+      "sha256": "b5e1d01d3ea52b25c11099921cbecfb2856b69c896327234bc06457d4dc3ffc4"
     },
     {
       "id": "player-info",
@@ -34,8 +34,8 @@
     },
     {
       "id": "backgrounds",
-      "version": "0.2.19",
-      "sha256": "9179358de3c4aedd40c8d165a30d8555288cbf63cd22785614c5da6a5702289c"
+      "version": "0.2.21",
+      "sha256": "702cfcaf028bf8396deb3551f58f4245222b687dfcaf25c1a5b208295928bb4d"
     },
     {
       "id": "shanhetu",
@@ -44,8 +44,8 @@
     },
     {
       "id": "cards",
-      "version": "0.1.100",
-      "sha256": "880bea2af216e8e64a7829eadf2bb0d3a3ec36c3e11938fbe924db2fe4ea14fc"
+      "version": "0.1.104",
+      "sha256": "6cb7dfdb9c189e7011654dd137d4cf695907d75a6e1052f57ae23b145856db64"
     },
     {
       "id": "play-assist",
@@ -69,8 +69,8 @@
     },
     {
       "id": "effects",
-      "version": "0.5.16",
-      "sha256": "3053c5b2e0aa3c538486223546d8da439c58678a66daf1400b615cc7648a0a5f"
+      "version": "0.5.17",
+      "sha256": "9e7d11691cc876dd820e28c4817240fc1dd58f50fd856ea28c88df0154708e9c"
     },
     {
       "id": "skins",

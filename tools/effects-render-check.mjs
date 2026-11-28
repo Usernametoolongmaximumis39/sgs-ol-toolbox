@@ -117,7 +117,8 @@ try {
         await page.evaluate(({ scheme, theme }) => {
           const core = window[Symbol.for('sgs.ol.toolbox.core')];
           if (scheme === 'light') {
-            core.themes.register(theme, 'themes'); core.themes.select(theme.id);
+            if (!core.themes.list().some(item => item.id === theme.id)) core.themes.register(theme, 'themes');
+            core.themes.select(theme.id);
           } else core.themes.select('core.black-gold');
         }, { scheme, theme: THEMES.find(theme => theme.tokens.scheme === 'light') });
         await page.waitForTimeout(250); // Let the theme's finite color transitions settle before visual QA.

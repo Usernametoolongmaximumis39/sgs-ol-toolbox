@@ -11,8 +11,8 @@ import { createWallpaperPreview } from './wallpaper-preview.js';
 const nativeSkinShortcut = { code: 'KeyK', ctrl: true, alt: true };
 
 export const manifest = {
-  id: 'backgrounds', name: '自定义背景', version: '0.2.19', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "新增「全局背景」开关，可把已选背景延伸到支持的非牌局场景，默认关闭。原有牌局背景设置保留；导入图片只留在本机，官方素材按需联网加载。", minCoreVersion: '0.6.309', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
+  id: 'backgrounds', name: '自定义背景', version: '0.2.21', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "新增「全局背景」开关，可把已选背景延伸到支持的非牌局场景，默认关闭。原有牌局背景设置保留；导入图片只留在本机，官方素材按需联网加载。", minCoreVersion: '0.6.317', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
   icon: BACKGROUNDS_ICON,
   description: '本地图片、皮肤或官图换牌局背景',
 };
@@ -102,11 +102,11 @@ export function activate(ctx) {
   });
   const animated = () => {
     const current = ctx.backgrounds.current;
-    return ctx.settings.get('animated', current?.localImageId ? true : current?.animated !== false) !== false;
+    return ctx.settings.get('animated', current?.localImageId || current?.officialWallpaper ? true : current?.animated !== false) !== false;
   };
   const attackEffects = () => ctx.settings.get('attackEffects', ctx.backgrounds.current?.attackEffects !== false) !== false;
   if (ctx.backgrounds.listHistory) createNativeWallpaper(ctx, { animated, attackEffects, uploadIcon: manifest.icon });
-  createWallpaperPreview(ctx, animated);
+  createWallpaperPreview(ctx);
   const element = (tag, text, cls) => { const node = doc.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
   const mountStyle = scopedStyles(doc, ctx.scope, STYLES);
   mountStyle(doc);
@@ -248,7 +248,7 @@ export function activate(ctx) {
       globalBackground.checked = ctx.backgrounds.globalBackground === true;
       picker.disabled = importing; pickerLabel.textContent = importing ? '正在读取图片…' : '选择本地图片';
       error.textContent = importError; error.hidden = !importError;
-      mode.hidden = (local && !skinMotion) || (current?.officialWallpaper && !current.wallpaperMotion);
+      mode.hidden = (local && !skinMotion) || Boolean(current?.officialWallpaper);
       capability.hidden = local && !skinMotion;
       qualityRow.hidden = !skinMotion || ctx.backgrounds.skinQualityAvailable !== true;
       const lowQuality = ctx.settings.get('skinQuality') === 'low';

@@ -59,7 +59,7 @@ function setup() {
     currentScene = next;
     sceneListeners.forEach(fn => fn(next));
   }
-  const values = new Map(), listeners = new Set(), notifications = [];
+  const values = new Map(), listeners = new Set(), notifications = [], compactSummaries = [];
   const settings = { get: (key, fallback) => values.has(key) ? values.get(key) : fallback, set: (key, value) => values.set(key, value) };
   let state = cards.initialState(), seq = 0, scope, deactivate, panelCount = 0;
   const send = (type, payload = {}) => {
@@ -73,7 +73,7 @@ function setup() {
     const ctx = { window, document, game, scope, settings, storage: settings,
       themes: { current: { tokens: { accent: '#d0b050', bg: '#151515' } } },
       getState: () => state, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }, notify: text => notifications.push(text),
-      ui: { registerPanel(spec) { panelCount++; const clean = spec.render(document.querySelector('main')); let done = false; return () => { if (done) return; done = true; panelCount--; clean?.(); }; } } };
+      ui: { registerCompactSummary: () => items => compactSummaries.push(items), registerPanel(spec) { panelCount++; const clean = spec.render(document.querySelector('main')); let done = false; return () => { if (done) return; done = true; panelCount--; clean?.(); }; } } };
     Object.assign(ctx.ui, mountPluginUI(ctx, () => ctx), { nativeTheme: createNativeTheme(ctx) });
     deactivate = cards.activate(ctx);
     return ctx;
@@ -81,7 +81,7 @@ function setup() {
   function stop() { deactivate?.(); deactivate = null; scope?.dispose(); }
   function close() { stop(); window.close(); }
   return { window, document, game, settings, self, other, container, SelectCardWindow, originalSelection,
-    send, activate, stop, close, changeScene, notifications, cardModels,
+    send, activate, stop, close, changeScene, notifications, cardModels, compactSummaries,
     get state() { return state; }, get listeners() { return listeners.size; }, get panelCount() { return panelCount; },
     set inhibited(value) { inhibited = value; }, get layouts() { return layouts; },
     get overlay() { return document.querySelector('[data-sgs-cards-overlay]')?.shadowRoot; } };
@@ -104,12 +104,21 @@ function controlDeckTimer(window) {
   };
 }
 
+function dispatchDeckEvent(cell, type, { pointerId = 1, isPrimary = true, pointerType, ...options } = {}) {
+  const { MouseEvent } = cell.ownerDocument.defaultView;
+  const event = new MouseEvent(type, { bubbles: type !== 'pointerleave', cancelable: true, ...options });
+  if (type.startsWith('pointer') || pointerType) Object.assign(event, { pointerId, isPrimary, pointerType });
+  return cell.dispatchEvent(event);
+}
+
 test('poker replay suspends the ordinary cards HUD and restores it at exit', async () => {
   const game = setup(), poker = new ResourceScope();
   try {
     game.activate();
     const hud = game.overlay.querySelector('.sgs-card-hud');
     const reveals = () => game.overlay.querySelectorAll('.sgs-card-seat-reveal').length;
+    const slash = game.document.querySelector('.sgs-card-slash');
+    assert.equal(slash.hidden, false);
     assert.equal(hud.hidden, false);
     assert.equal(reveals(), 1);
     const state = game.state;
@@ -118,11 +127,13 @@ test('poker replay suspends the ordinary cards HUD and restores it at exit', asy
     game.send('toolbox:snapshot', { pokerReplay: true, inGame: true, selfSeatId: 2, handCardIds: [51500] });
     assert.equal(game.state, state);
     assert.equal(hud.hidden, true);
+    assert.equal(slash.hidden, true);
     assert.equal(reveals(), 0);
     assert.equal(game.self.sortCardBtn.mouseEnabled, true);
     poker.dispose();
     await Promise.resolve();
     assert.equal(hud.hidden, false);
+    assert.equal(slash.hidden, false);
     assert.equal(reveals(), 1);
   } finally { poker.dispose(); game.close(); }
 });
@@ -136,16 +147,20 @@ test('native poker suspend and return restores native and ordinary card controls
     assert.equal(env.self.sortCardBtn.mouseEnabled, false);
     assert.notEqual(env.SelectCardWindow.prototype.createCardUis, env.originalSelection);
 
+    const slash = env.document.querySelector('.sgs-card-slash');
+    assert.equal(slash.hidden, false);
     const ordinary = env.state;
     env.changeScene({ sceneName: 'PokerTableGameScene', SelfSeatUi: env.self });
     env.send('toolbox:snapshot', { pokerTable: true, inGame: true, selfSeatId: 2, handCardIds: [51500] });
     assert.equal(env.state, ordinary);
     assert.equal(hud.hidden, true);
+    assert.equal(slash.hidden, true);
     assert.equal(env.self.sortCardBtn.mouseEnabled, true);
     assert.equal(env.SelectCardWindow.prototype.createCardUis, env.originalSelection);
 
     env.changeScene();
     assert.equal(hud.hidden, false);
+    assert.equal(slash.hidden, false);
     assert.equal(env.self.sortCardBtn.mouseEnabled, false);
   } finally { env.close(); }
 });
@@ -473,32 +488,459 @@ test('hidden deals never paint broad candidate badges over portraits or list the
   } finally { env.close(); }
 });
 
-test('deck catalog expands categories and pins them without persisting or carrying pins to a new game', () => {
-  const env=setup();
-  const timer = controlDeckTimer(env.window);
+test('remaining slash count updates through the core, polling and panel visibility', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const env = setup();
+  const panel = env.document.querySelector('main');
+  panel.classList.add('plugin-body');
+  let remaining = 3, reads = 0;
+  env.game.getRemainingSlash = () => { reads++; return remaining; };
   try {
-    env.activate(); env.send('MsgGamePlayCardNtf',{CardList:[1,2,3]});
-    const section=[...env.document.querySelectorAll('.sgs-card-section')].find(node=>node.querySelector('h3')?.textContent==='牌堆结构');
-    assert.match(section.textContent,/已见 0 · 开局 3/); assert.doesNotMatch(section.textContent,/0–/);
-    env.document.querySelector('button[aria-label="查看类别 闪"]').click();
-    assert.equal(section.querySelector('.sgs-card-category-cards .sgs-card-mini').dataset.cardId,'2');
-    env.document.querySelector('button[aria-label="置顶类别 闪"]').click();
-    assert.equal(section.querySelector('tbody tr').dataset.cardCategory,'name:闪');
-    assert.equal(env.settings.get('pinnedDeckRows'),undefined);
-    env.send('PubGsCUseCard',{SeatID:1,CardID:2});
+    env.activate();
+    const root = panel.querySelector('.sgs-cards');
+    const slash = root.firstElementChild;
+    assert.equal(slash.className, 'sgs-card-slash');
+    assert.equal(slash.nextElementSibling.querySelector('h3').textContent, '牌堆结构');
+    const count = slash.querySelector('.sgs-card-slash-count');
+    const assertCount = (state, text, label) => {
+      assert.equal(slash.hidden, false);
+      assert.equal(slash.dataset.countState, state);
+      assert.equal(count.textContent, text);
+      assert.equal(slash.getAttribute('aria-label'), label);
+    };
+    assertCount('ready', '3', '剩余出杀次数：3');
+    remaining = 0;
+    env.send('MsgGameTurnNtf', { SeatID: 1 });
+    assertCount('empty', '0', '剩余出杀次数：0');
+    remaining = Infinity;
+    t.mock.timers.tick(500);
+    assertCount('unlimited', '∞', '出杀次数不限');
+    for (const unavailable of [null, undefined, NaN, -Infinity, -1, 0.5]) {
+      remaining = unavailable;
+      env.send('MsgGameTurnNtf', { SeatID: 1 });
+      assertCount('unknown', '—', '剩余出杀次数暂不可用');
+    }
+    const observer = new env.window.MutationObserver(() => {});
+    observer.observe(slash, { attributes: true, childList: true, subtree: true });
+    t.mock.timers.tick(500);
+    assert.deepEqual(observer.takeRecords(), [], 'an unchanged reading does not write to the DOM');
+    observer.disconnect();
+
+    panel.hidden = true;
+    remaining = 2;
+    const beforeHide = reads;
+    env.send('MsgGameTurnNtf', { SeatID: 1 });
+    t.mock.timers.tick(500);
+    assert.equal(reads, beforeHide);
+    panel.hidden = false;
+    await Promise.resolve();
+    assertCount('ready', '2', '剩余出杀次数：2');
+
+    env.send('ClientLeavetableRep');
+    assert.equal(slash.hidden, true);
+    const beforeLeave = reads;
+    t.mock.timers.tick(500);
+    assert.equal(reads, beforeLeave);
+    env.stop();
+    t.mock.timers.tick(500);
+    assert.equal(reads, beforeLeave);
+  } finally { env.close(); }
+});
+
+test('deck category buttons show details by activation and pin by context menu or Shift+Enter', () => {
+  const env = setup(), timer = controlDeckTimer(env.window);
+  const content = env.document.querySelector('main');
+  content.classList.add('content');
+  const scrolled = [];
+  env.window.HTMLElement.prototype.scrollIntoView = function (options) { scrolled.push({ node: this, options }); };
+  try {
+    env.settings.set('queryExpanded', true);
+    env.cardModels[1].CardType = 1;
+    env.activate();
+    env.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3] });
+    const grid = content.querySelector('.sgs-card-composition');
+    const header = content.querySelector('.sgs-card-deck-header');
+    assert.equal(grid.parentElement.className, 'sgs-card-composition-scroll');
+    assert.equal(header.firstElementChild.textContent, '牌堆结构');
+    assert.equal(header.querySelector('.sgs-card-deck-summary').textContent, '已见 0 · 开局 3');
+    assert.equal(grid.closest('section').querySelector('table, thead, th'), null);
+    assert.ok(grid.querySelector('[data-card-category="name:普通杀"]').classList.contains('is-subgroup'));
+    const flash = () => grid.querySelector('button.sgs-card-cat-cell.sgs-card-pin[data-card-category="name:闪"]');
+    const detail = () => grid.querySelector('.sgs-card-category-detail');
+    const queryNames = content.querySelector('select[aria-label="按牌名筛选"]');
+    const rightClick = () => assert.equal(dispatchDeckEvent(flash(), 'contextmenu', { button: 2 }), false);
+    const pressEnter = (shiftKey, repeat = false) => flash().dispatchEvent(new env.window.KeyboardEvent('keydown', {
+      key: 'Enter', shiftKey, repeat, bubbles: true, cancelable: true,
+    }));
+
+    assert.equal(flash().type, 'button');
+    assert.equal(flash().children.length, 2);
+    assert.equal(flash().getAttribute('aria-label'), '查看类别 闪');
+    assert.equal(flash().getAttribute('aria-pressed'), 'false');
+    assert.equal(flash().getAttribute('aria-expanded'), 'false');
+    assert.equal(flash().getAttribute('aria-keyshortcuts'), 'Shift+Enter');
+    assert.match(flash().title, /^闪 · 未见 1 \/ 开局 1\n左键查看详情，双击、长按或右键关注$/);
+    assert.equal(flash().textContent, '闪1');
+    assert.equal(queryNames.options[1].textContent, '桃');
+
+    flash().focus();
+    content.scrollTop = 60;
+    rightClick();
+    assert.equal(detail(), null, 'pinning a collapsed category leaves it collapsed');
+    assert.deepEqual([...grid.children].map(group => group.dataset.cardGroup), ['basic']);
+    assert.equal(grid.firstElementChild.firstElementChild, flash());
+    assert.ok(flash().classList.contains('is-pinned'));
+    assert.equal(flash().getAttribute('aria-pressed'), 'true');
+    assert.equal(flash().getAttribute('aria-label'), '查看类别 闪');
+    assert.equal(env.document.activeElement, flash());
+    assert.equal(content.scrollTop, 60);
+    assert.equal(env.compactSummaries.at(-1)[0].detail, '闪：未见 1 / 1');
+    assert.equal(queryNames.options[1].textContent, '闪');
+
+    assert.equal(pressEnter(false), true, 'plain Enter keeps native button activation');
+    flash().click();
+    assert.ok(flash().classList.contains('is-expanded'));
+    assert.equal(flash().getAttribute('aria-expanded'), 'true');
+    assert.equal(flash().getAttribute('aria-pressed'), 'true');
+    assert.equal(env.document.activeElement, flash());
+    assert.equal(flash().nextElementSibling, detail());
+    assert.equal(detail().querySelector('.sgs-card-category-detail-title').textContent, '闪 · 1/1');
+    assert.equal(detail().querySelector('.sgs-card-category-cards .sgs-card-catalog-item > .sgs-card-mini').dataset.cardId, '2');
+    assert.deepEqual(scrolled, [{ node: detail(), options: { block: 'nearest', inline: 'nearest', behavior: 'auto' } }]);
+
+    env.send('PubGsCUseCard', { SeatID: 1, CardID: 2 });
     timer.flush();
-    assert.equal(section.querySelector('tbody tr td:nth-child(2)').textContent,'0/1');
-    assert.ok(section.querySelector('.sgs-card-catalog-item.is-seen .sgs-card-mini'));
-    assert.equal(section.querySelector('.sgs-card-catalog-item small'), null);
-    env.stop();env.activate();
-    assert.equal(env.document.querySelector('.sgs-card-composition .is-pinned'),null,'reload does not restore pins');
-    env.document.querySelector('button[aria-label="置顶类别 闪"]').click();
-    env.send('MsgGamePlayCardNtf',{CardList:[1,2,3]});
-    assert.equal(env.document.querySelector('.sgs-card-composition .is-pinned'),null,'new game clears pins');
-    env.send('MsgGamePlayCardNtf',{CardList:[]});
-    assert.equal(env.document.querySelector('.sgs-card-composition'),null);
-    assert.match(env.document.querySelector('.sgs-card-deck-summary').textContent,/开局牌表未知/);
-  } finally {env.close();}
+    assert.equal(content.scrollTop, 60);
+    assert.equal(env.document.activeElement, flash());
+    assert.equal(scrolled.length, 1);
+    assert.equal(flash().querySelector('.sgs-card-cat-count').textContent, '0');
+    assert.ok(flash().classList.contains('is-empty'));
+    assert.ok(flash().classList.contains('is-pinned'));
+    assert.equal(detail().querySelector('.sgs-card-category-detail-title').textContent, '闪 · 0/1');
+    assert.ok(detail().querySelector('.sgs-card-catalog-item.is-seen .sgs-card-mini'));
+    assert.equal(detail().querySelector('.sgs-card-catalog-item small'), null);
+    env.send('toolbox:gap', { reason: '测试记录缺口' });
+    timer.flush();
+    assert.equal(env.compactSummaries.at(-1)[0].detail, '闪：未见 0 / 1（记录不完整）');
+
+    rightClick();
+    assert.deepEqual(env.compactSummaries.at(-1), []);
+    assert.equal(flash().getAttribute('aria-pressed'), 'false');
+    assert.equal(queryNames.options[1].textContent, '桃');
+    assert.equal(flash().nextElementSibling, detail(), 'unpinning leaves the category expanded');
+    assert.equal(content.scrollTop, 60);
+    flash().click();
+    assert.equal(detail(), null);
+    assert.equal(flash().getAttribute('aria-expanded'), 'false');
+    assert.equal(env.document.activeElement, flash());
+    assert.equal(scrolled.length, 1);
+
+    assert.equal(pressEnter(true), false);
+    assert.equal(flash().getAttribute('aria-pressed'), 'true');
+    assert.equal(pressEnter(true, true), false);
+    assert.equal(flash().getAttribute('aria-pressed'), 'true', 'holding Shift+Enter changes the pin once');
+    assert.equal(detail(), null);
+    assert.equal(scrolled.length, 1);
+    assert.equal(env.settings.get('pinnedDeckRows'), undefined);
+    env.stop(); env.activate();
+    assert.equal(content.querySelector('.sgs-card-composition .is-pinned'), null, 'reload does not restore pins');
+    dispatchDeckEvent(content.querySelector('button[aria-label="查看类别 闪"]'), 'contextmenu', { button: 2 });
+    env.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3] });
+    assert.equal(content.querySelector('.sgs-card-composition .is-pinned'), null, 'new game clears pins');
+    assert.deepEqual(env.compactSummaries.at(-1), []);
+    env.send('MsgGamePlayCardNtf', { CardList: [] });
+    assert.equal(content.querySelector('.sgs-card-composition-scroll').hidden, true);
+    assert.equal(content.querySelector('.sgs-card-cat-cell'), null);
+    assert.equal(content.querySelector('.sgs-card-deck-summary').textContent, '开局牌表未知');
+  } finally { env.close(); }
+});
+
+test('a pointer single click waits for a double click while the target stays mounted', t => {
+  const env = setup();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    env.activate();
+    const flash = () => env.document.querySelector('button[data-card-category="name:闪"]');
+    const detail = () => env.document.querySelector('.sgs-card-category-detail');
+    const original = flash();
+    dispatchDeckEvent(original, 'click', { detail: 1 });
+    t.mock.timers.tick(219);
+    assert.equal(flash(), original);
+    assert.equal(detail(), null);
+    t.mock.timers.tick(1);
+    assert.ok(detail());
+    assert.equal(flash().getAttribute('aria-pressed'), 'false');
+    flash().click();
+    assert.equal(detail(), null);
+
+    env.send('PubGsCUseCard', { SeatID: 1, CardID: 2 });
+    t.mock.timers.tick(200);
+    const target = flash();
+    dispatchDeckEvent(target, 'click', { detail: 1 });
+    t.mock.timers.tick(50);
+    assert.equal(flash(), target, 'a deck refresh keeps the double-click target mounted');
+    assert.equal(detail(), null);
+    dispatchDeckEvent(target, 'click', { detail: 2 });
+    assert.equal(flash(), target);
+    assert.equal(detail(), null);
+    assert.equal(dispatchDeckEvent(target, 'dblclick', { detail: 2 }), false);
+    assert.equal(flash().getAttribute('aria-pressed'), 'true');
+    assert.equal(flash().querySelector('.sgs-card-cat-count').textContent, '0');
+    assert.equal(detail(), null);
+    t.mock.timers.tick(220);
+    assert.equal(detail(), null, 'the double click cancels the first click timer');
+
+    dispatchDeckEvent(flash(), 'click', { detail: 1 });
+    assert.equal(dispatchDeckEvent(flash(), 'contextmenu', { button: 2 }), false);
+    t.mock.timers.tick(220);
+    assert.equal(flash().getAttribute('aria-pressed'), 'false');
+    assert.equal(detail(), null, 'the context menu cancels a pending click');
+  } finally { env.close(); }
+});
+
+test('a long press pins once and consumes the following pointer click and context menu', t => {
+  const env = setup();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    env.activate();
+    const flash = () => env.document.querySelector('button[data-card-category="name:闪"]');
+    const isPinned = () => flash().getAttribute('aria-pressed') === 'true';
+    const detail = () => env.document.querySelector('.sgs-card-category-detail');
+    const touch = { pointerType: 'touch' };
+    dispatchDeckEvent(flash(), 'pointerdown', touch);
+    t.mock.timers.tick(449);
+    assert.equal(isPinned(), false);
+    dispatchDeckEvent(flash(), 'pointermove', { ...touch, clientX: 8 });
+    t.mock.timers.tick(1);
+    assert.equal(isPinned(), true);
+    assert.equal(detail(), null);
+
+    dispatchDeckEvent(flash(), 'pointerup', touch);
+    assert.equal(dispatchDeckEvent(flash(), 'click', { ...touch, detail: 1 }), false);
+    assert.equal(dispatchDeckEvent(flash(), 'contextmenu', { ...touch, button: 2 }), false);
+    t.mock.timers.tick(220);
+    assert.equal(isPinned(), true);
+    assert.equal(detail(), null);
+
+    t.mock.timers.tick(580);
+    dispatchDeckEvent(flash(), 'contextmenu', { button: 2 });
+    assert.equal(isPinned(), false, 'context-menu suppression expires');
+
+    dispatchDeckEvent(flash(), 'pointerdown', touch);
+    t.mock.timers.tick(450);
+    assert.equal(isPinned(), true);
+    dispatchDeckEvent(flash(), 'pointercancel', touch);
+    dispatchDeckEvent(flash(), 'pointerdown', touch);
+    dispatchDeckEvent(flash(), 'pointerup', touch);
+    dispatchDeckEvent(flash(), 'click', { ...touch, detail: 1 });
+    t.mock.timers.tick(220);
+    assert.ok(detail(), 'a new press clears the suppression from an interrupted gesture');
+    assert.equal(isPinned(), true);
+  } finally { env.close(); }
+});
+
+test('long press ignores non-primary input and cancels on movement, release, cancellation or leave', t => {
+  const env = setup();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    env.activate();
+    const flash = () => env.document.querySelector('button[data-card-category="name:闪"]');
+    for (const input of [{ button: 2 }, { isPrimary: false }]) {
+      dispatchDeckEvent(flash(), 'pointerdown', input);
+      t.mock.timers.tick(450);
+      assert.equal(flash().getAttribute('aria-pressed'), 'false');
+    }
+    for (const [type, options] of [
+      ['pointermove', { clientX: 9 }], ['pointerup', {}], ['pointercancel', {}], ['pointerleave', {}],
+    ]) {
+      dispatchDeckEvent(flash(), 'pointerdown');
+      t.mock.timers.tick(200);
+      dispatchDeckEvent(flash(), type, options);
+      t.mock.timers.tick(450);
+      assert.equal(flash().getAttribute('aria-pressed'), 'false', type);
+    }
+  } finally { env.close(); }
+});
+
+test('deck gestures clear both timers on group change, new game and panel disposal', t => {
+  const env = setup();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    env.activate();
+    const setTimer = t.mock.method(env.window, 'setTimeout');
+    const clearTimer = t.mock.method(env.window, 'clearTimeout');
+    const control = name => [...env.document.querySelectorAll('.sgs-card-controls button')].find(button => button.textContent === name);
+    for (const reset of [
+      () => control('花色').click(),
+      () => env.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3] }),
+      () => env.stop(),
+    ]) {
+      control('牌名').click();
+      const flash = env.document.querySelector('button[data-card-category="name:闪"]');
+      dispatchDeckEvent(flash, 'click', { detail: 1 });
+      const click = setTimer.mock.calls.at(-1);
+      dispatchDeckEvent(flash, 'pointerdown');
+      const longPress = setTimer.mock.calls.at(-1);
+      assert.equal(click.arguments[1], 220);
+      assert.equal(longPress.arguments[1], 450);
+      const clearStart = clearTimer.mock.calls.length;
+      reset();
+      const cleared = clearTimer.mock.calls.slice(clearStart).map(call => call.arguments[0]);
+      assert.ok(cleared.includes(click.result));
+      assert.ok(cleared.includes(longPress.result));
+      t.mock.timers.tick(450);
+      assert.equal(env.document.querySelector('.sgs-card-composition .is-pinned, .sgs-card-category-detail'), null);
+    }
+    assert.equal(env.panelCount, 0);
+  } finally { env.close(); }
+});
+
+test('deck groups show concise labels and unseen counts with full names in accessible labels', () => {
+  const env = setup();
+  try {
+    env.cardModels[1].CardType = 1;
+    for (const [id, name, suit, number, type] of [
+      [6, '乐不思蜀', 1, 1, 2], [7, '无懈可击', 2, 10, 2], [9, '青釭剑', 3, 11, 3],
+      [10, '𠮷野新牌', 4, 12, 0], [11, '闪', 4, 13, 1],
+    ]) env.cardModels.push({ CardId: id, CardName: name, FlowerOnSeat: suit, CardNumber: number, CardType: type });
+    env.settings.set('queryExpanded', true);
+    env.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3, 6, 7, 8, 9, 10, 11] });
+    env.activate();
+    const grid = env.document.querySelector('.sgs-card-composition');
+    const selectGroup = index => env.document.querySelectorAll('.sgs-card-controls button')[index].click();
+    const cells = () => [...grid.querySelectorAll('button.sgs-card-cat-cell.sgs-card-pin')];
+    const nameOf = cell => cell.querySelector('.sgs-card-cat-name').textContent;
+    const assertCompact = () => {
+      for (const cell of cells()) {
+        assert.ok(Array.from(nameOf(cell)).length <= 2, cell.title);
+        assert.match(cell.querySelector('.sgs-card-cat-count').textContent, /^\d+$/);
+        assert.doesNotMatch(cell.textContent, /[☆★/]/);
+        assert.equal(cell.querySelector('button'), null);
+      }
+    };
+
+    assertCompact();
+    assert.deepEqual([...grid.children].map(group => group.dataset.cardGroup), ['basic', 'trick', 'equip', 'other']);
+    for (const [name, label] of [['普通杀', '普杀'], ['乐不思蜀', '乐'], ['无懈可击', '无懈'],
+      ['青釭剑', '青釭'], ['𠮷野新牌', '𠮷野'], ['卡牌 8', '未知']]) {
+      const cell = cells().find(node => node.dataset.cardCategory === 'name:' + name);
+      assert.equal(nameOf(cell), label);
+      assert.equal(cell.getAttribute('aria-label'), '查看类别 ' + name);
+      assert.equal(cell.title.split('\n')[0], `${name} · 未见 1 / 开局 1`);
+    }
+
+    selectGroup(1);
+    assert.ok(grid.classList.contains('is-suit'));
+    assert.equal(grid.querySelector('.sgs-card-group'), null);
+    assertCompact();
+    assert.deepEqual(cells().map(nameOf), ['未知', '♥红', '♦方', '♠黑', '♣梅']);
+    const hearts = cells()[1];
+    assert.equal(hearts.getAttribute('aria-label'), '查看类别 ♥ 红桃');
+    const suit = env.document.querySelector('select[aria-label="按花色筛选"]');
+    suit.value = '4'; suit.dispatchEvent(new env.window.Event('change'));
+    dispatchDeckEvent(hearts, 'contextmenu', { button: 2 });
+    assert.equal(nameOf(cells()[0]), '♥红');
+    assert.equal(suit.options[1].value, '1');
+    assert.equal(suit.value, '4');
+    assert.equal(env.compactSummaries.at(-1)[0].label, '红桃');
+
+    selectGroup(2);
+    assert.ok(grid.classList.contains('is-number'));
+    assert.equal(grid.querySelector('.sgs-card-group'), null);
+    assertCompact();
+    assert.deepEqual(cells().map(nameOf), ['未知', 'A', '3', '7', '9', '10', 'J', 'Q', 'K']);
+    assert.equal(cells()[0].getAttribute('aria-label'), '查看类别 未知点数');
+    assert.ok(cells()[0].classList.contains('is-wide'));
+    dispatchDeckEvent(cells().at(-1), 'contextmenu', { button: 2 });
+    assert.equal(nameOf(cells()[0]), 'K');
+    assert.equal(env.document.querySelector('select[aria-label="按点数筛选"]').options[1].value, '13');
+  } finally { env.close(); }
+});
+
+test('name groups keep pins in their own grid and show the individual cards of a horse category', () => {
+  const env = setup();
+  try {
+    env.cardModels[1].CardType = 1;
+    for (const [id, name, type, subType] of [
+      [6, '乐不思蜀', 2], [7, '乐不思蜀', 2], [8, '无懈可击', 2],
+      [9, '绝影', 3, 3], [10, '的卢', 3], [11, '赤兔', 3, 4], [12, '大宛', 3], [13, '紫骍', 3],
+    ]) env.cardModels.push({ CardId: id, CardName: name, FlowerOnSeat: 1, CardNumber: 7, CardType: type, CardSubType: subType });
+    env.settings.set('queryExpanded', true);
+    env.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13] });
+    env.activate();
+    const grid = env.document.querySelector('.sgs-card-composition.is-grouped');
+    const group = name => grid.querySelector(`.sgs-card-group[data-card-group="${name}"]`);
+    const cell = key => grid.querySelector(`button[data-card-category="name:${key}"]`);
+    const groupNames = () => [...grid.children].map(node => node.dataset.cardGroup);
+    assert.deepEqual(groupNames(), ['basic', 'trick', 'equip']);
+    assert.equal(group('trick').firstElementChild, cell('乐不思蜀'));
+    assert.equal(group('equip').firstElementChild, cell('-1'));
+    assert.equal(cell('绝影'), null);
+    assert.equal(cell('赤兔'), null);
+
+    dispatchDeckEvent(cell('无懈可击'), 'contextmenu', { button: 2 });
+    assert.equal(group('trick').firstElementChild, cell('无懈可击'));
+    assert.equal(group('basic').firstElementChild, cell('杀'));
+    assert.equal(cell('无懈可击').getAttribute('aria-pressed'), 'true');
+
+    for (const [key, count] of [['+1', '2'], ['-1', '3']]) {
+      assert.equal(cell(key).querySelector('.sgs-card-cat-name').textContent, key);
+      assert.equal(cell(key).querySelector('.sgs-card-cat-count').textContent, count);
+    }
+    assert.ok(cell('+1').classList.contains('is-horse'));
+    assert.equal(cell('+1').getAttribute('aria-label'), '查看类别 +1马');
+    assert.equal(cell('+1').title.split('\n')[0], '+1马 · 未见 2 / 开局 2');
+    cell('+1').focus();
+    dispatchDeckEvent(cell('+1'), 'contextmenu', { button: 2 });
+    assert.equal(group('equip').firstElementChild, cell('+1'));
+    assert.equal(cell('+1').getAttribute('aria-pressed'), 'true');
+    assert.equal(env.document.activeElement, cell('+1'));
+    assert.deepEqual(groupNames(), ['basic', 'trick', 'equip']);
+    assert.deepEqual(env.compactSummaries.at(-1).map(item => item.label), ['无懈可击', '+1马']);
+
+    const query = env.document.querySelector('.sgs-card-query-section');
+    const select = query.querySelector('select[aria-label="按牌名筛选"]');
+    assert.deepEqual([...select.options].slice(0, 3).map(option => option.value), ['', '无懈可击', '+1']);
+    assert.ok([...select.options].some(option => option.value === '-1'));
+    select.value = '+1'; select.dispatchEvent(new env.window.Event('change'));
+    assert.deepEqual([...query.querySelectorAll('.sgs-card-mini')].map(card => card.dataset.cardId), ['9', '10']);
+
+    cell('+1').click();
+    assert.equal(cell('+1').getAttribute('aria-expanded'), 'true');
+    assert.equal(env.document.activeElement, cell('+1'));
+    const detail = cell('+1').nextElementSibling;
+    assert.equal(detail.parentElement, group('equip'));
+    assert.equal(detail.querySelector('.sgs-card-category-detail-title').textContent, '+1马 · 2/2');
+    assert.deepEqual([...detail.querySelectorAll('.sgs-card-mini')].map(card => card.dataset.cardId), ['9', '10']);
+  } finally { env.close(); }
+});
+
+test('cards panel keeps actual limitations and omits redundant status and query copy', () => {
+  const env = setup();
+  try {
+    env.settings.set('queryExpanded', true);
+    env.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3] });
+    env.activate();
+    const root = env.document.querySelector('.sgs-cards');
+    const diagnostics = [...root.children].find(node => node.querySelector('summary')?.textContent === '记录状态');
+    assert.equal(root.querySelector('.sgs-card-status'), null);
+    assert.equal(diagnostics.hidden, true);
+    assert.equal(diagnostics.querySelector('p'), null);
+    env.send('toolbox:gap', { reason: '测试消息缺口' });
+    assert.equal(diagnostics.hidden, false);
+    assert.deepEqual([...diagnostics.querySelectorAll('p')].map(node => node.textContent), ['测试消息缺口']);
+    assert.doesNotMatch(root.textContent, /记录中|功能参考|最近记录序号|尚未发现记录缺口|未见\/开局|未见不等于|尚未收到本局牌表|尚未收到本局开局牌表|已见记录不完整/);
+
+    const query = root.querySelector('.sgs-card-query-section');
+    const name = query.querySelector('[aria-label="按牌名筛选"]');
+    const suit = query.querySelector('[aria-label="按花色筛选"]');
+    name.value = '杀';
+    name.dispatchEvent(new env.window.Event('change'));
+    suit.value = '1';
+    suit.dispatchEvent(new env.window.Event('change'));
+    assert.equal(query.querySelector('.sgs-card-muted').textContent, '符合条件 0 张');
+    assert.equal(query.querySelector('.sgs-card-empty').textContent, '暂无符合条件的卡牌');
+  } finally { env.close(); }
 });
 
 test('type, suit and number sorting use native card objects and preserve selected state', () => {
@@ -550,12 +992,12 @@ test('deck statistics coalesce changes, reuse metadata and skip hidden unpinned 
     timer.flush();
     assert.match(summary.textContent, /已见 3/);
     assert.deepEqual(lookups, [1, 2, 3]);
-    const table = env.document.querySelector('.sgs-card-composition');
+    const firstCell = env.document.querySelector('.sgs-card-cat-cell');
     play(3); timer.flush();
-    assert.equal(env.document.querySelector('.sgs-card-composition'), table);
+    assert.equal(env.document.querySelector('.sgs-card-cat-cell'), firstCell);
 
     env.document.querySelector('.sgs-card-controls button:nth-child(2)').click();
-    assert.match(env.document.querySelector('.sgs-card-composition th').textContent, /花色/);
+    assert.equal(env.document.querySelector('.sgs-card-cat-cell').dataset.cardCategory, 'suit:1');
     assert.deepEqual(lookups, [1, 2, 3]);
     env.send('toolbox:gap', { reason: '测试消息缺口' });
     assert.equal(timer.count, 1);
@@ -632,7 +1074,7 @@ test('combined card filtering retains select focus/value during state refresh an
     query.open = true; query.dispatchEvent(new env.window.Event('toggle'));
     const input = env.document.querySelector('select[aria-label="按牌名筛选"]');
     assert.deepEqual([...input.options].slice(0, 3).map(option => option.textContent), ['全部牌名', '桃', '闪']);
-    env.document.querySelector('button[aria-label="置顶类别 闪"]').click();
+    dispatchDeckEvent(env.document.querySelector('button[aria-label="查看类别 闪"]'), 'contextmenu', { button: 2 });
     assert.equal(input.options[1].textContent, '闪');
     input.value = '杀'; input.focus(); input.dispatchEvent(new env.window.Event('change', { bubbles: true }));
     const select = env.document.querySelector('select[aria-label="按花色筛选"]');
@@ -655,14 +1097,13 @@ test('combined card query previews 30 matches and can find cards outside that pr
     const query = env.document.querySelector('.sgs-card-query-section');
     const renderedIds = () => [...query.querySelectorAll('.sgs-card-mini')].map(card => Number(card.dataset.cardId));
     assert.deepEqual(renderedIds(), ids.slice(0, 30));
-    assert.match(query.textContent, /符合条件 41 张/);
-    assert.match(query.textContent, /显示前 30 张/);
+    assert.deepEqual([...query.querySelectorAll('.sgs-card-muted')].map(node => node.textContent), ['符合条件 41 张', '显示前 30 张']);
 
     const name = query.querySelector('[aria-label="按牌名筛选"]');
     name.value = '无中生有';
     name.dispatchEvent(new env.window.Event('change', { bubbles: true }));
     assert.deepEqual(renderedIds(), [lastId]);
-    assert.match(query.textContent, /符合条件 1 张/);
+    assert.equal(query.querySelector('.sgs-card-muted').textContent, '符合条件 1 张');
     assert.doesNotMatch(query.textContent, /显示前 30 张/);
   } finally { env.close(); }
 });
@@ -683,8 +1124,11 @@ test('query expansion persists across reloads while bottom settings always start
     env.stop(); env.activate();
     assert.equal(query().open, true);
     assert.equal(settings().open, false);
+    const count = query().querySelector(':scope > p.sgs-card-muted');
+    assert.equal(count.textContent, '符合条件 5 张');
     query().open = false;
-    await new Promise(resolve => env.window.setTimeout(resolve, 5));
+    await new Promise(resolve => query().addEventListener('toggle', resolve, { once: true }));
+    assert.equal(count.textContent, '');
     env.send('MsgGameTurnNtf', { SeatID: 1 });
     assert.equal(query().querySelectorAll('.sgs-card-mini').length, 0);
     env.stop(); env.activate();
@@ -746,6 +1190,7 @@ test('deduplicated panel keeps eligible inference but does not repeat confirmed 
     assert.equal(section.hidden, false);
     assert.deepEqual([...section.querySelectorAll('.sgs-card-mini')].map(card => Number(card.dataset.cardId)), [5, 6]);
     const expansion = section.querySelector('details');
+    assert.equal(expansion.querySelector('summary').textContent, '推断候选 2 张');
     const firstCard = section.querySelector('.sgs-card-mini');
     expansion.open = true;
     env.send('PubGsCUseCard', { SeatID: 3, CardID: 0 });
@@ -920,10 +1365,10 @@ test('returning to hall hides gameplay overlays and restores native changes', ()
     checkbox.checked = true; checkbox.dispatchEvent(new env.window.Event('change'));
     assert.equal(env.settings.get('fourColors'), true, 'settings remain usable in the hall');
     env.send('toolbox:gap', { reason: '缺少开局记录' });
-    assert.equal(root.querySelector('.sgs-card-status').hidden, true);
+    assert.equal(root.querySelector('.sgs-card-slash').hidden, true);
     assert.deepEqual(visibleSections().map(node => node.classList[0]), ['sgs-card-settings']);
     env.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3] });
-    assert.equal(root.querySelector('.sgs-card-status').hidden, false);
+    assert.equal(root.querySelector('.sgs-card-slash').hidden, false);
     assert.equal(root.querySelector('.sgs-card-query-section').hidden, false);
     assert.equal(root.querySelector('.sgs-card-composition').closest('section').hidden, false);
   } finally { env.close(); }

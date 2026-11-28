@@ -4,24 +4,40 @@ import { watchNativeWindowEvents } from '../../shared/window-cache.js';
 const USER_LINK = 'ATtextNickname*&.!**.%#';
 export const ROOM_LINK = 'sgs-social-room:';
 export const BINDING_CODE_FILTER = 'filterBindingCodes';
+export const DROP_NOTICE_FILTER = 'filterDropNotices';
 const BINDING_CODE_TEXT = /互|绑|好友|周年|(?:^|[^A-Z])[AC][A-Z]{4,}/;
+const DROP_NOTICE_TEXT = /^(?:恭喜|【[^】]+】\s*从)[^。！？\n]*?(?:抽[中到出得]|开出|(?:抽奖|抽取|祈[愿福]|开[启箱包]|打开|招募|转生|幸运)[^。！？\n]*?(?:获得|赢得|得到)|活动中获得[^。！？\n]+[*×]\s*\d+)/;
+// Native SysNews templates for event rewards, boxes and counted draws.
+const DROP_NEWS_IDS = new Set([14, 15, 22, 33]);
+const BOX_DROP_TYPES = new Set([1025, 1031]);
+const SYSTEM_CHAT_CHANNEL = 1;
 const RANK_WAIT_MS = 10000;
 const DISCOVERY_INTERVAL = 1600;
-const isPublicChatChannel = channel => channel === 0 || channel === 1; // Native ALL and SYS.
+const isPublicChatChannel = channel => channel === 0 || channel === SYSTEM_CHAT_CHANNEL;
 const escapeAttr = value => String(value).replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const decodeHTML = value => String(value).replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 // Laya HTMLDivElement.innerHTML is setter-only in the shipped engine.
 const htmlOf = item => read(() => item.htmlTxt.innerHTML) ?? read(() => item.htmlTxt._innerHTML);
 const USER_TAG = /<(?:a|font)\b[^>]*\bhref\s*=\s*(['"])(.*?)\1[^>]*>/gi;
 
-export function bindingCodeFilterEnabled(ctx) {
-  return ctx.settings?.get(BINDING_CODE_FILTER, true) !== false;
+export function chatFilterEnabled(ctx, key) {
+  return ctx.settings?.get(key, true) !== false;
+}
+
+function plainChatText(text) {
+  return typeof text === 'string' ? decodeHTML(text.replace(/<br\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, '')) : '';
 }
 
 function isBindingCodeMessage(data) {
   if (typeof data?.chatMsg === 'string' && data.chatMsg) return BINDING_CODE_TEXT.test(data.chatMsg);
-  const html = data?.MessageHtml;
-  return typeof html === 'string' && BINDING_CODE_TEXT.test(decodeHTML(html.replace(/<br\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, '')));
+  return BINDING_CODE_TEXT.test(plainChatText(data?.MessageHtml));
+}
+
+function isDropNotice(data) {
+  if (data?.ChannelNum !== SYSTEM_CHAT_CHANNEL) return false;
+  if (BOX_DROP_TYPES.has(data.MsgType) || data.isNewNotice && DROP_NEWS_IDS.has(Number(data.msgId))) return true;
+  const matches = text => DROP_NOTICE_TEXT.test(plainChatText(text).replace(/&nbsp;|@\{[^}]*\}/g, ' ').trimStart());
+  return matches(data.chatMsg) || matches(read(() => data.MessageHtml));
 }
 
 function refreshChat(view) {
@@ -223,7 +239,9 @@ export function createChatEnhancements(ctx) {
   let stopped = false, who = '', config = null, configRequested = false, pending = null, submitUntil = 0;
   let configAttempts = 0, configRetryAt = 0, robotColor = '', robotIcon = '';
   let robotGeneration = 0;
-  let filterBindingCodes = bindingCodeFilterEnabled(ctx), filteredViews = new WeakSet();
+  let filterBindingCodes = chatFilterEnabled(ctx, BINDING_CODE_FILTER);
+  let filterDropNotices = chatFilterEnabled(ctx, DROP_NOTICE_FILTER);
+  let filteredViews = new WeakMap();
   let rankWaits = new WeakMap(), rankWakeAt = Infinity, clearRankWake;
   const views = new Map(), items = new Map(), requested = new Set(), robotAssets = new Set();
   const rankAssets = new Map(); let nativeOfficer = null, rowsSeen;
@@ -232,7 +250,10 @@ export function createChatEnhancements(ctx) {
   const bindWindows = watchNativeWindowEvents(ctx.scope, null, queueDiscovery);
   const now = () => typeof ctx.now === 'function' ? ctx.now() : Date.now();
   const active = () => !stopped && !ctx.scope.signal.aborted;
-  const filterActive = () => active() && filterBindingCodes;
+  const bindingCodeFilterActive = () => active() && filterBindingCodes;
+  const shouldHideChat = (data, channel) =>
+    (filterBindingCodes && isPublicChatChannel(channel) && isPublicChatChannel(data?.ChannelNum) && isBindingCodeMessage(data))
+    || (filterDropNotices && isDropNotice(data));
   const self = () => read(() => ctx.game.getSelf());
   const lookup = name => {
     const user = self();
@@ -404,7 +425,7 @@ export function createChatEnhancements(ctx) {
     for (const item of [...items.keys()]) removeItem(item);
     for(const view of views.keys())relayout(view);
     for (const view of views.values()) view.release(); views.clear();
-    filteredViews = new WeakSet();
+    filteredViews = new WeakMap();
   }
   function enhance(item, lookupProfile = lookup, getRankIcon = rankIcon) {
     if (!item || item.destroyed) return false;
@@ -533,8 +554,11 @@ export function createChatEnhancements(ctx) {
       return rankIcons.get(level);
     };
     const filteredRows = new Map();
-    const enabled = bindingCodeFilterEnabled(ctx), filterChanged = enabled !== filterBindingCodes;
-    filterBindingCodes = enabled;
+    const bindingEnabled = chatFilterEnabled(ctx, BINDING_CODE_FILTER);
+    const dropsEnabled = chatFilterEnabled(ctx, DROP_NOTICE_FILTER);
+    const filterChanged = bindingEnabled !== filterBindingCodes || dropsEnabled !== filterDropNotices;
+    filterBindingCodes = bindingEnabled;
+    filterDropNotices = dropsEnabled;
     for (const view of nodes) {
       if (view.destroyed || typeof view.getHtmlBase !== 'function' || !view.msgContainer) continue;
       liveViews.add(view);
@@ -543,24 +567,27 @@ export function createChatEnhancements(ctx) {
       const firstSeen = !views.has(view);
       if (firstSeen) {
         const releaseRows = ctx.scope.patch(view, 'getHtmlBase', original => function (data, ...args) {
-          if (this === view && canFilter && filterActive() && isPublicChatChannel(view.GetCurrentShowChanel())
-            && isPublicChatChannel(data?.ChannelNum) && isBindingCodeMessage(data)) {
-            filteredViews.add(view);
-            return null;
+          if (this === view && canFilter && active()) {
+            const channel = view.GetCurrentShowChanel();
+            if (shouldHideChat(data, channel)) {
+              filteredViews.set(view, channel);
+              return null;
+            }
           }
           const result = original.call(this, data, ...args); enhanceNewRow(result); return result;
         });
         // The decree banner stays visible above every native chat tab.
         const decrees = canFilter && typeof view.layoutSuperZhao === 'function'
-          ? installDecreeFilter(ctx, view, filterActive, removeItem, enhanceNewRow) : null;
+          ? installDecreeFilter(ctx, view, bindingCodeFilterActive, removeItem, enhanceNewRow) : null;
         views.set(view, { decrees, release() { decrees?.release(); releaseRows(); } });
       }
       views.get(view).decrees?.sync();
-      if (canFilter && (firstSeen || filterChanged) && isPublicChatChannel(view.GetCurrentShowChanel())) {
+      if (canFilter && (firstSeen || filterChanged)) {
+        const channel = view.GetCurrentShowChanel();
         const container = view.msgContainer;
-        const blocked = filterBindingCodes ? [container._children, container.contains].filter(Array.isArray).flat()
-          .filter(row => isPublicChatChannel(row?.chatData?.ChannelNum) && isBindingCodeMessage(row.chatData)) : [];
-        const needsRefresh = filterBindingCodes ? blocked.length > 0 : filteredViews.has(view);
+        const blocked = bindingEnabled || dropsEnabled ? [container._children, container.contains].filter(Array.isArray).flat()
+          .filter(row => shouldHideChat(row?.chatData, channel)) : [];
+        const needsRefresh = blocked.length > 0 || filteredViews.has(view) && filteredViews.get(view) === channel;
         if (needsRefresh) {
           // The stage snapshot may still contain the old rows after native rebuild.
           for (const row of blocked) { filteredRows.set(row, row.chatData); removeItem(row); }
@@ -630,7 +657,7 @@ export function createChatEnhancements(ctx) {
     if (stopped) return;
     stopped = true;
     const restoreViews = who && ctx.native.account().id === who
-      ? [...views.keys()].filter(view => filteredViews.has(view) && !view.destroyed && isPublicChatChannel(view.GetCurrentShowChanel())) : [];
+      ? [...views.keys()].filter(view => filteredViews.has(view) && !view.destroyed && filteredViews.get(view) === view.GetCurrentShowChanel()) : [];
     clear(); robotGeneration++; robotIcon = '';
     for (const asset of [...robotAssets]) releaseAsset(asset);
     for (const view of restoreViews) refreshChat(view);

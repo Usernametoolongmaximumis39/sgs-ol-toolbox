@@ -48,7 +48,7 @@ export function createExtendedEffects(ctx, api) {
   const treeBars = new Set(), blessManagers = new Set();
   const blockedTree = () => enabled('banner') && [...blessManagers].some(manager => alive(manager) && read(() => manager.FreeBlessItemEnough) === false);
   const openingDepth = new WeakMap();
-  let bossTransitions = 0;
+  let rogueTransitions = new WeakMap();
   const hidden = (node, category) => { if (alive(node)) mask(node, category, 'visible', false); };
   function wrap(target, method, categories, handler) {
     if (!categories.some(enabled)) return false;
@@ -88,6 +88,18 @@ export function createExtendedEffects(ctx, api) {
     const url = read(() => effect.EffectUrl || effect.effectUrl);
     if (typeof url === 'string' && RECRUIT_EFFECT.test(url)) mask(effect, 'package');
   }
+  function skipRogueTransition(node) {
+    if (!enabled('rogue') || !alive(node) || rogueTransitions.has(node)
+      || read(() => node.isFight || node.showRuqin) || typeof read(() => node.ShowNext) !== 'function') return;
+    const transition = {};
+    rogueTransitions.set(node, transition);
+    // Finish after native registration and before the browser can paint the
+    // modal. The native queue checks window.visible to reuse it via UpdateWindow.
+    queueMicrotask(() => {
+      if (ctx.scope.signal.aborted || rogueTransitions.get(node) !== transition) return;
+      try { closeWindow(node, 'rogue', 'ShowNext'); } catch (error) { ctx.reportError?.(error); }
+    });
+  }
   function windowAdapter(target, name, instance = false) {
     if (!alive(target)) return;
     if (RECRUIT_VIEWS.includes(name)) {
@@ -100,18 +112,14 @@ export function createExtendedEffects(ctx, api) {
       return;
     }
     if (name === 'RogueComChangeWindow') {
-      for (const method of ['enterWindow', 'UpdateWindow']) windowWrap(target, method, ['rogue'], (self, args, invoke) => {
-        const before = bossTransitions, data = args[0];
+      const hook = instance && !Object.hasOwn(target, 'SetData') ? read(() => target.constructor.prototype) : target;
+      if (hook && Object.hasOwn(hook, 'SetData')) windowWrap(hook, 'SetData', ['rogue'], (self, [data], invoke) => {
+        rogueTransitions.delete(self);
         const result = invoke();
-        // SetData runs the boss callback synchronously, but leaves a modal
-        // window for 2.1 seconds. Finish only that observed boss transition,
-        // after native entry completes; ShowNext clears its timer and queue.
-        if (enabled('rogue') && bossTransitions !== before && data?.onlyCallback
-          && !data.isFight && !data.showtip && !data.showSchool && !data.ShowRuQin) {
-          closeWindow(self, 'rogue', 'ShowNext');
-        }
+        if (data && !data.isFight && !data.ShowRuQin) skipRogueTransition(self);
         return result;
       });
+      if (instance && read(() => target.parent && target.visible && target.modalBg && target.closeTime > 0)) skipRogueTransition(target);
       return;
     }
     if (name === 'TianShuWindow') {
@@ -412,7 +420,7 @@ export function createExtendedEffects(ctx, api) {
         if (enabled('rogue') && args.length === 0 && read(() => self.IsBossShow)
           && typeof read(() => boss.ShowBossIcon) === 'function'
           && typeof read(() => self.clearBossEffct) === 'function') {
-          boss.ShowBossIcon(); bossTransitions++; hit('rogue'); return;
+          boss.ShowBossIcon(); hit('rogue'); return;
         }
         const result = invoke(); mask(read(() => self.bossEffect), 'rogue'); return result;
       });
@@ -464,6 +472,7 @@ export function createExtendedEffects(ctx, api) {
     }
   }
   function clear(keepProb = false) {
+    rogueTransitions = new WeakMap();
     if (!keepProb || !enabled('prob')) { probStates = new WeakMap(); probNodes.clear(); }
     inspected.clear();
     for (const [target, records] of getters) for (const [key, record] of records) {

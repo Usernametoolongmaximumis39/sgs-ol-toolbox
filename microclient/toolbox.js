@@ -1,4 +1,4 @@
-// 三国杀OL工具箱 · 微端 LITE · 0.6.310
+// 三国杀OL工具箱 · 微端 LITE · 0.6.317
 (() => {
   var __create = Object.create, __defProp = Object.defineProperty, __getOwnPropDesc = Object.getOwnPropertyDescriptor, __getOwnPropNames = Object.getOwnPropertyNames, __getProtoOf = Object.getPrototypeOf, __hasOwnProp = Object.prototype.hasOwnProperty, __commonJS = (cb, mod) => function() {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
@@ -1729,7 +1729,7 @@
         this.restore(), this.setStatus("\u5361\u724C\u5916\u89C2\u672A\u5E94\u7528\uFF1A" + error.message);
       }
     }
-  }, CORE_VERSION = "0.6.310", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
+  }, CORE_VERSION = "0.6.317", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
     "89ade7342aac0ba92a8b0b6b4b22254a4dca7e7d531c8ebbc7a5ea07597ea68a",
     "18f813ddbdae1cb83949a59bf52379a64a5ebfed680d605936d849f3405f3987",
     "43a4cbff657c319e8b7b1bf2ec7689e0a557fc9bb17a9090d24a2163d1857dda",
@@ -1903,16 +1903,26 @@
     return effect;
   }
   function createWallpaperMotion({ window: window2, layer, spec, scope, ready, fail: fail2 }) {
-    var _a2, _b2;
+    var _a2, _b2, _c;
     let spine = spec.kind === "spine", effect = nativeEffect(layer, spine);
     if (!effect) throw new Error("\u6E38\u620F\u52A8\u753B\u52A0\u8F7D\u5668\u5C1A\u672A\u5C31\u7EEA");
     scope.add(() => effect.destroy());
     let layoutMethod = spine ? layer.layoutBgLiveEffect : layer.layoutBgEffect, host = { [spine ? "bgLiveEffect" : "bgEffect"]: effect }, layout = () => Reflect.apply(layoutMethod, host, []), root = new window2.Laya.Sprite(), loaded = !1, visible = !1;
-    return root.name = "sgs-background-motion", root.visible = root.mouseEnabled = root.mouseChildren = !1, root.zOrder = layer.bgSprite.zOrder || 0, scope.add(() => root.destroy(!1)), layer.addChildAt(root, layer.getChildIndex(layer.bgSprite) + 1), root.addChild(effect), effect.AutoReleaseRes = !0, layout(), effect.once(((_a2 = window2.Laya.Event) == null ? void 0 : _a2.START) || "start", effect, () => {
+    root.name = "sgs-background-motion", root.visible = root.mouseEnabled = root.mouseChildren = !1, root.zOrder = layer.bgSprite.zOrder || 0, scope.add(() => root.destroy(!1)), layer.addChildAt(root, layer.getChildIndex(layer.bgSprite) + 1), root.addChild(effect), effect.AutoReleaseRes = !0, layout(), effect.once(((_a2 = window2.Laya.Event) == null ? void 0 : _a2.START) || "start", effect, () => {
       scope.closed || (loaded = !0, root.visible = visible, visible || effect.stop(), ready());
-    }), effect.once(((_b2 = window2.Laya.Event) == null ? void 0 : _b2.ERROR) || "error", effect, (error) => fail2((error == null ? void 0 : error.message) || "\u5B98\u65B9\u52A8\u6001\u8D44\u6E90\u52A0\u8F7D\u5931\u8D25")), scope.timeout(() => {
+    });
+    let reportFailure = (message) => {
+      queueMicrotask(() => {
+        scope.closed || fail2(message);
+      });
+    };
+    effect.once(((_b2 = window2.Laya.Event) == null ? void 0 : _b2.ERROR) || "error", effect, (error) => reportFailure((error == null ? void 0 : error.message) || "\u5B98\u65B9\u52A8\u6001\u8D44\u6E90\u52A0\u8F7D\u5931\u8D25")), scope.timeout(() => {
       loaded || fail2("\u5B98\u65B9\u52A8\u6001\u80CC\u666F\u52A0\u8F7D\u8D85\u65F6");
-    }, 2e4), effect.InitEffect(spec.url, spine ? 0 : "play", !0, !1), effect.playEffect(), {
+    }, 2e4), effect.InitEffect(spec.url, 0, !0, !1), effect.once(((_c = window2.Laya.Event) == null ? void 0 : _c.STOPPED) || "stopped", effect, () => {
+      loaded || reportFailure("\u5B98\u65B9\u52A8\u6001\u8D44\u6E90\u52A0\u8F7D\u5931\u8D25");
+    });
+    let invalidClip = effect.constructor.PLAY_NAME_LOSE;
+    return invalidClip && effect.once(invalidClip, effect, () => reportFailure("\u5B98\u65B9\u52A8\u6001\u8D44\u6E90\u7F3A\u5C11\u53EF\u64AD\u653E\u7684\u52A8\u753B")), effect.playEffect(), {
       get loaded() {
         return loaded;
       },
@@ -2277,7 +2287,7 @@
         ...typeof d.attack == "boolean" ? { attack: d.attack } : {}
       });
     }
-    return result.animated = value.animated !== !1, result.attackEffects = value.attackEffects !== !1, Object.freeze(result);
+    return result.animated = result.officialWallpaper ? !!result.wallpaperMotion : value.animated !== !1, result.attackEffects = value.attackEffects !== !1, Object.freeze(result);
   }
   var ATTACK_SKILL = /* @__PURE__ */ new Map([[1, "slash"], [11111, "slash"], [11112, "slash"], [11114, "slash"], [8, "attack"], [9, "attack"], [10, "attack"]]), ATTACK_CARDS = /* @__PURE__ */ new Map([
     ["\u6740", "slash"],
@@ -2387,7 +2397,7 @@
     }
     setAnimated(owner, enabled) {
       let choice = this.current;
-      if (!((choice == null ? void 0 : choice.owner) !== owner || !this.providers.has(owner))) {
+      if (!((choice == null ? void 0 : choice.owner) !== owner || choice.officialWallpaper || !this.providers.has(owner))) {
         if (choice.skinMotion !== !0) {
           choice.localImageId || this.select(owner, { ...choice, animated: enabled });
           return;
@@ -2515,7 +2525,7 @@
       this.ticket++, this.loading = null, this.failed = url, this.loadAttempts = (this.loadAttempts || 0) + 1, this.retryAt = Date.now() + Math.min(3e4, 2e3 * 2 ** (this.loadAttempts - 1)), this.state(message + "\uFF1B\u7A0D\u540E\u81EA\u52A8\u91CD\u8BD5");
     }
     refreshReady() {
-      var _a2, _b2, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p;
+      var _a2, _b2, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o;
       let choice = this.current;
       if (!choice || !this.providers.has(choice.owner)) {
         this.ticket++, this.ready = this.loading = null;
@@ -2545,15 +2555,19 @@
         if (!url) return;
         choice = { ...choice, url };
       }
-      if (this.failed === choice.url && (this.failed = null), this.ready !== choice.url) {
+      let wallpaper = choice.officialWallpaper && choice.wallpaperMotion;
+      if (!wallpaper && this.ready !== choice.url) {
         if (this.loading === choice.url) return;
         if (!((_a2 = laya == null ? void 0 : laya.loader) != null && _a2.load) || !((_b2 = laya.Handler) != null && _b2.create)) {
           this.state("\u7B49\u5F85\u6E38\u620F\u56FE\u7247\u52A0\u8F7D\u5668");
           return;
         }
+        this.failed = null;
         let ticket = ++this.ticket;
-        this.loading = choice.url, this.state("\u6B63\u5728\u52A0\u8F7D\u80CC\u666F"), this.scope.timeout(() => {
-          ticket !== this.ticket || this.loading !== choice.url || this.loadFailed(choice.url, "\u80CC\u666F\u52A0\u8F7D\u8D85\u65F6");
+        this.loading = choice.url, this.state("\u6B63\u5728\u52A0\u8F7D\u80CC\u666F");
+        let imageFailed = (message) => this.loadFailed(choice.url, message);
+        this.scope.timeout(() => {
+          ticket !== this.ticket || this.loading !== choice.url || imageFailed("\u80CC\u666F\u52A0\u8F7D\u8D85\u65F6");
         }, 2e4);
         try {
           let asset = localId2 === void 0 ? null : this.localImage;
@@ -2564,13 +2578,13 @@
               return;
             }
             if (this.loading = null, !texture) {
-              this.loadFailed(choice.url, "\u80CC\u666F\u52A0\u8F7D\u5931\u8D25");
+              imageFailed("\u80CC\u666F\u52A0\u8F7D\u5931\u8D25");
               return;
             }
             this.loadAttempts = 0, this.retryAt = 0, this.imageSize = { width: texture.sourceWidth || texture.width, height: texture.sourceHeight || texture.height }, this.imageTexture = texture, this.ready = choice.url, this.refresh();
           }), null, ((_c = laya.Loader) == null ? void 0 : _c.IMAGE) || "image");
         } catch (error) {
-          this.loadFailed(choice.url, "\u80CC\u666F\u52A0\u8F7D\u5931\u8D25\uFF1A" + error.message);
+          imageFailed("\u80CC\u666F\u52A0\u8F7D\u5931\u8D25\uFF1A" + error.message);
         }
         return;
       }
@@ -2580,8 +2594,11 @@
       }
       let skinQuality = this.settings.get(skinQualitySetting) === "low" ? "low" : "high";
       if (choice.skinMotion && choice.animated !== !1 && this.binding && this.binding.skinQuality !== skinQuality && this.detach(!1), !this.binding) {
-        let coverStill = function(next) {
-          (covered == null ? void 0 : covered.node) !== next && (covered && !covered.node.destroyed && (covered.node.visible = covered.visible), covered = next && { node: next, visible: next.visible }), next && (next.visible = !1);
+        let cover = function(nodes) {
+          for (let [node, visible] of covered)
+            nodes.includes(node) && !node.destroyed || (!node.destroyed && node.visible === !1 && (node.visible = visible), covered.delete(node));
+          for (let node of nodes)
+            !node || node.destroyed || (covered.has(node) || covered.set(node, node.visible), node.visible = !1);
         }, layer = findBackgroundLayer(laya == null ? void 0 : laya.stage), viewport = layer && backgroundViewport(layer, this.window);
         if (!(laya != null && laya.Sprite) || !laya.Rectangle || !((viewport == null ? void 0 : viewport.width) > 0 && viewport.height > 0) || global && typeof layer.tt != "function") {
           this.state("\u7B49\u5F85\u6E38\u620F\u80CC\u666F\u5C42\u4E0E\u5E03\u5C40\u5C31\u7EEA");
@@ -2594,18 +2611,22 @@
           scope: local,
           skinQuality,
           global,
+          wallpaper,
           url: choice.url,
           applied: !1,
           yielded: !global && this.yieldedScene === scene,
           writing: !1
         };
         this.binding = b2;
-        let registry = this, eligible = () => global || !scene.currentWeatherWallPaper && !b2.yielded;
-        if (global) {
+        let registry = this, eligible = () => global || !scene.currentWeatherWallPaper && !b2.yielded, canShowMotion = () => {
+          var _a3;
+          return eligible() && (!!wallpaper || ((_a3 = layer.bg) == null ? void 0 : _a3.skin) === choice.url);
+        };
+        if (global && !wallpaper) {
           let pending = (previous == null ? void 0 : previous.layer) === layer && previous.handoffArgs;
-          pending && pending[0] === ((_f = layer.bg) == null ? void 0 : _f.skin) ? this.nativeBackground = { layer, args: pending } : ((_g = this.nativeBackground) == null ? void 0 : _g.layer) !== layer && (this.nativeBackground = { layer, args: [(_h = layer.bg) == null ? void 0 : _h.skin, void 0, layer.isWideBg] });
+          pending && pending[0] === ((_f = layer.bg) == null ? void 0 : _f.skin) ? this.nativeBackground = { layer, args: pending } : ((_g = this.nativeBackground) == null ? void 0 : _g.layer) !== layer && (this.nativeBackground = { layer, args: [(_h = layer.bg) == null ? void 0 : _h.skin, void 0, layer.isWideBg] }), b2.nativeBackground = this.nativeBackground;
         }
-        global && (b2.nativeBackground = this.nativeBackground), typeof layer.tt == "function" && local.patch(layer, "tt", (original) => function(...args) {
+        !wallpaper && typeof layer.tt == "function" && local.patch(layer, "tt", (original) => function(...args) {
           if (!b2.writing && !b2.nativeBattleWrite && registry.globalBackground)
             if (!registry.game.isInGame() && canUseGlobalBackground(registry.game.getScene())) {
               let background = registry.nativeBackground;
@@ -2613,20 +2634,20 @@
             } else global || (b2.handoffArgs = args);
           return Reflect.apply(original, this, args);
         });
-        let covered;
-        local.add(() => coverStill());
+        let covered = /* @__PURE__ */ new Map();
+        local.add(() => cover([]));
         let showMotion = (visible) => {
           var _a3, _b3;
-          (_a3 = b2.motion) == null || _a3.show(visible), coverStill(visible && (choice.skinMotion || choice.wallpaperMotion) && (_b3 = b2.motion) != null && _b3.loaded ? layer.bg : void 0);
+          if (local.closed) return;
+          (_a3 = b2.motion) == null || _a3.show(visible);
+          let playing = visible && ((_b3 = b2.motion) == null ? void 0 : _b3.loaded);
+          cover(playing && wallpaper ? [layer.bgEffect, layer.lastEffect, layer.bgLiveEffect, layer.lastLiveEffect] : playing && choice.skinMotion ? [layer.bg] : []);
         };
-        if (b2.syncMotion = () => {
-          var _a3;
-          return showMotion(eligible() && ((_a3 = layer.bg) == null ? void 0 : _a3.skin) === choice.url);
-        }, choice.officialWallpaper)
-          b2.hideFill = () => showMotion(!1), choice.wallpaperMotion && local.patch(layer, "updateBgSize", (original) => function(...args) {
-            var _a3, _b3;
+        if (b2.syncMotion = () => showMotion(canShowMotion()), choice.officialWallpaper)
+          b2.hideFill = () => showMotion(!1), wallpaper && local.patch(layer, "updateBgSize", (original) => function(...args) {
+            var _a3;
             let result = Reflect.apply(original, this, args);
-            return eligible() && ((_a3 = this.bg) == null ? void 0 : _a3.skin) === choice.url && ((_b3 = b2.motion) == null || _b3.layout()), b2.syncMotion(), result;
+            return canShowMotion() && ((_a3 = b2.motion) == null || _a3.layout()), b2.syncMotion(), result;
           });
         else {
           let fill = new laya.Sprite();
@@ -2671,9 +2692,9 @@
             b2.writing = !1;
           }
         };
-        if (global ? apply() : this.bindBattle(b2, apply, eligible), this.binding !== b2) return;
-        let playSkinMotion = choice.skinMotion && !((_j = (_i = this.window).matchMedia) != null && _j.call(_i, "(prefers-reduced-motion: reduce)").matches), playWallpaperMotion = choice.wallpaperMotion && !((_l = (_k = this.window).matchMedia) != null && _l.call(_k, "(prefers-reduced-motion: reduce)").matches);
-        if ((choice.dynamic || playSkinMotion || playWallpaperMotion) && choice.animated !== !1) {
+        if (global ? wallpaper || apply() : (choice.officialWallpaper && !wallpaper && (b2.reapply = apply), this.bindBattle(b2, wallpaper ? null : apply, eligible)), this.binding !== b2) return;
+        let playSkinMotion = choice.skinMotion && !((_j = (_i = this.window).matchMedia) != null && _j.call(_i, "(prefers-reduced-motion: reduce)").matches);
+        if (wallpaper || (choice.dynamic || playSkinMotion) && choice.animated !== !1) {
           let motionScope = new ResourceScope();
           local.add(() => motionScope.dispose());
           let fail2 = (message) => {
@@ -2689,13 +2710,13 @@
               },
               fail: fail2
             };
-            b2.motion = playWallpaperMotion ? createWallpaperMotion({ ...options, spec: choice.wallpaperMotion }) : choice.skinMotion ? createSkinBackgroundMotion({
+            b2.motion = wallpaper ? createWallpaperMotion({ ...options, spec: wallpaper }) : choice.skinMotion ? createSkinBackgroundMotion({
               ...options,
               load: (signal) => {
                 var _a3, _b3;
                 return (_b3 = this.skinMotion) == null ? void 0 : _b3.call(this, choice.skinKey, signal, { imageUrl: (_a3 = this.localImage) == null ? void 0 : _a3.objectUrl, quality: skinQuality });
               },
-              imageUrl: (_m = this.localImage) == null ? void 0 : _m.objectUrl
+              imageUrl: (_k = this.localImage) == null ? void 0 : _k.objectUrl
             }) : createBackgroundMotion({ ...options, spec: choice.dynamic, size: choice.dynamic }), motionScope.closed && (b2.motion = null), !global && b2.motion && supportsSkinBackgroundAttack(choice.dynamic) && (b2.syncAttackSeat = watchBackgroundAttack(this.game, scene, motionScope, () => {
               var _a3, _b3, _c2;
               eligible() && ((_a3 = layer.bg) == null ? void 0 : _a3.skin) === choice.url && ((_c2 = (_b3 = b2.motion) == null ? void 0 : _b3.playAttack) == null || _c2.call(_b3));
@@ -2706,9 +2727,14 @@
         }
       }
       let b = this.binding, overridden = !global && (scene.currentWeatherWallPaper || b.yielded);
-      overridden ? (_n = b.hideFill) == null || _n.call(b) : b.syncMotion(), b.motion && ((_o = b.syncAttackSeat) == null || _o.call(b, choice.attackEffects !== !1));
-      let place = global ? "\u5168\u5C40" : "\u724C\u5C40";
-      this.state(overridden ? "\u6280\u80FD\u80CC\u666F\u4F18\u5148" : b.motionError ? "\u52A8\u6001\u80CC\u666F\u5931\u8D25\uFF0C\u5DF2\u663E\u793A\u9759\u6001\u539F\u753B\uFF1A" + b.motionError : (_p = b.motion) != null && _p.unsuitableSize ? "\u5F53\u524D\u7A97\u53E3\u6BD4\u4F8B\u4E0D\u9002\u5408\u52A8\u6001\u6784\u56FE\uFF0C\u5DF2\u663E\u793A\u9759\u6001\u539F\u753B" : b.motion ? b.motion.loaded ? "\u52A8\u6001" + place + "\u80CC\u666F\u5DF2\u542F\u7528" : "\u6B63\u5728\u52A0\u8F7D\u52A8\u6001\u80CC\u666F\uFF0C\u6682\u663E\u9759\u6001\u539F\u753B" : "\u9759\u6001" + place + "\u80CC\u666F\u5DF2\u542F\u7528");
+      if (overridden) (_l = b.hideFill) == null || _l.call(b);
+      else {
+        if (b.reapply && !b.writing && ((_m = b.layer.bg) == null ? void 0 : _m.skin) !== b.url && b.reapply(), this.binding !== b) return;
+        b.syncMotion();
+      }
+      b.motion && ((_n = b.syncAttackSeat) == null || _n.call(b, choice.attackEffects !== !1));
+      let place = global ? "\u5168\u5C40" : "\u724C\u5C40", fallback = wallpaper ? "\u6E38\u620F\u80CC\u666F" : "\u9759\u6001\u539F\u753B";
+      this.state(overridden ? "\u6280\u80FD\u80CC\u666F\u4F18\u5148" : b.motionError ? "\u52A8\u6001\u80CC\u666F\u5931\u8D25\uFF0C\u5DF2\u663E\u793A" + fallback + "\uFF1A" + b.motionError : (_o = b.motion) != null && _o.unsuitableSize ? "\u5F53\u524D\u7A97\u53E3\u6BD4\u4F8B\u4E0D\u9002\u5408\u52A8\u6001\u6784\u56FE\uFF0C\u5DF2\u663E\u793A\u9759\u6001\u539F\u753B" : b.motion ? b.motion.loaded ? "\u52A8\u6001" + place + "\u80CC\u666F\u5DF2\u542F\u7528" : "\u6B63\u5728\u52A0\u8F7D\u52A8\u6001\u80CC\u666F\uFF0C\u6682\u663E" + fallback : "\u9759\u6001" + place + "\u80CC\u666F\u5DF2\u542F\u7528");
     }
     bindBattle(b, apply, eligible) {
       var _a2, _b2, _c, _d;
@@ -2731,17 +2757,19 @@
         var _a3;
         if (args[1])
           return b.yielded = !0, registry.yieldedScene = scene, (_a3 = b.hideFill) == null || _a3.call(b), callNative(original, this, args);
-        if (eligible()) {
+        if (apply && eligible()) {
           apply();
           return;
         }
-        return callNative(original, this, args);
+        let result = callNative(original, this, args);
+        return b.wallpaper && b.syncMotion(), result;
       }), local.patch(scene, "OnNormalWallPaperChange", (original) => function(...args) {
-        if (b.yielded = !1, registry.yieldedScene = null, eligible()) {
+        if (b.yielded = !1, registry.yieldedScene = null, apply && eligible()) {
           apply();
           return;
         }
-        return callNative(original, this, args);
+        let result = callNative(original, this, args);
+        return b.wallpaper && b.syncMotion(), result;
       });
       let dispatcher = (_b2 = (_a2 = this.game).getDispatcher) == null ? void 0 : _b2.call(_a2), event = ((_c = dispatcher == null ? void 0 : dispatcher.constructor) == null ? void 0 : _c.BACKGROUND_USEDID_GOT) || "BACKGROUND_USEDID_GOT", entries = (_d = dispatcher == null ? void 0 : dispatcher._events) == null ? void 0 : _d[event];
       for (let handler of Array.isArray(entries) ? entries : [entries])
@@ -2751,7 +2779,7 @@
             handler.caller === scene && handler.method === redirected && (handler.method = originalById);
           });
         }
-      b.yielded || scene.onWallPaperChange();
+      apply && !b.yielded && scene.onWallPaperChange();
     }
   }, BLACK_GOLD = { id: "core.black-gold", name: "\u7384\u91D1", tokens: { bg: "#201e1a", surface: "#2c2922", raised: "#383327", text: "#eee3cc", muted: "#b7aa8c", accent: "#dbba70", border: "#665b42", danger: "#f3988c", radius: "10px", font: '"Microsoft YaHei", system-ui, sans-serif', motion: "240ms", scheme: "dark" } }, DECORATIVE_COLOR_TOKENS = Object.freeze(["bg2", "accent2"]), GRADIENT_TOKENS = Object.freeze(["backdrop", "card", "compact"]), OPTIONAL_THEME_TOKENS = Object.freeze([...DECORATIVE_COLOR_TOKENS, ...GRADIENT_TOKENS]), allowed = Object.keys(BLACK_GOLD.tokens), safeScalar = (value) => typeof value == "string" && value.length > 0 && value.length < 180 && !/[;{}]|url\s*\(/i.test(value), gradientHead = /^(?:repeating-)?(?:linear|radial|conic)-gradient\(/i;
   function isSafeGradient(value) {

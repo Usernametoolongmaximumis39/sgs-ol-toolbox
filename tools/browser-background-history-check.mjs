@@ -114,12 +114,14 @@ try {
       const data = ids.map(ID => ({ Group: 1, IsOutside: true, ID, Name: '游戏背景 ' + ID,
         Source: `full${ID}.png`, ...(ID === 2 && { fcSrc: 'full2-wide.png' }),
         Vip: ID === 3 ? 3 : 0, GoodsID: ID === 2 ? 200 : 0, PowerId: 0 }));
+      const season = { Group: 2, IsOutside: true, ID: 41, Name: '北风其凉', Src: 'beifengqiliang.png',
+        Source: 'beijing_beifengqiliang.sk', GoodsID: 22001401, PowerId: 0 };
       const live = { ID: 1001, Name: '未解锁动态背景', IsCanUse: false, SmallImgUrl: 'res/wallpaper/small/live.png',
         ActiveAniURL: 'res/wallpaper/ani/live.json' };
       const skin = { ID: 101, Name: '已有皮肤', canUsed: true };
       const nativeSelections = [];
       const wallpaper = { LiveBgConfs: [live], NowModeConfs: ids, NowCommonModeConfs: ids, UsedId: 1,
-        GetDataById: id => data[id - 1], GetWallSkinVoById: () => skin,
+        GetDataById: id => id === season.ID ? season : data[id - 1], GetWallSkinVoById: () => skin,
         WallSkinVoListInculedTryUse: [skin], WallSort0Normal: () => 0, GetModeForceBgId: () => 0,
         IsBgCanUse: id => id !== live.ID, SetGameWallPaper: id => nativeSelections.push(id) };
       window._g = { LiveIdBase: 1000, I: () => wallpaper };
@@ -127,7 +129,8 @@ try {
       window.F9t = { I: () => ({ GetGoodsByFourID: () => false }) };
       window.L8t = { getFourId: id => id };
       window.z1i = { ShowTextPrompt: () => nativeSelections.push('locked') };
-      window.wallpaperData = { config: { WallPapers: { WallPaper: data } }, nativeSelections };
+      window.wallpaperData = { config: { WallPapers: { WallPaper: [...data, season] } }, nativeSelections,
+        showSeason: () => ids.push(season.ID) };
       window.Kii = class extends j_ {
         constructor(id) { super(); this.Id = this.id = id; this.size(97, 65); this.initUI();
           this.bindSelection(Laya.Event.MOUSE_DOWN); }
@@ -136,14 +139,16 @@ try {
           this.selectedBtn.size(97, 45); this.selectedBtn.hitArea = new Laya.Rectangle(0, 0, 97, 45);
           this.selectedBtn.addClick();
           this.selectedBtn.on(event, this, this.onSelectedClicked);
-          this.selectedBtn.on(Laya.Event.CLICK, this, event => event.stopPropagation());
+          this.selectedBtn.on(Laya.Event.CLICK, this, event => {
+            if (this.Id !== season.ID) event.stopPropagation();
+          });
         }
         initUI() {
           this.graphics.clear();
           this.graphics.drawRect(0, 0, 96, 41, ['#6c6243', '#71665c', '#415b60'][this.Id % 3], '#9d987c', 1);
-          if (!this.label) { this.label = txt(this, '游戏背景 ' + this.Id, 96, 19, '#ddcc9f', 12); this.label.y = 42; }
-          this.bg = { skin: `res/wallpaper/small/thumb${this.Id}.png` };
-          this.tagLock = { visible: this.Id === 2 };
+          if (!this.label) { this.label = txt(this, wallpaper.GetDataById(this.Id)?.Name, 96, 19, '#ddcc9f', 12); this.label.y = 42; }
+          this.bg = { skin: `res/wallpaper/small/${this.Id === season.ID ? season.Src : `thumb${this.Id}.png`}` };
+          this.tagLock = { visible: this.Id === 2 || this.Id === season.ID };
           this.vipImg = { visible: this.Id === 3 };
           if (!this.lock && (this.tagLock.visible || this.vipImg.visible)) {
             this.lock = txt(this, this.tagLock.visible ? '未解锁' : 'VIP 3', 96, 41, '#ffedbf', 13);
@@ -225,6 +230,7 @@ try {
   const point = (control, value) => page.evaluate(({ control, value }) => {
     const owner = fixture.toolbar.wallPaperUI;
     const target = control === 'toolbar' ? fixture.entry : control === 'theme' ? owner.wallPaperItems[value - 1].selectedBtn
+      : control === 'more' ? owner.loadMoreBg
       : control === 'live' ? owner.wallPaperLiveItems[0].selectedBtn : owner.tabGroup.GetButtonByValue(value);
     const center = target.localToGlobal(new Laya.Point(target.width / 2, target.height / 2));
     const canvas = document.getElementById('layaCanvas').getBoundingClientRect();
@@ -256,6 +262,8 @@ try {
       const themes = [theme(1, '已选原生背景', { IsCanUse: true }),
         theme(201, '未解锁官方主题', { Vip: 9, IsCanUse: false, fcSrc: 'wardrobe-201-wide.png',
           ActiveBgURL: 'res/wallpaper/bg/wardrobe-201-wide.png' }),
+        theme(41, '北风其凉', { IsCanUse: false, GoodsID: 22001401, Source: 'beijing_beifengqiliang.sk',
+          SmallImgUrl: 'res/wallpaper/small/beifengqiliang.png', ActiveAniURL: 'res/wallpaper/ani/beijing_beifengqiliang.sk' }),
         theme(25, '已解锁背景', { IsCanUse: true })];
       const skin = Object.assign(new Pm(), { ID: 111, Name: '未解锁静态皮肤', SkinID: 103, canUsed: false, BgURL: 'res/wallpaper/bg/wardrobe-skin.png' });
       const live = theme(100002, '未解锁动态皮肤', { IsLiveBg: true, IsCanUse: false, SmallImgUrl: 'res/wallpaper/small/wardrobe-live.png',
@@ -329,6 +337,7 @@ try {
           if (!preview.visible) openWardrobeItem.call(list, { Data: data });
         });
         if (data.ID === 201) wardrobe.lockedTheme = button;
+        if (data.ID === 41) wardrobe.lockedBone = button;
         if (data.IsLiveBg) wardrobe.lockedLive = button;
         if (data.SkinID) wardrobe.lockedSkin = button;
       });
@@ -499,6 +508,29 @@ try {
     '已在本地使用「游戏背景 2」', '已在本地使用「游戏背景 3」', '已在本地使用「未解锁动态背景」']);
 
   await mount();
+  await openMenu();
+  await page.evaluate(() => {
+    wallpaperData.showSeason();
+    const more = fixture.toolbar.wallPaperUI.loadMoreBg;
+    more.on(Laya.Event.CLICK, more, event => event.stopPropagation());
+    // The game's native handler may close the menu before the config load settles.
+    wallpaperData.wait = new Promise(resolve => { wallpaperData.finish = resolve; });
+  });
+  await clickCanvas('more');
+  assert.equal(await page.evaluate(() => {
+    const menu = fixture.toolbar.wallPaperUI;
+    const tile = menu.wallPaperItems.find(item => item.Id === 41);
+    return Boolean(menu.visible && tile?.visible && tile.selectedBtn._events.mousedown.method !== tile.onSelectedClicked);
+  }), true, 'the native show-more action must bind new tiles');
+  await clickCanvas('theme', 13);
+  await page.waitForFunction(() => !fixture.toolbar.wallPaperUI.visible);
+  await page.evaluate(() => wallpaperData.finish());
+  await page.waitForFunction(() => fixture.registry.current?.name === '北风其凉', null, { timeout: 3000 });
+  assert.deepEqual(await page.evaluate(() => [fixture.registry.current.wallpaperMotion, wallpaperData.nativeSelections]), [
+    { kind: 'bone', url: 'res/wallpaper/ani/beijing_beifengqiliang.sk' }, [],
+  ]);
+
+  await mount();
   await mountWardrobe();
   const waitForLabel = label => page.waitForFunction(label => {
     const button = fixture.wardrobe.preview.botBtn;
@@ -522,6 +554,16 @@ try {
   await clickWardrobe('use');
   await waitForLabel('仅本地使用');
   assert.equal(await page.evaluate(() => fixture.registry.current), null);
+
+  await page.evaluate(() => { fixture.wardrobe.preview.visible = false; });
+  await clickWardrobe('lockedBone');
+  await waitForLabel('仅本地使用');
+  await clickWardrobe('use');
+  await waitForLabel('取消本地使用');
+  assert.deepEqual(await page.evaluate(() => fixture.registry.current?.wallpaperMotion), {
+    kind: 'bone', url: 'res/wallpaper/ani/beijing_beifengqiliang.sk',
+  });
+  await page.screenshot({ path: resolve(out, 'wardrobe-beifeng-local.png') });
 
   for (const [key, url] of [['lockedSkin', 'res/wallpaper/bg/wardrobe-skin.png'], ['lockedLive', 'res/wallpaper/small/wardrobe-live.png']]) {
     await page.evaluate(() => { fixture.wardrobe.preview.visible = false; });

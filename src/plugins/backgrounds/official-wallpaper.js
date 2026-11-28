@@ -31,9 +31,9 @@ export function wallpaperModelSpec(data, live = data?.IsLiveBg === true) {
   return url ? { name: data.Name, url, officialWallpaperWide: Boolean(data.fcSrc) } : null;
 }
 
-export function selectOfficialWallpaper(ctx, spec, animated) {
+export function selectOfficialWallpaper(ctx, spec) {
   if (!spec) throw new Error('找不到该背景的官方资源');
-  ctx.backgrounds.select({ ...spec, animated: animated(), officialWallpaper: true });
+  ctx.backgrounds.select({ ...spec, officialWallpaper: true });
   ctx.notify(`已在本地使用「${spec.name}」`);
 }
 
@@ -50,7 +50,7 @@ export function wrapWallpaperClick(scope, button, type, owner, original, wrapped
 
 // Flat theme tiles retain their ID and thumbnail. The public config supplies
 // the exact full-size filename, which can differ from the thumbnail filename.
-export function bindOfficialWallpaper(ctx, laya, owner, scope, { animated }, visible) {
+export function bindOfficialWallpaper(ctx, laya, owner, scope, visible) {
   const bound = new Map();
   let click = 0;
   const { backgrounds, game } = ctx;
@@ -58,9 +58,12 @@ export function bindOfficialWallpaper(ctx, laya, owner, scope, { animated }, vis
   async function select(item, tab, original, args) {
     const request = ++click;
     const currentId = backgrounds.currentHistoryId;
-    const canSelect = () => !scope.closed && request === click && visible() && !item.destroyed && item.visible !== false
+    const itemId = item.Id;
+    const scene = game.getScene();
+    const canSelect = () => !scope.closed && request === click && !owner.destroyed && !item.destroyed
+      && game.getScene() === scene && item.Id === itemId && item.visible !== false
       && (owner.tabGroup?.SelectedValue ?? 0) === tab && backgrounds.currentHistoryId === currentId;
-    if (!canSelect()) return Reflect.apply(original, item, args);
+    if (!visible() || !canSelect()) return Reflect.apply(original, item, args);
     let spec;
     if (tab === 0) {
       if (!item.tagLock?.visible && !item.vipImg?.visible) return Reflect.apply(original, item, args);
@@ -73,7 +76,9 @@ export function bindOfficialWallpaper(ctx, laya, owner, scope, { animated }, vis
         return;
       }
       if (!canSelect()) return;
-      const row = config?.WallPapers?.WallPaper?.find(entry => Number(entry.ID) === Number(item.Id));
+      // A native click can hide the menu before the config arrives. The
+      // accepted choice still belongs to this list and scene.
+      const row = config?.WallPapers?.WallPaper?.find(entry => Number(entry.ID) === Number(itemId));
       const vip = Number(game.getSelf?.()?.VipLevelIncludeTrial);
       if (!item.tagLock?.visible && !(Number(row?.Vip) > vip)) return Reflect.apply(original, item, args);
       if (row) spec = themeSpec(row, item.bg?.skin);
@@ -86,7 +91,7 @@ export function bindOfficialWallpaper(ctx, laya, owner, scope, { animated }, vis
       if (data?.IsCanUse !== false) return Reflect.apply(original, item, args);
       spec = wallpaperModelSpec(data, true);
     }
-    selectOfficialWallpaper(ctx, spec, animated);
+    selectOfficialWallpaper(ctx, spec);
   }
 
   function bindButton(item, tab, tile) {

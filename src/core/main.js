@@ -135,6 +135,8 @@ async function initialize(win, api, mobileSkinPort) {
       ledger: ['149155e68884c22eb027d41cb5ce46829d3441bd8365567515b9a00d86837542'] }) };
   if (DEVELOPMENT) replacements.appearances = [...replacements.appearances,
     'f58af5e65b29699995e5584d7ccccf6736842e91f16fa808f651a711aaa3c358'];
+  if (DEVELOPMENT) replacements.backgrounds = [...replacements.backgrounds,
+    '9179358de3c4aedd40c8d165a30d8555288cbf63cd22785614c5da6a5702289c'];
   if (DEVELOPMENT) replacements.cards = [...replacements.cards,
     'ff578a1e34c6a4e6ff66c4bac3832ce6735be769e043676f749e4334921aacd0',
     '1cb8356638ef3b0463d77b166e34d391de0e99c0da1434320c8bbc42b69e1320'];

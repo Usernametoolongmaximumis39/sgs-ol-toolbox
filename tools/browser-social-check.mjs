@@ -235,6 +235,11 @@ try{
   window.showBindingDecree=text=>showDecree.call(view,chatData(text));
   window.readBindingDecrees=()=>view.superZhaolingUI.itemUIs.map(row=>row.visible);
   window.showBindingChannel=channel=>{view.currentShowChanel=channel;view.onChatUpdateMsg(channel);if(view.superZhaolingUI)view.layoutSuperZhao();};
+  window.addDropNotice=()=>{
+   history.push({ChannelNum:1,MsgType:2600,isNewNotice:true,msgId:33,chatMsg:'主公甲,10,123,1,0,4',
+    MessageHtml:'恭喜<font color="#e5d4b0">主公甲</font>在祈愿台活动中抽奖4次获得<font color="#61b678">谋华雄</font>*1'});
+   view.onChatUpdateMsg(view.currentShowChanel);
+  };
  },{nativeChatRefresh,nativeShowDecree,nativeLayoutDecree,nativeInsertDecree});
  const filter=page.getByRole('switch',{name:'过滤绑定码'});
  const filteredRows=['来打牌吧','BCDEF','ABCD','下局见','系统维护通知','公会好友','私聊 ABCDE'];
@@ -265,14 +270,31 @@ try{
  assert.equal(await page.evaluate(()=>bindingRowsAreContiguous()),true);
  checks.push('binding-code switch defaults on; keyboard and pointer rebuild native Laya history with contiguous rows');
  checks.push('A- and C-prefixed codes are filtered; matching advanced decrees stay hidden across tabs and on first arrival in private chat');
+ const dropFilter=page.getByRole('switch',{name:'过滤出货通知'});
+ assert.equal(await dropFilter.isChecked(),true);
+ assert.equal(await page.locator('.social-filters').textContent(),'过滤绑定码过滤出货通知');
+ await page.evaluate(()=>addDropNotice());
+ assert.deepEqual(await page.evaluate(()=>readBindingRows()),filteredRows);
+ assert.deepEqual(await page.evaluate(()=>{showBindingChannel(1);return readBindingRows()}),['系统维护通知']);
+ await dropFilter.focus();await page.keyboard.press('Space');
+ assert.equal(await dropFilter.isChecked(),false);
+ assert.deepEqual(await page.evaluate(()=>readBindingRows()),['系统维护通知','主公甲,10,123,1,0,4']);
+ assert.equal(await filter.isChecked(),true);
+ assert.equal(await page.evaluate(()=>bindingRowsAreContiguous()),true);
+ await dropFilter.click();
+ assert.deepEqual(await page.evaluate(()=>readBindingRows()),['系统维护通知']);
+ checks.push('default-on drop notice filter hides the native counted-draw template in combined and system history; each switch acts independently');
  for(const width of [248,280,420])for(const light of [false,true]){
   await page.evaluate(({width,light})=>{const host=document.querySelector('#social-panel');host.style.width=width+'px';const t=light?{bg:'#f1eee7',text:'#302b22',muted:'#756e5e',accent:'#896b25',border:'#c6bba3',raised:'#fffdf6'}:{bg:'#23231b',text:'#e8dec7',muted:'#a59a80',accent:'#d4b268',border:'#665b40',raised:'#343125'};for(const[k,v]of Object.entries(t))host.style.setProperty('--sgs-'+k,v)},{width,light});
   for(const offset of [-2,-1,0,2]){
    const layout=await page.locator('#social-panel').evaluate((host,offset)=>{
     host.style.setProperty('--sgs-font-offset',offset+'px');
-    const label=host.querySelector('.social-filter'), toggle=label.querySelector('input');
-    const range=document.createRange();range.selectNode(label.firstChild);
-    const text=range.getBoundingClientRect(),sw=toggle.getBoundingClientRect();
+    const labels=[...host.querySelectorAll('.social-filter')];
+    const switchesFit=labels.every(label=>{
+     const range=document.createRange();range.selectNode(label.firstChild);
+     const text=range.getBoundingClientRect(),sw=label.querySelector('input').getBoundingClientRect();
+     return range.getClientRects().length===1&&sw.left>=text.right&&sw.top<text.bottom&&sw.bottom>text.top&&sw.right<=label.getBoundingClientRect().right;
+    });
     const emojiActions=host.querySelector('.social-emoji-actions');
     const pane=emojiActions.closest('.sgs-social').getBoundingClientRect();
     const emojiFits=[...emojiActions.querySelectorAll('button')].every(button=>{
@@ -280,10 +302,10 @@ try{
      text.selectNodeContents(button);
      return text.getClientRects().length===1&&button.getBoundingClientRect().right<=pane.right;
     });
-    return{width:host.getBoundingClientRect().width,overflow:host.scrollWidth>host.clientWidth,fontSize:parseFloat(getComputedStyle(label).fontSize),switchFits:sw.left>=text.right&&sw.top<text.bottom&&sw.bottom>text.top&&sw.right<=label.getBoundingClientRect().right,
+    return{width:host.getBoundingClientRect().width,overflow:host.scrollWidth>host.clientWidth,fontSize:parseFloat(getComputedStyle(labels[0]).fontSize),switchesFit,
       emojiFits:emojiFits&&pane.right<=host.getBoundingClientRect().right};
    },offset);
-   assert.deepEqual(layout,{width,overflow:false,fontSize:12+offset,switchFits:true,emojiFits:true});
+   assert.deepEqual(layout,{width,overflow:false,fontSize:12+offset,switchesFit:true,emojiFits:true});
   }
   await page.locator('#social-panel').screenshot({path:resolve(out,'panel-'+width+'-'+(light?'light':'dark')+'.png')});
  }

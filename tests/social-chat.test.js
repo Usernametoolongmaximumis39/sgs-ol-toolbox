@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPluginNative } from '../src/core/plugin-native.js';
 import { ResourceScope } from '../src/core/resources.js';
-import { BINDING_CODE_FILTER, createChatEnhancements, decorateChatHTML, linkedNames, officerIcon, roomNumbers, roomTableId, ROOM_LINK } from '../src/plugins/social/chat.js';
+import { BINDING_CODE_FILTER, DROP_NOTICE_FILTER, createChatEnhancements, decorateChatHTML, linkedNames, officerIcon, roomNumbers, roomTableId, ROOM_LINK } from '../src/plugins/social/chat.js';
 
 const link = name => `<a href='ATtextNickname*&amp;.!**.%#${encodeURIComponent(name)}'>${name}</a>`;
 const config = { root: { officer: [{ ID: 1, Officerid: 1 }, { ID: 32, Officerid: 9 }, { ID: 38, Officerid: 10 }] } };
@@ -132,6 +132,43 @@ test('binding-code filtering applies only to public messages in the combined and
   scope.dispose();
   assert.deepEqual(rows(), history);
   assert.equal(view.getHtmlBase, nativeFactory);
+});
+
+test('system drop filtering recognizes native templates and restores rows independently of binding-code filtering', t => {
+  const { ctx, scope, view } = fixture();
+  t.after(() => scope.dispose());
+  const drops = [
+    ...[14, 15, 22, 33].map(msgId => ({ ChannelNum: 1, MsgType: 2600, isNewNotice: true, msgId, chatMsg: '甲,10,123,1,0,4' })),
+    ...[1025, 1031].map(MsgType => ({ ChannelNum: 1, MsgType, chatMsg: '123,1,0,0' })),
+    { ChannelNum: 1, chatMsg: '甲,10,123,1', MessageHtml: `<font>恭喜</font>${link('甲')}<font>在祈愿台活动中抽奖4次获得</font><font>谋华雄</font>*1` },
+    { ChannelNum: 1, chatMsg: '恭喜玩家乙通过祈福获得道具' },
+  ];
+  const rank = { ChannelNum: 1, MsgType: 2600, isNewNotice: true, msgId: 16, MessageHtml: '恭喜玩家晋升到主帅段位' };
+  const player = { ChannelNum: 0, chatMsg: '恭喜玩家乙通过祈福获得道具' };
+  const code = { ChannelNum: 0, chatMsg: '绑定码 ABCDE' };
+  const history = [...drops, rank, player, code];
+  const settings = new Map();
+  ctx.settings = { get: (key, fallback) => settings.get(key) ?? fallback };
+  view.GetCurrentShowChanel = () => 0;
+  view.getHtmlBase = data => ({ chatData: data });
+  view.onChatUpdateMsg = () => {
+    view.msgContainer._children = history.map(data => view.getHtmlBase(data)).filter(Boolean);
+  };
+  const rows = () => view.msgContainer._children.map(row => row.chatData);
+  view.onChatUpdateMsg();
+  const runtime = createChatEnhancements(ctx);
+  assert.deepEqual(rows(), [rank, player]);
+  assert.equal(view.getHtmlBase(drops[3]), null);
+
+  settings.set(DROP_NOTICE_FILTER, false);
+  runtime.tick();
+  assert.deepEqual(rows(), [...drops, rank, player]);
+  settings.set(BINDING_CODE_FILTER, false);
+  settings.set(DROP_NOTICE_FILTER, true);
+  runtime.tick();
+  assert.deepEqual(rows(), [rank, player, code]);
+  scope.dispose();
+  assert.deepEqual(rows(), history);
 });
 
 test('forged room clicks on native share parameters cannot join a room', () => {

@@ -1,6 +1,6 @@
 import { SOCIAL_ICON } from '../../ui/plugin-icons.js';
 import { createFriendManagement } from './friends.js';
-import { BINDING_CODE_FILTER, bindingCodeFilterEnabled, createChatEnhancements } from './chat.js';
+import { BINDING_CODE_FILTER, DROP_NOTICE_FILTER, chatFilterEnabled, createChatEnhancements } from './chat.js';
 import { ResourceScope } from '../../core/resources.js';
 import { downloadJSON } from '../../shared/info-runtime.js';
 import { createLampTracking, createLampBanner } from './lamps.js';
@@ -10,7 +10,7 @@ import { createChatBubbles, renderBubblePanel } from './bubbles.js';
 import { createLocalEmoji, openEmojiGallery } from './emoji.js';
 
 export const manifest = {
-  id: 'social', name: '好友与聊天', version: '0.1.35', apiVersion: 1, contractVersion: 1,
+  id: 'social', name: '好友与聊天', version: '0.1.36', apiVersion: 1, contractVersion: 1,
   releaseNotes: "减少聊天和好友窗口在后台的重复刷新，避免已有内容反复重新排版。好友设置、聊天筛选和气泡设置保持不变。", minCoreVersion: '0.6.185',
   description: '好友置顶进房、聊天过滤与本地泡泡',
   journalEvents: ['ClientLoginRep'],
@@ -62,18 +62,19 @@ export function renderHistory(ctx, container, friends, lamps, chat, localEmoji =
       padding:0;color:var(--sgs-muted)}
     .sgs-social .social-emoji-list [data-emoji-action=remove]:hover{color:var(--sgs-accent)}
     .sgs-social .social-emoji-error{color:var(--sgs-danger)}
-    .sgs-social .social-filter-note{padding-bottom:10px;border-bottom:1px solid var(--sgs-border)}`;
-  const filter = doc.createElement('label'); filter.className = 'social-filter';
-  const filterSwitch = ctx.ui.styleSwitch(doc.createElement('input'));
-  filterSwitch.type = 'checkbox'; filterSwitch.checked = bindingCodeFilterEnabled(ctx);
-  filter.append('过滤绑定码', filterSwitch);
-  const filterNote = doc.createElement('p'); filterNote.className = 'social-filter-note social-muted';
-  filterNote.textContent = '过滤综合、系统消息及各频道的高级诏令。匹配「互、绑、好友、周年」或以 A、C 开头的至少 5 位连续大写英文字母。';
-  local.listen(filterSwitch, 'change', () => {
-    try { ctx.settings.set(BINDING_CODE_FILTER, filterSwitch.checked); }
-    catch (error) { filterSwitch.checked = bindingCodeFilterEnabled(ctx); ctx.reportError?.(error); return; }
-    chat?.tick();
-  });
+    .sgs-social .social-filters{margin-bottom:10px;padding-bottom:5px;border-bottom:1px solid var(--sgs-border)}`;
+  const filters = doc.createElement('div'); filters.className = 'social-filters';
+  for (const [key, title] of [[BINDING_CODE_FILTER, '过滤绑定码'], [DROP_NOTICE_FILTER, '过滤出货通知']]) {
+    const label = doc.createElement('label'); label.className = 'social-filter';
+    const toggle = ctx.ui.styleSwitch(doc.createElement('input'));
+    toggle.type = 'checkbox'; toggle.checked = chatFilterEnabled(ctx, key);
+    label.append(title, toggle); filters.append(label);
+    local.listen(toggle, 'change', () => {
+      try { ctx.settings.set(key, toggle.checked); }
+      catch (error) { toggle.checked = chatFilterEnabled(ctx, key); ctx.reportError?.(error); return; }
+      chat?.tick();
+    });
+  }
   const emoji = doc.createElement('button'); emoji.type = 'button'; emoji.className = 'social-emoji';
   emoji.textContent = '表情预览与解锁'; emoji.title = '打开游戏的动画表情页';
   const emojiLocal = doc.createElement('button'); emojiLocal.type = 'button'; emojiLocal.className = 'social-emoji-local';
@@ -152,7 +153,7 @@ export function renderHistory(ctx, container, friends, lamps, chat, localEmoji =
   const empty = doc.createElement('p'); empty.className = 'social-muted';
   const error = doc.createElement('p'); error.style.color = 'var(--sgs-danger)'; error.setAttribute('role', 'alert');
   const actions = doc.createElement('div'); actions.className = 'social-actions'; actions.append(button, intro);
-  root.append(style, emojiActions, emojiStatus, emojiList, emojiError, filter, filterNote, status, error, actions, history, empty); container.append(root);
+  root.append(style, emojiActions, emojiStatus, emojiList, emojiError, filters, status, error, actions, history, empty); container.append(root);
   let stamp;
   function render() {
     renderEmoji();

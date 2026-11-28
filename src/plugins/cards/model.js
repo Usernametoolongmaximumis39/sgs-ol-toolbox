@@ -678,52 +678,96 @@ export function unknownCards(state) {
   return Object.values(state.cards).filter(item => item.locations.length !== 1 || item.locations[0] === '?').map(item => item.id);
 }
 
+const DEFENSIVE_HORSES = new Set(['爪黄飞电', '的卢', '绝影', '骅骝', '绝尘金戈']);
+const OFFENSIVE_HORSES = new Set(['赤兔', '大宛', '紫骍', '紫騂', '惊帆', '七彩神鹿']);
+const CARD_GROUPS = ['basic', 'trick', 'equip', 'other'];
+const FALLBACK_CARD_GROUPS = {
+  basic: new Set(['闪', '桃', '酒', '毒', '闪闪']),
+  trick: new Set([
+    '乐不思蜀', '兵粮寸断', '闪电', '无懈可击', '过河拆桥', '顺手牵羊', '无中生有', '铁索连环',
+    '决斗', '南蛮入侵', '万箭齐发', '五谷丰登', '桃园结义', '借刀杀人', '火攻',
+    '远交近攻', '知己知彼', '以逸待劳', '调虎离山', '联军盛宴', '挟天子以令诸侯', '水淹七军', '树上开花',
+  ]),
+  equip: new Set([
+    '诸葛连弩', '青龙偃月刀', '青釭剑', '雌雄双股剑', '丈八蛇矛', '贯石斧', '方天画戟', '麒麟弓',
+    '朱雀羽扇', '古锭刀', '寒冰剑', '三尖两刃刀', '八卦阵', '仁王盾', '白银狮子', '藤甲', '护心镜', '木牛流马', '太平要术',
+  ]),
+};
+const SLASH_ORDER = ['杀', '普通杀', '火杀', '雷杀', '冰杀', '红杀', '黑杀'];
+
 function slashKind(info) {
   const type = String(info.cardClass || '').split('.').at(-1);
   if (/^(?:火杀|火焰杀)$/.test(info.name) || type === 'HuoShaNCard') return '火杀';
   if (/^(?:雷杀|雷电杀)$/.test(info.name) || type === 'LeiShaNCard') return '雷杀';
   if (/^(?:冰杀|冰霜杀)$/.test(info.name) || type === 'BingShaNCard') return '冰杀';
-  return info.name === '杀' || type === 'ShaNCard' ? '普通杀' : null;
+  return info.name === '杀' || info.name === '普通杀' || type === 'ShaNCard' ? '普通杀' : null;
 }
 
-function addCardNames(info, id, add) {
-  const kind = slashKind(info);
-  if (!kind) { add(info.name, id); return; }
-  add('杀', id); add(kind, id, true);
-  if (info.suit === 1 || info.suit === 2) add('红杀', id, true);
-  if (info.suit === 3 || info.suit === 4) add('黑杀', id, true);
+function horseKind(info) {
+  if (Number(info.type) === 3) {
+    if (info.subType === 3) return '+1';
+    if (info.subType === 4) return '-1';
+  }
+  if (DEFENSIVE_HORSES.has(info.name)) return '+1';
+  if (OFFENSIVE_HORSES.has(info.name)) return '-1';
+  return null;
+}
+
+function cardGroup(info, slash, horse) {
+  if (slash) return 'basic';
+  if (horse) return 'equip';
+  const type = Number(info.type);
+  if (type >= 1 && type <= 3 && Number.isInteger(type)) return CARD_GROUPS[type - 1];
+  for (const [group, names] of Object.entries(FALLBACK_CARD_GROUPS)) {
+    if (names.has(info.name)) return group;
+  }
+  return 'other';
+}
+
+function addCardNames(info, add, slash = slashKind(info), horse = horseKind(info)) {
+  if (!slash) { add(horse ?? info.name); return; }
+  add('杀'); add(slash, true);
+  if (info.suit === 1 || info.suit === 2) add('红杀', true);
+  if (info.suit === 3 || info.suit === 4) add('黑杀', true);
 }
 
 export function queryCardNames(cards, getMeta) {
   const names = new Set();
   const addName = name => names.add(name);
-  for (const { id } of cards) addCardNames(getMeta(id), id, addName);
+  for (const { id } of cards) addCardNames(getMeta(id), addName);
   return [...names];
 }
 
 export function deckComposition(state, groupBy = 'name', getMeta = id => ({ name: '卡牌 ' + id })) {
   const initial = [...new Set(state.deckIds)], groups = new Map();
-  const add = (key, id, subgroup = false) => {
+  const add = (key, id, subgroup = false, group) => {
     const row = groups.get(key) || { key, ids: [], subgroup };
+    if (group && (!row.cardGroup || row.cardGroup === 'other')) row.cardGroup = group;
     row.ids.push(id); groups.set(key, row);
   };
   for (const id of initial) {
     const info = getMeta(id);
     if (groupBy === 'suit') add(String(info.suit || 0), id);
     else if (groupBy === 'number') add(String(info.number || 0), id);
-    else addCardNames(info, id, add);
+    else {
+      const slash = slashKind(info), horse = horseKind(info);
+      const group = cardGroup(info, slash, horse);
+      addCardNames(info, (key, subgroup) => add(key, id, subgroup, group), slash, horse);
+    }
   }
   const rows = [...groups.values()].map(row => {
     const seenIds = row.ids.filter(id => wasSeen(state, id));
     return { ...row, seenIds, total: row.ids.length, seen: seenIds.length, unseen: row.ids.length - seenIds.length };
   });
-  const slashOrder = ['杀', '普通杀', '火杀', '雷杀', '冰杀', '红杀', '黑杀'];
+  const slashRank = key => {
+    const rank = SLASH_ORDER.indexOf(key);
+    return rank < 0 ? SLASH_ORDER.length : rank;
+  };
   rows.sort((a, b) => {
     if (groupBy !== 'name') return Number(a.key) - Number(b.key);
-    if (slashOrder.includes(a.key) && slashOrder.includes(b.key)) return slashOrder.indexOf(a.key) - slashOrder.indexOf(b.key);
-    const aSlash = slashOrder.includes(a.key), bSlash = slashOrder.includes(b.key);
-    return (bSlash ? groups.get('杀').ids.length : b.total) - (aSlash ? groups.get('杀').ids.length : a.total) ||
-      Number(bSlash) - Number(aSlash) || String(a.key).localeCompare(String(b.key), 'zh-CN');
+    return CARD_GROUPS.indexOf(a.cardGroup) - CARD_GROUPS.indexOf(b.cardGroup) ||
+      (a.cardGroup === 'basic' ? slashRank(a.key) - slashRank(b.key) : 0) ||
+      b.total - a.total || a.key.localeCompare(b.key, 'zh-CN');
   });
   const seen = initial.filter(id => wasSeen(state, id)).length;
   return { available: initial.length > 0, total: initial.length, seen, unseen: initial.length - seen,
@@ -741,6 +785,7 @@ export function metadata(game, id) {
     suit: Number(value.suit ?? value.FlowerOnSeat ?? value.CardFlower ?? value.color) || 0,
     number: Number(value.number ?? value.CardNumber ?? value.Number) || 0,
     type: value.type ?? value.CardType ?? value.Type ?? 0,
+    subType: Number(value.subType ?? value.SubType ?? value.CardSubType) || 0,
     cardClass };
 }
 
@@ -758,6 +803,7 @@ export function sortCards(ids, mode, getMeta) {
 }
 
 function matchesQueryName(info, name, exactName) {
+  if (name === '+1' || name === '-1') return horseKind(info) === name;
   if (!exactName) return info.name.includes(name);
   const kind = slashKind(info);
   if (name === '杀') return Boolean(kind);

@@ -227,6 +227,47 @@ function globalFixture() {
   return { ...f, battle, writes, fills, skin, original, scene, enable: value => f.registry.setGlobalBackground('backgrounds', value) };
 }
 
+test('a saved official wallpaper recovers from a late native reset in the next battle', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const url = 'res/wallpaper/bg/local-wide.png';
+  f.changeScene(f.battle);
+  f.registry.select('backgrounds', { name: '未开通的官图', url, officialWallpaper: true, officialWallpaperWide: true });
+  f.finish(undefined, { width: 2024, height: 960 });
+  assert.equal(f.skin.skin, url);
+  f.scene('RoomScene');
+  f.registry.refresh();
+  const next = { ...f.battle };
+  const nativeById = next.SetWallPaperById;
+  f.changeScene(next);
+  f.registry.refresh();
+  nativeById(24);
+  assert.equal(f.skin.skin, 'res/battle-24.png');
+  f.registry.refresh();
+  assert.deepEqual(f.writes.at(-1), [url, false, true]);
+  assert.equal(f.registry.current.url, url);
+  const writes = f.writes.length;
+  f.registry.refresh();
+  assert.equal(f.writes.length, writes);
+
+  next.currentWeatherWallPaper = 1;
+  f.layer.tt('res/weather.png');
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/weather.png');
+  next.currentWeatherWallPaper = 0;
+  next.onWallPaperChange();
+  assert.equal(f.skin.skin, url);
+  next.SetWallPaperByUrl('res/skill.png');
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/skill.png');
+  next.onWallPaperChange();
+  assert.equal(f.skin.skin, url);
+
+  f.registry.select('backgrounds', null);
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/battle-7.png');
+});
+
 test('global mode is opt-in, preserves the latest native tt arguments and restores them on every exit path', t => {
   const f = globalFixture();
   t.after(() => f.scope.dispose());
@@ -323,11 +364,10 @@ test('global mode reuses local texture URLs and official wallpaper motion', t =>
   assert.equal(f.pending.at(-1).url, url);
   f.finish(undefined, { width: 1200, height: 900 });
   assert.equal(f.skin.skin, url);
+  f.layer.layoutBgLiveEffect = () => {};
   f.registry.select('backgrounds', { name: '官图', url: 'res/wallpaper.png', officialWallpaper: true,
     wallpaperMotion: { kind: 'spine', url: 'res/wallpaper.sk' } });
   assert.deepEqual(revoked, ['blob:null/test-local']);
-  f.layer.layoutBgLiveEffect = () => {};
-  f.finish(undefined, { width: 1600, height: 900 });
   const effect = f.effects.at(-1);
   assert.equal(effect.url, 'res/wallpaper.sk');
   effect.load();
@@ -335,6 +375,108 @@ test('global mode reuses local texture URLs and official wallpaper motion', t =>
   f.enable(false);
   assert.equal(f.skin.skin, 'res/hall.png');
   assert.equal(effect.destroyed, true);
+});
+
+test('official animation starts independently of its thumbnail and restores native wallpaper on exit', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.layer.layoutBgEffect = () => {};
+  const url = 'res/wallpaper/small/beifengqiliang.png';
+  const animation = 'res/wallpaper/ani/beijing_beifengqiliang.sk';
+  f.registry.select('backgrounds', { name: '北风其凉', url, officialWallpaper: true,
+    wallpaperMotion: { kind: 'bone', url: animation } });
+  f.enable(true);
+  const globalEffect = f.effects[0];
+  assert.deepEqual([globalEffect.url, globalEffect.name], [animation, 0]);
+  assert.equal(f.pending.length, 0);
+  assert.equal(f.registry.status, '正在加载动态背景，暂显游戏背景');
+  globalEffect.load(['play1']);
+  assert.equal(f.registry.status, '动态全局背景已启用');
+  f.layer.tt('res/native-room.png');
+  assert.equal(f.skin.skin, 'res/native-room.png');
+
+  f.changeScene(f.battle);
+  const nativeAnimation = { visible: true };
+  const hiddenAnimation = { visible: false };
+  Object.assign(f.layer, { bgEffect: nativeAnimation, lastLiveEffect: hiddenAnimation });
+  f.registry.refresh();
+  assert.equal(globalEffect.destroyed, true);
+  assert.equal(nativeAnimation.visible, true);
+  const battleEffect = f.effects[1];
+  battleEffect.load(['play1']);
+  assert.equal(f.registry.status, '动态牌局背景已启用');
+  assert.equal(nativeAnimation.visible, false);
+  assert.equal(f.skin.visible, true);
+  assert.equal(f.pending.length, 0);
+  f.battle.SetWallPaperByUrl('res/skill.png');
+  assert.equal(battleEffect.stopped, true);
+  assert.equal(nativeAnimation.visible, true);
+  f.battle.OnNormalWallPaperChange();
+  f.registry.refresh();
+  assert.equal(battleEffect.stopped, false);
+  assert.equal(nativeAnimation.visible, false);
+  assert.equal(f.skin.skin, 'res/battle-7.png');
+
+  f.registry.setAnimated('backgrounds', false);
+  assert.equal(f.registry.current.animated, true);
+  assert.equal(f.effects.at(-1), battleEffect);
+  assert.equal(battleEffect.stopped, false);
+  assert.equal(nativeAnimation.visible, false);
+  assert.equal(hiddenAnimation.visible, false);
+  assert.deepEqual([battleEffect.url, f.pending.length], [animation, 0]);
+  assert.equal(f.registry.status, '动态牌局背景已启用');
+  f.registry.select('backgrounds', null);
+  assert.equal(battleEffect.destroyed, true);
+  assert.equal(nativeAnimation.visible, true);
+  assert.equal(f.skin.skin, 'res/battle-7.png');
+});
+
+test('an old official wallpaper set to static plays on battle entry and history restore', async t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.registry.window.matchMedia = () => ({ matches: true });
+  f.layer.layoutBgLiveEffect = () => {};
+  const saved = { owner: 'backgrounds', name: '动态皮肤', url: 'res/missing-thumbnail.png', officialWallpaper: true,
+    animated: false, wallpaperMotion: { kind: 'spine', url: 'res/wallpaper/ani/live.json' } };
+  f.registry.settings.set('battleBackground', saved);
+  f.registry.refresh();
+  assert.equal(f.registry.status, '已保存，等待进入牌局');
+  assert.equal(f.effects.length, 0);
+  f.changeScene(f.battle);
+  f.registry.refresh();
+  const player = f.effects[0];
+  f.battle.SetWallPaperByUrl('res/skill.png');
+  player.load();
+  assert.equal(player.stopped, true);
+  f.battle.OnNormalWallPaperChange();
+  f.registry.refresh();
+  assert.deepEqual([player.stopped, player.loop, player.plays], [false, true, 2]);
+  assert.equal(f.fills.at(-1).visible, true);
+  assert.equal(f.registry.status, '动态牌局背景已启用');
+  f.registry.select('backgrounds', null);
+  f.registry.history.restore = async () => ({ spec: saved });
+  await f.registry.restoreHistory('backgrounds', 'native:' + saved.url, { animated: false });
+  assert.equal(f.registry.current.animated, true);
+  assert.equal(player.destroyed, true);
+  f.effects.at(-1).load();
+  assert.equal(f.registry.status, '动态牌局背景已启用');
+  assert.equal(f.pending.length, 0);
+});
+
+test('native wallpaper load failure restores the game background without waiting for the timeout', async t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.layer.layoutBgLiveEffect = () => {};
+  f.enable(true);
+  f.registry.select('backgrounds', { name: '官图', url: 'res/wallpaper/small/cover.png', officialWallpaper: true,
+    wallpaperMotion: { kind: 'spine', url: 'res/wallpaper/ani/live.json' } });
+  const effect = f.effects[0];
+  effect.event('stopped');
+  await Promise.resolve();
+  assert.match(f.registry.status, /动态背景失败，已显示游戏背景/);
+  assert.equal(effect.destroyed, true);
+  assert.equal(f.skin.skin, 'res/hall.png');
+  assert.equal(f.pending.length, 0);
 });
 
 const dynamic = {kind:'spine',url:'res/animate/skinEffectNew/123',modern:true,width:594,height:335};

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.310"
+    "version": "0.6.317"
   },
   "plugins": [
     {
       "id": "social",
       "name": "好友与聊天",
-      "version": "0.1.35",
+      "version": "0.1.36",
       "icon": {
         "paths": [
           "M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -24,8 +24,8 @@
       "apiVersion": 1,
       "description": "好友置顶进房、聊天过滤与本地泡泡",
       "releaseNotes": "减少聊天和好友窗口在后台的重复刷新，避免已有内容反复重新排版。好友设置、聊天筛选和气泡设置保持不变。",
-      "packageUrl": "packages/social/0.1.35.json",
-      "sha256": "88f38af9972c7b032bf7e8e7796b52f097d65494af027cee18419867df072e71"
+      "packageUrl": "packages/social/0.1.36.json",
+      "sha256": "b5e1d01d3ea52b25c11099921cbecfb2856b69c896327234bc06457d4dc3ffc4"
     },
     {
       "id": "player-info",
@@ -75,7 +75,7 @@
     {
       "id": "backgrounds",
       "name": "自定义背景",
-      "version": "0.2.19",
+      "version": "0.2.21",
       "icon": {
         "paths": [
           "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -88,15 +88,15 @@
         "appearance"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.309",
+      "minCoreVersion": "0.6.317",
       "apiVersion": 1,
       "dependencies": [
         "skins"
       ],
       "description": "本地图片、皮肤或官图换牌局背景",
       "releaseNotes": "新增「全局背景」开关，可把已选背景延伸到支持的非牌局场景，默认关闭。原有牌局背景设置保留；导入图片只留在本机，官方素材按需联网加载。",
-      "packageUrl": "packages/backgrounds/0.2.19.json",
-      "sha256": "9179358de3c4aedd40c8d165a30d8555288cbf63cd22785614c5da6a5702289c"
+      "packageUrl": "packages/backgrounds/0.2.21.json",
+      "sha256": "702cfcaf028bf8396deb3551f58f4245222b687dfcaf25c1a5b208295928bb4d"
     },
     {
       "id": "shanhetu",
@@ -124,7 +124,7 @@
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.100",
+      "version": "0.1.104",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,9 +139,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "修复手牌推断展开后可能在刷新时自己收起的问题，减少牌桌和面板上的重复刷新。推断仍不是确定手牌，已有设置保持不变。",
-      "packageUrl": "packages/cards/0.1.100.json",
-      "sha256": "880bea2af216e8e64a7829eadf2bb0d3a3ec36c3e11938fbe924db2fe4ea14fc"
+      "releaseNotes": "修复手牌推断展开后可能在刷新时自己收起的问题。牌堆结构的牌名页按基本牌、锦囊牌和装备牌排列，可按「+1 马」「-1 马」合并查看。减少牌桌和面板上的重复刷新。",
+      "packageUrl": "packages/cards/0.1.104.json",
+      "sha256": "6cb7dfdb9c189e7011654dd137d4cf695907d75a6e1052f57ae23b145856db64"
     },
     {
       "id": "play-assist",
@@ -239,7 +239,7 @@
     {
       "id": "effects",
       "name": "特效屏蔽",
-      "version": "0.5.16",
+      "version": "0.5.17",
       "icon": {
         "paths": [
           "M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2",
@@ -254,9 +254,9 @@
       "minCoreVersion": "0.6.37",
       "apiVersion": 1,
       "description": "按需屏蔽对局特效与界面提醒",
-      "releaseNotes": "适配新版工具箱界面，沿用现有演出屏蔽设置。",
-      "packageUrl": "packages/effects/0.5.16.json",
-      "sha256": "3053c5b2e0aa3c538486223546d8da439c58678a66daf1400b615cc7648a0a5f"
+      "releaseNotes": "「锦囊特效」可同时屏蔽更多锦囊动画及其配套音效，保留出牌语音。开启「过场结算」可跳过更多山河过场，保留战斗和入侵提示。",
+      "packageUrl": "packages/effects/0.5.17.json",
+      "sha256": "9e7d11691cc876dd820e28c4817240fc1dd58f50fd856ea28c88df0154708e9c"
     },
     {
       "id": "skins",

@@ -146,12 +146,15 @@ function attach(ctx, laya, owner, options) {
   const visible = () => isNativeNodeMounted(owner, stage, 64, true);
   let history;
   try {
-    const refresh = bindOfficialWallpaper(ctx, laya, owner, scope, options, visible);
-    scope.patch(owner, 'initList', original => function (...args) {
+    const refresh = bindOfficialWallpaper(ctx, laya, owner, scope, visible);
+    const refreshAfter = original => function (...args) {
       const result = Reflect.apply(original, this, args);
       refresh();
       return result;
-    });
+    };
+    scope.patch(owner, 'initList', refreshAfter);
+    // The native "show more" click expands the flat list without initList.
+    if (typeof owner.showItems === 'function') scope.patch(owner, 'showItems', refreshAfter);
     refresh();
     try { history = attachHistory(ctx, laya, owner, options); }
     catch (error) { ctx.notify('背景历史菜单接入失败：' + (error?.message || error)); }

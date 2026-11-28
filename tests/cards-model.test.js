@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initialState, reduce, cardsInZone, handCandidates, zoneKey, POSITION, unknownCards, queryCards, sortCards, deckComposition, CONSERVATIVE_SKILLS } from '../src/plugins/cards/model.js';
+import { initialState, reduce, cardsInZone, handCandidates, zoneKey, POSITION, unknownCards, queryCardNames, queryCards, sortCards, deckComposition, metadata, CONSERVATIVE_SKILLS } from '../src/plugins/cards/model.js';
 
 function recording(deck = [1, 2, 3, 4, 5, 6]) {
   let seq = 0, state = initialState();
@@ -121,6 +121,54 @@ test('slash composition includes elemental slashes in total and overlapping red/
     assert.equal(rows[name].total,total,name); assert.equal(rows[name].unseen,unseen,name);
     assert.equal('min' in rows[name],false);
   }
+});
+
+test('name composition keeps card groups ordered and combines horses by subtype or name', () => {
+  const definitions = {
+    1: { CardName: '杀', CardType: 2, FlowerOnSeat: 1 },
+    2: { name: '闪', type: 1 },
+    3: { name: '闪' },
+    4: { name: '自定义锦囊', type: 2 },
+    5: { name: '乐不思蜀', type: 0 },
+    6: { name: '远山良驹', type: 3, subType: 3, suit: 1 },
+    7: { name: '绝影', type: 0, suit: 2 },
+    8: { name: '赤兔', suit: 1 },
+    9: { name: '朔风战驹', type: 3, SubType: '4', suit: 3 },
+    10: { name: '藤甲', type: 0 },
+    11: { name: '卡牌 11' },
+    12: { name: '爪黄飞电', CardType: 3, CardSubType: '3', suit: 1 },
+  };
+  const game = { getCardMeta: id => definitions[id] };
+  const getMeta = id => metadata(game, id);
+  const r = recording(Object.keys(definitions).map(Number));
+  r.send('PubGsCUseCard', { SeatID: 1, CardIDs: [6, 8] });
+  assert.deepEqual([6, 7, 9, 12].map(id => getMeta(id).subType), [3, 0, 4, 3]);
+
+  const { rows, total, seen } = deckComposition(r.state, 'name', getMeta);
+  assert.equal(total, 12);
+  assert.equal(seen, 2);
+  assert.deepEqual(rows.map(row => row.cardGroup), [
+    'basic', 'basic', 'basic', 'basic', 'trick', 'trick', 'equip', 'equip', 'equip', 'other',
+  ]);
+  assert.deepEqual(rows.filter(row => row.cardGroup === 'basic').map(row => row.key), ['杀', '普通杀', '红杀', '闪']);
+  assert.deepEqual(rows.filter(row => row.cardGroup === 'equip').map(row => row.key), ['+1', '-1', '藤甲']);
+  assert.equal(rows.at(-1).key, '卡牌 11');
+  for (const [key, ids, seenIds] of [['+1', [6, 7, 12], [6]], ['-1', [8, 9], [8]]]) {
+    const row = rows.find(item => item.key === key);
+    assert.deepEqual(row.ids, ids);
+    assert.deepEqual(row.seenIds, seenIds);
+    assert.equal(row.total, ids.length);
+    assert.equal(row.unseen, ids.length - seenIds.length);
+  }
+
+  const names = queryCardNames(Object.values(r.state.cards), getMeta);
+  assert.ok(names.includes('+1') && names.includes('-1'));
+  for (const id of [6, 7, 8, 9, 12]) assert.ok(!names.includes(definitions[id].name));
+  assert.deepEqual(queryCards(r.state, { name: '+1', exactName: true }, getMeta), [6, 7, 12]);
+  assert.deepEqual(queryCards(r.state, { name: '-1', exactName: true }, getMeta), [8, 9]);
+  assert.deepEqual(queryCards(r.state, { name: '+1', suit: '1' }, getMeta), [6, 12]);
+  assert.deepEqual(queryCards(r.state, { name: '赤兔', exactName: true }, getMeta), [8]);
+  assert.deepEqual(queryCards(r.state, { name: '绝影' }, getMeta), [7]);
 });
 
 test('legacy seen records stay explicitly partial and inferred hidden identity is not a sighting', () => {

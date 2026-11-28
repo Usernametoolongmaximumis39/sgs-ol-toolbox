@@ -27,7 +27,7 @@ function findPreview(stage) {
   return null;
 }
 
-function attachPreview(ctx, laya, owner, animated) {
+function attachPreview(ctx, laya, owner) {
   const scope = new ResourceScope(), button = owner.botBtn;
   const { backgrounds } = ctx;
   const mounted = () => owner.botBtn === button && !button.destroyed && isNativeNodeMounted(owner, laya.stage, 64, true);
@@ -68,7 +68,7 @@ function attachPreview(ctx, laya, owner, animated) {
     try {
       if (localButton || next) {
         if (!next || !localButton || button.label !== next.label) { render(); return; }
-        if (next.spec) selectOfficialWallpaper(ctx, next.spec, animated);
+        if (next.spec) selectOfficialWallpaper(ctx, next.spec);
         else backgrounds.select(null);
         return;
       }
@@ -95,7 +95,7 @@ function attachPreview(ctx, laya, owner, animated) {
   }
 }
 
-export function createWallpaperPreview(ctx, animated) {
+export function createWallpaperPreview(ctx) {
   const { scope, game, window: win, document: doc } = ctx;
   const bindWindows = watchNativeWindowEvents(scope, [windowName], schedule);
   let attachment, queued = false;
@@ -110,7 +110,7 @@ export function createWallpaperPreview(ctx, animated) {
     const cached = cachedNativeWindow(dispatcher, windowName);
     const owner = isPreview(cached) && isNativeNodeMounted(cached, stage, 64, true) ? cached : searchStage ? findPreview(stage) : null;
     if (owner) {
-      try { attachment = attachPreview(ctx, laya, owner, animated); }
+      try { attachment = attachPreview(ctx, laya, owner); }
       catch (error) { ctx.notify('背景预览接入失败：' + (error?.message || error)); }
     }
   }

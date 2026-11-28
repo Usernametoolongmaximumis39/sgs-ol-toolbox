@@ -45,9 +45,16 @@ test('background package requires enabled skins and preserves static preference 
   const mode = name => [...dom.window.document.querySelectorAll('button')].find(b => b.textContent === name);
   assert.equal(mode('动态').getAttribute('aria-pressed'), 'true');
   mode('静态').click();
+  for (const wallpaperMotion of [undefined, { kind: 'spine', url: 'res/live.json' }]) {
+    backgrounds.select('backgrounds', { name: '官方背景', url: 'res/bg.png', officialWallpaper: true, wallpaperMotion });
+    assert.equal(mode('静态').closest('.bg-mode').hidden, true);
+    assert.equal(backgrounds.current.animated, Boolean(wallpaperMotion));
+    assert.equal(settings.namespace('backgrounds').get('animated'), false);
+  }
   backgrounds.select('backgrounds', { name: '皮肤', url: 'res/skin.png', animated: false,
     dynamic: { kind: 'spine', url: 'res/skin-new', width: 640, height: 360, modern: true } });
   const attack = () => dom.window.document.querySelector('.bg-attack input');
+  assert.equal(mode('静态').closest('.bg-mode').hidden, false);
   assert.equal(attack().checked, true);
   assert.equal(attack().disabled, true);
   mode('动态').click();

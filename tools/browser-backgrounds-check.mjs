@@ -25,8 +25,8 @@ const bundle = await build({ stdin: { contents: `
 `, resolveDir: process.cwd() }, bundle: true, write: false, format: 'iife', globalName: 'Check' });
 const { nativeClass, nativeMethod } = await nativeWallpaperFixture(currentClientPath);
 const client = currentClientPath
-  ? { layer: 'tti', scene: 'nti', resources: 'ZOt', setter: 'tt' }
-  : { layer: '_qt', scene: 'Dqt', resources: 'mNt', setter: 'O' };
+  ? { layer: 'tti', scene: 'nti', resources: 'ZOt' }
+  : { layer: '_qt', scene: 'Dqt', resources: 'mNt' };
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
@@ -125,6 +125,7 @@ try {
       resLoader: { loadItem(url) { throw Error('Unexpected uncached resource: '+url); } }
     };
     window.wallpaperMethods = {
+      ${nativeMethod(client.scene, 'SetWallPaperById')},
       ${nativeMethod(client.scene, 'SetWallPaperByUrl')},
       ${nativeMethod(client.scene, 'onWallPaperChange')}
     };` });
@@ -142,18 +143,21 @@ try {
     const c=canvas.getContext('2d');const gradient=c.createLinearGradient(0,0,800,1200);gradient.addColorStop(0,'#7d9f9b');gradient.addColorStop(1,'#765739');c.fillStyle=gradient;c.fillRect(0,0,800,1200);c.fillStyle='#ae9760';c.beginPath();c.arc(400,600,180,0,Math.PI*2);c.fill();
     Laya.loader.load(canvas.toDataURL(),Laya.Handler.create(null,t=>{window.edgeTexture=t;resolve();}),null,Laya.Loader.IMAGE);
   }));
-  await page.evaluate(setter => {
+  await page.evaluate(() => {
     const scope = new Check.ResourceScope(), pluginScope = new Check.ResourceScope();
     const baseSettings = new Check.Settings(localStorage, 'backgrounds-check:');
     const native = new NativeBackground();
     NativeBackground.instance = native;
+    const defaultWallpaper = { IsInPlatform: true, IsSamePower: true, ActiveSource: 'personal.png', ActiveBgURL: 'res/personal.png' };
+    const wallpaperModel = { GetDataById: () => defaultWallpaper, IsLiveBgId: () => false };
+    window.Mm = window._g = { I: () => wallpaperModel };
     const special = new Laya.Sprite(); special.name = '裴秀地图交互'; special.size(130,70); special.pos(500,260); special.graphics.drawRect(0,0,130,70,'#947b48'); special.mouseEnabled=true; let clicks=0; special.on('click',special,()=>clicks++); native.addChild(special);
-    const scene = { currentWeatherWallPaper: 0,
+    const makeScene = () => ({ currentWeatherWallPaper: 0,
       ...window.wallpaperMethods,
-      SetWallPaperById() { native[setter]('res/personal.png'); },
-      OnNormalWallPaperChange() { this.SetWallPaperById(); },
+      OnNormalWallPaperChange() { this.SetWallPaperById(24); },
       OnWeatherWallPaperChange() { native.effectPath='weather'; },
-    };
+    });
+    let scene = makeScene();
     const seat = new Laya.EventDispatcher();
     const registry = new Check.BackgroundRegistry({ window: { document, SystemContext: window.SystemContext, URL, Image, Blob, indexedDB, IDBKeyRange, Laya: { ...Laya, stage: Laya.stage, loader: {
       load(url, handler, progress, type) {
@@ -161,7 +165,7 @@ try {
         else handler.runWith(url.includes('/wallpaper/bg/') ? wallpaperTexture : edgeTexture);
       },
       getRes: url => Laya.loader.getRes(url), clearRes: url => Laya.loader.clearRes(url),
-    } } }, scope, settings: baseSettings, game: { getScene:()=>scene,isInGame:()=>true,
+    } } }, scope, settings: baseSettings, game: { getScene:()=>scene,isInGame:()=>Boolean(scene),
       getSelfSeatUI: () => ({ seat }), getCardMeta: () => ({ firstSkillId: 1 }) } });
     const detail = new Laya.Sprite(); detail.showMaxSkinWindow=()=>{}; detail.updateSkinInfo=()=>{}; detail.Close=function(){this.startAnimateOut();};detail.startAnimateOut=()=>{};detail.enterWindow=function(){this.visible=true;};
     detail.skinData={skinBaseVo:{skinname:'山水之间 · 演练皮肤',skinID:123,SkinBigUrl:()=> 'res/skin.png'}};
@@ -186,9 +190,20 @@ try {
       Laya.stage.size(stageWidth, stageHeight);
       native.onGameResize();
     };
-    window.fixture={scope,pluginScope,registry,native,scene,seat,special,detail,settings,skinSettings,resize,getClicks:()=>clicks,themeWatch,dispose:()=>{panelCleanup();pluginScope.dispose();scope.dispose();}};
+    const nextBattle = () => {
+      scene = null;
+      registry.refresh();
+      scene = makeScene();
+      const nativeById = scene.SetWallPaperById.bind(scene);
+      registry.refresh();
+      const beforeReset = native.bg.skin;
+      // Reproduce the native write arriving through a previously captured callback.
+      nativeById(24);
+      return [beforeReset, native.bg.skin];
+    };
+    window.fixture={scope,pluginScope,registry,native,get scene(){return scene;},nextBattle,seat,special,detail,settings,skinSettings,resize,getClicks:()=>clicks,themeWatch,dispose:()=>{panelCleanup();pluginScope.dispose();scope.dispose();}};
     document.querySelector('#panel').style.cssText+=';--sgs-text:#eee3cc;--sgs-muted:#b7aa8c;--sgs-accent:#dbba70;--sgs-border:#665b42;--sgs-surface:#2c2922';
-  }, client.setter);
+  });
   };
   await mount();
   if (currentClientPath) {
@@ -199,6 +214,16 @@ try {
     })), { legacyMethod: 'undefined', globalGeometry: 'undefined', viewport: [1200, 850], skin: 'res/saved-skin.png' });
     await page.getByRole('button', { name: '恢复游戏背景' }).click();
   }
+  const savedOfficialUrl = 'res/wallpaper/bg/reentry-wide.png';
+  await page.evaluate(url => fixture.registry.select('backgrounds', {
+    name: '未开通的官方背景', url, officialWallpaper: true, officialWallpaperWide: true,
+  }), savedOfficialUrl);
+  assert.deepEqual(await page.evaluate(() => fixture.nextBattle()), [savedOfficialUrl, 'res/personal.png']);
+  await page.waitForFunction(url => fixture.native.bg.skin === url, savedOfficialUrl, { timeout: 2500 });
+  assert.equal(await page.evaluate(() => fixture.registry.current?.url), savedOfficialUrl);
+  assert.equal(await page.evaluate(() => fixture.native.isWideBg), true);
+  await page.screenshot({ path: path.join(out, 'official-wallpaper-next-battle.png') });
+  await page.getByRole('button', { name: '恢复游戏背景' }).click();
   if (!currentClientPath) {
     await page.setViewportSize({ width: 1906, height: 650 });
     const layout = () => {
@@ -233,27 +258,47 @@ try {
       fixture.resize(1200, 850, 1200, 850);
     });
     await page.setViewportSize({ width: 1200, height: 850 });
-
-    await page.evaluate(() => fixture.registry.select('backgrounds', { name: '官方动态演练',
-      url: 'res/wallpaper/small/live.png', officialWallpaper: true,
-      wallpaperMotion: { kind: 'spine', url: 'res/wallpaper/ani/live.json' } }));
-    await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用');
-    assert.deepEqual(await page.evaluate(() => {
-      const { native, registry } = fixture;
-      const root = native.getChildByName('sgs-background-motion'), effect = root.getChildAt(0);
-      return [root.visible, effect.url, effect.animation, effect.loop, effect.running, native.bg.visible,
-        Boolean(native.bgLiveEffect), registry.current.officialWallpaper];
-    }), [true, 'res/wallpaper/ani/live.json', 0, true, true, false, false, true]);
-    await page.evaluate(() => fixture.scene.OnWeatherWallPaperChange());
-    assert.equal(await page.evaluate(() => fixture.native.getChildByName('sgs-background-motion').visible), false);
-    await page.evaluate(() => fixture.scene.OnNormalWallPaperChange());
-    assert.equal(await page.evaluate(() => fixture.native.getChildByName('sgs-background-motion').visible), true);
-    await page.evaluate(() => fixture.registry.setAnimated('backgrounds', false));
-    assert.equal(await page.evaluate(() => fixture.native.getChildByName('sgs-background-motion')), null);
-    assert.equal(await page.evaluate(() => fixture.native.bg.visible), true);
     assert.deepEqual(await page.evaluate(layout), { wide: false, width: 1600, height: 960, scale: 850 / 960, x: -108, y: 0 });
-    await page.evaluate(() => fixture.registry.select('backgrounds', null));
   }
+
+  await page.evaluate(() => fixture.native.SetBgLiveEffect('res/wallpaper/ani/native.json'));
+  await page.waitForFunction(() => fixture.native.bgLiveEffect?.running && fixture.native.bg?.skin === null);
+  await page.evaluate(() => fixture.registry.select('backgrounds', { name: '官方动态演练',
+    url: 'res/wallpaper/small/live.png', officialWallpaper: true,
+    wallpaperMotion: { kind: 'spine', url: 'res/wallpaper/ani/live.json' } }));
+  await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用');
+  assert.deepEqual(await page.evaluate(() => {
+    const { native, registry } = fixture;
+    const root = native.getChildByName('sgs-background-motion'), effect = root.getChildAt(0);
+    return [root.visible, effect.url, effect.animation, effect.loop, effect.running, native.bg.visible,
+      native.bgLiveEffect.visible, registry.current.officialWallpaper];
+  }), [true, 'res/wallpaper/ani/live.json', 0, true, true, true, false, true]);
+  await page.screenshot({ path: path.join(out, 'official-wallpaper-motion.png') });
+  assert.equal(await page.getByRole('group', { name: '背景播放', exact: true }).count(), 0);
+  await page.evaluate(() => {
+    fixture.scene.currentWeatherWallPaper = 1;
+    fixture.scene.OnWeatherWallPaperChange();
+  });
+  assert.equal(await page.evaluate(() => fixture.native.getChildByName('sgs-background-motion').visible), false);
+  assert.equal(await page.evaluate(() => fixture.native.bgLiveEffect.visible), true);
+  await page.evaluate(() => {
+    fixture.scene.currentWeatherWallPaper = 0;
+    fixture.scene.OnNormalWallPaperChange();
+  });
+  assert.equal(await page.evaluate(() => fixture.native.getChildByName('sgs-background-motion').visible), true);
+  assert.equal(await page.evaluate(() => fixture.native.bgLiveEffect.visible), false);
+  await page.evaluate(() => fixture.registry.setAnimated('backgrounds', false));
+  await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用');
+  assert.deepEqual(await page.evaluate(() => {
+    const root = fixture.native.getChildByName('sgs-background-motion'), effect = root.getChildAt(0);
+    return [root.visible, effect.url, effect.running, effect.loop];
+  }), [true, 'res/wallpaper/ani/live.json', true, true]);
+  assert.equal(await page.evaluate(() => fixture.native.bg.visible), true);
+  assert.equal(await page.evaluate(() => fixture.native.bgLiveEffect.visible), false);
+  await page.evaluate(() => {
+    fixture.native.RemovebgEffect();
+    fixture.registry.select('backgrounds', null);
+  });
   const button = page.getByRole('button', { name: '作为牌局背景', exact: true });
   await page.evaluate(()=>{fixture.detail.skinData.skinBaseVo.SkinBigUrl=()=>{throw Error('skin config pending');};});
   await page.waitForTimeout(250);assert.equal(await button.isVisible(),false);
@@ -274,7 +319,7 @@ try {
   assert.equal(await button.isVisible(), true);
   await page.evaluate(() => { fixture.skinSettings.set('quickDownload', true); fixture.skinSettings.set('backgroundShortcut', false); });
   await button.waitFor({ state: 'hidden' });
-  assert.equal(await download.isVisible(), true);
+  await download.waitFor();
   await page.evaluate(() => { fixture.skinSettings.set('backgroundShortcut', true); fixture.skinSettings.set('advanced', false); });
   await download.waitFor({ state: 'hidden' });
   await button.waitFor({ state: 'hidden' });

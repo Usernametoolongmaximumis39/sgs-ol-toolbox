@@ -1,8 +1,8 @@
 import { EFFECTS_ICON } from '../../ui/plugin-icons.js';
 import { OPTIONS, OTHER_OPTIONS, OPTION_GROUPS, EFFECT_LEVELS, createEffectController } from './native.js';
 
-export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.16', apiVersion: 1, contractVersion: 1,
-    releaseNotes: "适配新版工具箱界面，沿用现有演出屏蔽设置。", minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
+export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.17', apiVersion: 1, contractVersion: 1,
+    releaseNotes: "「锦囊特效」可同时屏蔽更多锦囊动画及其配套音效，保留出牌语音。开启「过场结算」可跳过更多山河过场，保留战斗和入侵提示。", minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
     description: '按需屏蔽对局特效与界面提醒' };
 export function activate(ctx) {
   const panels = new Set();

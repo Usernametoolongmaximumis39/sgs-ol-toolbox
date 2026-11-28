@@ -19,19 +19,24 @@ function setup(initial = {}) {
     InitEffect(path, ...args) { this.effectUrl = path; this.alpha = 0.8; this.args = args; return 'initialized'; }
   }
   classes.set('BaseEffect', Effect);
+  const sounds = [], soundManager = { playSound(url) { sounds.push(url); return { url }; } };
   class Controller {
     constructor() { this.effectDic = { _maps: {} }; this.jsonEffectDic = { _maps: {} }; this.calls = []; }
-    ShowEffectByData(data, layer, name = '', params = {}) {
-      this.calls.push([...arguments]);
+    play(data, name, params, extension = 'sk') {
       if (data.fail) throw data.fail;
       const result = new Effect(); result.EffectData = data; result.effectName = name;
-      result.InitEffect(data.EffectPath, 0, false);
+      result.InitEffect(`${data.EffectPath}.${extension}`, 0, false);
+      params.beforeSound?.();
+      if (data.Sound) soundManager.playSound(`res/assets/voice/spelleffect/${data.Sound}.ogg?rev=1`);
       result.hit = () => { hits++; params.HitTrigger?.(); };
       result.end = () => { ends++; params.EndTrigger?.(); result.destroyed = true; };
       this.effectDic._maps[name || data.EffectPath] = [result]; return result;
     }
-    ShowEffectByDataWithJson(...args) { return this.ShowEffectByData(...args); }
-    ShowMulitEffectByData(data, layer, index, name, params) { return this.ShowEffectByData(data, layer, name, params); }
+    ShowEffectByData(data, layer, name = '', params = {}) {
+      this.calls.push([...arguments]); return this.play(data, name, params);
+    }
+    ShowEffectByDataWithJson(data, layer, name = '', params = {}) { return this.play(data, name, params, 'json'); }
+    ShowMulitEffectByData(data, layer, index, name = '', params = {}) { return this.play(data, name, params); }
   }
   const nativeController = new Controller();
   const seat = { EffectCtrl: nativeController, shakeCalls: 0,
@@ -46,12 +51,12 @@ function setup(initial = {}) {
     ged: { _events: { CHAT_MARQUEE_ADD: { caller: broadcast } } },
     PlaySimpleShakeEffect() { this.shakes = (this.shakes || 0) + 1; return 'scene shake'; } };
   let currentScene = scene;
-  const ctx = { window: { Laya: { stage: { _children: [scene] } } }, scope,
+  const ctx = { window: { Laya: { stage: { _children: [scene] }, SoundManager: soundManager } }, scope,
     settings: { get: (key, fallback) => store.has(key) ? store.get(key) : fallback, set: (key, value) => store.set(key, value) },
     game: { getClass: name => { lookups++; return classes.get(name); }, getScene: () => currentScene,
       getSeatUIs: () => { scans++; return currentScene?.seatContainer?.seatUIs || []; } } };
   const controller = createEffectController(ctx);
-  return { ctx, controller, scope, store, classes, Effect, seat, scene, broadcast, nativeController,
+  return { ctx, controller, scope, store, classes, Effect, seat, scene, broadcast, nativeController, sounds, soundManager,
     setScene(value) { currentScene = value; ctx.window.Laya.stage._children = value ? [value] : []; },
     get lookups() { return lookups; }, get scans() { return scans; }, get hits() { return hits; }, get ends() { return ends; },
     dispose() { scope.dispose(); } };
@@ -82,6 +87,39 @@ for (const [category, path, name] of [
     assert.equal(hit, 0); assert.equal(end, 0);
     node.hit(); node.end(); assert.equal(hit, 1); assert.equal(end, 1);
     assert.equal(f.hits, 1); assert.equal(f.ends, 1);
+  } finally { f.dispose(); }
+});
+
+test('effects: masked battle visuals also mute their declared sound during native playback', () => {
+  const f = setup(), stockSound = f.soundManager.playSound;
+  const duel = Object.freeze({ EffectPath: 'EF_Plot_juedou', Sound: '3d_8_spell1' });
+  const sound = 'res/assets/voice/spelleffect/3d_8_spell1.ogg?rev=1';
+  const cardVoice = 'res/assets/voice/spell/card/8.ogg';
+  try {
+    f.controller.setEnabled('trick', true);
+    const params = { beforeSound() {
+      f.soundManager.playSound(cardVoice);
+      f.nativeController.ShowEffectByData({ EffectPath: 'EFF_shan', Sound: duel.Sound });
+    } };
+    assert.equal(f.nativeController.ShowEffectByData(duel, 0, 'juedou', params).alpha, 0);
+    assert.deepEqual(f.nativeController.calls[0], [duel, 0, 'juedou', params]);
+    assert.deepEqual(f.sounds, [cardVoice, sound]);
+    const json = { EffectPath: 'EFF_NanManRuQing', Sound: '3d_9_spell1' };
+    assert.equal(f.nativeController.ShowEffectByDataWithJson(json, 0, 'nanman').alpha, 0);
+    assert.equal(f.nativeController.ShowMulitEffectByData(duel, 0, 1, 'juedou').alpha, 0);
+    assert.deepEqual(f.sounds, [cardVoice, sound]);
+    const failure = new Error('native effect failed');
+    assert.throws(() => f.nativeController.ShowEffectByData({ ...duel, fail: failure }), error => error === failure);
+    assert.deepEqual(f.soundManager.playSound(sound), { url: sound });
+    const preserved = { EffectPath: 'Plot_tiesuolianhuan', Sound: '3d_85_spell1' };
+    assert.equal(f.nativeController.ShowEffectByData(preserved, 0, 'tiesuo01').alpha, 0.8);
+    assert.match(f.sounds.at(-1), /3d_85_spell1/);
+    assert.equal(f.nativeController.ShowEffectByData({ EffectPath: 'OL_PaiJu_FireAttack', Sound: '3d_83_spell1' }).alpha, 0);
+    assert.doesNotMatch(f.sounds.at(-1), /3d_83_spell1/);
+    f.controller.setEnabled('trick', false);
+    assert.equal(f.soundManager.playSound, stockSound);
+    assert.equal(f.nativeController.ShowEffectByData(duel).alpha, 0.8);
+    assert.equal(f.sounds.at(-1), sound);
   } finally { f.dispose(); }
 });
 
@@ -873,7 +911,7 @@ test('effects: late download creation is hidden in the native addChild call and 
   } finally { f.dispose(); }
 });
 
-test('effects: boss arrival skips both shakes and finishes only its modal wait; disable restores native flow', () => {
+test('effects: map transitions release their modal and drain the native queue without blocking node details', async () => {
   const f = setup();
   try {
     const boss = { visible: false, ShowBossIcon() { this.visible = true; } };
@@ -881,28 +919,57 @@ test('effects: boss arrival skips both shakes and finishes only its modal wait; 
       ShowBossEffect() { this.animations++; },
       clearBossEffct() { boss.ShowBossIcon(); this.playShakeEffect(); this.playBGShakeEffect(); },
       playShakeEffect() { this.shakes++; }, playBGShakeEffect() { this.shakes++; } };
-    class Transition {
-      enterWindow(data) { this.parent = {}; this.initialized = false; this.SetData(data); this.initialized = true; return 42; }
+    const nextTurn = () => new Promise(resolve => setTimeout(resolve, 0));
+    class RogueComChangeWindow {
+      constructor() { this.visible = true; this.modalBg = { visible: true }; this.queue = []; this.finishes = 0; }
+      enterWindow(data) { this.parent = f.scene; this.initialized = false; this.SetData(data); this.initialized = true; return 42; }
       UpdateWindow(data) { this.SetData(data); }
-      SetData(data) { this.blocked = true; this.timer = true; data.callback?.(); this.events = (this.events || 0) + 1; }
-      ShowNext() { assert.equal(this.initialized, true); this.timer = false; this.blocked = false; this.finishes = (this.finishes || 0) + 1; this.parent = null; }
+      SetData(data) {
+        this.isFight = data.isFight; this.showRuqin = data.ShowRuQin;
+        this.modalBg.visible = !data.onlyCallback;
+        this.closeTime = 2; this.timer = true;
+        this.callback = data.callback;
+        if (data.onlyCallback) { this.callback?.(); this.callback = null; }
+      }
+      ShowNext() {
+        assert.equal(this.initialized, true);
+        this.timer = false; this.finishes++;
+        this.callback?.(); this.callback = null;
+        if (this.queue.length) { assert.equal(this.visible, true); this.UpdateWindow(this.queue.shift()); }
+        else { this.parent = null; this.modalBg.visible = false; }
+      }
     }
-    f.classes.set('RogueComChangeWindow', Transition); f.scene.cityView = city;
-    f.controller.setEnabled('rogue', true);
-    const win = new Transition();
-    assert.equal(win.enterWindow({ onlyCallback: true, callback: () => city.ShowBossEffect() }), 42);
+    f.classes.set('RogueComChangeWindow', RogueComChangeWindow); f.scene.cityView = city;
+    f.controller.setEnabled('transition', true);
+    const win = new RogueComChangeWindow();
+    let mapEvents = 0;
+    win.queue.push({ onlyCallback: true, callback: () => city.ShowBossEffect() }, { msg: '新的一天', callback: () => mapEvents++ });
+    assert.equal(win.enterWindow({ msg: '下一章' }), 42);
+    await nextTurn();
     assert.equal(city.animations, 0); assert.equal(boss.visible, true);
-    assert.equal(win.blocked, false); assert.equal(win.timer, false); assert.equal(win.finishes, 1); assert.equal(win.events, 1);
+    assert.equal(win.parent, null); assert.equal(win.timer, false); assert.equal(win.finishes, 3); assert.equal(mapEvents, 1);
+    assert.equal(win.modalBg.visible, false);
     city.clearBossEffct(); assert.equal(city.shakes, 0);
-    for (const data of [{ onlyCallback: true }, { onlyCallback: true, isFight: true, callback: () => city.ShowBossEffect() }]) {
-      const other = new Transition(); other.enterWindow(data); assert.equal(other.blocked, true); assert.equal(other.finishes, undefined);
+    for (const data of [{ isFight: true, showtip: true }, { ShowRuQin: true }]) {
+      const other = new RogueComChangeWindow();
+      other.enterWindow({ msgList: ['新节点'] });
+      other.UpdateWindow(data);
+      assert.equal(other.visible, true); assert.equal(other.modalBg.visible, true);
+      await nextTurn(); assert.equal(other.finishes, 0);
     }
-    win.parent = {}; win.UpdateWindow({ onlyCallback: true, callback: () => city.ShowBossEffect() }); assert.equal(win.finishes, 2);
-    f.controller.setEnabled('rogue', false);
-    const normal = new Transition(); normal.enterWindow({ onlyCallback: true, callback: () => city.ShowBossEffect() });
-    assert.equal(normal.blocked, true); assert.equal(city.animations, 1);
+    const normal = new RogueComChangeWindow();
+    normal.enterWindow({ showtip: true, msg: '过场提示' });
+    f.controller.setEnabled('transition', false);
+    await nextTurn();
+    assert.equal(normal.visible, true); assert.equal(normal.modalBg.visible, true);
+    assert.equal(normal.timer, true); assert.equal(normal.finishes, 0);
+    f.scene._children = [normal];
+    f.controller.setEnabled('transition', true);
+    await nextTurn(); assert.equal(normal.finishes, 1); assert.equal(normal.parent, null); assert.equal(normal.modalBg.visible, false);
+    f.controller.setEnabled('transition', false);
+    city.ShowBossEffect(); assert.equal(city.animations, 1);
     city.clearBossEffct(); assert.equal(city.shakes, 2);
-    f.controller.setEnabled('rogue', true); f.dispose(); city.ShowBossEffect(); assert.equal(city.animations, 2);
+    f.controller.setEnabled('transition', true); f.dispose(); city.ShowBossEffect(); assert.equal(city.animations, 2);
   } finally { f.dispose(); }
 });
 

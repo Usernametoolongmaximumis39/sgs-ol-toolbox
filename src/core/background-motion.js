@@ -141,9 +141,19 @@ export function createWallpaperMotion({ window, layer, spec, scope, ready, fail 
     if (!visible) effect.stop();
     ready();
   });
-  effect.once(window.Laya.Event?.ERROR || 'error', effect, error => fail(error?.message || '官方动态资源加载失败'));
+  const reportFailure = message => {
+    // Native loaders notify the effect before completing their own cleanup.
+    queueMicrotask(() => { if (!scope.closed) fail(message); });
+  };
+  effect.once(window.Laya.Event?.ERROR || 'error', effect, error => reportFailure(error?.message || '官方动态资源加载失败'));
   scope.timeout(() => { if (!loaded) fail('官方动态背景加载超时'); }, 20000);
-  effect.InitEffect(spec.url, spine ? 0 : 'play', true, false);
+  // The native wallpaper preview uses the first clip for both formats.
+  effect.InitEffect(spec.url, 0, true, false);
+  effect.once(window.Laya.Event?.STOPPED || 'stopped', effect, () => {
+    if (!loaded) reportFailure('官方动态资源加载失败');
+  });
+  const invalidClip = effect.constructor.PLAY_NAME_LOSE;
+  if (invalidClip) effect.once(invalidClip, effect, () => reportFailure('官方动态资源缺少可播放的动画'));
   effect.playEffect();
   return {
     get loaded() { return loaded; },
