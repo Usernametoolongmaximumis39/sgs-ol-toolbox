@@ -1,11 +1,13 @@
 import { ResourceScope } from '../../../core/resources.js';
 import { read } from '../../../shared/safe-read.js';
 import {
-  actionBar, caifengContext, cardAt, confirmButton, gameCanvas, openMap, ownedCards, readBattle, routeObstacles,
-  selectSuit, setSelection, suitGeometry,
+  actionBar, caifengContext, cardAt, cardSuit, confirmButton, gameCanvas, openMap, ownedCards, readBattle,
+  routeObstacles, selectSuit, setSelection, suitGeometry,
 } from './native.js';
 import { createOverlay, mapBoxes } from './overlay.js';
+import { planRoutePicks, readCard } from './plays.js';
 import { planRoutes, readBoard } from './routes.js';
+import { available } from '../strategies.js';
 
 const HOLD_MS = 500;
 const RELEASE_MS = 500;
@@ -48,11 +50,39 @@ function bindBattle(ctx, battle) {
       boxes = mapBoxes(window, map);
     } else previousMap = null;
     const picking = active && caifengContext(state.hand);
-    const bar = boxes || picking ? actionBar(state.self) : null;
+    const actionBarNode = actionBar(state.self);
+    const bar = boxes || picking ? actionBarNode : null;
     const confirm = picking && confirmButton(bar);
     const obstacles = boxes && cityCount || confirm ? routeObstacles(window, state, bar, cards) : [];
     overlay.updateSuits(confirm && suitGeometry(window, state, confirm), cards, locked, boxes, obstacles);
-    overlay.updateRoutes(boxes, plan, cityCount, obstacles);
+    // 这一轮到底在选什么，用游戏自己的上下文判断：
+    //   SelectSeatContext  → 在选角色（如「请选择一名角色，弃置其一张牌」），不该贴出牌建议
+    //   SelectContext      → 在选牌；再要求动作条上有确定键，才算真的落到「选一张牌」窗口
+    // AreChoosingCard 是采风那条老路径，保留。
+    const cardContainer = state.self?.cardContainer ?? state.self?.cardContainerUi ?? null;
+    const cardContext = cardContainer?.SelectContext ?? cardContainer?.selectContext ?? null;
+    const seatContext = state.self?.SelectSeatContext ?? state.self?.selectSeatContext ?? null;
+    const choosing = !seatContext && (
+      (state.hand?.AreChoosingCard ?? state.hand?.areChoosingCard) === true
+      || Boolean(cardContext && confirmButton(actionBarNode))
+    );
+    const pool = choosing
+      ? cards.filter(({ ui }) => available(ui))
+      : cards.filter(({ inHand }) => inHand);
+    // 这一回合还能出几张杀：0 张时不该再把杀当建议，有限次数时整条路线也不能超。
+    let slashLeft = Infinity;
+    try {
+      const value = Number(ctx.game?.getRemainingSlash?.());
+      if (Number.isFinite(value)) slashLeft = Math.max(0, value);
+    } catch {}
+    const hand = pool.map(({ ui, card, id }) => {
+      const { number, name } = readCard(card);
+      const equip = card?.IsEquipCard === true
+        || Number(read(() => card?.CardBaseType ?? card?.Type)) === 8;
+      return { id, suit: cardSuit(ui), number, name, slash: name === '杀', equip };
+    });
+    const routePicks = choosing && plan ? planRoutePicks(plan.paths, hand, { slashLeft }) : null;
+    overlay.updateRoutes(boxes, plan, cityCount, obstacles, routePicks);
     overlay.updateLocks(active ? cards : [], locked);
   }
   function currentBattle() {

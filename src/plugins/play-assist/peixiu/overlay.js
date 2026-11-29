@@ -14,11 +14,23 @@ const styles = `
   .routes,.suits,.lock{position:absolute;box-sizing:border-box}
   .routes{color:var(--sgs-text,#eee3cc);background:var(--sgs-surface,#252721);
     border-radius:6px;padding:5px 10px;font-size:calc(14px + var(--sgs-font-offset,0px));line-height:1.35}
-  .routes ol{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0;padding:0;list-style:none}
+  .routes ol{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0;padding:0;list-style:none;counter-reset:route}
   .routes[data-horizontal] ol{flex-flow:row wrap;justify-content:center;column-gap:24px}
-  .routes li{display:flex;flex-wrap:wrap;gap:2px 4px;max-width:100%}
+  .routes li{display:flex;flex-wrap:wrap;align-items:center;gap:3px 3px;max-width:100%}
+  .route-no{margin-right:3px;padding:0 4px;border-radius:999px;
+    background:color-mix(in srgb,var(--sgs-accent,#d7b66d) 22%,transparent);
+    color:var(--sgs-accent,#d7b66d);
+    font:700 calc(10px + var(--sgs-font-offset,0px)) / 1.5 "Microsoft YaHei",sans-serif}
+  .routes li+li{padding-top:5px;border-top:1px dashed color-mix(in srgb,var(--sgs-border,#685535) 65%,transparent)}
+  .routes[data-horizontal] li+li{padding-top:0;border-top:0}
   .move{font:700 calc(24px + var(--sgs-font-offset,0px)) / 1 "Segoe UI Symbol","Microsoft YaHei",sans-serif}
   .red{color:var(--sgs-danger,#f58980)}
+  .slot{display:inline-block;padding:1px 5px;border:1px solid transparent;border-radius:5px;white-space:nowrap;
+    background:color-mix(in srgb,var(--sgs-surface,#252721) 86%,#fff 14%);
+    font:600 calc(12.5px + var(--sgs-font-offset,0px)) / 1.45 "Microsoft YaHei",sans-serif}
+  .slot.missing{background:transparent;border:1px dashed color-mix(in srgb,var(--sgs-border,#685535) 70%,transparent);
+    opacity:.5;font-weight:400}
+  .routes li[data-playable] .slot{border-color:color-mix(in srgb,var(--sgs-accent,#d7b66d) 55%,transparent)}
   .routes[data-scroll]{overflow-y:auto;pointer-events:auto;overscroll-behavior:contain}
   .suits{display:flex;gap:var(--suit-gap,${BUTTON_GAP}px);pointer-events:none}
   .suits[data-vertical]{flex-direction:column}
@@ -306,8 +318,7 @@ export function createOverlay(ctx, onSuit) {
     buttons.set(button, suit.suit);
     suits.append(button);
   }
-  shadow.append(make('style', '', styles), routes, suits, locks);
-  (document.body || document.documentElement).append(host);
+  shadow.append(make('style', '', styles), routes, suits, locks);  (document.body || document.documentElement).append(host);
   scope.add(ctx.ui.mountStyles(shadow));
   scope.add(() => host.remove());
   scope.add(ctx.ui.nativeTheme.watch(palette => {
@@ -322,27 +333,41 @@ export function createOverlay(ctx, onSuit) {
   let suitAnchorKey = '';
   let lockedSuitFit = null;
 
-  function updateRoutes(boxes, plan, count, battleBoxes) {
+  function updateRoutes(boxes, plan, count, battleBoxes, picks) {
     if (!boxes?.board || !count || plan?.covered !== count || !plan.paths.length) {
       routes.hidden = true; layoutKey = ''; return;
     }
     const { paths } = plan;
-    const key = paths.map(path => path.join('')).join('|');
+    const key = paths.map((path, index) => {
+      const route = picks?.[index];
+      return route ? `${path.join('')}:${route.map(pick => pick.label).join(',')}` : path.join('');
+    }).join('|');
     if (!routes.firstChild || key !== routeKey) {
       routeKey = key;
       routes.replaceChildren();
       const list = make('ol');
       list.setAttribute('role', 'list');
-      for (const path of paths) {
+      paths.forEach((path, index) => {
+        const route = picks?.[index];
         const row = make('li');
-        row.setAttribute('aria-label', path.map(step => DIRECTIONS[step - 1].name).join('、'));
-        for (const step of path) {
-          const move = make('span', step <= 2 ? 'move red' : 'move', DIRECTIONS[step - 1].symbol + '\uFE0E');
-          move.setAttribute('aria-hidden', 'true');
-          row.append(move);
-        }
+        const number = make('span', 'route-no', String(index + 1));
+        number.setAttribute('aria-hidden', 'true');
+        row.append(number);
+        row.setAttribute('aria-label', `路线${index + 1}：${route
+          ? route.map(pick => pick.aria).join('、')
+          : path.map(step => DIRECTIONS[step - 1].name).join('、')}`);
+        if (route && route.every(pick => !pick.missing)) row.setAttribute('data-playable', '');
+        path.forEach((step, stepIndex) => {
+          const pick = route?.[stepIndex];
+          // 有手牌对应就写牌（♥7桃），没有就标缺（♥缺）；花色本身仍靠颜色区分红黑。
+          const slot = make('span', `slot${step <= 2 ? ' red' : ''}${pick?.missing ? ' missing' : ''}`,
+            pick ? pick.label : DIRECTIONS[step - 1].symbol);
+          if (pick) slot.title = pick.aria;
+          slot.setAttribute('aria-hidden', 'true');
+          row.append(slot);
+        });
         list.append(row);
-      }
+      });
       routes.append(list);
     }
     const { board, table, city } = boxes;

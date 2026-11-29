@@ -109,7 +109,7 @@ test('keeps a one-step route visible even when the docking regions intersect nat
   assert.deepEqual(complete, { paths: [[3]], covered: 1 });
   overlay.updateRoutes(map, complete, remaining.count, []);
   assert.equal(routes.hidden, false);
-  assert.equal(routes.querySelector('li').getAttribute('aria-label'), '黑桃');
+  assert.equal(routes.querySelector('li').getAttribute('aria-label'), '路线1：黑桃');
   assert.equal(routes.style.top, '10px');
   assert.ok(Number.parseFloat(routes.style.width) < 90);
   overlay.updateRoutes(map, complete, remaining.count, [table]);
