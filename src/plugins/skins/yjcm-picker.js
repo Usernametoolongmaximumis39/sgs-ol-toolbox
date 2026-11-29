@@ -32,8 +32,9 @@ input.sgs-input{width:100%;height:38px;font:inherit;border-color:var(--sgs-borde
 input::-webkit-search-cancel-button{filter:grayscale(1);cursor:pointer}
 .categories{min-width:0;overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
 .categories>button{flex:0 0 auto;min-height:33px;padding:4px .65em;white-space:nowrap;font-size:.92em}
-.purpose{justify-self:start}
+.purpose,.skin-sources{justify-self:start;max-width:100%}
 .purpose>button{flex:0 0 auto;min-height:33px;padding:4px .65em;white-space:nowrap;font:inherit}
+.skin-sources>button{min-width:0;min-height:33px;padding:4px .65em;white-space:nowrap;font:inherit}
 .results{display:grid;align-content:start;gap:2px;min-height:0;max-height:min(42vh,325px);overflow:auto;overscroll-behavior:contain}
 .index-retry{justify-self:start}
 .result{display:flex;align-items:center;gap:.55em;width:100%;min-width:0;min-height:44px;padding:3px .55em;border-color:transparent;background:transparent;text-align:left}
@@ -98,9 +99,10 @@ details p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9em}
 
 export function createYjcmPicker(ctx, local, openForms) {
   let closeCurrent;
-  return function open({ target, general, trigger, onApply, initialQuery } = {}, kind = 'cross') {
+  function open(options, kind, session, focusSource = false) {
     if (ctx.scope.signal.aborted) return;
     closeCurrent?.();
+    const { target, general, trigger, onApply, initialQuery, chooseSource } = options;
     const { document: doc, window: win, scope } = ctx;
     const accountId = ctx.native.account().id;
     const matchScene = target && ctx.game.getScene?.();
@@ -132,6 +134,10 @@ export function createYjcmPicker(ctx, local, openForms) {
     dialog.innerHTML = `
       <header class="head"><h2 id="yjcm-title">${title}</h2><button class="close" type="button" aria-label="关闭" title="关闭"></button></header>
       <div class="body">
+        ${chooseSource ? `<div class="skin-sources sgs-segments" role="group" aria-label="皮肤来源">
+          <button type="button" data-source="cross" aria-pressed="${!mobile}">一将成名</button>
+          <button type="button" data-source="mobile" aria-pressed="${mobile}">移动版</button>
+        </div>` : ''}
         <input class="sgs-input" type="search" aria-label="搜索所属武将" placeholder="搜索所属武将" maxlength="80">
         <div class="categories sgs-segments" role="group" aria-label="按所属武将筛选" hidden></div>
         <div class="purpose sgs-segments" role="group" aria-label="皮肤选择用途" hidden>
@@ -182,6 +188,7 @@ export function createYjcmPicker(ctx, local, openForms) {
     const input = dialog.querySelector('input'), results = dialog.querySelector('.results'), count = dialog.querySelector('.count');
     const retryIndex = dialog.querySelector('.index-retry');
     const categories = dialog.querySelector('.categories');
+    const sources = dialog.querySelector('.skin-sources');
     const purpose = dialog.querySelector('.purpose');
     const [pickArt, pickVoice] = purpose.querySelectorAll('button');
     purpose.hidden = !canApply;
@@ -436,7 +443,7 @@ export function createYjcmPicker(ctx, local, openForms) {
     const offBackground = ctx.backgrounds?.subscribe?.(updateBackground);
     const release = scope.add(() => {
       rememberView();
-      closeCurrent = null;
+      closeCurrent = session.close = null;
       request?.abort();
       backgroundRequest?.abort();
       backgroundProbe?.abort();
@@ -454,7 +461,11 @@ export function createYjcmPicker(ctx, local, openForms) {
       host.remove();
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     });
-    closeCurrent = release;
+    closeCurrent = session.close = release;
+    if (sources) listen(sources, 'click', event => {
+      const next = event.target.closest('button')?.dataset.source;
+      if (next && next !== kind && !request) open(options, next, session, true);
+    });
     listen(backgroundButton, 'click', async () => {
       updateBackground();
       if (!backgroundBlob || backgroundRequest) return;
@@ -1116,8 +1127,13 @@ export function createYjcmPicker(ctx, local, openForms) {
     }
     doc.body.append(host);
     dialog.showModal();
+    if (focusSource) sources?.querySelector('[aria-pressed="true"]')?.focus();
     if (catalogue && !mobile) showCatalogue();
     else void loadCatalogue();
-    return release;
+  }
+  return (options = {}, kind = 'cross') => {
+    const session = {};
+    open(options, kind, session);
+    return () => session.close?.();
   };
 }

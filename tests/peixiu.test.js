@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { ResourceScope } from '../src/core/resources.js';
-import { caifengContext, openMap, readBattle, selectSuit, suitGeometry } from '../src/plugins/play-assist/peixiu/native.js';
-import { createOverlay, placeSuits } from '../src/plugins/play-assist/peixiu/overlay.js';
+import { createPeixiuDisplay } from '../src/plugins/play-assist/peixiu/index.js';
+import { caifengContext, createMapShift, openMap, readBattle, selectSuit, suitGeometry } from '../src/plugins/play-assist/peixiu/native.js';
+import { createOverlay, mapBoxes, placeSuits } from '../src/plugins/play-assist/peixiu/overlay.js';
+import { planRoutePicks } from '../src/plugins/play-assist/peixiu/plays.js';
 import { planRoutes, readBoard } from '../src/plugins/play-assist/peixiu/routes.js';
 
 const paths = board => planRoutes(board).paths;
@@ -97,7 +99,7 @@ test('keeps a one-step route visible even when the docking regions intersect nat
     ui: { mountStyles() {}, nativeTheme: { watch() {} } } }, () => {});
   const routes = window.document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.routes');
   Object.defineProperties(routes, {
-    offsetWidth: { get: () => Number.parseFloat(routes.style.width) || 44 },
+    offsetWidth: { get: () => Number.parseFloat(routes.style.width) || 120 },
     offsetHeight: { value: 35 },
   });
   const table = { left: 0, top: 0, right: 320, bottom: 180 };
@@ -107,22 +109,432 @@ test('keeps a one-step route visible even when the docking regions intersect nat
   const remaining = board([1, 2, 7], 1, [[2, 1], [7, 1]], [7]);
   const complete = planRoutes(remaining);
   assert.deepEqual(complete, { paths: [[3]], covered: 1 });
-  overlay.updateRoutes(map, complete, remaining.count, []);
+  const picks = planRoutePicks(complete.paths, [{ id: 13, suit: 3, number: 4, name: '过河拆桥' }]);
+  overlay.updateRoutes(map, complete, remaining.count, [], picks);
   assert.equal(routes.hidden, false);
-  assert.equal(routes.querySelector('li').getAttribute('aria-label'), '黑桃');
+  assert.equal(routes.querySelector('li').getAttribute('aria-label'), '路线1（可走）：黑桃4过河拆桥');
   assert.equal(routes.style.top, '10px');
-  assert.ok(Number.parseFloat(routes.style.width) < 90);
-  overlay.updateRoutes(map, complete, remaining.count, [table]);
+  overlay.updateRoutes(map, complete, remaining.count, [table], picks);
   assert.equal(routes.hidden, false);
   assert.ok(Number.parseFloat(routes.style.top) >= 0);
   assert.ok(Number.parseFloat(routes.style.top) + routes.offsetHeight <= table.bottom);
   const partial = board([1, 2, 7, 10], 1, [[2, 1], [10, 1]]);
-  overlay.updateRoutes(map, planRoutes(partial), partial.count, []);
+  const incomplete = planRoutes(partial);
+  overlay.updateRoutes(map, incomplete, partial.count, [], planRoutePicks(incomplete.paths));
   assert.equal(routes.hidden, true);
   overlay.updateRoutes(map, { paths: [], covered: 0 }, 1, []);
   assert.equal(routes.hidden, true);
-  overlay.updateRoutes(map, complete, remaining.count, []);
+  overlay.updateRoutes(map, complete, remaining.count, [], picks);
   assert.equal(routes.hidden, false);
+});
+
+test('docks detailed routes above the translated map and restores all native layers', t => {
+  const { window } = new JSDOM('<body></body>');
+  const scope = new ResourceScope();
+  t.after(() => { scope.dispose(); window.close(); });
+  window.innerWidth = 800;
+  window.innerHeight = 600;
+  const stage = { width: 800, height: 600 };
+  const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }) };
+  window.Laya = { stage, Render: { canvas } };
+  function node(parent, x, y, width, height) {
+    return { parent, x, y, width, height, localToGlobal(point) {
+      const next = { x: point.x + this.x, y: point.y + this.y };
+      return this.parent ? this.parent.localToGlobal(next) : next;
+    } };
+  }
+  const map = node(null, 0, 0, 800, 600);
+  const layers = ['boardLayer', 'selfLayer', 'boardEffectLayer'].map(key => {
+    const layer = node(map, 240, 220, 320, 230);
+    map[key] = layer;
+    return layer;
+  });
+  map.boardRoot = node(map.boardLayer, 0, 0, 320, 230);
+  map.cityNameRoot = node(map.boardLayer, -45, 16, 24, 35);
+  map.panel = node(map, 180, 160, 470, 390);
+  const nativeLayout = map.layoutLayerRoots = function (y) {
+    for (const layer of layers) layer.y = y;
+    return y;
+  };
+  const overlay = createOverlay({ window, document: window.document, scope,
+    ui: { mountStyles() {}, nativeTheme: { watch() {} } } }, () => {});
+  const shift = createMapShift(window, scope);
+  const routes = window.document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.routes');
+  let measurements = 0;
+  Object.defineProperties(routes, {
+    offsetWidth: { get() { measurements++; return Number.parseFloat(routes.style.width) || 230; } },
+    offsetHeight: { value: 90 },
+  });
+  const plan = { paths: [[3, 1], [1, 3], [3, 3]], covered: 1 };
+  const picks = planRoutePicks(plan.paths, []);
+  const portrait = { left: 210, right: 600, top: 20, bottom: 172 };
+  const prompt = { left: 290, right: 510, top: 545, bottom: 570 };
+  const paint = (obstacles = [portrait, prompt]) =>
+    overlay.updateRoutes(mapBoxes(window, map), plan, 1, obstacles, picks, null, { map, shift });
+  const positions = () => layers.map(layer => layer.y);
+  paint([prompt]);
+  assert.deepEqual(positions(), [220, 220, 220], 'a clear upper band needs no native shift');
+  paint();
+  assert.deepEqual(positions(), [278, 278, 278]);
+  assert.equal(map.panel.y, 160);
+  const shifted = mapBoxes(window, map);
+  assert.equal(shifted.city.top, 294, 'the city seal moves with the board');
+  assert.equal(Number.parseFloat(routes.style.top) + routes.offsetHeight, shifted.board.top - 8);
+  assert.equal(Number.parseFloat(routes.style.left) + routes.offsetWidth / 2, 400);
+  assert.ok(shifted.board.bottom <= prompt.top - 8);
+  const before = measurements;
+  for (let frame = 0; frame < 10; frame++) paint();
+  assert.equal(measurements, before, 'shifted geometry alone does not trigger another layout');
+  assert.deepEqual(positions(), [278, 278, 278]);
+
+  assert.equal(map.layoutLayerRoots(224), 224, 'the original native layout return value is preserved');
+  assert.deepEqual(positions(), [282, 282, 282]);
+  map.layoutLayerRoots(224);
+  assert.deepEqual(positions(), [282, 282, 282], 'a repeated native layout keeps a single shift');
+  paint();
+  assert.deepEqual(positions(), [278, 278, 278], 'the panel recalculates from the new native baseline');
+  paint([prompt]);
+  assert.deepEqual(positions(), [224, 224, 224], 'opening space above restores the latest native baseline');
+  paint();
+  overlay.updateRoutes(null, plan, 1, [], picks, null, { map, shift });
+  assert.equal(routes.hidden, true);
+  assert.deepEqual(positions(), [224, 224, 224]);
+  assert.equal(map.layoutLayerRoots, nativeLayout);
+  paint();
+  assert.deepEqual(positions(), [278, 278, 278]);
+  stage.canvasDegree = 90;
+  assert.equal(shift.apply(map, 40), 0, 'a rotated canvas restores the native position');
+  assert.deepEqual(positions(), [224, 224, 224]);
+  stage.canvasDegree = 0;
+  paint();
+  assert.deepEqual(positions(), [278, 278, 278]);
+  stage.height = 400;
+  assert.equal(shift.apply(map, 5, 5), 4.5, 'stage-unit rounding never exceeds the screen clearance');
+  assert.equal(shift.screenShift(map), 4.5);
+  assert.deepEqual(positions(), [227, 227, 227]);
+  scope.dispose();
+  assert.deepEqual(positions(), [224, 224, 224]);
+  assert.equal(map.layoutLayerRoots, nativeLayout);
+});
+
+test('keeps a fallback centered below the grid or scrollable above when the lower center is blocked', t => {
+  const { window } = new JSDOM('<body></body>');
+  const scope = new ResourceScope();
+  t.after(() => { scope.dispose(); window.close(); });
+  window.innerWidth = 800;
+  window.innerHeight = 600;
+  const overlay = createOverlay({ window, document: window.document, scope,
+    ui: { mountStyles() {}, nativeTheme: { watch() {} } } }, () => {});
+  const routes = window.document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.routes');
+  Object.defineProperties(routes, {
+    offsetWidth: { get: () => Number.parseFloat(routes.style.width) || 230 },
+    offsetHeight: { get: () => Number.parseFloat(routes.style.maxHeight) || 90 },
+  });
+  const boxes = { table: { left: 0, top: 0, right: 800, bottom: 600 },
+    board: { left: 160, top: 205, right: 640, bottom: 400 } };
+  const portrait = { left: 0, top: 15, right: 800, bottom: 130 };
+  const controls = { left: 300, top: 400, right: 530, bottom: 592 };
+  const plan = { paths: [[3], [2], [1]], covered: 1 };
+  const picks = planRoutePicks(plan.paths, []);
+  Object.defineProperty(window.HTMLLIElement.prototype, 'offsetHeight', { value: 26 });
+  overlay.updateRoutes(boxes, plan, 1, [{ ...portrait, bottom: 180 }], picks);
+  assert.equal(Number.parseFloat(routes.style.top), 408);
+  assert.equal(Number.parseFloat(routes.style.left) + routes.offsetWidth / 2, 400);
+
+  overlay.updateRoutes(boxes, plan, 1, [portrait, controls], picks);
+  assert.equal(Number.parseFloat(routes.style.left) + routes.offsetWidth / 2, 400);
+  assert.equal(Number.parseFloat(routes.style.top) + routes.offsetHeight, 197);
+  assert.ok(Number.parseFloat(routes.style.top) >= portrait.bottom + 8);
+  assert.equal(routes.hasAttribute('data-scroll'), true);
+  assert.equal(routes.tabIndex, 0);
+});
+
+test('keeps six-step Liangzhou routes between side portraits and scrolls above before falling back', t => {
+  const { window } = new JSDOM('<body></body>');
+  const scope = new ResourceScope();
+  t.after(() => { scope.dispose(); window.close(); });
+  window.innerWidth = 960;
+  window.innerHeight = 660;
+  const overlay = createOverlay({ window, document: window.document, scope,
+    ui: { mountStyles() {}, nativeTheme: { watch() {} } } }, () => {});
+  const routes = window.document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.routes');
+  Object.defineProperty(window.HTMLLIElement.prototype, 'offsetHeight', { value: 42 });
+  Object.defineProperties(routes, {
+    offsetWidth: { get: () => Number.parseFloat(routes.style.width) || 410 },
+    offsetHeight: { get: () => Math.min(90, Number.parseFloat(routes.style.maxHeight) || Infinity) },
+  });
+  const table = { left: 0, top: 0, right: 960, bottom: 660 };
+  const board = { left: 260, top: 202, right: 700, bottom: 420 };
+  const portraits = [
+    { left: 395, top: 12, right: 565, bottom: 141 },
+    { left: 0, top: 115, right: 254, bottom: 360 },
+    { left: 706, top: 115, right: 960, bottom: 360 },
+  ];
+  const plan = { paths: [[1, 3, 2, 4, 2, 1], [3, 2, 1, 4, 2, 3], [4, 1, 3, 1, 2, 4]], covered: 1 };
+  const picks = planRoutePicks(plan.paths, []);
+  const map = {};
+  let applied = 0;
+  const shifts = [];
+  const shift = {
+    screenShift: () => applied,
+    apply(target, desired, limit) {
+      assert.equal(target, map);
+      shifts.push([desired, limit]);
+      applied = desired;
+      return applied;
+    },
+  };
+  const paint = promptTop => overlay.updateRoutes(
+    { table, board: { ...board, top: board.top + applied, bottom: board.bottom + applied } },
+    plan, 1, [...portraits, { left: 270, top: promptTop, right: 310, bottom: promptTop + 20 }],
+    picks, null, { map, shift },
+  );
+
+  paint(530);
+  assert.deepEqual(shifts.at(-1), [45, 102], 'the abbreviated single-line route fits between the portraits');
+  assert.equal(routes.style.width, '412px');
+  assert.equal(routes.style.top, '149px');
+  assert.equal(routes.hasAttribute('data-scroll'), false);
+  assert.deepEqual([...routes.querySelectorAll('li')].map(row => row.querySelectorAll('.slot').length), [6, 6, 6]);
+
+  paint(461);
+  assert.deepEqual(shifts.at(-1), [33, 33]);
+  assert.equal(routes.style.left, '274px');
+  assert.equal(routes.style.top, '149px');
+  assert.equal(routes.style.width, '412px');
+  assert.equal(routes.style.maxHeight, '78px');
+  assert.equal(routes.hasAttribute('data-horizontal'), false);
+  assert.equal(routes.hasAttribute('data-scroll'), true);
+  assert.equal(routes.tabIndex, 0);
+});
+
+test('keeps all six steps in a single row with horizontal scroll above and below a narrow board', t => {
+  const { window } = new JSDOM('<body></body>');
+  const scope = new ResourceScope();
+  t.after(() => { scope.dispose(); window.close(); });
+  window.innerWidth = 390;
+  window.innerHeight = 700;
+  const overlay = createOverlay({ window, document: window.document, scope,
+    ui: { mountStyles() {}, nativeTheme: { watch() {} } } }, () => {});
+  const shadow = window.document.querySelector('[data-sgs-peixiu]').shadowRoot;
+  const routes = shadow.querySelector('.routes');
+  const css = shadow.querySelector('style').textContent;
+  assert.match(css, /\.routes li\{[^}]*flex-wrap:nowrap[^}]*white-space:nowrap/u);
+  assert.match(css, /\.route-steps\{[^}]*flex-wrap:nowrap[^}]*flex:none[^}]*white-space:nowrap/u);
+
+  Object.defineProperty(window.HTMLLIElement.prototype, 'offsetHeight', { value: 24 });
+  Object.defineProperties(routes, {
+    offsetWidth: { get: () => Number.parseFloat(routes.style.width) || 510 },
+    // A non-overlay horizontal scrollbar adds to the measured panel height.
+    offsetHeight: { get: () => routes.hasAttribute('data-scroll') ? 98 : 84 },
+  });
+  const table = { left: 0, top: 0, right: 390, bottom: 700 };
+  const board = { left: 90, top: 85, right: 300, bottom: 390 };
+  const plan = { paths: [[1, 3, 2, 4, 2, 1], [3, 2, 1, 4, 2, 3], [4, 1, 3, 1, 2, 4]], covered: 1 };
+  const picks = planRoutePicks(plan.paths, [{ id: 13, suit: 3, number: 4, name: '过河拆桥' }]);
+  const map = {};
+  let applied = 0;
+  const shift = {
+    screenShift: () => applied,
+    apply(_map, desired) { applied = desired; return applied; },
+  };
+  overlay.updateRoutes({ table, board }, plan, 1, [], picks, null, { map, shift });
+  assert.equal(applied, 29, 'a wide row can still move the board to make room above');
+  assert.equal(routes.style.left, '8px');
+  assert.equal(routes.style.top, '8px');
+  assert.equal(routes.style.width, '374px');
+  const trick = routes.querySelector('.slot[title="黑桃4过河拆桥"]');
+  assert.equal(trick?.textContent, '♠4过拆');
+  assert.match(trick.closest('li').getAttribute('aria-label'), /黑桃4过河拆桥/u);
+  const assertScrollableRows = () => {
+    assert.equal(routes.hasAttribute('data-horizontal'), false);
+    assert.equal(routes.hasAttribute('data-scroll'), true);
+    assert.equal(routes.tabIndex, 0);
+    assert.deepEqual([...routes.querySelectorAll('li > .route-steps')]
+      .map(steps => steps.querySelectorAll('.slot').length), [6, 6, 6]);
+  };
+  assertScrollableRows();
+
+  const portrait = { left: 0, top: 0, right: 390, bottom: 70 };
+  overlay.updateRoutes({ table, board }, plan, 1, [portrait], picks);
+  assert.equal(routes.style.top, '398px', 'a wide route can also dock centered below');
+  assert.equal(routes.style.width, '374px');
+  assertScrollableRows();
+});
+
+test('Peixiu keeps detailed hand advice during play, settlement and other card selections', async t => {
+  const { window } = new JSDOM('<body><canvas></canvas></body>');
+  const { document } = window;
+  const scope = new ResourceScope();
+  t.after(() => { scope.dispose(); window.close(); });
+  const node = (x, y, width, height) => ({
+    width, height, localToGlobal: point => ({ x: point.x + x, y: point.y + y }),
+  });
+  const stage = node(0, 0, 320, 180);
+  const canvas = document.querySelector('canvas');
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 320, height: 180 });
+  window.Laya = { stage, Render: { canvas } };
+  window.innerWidth = 320;
+  window.innerHeight = 180;
+  const map = { ...stage, boardRoot: node(90, 53, 140, 75), boardLayer: {},
+    mapState: { mapId: 1, currentPos: 1, drawnCells: [],
+      mapConfig: { Cells: [1, 2, 6, 7], RewardCells: [{ CellID: 2 }], SpecialCells: [] } },
+  };
+  const background = { name: 'BackgroundLayer', parent: stage, getChildByName: () => map };
+  map.parent = background;
+  stage._children = [background];
+  const slash = pickable(11, 3);
+  const unavailable = pickable(12, 3);
+  const equipped = pickable(13, 3);
+  const handEquip = pickable(14, 3);
+  const diamond = pickable(15, 2);
+  Object.assign(unavailable.Card, { IsEquipCard: true, CardName: '不可选武器', CardNumber: 2 });
+  Object.assign(equipped.Card, { IsEquipCard: true, CardName: '已装备武器', CardNumber: 3 });
+  Object.assign(handEquip.Card, { Type: 3, CardName: '青釭剑', CardNumber: 6 });
+  Object.assign(diamond.Card, { Type: 1, CardName: '顺手牵羊', CardNumber: 11 });
+  unavailable.CanBeSelected = false;
+  handEquip.Activated = false;
+  const hand = {
+    selectCardContext: { Purpose: 'deal' },
+    CardUis: [slash, unavailable, handEquip, diamond], EquipCardUis: [equipped],
+  };
+  const self = { cardContainer: hand,
+    seat: { IsSelf: true, InDealRound: true, InOwnRound2: true, HasSkill: id => id === 4021 } };
+  const scene = { SelfSeatUi: self };
+  let remaining = null;
+  const display = createPeixiuDisplay({ window, document, scope,
+    ui: { mountStyles() {}, nativeTheme: { watch() {} } },
+    game: { getScene: () => scene, getRemainingSlash: () => remaining,
+      getCardMeta: id => id === 11 ? { name: '雷电杀', number: 9 } : null },
+  });
+  const refresh = () => display.update(scene, true);
+  refresh();
+  const routes = document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.routes');
+  const suggested = () => routes.querySelector('.slot')?.textContent;
+  assert.equal(suggested(), '♠9雷杀', 'null quota allows a slash with metadata fallback');
+  assert.equal(routes.querySelector('.slot').title, '黑桃9雷电杀');
+  assert.equal(routes.querySelector('.route-status').textContent, '可走');
+  handEquip.Activated = true;
+  refresh();
+  assert.equal(suggested(), '♠6青釭', 'a held equipment card identified by Type outranks a slash');
+  assert.equal(routes.querySelector('.slot').title, '黑桃6青釭剑');
+  handEquip.Activated = false;
+  remaining = 0;
+  refresh();
+  assert.equal(suggested(), '♠缺', 'disabled cards and equipped cards cannot fill the step');
+  assert.equal(routes.querySelector('.route-status').textContent, '缺1');
+  for (remaining of [undefined, NaN, '0']) {
+    refresh();
+    assert.equal(suggested(), '♠9雷杀', 'unknown quota values are not treated as zero');
+  }
+
+  remaining = 1;
+  hand.AreChoosingCard = true;
+  self.SelectSeatContext = {};
+  refresh();
+  assert.equal(suggested(), '♠9雷杀', 'deal remains detailed while choosing a target');
+  const list = routes.querySelector('ol');
+  const row = list.querySelector('li');
+  const slot = row.querySelector('.slot');
+  const assertHit = hit => {
+    assert.equal(list.hasAttribute('data-has-hit'), hit);
+    assert.equal(row.hasAttribute('data-hit'), hit);
+    assert.equal(slot.hasAttribute('data-hit'), hit);
+    assert.equal(routes.querySelector('li'), row);
+    assert.equal(routes.querySelector('.slot'), slot);
+  };
+  const interact = async type => {
+    canvas.dispatchEvent(new window.MouseEvent(type, { bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, 35));
+  };
+  slash.RollOvered = true;
+  await interact('pointermove');
+  assertHit(true);
+  diamond.Card.Selected = true;
+  await interact('click');
+  assertHit(false);
+  diamond.Card.Selected = false;
+  slash.RollOvered = false;
+  diamond.OverState = true;
+  canvas.addEventListener('click', () => slash.CardUI_Click(null), { once: true });
+  await interact('click');
+  assertHit(true);
+  slash.Card.Selected = false;
+  diamond.OverState = false;
+  await interact('click');
+  assertHit(false);
+
+  hand.AreChoosingCard = false;
+  hand.selectCardContext = null;
+  for (const ui of hand.CardUis) ui.Activated = false;
+  remaining = null;
+  refresh();
+  assert.equal(suggested(), '♠9雷杀', 'settlement and reward targeting reuse the last route');
+  assert.equal(routes.querySelector('.slot'), slot);
+  delete self.SelectSeatContext;
+  refresh();
+  assert.equal(routes.querySelector('.slot'), slot);
+  map.mapState.currentPos = 6;
+  refresh();
+  assert.notEqual(routes.querySelector('.slot'), slot, 'a new position updates the detailed route during settlement');
+  const labels = () => [...routes.querySelectorAll('.slot')].map(item => item.textContent);
+  assert.ok(labels().includes('♠9雷杀'));
+  assert.ok(labels().includes('♦J顺手'));
+  const titles = [...routes.querySelectorAll('.slot')].map(item => item.title);
+  assert.ok(titles.includes('方片J顺手牵羊'));
+  assert.ok(titles.every(title => !/武器|青釭剑/u.test(title)), 'previously unavailable and equipped cards stay excluded');
+  map.mapState.currentPos = 1;
+  remaining = 0;
+  refresh();
+  assert.equal(suggested(), '♠缺', 'an updated quota applies when the map moves during settlement');
+  slash.Activated = true;
+
+  for (const context of [
+    { Purpose: 'discard' }, { Purpose: 'give' }, { Purpose: 'keep' }, { Purpose: 'pindian' },
+    { Skill: { SkillId: 4023 } }, { Skill: { SkillId: 3910 } }, null,
+  ]) {
+    hand.selectCardContext = { Purpose: 'deal' };
+    remaining = 1;
+    refresh();
+    assert.equal(suggested(), '♠9雷杀');
+    hand.selectCardContext = context;
+    hand.AreChoosingCard = Boolean(context);
+    self.seat.InDealRound = Boolean(context);
+    refresh();
+    assert.equal(suggested(), '♠9雷杀');
+    hand.selectCardContext = null;
+    hand.AreChoosingCard = false;
+    self.seat.InDealRound = true;
+    refresh();
+    assert.equal(suggested(), '♠9雷杀');
+  }
+  hand.selectCardContext = { Skill: { SkillId: 0 } };
+  hand.AreChoosingCard = true;
+  refresh();
+  assert.equal(suggested(), '♠9雷杀', 'a blank skill id still allows live deal advice');
+  map.visible = false;
+  refresh();
+  assert.equal(routes.hidden, true);
+  map.visible = true;
+  hand.selectCardContext = null;
+  hand.AreChoosingCard = false;
+  refresh();
+  assert.equal(suggested(), '♠9雷杀');
+
+  hand.selectContext = { Purpose: 'deal' };
+  self.seat.InDealRound = false;
+  self.seat.InOwnRound2 = false;
+  refresh();
+  assert.equal(suggested(), '♠9雷杀', 'the lowercase deal context opens detail before the seat turn flag catches up');
+  self.seat.InDealRound = true;
+  hand.selectContext = { Skill: { ID: 4023 } };
+  hand.AreChoosingCard = true;
+  refresh();
+  assert.equal(suggested(), '♠9雷杀');
+  assert.equal(routes.querySelector('[data-hit]'), null);
+  hand.CardUis = [];
+  refresh();
+  assert.equal(suggested(), '♠缺', 'an empty hand during Caifeng still shows each missing step');
 });
 
 test('Caifeng layout follows the native table through letterboxing and quarter turns', () => {

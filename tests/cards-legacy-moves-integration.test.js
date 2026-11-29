@@ -50,6 +50,62 @@ test('A journal gap invalidates qi correlation even when old diagnostic tags rem
   assert.deepEqual(g.state.moves.at(-1).ids, []);
 });
 
+function wengua(g, destination, { equipment = false, knownGift = true } = {}) {
+  g.send('MsgGameTurnNtf', { SeatID: 0, TurnCnt: 1 });
+  const pickedCards = knownGift ? [1] : [1, 2];
+  g.send('PubGsCMoveCard', move(0, 1, equipment ? 6 : 5, pickedCards.length, {
+    FromID: 255, ToID: 0, FromPosition: POSITION.top, CardIDs: pickedCards,
+  }));
+  g.send('PubGsCMoveCard', move(780, equipment ? 6 : 5, 5, 1, {
+    FromID: 0, ToID: 1, CardIDs: knownGift ? [1] : [],
+  }));
+  g.send('PubGsCMoveCard', move(780, 5, 1, 1, {
+    FromID: 1, ToID: 255, FromPosition: POSITION.unknown, ToPosition: destination,
+  }));
+}
+
+test('Wengua leaves a known gift at either end while the recipients draw hidden cards from the other end', () => {
+  for (const [side, opposite] of [['bottom', 'top'], ['top', 'bottom']]) {
+    const g = game();
+    const pile = zoneKey(1);
+    wengua(g, POSITION[side], { equipment: side === 'top' });
+    assert.deepEqual(g.state.zones[pile][side], [1], 'placement must establish the correct end');
+    for (const recipient of [0, 1]) {
+      g.send('PubGsCMoveCard', move(780, 1, 5, 1, {
+        FromID: 255, ToID: recipient, FromPosition: POSITION[opposite],
+      }));
+      assert.deepEqual(g.state.moves.at(-1).ids, []);
+      assert.deepEqual(g.state.zones[pile][side], [1]);
+      assert.deepEqual(g.state.cards[1].locations, [pile]);
+    }
+    g.send('PubGsCMoveCard', move(0, 1, 5, 1, {
+      FromID: 255, ToID: 2, FromPosition: POSITION[side],
+    }));
+    assert.deepEqual(g.state.zones[pile][side], []);
+    assert.deepEqual(g.state.cards[1].locations, [zoneKey(5, 2)]);
+  }
+});
+
+test('Wengua tracks an already known drawn card while preserving the opposite pile end', () => {
+  const g = game();
+  wengua(g, POSITION.bottom);
+  g.send('decodeGameDealPileTopCardList', { IsResume: true, list_card_id: [2] });
+  g.send('PubGsCMoveCard', move(780, 1, 5, 1, {
+    FromID: 255, ToID: 1, FromPosition: POSITION.top,
+  }));
+  assert.deepEqual(g.state.cards[2].locations, [zoneKey(5, 1)]);
+  assert.deepEqual(g.state.zones[zoneKey(1)].bottom, [1]);
+});
+
+test('Wengua uses a confirmed placement end even when the gift identity is unknown', () => {
+  const g = game();
+  g.send('decodeGameDealPileTopCardList', { IsResume: true, list_card_id: [3, 4, 5] });
+  wengua(g, POSITION.bottom, { knownGift: false });
+  assert.deepEqual(g.state.moves.at(-1).ids, []);
+  assert.deepEqual(g.state.zones[zoneKey(1)].top, [5]);
+  assert.deepEqual(g.state.zones[zoneKey(1)].bottom, [null]);
+});
+
 function jieli(g) {
   g.send('PubGsCMoveCard', move(3483, 1, 10, 2, { FromID: 255, ToID: 1, CardIDs: [1, 2], FromPosition: POSITION.top }));
   g.send('PubGsCMoveCard', move(0, 1, 5, 1, { FromID: 255, ToID: 1, CardIDs: [3] }));

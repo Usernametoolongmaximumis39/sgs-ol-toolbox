@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.317"
+    "version": "0.6.328"
   },
   "plugins": [
     {
       "id": "social",
       "name": "好友与聊天",
-      "version": "0.1.36",
+      "version": "0.1.37",
       "icon": {
         "paths": [
           "M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -23,14 +23,14 @@
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
       "description": "好友置顶进房、聊天过滤与本地泡泡",
-      "releaseNotes": "减少聊天和好友窗口在后台的重复刷新，避免已有内容反复重新排版。好友设置、聊天筛选和气泡设置保持不变。",
-      "packageUrl": "packages/social/0.1.36.json",
-      "sha256": "b5e1d01d3ea52b25c11099921cbecfb2856b69c896327234bc06457d4dc3ffc4"
+      "releaseNotes": "修复牌桌上已被游戏屏蔽聊天的玩家仍会播放技能快捷语音的问题。",
+      "packageUrl": "packages/social/0.1.37.json",
+      "sha256": "3161eb13edbfd984be0bbac4031487c6f06ca17154860f890f9fe9d972f14e2e"
     },
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.31",
+      "version": "0.4.34",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,9 +46,9 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "更新游戏窗口的识别方式，未改变资料、将池的操作或已有设置。",
-      "packageUrl": "packages/player-info/0.4.31.json",
-      "sha256": "5afcab6e4bc9fc8dab58771899890ee46cbdd22fcfab2fb7740807d08d6d433a"
+      "releaseNotes": "调整斗地主资料卡和收起圆点的位置，避免遮挡右侧面板。地主换座后，资料卡会跟随新座位重新摆放。",
+      "packageUrl": "packages/player-info/0.4.34.json",
+      "sha256": "3aec163b40aad895cb4ba568563f21bfe1bcc6c83d0b93f7d5d23d48e0f9692f"
     },
     {
       "id": "card-styles-extra",
@@ -124,7 +124,7 @@
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.104",
+      "version": "0.1.105",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,14 +139,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "修复手牌推断展开后可能在刷新时自己收起的问题。牌堆结构的牌名页按基本牌、锦囊牌和装备牌排列，可按「+1 马」「-1 马」合并查看。减少牌桌和面板上的重复刷新。",
-      "packageUrl": "packages/cards/0.1.104.json",
-      "sha256": "6cb7dfdb9c189e7011654dd137d4cf695907d75a6e1052f57ae23b145856db64"
+      "releaseNotes": "修复「问卦」把明牌放到牌堆顶或底后，随后摸牌时可能丢失这张牌的已知记录的问题。",
+      "packageUrl": "packages/cards/0.1.105.json",
+      "sha256": "96d60adf2add112e594bc5e52d3a7870aade4d5f3c3c8e13bebea21c070f9cd3"
     },
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.47",
+      "version": "0.2.52",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,9 +162,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "优化裴秀采风的花色按钮和路线提示位置，减少遮挡；窄屏可滚动查看路线。减少空闲时的重复检查，自动选择仍只按已开启的设置运行。",
-      "packageUrl": "packages/play-assist/0.2.47.json",
-      "sha256": "2c09ec889aba971931c143eded10d9c5144052b02e67c27ddc8206bc92e4c2bf"
+      "releaseNotes": "裴秀的绘图提示会根据当前手牌和可用的出牌次数推荐路线与用牌，选中或悬停手牌时高亮相关路线。采风仍由你用游戏按钮确认。",
+      "packageUrl": "packages/play-assist/0.2.52.json",
+      "sha256": "27d494ae173a0c6a6318189e636dbde61782dfc77a02dbd313c65aee6a2a0971"
     },
     {
       "id": "daily-rewards",
@@ -261,7 +261,7 @@
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.110",
+      "version": "0.4.115",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,9 +276,9 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "修复在部分游戏客户端中打开皮肤管理或切回皮肤页签时，工具箱的筛选和快捷操作没有出现的问题。素材按需联网加载，外服及导入皮肤仅自己可见或可听。",
-      "packageUrl": "packages/skins/0.4.110.json",
-      "sha256": "60ce962ecbee536907a389735edbd63c87e185c7ce0f18d5cb56e2b22638cb9b"
+      "releaseNotes": "开启外服皮肤后，没有 OL 皮肤的己方武将在支持的牌局中也可通过游戏换肤按钮选用外服素材。改进移动版动态皮肤在牌桌头像上的构图与裁切。外服立绘和配音按需联网加载，仅自己可见或可听。",
+      "packageUrl": "packages/skins/0.4.115.json",
+      "sha256": "d16fd5cbbfb6ebeb6822704c25a9a9692d25681d7376fab88f6de6544c62c5dc"
     },
     {
       "id": "poker-lobby",

@@ -19,7 +19,7 @@ const CONSERVATIVE = new Set(CONSERVATIVE_SKILLS);
 // Other skills also use Params for choices; they are not card observations.
 const ZUIFENG = 4025, OPT_SKILL_FLAG1 = 28;
 const QIANGZHI_PO = 3876, OPT_SEL_CARD_HAND = 3;
-const SIQI = 3543, JIELI = 3483;
+const SIQI = 3543, JIELI = 3483, WENGUA = 780;
 export const YUSHI = 3751;
 const orderedSiqiMove = data => Number(data.SpellID) === SIQI &&
   (Number(data.ToZone) === 1 && Number(data.ToPosition) === POSITION.bottom && Number(data.CardCount) === 1 ||
@@ -42,6 +42,14 @@ const list = values => values && typeof values === 'object' && Number.isInteger(
 export const cardIds = values => [...new Set(list(values).map(value => int(value?.CardId ?? value?.CardID ?? value?.cardId ?? value?.cardID ?? value?.id ?? value)).filter(value => value > 0))];
 const validSeat = value => int(value) !== null && Number(value) >= 0 && Number(value) < 255;
 const clone = value => JSON.parse(JSON.stringify(value));
+
+function orderedWenguaMove(data) {
+  if (Number(data.SpellID) !== WENGUA) return false;
+  const from = Number(data.FromZone), to = Number(data.ToZone);
+  const edge = from === 1 && to === 5 ? int(data.FromPosition) :
+    to === 1 && [5, 6].includes(from) && Number(data.CardCount) === 1 ? int(data.ToPosition) : null;
+  return edge === POSITION.top || edge === POSITION.bottom;
+}
 
 export function initialState() {
   return { schemaVersion: 1, sessionId: null, lastSeq: 0, active: false,
@@ -211,10 +219,10 @@ function removeOrder(source, ids, count, position) {
   if (source.kind !== 1) return;
   if (position === POSITION.top) {
     source.top = source.top.slice(count);
-    source.bottom = source.bottom.filter(id => !set.has(id));
+    source.bottom = source.bottom.slice(0, source.count).filter(id => !set.has(id));
   } else if (position === POSITION.bottom) {
     source.bottom = source.bottom.slice(count);
-    source.top = source.top.filter(id => !set.has(id));
+    source.top = source.top.slice(0, source.count).filter(id => !set.has(id));
   } else {
     // An unknown position can invalidate any remembered prefix.
     source.top = [];
@@ -234,7 +242,7 @@ function addOrder(target, ids, count, position) {
   target.bottom = target.bottom.slice(0, target.count);
 }
 
-function inferIds(state, payload, source, supplied, count, position, wholeZone) {
+function inferIds(state, payload, source, count, position, wholeZone, conservative) {
   const skill = Number(payload.SpellID) || 0;
   let correlated = null;
   const consume = key => { const value = state.pending[key]; delete state.pending[key]; return value; };
@@ -254,8 +262,7 @@ function inferIds(state, payload, source, supplied, count, position, wholeZone) 
     const shown = consume(`zexing:${payload.FromID}`);
     if (skill === 0xf0e && Number(payload.MoveType) === 18 && Number(payload.ToZone) === 5 && count === 1 && shown?.turn === state.turn) correlated = [shown.id];
   }
-  if (supplied.length === count) return supplied;
-  if (CONSERVATIVE.has(skill) && !orderedSiqiMove(payload)) return [];
+  if (conservative) return [];
   if (correlated?.length === count) return correlated;
   if (skill === 0xdb7 && source.kind === 2 && Number(payload.ToZone) === 5 && state.pending.gainedDiscard?.length === count) {
     const ids = state.pending.gainedDiscard;
@@ -316,7 +323,8 @@ function move(state, data, seq) {
     if (skill === 0xec0 && target.kind === 10 && count === 3 || skill === 0xc1d && target.kind === 5 && count === 1) position = POSITION.bottom;
     if ([0x1b68, 0x1b69].includes(skill) && !state.mode.flags.includes('guozhan') && target.kind === 5 && count === 1) position = POSITION.top;
   }
-  if (CONSERVATIVE.has(skill) && !supplied.length && !legacy.ids?.length && !orderedSiqiMove(data)) {
+  const conservative = CONSERVATIVE.has(skill) && !orderedSiqiMove(data) && !orderedWenguaMove(data);
+  if (conservative && !supplied.length && !legacy.ids?.length) {
     note(state, `skill:${skill}`, `技能 ${skill} 的隐藏移牌仅保留可能归属`, seq);
     source.top = []; source.bottom = [];
     destination = POSITION.unknown;
@@ -351,16 +359,19 @@ function move(state, data, seq) {
   }
   const previousCount = source.count;
   const wholeZone = previousCount === count && (source.kind !== 5 || (source.countExact ?? state.historyComplete));
-  const ids = legacy.hiddenCreation ? [] : supplied.length === count ? supplied : legacy.ids?.length === count ? legacy.ids : inferIds(state, data, source, supplied, count, position, wholeZone);
+  const ids = legacy.hiddenCreation ? [] : supplied.length === count ? supplied : legacy.ids?.length === count ? legacy.ids : inferIds(state, data, source, count, position, wholeZone, conservative);
   if (previousCount < count && source.kind !== 0 && source.kind !== 12) {
     if (source.kind === 5) source.countExact = false;
     state.historyComplete = false;
     state.deckRemaining = null;
     note(state, 'zone-underflow', '记录开始较晚或有缺失事件，部分牌区不完整', seq);
   }
+  source.count = Math.max(0, source.count - count);
+  removeOrder(source, ids, count, position);
   if (ids.length !== count) {
+    const remainingEdges = source.kind === 1 ? new Set([...source.top, ...source.bottom]) : null;
     for (const item of Object.values(state.cards)) {
-      if (!item.locations.includes(from)) continue;
+      if (remainingEdges?.has(item.id) || !item.locations.includes(from)) continue;
       const locations = wholeZone ? item.locations.filter(key => key !== from) : item.locations;
       item.locations = [...new Set([...locations, to])];
       item.lastSeq = seq;
@@ -369,10 +380,8 @@ function move(state, data, seq) {
     const tag = source.kind === 1 ? '摸牌' : source.kind === 2 ? '弃牌获得' : source.kind === 5 && source.seatId !== target.seatId ? `来自${seatLabel(state, source.seatId)}` : ZONE_NAMES[source.kind];
     for (const id of ids) locate(state, id, to, seq, target.kind === 5 ? tag : null, supplied.includes(id));
   }
-  source.count = Math.max(0, source.count - count);
   if (source.kind === 1 && state.historyComplete && previousCount > 0 && source.count === 0) state.deckCycleCompleted = true;
   target.count += count;
-  removeOrder(source, ids, count, position);
   addOrder(target, ids, count, destination);
   // A complete departure also eliminates cards whose identities were only possible here.
   if (source.kind === 5 && wholeZone) reveal(state, [], from, seq, 0, true);

@@ -11,7 +11,7 @@ import { isNativeNodeMounted, isNativeNodeVisibleOnStage } from '../src/shared/n
 import { createNativeSkins, openNativeSkinWindow } from '../src/plugins/skins/native.js';
 import { createSkinDownload } from '../src/plugins/skins/download.js';
 import { createLocalSkins } from '../src/plugins/skins/local.js';
-import { fitMobileSeat } from '../src/plugins/skins/mobile-seat-framing.js';
+import { fitMobileSeat, mobileSeatCandidates } from '../src/plugins/skins/mobile-seat-framing.js';
 import { configuredCardSkills, normalizeMobileVoiceOptions, updateVoiceBindingsForForms, voiceBindingsForForm } from '../src/plugins/skins/cross-voice.js';
 import { indexFormSkills, indexOfficialFormRules, localSkinForm, skinFormInfo } from '../src/plugins/skins/local-forms.js';
 import { CARD_SKILL_DETAILS, createFormProgress, defaultCrossFormRules, normalizeFormRule } from '../src/plugins/skins/form-rules.js';
@@ -121,6 +121,41 @@ test('mobile idle framing raises a small face stranded below the middle of the v
   const placement = fitMobileSeat(background, 146, 172, authored, face, authored);
   assert.ok((160 - placement.y) * placement.scale + 86 < 86);
   assert.ok(placement.scale > authored.scale);
+});
+
+test('mobile idle framing recenters a small off-side face in full and narrow seats', () => {
+  const authored = { x: 138, y: 106, scale: 1 };
+  const background = { x: 0, y: 0, width: 300, height: 300 };
+  const face = { left: 83, top: 87, right: 108, bottom: 125, width: 25 };
+  for (const [width, height] of [[146, 172], [124, 196]]) {
+    const placement = fitMobileSeat(background, width, height, authored, face, authored);
+    const centerX = ((face.left + face.right) / 2 - placement.x) * placement.scale + width / 2;
+    assert.ok(centerX >= width * .44 && centerX <= width * .50);
+    assert.ok(placement.scale > authored.scale);
+  }
+});
+
+test('mobile seat camera generates both closer and wider crops from the subject geometry', () => {
+  const background = { x: 0, y: 0, width: 400, height: 400 };
+  const authored = { x: 180, y: 150, scale: 1 };
+  const small = { left: 154, right: 172, top: 170, bottom: 197, width: 18 };
+  const large = { left: 135, right: 215, top: 41, bottom: 135, headTop: 18, width: 80 };
+  const [closer] = mobileSeatCandidates(background, 146, 172, authored, small, authored);
+  const [wider] = mobileSeatCandidates(background, 146, 172, authored, large, authored);
+  assert.ok(closer.scale > 1.7);
+  assert.ok(wider.scale < .6);
+  const largeFaceTop = 86 + (large.headTop - wider.y) * wider.scale;
+  assert.ok(largeFaceTop >= 0);
+  const unknown = mobileSeatCandidates(background, 146, 172, authored, false, authored);
+  assert.deepEqual(unknown[0], { ...authored, score: 0 });
+  assert.ok(unknown.some(candidate => candidate.scale < authored.scale && candidate.y !== authored.y));
+  const remoteBackdrop = { x: 350, y: 450, width: 300, height: 300 };
+  const crops = mobileSeatCandidates(remoteBackdrop, 146, 172, authored, small, authored);
+  assert.ok(crops.length > 0);
+  assert.ok(crops.every(({ y, scale }) => {
+    const centerY = .5 + ((small.top + small.bottom) / 2 - y) * scale / 172;
+    return centerY >= .13 && centerY <= .73;
+  }));
 });
 
 test('native mount and seat visibility preserve distinct alpha and ancestor rules', () => {

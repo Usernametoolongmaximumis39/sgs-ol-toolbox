@@ -161,6 +161,68 @@ export function nativeBox(window, node, x = 0, y = 0, width = node?.width, heigh
   };
 }
 
+export function createMapShift(window, scope) {
+  const layers = map => [map?.boardLayer, map?.selfLayer, map?.boardEffectLayer]
+    .filter(node => node && !node.destroyed && Number.isFinite(node.y));
+  const baseYs = new Map();
+  let activeMap = null, unpatch = null, currentStageShift = 0;
+
+  function setStageShift(shift) {
+    currentStageShift = shift;
+    for (const [layer, y] of baseYs) if (!layer.destroyed) layer.y = y + shift;
+  }
+  function reset() {
+    if (currentStageShift) setStageShift(0);
+    unpatch?.();
+    unpatch = activeMap = null;
+    baseYs.clear();
+  }
+  function bind(map) {
+    if (activeMap === map) {
+      for (const layer of layers(map)) if (!baseYs.has(layer)) baseYs.set(layer, layer.y - currentStageShift);
+      return;
+    }
+    reset();
+    activeMap = map;
+    for (const layer of layers(map)) baseYs.set(layer, layer.y);
+    if (typeof map.layoutLayerRoots === 'function') {
+      unpatch = scope.patch(map, 'layoutLayerRoots', original => function (...args) {
+        const result = original.apply(this, args);
+        for (const layer of layers(map)) {
+          baseYs.set(layer, layer.y);
+          if (currentStageShift) layer.y += currentStageShift;
+        }
+        return result;
+      });
+    }
+  }
+  function pxPerStage(map) {
+    if (canvasTurn(window) !== 0) return 0;
+    const box = nativeBox(window, map, 0, 0, 10, 100);
+    return box ? (box.bottom - box.top) / 100 : 0;
+  }
+  scope.add(reset);
+  return {
+    reset,
+    screenShift(map) { return map && activeMap === map ? currentStageShift * pxPerStage(map) : 0; },
+    apply(map, desiredScreenPx, maxScreenPx = Infinity) {
+      if (!map || scope.closed) { reset(); return 0; }
+      if (!(desiredScreenPx > 0)) {
+        if (map !== activeMap) reset();
+        else if (currentStageShift) setStageShift(0);
+        return 0;
+      }
+      bind(map);
+      const scale = pxPerStage(map);
+      if (!(scale > 0) || !baseYs.size) { setStageShift(0); return 0; }
+      // Round up to fit the route, while keeping the last native unit inside the available clearance.
+      const shift = Math.max(0, Math.min(Math.ceil(desiredScreenPx / scale), Math.floor(maxScreenPx / scale)));
+      if (shift !== currentStageShift) setStageShift(shift);
+      return shift * scale;
+    },
+  };
+}
+
 function flatBox(window, node) {
   if (!node?.render || node.renderVisible === false) return null;
   const { render, renderX, renderY, renderWidth, renderHeight } = node;

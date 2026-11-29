@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { statsMode, hundredRate, ddzRoleRates, currentStreak, rankSummary, placeStats, placeStatsMarker } from '../src/plugins/player-info/stats-model.js';
+import { statsMode, hundredRate, ddzRoleRates, currentStreak, rankSummary, placeDdzStats, placeStats, placeStatsMarker } from '../src/plugins/player-info/stats-model.js';
 import { officerTone, officerColor } from '../src/plugins/player-info/officer-style.js';
 test('officer colors follow user groups including three commander ranks and separate golden protector', () => {
   for (const name of ['骁卒','校尉','郎将','偏将军']) assert.equal(officerTone(name), 'gray');
@@ -55,6 +55,24 @@ test('left and right teammates avoid actual vertical native hand strip in mirror
     const p = placeStats(avatar, [avatar, bar], stage); assert.ok(p);
     assert.ok(p.x + p.width <= bar.x || p.x >= bar.x + bar.width || p.y + p.height <= bar.y || p.y >= bar.y + bar.height);
   }
+});
+
+test('DDZ prefers the inside of the table in mirrored layouts and clears the hand strip with lamps', () => {
+  const table = { width: 1012, height: 800 };
+  for (const [x, handX, idealX] of [[110, 250, 316], [855, 795, 539]]) {
+    const avatar = { x, y: 280, width: 135, height: 172 };
+    const hand = { x: handX, y: 290, width: 58, height: 160 };
+    const handBelow = { x: x - 180, y: 450, width: 495, height: 110 };
+    const card = placeDdzStats(avatar, [avatar, hand, handBelow], table, 204);
+    assert.deepEqual(card, { x: idealX, y: 242, width: 248, height: 204 });
+  }
+});
+
+test('DDZ can use the clear space above an avatar when its side is blocked', () => {
+  const table = { width: 850, height: 600 };
+  const avatar = { x: 695, y: 280, width: 135, height: 172 };
+  const hand = { x: 0, y: 275, width: 690, height: 175 };
+  assert.deepEqual(placeDdzStats(avatar, [avatar, hand], table, 204), { x: 596, y: 64, width: 248, height: 204 });
 });
 
 test('collapsed stats stay at the portrait edge and mirror towards the table', () => {

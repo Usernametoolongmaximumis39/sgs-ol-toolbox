@@ -1,21 +1,27 @@
 import { ResourceScope } from '../../../core/resources.js';
 import { read } from '../../../shared/safe-read.js';
+import { available, equip as isEquipCard } from '../strategies.js';
 import {
-  actionBar, caifengContext, cardAt, confirmButton, gameCanvas, openMap, ownedCards, readBattle, routeObstacles,
-  selectSuit, setSelection, suitGeometry,
+  actionBar, caifengContext, canvasTurn, cardAt, cardSuit, confirmButton, createMapShift, gameCanvas, isSelected,
+  openMap, ownedCards, readBattle, routeObstacles, selectSuit, setSelection, suitGeometry,
 } from './native.js';
 import { createOverlay, mapBoxes } from './overlay.js';
+import { isSlashCard, planRoutePicks, readCard } from './plays.js';
 import { planRoutes, readBoard } from './routes.js';
 
 const HOLD_MS = 500;
 const RELEASE_MS = 500;
+const NON_DEAL_PURPOSES = new Set(['discard', 'give', 'keep', 'pindian']);
 const touchAt = (touches, id) => Array.from(touches).find(touch => touch.identifier === id);
 
 function bindBattle(ctx, battle) {
   const { document, scope, window } = ctx;
   const locked = new Set();
   const overlay = createOverlay(ctx, onSuit);
+  const mapShift = createMapShift(window, scope);
   let previousMap, previousConfig, previousState, plan, cityCount = 0;
+  let unavailableIds = new Set(), slashLeft = Infinity;
+  let focusRefresh = null;
   let press, releaseTail, heldControl;
 
   function releasePress() {
@@ -33,7 +39,15 @@ function bindBattle(ctx, battle) {
     const present = new Set(cards.map(card => card.id));
     for (const id of locked) if (!present.has(id)) locked.delete(id);
     const active = !state.modal;
-    const map = active && openMap(state);
+    const cardContext = state.hand?.SelectContext ?? state.hand?.selectCardContext ?? state.hand?.selectContext ?? null;
+    const purpose = read(() => cardContext?.Purpose);
+    const ownTurn = state.ownTurn || purpose === 'deal';
+    if (!ownTurn) {
+      unavailableIds.clear();
+      slashLeft = Infinity;
+    }
+    const map = active && openMap({ ...state, ownTurn });
+    if (!map || canvasTurn(window) !== 0) mapShift.reset();
     let boxes = null;
     if (map) {
       const info = map.mapState;
@@ -47,17 +61,62 @@ function bindBattle(ctx, battle) {
       }
       boxes = mapBoxes(window, map);
     } else previousMap = null;
+    if (!boxes || !cityCount) mapShift.reset();
     const picking = active && caifengContext(state.hand);
     const bar = boxes || picking ? actionBar(state.self) : null;
     const confirm = picking && confirmButton(bar);
     const obstacles = boxes && cityCount || confirm ? routeObstacles(window, state, bar, cards) : [];
     overlay.updateSuits(confirm && suitGeometry(window, state, confirm), cards, locked, boxes, obstacles);
-    overlay.updateRoutes(boxes, plan, cityCount, obstacles);
+    let routePicks = null;
+    let activeFocus = null;
+    if (boxes?.board && cityCount && plan?.covered === cityCount && plan.paths.length) {
+      const seatContext = read(() => state.self?.SelectSeatContext ?? state.self?.selectSeatContext) ?? null;
+      const cardSkill = read(() => Number(cardContext?.Skill?.SkillId ?? cardContext?.Skill?.ID));
+      const areChoosing = (state.hand?.AreChoosingCard ?? state.hand?.areChoosingCard) === true;
+      const inDealRound = read(() => state.seat?.InDealRound) === true;
+      const otherSelection = Boolean(picking) || cardSkill === 4023 || NON_DEAL_PURPOSES.has(purpose)
+        || (purpose !== 'deal' && (cardSkill > 0 || !inDealRound));
+      const liveDeal = !otherSelection && (purpose === 'deal' || (areChoosing && !seatContext));
+      const handCards = cards.filter(({ inHand }) => inHand);
+      // Skill prompts and transitions can temporarily change hand selectability.
+      // Use the last play window's restrictions with the cards still in hand.
+      if (liveDeal) unavailableIds = new Set(handCards.filter(({ ui }) => !available(ui)).map(({ id }) => id));
+      const rawSlash = read(() => ctx.game?.getRemainingSlash?.());
+      if (typeof rawSlash === 'number' && !Number.isNaN(rawSlash)) slashLeft = Math.max(0, rawSlash);
+      else if (liveDeal) slashLeft = Infinity;
+      const hand = handCards.filter(({ id }) => !unavailableIds.has(id)).map(({ ui, card, id }) => {
+        const info = readCard(card);
+        const { name, number } = info.name && info.number ? info
+          : readCard(info, read(() => ctx.game?.getCardMeta?.(id)));
+        const equip = read(() => isEquipCard(ui)) === true || card?.IsEquipCard === true
+          || Number(read(() => card?.CardBaseType)) === 8;
+        return { id, suit: cardSuit(ui), name, number, equip, slash: isSlashCard(card, name) };
+      });
+      routePicks = planRoutePicks(plan.paths, hand, { slashLeft });
+      if (!otherSelection) {
+        const selected = handCards.filter(({ ui }) => isSelected(ui));
+        const focused = selected.length ? selected : handCards.filter(({ ui }) => available(ui)
+          && (ui.RollOvered === true || ui.rollOvered === true || ui.OverState === true || ui.overState === true));
+        if (focused.length) activeFocus = {
+          ids: new Set(focused.map(({ id }) => id)),
+          suits: new Set(focused.map(({ ui }) => cardSuit(ui)).filter(suit => suit >= 1 && suit <= 4)),
+        };
+      }
+    }
+    overlay.updateRoutes(boxes, plan, cityCount, obstacles, routePicks, activeFocus, { map, shift: mapShift });
     overlay.updateLocks(active ? cards : [], locked);
   }
   function currentBattle() {
     const state = read(() => readBattle(ctx));
     return sameBattle(battle, state) && !state.modal ? state : null;
+  }
+  function scheduleFocusRefresh(event) {
+    if (scope.closed || !previousMap || focusRefresh !== null || event.target !== gameCanvas(window)) return;
+    focusRefresh = scope.timeout(() => {
+      focusRefresh = null;
+      const state = currentBattle();
+      if (state) render(state);
+    }, 16);
   }
 
   function onSuit(suit, inverse, event, expectedContext) {
@@ -109,6 +168,8 @@ function bindBattle(ctx, battle) {
   scope.listen(document, 'mousedown', event => {
     if (!event.sourceCapabilities?.firesTouchEvents && event.button === 0) releaseClick();
   }, true);
+  scope.listen(document, 'pointermove', scheduleFocusRefresh, true);
+  scope.listen(document, 'click', scheduleFocusRefresh, true);
 
   const capture = { capture: true, passive: true };
   scope.listen(document, 'touchstart', event => {
@@ -161,7 +222,13 @@ function bindBattle(ctx, battle) {
   scope.listen(document, 'touchend', end, capture);
   scope.listen(document, 'touchcancel', end, capture);
   scope.listen(window, 'blur', releasePress);
-  scope.add(() => { releasePress(); releaseClick(); locked.clear(); });
+  scope.add(() => {
+    unavailableIds.clear();
+    focusRefresh = null;
+    releasePress();
+    releaseClick();
+    locked.clear();
+  });
   return render;
 }
 

@@ -41,6 +41,13 @@ export function rankSummary(data, config) {
 export const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const fits = (r, obstacles, stage) => r.x >= 6 && r.y >= 6 && r.x + r.width <= stage.width - 6 && r.y + r.height <= stage.height - 6
   && !obstacles.some(o => overlaps(r, o));
+export const STATS_CARD_WIDTHS = [248, 224, 208];
+const inwardSide = (avatar, stage) => avatar.x + avatar.width / 2 < stage.width / 2 ? 'right' : 'left';
+const sideX = (avatar, direction, gap, width) => direction === 'right' ? avatar.x + avatar.width + gap : avatar.x - width - gap;
+function sideGaps(avatar, obstacles, direction, limit) {
+  const gaps = obstacles.map(o => direction === 'right' ? o.x + o.width - avatar.x - avatar.width + 8 : avatar.x - o.x + 8);
+  return [12, ...new Set(gaps.filter(gap => gap > 12 && gap <= limit))].sort((a, b) => a - b);
+}
 
 export function placeStatsMarker(avatar, obstacles, stage, size) {
   const gap = 4, top = Math.max(6, avatar.y + gap);
@@ -60,18 +67,39 @@ export function placeStatsMarker(avatar, obstacles, stage, size) {
 }
 
 export function placeStats(avatar, obstacles, stage, width = 230, height = 70) {
-  const side = avatar.x + avatar.width / 2 < stage.width / 2 ? ['right', 'left'] : ['left', 'right'];
+  const side = inwardSide(avatar, stage) === 'right' ? ['right', 'left'] : ['left', 'right'];
   const candidates = [];
   for (const direction of side) {
-   const gaps = [12, ...obstacles.map(o => direction === 'right' ? o.x + o.width - avatar.x - avatar.width + 8 : avatar.x - o.x + 8)]
-     .filter(n => n >= 12 && n <= 240).sort((a, b) => a - b);
-   for (const gap of gaps) candidates.push({ direction, gap });
+    for (const gap of sideGaps(avatar, obstacles, direction, 240)) candidates.push({ direction, gap });
   }
   candidates.sort((a, b) => a.gap - b.gap || side.indexOf(a.direction) - side.indexOf(b.direction));
   for (const { direction, gap } of candidates) for (const dy of [6, 38, 70]) {
-    const r = { x: direction === 'right' ? avatar.x + avatar.width + gap : avatar.x - width - gap,
-      y: avatar.y + dy, width, height };
+    const r = { x: sideX(avatar, direction, gap, width), y: avatar.y + dy, width, height };
     if (fits(r, obstacles, stage)) return r;
+  }
+  return null;
+}
+
+export function placeDdzStats(avatar, obstacles, table, height) {
+  const direction = inwardSide(avatar, table);
+  const gaps = sideGaps(avatar, obstacles, direction, 96);
+  // Leave a little space below the card for the hand strip at the bottom of the portrait.
+  const bottomAlignedY = avatar.y + avatar.height - height - 6;
+  const top = Math.max(6, Math.min(avatar.y + 6, bottomAlignedY));
+  const tops = [top, ...new Set(obstacles.map(o => o.y + o.height + 8)
+    .filter(y => y > top && y <= Math.min(top + 32, bottomAlignedY)))].sort((a, b) => a - b);
+  for (const width of STATS_CARD_WIDTHS) for (const gap of gaps) for (const y of tops) {
+    const r = { x: sideX(avatar, direction, gap, width), y, width, height };
+    if (fits(r, obstacles, table)) return r;
+  }
+  for (const width of STATS_CARD_WIDTHS) {
+    const x = Math.max(6, Math.min(table.width - width - 6, avatar.x + (avatar.width - width) / 2));
+    const r = { x, y: avatar.y - height - 12, width, height };
+    if (fits(r, obstacles, table)) return r;
+  }
+  for (const width of STATS_CARD_WIDTHS) {
+    const r = placeStats(avatar, obstacles, table, width, height);
+    if (r) return r;
   }
   return null;
 }

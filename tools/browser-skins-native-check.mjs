@@ -36,6 +36,7 @@ const roundEffects = ['playSkinRoundEffect', 'showSkinEffect', 'skinInWindowLoad
 const debutEffects = ['General_GradationChanged', 'RePlayDebutEffect', 'PlayDebutEffect', 'playRoundStart']
   .map(name => nativeMethod('zzt', name));
 const selectorMethods = ['itemClick', 'closeSelectSure', 'destroy'].map(name => nativeMethod('XPt', name));
+const seatSkinEntryMethods = ['OnSomeTextureOver', 'OnSomeTextureOut', 'onSKinClick'].map(name => nativeMethod('Els', name));
 const selectGeneralClose = nativeMethod('r_s', 'Close');
 const previewFactory = nativeMethod('Els', 'showGeneralTipHandler');
 const previewLoadSkin = nativeMethod('tQi', 'loadSkin');
@@ -3042,6 +3043,159 @@ try {
   assert.equal(paiYiPlayback.sounds[0], 'native:3915');
   assert.deepEqual(paiYiPlayback.sounds.slice(1).sort(), paiYiUrls);
 
+  await page.addScriptTag({ content: `window.capturedSeatSkinEntry={${seatSkinEntryMethods.join(',')}};` });
+  await page.evaluate(() => {
+    const f = matchSelectorFixture, { ui, avatar, scope } = f, { seat } = ui;
+    const render = ui.otherTopManager.render;
+    const saved = { JJt: window.JJt, BNt: window.BNt, ue: window.ue, qjt: window.qjt, yP: window.yP, HJt: window.HJt };
+    const manager = f.game.getClass('GeneralSkinManager');
+    const gameGetClass = f.game.getClass;
+    const hasOlSkin = new Set();
+    const requests = [];
+    const skinManager = { ...saved.JJt.I(), ...manager,
+      HaveOnlineByGeneralId(id) { return hasOlSkin.has(id); } };
+    window.JJt = { I: () => skinManager };
+    f.game.getClass = name => name === 'GeneralSkinManager' ? skinManager : gameGetClass(name);
+    window.BNt = { I: () => ({ GetGeneralInfo: id => ({ ItemID: id }) }) };
+    window.ue = { I: () => ({ _: (...args) => requests.push(args) }) };
+    window.HJt = { I: () => ({ IsReplaying: false }) };
+    window.yP = { ZhuGong: 1 };
+    const getRes = mNt.GetRes;
+    mNt.GetRes = name => name.startsWith('seatSkinBtn') ? null : getRes?.(name);
+    window.qjt = class extends Laya.Sprite {
+      InitSkin(...skins) {
+        this.skins = skins;
+        this.size(31, 25);
+        this.mouseEnabled = true;
+        this.graphics.drawRect(0, 0, 31, 25, '#3b2f22', '#c6a368', 1);
+        this.graphics.fillText('换肤', 15.5, 5, '12px Microsoft YaHei', '#f4d591', 'center');
+      }
+    };
+    const native = { ...capturedSeatSkinEntry, seat, isZhu: true, canChangeSkin: true,
+      addDrawChild: node => render.addChild(node) };
+    const top = ui.otherTopManager;
+    Object.assign(top, native);
+    const deputy = avatar.parent.addChild(new Laya.Sprite());
+    deputy.generalCard = { CardId: 102, CardName: '刘备' };
+    deputy.SetSkin = () => {};
+    let revealed = false;
+    const faceUp = seat.IsFaceUp, getState = seat.GetStateValue;
+    const general2 = seat.General2, general2Id = seat.General2Id, fuSeatUI = ui.fuSeatUI;
+    const originalName = avatar.generalCard.CardName;
+    avatar.generalCard.CardName = '曹操';
+    seat.General2 = deputy.generalCard;
+    seat.General2Id = 102;
+    seat.IsFaceUp = index => index === 0 || revealed;
+    seat.GetStateValue = () => 0;
+    const deputyLayer = render.addChild(new Laya.Sprite()); deputyLayer.x = -70;
+    const deputyTop = { ...native, isZhu: false, addDrawChild: node => deputyLayer.addChild(node) };
+    ui.fuSeatUI = { topManager: deputyTop, seatAvatar: deputy };
+    const originalGate = skinManager.HaveOnlineByGeneralId;
+    const point = top => {
+      const { skinBtn } = top;
+      top.OnSomeTextureOver();
+      if (!top.skinBtn?.visible) return null;
+      const button = top.skinBtn;
+      const { x, y } = button.localToGlobal(new Laya.Point(button.width / 2, button.height / 2), true);
+      return { x, y, reused: skinBtn === button,
+        skin: button.skins[0], gateRestored: skinManager.HaveOnlineByGeneralId === originalGate };
+    };
+    const restore = scope.add(() => {
+      top.skinBtn?.destroy(true);
+      deputyLayer.destroy(true);
+      deputy.destroy(true);
+      ui.fuSeatUI = fuSeatUI;
+      seat.General2 = general2; seat.General2Id = general2Id;
+      seat.IsFaceUp = faceUp; seat.GetStateValue = getState;
+      avatar.generalCard.CardName = originalName;
+      mNt.GetRes = getRes; f.game.getClass = gameGetClass;
+      Object.assign(window, saved);
+      for (const key of Object.keys(native)) delete top[key];
+      delete top.skinBtn;
+    });
+    window.noOlSkinEntry = { top, deputyTop, requests, point, hasOlSkin, restore,
+      reveal: () => { revealed = true; }, stockHover: native.OnSomeTextureOver };
+    f.settings.set('crossServer', false);
+    f.local.refresh();
+    f.check();
+    const focused = document.activeElement;
+    (focused?.shadowRoot?.activeElement ?? focused)?.blur?.();
+    Laya.stage.focus = null;
+  });
+  assert.equal(await page.evaluate(() => noOlSkinEntry.point(noOlSkinEntry.top)), null, 'disabled cross-server setting adds no seat button');
+  await page.evaluate(() => { matchSelectorFixture.settings.set('crossServer', true); matchSelectorFixture.check(); });
+  const noOlSkin = await page.evaluate(() => noOlSkinEntry.point(noOlSkinEntry.top));
+  assert.deepEqual([noOlSkin.skin, noOlSkin.gateRestored], ['seatSkinBtnNormal', true]);
+  await page.screenshot({ path: path.join(output, 'no-ol-skin-seat-button.png') });
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => Laya.stage.focus === noOlSkinEntry.top.skinBtn), true, 'Tab focuses the seat skin button');
+  await page.keyboard.press('Enter');
+  const sourceTabs = picker.getByRole('group', { name: '皮肤来源' });
+  await sourceTabs.waitFor({ timeout: 1500 });
+  assert.equal(await query.inputValue(), '曹操');
+  for (const width of [248, 280, 420]) {
+    await page.setViewportSize({ width: width + 24, height: 440 });
+    for (const offset of [-2, -1, 0, 2]) {
+      assert.equal(await sourceTabs.evaluate((tabs, size) => {
+        tabs.getRootNode().host.style.setProperty('--sgs-font-offset', size + 'px');
+        const [first, second] = tabs.children;
+        return first.offsetTop === second.offsetTop && tabs.scrollWidth <= tabs.clientWidth + 1 &&
+          [...tabs.children].every(button => button.scrollWidth <= button.clientWidth + 1);
+      }, offset), true, `skin source buttons fit at ${width}px and font offset ${offset}`);
+    }
+  }
+  await page.setViewportSize({ width: 1200, height: 850 });
+  await page.screenshot({ path: path.join(output, 'no-ol-skin-sources.png') });
+  await sourceTabs.getByRole('button', { name: '移动版' }).click();
+  assert.equal(await mobileQuery.inputValue(), '曹操');
+  assert.equal(await mobilePicker.getByRole('button', { name: '移动版', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.evaluate(() => { matchSelectorFixture.settings.set('crossServer', false); matchSelectorFixture.check(); });
+  await mobilePicker.waitFor({ state: 'detached', timeout: 1500 });
+  assert.equal(await page.evaluate(() => !noOlSkinEntry.top.skinBtn.visible &&
+    noOlSkinEntry.top.OnSomeTextureOver === noOlSkinEntry.stockHover), true);
+  await page.evaluate(() => { matchSelectorFixture.settings.set('crossServer', true); matchSelectorFixture.check(); });
+  assert.equal(await page.evaluate(() => noOlSkinEntry.point(noOlSkinEntry.deputyTop)), null, 'hidden deputy never gets the cross-server button');
+  const deputyNoOlSkin = await page.evaluate(() => {
+    noOlSkinEntry.reveal();
+    return noOlSkinEntry.point(noOlSkinEntry.deputyTop);
+  });
+  await page.mouse.click(deputyNoOlSkin.x, deputyNoOlSkin.y);
+  await sourceTabs.waitFor({ timeout: 1500 });
+  assert.equal(await query.inputValue(), '刘备');
+  await page.keyboard.press('Escape');
+  await picker.waitFor({ state: 'detached' });
+  const olSkin = await page.evaluate(() => {
+    const f = noOlSkinEntry;
+    f.deputyTop.OnSomeTextureOut();
+    f.top.OnSomeTextureOut();
+    f.hasOlSkin.add(101);
+    return f.point(f.top);
+  });
+  assert.equal(olSkin.reused, true);
+  await page.mouse.click(olSkin.x, olSkin.y);
+  assert.deepEqual(await page.evaluate(() => noOlSkinEntry.requests), [['ChangeSkinWindow', 101]]);
+  const noOlAgain = await page.evaluate(() => {
+    const f = noOlSkinEntry;
+    f.top.OnSomeTextureOut();
+    f.hasOlSkin.delete(101);
+    return f.point(f.top);
+  });
+  await page.mouse.click(noOlAgain.x, noOlAgain.y);
+  await sourceTabs.waitFor({ timeout: 1500 });
+  await chooseSkin();
+  await apply.click();
+  await picker.waitFor({ state: 'detached' });
+  assert.equal(await portrait(), true);
+  assert.deepEqual(await page.evaluate(() => noOlSkinEntry.requests), [['ChangeSkinWindow', 101]], 'external apply is local');
+  await page.evaluate(() => {
+    const f = matchSelectorFixture;
+    f.settings.set('crossServer', false);
+    f.local.refresh();
+    f.check();
+    noOlSkinEntry.restore();
+    f.settings.set('crossServer', true);
+  });
+
   await page.evaluate(() => {
     matchSelectorFixture.settings.set('unlockSkin', true);
     matchSelectorFixture.open('ChangeSkinWindow');
@@ -3476,6 +3630,7 @@ try {
     officialDeathAudition: zhugeDeath.contentType === 'audio/mpeg',
     checks: ['native select and change windows', 'card and keyboard activation', 'draft-to-seat handoff',
       'native compose and owned clicks', 'local-only skin selection', 'Yjcm native and Toolbox entry, trial exclusion, merged standard and Jie results and voices, inline lazy head images, official path fallback and restoration',
+      'the native seat button opens both external catalogues for revealed generals without OL skins, applies locally, and restores the native action for generals with OL skins',
       'trimmed transparent margins, native seat clipping, split seat geometry and top-aligned seat artwork with restored background',
       'window art loads separately, keeps transparent edges and grows to a 280-unit portrait, fits beside skill text at narrow positions, and preserves the native tip on HTTP failure',
       'click-to-preview in the native seat before apply, cancel and late artwork handling, skill bindings, native skill audio selection and no repeated clip, acquired skills, remembered skins and account isolation',
@@ -3502,7 +3657,7 @@ try {
       'OL Mou Zhuge Liang switches both Yjcm classic portraits repeatedly on Zhi Jue without saved rules or a loaded skill table',
       'mobile card and MVP toggles default on, preserve explicit off, exact card name falls back when unavailable, and MVP replacement plays or suppresses both native variants',
       'scope cleanup'],
-    screenshots: ['match-selector-local.png', 'yjcm-native-entry.png', 'yjcm-search-results.png', 'yjcm-general-filter-order.png', 'yjcm-merged-voices.png', 'yjcm-preview.png', 'yjcm-seat-crop.png',
+    screenshots: ['match-selector-local.png', 'yjcm-native-entry.png', 'no-ol-skin-seat-button.png', 'no-ol-skin-sources.png', 'yjcm-search-results.png', 'yjcm-general-filter-order.png', 'yjcm-merged-voices.png', 'yjcm-preview.png', 'yjcm-seat-crop.png',
       'yjcm-seat-nameplate.png', 'yjcm-window-preview.png', 'yjcm-voice-bindings.png', 'yjcm-voice-narrow-light.png', 'yjcm-seat-form-1.png', 'yjcm-seat-form-2.png',
       'dual-form-rules.png', 'dual-form-rules-narrow-light.png', 'dual-form-conversion-narrow-light.png', 'cross-default-form-rules-248.png', 'mou-zhugeliang-yang.png', 'mou-zhugeliang-yin.png', 'yjcm-hall-entry.png', 'yjcm-hall-search.png', 'yjcm-hall-audition.png', 'yjcm-hall-yue-cao-zhi.png', 'yjcm-derived-paiyi.png',
       'mobile-skins-avatar.png', 'mobile-skins-picker-248.png', 'mobile-general-filter-order.png', 'mobile-general-filter-248.png',

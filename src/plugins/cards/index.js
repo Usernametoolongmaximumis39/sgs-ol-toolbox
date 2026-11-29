@@ -1026,8 +1026,8 @@ export function activate(ctx) {
 }
 
 export default {
-  manifest: { id: 'cards', name: '卡牌', version: '0.1.104', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
-    releaseNotes: "修复手牌推断展开后可能在刷新时自己收起的问题。牌堆结构的牌名页按基本牌、锦囊牌和装备牌排列，可按「+1 马」「-1 马」合并查看。减少牌桌和面板上的重复刷新。", minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
+  manifest: { id: 'cards', name: '卡牌', version: '0.1.105', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
+    releaseNotes: "修复「问卦」把明牌放到牌堆顶或底后，随后摸牌时可能丢失这张牌的已知记录的问题。", minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
     description: '记牌、明牌、牌堆查询与理牌读秒' },
   initialState, reduce, activate,
 };

@@ -1,5 +1,6 @@
 import { read } from '../../shared/info-runtime.js';
 import { watchNativeWindowEvents } from '../../shared/window-cache.js';
+import { watchQuickVoiceMute } from './quick-voice-mute.js';
 
 const USER_LINK = 'ATtextNickname*&.!**.%#';
 export const ROOM_LINK = 'sgs-social-room:';
@@ -248,6 +249,7 @@ export function createChatEnhancements(ctx) {
   let priorStage, priorScene, discoveryAt = -Infinity, discoveryQueued = false;
   let discoveredViews = [], discoveredRows = [];
   const bindWindows = watchNativeWindowEvents(ctx.scope, null, queueDiscovery);
+  const quickVoiceMute = watchQuickVoiceMute(ctx);
   const now = () => typeof ctx.now === 'function' ? ctx.now() : Date.now();
   const active = () => !stopped && !ctx.scope.signal.aborted;
   const bindingCodeFilterActive = () => active() && filterBindingCodes;
@@ -513,6 +515,7 @@ export function createChatEnhancements(ctx) {
   }
   function tick(forceDiscovery = true) {
     if (!active()) return;
+    quickVoiceMute.refresh();
     const accountId = ctx.native.account().id; if (accountId !== who) { clear(); who = accountId; }
     if (!who) return;
     nativeOfficer=null;
@@ -656,6 +659,7 @@ export function createChatEnhancements(ctx) {
   function dispose() {
     if (stopped) return;
     stopped = true;
+    quickVoiceMute.dispose();
     const restoreViews = who && ctx.native.account().id === who
       ? [...views.keys()].filter(view => filteredViews.has(view) && !view.destroyed && filteredViews.get(view) === view.GetCurrentShowChanel()) : [];
     clear(); robotGeneration++; robotIcon = '';

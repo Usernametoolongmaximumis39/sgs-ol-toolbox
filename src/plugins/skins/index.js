@@ -9,8 +9,8 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.110', apiVersion: 1, contractVersion: 1,
-    releaseNotes: "修复在部分游戏客户端中打开皮肤管理或切回皮肤页签时，工具箱的筛选和快捷操作没有出现的问题。素材按需联网加载，外服及导入皮肤仅自己可见或可听。",
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.115', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "开启外服皮肤后，没有 OL 皮肤的己方武将在支持的牌局中也可通过游戏换肤按钮选用外服素材。改进移动版动态皮肤在牌桌头像上的构图与裁切。外服立绘和配音按需联网加载，仅自己可见或可听。",
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },
   activate(ctx) {

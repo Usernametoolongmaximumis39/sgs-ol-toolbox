@@ -2,10 +2,10 @@ import { readMobileSpine36 } from './mobile-spine36.js';
 import { seatPortraitPanel } from './yjcm.js';
 import { attachmentFrame, checkedFrame, rotatedFrame } from './spine-layout.js';
 import { spineIdleRate } from './seat-idle-rate.js';
-import { fitMobileSeat, measureMobileSeatFace } from './mobile-seat-framing.js';
+import { fitMobileSeat, measureMobileSeatFace, mobileSeatCandidates } from './mobile-seat-framing.js';
 import { limitedAtlasScale, resizeAtlasPage } from './motion-atlas.js';
 
-const backgroundClips = ['beijing', 'background', 'play'];
+const backgroundClips = ['beijing', 'background', 'play', 'daiji'];
 const idleClips = ['daiji', 'idle', 'standby', 'play'];
 const imageLimit = 8 * 1024 * 1024;
 const skeletonLimit = 4 * 1024 * 1024;
@@ -20,22 +20,16 @@ const minimumSeatCoverage = .84;
 const maxEffectTime = 12000;
 const mobileSoundName = /^effect_dynamicSkin_[1-9]\d{0,11}(?:#\d{1,3})?(?:_[A-Za-z0-9-]{1,30})?$/i;
 const defaultAttackMargins = [300, 400, 650, 650];
-// These attachment names identify the primary character in the corresponding
-// official rig, including scenes with more than one painted figure.
-const seatFraming = new Map([
-  ['10403_2', { slot: 'daunwu_20' }],
-  ['110_1', { slot: 'tou' }],
-  ['36601_1', { slot: 'dbtou' }],
-  ['52601_2', { slot: 'sftou' }],
-  // Its translucent fire layer surrounds the face and has no large opaque
-  // rectangle behind it. Retain the larger scene bounds in all three forms.
-  ['83502_2', { slot: 'r-tou', faceWidth: .32, focusY: .37, backdropCoverage: .6 }],
-  // The final form has a taller helmet already crossing the card edge.
-  ['83502_2#2', { slot: 'r-tou', faceWidth: .29, backdropCoverage: .6 }],
-  ['87002_1', { slot: 'r-lian' }],
-  // Keep the rider and the wolf in the shot. A close-up of the rider cuts off the wolf.
-  ['90001_1', { slot: 'r-tou', faceWidth: .145, focusX: .46, focusY: .35, backdropSubjects: /^(?:lang|texture\/djsd\/)/ }],
-  ['3000405_2', { slot: 'caochun128' }],
+// Aliases identify opaque or ambiguous slot names in official rigs. They are
+// landmarks, and carry no seat coordinates or zoom settings.
+const faceSlots = new Map([
+  ['10403_2', 'daunwu_20'], ['110_1', 'tou'], ['36601_1', 'dbtou'],
+  ['39305_1', 'QM_30'], ['52601_2', 'sftou'], ['83502_2', 'r-tou'],
+  ['87002_1', 'r-lian'], ['90001_1', 'r-tou'], ['3000405_2', 'caochun128'],
+]);
+const seatFaceSlots = new Map([
+  ['4907_1', 'add/LN-Head_01'], ['20203_1', 'lvm-tou'],
+  ['42504_1', 'xabiabiuabihabifab'], ['58809_1', '52'], ['75903_1', 'BaoXin_13'],
 ]);
 const isPowerOfTwo = size => (size & (size - 1)) === 0;
 
@@ -105,26 +99,122 @@ function measureBackdrop(laya, spine, actor, rotation, minimumCoverage) {
   return rotation ? paintedFrame(laya, actor, rotatedPlate, rotation, minimumCoverage) ?? rotatedPlate : rotatedPlate;
 }
 
-function seatPaintCoverage(actor, width, height, centerOnly) {
+function readSeatPixels(actor, width, height, area) {
   const visible = actor.visible;
   let sample;
   try {
     actor.visible = true;
     sample = actor.drawToCanvas(width, height, 0, 0);
-    const left = centerOnly ? Math.floor(width * .18) : 0;
-    const top = centerOnly ? Math.floor(height * .12) : 0;
-    const columns = centerOnly ? Math.ceil(width * .64) : width;
-    const rows = centerOnly ? Math.ceil(height * .60) : height;
-    const pixels = sample.source.getContext('2d', { willReadFrequently: true }).getImageData(left, top, columns, rows).data;
-    let covered = 0;
-    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] >= 128) covered++;
-    return covered / (columns * rows);
+    const [x, y, w, h] = area ?? [0, 0, width, height];
+    return sample.source.getContext('2d', { willReadFrequently: true }).getImageData(x, y, w, h);
   } catch {
     // Some clients cannot read back the Spine canvas.
   } finally {
     actor.visible = visible;
     sample?.destroy();
   }
+}
+
+function seatPaintCoverage(actor, width, height, centerOnly) {
+  const pixels = readSeatPixels(actor, width, height, centerOnly ?
+    [Math.floor(width * .18), Math.floor(height * .12), Math.ceil(width * .64), Math.ceil(height * .60)] : undefined);
+  if (!pixels) return;
+  let covered = 0;
+  for (let i = 3; i < pixels.data.length; i += 4) if (pixels.data[i] >= 128) covered++;
+  return covered / (pixels.width * pixels.height);
+}
+
+const coveragePhases = [0, .2, .4, .6, .8];
+
+function createIdleBackdropSample(laya, spine, layer, rotation) {
+  if (!laya.GraphicsSpine || !laya.SpineSkeletonRenderer) return;
+  const animation = layer.actor.state.getCurrent(0)?.animation;
+  if (!animation) return;
+  const skeleton = new spine.Skeleton(layer.actor.skeleton.data);
+  const root = new laya.Sprite();
+  const sprite = root.addChild(new laya.Sprite());
+  sprite.graphics = new laya.GraphicsSpine();
+  const renderer = new laya.SpineSkeletonRenderer(false);
+  sprite.rotation = rotation;
+  return {
+    read(phase, x, y, scale, width, height) {
+      try {
+        skeleton.setToSetupPose();
+        animation.apply(skeleton, -1, phase * animation.duration, false, null, 1, spine.MixBlend.setup, spine.MixDirection.mixIn);
+        skeleton.updateWorldTransform();
+        sprite.graphics.clear();
+        renderer.draw(skeleton, -1, -1, sprite, layer.textures);
+        sprite.pos(x, y);
+        sprite.scale(scale, scale);
+        // The root keeps the sample camera's translation in the render.
+        return readSeatPixels(root, width, height);
+      } catch {
+        // A client can expose the renderer but lack off-stage drawing support.
+      }
+    },
+    dispose() { root.destroy(true); },
+  };
+}
+
+function coverageMask(read, candidates, width, height) {
+  const rectangles = candidates.map(({ x, y, scale }) => {
+    const w = width / scale, h = height / scale;
+    return { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 };
+  });
+  const left = Math.min(...rectangles.map(box => box.left));
+  const top = Math.min(...rectangles.map(box => box.top));
+  const w = Math.max(...rectangles.map(box => box.right)) - left;
+  const h = Math.max(...rectangles.map(box => box.bottom)) - top;
+  const scale = Math.min(1, 288 / Math.max(w, h));
+  const columns = Math.ceil(w * scale), rows = Math.ceil(h * scale);
+  const uncovered = new Uint8Array(columns * rows);
+  for (const phase of [0, .35, .7]) {
+    const pixels = read(phase, -left * scale, -top * scale, scale, columns, rows);
+    if (!pixels) return;
+    for (let i = 0; i < uncovered.length; i++) uncovered[i] |= Number(pixels.data[i * 4 + 3] < 240);
+  }
+  const stride = columns + 1;
+  const holes = new Uint32Array(stride * (rows + 1));
+  for (let y = 0; y < rows; y++) {
+    let row = 0;
+    for (let x = 0; x < columns; x++) {
+      row += uncovered[y * columns + x];
+      holes[(y + 1) * stride + x + 1] = holes[y * stride + x + 1] + row;
+    }
+  }
+  return rectangles.map(rect => {
+    const x1 = Math.max(0, Math.ceil((rect.left - left) * scale));
+    const y1 = Math.max(0, Math.ceil((rect.top - top) * scale));
+    const x2 = Math.min(columns, Math.floor((rect.right - left) * scale));
+    const y2 = Math.min(rows, Math.floor((rect.bottom - top) * scale));
+    if (x2 - x1 <= 2 || y2 - y1 <= 2) return { area: 1, edge: 1 };
+    const count = (x1, y1, x2, y2) => holes[y2 * stride + x2] - holes[y2 * stride + x1] -
+      holes[y1 * stride + x2] + holes[y1 * stride + x1];
+    const cut = count(x1, y1, x2, y2);
+    return {
+      area: cut / ((x2 - x1) * (y2 - y1)),
+      edge: (cut - count(x1 + 1, y1 + 1, x2 - 1, y2 - 1)) / (2 * (x2 - x1 + y2 - y1) - 4),
+    };
+  });
+}
+
+function filledViewport(pixels) {
+  if (!pixels) return false;
+  const { data, width, height } = pixels;
+  const limit = width * height * .004;
+  let holes = 0;
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 128 && ++holes > limit) return false;
+  let openEdge = 0;
+  const transparent = (x, y) => Number(data[(y * width + x) * 4 + 3] < 250);
+  for (let x = 1; x < width - 1; x++) {
+    openEdge += transparent(x, 1) + transparent(x, height - 2);
+    if (openEdge > 1) return false;
+  }
+  for (let y = 2; y < height - 2; y++) {
+    openEdge += transparent(1, y) + transparent(width - 2, y);
+    if (openEdge > 1) return false;
+  }
+  return true;
 }
 
 function backdropCoverage(frame, placement, width, height) {
@@ -346,24 +436,25 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
   if (!formLayers) return;
   const { character, background } = formLayers;
   const rig = character.split('/').at(-2);
-  const framing = seatFraming.get(rig + form) ?? seatFraming.get(rig);
+  const slot = (!backgroundQuality && seatFaceSlots.get(rig + form)) || faceSlots.get(rig);
   if (!(layout?.scale > 0) || ![layout.scale, layout.offsetX, layout.offsetY, layout.rotation].every(Number.isFinite)) layout = undefined;
   const rotation = layout?.rotation ?? 0;
   const layers = [];
-  let actor, effect, backdropOverflow, disposed = false;
+  let actor, effect, backdropOverflow, backdropSample, disposed = false;
   function dispose() {
     if (disposed) return;
     disposed = true;
     signal.removeEventListener('abort', dispose);
     effect?.finish(false);
     backdropOverflow?.dispose();
+    backdropSample?.dispose();
     for (const layer of layers.splice(0)) layer.dispose();
     actor?.destroy(true);
   }
   try {
     // Await both jobs so a successful sibling can still release its resources.
     const results = await Promise.allSettled([
-      loadLayer(win, laya, archive, background, true, signal, rotation, framing?.backdropCoverage ?? .2, backgroundQuality),
+      loadLayer(win, laya, archive, background, true, signal, rotation, rig === '83502_2' ? .6 : .2, backgroundQuality),
       loadLayer(win, laya, archive, character, false, signal, rotation, undefined, backgroundQuality),
     ]);
     for (const result of results) if (result.status === 'fulfilled' && result.value) layers.push(result.value);
@@ -390,13 +481,15 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
     if (backgroundQuality) {
       const authored = layout && { x: -layout.offsetX / layout.scale, y: layout.offsetY / layout.scale,
         scale: layout.scale * 172 / seatDesignHeight };
-      const face = measureMobileSeatFace(spine, layers[1].actor, rotation, framing?.slot, authored, 146, 172);
+      const face = measureMobileSeatFace(spine, layers[1].actor, rotation, slot, authored, 146, 172);
       const subject = face && checkedFrame(face.left, face.top, face.right - face.left, face.bottom - face.top);
       const preferredFrame = { x: -mobileWideWidth / 2, y: -mobileWideHeight / 2,
         width: mobileWideWidth, height: mobileWideHeight };
       return { actor, dispose, setPlaying, rotation, subject, preferredFrame };
     }
-    backdropOverflow = createBackdropOverflow(laya, layers[0].actor, layers[0].textures, framing?.backdropSubjects);
+    const wolfEffects = rig === '90001_1' ? /^(?:lang|texture\/djsd\/)/ : undefined;
+    backdropOverflow = createBackdropOverflow(laya, layers[0].actor, layers[0].textures, wolfEffects);
+    backdropSample = createIdleBackdropSample(laya, spine, layers[0], rotation);
     const effects = mobileEffectSpec(layers[1].data, layers[0].data);
     for (const layer of layers) delete layer.data;
     const plans = [effects.enter, ...effects.actions].filter(Boolean);
@@ -464,52 +557,89 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
         child.pos(x, y);
       }
     }
-    let face, seatPlacement, seatSize;
-    function sampleSeat(placement, width, height, characterOnly = false) {
-      const factor = Math.min(1, 96 / Math.max(width, height));
+    let face;
+    const seatPlacements = new Map();
+    function sampleSeat(placement, width, height, layer) {
+      const factor = Math.min(1, 172 / Math.max(width, height));
       const sampleWidth = Math.max(1, Math.round(width * factor));
       const sampleHeight = Math.max(1, Math.round(height * factor));
       const sampleScale = placement.scale * factor;
       positionLayers(sampleWidth / 2 - placement.x * sampleScale,
         sampleHeight / 2 - placement.y * sampleScale, sampleScale);
-      const backdrop = layers[0].actor, visible = backdrop.visible;
+      const hidden = layer === 'character' ? layers[0].actor : layer === 'background' ? layers[1].actor : undefined;
+      const visible = hidden?.visible;
       try {
-        if (characterOnly) backdrop.visible = false;
-        return seatPaintCoverage(actor, sampleWidth, sampleHeight, characterOnly);
+        if (hidden) hidden.visible = false;
+        return seatPaintCoverage(actor, sampleWidth, sampleHeight, layer === 'character');
       } finally {
-        backdrop.visible = visible;
+        if (hidden) hidden.visible = visible;
       }
     }
     function planSeat(width, height) {
       const { frame } = layers[0];
       const authored = layout && { x: -layout.offsetX / layout.scale, y: layout.offsetY / layout.scale,
         scale: layout.scale * height / seatDesignHeight };
-      face ??= measureMobileSeatFace(spine, layers[1].actor, rotation, framing?.slot, authored, width, height) ?? false;
       const baseScale = Math.max(width / frame.width, height / frame.height, authored?.scale ?? 0);
-      const { focusX = .47, focusY = .40 } = framing ?? {};
-      let scale = baseScale;
-      // Keep the authored focus and zoom for the existing composition overrides.
-      if (face && framing) {
-        const targetWidth = Math.min(width, height * 146 / 172);
-        const faceScale = (framing.faceWidth ?? .21) * targetWidth / face.width;
-        const frameScale = Math.max(
-          focusX * width / Math.max(1, face.x - frame.x),
-          (1 - focusX) * width / Math.max(1, frame.x + frame.width - face.x),
-          focusY * height / Math.max(1, face.y - frame.y),
-          (1 - focusY) * height / Math.max(1, frame.y + frame.height - face.y),
-        );
-        scale = Math.max(baseScale, faceScale, Math.min(frameScale, Math.max(baseScale * 1.35, faceScale)));
-      }
-      const useFaceFocus = face && framing;
       const preferred = {
-        x: useFaceFocus ? face.x + (.5 - focusX) * width / scale : authored?.x ?? frame.x + frame.width / 2,
-        y: useFaceFocus ? face.y + (.5 - focusY) * height / scale : authored?.y ?? frame.y + frame.height / 2,
-        scale,
+        x: authored?.x ?? frame.x + frame.width / 2,
+        y: authored?.y ?? frame.y + frame.height / 2,
+        scale: baseScale,
       };
-      if (useFaceFocus) return fitMobileSeat(frame, width, height, preferred);
+      const reference = authored && { ...authored, scale: authored.scale * 172 / height };
+      if (face === undefined) {
+        const character = layers[1].actor;
+        face = measureMobileSeatFace(spine, character, rotation, slot, reference, 146, 172) ??
+          (slot && measureMobileSeatFace(spine, character, rotation, undefined, reference, 146, 172)) ?? false;
+      }
       const placement = fitMobileSeat(frame, width, height, preferred, face, authored);
-      // The frame estimate can exclude usable pixels from either skeleton.
-      // Inspect their composite only when the camera had to leave that frame.
+      if (!effect) {
+        const composition = wolfEffects ? 'group' : rig === '83502_2' ? 'foreground' : undefined;
+        const candidates = mobileSeatCandidates(frame, width, height, preferred, face, authored, composition);
+        function check(candidate) {
+          if (backdropSample) {
+            const factor = Math.min(1, 192 / Math.max(width, height));
+            const columns = Math.max(3, Math.round(width * factor)), rows = Math.max(3, Math.round(height * factor));
+            const scale = candidate.scale * factor;
+            for (const phase of coveragePhases) {
+              const pixels = backdropSample.read(phase, columns / 2 - candidate.x * scale,
+                rows / 2 - candidate.y * scale, scale, columns, rows);
+              if (!pixels) return sampleSeat(candidate, width, height, 'background') >= .999 &&
+                (face || sampleSeat(candidate, width, height, 'character') >= .17);
+              if (!filledViewport(pixels)) return false;
+            }
+          } else if (!(sampleSeat(candidate, width, height, 'background') >= .999)) return false;
+          return face || sampleSeat(candidate, width, height, 'character') >= .17;
+        }
+        if (candidates.length && check(candidates[0])) return candidates[0];
+        const foreground = layers[1].actor, visible = foreground.visible;
+        let losses;
+        try {
+          foreground.visible = false;
+          const read = (phase, x, y, scale, columns, rows) => {
+            const pixels = backdropSample?.read(phase, x, y, scale, columns, rows);
+            if (pixels) return pixels;
+            positionLayers(x, y, scale);
+            return readSeatPixels(actor, columns, rows);
+          };
+          if (candidates.length) losses = coverageMask(read, candidates, width, height);
+        } finally {
+          foreground.visible = visible;
+        }
+        if (losses) {
+          const sorted = candidates.map((candidate, index) => ({ candidate, loss: losses[index] }))
+            .filter(({ loss }) => loss.area < .025)
+            .map(({ candidate, loss }) => ({ candidate, score: candidate.score + loss.area * 8 + loss.edge * 3 }))
+            .sort((a, b) => a.score - b.score);
+          for (const { candidate } of sorted.slice(0, 16)) if (check(candidate)) return candidate;
+          if (face) {
+            // Translucent authored scenes can fill the card in the composite
+            // even when the backdrop alone cannot.
+            for (const candidate of candidates.slice(0, 4)) {
+              if (sampleSeat(candidate, width, height) >= .985) return candidate;
+            }
+          }
+        }
+      }
       if (!placement.verifyCoverage || effect || backdropCoverage(frame, placement, width, height) >= minimumSeatCoverage) {
         return placement;
       }
@@ -519,20 +649,25 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
       // character layer has substantial coverage in the middle of that frame.
       if (!face) {
         const covered = fitMobileSeat(frame, width, height, preferred);
-        if (sampleSeat(covered, width, height, true) >= .22) return covered;
+        if (sampleSeat(covered, width, height, 'character') >= .22) return covered;
       }
     }
     function fit(x, y, width, height) {
       // Both skeletons share the same origin in the mobile client. Keep their
       // authored registration and adapt the viewport to OL's portrait clip.
       const size = width + '/' + height;
-      if (seatSize !== size) {
+      let seatPlacement = seatPlacements.get(size);
+      if (!seatPlacements.has(size)) {
         seatPlacement = planSeat(width, height);
-        seatSize = size;
+        if (!effect) {
+          if (seatPlacements.size === 4) seatPlacements.delete(seatPlacements.keys().next().value);
+          seatPlacements.set(size, seatPlacement);
+        }
       }
       if (!seatPlacement) return;
       const { x: centerX, y: centerY, scale } = seatPlacement;
-      positionLayers(x + width / 2 - centerX * scale, y + height / 2 - centerY * scale, scale);
+      const originX = width / 2 - centerX * scale, originY = height / 2 - centerY * scale;
+      positionLayers(originX + x, originY + y, scale);
       return height * seatOverflowRatio;
     }
     return { actor, dispose, effects, playEffect, fit, stopEffect: () => effect?.finish(false),

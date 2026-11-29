@@ -1,5 +1,7 @@
+import { nativeSeat } from '../../core/seat.js';
 import { singleRiderShopVisible } from '../../shared/native-shop.js';
-import { overlaps, placeStats, placeStatsMarker } from './stats-model.js';
+import { read } from '../../shared/info-runtime.js';
+import { overlaps, placeDdzStats, placeStats, placeStatsMarker, STATS_CARD_WIDTHS } from './stats-model.js';
 import { officerColor } from './officer-style.js';
 import { createLampStrip } from './lamps-view.js';
 import { createStatsToggle, STATS_TOGGLE_SIZE } from './stats-toggle.js';
@@ -83,12 +85,61 @@ export function portraitRect(ui, L) {
   const a = host.localToGlobal(new L.Point(x, y)), b = host.localToGlobal(new L.Point(x + w, y + h));
   return { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y };
 }
-export function createStatsView(ctx) {
-  const entries = new Map(), collapsed = new Set(), theme = ctx.ui.nativeTheme;
+
+function ddzTable(stage, scene, L) {
+  const sidebar = scene?.rightView;
+  if (!sidebar?.parent || sidebar.visible === false || sidebar.destroyed || sidebar.displayedInStage === false
+      || typeof sidebar.localToGlobal !== 'function') return stage;
+  const edge = sidebar.localToGlobal(new L.Point(0, 0)).x;
+  return edge > 0 && edge < stage.width ? { width: edge, height: stage.height } : stage;
+}
+
+export function createStatsView(ctx, requestUpdate) {
+  const entries = new Map(), cardPositions = new Map(), collapsed = new Set(), theme = ctx.ui.nativeTheme;
+  const beforeLandlord = new Map();
   let palette = theme.palette, refresh = null;
+  let landlordSeen = false, landlordLayoutFixed = false, layoutRetryQueued = false;
   function disposeEntry(e) { e.toggle.remove(); e.lamps.remove(); e.root.destroy(true); for (const part of e.parts) part.mask.destroy(true); }
   function removeEntries() { for (const e of entries.values()) disposeEntry(e); entries.clear(); }
-  function clear() { removeEntries(); collapsed.clear(); refresh = null; }
+  function clear() {
+    removeEntries(); cardPositions.clear(); collapsed.clear(); beforeLandlord.clear();
+    landlordSeen = landlordLayoutFixed = false; refresh = null;
+  }
+  function settleLandlordLayout(rows, seats) {
+    if (landlordLayoutFixed) return true;
+    landlordSeen ||= seats.some(ui => read(() => nativeSeat(ui).Figure) === 1);
+    if (!landlordSeen) {
+      if (rows.length) {
+        beforeLandlord.clear();
+        for (const { id, ui, rect } of rows) beforeLandlord.set(id, { location: ui.DisplayLocation, ...rect });
+      }
+      return true;
+    }
+    // The native seat tween moves the avatar before committing its final position.
+    if (seats.some(ui => ui.seatMoveTween)) {
+      if (requestUpdate && !layoutRetryQueued) {
+        layoutRetryQueued = true;
+        ctx.scope.timeout(() => { layoutRetryQueued = false; if (refresh) requestUpdate(); }, 80);
+      }
+      return false;
+    }
+    const previous = rows.filter(row => beforeLandlord.has(row.id));
+    if (previous.length !== beforeLandlord.size) return true;
+    const reseated = previous.some(({ id, ui, rect }) => {
+      const before = beforeLandlord.get(id);
+      const dy = Math.abs(before.y - rect.y);
+      if (before.location && ui.DisplayLocation) {
+        return before.location !== ui.DisplayLocation && (dy > 4 || Math.abs(before.x - rect.x) > 4);
+      }
+      return dy > Math.min(before.height, rect.height) / 2;
+    });
+    if (reseated) cardPositions.clear();
+    if (reseated || !previous.length) {
+      landlordLayoutFixed = true;
+      beforeLandlord.clear();
+    }
+    return true;
+  }
   ctx.scope.add(clear);
   ctx.scope.add(theme.watch(p => { palette = p; refresh?.(); }));
   const view = { scene: null, clear, update(rows, seats = rows.map(row => row.ui), mode = null) {
@@ -98,9 +149,16 @@ export function createStatsView(ctx) {
   function render(rows, seats, mode) {
     const L = ctx.window?.Laya ?? ctx.window?.laya, stage = L?.stage;
     if (!stage || !L.Sprite || !L.Text || !L.Point || !L.Rectangle || singleRiderShopVisible(ctx.window, ctx.game)) { removeEntries(); return; }
+    const table = mode === 'ddz' ? ddzTable(stage, view.scene, L) : stage;
     const selection = mode === 'rank' ? rankedSelection(ctx, L, view.scene) : null;
     const occluders = selectionRects(selection, L);
-    const mapped = rows.map(row => ({ ...row, rect: portraitRect(row.ui, L) })).filter(row => row.rect);
+    const mapped = rows.flatMap(row => {
+      const rect = portraitRect(row.ui, L);
+      if (!rect) return [];
+      const height = (row.roles ? 110 : 86) + (row.lamps ? 94 : 0);
+      return [{ ...row, id: row.id ?? row.ui, rect, height, layoutHeight: row.reserveLamps && !row.lamps ? height + 94 : height }];
+    });
+    if (mode === 'ddz' && !settleLandlordLayout(mapped, seats)) return;
     const portraits = seats.map(ui => ({ ui, rect: portraitRect(ui, L) })).filter(row => row.rect);
     const obstacles = portraits.flatMap(({ rect: r }) => [r,
       // Reserve the entire strip below each portrait for teammate/public hands.
@@ -108,30 +166,53 @@ export function createStatsView(ctx) {
     for (const { ui } of portraits) for (const node of [ui.otherTopManager?.handCardSpr, ui.otherTopManager?.proptip]) {
       const r = displayRect(node, L); if (r) obstacles.push(r);
     }
+    // Reserve each placement while its seat layout is active, including while collapsed.
+    const cards = new Map();
+    for (const row of mapped) {
+      const fixed = cardPositions.get(row.id);
+      if (fixed) cards.set(row.id, { ...fixed, height: Math.max(row.height, Math.min(row.layoutHeight, fixed.height)) });
+    }
     const size = STATS_TOGGLE_SIZE, markers = new Map(), markerObstacles = [...obstacles, ...occluders];
+    function findMarker(row) {
+      const otherCards = [...cards].filter(([id]) => id !== row.id && !collapsed.has(id)).map(([, card]) => card);
+      return placeStatsMarker(row.rect, [...markerObstacles, ...otherCards], table, size);
+    }
     // Pin the dots to their own seats before larger cards claim free space.
     for (const row of mapped) {
-      if (!collapsed.has(row.id ?? row.ui)) continue;
-      const marker = placeStatsMarker(row.rect, markerObstacles, stage, size);
-      if (marker) { markers.set(row.ui, marker); markerObstacles.push(marker); }
+      if (!collapsed.has(row.id)) continue;
+      const marker = findMarker(row);
+      if (marker) { markers.set(row.id, marker); markerObstacles.push(marker); }
     }
-    const reserved = [...markers.values()];
+    const cardObstacles = [...obstacles, ...cards.values(), ...markers.values()];
+    for (const row of mapped) {
+      if (cards.has(row.id)) continue;
+      const marker = markers.get(row.id);
+      const placementObstacles = marker ? cardObstacles.filter(rect => rect !== marker) : cardObstacles;
+      let card;
+      if (mode === 'ddz') {
+        card = placeDdzStats(row.rect, placementObstacles, table, row.layoutHeight);
+        if (!card && row.layoutHeight > row.height) card = placeDdzStats(row.rect, placementObstacles, table, row.height);
+      } else {
+        for (const width of STATS_CARD_WIDTHS) {
+          card = placeStats(row.rect, placementObstacles, stage, width, row.height);
+          if (card) break;
+        }
+      }
+      if (!card) continue;
+      cardPositions.set(row.id, card);
+      cards.set(row.id, card);
+      cardObstacles.push(card);
+    }
     const active = new Set();
     for (const row of mapped) {
-      const id = row.id ?? row.ui, compact = collapsed.has(id);
-      const marker = markers.get(row.ui);
-      if (compact && !marker) continue;
-      const height = (row.roles ? 110 : 86) + (row.lamps ? 94 : 0);
-      const cardObstacles = [...obstacles, ...reserved.filter(r => r !== marker)];
-      let card = null;
-      for (const width of [248, 224, 208]) { card = placeStats(row.rect, cardObstacles, stage, width, height); if (card) break; }
-      const position = compact ? marker : card;
+      const { id, height } = row, compact = collapsed.has(id);
+      const card = cards.get(id);
+      const position = compact ? markers.get(id) : card && { ...card, height };
       if (!position) continue;
-      if (!compact) obstacles.push(position);
       active.add(row.ui);
       const toggle = compact ? { x: 0, y: 0 } : { x: card.width - size - 2, y: 2 };
       const corner = { x: position.x + toggle.x, y: position.y + toggle.y, width: size, height: size };
-      const canCollapse = !compact && !occluders.some(r => overlaps(corner, r)) && placeStatsMarker(row.rect, markerObstacles, stage, size);
+      const canCollapse = !compact && !occluders.some(r => overlaps(corner, r)) && findMarker(row);
       let entry = entries.get(row.ui);
       if (!entry || entry.root.destroyed || entry.id !== id) {
         if (entry) disposeEntry(entry);

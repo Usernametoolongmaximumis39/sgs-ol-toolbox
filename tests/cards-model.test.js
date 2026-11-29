@@ -392,7 +392,7 @@ for (const skill of CONSERVATIVE_SKILLS) {
   test(`hidden special-skill ${skill} never upgrades a possible card to certain`, () => {
     const r = recording([1, 2]);
     r.send('decodeGameDealPileTopCardList', { IsResume: true, ProtoObj: { list_card_id: [1] } });
-    r.send('PubGsCMoveCard', transfer({ SpellID: skill, FromPosition: POSITION.top, CardIDs: [] }));
+    r.send('PubGsCMoveCard', transfer({ SpellID: skill, FromPosition: skill === 780 ? POSITION.unknown : POSITION.top, CardIDs: [] }));
     assert.deepEqual(cardsInZone(r.state, zoneKey(5, 1)), []);
     assert.ok(r.state.limitations.some(item => item.code === `skill:${skill}`));
   });

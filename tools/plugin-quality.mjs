@@ -14,7 +14,8 @@ export const pluginQuality = {
       "tools/browser-social-menu-check.mjs",
       "tools/browser-social-lamps-check.mjs",
       "tools/browser-social-missing-check.mjs",
-      "tools/browser-social-bubbles-check.mjs"
+      "tools/browser-social-bubbles-check.mjs",
+      "tools/browser-social-quick-voice-check.mjs"
     ]
   },
   "player-info": {
@@ -98,7 +99,9 @@ export const pluginQuality = {
     ],
     "tests": [
       "tests/play-assist-runtime.test.js",
-      "tests/peixiu.test.js"
+      "tests/peixiu.test.js",
+      "tests/play-assist-peixiu-plays.test.js",
+      "tests/play-assist-peixiu-fuzz.test.js"
     ],
     "browser": [
       "tools/browser-play-assist-check.mjs",

@@ -5,7 +5,7 @@ import { statsMode, hundredRate, ddzRoleRates, currentStreak, rankSummary } from
 import { createStatsView } from './stats-view.js';
 
 export function createPlayerStats(ctx, lamps = null, refresh) {
-  const view = createStatsView(ctx);
+  const view = createStatsView(ctx, refresh);
   let generation = 0, identity = '', requests = new Map(), ranks = new Map(), records = new Map(), proxy = null, release = () => {}, nextSend = 0;
   let config = null, configRequested = false, requestQueued = false;
   const getManager = () => ctx.native.manager('UserInfoManger', 'ClientGameRecordInfoRep', m => typeof m.SendClientGameRecordInfoReq === 'function');
@@ -73,6 +73,7 @@ export function createPlayerStats(ctx, lamps = null, refresh) {
     }
     config ||= read(() => ctx.game.getConfigData('mod_new_ttrank_config'));
     const mgr = getManager(), self = read(() => ctx.game.getSelf()), User = self?.constructor;
+    const reserveLamps = mode.kind === 'ddz' && lamps?.mayShow();
     const seats = (read(() => ctx.game.getSeatUIs()) || []).slice(0, 8), rows = [];
     for (const ui of seats) {
       const seat = nativeSeat(ui), user = read(() => seat.PlayerInfo) ?? read(() => seat.playerInfo);
@@ -101,6 +102,7 @@ export function createPlayerStats(ctx, lamps = null, refresh) {
       const failed = [...requests].some(([k, v]) => typeof v === 'string' && (k.includes(String(uuid)) || k === 'rank:' + nick));
       const name = read(() => user.NickNameForLocal) ?? nick;
       rows.push({ ui, id: String(id), lamps: mode.kind === 'ddz' && !robot ? lamps?.rows(user, seat.Figure) : null, name: typeof name === 'string' && name.trim() ? name.trim() : '昵称未知', robot, roles: mode.kind === 'ddz' ? ddzRoleRates(robot ? null : hundred) : null, second: robot ? '胜率 未知' : second,
+        reserveLamps: reserveLamps && !robot,
         third: robot ? '暂无战绩' : streak ? `${streak.lowerBound ? '至少' : ''}${streak.count}${streak.win ? '连胜' : '连败'}` : failed ? '战绩读取失败' : '近期战绩未读取',
         streakState: streak ? streak.win ? 'win' : 'loss' : 'unknown' });
     }

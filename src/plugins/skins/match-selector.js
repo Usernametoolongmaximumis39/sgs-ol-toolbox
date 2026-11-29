@@ -2,6 +2,7 @@ import { textNode } from './controls.js';
 import { read } from './native-model.js';
 import { createNativeCatalogueButton } from './native-catalogue-button.js';
 import { cachedNativeWindow, isMountedWindowNode, watchNativeWindowEvents } from '../../shared/window-cache.js';
+import { createMatchSkinEntry } from './match-skin-entry.js';
 
 const windows = ['ChangeSkinWindow', 'SelectSkinWindow'];
 
@@ -198,6 +199,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
 
 export function createMatchSkinSelector(ctx, local, openYjcm, openForms, openMobile) {
   const { scope, game, settings } = ctx;
+  const updateEntry = openYjcm && createMatchSkinEntry(ctx, local, openYjcm);
   const bindWindows = watchNativeWindowEvents(scope, windows, queueCheck);
   let attached, queued = false;
   function detach() { attached?.dispose(); attached = null; }
@@ -205,10 +207,11 @@ export function createMatchSkinSelector(ctx, local, openYjcm, openForms, openMob
     if (scope.signal.aborted) return;
     const unlockNative = settings.get('unlockSkin', false) === true;
     const allowCrossServer = Boolean((openYjcm || openMobile) && settings.get('crossServer', false) === true);
+    const scene = (unlockNative || allowCrossServer) && game.isInGame?.() ? game.getScene() : null;
+    updateEntry?.(allowCrossServer ? scene : null);
     if (!unlockNative && !allowCrossServer) { bindWindows(null); detach(); return; }
     if (attached && (!attached.mounted() || !unlockNative && attached.selectingGeneral)) detach();
     if (ctx.document?.hidden) return;
-    const scene = game.isInGame?.() ? game.getScene() : null;
     if (!scene) { bindWindows(null); detach(); return; }
     const laya = ctx.window.Laya ?? ctx.window.laya;
     const stage = laya?.stage;

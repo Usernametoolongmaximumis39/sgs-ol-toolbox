@@ -1,17 +1,17 @@
 {
-  "version": "0.6.317",
+  "version": "0.6.328",
   "editions": {
     "full": {
-      "bytes": 3465085,
+      "bytes": 3505224,
       "plugins": 19,
-      "sha256": "1adf19d5bf3b3e75319543f9f3cedfc9ac255ca60d6cf69638f97c33c804c87e",
+      "sha256": "1ef889b615b501f131daa67040e45a31d9cf3989ded0313243138beb625709ed",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
       "bytes": 670623,
       "plugins": 0,
-      "sha256": "cdf29a077e46be5e0e17847be4d00302677e78e12682bec044ca2be01d114a53",
+      "sha256": "27941b0f30e16341d3da2680b844709bd0e3af4c68495a15971c37a3125b0b37",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -19,13 +19,13 @@
   "plugins": [
     {
       "id": "social",
-      "version": "0.1.36",
-      "sha256": "b5e1d01d3ea52b25c11099921cbecfb2856b69c896327234bc06457d4dc3ffc4"
+      "version": "0.1.37",
+      "sha256": "3161eb13edbfd984be0bbac4031487c6f06ca17154860f890f9fe9d972f14e2e"
     },
     {
       "id": "player-info",
-      "version": "0.4.31",
-      "sha256": "5afcab6e4bc9fc8dab58771899890ee46cbdd22fcfab2fb7740807d08d6d433a"
+      "version": "0.4.34",
+      "sha256": "3aec163b40aad895cb4ba568563f21bfe1bcc6c83d0b93f7d5d23d48e0f9692f"
     },
     {
       "id": "card-styles-extra",
@@ -44,13 +44,13 @@
     },
     {
       "id": "cards",
-      "version": "0.1.104",
-      "sha256": "6cb7dfdb9c189e7011654dd137d4cf695907d75a6e1052f57ae23b145856db64"
+      "version": "0.1.105",
+      "sha256": "96d60adf2add112e594bc5e52d3a7870aade4d5f3c3c8e13bebea21c070f9cd3"
     },
     {
       "id": "play-assist",
-      "version": "0.2.47",
-      "sha256": "2c09ec889aba971931c143eded10d9c5144052b02e67c27ddc8206bc92e4c2bf"
+      "version": "0.2.52",
+      "sha256": "27d494ae173a0c6a6318189e636dbde61782dfc77a02dbd313c65aee6a2a0971"
     },
     {
       "id": "daily-rewards",
@@ -74,8 +74,8 @@
     },
     {
       "id": "skins",
-      "version": "0.4.110",
-      "sha256": "60ce962ecbee536907a389735edbd63c87e185c7ce0f18d5cb56e2b22638cb9b"
+      "version": "0.4.115",
+      "sha256": "d16fd5cbbfb6ebeb6822704c25a9a9692d25681d7376fab88f6de6544c62c5dc"
     },
     {
       "id": "poker-lobby",

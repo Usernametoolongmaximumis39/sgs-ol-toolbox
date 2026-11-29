@@ -15,8 +15,17 @@ const layouts = {
 };
 const seatSamples = [
   ['110_1', '刘备 · 龙御天下', 'tou', { scale: .58, offsetX: 35.944, offsetY: -164.722, rotation: 0 }],
+  ['4907_1', '鲁肃 · 蛇年端午', 'add/LN-Head_01', { scale: 1, offsetX: -267.758, offsetY: -97.062, rotation: 0 }],
+  ['5307_1', '刘禅 · 忧思难抑', 'r-tou', { scale: .52, offsetX: -207.377, offsetY: -135.087, rotation: 0 }],
+  ['7003_1', '孙茹 · 烟水悠悠', 'tou', { scale: .95, offsetX: -90.083, offsetY: -310.831, rotation: 0 }],
+  ['13203_2', '留赞 · 灵魂歌王', 'tou', { scale: .66, offsetX: -190.971, offsetY: -237.827, rotation: -10 }],
+  ['20203_1', '神吕蒙 · 马年端午', 'lvm-tou', { scale: .88, offsetX: 80.158, offsetY: -331.755, rotation: 7 }],
   ['36601_1', '董白 · 猪年春节', 'dbtou', { scale: .55, offsetX: -45, offsetY: -115, rotation: 0 }],
+  ['39305_1', '秦宓 · 翱宇论天', 'QM_30', { scale: .66, offsetX: -39.651, offsetY: -200.978, rotation: 0 }],
+  ['42504_1', '马钧 · 重器神工', 'xabiabiuabihabifab', { scale: .63, offsetX: -272.665, offsetY: -116.438, rotation: 0 }],
   ['52601_2', '苏飞 · 肝胆相照', 'sftou', { scale: .8, offsetX: -22.2498, offsetY: -226.8831, rotation: 0 }],
+  ['58809_1', '孙寒华 · 心宇同一', '52', { scale: .66, offsetX: -147.478, offsetY: -230.926, rotation: -20 }],
+  ['75903_1', '鲍信 · 冠绝天下', 'BaoXin_13', { scale: .68, offsetX: -54.628, offsetY: -192.987, rotation: -18 }],
   ['87002_1', '神姜维 · 剑引天霖', 'r-lian', layouts['87002_1']],
   ['3000405_2', '曹纯 · 追亡逐北', 'caochun128', { scale: .6, offsetX: -65.987, offsetY: -182.996, rotation: 16 }],
   ['10403_2', '杨修 · 鼠年端午', 'daunwu_20', layouts['10403_2']],
@@ -30,6 +39,7 @@ const bundle = await build({
     export { createMobileMotion } from './src/plugins/skins/mobile-dynamic.js';
     export { openMobileZip } from './src/plugins/skins/mobile-cloud.js';
     export { readMobileSpine36 } from './src/plugins/skins/mobile-spine36.js';
+    export { attachmentFrame } from './src/plugins/skins/spine-layout.js';
     export { loadMobileMotion } from './src/plugins/skins/mobile-effects.js';
     export { createYjcmEffectPicker, EFFECT_PICKER_STYLES } from './src/plugins/skins/yjcm-effect-picker.js';
     export { normalizeYjcmEffectBindings, resolveYjcmEffect } from './src/plugins/skins/yjcm-effects.js';
@@ -184,6 +194,7 @@ try {
       const background = motion.actor.getChildAt(0), character = motion.actor.getChildAt(1);
       const facePose = new spine.Skeleton(character.skeleton.data);
       const faceSlot = facePose.findSlot(slotName);
+      const helmetSlot = id === '75903_1' && facePose.findSlot('BaoXin_9');
       const idle = character.state.getCurrent(0).animation;
       const radians = layout.rotation * Math.PI / 180;
       const cosine = Math.cos(radians), sine = Math.sin(radians);
@@ -234,7 +245,9 @@ try {
             }
             paint.destroy();
             character.visible = true;
-            poses.push({ face, openEdge });
+            const helmet = helmetSlot && MobileMotionCheck.attachmentFrame(spine, helmetSlot, layout.rotation);
+            const helmetTop = helmet ? character.y + helmet.y * character.scaleY : undefined;
+            poses.push({ face, openEdge, helmetTop });
           }
           const image = panel.drawToCanvas(clipWidth, height, 0, 0);
           results.push({ width, height, cut, clipWidth, transform, poses, image: image.source.toDataURL() });
@@ -255,10 +268,18 @@ try {
         assert.ok(Math.abs(transform[0][0] - x + cut) < 1e-6, `${caption} translates the full-size scene`);
         assert.deepEqual(transform[0].slice(1), unchanged, `${caption} preserves the full-size view`);
       }
-      for (const { face, openEdge } of poses) {
+      for (const { face, openEdge, helmetTop } of poses) {
         assert.ok(openEdge <= 2, `${caption} exposed backdrop edge (${openEdge} pixels)`);
         assert.ok(face.x >= .40 && face.x <= .55 && face.y >= .15 && face.y <= .47 && face.width >= .14,
           `${caption} keeps the face legible (${JSON.stringify(face)})`);
+        if (id === '39305_1') {
+          const referenceWidth = Math.min(width, height * 146 / 172);
+          assert.ok(face.width * width >= referenceWidth * .22, `${caption} keeps Qin Mi large enough`);
+        }
+        if (id === '75903_1') {
+          assert.ok(helmetTop >= -1, `${caption} keeps Bao Xin's helmet inside the card (${helmetTop})`);
+          assert.ok(face.width <= .30, `${caption} leaves room for Bao Xin's upper body`);
+        }
         const faceX = face.x * width - cut, halfFaceWidth = face.width * width / 2;
         assert.ok(faceX >= halfFaceWidth && faceX + halfFaceWidth <= clipWidth, `${caption} fits the face inside the clip`);
       }

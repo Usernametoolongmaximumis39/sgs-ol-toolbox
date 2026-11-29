@@ -919,8 +919,9 @@ export function createLocalSkins(ctx) {
   function hasOwnGeneral(generalId) {
     return targets().some(target => target.isSelf && target.id === generalId);
   }
-  function ownPortraitTarget(generalId) {
-    return targets().find(target => target.isSelf && target.id === generalId && allowsPortrait(target));
+  function ownPortraitTarget(generalId, deputy) {
+    return targets().find(target => target.isSelf && target.id === generalId &&
+      (deputy === undefined || target.deputy === deputy) && allowsPortrait(target));
   }
   async function previewYjcm(target, entry, signal) {
     if (signal.aborted || ctx.scope.signal.aborted) return;

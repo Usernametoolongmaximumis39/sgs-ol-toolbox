@@ -131,7 +131,7 @@ export function createBattleLamps(ctx, settings, refresh = () => {}) {
     refresh();
   }, () => { bindProxy(); refresh(); });
   let watchInput, watchCatalogue, resolvedWatch;
-  return { clear, load, acceptResult, searchStatus:()=>poolMessage, catalogue: () => { load(); return catalogue; }, searchCatalogue() {
+  return { clear, load, acceptResult, mayShow: () => ready && !selectionEnded, searchStatus:()=>poolMessage, catalogue: () => { load(); return catalogue; }, searchCatalogue() {
     load();
     if (!read(() => ctx.game.getSelf()?.ClientId)) return null;
     const observed=nativeDdzPool(ctx);if(observed){nativePool=observed;nativePoolAt=Date.now();}

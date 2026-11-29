@@ -10,8 +10,8 @@ import { createChatBubbles, renderBubblePanel } from './bubbles.js';
 import { createLocalEmoji, openEmojiGallery } from './emoji.js';
 
 export const manifest = {
-  id: 'social', name: '好友与聊天', version: '0.1.36', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "减少聊天和好友窗口在后台的重复刷新，避免已有内容反复重新排版。好友设置、聊天筛选和气泡设置保持不变。", minCoreVersion: '0.6.185',
+  id: 'social', name: '好友与聊天', version: '0.1.37', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "修复牌桌上已被游戏屏蔽聊天的玩家仍会播放技能快捷语音的问题。", minCoreVersion: '0.6.185',
   description: '好友置顶进房、聊天过滤与本地泡泡',
   journalEvents: ['ClientLoginRep'],
   icon: SOCIAL_ICON,

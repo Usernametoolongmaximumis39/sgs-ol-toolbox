@@ -73,7 +73,10 @@ try {
     getServerProxy: () => proxy, getScene: () => scene, getSeatUIs: () => seats, getConfigData: () => config, loadConfigData: async () => config } };
   ctx.ui = { nativeTheme: Check.createNativeTheme(ctx) };
   ctx.native = Check.createPluginNative(ctx);
-  window.runtime = Check.createPlayerStats(ctx);
+  window.lampRows = null; window.lampsExpected = false;
+  window.runtime = Check.createPlayerStats(ctx,
+    { mayShow: () => lampsExpected, rows: user => user.ClientId === 123456782 ? lampRows : null },
+    () => tick());
   window.tick = () => runtime.update({ inGame: true, modeId }, session); tick();
   window.layout = name => {
     const positions = name === 'single' ? [[1140,615],[480,18]]
@@ -94,6 +97,7 @@ try {
       bar._children[0].text='队友\n手牌\n避让'; bar._children[0].fontSize=12; bar._children[0].pos(10,15);
       ui.otherTopManager.handCardSpr = bar;
     }
+    session++;
     tick();
   };
   scope.interval(tick, 250);
@@ -224,6 +228,110 @@ try {
   assert.ok(await page.evaluate(() => Laya.stage._children.filter(n=>n.name==='sgs-player-stats').every(n=>n._children[0]._children.filter(c=>c instanceof Laya.Text).every(t=>t.textWidth<=t.width))), 'DDZ text fits');
   await page.screenshot({ path: `${out}/ddz-${name}.png` });
  }
+ await page.evaluate(() => {
+  const ui = seats[2];
+  ui.seatAvatar.x = 870;
+  bars[2].visible = false;
+  delete ui.otherTopManager.handCardSpr;
+  session++; tick();
+ });
+ const farmerCard = async () => (await values()).find(p => p.text[0] === '玩家123456782');
+ const geometry = ({ x, y, width }) => ({ x, y, width });
+ const originalCard = await farmerCard();
+ assert.ok(originalCard.x + originalCard.width < 870, 'farmer card initially appears to the left');
+ await page.screenshot({ path: `${out}/ddz-position-initial.png` });
+ await page.evaluate(card => {
+  const tip = new Laya.Sprite();
+  tip.pos(card.x + card.width - 30, card.y + 8); tip.size(26, 160);
+  tip.graphics.drawRect(0, 0, 26, 160, '#7a6147');
+  Laya.stage.addChild(tip);
+  seats[2].otherTopManager.proptip = tip;
+  tick();
+ }, geometry(originalCard));
+ assert.deepEqual(geometry(await farmerCard()), geometry(originalCard), 'a new native tip cannot move the card across the portrait');
+ await page.screenshot({ path: `${out}/ddz-position-with-tip.png` });
+ await page.evaluate(() => { seats[2].seatAvatar.visible = false; tick(); });
+ assert.equal(await farmerCard(), undefined);
+ await page.evaluate(() => { seats[2].seatAvatar.visible = true; tick(); });
+ assert.deepEqual(geometry(await farmerCard()), geometry(originalCard), 'temporary portrait hiding preserves the first position');
+ const farmerButton = page.getByRole('button', { name: /玩家123456782/ });
+ await farmerButton.focus();
+ await page.keyboard.press('Enter');
+ assert.equal(await farmerButton.getAttribute('aria-expanded'), 'false');
+ await page.keyboard.press('Enter');
+ assert.deepEqual(geometry(await farmerCard()), geometry(originalCard), 'reopening the card restores its original position');
+ await page.evaluate(() => { session++; tick(); });
+ assert.notDeepEqual(geometry(await farmerCard()), geometry(originalCard), 'a new battle can pick a new position around a tip already on screen');
+ await page.evaluate(() => {
+  const ui = seats[2], hand = bars[2];
+  ui.otherTopManager.proptip.destroy(true);
+  delete ui.otherTopManager.proptip;
+  ui.seatAvatar.pos(855, 340);
+  hand.pos(790, 350); hand.visible = true;
+  ui.otherTopManager.handCardSpr = hand;
+  const sidebar = new Laya.Sprite();
+  sidebar.pos(1012, 18); sidebar.size(268, 620);
+  sidebar.graphics.drawRect(0, 0, 268, 620, '#282a25', '#7b725d', 1);
+  const title = new Laya.Text();
+  title.text = '牌局记录'; title.color = '#eee3cc'; title.fontSize = 16; title.pos(12, 10); sidebar.addChild(title);
+  Laya.stage.addChild(sidebar); scene.rightView = sidebar;
+  modeId = 149; lampsExpected = true; session++; tick();
+ });
+ const beforeLamps = await farmerCard();
+ assert.ok(beforeLamps.x + beforeLamps.width < 790,
+  `the DDZ card stays inside the playfield, clear of the side hand: ${JSON.stringify(geometry(beforeLamps))}`);
+ assert.equal(beforeLamps.height, 110, 'statistics already show while lamps are loading');
+ assert.ok((await values()).every(card => card.x + card.width < 1012), 'no DDZ card extends into the native sidebar');
+ await page.evaluate(() => {
+  lampRows = Array.from({ length: 10 }, (_, i) => ({ name: '武将' + i, status: i < 3 ? 'owned' : 'missing', tip: '演练将灯' + i }));
+  tick();
+ });
+ const withLamps = await farmerCard();
+ assert.equal(withLamps.height, 204);
+ assert.deepEqual(geometry(withLamps), geometry(beforeLamps), 'late lamps fill the reserved space without moving the card');
+ assert.ok(withLamps.y + withLamps.height <= 512, 'the full card clears the hand strip below the portrait');
+ await page.screenshot({ path: `${out}/ddz-inward-with-sidebar.png` });
+ await page.evaluate(() => { scene.rightView.destroy(true); delete scene.rightView; lampRows = null; lampsExpected = false; });
+ await page.evaluate(() => {
+  seats.forEach(ui => { ui.seat.Figure = 0; ui.DisplayLocation = 'Top'; });
+  layout('landlord');
+ });
+ const beforeBidding = geometry(await farmerCard());
+ const biddingLandlordButton = page.getByRole('button', { name: /玩家123456781/ });
+ await biddingLandlordButton.focus();
+ await page.keyboard.press('Enter');
+ assert.equal(await biddingLandlordButton.getAttribute('aria-expanded'), 'false');
+ await page.evaluate(() => {
+  seats[0].seat.Figure = seats[2].seat.Figure = 3; seats[1].seat.Figure = 1;
+  tick();
+ });
+ assert.deepEqual(geometry(await farmerCard()), beforeBidding, 'revealing the landlord alone does not move a card');
+ await page.evaluate(() => {
+  const moves = [[seats[1], 'Top', 480, 18], [seats[2], 'Right', 875, 340]];
+  for (const [ui, location, x, y] of moves) {
+    ui.DisplayLocation = location;
+    ui.seatMoveTween = Laya.Tween.to(ui.seatAvatar, { x, y }, 500, Laya.Ease.sineInOut,
+      Laya.Handler.create(null, () => { ui.seatMoveTween = null; }));
+  }
+  tick();
+ });
+ await page.waitForFunction(() => seats[2].seatMoveTween && seats[2].seatAvatar.y > 70);
+ assert.deepEqual(geometry(await farmerCard()), beforeBidding, 'card stays at its first location during the native seat tween');
+ await page.waitForFunction(() => !seats[1].seatMoveTween && !seats[2].seatMoveTween);
+ await page.evaluate(() => tick());
+ const afterBidding = geometry(await farmerCard());
+ assert.notDeepEqual(afterBidding, beforeBidding, 'card moves once after the native seats have reached their final locations');
+ assert.ok(afterBidding.x + afterBidding.width < 875 && Math.abs(afterBidding.y - 340) <= 32, 'card is beside the new farmer portrait');
+ assert.equal(await biddingLandlordButton.getAttribute('aria-expanded'), 'false', 'reseating preserves manual collapse');
+ await biddingLandlordButton.focus();
+ await page.keyboard.press('Enter');
+ assert.equal(await biddingLandlordButton.getAttribute('aria-expanded'), 'true', 'the collapsed card can reopen at its new position');
+ await page.screenshot({ path: `${out}/ddz-after-bidding.png` });
+ await page.evaluate(() => {
+  seats[2].DisplayLocation = 'Left'; seats[2].seatAvatar.pos(18, 445); tick();
+ });
+ assert.deepEqual(geometry(await farmerCard()), afterBidding, 'later seat changes cannot reopen the placement for this match');
+ await page.evaluate(() => seats.forEach(ui => { ui.seat.Figure = 0; delete ui.DisplayLocation; }));
  await page.evaluate(() => layout('single'));
  await page.evaluate(() => { modeId = 160; session++; });
  await page.waitForFunction(() => calls.filter(c => c.tab === 12).length === 2); await page.waitForTimeout(300);
@@ -261,6 +369,6 @@ try {
  await page.waitForTimeout(300); assert.equal((await values()).length, 0);
  assert.equal(await firstButton.count(), 0);
  assert.deepEqual(errors, []);
- await writeFile(`${out}/report.json`, JSON.stringify({ passed: true, errors, checks: ['native record request methods replay', 'current-season response', 'official raw rank config schema', 'three mode whitelist', 'combined hundred rate', 'streak order', 'robot no query', 'hand-strip no intersection', 'dark/light Laya render', 'nested ranked BP and three window variants with partial transparency and rendered overlap pixel', 'game zoom preserves panel geometry', 'independent collapse with mouse, keyboard and touch', 'collapsed dots hug the matching portraits on both sides and follow seat movement', 'single-rider shop hides and restores compact card', 'account/session cleanup', 'other mode no queries', 'dispose'] }, null, 2));
+ await writeFile(`${out}/report.json`, JSON.stringify({ passed: true, errors, checks: ['native record request methods replay', 'current-season response', 'official raw rank config schema', 'three mode whitelist', 'combined hundred rate', 'streak order', 'robot no query', 'hand-strip no intersection', 'dark/light Laya render', 'nested ranked BP and three window variants with partial transparency and rendered overlap pixel', 'game zoom preserves panel geometry', 'DDZ cards keep their first position across late native tips, temporary hiding and collapse until the next battle', 'DDZ cards stay in the playfield and clear of the sidebar and hand while late lamps fill the reserved space', 'DDZ cards relayout only once after the landlord seat tween ends and preserve collapse state', 'independent collapse with mouse, keyboard and touch', 'collapsed dots hug the matching portraits on both sides and follow seat movement', 'single-rider shop hides and restores compact card', 'account/session cleanup', 'other mode no queries', 'dispose'] }, null, 2));
  console.log('Player statistics browser checks passed.');
 } finally { await browser.close(); }

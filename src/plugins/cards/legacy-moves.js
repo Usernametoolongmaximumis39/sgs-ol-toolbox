@@ -190,9 +190,10 @@ export function legacyBeforeMove(state, data, seq, h) {
       const id = m.zuolian[fromSeat]; if (id) { candidate([id]); m.zuolianStack = result.ids?.[0]; }
     } else if (from === 10 && [1, 2].includes(to) && move === 11 && !supplied.length) { candidate([m.zuolianStack]); delete m.zuolianStack; }
   }
-  if (skill === 780 && from === 5 && to === 1 && fromSeat !== state.currentSeatId && Number(data.FromPosition) === UNKNOWN && count === 1) {
-    const id = m.wengua?.[fromSeat]; if (id) candidate([id]);
-    if (m.wengua) delete m.wengua[fromSeat];
+  if (skill === 780 && from === 5 && to === 1 && m.wengua?.[fromSeat]) {
+    const id = m.wengua[fromSeat];
+    delete m.wengua[fromSeat];
+    if (fromSeat !== state.currentSeatId && count === 1) candidate([id]);
   }
   if (skill === 3543 && from === 2 && to === 1 && !supplied.length) {
     const order = state.zones[fromKey]?.order || [];
@@ -291,7 +292,11 @@ export function legacyAfterMove(state, data, seq, ids, h) {
     else delete m.judgments[actor];
   }
   if (skill === 3488 && from === 5 && to === 5 && move === 21 && complete && count === 1) m.zuolian[fromSeat] = ids[0];
-  if (skill === 780 && from === 5 && to === 5 && fromSeat === state.currentSeatId && complete && count === 1) { m.wengua ||= {}; m.wengua[toSeat] = ids[0]; }
+  if (skill === 780 && [5, 6].includes(from) && to === 5 && fromSeat === state.currentSeatId && seat(toSeat) && fromSeat !== toSeat) {
+    m.wengua ||= {};
+    if (complete && count === 1) m.wengua[toSeat] = ids[0];
+    else delete m.wengua[toSeat];
+  }
   if (skill === 3659 && move === 21 && complete) for (const id of ids) {
     const item = state.cards[id];
     if (item && !item.tags.includes('捷悟')) item.tags = [...item.tags, '捷悟'].slice(-5);
