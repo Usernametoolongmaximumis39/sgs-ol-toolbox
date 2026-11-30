@@ -20,7 +20,9 @@ const selectContextSource = nativeSlice('class rGt{', 'class ');
 const clickCardSource = nativeSlice('CardUI_Click(t){if(Zni.CanOperationInGame())if(t.CardUi instanceof iei)', 'invalidateLayoutHandCardFlag=!1');
 const packet = JSON.parse(await readFile(`release/market/packages/cards/${CARDS_VERSION}.json`, 'utf8'));
 const bundle = await build({ stdin: { contents: `export { mountPluginUI } from './src/ui/plugin-ui.js'; export { ResourceScope } from './src/core/resources.js';
-  export { createNativeTheme } from './src/ui/native-theme.js';`, resolveDir: process.cwd() }, bundle: true, write: false, format: 'iife', globalName: 'NativeCardCheck' });
+  export { createNativeTheme } from './src/ui/native-theme.js'; export { createShell } from './src/ui/shell.js';
+  export { Settings } from './src/core/storage.js';`,
+  resolveDir: process.cwd() }, bundle: true, write: false, format: 'iife', globalName: 'NativeCardCheck' });
 const output = path.resolve('test-results'); await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, hasTouch: true });
@@ -45,6 +47,9 @@ try {
   await page.evaluate(() => {
     Laya.init(1100, 800); Laya.stage.bgColor = '#172a24';
     class CheckSeatCardWindow extends Laya.Sprite {}
+    class PopUpWindow extends Laya.Sprite {}
+    class ActivityWindow extends PopUpWindow {}
+    class TaskWindow extends PopUpWindow {}
     window.CheckSeatCardWindow = CheckSeatCardWindow;
     const gameLayer = new Laya.Sprite(), windowLayer = new Laya.Sprite();
     gameLayer.layerOrder = 2; windowLayer.layerOrder = 4;
@@ -85,6 +90,13 @@ try {
     }
     const phase = new Laya.Text(); phase.text = '出牌阶段'; phase.fontSize = 16; phase.color = '#dbba70'; phase.pos(0, -4); self.addChild(phase);
     const settings = new Map(), scope = new NativeCardCheck.ResourceScope();
+    const storage = new Map();
+    const shellSettings = new NativeCardCheck.Settings({
+      getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key),
+    }, 'card-viewport-check:');
+    shellSettings.set('position', { x: 8, y: 72 });
+    shellSettings.set('collapsed', true);
+    const shell = NativeCardCheck.createShell({ window, document, scope, settings: shellSettings });
     const themeListeners = new Set(), themes = { current: { tokens: {} }, subscribe(fn) { themeListeners.add(fn); return () => themeListeners.delete(fn); } };
     const state = Object.assign(NativeCardPlugin.initialState(), { active: true, selfSeatId: 0, seats: { 0: {} } });
     state.cards={4:{id:4,locations:['5:1'],tags:[],lastSeq:1,seen:true},5:{id:5,locations:['5:1','5:2'],tags:[],lastSeq:1,seen:true}};
@@ -112,12 +124,30 @@ try {
     const dispatcher = { _events: { OPEN_WINDOW: { caller: { WindowInstanceDict: {
       getStringKey: name => name === 'GameSettingWindow' ? settingsWindow : null,
     } } } } };
+    let utilityClicks = 0;
+    function showUtilityWindow(name, targetX, targetY, scale) {
+      const popup = name === 'activity' ? new ActivityWindow() : new TaskWindow();
+      const width = 300, height = 160;
+      const canvas = Laya.Render.canvas.getBoundingClientRect();
+      const point = windowLayer.globalToLocal(new Laya.Point(
+        (targetX - canvas.left) * Laya.stage.width / canvas.width,
+        (targetY - canvas.top) * Laya.stage.height / canvas.height), true);
+      popup.pos(point.x, point.y).size(width, height).scale(scale, scale);
+      popup.graphics.drawRect(0, 0, width, height, '#292d32', '#b5a280', 2);
+      const title = new Laya.Text();
+      title.text = name === 'activity' ? '活动' : '任务'; title.fontSize = 20; title.color = '#fff3dc'; title.pos(12, 8);
+      popup.addChild(title);
+      popup.on('click', popup, () => utilityClicks++);
+      windowLayer.addChild(popup);
+      return popup;
+    }
     const dispose = NativeCardPlugin.activate({ document, window, scope, themes,
-      game: { getScene: () => scene, getDispatcher: () => dispatcher, getSelfSeatUI: () => self, getSeatUIs: () => [self,observed], getClass: name => name === 'CheckSeatCardWindow' ? CheckSeatCardWindow : null,
+      game: { getScene: () => scene, getDispatcher: () => dispatcher, getSelfSeatUI: () => self, getSeatUIs: () => [self,observed], getClass: name => ({ CheckSeatCardWindow, PopUpWindow })[name],
         getCardMeta:id=>({name:'杀',suit:id===4?3:4,number:id===4?10:2}) },
       getState: () => gameState, settings: { get: (key, fallback) => settings.has(key) ? settings.get(key) : fallback, set: (key, value) => settings.set(key, value) },
       subscribe(fn) { onStateChange = fn; return () => { onStateChange = undefined; }; },
       ui: { ...NativeCardCheck.mountPluginUI({document,window,scope}, () => ({document,window,scope})),
+        registerViewportWarning: shell.registerViewportWarning,
         nativeTheme: NativeCardCheck.createNativeTheme({document,window,scope,themes}), registerPanel(spec) {
         const main = document.querySelector('main'); main.hidden = true;
         return spec.render(main);
@@ -132,8 +162,8 @@ try {
     const countdown = new Laya.Sprite(); countdown.size(230,12); countdown.pos(155,220); countdown.RemainValue=7.4;countdown.countTween={};
     countdown.graphics.drawRect(0,0,230,12,'#70251c'); modal.addChild(countdown); modal.countdownTimer=countdown;
     modal.on('click', modal, () => clicks++);
-    window.nativeCheck = { themes, themeListeners, state, scene, gameLayer, windowLayer, hand, self, avatar, staleTimer, settings, scope, enhancement, modal, renChe,
-      send, soundPane, settingsWindow, get settingsClicks() { return settingsClicks; },
+    window.nativeCheck = { themes, themeListeners, state, scene, gameLayer, windowLayer, hand, self, avatar, staleTimer, settings, scope, enhancement, modal, renChe, shell,
+      send, soundPane, settingsWindow, showUtilityWindow, get settingsClicks() { return settingsClicks; }, get utilityClicks() { return utilityClicks; },
       restoreGameState() { gameState = state; onStateChange?.(gameState); }, get clicks() { return clicks; },
       get handPresses() { return handPresses; }, get handLayouts() { return handLayouts; } };
   });
@@ -145,6 +175,26 @@ try {
   await page.mouse.move(50, 30);
   const pileList = hud.locator('.sgs-card-hud-list');
   await pileList.waitFor({ state: 'visible' });
+  const warning = page.locator('[data-sgs-toolbox=viewport-warning] [role=status]');
+  await page.setViewportSize({ width: 880, height: 800 });
+  await pileList.waitFor({ state: 'hidden' });
+  await warning.waitFor({ state: 'visible' });
+  assert.equal(await warning.textContent(), '你的分辨率太小，已经隐藏部分面板');
+  assert.deepEqual(await discard.boundingBox(), discardPoint, 'the action bar keeps its position when the detail panel is hidden');
+  const banner = await warning.boundingBox();
+  assert.ok(banner.y >= 0 && banner.y < 45 && Math.abs(banner.x + banner.width / 2 - 440) <= 1);
+  await page.screenshot({ path: path.join(output, 'card-hud-small-viewport.png') });
+  await page.evaluate(() => {
+    window.extraOverflow = nativeCheck.shell.registerViewportWarning();
+    extraOverflow(true);
+    nativeCheck.shell.notify('另一条工具箱提示');
+  });
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await pileList.waitFor({ state: 'visible' });
+  assert.equal(await warning.count(), 1);
+  assert.equal(await warning.isVisible(), true, 'another hidden panel keeps the one warning visible');
+  await page.evaluate(() => extraOverflow(false));
+  await warning.waitFor({ state: 'hidden' });
   await page.screenshot({ path: path.join(output, 'card-hud-settings-closed.png'), clip: { x: 590, y: 20, width: 420, height: 280 } });
   for (const [index, pane] of ['soundPane', 'settingsWindow'].entries()) {
     await page.evaluate(pane => nativeCheck.windowLayer.addChild(nativeCheck[pane]), pane);
@@ -160,6 +210,33 @@ try {
     await pileList.waitFor({ state: 'visible' });
     assert.equal(await discard.getAttribute('aria-expanded'), 'true');
   }
+  const listHit = ({ x, y }) => page.evaluate(({ x, y }) => {
+    const host = document.querySelector('[data-sgs-cards-overlay]');
+    return document.elementFromPoint(x, y) === host &&
+      Boolean(host.shadowRoot.elementFromPoint(x, y)?.closest('.sgs-card-hud-list'));
+  }, { x, y });
+  for (const [index, name, width, height, scale] of [[0, 'activity', 1100, 800, 1], [1, 'task', 960, 640, 0.8]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(240);
+    const list = await pileList.boundingBox();
+    const covered = { x: list.x + 115, y: list.y + 18 };
+    const exposed = { x: list.x + 12, y: list.y + 18 };
+    assert.equal(await listHit(covered), true, 'the expanded list receives input before opening the window');
+    await page.evaluate(({ name, x, y, scale }) => {
+      nativeCheck.utilityWindow = nativeCheck.showUtilityWindow(name, x - 16, y - 9, scale);
+    }, { name, ...covered, scale });
+    await page.waitForFunction(({ x, y }) => document.elementFromPoint(x, y) === Laya.Render.canvas, covered, { timeout: 2500 });
+    assert.equal(await listHit(exposed), true, 'the uncovered part of the list remains interactive');
+    if (index === 0) await page.mouse.click(covered.x, covered.y);
+    else await page.touchscreen.tap(covered.x, covered.y);
+    assert.equal(await page.evaluate(() => nativeCheck.utilityClicks), index + 1, 'the native window receives the input over the list');
+    await page.screenshot({ path: path.join(output, `card-hud-under-${name}.png`),
+      clip: { x: Math.floor(list.x - 74), y: 20, width: Math.min(415, width - Math.floor(list.x - 74)), height: 260 } });
+    await page.evaluate(() => nativeCheck.utilityWindow.removeSelf());
+    await page.waitForFunction(({ x, y }) => document.elementFromPoint(x, y) === document.querySelector('[data-sgs-cards-overlay]'), covered);
+    assert.equal(await discard.getAttribute('aria-expanded'), 'true', 'closing the window restores the pinned list');
+  }
+  await page.setViewportSize({ width: 1100, height: 800 });
   await discard.click();
   await discard.evaluate(button => button.blur());
   await page.mouse.move(50, 30);
@@ -388,6 +465,44 @@ try {
     const start=label.localToGlobal(new Laya.Point(0,0),true),end=label.localToGlobal(new Laya.Point(0,20),true);
     return end.y-start.y;
   }),32,'popup countdown inherits the native window scale');
+  await page.evaluate(() => {
+    const timer = nativeCheck.modal.countdownTimer;
+    const reserveTimeBar = timer.addChildAt(new Laya.Sprite(), 0);
+    reserveTimeBar.graphics.drawRect(60, 0, 170, 12, '#a97627');
+    nativeCheck.themes.current.tokens = { text: '#f2eadc', danger: '#f3988c' };
+    nativeCheck.themeListeners.forEach(fn => fn());
+    Object.assign(timer, { RemainValue: 6.8, reserveTime: 10, reserveTimeBar, onReserveTime: false });
+  });
+  const waitCountdown = (text, color) => page.waitForFunction(({ text, color }) => {
+    const timer = nativeCheck.modal.countdownTimer;
+    const label = timer.getChildByName('sgs-toolbox-countdown');
+    return label?.text === text && label.color === color && label.textWidth <= label.width
+      && label.x + label.width / 2 === timer.width / 2;
+  }, { text, color });
+  await waitCountdown('7+10', '#f2eadc');
+  await page.screenshot({ path: path.join(output, 'toolbox-countdown-with-reserve.png') });
+  await page.evaluate(() => {
+    Object.assign(nativeCheck.modal.countdownTimer, { onReserveTime: true, TotalTime: 15, tweenPos: 2 / 3 });
+  });
+  await waitCountdown('0+5', '#f2eadc');
+  await page.evaluate(() => { nativeCheck.modal.countdownTimer.tweenPos = 3 / 4; });
+  await waitCountdown('0+4', '#f3988c');
+  await page.screenshot({ path: path.join(output, 'toolbox-countdown-reserve-danger.png') });
+  const lightCountdownTheme = THEMES.find(theme => theme.id === 'themes.ricepaper').tokens;
+  await page.evaluate(tokens => {
+    nativeCheck.themes.current.tokens = tokens;
+    nativeCheck.themeListeners.forEach(fn => fn());
+  }, lightCountdownTheme);
+  await waitCountdown('0+4', lightCountdownTheme.danger);
+  await page.evaluate(() => { nativeCheck.modal.countdownTimer.tweenPos = 2 / 3; });
+  await waitCountdown('0+5', lightCountdownTheme.text);
+  await page.evaluate(() => {
+    const timer = nativeCheck.modal.countdownTimer;
+    timer.reserveTimeBar.visible = false;
+    timer.onReserveTime = false;
+    timer.RemainValue = 3.1;
+  });
+  await waitCountdown('4', lightCountdownTheme.danger);
   await page.evaluate(()=>{nativeCheck.modal.countdownTimer.countTween=null;});
   await page.waitForFunction(()=>!nativeCheck.modal.countdownTimer.getChildByName('sgs-toolbox-countdown'));
   assert.equal(await page.evaluate(()=>nativeCheck.modal.countdownTimer.RemainValue),3.1,'stopped timer retains its cache without rendering it');
@@ -398,6 +513,10 @@ try {
   await page.screenshot({ path: path.join(output, 'toolbox-hand-sort-modal.png'), clip: { x: 0, y: 410, width: 1000, height: 380 } });
   await page.evaluate(() => nativeCheck.modal.removeSelf());
   await page.waitForFunction(() => !nativeCheck.modal.countdownTimer.getChildByName('sgs-toolbox-countdown'));
+  await page.evaluate(() => {
+    nativeCheck.themes.current.tokens = {};
+    nativeCheck.themeListeners.forEach(fn => fn());
+  });
   await page.waitForTimeout(350);
   await page.mouse.dblclick(bounds.cx, bounds.cy);
   assert.equal(await page.evaluate(() => nativeCheck.settings.get('lockedSort')), null, 'toolbar must work again when the modal closes');
@@ -470,14 +589,12 @@ try {
   await page.setViewportSize({ width: 560, height: 600 });
   await page.waitForFunction(() => {
     const root = nativeCheck.hand.getChildByName('sgs-toolbox-hand-sort');
-    const point = root.localToGlobal(new Laya.Point(root.width, root.height), true);
-    return root.visible && point.x <= 560 && point.y <= 600;
+    return !root.visible && nativeCheck.self.sortCardBtn.alpha === 1;
   });
-  const clipped = await measure();
-  const nudged = await dragSort(clipped.x - 10, clipped.y - 18);
-  assert.ok(Math.abs(nudged.x - clipped.x + 30) < .1 && Math.abs(nudged.y - clipped.y + 30) < .1,
-    'drag starts from the visible position after the viewport clips the saved position');
+  await warning.waitFor({ state: 'visible' });
   await page.setViewportSize({ width: 1100, height: 800 });
+  await page.waitForFunction(() => nativeCheck.hand.getChildByName('sgs-toolbox-hand-sort').visible);
+  assert.deepEqual(await measure(), bottomRight, 'the sort bar restores its saved coordinates on resize');
   const topLeft = await dragSort(5, 5);
   assert.ok(topLeft.x >= 0 && topLeft.x <= 10, 'the bar reaches the left edge of the canvas');
   assert.ok(topLeft.y >= 400 && topLeft.y <= 410, 'the whole bar stays below the canvas midpoint');
@@ -675,8 +792,10 @@ try {
   assert.equal(await page.evaluate(() => nativeCheck.themeListeners.size), 0);
   assert.deepEqual(await page.evaluate(() => ({ toolbar: !!nativeCheck.hand.getChildByName('sgs-toolbox-hand-sort'), alpha: nativeCheck.self.sortCardBtn.alpha, enabled: nativeCheck.self.sortCardBtn.mouseEnabled })), { toolbar: false, alpha: 1, enabled: true });
   assert.deepEqual(errors, []);
-  const result = { scope: '官方缓存Laya引擎2.12.2 + 独立牌局节点演练，非真实账号牌局', packageVersion: CARDS_VERSION, checks: ['理牌栏默认位置及 12 原生字号随 1／1.6 缩放', '排序及选中状态保留', '双击锁定/解锁', '真实引擎窗口层遮挡及点击归属', '选牌弹窗原生数字读秒8→4，停止/移除后清理', '旁观未挂载及停止计时器不生成数字', '双将scrollRect.x=36，明牌在1/1.6缩放下对齐可见头像左下', '弹窗关闭后恢复', '整排直接拖动，边界为画布下半部和可见视口，缩小视口后可从显示位置接着拖，不触发手牌手势', '山河图自动打牌图标的三档状态、单行提示、出牌顺序及右键按账号记住', '通过新客户端 getButtonBar 出南蛮入侵，兼容旧操作栏，技能询问不触发自动出牌', '卸载移除并恢复原生按钮'], pageErrors: errors };
+  const result = { scope: '官方缓存Laya引擎2.12.2 + 独立牌局节点演练，非真实账号牌局', packageVersion: CARDS_VERSION, checks: ['理牌栏默认位置及 12 原生字号随 1／1.6 缩放', '排序及选中状态保留', '双击锁定/解锁', '真实引擎窗口层遮挡及点击归属', '选牌弹窗原生数字读秒8→4，停止/移除后清理', '旁观未挂载及停止计时器不生成数字', '双将scrollRect.x=36，明牌在1/1.6缩放下对齐可见头像左下', '弹窗关闭后恢复', '快捷列表放不下时独立隐藏，快捷栏固定，顶部提示合并并随最后一个面板恢复而消失', '整排直接拖动，缩小视口时隐藏超出边界的理牌栏，放大后恢复原坐标，不触发手牌手势', '山河图自动打牌图标的三档状态、单行提示、出牌顺序及右键按账号记住', '通过新客户端 getButtonBar 出南蛮入侵，兼容旧操作栏，技能询问不触发自动出牌', '卸载移除并恢复原生按钮'], pageErrors: errors };
   result.checks.push('声音设置和游戏设置打开时接收原生点击，卡牌快捷栏与数字键暂停，关闭后恢复已固定的列表');
+  result.checks.push('主条和黄条居中显示 7+10，黄条接续后 0+5 保持原色，0+4 按当前深浅主题提示危险，隐藏黄条后只显示主条秒数');
+  result.checks.push('活动与任务窗口遮住重叠的弃牌提示并接收鼠标和触屏操作，未遮住的部分可操作，关窗后恢复固定列表');
   result.checks.push('明牌每行 4／5／6／7／8 张，默认 7 张，卡片随档位缩放并保留滚轮和触控滚动');
   result.checks.push('驭势跨玩家回合累计，同轮通知不补次数，新一轮恢复，重连缺记录时显示问号');
   result.checks.push('理牌栏拖到中线或右下角后，悬停提示仍完整显示在画布下半部');

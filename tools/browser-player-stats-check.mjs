@@ -71,7 +71,8 @@ try {
   window.changeTheme = tokens => { themes.current = { tokens }; for (const fn of listeners) fn(themes.current); };
   window.ctx = { scope, window, document, themes, game: { getSelf: () => ({ ...self, ClientId: account, constructor: User }), getClass: () => null,
     getServerProxy: () => proxy, getScene: () => scene, getSeatUIs: () => seats, getConfigData: () => config, loadConfigData: async () => config } };
-  ctx.ui = { nativeTheme: Check.createNativeTheme(ctx) };
+  window.statsOverflow = false;
+  ctx.ui = { nativeTheme: Check.createNativeTheme(ctx), registerViewportWarning: () => hidden => { statsOverflow = hidden; } };
   ctx.native = Check.createPluginNative(ctx);
   window.lampRows = null; window.lampsExpected = false;
   window.runtime = Check.createPlayerStats(ctx,
@@ -104,7 +105,7 @@ try {
  }, { send, byTab, getRate, getRecent, packetName, proxyName });
  await page.waitForFunction(() => calls.filter(c => c.rank).length === 2);
  await page.waitForTimeout(500);
- const values = () => page.evaluate(() => Laya.stage._children.filter(n => n.name === 'sgs-player-stats').map(n => ({ x: n.x, y: n.y, width: n.width, height: n.height, text: n._children[0]._children.filter(c => c instanceof Laya.Text).map(c => c.text) })));
+ const values = () => page.evaluate(() => Laya.stage._children.filter(n => n.name === 'sgs-player-stats' && n.visible).map(n => ({ x: n.x, y: n.y, width: n.width, height: n.height, text: n._children[0]._children.filter(c => c instanceof Laya.Text).map(c => c.text) })));
  const togglePoint = () => page.evaluate(() => {
   const panel = Laya.stage.getChildByName('sgs-player-stats');
   const toggle = panel.getChildByName('sgs-player-stats-toggle');
@@ -129,6 +130,13 @@ try {
  const firstButton = page.locator('[data-sgs-player-stats-toggle]').first();
  let panels = await values(); assert.equal(panels.length, 3); assert.ok(panels.some(p => p.text[1] === '胜率 65.8% · 无双枭雄 44星'));
  assert.ok(panels.some(p => p.text[2] === '3连胜'));
+ await page.evaluate(() => { document.getElementById('layaCanvas').style.translate = '0 -155px'; tick(); });
+ assert.equal(await page.evaluate(() => statsOverflow), true);
+ assert.deepEqual(await values(), panels.filter(card => card.y >= 155), 'visible stats keep their native coordinates');
+ await page.screenshot({ path: `${out}/viewport-clipped.png` });
+ await page.evaluate(() => { document.getElementById('layaCanvas').style.translate = ''; tick(); });
+ assert.equal(await page.evaluate(() => statsOverflow), false);
+ assert.deepEqual(await values(), panels);
  assert.equal(await page.evaluate(() => calls.filter(c => c.tab === 1).length), 2, 'rank history fallback requested separately from season data');
  assert.equal(await page.evaluate(() => calls.some(c => c.uuid > 4000000000)), false);
  assert.equal(await page.evaluate(() => calls.some(c => c.uuid === account || c.rank === self.Nickname)), false, 'self is never queried');
@@ -369,6 +377,6 @@ try {
  await page.waitForTimeout(300); assert.equal((await values()).length, 0);
  assert.equal(await firstButton.count(), 0);
  assert.deepEqual(errors, []);
- await writeFile(`${out}/report.json`, JSON.stringify({ passed: true, errors, checks: ['native record request methods replay', 'current-season response', 'official raw rank config schema', 'three mode whitelist', 'combined hundred rate', 'streak order', 'robot no query', 'hand-strip no intersection', 'dark/light Laya render', 'nested ranked BP and three window variants with partial transparency and rendered overlap pixel', 'game zoom preserves panel geometry', 'DDZ cards keep their first position across late native tips, temporary hiding and collapse until the next battle', 'DDZ cards stay in the playfield and clear of the sidebar and hand while late lamps fill the reserved space', 'DDZ cards relayout only once after the landlord seat tween ends and preserve collapse state', 'independent collapse with mouse, keyboard and touch', 'collapsed dots hug the matching portraits on both sides and follow seat movement', 'single-rider shop hides and restores compact card', 'account/session cleanup', 'other mode no queries', 'dispose'] }, null, 2));
+ await writeFile(`${out}/report.json`, JSON.stringify({ passed: true, errors, checks: ['native record request methods replay', 'current-season response', 'official raw rank config schema', 'three mode whitelist', 'combined hundred rate', 'streak order', 'robot no query', 'hand-strip no intersection', 'dark/light Laya render', 'nested ranked BP and three window variants with partial transparency and rendered overlap pixel', 'game zoom preserves panel geometry', 'viewport clipping hides only clipped panels and restores their exact positions', 'DDZ cards keep their first position across late native tips, temporary hiding and collapse until the next battle', 'DDZ cards stay in the playfield and clear of the sidebar and hand while late lamps fill the reserved space', 'DDZ cards relayout only once after the landlord seat tween ends and preserve collapse state', 'independent collapse with mouse, keyboard and touch', 'collapsed dots hug the matching portraits on both sides and follow seat movement', 'single-rider shop hides and restores compact card', 'account/session cleanup', 'other mode no queries', 'dispose'] }, null, 2));
  console.log('Player statistics browser checks passed.');
 } finally { await browser.close(); }

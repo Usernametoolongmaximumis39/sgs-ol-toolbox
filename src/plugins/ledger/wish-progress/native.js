@@ -1,3 +1,5 @@
+import { isNativeNodeMounted } from '../../../shared/native-tree.js';
+
 // Ported from the local 2.6.8 implementation; never sends draw requests.
 export function createWishProgress(ctx) {
 const labels = new Map(), theme = ctx.ui.nativeTheme; let lastAccount = null;
@@ -18,13 +20,15 @@ var specs = {
 };
 
 function visible(v) {
-    if (!v || v.destroyed || !v.parent) return false;
-    for (var n = v; n; n = n.parent) if (n.visible === false || n.destroyed) return false;
-    return true;
+    return isNativeNodeMounted(v, ctx.window.Laya?.stage);
 }
 function observe(fn) { try { fn(); } catch (e) { ctx.reportError?.(e); } }
 function hook(o, name, before, after) {
- if (!o || typeof o[name] !== 'function' || wrappers.has(o[name])) return;
+ if (!o || typeof o[name] !== 'function') return;
+ let patched = wrappers.get(o);
+ if (!patched) wrappers.set(o, patched = new Set());
+ // Another wrapper can sit above ours. Rescanning must not wrap it again.
+ if (patched.has(name)) return;
  const original = o[name];
  ctx.scope.patch(o, name, old => function (...args) {
    if (before) observe(() => before(this, args));
@@ -32,7 +36,7 @@ function hook(o, name, before, after) {
    if (after) observe(() => after(this, args));
    return result;
  });
- const wrapped = o[name]; wrappers.set(wrapped, true);
+ const wrapped = o[name]; patched.add(name);
  const events = ctx.game.getServerProxy()?._events;
  if (events) for (const raw of Object.values(events)) for (const h of (Array.isArray(raw) ? raw : [raw])) {
    if (h?.caller === o && h.method === original) ctx.scope.patch(h, 'method', () => wrapped);
@@ -49,7 +53,18 @@ function snapshot(kind, v) {
     return { key: String(v.vo.RoundID) + ':' + d.wish_item + ':' + count,
         round: v.vo.RoundID, ratio: d.ratio, count: count };
 }
-function reset(v) { views.delete(v); }
+function releaseLabel(v) {
+    const binding = labels.get(v);
+    if (!binding) return;
+    labels.delete(v);
+    const { label, saved, applied, release } = binding;
+    release();
+    if (label.destroyed) return;
+    for (const [key, value] of Object.entries(applied)) if (label[key] === value && label[key] !== saved[key]) {
+        label[key] = saved[key];
+    }
+}
+function reset(v) { views.delete(v); releaseLabel(v); }
 function render(kind, v) {
     if (!visible(v)) { reset(v); return; }
     if (!watched.has(v) && typeof v.on === 'function' && ctx.window.Laya && ctx.window.Laya.Event) {
@@ -58,9 +73,8 @@ function render(kind, v) {
         const clear = () => reset(v); v.on(event, v, clear);
         ctx.scope.add(() => v.off?.(event, v, clear));
     }
-    var d = snapshot(kind, v), label = v.proBar && v.proBar.label;
-    if (!label) return;
-    if (!d) { reset(v); label.text = ''; return; }
+    var d = snapshot(kind, v), label = v.proBar?.LabelField ?? v.proBar?.label;
+    if (!label || label.destroyed || !d) { reset(v); return; }
     var state = views.get(v);
     if (!state || state.key !== d.key) {
         state = { kind: kind, key: d.key, current: d, delta: null, pending: null };
@@ -80,17 +94,23 @@ function render(kind, v) {
         text += '（' + (delta >= 0 ? '+' : '-') + Math.abs(delta).toFixed(3)
             + (kind === 'skin' ? '%' : '') + '）';
     }
-    if (!labels.has(label)) {
-        const fields = ['text', 'font', 'bold', 'color', 'stroke', 'strokeColor', 'width', 'height', 'align', 'x', 'y'];
-        labels.set(label, Object.fromEntries(fields.map(key => [key, label[key]])));
+    const properties = { font: 'Arial', bold: true, stroke: 2, width: 270, height: 24,
+        align: 'left', x: 18, y: v.proBar.height / 2 + 4, text };
+    let binding = labels.get(v);
+    if (binding?.label !== label) {
+        releaseLabel(v);
+        const saved = Object.fromEntries(Object.keys(properties).map(key => [key, label[key]]));
         // The game backdrop stays dark when the toolbox switches to a light palette.
         const light = () => ctx.themes?.current?.tokens?.scheme === 'light';
-        theme.bind(label, { color: p => light() ? p.surface : p.text, strokeColor: p => light() ? p.text : p.surface });
+        const release = theme.bind(label, { color: p => light() ? p.surface : p.text, strokeColor: p => light() ? p.text : p.surface });
+        binding = { label, saved, release, applied: {} };
+        labels.set(v, binding);
     }
-    label.font = 'Arial'; label.bold = true; label.stroke = 2;
-    label.text = text;
-    label.width = 270; label.height = 24; label.align = 'left';
-    label.pos(18, v.proBar.height / 2 + 4);
+    // Laya schedules a full typeset even when the font, boldness or stroke is unchanged.
+    for (const [key, value] of Object.entries(properties)) if (label[key] !== value) {
+        label[key] = value;
+        binding.applied[key] = label[key];
+    }
 }
 function each(kind, fn) {
     views.forEach(function (state, v) {
@@ -148,7 +168,7 @@ function attachView(kind, proto) {
 function tick() {
     if (ctx.scope.signal.aborted) return;
     const self = ctx.game.getSelf?.(), id = self?.ClientId ?? self?.clientId ?? null;
-    if (id !== lastAccount) { views.clear(); lastAccount = id; }
+    if (id !== lastAccount) { for (const v of views.keys()) reset(v); lastAccount = id; }
     if (Date.now() - lastScan < 1000) return;
     lastScan = Date.now();
     var L = ctx.window.Laya;
@@ -177,7 +197,7 @@ function tick() {
     }
     views.forEach(function (_, v) { if (!seen.has(v) || !visible(v)) reset(v); });
 }
-ctx.scope.add(() => { views.clear(); for (const [label,saved] of labels) if (!label.destroyed) Object.assign(label,saved); labels.clear(); });
+ctx.scope.add(() => { for (const v of views.keys()) reset(v); });
 ctx.scope.interval(() => observe(tick),1000); observe(tick);
 return { tick };
 }

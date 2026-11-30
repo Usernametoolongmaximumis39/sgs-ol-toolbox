@@ -50,6 +50,8 @@ test('public backup merges local collections, acknowledges cloud values and uplo
 
   tick();
   await settle();
+  assert.ok(sync.caughtUp('41'));
+  assert.equal(sync.caughtUp('42'), null);
   assert.equal(sync.error, '');
   assert.deepEqual(saved.acknowledged, remote);
   const merged = Object.fromEntries(Object.entries(keys).map(([group, key]) => [group, settings.get(key)]));
@@ -176,6 +178,7 @@ test('the client saves each applied delta page, keeps unsent preferences and res
   main.login('41');
   await settle();
   assert.equal(main.error, '测试断线');
+  assert.equal(main.caughtUp('41'), null, 'a saved first page is insufficient when a later cloud page failed');
   assert.deepEqual(reads, [0, 2]);
   assert.deepEqual(saved.cursor, cursor(2));
   assert.equal(settings.get('compactOpacity'), 80);
@@ -184,7 +187,9 @@ test('the client saves each applied delta page, keeps unsent preferences and res
   failSecond = false;
   const restarted = start();
   tick();
+  assert.equal(restarted.caughtUp('41'), null, 'a reusable on-disk cursor is not this login’s completed cloud pull');
   await settle();
+  assert.ok(restarted.caughtUp('41'));
   assert.deepEqual(reads, [0, 2, 2]);
   assert.equal(downloads, 1);
   assert.deepEqual(saved.cursor, cursor(4));

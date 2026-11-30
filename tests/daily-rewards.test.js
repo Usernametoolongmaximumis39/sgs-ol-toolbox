@@ -2,6 +2,7 @@ import { createIcon } from '../src/ui/icons.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
+import { createGameAdapter } from '../src/core/game.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { Settings } from '../src/core/storage.js';
 import plugin from '../src/plugins/daily-rewards/index.js';
@@ -38,7 +39,8 @@ function fixture(t, change = {}) {
   const timer = { ServerDate: new Date(2026, 10, 13) };
   Object.assign(classes, { LoginManager: login, MailManager: mail, GiftManager: gift, TaskManager: tasks, TianTiManager: ranked, TimerManager: timer, UserData: { Self: self } });
   const signConfig = { root: { bigprize: [{ month: 11, loginday: 1, goods: '1,1', doubleVipLevel: 1, totalRewards: '2,1' }] } };
-  const game = { getClass: name => classes[name], getSelf: () => self, getServerProxy: () => proxy, getConfigData: name => name === 'gn_zonghe' ? signConfig : null };
+  const scene = { SceneName: 'ModeScene', proxy };
+  const game = { getScene: () => scene, getRenderedScene: () => scene, getClass: name => classes[name], getSelf: () => self, getServerProxy: () => proxy, getConfigData: name => name === 'gn_zonghe' ? signConfig : null };
   const adapter = createNativeAdapter({ window: {}, game });
   const settings = storage();
   settings.set("account:41:options", { schemaVersion: 2, excludeRecruit: false, excludeCoupon: false, excludeTrial: false });
@@ -105,6 +107,73 @@ test('release panel omits legacy return details without deleting or resending in
   assert.equal(detail, null);
   assert.equal(f.settings.get('account:41:attempts').items['task:101'].status, 'unconfirmed');
   assert.equal(f.sent.length, 0); dispose();
+});
+
+for (const rendered of [true, false]) test(`restored automation waits for a mounted, initialized game scene (${rendered ? 'current' : 'older'} core)`, async t => {
+  const f = fixture(t), dom = new JSDOM('<main></main>');
+  f.scope.dispose();
+  const scope = new ResourceScope(), ticks = new Map();
+  scope.interval = (fn, ms) => { ticks.set(ms, fn); };
+  t.after(() => { scope.dispose(); dom.window.close(); });
+  const login = { SceneName: 'LoginScene', proxy: f.proxy };
+  const hall = { SceneName: 'ModeScene', proxy: f.proxy, initialized: false };
+  const layer = { name: 'SceneLayer', _children: [] };
+  const stage = { _children: [layer] };
+  layer.parent = stage;
+  dom.window.Laya = { stage };
+  function mount(scene) {
+    for (const child of layer._children) child.parent = null;
+    layer._children = scene ? [scene] : [];
+    if (scene) scene.parent = layer;
+  }
+  mount(login);
+  const nativeGame = createGameAdapter(dom.window);
+  const loads = [], lookups = [];
+  let model = hall;
+  const game = { ...f.game, getScene: () => model, getRenderedScene: rendered ? nativeGame.getRenderedScene : undefined,
+    getClass(name) { lookups.push(name); return f.game.getClass(name); },
+    loadConfigData: async name => { loads.push(name); } };
+  f.classes.ActivityGameDataManager = { GetDdzHasBuyCountByItemID: () => 0,
+    ReqDdzShopListGeneralPoolList() { f.sent.push(['shop-list']); } };
+  f.settings.set('account:41:options', { ...f.settings.get('account:41:options'),
+    automatic: true, codes: false, mail: false, tasks: false, welfare: false, activities: false });
+  f.settings.set('account:41:shop-exchange', { selected: [1001] });
+  const doc = dom.window.document;
+  let panel;
+  plugin.activate({ window: dom.window, document: doc, game, settings: f.settings, scope,
+    ui: { icon: spec => createIcon(doc, spec), registerPanel(spec) { panel = spec; } } });
+  const dispose = panel.render(doc.querySelector('main'));
+  t.after(dispose);
+  const tick = async () => {
+    ticks.get(250)(); ticks.get(2000)();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  for (const scene of [login, null, hall]) {
+    mount(scene);
+    await tick();
+    assert.deepEqual(f.sent, []);
+    assert.deepEqual(loads, []);
+    assert.deepEqual(lookups, []);
+    assert.equal(f.settings.get('account:41:attempts'), undefined);
+    assert.equal(doc.querySelector('[data-reward-option=automatic]').disabled, true);
+  }
+
+  hall.initialized = true;
+  await tick();
+  assert.deepEqual(f.sent, [['shop-list'], ['sign', 1, 1], ['sign', 1, 2], ['sign', 1, 5]]);
+  assert.ok(loads.includes('hd_fight_lord_config'));
+  assert.equal(doc.querySelector('[data-reward-option=automatic]').getAttribute('aria-checked'), 'true');
+  assert.equal(f.proxy._events.ClientFightLordGoodsLimitInfoRep.length, 1);
+
+  mount(login);
+  await tick();
+  assert.equal(f.proxy._events.ClientFightLordGoodsLimitInfoRep.length, 0);
+  assert.equal(f.sent.length, 4);
+  assert.deepEqual(f.settings.get('account:41:shop-exchange').selected, [1001]);
+  model = { SceneName: 'GameScene', proxy: f.proxy };
+  mount(model);
+  await tick();
+  assert.deepEqual(f.sent.slice(4), [['shop-list']]);
 });
 
 test('daily rewards runs all three categories independently, confirms native state, retains mail', async t => {

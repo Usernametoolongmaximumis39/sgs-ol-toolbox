@@ -6,7 +6,9 @@ const CARD_STYLES = 'card-styles-extra';
 const groups = [
   { target: 'shanhetu', sources: ['shanhetu-beta'], preference: 'showExtra', mergedDigests: MERGED_SHANHETU_PACKAGES },
   { target: 'player-info', sources: ['general-pools'], preference: 'generalPools' },
-  { target: 'ledger', sources: ['wish-progress'] },
+  { target: 'ledger', sources: ['wish-progress'], mergedDigests: [
+    '0ee82d5e59a24cd188969bdc37f294655cd9cd456fe661b8d38a87e8f03d136d',
+  ] },
   { target: CARD_STYLES, sources: ['native-cards', 'gold-cards', 'yjcm-cards', 'dafeiyu-cards'] },
   { target: 'core', sources: ['themes'] },
 ];

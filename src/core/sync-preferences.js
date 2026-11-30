@@ -168,6 +168,7 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
       state.hydrated = false;
       await hydrate(state);
       onUpdated(['matches', 'ledger']);
+      state.nextDownload = now() + 1000;
       return false;
     }
     Object.assign(state, { history, cursor, acknowledged, ready: true, error: '' });
@@ -191,8 +192,9 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
     const history = { matches: snapshot.matches, ledger: snapshot.ledger };
     const changed = applyPreferences(state, allowed, baseline);
     onRestored(changed);
-    await save(state, history, cursor, values);
+    if (!await save(state, history, cursor, values)) return '';
     state.nextDownload = cursor ? now() + INTERVAL : null;
+    state.caughtUp = {};
     onDownloaded();
     return changed.includes('toolbox') || changed.includes('pluginSettings')
       ? '已下载设置、水表、账本和战绩，刷新游戏后应用设置' : '已下载设置、水表、账本和战绩';
@@ -219,6 +221,7 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
       if (!reply.more) {
         state.nextDownload = now() + INTERVAL;
         state.error = '';
+        state.caughtUp = {};
         return '';
       }
     }
@@ -229,6 +232,7 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
     if (!state) throw new Error('请先绑定同步服务器');
     if (state.job) throw new Error('同步正在进行，请稍等');
     if (confirm && !confirm()) return '';
+    state.caughtUp = false;
     return run(state, async (key, signal) => {
       try {
         await hydrate(state);
@@ -287,6 +291,7 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
   scope.add(() => session?.job?.abort());
   scope.interval(tick, 500);
   function requestPull(state) {
+    state.caughtUp = false;
     if (state.job) state.pullRequested = true;
     else state.nextDownload = 0;
   }
@@ -307,6 +312,10 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
     upload: () => upload(refresh(), true),
     restore: confirm => download(refresh(), confirm),
     canUpload(id) { const state = refresh(); return Boolean(state?.ready && state.account === id); },
+    caughtUp(id) {
+      const state = refresh();
+      return state?.account === id && !state.job && !state.error ? state.caughtUp || null : null;
+    },
     async history(id) {
       const state = refresh();
       if (!state || state.account !== id) return undefined;

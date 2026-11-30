@@ -1,6 +1,8 @@
 import { nativeSeat } from '../../core/seat.js';
+import { nativeBox } from '../../shared/card-reveals.js';
 import { singleRiderShopVisible } from '../../shared/native-shop.js';
 import { read } from '../../shared/info-runtime.js';
+import { panelFits, panelViewport, reportPanelOverflow } from '../../shared/panel-viewport.js';
 import { overlaps, placeDdzStats, placeStats, placeStatsMarker, STATS_CARD_WIDTHS } from './stats-model.js';
 import { officerColor } from './officer-style.js';
 import { createLampStrip } from './lamps-view.js';
@@ -96,6 +98,7 @@ function ddzTable(stage, scene, L) {
 
 export function createStatsView(ctx, requestUpdate) {
   const entries = new Map(), cardPositions = new Map(), collapsed = new Set(), theme = ctx.ui.nativeTheme;
+  const reportOverflow = reportPanelOverflow(ctx);
   const beforeLandlord = new Map();
   let palette = theme.palette, refresh = null;
   let landlordSeen = false, landlordLayoutFixed = false, layoutRetryQueued = false;
@@ -104,6 +107,7 @@ export function createStatsView(ctx, requestUpdate) {
   function clear() {
     removeEntries(); cardPositions.clear(); collapsed.clear(); beforeLandlord.clear();
     landlordSeen = landlordLayoutFixed = false; refresh = null;
+    reportOverflow(false);
   }
   function settleLandlordLayout(rows, seats) {
     if (landlordLayoutFixed) return true;
@@ -142,13 +146,21 @@ export function createStatsView(ctx, requestUpdate) {
   }
   ctx.scope.add(clear);
   ctx.scope.add(theme.watch(p => { palette = p; refresh?.(); }));
+  const refreshLayout = () => refresh?.();
+  ctx.scope.listen(ctx.window, 'resize', refreshLayout);
+  if (ctx.window.visualViewport?.addEventListener) {
+    ctx.scope.listen(ctx.window.visualViewport, 'resize', refreshLayout);
+    ctx.scope.listen(ctx.window.visualViewport, 'scroll', refreshLayout);
+  }
   const view = { scene: null, clear, update(rows, seats = rows.map(row => row.ui), mode = null) {
     refresh = () => render(rows, seats, mode);
     refresh();
   } };
   function render(rows, seats, mode) {
     const L = ctx.window?.Laya ?? ctx.window?.laya, stage = L?.stage;
-    if (!stage || !L.Sprite || !L.Text || !L.Point || !L.Rectangle || singleRiderShopVisible(ctx.window, ctx.game)) { removeEntries(); return; }
+    if (!stage || !L.Sprite || !L.Text || !L.Point || !L.Rectangle || singleRiderShopVisible(ctx.window, ctx.game)) {
+      removeEntries(); reportOverflow(false); return;
+    }
     const table = mode === 'ddz' ? ddzTable(stage, view.scene, L) : stage;
     const selection = mode === 'rank' ? rankedSelection(ctx, L, view.scene) : null;
     const occluders = selectionRects(selection, L);
@@ -204,16 +216,34 @@ export function createStatsView(ctx, requestUpdate) {
       cardObstacles.push(card);
     }
     const active = new Set();
+    const viewport = panelViewport(ctx.window);
+    const fitsViewport = position => {
+      if (!panelFits({ left: position.x, top: position.y, right: position.x + position.width, bottom: position.y + position.height },
+        { left: 0, top: 0, right: table.width, bottom: table.height })) return false;
+      const box = nativeBox(ctx.window, stage, position.x, position.y, position.width, position.height);
+      return !box || panelFits(box, viewport);
+    };
+    let overflow = false;
     for (const row of mapped) {
       const { id, height } = row, compact = collapsed.has(id);
-      const card = cards.get(id);
-      const position = compact ? markers.get(id) : card && { ...card, height };
-      if (!position) continue;
+      const card = cards.has(id) ? { ...cards.get(id), height } : null;
+      const position = compact ? markers.get(id) : card;
+      let entry = entries.get(row.ui);
+      if (!position || !fitsViewport(position)) {
+        overflow = true;
+        if (entry?.id === id && !entry.root.destroyed) {
+          active.add(row.ui);
+          entry.root.visible = false;
+          entry.toggle.hide();
+          entry.lamps.remove();
+        }
+        continue;
+      }
       active.add(row.ui);
       const toggle = compact ? { x: 0, y: 0 } : { x: card.width - size - 2, y: 2 };
       const corner = { x: position.x + toggle.x, y: position.y + toggle.y, width: size, height: size };
-      const canCollapse = !compact && !occluders.some(r => overlaps(corner, r)) && findMarker(row);
-      let entry = entries.get(row.ui);
+      const marker = !compact && !occluders.some(r => overlaps(corner, r)) && findMarker(row);
+      const canCollapse = marker && fitsViewport(marker);
       if (!entry || entry.root.destroyed || entry.id !== id) {
         if (entry) disposeEntry(entry);
         const wrapper = new L.Sprite(); wrapper.name = 'sgs-player-stats'; wrapper.mouseEnabled = true; wrapper.mouseThrough = true; wrapper.zOrder = 90;
@@ -237,9 +267,10 @@ export function createStatsView(ctx, requestUpdate) {
           }) };
         stage.addChild(wrapper); entries.set(row.ui, entry);
       }
+      entry.root.visible = true;
       entry.root.pos(position.x, position.y); entry.root.size(position.width, position.height);
       entry.toggle.update(toggle,
-        { name: row.name, compact, visible: compact || Boolean(canCollapse), canExpand: Boolean(card), colors: palette });
+        { name: row.name, compact, visible: compact || Boolean(canCollapse), canExpand: Boolean(card && (!compact || fitsViewport(card))), colors: palette });
       entry.parts[0].root.visible = !compact;
       if (compact) {
         entry.parts[1].root.visible = false;
@@ -284,6 +315,7 @@ export function createStatsView(ctx, requestUpdate) {
       }
     }
     for (const [ui, e] of entries) if (!active.has(ui)) { disposeEntry(e); entries.delete(ui); }
+    reportOverflow(overflow);
   }
   return view;
 }

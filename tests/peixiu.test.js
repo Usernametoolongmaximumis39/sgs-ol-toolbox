@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { ResourceScope } from '../src/core/resources.js';
 import { createPeixiuDisplay } from '../src/plugins/play-assist/peixiu/index.js';
-import { caifengContext, createMapShift, openMap, readBattle, selectSuit, suitGeometry } from '../src/plugins/play-assist/peixiu/native.js';
+import { caifengContext, openMap, readBattle, selectSuit, suitGeometry } from '../src/plugins/play-assist/peixiu/native.js';
 import { createOverlay, mapBoxes, placeSuits } from '../src/plugins/play-assist/peixiu/overlay.js';
 import { planRoutePicks } from '../src/plugins/play-assist/peixiu/plays.js';
 import { planRoutes, readBoard } from '../src/plugins/play-assist/peixiu/routes.js';
@@ -91,7 +91,7 @@ test('replans Qingzhou after the arrow cell takes the marker from 17 to 13', () 
   });
 });
 
-test('keeps a one-step route visible even when the docking regions intersect native UI', t => {
+test('hides a one-step route when its slot intersects native UI or the route is incomplete', t => {
   const { window } = new JSDOM('<body></body>');
   const scope = new ResourceScope();
   t.after(() => { scope.dispose(); window.close(); });
@@ -115,9 +115,8 @@ test('keeps a one-step route visible even when the docking regions intersect nat
   assert.equal(routes.querySelector('li').getAttribute('aria-label'), '路线1（可走）：黑桃4过河拆桥');
   assert.equal(routes.style.top, '10px');
   overlay.updateRoutes(map, complete, remaining.count, [table], picks);
-  assert.equal(routes.hidden, false);
-  assert.ok(Number.parseFloat(routes.style.top) >= 0);
-  assert.ok(Number.parseFloat(routes.style.top) + routes.offsetHeight <= table.bottom);
+  assert.equal(routes.hidden, true);
+  assert.equal(routes.style.top, '10px');
   const partial = board([1, 2, 7, 10], 1, [[2, 1], [10, 1]]);
   const incomplete = planRoutes(partial);
   overlay.updateRoutes(map, incomplete, partial.count, [], planRoutePicks(incomplete.paths));
@@ -128,238 +127,49 @@ test('keeps a one-step route visible even when the docking regions intersect nat
   assert.equal(routes.hidden, false);
 });
 
-test('docks detailed routes above the translated map and restores all native layers', t => {
+test('hides a six-step panel that cannot fit and restores the same detailed rows', t => {
   const { window } = new JSDOM('<body></body>');
   const scope = new ResourceScope();
   t.after(() => { scope.dispose(); window.close(); });
   window.innerWidth = 800;
   window.innerHeight = 600;
-  const stage = { width: 800, height: 600 };
-  const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }) };
+  const stage = { width: 800, height: 600, localToGlobal: point => point };
+  const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) };
   window.Laya = { stage, Render: { canvas } };
-  function node(parent, x, y, width, height) {
-    return { parent, x, y, width, height, localToGlobal(point) {
-      const next = { x: point.x + this.x, y: point.y + this.y };
-      return this.parent ? this.parent.localToGlobal(next) : next;
-    } };
-  }
-  const map = node(null, 0, 0, 800, 600);
-  const layers = ['boardLayer', 'selfLayer', 'boardEffectLayer'].map(key => {
-    const layer = node(map, 240, 220, 320, 230);
-    map[key] = layer;
-    return layer;
-  });
-  map.boardRoot = node(map.boardLayer, 0, 0, 320, 230);
-  map.cityNameRoot = node(map.boardLayer, -45, 16, 24, 35);
-  map.panel = node(map, 180, 160, 470, 390);
-  const nativeLayout = map.layoutLayerRoots = function (y) {
-    for (const layer of layers) layer.y = y;
-    return y;
-  };
+  const boardRoot = { x: 240, y: 220, width: 320, height: 230,
+    localToGlobal(point) { return { x: this.x + point.x, y: this.y + point.y }; } };
+  const map = { ...stage, boardRoot };
+  const notices = [];
   const overlay = createOverlay({ window, document: window.document, scope,
-    ui: { mountStyles() {}, nativeTheme: { watch() {} } } }, () => {});
-  const shift = createMapShift(window, scope);
-  const routes = window.document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.routes');
-  let measurements = 0;
-  Object.defineProperties(routes, {
-    offsetWidth: { get() { measurements++; return Number.parseFloat(routes.style.width) || 230; } },
-    offsetHeight: { value: 90 },
-  });
-  const plan = { paths: [[3, 1], [1, 3], [3, 3]], covered: 1 };
-  const picks = planRoutePicks(plan.paths, []);
-  const portrait = { left: 210, right: 600, top: 20, bottom: 172 };
-  const prompt = { left: 290, right: 510, top: 545, bottom: 570 };
-  const paint = (obstacles = [portrait, prompt]) =>
-    overlay.updateRoutes(mapBoxes(window, map), plan, 1, obstacles, picks, null, { map, shift });
-  const positions = () => layers.map(layer => layer.y);
-  paint([prompt]);
-  assert.deepEqual(positions(), [220, 220, 220], 'a clear upper band needs no native shift');
-  paint();
-  assert.deepEqual(positions(), [278, 278, 278]);
-  assert.equal(map.panel.y, 160);
-  const shifted = mapBoxes(window, map);
-  assert.equal(shifted.city.top, 294, 'the city seal moves with the board');
-  assert.equal(Number.parseFloat(routes.style.top) + routes.offsetHeight, shifted.board.top - 8);
-  assert.equal(Number.parseFloat(routes.style.left) + routes.offsetWidth / 2, 400);
-  assert.ok(shifted.board.bottom <= prompt.top - 8);
-  const before = measurements;
-  for (let frame = 0; frame < 10; frame++) paint();
-  assert.equal(measurements, before, 'shifted geometry alone does not trigger another layout');
-  assert.deepEqual(positions(), [278, 278, 278]);
-
-  assert.equal(map.layoutLayerRoots(224), 224, 'the original native layout return value is preserved');
-  assert.deepEqual(positions(), [282, 282, 282]);
-  map.layoutLayerRoots(224);
-  assert.deepEqual(positions(), [282, 282, 282], 'a repeated native layout keeps a single shift');
-  paint();
-  assert.deepEqual(positions(), [278, 278, 278], 'the panel recalculates from the new native baseline');
-  paint([prompt]);
-  assert.deepEqual(positions(), [224, 224, 224], 'opening space above restores the latest native baseline');
-  paint();
-  overlay.updateRoutes(null, plan, 1, [], picks, null, { map, shift });
-  assert.equal(routes.hidden, true);
-  assert.deepEqual(positions(), [224, 224, 224]);
-  assert.equal(map.layoutLayerRoots, nativeLayout);
-  paint();
-  assert.deepEqual(positions(), [278, 278, 278]);
-  stage.canvasDegree = 90;
-  assert.equal(shift.apply(map, 40), 0, 'a rotated canvas restores the native position');
-  assert.deepEqual(positions(), [224, 224, 224]);
-  stage.canvasDegree = 0;
-  paint();
-  assert.deepEqual(positions(), [278, 278, 278]);
-  stage.height = 400;
-  assert.equal(shift.apply(map, 5, 5), 4.5, 'stage-unit rounding never exceeds the screen clearance');
-  assert.equal(shift.screenShift(map), 4.5);
-  assert.deepEqual(positions(), [227, 227, 227]);
-  scope.dispose();
-  assert.deepEqual(positions(), [224, 224, 224]);
-  assert.equal(map.layoutLayerRoots, nativeLayout);
-});
-
-test('keeps a fallback centered below the grid or scrollable above when the lower center is blocked', t => {
-  const { window } = new JSDOM('<body></body>');
-  const scope = new ResourceScope();
-  t.after(() => { scope.dispose(); window.close(); });
-  window.innerWidth = 800;
-  window.innerHeight = 600;
-  const overlay = createOverlay({ window, document: window.document, scope,
+    notify(message, options) { notices.push([message, options.position]); return () => notices.push('dismissed'); },
     ui: { mountStyles() {}, nativeTheme: { watch() {} } } }, () => {});
   const routes = window.document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.routes');
-  Object.defineProperties(routes, {
-    offsetWidth: { get: () => Number.parseFloat(routes.style.width) || 230 },
-    offsetHeight: { get: () => Number.parseFloat(routes.style.maxHeight) || 90 },
-  });
-  const boxes = { table: { left: 0, top: 0, right: 800, bottom: 600 },
-    board: { left: 160, top: 205, right: 640, bottom: 400 } };
-  const portrait = { left: 0, top: 15, right: 800, bottom: 130 };
-  const controls = { left: 300, top: 400, right: 530, bottom: 592 };
-  const plan = { paths: [[3], [2], [1]], covered: 1 };
-  const picks = planRoutePicks(plan.paths, []);
-  Object.defineProperty(window.HTMLLIElement.prototype, 'offsetHeight', { value: 26 });
-  overlay.updateRoutes(boxes, plan, 1, [{ ...portrait, bottom: 180 }], picks);
-  assert.equal(Number.parseFloat(routes.style.top), 408);
-  assert.equal(Number.parseFloat(routes.style.left) + routes.offsetWidth / 2, 400);
-
-  overlay.updateRoutes(boxes, plan, 1, [portrait, controls], picks);
-  assert.equal(Number.parseFloat(routes.style.left) + routes.offsetWidth / 2, 400);
-  assert.equal(Number.parseFloat(routes.style.top) + routes.offsetHeight, 197);
-  assert.ok(Number.parseFloat(routes.style.top) >= portrait.bottom + 8);
-  assert.equal(routes.hasAttribute('data-scroll'), true);
-  assert.equal(routes.tabIndex, 0);
-});
-
-test('keeps six-step Liangzhou routes between side portraits and scrolls above before falling back', t => {
-  const { window } = new JSDOM('<body></body>');
-  const scope = new ResourceScope();
-  t.after(() => { scope.dispose(); window.close(); });
-  window.innerWidth = 960;
-  window.innerHeight = 660;
-  const overlay = createOverlay({ window, document: window.document, scope,
-    ui: { mountStyles() {}, nativeTheme: { watch() {} } } }, () => {});
-  const routes = window.document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.routes');
-  Object.defineProperty(window.HTMLLIElement.prototype, 'offsetHeight', { value: 42 });
-  Object.defineProperties(routes, {
-    offsetWidth: { get: () => Number.parseFloat(routes.style.width) || 410 },
-    offsetHeight: { get: () => Math.min(90, Number.parseFloat(routes.style.maxHeight) || Infinity) },
-  });
-  const table = { left: 0, top: 0, right: 960, bottom: 660 };
-  const board = { left: 260, top: 202, right: 700, bottom: 420 };
-  const portraits = [
-    { left: 395, top: 12, right: 565, bottom: 141 },
-    { left: 0, top: 115, right: 254, bottom: 360 },
-    { left: 706, top: 115, right: 960, bottom: 360 },
-  ];
-  const plan = { paths: [[1, 3, 2, 4, 2, 1], [3, 2, 1, 4, 2, 3], [4, 1, 3, 1, 2, 4]], covered: 1 };
-  const picks = planRoutePicks(plan.paths, []);
-  const map = {};
-  let applied = 0;
-  const shifts = [];
-  const shift = {
-    screenShift: () => applied,
-    apply(target, desired, limit) {
-      assert.equal(target, map);
-      shifts.push([desired, limit]);
-      applied = desired;
-      return applied;
-    },
-  };
-  const paint = promptTop => overlay.updateRoutes(
-    { table, board: { ...board, top: board.top + applied, bottom: board.bottom + applied } },
-    plan, 1, [...portraits, { left: 270, top: promptTop, right: 310, bottom: promptTop + 20 }],
-    picks, null, { map, shift },
-  );
-
-  paint(530);
-  assert.deepEqual(shifts.at(-1), [45, 102], 'the abbreviated single-line route fits between the portraits');
-  assert.equal(routes.style.width, '412px');
-  assert.equal(routes.style.top, '149px');
-  assert.equal(routes.hasAttribute('data-scroll'), false);
-  assert.deepEqual([...routes.querySelectorAll('li')].map(row => row.querySelectorAll('.slot').length), [6, 6, 6]);
-
-  paint(461);
-  assert.deepEqual(shifts.at(-1), [33, 33]);
-  assert.equal(routes.style.left, '274px');
-  assert.equal(routes.style.top, '149px');
-  assert.equal(routes.style.width, '412px');
-  assert.equal(routes.style.maxHeight, '78px');
-  assert.equal(routes.hasAttribute('data-horizontal'), false);
-  assert.equal(routes.hasAttribute('data-scroll'), true);
-  assert.equal(routes.tabIndex, 0);
-});
-
-test('keeps all six steps in a single row with horizontal scroll above and below a narrow board', t => {
-  const { window } = new JSDOM('<body></body>');
-  const scope = new ResourceScope();
-  t.after(() => { scope.dispose(); window.close(); });
-  window.innerWidth = 390;
-  window.innerHeight = 700;
-  const overlay = createOverlay({ window, document: window.document, scope,
-    ui: { mountStyles() {}, nativeTheme: { watch() {} } } }, () => {});
-  const shadow = window.document.querySelector('[data-sgs-peixiu]').shadowRoot;
-  const routes = shadow.querySelector('.routes');
-  const css = shadow.querySelector('style').textContent;
-  assert.match(css, /\.routes li\{[^}]*flex-wrap:nowrap[^}]*white-space:nowrap/u);
-  assert.match(css, /\.route-steps\{[^}]*flex-wrap:nowrap[^}]*flex:none[^}]*white-space:nowrap/u);
-
-  Object.defineProperty(window.HTMLLIElement.prototype, 'offsetHeight', { value: 24 });
-  Object.defineProperties(routes, {
-    offsetWidth: { get: () => Number.parseFloat(routes.style.width) || 510 },
-    // A non-overlay horizontal scrollbar adds to the measured panel height.
-    offsetHeight: { get: () => routes.hasAttribute('data-scroll') ? 98 : 84 },
-  });
-  const table = { left: 0, top: 0, right: 390, bottom: 700 };
-  const board = { left: 90, top: 85, right: 300, bottom: 390 };
+  Object.defineProperties(routes, { offsetWidth: { value: 510 }, offsetHeight: { value: 90 } });
   const plan = { paths: [[1, 3, 2, 4, 2, 1], [3, 2, 1, 4, 2, 3], [4, 1, 3, 1, 2, 4]], covered: 1 };
   const picks = planRoutePicks(plan.paths, [{ id: 13, suit: 3, number: 4, name: '过河拆桥' }]);
-  const map = {};
-  let applied = 0;
-  const shift = {
-    screenShift: () => applied,
-    apply(_map, desired) { applied = desired; return applied; },
-  };
-  overlay.updateRoutes({ table, board }, plan, 1, [], picks, null, { map, shift });
-  assert.equal(applied, 29, 'a wide row can still move the board to make room above');
-  assert.equal(routes.style.left, '8px');
-  assert.equal(routes.style.top, '8px');
-  assert.equal(routes.style.width, '374px');
-  const trick = routes.querySelector('.slot[title="黑桃4过河拆桥"]');
-  assert.equal(trick?.textContent, '♠4过拆');
-  assert.match(trick.closest('li').getAttribute('aria-label'), /黑桃4过河拆桥/u);
-  const assertScrollableRows = () => {
-    assert.equal(routes.hasAttribute('data-horizontal'), false);
-    assert.equal(routes.hasAttribute('data-scroll'), true);
-    assert.equal(routes.tabIndex, 0);
-    assert.deepEqual([...routes.querySelectorAll('li > .route-steps')]
-      .map(steps => steps.querySelectorAll('.slot').length), [6, 6, 6]);
-  };
-  assertScrollableRows();
+  const paint = (obstacles = []) => overlay.updateRoutes(mapBoxes(window, map), plan, 1, obstacles, picks);
+  paint();
+  assert.equal(routes.hidden, false);
+  const anchor = routes.style.cssText;
+  const rows = [...routes.querySelectorAll('li')];
+  assert.deepEqual(rows.map(row => row.querySelectorAll('.slot').length), [6, 6, 6]);
 
-  const portrait = { left: 0, top: 0, right: 390, bottom: 70 };
-  overlay.updateRoutes({ table, board }, plan, 1, [portrait], picks);
-  assert.equal(routes.style.top, '398px', 'a wide route can also dock centered below');
-  assert.equal(routes.style.width, '374px');
-  assertScrollableRows();
+  window.innerWidth = 650;
+  paint();
+  paint();
+  assert.equal(routes.hidden, true);
+  assert.equal(routes.style.cssText, anchor);
+  assert.equal(boardRoot.y, 220);
+  assert.deepEqual(notices, [['你的分辨率太小，已经隐藏部分面板', 'top']]);
+
+  window.innerWidth = 800;
+  paint([{ left: 100, top: 0, right: 700, bottom: 155 }]);
+  assert.equal(routes.hidden, true, 'a native portrait can also block the fixed slot');
+  paint();
+  assert.equal(routes.hidden, false);
+  assert.equal(routes.style.cssText, anchor);
+  assert.deepEqual([...routes.querySelectorAll('li')], rows);
+  assert.equal(notices.at(-1), 'dismissed');
 });
 
 test('Peixiu keeps detailed hand advice during play, settlement and other card selections', async t => {
@@ -625,11 +435,9 @@ test('Classic Caifeng aligns with the actual confirm button and stays locked whi
     delete window.SystemContext;
     bar.pos(75, barY);
     localScope.dispose();
-    assert.deepEqual(placeSuits(geometry(), viewport, [table]), placeSuits(geometry(), viewport, []), 'a blocked row keeps the shortcut visible');
+    assert.equal(placeSuits(geometry(), viewport, [table]), null, 'a blocked row hides the shortcut');
     const clipped = { left: confirm.left - 30, top: confirm.top + 5, right: confirm.left + 24, bottom: confirm.bottom + 5 };
-    const fallback = box(placeSuits(geometry(), clipped, [table]));
-    assert.ok(fallback.x >= clipped.left && fallback.y >= clipped.top
-      && fallback.right <= clipped.right && fallback.bottom <= clipped.bottom);
+    assert.equal(placeSuits(geometry(), clipped, []), null, 'clipping does not reposition the row');
   }
 });
 

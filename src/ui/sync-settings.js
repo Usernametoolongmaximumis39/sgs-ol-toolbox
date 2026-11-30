@@ -199,6 +199,31 @@ export function mountSyncSettings(document, window, sync, preferences, { initial
   const address = serverAddress('私有服务器地址', 'http://127.0.0.1:17429');
   const privateConsent = '私有服务器支持 HTTP 和 HTTPS，可读取上传的数据。HTTP 传输未经加密。绑定后切号可自动接入同一服务器，共 1 个主账号和 4 个附属账号。';
   const privateFields = node('div', '', 'sync-stack'), joining = node('p', '', 'muted');
+  const embeddedClaim = node('section', '', 'sync-stack sync-private-setup');
+  embeddedClaim.hidden = true;
+  const claimHint = node('p', '', 'muted');
+  const claimError = node('p', '', 'notice error');
+  claimError.setAttribute('role', 'status');
+  claimError.hidden = true;
+  const claimButton = act('认领当前账号为主账号', async () => {
+    const reconnecting = sync.status().embeddedBindingReminder === 'reconnect';
+    claimError.hidden = true;
+    try {
+      await sync.claimEmbedded();
+      say(reconnecting ? '主账号已重新连接微端私有同步' : '已认领主账号并连接微端私有同步');
+    } catch (error) {
+      if (!sync.status().embeddedBindingReminder) throw error;
+      claimError.textContent = error.message;
+      claimError.hidden = false;
+    }
+  }, true);
+  embeddedClaim.append(node('h3', '微端私有同步'), claimHint, claimButton, claimError);
+  const bindingHints = {
+    claim: '认领后，当前登录账号将作为本机同步服务器的主账号。',
+    reconnect: '所有账号均已断开。',
+    'switch-account': '所有账号均已断开。请切换到原主账号并重新绑定。',
+  };
+  const resumeEmbedded = act('恢复微端自动连接', () => sync.resumeEmbedded());
   const ways = node('div', '', 'sync-chooser'), fourDigit = node('div', '', 'sync-stack');
   function credentialForm(action) {
     const secret = input('主账号绑定凭据', 'textarea'), form = node('div', '', 'sync-stack');
@@ -235,7 +260,7 @@ export function mountSyncSettings(document, window, sync, preferences, { initial
     say('私有服务器绑定成功');
   }, true), details('更改私有服务器地址', address.wrapper));
   privateFields.append(node('p', privateConsent, 'muted'), ways, fourDigit, credentialBinding.form);
-  privatePanel.append(privateSetup, privateFields, joining);
+  privatePanel.append(privateSetup, privateFields, joining, resumeEmbedded);
   const server = serverAddress('公共服务器地址或邀请码', 'https://sync.example.com:8888'), restore = input('公共恢复凭据', 'textarea');
   const publicBinding = node('div', '', 'sync-stack');
   const publicConsent = '服务器管理员可见用户码、昵称和记录编号。账本、战绩和备份内容在工具箱加密。';
@@ -344,13 +369,18 @@ export function mountSyncSettings(document, window, sync, preferences, { initial
   }
   const detach = act('解除此浏览器或微端', removeInstallation);
   const detachInactive = act('解除此浏览器或微端', removeInstallation);
+  const disconnectEmbedded = act('断开本机同步', async () => {
+    if (!window.confirm('暂停当前账号的微端自动同步？服务端会保留已有数据。')) return;
+    const complete = await sync.disconnect();
+    say(complete ? '当前账号的微端自动同步已暂停' : '本机同步已暂停，服务器恢复后会补发断开请求');
+  });
   privatePanel.append(detachInactive);
   const rebind = credentialForm('同意并重新绑定');
   privateActions.append(node('p', '拿到私有查看链接的人可以直接查看该账号的记录。', 'muted'),
     act('复制当前账号查看链接', async () => copy(await sync.previewLink(), share)), share.wrapper,
     details('服务器地址变更', addressUpdate.wrapper, act('验证并更新地址', async () => {
       await sync.update(addressUpdate.control.value); addressUpdate.control.value = ''; say('同步地址已更新');
-    })), details('使用主账号凭据重新绑定', rebind.form), publicMigration, detach);
+    })), details('使用主账号凭据重新绑定', rebind.form), publicMigration, detach, disconnectEmbedded);
   publicActions.append(testBoundNotice, node('p', '管理员允许分享时，接收人可打开链接并输入六位查看码。该组合也可用于接入同步，请仅交给信任的人。', 'muted'),
     act('复制公共分享链接', async () => copy(await sync.viewLink(), publicLink), true), publicLink.wrapper,
     act('显示六位查看码', () => { password.wrapper.hidden = !password.wrapper.hidden; }), password.wrapper,
@@ -418,12 +448,40 @@ export function mountSyncSettings(document, window, sync, preferences, { initial
       result.hidden = false;
     }, true), readNotice, result);
   const viewer = details('查看他人分享的记录', viewForm);
+  const regularSync = node('div', '', 'sync-stack');
+  regularSync.append(state, pairing, preferencePanel, notice, connected);
+  const extraSync = details('其他同步选项');
+  extraSync.hidden = true;
 
-  let bindingIdentity, checkedTestAccount, disposed = false;
+  let bindingIdentity, checkedTestAccount, bindingReminder, disposed = false;
   function refresh() {
     if (disposed) return;
     const status = sync.status();
-    const text = status.connected ? (status.testing ? '当前账号已绑定云同步测试服务器' : status.public ? '当前账号已绑定公共服务器' : '当前账号已绑定私有服务器')
+    const reminder = status.embeddedBindingReminder;
+    const claimOnly = Boolean(reminder);
+    const wasClaimOnly = !embeddedClaim.hidden;
+    if (claimOnly !== wasClaimOnly) {
+      embeddedClaim.hidden = !claimOnly;
+      extraSync.hidden = !claimOnly;
+      if (claimOnly) {
+        select('private');
+        extraSync.open = false;
+        extraSync.lastElementChild.append(regularSync);
+      } else {
+        extraSync.before(regularSync);
+      }
+    }
+    if (reminder !== bindingReminder) {
+      bindingReminder = reminder;
+      claimError.hidden = true;
+      if (reminder) {
+        claimHint.textContent = bindingHints[reminder];
+        claimButton.hidden = reminder === 'switch-account';
+        claimButton.textContent = reminder === 'claim' ? '认领当前账号为主账号' : '重新绑定主账号';
+      }
+    }
+    if (claimOnly && !extraSync.open) return;
+    const text = status.connected ? (status.embedded ? '当前账号已连接微端私有服务器' : status.testing ? '当前账号已绑定云同步测试服务器' : status.public ? '当前账号已绑定公共服务器' : '当前账号已绑定私有服务器')
       : status.signedIn ? '当前账号尚未绑定' : '登录游戏后可绑定同步服务';
     if (state.textContent !== text) state.textContent = text;
     pairing.hidden = status.connected;
@@ -451,10 +509,13 @@ export function mountSyncSettings(document, window, sync, preferences, { initial
       if (preferenceNotice.textContent !== hint) preferenceNotice.textContent = hint;
     }
     connected.hidden = !status.connected;
-    joining.hidden = !status.signedIn || !status.privatePair;
+    joining.hidden = !status.signedIn || !status.privatePair && !status.joinError;
     const info = status.joinError || '此设备会自动检查当前账号的私有绑定。';
     if (joining.textContent !== info) joining.textContent = info;
     privateActions.hidden = status.public;
+    publicMigration.hidden = status.privateOnly;
+    disconnectEmbedded.hidden = !status.embedded;
+    resumeEmbedded.hidden = !status.embeddedPaused || status.connected || claimOnly;
     publicActions.hidden = !status.public;
     detach.hidden = !status.privatePair;
     detachInactive.hidden = !status.signedIn || !status.privatePair || !status.joinError;
@@ -469,7 +530,8 @@ export function mountSyncSettings(document, window, sync, preferences, { initial
     }
     if (password.control.value !== status.password) password.control.value = status.password;
   }
-  root.append(style, state, pairing, preferencePanel, notice, connected);
+  extraSync.addEventListener('toggle', refresh);
+  root.append(style, embeddedClaim, regularSync, extraSync);
   select(initialMode);
   selectPrivate('pin');
   refresh();

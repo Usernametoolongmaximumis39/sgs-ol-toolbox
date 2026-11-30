@@ -270,7 +270,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
   }
   function inspect(selected = config()) {
     let plan;
-    try { plan = planRewards(adapter, selected); }
+    try { plan = adapter.ready?.() === false ? { actions: [], notes: [] } : planRewards(adapter, selected); }
     catch { return { actions: [], notes: [{ category: 'system', text: '读取游戏数据失败，请稍后重试' }] }; }
     state.pending = plan.actions.length;
     state.capabilities = plan.notes;
@@ -278,6 +278,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
   }
   async function refreshChoices() {
     const owner = account();
+    if (adapter.ready?.() === false) return;
     try { await adapter.loadConfig?.('sys_gs_dbs_fs_goodsbaseinfo'); }
     catch { if (!scope.signal.aborted && account() === owner) { state.status = '物品资料加载失败，可稍后刷新待选奖励'; emit(); } return; }
     if (!scope.signal.aborted && account() === owner) emit();

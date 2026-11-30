@@ -17,6 +17,8 @@ import { SessionJournal } from '../src/core/session.js';
 import { verifyPackage } from '../src/core/packages.js';
 import { eligibleMode, projectSettlement, winSummary, winStatistics, retainedScope } from '../src/plugins/appearances/battle.js';
 import { BACKUP_FORMAT } from '../src/plugins/appearances/controller.js';
+import { appearanceFixture } from './fixtures/poker-replay.js';
+import { downloadAppearanceReplay } from '../src/core/appearance-replay-download.js';
 
 const projectAchievements = packet => projectAchievementReply(packet)?.snapshot ?? null;
 const ach = { AchievementAll: { Achievement: [
@@ -297,6 +299,85 @@ test('appearances: only a cloud binding triggers sync, and changing accounts or 
   bindings.delete('42'); tick(); tick();
   assert.equal(exchanges.length, 4);
 });
+test('appearances: replay backfill waits for successful sync, skips older and synced games, and stays silent', async t => {
+  const f = fixture(t, 'appearances'), ticks = [], exchanges = [], requests = [], downloads = [], errors = [];
+  const realTimeout = f.scope.timeout.bind(f.scope);
+  f.scope.timeout = (fn, ms) => realTimeout(fn, ms <= 800 ? 0 : ms);
+  f.scope.interval = fn => { ticks.push(fn); };
+  const tick = () => ticks.forEach(fn => fn());
+  let now = Math.floor(Date.now() / 1000) * 1000, round = null;
+  t.mock.method(Date, 'now', () => now);
+  const anchor = now - 360000;
+  f.ctx.storage.set('account:41:records-v1', { schema: 1, matches: [], records: [
+    { id: 'first', time: anchor, mode: 26, selected: [1], general: [1], position: 1 },
+  ] });
+  Object.assign(f.classes.GameContext, { ServerID: 23, IsInGame: false });
+  f.classes.LoginManager = { LoginUserName: 'test-account', IsOnLine: true };
+  f.classes.UserInfoManger = { SendClientGameRecordInfoReq: (_, mode) => requests.push(mode) };
+  f.ctx.reportError = value => { if (value) errors.push(value); };
+  const transport = (_account, _records, _signal) => new Promise((resolve, reject) => exchanges.push({ resolve, reject }));
+  transport.available = () => true;
+  transport.backfillReady = () => round;
+  transport.readReplay = (...args) => downloadAppearanceReplay(f.ctx.window, ...args);
+  f.ctx.devAppearanceSync = transport;
+  let downloadGameId;
+  f.ctx.window.fetch = async url => {
+    const location = new URL(url);
+    downloads.push(location.hostname);
+    if (location.hostname === 'ol-video.sanguosha.com') {
+      downloadGameId = location.searchParams.get('gameid');
+      assert.equal(location.searchParams.get('account'), 'test-account');
+      return Response.json({ code: 0, data: { record_url: 'https://olgamevideofile.sanguosha.com/record.zip' } });
+    }
+    return new Response(appearanceFixture({ gameId: downloadGameId }));
+  };
+  const reply = (mode, rows) => f.proxy.event('ClientGameRecordInfoRep', { Protocol: { query_uid: 41, id: mode, all_record: rows } });
+  const controller = appearances(f.ctx);
+  await flush();
+  reply(26, []); reply(35, []); reply(44, []);
+  await flush();
+  exchanges[0].resolve([]);
+  now += 12000;
+  await flush(); tick();
+  assert.equal(requests.length, 3, 'the existing local-only query does not start replay lookup');
+  assert.deepEqual(downloads, []);
+  round = {};
+  tick();
+  exchanges[1].reject(new Error('cloud unavailable'));
+  await flush(); tick();
+  assert.equal(requests.length, 3);
+  assert.deepEqual(downloads, []);
+  const synced = { gameId: '1002', mode: 35, rawMode: 148, rawGroup: 3, endedAt: anchor + 180000,
+    duration: 60, figure: 3, general: [4], result: 0, frame: { time: anchor + 120000, general: [4, 5] } };
+  controller.syncVerifiedMatches();
+  exchanges[2].resolve([synced]);
+  await flush(); tick(); await flush();
+  assert.equal(requests.length, 6);
+  const status = controller.view().historyStatus;
+  assert.equal(controller.view().historyLoading, false);
+  const row = (id, ended, label = 14803) => ({ label_mode: label, figure: 3, game_result: 0, game_time: 60,
+    game_over_time: ended / 1000 + 28800, used_general: [4], game_id: id });
+  reply(26, []);
+  reply(35, [row('1000', anchor + 60000), row('1001', anchor + 120000, 15403), row('1002', synced.endedAt),
+    row('1003', anchor + 240000), row('1004', anchor + 250000)]);
+  reply(44, [row('1005', anchor + 180000, 16004)]);
+  await flush(); tick();
+  for (let i = 0; i < 20 && controller.view().matches.length < 2; i++) await flush();
+  assert.equal(downloadGameId, '1003');
+  assert.deepEqual(downloads, ['ol-video.sanguosha.com', 'olgamevideofile.sanguosha.com']);
+  assert.deepEqual(controller.view().matches.map(match => match.gameId), ['1002', '1003']);
+  assert.deepEqual(controller.view().records.at(-1).general, [1, 2, 3, 4]);
+  assert.equal(controller.view().historyStatus, status);
+  assert.deepEqual(errors, []);
+  now += 5000;
+  f.classes.GameContext.IsInGame = true;
+  tick(); await flush();
+  assert.equal(downloads.length, 2);
+  f.classes.GameContext.IsInGame = false;
+  round = null;
+  tick(); await flush();
+  assert.equal(downloads.length, 2);
+});
 test('achievement controller rejects another nickname and old-account responses; storage/reload and disposal', async t => {
   const f = fixture(t, 'baisheng'), c = achievements(f.ctx);
   assert.equal(f.requests.length, 0); await c.refresh(); assert.deepEqual(f.requests, [['甲', 0]]);
@@ -390,8 +471,8 @@ for (const id of ['baisheng', 'appearances']) test(`${id}: standalone package in
 });
 
 test('statistics whitelist requires exact native Model/Section and never accepts excluded variants', () => {
-  for (const [m, g, expected] of [[132,3,26],[148,3,35],[149,3,35],[160,2,44],[160,3,44],[160,4,44]]) assert.equal(eligibleMode(m,g),expected);
-  for (const m of [33,77,133,157,169,175,47,26,35,44]) assert.equal(eligibleMode(m,3),0);
+  for (const [m, g, expected] of [[132,3,26],[148,3,35],[149,3,35],[160,2,44],[160,3,0],[160,4,0]]) assert.equal(eligibleMode(m,g),expected);
+  for (const m of [33,75,77,133,154,157,161,167,169,175,47,26,35,44]) assert.equal(eligibleMode(m,3),0);
   for (const g of [undefined,null,0,1,2,4,99]) assert.equal(eligibleMode(132,g),0);
   assert.equal(retainedScope({mode:26,rawMode:133,rawGroup:3}),false);
   assert.equal(retainedScope({mode:26,rawMode:132,rawGroup:3}),true);
@@ -435,20 +516,88 @@ test('battle without frame is recorded separately; reconnect, wrong user, exclud
   assert.equal(c.view().records.length,0);assert.equal(c.view().matches.length,1);
 });
 test('single-rider matchmaking records results regardless of player flags and excludes training', async t=>{
-  const f=fixture(t,'appearances'),c=appearances(f.ctx);f.mode(160);
+  const f=fixture(t,'appearances'),c=appearances(f.ctx);f.mode(160);f.group(2);
   const emit=async(type,p={})=>{f.proxy.event(type,{Protocol:p});await flush();};
   const round=async()=>{await emit('MsgGameDealCharacter',{Type:1,Datas:[1,2]});await emit('SmsgGameSetCharacter',{Infos:[{SeatID:0,CharacterID:1}]});};
   await round();assert.equal(c.view().records.length,1);
-  await emit('MsgGameOver',{ModeType:160,GoupID:3,GameModel:37,Players:[{SeatID:0,userId:41,Result:0,isRobot:false},{SeatID:1,Result:1,isRobot:true}]});
+  await emit('MsgGameOver',{ModeType:160,GoupID:2,GameModel:37,Players:[{SeatID:0,userId:41,Result:0,isRobot:false},{SeatID:1,Result:1,isRobot:true}]});
   assert.equal(c.view().records.length,1);assert.equal(c.view().matches.length,1);
   assert.equal(c.view().matches[0].result,0);
-  await round();await emit('MsgGameOver',{ModeType:160,GoupID:3,GameModel:37,Players:[{SeatID:0,userId:41,Result:1},{SeatID:1,Result:0}]});
+  await round();await emit('MsgGameOver',{ModeType:160,GoupID:2,GameModel:37,Players:[{SeatID:0,userId:41,Result:1},{SeatID:1,Result:0}]});
   await emit('ClientTrainingRep', { Result: 1 });
   await round(); await emit('MsgGameOver', { ModeType: 160, GoupID: 3, GameModel: 37,
     Players: [{ SeatID: 0, userId: 41, Result: 0, isRobot: false }, { SeatID: 1, Result: 1, isRobot: true }] });
   assert.equal(c.view().records.length,2);
   assert.deepEqual(c.view().matches.map(row => row.result), [0, 1]);
   assert.ok([...c.view().records, ...c.view().matches].every(row => !Object.hasOwn(row, 'isAiMatch')));
+});
+
+test('excluded rooms reject live capture and discard a provisional frame on settlement', async t => {
+  const f = fixture(t, 'appearances'), c = appearances(f.ctx);
+  const emit = async (type, Protocol) => { f.proxy.event(type, { Protocol }); await flush(); };
+  const select = async () => {
+    await emit('MsgGameDealCharacter', { Type: 1, Datas: [1, 2] });
+    await emit('SmsgGameSetCharacter', { Infos: [{ SeatID: 0, CharacterID: 1 }] });
+  };
+  const settle = (type, group, model) => emit('MsgGameOver', { ModeType: type, GoupID: group, GameModel: model,
+    Players: [{ SeatID: 0, userId: 41, Result: 0 }, { SeatID: 1, userId: 99, Result: 1 }] });
+
+  for (const [officialType, officialGroup, type, group, model] of [
+    [160, 2, 160, 3, 37], [160, 2, 160, 4, 37],
+    [132, 3, 133, 3, 14], [132, 3, 132, 4, 14],
+    [148, 3, 154, 3, 33], [149, 3, 149, 4, 33],
+  ]) {
+    f.mode(officialType); f.group(officialGroup);
+    await emit('ClientSitdownRep', { Result: 1, TypeID: type, GroupID: group, SeatID: 0 });
+    await select(); await settle(type, group, model);
+    assert.equal(c.view().records.length, 0);
+    assert.equal(c.view().matches.length, 0);
+
+    await emit('ClientEnterpageRep', { Result: 1 });
+    await select();
+    assert.equal(c.view().records.length, 1);
+    await settle(type, group, model);
+    assert.equal(c.view().records.length, 0);
+    assert.equal(c.view().matches.length, 0);
+    assert.deepEqual(f.ctx.storage.get('account:41:records-v1').records, []);
+  }
+});
+
+test('native training status excludes a room even if its join message reports an official mode', async t => {
+  const f = fixture(t, 'appearances');
+  const manager = f.ctx.native.manager;
+  f.ctx.native.manager = (name, ...args) => name === 'RoomControler' ? { isTrainingGame: true } : manager(name, ...args);
+  const c = appearances(f.ctx);
+  const emit = async (type, Protocol) => { f.proxy.event(type, { Protocol }); await flush(); };
+  await emit('ClientSitdownRep', { Result: 1, TypeID: 148, GroupID: 3, SeatID: 0 });
+  await emit('MsgGameDealCharacter', { Type: 1, Datas: [1, 2] });
+  await emit('SmsgGameSetCharacter', { Infos: [{ SeatID: 0, CharacterID: 1 }] });
+  await emit('MsgGameOver', { ModeType: 148, GoupID: 3, GameModel: 33, Players: [{ SeatID: 0, userId: 41, Result: 0 }] });
+  assert.equal(c.view().records.length, 0);
+  assert.equal(c.view().matches.length, 0);
+});
+
+test('existing excluded pairs are removed by the native mode evidence in either row', async t => {
+  const f = fixture(t, 'appearances'), key = 'account:41:records-v1';
+  const frame = id => ({ id, mode: 44, general: [1, 2], selected: [1], time: 1794000000000, position: 1 });
+  const battle = id => ({ id, mode: 44, general: [1], result: 0, time: 1794000000000, position: 1 });
+  const records = [frame('legacy'), frame('friends'), { ...frame('training'), rawMode: 160, rawGroup: 3 },
+    { ...frame('matchmaking'), rawMode: 160, rawGroup: 2 }, { ...frame('rank-training'), mode: 26, rawMode: 133 },
+    { ...frame('ddz-training'), mode: 35, figure: 3 }];
+  const matches = [battle('legacy'), { ...battle('friends'), rawMode: 160, rawGroup: 4 }, battle('training'),
+    { ...battle('matchmaking'), rawMode: 160, rawGroup: 2 }, { ...battle('rank-training'), mode: 26 },
+    { ...battle('ddz-training'), mode: 35, figure: 3, rawMode: 154, rawGroup: 3 }];
+  const lists = { records, matches };
+  f.ctx.storage.set(key, { schema: 1, ...lists });
+  const c = appearances(f.ctx);
+  const retained = rows => rows.map(row => row.id);
+  for (const snapshot of [c.view(), f.ctx.storage.get(key)]) {
+    assert.deepEqual(retained(snapshot.records), ['legacy', 'matchmaking']);
+    assert.deepEqual(retained(snapshot.matches), ['legacy', 'matchmaking']);
+  }
+  await c.restore({ size: 1200, text: async () => JSON.stringify({ format: BACKUP_FORMAT, schema: 1, accountId: '41', ...lists }) });
+  assert.deepEqual(retained(c.view().records), ['legacy', 'matchmaking']);
+  assert.deepEqual(retained(c.view().matches), ['legacy', 'matchmaking']);
 });
 test('failed frame and settlement save recover atomically and late retry cannot cross accounts',async t=>{
   const f=fixture(t,'appearances'),c=appearances(f.ctx);
@@ -478,10 +627,10 @@ test('native single-rider capture preserves valid old local records regardless o
   const f=fixture(t,'appearances'),row={id:'already-local',mode:44,position:1,general:[1,2],selected:[1],time:1794000000000,source:'xiaochao'};
   f.ctx.storage.set('account:41:records-v1',{schema:1,records:[row],gaps:2});
   const context=f.ctx.game.getClass('GameContext');context.GetSeat=i=>({FixedViewId:i+1,IsRobot:i===1,PlayerInfo:{IsRobot:i===1}});
-  const c=appearances(f.ctx);assert.deepEqual(c.view().records,[row]);assert.equal(c.view().matches.length,0);f.mode(160);
+  const c=appearances(f.ctx);assert.deepEqual(c.view().records,[row]);assert.equal(c.view().matches.length,0);f.mode(160);f.group(2);
   f.proxy.event('MsgGameDealCharacter',{Protocol:{Type:1,Datas:[1,2]}});await flush();
   f.proxy.event('SmsgGameSetCharacter',{Protocol:{Infos:[{SeatID:0,CharacterID:1}]}});await flush();
-  f.proxy.event('MsgGameOver',{Protocol:{ModeType:160,GoupID:3,GameModel:37,Players:[{SeatID:0,userId:41,Result:0},{SeatID:1,isRobot:true}]}});await flush();
+  f.proxy.event('MsgGameOver',{Protocol:{ModeType:160,GoupID:2,GameModel:37,Players:[{SeatID:0,userId:41,Result:0},{SeatID:1,isRobot:true}]}});await flush();
   assert.equal(c.view().records.length,2);assert.deepEqual(c.view().records[0],row);assert.equal(c.view().matches.length,1);
   assert.deepEqual(c.view().records[1].selected,[1]);assert.equal(c.view().matches[0].result,0);
   c.clear();assert.equal(f.ctx.storage.get('account:41:records-v1').gaps,0);
@@ -520,14 +669,15 @@ test('side capture persists real play order across selection/start/settlement an
     {raw:160,model:37,seat:1,position:1,figure:0},
     {raw:160,model:37,seat:0,position:2,figure:0},
   ]){
-    f.mode(spec.raw);f.seat(spec.seat);position=0;figure=spec.figure;
+    const group = spec.raw === 160 ? 2 : 3;
+    f.mode(spec.raw);f.group(group);f.seat(spec.seat);position=0;figure=spec.figure;
     await emit('MsgGameDealCharacter',{Type:1,Datas:[1,2]});
     await emit('SmsgGameSetCharacter',{Infos:[{SeatID:spec.seat,CharacterID:1}]});
     position=spec.position;await emit('MsgEnterGameStageNtf');
     assert.equal(c.view().records.at(-1).position,spec.position);
     // A later native object change must not rewrite the captured order at settlement.
     position=4;
-    await emit('MsgGameOver',{ModeType:spec.raw,GoupID:3,GameModel:spec.model,
+    await emit('MsgGameOver',{ModeType:spec.raw,GoupID:group,GameModel:spec.model,
       Players:[{SeatID:spec.seat,userId:41,Figure:spec.figure,Result:0,isRobot:false},
         {SeatID:(spec.seat+1)%4,Result:1,isRobot:false}]});
     assert.equal(c.view().matches.at(-1).position,spec.position);
@@ -565,10 +715,11 @@ test('unknown side remains only a draft, can resolve at settlement, and never en
   f.ctx.game.getClass('GameContext').GetSeat=()=>({FixedViewId:0,Figure:0});
   const emit=async(type,p={})=>{f.proxy.event(type,{Protocol:p});await flush();};
   for(const [raw,model,figure,expected] of [[148,33,undefined,0],[132,14,1,0],[160,37,1,0],[148,33,3,1]]){
-    f.mode(raw);await emit('MsgGameDealCharacter',{Type:1,Datas:[1,2]});
+    const group = raw === 160 ? 2 : 3;
+    f.mode(raw);f.group(group);await emit('MsgGameDealCharacter',{Type:1,Datas:[1,2]});
     await emit('SmsgGameSetCharacter',{Infos:[{SeatID:0,CharacterID:1}]});await emit('MsgEnterGameStageNtf');
     assert.equal(c.view().records.length,0);assert.ok(c.view().draft);
-    await emit('MsgGameOver',{ModeType:raw,GoupID:3,GameModel:model,Players:[{SeatID:0,userId:41,Figure:figure,Result:0,isRobot:false},{SeatID:1,isRobot:false}]});
+    await emit('MsgGameOver',{ModeType:raw,GoupID:group,GameModel:model,Players:[{SeatID:0,userId:41,Figure:figure,Result:0,isRobot:false},{SeatID:1,isRobot:false}]});
     assert.equal(c.view().records.length,expected);assert.equal(c.view().matches.length,expected);assert.equal(c.view().draft,null);
   }
   assert.equal(c.view().records[0].figure,3);
@@ -609,12 +760,13 @@ test(`closed GameContext: table evidence collects ${spec.raw}, replacements, res
   f.ctx.game.getSelfSeatUI=()=>ui;f.ctx.game.getSeatUIs=()=>[ui];
   const c=appearances(f.ctx), emit=async(type,p)=>{f.proxy.event(type,{Protocol:p});await flush();};
   // Native events can arrive in the same turn before the deferred consumer runs.
-  f.proxy.event('ClientSitdownRep',{Protocol:{Result:1,TypeID:spec.raw,GroupID:3,IsViewer:false}});
+  const group = spec.raw === 160 ? 2 : 3;
+  f.proxy.event('ClientSitdownRep',{Protocol:{Result:1,TypeID:spec.raw,GroupID:group,IsViewer:false}});
   await emit('MsgGameDealCharacter',{Type:spec.type ?? 1,Datas:[1,2]});
   await emit('MsgGameDealCharacter',{Type:3,Datas:[2,3]});
   await emit('SmsgGameSetCharacter',{Infos:[{SeatID:0,CharacterID:3}]});
   assert.deepEqual(c.view().records[0].general,[1,2,3]);
-  await emit('MsgGameOver',{ModeType:spec.raw,GoupID:3,GameModel:spec.model,
+  await emit('MsgGameOver',{ModeType:spec.raw,GoupID:group,GameModel:spec.model,
     Players:[{SeatID:0,userId:41,Figure:spec.figure,Result:1},{SeatID:1,Result:0}]});
   assert.equal(c.view().matches.length,1);assert.equal(c.view().matches[0].result,1);
   assert.equal(c.view().records[0].position,spec.position);

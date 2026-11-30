@@ -6,6 +6,10 @@ const { spawn } = require('child_process');
 const { randomBytes } = require('crypto');
 const { validCredentials } = require('./account-pages.cjs');
 
+function validAccountName(value) {
+  return typeof value === 'string' && [...value].length <= 32 && !/[\p{Cc}\p{Cf}]/u.test(value);
+}
+
 function protect(channel, operation, input) {
   // Electron 10 predates safeStorage. Pass data only through a private pipe.
   const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -54,7 +58,8 @@ function createStore(getDirectory) {
       try {
         const value = JSON.parse(plain.toString('utf8'));
         if (value.version !== 1 || !Array.isArray(value.entries) ||
-          !value.entries.every(entry => validCredentials(entry) && typeof entry.id === 'string' && /^[a-f0-9]{24}$/.test(entry.id))) {
+          !value.entries.every(entry => validCredentials(entry) && typeof entry.id === 'string' && /^[a-f0-9]{24}$/.test(entry.id) &&
+            (entry.name === undefined || validAccountName(entry.name)))) {
           throw new Error('账号存储文件异常');
         }
         entries = value.entries;
@@ -85,19 +90,26 @@ function createStore(getDirectory) {
     return work;
   }
   return {
-    list: channel => enqueue(channel, entries => entries.map(({ id, username }) => ({ id, username }))),
+    list: channel => enqueue(channel, entries => entries.map(({ id, username, name }) => ({ id, username, name: name || '' }))),
     get: (channel, id) => enqueue(channel, entries => entries.find(entry => entry.id === id)),
     remove: (channel, id) => enqueue(channel, async entries => {
       const remaining = entries.filter(entry => entry.id !== id);
       if (remaining.length !== entries.length) await write(channel, remaining);
     }),
+    rename: (channel, id, value) => enqueue(channel, async entries => {
+      if (!validAccountName(value)) throw new Error('账号名称最多为 32 字，请去掉控制字符。');
+      const entry = entries.find(item => item.id === id);
+      if (!entry) throw new Error('此账号已删除。');
+      const name = value.trim();
+      if (name !== (entry.name || '')) await write(channel, entries.map(item => item === entry ? { ...entry, name } : item));
+    }),
     save: (channel, credentials) => enqueue(channel, async entries => {
       const { username, password } = credentials;
       const previous = entries.find(entry => entry.username.toLowerCase() === username.toLowerCase());
-      if (previous && previous.password === password) return null;
+      if (previous && previous.password === password) return { id: previous.id, changed: false };
       const id = previous ? previous.id : randomBytes(12).toString('hex');
-      await write(channel, [{ id, username, password }, ...entries.filter(entry => entry.id !== id)]);
-      return { id, updated: !!previous };
+      await write(channel, [{ id, username, password, ...(previous?.name ? { name: previous.name } : {}) }, ...entries.filter(entry => entry.id !== id)]);
+      return { id, changed: true, updated: !!previous };
     })
   };
 }

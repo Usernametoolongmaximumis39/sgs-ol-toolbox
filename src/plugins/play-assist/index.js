@@ -17,8 +17,8 @@ export const OPTIONS = [
   ['rapid', '技能连按', '取消连按间隔'],
 ];
 const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'zhuohunAssist', 'peixiuAssist']);
-export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.52', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "裴秀的绘图提示会根据当前手牌和可用的出牌次数推荐路线与用牌，选中或悬停手牌时高亮相关路线。采风仍由你用游戏按钮确认。", minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
+export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.53', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "裴秀的路线和花色提示改为固定在地图或确认按钮附近，避免挤到牌桌控件。窗口太小时，放不下的提示会隐藏；仍可用游戏原按钮操作。", minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
   icon: PLAY_ASSIST_ICON, priority: 12000, categories: ['game'] };
 
 export default { manifest, activate(ctx) {

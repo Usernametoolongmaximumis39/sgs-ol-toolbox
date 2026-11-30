@@ -136,6 +136,16 @@ function connect() {
     input.value = value;
     input.dispatchEvent(new input.ownerDocument.defaultView.Event('input', { bubbles: true }));
   }
+  function acceptAgreement(form) {
+    const agreement = channel === 1 ? document.getElementById('SGS_userProto')
+      : [...form.querySelectorAll('input[type="checkbox"]')].find(input => [...(input.labels || [])].some(label => {
+        const text = label.textContent;
+        return /同意.*(?:用户协议|服务协议|隐私政策)/s.test(text) && !/推广|营销|订阅|记住密码/.test(text);
+      }));
+    if (agreement?.type !== 'checkbox' || !visible(agreement.parentElement) || agreement.checked) return true;
+    agreement.click();
+    return agreement.checked;
+  }
   async function fill(credentials) {
     clear();
     let form;
@@ -156,6 +166,7 @@ function connect() {
     }
     if (!form || !visible(form.form) || !visible(form.password) || loginChannel(location.href) !== channel) return 'form';
     if (channel === 3 && (partnerDocument() !== form.form.ownerDocument || window.UniLogin?.getUid?.())) return 'form';
+    if (!acceptAgreement(form.form)) return 'agreement';
     const account = channel === 3 ? credentials.username.trim() : credentials.username;
     fillField(form.username, account);
     fillField(form.password, credentials.password);
@@ -163,8 +174,7 @@ function connect() {
     try {
       form.submit.click();
     } finally { filling = false; }
-    const agreement = channel === 1 && document.getElementById('SGS_userProto');
-    return agreement && visible(agreement.parentElement) && !agreement.checked ? 'agreement' : 'submitted';
+    return 'submitted';
   }
 
   if (channel === 1) watchOfficial(); else watchPartner();

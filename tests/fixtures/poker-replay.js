@@ -31,6 +31,21 @@ const frame = (time, mask, type, ...fields) => packet(1, time, mask, type, ...fi
 
 function role(field, seat, identity) { return msg(field, val(1, seat), val(2, identity)); }
 
+export function appearanceFixture({ gameId, mode = 148, section = 3, seat = 2, changed = true } = {}) {
+  const seats = mode === 132 ? [0, 1, 2, 3] : mode === 160 ? [0, 1] : [0, 1, 2];
+  const ownMask = 1 << seat, allMask = (1 << seats.length) - 1;
+  const model = mode === 132 ? 7 : mode === 160 ? 37 : 33;
+  const meta = concat(val(3, model), val(4, mode), val(5, section), ...seats.map(id => msg(50, val(1, id), val(2, id === seat ? 41 : 100 + id))));
+  const header = concat(str('4.11.0'), str('SanGuoShaServer'), int(0), int(0), int(60), str(''), str(''), str(''), str(''),
+    int(0), int(0), int(mode), int(section), int(0), str(''), int(meta.length), meta);
+  const deal = (time, mask, type, slot, ...ids) => frame(time, mask, 108001, val(1, type), val(2, slot), ...ids.map(id => card(5, id)));
+  return zipSync({ 'record.sgs': concat(header, frame(0, allMask, 108031, val(1, 1)),
+    deal(1000, ownMask, 1, 0, 1, 2, 3), deal(1000, allMask ^ ownMask, 1, 0, 9, 10),
+    ...(changed ? [deal(2000, ownMask, 3, 0, 4), deal(2000, ownMask, 3, 0, 4)] : []),
+    frame(3000, ownMask, 108015, msg(3, val(1, seat), val(2, changed ? 4 : 1))),
+    frame(60000, allMask ^ ownMask, 108023, val(1, model), msg(5, val(1, seat), val(2, 3)), val(14, gameId), val(15, mode), val(16, section))) }, { level: 6 });
+}
+
 export function pokerFixture({ mode = 175, zip = true, compression = 0, opening = false, tableActions = false,
   virtualPlay = false, skillPiles = false, skillChoice = false, clientIds = [] } = {}) {
   const seats = [0, 1, 2];

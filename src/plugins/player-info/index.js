@@ -12,7 +12,7 @@ import { cachedNativeWindow, watchNativeWindowEvents } from '../../shared/window
 const BATTLE_EVENTS = new Set(['toolbox:gap', 'MsgGamePlayCardNtf', 'MsgReconnectGame',
   'MsgReconnectGameHand', 'SmsgGameSetCharacter', 'GsCGuoZhanSetCharacter', 'ClientLeavetableRep', 'ClientLoginRep']);
 export const manifest = {
-  id: 'player-info', name: '资料与将池', version: '0.4.34', apiVersion: 1, contractVersion: 1,
+  id: 'player-info', name: '资料与将池', version: '0.4.35', apiVersion: 1, contractVersion: 1,
   journalEvents: ['toolbox:snapshot', ...BATTLE_EVENTS],
   releaseNotes: "调整斗地主资料卡和收起圆点的位置，避免遮挡右侧面板。地主换座后，资料卡会跟随新座位重新摆放。", minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
   icon: PLAYER_INFO_ICON,

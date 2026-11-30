@@ -31,10 +31,11 @@ const results = await page.evaluate(() => {
   for(const key of ['OnSendDrawUp'+kind+'Req','onServer'+kind+'WishPoolDataResp','onServerDraw'+kind+'WishResp','OnSendClientChange'+kind+'WishReq'])m[key]=()=>{};
   managers.push(m);
   const v=new Laya.Sprite(); v.pos(24,20+i*140);v.vo={RoundID:1};v.updateProgress=()=>{};v['update'+kind+'Item']=()=>{};
-  v.proBar=new Laya.Sprite();v.proBar.size(10,110);
-  v.proBar.graphics.drawRect(0,0,10,110,'#66542e');
-  v.proBar.graphics.drawRect(0,31,10,79,'#d2cc59');
+  v.proBar=new Laya.Sprite();v.proBar.size(12,110);
+  v.proBar.graphics.drawRect(0,0,12,110,'#66542e');
+  v.proBar.graphics.drawRect(0,31,12,79,'#d2cc59');
   const label=new Laya.Text();label.text='original';label.font='Times New Roman';label.fontSize=22;
+  Object.defineProperty(v.proBar, 'LabelField', { get: () => label });
   v.proBar.label=label;v.proBar.addChild(label);v.addChild(v.proBar);Laya.stage.addChild(v);windows.push(v);
  }
  const proxy={_events:{known:managers.map(caller=>({caller,method:caller.onServerGeneralWishPoolDataResp??caller.onServerSkinWishPoolDataResp}))}};
@@ -57,9 +58,32 @@ const results = await page.evaluate(() => {
  // Opposite response order, zero and negative changes.
  const m=managers[0];m.OnSendDrawUpGeneralReq(1,1);m.onServerDrawGeneralWishResp(body({result:0}));m.ratio-=100;m.onServerGeneralWishPoolDataResp(body({list:[{round:1}]}));const negative=texts()[0];
  m.OnSendClientChangeGeneralWishReq();windows[0].updateProgress();const reset=texts()[0];
- window.wishCheck={scope,windows,themes}; return {initial,changed,negative,reset};
+ const v=windows[0], label=v.proBar.LabelField;
+ const nativeUpdate=v.updateProgress;
+ const otherWrapper=v.updateProgress=function (...args) { return nativeUpdate.apply(this,args); };
+ const labelBeforeClose=label.text;
+ label.typeset();
+ v.updateProgress();
+ const rebuiltOnUnchangedUpdate=label._isChanged;
+ v.removeSelf();
+ const closed=[label.text,label.font,label.bold];
+ Laya.stage.addChild(v);
+ v.updateProgress();
+ const reopened=label.text;
+ window.wishCheck={scope,windows,themes,otherWrapper};
+ return {initial,changed,negative,reset,labelBeforeClose,rebuiltOnUnchangedUpdate,closed,reopened};
 });
 assert.deepEqual(results.initial,['9.327/13','71.75%']);assert.deepEqual(results.changed,['9.350/13（+0.022）','71.92%（+0.170%）']);assert.match(results.negative,/（-0.130）/);assert.doesNotMatch(results.reset,/（/);
+assert.equal(results.rebuiltOnUnchangedUpdate,false);
+assert.deepEqual(results.closed,['original','Times New Roman',false]);
+assert.equal(results.reopened,results.labelBeforeClose);
+await page.waitForTimeout(100);
+const steadyFrame = await page.screenshot();
+for (let frame = 0; frame < 6; frame++) {
+ await page.waitForTimeout(235);
+ assert.deepEqual(await page.screenshot(), steadyFrame, `Unchanged progress must remain visible across rescans (frame ${frame + 1})`);
+}
+assert.equal(await page.evaluate(() => wishCheck.windows[0].updateProgress === wishCheck.otherWrapper), true);
 await mkdir('test-results/wish-progress',{recursive:true});
 for (const [theme, name, color, strokeColor] of [
  ['core.black-gold', 'native', '#eee3cc', '#2c2922'],
@@ -79,5 +103,5 @@ assert.deepEqual(await page.evaluate(()=>{
  wishCheck.scope.dispose();
  return wishCheck.windows.map(({proBar:{label}})=>[label.text,label.font,label.bold]);
 }), Array.from({length:2},()=>['original','Times New Roman',false]));
-console.log('Ledger default Laya wish progress: light/dark typography, single/five draw, response orders, negative delta, change reset, disposal passed');
+console.log('Ledger Laya wish progress: stable frames, scoped native hooks, reopen, theme and draw regressions passed');
 } finally { await browser.close(); }

@@ -5,6 +5,9 @@
     if (!/^https?:\/\/web\.sanguosha\.com\/220\/h5_2\/index(?:_\d+)?\.php(?:[?#]|$)/.test(window.location.href)) return;
     window.__SGS_TOOLBOX_MICRO_PRELOAD__ = true;
     const electron = require('electron');
+    try {
+      if (typeof MicroclientRoomPlayPreload !== 'undefined') MicroclientRoomPlayPreload.connect(window, electron);
+    } catch (error) { console.warn('[工具箱微端] 同房间协作初始化失败', error); }
     if (window.addEventListener) window.addEventListener('message', async event => {
       const message = event.data;
       if (event.source !== window || !message || message.type !== 'sgs-toolbox-update-request' || typeof message.id !== 'string' || message.id.length > 100 || !['check', 'install', 'rollback'].includes(message.action)) return;
@@ -39,6 +42,17 @@
     });
     if (window.addEventListener) window.addEventListener('message', async event => {
       const message = event.data;
+      if (event.source !== window || event.origin !== window.location.origin ||
+          !['sgs-toolbox-local-sync-enroll', 'sgs-toolbox-local-sync-cache'].includes(message?.type) ||
+          !/^[a-f0-9]{32}$/.test(message.id ?? '')) return;
+      const operation = message.type.endsWith('-enroll') ? 'enroll' : 'cache';
+      const reply = { type: message.type + '-result', id: message.id };
+      try { reply.result = await electron.ipcRenderer.invoke('sgs-toolbox:local-sync-' + operation + ':v1', message.payload); }
+      catch (_) {}
+      window.postMessage(reply, window.location.origin);
+    });
+    if (window.addEventListener) window.addEventListener('message', async event => {
+      const message = event.data;
       if (event.source !== window || event.origin !== window.location.origin || message?.type !== 'sgs-toolbox-private-sync-http' ||
           typeof message.id !== 'string' || !/^[a-f0-9]{32}$/.test(message.id)) return;
       const { id, url, body, device } = message;
@@ -48,9 +62,35 @@
       try { send({ reply: await electron.ipcRenderer.invoke('sgs-toolbox:private-sync-http:v1', { id, url, body, device }) }); }
       catch (error) { send({ error: error.message }); }
     });
+    window.addEventListener?.('message', async event => {
+      const message = event.data;
+      if (event.source !== window || event.origin !== window.location.origin || message?.type !== 'sgs-toolbox-shared-plugins-request' ||
+          typeof message.id !== 'string' || !/^[a-f0-9]{32}$/.test(message.id)) return;
+      const reply = { type: 'sgs-toolbox-shared-plugins-result', id: message.id };
+      try { reply.result = await electron.ipcRenderer.invoke('sgs-toolbox:shared-plugins:v1', message.request); }
+      catch (error) { reply.error = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); }
+      window.postMessage(reply, window.location.origin);
+    });
+    electron.ipcRenderer.on?.('sgs-toolbox:shared-plugins-changed:v1', () => {
+      window.postMessage({ type: 'sgs-toolbox-shared-plugins-changed' }, window.location.origin);
+    });
     const source = electron.ipcRenderer.sendSync('sgs-toolbox:source:v1');
     if (!source) throw new Error('工具箱微端脚本不可用，请重新运行安装包');
     const bridge = '(' + function () {
+      window.__SGS_TOOLBOX_SHARED_PLUGINS__ = request => new Promise((resolve, reject) => {
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+        const finish = () => { clearTimeout(timer); window.removeEventListener('message', receive); };
+        const receive = event => {
+          if (event.source !== window || event.origin !== location.origin ||
+            event.data?.type !== 'sgs-toolbox-shared-plugins-result' || event.data.id !== id) return;
+          finish();
+          if (event.data.error) reject(new Error(event.data.error));
+          else resolve(event.data.result);
+        };
+        const timer = setTimeout(() => { finish(); reject(new Error('共享插件库响应超时')); }, 30000);
+        window.addEventListener('message', receive);
+        window.postMessage({ type: 'sgs-toolbox-shared-plugins-request', id, request }, location.origin);
+      });
       window.__SGS_TOOLBOX_MOBILE_SKIN_REQUEST__ = ({ url, limit, range }, signal) => new Promise((resolve, reject) => {
         const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
         const finish = () => {

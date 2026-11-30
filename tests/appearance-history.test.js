@@ -1,6 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeHistory, projectHistory } from '../src/plugins/appearances/history.js';
+import { readAppearanceReplay } from '../src/plugins/appearances/replay.js';
+import { appearanceFixture } from './fixtures/poker-replay.js';
+
+test('replay confirms the account, game ID and official room and keeps rerolled candidates exactly once', async () => {
+  const gameId = '915217739422499821';
+  const official = { gameId, mode: 35, rawMode: 148, rawGroup: 3, time: 1000, general: [4], result: 0, figure: 3 };
+  const bytes = appearanceFixture({ gameId });
+  assert.deepEqual(await readAppearanceReplay(bytes, '41', official), {
+    mode: 35, time: 1000, general: [1, 2, 3, 4], selected: [4], seat: 2, figure: 3, position: null,
+  });
+  assert.equal(await readAppearanceReplay(bytes, '99', official), null);
+  for (const mismatch of [{ gameId: '1' }, { general: [2] }, { result: 1 }, { figure: 1 }, { rawMode: 154 }]) {
+    assert.equal(await readAppearanceReplay(bytes, '41', { ...official, ...mismatch }), null);
+  }
+  const rider = appearanceFixture({ gameId, mode: 160, section: 2, seat: 0 });
+  assert.equal((await readAppearanceReplay(rider, '41', { ...official, mode: 44, rawMode: 160, rawGroup: 2 })).position, 2);
+  assert.equal(await readAppearanceReplay(rider, '41', { ...official, mode: 44, rawMode: 160, rawGroup: 3 }), null);
+  const ranked = appearanceFixture({ gameId, mode: 132, seat: 0 });
+  assert.equal((await readAppearanceReplay(ranked, '41', { ...official, mode: 26, rawMode: 132 })).position, 4);
+});
 const now = Date.now(), endedAt = Math.floor(now/1000)*1000 - 60000;
 const row = { gameId: '123', label: 14803, figure: 3, result: 1, duration: 300,
   ended: endedAt/1000+28800, general: [1] };
@@ -24,12 +44,31 @@ test('history: copies native and protobuf packets, including lossless long id', 
 });
 
 test('history: early-exit ranked and single-rider use the persisted opening position', () => {
- for(const [mode,label,position] of [[26,13203,4],[44,16003,2]]) {
+ for(const [mode,label,position] of [[26,13203,4],[44,16002,2]]) {
    const frame={id:`frame-${mode}`,mode,position,selected:[1],general:[1,2],time:endedAt-310000};
    const result=mergeHistory([frame],[],{mode,rows:[{...row,label}]},now);
    assert.equal(result.matches.length,1); assert.equal(result.matches[0].id,frame.id);
    assert.equal(result.matches[0].position,position); assert.equal(result.matches[0].result,1);
  }
+});
+
+test('history: skips unofficial variants even with a matching local opening', () => {
+  for (const [mode, labels] of [[26, [13204, 13303]], [35, [14804, 15403]], [44, [16003, 16004]]]) {
+    const local = { id: 'local', mode, position: 2, figure: 3, selected: [1], general: [1, 2], time: endedAt - 310000 };
+    const rows = labels.map(label => ({ ...row, label, gameId: String(label) }));
+    const result = mergeHistory([local], [], { mode, rows }, now);
+    assert.deepEqual(result.matches, []);
+    assert.equal(result.skipped, labels.length);
+  }
+});
+
+test('history: distinguishes basic and advanced landlord rooms when linking openings', () => {
+  const basic = { id: 'basic', mode: 35, rawMode: 148, rawGroup: 3, figure: 3,
+    selected: [1], general: [1, 2], time: endedAt - 310000 };
+  const advanced = { ...basic, id: 'advanced', rawMode: 149 };
+  assert.deepEqual(mergeHistory([advanced], [], data([row]), now).matches, []);
+  const merged = mergeHistory([basic, advanced], [], data([row]), now);
+  assert.deepEqual(merged.matches.map(match => match.id), ['basic']);
 });
 
 test('history: does not import historical games without a locally observed opening', () => {

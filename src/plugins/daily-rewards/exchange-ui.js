@@ -39,7 +39,7 @@ export function createExchangeUI(ctx, controller, adapter) {
   }
   function refresh(forceDiscovery = false) {
     if (ctx.scope.signal.aborted) return;
-    const L = ctx.window.Laya ?? ctx.window.laya, stage = L?.stage;
+    const L = ctx.window.Laya ?? ctx.window.laya, stage = adapter.ready?.() === false ? null : L?.stage;
     bindWindows(stage ? read(() => ctx.game?.getDispatcher?.()) ?? null : null);
     if (stage !== previousStage) { previousStage = stage; lastDiscovery = -Infinity; shops = []; }
     if (!doc.hidden && stage && (forceDiscovery || Date.now() - lastDiscovery >= DISCOVERY_INTERVAL)) {

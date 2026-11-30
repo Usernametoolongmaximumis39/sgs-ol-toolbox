@@ -1,4 +1,4 @@
-import { nativeAnchor } from '../../../shared/card-reveals.js';
+import { canvasTurn, nativeBox } from '../../../shared/card-reveals.js';
 import { read } from '../../../shared/safe-read.js';
 import { DIRECTIONS } from './routes.js';
 
@@ -133,94 +133,6 @@ export function confirmButton(bar) {
   if (!bar) return null;
   const button = bar.getButton?.('btnOK') ?? items(bar.btns).find(node => node.name === 'btnOK');
   return isShown(button) ? { bar, button } : null;
-}
-
-export const canvasTurn = window => ((Number(window.Laya?.stage?.canvasDegree) || 0) % 360 + 360) % 360;
-
-export function nativeBox(window, node, x = 0, y = 0, width = node?.width, height = node?.height) {
-  if (!(width > 0 && height > 0)) return null;
-  const corners = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]]
-    .map(([px, py]) => nativeAnchor(window, node, px, py));
-  if (corners.some(point => !point)) return null;
-  const turn = canvasTurn(window);
-  if (turn) {
-    const rect = gameCanvas(window)?.getBoundingClientRect();
-    if (!(rect?.width > 0 && rect.height > 0)) return null;
-    // nativeAnchor maps native axes independently. A Laya quarter turn
-    // changes which screen axis each coordinate contributes to.
-    for (const point of corners) {
-      const u = (point.x - rect.left) / rect.width, v = (point.y - rect.top) / rect.height;
-      if (turn === 90) Object.assign(point, { x: rect.right - v * rect.width, y: rect.top + u * rect.height });
-      else if (turn === 270) Object.assign(point, { x: rect.left + v * rect.width, y: rect.bottom - u * rect.height });
-      else if (turn === 180) Object.assign(point, { x: rect.right - u * rect.width, y: rect.bottom - v * rect.height });
-    }
-  }
-  return {
-    left: Math.min(...corners.map(point => point.x)), right: Math.max(...corners.map(point => point.x)),
-    top: Math.min(...corners.map(point => point.y)), bottom: Math.max(...corners.map(point => point.y)),
-  };
-}
-
-export function createMapShift(window, scope) {
-  const layers = map => [map?.boardLayer, map?.selfLayer, map?.boardEffectLayer]
-    .filter(node => node && !node.destroyed && Number.isFinite(node.y));
-  const baseYs = new Map();
-  let activeMap = null, unpatch = null, currentStageShift = 0;
-
-  function setStageShift(shift) {
-    currentStageShift = shift;
-    for (const [layer, y] of baseYs) if (!layer.destroyed) layer.y = y + shift;
-  }
-  function reset() {
-    if (currentStageShift) setStageShift(0);
-    unpatch?.();
-    unpatch = activeMap = null;
-    baseYs.clear();
-  }
-  function bind(map) {
-    if (activeMap === map) {
-      for (const layer of layers(map)) if (!baseYs.has(layer)) baseYs.set(layer, layer.y - currentStageShift);
-      return;
-    }
-    reset();
-    activeMap = map;
-    for (const layer of layers(map)) baseYs.set(layer, layer.y);
-    if (typeof map.layoutLayerRoots === 'function') {
-      unpatch = scope.patch(map, 'layoutLayerRoots', original => function (...args) {
-        const result = original.apply(this, args);
-        for (const layer of layers(map)) {
-          baseYs.set(layer, layer.y);
-          if (currentStageShift) layer.y += currentStageShift;
-        }
-        return result;
-      });
-    }
-  }
-  function pxPerStage(map) {
-    if (canvasTurn(window) !== 0) return 0;
-    const box = nativeBox(window, map, 0, 0, 10, 100);
-    return box ? (box.bottom - box.top) / 100 : 0;
-  }
-  scope.add(reset);
-  return {
-    reset,
-    screenShift(map) { return map && activeMap === map ? currentStageShift * pxPerStage(map) : 0; },
-    apply(map, desiredScreenPx, maxScreenPx = Infinity) {
-      if (!map || scope.closed) { reset(); return 0; }
-      if (!(desiredScreenPx > 0)) {
-        if (map !== activeMap) reset();
-        else if (currentStageShift) setStageShift(0);
-        return 0;
-      }
-      bind(map);
-      const scale = pxPerStage(map);
-      if (!(scale > 0) || !baseYs.size) { setStageShift(0); return 0; }
-      // Round up to fit the route, while keeping the last native unit inside the available clearance.
-      const shift = Math.max(0, Math.min(Math.ceil(desiredScreenPx / scale), Math.floor(maxScreenPx / scale)));
-      if (shift !== currentStageShift) setStageShift(shift);
-      return shift * scale;
-    },
-  };
 }
 
 function flatBox(window, node) {

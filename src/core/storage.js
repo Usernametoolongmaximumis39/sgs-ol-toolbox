@@ -40,3 +40,11 @@ export class PackageStore {
   }
   async delete(id) { const db = await this.open(); return new Promise((resolve, reject) => { const tx = db.transaction('plugins', 'readwrite'); tx.objectStore('plugins').delete(id); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); }); }
 }
+
+export function packageInstallationKey(record) {
+  if (!record) return '';
+  return JSON.stringify([
+    record.active?.sha256 || null, record.previous?.sha256 || (record.previous?.builtin ? 'builtin' : null),
+    record.uninstalled === true, record.mergedInto || null, record.appliedBuiltinMigrations || []
+  ]);
+}

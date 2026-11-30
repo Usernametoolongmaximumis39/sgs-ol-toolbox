@@ -50,6 +50,32 @@ export function nativeAnchor(window, target, x = 0, y = 0, bounds = canvasBounds
   } catch { return null; }
 }
 
+export const canvasTurn = window => ((Number((window.Laya ?? window.laya)?.stage?.canvasDegree) || 0) % 360 + 360) % 360;
+
+export function nativeBox(window, node, x = 0, y = 0, width = node?.width, height = node?.height) {
+  if (!(width > 0 && height > 0)) return null;
+  const corners = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]]
+    .map(([px, py]) => nativeAnchor(window, node, px, py));
+  if (corners.some(point => !point)) return null;
+  const turn = canvasTurn(window);
+  if (turn) {
+    const rect = canvasBounds(window, window.Laya ?? window.laya);
+    if (!(rect?.width > 0 && rect.height > 0)) return null;
+    // nativeAnchor maps native axes independently. A Laya quarter turn
+    // changes which screen axis each coordinate contributes to.
+    for (const point of corners) {
+      const u = (point.x - rect.left) / rect.width, v = (point.y - rect.top) / rect.height;
+      if (turn === 90) Object.assign(point, { x: rect.right - v * rect.width, y: rect.top + u * rect.height });
+      else if (turn === 270) Object.assign(point, { x: rect.left + v * rect.width, y: rect.bottom - u * rect.height });
+      else if (turn === 180) Object.assign(point, { x: rect.right - u * rect.width, y: rect.bottom - v * rect.height });
+    }
+  }
+  return {
+    left: Math.min(...corners.map(point => point.x)), right: Math.max(...corners.map(point => point.x)),
+    top: Math.min(...corners.map(point => point.y)), bottom: Math.max(...corners.map(point => point.y)),
+  };
+}
+
 // Native table-seat controllers are NOT added to the display tree. Their
 // portraits are children of seatAvatarSprite, which carries the scene offset
 // and game scale. Converting the controller itself loses that transform.
@@ -78,15 +104,16 @@ export function seatRevealAnchor(window, ui, bounds) {
   } catch { return null; }
 }
 
-// Only native card-interaction windows can cover revealed hands. Never use
-// aggregate child bounds: hidden/offscreen children can enlarge those bounds.
-export function revealWindowClip(window, game, bounds) {
-  const classes = ['CheckSeatCardWindow', 'SelectCardWindow'].flatMap(name => {
+// Use the native window's own dimensions. Hidden or offscreen children can
+// enlarge its aggregate bounds, and the modal backdrop is a separate sprite.
+function visibleWindowRegions(window, game, classNames, bounds = canvasBounds) {
+  const classes = classNames.flatMap(name => {
     try { const type = game?.getClass?.(name); return typeof type === 'function' ? [type] : []; }
     catch { return []; }
   });
-  if (!classes.length) return '';
-  const stage = (window.Laya ?? window.laya)?.stage;
+  if (!classes.length) return null;
+  const laya = window.Laya ?? window.laya, stage = laya?.stage;
+  let canvas;
   let regions = [{ x: 0, y: 0, right: window.innerWidth, bottom: window.innerHeight }];
   let clipped = false;
   const queue = [...(stage?._children || [])], seen = new Set();
@@ -94,7 +121,7 @@ export function revealWindowClip(window, game, bounds) {
     const layer = queue[i];
     if (!layer || seen.has(layer) || layer.destroyed || layer.visible === false || layer._visible === false || layer.alpha === 0) continue;
     seen.add(layer);
-    if (layer.layerOrder === 4 || layer.LayerOrder === 4) {
+    if (layer.layerOrder === 4 || layer.LayerOrder === 4 || layer.name === 'WindowLayer') {
       for (const panel of (layer._children || []).slice(0, 128)) {
         if (!panel || !classes.some(type => panel instanceof type)) continue;
         let attached = false;
@@ -108,11 +135,14 @@ export function revealWindowClip(window, game, bounds) {
         try {
           const b = panel.scrollRect ?? { x: 0, y: 0, width: panel.width, height: panel.height };
           if (!(b.width > 0 && b.height > 0)) continue;
+          canvas ??= bounds(window, laya);
           const points = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]]
-            .map(([x, y]) => nativeAnchor(window, panel, x, y, bounds));
+            .map(([x, y]) => nativeAnchor(window, panel, x, y, () => canvas));
           if (points.some(p => !p)) continue;
-          const x = Math.min(...points.map(p => p.x)), right = Math.max(...points.map(p => p.x));
-          const y = Math.min(...points.map(p => p.y)), bottom = Math.max(...points.map(p => p.y));
+          const x = Math.max(canvas.left, Math.min(...points.map(p => p.x)));
+          const y = Math.max(canvas.top, Math.min(...points.map(p => p.y)));
+          const right = Math.min(canvas.left + canvas.width, Math.max(...points.map(p => p.x)));
+          const bottom = Math.min(canvas.top + canvas.height, Math.max(...points.map(p => p.y)));
           regions = regions.flatMap(r => {
             const l = Math.max(r.x, x), t = Math.max(r.y, y), rr = Math.min(r.right, right), bb = Math.min(r.bottom, bottom);
             if (l >= rr || t >= bb) return [r];
@@ -124,8 +154,28 @@ export function revealWindowClip(window, game, bounds) {
       }
     } else if (layer.layerOrder !== 2 && layer.LayerOrder !== 2 && Array.isArray(layer._children)) queue.push(...layer._children);
   }
-  if (!clipped) return '';
-  const path = regions.map(r => 'M' + r.x + ' ' + r.y + 'H' + r.right + 'V' + r.bottom + 'H' + r.x + 'Z').join('') || 'M0 0Z';
+  return clipped ? regions : null;
+}
+
+export function nativeWindowClip(window, game, classNames, left, top) {
+  const regions = visibleWindowRegions(window, game, classNames);
+  if (!regions) return '';
+  if (!regions.length) return 'polygon(0 0, 0 0, 0 0)';
+  const point = (x, y) => `${x - left}px ${y - top}px`;
+  const origin = point(regions[0].x, regions[0].y);
+  // Join each rectangle to the same point along a line traversed twice.
+  // The joins enclose no area, and polygon() also works on Chromium 85.
+  const points = regions.flatMap(r => {
+    const corner = point(r.x, r.y);
+    return [corner, point(r.right, r.y), point(r.right, r.bottom), point(r.x, r.bottom), corner, origin];
+  });
+  return `polygon(${points.join(', ')})`;
+}
+
+export function revealWindowClip(window, game, bounds) {
+  const regions = visibleWindowRegions(window, game, ['CheckSeatCardWindow', 'SelectCardWindow'], bounds);
+  if (!regions) return '';
+  const path = regions.map(r => `M${r.x} ${r.y}H${r.right}V${r.bottom}H${r.x}Z`).join('') || 'M0 0Z';
   return 'path("' + path + '")';
 }
 

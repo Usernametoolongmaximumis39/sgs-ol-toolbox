@@ -1,3 +1,4 @@
+import { panelViewport, reportPanelOverflow } from '../../shared/panel-viewport.js';
 
 const SORT_WIDTH = 136, AUTO_WIDTH = 34, HEIGHT = 24, LIFT = HEIGHT / 4;
 const HINT_GAP = 4;
@@ -17,8 +18,9 @@ function placementBounds(window, container, width, height, moved) {
   if (!Number.isFinite(stage?.width) || !Number.isFinite(stage?.height) || stage.width <= 0 || stage.height <= 0) return null;
   const rect = gameCanvas(window, laya)?.getBoundingClientRect?.();
   if (!rect?.width || !rect?.height) return null;
-  const left = Math.max(0, rect.left), top = Math.max(0, rect.top + (moved ? rect.height / 2 : 0));
-  const right = Math.min(window.innerWidth, rect.left + rect.width), bottom = Math.min(window.innerHeight, rect.top + rect.height);
+  const viewport = panelViewport(window);
+  const left = Math.max(viewport.left, rect.left), top = Math.max(viewport.top, rect.top + (moved ? rect.height / 2 : 0));
+  const right = Math.min(viewport.right, rect.left + rect.width), bottom = Math.min(viewport.bottom, rect.top + rect.height);
   if (right <= left || bottom <= top) return null;
   const first = container.globalToLocal(new laya.Point((left - rect.left) * stage.width / rect.width, (top - rect.top) * stage.height / rect.height), true);
   const last = container.globalToLocal(new laya.Point((right - rect.left) * stage.width / rect.width, (bottom - rect.top) * stage.height / rect.height), true);
@@ -50,6 +52,7 @@ function clientPoint(event, id) {
 
 export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
   const { window, scope, settings } = ctx, theme = ctx.ui.nativeTheme;
+  const reportOverflow = reportPanelOverflow(ctx);
   let root = null, container = null, buttons = [], dragging = null;
   let releasedPress = null, lastSortClick = null;
   let locked = null, autoMode = null, hint = null, hintFits = true;
@@ -64,10 +67,16 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
     const dragOffset = dragging?.position, position = dragOffset ?? offset;
     const moved = Boolean(dragOffset || position.x || position.y);
     const bounds = placementBounds(window, container, root.width, root.height, moved);
-    if (!bounds) { root.visible = false; return false; }
     const base = sortControlsOrigin(container);
-    const x = Math.max(bounds.left, Math.min(bounds.right, base.x + position.x));
-    const y = Math.max(bounds.top, Math.min(bounds.bottom, base.y + position.y));
+    let x = base.x + position.x, y = base.y + position.y;
+    const fits = bounds && (dragOffset || (x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom));
+    root.visible = Boolean(fits);
+    reportOverflow(!fits);
+    if (!fits) { clearFocus(); return; }
+    if (dragOffset) {
+      x = Math.max(bounds.left, Math.min(bounds.right, x));
+      y = Math.max(bounds.top, Math.min(bounds.bottom, y));
+    }
     root.pos(x, y);
     const right = bounds.right + root.width, bottom = bounds.bottom + root.height;
     const above = -hint.height - HINT_GAP;
@@ -76,8 +85,6 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
     hintFits = !moved || (hint.width <= right - bounds.left && hintY + hint.height <= bottom - y);
     hint.pos(hintX, hintY);
     if (dragOffset || !hintFits) hint.visible = false;
-    root.visible = true;
-    return true;
   }
   function endDrag(save = true) {
     if (dragging?.position) {
@@ -259,7 +266,6 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
       releasedPress = null;
       if (lastSortClick?.target !== event?.target) lastSortClick = null;
       const base = sortControlsOrigin(container);
-      // Start at the rendered position when a smaller viewport has clamped the saved offset.
       const startOffset = { x: root.x - base.x, y: root.y - base.y };
       dragging = { point, startOffset, touchId: id, target: event?.target, client: clientPoint(event, id), pressedAt: event?.nativeEvent?.timeStamp };
     });
@@ -313,6 +319,7 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
     }
   });
   return {
+    get visible() { return Boolean(root?.visible); },
     update(nextContainer, mode, nextAutoMode = null) {
       if (!nextContainer?.parent || typeof nextContainer.addChild !== 'function') return false;
       try {
@@ -328,12 +335,12 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
           auto.sprite.destroy(true); buttons.pop();
         }
         root.size(SORT_WIDTH + (autoMode ? AUTO_WIDTH : 0), HEIGHT);
-        if (!place()) return false;
-        paint();
+        place();
+        if (root.visible) paint();
         return true;
       } catch { clearPress(); releaseStageEvents?.(); releaseStageEvents = null; releaseTheme?.(); releaseTheme = null; root?.destroy?.(true); root = null; buttons = []; return false; }
     },
-    hide() { clearPress(); clearFocus(); if (root && !root.destroyed) root.visible = false; },
-    dispose() { clearPress(); clearFocus(); releaseStageEvents?.(); releaseStageEvents = null; releaseTheme?.(); releaseTheme = null; root?.destroy?.(true); root = null; buttons = []; },
+    hide() { reportOverflow(false); clearPress(); clearFocus(); if (root && !root.destroyed) root.visible = false; },
+    dispose() { reportOverflow(false); clearPress(); clearFocus(); releaseStageEvents?.(); releaseStageEvents = null; releaseTheme?.(); releaseTheme = null; root?.destroy?.(true); root = null; buttons = []; },
   };
 }

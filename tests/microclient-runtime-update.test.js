@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { EventEmitter } from 'node:events';
+import { createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import cache from '../microclient/runtime-cache.cjs';
@@ -35,7 +36,7 @@ const cached = (version, hostSource = 'module.exports = { channelPackageId: Numb
 });
 const asJSON = value => JSON.parse(JSON.stringify(value));
 
-function fixture(t) {
+function fixture(t, { syncHttp } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgs-runtime-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const addon = path.join(dir, 'app', 'sgs-toolbox');
@@ -47,6 +48,8 @@ function fixture(t) {
   const shellURL = pathToFileURL(path.join(dir, 'app', 'index_wd.html')).href;
   const requests = [];
   const replies = new Map();
+  const opened = [];
+  const copied = [];
   const https = {
     get(url, receive) {
       requests.push(url);
@@ -84,8 +87,14 @@ function fixture(t) {
     });
     const module = { exports: {} };
     hostScript.runInNewContext({
-      __dirname: addon, module, exports: module.exports, process, console, Buffer,
-      require(id) { return id === 'electron' ? { app, ipcMain } : id === 'https' ? https : runtimeRequire(id); }
+      __dirname: addon, module, exports: module.exports, process, console, Buffer, URL,
+      require(id) {
+        if (id === 'electron') return { app, ipcMain, shell: { openExternal: async url => { opened.push(url); } },
+          clipboard: { writeText: text => copied.push(text) } };
+        if (id === 'https') return https;
+        if (id === 'http' && syncHttp) return syncHttp;
+        return runtimeRequire(id);
+      }
     });
     let id = 0;
     const events = [];
@@ -113,7 +122,7 @@ function fixture(t) {
       sync(name, sender) { ipcMain.emit(name, sender); return sender.returnValue; }
     };
   }
-  return { updateFile, bootFile, prefsFile, requests, replies, start, shellURL, save: (entry, prev) => cache.writeCache(updateFile, entry, prev) };
+  return { updateFile, bootFile, prefsFile, requests, replies, opened, copied, start, shellURL, save: (entry, prev) => cache.writeCache(updateFile, entry, prev) };
 }
 
 test('bootstrap loads an updated host and preload, clears readiness marker, and prefers a matching or newer installer', async t => {
@@ -209,6 +218,48 @@ test('preload and shell IPC are restricted by page, window type, process and fra
   assert.throws(() => boot.core({ sender: boot.contents(f.shellURL), frameId: 4 }, 'core:status'), /仅允许/);
   assert.throws(() => boot.core({ sender: boot.contents('file:///wrong/index_wd.html', 'window'), frameId: 4 }, 'core:status'), /仅允许/);
   assert.equal(f.requests.length, 0);
+});
+
+test('only the microclient shell can open or copy a validated local account preview', async t => {
+  const secret = 's'.repeat(43), account = 'b'.repeat(64), view = 'v'.repeat(43);
+  const submitted = [];
+  let origin = 'http://127.0.0.1:17439';
+  const f = fixture(t, { syncHttp: { request(options, receive) {
+    assert.equal(options.hostname, '127.0.0.1');
+    assert.equal(options.path, '/embedded/view');
+    const request = new EventEmitter();
+    request.setTimeout = () => {};
+    request.end = body => {
+      submitted.push(JSON.parse(body));
+      const response = new EventEmitter();
+      response.statusCode = 200;
+      response.headers = { 'x-sgs-sync-proof': createHmac('sha256', secret)
+        .update('response:view:' + options.headers['X-SGS-Sync-Challenge']).digest('hex') };
+      receive(response);
+      response.emit('data', Buffer.from(JSON.stringify({ view, origin })));
+      response.emit('end');
+    };
+    return request;
+  } } });
+  const sync = path.join(path.dirname(f.updateFile), 'sgs-toolbox-private-sync');
+  fs.mkdirSync(sync, { recursive: true });
+  fs.writeFileSync(path.join(sync, 'control.json'), JSON.stringify({ controlPort: 52001, secret }));
+  const boot = f.start();
+  const request = { action: 'sync:open-view', id: account, url: 'https://example.invalid/' };
+  assert.throws(() => boot.core({ sender: boot.contents(game), frameId: 4 }, request), /仅允许/);
+  const sender = boot.contents(f.shellURL, 'window');
+  assert.throws(() => boot.core({ sender, frameId: 3 }, request), /仅允许/);
+  assert.equal(await boot.core({ sender, frameId: 4 }, request), true);
+  const copy = { ...request, action: 'sync:copy-view' };
+  assert.throws(() => boot.core({ sender, frameId: 3 }, copy), /仅允许/);
+  assert.equal(await boot.core({ sender, frameId: 4 }, copy), true);
+  assert.deepEqual(submitted, [{ id: account }, { id: account }]);
+  assert.deepEqual(f.opened, ['http://127.0.0.1:17439/ledger/?view=' + view]);
+  assert.deepEqual(f.copied, f.opened);
+  origin = 'http://192.0.2.5:17439';
+  await assert.rejects(boot.core({ sender, frameId: 4 }, request), /查看链接无效/);
+  await assert.rejects(boot.core({ sender, frameId: 4 }, copy), /查看链接无效/);
+  assert.equal(f.opened.length, 1);
 });
 
 test('preload bootstrap runs active code once and falls back with older or faulty IPC', () => {

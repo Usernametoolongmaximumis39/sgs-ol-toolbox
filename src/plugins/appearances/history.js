@@ -69,6 +69,16 @@ export function projectRankedDetail(packet) {
   return { id, roster: roster.map((row, index) => ({ ...row, account: String(players[index].uid ?? '') })) };
 }
 const sameGeneral = (a, b) => JSON.stringify([...a].sort((x,y)=>x-y)) === JSON.stringify([...b].sort((x,y)=>x-y));
+export function officialHistoryRow(row, expectedMode, now = Date.now()) {
+  const rawMode = Math.floor(row.label / 100), rawGroup = row.label % 100, mode = eligibleMode(rawMode, rawGroup);
+  // The official seven-day list uses the server's UTC+8 clock.
+  const endedAt = (row.ended - 28800) * 1000;
+  if (!mode || mode !== expectedMode || !row.gameId || !row.general.length || ![0, 1, 255].includes(row.result)
+    || !Number.isFinite(row.duration) || row.duration < 0 || !Number.isFinite(endedAt)
+    || endedAt > now + 300000 || endedAt < now - 8 * 86400000) return null;
+  return { gameId: row.gameId, mode, rawMode, rawGroup, endedAt, time: endedAt - row.duration * 1000,
+    general: row.general, result: row.result, duration: row.duration, figure: row.figure };
+}
 function repairRankedFrame(frame, official) {
   if (frame.source !== 'toolbox' || frame.mode !== 26 || !retainedScope(frame)
     || sideOf(frame) === 'unknown' || !official.roster || !official.general.every(id => frame.general.includes(id))) return null;
@@ -87,20 +97,19 @@ export function mergeHistory(records, matches, data, now = Date.now()) {
   const matchesById = new Map(matches.map(match => [match.id, match]));
   const valid = [];
   for (const r of data.rows) {
-    const rawMode = Math.floor(r.label / 100), rawGroup = r.label % 100, mode = eligibleMode(rawMode, rawGroup);
-    // The official seven-day timestamp uses the game's UTC+8 clock, as in the legacy reader.
-    const endedAt = (r.ended - 28800) * 1000;
-    if (!mode || mode !== data.mode || !r.gameId || !r.general.length || ![0,1,255].includes(r.result)
-      || !Number.isFinite(r.duration) || r.duration < 0 || !Number.isFinite(endedAt)
-      || endedAt > now + 300000 || endedAt < now - 8 * 86400000) { skipped++; continue; }
-    valid.push({ r, mode, rawMode, rawGroup, endedAt, time: endedAt - r.duration * 1000 });
+    const row = officialHistoryRow(r, data.mode, now);
+    if (!row) { skipped++; continue; }
+    valid.push({ r, ...row });
   }
   const near = (frame, time) => frame.time >= time - 120000 && frame.time <= time + 30000;
   for (const { r, mode, rawMode, rawGroup, endedAt, time } of valid) {
+    const sameRoom = row => row.mode === mode && retainedScope(row)
+      && (!(Number(row.rawMode) > 0) || Number(row.rawMode) === rawMode)
+      && (!(Number(row.rawGroup) > 0) || Number(row.rawGroup) === rawGroup);
     const verifiedIndex = next.findIndex(m => m.gameId === r.gameId);
     if (verifiedIndex >= 0) {
       const existing = next[verifiedIndex];
-      if (existing.syncUnverified && existing.mode === mode && existing.endedAt === endedAt
+      if (existing.syncUnverified && sameRoom(existing) && existing.endedAt === endedAt
         && existing.duration === r.duration && existing.result === r.result && sameGeneral(existing.general, r.general)) {
         const { syncUnverified, ...confirmed } = existing;
         next[verifiedIndex] = confirmed;
@@ -108,7 +117,7 @@ export function mergeHistory(records, matches, data, now = Date.now()) {
       }
       continue;
     }
-    const compatible = row => row.mode === mode && sameGeneral(row.selected ?? row.general ?? [], r.general);
+    const compatible = row => sameRoom(row) && sameGeneral(row.selected ?? row.general ?? [], r.general);
     // Match only a unique local opening close to the official start. Never use seat ID as play order.
     const frames = records.filter(f => near(f, time) && !matchesById.get(f.id)?.gameId && compatible(f));
     const live = next.filter(m => !m.gameId && compatible(m) && (frames.length === 1 && m.id === frames[0].id
@@ -117,7 +126,7 @@ export function mergeHistory(records, matches, data, now = Date.now()) {
     if (mode === 26 && r.roster) {
       const corrections = records.filter(f => {
         const match = matchesById.get(f.id);
-        return near(f, time) && !match?.gameId && match?.result == null;
+        return sameRoom(f) && near(f, time) && !match?.gameId && match?.result == null;
       })
         .map(f => repairRankedFrame(f, r)).filter(Boolean);
       // The official roster must identify both selections, and the match must

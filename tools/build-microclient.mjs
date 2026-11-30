@@ -1,7 +1,8 @@
-import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, readdir, unlink } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { bundleCore, configuredUpdateMirror } from './distribution-build.mjs';
 import { validateRepositoryPlugins } from './plugin-validation.mjs';
@@ -18,34 +19,79 @@ async function runtimeVersion(root) {
   return value;
 }
 
+export async function microclientSyncFiles(root) {
+  const { metafile } = await build({
+    absWorkingDir: root, entryPoints: ['tools/sync-admin/microclient-worker.mjs'],
+    bundle: true, platform: 'node', format: 'esm', target: 'node22.13', write: false, metafile: true
+  });
+  const sources = Object.keys(metafile.inputs);
+  const allowed = /^(?:src\/[a-z0-9._/-]+\.js|tools\/(?:appearance-sync\.mjs|ledger-sync-store\.mjs|general-catalogue\.mjs|sync-admin\/[a-z0-9-]+\.mjs)|node_modules\/@hpke\/(?:core|common)\/esm\/[a-z0-9._/-]+\.js)$/i;
+  const unexpected = sources.find(file => !allowed.test(file));
+  if (unexpected) throw new Error('Unexpected bundled sync server source: ' + unexpected);
+
+  // Preserve the worker's module layout for relative imports and private ledger previews.
+  const assets = ['LICENSE', 'tools/ledger-preview/index.html', 'tools/ledger-preview/preview.css', 'tools/ledger-preview/preview.js'];
+  for (const name of ['core', 'common']) {
+    assets.push('node_modules/@hpke/' + name + '/package.json', 'node_modules/@hpke/' + name + '/LICENSE');
+  }
+  return [...new Set([...sources, ...assets])].sort();
+}
+
+export async function buildMicroclientSyncPayload(root) {
+  const { version } = JSON.parse(await readFile(resolve(root, 'tools/sync-admin/distribution/version.json'), 'utf8'));
+  if (!runtimeCache.validVersion(version)) throw new Error('Invalid bundled sync server version');
+  const paths = await microclientSyncFiles(root);
+  const files = Object.fromEntries(await Promise.all(paths.map(async file => [file, await readFile(resolve(root, file), 'utf8')])));
+  files['package.json'] = JSON.stringify({ type: 'module' });
+  files['server-version.json'] = JSON.stringify({ version });
+  return { version, files: gzipSync(JSON.stringify(files), { level: 9 }).toString('base64') };
+}
+
 export async function buildMicroclientRuntimeHost(root) {
-  const [security, accounts, topbar, updater, host, { version }] = await Promise.all([
+  const localSyncModule = buildMicroclientSyncPayload(root).then(payload => build({
+    absWorkingDir: root, entryPoints: ['microclient/local-sync.cjs'], bundle: true,
+    platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientLocalSync', write: false,
+    define: { MICROCLIENT_BUNDLED_SYNC: JSON.stringify(payload) }
+  }));
+  const [security, accounts, plugins, topbar, updater, windowPrefs, localSync, host, { version }] = await Promise.all([
     build({ absWorkingDir: root, stdin: {
       contents: `export { toolboxDownloadRequest, mobileSkinPartialLength } from './src/core/mobile-skin-download.js';
         export { privateHttpRequest, PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT } from './src/shared/private-sync-http.js';`, resolveDir: root,
     }, bundle: true, format: 'iife', target: 'node12', globalName: 'MobileSkinSecurity', write: false }),
     build({ absWorkingDir: root, entryPoints: ['microclient/accounts-host.cjs'], bundle: true,
       platform: 'node', external: ['electron'], format: 'iife', target: 'node12', globalName: 'MicroclientAccounts', write: false }),
+    build({ absWorkingDir: root, entryPoints: ['microclient/plugin-store.cjs'], bundle: true,
+      platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientPluginStore', write: false }),
     build({ absWorkingDir: root, entryPoints: ['microclient/topbar-shell.cjs'], bundle: true,
       format: 'iife', target: 'chrome85', globalName: 'MicroclientTopbar', write: false }),
     build({ absWorkingDir: root, entryPoints: ['microclient/runtime-update.cjs'], bundle: true,
       platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientRuntimeUpdate', write: false }),
+    build({ absWorkingDir: root, entryPoints: ['microclient/window-preferences.cjs'], bundle: true,
+      platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientWindowPreferences', write: false }),
+    localSyncModule,
     readFile(resolve(root, 'microclient/host.cjs'), 'utf8'),
     runtimeVersion(root)
   ]);
   const mirror = configuredUpdateMirror();
   const source = mirror ? host.replace('const UPDATE_SOURCES = [', `const UPDATE_SOURCES = [\n  ${JSON.stringify(mirror + '/microclient/')},`) : host;
-  const modules = [security, accounts, topbar, updater].map(result => result.outputFiles[0].text).join('\n');
+  const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync].map(result => result.outputFiles[0].text).join('\n');
   return Buffer.from(source.replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules));
 }
 
 export async function buildMicroclientRuntimePreload(root) {
-  const [preload, accounts] = await Promise.all([
+  const roomPlay = build({ absWorkingDir: root, entryPoints: ['microclient/room-play-renderer.js'], bundle: true,
+    format: 'iife', target: 'chrome85', write: false }).then(renderer => build({
+    absWorkingDir: root, entryPoints: ['microclient/room-play-preload.cjs'], bundle: true,
+    platform: 'node', external: ['electron'], format: 'iife', target: 'chrome85', globalName: 'MicroclientRoomPlayPreload', write: false,
+    define: { ROOM_PLAY_RENDERER_SOURCE: JSON.stringify(renderer.outputFiles[0].text) },
+  }));
+  const [preload, accounts, roomBridge] = await Promise.all([
     readFile(resolve(root, 'microclient/preload.cjs'), 'utf8'),
     build({ absWorkingDir: root, entryPoints: ['microclient/accounts-guest.cjs'], bundle: true,
-      platform: 'node', external: ['electron'], format: 'iife', target: 'chrome85', write: false })
+      platform: 'node', external: ['electron'], format: 'iife', target: 'chrome85', write: false }),
+    roomPlay,
   ]);
-  return Buffer.from(preload + '\n' + accounts.outputFiles[0].text);
+  return Buffer.from(roomBridge.outputFiles[0].text + '\n' + preload + '\n' + accounts.outputFiles[0].text);
 }
 
 async function wrapHost(root, host, preload, version) {
@@ -102,6 +148,12 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
     format: runtimeCache.FORMAT, bootstrapApi, version, host: manifestFile('host', runtimeHost),
     preload: manifestFile('preload', runtimePreload)
   };
+  async function installerText(name) {
+    let contents = await readFile(resolve(root, 'microclient', name), 'utf8');
+    if (name.endsWith('.ps1')) contents = '\ufeff' + contents.replace(/^\ufeff/, '');
+    if (name.endsWith('.bat') || name.endsWith('.ps1')) contents = contents.replace(/\r?\n/g, '\r\n');
+    return contents;
+  }
   const built = {};
   const approved = JSON.parse(await readFile(resolve(root, 'microclient/approved-payloads.json'), 'utf8'));
   for (const edition of ['full', 'lite']) {
@@ -126,11 +178,13 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
     await put('approved-payloads.json', JSON.stringify(approved, null, 2) + '\n');
     await put('payload/host.cjs', host);
     await put('payload/preload.cjs', preload);
-    for (const name of ['install.bat', 'uninstall.bat', 'restore.bat', 'installer.ps1', 'official-windows.json', 'switch-channel.bat', 'switch-channel.ps1']) {
-      let text = await readFile(resolve(root, 'microclient', name), 'utf8');
-      if (name.endsWith('.ps1')) text = '\ufeff' + text.replace(/^\ufeff/, '');
-      if (name.endsWith('.bat') || name.endsWith('.ps1')) text = text.replace(/\r?\n/g, '\r\n');
-      await put(name, text);
+    for (const name of ['install.bat', 'uninstall.bat', 'restore.bat', 'installer.ps1', 'official-windows.json']) {
+      await put(name, await installerText(name));
+    }
+    for (const name of ['switch-channel.bat', 'switch-channel.ps1']) {
+      const obsolete = resolve(dir, name);
+      const contents = await readFile(obsolete, 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
+      if (contents === await installerText(name)) await unlink(obsolete);
     }
     await put('安装说明.txt', `三国杀OL工具箱 微端 ${edition.toUpperCase()} ${CORE_VERSION}\r\n\r\n` + readme);
     await put('LICENSE', await readFile(resolve(root, 'LICENSE')));

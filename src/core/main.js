@@ -1,10 +1,12 @@
 import { installRefreshReentry } from './refresh-reentry.js';
 import { installTouchPreview } from './touch-preview.js';
 import { DEVELOPMENT, EDITION, MICROCLIENT, LOCAL_APPEARANCE_SYNC } from './distribution.js';
+import { createDevBattleContribution } from './dev-battle-contribution.js';
 import { installMicroCompatibility } from './micro-compatibility.js';
 import { bundledPackages, fullPluginPanels, localAppearanceSyncPackage, consolidationDigests } from './bundled-plugins.js';
 import { startOwnedRuntime } from './runtime-owner.js';
 import { Settings, PackageStore } from './storage.js';
+import { MicroclientPackageStore } from './microclient-package-store.js';
 import { SessionJournal, installMessageBridge } from './session.js';
 import { CardStyleRegistry } from './card-styles.js';
 import { REPLACED_BACKGROUND_PACKAGES } from './version.js';
@@ -17,7 +19,7 @@ import { PluginManager } from './plugins.js';
 import { createGameAdapter } from './game.js';
 import { createSceneWatch } from './scene-watch.js';
 import { createCompatibility } from '../compat/index.js';
-import { createMarketConnection } from './market-connection.js';
+import { createMarketConnection, GITHUB_MARKET_URL } from './market-connection.js';
 import { attachSessionSnapshots } from './snapshots.js';
 import { createCardDiagnostics } from './diagnostics.js';
 import { createStartupDiagnostics } from './startup-diagnostics.js';
@@ -32,7 +34,7 @@ import { createManagedSync } from './managed-sync.js';
 import { canUseSyncTest } from './sync-test-access.js';
 import { createPreferenceSync } from './sync-preferences.js';
 import { openSyncBackupCache } from './sync-backup-cache.js';
-import { createPrivateHttpTransport } from './private-sync-http.js';
+import { createPrivateHttpTransport, requestMicroclientSync } from './private-sync-http.js';
 import { BACKUP_RESTORED, PREFERENCES_RESTORED, SYNC_HISTORY_UPDATED } from '../shared/sync-paths.js';
 import { CORE_VERSION, REPLACED_CARD_PACKAGES, REPLACED_REWARD_PACKAGES, REPLACED_EFFECT_PACKAGES, REPLACED_SKIN_PACKAGES, REPLACED_SHANHETU_PACKAGES, REPLACED_BAISHENG_PACKAGES, REPLACED_APPEARANCE_PACKAGES } from './version.js';
 
@@ -50,7 +52,7 @@ export function boot(win = window, mobileSkinPort) {
 }
 async function initialize(win, api, mobileSkinPort) {
   const scope = api.scope;
-  const startup = DEVELOPMENT ? createStartupDiagnostics(win, scope, CORE_VERSION) : null;
+  const startup = createStartupDiagnostics(win, scope, CORE_VERSION);
   if (!MICROCLIENT && installRefreshReentry(win, startup?.trace)) return api;
   if (!MICROCLIENT) installTouchPreview(win, scope);
   if (MICROCLIENT) installMicroCompatibility(win, scope);
@@ -120,11 +122,23 @@ async function initialize(win, api, mobileSkinPort) {
   if (!settings.get('compatPassiveDefaultV1', false)) { settings.set('compatEnabled', false); settings.set('compatPassiveDefaultV1', true); }
   compat.setEnabled(settings.get('compatEnabled', false)); compat.start(); scope.add(() => compat.stop());
   }
-  const marketConnection = createMarketConnection(settings, win.fetch.bind(win), shell.notify);
+  const marketFetch = MICROCLIENT ? async (url, options) => {
+    const base = GITHUB_MARKET_URL + '/';
+    if (url.startsWith(base)) {
+      const cached = await requestMicroclientSync(win, 'cache', url.slice(base.length), options.signal, 750);
+      if (typeof cached === 'string') return new win.Response(cached, { headers: { 'Content-Type': 'application/json' } });
+    }
+    return win.fetch(url, options);
+  } : win.fetch.bind(win);
+  const marketConnection = createMarketConnection(settings, marketFetch, shell.notify);
   void marketConnection.start();
   let snapshots;
-  const manager = new PluginManager({ journal, store: new PackageStore(win.indexedDB, onlyPlugin ? `sgs-ol-toolbox-demo-${onlyPlugin}` : 'sgs-ol-toolbox'), settings,
+  const localPackages = new PackageStore(win.indexedDB, onlyPlugin ? `sgs-ol-toolbox-demo-${onlyPlugin}` : 'sgs-ol-toolbox');
+  const sharedPackages = MICROCLIENT && typeof win.__SGS_TOOLBOX_SHARED_PLUGINS__ === 'function'
+    ? new MicroclientPackageStore({ window: win, scope, local: localPackages, settings, notify: shell.notify }) : null;
+  const manager = new PluginManager({ journal, store: sharedPackages || localPackages, settings, persistActivationFallback: !sharedPackages,
     context: { core: Object.freeze({ version: CORE_VERSION, distribution: EDITION, platform: MICROCLIENT ? 'microclient' : 'browser' }), window: win, document: win.document, game, ui: shell, themes, cardStyles, backgrounds, audioSchemes,
+      ...(DEVELOPMENT && !MICROCLIENT && { devBattleContribution: createDevBattleContribution(win) }),
       ...(managedSync && { devAppearanceSync: createDevAppearanceSync(win, managedSync, preferenceSync),
         devLedgerSync: createDevLedgerSync(win, managedSync, preferenceSync) }),
       notify: shell.notify }, onChange: () => shell.render(), onReplayGap: () => snapshots?.refreshForReplay() });
@@ -138,7 +152,13 @@ async function initialize(win, api, mobileSkinPort) {
       social: ['eedafdde424b6459a73f1ace3733ea2be8113980ece70b3b402dc37dcb2335da'],
       ledger: ['149155e68884c22eb027d41cb5ce46829d3441bd8365567515b9a00d86837542'] }) };
   if (DEVELOPMENT) replacements.appearances = [...replacements.appearances,
-    'f58af5e65b29699995e5584d7ccccf6736842e91f16fa808f651a711aaa3c358'];
+    'f58af5e65b29699995e5584d7ccccf6736842e91f16fa808f651a711aaa3c358',
+    'c3134f1d056e594e34f1a497c4225697bff6fa9f9d10f4c4f73d921db177e1de',
+    'c12ce76de32919c4217ce01dd8b9d6fc1ed18ecbffa679de1355d2976cb86919',
+    '4bf68b25872f7cf7b02e9b681d08c14cbd1611ed6202ef0eafee419e6a6e64cd',
+    '772f3e63bbcd1c23bbcd01fbd57679f66aad1802d37250008aa67695a15aa603',
+    '14cc9f729a36ec1168d889feb62be3b22cfebfcd62ff52a8befb72169c3947a9',
+    '55510a34c82f555983cdb2b27956e4262d28efc9f84aacc20178db68f4578bd0'];
   if (DEVELOPMENT) replacements.backgrounds = [...replacements.backgrounds,
     '9179358de3c4aedd40c8d165a30d8555288cbf63cd22785614c5da6a5702289c'];
   if (DEVELOPMENT) replacements.cards = [...replacements.cards,
@@ -165,6 +185,7 @@ async function initialize(win, api, mobileSkinPort) {
     const ready = !!(game.getScene() || win.Laya?.stage || win.__SGS_TOOLBOX_DEMO__);
     const display = ready ? '' : 'none';
     if (shell.host.style.display !== display) shell.host.style.display = display;
+    shell.checkFeedbackReplies(ready);
     if (!MICROCLIENT && ready && !legacyWarned && compat.getStatus().sources.length) { legacyWarned = true; shell.showLegacyWarning(); }
     if (ready && !mounted) { mounted = true; snapshots.request(); }
     const capture = bridge.getStatus();
@@ -184,6 +205,16 @@ async function initialize(win, api, mobileSkinPort) {
     if (errors.length) throw new Error(errors.join('；'));
   });
   if (scope.closed) return null;
+  if (sharedPackages && !manager.storageError) {
+    let refreshTimer;
+    sharedPackages.onChange(() => {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        if (!scope.closed) void manager.refreshShared().catch(error => shell.notify('共享插件刷新失败：' + error.message));
+      }, 100);
+    });
+    scope.add(() => clearTimeout(refreshTimer));
+  }
   if (LOCAL_APPEARANCE_SYNC && localAppearanceSyncPackage && !manager.storageError) {
     try { await installLocalAppearanceSyncPackage(manager, settings, localAppearanceSyncPackage); }
     catch (error) { shell.notify(`同步内测插件安装失败：${error.message}`); }

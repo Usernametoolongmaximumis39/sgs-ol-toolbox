@@ -9,36 +9,46 @@ function visible(node, stage) {
   return false;
 }
 
+function tweenRemaining(timer) {
+  const total = timer.TotalTime, progress = timer.tweenPos;
+  if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(progress)) return NaN;
+  return total - total * Math.min(1, Math.max(0, progress));
+}
+
+function countdownTime(timer, stage, poker) {
+  const reserve = timer.reserveTime;
+  const hasReserve = Number.isFinite(reserve) && reserve > 0 && visible(timer.reserveTimeBar, stage);
+  if (hasReserve && timer.onReserveTime === true) {
+    // The native bar pauses its tween while the yellow-bar intro plays.
+    const seconds = timer.countTween ? Math.min(reserve, tweenRemaining(timer))
+      : visible(timer.skeleton, stage) ? reserve : 0;
+    return { main: 0, reserve: seconds };
+  }
+  if (!timer.countTween) return null;
+  // Poker's active bar accounts for time that elapsed before the tween started.
+  const remaining = poker && typeof timer.onReserveTime === 'boolean' ? tweenRemaining(timer) : NaN;
+  const main = Number.isFinite(remaining) ? remaining : Number(timer.RemainValue);
+  return { main, reserve: hasReserve ? reserve : 0 };
+}
+
 export function createCountdowns(ctx) {
   const labels = new Map(), { window } = ctx, theme = ctx.ui.nativeTheme;
   let releaseTheme = null;
-  let pokerTable = false;
-  function remaining(timer) {
-    const total = timer.TotalTime, progress = timer.tweenPos;
-    // The poker bar includes elapsed time in its progress and does not update
-    // RemainValue during the reserve bar. Read the active bar directly.
-    if (pokerTable && typeof timer.onReserveTime === 'boolean'
-      && Number.isFinite(total) && total > 0 && Number.isFinite(progress)) {
-      return total * (1 - Math.min(1, Math.max(0, progress)));
-    }
-    return Number(timer.RemainValue);
-  }
   function paint(palette = theme.palette) {
-    for (const [timer, label] of labels) if (!label.destroyed) {
+    for (const { label, urgent } of labels.values()) if (!label.destroyed) {
       label.strokeColor = palette.bg;
-      label.color = remaining(timer) <= 5 ? palette.danger : palette.text;
+      label.color = urgent ? palette.danger : palette.text;
     }
   }
   function clear() {
     releaseTheme?.(); releaseTheme = null;
-    for (const label of labels.values()) if (!label.destroyed) label.destroy(true);
+    for (const { label } of labels.values()) if (!label.destroyed) label.destroy(true);
     labels.clear();
   }
   return {
     clear, dispose: clear,
     update(seats, enabled, { poker = false, selectionTimer } = {}) {
       if (!enabled) { clear(); return; }
-      pokerTable = poker;
       const timers = new Set(), laya = window.Laya ?? window.laya;
       for (const owner of seats) {
         const timer = owner?.countdownTimer ?? owner?.otherTopManager?.countdownTimer;
@@ -65,26 +75,29 @@ export function createCountdowns(ctx) {
       for (const timer of timers) {
         // Rqi.Stop() clears countTween but leaves RemainValue unchanged.
         // A positive cached number alone does not mean a countdown is running.
-        if (!visible(timer, laya?.stage) || !timer.countTween || !Number.isFinite(timer.width) || timer.width <= 0 || !Number.isFinite(timer.height) || timer.height <= 0) continue;
-        const seconds = remaining(timer);
+        if (!visible(timer, laya?.stage) || !Number.isFinite(timer.width) || timer.width <= 0 || !Number.isFinite(timer.height) || timer.height <= 0) continue;
+        const time = countdownTime(timer, laya.stage, poker);
+        if (!time) continue;
+        const main = Math.max(0, time.main), seconds = main + time.reserve;
         if (!Number.isFinite(seconds) || seconds <= 0) continue;
-        const text = String(Math.ceil(seconds));
+        const text = time.reserve > 0 ? `${Math.ceil(main)}+${Math.ceil(time.reserve)}` : String(Math.ceil(main));
         if (timer.parent && typeof timer.addChild === 'function' && typeof laya?.Text === 'function') {
-          let label = labels.get(timer);
+          let label = labels.get(timer)?.label;
           if (!label || label.destroyed) {
             label = new laya.Text(); label.name = 'sgs-toolbox-countdown'; label.font = 'Microsoft YaHei';
             label.fontSize = 13; label.bold = true; label.stroke = 2;
             label.align = 'center'; label.valign = 'middle'; label.mouseEnabled = false; label.zOrder = 100;
-            label.size(40, 20); timer.addChild(label); labels.set(timer, label);
+            label.size(64, 20); timer.addChild(label);
           }
           if (label.parent !== timer) timer.addChild(label);
           label.visible = true;
           label.text = text;
-          label.pos((Number(timer.width) - 40) / 2 || 0, (Number(timer.height) - 20) / 2 || 0);
+          label.pos((timer.width - label.width) / 2, (timer.height - label.height) / 2);
+          labels.set(timer, { label, urgent: seconds < 5 });
           active.add(timer);
         }
       }
-      for (const [timer, label] of labels) if (!active.has(timer)) {
+      for (const [timer, { label }] of labels) if (!active.has(timer)) {
         if (!label.destroyed) label.destroy(true); labels.delete(timer);
       }
       if (labels.size && !releaseTheme) releaseTheme = theme.watch(paint);

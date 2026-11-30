@@ -1,15 +1,10 @@
 'use strict';
-const { app, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, screen, session, shell } = require('electron');
+const windowPreferences = typeof MicroclientWindowPreferences === 'undefined' ? null
+  : MicroclientWindowPreferences.createWindowPreferences({ app, screen });
 // The official shell creates its main window first. Resize it once only;
 // payment/login popups and subsequent user resizing retain their own sizes.
-app.once('browser-window-created', function (_, window) {
-  const display = screen.getDisplayMatching(window.getBounds());
-  const scale = display.scaleFactor || 1;
-  const width = Math.round(Math.max(1400, display.size.width * scale / 2) / scale);
-  const height = Math.round(Math.max(820, display.size.height * scale / 2) / scale);
-  window.setSize(width, height);
-  window.center();
-});
+app.once('browser-window-created', (_, window) => windowPreferences?.apply(window));
 const fs = require('fs');
 const path = require('path');
 const code = fs.readFileSync(path.join(__dirname, 'toolbox.js'), 'utf8');
@@ -27,19 +22,21 @@ function readChannel() {
     return Number.isInteger(packageId) ? packageId : null;
   } catch (_) { return null; }
 }
-function saveChannel(packageId) {
-  const file = channelFile(), temp = file + '.tmp';
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  try { fs.writeFileSync(temp, JSON.stringify({ packageId }), { mode: 0o600 }); fs.renameSync(temp, file); }
-  finally { try { fs.unlinkSync(temp); } catch (_) {} }
-}
 function channelList() {
   const login = Array.isArray(installedPackage.LoginURL) ? installedPackage.LoginURL : [];
-  return CHANNELS.filter(channel => typeof login[channel.id - 1] === 'string' && login[channel.id - 1].length > 0);
+  return CHANNELS.map(channel => ({ ...channel, url: login[channel.id - 1] }))
+    .filter(channel => typeof MicroclientAccounts === 'undefined'
+      ? typeof channel.url === 'string' && !!channel.url
+      : MicroclientAccounts.loginChannel(channel.url) === channel.id);
 }
 function channelPackageId(fallback) {
+  const channels = channelList();
+  if (typeof MicroclientAccounts !== 'undefined') {
+    const primary = MicroclientAccounts.readTabs(path.dirname(channelFile()), channels)?.tabs[0];
+    if (primary) return primary.channelId;
+  }
   const saved = readChannel();
-  if (saved !== null && channelList().some(channel => channel.id === saved)) return saved;
+  if (saved !== null && channels.some(channel => channel.id === saved)) return saved;
   const value = Number(fallback);
   return Number.isInteger(value) && value > 0 ? value : 1;
 }
@@ -47,9 +44,7 @@ function channelState() {
   const channels = channelList();
   const installed = Number.isInteger(Number(installedPackage.packageId)) ? Number(installedPackage.packageId) : 1;
   const running = Number.isInteger(Number(global.PackageId)) ? Number(global.PackageId) : installed;
-  const saved = readChannel();
-  const selected = saved !== null && channels.some(channel => channel.id === saved) ? saved : running;
-  return { running, selected, installed, channels, restartRequired: selected !== running };
+  return { running, channels };
 }
 if (typeof module !== 'undefined') module.exports = { channelPackageId };
 const mainFrames = new WeakMap();
@@ -120,13 +115,17 @@ async function updateScript(action) {
     saveUpdate({ current: saved.previous }); return { version: saved.previous.version, pending: true, rollback: false };
   }
   const errors = [];
-  for (const base of UPDATE_SOURCES) {
+  const read = (base, file, limit, timeout) => base ? download(base + file, limit, timeout) : localSync.cache('microclient/' + file, limit);
+  for (const base of [...(localSync ? [null] : []), ...UPDATE_SOURCES]) {
     try {
-      const manifest = JSON.parse((await download(base + 'update.json', 16384, 10000)).toString('utf8'));
+      const metadata = await read(base, 'update.json', 16384, 10000);
+      if (!metadata) continue;
+      const manifest = JSON.parse(metadata.toString('utf8'));
       if (manifest.format !== 'sgs-toolbox-script-v1' || manifest.hostApi !== 1 || !/^\d+\.\d+\.\d+$/.test(manifest.version) || !/^[a-f0-9]{64}$/.test(manifest.sha256) || !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > 12 * 1024 * 1024) throw new Error('脚本更新清单无效或需要新版接入层');
       const newer = compare(manifest.version, current.version) > 0;
       if (action === 'check' || !newer) return { version: manifest.version, current: current.version, newer, rollback: !!(saved && valid(saved.previous)) };
-      const bytes = await download(base + 'toolbox.js', 12 * 1024 * 1024, 20000);
+      const bytes = await read(base, 'toolbox.js', 12 * 1024 * 1024, 20000);
+      if (!bytes) continue;
       const next = { version: manifest.version, sha256: manifest.sha256, source: bytes.toString('utf8') };
       if (bytes.length !== manifest.bytes || hash(bytes) !== manifest.sha256 || !valid(next) || !next.source.startsWith('// 三国杀OL工具箱 · 微端 LITE · ')) throw new Error('脚本版本或摘要校验失败');
       new (require('vm').Script)(next.source); // Parse only; never run remote code in the main process.
@@ -134,7 +133,7 @@ async function updateScript(action) {
       return { version: next.version, pending: true, rollback: true };
     } catch (error) {
       const detail = error.code === 'ETIMEDOUT' ? '连接超时' : error.message;
-      errors.push(new URL(base).hostname + '（' + detail + '）');
+      errors.push((base ? new URL(base).hostname : '私有同步缓存') + '（' + detail + '）');
     }
   }
   throw new Error('脚本更新失败：' + errors.join('；'));
@@ -385,26 +384,73 @@ ipcMain.on('sgs-toolbox:private-sync-http-cancel:v1', (event, id) => {
   if (allowed(event)) privateSyncJobs.get(event.sender)?.get(id)?.destroy(new Error('私有同步请求已取消'));
 });
 const accounts = typeof MicroclientAccounts === 'undefined' ? null : MicroclientAccounts.register({
-  app, ipcMain, channelState, shellFile: path.resolve(__dirname, '..', 'index_wd.html')
+  app, BrowserWindow, ipcMain, session, channelState, shellFile: path.resolve(__dirname, '..', 'index_wd.html'), isGameURL
+});
+const localSync = typeof MicroclientLocalSync === 'undefined' ? null : MicroclientLocalSync.createLocalSync({ app });
+if (localSync && app.whenReady) void app.whenReady().then(() => localSync.resume()).catch(error => {
+  console.error('[工具箱微端] 同步服务器启动失败', error.message);
+});
+const joiningLocalSync = new WeakSet();
+ipcMain.handle('sgs-toolbox:local-sync-cache:v1', async (event, resource) => {
+  if (!localSync || !accounts?.tabId(event.sender) || !allowed(event) || typeof resource !== 'string' || resource.length > 230) return null;
+  const bytes = await localSync.cache('plugins/' + resource, 8 * 1024 * 1024);
+  return bytes ? bytes.toString('utf8') : null;
+});
+ipcMain.handle('sgs-toolbox:local-sync-enroll:v1', async (event, payload) => {
+  if (!localSync || !accounts?.tabId(event.sender) || !allowed(event) || joiningLocalSync.has(event.sender) ||
+      !/^\d{1,10}$/.test(payload?.userCode ?? '')) return null;
+  const check = payload.check === true;
+  if (!check && (typeof payload.request !== 'string' || payload.request.length > 512 ||
+      !/^[a-zA-Z0-9_-]{22}$/.test(payload.requestId ?? '') ||
+      !['device', 'recovery', 'installation'].every(key => /^[a-zA-Z0-9_-]{43}$/.test(payload[key] ?? '')))) return null;
+  const { userCode, request, requestId, device, recovery, installation } = payload;
+  joiningLocalSync.add(event.sender);
+  try { return await localSync.enroll(check ? { userCode, check } :
+    { userCode, request, requestId, device, recovery, installation, claim: payload.claim === true }); }
+  finally { joiningLocalSync.delete(event.sender); }
+});
+const sharedPlugins = typeof MicroclientPluginStore === 'undefined' ? null : MicroclientPluginStore.createPluginStore(() => app.getPath('userData'));
+const pluginClients = new Set();
+ipcMain.handle('sgs-toolbox:shared-plugins:v1', async (event, request) => {
+  const tabId = accounts?.tabId(event.sender);
+  if (!sharedPlugins || !tabId || !allowed(event)) throw new Error('共享插件库仅供微端游戏页访问');
+  pluginClients.add(event.sender);
+  const { changed, ...result } = await sharedPlugins.request(request, tabId === 'primary');
+  if (changed?.length) {
+    for (const contents of pluginClients) {
+      if (contents === event.sender || contents.isDestroyed() || !accounts.tabId(contents) || !isGameURL(contents.getURL())) continue;
+      try { contents.send('sgs-toolbox:shared-plugins-changed:v1'); } catch (_) {}
+    }
+  }
+  return result;
 });
 ipcMain.handle('sgs-toolbox:channel-shell:v1', (event, request) => {
-  if (accounts && typeof request?.action === 'string' && request.action.startsWith('accounts:')) return accounts.handle(event, request);
-  if (typeof request?.action === 'string' && request.action.startsWith('core:')) {
+  if (accounts && typeof request?.action === 'string' && /^(?:accounts|tabs):/.test(request.action)) return accounts.handle(event, request);
+  if (typeof request?.action === 'string' && /^(?:core|window|sync):/.test(request.action)) {
     if (!shells.has(event.sender) || !isShell(event.sender.getURL()) || !isShell(topFrameURL(event))) {
-      throw new Error('仅允许微端外壳管理工具箱核心');
+      throw new Error('仅允许微端外壳管理工具箱');
+    }
+    if (request.action.startsWith('window:')) {
+      if (!windowPreferences?.owns(event.sender)) throw new Error('仅允许微端主窗口更改启动尺寸');
+      return windowPreferences.handle(request);
+    }
+    if (request.action.startsWith('sync:')) {
+      if (!localSync) throw new Error('当前微端不支持私有同步服务器');
+      if (request.action === 'sync:copy' && typeof request.text === 'string' && request.text.length <= 2048) {
+        clipboard.writeText(request.text);
+        return true;
+      }
+      if (request.action === 'sync:open-view') {
+        return localSync.handle({ action: 'sync:view', id: request.id }).then(url => shell.openExternal(url)).then(() => true);
+      }
+      if (request.action === 'sync:copy-view') {
+        return localSync.handle({ action: 'sync:view', id: request.id }).then(url => { clipboard.writeText(url); return true; });
+      }
+      return localSync.handle(request);
     }
     return handleCore(request);
   }
-  const url = event.senderFrame ? event.senderFrame.url : event.sender.getURL();
-  if (!/^file:/i.test(url) || !/index_wd\.html(?:[?#]|$)/i.test(url)) throw new Error('仅允许微端外壳切换游戏渠道');
-  if (!request || typeof request !== 'object') throw new Error('无效的渠道请求');
-  if (request.action === 'get') return channelState();
-  if (request.action !== 'set') throw new Error('未知渠道操作');
-  const packageId = Number(request.packageId);
-  if (!Number.isInteger(packageId) || !channelList().some(channel => channel.id === packageId)) throw new Error('当前客户端不包含该游戏渠道');
-  saveChannel(packageId);
-  accounts?.notify(event.sender);
-  return channelState();
+  throw new Error('未知的微端外壳操作');
 });
 const preloadAfterCommit = 'sgs-toolbox:preload-after-commit:v1';
 // Older installed bootstraps can run this small loader as a preload reply.
@@ -432,12 +478,14 @@ app.on('web-contents-created', function (_, contents) {
     if (!deferPreload) releasePreload();
     return frame;
   }
-  contents.on('did-start-navigation', (_, url, _inPlace, mainFrame, processId, routingId) => {
-    if (mainFrame) remember(url, processId, routingId);
+  const needsGamePreload = url => !!boot?.activePreloadSource && contents.getType?.() === 'webview' && isGameURL(url);
+  contents.on('did-start-navigation', (_, url, inPlace, mainFrame, processId, routingId) => {
+    if (!mainFrame) return;
+    const wait = !inPlace && needsGamePreload(url) && committedFrame && new URL(committedFrame.url).origin !== new URL(url).origin;
+    remember(url, processId, routingId, wait);
   });
   const redirect = (_, url, _inPlace, mainFrame, processId, routingId) => {
-    if (mainFrame) remember(url, processId, routingId,
-      !!boot?.activePreloadSource && contents.getType?.() === 'webview' && isGameURL(url));
+    if (mainFrame) remember(url, processId, routingId, needsGamePreload(url));
   };
   contents.on('will-redirect', redirect);
   contents.on('did-redirect-navigation', redirect);
@@ -463,7 +511,7 @@ app.on('web-contents-created', function (_, contents) {
     });
   }
   contents.once('destroyed', function () {
-    cancelSkinJobs(); mainFrames.delete(contents); shells.delete(contents);
+    cancelSkinJobs(); mainFrames.delete(contents); shells.delete(contents); pluginClients.delete(contents);
     releasePreload();
   });
 });

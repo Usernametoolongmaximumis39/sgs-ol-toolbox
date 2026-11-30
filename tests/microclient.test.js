@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, cp, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join, dirname } from 'node:path';
@@ -145,7 +145,7 @@ test('microclient preload and source IPC accept only top-level official OL game 
   }
 });
 
-test('microclient channel config selects only declared channels and persists shell changes', async () => {
+test('microclient reads old channel selection on startup and rejects live process-wide switching', async () => {
   const handlers = {}, module = { exports: {} }, userData = await mkdtemp(join(tmpdir(), 'sgs-channel-')), files = new Map();
   const host = await readFile(join(root, 'microclient/host.cjs'), 'utf8');
   const fsMock = {
@@ -179,14 +179,8 @@ test('microclient channel config selects only declared channels and persists she
   assert.equal(module.exports.channelPackageId(3), 3);
   files.set(config, JSON.stringify({ packageId: 3 }));
   const shellEvent = { senderFrame: { url: 'file:///C:/SGSOL/resources/app/index_wd.html' } };
-  const get = handlers['sgs-toolbox:channel-shell:v1'](shellEvent, { action: 'get' });
-  assert.equal(get.selected, 3);
-  assert.equal(get.channels.map(channel => channel.id).join(','), '1,3');
-  const set = handlers['sgs-toolbox:channel-shell:v1'](shellEvent, { action: 'set', packageId: 1 });
-  assert.equal(set.selected, 1);
-  assert.equal(JSON.parse(files.get(config)).packageId, 1);
-  assert.throws(() => handlers['sgs-toolbox:channel-shell:v1'](shellEvent, { action: 'set', packageId: 9 }), /不包含/);
-  assert.throws(() => handlers['sgs-toolbox:channel-shell:v1']({ senderFrame: { url: 'file:///C:/evil/index.html' } }, { action: 'get' }), /仅允许/);
+  assert.throws(() => handlers['sgs-toolbox:channel-shell:v1'](shellEvent, { action: 'set', packageId: 1 }), /未知/);
+  assert.equal(JSON.parse(files.get(config)).packageId, 3);
 });
 
 test('channel switch utility writes and removes the override config', { skip: process.platform !== 'win32' }, async () => {
@@ -226,7 +220,6 @@ test('Windows installer blocks residual/modified scripts and supports transactio
     await writeFile(join(directory, 'SGSOL/SGSOL.exe'), 'test fixture only'); await writeFile(join(resources, 'app.asar'), archive);
     await writeFile(join(directory, 'user-data-sentinel'), 'plugins/settings/disabled/rollback remain');
     await writeFile(join(pkg, 'installer.ps1'), '\ufeff' + await readFile(join(root, 'microclient/installer.ps1'), 'utf8'));
-    for (const name of ['switch-channel.bat', 'switch-channel.ps1']) await cp(join(root, 'microclient', name), join(pkg, name));
     await writeFile(join(pkg, 'official-windows.json'), JSON.stringify({ format: 'sgs-toolbox-official-windows-v2', variants: [
       { channel: 'official', version: '1.1.6', platform: 'win32', sha256: sha(archive), resources: [], files: Object.entries({ 'main.js': OFFICIAL_MAIN_TEXT, 'package.json': '{"name":"SGSOL","version":"1.1.6"}', 'script/electron_renderer.js': 'OFFICIAL_PRELOAD', 'script/electron_frame.js': FRAME_TEXT, 'index_wd.html': SHELL_HTML }).map(([path, data]) => ({path,sha256:sha(data)})) },
       { channel: 'other', version: '0.0.0', platform: 'win32', sha256: 'a'.repeat(64), resources: [], files: [] }
@@ -253,10 +246,10 @@ test('Windows installer blocks residual/modified scripts and supports transactio
     assert.equal(JSON.parse(await readFile(join(resources, 'app/sgs-toolbox-install.json'), 'utf8')).edition, 'full');
     assert.match(await readFile(join(resources, 'app/main.js'), 'utf8'), /host\.cjs/);
     assert.match(await readFile(join(resources, 'app/main.js'), 'utf8'), /channelPackageId\(global\.PackageId\)/);
-    assert.match(await readFile(join(resources, 'app/index_wd.html'), 'utf8'), /__SGS_TOOLBOX_CHANNEL__/);
+    assert.equal(await readFile(join(resources, 'app/index_wd.html'), 'utf8'), SHELL_HTML);
     assert.match(await readFile(join(resources, 'app/script/electron_frame.js'), 'utf8'), /__SGS_TOOLBOX_CHANNEL__/);
-    assert.equal(existsSync(join(directory, 'SGSOL/switch-channel.bat')), true);
-    assert.equal(existsSync(join(directory, 'SGSOL/switch-channel.ps1')), true);
+    assert.equal(existsSync(join(directory, 'SGSOL/switch-channel.bat')), false);
+    assert.equal(existsSync(join(directory, 'SGSOL/switch-channel.ps1')), false);
     assert.equal(sha(await readFile(join(resources, 'sgs-toolbox-official.asar'))), sha(archive));
     pass('Audit');
     const noDefault = join(directory, 'no-default'), isolate = { ...process.env, SGS_TEST_NO_DEFAULT: noDefault, ProgramFiles: noDefault, 'ProgramFiles(x86)': noDefault, LOCALAPPDATA: noDefault, SGS_TOOLBOX_RESOURCES: '' };

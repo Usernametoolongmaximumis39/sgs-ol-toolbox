@@ -1,17 +1,17 @@
 {
-  "version": "0.6.344",
+  "version": "0.6.369",
   "editions": {
     "full": {
-      "bytes": 3547677,
+      "bytes": 3618807,
       "plugins": 19,
-      "sha256": "94ee433e241341edd19ab584c9487142d051804fd29570455a6db89bbb4d843f",
+      "sha256": "d16ea3bde417d9e419e735e284ea8a38154ea0267aaa8ddf99f3557a453fbc06",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 711407,
+      "bytes": 748014,
       "plugins": 0,
-      "sha256": "c1bbbb73bcfb833ad9141c890af402ccdedca544d94defa7d60d0493243c35f2",
+      "sha256": "e129b890956872acf65c37041c2b3dfb4869b47db7a3d2343a1c674ff6b1e18c",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -24,8 +24,8 @@
     },
     {
       "id": "player-info",
-      "version": "0.4.34",
-      "sha256": "3aec163b40aad895cb4ba568563f21bfe1bcc6c83d0b93f7d5d23d48e0f9692f"
+      "version": "0.4.35",
+      "sha256": "c83a3ae34c21d4514848654a87e04b031a637a5b0ca82c528620b9df2bf8e33b"
     },
     {
       "id": "card-styles-extra",
@@ -44,18 +44,18 @@
     },
     {
       "id": "cards",
-      "version": "0.1.106",
-      "sha256": "d381b184774adc0a0aa2d16239dcdc65ec78aca14fc13f2cd673c97873254bb0"
+      "version": "0.1.109",
+      "sha256": "6cf86653130b6203e4a15c8b7726242f0391c13da1a2259e3afdf5aa2d70f0d2"
     },
     {
       "id": "play-assist",
-      "version": "0.2.52",
-      "sha256": "27d494ae173a0c6a6318189e636dbde61782dfc77a02dbd313c65aee6a2a0971"
+      "version": "0.2.53",
+      "sha256": "96d5db40da2c69279379ba814bb6256d0866c80e752bd59dcc88cc4d9e64f5f6"
     },
     {
       "id": "daily-rewards",
-      "version": "0.7.53",
-      "sha256": "1fc6f782427e5c66e39587f05d08a79a98187f7bf58454db285eed7130095d0a"
+      "version": "0.7.54",
+      "sha256": "08a5add85f180b9e4de4f11319d28d18a4b4322973f30aa3de56eb15ae60b3ce"
     },
     {
       "id": "seckill",
@@ -79,8 +79,8 @@
     },
     {
       "id": "poker-lobby",
-      "version": "0.3.72",
-      "sha256": "51ef0d4c2dd013b997e9ce9a9b74c5b9cb841c3f268d2ff947bedc4194b0fcfe"
+      "version": "0.3.73",
+      "sha256": "52d48ab0c3d73634868babddb6b0bc31c303422edccde8589bb16abd41c4bb82"
     },
     {
       "id": "themes-flow",
@@ -99,13 +99,13 @@
     },
     {
       "id": "appearances",
-      "version": "0.4.40",
-      "sha256": "b106a2aeff341486411aab3f782fed66cb9819b076b906905666cf9a102e03d1"
+      "version": "0.4.50",
+      "sha256": "d39356e414d5f563e67008f116e73b132308e8791af88c76c6383ad2b1d14dfd"
     },
     {
       "id": "ledger",
-      "version": "0.3.25",
-      "sha256": "0ee82d5e59a24cd188969bdc37f294655cd9cd456fe661b8d38a87e8f03d136d"
+      "version": "0.3.26",
+      "sha256": "fc2791d045f486840d2f20fd869dce89f7b3f4d42034be04d10eb1863c67274b"
     },
     {
       "id": "recharge",

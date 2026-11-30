@@ -2,7 +2,7 @@ import { ResourceScope } from '../../../core/resources.js';
 import { read } from '../../../shared/safe-read.js';
 import { available, equip as isEquipCard } from '../strategies.js';
 import {
-  actionBar, caifengContext, canvasTurn, cardAt, cardSuit, confirmButton, createMapShift, gameCanvas, isSelected,
+  actionBar, caifengContext, cardAt, cardSuit, confirmButton, gameCanvas, isSelected,
   openMap, ownedCards, readBattle, routeObstacles, selectSuit, setSelection, suitGeometry,
 } from './native.js';
 import { createOverlay, mapBoxes } from './overlay.js';
@@ -18,7 +18,6 @@ function bindBattle(ctx, battle) {
   const { document, scope, window } = ctx;
   const locked = new Set();
   const overlay = createOverlay(ctx, onSuit);
-  const mapShift = createMapShift(window, scope);
   let previousMap, previousConfig, previousState, plan, cityCount = 0;
   let unavailableIds = new Set(), slashLeft = Infinity;
   let focusRefresh = null;
@@ -47,7 +46,6 @@ function bindBattle(ctx, battle) {
       slashLeft = Infinity;
     }
     const map = active && openMap({ ...state, ownTurn });
-    if (!map || canvasTurn(window) !== 0) mapShift.reset();
     let boxes = null;
     if (map) {
       const info = map.mapState;
@@ -61,7 +59,6 @@ function bindBattle(ctx, battle) {
       }
       boxes = mapBoxes(window, map);
     } else previousMap = null;
-    if (!boxes || !cityCount) mapShift.reset();
     const picking = active && caifengContext(state.hand);
     const bar = boxes || picking ? actionBar(state.self) : null;
     const confirm = picking && confirmButton(bar);
@@ -103,7 +100,7 @@ function bindBattle(ctx, battle) {
         };
       }
     }
-    overlay.updateRoutes(boxes, plan, cityCount, obstacles, routePicks, activeFocus, { map, shift: mapShift });
+    overlay.updateRoutes(boxes, plan, cityCount, obstacles, routePicks, activeFocus);
     overlay.updateLocks(active ? cards : [], locked);
   }
   function currentBattle() {

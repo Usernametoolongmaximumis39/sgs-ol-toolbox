@@ -145,8 +145,6 @@ async function setup(options, jizhou = false, classic = false, qinzhou = false) 
       text(sort, '整理手牌', 14, 5, 16, '#fff3cb');
       extraButtons.push(finish, sort);
     }
-    const shiftLimit = jizhou ? sprite(bar, 'shift-limit', 265, 486, 32, 18, '#354340') : null;
-    if (shiftLimit) { shiftLimit.visible = false; extraButtons.push(shiftLimit); }
     let confirms = 0;
     ok.on('click', ok, () => confirms++);
     bar.btns = [ok, cancel, ...extraButtons].map(node => ({
@@ -209,7 +207,12 @@ async function setup(options, jizhou = false, classic = false, qinzhou = false) 
       subscribe(callback) { themeListeners.add(callback); return () => themeListeners.delete(callback); } };
     const context = { window, document, scope };
     const options = document.getElementById('assist-options');
+    const hiddenPanels = new Set();
     const ui = { ...PeixiuFixture.mountPluginUI(context, () => context),
+      registerViewportWarning() {
+        const panel = {};
+        return hidden => { if (hidden) hiddenPanels.add(panel); else hiddenPanels.delete(panel); };
+      },
       nativeTheme: PeixiuFixture.createNativeTheme({ themes, window, scope }),
       registerPanel(panel) { scope.add(panel.render(options)); },
     };
@@ -220,11 +223,10 @@ async function setup(options, jizhou = false, classic = false, qinzhou = false) 
         getRemainingSlash: () => slashLeft, getCardMeta: id => cardMeta.get(id) },
     }));
     window.fixture = {
-      map, updateMap, hand, ok, bar, scene, self, scope, windowLayer,
+      map, updateMap, hand, ok, bar, scene, self, scope, windowLayer, hiddenPanels,
       get confirms() { return confirms; },
       boardY,
       mapLayerYs: () => mapLayers.map(root => root.y),
-      showShiftLimit() { shiftLimit.visible = true; },
       moveMiddlePortrait(y) { avatars[1].y = y; },
       setScene(value) { currentScene = value ? scene : null; },
       setReplay(value) { replay = value; },
@@ -275,8 +277,8 @@ async function setup(options, jizhou = false, classic = false, qinzhou = false) 
       },
     };
   }, { nativeMethod: nativeHitTest, jizhou, classic, qinzhou });
-  await page.locator('.routes').waitFor();
-  await page.locator('.suits').waitFor();
+  await page.locator('.routes').waitFor({ state: 'attached' });
+  await page.locator('.suits').waitFor({ state: 'attached' });
   return { page, context };
 }
 
@@ -297,6 +299,8 @@ function intersects(a, b) {
   return a.x < b.right && a.x + a.width > b.left && a.y < b.bottom && a.y + a.height > b.top;
 }
 async function layout(page) {
+  await page.locator('.routes').waitFor();
+  await page.locator('.suits').waitFor();
   const { table, board, obstacles } = await page.evaluate(() => fixture.routeGeometry());
   const routes = await page.locator('.routes').boundingBox();
   const suits = await page.locator('.suits').boundingBox();
@@ -331,7 +335,7 @@ async function layout(page) {
   return { routes, board, suits };
 }
 
-async function detailedLayout(page, offset = 0, { above = false, centered = false, routeCount = 3, allowHorizontalScroll = false } = {}) {
+async function detailedLayout(page, offset = 0, { above = false, centered = false, routeCount = 3 } = {}) {
   await page.locator('.routes .slot').first().waitFor();
   await setFont(page, offset);
   const { table, board, obstacles } = await page.evaluate(() => fixture.routeGeometry());
@@ -341,19 +345,15 @@ async function detailedLayout(page, offset = 0, { above = false, centered = fals
     && bounds.y >= 0 && bounds.y + bounds.height <= page.viewportSize().height + 1,
   'detailed routes stay within the table width and the visible viewport');
   if (above) assert.ok(bounds.y + bounds.height < board.top, 'detailed routes dock above the grid');
-  if (above || allowHorizontalScroll) {
+  if (above) {
     assert.ok(!intersects(bounds, board), 'the detailed panel stays clear of the grid');
     assert.ok(obstacles.every(box => !intersects(bounds, box)), 'detailed routes clear the portraits, controls and cards');
   }
   if (centered) assert.ok(Math.abs(bounds.x + bounds.width / 2 - (board.left + board.right) / 2) <= 1,
     'the detailed panel is centered over the visible grid');
-  const rows = await routes.evaluate((node, { fontOffset, allowHorizontalScroll }) => {
+  const rows = await routes.evaluate((node, fontOffset) => {
     const rect = node.getBoundingClientRect();
     const fits = node.scrollWidth <= node.clientWidth + 1;
-    const canScroll = allowHorizontalScroll && !fits && node.hasAttribute('data-scroll')
-      && ['scroll', 'auto'].includes(getComputedStyle(node).overflowX);
-    const previousScroll = node.scrollLeft;
-    if (canScroll) node.scrollLeft = 0;
     const textColor = getComputedStyle(node).color;
     const fitsAcross = (inner, outer) => inner.left >= outer.left - .5 && inner.right <= outer.right + .5;
     const rows = [...node.querySelectorAll('li')].map(row => {
@@ -380,7 +380,7 @@ async function detailedLayout(page, offset = 0, { above = false, centered = fals
           && (!firstStep || name && getComputedStyle(name).fontWeight === '700')
           && (slot.classList.contains('red') ? getComputedStyle(suit).color !== textColor : getComputedStyle(suit).color === textColor)
           && slotStyle.borderTopStyle === (missing ? 'dashed' : 'solid');
-        return { label: slot.textContent, styled, aligned, fits: (canScroll || fitsAcross(box, rect)) && box.left >= headRect.right,
+        return { label: slot.textContent, styled, aligned, fits: fitsAcross(box, rect) && box.left >= headRect.right,
           firstStep, missing, title: slot.title, nameLength: [...(name?.textContent ?? '')].length };
       });
       return { index: number.textContent, status: status.textContent, opacity: getComputedStyle(row).opacity,
@@ -390,16 +390,10 @@ async function detailedLayout(page, offset = 0, { above = false, centered = fals
           && [number, status].every(badge => getComputedStyle(badge).fontSize === `${11 + fontOffset}px`),
       };
     });
-    let scrolled = false;
-    if (canScroll) {
-      node.scrollLeft = node.scrollWidth - node.clientWidth;
-      scrolled = node.scrollLeft > 0;
-      node.scrollLeft = previousScroll;
-    }
-    return { rows, fits, scrolled,
+    return { rows, fits,
       hasPlayable: node.querySelector('ol').hasAttribute('data-has-playable') };
-  }, { fontOffset: offset, allowHorizontalScroll });
-  assert.ok(rows.fits || rows.scrolled, 'horizontal overflow is scrollable only on the allowed narrow layouts');
+  }, offset);
+  assert.ok(rows.fits, 'visible routes fit at their intrinsic width');
   assert.equal(rows.rows.length, routeCount);
   assert.equal(rows.hasPlayable, rows.rows.some(row => row.playable));
   let lastMissing = 0;
@@ -423,12 +417,19 @@ async function detailedLayout(page, offset = 0, { above = false, centered = fals
   }
   return rows.rows;
 }
+async function detailedOrHidden(page, offset) {
+  const routes = page.locator('.routes');
+  await routes.locator('.slot').first().waitFor({ state: 'attached' });
+  await setFont(page, offset);
+  if (await routes.isVisible()) {
+    await detailedLayout(page, offset, { above: true, centered: true });
+    return true;
+  }
+  assert.equal(await page.evaluate(() => fixture.hiddenPanels.size > 0), true);
+  assert.equal(await routes.getAttribute('data-scroll'), null, 'the route panel has no compact fallback');
+  return false;
+}
 const take = (page, name) => page.screenshot({ path: resolve(output, name + '.png') });
-const waitForShiftedMap = page => page.waitForFunction(() => {
-  const [board, marker, effects] = fixture.mapLayerYs();
-  return board === marker && board === effects && board > fixture.boardY;
-});
-
 async function clickFireSlash(page) {
   const card = await point(page, 335, 665);
   await page.mouse.click(card.x, card.y);
@@ -691,87 +692,50 @@ try {
   await reference.context.close();
 
   const practice = await setup({ viewport: { width: 1850, height: 1207 } }, true);
-  let placement = await layout(practice.page);
-  const practiceSuits = placement.suits;
-  assert.ok(placement.routes.y + placement.routes.height < placement.board.top, 'the wide practice table puts the route above its cells');
-  assert.ok(Math.abs(placement.routes.x + placement.routes.width / 2 - (placement.board.left + placement.board.right) / 2) <= 1,
-    'the route is centered over the visible cells');
-  await take(practice.page, 'jizhou-route-position');
-  await practice.page.evaluate(() => { fixture.startDeal(); fixture.setSlashLeft(2); });
-  const jizhouDeal = await detailedLayout(practice.page, 0, { above: true });
+  const practicePage = practice.page;
+  const initialPlacement = await layout(practicePage);
+  const nativeYs = await practicePage.evaluate(() => fixture.mapLayerYs());
+  const portraitY = await practicePage.evaluate(() => fixture.scene.seatContainer.seatUIs[1].seatAvatar.y);
+  await take(practicePage, 'jizhou-route-position');
+  await practicePage.evaluate(() => fixture.moveMiddlePortrait(103));
+  await practicePage.locator('.routes').waitFor({ state: 'hidden' });
+  assert.deepEqual(await practicePage.evaluate(() => fixture.mapLayerYs()), nativeYs);
+  assert.deepEqual(await practicePage.locator('.suits').boundingBox(), initialPlacement.suits);
+  assert.equal(await practicePage.evaluate(() => fixture.hiddenPanels.size), 1);
+  await take(practicePage, 'jizhou-route-hidden');
+  await practicePage.evaluate(y => fixture.moveMiddlePortrait(y), portraitY);
+  await practicePage.locator('.routes').waitFor();
+  assert.deepEqual((await layout(practicePage)).routes, initialPlacement.routes);
+  assert.equal(await practicePage.evaluate(() => fixture.hiddenPanels.size), 0);
+  await practicePage.evaluate(() => { fixture.startDeal(); fixture.setSlashLeft(2); });
+  const jizhouDeal = await detailedLayout(practicePage, 0, { above: true, centered: true });
   assert.deepEqual(jizhouDeal.map(row => row.status), ['可走', '可走', '可走']);
-  await take(practice.page, 'jizhou-deal-above');
-  await practice.page.evaluate(() => fixture.moveMiddlePortrait(62));
-  await waitForShiftedMap(practice.page);
-  await detailedLayout(practice.page, 0, { above: true, centered: true });
-  await practice.page.evaluate(() => {
-    fixture.hand.selectCardContext = { Skill: { SkillId: 4023 } };
-    fixture.hand.areChoosingCard = true;
-    fixture.moveMiddlePortrait(103);
-    fixture.showShiftLimit();
-  });
-  await practice.page.locator('.suits').waitFor();
-  assert.deepEqual(await practice.page.locator('.suits').boundingBox(), practiceSuits);
-  await practice.page.waitForFunction(() => {
-    const route = document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.routes');
-    return route.getBoundingClientRect().top > fixture.routeGeometry().board.bottom;
-  });
-  placement = await layout(practice.page);
-  assert.ok(placement.routes.y > placement.board.bottom, 'when the shift is blocked, the full route docks below the grid');
-  assert.ok(Math.abs(placement.routes.x + placement.routes.width / 2 - (placement.board.left + placement.board.right) / 2) <= 1);
-  assert.ok(await practice.page.evaluate(() => fixture.mapLayerYs().every(y => y === fixture.boardY)));
-  assert.ok(await practice.page.locator('.routes').evaluate(node => {
-    node.scrollTop = node.scrollHeight;
-    const scrolled = node.scrollTop > 0;
-    node.scrollTop = 0;
-    return scrolled && node.tabIndex === 0;
-  }), 'the lower band exposes all Caifeng routes by scrolling');
-  await take(practice.page, 'jizhou-route-below');
+  await take(practicePage, 'jizhou-deal-above');
   await practice.context.close();
-  checks.push('冀州八人桌在武将牌占用上沿时同步下移地图，采风态下方受限时居中回退到下沿');
+  checks.push('冀州八人桌：上方被武将牌占用时只隐藏路线，地图和花色按钮留在原位，空间恢复后重显');
 
   const qinzhou = await setup({ viewport: { width: 1320, height: 760 } }, false, false, true);
   const qin = qinzhou.page;
-  await waitForShiftedMap(qin);
-  await detailedLayout(qin, 0, { above: true, centered: true, routeCount: 2 });
-  await qin.evaluate(() => { fixture.map.isScrollDisappearPlaying = true; });
+  const originalMap = await qin.evaluate(() => fixture.mapLayerYs());
+  await qin.waitForFunction(() => fixture.hiddenPanels.size > 0);
   await qin.locator('.routes').waitFor({ state: 'hidden' });
-  const originalMap = await qin.evaluate(() => ({
-    layers: fixture.mapLayerYs(),
-    scroll: fixture.map.scrollEffect.y,
-    panel: fixture.map.panel.y,
-  }));
-  assert.ok(await qin.evaluate(() => fixture.mapLayerYs().every(y => y === fixture.boardY)));
   await qin.evaluate(() => {
-    fixture.map.isScrollDisappearPlaying = false;
+    fixture.scene.seatContainer.seatUIs.slice(0, 3).forEach(seat => { seat.seatAvatar.visible = false; });
     fixture.startDeal();
   });
-  await waitForShiftedMap(qin);
   const qinRoutes = await detailedLayout(qin, 0, { above: true, centered: true, routeCount: 2 });
   assert.deepEqual(qinRoutes.map(row => row.status), ['可走', '可走']);
-  const shiftedMap = await qin.evaluate(() => ({
-    layers: fixture.mapLayerYs(),
-    scroll: fixture.map.scrollEffect.y,
-    panel: fixture.map.panel.y,
-    board: fixture.routeGeometry().board,
-    prompt: fixture.bounds(fixture.bar.txtOptMsg),
-  }));
-  assert.ok(shiftedMap.board.bottom <= shiftedMap.prompt.top - 7, 'the shifted grid keeps its clearance above the prompt');
-  assert.equal(shiftedMap.scroll, originalMap.scroll);
-  assert.equal(shiftedMap.panel, originalMap.panel);
   await qin.evaluate(() => { fixture.map.layoutLayerRoots(); fixture.map.layoutLayerRoots(); });
-  assert.deepEqual(await qin.evaluate(() => fixture.mapLayerYs()), shiftedMap.layers);
-  await take(qin, 'qinzhou-deal-shifted');
+  assert.deepEqual(await qin.evaluate(() => fixture.mapLayerYs()), originalMap);
+  await take(qin, 'qinzhou-deal-original-position');
   await qin.evaluate(() => { fixture.map.isScrollDisappearPlaying = true; });
   await qin.locator('.routes').waitFor({ state: 'hidden' });
-  assert.deepEqual(await qin.evaluate(() => fixture.mapLayerYs()), originalMap.layers);
-  await qin.evaluate(() => { fixture.map.isScrollDisappearPlaying = false; });
-  await waitForShiftedMap(qin);
+  assert.equal(await qin.evaluate(() => fixture.hiddenPanels.size), 0);
   await qin.evaluate(() => fixture.scope.dispose());
-  assert.deepEqual(await qin.evaluate(() => fixture.mapLayerYs()), originalMap.layers);
+  assert.deepEqual(await qin.evaluate(() => fixture.mapLayerYs()), originalMap);
   assert.equal(await qin.locator('[data-sgs-peixiu]').count(), 0);
   await qinzhou.context.close();
-  checks.push('秦州五行棋盘同步下移，路线位于武将牌与棋盘之间，棋盘底边保留提示栏间距，重排、收卷与停用后位置正确');
+  checks.push('秦州五行棋盘：无空间时隐藏路线，空出固定位置后显示，收卷和停用后清理');
 
   const mobile = await setup({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const touchPage = mobile.page;
@@ -809,18 +773,31 @@ try {
   assert.equal(await touchPage.evaluate(() => fixture.confirms), 0);
   checks.push('移动端长按锁定、解除及反选，普通轻点仍由游戏处理，拖动不触发锁定');
   await touchPage.evaluate(() => fixture.startDeal());
+  let hiddenLayouts = 0, visibleLayouts = 0;
   for (const offset of [-2, -1, 0, 2]) {
-    await detailedLayout(touchPage, offset);
+    if (await detailedOrHidden(touchPage, offset)) visibleLayouts++;
+    else hiddenLayouts++;
     if (offset === 0) await take(touchPage, 'mobile-deal-landscape');
   }
   await mobile.context.close();
   for (const [width, height, name, jizhou] of [[390, 844, 'mobile-portrait', false], [1180, 820, 'tablet-landscape', false],
     [768, 1024, 'tablet-portrait', true], [540, 820, 'tablet-split', true]]) {
     const sized = await setup({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, jizhou);
-    const fixed = (await layout(sized.page)).suits;
+    const suitRow = sized.page.locator('.suits');
+    if (name !== 'tablet-split') await suitRow.waitFor();
+    else await sized.page.waitForFunction(() => {
+      const suits = document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.suits');
+      return !suits.hidden || fixture.hiddenPanels.size > 0;
+    });
+    const fixed = await suitRow.boundingBox();
+    if (!fixed) {
+      assert.equal(name, 'tablet-split');
+      assert.ok(await sized.page.evaluate(() => fixture.hiddenPanels.size), 'the clipped shortcuts contribute to the top warning');
+    }
     for (const offset of [-2, -1, 0, 2]) {
-      await detailedLayout(sized.page, offset, { allowHorizontalScroll: name === 'mobile-portrait' || name === 'tablet-split' });
-      assert.deepEqual((await layout(sized.page)).suits, fixed);
+      if (await detailedOrHidden(sized.page, offset)) visibleLayouts++;
+      else hiddenLayouts++;
+      assert.deepEqual(await suitRow.boundingBox(), fixed);
       if (offset === 0) await take(sized.page, name);
     }
     await sized.page.evaluate(() => {
@@ -829,26 +806,30 @@ try {
       fixture.map.isScrollDisappearPlaying = true;
     });
     await sized.page.locator('.routes').waitFor({ state: 'hidden' });
-    assert.deepEqual(await sized.page.locator('.suits').boundingBox(), fixed);
+    assert.deepEqual(await suitRow.boundingBox(), fixed);
     await sized.page.evaluate(() => { fixture.hand.selectCardContext = { Purpose: 'deal' }; });
-    await sized.page.locator('.suits').waitFor({ state: 'hidden' });
+    await suitRow.waitFor({ state: 'hidden' });
     await sized.page.evaluate(() => {
       fixture.bar.pos(0, 0);
       fixture.hand.selectCardContext = { Skill: { SkillId: 4023 } };
       fixture.map.isScrollDisappearPlaying = false;
     });
-    await sized.page.locator('.routes').waitFor();
-    assert.deepEqual((await layout(sized.page)).suits, fixed);
+    await sized.page.waitForFunction(expected => {
+      const suits = document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.suits');
+      return !suits.hidden === expected && (expected || fixture.hiddenPanels.size > 0);
+    }, Boolean(fixed));
+    assert.deepEqual(await suitRow.boundingBox(), fixed);
     await sized.page.evaluate(() => fixture.startDeal());
     for (const offset of [-2, -1, 0, 2]) {
-      await detailedLayout(sized.page, offset, { allowHorizontalScroll: name === 'mobile-portrait' || name === 'tablet-split' });
+      if (await detailedOrHidden(sized.page, offset)) visibleLayouts++;
+      else hiddenLayouts++;
       if (offset === 0 && name === 'tablet-portrait') await take(sized.page, 'tablet-deal-portrait');
     }
     await sized.context.close();
   }
+  assert.ok(visibleLayouts > 0 && hiddenLayouts > 0, 'the mobile and tablet matrix exercises both fitting and clipped routes');
   checks.push('花色按钮落在用户截图中「确定」左侧、手牌上方的空位，移动原生按钮栏、选牌、收卷和下次采风时坐标一致');
-  checks.push('四档字号在手机竖屏及平板横屏、竖屏、分屏保持路线可读，花色按钮固定且可点击');
-  checks.push('详细模式在手机和平板的四档字号下检查两字简称、路线单行及极窄屏横向滚动');
+  checks.push('手机和平板四档字号：放得下时逐步显示单行路线，空间不足时整块隐藏，未受影响的花色按钮保持固定');
   assert.deepEqual(errors, []);
   console.log(checks.join('\n'));
 } finally {

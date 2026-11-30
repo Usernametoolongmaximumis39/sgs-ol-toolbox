@@ -31,7 +31,8 @@ export function createExchangeAdapter(ctx, native) {
   }
   function bind(callback) {
     notify = callback;
-    const m = manager(), proxy = ctx.game.getServerProxy?.(), account = native.account();
+    const account = native.account();
+    const m = account ? manager() : null, proxy = account ? ctx.game.getServerProxy?.() : null;
     if (boundManager?.m === m && boundManager?.proxy === proxy && boundManager?.account === account) return;
     releases.splice(0).forEach(fn => fn()); boundManager = { m, proxy, account }; readyDay = ''; requested = '';
     if (!proxy?.on || !proxy?.off) return;
@@ -50,7 +51,7 @@ export function createExchangeAdapter(ctx, native) {
     }
   }
   ctx.scope.add(() => releases.splice(0).forEach(fn => fn()));
-  return { account: native.account, day: native.day, snapshot, bind,
+  return { ready: native.ready, account: native.account, day: native.day, snapshot, bind,
     invalidate() { readyDay = ''; requested = ''; },
     refresh() {
       if ((!native.config('hd_fight_lord_config.sgs') || !native.config('sys_gs_dbs_fs_goodsbaseinfo.sgs')) && !configLoading && Date.now() - configAttempt > 15000) {

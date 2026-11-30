@@ -282,12 +282,12 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
     if (!anchor || (!canReplaceSort && !autoPlayMode) || !sortControls.update(self.cardContainer, lockedMode, autoPlayMode)) {
       sortControls.hide(); releaseOriginal(); return;
     }
-    if (!canReplaceSort) releaseOriginal();
+    if (!canReplaceSort || !sortControls.visible) releaseOriginal();
     else if (button !== ownedButton) {
       releaseOriginal(); ownedButton = button;
       original = { alpha: button.alpha ?? 1, mouseEnabled: button.mouseEnabled ?? true };
     }
-    if (canReplaceSort) { button.alpha = 0; button.mouseEnabled = false; }
+    if (ownedButton) { button.alpha = 0; button.mouseEnabled = false; }
     const nextSignature = signature(self.cardContainer);
     if (nextSignature !== previousSignature) {
       if (lockedMode) sortHand(game, lockedMode, { automatic: true });

@@ -6,10 +6,11 @@ function mountTopbar() {
   const style = document.createElement('style');
   style.textContent = `
     #sgs-toolbox-core-bar {
-      position:fixed; top:3px; right:92px; height:24px; z-index:100010; -webkit-app-region:no-drag;
+      position:fixed; bottom:13px; right:12px; height:24px; z-index:100010; -webkit-app-region:no-drag;
       display:flex; align-items:center; gap:6px;
       color:#e9dabc; font:12px/1.5 "Microsoft YaHei","PingFang SC",sans-serif;
     }
+    #sgs-window-core #sgs-toolbox-core-bar { position:relative; bottom:auto; right:auto }
     #sgs-toolbox-core-bar *, #sgs-toolbox-core-bar { box-sizing:border-box }
     #sgs-toolbox-core-bar [hidden] { display:none !important }
     #sgs-toolbox-core-bar button {
@@ -36,8 +37,9 @@ function mountTopbar() {
     #sgs-toolbox-core-trigger[data-state=pending] .sgs-core-dot { display:block; background:#e5b85d }
     #sgs-toolbox-core-trigger[data-state=error] .sgs-core-dot { display:block; background:#f18271 }
     #sgs-toolbox-core-bar .sgs-core-shade { position:fixed; top:30px; right:0; bottom:50px; left:0; z-index:-1 }
+    html[data-sgs-game-fullscreen] #sgs-toolbox-core-bar { display:none }
     #sgs-toolbox-core-panel {
-      position:absolute; top:31px; right:0; width:min(312px,calc(100vw - 24px)); max-height:calc(100vh - 76px);
+      position:fixed; bottom:50px; right:12px; width:min(312px,calc(100vw - 24px)); max-height:calc(100vh - 82px);
       overflow:auto; padding:11px; border:1px solid #63502e; border-radius:10px;
       background:linear-gradient(#272117,#17140f); box-shadow:0 10px 28px #000b;
       overflow-wrap:anywhere; overscroll-behavior:contain;
@@ -88,7 +90,7 @@ function mountTopbar() {
     #sgs-toolbox-core-panel input:focus-visible + .sgs-core-track { outline:2px solid #e1bb6e; outline-offset:2px }
     #sgs-toolbox-core-panel input:disabled + .sgs-core-track { opacity:.52 }
     #sgs-toolbox-core-toast {
-      position:absolute; top:31px; right:0; width:min(312px,calc(100vw - 16px)); max-height:calc(100vh - 42px);
+      position:fixed; bottom:50px; right:12px; width:min(312px,calc(100vw - 24px)); max-height:calc(100vh - 68px);
       display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:5px 8px; overflow:auto;
       padding:8px 9px; border:1px solid #69532f; border-radius:9px;
       background:linear-gradient(#302719,#211b13); box-shadow:0 8px 22px #000a; overflow-wrap:anywhere;
@@ -101,9 +103,9 @@ function mountTopbar() {
     }
     #sgs-toolbox-core-panel footer { border-top:1px solid #423625; margin-top:9px; padding-top:2px }
     #sgs-toolbox-core-panel .sgs-core-restart-note { margin-top:6px; color:#d0bc93; font-size:11px }
-    @media (max-width:540px) {
+    @media (max-width:560px) {
       #sgs-toolbox-core-trigger .sgs-core-version { display:none }
-      #sgs-toolbox-core-panel, #sgs-toolbox-core-toast { position:fixed; top:34px; right:8px; max-width:calc(100vw - 16px) }
+      #sgs-toolbox-core-panel, #sgs-toolbox-core-toast { right:8px; width:min(312px,calc(100vw - 16px)) }
     }
     @media (max-width:480px) {
       #sgs-toolbox-core-bar #sgs-toolbox-core-restart { padding:0 7px }
@@ -179,7 +181,7 @@ function mountTopbar() {
       <button type="button" data-action="relaunch" data-main title="牌局中建议对局结束后再重启">立即重启</button>
     </div>
   `;
-  document.body.appendChild(bar);
+  (document.getElementById('sgs-window-core') || document.body).appendChild(bar);
 
   const [restart, trigger, shade, panel, toast] = bar.children;
   const find = selector => bar.querySelector(selector);
@@ -364,14 +366,6 @@ function mountTopbar() {
     if (event.key === 'Escape' && !panel.hidden) { event.preventDefault(); close(true); }
   });
   window.addEventListener('sgs-toolbox-core-state', event => accept(event.detail));
-  const channelMenu = document.getElementById('sgs-toolbox-channel-menu');
-  if (channelMenu) new MutationObserver(() => {
-    // A channel click may still be awaiting its IPC response when the core opens.
-    if (!panel.hidden && !channelMenu.hidden) {
-      channelMenu.hidden = true;
-      document.getElementById('sgs-toolbox-channel')?.setAttribute('aria-expanded', 'false');
-    }
-  }).observe(channelMenu, { attributes: true, attributeFilter: ['hidden'] });
   void run('status', true);
   setTimeout(async () => {
     try { accept(await request({ action: 'core:startup-sync' })); } catch (_) {}

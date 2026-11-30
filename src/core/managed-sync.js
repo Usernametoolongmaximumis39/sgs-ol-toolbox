@@ -7,13 +7,23 @@ import { openPrivateCredential } from './private-sync-code.js';
 import { MICROCLIENT } from './distribution.js';
 import { BACKUP_READ_PATH, SYNC_CHANGES_PATH } from '../shared/sync-paths.js';
 import { PRIVATE_HTTP_TIMEOUT, privateSyncOrigin } from '../shared/private-sync-http.js';
+import { requestMicroclientSync } from './private-sync-http.js';
 import { readStargazingJson, STARGAZING_REPORT_LIMIT, STARGAZING_SYNC_PATH } from '../shared/stargazing-source.js';
 import { TEST_SYNC_ORIGIN } from './sync-test-access.js';
 
 const databaseName = 'sgs-toolbox-managed-sync';
+const embeddedOrigin = 'http://127.0.0.1:17439';
+const embeddedBindingCheckMs = 2000;
+const embeddedReminders = new Map([
+  ['primary_unclaimed', 'claim'], ['primary_disconnected', 'reconnect'], ['primary_reconnect_required', 'switch-account'],
+]);
 const recoveryPrefix = 'SGSR1.';
 const messages = {
   account_limit: '同步账号名额已满',
+  primary_unclaimed: '请先在服务器所在微端的「云同步」认领主账号',
+  primary_disconnected: '请先在服务器所在微端的「云同步」重新绑定主账号',
+  primary_reconnect_required: '请切换到原主账号并重新绑定微端私有同步',
+  primary_already_claimed: '已有其他账号认领主账号，可在微端设置中管理同步账号',
   account_mismatch: '绑定账号和当前游戏账号不一致',
   account_revoked: '管理员已解除此账号的绑定',
   account_already_bound: '此账号已有同步绑定',
@@ -29,6 +39,7 @@ const messages = {
   rate_limited: '请求过多，请稍后重试',
   wrong_pin: '确认码错误',
   public_mode_required: '此服务器已转为公共模式',
+  private_only: '此服务器仅支持私有同步',
   not_public: '该网址还未启用公共模式',
   invalid_view: '查看码错误或分享凭据无效',
   view_locked: '此 IP 输错 50 次，查看已锁定 30 分钟',
@@ -106,7 +117,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
   const put = (name, value) => exchangeStore(name, 'readwrite', store => store.put(value));
   const del = (name, id) => exchangeStore(name, 'readwrite', store => store.delete(id));
   const bindingIndex = new Map();
-  let installation, joinError = '', checkedAccount, retryAt = 0, changingInstallation = false;
+  let installation, joinError = '', checkedAccount, retryAt = 0, changingInstallation = false, pausedEmbeddedAccount, embeddedReminder;
   const bindingsReady = Promise.all([exchangeStore('bindings', 'readonly', store => store.getAll()),
     get('requests', 'private-installation')]).then(([entries, saved]) => {
     installation = saved;
@@ -133,8 +144,8 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
   async function post(origin, path, body, { device, signal } = {}) {
     safeOrigin(origin);
     const insecure = new URL(origin);
-    const useBridge = privateHttp && insecure.protocol === 'http:' &&
-      !/^(?:127\.0\.0\.1|\[::1\]|(?:[a-z0-9-]+\.)*localhost)$/.test(insecure.hostname);
+    const useBridge = privateHttp && insecure.protocol === 'http:' && (MICROCLIENT && origin === embeddedOrigin ||
+      !/^(?:127\.0\.0\.1|\[::1\]|(?:[a-z0-9-]+\.)*localhost)$/.test(insecure.hostname));
     const timeout = new AbortController();
     const timer = win.setTimeout(() => timeout.abort(), useBridge ? PRIVATE_HTTP_TIMEOUT :
       path === BACKUP_READ_PATH || path === '/v2/vault/backup' ? 60000 : 9500);
@@ -196,7 +207,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
   const preparedId = id => 'public-prepared:' + id;
   async function prove(origin, signer, signal) {
     const nonce = random(16);
-    const proof = await post(origin, '/v1/proof', { nonce, stargazing: true }, { signal });
+    const proof = await post(origin, '/v1/proof', { nonce, stargazing: true, privateOnly: true }, { signal });
     try {
       if (proof.nonce !== nonce || proof.origin !== origin || !Number.isSafeInteger(proof.revision)) throw new Error();
       const key = await win.crypto.subtle.importKey('raw', fromBase64url(signer, 65), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
@@ -213,10 +224,16 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     writes.set(id, pending);
     return result.finally(() => { if (writes.get(id) === pending) writes.delete(id); });
   }
-  const save = (entry, expected = null) => writeBinding(entry.id, async () => {
+  const save = (entry, expected = null, { clearEmbeddedPause = false } = {}) => writeBinding(entry.id, async () => {
     const before = bindingIndex.get(entry.id);
     if ((before?.device ?? null) !== expected || before?.revision > entry.revision) throw fail('binding_required');
-    await put('bindings', entry);
+    if (clearEmbeddedPause) {
+      await exchangeStore(['requests', 'bindings'], 'readwrite', tx => {
+        tx.objectStore('requests').delete('embedded-disabled:' + entry.id);
+        tx.objectStore('bindings').put(entry);
+      });
+      if (pausedEmbeddedAccount === entry.id) pausedEmbeddedAccount = undefined;
+    } else await put('bindings', entry);
     bindingIndex.set(entry.id, entry);
     return entry;
   });
@@ -297,7 +314,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       invite: invitation.token, pin, recovery: request.recovery, installation: request.installation, userCode: id });
     ensureAccount(id);
     const entry = { id, account, origin, signer: invitation.signer, requestId: request.id,
-      device: request.device, recovery: request.recovery, revision: proof.revision };
+      device: request.device, recovery: request.recovery, revision: proof.revision, privateOnly: proof.privateOnly === true };
     if (privatePair) {
       await savePrivate({ ...entry, privatePair: true }, request);
     } else {
@@ -331,24 +348,30 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       device: request.device, installation: request.installation, requestId: request.id, request: request.code });
     await confirm(proof, request.device);
     await savePrivate({ id, account, origin, signer, requestId: request.id, device: request.device,
-      revision: proof.revision, privatePair: true }, request, previous?.device ?? null, pendingId);
+      revision: proof.revision, privatePair: true, privateOnly: proof.privateOnly === true }, request, previous?.device ?? null, pendingId);
   }
   async function joinCurrent() {
     await bindingsReady;
     const id = currentAccount(), owner = installation;
-    if (!id || !owner || scope.signal.aborted || changingInstallation || enrolling.has(id)) return;
+    if (!id || scope.signal.aborted || changingInstallation || enrolling.has(id)) return;
     const bound = bindingIndex.get(id);
+    if (!owner && (!MICROCLIENT || bound && !bound.embedded)) return;
     if (bound && !bound.privatePair) return;
     if (id === checkedAccount && Date.now() < retryAt) return;
     checkedAccount = id;
     joinError = '';
-    retryAt = Date.now() + (bound ? 60000 : 15000);
+    const embedded = bound?.embedded || !bound && !owner;
+    retryAt = Date.now() + (embedded ? embeddedBindingCheckMs : bound ? 60000 : 15000);
     if (bound) {
       await resolveOnce(bound).catch(async error => {
-        if (error.code !== 'binding_required') return;
-        await forgetBinding(id, bound.device);
+        if (error.code !== 'binding_required' && !(bound.embedded && error.code === 'primary_unclaimed')) return;
+        await forgetBinding(id, bound.device, { pauseEmbedded: error.code === 'binding_required' });
         retryAt = 0;
       });
+      return;
+    }
+    if (!owner) {
+      await enroll(() => joinEmbedded(id)).catch(error => { if (currentAccount() === id) joinError = error.message; });
       return;
     }
     await enroll(async () => {
@@ -368,10 +391,65 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       ensureAccount(id);
       if (changingInstallation || installation?.secret !== owner.secret) throw fail('binding_required');
       await save({ id, account, origin: chosen.origin, signer: owner.signer, requestId: owner.requestId,
-        previous: chosen.origin === owner.origin ? undefined : owner.origin, device, recovery, revision: chosen.revision, privatePair: true });
+        previous: chosen.origin === owner.origin ? undefined : owner.origin, device, recovery,
+        revision: chosen.revision, privatePair: true, privateOnly: chosen.privateOnly === true });
       await del('requests', pendingId);
       await confirm(chosen, device).catch(() => {});
     }).catch(error => { if (currentAccount() === id) joinError = error.message; });
+  }
+  function setEmbeddedReminder(id, error) {
+    const mode = embeddedReminders.get(error);
+    embeddedReminder = mode ? { id, mode } : undefined;
+    return Boolean(mode);
+  }
+  async function joinEmbedded(id, claim = false) {
+    const paused = Boolean(await get('requests', 'embedded-disabled:' + id));
+    if (paused) {
+      pausedEmbeddedAccount = id;
+      if (!await finishEmbeddedUnbind(id)) {
+        retryAt = Date.now() + 4000;
+        if (claim) throw fail('embedded_unavailable', '同步服务器还未确认断开，请启动服务器后重试');
+        return;
+      }
+      if (!claim) {
+        ensureAccount(id);
+        const result = await requestMicroclientSync(win, 'enroll', { userCode: id, check: true }, scope.signal, 1500);
+        ensureAccount(id);
+        setEmbeddedReminder(id, result?.error);
+        return;
+      }
+    }
+    if (!paused && pausedEmbeddedAccount === id) pausedEmbeddedAccount = undefined;
+    const key = 'embedded-enroll:' + id;
+    let pending = await get('requests', key);
+    if (!pending) {
+      const request = await createPairingRequest(win.crypto);
+      pending = { id: key, request, device: random(), recovery: random(), installation: random() };
+      await put('requests', pending);
+    }
+    ensureAccount(id);
+    const { request, device, recovery, installation: local } = pending;
+    const result = await requestMicroclientSync(win, 'enroll',
+      { userCode: id, request: request.code, requestId: request.id, device, recovery, installation: local, ...(claim && { claim }) }, scope.signal);
+    ensureAccount(id);
+    if (!claim && setEmbeddedReminder(id, result?.error)) return;
+    if (claim && result?.error === 'primary_already_claimed') embeddedReminder = undefined;
+    if (!result) {
+      if (claim) throw fail('embedded_unavailable', '请确认微端私有同步服务器正在运行');
+      retryAt = Date.now() + 4000;
+      return;
+    }
+    if (result.error === 'device_revoked') await del('requests', key);
+    if (result.error) throw fail(result.error);
+    ensureAccount(id);
+    if (installation || result.origin !== embeddedOrigin || !/^[a-f0-9]{64}$/.test(result.account)) throw fail('invalid_proof');
+    const proof = await prove(result.origin, result.signer);
+    ensureAccount(id);
+    await save({ id, account: result.account, origin: proof.origin, signer: result.signer, requestId: request.id,
+      device, recovery, revision: proof.revision, privatePair: true, privateOnly: true, embedded: true }, null, { clearEmbeddedPause: paused });
+    embeddedReminder = undefined;
+    retryAt = Date.now() + embeddedBindingCheckMs;
+    await confirm(proof, device).catch(() => {});
   }
   const joinTimer = win.setInterval(() => { void joinCurrent().catch(() => {}); }, 1000);
   scope.add(() => win.clearInterval(joinTimer));
@@ -419,8 +497,9 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       await put('requests', owner);
       if (installation?.secret === owner.secret) installation = owner;
     }
-    if (proof.origin !== entry.origin || proof.revision > entry.revision) {
-      const updated = await save({ ...entry, origin: proof.origin, previous: proof.origin === entry.origin ? entry.previous : entry.origin, revision: proof.revision }, entry.device);
+    if (proof.origin !== entry.origin || proof.revision > entry.revision || proof.privateOnly && !entry.privateOnly) {
+      const updated = await save({ ...entry, origin: proof.origin, previous: proof.origin === entry.origin ? entry.previous : entry.origin,
+        revision: proof.revision, privateOnly: entry.privateOnly || proof.privateOnly === true }, entry.device);
       return { ...updated, stargazing };
     }
     return { ...entry, stargazing };
@@ -470,7 +549,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       return reply;
     } catch (error) {
       if (entry.privatePair && error.code === 'binding_required') {
-        await forgetBinding(account, entry.device);
+        await forgetBinding(account, entry.device, { pauseEmbedded: true });
         retryAt = 0;
       }
       throw error;
@@ -480,12 +559,21 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       if (!requests.size) active.delete(account);
     }
   }
-  function forgetBinding(id, expected) {
+  function forgetBinding(id, expected, { pauseEmbedded = false, queueUnbind = false } = {}) {
     return writeBinding(id, async () => {
       const current = bindingIndex.get(id);
       if (!current || expected && current.device !== expected) return null;
       for (const request of active.get(id) ?? []) request.abort();
-      await del('bindings', id);
+      if (pauseEmbedded && current.embedded) {
+        await exchangeStore(['requests', 'bindings'], 'readwrite', tx => {
+          const requests = tx.objectStore('requests');
+          requests.put({ id: 'embedded-disabled:' + id });
+          requests.delete('embedded-enroll:' + id);
+          if (queueUnbind) requests.put({ id: 'embedded-unbind:' + id, entry: current });
+          tx.objectStore('bindings').delete(id);
+        });
+        pausedEmbeddedAccount = id;
+      } else await del('bindings', id);
       bindingIndex.delete(id);
       return current;
     });
@@ -493,16 +581,34 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
   async function disconnect() {
     const id = obtainAccount();
     await bindingsReady;
-    const entry = await forgetBinding(id);
+    const entry = await forgetBinding(id, undefined, { pauseEmbedded: true, queueUnbind: true });
     if (!entry) return true;
     if (entry.public) return true;
+    if (entry.embedded) {
+      const complete = await finishEmbeddedUnbind(id);
+      retryAt = complete ? 0 : Date.now() + 4000;
+      return complete;
+    }
+    return revokeDevice(entry);
+  }
+  async function finishEmbeddedUnbind(id) {
+    const key = 'embedded-unbind:' + id;
+    const pending = await get('requests', key);
+    if (!pending) return true;
+    if (!await revokeDevice(pending.entry)) return false;
+    await writeBinding(id, async () => {
+      if ((await get('requests', key))?.entry.device === pending.entry.device) await del('requests', key);
+    });
+    return true;
+  }
+  async function revokeDevice(entry) {
     for (const origin of new Set([entry.origin, entry.previous].filter(Boolean))) {
       try {
         await prove(origin, entry.signer);
         await post(origin, '/v1/unbind', {}, { device: entry.device });
         return true;
       } catch (error) {
-        if (error.code === 'binding_required') return true;
+        if (error.code === 'binding_required' || entry.embedded && error.code === 'primary_unclaimed') return true;
       }
     }
     return false;
@@ -609,7 +715,9 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     await bindingsReady;
     const current = bindingIndex.get(id);
     if (!current || current.public) throw fail('binding_required');
+    if (current.privateOnly) throw fail('private_only');
     const proof = await prove(current.origin, current.signer);
+    if (proof.privateOnly) throw fail('private_only');
     const target = publicOrigin(proof.next || proof.origin);
     const verified = await prove(target, current.signer);
     ensureAccount(id);
@@ -627,6 +735,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     const current = bindingIndex.get(id);
     const entry = (await get('requests', preparedId(id)))?.entry;
     if (!current || current.public || !entry) throw fail('binding_required');
+    if (current.privateOnly) throw fail('private_only');
     const proof = await prove(entry.origin, entry.signer);
     await publicTransport.check(entry, publicProfile(id));
     ensureAccount(id);
@@ -672,7 +781,10 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     },
     status() {
       const id = currentAccount(), entry = bindingIndex.get(id);
+      const embeddedBindingReminder = id && !entry && !installation && embeddedReminder?.id === id ? embeddedReminder.mode : undefined;
       return { signedIn: Boolean(id), accountId: id, connected: Boolean(entry), origin: entry?.origin, privatePair: Boolean(installation),
+        privateOnly: Boolean(entry?.privateOnly), embedded: Boolean(entry?.embedded), embeddedPaused: Boolean(id && pausedEmbeddedAccount === id),
+        embeddedBindingReminder,
         public: Boolean(entry?.public), password: entry?.public ? entry.password : '', bindingIdentity: entry?.device,
         testAvailable: !entry && !!testEligible?.(id), testing: entry?.public && entry.origin === TEST_SYNC_ORIGIN,
         joinError: id === checkedAccount ? joinError : '' };
@@ -680,6 +792,24 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     available: account => bindingIndex.has(account),
     cacheKey: account => bindingIndex.get(account)?.account,
     generate, bind: (code, pin) => enrollPrivate(() => bind(code, pin)),
+    claimEmbedded: () => enroll(async () => {
+      const id = obtainAccount();
+      await bindingsReady;
+      ensureAccount(id);
+      if (!MICROCLIENT || installation || bindingIndex.has(id) || embeddedReminder?.id !== id || embeddedReminder.mode === 'switch-account') {
+        throw fail('binding_required', '当前账号无法绑定主账号，请刷新状态后重试');
+      }
+      await joinEmbedded(id, true);
+      if (!bindingIndex.has(id)) throw fail('embedded_unavailable', '当前账号未完成绑定');
+    }),
+    async resumeEmbedded() {
+      const id = obtainAccount();
+      if (!await finishEmbeddedUnbind(id)) throw fail('embedded_unavailable', '同步服务器还未确认断开，请启动服务器后重试');
+      await del('requests', 'embedded-disabled:' + id);
+      pausedEmbeddedAccount = undefined;
+      retryAt = 0;
+      await joinCurrent();
+    },
     bindPrivateCredential: code => enrollPrivate(() => bindPrivateCredential(code)),
     recover: (code, address) => enroll(() => recover(code, address)), disconnect, detachPrivate: () => enrollPrivate(detachPrivate), update, exchange, previewLink,
     bindPublic: (target, recovery) => enroll(() => bindPublic(target, recovery)),

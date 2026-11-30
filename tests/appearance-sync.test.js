@@ -32,3 +32,14 @@ test('appearance sync: exports only confirmed projections and waits for official
     [{ id: received.addedMatches[0].id, general: [3, 5], selected: [5] }]);
   assert.deepEqual(mergeSyncMatches(backfilled.addedFrames, received.addedMatches, [joined]), { addedMatches: [], addedFrames: [], skipped: 0 });
 });
+
+test('appearance sync: out-of-scope rows do not block or reappear in sync', async () => {
+  const oldRows = [[44, 160, 3], [44, 160, 4], [26, 133, 3], [35, 154, 3], [35, 149, 4]]
+    .map(([mode, rawMode, rawGroup]) => ({ ...confirmed, gameId: String(rawMode * 100 + rawGroup),
+      mode, rawMode, rawGroup, position: 1, figure: mode === 35 ? 3 : null }));
+  const transport = async (_account, rows) => {
+    assert.deepEqual(rows, [match]);
+    return [...oldRows, ...rows];
+  };
+  assert.deepEqual(await exchangeSyncMatches(transport, '41', [], [...oldRows, confirmed]), [match]);
+});

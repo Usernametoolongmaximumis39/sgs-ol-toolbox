@@ -13,6 +13,18 @@ function setup() {
   const dom = new JSDOM('<!doctype html><html><body><canvas></canvas><main></main></body></html>', { url: 'https://web.sanguosha.com/' });
   const { window } = dom, { document } = window;
   document.querySelector('canvas').getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 700 });
+  const measure = window.HTMLElement.prototype.getBoundingClientRect;
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    const hud = this.parentElement;
+    if (!hud?.classList.contains('sgs-card-hud')) return measure.call(this);
+    const recent = this.classList.contains('sgs-card-hud-recent');
+    const list = this.classList.contains('sgs-card-hud-list');
+    const rowHeight = Number.parseFloat(hud.style.getPropertyValue('--sgs-card-round-height'));
+    const left = Number.parseFloat(hud.style.left) + (!recent && hud.classList.contains('has-recent') ? 66 : 0);
+    const top = Number.parseFloat(hud.style.top) + (recent ? 0 : rowHeight + (list ? 44 : 6));
+    const width = recent ? 60 : Number.parseFloat(hud.style.getPropertyValue(list ? '--sgs-card-list-width' : '--sgs-card-pile-width'));
+    return { left, top, right: left + width, bottom: top + (recent ? rowHeight + 38 : list ? 100 : 32) };
+  };
   window.Laya = { stage: { width: 1000, height: 700 }, Point: class { constructor(x, y) { this.x = x; this.y = y; } } };
   class Sprite {
     constructor() { this._children = []; this._events = {}; this.visible = true; this.graphics = { clear() {}, drawRect() {} }; }
@@ -327,6 +339,48 @@ test('selection windows get native countdown text and clear it on hide or disabl
   } finally {env.close();}
 });
 
+test('visible yellow time is added to the countdown and to the warning threshold', () => {
+  const env = setup();
+  try {
+    const timer = env.self.countdownTimer;
+    const reserveTimeBar = timer.addChild(new env.window.Laya.Sprite());
+    const skeleton = reserveTimeBar.addChild(new env.window.Laya.Sprite());
+    Object.assign(timer, { RemainValue: 6.8, reserveTime: 10, reserveTimeBar, skeleton, onReserveTime: false });
+    const { palette } = env.activate().ui.nativeTheme;
+    const assertLabel = (text, color) => {
+      env.send('MsgGameTurnNtf', { SeatID: 0 });
+      const label = timer.getChildByName('sgs-toolbox-countdown');
+      assert.equal(label?.text, text);
+      assert.equal(label?.color, color);
+    };
+    assertLabel('7+10', palette.text);
+    timer.RemainValue = 3;
+    assertLabel('3+10', palette.text);
+    timer.reserveTime = 2;
+    assertLabel('3+2', palette.text);
+    timer.RemainValue = 2.9;
+    assertLabel('3+2', palette.danger);
+
+    Object.assign(timer, { RemainValue: 0, reserveTime: 10, onReserveTime: true, countTween: null });
+    assertLabel('0+10', palette.text);
+    Object.assign(timer, { TotalTime: 15, tweenPos: 1 / 3, countTween: {} });
+    assertLabel('0+10', palette.text);
+    timer.tweenPos = 2 / 3;
+    assertLabel('0+5', palette.text);
+    timer.tweenPos = 3 / 4;
+    assertLabel('0+4', palette.danger);
+    timer.countTween = null;
+    skeleton.visible = false;
+    assertLabel(undefined, undefined);
+
+    reserveTimeBar.visible = false;
+    Object.assign(timer, { RemainValue: 5, onReserveTime: false, countTween: {} });
+    assertLabel('5', palette.text);
+    timer.RemainValue = 4;
+    assertLabel('4', palette.danger);
+  } finally { env.close(); }
+});
+
 test('joining as spectator ignores detached and stopped timer caches while retaining a live visible countdown', () => {
   const env=setup();
   try {
@@ -368,7 +422,14 @@ test('card HUD stays fixed beside the native round area and follows right-panel 
     round.localToGlobal = point => ({ x: point.x + 826, y: point.y + 40 });
     env.window.dispatchEvent(new env.window.Event('resize'));
     assert.equal(hud.style.left, '760px', 'the widened popover must not displace the native anchor near the right edge');
-    assert.equal(hud.style.getPropertyValue('--sgs-card-list-width'), '186px');
+    assert.equal(hud.style.getPropertyValue('--sgs-card-list-width'), '201px');
+    const list = hud.querySelector('.sgs-card-hud-list');
+    hud.querySelector('.sgs-card-hud-actions button').dispatchEvent(new env.window.Event('pointerenter'));
+    assert.equal(list.hasAttribute('data-viewport-hidden'), true);
+    env.window.innerWidth = 1030;
+    env.window.dispatchEvent(new env.window.Event('resize'));
+    assert.equal(list.hasAttribute('data-viewport-hidden'), false);
+    assert.equal(hud.style.left, '760px');
     round.localToGlobal = point => ({ x: point.x + 800, y: point.y + 40 });
     env.document.querySelector('canvas').getBoundingClientRect = () => ({ left: 30, top: 20, width: 800, height: 560 });
     env.window.dispatchEvent(new env.window.Event('resize'));
@@ -1254,20 +1315,28 @@ test('sort controls use the hand area above the left side and follow canvas scal
   } finally { env.close(); }
 });
 
-test('sort controls clamp saved offsets to the visible lower half of the canvas', () => {
+test('sort controls hide and restore a saved position when the viewport clips it', () => {
   const env = setup();
   try {
-    env.settings.set('nativeSortOffset', { x: 1e6, y: -1e6 });
+    const offset = { x: 200, y: 50 };
+    env.settings.set('nativeSortOffset', offset);
     env.activate();
     const bar = env.container.getChildByName('sgs-toolbox-hand-sort');
     assert.deepEqual(bar._children.filter(child => ['spacing', 'type', 'suit', 'number'].includes(child.name)).map(child => child.name), ['spacing', 'type', 'suit', 'number']); assert.equal(bar.getChildByName('drag'), undefined);
-    assert.equal(bar.x, 860); assert.equal(bar.y, -126);
+    assert.equal(bar.visible, true);
+    assert.equal(bar.x, 433); assert.equal(bar.y, 28);
     env.window.innerWidth = 340;
     env.window.innerHeight = 400;
     env.document.querySelector('canvas').getBoundingClientRect = () => ({ left: 30, top: -100, width: 800, height: 560 });
     env.send('MsgGameTurnNtf', { SeatID: 1 });
-    assert.equal(bar.x, 247.5);
-    assert.equal(bar.y, -126, 'use the canvas midpoint even when the top of the canvas is clipped');
+    assert.equal(bar.visible, false);
+    assert.equal(env.self.sortCardBtn.alpha, 1);
+    assert.deepEqual(env.settings.get('nativeSortOffset'), offset);
+    env.window.innerWidth = 1000;
+    env.window.innerHeight = 700;
+    env.send('MsgGameTurnNtf', { SeatID: 0 });
+    assert.equal(bar.visible, true);
+    assert.equal(bar.x, 433); assert.equal(bar.y, 28);
   } finally { env.close(); }
 });
 

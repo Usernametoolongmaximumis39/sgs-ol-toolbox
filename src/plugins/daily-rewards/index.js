@@ -1,4 +1,6 @@
 import { DAILY_REWARDS_ICON } from '../../ui/plugin-icons.js';
+import { isNativeNodeMounted } from '../../shared/native-tree.js';
+import { read } from '../../shared/safe-read.js';
 import { createNativeAdapter } from './native.js';
 import { createRewardsController } from './controller.js';
 import { createCodeSources } from './code-sources.js';
@@ -8,13 +10,26 @@ import { createExchangeAdapter } from './exchange-native.js';
 import { createExchangeUI } from './exchange-ui.js';
 import { DAILY_FREE_GIFT_KEY } from './daily-free-gift.js';
 
+const startupScene = /(?:^|\.)(?:MainNullScene|LoadingScene|LoginScene|CreateUserScene|CreateRoleScene)$/;
+
+function rewardSceneReady(ctx) {
+  const { game, window: win } = ctx;
+  const demo = win.__SGS_TOOLBOX_DEMO__;
+  // Newer cores can distinguish a mounted scene from the pending scene model.
+  const rendered = !demo && typeof game.getRenderedScene === 'function';
+  const scene = read(() => rendered ? game.getRenderedScene() : game.getScene());
+  const name = read(() => scene.SceneName || scene.sceneName);
+  return typeof name === 'string' && name.length > 0 && !startupScene.test(name)
+    && read(() => scene.initialized) !== false && read(() => scene.visible) !== false && read(() => scene.destroyed) !== true
+    && (rendered || !!demo || read(() => isNativeNodeMounted(scene, (win.Laya ?? win.laya)?.stage, 64)) === true);
+}
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.53', apiVersion: 1, contractVersion: 1,
-    releaseNotes: "关闭「自动领取」后，斗地主和单骑商店的自动兑换也会暂停，已勾选商品保留。优化商店按钮的显示和跟随；启用自动兑换后仍可能消耗欢乐豆。", minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.54', apiVersion: 1, contractVersion: 1,
+    releaseNotes: "登录或加载时暂停自动领奖，等游戏界面就绪后再处理。关闭「自动领取」时，斗地主和单骑商店的自动兑换也会暂停，保留已选商品；启用自动兑换仍可能消耗欢乐豆。", minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
-    const native = createNativeAdapter(ctx);
+    const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));
     const controller = createRewardsController({ adapter: native, settings: ctx.settings, scope: ctx.scope, sources: createCodeSources(ctx.window, { core: ctx.core }) });
     const exchangeAdapter = createExchangeAdapter(ctx, native);
     const exchange = createExchangeController({ adapter: exchangeAdapter, settings: ctx.settings, enabled: controller.automaticEnabled });
@@ -27,7 +42,8 @@ export default {
       exchangeAdapter.bind(onExchangeUpdate);
       exchange.tick();
       // Request only after the account/day transition has invalidated the snapshot.
-      if (exchangeAdapter.account() && ctx.settings.get(`account:${exchangeAdapter.account()}:shop-exchange`, {}).selected?.length) exchangeAdapter.refresh();
+      const account = exchangeAdapter.account();
+      if (account && ctx.settings.get(`account:${account}:shop-exchange`, {}).selected?.length) exchangeAdapter.refresh();
       exchangeUI.refresh();
     };
     ctx.scope.interval(exchangeTick, 250); ctx.scope.add(() => exchange.stop());
@@ -65,7 +81,7 @@ export default {
         [data-daily-rewards] .reward-status{font-size:11px;line-height:1.5;margin:7px 0 0;overflow-wrap:anywhere}
         [data-daily-rewards] details{font-size:12px;margin-top:8px}
         [data-daily-rewards] [data-rewards-log]{max-height:120px;overflow:auto}
-        
+
         [data-daily-rewards] .reward-heading{padding-bottom:6px;border-bottom:1px solid color-mix(in srgb,var(--sgs-border) 45%,transparent);margin-bottom:6px}[data-daily-rewards] .reward-heading h3{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--sgs-accent)}
         [data-daily-rewards] .reward-rail{width:30px;height:18px;background:linear-gradient(color-mix(in srgb,var(--sgs-bg) 80%,#000),var(--sgs-surface));box-shadow:inset 0 1px 3px #0006;border-color:color-mix(in srgb,var(--sgs-border) 65%,transparent)}[data-daily-rewards] .reward-rail:after{top:3px;left:3px;width:10px;height:10px;background:linear-gradient(color-mix(in srgb,var(--sgs-muted) 85%,var(--sgs-text)),color-mix(in srgb,var(--sgs-muted) 65%,var(--sgs-bg)));box-shadow:0 1px 2px #0008}[data-daily-rewards] [aria-checked=true] .reward-rail{background:linear-gradient(color-mix(in srgb,var(--sgs-accent) 35%,var(--sgs-surface)),color-mix(in srgb,var(--sgs-accent) 17%,var(--sgs-surface)));border-color:color-mix(in srgb,var(--sgs-accent) 65%,transparent)}[data-daily-rewards] [aria-checked=true] .reward-rail:after{transform:translateX(12px);background:linear-gradient(color-mix(in srgb,var(--sgs-accent) 45%,var(--sgs-text)),var(--sgs-accent))}
         [data-daily-rewards] .reward-card{position:relative;border:1px solid color-mix(in srgb,var(--sgs-border) 40%,transparent);border-radius:8px;padding:6px 6px 6px 7px;gap:3px;min-height:34px;background:linear-gradient(140deg,color-mix(in srgb,var(--sgs-accent) 7%,transparent),color-mix(in srgb,var(--sgs-surface) 20%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text) 4%,transparent)}[data-daily-rewards] .reward-card:before{content:'';position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:var(--sgs-accent);opacity:.7}[data-daily-rewards] .reward-card .reward-name{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;white-space:nowrap}[data-daily-rewards] .reward-card .reward-mark{flex:none;font-size:10px;font-weight:400;white-space:nowrap}[data-daily-rewards] .reward-card.is-excluded{filter:none;background:#0002;background:color-mix(in srgb,var(--sgs-border) 12%,var(--sgs-surface));border-color:color-mix(in srgb,var(--sgs-border) 25%,transparent)}[data-daily-rewards] .reward-card.is-excluded:before{background:var(--sgs-muted);opacity:.25}[data-daily-rewards] .reward-card.is-excluded .reward-name{opacity:.65}

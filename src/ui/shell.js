@@ -1,6 +1,7 @@
 import { marketServerLabel, userErrorMessage } from '../core/market-display.js';
 import { officialPluginIds, planOfficialPlugins } from '../market/official.js';
 import { createGameViewport } from './game-viewport.js';
+import { panelViewport, SMALL_VIEWPORT_MESSAGE } from '../shared/panel-viewport.js';
 import { installEdgeSwipe } from './edge-swipe.js';
 import { LOCAL_MARKET_URL, GITHUB_MARKET_URL, DOWNLOAD_MARKET_URL } from '../core/market-connection.js';
 import { DEVELOPMENT, EDITION, MICROCLIENT } from '../core/distribution.js';
@@ -16,7 +17,8 @@ import { updateInstalledPlugins } from '../market/bulk-updates.js';
 import { selectGamePanels } from '../core/game-view.js';
 import { comparePanelOrder, comparePluginOrder } from '../core/plugin-contract.js';
 import { createIcon } from './icons.js';
-import { createFeedbackForm, FEEDBACK_STYLES } from './feedback.js';
+import { createFeedbackForm, createFeedbackReplies, FEEDBACK_STYLES } from './feedback.js';
+import { createFeedbackInbox } from '../core/feedback.js';
 import { downloadSyncBackup, mountSyncSettings } from './sync-settings.js';
 const feedbackIcon = { paths: ['M20 16h-8l-5 4v-4H4V4h16z', 'M8 8h8M8 12h6'] };
 const cloudOffIcon = { paths: ['M8.5 6.5A5.5 5.5 0 0 1 18 10a4 4 0 0 1 2.6 6.9M16 18H6a4 4 0 0 1-1.2-7.8', 'M3 3l18 18'] };
@@ -25,8 +27,12 @@ const FONT_SIZES = [['tiny', '特小', -2], ['small', '小', -1], ['standard', '
 const COMPACT_OPACITIES = [60, 80, 100];
 const DEFAULT_COMPACT_OPACITY = 80;
 const scaleFonts = css => css.replace(/(font:\s*(?:\d+\s+)?)(\d+)px/g, (_, prefix, size) => `${prefix}calc(${size}px + var(--sgs-font-offset, 0px))`).replace(/font-size:\s*(\d+)px/g, (_, size) => `font-size:calc(${size}px + var(--sgs-font-offset, 0px))`);
+const toastStyle = `
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);max-width:80vw;background:var(--sgs-raised);color:var(--sgs-text);padding:10px 16px;border:1px solid var(--sgs-border);border-radius:8px;box-shadow:0 4px 20px #0008;z-index:2147483647}
+.toast[data-position=top]{top:22px;top:calc(22px + env(safe-area-inset-top, 0px));bottom:auto;box-sizing:border-box;max-width:min(36em,calc(100vw - 32px));text-align:center;overflow-wrap:anywhere;pointer-events:none}
+`;
 const style = `
-${DEVELOPMENT ? '.startup-code-fallback{display:block;width:100%;min-width:0;margin-top:8px;padding:7px 9px;resize:vertical;border:1px solid var(--sgs-border);border-radius:7px;background:var(--sgs-bg);color:var(--sgs-text);font:11px/1.5 var(--sgs-font,sans-serif)}.startup-code-fallback[hidden]{display:none}.startup-code-fallback:focus-visible{outline:1px solid var(--sgs-accent);outline-offset:2px}' : ''}
+.startup-code-fallback{display:block;width:100%;min-width:0;margin-top:8px;padding:7px 9px;resize:vertical;border:1px solid var(--sgs-border);border-radius:7px;background:var(--sgs-bg);color:var(--sgs-text);font:11px/1.5 var(--sgs-font,sans-serif)}.startup-code-fallback[hidden]{display:none}.startup-code-fallback:focus-visible{outline:1px solid var(--sgs-accent);outline-offset:2px}
 /* A moving perimeter marker keeps the folded HUD easy to locate without covering controls. */
 .hud-locator{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible;color:var(--sgs-accent)}
 .hud-locator rect{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;x:1px;y:1px;width:calc(100% - 2px);height:calc(100% - 2px);rx:10px;stroke-dasharray:18 8 3 71;animation:hud-locator-flow 3.6s linear infinite,hud-locator-breathe 2.4s ease-in-out infinite}
@@ -41,6 +47,9 @@ ${DEVELOPMENT ? '.startup-code-fallback{display:block;width:100%;min-width:0;mar
 .appearance-page .plugin-heading{margin:0}
 .management-tabs{position:sticky;top:-12px;z-index:8;background:var(--sgs-bg)!important;box-shadow:0 5px 8px var(--sgs-bg)!important}
 .tabs.management-tabs button{flex:1 0 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap}
+.management-tabs [data-claim-pending]{position:relative}
+.management-tabs [data-claim-pending]::after,.nav [data-claim-pending]::after{content:'';position:absolute;top:3px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--sgs-danger,#e77470);pointer-events:none}
+.nav [data-claim-pending]::after{top:5px;left:5px;right:auto}
 .market-update-actions{margin-bottom:8px}.market-update-actions button{display:inline-flex;align-items:center;gap:4px;min-height:29px}
 .market-update-actions button:first-child{color:var(--sgs-accent);border-color:color-mix(in srgb,var(--sgs-accent) 45%,var(--sgs-border))}
 .market-update-actions svg{width:14px;height:14px;flex:none}.market-auto-update>span{font-size:12px}
@@ -98,8 +107,8 @@ label.row[data-market-list-filter][hidden]{display:none}
 @media(prefers-reduced-motion:reduce){.plugin-toggle .plugin-chevron{transition:none}}
 .brand{user-select:none;-webkit-user-select:none;display:flex;align-items:center;gap:8px;padding:12px 12px 8px;cursor:move;touch-action:none}.mark svg{width:21px;height:21px}.mark{display:grid;place-items:center;width:27px;height:27px;border:1px solid var(--sgs-accent);color:var(--sgs-accent);border-radius:7px;font-weight:bold}.brand small{display:block;font-size:9px;letter-spacing:2px;color:var(--sgs-muted)}.brand button svg{width:16px;height:24px}.footer [data-open-market]{display:flex;align-items:center;gap:4px}.footer [data-open-market] svg{width:12px;height:12px}.brand button{display:grid;place-items:center;margin-left:auto;font-size:16px;padding:0 7px;line-height:24px}.status{color:var(--sgs-muted);font-size:11px;padding:0 12px 9px;display:flex;align-items:center;gap:6px}.status[hidden]{display:none}.dot{width:5px;height:5px;background:var(--sgs-accent);border-radius:100%}
 .nav{display:flex;gap:4px;padding:7px 9px;border-top:1px solid var(--sgs-border);border-bottom:1px solid var(--sgs-border);background:var(--sgs-surface)}.nav button{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:0;height:42px;padding:0;border-color:transparent;background:transparent;overflow:hidden;transition:flex-grow var(--sgs-motion) cubic-bezier(.2,.8,.2,1),background var(--sgs-motion),gap var(--sgs-motion)}.nav button svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:transform var(--sgs-motion)}.nav button span{max-width:0;opacity:0;white-space:nowrap;overflow:hidden;transition:max-width var(--sgs-motion),opacity var(--sgs-motion)}.nav button[aria-selected=true]{color:var(--sgs-accent);background:var(--sgs-raised)}.nav:has(button:focus-visible) button:not(:focus-visible) svg{transform:scale(.92)}.nav button:focus-visible{flex-grow:2.2;gap:5px;color:var(--sgs-accent);background:var(--sgs-raised)}.nav button:focus-visible svg{transform:scale(1.15)}.nav button:focus-visible span{max-width:32px;opacity:1}@media(hover:hover){.nav:has(button:hover) button:not(:hover):not(:focus-visible) svg{transform:scale(.92)}.nav button:hover{flex-grow:2.2;gap:5px;color:var(--sgs-accent);background:var(--sgs-raised)}.nav button:hover svg{transform:scale(1.15)}.nav button:hover span{max-width:32px;opacity:1}}
-.content{padding:12px;max-height:65vh;min-height:200px;overflow:auto;scrollbar-width:thin}.footer{display:flex;justify-content:space-between;border-top:1px solid var(--sgs-border);padding:7px 12px;color:var(--sgs-muted);font-size:10px}.footer button{padding:0;border:0;background:none;font-size:10px;color:var(--sgs-muted)}.empty{text-align:center;padding:35px 12px;color:var(--sgs-muted)}.empty svg{width:32px;height:32px;fill:none;stroke:var(--sgs-accent);stroke-width:1.2;margin-bottom:12px}.empty strong{display:block;color:var(--sgs-text);font-size:14px;margin-bottom:7px}.tabs{display:flex;gap:4px;margin-bottom:13px}.tabs button{flex:1;padding:5px 2px;font-size:12px}.tabs button.active{border-color:var(--sgs-accent);color:var(--sgs-accent)}h3{font-size:13px;margin:15px 0 7px}h3:first-child{margin-top:0}.card{padding:10px;border:1px solid var(--sgs-border);border-radius:8px;margin-bottom:8px;background:var(--sgs-surface)}.card .title{display:flex;justify-content:space-between;gap:5px}.muted{color:var(--sgs-muted);font-size:11px}.actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.actions button{font-size:11px;padding:4px 7px}.notice{color:var(--sgs-muted);font-size:11px;overflow-wrap:anywhere;padding:7px 0}.error{color:var(--sgs-danger)}label.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0}input[type=checkbox]{accent-color:var(--sgs-accent)}input.address{width:100%;font-size:11px}select{max-width:145px}.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);max-width:80vw;background:var(--sgs-raised);color:var(--sgs-text);padding:10px 16px;border:1px solid var(--sgs-border);border-radius:8px;box-shadow:0 4px 20px #0008;z-index:2147483647}
-.toast[data-position=top]{top:22px;top:calc(22px + env(safe-area-inset-top, 0px));bottom:auto;box-sizing:border-box;max-width:min(36em,calc(100vw - 32px));text-align:center;overflow-wrap:anywhere;pointer-events:none}
+.content{padding:12px;max-height:65vh;min-height:200px;overflow:auto;scrollbar-width:thin}.footer{display:flex;justify-content:space-between;border-top:1px solid var(--sgs-border);padding:7px 12px;color:var(--sgs-muted);font-size:10px}.footer button{padding:0;border:0;background:none;font-size:10px;color:var(--sgs-muted)}.empty{text-align:center;padding:35px 12px;color:var(--sgs-muted)}.empty svg{width:32px;height:32px;fill:none;stroke:var(--sgs-accent);stroke-width:1.2;margin-bottom:12px}.empty strong{display:block;color:var(--sgs-text);font-size:14px;margin-bottom:7px}.tabs{display:flex;gap:4px;margin-bottom:13px}.tabs button{flex:1;padding:5px 2px;font-size:12px}.tabs button.active{border-color:var(--sgs-accent);color:var(--sgs-accent)}h3{font-size:13px;margin:15px 0 7px}h3:first-child{margin-top:0}.card{padding:10px;border:1px solid var(--sgs-border);border-radius:8px;margin-bottom:8px;background:var(--sgs-surface)}.card .title{display:flex;justify-content:space-between;gap:5px}.muted{color:var(--sgs-muted);font-size:11px}.actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.actions button{font-size:11px;padding:4px 7px}.notice{color:var(--sgs-muted);font-size:11px;overflow-wrap:anywhere;padding:7px 0}.error{color:var(--sgs-danger)}label.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0}input[type=checkbox]{accent-color:var(--sgs-accent)}input.address{width:100%;font-size:11px}select{max-width:145px}
+${toastStyle}
 :host([data-collapsed]) .nav,:host([data-collapsed]) .content,:host([data-collapsed]) .status,:host([data-collapsed]) .footer{display:none}:host([data-collapsed]) .brand{display:none}
 .compact{display:none;align-items:center;height:38px;padding:0 7px 0 10px;cursor:grab;touch-action:none;white-space:nowrap;user-select:none;-webkit-user-select:none}.compact:active{cursor:grabbing}.compact .slash{display:flex;align-items:center;gap:9px;flex:1;min-width:0;height:100%;color:var(--sgs-accent)}.slash-seal{display:grid;place-items:center;flex:none;width:25px;height:27px;font:20px/1 "KaiTi","STKaiti","FangSong",serif;color:var(--sgs-accent);text-shadow:0 1px 1px #0009;background:radial-gradient(ellipse,color-mix(in srgb,var(--sgs-accent) 9%,transparent),transparent 72%)}.slash-reading{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-width:32px;height:34px}.slash-label{font:9px/10px var(--sgs-font);letter-spacing:1px;color:var(--sgs-muted)}.compact [data-slash]{font:600 21px/23px "Cambria","Georgia",serif;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--sgs-accent) 42%,var(--sgs-text));text-shadow:0 1px 2px #0008;letter-spacing:.3px}.compact[data-count-state="empty"] [data-slash]{color:var(--sgs-muted)}.compact[data-count-state="unknown"] [data-slash]{color:var(--sgs-muted);font-size:19px}.compact[data-count-state="unlimited"] [data-slash]{font-size:24px}.compact[data-count-size="long"] [data-slash]{font-size:15px;letter-spacing:0}.compact-actions{display:flex;align-items:center;gap:1px;padding-left:6px;margin-left:6px;position:relative}.compact-actions::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:1px;background:linear-gradient(transparent,color-mix(in srgb,var(--sgs-accent) 30%,transparent),transparent)}.compact button{display:grid;place-items:center;flex:none;width:28px;height:30px;padding:5px;border:0;border-radius:7px;background:transparent;color:var(--sgs-muted);box-shadow:none;transition:background 140ms,color 140ms,transform 140ms}.compact button:hover{color:var(--sgs-text);background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-accent) 13%,transparent),color-mix(in srgb,var(--sgs-accent) 4%,transparent))}.compact button:active{transform:translateY(1px);background:color-mix(in srgb,var(--sgs-accent) 15%,transparent)}.compact button:focus-visible{outline:1px solid var(--sgs-accent);outline-offset:-2px;background:color-mix(in srgb,var(--sgs-accent) 9%,transparent)}.compact svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.compact [data-expand] svg{width:16px;height:16px}
 :host([data-collapsed]){width:156px!important;min-width:156px;max-width:156px}
@@ -124,6 +133,8 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
 .brand [data-feedback]{display:flex;align-items:center;justify-content:center;gap:4px;flex:none;min-height:28px;margin:0;padding:4px 6px;background:transparent;box-shadow:none;color:var(--sgs-muted);font-size:11px;line-height:18px;white-space:nowrap}
 .brand [data-feedback] svg{width:14px;height:14px}
 .brand [data-feedback]:hover,.brand [data-feedback]:focus-visible{color:var(--sgs-accent);border-color:var(--sgs-accent);background:var(--sgs-surface)}
+.brand [data-feedback][data-unread],.compact [data-expand][data-unread]{position:relative;color:var(--sgs-accent)}
+[data-unread]::after{content:'';position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--sgs-accent);pointer-events:none}
 .brand small{white-space:nowrap;letter-spacing:.6px}
 .brand{gap:5px;padding-left:10px;padding-right:10px}.brand-name small{overflow:hidden;text-overflow:ellipsis}
 .brand [data-sync-action]{flex:none;min-width:28px;height:28px;margin:0;padding:0 5px;color:var(--sgs-muted);box-shadow:none}
@@ -137,7 +148,7 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
 ${FEEDBACK_STYLES}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(max-height:500px){.content{max-height:50vh}}
 `;
-export function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount, canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
+export function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
   let microUpdate = null, microUpdateBusy = false, microUpdateError = '';
   async function runMicroUpdate(action) {
     microUpdateBusy = true; microUpdateError = ''; render();
@@ -154,6 +165,9 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   let gameView = 'battle', renderedKey = '', viewScroll = new Map();
   const host = doc.createElement('div'); host.dataset.sgsToolbox = 'core';
   const shadow = host.attachShadow({ mode: 'open' });
+  const warningHost = doc.createElement('div');
+  warningHost.dataset.sgsToolbox = 'viewport-warning';
+  const warningShadow = warningHost.attachShadow({ mode: 'open' });
   shadow.innerHTML = `<style>${scaleFonts(style)} .brand,.compact{--sgs-font-offset:0px}</style><section class="shell"><svg class="hud-locator" aria-hidden="true" focusable="false"><rect pathLength="100"/></svg><div class="compact" data-count-state="unknown"><span class="slash" title="剩余出杀次数暂不可用；双击展开，按住拖动"><span class="slash-seal" aria-hidden="true">杀</span><span class="slash-reading"><span class="slash-label">剩余</span><b data-slash aria-label="剩余出杀次数暂不可用">—</b></span></span><div class="compact-actions"><button data-screenshot title="截图并复制" aria-label="截图并复制"></button><button data-expand title="放大面板" aria-label="放大面板"></button></div></div><div class="compact-summary" aria-label="关注卡牌未见张数"></div><header class="brand"><div class="mark" aria-hidden="true"></div><div class="brand-name"><small>${EDITION.toUpperCase()} · ${CORE_VERSION}</small></div><button data-update-hint hidden title="有更新可用，点击前往更新" aria-label="有更新可用，点击前往更新"><span>更新</span></button><button data-collapse title="折叠面板" aria-label="折叠面板"></button></header><div class="status"><i class="dot"></i><span>等待游戏运行时</span></div><nav class="nav" role="tablist">${categories.map(([id, title]) => `<button data-category="${id}" role="tab" aria-label="${title}" aria-selected="false"><span>${title}</span></button>`).join('')}</nav><main class="content" role="tabpanel"></main><footer class="footer"><span>${EDITION === 'dev' ? '开发版' : EDITION === 'lite' ? '轻量版' : '完整版'} ${CORE_VERSION}</span><button data-open-market title="打开插件市场" aria-label="打开插件市场">插件市场</button></footer></section>`;
   for (const [selector, name] of [['.mark', 'toolbox'], ['[data-screenshot]', 'camera'], ['[data-expand]', 'expand'], ['[data-collapse]', 'collapse'], ['[data-update-hint]', 'refresh'], ['[data-open-market]', 'package']]) {
     shadow.querySelector(selector).prepend(createIcon(doc, name));
@@ -190,21 +204,56 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     };
     if (doubleClick) toggle.ondblclick = open;
   }
-  const feedbackForm = createFeedbackForm(win, doc, scope, getFeedbackAccount);
   const feedbackButton = doc.createElement('button');
   feedbackButton.type = 'button'; feedbackButton.dataset.feedback = ''; feedbackButton.title = '前往反馈';
   feedbackButton.setAttribute('aria-label', '反馈');
   const feedbackLabel = doc.createElement('span'); feedbackLabel.textContent = '反馈';
   feedbackButton.append(createIcon(doc, feedbackIcon), feedbackLabel);
   shadow.querySelector('[data-update-hint]').before(feedbackButton);
+  const expandButton = shadow.querySelector('[data-expand]');
+  let dismissFeedbackToast;
+  const feedbackInbox = createFeedbackInbox({ win, settings, scope, getAccount: getFeedbackAccount,
+    onChange(entry) {
+      feedbackReplies.update(entry);
+      if (!entry.unread) { dismissFeedbackToast?.(); dismissFeedbackToast = undefined; }
+      feedbackButton.toggleAttribute('data-unread', entry.unread);
+      feedbackButton.title = entry.unread ? '有新的反馈回复' : '前往反馈';
+      feedbackButton.setAttribute('aria-label', entry.unread ? '反馈，有新回复' : '反馈');
+      expandButton.toggleAttribute('data-unread', entry.unread);
+      expandButton.title = entry.unread ? '放大面板，有新的反馈回复' : '放大面板';
+      expandButton.setAttribute('aria-label', expandButton.title);
+    },
+    onUnread: () => { dismissFeedbackToast = notify('有新的反馈回复，点击工具箱里的「反馈」查看。'); },
+  });
+  const feedbackForm = createFeedbackForm(win, doc, scope, getFeedbackAccount, feedbackInbox.tokenFor);
+  const feedbackReplies = createFeedbackReplies(doc, scope, feedbackInbox);
   scope.listen(feedbackButton, 'click', () => {
+    feedbackInbox.check();
     if (active !== 'manage' || management !== 'settings') {
       active = 'manage'; management = 'settings'; settings.set('category', active); render();
     }
     content.scrollTop = 0;
-    feedbackForm.elements.message.focus({ preventScroll: true });
+    if (feedbackButton.hasAttribute('data-unread')) feedbackReplies.reveal();
+    else feedbackForm.elements.message.focus({ preventScroll: true });
   });
   let syncMode = 'private';
+  const manageButton = shadow.querySelector('[data-category="manage"]');
+  function refreshClaimBadges() {
+    const binding = managedSync?.status().embeddedBindingReminder;
+    const pending = Boolean(binding);
+    const reminder = binding === 'claim' ? '主账号待认领' : pending ? '主账号待重新绑定' : '';
+    const syncTab = content.querySelector('[data-sync-tab]');
+    manageButton.toggleAttribute('data-claim-pending', pending);
+    const alerts = manageButton.querySelector('.nav-alert')?.getAttribute('aria-label');
+    const manageTitle = [alerts, reminder].filter(Boolean).join(' · ') || '管理';
+    if (manageButton.title !== manageTitle) manageButton.title = manageTitle;
+    if (syncTab) {
+      syncTab.toggleAttribute('data-claim-pending', pending);
+      if (pending && syncTab.title !== reminder) syncTab.title = reminder;
+      else if (!pending) syncTab.removeAttribute('title');
+    }
+  }
+  if (managedSync) scope.interval(refreshClaimBadges, 500);
   function openSyncSettings() {
     syncMode = 'public';
     active = 'manage'; management = 'sync'; settings.set('category', active); render();
@@ -253,6 +302,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   const applyFontSize = () => {
     const choice = FONT_SIZES.find(([id]) => id === settings.get('fontSize', 'standard')) || FONT_SIZES[2];
     host.style.setProperty('--sgs-font-offset', `${choice[2]}px`);
+    warningHost.style.setProperty('--sgs-font-offset', `${choice[2]}px`);
   };
   applyFontSize();
   const getCompactOpacity = () => {
@@ -309,6 +359,41 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   }
   const el = (tag, text, cls) => { const n = doc.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
   const button = (text, fn) => { const n = el('button', text); n.addEventListener('click', async () => { n.disabled = true; try { await fn(); } catch (e) { notify(userErrorMessage(e)); } finally { n.disabled = false; } }); return n; };
+  const viewportWarning = el('div', SMALL_VIEWPORT_MESSAGE, 'toast');
+  viewportWarning.dataset.position = 'top';
+  viewportWarning.setAttribute('role', 'status');
+  viewportWarning.hidden = true;
+  warningShadow.append(el('style', scaleFonts(`${toastStyle}
+    .toast[data-position=top]{top:calc(var(--viewport-top) + 22px);top:calc(var(--viewport-top) + 22px + env(safe-area-inset-top,0px));
+      left:var(--viewport-center);width:max-content;max-width:min(36em,var(--viewport-width));
+      font:13px/1.55 var(--sgs-font,"Microsoft YaHei",sans-serif);text-wrap:balance;background:var(--sgs-raised,#28251e);
+      color:var(--sgs-text,#eee3cc);border-color:var(--sgs-border,#685535)}
+    .toast[hidden]{display:none}`)), viewportWarning);
+  const overflowingPanels = new Set();
+  function positionViewportWarning() {
+    if (!overflowingPanels.size) return;
+    const { left, right, top } = panelViewport(win);
+    viewportWarning.style.setProperty('--viewport-top', top + 'px');
+    viewportWarning.style.setProperty('--viewport-center', (left + right) / 2 + 'px');
+    viewportWarning.style.setProperty('--viewport-width', Math.max(1, right - left - 32) + 'px');
+  }
+  function registerViewportWarning() {
+    const panel = {};
+    return hidden => {
+      const wasVisible = overflowingPanels.size > 0;
+      if (hidden) overflowingPanels.add(panel);
+      else overflowingPanels.delete(panel);
+      const visible = overflowingPanels.size > 0;
+      if (visible === wasVisible) return;
+      if (visible) positionViewportWarning();
+      viewportWarning.hidden = !visible;
+    };
+  }
+  scope.listen(win, 'resize', positionViewportWarning);
+  if (win.visualViewport?.addEventListener) {
+    scope.listen(win.visualViewport, 'resize', positionViewportWarning);
+    scope.listen(win.visualViewport, 'scroll', positionViewportWarning);
+  }
   function notify(message, options) {
     shadow.querySelector('.toast')?.remove();
     clearTimeout(toastTimer);
@@ -410,7 +495,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   }
   function renderSettings(cleanups) {
     const first = content.children.length;
-    if (DEVELOPMENT && getStartupDiagnostics) {
+    if (getStartupDiagnostics) {
       const status = el('div', '', 'notice');
       status.setAttribute('role', 'status');
       const refresh = () => {
@@ -439,7 +524,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       }));
       content.append(el('h3', '启动诊断'), status, actions, output);
     }
-    content.append(el('h3', '反馈'), feedbackForm);
+    content.append(el('h3', '反馈'), feedbackReplies.root, feedbackForm);
     {
       const edgeHeading = el('h3', 'HUD 靠边行为'); content.append(edgeHeading);
       const choices = el('div', undefined, 'sgs-segments'); choices.setAttribute('role', 'group'); choices.setAttribute('aria-label', 'HUD 靠边行为');
@@ -917,6 +1002,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       const b = button(title, () => { management = id; render(); });
       if (management === id) b.className = 'active';
       b.setAttribute('aria-pressed', String(management === id));
+      if (id === 'sync') b.dataset.syncTab = '';
       tabs.append(b);
     }
     content.append(tabs);
@@ -954,18 +1040,18 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     for (const item of installed) if (!item.maintenance && (item.error || (item.enabled && !item.active))) failedPlugins.add(item.id);
     const failures = failedPlugins.size, storageError = !!handlers.manager?.storageError;
     const upgrades = market.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter(item => item.status === 'update').length : 0;
-    const manage = shadow.querySelector('[data-category="manage"]'); manage.querySelector('.nav-alert')?.remove();
+    manageButton.querySelector('.nav-alert')?.remove();
     const coreUpgrade = MICROCLIENT ? !!microUpdate?.newer && !microUpdate?.pending : coreUpdateStatus()?.order > 0;
     const updateHint = shadow.querySelector('[data-update-hint]');
     updateHint.hidden = !coreUpgrade && !upgrades;
     updateHint.parentElement.classList.toggle('has-update', !updateHint.hidden);
     updateHint.title = [coreUpgrade && '核心可升级', upgrades && `${upgrades} 个插件可更新`, '点击前往更新'].filter(Boolean).join(' · ');
     const alerts = [coreUpgrade && '核心可升级', storageError && '插件存储读取失败', failures && `${failures} 个插件异常`, upgrades && `${upgrades} 个插件可更新`].filter(Boolean).join(' · ');
-    manage.title = alerts || '管理';
-    if (alerts) { const badge = el('i', storageError ? '!' : String(failures || (upgrades + Number(coreUpgrade))), `nav-alert${failures || storageError ? ' is-error' : ''}`); badge.setAttribute('aria-label', alerts); manage.append(badge); }
+    if (alerts) { const badge = el('i', storageError ? '!' : String(failures || (upgrades + Number(coreUpgrade))), `nav-alert${failures || storageError ? ' is-error' : ''}`); badge.setAttribute('aria-label', alerts); manageButton.append(badge); }
     for (const b of shadow.querySelectorAll('[data-category]')) b.setAttribute('aria-selected', String(b.dataset.category === active));
     renderedKey = active + ':' + (active === 'game' ? gameView : active === 'manage' ? management : '');
     if (active === 'manage') { renderManagement(cleanups); filterPlugins(); }
+    refreshClaimBadges();
     const category = active === 'manage' && management === 'appearance' ? 'appearance' : active;
     const manager = handlers.manager, registered = [...panels.values()].filter(p => p.category === category);
     const placeholders = [];
@@ -1194,10 +1280,14 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     try { handle.setPointerCapture(e.pointerId); } catch { /* Synthetic replay events have no active pointer. */ }
     scope.add(() => { finished = true; cleanup(); draggingHUD = false; });
   });
-  const mount = () => { if (!host.isConnected && doc.documentElement) doc.documentElement.append(host); }; mount(); scope.interval(mount, 1000);
+  const mount = () => {
+    if (!doc.documentElement) return;
+    if (!host.isConnected) doc.documentElement.append(host);
+    if (!warningHost.isConnected) doc.documentElement.append(warningHost);
+  }; mount(); scope.interval(mount, 1000);
   scope.add(() => {
     try { renderedCleanup?.(); }
-    finally { renderedCleanup = null; clearTimeout(toastTimer); host.remove(); }
+    finally { renderedCleanup = null; clearTimeout(toastTimer); host.remove(); warningHost.remove(); }
   });
   const compactSummaries = new Map();
   const statusLine = shadow.querySelector('.status');
@@ -1214,7 +1304,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
   }
   render();
-  return { host, shadow, setCompactSummary, notify, showLegacyWarning, render, setGameView(value) {
+  return { host, shadow, setCompactSummary, notify, registerViewportWarning, showLegacyWarning, render, checkFeedbackReplies: feedbackInbox.check, setGameView(value) {
     const next = value === 'shanhe' || value === 'shanhe-battle' ? value : 'battle';
     if (next === gameView) return;
     gameView = next; if (active === 'game') render();
@@ -1245,5 +1335,8 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     host.toggleAttribute('data-theme-textured', OPTIONAL_THEME_TOKENS.some(key => !!tokens[key]));
     for (const key of OPTIONAL_THEME_TOKENS) if (!tokens[key]) host.style.removeProperty('--sgs-' + key);
     for (const [key, value] of Object.entries(tokens)) if (typeof value === 'string') host.style.setProperty('--sgs-' + key, value);
+    for (const key of ['raised', 'text', 'border', 'font']) {
+      if (typeof tokens[key] === 'string') warningHost.style.setProperty('--sgs-' + key, tokens[key]);
+    }
   }, registerPanel(spec) { if (panels.has(spec.id)) throw new Error('面板重复注册：' + spec.id); panels.set(spec.id, spec); render(); return () => { panels.delete(spec.id); render(); }; } };
 }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.344"
+    "version": "0.6.369"
   },
   "plugins": [
     {
@@ -30,7 +30,7 @@
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.34",
+      "version": "0.4.35",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -47,8 +47,8 @@
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
       "releaseNotes": "调整斗地主资料卡和收起圆点的位置，避免遮挡右侧面板。地主换座后，资料卡会跟随新座位重新摆放。",
-      "packageUrl": "packages/player-info/0.4.34.json",
-      "sha256": "3aec163b40aad895cb4ba568563f21bfe1bcc6c83d0b93f7d5d23d48e0f9692f"
+      "packageUrl": "packages/player-info/0.4.35.json",
+      "sha256": "c83a3ae34c21d4514848654a87e04b031a637a5b0ca82c528620b9df2bf8e33b"
     },
     {
       "id": "card-styles-extra",
@@ -124,7 +124,7 @@
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.106",
+      "version": "0.1.109",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,14 +139,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "打开牌局内的声音设置或游戏设置时，卡牌快捷栏暂时隐藏，相关数字键暂停响应。关闭设置后恢复。",
-      "packageUrl": "packages/cards/0.1.106.json",
-      "sha256": "d381b184774adc0a0aa2d16239dcdc65ec78aca14fc13f2cd673c97873254bb0"
+      "releaseNotes": "卡牌快捷栏在声音设置或游戏设置打开时暂停；活动、任务等游戏窗口不再被快捷栏覆盖。窗口太小时会隐藏放不下的卡牌控件；如果整理手牌按钮放不下，可继续使用游戏原按钮。",
+      "packageUrl": "packages/cards/0.1.109.json",
+      "sha256": "6cf86653130b6203e4a15c8b7726242f0391c13da1a2259e3afdf5aa2d70f0d2"
     },
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.52",
+      "version": "0.2.53",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,14 +162,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "裴秀的绘图提示会根据当前手牌和可用的出牌次数推荐路线与用牌，选中或悬停手牌时高亮相关路线。采风仍由你用游戏按钮确认。",
-      "packageUrl": "packages/play-assist/0.2.52.json",
-      "sha256": "27d494ae173a0c6a6318189e636dbde61782dfc77a02dbd313c65aee6a2a0971"
+      "releaseNotes": "裴秀的路线和花色提示改为固定在地图或确认按钮附近，避免挤到牌桌控件。窗口太小时，放不下的提示会隐藏；仍可用游戏原按钮操作。",
+      "packageUrl": "packages/play-assist/0.2.53.json",
+      "sha256": "96d5db40da2c69279379ba814bb6256d0866c80e752bd59dcc88cc4d9e64f5f6"
     },
     {
       "id": "daily-rewards",
       "name": "日常领奖",
-      "version": "0.7.53",
+      "version": "0.7.54",
       "icon": {
         "paths": [
           "M3 8h18v4H3ZM5 12v9h14v-9M12 8v13",
@@ -184,9 +184,9 @@
       "minCoreVersion": "0.6.38",
       "apiVersion": 1,
       "description": "签到、任务、邮件与活动自动领奖",
-      "releaseNotes": "关闭「自动领取」后，斗地主和单骑商店的自动兑换也会暂停，已勾选商品保留。优化商店按钮的显示和跟随；启用自动兑换后仍可能消耗欢乐豆。",
-      "packageUrl": "packages/daily-rewards/0.7.53.json",
-      "sha256": "1fc6f782427e5c66e39587f05d08a79a98187f7bf58454db285eed7130095d0a"
+      "releaseNotes": "登录或加载时暂停自动领奖，等游戏界面就绪后再处理。关闭「自动领取」时，斗地主和单骑商店的自动兑换也会暂停，保留已选商品；启用自动兑换仍可能消耗欢乐豆。",
+      "packageUrl": "packages/daily-rewards/0.7.54.json",
+      "sha256": "08a5add85f180b9e4de4f11319d28d18a4b4322973f30aa3de56eb15ae60b3ce"
     },
     {
       "id": "seckill",
@@ -283,7 +283,7 @@
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.72",
+      "version": "0.3.73",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -298,9 +298,9 @@
       "minCoreVersion": "0.6.272",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "经典版牌桌支持拖过多张手牌批量选牌或取消选择，仍需点击原按钮出牌。能否在线匹配及欢乐豆消耗以游戏为准；部分技能移牌的明暗显示尚未完成验证。",
-      "packageUrl": "packages/poker-lobby/0.3.72.json",
-      "sha256": "51ef0d4c2dd013b997e9ce9a9b74c5b9cb841c3f268d2ff947bedc4194b0fcfe"
+      "releaseNotes": "整理了录像读取逻辑，导入和播放的操作方式不变。部分技能移牌的明暗显示仍可能不完整。",
+      "packageUrl": "packages/poker-lobby/0.3.73.json",
+      "sha256": "52d48ab0c3d73634868babddb6b0bc31c303422edccde8589bb16abd41c4bb82"
     },
     {
       "id": "themes-flow",
@@ -371,7 +371,7 @@
     {
       "id": "appearances",
       "name": "出框与胜率统计",
-      "version": "0.4.40",
+      "version": "0.4.50",
       "icon": {
         "paths": [
           "M3 20h18",
@@ -384,17 +384,17 @@
         "info"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.185",
+      "minCoreVersion": "0.6.346",
       "apiVersion": 1,
       "description": "统计排位、斗地主、单骑出框与胜率",
-      "releaseNotes": "改进官方历史战绩补收。绑定云同步后，可向所绑定的服务器同步已核实的战绩和关联出框记录。",
-      "packageUrl": "packages/appearances/0.4.40.json",
-      "sha256": "b106a2aeff341486411aab3f782fed66cb9819b076b906905666cf9a102e03d1"
+      "releaseNotes": "改进官方历史战绩补收。绑定支持此功能的私有服务器并同步后，工具箱会在大厅向游戏官方查询最近七日战绩和录像，尝试补齐缺少的出框。已核实的战绩和关联出框可同步至所绑定的服务器。",
+      "packageUrl": "packages/appearances/0.4.50.json",
+      "sha256": "d39356e414d5f563e67008f116e73b132308e8791af88c76c6383ad2b1d14dfd"
     },
     {
       "id": "ledger",
       "name": "账本",
-      "version": "0.3.25",
+      "version": "0.3.26",
       "icon": {
         "paths": [
           "M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18",
@@ -409,9 +409,9 @@
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
       "description": "余额收支、祈愿、背包与心愿进度",
-      "releaseNotes": "心愿进度并入账本；打开游戏的心愿窗口时可看到当前进度和最近一次变化，不会代为抽取。绑定云同步后，账号资料、余额和流水可同步至所绑定的服务器；未绑定时留在本机。",
-      "packageUrl": "packages/ledger/0.3.25.json",
-      "sha256": "0ee82d5e59a24cd188969bdc37f294655cd9cd456fe661b8d38a87e8f03d136d"
+      "releaseNotes": "减少心愿进度窗口打开时的卡顿，切换账号或停用插件时会清除工具箱附加的进度显示。查看进度不会代为抽取。绑定云同步后，账号资料、余额和流水可同步至所绑定的服务器。",
+      "packageUrl": "packages/ledger/0.3.26.json",
+      "sha256": "fc2791d045f486840d2f20fd869dce89f7b3f4d42034be04d10eb1863c67274b"
     },
     {
       "id": "recharge",

@@ -7,14 +7,15 @@ import { normalizePanel, comparePluginOrder } from './plugin-contract.js';
 import { createPluginNative } from './plugin-native.js';
 import { createPokerTableCards } from './poker-table-cards.js';
 import { compareVersions } from '../market/updates.js';
+import { packageInstallationKey } from './storage.js';
 
 const replayYield = () => new Promise(resolve => setTimeout(resolve, 0));
 const receivesEvent = (slot, type) => !slot.journalEvents || slot.journalEvents.has(type) ||
   type === 'MsgGamePlayCardNtf' || type === 'toolbox:gap';
 
 export class PluginManager {
-  constructor({ journal, store, settings, context, onChange = () => {}, onReplayGap = () => {} }) {
-    Object.assign(this, { journal, store, settings, context, onChange, onReplayGap });
+  constructor({ journal, store, settings, context, onChange = () => {}, onReplayGap = () => {}, persistActivationFallback = true }) {
+    Object.assign(this, { journal, store, settings, context, onChange, onReplayGap, persistActivationFallback });
     this.builtins = new Map(); this.slots = new Map(); this.tail = Promise.resolve(); this.errors = []; this.closed = false;
     this.initializing = true; this.storageError = ''; this.loadIssues = new Map(); this.bundledInstallIssues = new Map();
     this.priorityPlayActions = new Set();
@@ -181,10 +182,13 @@ export class PluginManager {
     if (this.closed) throw new Error('插件管理器已停止');
     const scope = new ResourceScope(); slot.scope = scope; slot.reportedError = '';
     const id = slot.module.manifest.id;
-    const { devAppearanceSync, devLedgerSync, audioSchemes, ...context } = this.context;
+    const { devAppearanceSync, devBattleContribution, devLedgerSync, audioSchemes, ...context } = this.context;
     const skinShortcutEnabled = () => !scope.closed && advancedSkinOption(this.settings.namespace('skins'), 'backgroundShortcut');
     const canSelectSkinImage = () => id === 'skins' && skinShortcutEnabled() && context.backgrounds?.isActive?.('backgrounds') === true;
+    const viewportWarnings = new Set();
+    scope.add(() => { for (const report of viewportWarnings) report(false); viewportWarnings.clear(); });
     const ctx = { ...context, ...(id === 'appearances' && devAppearanceSync ? { devAppearanceSync } : {}),
+      ...(id === 'appearances' && devBattleContribution ? { devBattleContribution } : {}),
       audio: {
         registerMusic: spec => { if (!scope.closed) return scope.add(audioSchemes.register(id, 'music', spec)); },
         registerQuickVoice: spec => { if (!scope.closed) return scope.add(audioSchemes.register(id, 'voice', spec)); },
@@ -228,6 +232,16 @@ export class PluginManager {
         if (message) { if (slot.active) this.runtimeError(slot, value); return; }
         if (slot.error) { slot.error = ''; this.onChange(); } },
       ui: { ...mountPluginUI({ ...this.context, scope }, () => ctx), nativeTheme: createNativeTheme({ ...this.context, scope }),
+        registerViewportWarning: () => {
+          if (scope.closed || !this.context.ui.registerViewportWarning) return;
+          const report = this.context.ui.registerViewportWarning();
+          return hidden => {
+            if (scope.closed) return;
+            if (hidden) viewportWarnings.add(report);
+            else viewportWarnings.delete(report);
+            report(hidden);
+          };
+        },
         registerCompactSummary: () => {
           const id = slot.module.manifest.id;
           scope.add(() => this.context.ui.setCompactSummary?.(id, []));
@@ -323,10 +337,17 @@ export class PluginManager {
       }
     });
   }
-  async loadInstalled(reconcileInstalled) {
+  refreshShared() {
+    return this.serial(async () => {
+      await this.loadInstalled(null, true);
+      if (!this.closed) this.onChange();
+    });
+  }
+  async loadInstalled(reconcileInstalled, refresh = false) {
     let stored;
     try { stored = await this.store.list(); }
     catch (error) {
+      if (refresh) throw error;
       this.storageError = '无法读取插件存储，请刷新游戏重试。' + (error?.message || String(error));
       this.errors.push(this.storageError);
       return;
@@ -338,7 +359,22 @@ export class PluginManager {
       catch (error) { this.errors.push(error.message); }
       if (this.closed) return;
     }
-    for (const id of new Set([...this.builtins.keys(), ...records.keys()])) {
+    let ids = new Set([...this.builtins.keys(), ...records.keys()]);
+    if (refresh) {
+      ids = new Set([...ids, ...this.slots.keys(), ...this.loadIssues.keys()].filter(id => {
+        const previous = this.loadIssues.get(id)?.record || this.slots.get(id)?.record;
+        const next = records.get(id);
+        if (!previous) return next && !next.uninstalled;
+        return previous.enabled !== next?.enabled || packageInstallationKey(previous) !== packageInstallationKey(next);
+      }));
+      if (!ids.size) return;
+      const affected = new Set(ids);
+      for (const id of ids) for (const slot of this.enabledDependents(id)) affected.add(slot.record.id);
+      for (const [id, slot] of [...this.slots].reverse()) if (affected.has(id)) this.deactivate(slot);
+      for (const id of ids) { this.slots.delete(id); this.loadIssues.delete(id); }
+      this.eventRoutes.clear();
+    }
+    for (const id of ids) {
       let record = records.get(id) || { id, active: null, previous: null, enabled: true, uninstalled: false };
       if (record.uninstalled) continue;
       const builtin = this.builtins.get(id);
@@ -403,11 +439,15 @@ export class PluginManager {
             const fallback = alt.builtin ? this.builtins.get(id) : (await verifyPackage(alt), compilePackage(alt));
             if (!fallback) continue;
             const fallbackRecord = { ...record, active: alt.builtin ? fallback.bundledPackage || null : alt, previous: null };
-            const fallbackSlot = this.makeSlot(fallback, fallbackRecord);
+            const fallbackSlot = this.makeSlot(fallback, this.persistActivationFallback ? fallbackRecord : record);
             await this.catchUp(fallbackSlot);
             if (this.closed) return;
             this.attachSlot(id, fallbackSlot);
-            await this.activate(fallbackSlot); await this.store.put(fallbackRecord); recovered = true; break;
+            await this.activate(fallbackSlot);
+            if (this.persistActivationFallback) await this.store.put(fallbackRecord);
+            else this.loadIssues.set(id, { record, message: e.message });
+            recovered = true;
+            break;
           } catch { this.deactivate(this.slots.get(id)); }
         }
         if (!recovered) { this.attachSlot(id, slot); slot.error = e.message; }

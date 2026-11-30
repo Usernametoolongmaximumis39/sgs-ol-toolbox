@@ -234,7 +234,7 @@ try {
     if(id==='appearances'){
       await page.evaluate(()=>{const d=window.__SGS_TOOLBOX_DEMO__;
         d.mode=132;for(const position of [1,2,3,4])d.round([1,2],position===1||position===4?1:2,{seat:0,position});
-        d.mode=160;d.round([1,2],1,{seat:1,position:1});d.round([1,2],2,{seat:0,position:2});
+        d.mode=160;d.group=2;d.round([1,2],1,{seat:1,position:1});d.round([1,2],2,{seat:0,position:2});
       });
       await root.getByText(/^8 条出框 · 8 条战绩已保存/).waitFor();
       await root.getByRole('button',{name:'排位',exact:true}).click();

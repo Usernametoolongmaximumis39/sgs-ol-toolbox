@@ -46,7 +46,7 @@ export function rows(value, limit = 2048) {
   }
   return [...new Set(found)].filter(item => item !== undefined && item !== null).slice(0, limit);
 }
-export function createNativeAdapter(ctx) {
+export function createNativeAdapter(ctx, ready = () => true) {
   let goodsRoot, goodsIndex = new Map();
   function manager(name) {
     const validate = value => live(value) && typeof value === 'object' && read(() => guards[name](value));
@@ -59,6 +59,7 @@ export function createNativeAdapter(ctx) {
     return findNativeListenerOwner(read(() => ctx.game.getServerProxy()), events[name] || [], validate);
   }
   function account() {
+    if (!ready()) return '';
     const login = manager('LoginManager');
     if (read(() => login.IsAccountLoggingOut) || read(() => login.IsOnLine) === false) return '';
     const self = read(() => ctx.game.getSelf?.()) || read(() => ctx.game.getClass('UserData').Self);
@@ -66,6 +67,7 @@ export function createNativeAdapter(ctx) {
     return typeof value === 'number' || typeof value === 'string' ? String(value).slice(0, 128) : '';
   }
   function day() {
+    if (!ready()) return '';
     const date = read(() => manager('TimerManager').ServerDate);
     if (!(date instanceof Date) || !Number.isFinite(date.getTime())) return '';
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -94,7 +96,7 @@ export function createNativeAdapter(ctx) {
     return [];
   }
   const sendMilitaryQuietly = createMilitaryPopupGuard(ctx, account);
-  const adapter = { manager, account, day, config, signRows, sendMilitaryQuietly,
+  const adapter = { manager, ready, account, day, config, signRows, sendMilitaryQuietly,
     confirmedAttempt: actionKey => {
       const task = /^task:(\d+)$/.exec(actionKey);
       if (task) return read(() => manager('TaskManager').GetServerTaskDataByTaskID(Number(task[1])).HasAward) === true;

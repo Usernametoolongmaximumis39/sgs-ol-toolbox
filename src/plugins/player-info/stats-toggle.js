@@ -50,6 +50,11 @@ export function createStatsToggle(ctx, L, parent, toggle) {
   keyboard.onfocus = keyboard.onblur = paint;
 
   return {
+    hide() {
+      hovered = false;
+      sprite.visible = sprite.mouseEnabled = false;
+      keyboard.hidden = true;
+    },
     update({ x, y }, { name, compact, visible, canExpand, colors }) {
       const redraw = compact !== collapsed || visible !== sprite.visible || canExpand !== available || colors !== palette;
       if (compact !== collapsed || sprite.x !== x || sprite.y !== y || !visible) hovered = false;

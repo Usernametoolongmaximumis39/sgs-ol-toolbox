@@ -126,7 +126,7 @@ function Add-MainPatch([string]$Text) {
     }
     return $result
 }
-function Add-ShellPatch([string]$Text) {
+function Add-LegacyShellPatch([string]$Text) {
     if ($Text.Contains('id="sgs-toolbox-channel"')) { return $Text }
     $block = @'
 
@@ -315,7 +315,10 @@ try {
             if ($_.path -ceq 'main.js') { $digest = Text-Hash $expectedMain }
             if ($_.path -ceq 'script/electron_renderer.js') { $digest = Text-Hash $expectedPreload }
             if ($_.path -ceq 'script/electron_frame.js') { $digest = Text-Hash (Add-FramePatch (Read-OfficialText $original 'script/electron_frame.js')) }
-            if ($_.path -ceq 'index_wd.html') { $digest = Text-Hash (Add-ShellPatch (Read-OfficialText $original 'index_wd.html')) }
+            if ($_.path -ceq 'index_wd.html') {
+                $legacyDigest = Text-Hash (Add-LegacyShellPatch (Read-OfficialText $original 'index_wd.html'))
+                if ((Hash (Within $app 'index_wd.html')) -ceq $legacyDigest) { $digest = $legacyDigest }
+            }
             [pscustomobject]@{ path=$_.path; sha256=$digest }
         })
         $expectedTree += @([pscustomobject]@{path='sgs-toolbox/toolbox.js';sha256=$coreHash}, [pscustomobject]@{path='sgs-toolbox/host.cjs';sha256=$hostHash}, [pscustomobject]@{path='sgs-toolbox/preload.cjs';sha256=$preloadHash})
@@ -415,8 +418,6 @@ try {
         Copy-Item -LiteralPath $payload -Destination (Join-Path $stage 'sgs-toolbox') -Recurse
         $mainFile = Within $stage 'main.js'; $preloadFile = Within $stage 'script/electron_renderer.js'
         [IO.File]::WriteAllText($mainFile, (Add-MainPatch ([IO.File]::ReadAllText($mainFile, [Text.Encoding]::UTF8))), $utf8)
-        $shellFile = Within $stage 'index_wd.html'
-        if (Test-Path -LiteralPath $shellFile -PathType Leaf) { [IO.File]::WriteAllText($shellFile, (Add-ShellPatch ([IO.File]::ReadAllText($shellFile, [Text.Encoding]::UTF8))), $utf8) }
         $frameFile = Within $stage 'script/electron_frame.js'
         if (Test-Path -LiteralPath $frameFile -PathType Leaf) { [IO.File]::WriteAllText($frameFile, (Add-FramePatch ([IO.File]::ReadAllText($frameFile, [Text.Encoding]::UTF8))), $utf8) }
         [IO.File]::AppendAllText($preloadFile, "`r`n" + [IO.File]::ReadAllText((Join-Path $payload 'preload.cjs'), [Text.Encoding]::UTF8), $utf8)
@@ -445,14 +446,7 @@ try {
     }
     if ($committed -and (Test-Path -LiteralPath $rollback)) { Remove-Item -LiteralPath $rollback -Recurse -Force }
     if ($force) { Write-Host '按确认删除了被替换的旧 app 目录。' }
-    $clientRoot = Split-Path $Resources -Parent
-    foreach ($name in @('switch-channel.bat', 'switch-channel.ps1')) {
-        $source = Join-Path $PackageRoot $name
-        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { continue }
-        try { Copy-Item -LiteralPath $source -Destination (Join-Path $clientRoot $name) -Force }
-        catch { Write-Host ('渠道切换工具未能复制：' + $_.Exception.Message) }
-    }
-    Write-Host '切换游戏渠道：客户端底部右侧的“渠道”按钮，或游戏目录下的 switch-channel.bat。'
+    Write-Host '使用窗口顶部的“+”新建官服或 4399 标签，使用“账号”分组管理两个渠道的已保存账号。'
     Write-Host ('安装成功：' + $manifest.edition.ToUpperInvariant() + ' ' + $versionLabel + '。重新打开微端生效；原设置、已装插件、停用与卸载记录保留。')
     exit 0
 } catch { Write-Host ('操作未完成，不能视为安装或卸载成功：' + ($_ | Out-String)); exit 1 }

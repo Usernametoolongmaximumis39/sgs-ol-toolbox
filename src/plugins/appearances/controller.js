@@ -2,24 +2,35 @@ import { read, field, generalNames } from '../../shared/info-runtime.js';
 import { BACKUP_RESTORED, SYNC_HISTORY_UPDATED } from '../../shared/sync-paths.js';
 import { modeId, ids, capture } from './model.js';
 import { nativeModeEvidence, needsModeReview, reviewModeEvidence } from './mode-evidence.js';
-import { eligibleMode, nativeSide, projectSettlement, rankedPosition } from './battle.js';
+import { eligibleMode, nativeSide, projectSettlement, rankedPosition, retainedScope } from './battle.js';
 import { sideOf, knownSides } from './groups.js';
-import { RANKED_DETAIL_EVENT, RANKED_HISTORY_TAB, projectHistory, projectRankedDetail, mergeHistory } from './history.js';
+import { RANKED_DETAIL_EVENT, RANKED_HISTORY_TAB, projectHistory, projectRankedDetail, mergeHistory, officialHistoryRow } from './history.js';
 import { exchangeSyncMatches, mergeSyncMatches } from './match-sync.js';
+import { backfillTarget, firstRecordTime, replayConnection } from './backfill.js';
+import { readAppearanceReplay } from './replay.js';
+import { createContribution } from './contribution.js';
 export const RECORD_LIMIT = 10000;
 export const BACKUP_FORMAT = 'sgs-toolbox-appearances-v1';
-export function createController(ctx) {
+const HISTORY_MODES = [26, 35, 44];
+const BACKFILL_SCAN_INTERVAL = 10 * 60000;
+const REPLAY_INTERVAL = 5000;
+export function createController(ctx, { onContributionInvite } = {}) {
   let who = { id: '' }, records = [], matches = [], startedAt = null, gaps = 0, draft = null, active = null;
   let error = '', names = {}, loading = false, storageBlocked = false, saveFailed = false, reviewing = false, reviewFailed = false, epoch = 0;
   let discardedBaisheng = 0, tableEvidence = null, inTraining = false, restoring = false, pending = null, lastSaved = null;
   let joinedSeat = null, firstSeat = null, opening = null;
   let captureNotice = '', captureDetail = '', historyRequest = null, historyStatus = '', historyAccount = '', historyLastAt = 0;
   let rankedHistory = null;
+  const contribution = typeof ctx.devBattleContribution === 'function' ? createContribution(ctx) : null;
+  let contributionSettled = false, contributionLobbyUntil = 0;
   const transport = ctx.devAppearanceSync;
   const canSyncMatches = typeof transport === 'function' && typeof transport.available === 'function';
   const bindingKey = () => canSyncMatches && transport.available(who.id) ? transport.cacheKey?.(who.id) ?? who.id : null;
   let matchBinding = null;
-  let syncRequested = false, syncWork = null, syncStatus = '';
+  let syncRequested = false, syncQuiet = false, syncWork = null, syncVisible = false, syncStatus = '';
+  let cloudRound, replaySynced, replayWork, nextReplayAt = 0, nextReplayScan = 0;
+  const replayQueue = new Map();
+  const replayCloud = () => matchBinding && transport?.readReplay && transport.backfillReady?.(who.id);
   let namesError = '';
   const listeners = new Set(), notify = () => { ctx.reportError?.(error || namesError); for (const fn of [...listeners]) fn(); };
   let namesReady = false, nameAttempts = 0, nextNamesAt = 0;
@@ -38,6 +49,8 @@ export function createController(ctx) {
   }
   function sync() {
     const next = ctx.native.account(); if (next.id === who.id) return;
+    contribution?.update(next.id, []);
+    contributionSettled = false; contributionLobbyUntil = 0;
     resetMatchSync();
     captureNotice = captureDetail = '';
     historyRequest = rankedHistory = null; historyStatus = ''; historyAccount = ''; historyLastAt = 0;
@@ -61,16 +74,23 @@ export function createController(ctx) {
     syncRequested = Boolean(who.id && matchBinding);
     notify();
   }
-  function save(nextRecords = records, nextMatches = matches) {
+  function save(nextRecords = records, nextMatches = matches, quiet = false) {
     if (!who.id || ctx.scope.signal.aborted || storageBlocked) return false;
     try { ctx.storage.set(`account:${who.id}:records-v1`, { schema: 1, startedAt: startedAt || Date.now(), gaps, discardedBaisheng, records: nextRecords, matches: nextMatches }); saveFailed = false; return true; }
-    catch (e) { saveFailed = true; fail(e); return false; }
+    catch (e) { if (!quiet) { saveFailed = true; fail(e); } return false; }
   }
   function resetMatchSync() {
     syncWork?.abort();
     syncWork = null;
     syncRequested = false;
+    syncQuiet = syncVisible = false;
     syncStatus = '';
+    cloudRound = replaySynced = null;
+    replayWork?.abort();
+    replayWork = null;
+    replayQueue.clear();
+    if (historyRequest?.silent) historyRequest = null;
+    nextReplayAt = nextReplayScan = 0;
   }
   function checkMatchBinding() {
     const next = bindingKey();
@@ -85,35 +105,38 @@ export function createController(ctx) {
       || restoring || reviewing || ctx.scope.signal.aborted) return;
     const binding = bindingKey();
     if (!binding) return;
-    const request = new AbortController(), expected = who.id;
+    const request = new AbortController(), expected = who.id, round = replayCloud(), quiet = syncQuiet;
     syncWork = request;
-    syncRequested = false;
-    syncStatus = '正在同步已核实记录…';
-    notify();
+    replaySynced = null;
+    syncRequested = syncQuiet = false;
+    syncVisible = !quiet;
+    if (!quiet) { syncStatus = '正在同步已核实记录…'; notify(); }
     const timer = setTimeout(() => request.abort(), 15000);
     const cancelTimer = ctx.scope.add(() => clearTimeout(timer));
     const current = () => syncWork === request && !ctx.scope.signal.aborted && ctx.native.account().id === expected && bindingKey() === binding;
     try {
       const incoming = await exchangeSyncMatches(transport, expected, records, matches, request.signal, names);
       if (!current()) return;
+      if (request.signal.aborted) throw new Error('云同步超时');
       if (active || draft || storageBlocked || saveFailed || restoring || reviewing) {
-        syncRequested = true;
-        syncStatus = '将在赛后或本机记录可用时同步';
+        if (!syncRequested) { syncRequested = true; syncQuiet = quiet; }
+        if (!quiet) syncStatus = '将在赛后或本机记录可用时同步';
         return;
       }
       const { addedMatches, addedFrames, skipped } = mergeSyncMatches(records, matches, incoming);
       if (addedMatches.length || addedFrames.length) {
         const nextRecords = [...records, ...addedFrames], nextMatches = [...matches, ...addedMatches];
-        if (!save(nextRecords, nextMatches)) { syncStatus = '同步记录保存失败'; return; }
+        if (!save(nextRecords, nextMatches, quiet)) { if (!quiet) syncStatus = '同步记录保存失败'; return; }
         records = nextRecords;
         matches = nextMatches;
       }
-      syncStatus = `云同步完成 · 新增 ${addedMatches.length} 局${addedFrames.length ? ` · 补齐 ${addedFrames.length} 条出框` : ''}${skipped ? ` · ${skipped} 局暂未合并` : ''}`;
+      if (!quiet) syncStatus = `云同步完成 · 新增 ${addedMatches.length} 局${addedFrames.length ? ` · 补齐 ${addedFrames.length} 条出框` : ''}${skipped ? ` · ${skipped} 局暂未合并` : ''}`;
+      if (round && replayCloud() === round) replaySynced = round;
     } catch {
-      if (current()) syncStatus = '云同步失败，请重试';
+      if (current() && !quiet) syncStatus = '云同步失败，请重试';
     } finally {
       cancelTimer();
-      if (syncWork === request) { syncWork = null; notify(); }
+      if (syncWork === request) { syncWork = null; syncVisible = false; notify(); }
     }
   }
   function requestMatchSync() {
@@ -121,6 +144,7 @@ export function createController(ctx) {
     checkMatchBinding();
     if (!matchBinding) return;
     syncRequested = true;
+    syncQuiet = false;
     if (!syncWork && (active || draft || storageBlocked || saveFailed || restoring || reviewing)) {
       syncStatus = '将在赛后或本机记录可用时同步';
       notify();
@@ -137,13 +161,15 @@ export function createController(ctx) {
     } catch (e) { if (!ctx.scope.signal.aborted && ctx.native.account().id === expected && generation === epoch) { reviewFailed = true; fail(e); } }
     finally { if (!ctx.scope.signal.aborted && ctx.native.account().id === expected && generation === epoch) { reviewing = false; notify(); } }
   }
+  const trainingRoom = () => {
+    const room = ctx.native.manager('RoomControler', 'ClientTrainingRep', v => 'isTrainingGame' in v);
+    return read(() => room.isTrainingGame) === true;
+  };
   const mode = () => {
     const evidence = nativeModeEvidence(read(() => ctx.game.getClass('GameContext')));
-    const room = ctx.native.manager('RoomControler', 'ClientTrainingRep', v => 'isTrainingGame' in v);
-    const training = read(() => room.isTrainingGame) === true;
-    return { ...evidence, training, mode: training ? 0 : eligibleMode(evidence.rawMode, evidence.rawGroup) };
+    return { ...evidence, mode: eligibleMode(evidence.rawMode, evidence.rawGroup) };
   };
-  const canObserve = evidence => !evidence.training && (evidence.mode || evidence.rawMode == null && evidence.rawGroup == null);
+  const canObserve = evidence => evidence.mode || evidence.rawMode == null && evidence.rawGroup == null;
   const viewer = () => read(() => ctx.game.getClass('GameContext').IsViewerOrReplay()) === true
     || read(() => ctx.game.getSnapshot().isReplay) === true || read(() => ctx.game.getScene().IsViewer) === true;
   const validSeat = value => Number.isInteger(value) && value >= 0 && value < 8 ? value : null;
@@ -170,6 +196,7 @@ export function createController(ctx) {
   function gap(detail = {}) {
     sync();
     if (['ClientGameRecordInfoRep', RANKED_DETAIL_EVENT].includes(detail?.type)) {
+      if (historyRequest?.silent) { historyRequest = null; return; }
       historyRequest = null; historyStatus = `官方战绩${detail.reason === 'projection' ? '读取' : '合并'}失败：${detail.message || '未知异常'}（${detail.type}）；请稍后刷新`; notify(); return;
     }
     const affected = Boolean(draft || active);
@@ -199,6 +226,14 @@ export function createController(ctx) {
     if (save(next)) { records = next; notify(); }
     else pending = { records: next, matches };
   }
+  function discardProvisionalFrame(game) {
+    // A duplicate opening can be linked to an earlier record. Only remove a
+    // frame written by the round whose mode has just been disproved.
+    if (!game || game.frameId !== game.id) return;
+    records = records.filter(row => row.id !== game.id);
+    pending = save() ? null : { records, matches };
+    notify();
+  }
   function settle(data) {
     if (!active || storageBlocked || viewer()) { reset(); firstSeat = opening = null; return; }
     const game = { ...active }; let unsaved = draft;
@@ -215,6 +250,10 @@ export function createController(ctx) {
     }
     const selfSeat = observedSeat(data);
     reset(); firstSeat = opening = null; lastSaved = null;
+    if (!retainedScope(data)) {
+      discardProvisionalFrame(game);
+      return;
+    }
     if (!game.mode) return;
     if (selfSeat !== game.selfSeat || selfSeat === null) return;
     if (data.rawMode != null && data.rawMode !== game.rawMode) return;
@@ -240,31 +279,41 @@ export function createController(ctx) {
       time: savedFrame?.time ?? game.time, endedAt: Date.now(), general: game.selected, seat: game.selfSeat, position:game.position ?? null, figure: own?.figure ?? game.figure ?? null,
       result, duration: data.duration };
     const nextMatches = sideOf(match)==='unknown'||matches.some(m => m.id === match.id) ? matches : [...matches, match];
-    if (save(nextRecords, nextMatches)) { records = nextRecords; matches = nextMatches; pending = null; }
+    if (save(nextRecords, nextMatches)) {
+      if (contribution && nextMatches !== matches && result !== null) contributionSettled = true;
+      records = nextRecords; matches = nextMatches; pending = null;
+    }
     else pending = { records: nextRecords, matches: nextMatches };
     notify();
   }
   function refreshHistory() {
+    queryHistory(false);
+  }
+  function queryHistory(silent) {
     sync();
     if (!who.id || storageBlocked || saveFailed || restoring || reviewing || ctx.scope.signal.aborted) return;
     if (historyRequest || Date.now() - historyLastAt < 10000) return;
     const mgr = ctx.native.manager('UserInfoManger', 'ClientGameRecordInfoRep', m => typeof m.SendClientGameRecordInfoReq === 'function');
-    if (!mgr) { historyLastAt = Date.now(); historyStatus = '战绩查询暂不可用，请稍后刷新'; notify(); return; }
+    if (!mgr) { historyLastAt = Date.now(); if (!silent) { historyStatus = '战绩查询暂不可用，请稍后刷新'; notify(); } return; }
     const uuid = read(() => ctx.game.getSelf().Uuid) || Number(who.id);
-    const request = { account: who.id, uuid: String(uuid), modes: new Set([26,35,44]), added: 0 };
-    historyRequest = request; historyLastAt = Date.now(); historyStatus = '正在补收官方七日战绩…'; notify();
-    for (const [index, mode] of [26,35,44].entries()) ctx.scope.timeout(() => {
+    const request = { account: who.id, uuid: String(uuid), modes: new Set(HISTORY_MODES), added: 0, silent };
+    historyRequest = request; historyLastAt = Date.now();
+    if (silent) nextReplayScan = Date.now() + BACKFILL_SCAN_INTERVAL;
+    else { historyStatus = '正在补收官方七日战绩…'; notify(); }
+    for (const [index, mode] of HISTORY_MODES.entries()) ctx.scope.timeout(() => {
       if (ctx.scope.signal.aborted || historyRequest !== request || ctx.native.account().id !== request.account) return;
+      if (silent && !canBackfill()) { deferReplayScan(); return; }
       try {
         if (mode === 26 && typeof mgr.SendGetLastModeHighScore === 'function')
           mgr.SendGetLastModeHighScore(Number(uuid), 100, RANKED_HISTORY_TAB, false);
         else mgr.SendClientGameRecordInfoReq(Number(uuid), mode, null, 100);
       }
-      catch (e) { historyRequest = null; historyStatus = `战绩查询失败：${e?.message || e}`; notify(); }
+      catch (e) { historyRequest = null; if (!silent) { historyStatus = `战绩查询失败：${e?.message || e}`; notify(); } }
     }, index * 400);
     ctx.scope.timeout(() => {
       if (historyRequest !== request || ctx.native.account().id !== request.account) return;
-      historyRequest = null; historyStatus = `部分战绩查询超时（${[...request.modes].map(m => ({26:'排位',35:'斗地主',44:'单骑'})[m]).join('、')}），已补收 ${request.added} 局，请稍后刷新`; notify();
+      historyRequest = null;
+      if (!silent) { historyStatus = `部分战绩查询超时（${[...request.modes].map(m => ({26:'排位',35:'斗地主',44:'单骑'})[m]).join('、')}），已补收 ${request.added} 局，请稍后刷新`; notify(); }
     }, 15000);
   }
   function acceptHistory(data) {
@@ -273,6 +322,17 @@ export function createController(ctx) {
       && (data.tab === 0 || data.rankedHistory) && request.modes.has(data.mode);
     const ownRanked = data.mode === 26 && data.account === String(read(() => ctx.game.getSelf().Uuid) || who.id)
       && (requested || data.rankedHistory);
+    if (requested && request.silent) {
+      if (!canBackfill()) { deferReplayScan(); return; }
+      const now = Date.now(), first = firstRecordTime(records, matches);
+      for (const row of data.rows) {
+        const official = officialHistoryRow(row, data.mode, now);
+        if (official?.time > first) replayQueue.set(official.gameId, official);
+      }
+      request.modes.delete(data.mode);
+      if (!request.modes.size) historyRequest = null;
+      return;
+    }
     if (!requested && !ownRanked) return;
     if (storageBlocked || saveFailed || restoring || reviewing) {
       if (requested) { historyRequest = null; historyStatus = '本机记录忙或保存异常，请处理后刷新'; notify(); }
@@ -291,6 +351,63 @@ export function createController(ctx) {
       historyStatus = request.added ? `已补收 ${request.added} 局战绩` : '战绩核对完成，本次没有新增';
     }
     notify();
+  }
+  function canBackfill() {
+    if (!replaySynced || replayCloud() !== replaySynced || syncRequested || syncWork || !who.id
+      || ctx.native.account().id !== who.id || ctx.scope.signal.aborted || active || draft || restoring
+      || reviewing || reviewFailed || storageBlocked || saveFailed) return false;
+    const game = read(() => ctx.game.getClass('GameContext'));
+    const inGame = read(() => game.IsInGame) ?? read(() => ctx.game.getSnapshot().inGame);
+    const watching = read(() => game.IsViewerOrReplay()) ?? viewer();
+    return inGame !== true && !watching;
+  }
+  function deferReplayScan() {
+    if (historyRequest?.silent) { historyRequest = null; nextReplayScan = 0; }
+  }
+  async function backfillOne(official, connection) {
+    const job = replayWork = new AbortController(), expected = who.id, round = replaySynced;
+    const timer = setTimeout(() => job.abort(), 15000);
+    const current = () => replayWork === job && !job.signal.aborted && who.id === expected
+      && replaySynced === round && canBackfill();
+    try {
+      const bytes = await transport.readReplay(connection, official.gameId, job.signal, current);
+      if (!bytes || !current()) return;
+      const opening = await readAppearanceReplay(bytes, expected, official, job.signal);
+      if (!opening || !current()) return;
+      const target = backfillTarget(official, records, matches, RECORD_LIMIT);
+      if (!target || target.existing && sideOf(target.existing) !== sideOf(opening)) return;
+      const { id, existing } = target, time = existing?.time ?? official.time;
+      const { seat, figure, position } = opening;
+      const match = { ...official, id, time, seat, figure, position, source: 'official-history', modeEvidence: 'official-history' };
+      const frame = { ...opening, id, time, rawMode: official.rawMode, rawGroup: official.rawGroup,
+        source: 'official-replay', modeEvidence: 'official-history' };
+      const nextRecords = [...records, frame];
+      const nextMatches = existing ? matches.map(row => row === existing ? match : row) : [...matches, match];
+      if (save(nextRecords, nextMatches, true)) { records = nextRecords; matches = nextMatches; notify(); }
+    } catch {} // A failed lookup, read or parse is retried with a later scan.
+    finally {
+      clearTimeout(timer);
+      if (replayWork === job) {
+        // Keep the candidate if gameplay or a new cloud round interrupted this request.
+        if (canBackfill() && replaySynced === round) replayQueue.delete(official.gameId);
+        replayWork = null; nextReplayAt = Date.now() + REPLAY_INTERVAL;
+      }
+    }
+  }
+  function pollBackfill(now) {
+    if (!replayWork && !historyRequest?.silent && !replayQueue.size && now < nextReplayScan) return;
+    if (!canBackfill()) { deferReplayScan(); replayWork?.abort(); return; }
+    if (replayWork || now < nextReplayAt || records.length >= RECORD_LIMIT) return;
+    const connection = replayConnection(ctx);
+    if (!connection) { nextReplayAt = now + REPLAY_INTERVAL; return; }
+    for (const [id, official] of replayQueue) {
+      if (now - official.endedAt <= 8 * 86400000 && backfillTarget(official, records, matches, RECORD_LIMIT)) {
+        void backfillOne(official, connection);
+        return;
+      }
+      replayQueue.delete(id);
+    }
+    if (now >= nextReplayScan && Number.isFinite(firstRecordTime(records, matches))) queryHistory(true);
   }
   function saveHistory(data) {
     const merged = mergeHistory(records, matches, data);
@@ -315,11 +432,24 @@ export function createController(ctx) {
   }
   function accept(type, data) {
     sync(); if (!who.id) return;
+    if (contributionSettled && ['ClientLeavetableRep', 'ClientEnterpageRep'].includes(type)) {
+      contributionSettled = false;
+      contributionLobbyUntil = Date.now() + 30000;
+    }
+    if (type === 'ClientSitdownRep' && data.result === 1 || type === 'MsgReconnectGame' || type === 'ClientLoginRep') {
+      contributionSettled = false; contributionLobbyUntil = 0;
+    }
     if (type === 'ClientGameRecordInfoRep') { acceptHistory(data); return; }
     if (type === RANKED_DETAIL_EVENT) { acceptRankedDetail(data); return; }
     if (type === 'SmsgGameSetCharacter') refreshHistory();
     if (type === 'ClientEnterpageRep') { reset(); tableEvidence = null; joinedSeat = firstSeat = opening = null; inTraining = false; lastSaved = null; return; }
-    if (type === 'ClientTrainingRep') { if (data.result === 1) { reset(); tableEvidence = null; joinedSeat = firstSeat = opening = null; inTraining = true; } return; }
+    if (type === 'ClientTrainingRep' && data.result !== 1) return;
+    if (type === 'ClientTrainingRep' || data.training) {
+      const game = active;
+      reset(); tableEvidence = null; joinedSeat = firstSeat = opening = null; inTraining = true; lastSaved = null;
+      discardProvisionalFrame(game);
+      return;
+    }
     if (type === 'ClientSitdownRep') { if (data.result === 1) { reset(); inTraining = data.viewer === true;
       joinedSeat = data.viewer === true ? null : validSeat(data.seat); firstSeat = opening = null;
       tableEvidence = { mode: eligibleMode(data.rawMode, data.rawGroup), rawMode: data.rawMode, rawGroup: data.rawGroup, modeEvidence: 'native-table-join' }; } return; }
@@ -400,17 +530,17 @@ export function createController(ctx) {
       if (!Array.isArray(infos) || infos.length > 8) throw new Error('开局座位名单格式无效');
       return { infos: infos.map(r => ({ seat: validSeat(r.SeatID), account: String(r.ClientID) })) };
     },
-    MsgGameDealCharacter: p => { const type = Number(field(p, 'Type')); return [1, 3, 9].includes(type) ? { type, general: ids(field(p, 'Datas')), time: Date.now(), mode: mode(), ...projectSeat(), viewer: viewer() } : null; },
+    MsgGameDealCharacter: p => { const type = Number(field(p, 'Type')); return [1, 3, 9].includes(type) ? { type, general: ids(field(p, 'Datas')), time: Date.now(), mode: mode(), training: trainingRoom(), ...projectSeat(), viewer: viewer() } : null; },
     MsgGameDealCharacterPaiwei: p => {
       const table = field(p, 'randomHt');
       const candidates = [0, 1, 2, 3].map(seat => ids(read(() => table.get(seat).Datas) ?? []));
-      return { type: 1, candidates, time: Date.now(), mode: mode(), ...projectSeat(), viewer: viewer() };
+      return { type: 1, candidates, time: Date.now(), mode: mode(), training: trainingRoom(), ...projectSeat(), viewer: viewer() };
     },
     GsCFirstPhaseRole: p => ({ ...projectSeat(), firstSeat: field(p, 'SeatID') }),
     SmsgGameSetCharacter: p => { const infos = field(p, 'Infos'); if (!Array.isArray(infos) || infos.length > 32) throw new Error('选将确认格式无效');
-      return { ...projectSeat(), infos: infos.map(r => ({ seat: r.SeatID, id: r.CharacterID })), mode: mode(), time: Date.now(), viewer: viewer() }; },
+      return { ...projectSeat(), infos: infos.map(r => ({ seat: r.SeatID, id: r.CharacterID })), mode: mode(), training: trainingRoom(), time: Date.now(), viewer: viewer() }; },
     MsgEnterGameStageNtf: projectSeat,
-    MsgGameOver: p => { const seat = projectSeat(); return { ...projectSettlement(p, seat.selfSeat), accountSeat: seat.accountSeat, viewer: viewer() }; },
+    MsgGameOver: p => { const seat = projectSeat(); return { ...projectSettlement(p, seat.selfSeat), accountSeat: seat.accountSeat, training: trainingRoom(), viewer: viewer() }; },
     ClientLeavetableRep: () => ({}), MsgReconnectGame: () => ({}), ClientLoginRep: () => ({}),
   }, accept, gap);
   async function refreshNames() {
@@ -430,9 +560,21 @@ export function createController(ctx) {
   }
   const initialize = () => {
     sync();
+    contribution?.update(who.id, matches);
+    if (contributionLobbyUntil && (contributionLobbyUntil < Date.now() || ctx.game.getScene() && !ctx.game.isInGame())) {
+      const inTime = contributionLobbyUntil >= Date.now();
+      contributionLobbyUntil = 0;
+      if (inTime && onContributionInvite && contribution.offer()) onContributionInvite();
+    }
     checkMatchBinding();
+    const round = replayCloud();
+    if (round && round !== cloudRound && !syncWork) {
+      cloudRound = round;
+      if (!syncRequested) { syncRequested = true; syncQuiet = true; }
+    }
     if (syncRequested) void syncMatches();
     if (who.id && historyAccount !== who.id) { refreshHistory(); if (historyRequest) historyAccount = who.id; }
+    if (transport?.backfillReady) pollBackfill(Date.now());
     if (who.id && !namesReady && !loading && nameAttempts < 3 && Date.now() >= nextNamesAt) void refreshNames();
   };
   ctx.scope.timeout(initialize, 0); ctx.scope.interval(initialize, 500);
@@ -445,7 +587,8 @@ export function createController(ctx) {
   }
   ctx.scope.add(() => { listeners.clear(); reset(); resetMatchSync(); pending = null; epoch++; });
   return {
-    view() { sync(); return { who, records, matches, startedAt, gaps, draft, error: error || namesError, captureNotice, captureDetail, canRetrySave: saveFailed || Boolean(pending) || reviewFailed, historyStatus, historyLoading: Boolean(historyRequest), names, loading, storageBlocked, discardedBaisheng, reviewing: reviewing || reviewFailed, restoring, canSyncMatches, syncBound: Boolean(bindingKey()), syncStatus, syncLoading: Boolean(syncWork) }; },
+    contribution,
+    view() { sync(); return { who, records, matches, startedAt, gaps, draft, error: error || namesError, captureNotice, captureDetail, canRetrySave: saveFailed || Boolean(pending) || reviewFailed, historyStatus, historyLoading: Boolean(historyRequest && !historyRequest.silent), names, loading, storageBlocked, discardedBaisheng, reviewing: reviewing || reviewFailed, restoring, canSyncMatches, syncBound: Boolean(bindingKey()), syncStatus, syncLoading: syncVisible }; },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     refreshNames, refreshHistory,
     syncVerifiedMatches() { sync(); requestMatchSync(); },

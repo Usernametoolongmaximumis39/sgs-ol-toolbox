@@ -1,4 +1,4 @@
-// 三国杀OL工具箱 · 微端 LITE · 0.6.344
+// 三国杀OL工具箱 · 微端 LITE · 0.6.369
 (() => {
   var __create = Object.create, __defProp = Object.defineProperty, __getOwnPropDesc = Object.getOwnPropertyDescriptor, __getOwnPropNames = Object.getOwnPropertyNames, __getProtoOf = Object.getPrototypeOf, __hasOwnProp = Object.prototype.hasOwnProperty, __commonJS = (cb, mod) => function() {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
@@ -124,7 +124,39 @@
       unbind(), cancel();
     });
   }
-  var EDITION = "lite", GITHUB_UPDATE_URL = "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main", DOWNLOAD_UPDATE_URL = "https://dl.3gs.xyz", GITHUB_MARKET_URL = GITHUB_UPDATE_URL + "/plugins", DOWNLOAD_MARKET_URL = DOWNLOAD_UPDATE_URL + "/plugins", OSS_MARKET_URL = "https://tools.3gs.xyz/sgs-toolbox/market", HANGZHOU_MARKET_URL = "https://chk-sgstools-hangzhou.oss-cn-hangzhou.aliyuncs.com/sgs-toolbox/market";
+  var EDITION = "lite", GITHUB_UPDATE_URL = "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main", DOWNLOAD_UPDATE_URL = "https://dl.3gs.xyz", GITHUB_MARKET_URL = GITHUB_UPDATE_URL + "/plugins", DOWNLOAD_MARKET_URL = DOWNLOAD_UPDATE_URL + "/plugins", OSS_MARKET_URL = "https://tools.3gs.xyz/sgs-toolbox/market", HANGZHOU_MARKET_URL = "https://chk-sgstools-hangzhou.oss-cn-hangzhou.aliyuncs.com/sgs-toolbox/market", BATTLE_CONTRIBUTION_ORIGIN = "http://127.0.0.1:17436", BATTLE_BACKUP_ORIGIN = "http://127.0.0.1:17437", BATTLE_LOOKUP_URL = "https://battle.3gs.xyz/", BATTLE_RANKINGS_URL = `${BATTLE_LOOKUP_URL}rankings/`, CONTRIBUTION_BACKFILL = 30 * 864e5, UTC8 = 8 * 36e5, GRACE = 7 * 864e5, endpoints = /* @__PURE__ */ new Set(["share", "unshare", "contribute"]);
+  function createDevBattleContribution(win) {
+    let preferred = BATTLE_CONTRIBUTION_ORIGIN;
+    return async (path, body, device, signal) => {
+      if (!endpoints.has(path)) throw new Error("contribution_endpoint");
+      let headers = { "Content-Type": "application/json" };
+      device && (headers.Authorization = `Bearer ${device}`);
+      let alternate = preferred === BATTLE_CONTRIBUTION_ORIGIN ? BATTLE_BACKUP_ORIGIN : BATTLE_CONTRIBUTION_ORIGIN;
+      for (let origin of [preferred, alternate]) {
+        signal.throwIfAborted();
+        let response;
+        try {
+          let requestSignal = AbortSignal.any([signal, AbortSignal.timeout(6500)]);
+          response = await win.fetch(`${origin}/api/${path}`, {
+            method: "POST",
+            headers,
+            credentials: "omit",
+            redirect: "error",
+            cache: "no-store",
+            body: JSON.stringify(body),
+            signal: requestSignal
+          });
+        } catch {
+          continue;
+        }
+        if (response.ok)
+          return preferred = origin, !0;
+        if (path === "share" && response.status === 409) return !1;
+        if (response.status !== 429 && response.status < 500) break;
+      }
+      throw signal.throwIfAborted(), new Error("contribution_request");
+    };
+  }
   function installMicroAPIs(win) {
     for (let proto of [win.Element.prototype, win.DocumentFragment.prototype, win.Document.prototype]) proto.replaceChildren || Object.defineProperty(proto, "replaceChildren", { configurable: !0, writable: !0, value(...nodes) {
       for (; this.firstChild; ) this.removeChild(this.firstChild);
@@ -266,7 +298,7 @@
       for (let [host, record] of watched) unwatch(host, record);
     });
   }
-  var bundledPackages = [], fullPluginPanels = [{ id: "social:market-placeholder", category: "tools", pluginId: "social", pluginName: "\u597D\u53CB\u4E0E\u804A\u5929", pluginIcon: { paths: ["M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M16 9h4a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-.5v3L16 18h-5a2 2 0 0 1-2-2v-2", "M6 8.2h6M6 11h4"] }, pluginPriority: 30300 }, { id: "player-info:market-placeholder", category: "game", pluginId: "player-info", pluginName: "\u8D44\u6599\u4E0E\u5C06\u6C60", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8.5 11.2a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8ZM5.5 16a3.1 3.1 0 0 1 6 0", "M14.5 9.5h4.5M14.5 12.8h4.5M14.5 16h3"] }, pluginPriority: 30200 }, { id: "backgrounds:market-placeholder", category: "appearance", pluginId: "backgrounds", pluginName: "\u81EA\u5B9A\u4E49\u80CC\u666F", pluginIcon: { paths: ["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M2.5 16.5 8 11l4 4 3.2-3.2L21.5 17.5", "M15.5 8.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0"] }, pluginPriority: 31e3 }, { id: "shanhetu:market-placeholder", category: "game", pluginId: "shanhetu", pluginName: "\u5C71\u6CB3\u56FE", pluginIcon: { paths: ["M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z", "M6 12 10 7l4 5 3-3 2 3", "M6 16c3-3 7 3 12-1"] }, pluginPriority: 11e3, gameView: "shanhe" }, { id: "cards:market-placeholder", category: "game", pluginId: "cards", pluginName: "\u5361\u724C", pluginIcon: { paths: ["M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M4 5 2 6l2 14M14 7l3 5-3 5-3-5Z"] }, pluginPriority: 1e4 }, { id: "play-assist:market-placeholder", category: "game", pluginId: "play-assist", pluginName: "\u51FA\u724C\u8F85\u52A9", pluginIcon: { paths: ["M6.8 9.4a4.8 4.8 0 1 1 8.2 0", "M9.5 15V6.8a1.4 1.4 0 0 1 2.8 0V12", "M12.3 11.4a1.4 1.4 0 0 1 2.8 0V13m0-.8a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8h-1.6a5.4 5.4 0 0 1-4.6-2.6l-1.9-3.2a1.4 1.4 0 0 1 2.3-1.6L9.5 15"] }, pluginPriority: 12e3, gameView: "battle" }, { id: "daily-rewards:market-placeholder", category: "automation", pluginId: "daily-rewards", pluginName: "\u65E5\u5E38\u9886\u5956", pluginIcon: { paths: ["M3 8h18v4H3ZM5 12v9h14v-9M12 8v13", "M12 8H8a3 3 0 1 1 3-3ZM12 8h4a3 3 0 1 0-3-3Z"] }, pluginPriority: 2e4 }, { id: "seckill:market-placeholder", category: "automation", pluginId: "seckill", pluginName: "\u81EA\u52A8\u79D2\u6740", pluginIcon: { paths: ["M5 7h14l2 14H3ZM8 7V5a4 4 0 0 1 8 0v2", "M13 10 9 15h3l-1 4 5-6h-4Z"] }, pluginPriority: 21e3 }, { id: "gaizhu:market-placeholder", category: "automation", pluginId: "gaizhu", pluginName: "\u76D6\u4E3B\u901F\u5237", pluginIcon: { paths: ["M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3", "M19.5 12.5a7.5 7.5 0 0 1-13 5.1L4.5 15.5M4.5 19.8v-4.3h4.3", "M10.4 9.6 14.8 12l-4.4 2.4Z"] }, pluginPriority: 21e3 }, { id: "effects:market-placeholder", category: "tools", pluginId: "effects", pluginName: "\u7279\u6548\u5C4F\u853D", pluginIcon: { paths: ["M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2", "M3 3 21 21M19 3v4M17 5h4"] }, pluginPriority: 2e4 }, { id: "skins:market-placeholder", category: "tools", pluginId: "skins", pluginName: "\u76AE\u80A4\u7BA1\u7406", pluginIcon: { paths: ["M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z", "M8 3l8 9M16 3l-6 7M8 16h8"] }, pluginPriority: 3e4 }, { id: "poker-lobby:market-placeholder", category: "tools", pluginId: "poker-lobby", pluginName: "\u4E09\u56FD\u6597\u5730\u4E3B", pluginIcon: { paths: ["M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z", "M12 16.5V21M8.5 21h7"] }, pluginPriority: 65535 }, { id: "stargazing:market-placeholder", category: "tools", pluginId: "stargazing", pluginName: "\u81EA\u52A9\u89C2\u661F", pluginIcon: { paths: ["M3.5 13.5 15.2 6l3 4.8-13 5.2Z", "M12 8.1l2.7 4.4", "M10.5 14 6.8 21M10.5 14 14.8 21M10.5 14v7", "M19.8 3v3M18.3 4.5h3"] }, pluginPriority: 32768 }, { id: "baisheng:market-placeholder", category: "info", pluginId: "baisheng", pluginName: "\u767E\u80DC\u6218\u529F", pluginIcon: { paths: ["M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4", "M12 14v4M8 21v-3h8v3ZM12 6l2 2-2 2-2-2Z"] }, pluginPriority: 31e3 }, { id: "appearances:market-placeholder", category: "info", pluginId: "appearances", pluginName: "\u51FA\u6846\u4E0E\u80DC\u7387\u7EDF\u8BA1", pluginIcon: { paths: ["M3 20h18", "M5 20v-4.5h3V20M10.5 20v-7.5h3V20M16 20v-10.5h3V20", "M5 10.5 10.5 6.5l3 2 5-4.5M15.5 4h3v3"] }, pluginPriority: 32e3 }, { id: "ledger:market-placeholder", category: "info", pluginId: "ledger", pluginName: "\u8D26\u672C", pluginIcon: { paths: ["M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18", "M2 7h4M2 12h4M2 17h4M12 8h5M12 12h5M12 16h3"] }, pluginPriority: 3e4 }, { id: "recharge:market-placeholder", category: "tools", pluginId: "recharge", pluginName: "\u65E7\u5468\u6708\u5361", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8 3v4M16 3v4M2 10h20", "M7 14h2.5M14.5 14h2.5M7 17.5h2.5M14.5 17.5h2.5"] }, pluginPriority: 45e3 }], localAppearanceSyncPackage = null, consolidationDigests = { "player-info": "3aec163b40aad895cb4ba568563f21bfe1bcc6c83d0b93f7d5d23d48e0f9692f", "card-styles-extra": "6c66c4dcc54380d9933ee22b54766fb5a2445b822ba4dd41e1df8143d512fade", shanhetu: "176eeeac7ca31aae28cedefb23b6c7aa1fa00abb0268229e67302853cd06913f", ledger: "0ee82d5e59a24cd188969bdc37f294655cd9cd456fe661b8d38a87e8f03d136d" }, ResourceScope = class {
+  var bundledPackages = [], fullPluginPanels = [{ id: "social:market-placeholder", category: "tools", pluginId: "social", pluginName: "\u597D\u53CB\u4E0E\u804A\u5929", pluginIcon: { paths: ["M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M16 9h4a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-.5v3L16 18h-5a2 2 0 0 1-2-2v-2", "M6 8.2h6M6 11h4"] }, pluginPriority: 30300 }, { id: "player-info:market-placeholder", category: "game", pluginId: "player-info", pluginName: "\u8D44\u6599\u4E0E\u5C06\u6C60", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8.5 11.2a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8ZM5.5 16a3.1 3.1 0 0 1 6 0", "M14.5 9.5h4.5M14.5 12.8h4.5M14.5 16h3"] }, pluginPriority: 30200 }, { id: "backgrounds:market-placeholder", category: "appearance", pluginId: "backgrounds", pluginName: "\u81EA\u5B9A\u4E49\u80CC\u666F", pluginIcon: { paths: ["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M2.5 16.5 8 11l4 4 3.2-3.2L21.5 17.5", "M15.5 8.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0"] }, pluginPriority: 31e3 }, { id: "shanhetu:market-placeholder", category: "game", pluginId: "shanhetu", pluginName: "\u5C71\u6CB3\u56FE", pluginIcon: { paths: ["M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z", "M6 12 10 7l4 5 3-3 2 3", "M6 16c3-3 7 3 12-1"] }, pluginPriority: 11e3, gameView: "shanhe" }, { id: "cards:market-placeholder", category: "game", pluginId: "cards", pluginName: "\u5361\u724C", pluginIcon: { paths: ["M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M4 5 2 6l2 14M14 7l3 5-3 5-3-5Z"] }, pluginPriority: 1e4 }, { id: "play-assist:market-placeholder", category: "game", pluginId: "play-assist", pluginName: "\u51FA\u724C\u8F85\u52A9", pluginIcon: { paths: ["M6.8 9.4a4.8 4.8 0 1 1 8.2 0", "M9.5 15V6.8a1.4 1.4 0 0 1 2.8 0V12", "M12.3 11.4a1.4 1.4 0 0 1 2.8 0V13m0-.8a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8h-1.6a5.4 5.4 0 0 1-4.6-2.6l-1.9-3.2a1.4 1.4 0 0 1 2.3-1.6L9.5 15"] }, pluginPriority: 12e3, gameView: "battle" }, { id: "daily-rewards:market-placeholder", category: "automation", pluginId: "daily-rewards", pluginName: "\u65E5\u5E38\u9886\u5956", pluginIcon: { paths: ["M3 8h18v4H3ZM5 12v9h14v-9M12 8v13", "M12 8H8a3 3 0 1 1 3-3ZM12 8h4a3 3 0 1 0-3-3Z"] }, pluginPriority: 2e4 }, { id: "seckill:market-placeholder", category: "automation", pluginId: "seckill", pluginName: "\u81EA\u52A8\u79D2\u6740", pluginIcon: { paths: ["M5 7h14l2 14H3ZM8 7V5a4 4 0 0 1 8 0v2", "M13 10 9 15h3l-1 4 5-6h-4Z"] }, pluginPriority: 21e3 }, { id: "gaizhu:market-placeholder", category: "automation", pluginId: "gaizhu", pluginName: "\u76D6\u4E3B\u901F\u5237", pluginIcon: { paths: ["M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3", "M19.5 12.5a7.5 7.5 0 0 1-13 5.1L4.5 15.5M4.5 19.8v-4.3h4.3", "M10.4 9.6 14.8 12l-4.4 2.4Z"] }, pluginPriority: 21e3 }, { id: "effects:market-placeholder", category: "tools", pluginId: "effects", pluginName: "\u7279\u6548\u5C4F\u853D", pluginIcon: { paths: ["M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2", "M3 3 21 21M19 3v4M17 5h4"] }, pluginPriority: 2e4 }, { id: "skins:market-placeholder", category: "tools", pluginId: "skins", pluginName: "\u76AE\u80A4\u7BA1\u7406", pluginIcon: { paths: ["M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z", "M8 3l8 9M16 3l-6 7M8 16h8"] }, pluginPriority: 3e4 }, { id: "poker-lobby:market-placeholder", category: "tools", pluginId: "poker-lobby", pluginName: "\u4E09\u56FD\u6597\u5730\u4E3B", pluginIcon: { paths: ["M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z", "M12 16.5V21M8.5 21h7"] }, pluginPriority: 65535 }, { id: "stargazing:market-placeholder", category: "tools", pluginId: "stargazing", pluginName: "\u81EA\u52A9\u89C2\u661F", pluginIcon: { paths: ["M3.5 13.5 15.2 6l3 4.8-13 5.2Z", "M12 8.1l2.7 4.4", "M10.5 14 6.8 21M10.5 14 14.8 21M10.5 14v7", "M19.8 3v3M18.3 4.5h3"] }, pluginPriority: 32768 }, { id: "baisheng:market-placeholder", category: "info", pluginId: "baisheng", pluginName: "\u767E\u80DC\u6218\u529F", pluginIcon: { paths: ["M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4", "M12 14v4M8 21v-3h8v3ZM12 6l2 2-2 2-2-2Z"] }, pluginPriority: 31e3 }, { id: "appearances:market-placeholder", category: "info", pluginId: "appearances", pluginName: "\u51FA\u6846\u4E0E\u80DC\u7387\u7EDF\u8BA1", pluginIcon: { paths: ["M3 20h18", "M5 20v-4.5h3V20M10.5 20v-7.5h3V20M16 20v-10.5h3V20", "M5 10.5 10.5 6.5l3 2 5-4.5M15.5 4h3v3"] }, pluginPriority: 32e3 }, { id: "ledger:market-placeholder", category: "info", pluginId: "ledger", pluginName: "\u8D26\u672C", pluginIcon: { paths: ["M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18", "M2 7h4M2 12h4M2 17h4M12 8h5M12 12h5M12 16h3"] }, pluginPriority: 3e4 }, { id: "recharge:market-placeholder", category: "tools", pluginId: "recharge", pluginName: "\u65E7\u5468\u6708\u5361", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8 3v4M16 3v4M2 10h20", "M7 14h2.5M14.5 14h2.5M7 17.5h2.5M14.5 17.5h2.5"] }, pluginPriority: 45e3 }], localAppearanceSyncPackage = null, consolidationDigests = { "player-info": "c83a3ae34c21d4514848654a87e04b031a637a5b0ca82c528620b9df2bf8e33b", "card-styles-extra": "6c66c4dcc54380d9933ee22b54766fb5a2445b822ba4dd41e1df8143d512fade", shanhetu: "176eeeac7ca31aae28cedefb23b6c7aa1fa00abb0268229e67302853cd06913f", ledger: "fc2791d045f486840d2f20fd869dce89f7b3f4d42034be04d10eb1863c67274b" }, ResourceScope = class {
     constructor() {
       this.controller = new AbortController(), this.signal = this.controller.signal, this.cleanups = [], this.closed = !1;
     }
@@ -408,6 +440,68 @@
         let tx = db.transaction("plugins", "readwrite");
         tx.objectStore("plugins").delete(id), tx.oncomplete = resolve, tx.onerror = () => reject(tx.error), tx.onabort = () => reject(tx.error);
       });
+    }
+  };
+  function packageInstallationKey(record) {
+    var _a2, _b2, _c;
+    return record ? JSON.stringify([
+      ((_a2 = record.active) == null ? void 0 : _a2.sha256) || null,
+      ((_b2 = record.previous) == null ? void 0 : _b2.sha256) || ((_c = record.previous) != null && _c.builtin ? "builtin" : null),
+      record.uninstalled === !0,
+      record.mergedInto || null,
+      record.appliedBuiltinMigrations || []
+    ]) : "";
+  }
+  var enabledKey = "microclientPluginEnabledV1", MicroclientPackageStore = class {
+    constructor({ window: window2, scope, local, settings, notify }) {
+      this.local = local, this.settings = settings, this.request = window2.__SGS_TOOLBOX_SHARED_PLUGINS__, this.notify = notify, this.entries = /* @__PURE__ */ new Map(), this.enabled = null, this.pendingChange = !1, scope.listen(window2, "message", (event) => {
+        var _a2;
+        event.source !== window2 || event.origin !== window2.location.origin || ((_a2 = event.data) == null ? void 0 : _a2.type) !== "sgs-toolbox-shared-plugins-changed" || (this.listener ? this.listener() : this.pendingChange = !0);
+      });
+    }
+    onChange(listener) {
+      this.listener = listener, this.pendingChange && (this.pendingChange = !1, listener());
+    }
+    async list() {
+      var _a2;
+      let snapshot;
+      if (this.enabled === null) {
+        let saved = this.settings.get(enabledKey, null);
+        if (saved && typeof saved == "object" && !Array.isArray(saved)) this.enabled = saved;
+        else {
+          let records = await this.local.list();
+          snapshot = await this.request({ action: "import", entries: records.map((record) => ({ record })) });
+          let enabled = Object.fromEntries(records.filter((record) => typeof (record == null ? void 0 : record.enabled) == "boolean").map((record) => [record.id, record.enabled]));
+          this.settings.set(enabledKey, enabled), this.enabled = enabled, snapshot.skipped && ((_a2 = this.notify) == null || _a2.call(this, snapshot.skipped + " \u4E2A\u65E7\u63D2\u4EF6\u5305\u6821\u9A8C\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u539F\u672C\u5730\u8BB0\u5F55\u3002"));
+        }
+      }
+      return snapshot ||= await this.request({ action: "list" }), this.entries = new Map(snapshot.entries.map((entry) => [entry.record.id, entry])), snapshot.entries.map(({ record }) => ({
+        ...record,
+        enabled: typeof this.enabled[record.id] == "boolean" ? this.enabled[record.id] : record.enabled
+      }));
+    }
+    put(record) {
+      return this.putMany([record]);
+    }
+    async putMany(records) {
+      let previousEnabled = this.enabled, enabled = { ...previousEnabled }, changedEnabled = !1, entries = [];
+      for (let record of records) {
+        let current = this.entries.get(record.id), existing = current == null ? void 0 : current.record;
+        (typeof enabled[record.id] == "boolean" ? enabled[record.id] : existing == null ? void 0 : existing.enabled) !== record.enabled && (enabled[record.id] = record.enabled, changedEnabled = !0), (!existing || packageInstallationKey(record) !== packageInstallationKey(existing)) && entries.push({ revision: (current == null ? void 0 : current.revision) || 0, record: {
+          ...record,
+          enabled: !existing || existing.uninstalled && !record.uninstalled ? record.enabled : existing.enabled
+        } });
+      }
+      changedEnabled && this.settings.set(enabledKey, enabled);
+      try {
+        if (entries.length) {
+          let saved = await this.request({ action: "put", entries, seed: !this.listener });
+          for (let entry of saved.entries) this.entries.set(entry.record.id, entry);
+        }
+      } catch (error) {
+        throw changedEnabled && this.settings.set(enabledKey, previousEnabled), error;
+      }
+      changedEnabled && (this.enabled = enabled);
     }
   }, cardPacketWrappers = ["Protocol", "protocol", "ProtoObj", "protoObj", "Data", "data", "msg", "Msg"], aliases = {
     CardList: ["cardList", "card_list"],
@@ -1912,7 +2006,7 @@
         this.restore(), this.setStatus("\u5361\u724C\u5916\u89C2\u672A\u5E94\u7528\uFF1A" + error.message);
       }
     }
-  }, CORE_VERSION = "0.6.344", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
+  }, CORE_VERSION = "0.6.369", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
     "89ade7342aac0ba92a8b0b6b4b22254a4dca7e7d531c8ebbc7a5ea07597ea68a",
     "18f813ddbdae1cb83949a59bf52379a64a5ebfed680d605936d849f3405f3987",
     "43a4cbff657c319e8b7b1bf2ec7689e0a557fc9bb17a9090d24a2163d1857dda",
@@ -3957,7 +4051,9 @@ ${error.message}`));
   }, CARD_STYLES = "card-styles-extra", groups = [
     { target: "shanhetu", sources: ["shanhetu-beta"], preference: "showExtra", mergedDigests: MERGED_SHANHETU_PACKAGES },
     { target: "player-info", sources: ["general-pools"], preference: "generalPools" },
-    { target: "ledger", sources: ["wish-progress"] },
+    { target: "ledger", sources: ["wish-progress"], mergedDigests: [
+      "0ee82d5e59a24cd188969bdc37f294655cd9cd456fe661b8d38a87e8f03d136d"
+    ] },
     { target: CARD_STYLES, sources: ["native-cards", "gold-cards", "yjcm-cards", "dafeiyu-cards"] },
     { target: "core", sources: ["themes"] }
   ], knownDigests = {
@@ -4648,8 +4744,8 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
   var replayYield = () => new Promise((resolve) => setTimeout(resolve, 0)), receivesEvent = (slot, type) => !slot.journalEvents || slot.journalEvents.has(type) || type === "MsgGamePlayCardNtf" || type === "toolbox:gap", PluginManager = class {
     constructor({ journal, store, settings, context: context2, onChange = () => {
     }, onReplayGap = () => {
-    } }) {
-      Object.assign(this, { journal, store, settings, context: context2, onChange, onReplayGap }), this.builtins = /* @__PURE__ */ new Map(), this.slots = /* @__PURE__ */ new Map(), this.tail = Promise.resolve(), this.errors = [], this.closed = !1, this.initializing = !0, this.storageError = "", this.loadIssues = /* @__PURE__ */ new Map(), this.bundledInstallIssues = /* @__PURE__ */ new Map(), this.priorityPlayActions = /* @__PURE__ */ new Set(), this.pokerTableCards = createPokerTableCards(settings.namespace("cards")), this.eventRoutes = /* @__PURE__ */ new Map(), this.eventSession = null, this.unsubscribe = journal.subscribe((event) => this.dispatch(event));
+    }, persistActivationFallback = !0 }) {
+      Object.assign(this, { journal, store, settings, context: context2, onChange, onReplayGap, persistActivationFallback }), this.builtins = /* @__PURE__ */ new Map(), this.slots = /* @__PURE__ */ new Map(), this.tail = Promise.resolve(), this.errors = [], this.closed = !1, this.initializing = !0, this.storageError = "", this.loadIssues = /* @__PURE__ */ new Map(), this.bundledInstallIssues = /* @__PURE__ */ new Map(), this.priorityPlayActions = /* @__PURE__ */ new Set(), this.pokerTableCards = createPokerTableCards(settings.namespace("cards")), this.eventRoutes = /* @__PURE__ */ new Map(), this.eventSession = null, this.unsubscribe = journal.subscribe((event) => this.dispatch(event));
     }
     serial(fn) {
       let work = this.tail.catch(() => {
@@ -4817,12 +4913,18 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       if (this.closed) throw new Error("\u63D2\u4EF6\u7BA1\u7406\u5668\u5DF2\u505C\u6B62");
       let scope = new ResourceScope();
       slot.scope = scope, slot.reportedError = "";
-      let id = slot.module.manifest.id, { devAppearanceSync, devLedgerSync, audioSchemes, ...context2 } = this.context, skinShortcutEnabled = () => !scope.closed && advancedSkinOption(this.settings.namespace("skins"), "backgroundShortcut"), canSelectSkinImage = () => {
+      let id = slot.module.manifest.id, { devAppearanceSync, devBattleContribution, devLedgerSync, audioSchemes, ...context2 } = this.context, skinShortcutEnabled = () => !scope.closed && advancedSkinOption(this.settings.namespace("skins"), "backgroundShortcut"), canSelectSkinImage = () => {
         var _a3, _b2;
         return id === "skins" && skinShortcutEnabled() && ((_b2 = (_a3 = context2.backgrounds) == null ? void 0 : _a3.isActive) == null ? void 0 : _b2.call(_a3, "backgrounds")) === !0;
-      }, ctx = {
+      }, viewportWarnings = /* @__PURE__ */ new Set();
+      scope.add(() => {
+        for (let report of viewportWarnings) report(!1);
+        viewportWarnings.clear();
+      });
+      let ctx = {
         ...context2,
         ...id === "appearances" && devAppearanceSync ? { devAppearanceSync } : {},
+        ...id === "appearances" && devBattleContribution ? { devBattleContribution } : {},
         audio: {
           registerMusic: (spec) => {
             if (!scope.closed) return scope.add(audioSchemes.register(id, "music", spec));
@@ -4884,6 +4986,13 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
         ui: {
           ...mountPluginUI({ ...this.context, scope }, () => ctx),
           nativeTheme: createNativeTheme({ ...this.context, scope }),
+          registerViewportWarning: () => {
+            if (scope.closed || !this.context.ui.registerViewportWarning) return;
+            let report = this.context.ui.registerViewportWarning();
+            return (hidden) => {
+              scope.closed || (hidden ? viewportWarnings.add(report) : viewportWarnings.delete(report), report(hidden));
+            };
+          },
           registerCompactSummary: () => {
             let id2 = slot.module.manifest.id;
             return scope.add(() => {
@@ -5053,12 +5162,18 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
         }
       });
     }
-    async loadInstalled(reconcileInstalled) {
+    refreshShared() {
+      return this.serial(async () => {
+        await this.loadInstalled(null, !0), this.closed || this.onChange();
+      });
+    }
+    async loadInstalled(reconcileInstalled, refresh = !1) {
       var _a2, _b2, _c, _d, _e, _f, _g;
       let stored;
       try {
         stored = await this.store.list();
       } catch (error) {
+        if (refresh) throw error;
         this.storageError = "\u65E0\u6CD5\u8BFB\u53D6\u63D2\u4EF6\u5B58\u50A8\uFF0C\u8BF7\u5237\u65B0\u6E38\u620F\u91CD\u8BD5\u3002" + ((error == null ? void 0 : error.message) || String(error)), this.errors.push(this.storageError);
         return;
       }
@@ -5072,7 +5187,21 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
         }
         if (this.closed) return;
       }
-      for (let id of /* @__PURE__ */ new Set([...this.builtins.keys(), ...records.keys()])) {
+      let ids = /* @__PURE__ */ new Set([...this.builtins.keys(), ...records.keys()]);
+      if (refresh) {
+        if (ids = new Set([...ids, ...this.slots.keys(), ...this.loadIssues.keys()].filter((id) => {
+          var _a3, _b3;
+          let previous = ((_a3 = this.loadIssues.get(id)) == null ? void 0 : _a3.record) || ((_b3 = this.slots.get(id)) == null ? void 0 : _b3.record), next = records.get(id);
+          return previous ? previous.enabled !== (next == null ? void 0 : next.enabled) || packageInstallationKey(previous) !== packageInstallationKey(next) : next && !next.uninstalled;
+        })), !ids.size) return;
+        let affected = new Set(ids);
+        for (let id of ids) for (let slot of this.enabledDependents(id)) affected.add(slot.record.id);
+        for (let [id, slot] of [...this.slots].reverse()) affected.has(id) && this.deactivate(slot);
+        for (let id of ids)
+          this.slots.delete(id), this.loadIssues.delete(id);
+        this.eventRoutes.clear();
+      }
+      for (let id of ids) {
         let record = records.get(id) || { id, active: null, previous: null, enabled: !0, uninstalled: !1 };
         if (record.uninstalled) continue;
         let builtin = this.builtins.get(id), module = builtin, saved = record.active || (!builtin && !((_a2 = record.previous) != null && _a2.builtin) ? record.previous : null);
@@ -5136,9 +5265,9 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
               try {
                 let fallback = alt.builtin ? this.builtins.get(id) : (await verifyPackage(alt), compilePackage(alt));
                 if (!fallback) continue;
-                let fallbackRecord = { ...record, active: alt.builtin ? fallback.bundledPackage || null : alt, previous: null }, fallbackSlot = this.makeSlot(fallback, fallbackRecord);
+                let fallbackRecord = { ...record, active: alt.builtin ? fallback.bundledPackage || null : alt, previous: null }, fallbackSlot = this.makeSlot(fallback, this.persistActivationFallback ? fallbackRecord : record);
                 if (await this.catchUp(fallbackSlot), this.closed) return;
-                this.attachSlot(id, fallbackSlot), await this.activate(fallbackSlot), await this.store.put(fallbackRecord), recovered = !0;
+                this.attachSlot(id, fallbackSlot), await this.activate(fallbackSlot), this.persistActivationFallback ? await this.store.put(fallbackRecord) : this.loadIssues.set(id, { record, message: e.message }), recovered = !0;
                 break;
               } catch {
                 this.deactivate(this.slots.get(id));
@@ -6969,8 +7098,137 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       dispose
     };
   }
-  function createStartupDiagnostics() {
-    return null;
+  var GAME_PATH = /^\/220\/h5_2\/index(?:_\d+)?\.php$/;
+  function officialEntryPage(win) {
+    return win.location.hostname !== "web.sanguosha.com" || win.top !== win.self ? null : win.location.pathname === "/login/index.html" ? "portal" : GAME_PATH.test(win.location.pathname) ? "game" : null;
+  }
+  var HANDOFF = "sgstoolbox:dev:startup-handoff:v1", MAX_HANDOFF_AGE = 6e4, STEPS = {
+    R10: "\u5DF2\u8BF7\u6C42\u8DF3\u56DE\u5B98\u65B9\u5165\u53E3",
+    R11: "\u5237\u65B0\u91CD\u8FDB\u672A\u80FD\u542F\u52A8",
+    P00: "\u5B98\u65B9\u5165\u53E3\u5DF2\u6253\u5F00\uFF0C\u5C1A\u672A\u89C2\u5BDF\u5230\u70B9\u51FB\u8FDB\u5165",
+    P10: "\u7B49\u5F85\u5B98\u65B9\u5165\u53E3\u6EE1\u8DB3\u81EA\u52A8\u8FDB\u5165\u6761\u4EF6",
+    P11: "\u5B98\u65B9\u5165\u53E3\u6B63\u5728\u663E\u793A\u9700\u8981\u5904\u7406\u7684\u63D0\u793A",
+    P12: "\u7B49\u5F85\u5B98\u65B9\u5165\u53E3\u8D85\u65F6",
+    P13: "\u68C0\u6D4B\u5230\u952E\u9F20\u64CD\u4F5C\uFF0C\u81EA\u52A8\u8FDB\u5165\u5DF2\u53D6\u6D88",
+    P20: "\u5DF2\u81EA\u52A8\u70B9\u51FB\u8FDB\u5165\uFF0C\u7B49\u5F85\u6E38\u620F\u9875",
+    P21: "\u5DF2\u624B\u52A8\u70B9\u51FB\u8FDB\u5165\uFF0C\u7B49\u5F85\u6E38\u620F\u9875",
+    G10: "\u6E38\u620F\u9875\u5DF2\u6253\u5F00\uFF0C\u5C1A\u672A\u89C2\u5BDF\u5230 Laya \u821E\u53F0",
+    G20: "Laya \u821E\u53F0\u5DF2\u51FA\u73B0\uFF0C\u5C1A\u672A\u63A5\u5165\u539F\u751F\u767B\u5F55\u6D88\u606F",
+    G30: "\u539F\u751F\u6D88\u606F\u5165\u53E3\u5DF2\u63A5\u5165\uFF0C\u5C1A\u672A\u89C2\u5BDF\u5230\u767B\u5F55\u56DE\u590D",
+    G40: "\u5DF2\u89C2\u5BDF\u5230\u767B\u5F55\u56DE\u590D\uFF0C\u5C1A\u672A\u786E\u8BA4\u8FDB\u5165\u5927\u5385",
+    G41: "\u539F\u751F\u767B\u5F55\u56DE\u590D\u5904\u7406\u629B\u51FA\u5F02\u5E38",
+    G42: "\u767B\u5F55\u5904\u7406\u5DF2\u8FD4\u56DE\uFF0C\u5C1A\u672A\u8FDB\u573A",
+    G43: "\u89D2\u8272\u8D44\u6599\u5DF2\u5904\u7406\uFF0C\u5C1A\u672A\u8FDB\u573A",
+    G44: "\u539F\u751F\u89D2\u8272\u8D44\u6599\u56DE\u590D\u5904\u7406\u629B\u51FA\u5F02\u5E38",
+    G50: "\u5927\u5385\u6216\u5BF9\u5C40\u573A\u666F\u5DF2\u51FA\u73B0"
+  }, SCENES = /* @__PURE__ */ new Set([
+    "MainNullScene",
+    "LoadingScene",
+    "LoginScene",
+    "CreateUserScene",
+    "CreateRoleScene",
+    "ModeScene",
+    "HallScene",
+    "GameScene",
+    "TableScene"
+  ]), ENTERED = /* @__PURE__ */ new Set(["ModeScene", "HallScene", "GameScene", "TableScene"]), HANDOFF_STEPS = /* @__PURE__ */ new Set(["R10", "P20", "P21"]), ERROR_TYPES = /* @__PURE__ */ new Set(["Error", "TypeError", "ReferenceError", "SyntaxError", "RangeError", "URIError", "EvalError"]), DISPATCH_LABELS = { returned: "\u5DF2\u8FD4\u56DE", threw: "\u629B\u51FA\u5F02\u5E38" };
+  function errorType(error) {
+    let name = read2(() => error.name);
+    return ERROR_TYPES.has(name) ? name : "\u7C7B\u578B\u672A\u77E5";
+  }
+  function errorSource(win, event) {
+    let url = read2(() => new URL(event.filename));
+    if (!url) return "\u6765\u6E90\u672A\u77E5";
+    if (["chrome-extension:", "moz-extension:", "safari-web-extension:"].includes(url.protocol)) return "\u6D4F\u89C8\u5668\u6269\u5C55";
+    let label;
+    if (url.origin === win.location.origin && url.pathname === win.location.pathname ? label = "\u9875\u9762\u5185\u811A\u672C" : ["https:", "http:"].includes(url.protocol) && /(?:^|\.)sanguosha\.(?:com|cn)$/.test(url.hostname) && (/\/sgsGame(?:_a)?\.(?:js|sgs)$/.test(url.pathname) ? label = "\u6E38\u620F\u811A\u672C" : /\/laya\.core(?:\.min)?\.js$/.test(url.pathname) && (label = "Laya \u6838\u5FC3")), !label) return "\u5176\u4ED6\u811A\u672C";
+    let { lineno, colno } = event;
+    return Number.isSafeInteger(lineno) && lineno > 0 && Number.isSafeInteger(colno) && colno > 0 ? `${label} ${lineno}:${colno}` : label;
+  }
+  function createStartupDiagnostics(win, scope, version) {
+    var _a2, _b2, _c, _d;
+    let page = officialEntryPage(win);
+    if (!page) return null;
+    let navigationType = (_d = (_c = (_b2 = (_a2 = win.performance) == null ? void 0 : _a2.getEntriesByType) == null ? void 0 : _b2.call(_a2, "navigation")) == null ? void 0 : _c[0]) == null ? void 0 : _d.type, navigation = ["navigate", "reload", "back_forward"].includes(navigationType) ? navigationType : "unknown", now = () => win.performance.now(), step = page === "portal" ? "P00" : "G10", since = now(), route = navigation === "reload" ? "\u76F4\u63A5\u5237\u65B0" : "\u672A\u786E\u8BA4", stage = !1, proxy = !1, reply2 = "", scene = "", scriptErrors = 0, pageErrors = 0, loginDispatch, profileDispatch, loginResult, firstError, loginError, handoff;
+    try {
+      handoff = JSON.parse(win.sessionStorage.getItem(HANDOFF) || "null"), win.sessionStorage.removeItem(HANDOFF);
+    } catch {
+    }
+    let age = Date.now() - (handoff == null ? void 0 : handoff.at);
+    navigation === "navigate" && age >= 0 && age < MAX_HANDOFF_AGE && (page === "portal" && handoff.step === "R10" && (route = "\u5237\u65B0\u91CD\u8FDB"), page === "game" && handoff.step === "P20" && (route = "\u5237\u65B0\u81EA\u52A8\u8FDB\u5165"), page === "game" && handoff.step === "P21" && (route = "\u624B\u52A8\u8FDB\u5165"));
+    function setStep(value) {
+      value !== step && (step = value, since = now());
+    }
+    function trace(value) {
+      setStep(value), value === "P21" ? route = "\u624B\u52A8\u8FDB\u5165" : value === "P20" ? route = "\u5237\u65B0\u81EA\u52A8\u8FDB\u5165" : value === "R11" ? route = "\u5237\u65B0\u91CD\u8FDB\u542F\u52A8\u5931\u8D25" : route = "\u5237\u65B0\u91CD\u8FDB";
+      try {
+        HANDOFF_STEPS.has(value) ? win.sessionStorage.setItem(HANDOFF, JSON.stringify({ step: value, at: Date.now() })) : value === "R11" && win.sessionStorage.removeItem(HANDOFF);
+      } catch {
+      }
+    }
+    page === "portal" && scope.listen(win.document, "click", (event) => {
+      var _a3, _b3;
+      event.isTrusted && (_b3 = (_a3 = event.target) == null ? void 0 : _a3.closest) != null && _b3.call(_a3, '#goInGameBtn[gid="1100"]:not(:disabled)') && trace("P21");
+    }, !0);
+    function recordError(kind, source) {
+      pageErrors = Math.min(pageErrors + 1, 99);
+      let clue = `${kind}\uFF0F${source}\uFF08${step}\uFF09`;
+      firstError ??= clue, reply2 && (loginError ??= clue);
+    }
+    let releaseError = scope.listen(win, "error", (event) => {
+      var _a3;
+      ((_a3 = event.target) == null ? void 0 : _a3.localName) === "script" ? scriptErrors = Math.min(scriptErrors + 1, 99) : event.target === win && recordError(errorType(event.error), errorSource(win, event));
+    }, !0), releaseRejection = scope.listen(win, "unhandledrejection", (event) => recordError(errorType(event.reason), "\u5F02\u6B65\u62D2\u7EDD"));
+    function updateGame() {
+      setStep(stage ? profileDispatch ? profileDispatch.outcome === "threw" ? "G44" : "G43" : loginDispatch ? loginDispatch.outcome === "threw" ? "G41" : "G42" : reply2 ? "G40" : proxy ? "G30" : "G20" : "G10");
+    }
+    function observeGame(hasStage, renderedScene, hasProxy) {
+      stage = hasStage, proxy = hasProxy;
+      let rawName = read2(() => renderedScene.SceneName) || read2(() => renderedScene.sceneName) || read2(() => renderedScene.name), name = typeof rawName == "string" && rawName.length <= 128 ? rawName.split(".").at(-1) : "";
+      return scene = SCENES.has(name) ? name : renderedScene ? "\u5176\u4ED6\u573A\u666F" : "", stage && ENTERED.has(scene) && read2(() => renderedScene.initialized) !== !1 ? (setStep("G50"), releaseError(), releaseRejection(), !0) : (updateGame(), !1);
+    }
+    function observeMessage(type, source) {
+      type !== "ClientLoginRep" || step === "G50" || (source === "native:ServerProxy" ? (reply2 = "\u539F\u751F\u5206\u53D1", loginDispatch = profileDispatch = loginResult = loginError = void 0) : source === "console" && !reply2 && (reply2 = "\u6E38\u620F\u65E5\u5FD7"), updateGame());
+    }
+    function observeDispatch(type, outcome, detail) {
+      if (step === "G50") return;
+      let dispatch = { outcome, error: outcome === "threw" ? errorType(detail) : "" };
+      if (type === "ClientLoginRep") {
+        if (reply2 = "\u539F\u751F\u5206\u53D1", loginDispatch = dispatch, outcome === "returned") {
+          let result = read2(() => detail.Protocol.Result) ?? read2(() => detail.Result);
+          loginResult = result === 1 ? "\u6210\u529F" : result === 2 ? "\u91CD\u8FDE" : Number.isInteger(result) ? "\u5176\u4ED6\u7ED3\u679C" : "\u672A\u8FA8\u8BC6";
+        }
+      } else type === "ClientUserbaseinfoRep" && reply2 && (profileDispatch = dispatch);
+      updateGame();
+    }
+    function snapshot() {
+      let summary = `${step} \xB7 ${STEPS[step]}`, duration = step === "G50" ? `\u8FDB\u573A\u8017\u65F6 ${Math.floor(since / 1e3)}s` : `\u672C\u9636\u6BB5 ${Math.floor((now() - since) / 1e3)}s`, signals = page === "game" ? [
+        `\u573A\u666F ${scene || "\u672A\u89C2\u5BDF\u5230"}`,
+        `\u821E\u53F0 ${stage ? "\u5DF2\u89C2\u5BDF\u5230" : "\u672A\u89C2\u5BDF\u5230"}`,
+        `\u539F\u751F\u6D88\u606F\u5165\u53E3 ${proxy ? "\u5DF2\u63A5\u5165" : "\u672A\u63A5\u5165"}`,
+        `\u767B\u5F55\u56DE\u590D ${reply2 || "\u672A\u89C2\u5BDF\u5230"}`,
+        ...loginDispatch ? [`\u767B\u5F55\u5904\u7406 ${DISPATCH_LABELS[loginDispatch.outcome]}${loginDispatch.error ? `\uFF08${loginDispatch.error}\uFF09` : ""}`] : [],
+        ...loginResult ? [`\u767B\u5F55\u7ED3\u679C ${loginResult}`] : [],
+        ...profileDispatch ? [`\u89D2\u8272\u8D44\u6599\u5904\u7406 ${DISPATCH_LABELS[profileDispatch.outcome]}${profileDispatch.error ? `\uFF08${profileDispatch.error}\uFF09` : ""}`] : []
+      ] : [];
+      return {
+        summary,
+        code: [
+          `SGS-START/1 ${version}`,
+          summary,
+          `\u5165\u53E3 ${route} (${navigation})`,
+          duration,
+          ...signals,
+          `\u811A\u672C\u52A0\u8F7D\u9519\u8BEF ${scriptErrors}`,
+          `\u9875\u9762\u5F02\u5E38 ${pageErrors}`,
+          ...firstError ? [`\u5F02\u5E38\u7EBF\u7D22 ${loginError || firstError}`] : []
+        ].join(" | ")
+      };
+    }
+    let readCode = () => snapshot().code;
+    return win.sgsToolboxStartupCode = readCode, scope.add(() => {
+      win.sgsToolboxStartupCode === readCode && delete win.sgsToolboxStartupCode;
+    }), { trace, observeGame, observeMessage, observeDispatch, snapshot };
   }
   var LOBBY = "poker-lobby", REPLAY = "poker-replay", OLD_LOBBY = "fd260286f73e30df493dec35a29838537279357098f9b7a45c57024020bde08e", PREVIOUS_MERGES = /* @__PURE__ */ new Set([
     "a14110f60ba61179004a19410ac4286c25e48d0280b55782653c67cb503a811c",
@@ -7180,6 +7438,16 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       requested = Math.max(0, Number(width) || 0), sync();
     } };
   }
+  function panelViewport(window2) {
+    let view = window2.visualViewport;
+    return (view == null ? void 0 : view.width) > 0 && view.height > 0 ? {
+      left: view.offsetLeft,
+      top: view.offsetTop,
+      right: view.offsetLeft + view.width,
+      bottom: view.offsetTop + view.height
+    } : { left: 0, top: 0, right: window2.innerWidth, bottom: window2.innerHeight };
+  }
+  var SMALL_VIEWPORT_MESSAGE = "\u4F60\u7684\u5206\u8FA8\u7387\u592A\u5C0F\uFF0C\u5DF2\u7ECF\u9690\u85CF\u90E8\u5206\u9762\u677F";
   function installEdgeSwipe({ win, host, scope, mobile, reveal, hide }) {
     let gesture, suppressClickUntil = 0;
     scope.listen(host, "click", (event) => {
@@ -8284,7 +8552,94 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
     let selected = view === "shanhe" && panels.some((panel) => panel.gameView === "shanhe") ? "shanhe" : "battle";
     return panels.filter((panel) => !panel.gameView || panel.gameView === selected);
   }
-  var FEEDBACK_URL = "https://redeem.3gs.xyz/feedback", FEEDBACK_STYLES = `
+  var FEEDBACK_URL = "https://redeem.3gs.xyz/feedback", TOKEN = /^[a-f0-9]{64}$/;
+  function feedbackAccountId(value) {
+    return typeof value == "string" && /^[1-9][0-9]{0,31}$/.test(value) ? value : "";
+  }
+  function feedbackRandomId(win, size) {
+    return Array.from(win.crypto.getRandomValues(new Uint8Array(size)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  async function postFeedback(win, scope, path, data, controller = new win.AbortController()) {
+    let timeout = win.setTimeout(() => controller.abort(), 1e4), release = scope.add(() => {
+      win.clearTimeout(timeout), controller.abort();
+    });
+    try {
+      let response = await win.fetch(FEEDBACK_URL + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        signal: controller.signal
+      });
+      return { status: response.status, body: response.ok ? await response.json() : null };
+    } finally {
+      release();
+    }
+  }
+  function createFeedbackInbox({ win, settings, scope, getAccount, onChange, onUnread }) {
+    let storage = settings.namespace("feedback-inbox"), currentAccount = () => {
+      var _a2;
+      return feedbackAccountId((_a2 = getAccount()) == null ? void 0 : _a2.id);
+    }, readToken = (key) => {
+      let token = storage.get(`token:${key}`);
+      return typeof token == "string" && TOKEN.test(token) ? token : null;
+    }, receipts = /* @__PURE__ */ new Map(), received = (key) => {
+      let saved = storage.get(`seen:${key}`, 0);
+      return Math.max(receipts.get(key) ?? 0, Number.isSafeInteger(saved) ? saved : 0);
+    }, session;
+    async function load(entry) {
+      entry.request = new win.AbortController();
+      try {
+        let { status, body } = await postFeedback(win, scope, "/replies", {
+          tokens: entry.mailboxes.map(({ token }) => token),
+          received: entry.mailboxes.map(({ key }) => received(key))
+        }, entry.request);
+        if (scope.closed || entry !== session || currentAccount() !== entry.account || status !== 200 || !Array.isArray(body == null ? void 0 : body.items)) return;
+        let confirmed = entry.mailboxes.map(({ key }) => received(key)), latest = confirmed.slice(), items = body.items.filter((item) => {
+          let slot = item == null ? void 0 : item.mailbox;
+          return !Number.isInteger(slot) || !entry.mailboxes[slot] || !Number.isSafeInteger(item.sequence) || item.sequence <= confirmed[slot] || !Number.isSafeInteger(item.repliedAt) || item.repliedAt <= 0 || item.repliedAt > 864e10 || typeof item.reply != "string" || !item.reply.length || typeof item.message != "string" ? !1 : (latest[slot] = Math.max(latest[slot], item.sequence), !0);
+        });
+        entry.mailboxes.forEach(({ key }, index) => {
+          if (latest[index] !== confirmed[index]) {
+            receipts.set(key, latest[index]);
+            try {
+              storage.set(`seen:${key}`, latest[index]);
+            } catch {
+            }
+          }
+        }), entry.items = items, entry.unread = items.length > 0, onChange(entry), entry.unread && onUnread();
+      } catch {
+      } finally {
+        entry.request = null;
+      }
+    }
+    function check(ready = !0) {
+      var _a2;
+      if (scope.closed) return;
+      let account = ready ? currentAccount() : "";
+      if ((session == null ? void 0 : session.account) === account) return;
+      (_a2 = session == null ? void 0 : session.request) == null || _a2.abort();
+      let mailboxes = account ? [account, "guest"].map((key) => ({ key, token: readToken(key) })).filter(({ token }) => token) : [];
+      session = { account, items: [], unread: !1, mailboxes }, onChange(session), mailboxes.length && load(session);
+    }
+    return {
+      check,
+      tokenFor(account) {
+        let key = account || "guest";
+        try {
+          return readToken(key) || (storage.set(`token:${key}`, feedbackRandomId(win, 32)), readToken(key));
+        } catch {
+          return null;
+        }
+      },
+      markRead() {
+        !(session != null && session.unread) || currentAccount() !== session.account || (session.unread = !1, onChange(session));
+      }
+    };
+  }
+  var FEEDBACK_STYLES = `
 .feedback-form{display:grid;gap:7px;min-width:0}
 .feedback-form textarea{box-sizing:border-box;width:100%;min-height:76px;resize:vertical;padding:8px 9px;border:1px solid var(--sgs-border);border-radius:7px;background:var(--sgs-surface);color:var(--sgs-text);font:13px/1.5 var(--sgs-font,sans-serif)}
 .feedback-form textarea::placeholder{color:var(--sgs-muted)}
@@ -8295,12 +8650,19 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
 .feedback-form .actions button:disabled{opacity:.55}
 .feedback-status:empty{display:none}
 .feedback-form .feedback-status.error{color:var(--sgs-danger)}
+.feedback-replies{min-width:0;margin:9px 0 12px;border-left:2px solid var(--sgs-border);padding-left:8px}
+.feedback-replies[hidden]{display:none}
+.feedback-replies summary{cursor:pointer;padding:5px 0;color:var(--sgs-accent);font-size:12px;line-height:1.5}
+.feedback-replies summary:focus-visible{outline:1px solid var(--sgs-accent);outline-offset:2px}
+.feedback-replies article{padding:7px 2px;border-bottom:1px solid var(--sgs-border);min-width:0}
+.feedback-replies article p{margin:4px 0;font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.feedback-replies article p.muted{font-size:11px}
 `;
-  function createFeedbackForm(win, doc, scope, getAccount = () => ({})) {
+  function createFeedbackForm(win, doc, scope, getAccount, getReplyToken) {
     let form = doc.createElement("form");
     form.className = "feedback-form", form.innerHTML = `
     <textarea name="message" aria-label="\u53CD\u9988\u5185\u5BB9" aria-describedby="feedback-disclosure" maxlength="2000" rows="3" placeholder="\u63CF\u8FF0\u9047\u5230\u7684\u95EE\u9898\u6216\u60F3\u8981\u7684\u529F\u80FD" required></textarea>
-    <span id="feedback-disclosure" class="muted">\u63D0\u4EA4\u65F6\u53D1\u9001\u53CD\u9988\u5185\u5BB9\u3001\u5DE5\u5177\u7BB1\u7248\u672C\u53CA\u53EF\u8BFB\u53D6\u7684\u6E38\u620F ID \u548C\u6635\u79F0\u3002\u670D\u52A1\u5668\u4F1A\u8BB0\u5F55\u8FDE\u63A5 IP\u3002\u8BF7\u52FF\u586B\u5199\u5BC6\u7801\u3002</span>
+    <span id="feedback-disclosure" class="muted">\u63D0\u4EA4\u65F6\u53D1\u9001\u53CD\u9988\u5185\u5BB9\u3001\u5DE5\u5177\u7BB1\u7248\u672C\u3001\u56DE\u590D\u51ED\u636E\u53CA\u53EF\u8BFB\u53D6\u7684\u6E38\u620F ID \u548C\u6635\u79F0\uFF0C\u670D\u52A1\u5668\u4F1A\u8BB0\u5F55\u8FDE\u63A5 IP\u3002\u56DE\u590D\u4EC5\u5728\u539F\u8BBE\u5907\u9996\u6B21\u6536\u5230\u65F6\u7684\u5728\u7EBF\u671F\u95F4\u663E\u793A\u3002\u8BF7\u52FF\u586B\u5199\u5BC6\u7801\u3002</span>
     <div class="actions"><button type="submit" disabled>\u63D0\u4EA4\u53CD\u9988</button></div>
     <span class="feedback-status muted" role="status"></span>`;
     let input = form.elements.message, submit = form.querySelector("button"), status = form.querySelector("[role=status]"), attempt, showStatus = (message, error = !1) => {
@@ -8309,33 +8671,54 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
     return input.addEventListener("input", () => {
       input.readOnly || (submit.disabled = !input.value.trim(), showStatus(""));
     }), form.addEventListener("submit", async (event) => {
-      var _a2, _b2;
+      var _a2;
       event.preventDefault();
       let message = input.value.trim();
       if (!message || input.readOnly || scope.closed) return;
-      let account = getAccount(), userId2 = /^[1-9][0-9]{0,31}$/.test(account.id) ? account.id : null, nickname = userId2 && Array.from(((_a2 = account.nickname) == null ? void 0 : _a2.trim()) || "").slice(0, 128).join("") || null;
-      ((attempt == null ? void 0 : attempt.message) !== message || attempt.userId !== userId2 || attempt.nickname !== nickname) && (attempt = { id: Array.from(win.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join(""), message, version: `${CORE_VERSION}-${EDITION}`, userId: userId2, nickname });
-      let controller = new win.AbortController(), timeout = win.setTimeout(() => controller.abort(), 1e4), release = scope.add(() => {
-        win.clearTimeout(timeout), controller.abort();
-      });
+      let account = getAccount(), userId2 = feedbackAccountId(account.id) || null, nickname = userId2 && Array.from(((_a2 = account.nickname) == null ? void 0 : _a2.trim()) || "").slice(0, 128).join("") || null;
+      if ((attempt == null ? void 0 : attempt.message) !== message || attempt.userId !== userId2 || attempt.nickname !== nickname) {
+        let id = feedbackRandomId(win, 16), replyToken = getReplyToken(userId2);
+        attempt = { id, message, version: `${CORE_VERSION}-${EDITION}`, userId: userId2, nickname, ...replyToken && { replyToken } };
+      }
       input.readOnly = !0, submit.disabled = !0, showStatus("\u6B63\u5728\u63D0\u4EA4\u2026");
       try {
-        let response = await win.fetch(FEEDBACK_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(attempt),
-          credentials: "omit",
-          redirect: "error",
-          referrerPolicy: "no-referrer",
-          signal: controller.signal
-        });
-        response.status === 429 ? showStatus("\u63D0\u4EA4\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002", !0) : response.ok && ((_b2 = await response.json()) == null ? void 0 : _b2.ok) === !0 ? (input.value = "", attempt = void 0, showStatus("\u53CD\u9988\u5DF2\u6536\u5230\uFF0C\u611F\u8C22\u63D0\u4F9B\u610F\u89C1\u3002")) : showStatus("\u63D0\u4EA4\u5931\u8D25\uFF0C\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002", !0);
+        let { status: status2, body } = await postFeedback(win, scope, "", attempt);
+        status2 === 429 ? showStatus("\u63D0\u4EA4\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002", !0) : (body == null ? void 0 : body.ok) === !0 ? (showStatus(attempt.replyToken ? "\u53CD\u9988\u5DF2\u6536\u5230\uFF0C\u611F\u8C22\u63D0\u4F9B\u610F\u89C1\u3002" : "\u53CD\u9988\u5DF2\u6536\u5230\u3002\u5F53\u524D\u8BBE\u5907\u65E0\u6CD5\u4FDD\u5B58\u56DE\u590D\u51ED\u636E\u3002"), input.value = "", attempt = void 0) : showStatus("\u63D0\u4EA4\u5931\u8D25\uFF0C\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002", !0);
       } catch {
         scope.closed || showStatus("\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u9001\u8FBE\uFF0C\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002", !0);
       } finally {
-        release(), input.readOnly = !1, submit.disabled = !input.value.trim();
+        input.readOnly = !1, submit.disabled = !input.value.trim();
       }
     }), form;
+  }
+  function createFeedbackReplies(doc, scope, { markRead }) {
+    let root = doc.createElement("details");
+    root.className = "feedback-replies", root.hidden = !0;
+    let summary = doc.createElement("summary"), items = doc.createElement("div");
+    root.append(summary, items), scope.listen(root, "toggle", () => {
+      root.open && markRead();
+    });
+    let owner, renderedItems;
+    return {
+      root,
+      reveal() {
+        var _a2;
+        root.open = !0, markRead(), summary.focus({ preventScroll: !0 }), (_a2 = root.scrollIntoView) == null || _a2.call(root, { block: "nearest" });
+      },
+      update(entry) {
+        owner !== entry && (owner = entry, root.open = !1), root.hidden = !entry.items.length, summary.textContent = entry.unread ? "\u53CD\u9988\u56DE\u590D \xB7 \u6709\u65B0\u56DE\u590D" : "\u53CD\u9988\u56DE\u590D", renderedItems !== entry.items && (renderedItems = entry.items, items.replaceChildren(...entry.items.slice().reverse().map((item) => {
+          var _a2;
+          let article = doc.createElement("article"), date = doc.createElement("time"), timestamp2 = new Date(item.repliedAt * 1e3);
+          date.className = "muted", date.dateTime = timestamp2.toISOString();
+          let guest = ((_a2 = entry.mailboxes[item.mailbox]) == null ? void 0 : _a2.key) === "guest";
+          date.textContent = `${guest ? "\u672A\u767B\u5F55\u65F6\u63D0\u4EA4 \xB7 " : ""}${timestamp2.toLocaleDateString("zh-CN")}`;
+          let reply2 = doc.createElement("p");
+          reply2.textContent = item.reply;
+          let message = doc.createElement("p");
+          return message.className = "muted", message.textContent = `\u539F\u53CD\u9988\uFF1A${item.message}`, article.append(date, reply2, message), article;
+        })));
+      }
+    };
   }
   function base64url(bytes2) {
     let binary = "";
@@ -8573,7 +8956,26 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
     );
     let request = readout("\u63D0\u4EA4\u7ED9\u7BA1\u7406\u5458\u7684\u56DB\u4F4D\u7801"), credential = input("\u540E\u53F0\u751F\u6210\u7684\u52A0\u5BC6\u51ED\u636E", "textarea");
     short(request.control, 4), credential.control.maxLength = 660;
-    let address = serverAddress("\u79C1\u6709\u670D\u52A1\u5668\u5730\u5740", "http://127.0.0.1:17429"), privateConsent = "\u79C1\u6709\u670D\u52A1\u5668\u652F\u6301 HTTP \u548C HTTPS\uFF0C\u53EF\u8BFB\u53D6\u4E0A\u4F20\u7684\u6570\u636E\u3002HTTP \u4F20\u8F93\u672A\u7ECF\u52A0\u5BC6\u3002\u7ED1\u5B9A\u540E\u5207\u53F7\u53EF\u81EA\u52A8\u63A5\u5165\u540C\u4E00\u670D\u52A1\u5668\uFF0C\u5171 1 \u4E2A\u4E3B\u8D26\u53F7\u548C 4 \u4E2A\u9644\u5C5E\u8D26\u53F7\u3002", privateFields = node("div", "", "sync-stack"), joining = node("p", "", "muted"), ways = node("div", "", "sync-chooser"), fourDigit = node("div", "", "sync-stack");
+    let address = serverAddress("\u79C1\u6709\u670D\u52A1\u5668\u5730\u5740", "http://127.0.0.1:17429"), privateConsent = "\u79C1\u6709\u670D\u52A1\u5668\u652F\u6301 HTTP \u548C HTTPS\uFF0C\u53EF\u8BFB\u53D6\u4E0A\u4F20\u7684\u6570\u636E\u3002HTTP \u4F20\u8F93\u672A\u7ECF\u52A0\u5BC6\u3002\u7ED1\u5B9A\u540E\u5207\u53F7\u53EF\u81EA\u52A8\u63A5\u5165\u540C\u4E00\u670D\u52A1\u5668\uFF0C\u5171 1 \u4E2A\u4E3B\u8D26\u53F7\u548C 4 \u4E2A\u9644\u5C5E\u8D26\u53F7\u3002", privateFields = node("div", "", "sync-stack"), joining = node("p", "", "muted"), embeddedClaim = node("section", "", "sync-stack sync-private-setup");
+    embeddedClaim.hidden = !0;
+    let claimHint = node("p", "", "muted"), claimError = node("p", "", "notice error");
+    claimError.setAttribute("role", "status"), claimError.hidden = !0;
+    let claimButton = act("\u8BA4\u9886\u5F53\u524D\u8D26\u53F7\u4E3A\u4E3B\u8D26\u53F7", async () => {
+      let reconnecting = sync.status().embeddedBindingReminder === "reconnect";
+      claimError.hidden = !0;
+      try {
+        await sync.claimEmbedded(), say(reconnecting ? "\u4E3B\u8D26\u53F7\u5DF2\u91CD\u65B0\u8FDE\u63A5\u5FAE\u7AEF\u79C1\u6709\u540C\u6B65" : "\u5DF2\u8BA4\u9886\u4E3B\u8D26\u53F7\u5E76\u8FDE\u63A5\u5FAE\u7AEF\u79C1\u6709\u540C\u6B65");
+      } catch (error) {
+        if (!sync.status().embeddedBindingReminder) throw error;
+        claimError.textContent = error.message, claimError.hidden = !1;
+      }
+    }, !0);
+    embeddedClaim.append(node("h3", "\u5FAE\u7AEF\u79C1\u6709\u540C\u6B65"), claimHint, claimButton, claimError);
+    let bindingHints = {
+      claim: "\u8BA4\u9886\u540E\uFF0C\u5F53\u524D\u767B\u5F55\u8D26\u53F7\u5C06\u4F5C\u4E3A\u672C\u673A\u540C\u6B65\u670D\u52A1\u5668\u7684\u4E3B\u8D26\u53F7\u3002",
+      reconnect: "\u6240\u6709\u8D26\u53F7\u5747\u5DF2\u65AD\u5F00\u3002",
+      "switch-account": "\u6240\u6709\u8D26\u53F7\u5747\u5DF2\u65AD\u5F00\u3002\u8BF7\u5207\u6362\u5230\u539F\u4E3B\u8D26\u53F7\u5E76\u91CD\u65B0\u7ED1\u5B9A\u3002"
+    }, resumeEmbedded = act("\u6062\u590D\u5FAE\u7AEF\u81EA\u52A8\u8FDE\u63A5", () => sync.resumeEmbedded()), ways = node("div", "", "sync-chooser"), fourDigit = node("div", "", "sync-stack");
     function credentialForm(action) {
       let secret = input("\u4E3B\u8D26\u53F7\u7ED1\u5B9A\u51ED\u636E", "textarea"), form = node("div", "", "sync-stack"), inputAccount;
       return secret.control.maxLength = 700, secret.control.addEventListener("input", () => {
@@ -8596,7 +8998,7 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       request.control.value = await sync.generate(address.control.value.trim() || address.control.placeholder), request.wrapper.hidden = !1, say("\u5728\u7BA1\u7406\u9875\u8F93\u5165\u6B64\u7801\uFF0C5 \u5206\u949F\u5185\u6709\u6548");
     }), request.wrapper, credential.wrapper, act("\u540C\u610F\u5E76\u7ED1\u5B9A\u79C1\u6709\u670D\u52A1\u5668", async () => {
       await sync.bind(credential.control.value.trim()), credential.control.value = request.control.value = "", request.wrapper.hidden = !0, say("\u79C1\u6709\u670D\u52A1\u5668\u7ED1\u5B9A\u6210\u529F");
-    }, !0), details("\u66F4\u6539\u79C1\u6709\u670D\u52A1\u5668\u5730\u5740", address.wrapper)), privateFields.append(node("p", privateConsent, "muted"), ways, fourDigit, credentialBinding.form), privatePanel.append(privateSetup, privateFields, joining);
+    }, !0), details("\u66F4\u6539\u79C1\u6709\u670D\u52A1\u5668\u5730\u5740", address.wrapper)), privateFields.append(node("p", privateConsent, "muted"), ways, fourDigit, credentialBinding.form), privatePanel.append(privateSetup, privateFields, joining, resumeEmbedded);
     let server = serverAddress("\u516C\u5171\u670D\u52A1\u5668\u5730\u5740\u6216\u9080\u8BF7\u7801", "https://sync.example.com:8888"), restore = input("\u516C\u5171\u6062\u590D\u51ED\u636E", "textarea"), publicBinding = node("div", "", "sync-stack"), publicConsent = "\u670D\u52A1\u5668\u7BA1\u7406\u5458\u53EF\u89C1\u7528\u6237\u7801\u3001\u6635\u79F0\u548C\u8BB0\u5F55\u7F16\u53F7\u3002\u8D26\u672C\u3001\u6218\u7EE9\u548C\u5907\u4EFD\u5185\u5BB9\u5728\u5DE5\u5177\u7BB1\u52A0\u5BC6\u3002", pendingPublicBinding, publicJoin = node("section", "", "sync-stack sync-public-join"), joinStatus = node("p", "", "muted"), joinHint = node("p", "", "muted");
     joinStatus.setAttribute("role", "status");
     let joinPass = input("\u539F\u8BBE\u5907\u7684\u516D\u4F4D\u67E5\u770B\u7801");
@@ -8678,7 +9080,11 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
     async function removeInstallation() {
       window2.confirm("\u89E3\u9664\u540E\uFF0C\u6B64\u8BBE\u5907\u5C06\u505C\u6B62\u540C\u6B65\uFF0C\u670D\u52A1\u5668\u4E0A\u7684\u5386\u53F2\u548C\u5176\u4ED6\u8BBE\u5907\u7EE7\u7EED\u53EF\u7528\u3002\u7EE7\u7EED\uFF1F") && (await sync.detachPrivate(), say("\u5DF2\u89E3\u9664\u5B89\u88C5\u7ED1\u5B9A"));
     }
-    let detach = act("\u89E3\u9664\u6B64\u6D4F\u89C8\u5668\u6216\u5FAE\u7AEF", removeInstallation), detachInactive = act("\u89E3\u9664\u6B64\u6D4F\u89C8\u5668\u6216\u5FAE\u7AEF", removeInstallation);
+    let detach = act("\u89E3\u9664\u6B64\u6D4F\u89C8\u5668\u6216\u5FAE\u7AEF", removeInstallation), detachInactive = act("\u89E3\u9664\u6B64\u6D4F\u89C8\u5668\u6216\u5FAE\u7AEF", removeInstallation), disconnectEmbedded = act("\u65AD\u5F00\u672C\u673A\u540C\u6B65", async () => {
+      if (!window2.confirm("\u6682\u505C\u5F53\u524D\u8D26\u53F7\u7684\u5FAE\u7AEF\u81EA\u52A8\u540C\u6B65\uFF1F\u670D\u52A1\u7AEF\u4F1A\u4FDD\u7559\u5DF2\u6709\u6570\u636E\u3002")) return;
+      let complete = await sync.disconnect();
+      say(complete ? "\u5F53\u524D\u8D26\u53F7\u7684\u5FAE\u7AEF\u81EA\u52A8\u540C\u6B65\u5DF2\u6682\u505C" : "\u672C\u673A\u540C\u6B65\u5DF2\u6682\u505C\uFF0C\u670D\u52A1\u5668\u6062\u590D\u540E\u4F1A\u8865\u53D1\u65AD\u5F00\u8BF7\u6C42");
+    });
     privatePanel.append(detachInactive);
     let rebind = credentialForm("\u540C\u610F\u5E76\u91CD\u65B0\u7ED1\u5B9A");
     privateActions.append(
@@ -8690,7 +9096,8 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       })),
       details("\u4F7F\u7528\u4E3B\u8D26\u53F7\u51ED\u636E\u91CD\u65B0\u7ED1\u5B9A", rebind.form),
       publicMigration,
-      detach
+      detach,
+      disconnectEmbedded
     ), publicActions.append(
       testBoundNotice,
       node("p", "\u7BA1\u7406\u5458\u5141\u8BB8\u5206\u4EAB\u65F6\uFF0C\u63A5\u6536\u4EBA\u53EF\u6253\u5F00\u94FE\u63A5\u5E76\u8F93\u5165\u516D\u4F4D\u67E5\u770B\u7801\u3002\u8BE5\u7EC4\u5408\u4E5F\u53EF\u7528\u4E8E\u63A5\u5165\u540C\u6B65\uFF0C\u8BF7\u4EC5\u4EA4\u7ED9\u4FE1\u4EFB\u7684\u4EBA\u3002", "muted"),
@@ -8757,10 +9164,16 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       readNotice,
       result
     );
-    let viewer = details("\u67E5\u770B\u4ED6\u4EBA\u5206\u4EAB\u7684\u8BB0\u5F55", viewForm), bindingIdentity, checkedTestAccount, disposed = !1;
+    let viewer = details("\u67E5\u770B\u4ED6\u4EBA\u5206\u4EAB\u7684\u8BB0\u5F55", viewForm), regularSync = node("div", "", "sync-stack");
+    regularSync.append(state, pairing, preferencePanel, notice, connected);
+    let extraSync = details("\u5176\u4ED6\u540C\u6B65\u9009\u9879");
+    extraSync.hidden = !0;
+    let bindingIdentity, checkedTestAccount, bindingReminder, disposed = !1;
     function refresh() {
       if (disposed) return;
-      let status = sync.status(), text3 = status.connected ? status.testing ? "\u5F53\u524D\u8D26\u53F7\u5DF2\u7ED1\u5B9A\u4E91\u540C\u6B65\u6D4B\u8BD5\u670D\u52A1\u5668" : status.public ? "\u5F53\u524D\u8D26\u53F7\u5DF2\u7ED1\u5B9A\u516C\u5171\u670D\u52A1\u5668" : "\u5F53\u524D\u8D26\u53F7\u5DF2\u7ED1\u5B9A\u79C1\u6709\u670D\u52A1\u5668" : status.signedIn ? "\u5F53\u524D\u8D26\u53F7\u5C1A\u672A\u7ED1\u5B9A" : "\u767B\u5F55\u6E38\u620F\u540E\u53EF\u7ED1\u5B9A\u540C\u6B65\u670D\u52A1";
+      let status = sync.status(), reminder = status.embeddedBindingReminder, claimOnly = !!reminder, wasClaimOnly = !embeddedClaim.hidden;
+      if (claimOnly !== wasClaimOnly && (embeddedClaim.hidden = !claimOnly, extraSync.hidden = !claimOnly, claimOnly ? (select("private"), extraSync.open = !1, extraSync.lastElementChild.append(regularSync)) : extraSync.before(regularSync)), reminder !== bindingReminder && (bindingReminder = reminder, claimError.hidden = !0, reminder && (claimHint.textContent = bindingHints[reminder], claimButton.hidden = reminder === "switch-account", claimButton.textContent = reminder === "claim" ? "\u8BA4\u9886\u5F53\u524D\u8D26\u53F7\u4E3A\u4E3B\u8D26\u53F7" : "\u91CD\u65B0\u7ED1\u5B9A\u4E3B\u8D26\u53F7")), claimOnly && !extraSync.open) return;
+      let text3 = status.connected ? status.embedded ? "\u5F53\u524D\u8D26\u53F7\u5DF2\u8FDE\u63A5\u5FAE\u7AEF\u79C1\u6709\u670D\u52A1\u5668" : status.testing ? "\u5F53\u524D\u8D26\u53F7\u5DF2\u7ED1\u5B9A\u4E91\u540C\u6B65\u6D4B\u8BD5\u670D\u52A1\u5668" : status.public ? "\u5F53\u524D\u8D26\u53F7\u5DF2\u7ED1\u5B9A\u516C\u5171\u670D\u52A1\u5668" : "\u5F53\u524D\u8D26\u53F7\u5DF2\u7ED1\u5B9A\u79C1\u6709\u670D\u52A1\u5668" : status.signedIn ? "\u5F53\u524D\u8D26\u53F7\u5C1A\u672A\u7ED1\u5B9A" : "\u767B\u5F55\u6E38\u620F\u540E\u53EF\u7ED1\u5B9A\u540C\u6B65\u670D\u52A1";
       state.textContent !== text3 && (state.textContent = text3), pairing.hidden = status.connected, privatePanel.hidden = selectedMode !== "private", privateFields.hidden = !status.signedIn, publicPanel.hidden = selectedMode !== "public", publicBinding.hidden = !status.signedIn, (status.connected || (pendingPublicBinding == null ? void 0 : pendingPublicBinding.accountId) !== status.accountId) && clearPublicJoin(), renderPublicJoin(), testPanel.hidden = !status.testAvailable, testBoundNotice.hidden = !status.testing, selectedMode === "public" && status.signedIn && !status.connected && !status.testAvailable && checkedTestAccount !== status.accountId && sync.loadTestEligibility && (checkedTestAccount = status.accountId, sync.loadTestEligibility().then(refresh, () => {
       }));
       let publicSection = status.connected ? publicActions : publicPanel;
@@ -8769,23 +9182,26 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
         let hint = status.public ? "\u5907\u4EFD\u5728\u5DE5\u5177\u7BB1\u52A0\u5BC6\u540E\u4E0A\u4F20\u3002" : "\u79C1\u6709\u670D\u52A1\u5668\u53EF\u8BFB\u53D6\u5907\u4EFD\u3002HTTP \u4F20\u8F93\u672A\u7ECF\u52A0\u5BC6\u3002";
         preferenceNotice.textContent !== hint && (preferenceNotice.textContent = hint);
       }
-      connected.hidden = !status.connected, joining.hidden = !status.signedIn || !status.privatePair;
+      connected.hidden = !status.connected, joining.hidden = !status.signedIn || !status.privatePair && !status.joinError;
       let info = status.joinError || "\u6B64\u8BBE\u5907\u4F1A\u81EA\u52A8\u68C0\u67E5\u5F53\u524D\u8D26\u53F7\u7684\u79C1\u6709\u7ED1\u5B9A\u3002";
-      if (joining.textContent !== info && (joining.textContent = info), privateActions.hidden = status.public, publicActions.hidden = !status.public, detach.hidden = !status.privatePair, detachInactive.hidden = !status.signedIn || !status.privatePair || !status.joinError, credentialBinding.clearFor(status.accountId), rebind.clearFor(status.accountId), bindingIdentity !== status.bindingIdentity) {
+      if (joining.textContent !== info && (joining.textContent = info), privateActions.hidden = status.public, publicMigration.hidden = status.privateOnly, disconnectEmbedded.hidden = !status.embedded, resumeEmbedded.hidden = !status.embeddedPaused || status.connected || claimOnly, publicActions.hidden = !status.public, detach.hidden = !status.privatePair, detachInactive.hidden = !status.signedIn || !status.privatePair || !status.joinError, credentialBinding.clearFor(status.accountId), rebind.clearFor(status.accountId), bindingIdentity !== status.bindingIdentity) {
         bindingIdentity = status.bindingIdentity;
         for (let output of [share, prepared, recovery, publicShare, publicLink, password])
           output.wrapper.hidden = !0, output.control.value = "";
       }
       password.control.value !== status.password && (password.control.value = status.password);
     }
-    root.append(style2, state, pairing, preferencePanel, notice, connected), select(initialMode), selectPrivate("pin"), refresh(), sync.ready.then(refresh, (error) => say(error.message, !0));
+    extraSync.addEventListener("toggle", refresh), root.append(style2, embeddedClaim, regularSync, extraSync), select(initialMode), selectPrivate("pin"), refresh(), sync.ready.then(refresh, (error) => say(error.message, !0));
     let timer = window2.setInterval(refresh, 1e3);
     return { root, dispose() {
       disposed = !0, window2.clearInterval(timer);
     } };
   }
-  var feedbackIcon = { paths: ["M20 16h-8l-5 4v-4H4V4h16z", "M8 8h8M8 12h6"] }, cloudOffIcon = { paths: ["M8.5 6.5A5.5 5.5 0 0 1 18 10a4 4 0 0 1 2.6 6.9M16 18H6a4 4 0 0 1-1.2-7.8", "M3 3l18 18"] }, categories = [["game", "\u724C\u5C40"], ["automation", "\u81EA\u52A8"], ["tools", "\u5DE5\u5177"], ["manage", "\u7BA1\u7406"], ["info", "\u4FE1\u606F"]], FONT_SIZES = [["tiny", "\u7279\u5C0F", -2], ["small", "\u5C0F", -1], ["standard", "\u6807\u51C6", 0], ["large", "\u5927", 2]], COMPACT_OPACITIES = [60, 80, 100], DEFAULT_COMPACT_OPACITY = 80, scaleFonts = (css) => css.replace(/(font:\s*(?:\d+\s+)?)(\d+)px/g, (_, prefix3, size) => `${prefix3}calc(${size}px + var(--sgs-font-offset, 0px))`).replace(/font-size:\s*(\d+)px/g, (_, size) => `font-size:calc(${size}px + var(--sgs-font-offset, 0px))`), style = `
-
+  var feedbackIcon = { paths: ["M20 16h-8l-5 4v-4H4V4h16z", "M8 8h8M8 12h6"] }, cloudOffIcon = { paths: ["M8.5 6.5A5.5 5.5 0 0 1 18 10a4 4 0 0 1 2.6 6.9M16 18H6a4 4 0 0 1-1.2-7.8", "M3 3l18 18"] }, categories = [["game", "\u724C\u5C40"], ["automation", "\u81EA\u52A8"], ["tools", "\u5DE5\u5177"], ["manage", "\u7BA1\u7406"], ["info", "\u4FE1\u606F"]], FONT_SIZES = [["tiny", "\u7279\u5C0F", -2], ["small", "\u5C0F", -1], ["standard", "\u6807\u51C6", 0], ["large", "\u5927", 2]], COMPACT_OPACITIES = [60, 80, 100], DEFAULT_COMPACT_OPACITY = 80, scaleFonts = (css) => css.replace(/(font:\s*(?:\d+\s+)?)(\d+)px/g, (_, prefix3, size) => `${prefix3}calc(${size}px + var(--sgs-font-offset, 0px))`).replace(/font-size:\s*(\d+)px/g, (_, size) => `font-size:calc(${size}px + var(--sgs-font-offset, 0px))`), toastStyle = `
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);max-width:80vw;background:var(--sgs-raised);color:var(--sgs-text);padding:10px 16px;border:1px solid var(--sgs-border);border-radius:8px;box-shadow:0 4px 20px #0008;z-index:2147483647}
+.toast[data-position=top]{top:22px;top:calc(22px + env(safe-area-inset-top, 0px));bottom:auto;box-sizing:border-box;max-width:min(36em,calc(100vw - 32px));text-align:center;overflow-wrap:anywhere;pointer-events:none}
+`, style = `
+.startup-code-fallback{display:block;width:100%;min-width:0;margin-top:8px;padding:7px 9px;resize:vertical;border:1px solid var(--sgs-border);border-radius:7px;background:var(--sgs-bg);color:var(--sgs-text);font:11px/1.5 var(--sgs-font,sans-serif)}.startup-code-fallback[hidden]{display:none}.startup-code-fallback:focus-visible{outline:1px solid var(--sgs-accent);outline-offset:2px}
 /* A moving perimeter marker keeps the folded HUD easy to locate without covering controls. */
 .hud-locator{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible;color:var(--sgs-accent)}
 .hud-locator rect{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;x:1px;y:1px;width:calc(100% - 2px);height:calc(100% - 2px);rx:10px;stroke-dasharray:18 8 3 71;animation:hud-locator-flow 3.6s linear infinite,hud-locator-breathe 2.4s ease-in-out infinite}
@@ -8800,6 +9216,9 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
 .appearance-page .plugin-heading{margin:0}
 .management-tabs{position:sticky;top:-12px;z-index:8;background:var(--sgs-bg)!important;box-shadow:0 5px 8px var(--sgs-bg)!important}
 .tabs.management-tabs button{flex:1 0 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap}
+.management-tabs [data-claim-pending]{position:relative}
+.management-tabs [data-claim-pending]::after,.nav [data-claim-pending]::after{content:'';position:absolute;top:3px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--sgs-danger,#e77470);pointer-events:none}
+.nav [data-claim-pending]::after{top:5px;left:5px;right:auto}
 .market-update-actions{margin-bottom:8px}.market-update-actions button{display:inline-flex;align-items:center;gap:4px;min-height:29px}
 .market-update-actions button:first-child{color:var(--sgs-accent);border-color:color-mix(in srgb,var(--sgs-accent) 45%,var(--sgs-border))}
 .market-update-actions svg{width:14px;height:14px;flex:none}.market-auto-update>span{font-size:12px}
@@ -8857,8 +9276,8 @@ label.row[data-market-list-filter][hidden]{display:none}
 @media(prefers-reduced-motion:reduce){.plugin-toggle .plugin-chevron{transition:none}}
 .brand{user-select:none;-webkit-user-select:none;display:flex;align-items:center;gap:8px;padding:12px 12px 8px;cursor:move;touch-action:none}.mark svg{width:21px;height:21px}.mark{display:grid;place-items:center;width:27px;height:27px;border:1px solid var(--sgs-accent);color:var(--sgs-accent);border-radius:7px;font-weight:bold}.brand small{display:block;font-size:9px;letter-spacing:2px;color:var(--sgs-muted)}.brand button svg{width:16px;height:24px}.footer [data-open-market]{display:flex;align-items:center;gap:4px}.footer [data-open-market] svg{width:12px;height:12px}.brand button{display:grid;place-items:center;margin-left:auto;font-size:16px;padding:0 7px;line-height:24px}.status{color:var(--sgs-muted);font-size:11px;padding:0 12px 9px;display:flex;align-items:center;gap:6px}.status[hidden]{display:none}.dot{width:5px;height:5px;background:var(--sgs-accent);border-radius:100%}
 .nav{display:flex;gap:4px;padding:7px 9px;border-top:1px solid var(--sgs-border);border-bottom:1px solid var(--sgs-border);background:var(--sgs-surface)}.nav button{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:0;height:42px;padding:0;border-color:transparent;background:transparent;overflow:hidden;transition:flex-grow var(--sgs-motion) cubic-bezier(.2,.8,.2,1),background var(--sgs-motion),gap var(--sgs-motion)}.nav button svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:transform var(--sgs-motion)}.nav button span{max-width:0;opacity:0;white-space:nowrap;overflow:hidden;transition:max-width var(--sgs-motion),opacity var(--sgs-motion)}.nav button[aria-selected=true]{color:var(--sgs-accent);background:var(--sgs-raised)}.nav:has(button:focus-visible) button:not(:focus-visible) svg{transform:scale(.92)}.nav button:focus-visible{flex-grow:2.2;gap:5px;color:var(--sgs-accent);background:var(--sgs-raised)}.nav button:focus-visible svg{transform:scale(1.15)}.nav button:focus-visible span{max-width:32px;opacity:1}@media(hover:hover){.nav:has(button:hover) button:not(:hover):not(:focus-visible) svg{transform:scale(.92)}.nav button:hover{flex-grow:2.2;gap:5px;color:var(--sgs-accent);background:var(--sgs-raised)}.nav button:hover svg{transform:scale(1.15)}.nav button:hover span{max-width:32px;opacity:1}}
-.content{padding:12px;max-height:65vh;min-height:200px;overflow:auto;scrollbar-width:thin}.footer{display:flex;justify-content:space-between;border-top:1px solid var(--sgs-border);padding:7px 12px;color:var(--sgs-muted);font-size:10px}.footer button{padding:0;border:0;background:none;font-size:10px;color:var(--sgs-muted)}.empty{text-align:center;padding:35px 12px;color:var(--sgs-muted)}.empty svg{width:32px;height:32px;fill:none;stroke:var(--sgs-accent);stroke-width:1.2;margin-bottom:12px}.empty strong{display:block;color:var(--sgs-text);font-size:14px;margin-bottom:7px}.tabs{display:flex;gap:4px;margin-bottom:13px}.tabs button{flex:1;padding:5px 2px;font-size:12px}.tabs button.active{border-color:var(--sgs-accent);color:var(--sgs-accent)}h3{font-size:13px;margin:15px 0 7px}h3:first-child{margin-top:0}.card{padding:10px;border:1px solid var(--sgs-border);border-radius:8px;margin-bottom:8px;background:var(--sgs-surface)}.card .title{display:flex;justify-content:space-between;gap:5px}.muted{color:var(--sgs-muted);font-size:11px}.actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.actions button{font-size:11px;padding:4px 7px}.notice{color:var(--sgs-muted);font-size:11px;overflow-wrap:anywhere;padding:7px 0}.error{color:var(--sgs-danger)}label.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0}input[type=checkbox]{accent-color:var(--sgs-accent)}input.address{width:100%;font-size:11px}select{max-width:145px}.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);max-width:80vw;background:var(--sgs-raised);color:var(--sgs-text);padding:10px 16px;border:1px solid var(--sgs-border);border-radius:8px;box-shadow:0 4px 20px #0008;z-index:2147483647}
-.toast[data-position=top]{top:22px;top:calc(22px + env(safe-area-inset-top, 0px));bottom:auto;box-sizing:border-box;max-width:min(36em,calc(100vw - 32px));text-align:center;overflow-wrap:anywhere;pointer-events:none}
+.content{padding:12px;max-height:65vh;min-height:200px;overflow:auto;scrollbar-width:thin}.footer{display:flex;justify-content:space-between;border-top:1px solid var(--sgs-border);padding:7px 12px;color:var(--sgs-muted);font-size:10px}.footer button{padding:0;border:0;background:none;font-size:10px;color:var(--sgs-muted)}.empty{text-align:center;padding:35px 12px;color:var(--sgs-muted)}.empty svg{width:32px;height:32px;fill:none;stroke:var(--sgs-accent);stroke-width:1.2;margin-bottom:12px}.empty strong{display:block;color:var(--sgs-text);font-size:14px;margin-bottom:7px}.tabs{display:flex;gap:4px;margin-bottom:13px}.tabs button{flex:1;padding:5px 2px;font-size:12px}.tabs button.active{border-color:var(--sgs-accent);color:var(--sgs-accent)}h3{font-size:13px;margin:15px 0 7px}h3:first-child{margin-top:0}.card{padding:10px;border:1px solid var(--sgs-border);border-radius:8px;margin-bottom:8px;background:var(--sgs-surface)}.card .title{display:flex;justify-content:space-between;gap:5px}.muted{color:var(--sgs-muted);font-size:11px}.actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.actions button{font-size:11px;padding:4px 7px}.notice{color:var(--sgs-muted);font-size:11px;overflow-wrap:anywhere;padding:7px 0}.error{color:var(--sgs-danger)}label.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0}input[type=checkbox]{accent-color:var(--sgs-accent)}input.address{width:100%;font-size:11px}select{max-width:145px}
+${toastStyle}
 :host([data-collapsed]) .nav,:host([data-collapsed]) .content,:host([data-collapsed]) .status,:host([data-collapsed]) .footer{display:none}:host([data-collapsed]) .brand{display:none}
 .compact{display:none;align-items:center;height:38px;padding:0 7px 0 10px;cursor:grab;touch-action:none;white-space:nowrap;user-select:none;-webkit-user-select:none}.compact:active{cursor:grabbing}.compact .slash{display:flex;align-items:center;gap:9px;flex:1;min-width:0;height:100%;color:var(--sgs-accent)}.slash-seal{display:grid;place-items:center;flex:none;width:25px;height:27px;font:20px/1 "KaiTi","STKaiti","FangSong",serif;color:var(--sgs-accent);text-shadow:0 1px 1px #0009;background:radial-gradient(ellipse,color-mix(in srgb,var(--sgs-accent) 9%,transparent),transparent 72%)}.slash-reading{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-width:32px;height:34px}.slash-label{font:9px/10px var(--sgs-font);letter-spacing:1px;color:var(--sgs-muted)}.compact [data-slash]{font:600 21px/23px "Cambria","Georgia",serif;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--sgs-accent) 42%,var(--sgs-text));text-shadow:0 1px 2px #0008;letter-spacing:.3px}.compact[data-count-state="empty"] [data-slash]{color:var(--sgs-muted)}.compact[data-count-state="unknown"] [data-slash]{color:var(--sgs-muted);font-size:19px}.compact[data-count-state="unlimited"] [data-slash]{font-size:24px}.compact[data-count-size="long"] [data-slash]{font-size:15px;letter-spacing:0}.compact-actions{display:flex;align-items:center;gap:1px;padding-left:6px;margin-left:6px;position:relative}.compact-actions::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:1px;background:linear-gradient(transparent,color-mix(in srgb,var(--sgs-accent) 30%,transparent),transparent)}.compact button{display:grid;place-items:center;flex:none;width:28px;height:30px;padding:5px;border:0;border-radius:7px;background:transparent;color:var(--sgs-muted);box-shadow:none;transition:background 140ms,color 140ms,transform 140ms}.compact button:hover{color:var(--sgs-text);background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-accent) 13%,transparent),color-mix(in srgb,var(--sgs-accent) 4%,transparent))}.compact button:active{transform:translateY(1px);background:color-mix(in srgb,var(--sgs-accent) 15%,transparent)}.compact button:focus-visible{outline:1px solid var(--sgs-accent);outline-offset:-2px;background:color-mix(in srgb,var(--sgs-accent) 9%,transparent)}.compact svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.compact [data-expand] svg{width:16px;height:16px}
 :host([data-collapsed]){width:156px!important;min-width:156px;max-width:156px}
@@ -8883,6 +9302,8 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
 .brand [data-feedback]{display:flex;align-items:center;justify-content:center;gap:4px;flex:none;min-height:28px;margin:0;padding:4px 6px;background:transparent;box-shadow:none;color:var(--sgs-muted);font-size:11px;line-height:18px;white-space:nowrap}
 .brand [data-feedback] svg{width:14px;height:14px}
 .brand [data-feedback]:hover,.brand [data-feedback]:focus-visible{color:var(--sgs-accent);border-color:var(--sgs-accent);background:var(--sgs-surface)}
+.brand [data-feedback][data-unread],.compact [data-expand][data-unread]{position:relative;color:var(--sgs-accent)}
+[data-unread]::after{content:'';position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--sgs-accent);pointer-events:none}
 .brand small{white-space:nowrap;letter-spacing:.6px}
 .brand{gap:5px;padding-left:10px;padding-right:10px}.brand-name small{overflow:hidden;text-overflow:ellipsis}
 .brand [data-sync-action]{flex:none;min-width:28px;height:28px;margin:0;padding:0 5px;color:var(--sgs-muted);box-shadow:none}
@@ -8896,7 +9317,8 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
 ${FEEDBACK_STYLES}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(max-height:500px){.content{max-height:50vh}}
 `;
-  function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount, canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
+  function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
+    var _a2;
     let microUpdate = null, microUpdateBusy = !1, microUpdateError = "";
     async function runMicroUpdate(action) {
       microUpdateBusy = !0, microUpdateError = "", render();
@@ -8913,7 +9335,9 @@ ${FEEDBACK_STYLES}
     pendingCoreUpgrade && compareVersions2(CORE_VERSION, pendingCoreUpgrade) >= 0 && (pendingCoreUpgrade = "", settings.set("pendingCoreUpgrade", ""));
     let gameView = "battle", renderedKey = "", viewScroll = /* @__PURE__ */ new Map(), host = doc.createElement("div");
     host.dataset.sgsToolbox = "core";
-    let shadow = host.attachShadow({ mode: "open" });
+    let shadow = host.attachShadow({ mode: "open" }), warningHost = doc.createElement("div");
+    warningHost.dataset.sgsToolbox = "viewport-warning";
+    let warningShadow = warningHost.attachShadow({ mode: "open" });
     shadow.innerHTML = `<style>${scaleFonts(style)} .brand,.compact{--sgs-font-offset:0px}</style><section class="shell"><svg class="hud-locator" aria-hidden="true" focusable="false"><rect pathLength="100"/></svg><div class="compact" data-count-state="unknown"><span class="slash" title="\u5269\u4F59\u51FA\u6740\u6B21\u6570\u6682\u4E0D\u53EF\u7528\uFF1B\u53CC\u51FB\u5C55\u5F00\uFF0C\u6309\u4F4F\u62D6\u52A8"><span class="slash-seal" aria-hidden="true">\u6740</span><span class="slash-reading"><span class="slash-label">\u5269\u4F59</span><b data-slash aria-label="\u5269\u4F59\u51FA\u6740\u6B21\u6570\u6682\u4E0D\u53EF\u7528">\u2014</b></span></span><div class="compact-actions"><button data-screenshot title="\u622A\u56FE\u5E76\u590D\u5236" aria-label="\u622A\u56FE\u5E76\u590D\u5236"></button><button data-expand title="\u653E\u5927\u9762\u677F" aria-label="\u653E\u5927\u9762\u677F"></button></div></div><div class="compact-summary" aria-label="\u5173\u6CE8\u5361\u724C\u672A\u89C1\u5F20\u6570"></div><header class="brand"><div class="mark" aria-hidden="true"></div><div class="brand-name"><small>${EDITION.toUpperCase()} \xB7 ${CORE_VERSION}</small></div><button data-update-hint hidden title="\u6709\u66F4\u65B0\u53EF\u7528\uFF0C\u70B9\u51FB\u524D\u5F80\u66F4\u65B0" aria-label="\u6709\u66F4\u65B0\u53EF\u7528\uFF0C\u70B9\u51FB\u524D\u5F80\u66F4\u65B0"><span>\u66F4\u65B0</span></button><button data-collapse title="\u6298\u53E0\u9762\u677F" aria-label="\u6298\u53E0\u9762\u677F"></button></header><div class="status"><i class="dot"></i><span>\u7B49\u5F85\u6E38\u620F\u8FD0\u884C\u65F6</span></div><nav class="nav" role="tablist">${categories.map(([id, title]) => `<button data-category="${id}" role="tab" aria-label="${title}" aria-selected="false"><span>${title}</span></button>`).join("")}</nav><main class="content" role="tabpanel"></main><footer class="footer"><span>${EDITION === "dev" ? "\u5F00\u53D1\u7248" : EDITION === "lite" ? "\u8F7B\u91CF\u7248" : "\u5B8C\u6574\u7248"} ${CORE_VERSION}</span><button data-open-market title="\u6253\u5F00\u63D2\u4EF6\u5E02\u573A" aria-label="\u6253\u5F00\u63D2\u4EF6\u5E02\u573A">\u63D2\u4EF6\u5E02\u573A</button></footer></section>`;
     for (let [selector, name] of [[".mark", "toolbox"], ["[data-screenshot]", "camera"], ["[data-expand]", "expand"], ["[data-collapse]", "collapse"], ["[data-update-hint]", "refresh"], ["[data-open-market]", "package"]])
       shadow.querySelector(selector).prepend(createIcon(doc, name));
@@ -8935,13 +9359,34 @@ ${FEEDBACK_STYLES}
         doubleClick && event.detail > 1 || (body.hidden ? open() : (settings.get(pageKey) === void 0 ? settings.set(collapsedKey, !0) : settings.set(pageKey, null), apply(!0)));
       }, doubleClick && (toggle.ondblclick = open);
     }
-    let feedbackForm = createFeedbackForm(win, doc, scope, getFeedbackAccount), feedbackButton = doc.createElement("button");
+    let feedbackButton = doc.createElement("button");
     feedbackButton.type = "button", feedbackButton.dataset.feedback = "", feedbackButton.title = "\u524D\u5F80\u53CD\u9988", feedbackButton.setAttribute("aria-label", "\u53CD\u9988");
     let feedbackLabel = doc.createElement("span");
-    feedbackLabel.textContent = "\u53CD\u9988", feedbackButton.append(createIcon(doc, feedbackIcon), feedbackLabel), shadow.querySelector("[data-update-hint]").before(feedbackButton), scope.listen(feedbackButton, "click", () => {
-      (active !== "manage" || management !== "settings") && (active = "manage", management = "settings", settings.set("category", active), render()), content.scrollTop = 0, feedbackForm.elements.message.focus({ preventScroll: !0 });
+    feedbackLabel.textContent = "\u53CD\u9988", feedbackButton.append(createIcon(doc, feedbackIcon), feedbackLabel), shadow.querySelector("[data-update-hint]").before(feedbackButton);
+    let expandButton = shadow.querySelector("[data-expand]"), dismissFeedbackToast, feedbackInbox = createFeedbackInbox({
+      win,
+      settings,
+      scope,
+      getAccount: getFeedbackAccount,
+      onChange(entry) {
+        feedbackReplies.update(entry), entry.unread || (dismissFeedbackToast == null || dismissFeedbackToast(), dismissFeedbackToast = void 0), feedbackButton.toggleAttribute("data-unread", entry.unread), feedbackButton.title = entry.unread ? "\u6709\u65B0\u7684\u53CD\u9988\u56DE\u590D" : "\u524D\u5F80\u53CD\u9988", feedbackButton.setAttribute("aria-label", entry.unread ? "\u53CD\u9988\uFF0C\u6709\u65B0\u56DE\u590D" : "\u53CD\u9988"), expandButton.toggleAttribute("data-unread", entry.unread), expandButton.title = entry.unread ? "\u653E\u5927\u9762\u677F\uFF0C\u6709\u65B0\u7684\u53CD\u9988\u56DE\u590D" : "\u653E\u5927\u9762\u677F", expandButton.setAttribute("aria-label", expandButton.title);
+      },
+      onUnread: () => {
+        dismissFeedbackToast = notify("\u6709\u65B0\u7684\u53CD\u9988\u56DE\u590D\uFF0C\u70B9\u51FB\u5DE5\u5177\u7BB1\u91CC\u7684\u300C\u53CD\u9988\u300D\u67E5\u770B\u3002");
+      }
+    }), feedbackForm = createFeedbackForm(win, doc, scope, getFeedbackAccount, feedbackInbox.tokenFor), feedbackReplies = createFeedbackReplies(doc, scope, feedbackInbox);
+    scope.listen(feedbackButton, "click", () => {
+      feedbackInbox.check(), (active !== "manage" || management !== "settings") && (active = "manage", management = "settings", settings.set("category", active), render()), content.scrollTop = 0, feedbackButton.hasAttribute("data-unread") ? feedbackReplies.reveal() : feedbackForm.elements.message.focus({ preventScroll: !0 });
     });
-    let syncMode = "private";
+    let syncMode = "private", manageButton = shadow.querySelector('[data-category="manage"]');
+    function refreshClaimBadges() {
+      var _a3;
+      let binding = managedSync == null ? void 0 : managedSync.status().embeddedBindingReminder, pending = !!binding, reminder = binding === "claim" ? "\u4E3B\u8D26\u53F7\u5F85\u8BA4\u9886" : pending ? "\u4E3B\u8D26\u53F7\u5F85\u91CD\u65B0\u7ED1\u5B9A" : "", syncTab = content.querySelector("[data-sync-tab]");
+      manageButton.toggleAttribute("data-claim-pending", pending);
+      let manageTitle = [(_a3 = manageButton.querySelector(".nav-alert")) == null ? void 0 : _a3.getAttribute("aria-label"), reminder].filter(Boolean).join(" \xB7 ") || "\u7BA1\u7406";
+      manageButton.title !== manageTitle && (manageButton.title = manageTitle), syncTab && (syncTab.toggleAttribute("data-claim-pending", pending), pending && syncTab.title !== reminder ? syncTab.title = reminder : pending || syncTab.removeAttribute("title"));
+    }
+    managedSync && scope.interval(refreshClaimBadges, 500);
     function openSyncSettings() {
       syncMode = "public", active = "manage", management = "sync", settings.set("category", active), render(), content.scrollTop = 0;
     }
@@ -8972,7 +9417,7 @@ ${FEEDBACK_STYLES}
     }
     let applyFontSize = () => {
       let choice = FONT_SIZES.find(([id]) => id === settings.get("fontSize", "standard")) || FONT_SIZES[2];
-      host.style.setProperty("--sgs-font-offset", `${choice[2]}px`);
+      host.style.setProperty("--sgs-font-offset", `${choice[2]}px`), warningHost.style.setProperty("--sgs-font-offset", `${choice[2]}px`);
     };
     applyFontSize();
     let getCompactOpacity = () => {
@@ -9003,16 +9448,16 @@ ${FEEDBACK_STYLES}
     });
     let pluginSearch = "", marketPluginId = "", officialBusy = !1, officialStatus = "", bulkBusy = !1, bulkStatus = "", bulkFailures = [], autoUpdateKey = "marketAutoUpdate", onlyUninstalled = settings.get("marketOnlyUninstalled", !0) === !0, marketState = {}, marketRequest = 0, installing = /* @__PURE__ */ new Set(), dependencyPrompts = /* @__PURE__ */ new Map();
     function currentMarketState() {
-      var _a2;
-      let client = (_a2 = handlers.market) == null ? void 0 : _a2.call(handlers);
+      var _a3;
+      let client = (_a3 = handlers.market) == null ? void 0 : _a3.call(handlers);
       return marketState.client !== client && (marketRequest++, marketState = { client }), marketState;
     }
     function openMarketForPlugin(id) {
       active = "manage", management = "market", settings.set("category", active), marketPluginId = pluginSearch = id, render(), fetchCatalog({ reuse: !0 }).then(() => {
-        var _a2, _b2, _c;
+        var _a3, _b2, _c;
         if (scope.closed || active !== "manage" || management !== "market" || marketPluginId !== id) return;
         let target = [...content.querySelectorAll("[data-catalog-key]")].find((card) => !card.hidden);
-        target ? ((_a2 = target.querySelector("button:not(:disabled)")) == null || _a2.focus({ preventScroll: !0 }), (_b2 = target.scrollIntoView) == null || _b2.call(target, { block: "center" })) : (_c = content.querySelector(".plugin-search")) == null || _c.focus();
+        target ? ((_a3 = target.querySelector("button:not(:disabled)")) == null || _a3.focus({ preventScroll: !0 }), (_b2 = target.scrollIntoView) == null || _b2.call(target, { block: "center" })) : (_c = content.querySelector(".plugin-search")) == null || _c.focus();
       });
     }
     let el = (tag, text3, cls) => {
@@ -9030,10 +9475,32 @@ ${FEEDBACK_STYLES}
           n.disabled = !1;
         }
       }), n;
-    };
+    }, viewportWarning = el("div", SMALL_VIEWPORT_MESSAGE, "toast");
+    viewportWarning.dataset.position = "top", viewportWarning.setAttribute("role", "status"), viewportWarning.hidden = !0, warningShadow.append(el("style", scaleFonts(`${toastStyle}
+    .toast[data-position=top]{top:calc(var(--viewport-top) + 22px);top:calc(var(--viewport-top) + 22px + env(safe-area-inset-top,0px));
+      left:var(--viewport-center);width:max-content;max-width:min(36em,var(--viewport-width));
+      font:13px/1.55 var(--sgs-font,"Microsoft YaHei",sans-serif);text-wrap:balance;background:var(--sgs-raised,#28251e);
+      color:var(--sgs-text,#eee3cc);border-color:var(--sgs-border,#685535)}
+    .toast[hidden]{display:none}`)), viewportWarning);
+    let overflowingPanels = /* @__PURE__ */ new Set();
+    function positionViewportWarning() {
+      if (!overflowingPanels.size) return;
+      let { left, right, top } = panelViewport(win);
+      viewportWarning.style.setProperty("--viewport-top", top + "px"), viewportWarning.style.setProperty("--viewport-center", (left + right) / 2 + "px"), viewportWarning.style.setProperty("--viewport-width", Math.max(1, right - left - 32) + "px");
+    }
+    function registerViewportWarning() {
+      let panel = {};
+      return (hidden) => {
+        let wasVisible = overflowingPanels.size > 0;
+        hidden ? overflowingPanels.add(panel) : overflowingPanels.delete(panel);
+        let visible = overflowingPanels.size > 0;
+        visible !== wasVisible && (visible && positionViewportWarning(), viewportWarning.hidden = !visible);
+      };
+    }
+    scope.listen(win, "resize", positionViewportWarning), (_a2 = win.visualViewport) != null && _a2.addEventListener && (scope.listen(win.visualViewport, "resize", positionViewportWarning), scope.listen(win.visualViewport, "scroll", positionViewportWarning));
     function notify(message, options) {
-      var _a2;
-      (_a2 = shadow.querySelector(".toast")) == null || _a2.remove(), clearTimeout(toastTimer);
+      var _a3;
+      (_a3 = shadow.querySelector(".toast")) == null || _a3.remove(), clearTimeout(toastTimer);
       let n = el("div", message, "toast");
       return (options == null ? void 0 : options.position) === "top" && (n.dataset.position = "top"), n.setAttribute("role", "status"), shadow.append(n), toastTimer = setTimeout(() => n.remove(), 6e3), () => {
         n.parentNode && (clearTimeout(toastTimer), n.remove());
@@ -9044,12 +9511,12 @@ ${FEEDBACK_STYLES}
       n.append(createIcon(doc, icon2)), n.append(el("strong", title), el("div", text3)), content.append(n);
     }
     async function exportDiagnostics() {
-      var _a2;
+      var _a3;
       if (typeof handlers.exportDiagnostics != "function") throw new Error("\u8BB0\u724C\u8BCA\u65AD\u5C1A\u672A\u51C6\u5907\u597D");
       let json = await handlers.exportDiagnostics();
       if (scope.closed) return;
       if (typeof json != "string") throw new Error("\u8BCA\u65AD\u6570\u636E\u683C\u5F0F\u65E0\u6548");
-      if (typeof ((_a2 = win.URL) == null ? void 0 : _a2.createObjectURL) != "function") throw new Error("\u5F53\u524D\u6D4F\u89C8\u5668\u6682\u4E0D\u652F\u6301\u8BCA\u65AD\u6587\u4EF6\u4E0B\u8F7D");
+      if (typeof ((_a3 = win.URL) == null ? void 0 : _a3.createObjectURL) != "function") throw new Error("\u5F53\u524D\u6D4F\u89C8\u5668\u6682\u4E0D\u652F\u6301\u8BCA\u65AD\u6587\u4EF6\u4E0B\u8F7D");
       let blob = new win.Blob([json], { type: "application/json;charset=utf-8" }), url = win.URL.createObjectURL(blob), link = doc.createElement("a"), release = scope.add(() => win.URL.revokeObjectURL(url));
       link.href = url, link.download = `\u4E09\u56FD\u6740OL\u5DE5\u5177\u7BB1-\u8BB0\u724C\u8BCA\u65AD-${CORE_VERSION}-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.json`, link.hidden = !0, doc.documentElement.append(link);
       try {
@@ -9059,10 +9526,10 @@ ${FEEDBACK_STYLES}
       }
     }
     function showLegacyWarning() {
-      var _a2;
+      var _a3;
     }
     function renderAppearance(cleanups) {
-      var _a2;
+      var _a3;
       content.classList.add("appearance-page");
       let sizeGroup = el("section", void 0, "plugin-group appearance-section font-settings"), sizeHeading = el("h3", void 0, "plugin-heading"), sizeToggle = el("button", void 0, "plugin-toggle");
       sizeToggle.type = "button", sizeToggle.append(createIcon(doc, "typography"), el("span", "\u754C\u9762\u5B57\u53F7", "plugin-title"), createIcon(doc, "chevron", "plugin-chevron"));
@@ -9090,15 +9557,37 @@ ${FEEDBACK_STYLES}
       workshop.id = "core-theme-workshop", bindPageFold(":theme-workshop", themeToggle, workshop, "\u4E3B\u9898\u5DE5\u574A", settings.get("themeWorkshopCollapsed", !1));
       let themeGroup = el("section", void 0, "plugin-group appearance-section");
       themeHeading.append(themeToggle), themeGroup.append(themeHeading, workshop), content.append(themeGroup), cleanups.push(mountThemeWorkshop(workshop, { document: doc, themes: handlers.themes, notify }));
-      let openOfficialGallery = ((_a2 = handlers.cardStyles) == null ? void 0 : _a2.openOfficialGallery) && (() => {
+      let openOfficialGallery = ((_a3 = handlers.cardStyles) == null ? void 0 : _a3.openOfficialGallery) && (() => {
         handlers.cardStyles.openOfficialGallery(), setCollapsed(!0);
       });
       cleanups.push(mountCardStyleWorkshop(content, { document: doc, cardStyles: handlers.cardStyles, settings, bindFold: bindPageFold, button, openOfficialGallery }));
     }
     function renderSettings(cleanups) {
-      var _a2;
+      var _a3;
       let first = content.children.length;
-      content.append(el("h3", "\u53CD\u9988"), feedbackForm);
+      if (getStartupDiagnostics) {
+        let status = el("div", "", "notice");
+        status.setAttribute("role", "status");
+        let refresh = () => {
+          let { summary } = getStartupDiagnostics();
+          status.textContent !== summary && (status.textContent = summary);
+        };
+        refresh();
+        let timer = win.setInterval(refresh, 1e3);
+        cleanups.push(() => win.clearInterval(timer));
+        let output = el("textarea", void 0, "startup-code-fallback");
+        output.setAttribute("aria-label", "\u542F\u52A8\u8BCA\u65AD\u7801"), output.readOnly = !0, output.rows = 4, output.hidden = !0;
+        let actions = el("div", void 0, "actions");
+        actions.append(button("\u590D\u5236\u542F\u52A8\u8BCA\u65AD\u7801", async () => {
+          let { code } = getStartupDiagnostics();
+          try {
+            await win.navigator.clipboard.writeText(code), notify("\u542F\u52A8\u8BCA\u65AD\u7801\u5DF2\u590D\u5236");
+          } catch {
+            output.value = code, output.hidden = !1, output.focus(), output.select(), notify("\u8BCA\u65AD\u7801\u5DF2\u9009\u4E2D\uFF0C\u53EF\u624B\u52A8\u590D\u5236");
+          }
+        })), content.append(el("h3", "\u542F\u52A8\u8BCA\u65AD"), status, actions, output);
+      }
+      content.append(el("h3", "\u53CD\u9988"), feedbackReplies.root, feedbackForm);
       {
         let edgeHeading = el("h3", "HUD \u9760\u8FB9\u884C\u4E3A");
         content.append(edgeHeading);
@@ -9155,8 +9644,8 @@ ${FEEDBACK_STYLES}
       }, "icon-action"), iconButton("\u6062\u590D\u9ED8\u8BA4\u5FEB\u6377\u952E", "rollback", () => {
         settings.set("screenshotShortcut", DEFAULT_SCREENSHOT_SHORTCUT), showShortcut();
       }, "icon-action"), button("\u622A\u56FE\u5E76\u590D\u5236", () => {
-        var _a3;
-        return (_a3 = handlers.screenshot) == null ? void 0 : _a3.call(handlers);
+        var _a4;
+        return (_a4 = handlers.screenshot) == null ? void 0 : _a4.call(handlers);
       })), content.append(shotActions), shortcutRow.firstChild.append(helpTip(doc, "\u70B9\u51FB\u5F55\u5165\u5FEB\u6377\u952E\uFF0CEsc \u53D6\u6D88\u3002\u622A\u56FE\u81EA\u52A8\u590D\u5236\u5230\u526A\u8D34\u677F\u3002"));
       let diagnosticHeading = el("h3", "\u8BB0\u724C\u8BCA\u65AD");
       diagnosticHeading.append(helpTip(doc, "\u5BFC\u51FA\u672C\u5C40\u6700\u8FD1\u7684\u5361\u724C\u8BB0\u5F55\u4E0E\u6D88\u606F\u7C7B\u578B\uFF0C\u7528\u4E8E\u6392\u67E5\u660E\u724C\u9057\u6F0F\u3002\u6587\u4EF6\u4E0D\u542B\u8D26\u53F7\u3001\u6635\u79F0\u6216\u5B8C\u6574\u767B\u5F55\u6570\u636E\uFF0C\u53EA\u4FDD\u5B58\u5230\u672C\u673A\u3002")), content.append(diagnosticHeading, button("\u5BFC\u51FA\u8BB0\u724C\u8BCA\u65AD", exportDiagnostics));
@@ -9169,10 +9658,10 @@ ${FEEDBACK_STYLES}
       }
     }
     function formatCompat(status) {
-      var _a2, _b2, _c, _d, _e;
+      var _a3, _b2, _c, _d, _e;
       if (!status) return "\u517C\u5BB9\u63A7\u5236\u5668\u7B49\u5F85\u542F\u52A8\u3002";
       if (typeof status == "string") return status;
-      let hidden = status.hiddenCount ?? ((_a2 = status.hidden) == null ? void 0 : _a2.length) ?? ((_b2 = status.hiddenElements) == null ? void 0 : _b2.length) ?? 0, exits = ((_c = status.exitCalls) == null ? void 0 : _c.length) ?? ((_d = status.exitCalled) == null ? void 0 : _d.length) ?? ((_e = status.exits) == null ? void 0 : _e.length) ?? 0;
+      let hidden = status.hiddenCount ?? ((_a3 = status.hidden) == null ? void 0 : _a3.length) ?? ((_b2 = status.hiddenElements) == null ? void 0 : _b2.length) ?? 0, exits = ((_c = status.exitCalls) == null ? void 0 : _c.length) ?? ((_d = status.exitCalled) == null ? void 0 : _d.length) ?? ((_e = status.exits) == null ? void 0 : _e.length) ?? 0;
       return `\u5DF2\u9690\u85CF ${hidden} \u4E2A\u65E7\u754C\u9762\uFF1B\u9000\u51FA\u8C03\u7528 ${exits} \u6B21\u3002`;
     }
     function startPicker() {
@@ -9182,14 +9671,14 @@ ${FEEDBACK_STYLES}
       }, cancel = (e) => {
         e.key === "Escape" && finish();
       }, pick = (e) => {
-        var _a2;
+        var _a3;
         if (e.composedPath().includes(host)) return;
         let target = e.target;
         if (!target || ["HTML", "BODY", "CANVAS"].includes(target.tagName) || target.id === "bgDiv") {
           notify("\u8BF7\u70B9\u9009\u65E7\u9762\u677F\u672C\u8EAB\uFF0C\u4E0D\u8981\u9009\u62E9\u6E38\u620F\u753B\u5E03\u3002");
           return;
         }
-        e.preventDefault(), e.stopImmediatePropagation(), finish(), (_a2 = handlers.compat) == null || _a2.hideElement(target), notify("\u6240\u9009\u5143\u7D20\u5DF2\u9690\u85CF\uFF0C\u53EF\u5173\u95ED\u517C\u5BB9\u6A21\u5F0F\u6062\u590D\u3002");
+        e.preventDefault(), e.stopImmediatePropagation(), finish(), (_a3 = handlers.compat) == null || _a3.hideElement(target), notify("\u6240\u9009\u5143\u7D20\u5DF2\u9690\u85CF\uFF0C\u53EF\u5173\u95ED\u517C\u5BB9\u6A21\u5F0F\u6062\u590D\u3002");
       };
       setTimeout(() => {
         doc.addEventListener("click", pick, !0), doc.addEventListener("keydown", cancel, !0);
@@ -9206,26 +9695,26 @@ ${FEEDBACK_STYLES}
       return text3.tabIndex = 0, text3.setAttribute("role", "region"), text3.setAttribute("aria-label", `${item.version} \u66F4\u65B0\u5185\u5BB9`), details.append(el("summary", `\u6700\u8FD1\u66F4\u65B0 \xB7 ${item.version}`), text3), [details];
     }
     function pluginIdentity(card, item, fallbackDescription) {
-      var _a2, _b2;
+      var _a3, _b2;
       let heading = el("div", void 0, "plugin-heading"), symbol = el("div", void 0, "plugin-symbol");
       symbol.append(svgIcon(item.icon || "package"));
       let name = el("strong", item.name, "plugin-name");
       name.title = item.name, heading.append(symbol, name, el("span", item.version, "plugin-version"));
       let description = el("div", item.description || fallbackDescription || "\u6B64\u63D2\u4EF6\u6682\u672A\u63D0\u4F9B\u7B80\u4ECB", "plugin-description");
-      if (description.title = description.textContent, heading.append(helpTip(doc, description.textContent, `${item.name}\u7B80\u4ECB`)), card.append(heading, description), (_a2 = item.dependencies) != null && _a2.length) {
+      if (description.title = description.textContent, heading.append(helpTip(doc, description.textContent, `${item.name}\u7B80\u4ECB`)), card.append(heading, description), (_a3 = item.dependencies) != null && _a3.length) {
         let installed = ((_b2 = handlers.manager) == null ? void 0 : _b2.list()) || [], label = "\u524D\u7F6E\uFF1A" + item.dependencies.map((id) => {
-          var _a3, _b3, _c;
-          return ((_a3 = installed.find((p) => p.id === id)) == null ? void 0 : _a3.name) || ((_c = (_b3 = currentMarketState().catalog) == null ? void 0 : _b3.plugins.find((p) => p.id === id)) == null ? void 0 : _c.name) || id;
+          var _a4, _b3, _c;
+          return ((_a4 = installed.find((p) => p.id === id)) == null ? void 0 : _a4.name) || ((_c = (_b3 = currentMarketState().catalog) == null ? void 0 : _b3.plugins.find((p) => p.id === id)) == null ? void 0 : _c.name) || id;
         }).join("\u3001"), dependency = el("div", label, "plugin-prerequisites");
         dependency.title = label, card.append(dependency);
       }
     }
     function pluginCards() {
-      var _a2, _b2;
+      var _a3, _b2;
       let manager2 = handlers.manager, list2 = [...(manager2 == null ? void 0 : manager2.list()) || []].sort(comparePluginOrder), state = currentMarketState(), updates = new Map((state.catalog ? findPluginUpdates(list2, state.catalog.plugins) : []).map((item) => [item.id, item]));
       if (list2.sort((a, b) => {
-        var _a3, _b3;
-        return +(((_a3 = updates.get(b.id)) == null ? void 0 : _a3.status) === "update") - +(((_b3 = updates.get(a.id)) == null ? void 0 : _b3.status) === "update") || comparePluginOrder(a, b);
+        var _a4, _b3;
+        return +(((_a4 = updates.get(b.id)) == null ? void 0 : _a4.status) === "update") - +(((_b3 = updates.get(a.id)) == null ? void 0 : _b3.status) === "update") || comparePluginOrder(a, b);
       }), content.append(el("h3", "\u5DF2\u5B89\u88C5\u63D2\u4EF6")), manager2 != null && manager2.initializing) {
         content.append(el("p", "\u6B63\u5728\u8BFB\u53D6\u5DF2\u5B89\u88C5\u63D2\u4EF6\u2026", "notice"));
         return;
@@ -9235,7 +9724,7 @@ ${FEEDBACK_STYLES}
         error.setAttribute("role", "alert"), content.append(error);
         return;
       }
-      if ((_a2 = manager2 == null ? void 0 : manager2.loadIssues) != null && _a2.size) {
+      if ((_a3 = manager2 == null ? void 0 : manager2.loadIssues) != null && _a3.size) {
         let details = el("details", void 0, "plugin-error"), summary = el("summary");
         summary.append(svgIcon("alert"), el("span", `${manager2.loadIssues.size} \u4E2A\u63D2\u4EF6\u52A0\u8F7D\u5F02\u5E38`));
         let errors = [...manager2.loadIssues].map(([id, issue]) => `${id}\uFF1A${userErrorMessage(issue.message)}`);
@@ -9266,12 +9755,12 @@ ${FEEDBACK_STYLES}
       }
     }
     async function installEntry(entry, updateOnly = !1, confirmed = !1) {
-      var _a2, _b2;
+      var _a3, _b2;
       let client = handlers.market();
       if (bulkBusy || officialBusy || installing.has(entry.id)) return;
       let dependencies;
       try {
-        dependencies = planDependencies(entry, handlers.manager.list(), ((_a2 = currentMarketState().catalog) == null ? void 0 : _a2.plugins) || []);
+        dependencies = planDependencies(entry, handlers.manager.list(), ((_a3 = currentMarketState().catalog) == null ? void 0 : _a3.plugins) || []);
       } catch (error) {
         dependencyPrompts.set(entry.id, { entry, error: userErrorMessage(error), updateOnly }), render();
         return;
@@ -9412,7 +9901,7 @@ ${FEEDBACK_STYLES}
       } else content.append(el("div", "\u70B9\u51FB\u68C0\u6D4B\uFF0C\u6BD4\u8F83\u5DF2\u5B89\u88C5\u63D2\u4EF6\u4E0E\u5E02\u573A\u6700\u65B0\u7248\u672C\u3002", "notice"));
     }
     function catalogCards(container) {
-      var _a2, _b2, _c;
+      var _a3, _b2, _c;
       let state = currentMarketState();
       if (!state.client) {
         container.append(el("div", "\u79BB\u7EBF\u6A21\u5F0F\uFF1A\u53EF\u5BFC\u5165\u63D2\u4EF6\u5305\u6587\u4EF6\uFF0C\u5DF2\u5B89\u88C5\u63D2\u4EF6\u7167\u5E38\u8FD0\u884C\u3002", "notice"));
@@ -9430,7 +9919,7 @@ ${FEEDBACK_STYLES}
         container.append(el("div", "\u70B9\u51FB\u8FDE\u63A5\u540E\u8BFB\u53D6\u9759\u6001\u76EE\u5F55\u3002\u76EE\u5F55\u79BB\u7EBF\u4E0D\u4F1A\u505C\u6B62\u5DF2\u5B89\u88C5\u63D2\u4EF6\u3002", "notice"));
         return;
       }
-      let installed = new Map((((_a2 = handlers.manager) == null ? void 0 : _a2.list()) || []).map((item) => [item.id, item])), loadIssues = (_b2 = handlers.manager) == null ? void 0 : _b2.loadIssues, bundleIssues = (_c = handlers.manager) == null ? void 0 : _c.bundledInstallIssues, filter = el("label", void 0, "row");
+      let installed = new Map((((_a3 = handlers.manager) == null ? void 0 : _a3.list()) || []).map((item) => [item.id, item])), loadIssues = (_b2 = handlers.manager) == null ? void 0 : _b2.loadIssues, bundleIssues = (_c = handlers.manager) == null ? void 0 : _c.bundledInstallIssues, filter = el("label", void 0, "row");
       filter.dataset.marketListFilter = "";
       let toggle = styleSwitch(el("input"));
       toggle.type = "checkbox", toggle.checked = onlyUninstalled, toggle.addEventListener("change", () => {
@@ -9453,12 +9942,12 @@ ${FEEDBACK_STYLES}
       }
     }
     function coreUpdateStatus() {
-      var _a2, _b2;
-      let version = (_b2 = (_a2 = currentMarketState().catalog) == null ? void 0 : _a2.core) == null ? void 0 : _b2.version;
+      var _a3, _b2;
+      let version = (_b2 = (_a3 = currentMarketState().catalog) == null ? void 0 : _a3.core) == null ? void 0 : _b2.version;
       return typeof version == "string" && /^\d+\.\d+\.\d+$/.test(version) ? { version, order: compareVersions2(version, CORE_VERSION) } : null;
     }
     function renderCoreUpgrade() {
-      var _a2;
+      var _a3;
       {
         let card2 = el("section", void 0, "card plugin-card" + (microUpdate != null && microUpdate.newer ? " has-update" : ""));
         card2.dataset.coreUpgrade = "", pluginIdentity(card2, { name: "\u5DE5\u5177\u7BB1\u6838\u5FC3", version: CORE_VERSION, icon: "toolbox", description: "\u76F4\u63A5\u66F4\u65B0\u5DE5\u5177\u7BB1\u811A\u672C\uFF0C\u4FDD\u7559\u63D2\u4EF6\u4E0E\u8BBE\u7F6E\uFF0C\u4E0B\u6B21\u6253\u5F00\u6E38\u620F\u751F\u6548\u3002" });
@@ -9480,7 +9969,7 @@ ${FEEDBACK_STYLES}
       card.dataset.coreUpgrade = "", pluginIdentity(card, { name: "\u5DE5\u5177\u7BB1\u6838\u5FC3", version: CORE_VERSION, icon: "toolbox", description: "\u901A\u8FC7\u7528\u6237\u811A\u672C\u5B89\u88C5\u9875\u5347\u7EA7\uFF0C\u5B89\u88C5\u5B8C\u6210\u540E\u5237\u65B0\u6E38\u620F\u3002" });
       let status = state.client ? state.loading ? "\u6B63\u5728\u68C0\u6D4B\u6838\u5FC3\u7248\u672C\u2026" : state.error ? "\u6838\u5FC3\u7248\u672C\u68C0\u6D4B\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5" : latest ? latest.order > 0 ? "\u53D1\u73B0\u6838\u5FC3\u66F4\u65B0\uFF1A" + CORE_VERSION + " \u2192 " + latest.version : latest.order < 0 ? "\u5F53\u524D\u6838\u5FC3\u9AD8\u4E8E\u5E02\u573A\u6B63\u5F0F\u7248 " + latest.version : "\u6838\u5FC3\u5DF2\u662F\u5E02\u573A\u6700\u65B0\u6B63\u5F0F\u7248" : "\u5C1A\u672A\u83B7\u53D6\u6838\u5FC3\u6B63\u5F0F\u7248\u4FE1\u606F" : "\u79BB\u7EBF \xB7 \u672A\u68C0\u6D4B\u6838\u5FC3\u7248\u672C";
       card.append(el("div", status, "notice"));
-      let link = el("a", (latest == null ? void 0 : latest.order) > 0 ? "\u8DF3\u8F6C\u5347\u7EA7\u81F3 " + latest.version : "\u67E5\u770B\u6838\u5FC3\u5B89\u88C5\u9875"), marketUrl = (_a2 = state.client) == null ? void 0 : _a2.baseUrl, installMarketUrl = !marketUrl || marketUrl === DOWNLOAD_MARKET_URL ? GITHUB_MARKET_URL : marketUrl;
+      let link = el("a", (latest == null ? void 0 : latest.order) > 0 ? "\u8DF3\u8F6C\u5347\u7EA7\u81F3 " + latest.version : "\u67E5\u770B\u6838\u5FC3\u5B89\u88C5\u9875"), marketUrl = (_a3 = state.client) == null ? void 0 : _a3.baseUrl, installMarketUrl = !marketUrl || marketUrl === DOWNLOAD_MARKET_URL ? GITHUB_MARKET_URL : marketUrl;
       link.href = new URL("../lite/toolbox.user.js", installMarketUrl + "/").href, link.target = "_blank", link.rel = "noopener noreferrer", link.style.cssText = "display:inline-flex;align-items:center;gap:6px;color:var(--sgs-accent);padding:6px 0;";
       let actions = el("div", void 0, "core-upgrade-actions");
       if (link.addEventListener("click", () => {
@@ -9496,13 +9985,13 @@ ${FEEDBACK_STYLES}
       content.append(card);
     }
     async function completeOfficialPlugins() {
-      var _a2;
+      var _a3;
       if (bulkBusy || officialBusy || installing.size) return;
       let client = handlers.market();
       officialBusy = !0, officialStatus = "\u6B63\u5728\u51C6\u5907\u5B98\u65B9\u63D2\u4EF6\u5957\u88C5\u2026", render();
       let completed = 0;
       try {
-        let catalog = await client.getCatalog(), manager2 = handlers.manager, installed = manager2.list(), saved = [...((_a2 = manager2.loadIssues) == null ? void 0 : _a2.keys()) || []].filter((id) => !installed.some((item) => item.id === id)), plan = planOfficialPlugins([...installed, ...saved.map((id) => ({ id, name: id, enabled: !1, active: !1 }))], catalog.plugins);
+        let catalog = await client.getCatalog(), manager2 = handlers.manager, installed = manager2.list(), saved = [...((_a3 = manager2.loadIssues) == null ? void 0 : _a3.keys()) || []].filter((id) => !installed.some((item) => item.id === id)), plan = planOfficialPlugins([...installed, ...saved.map((id) => ({ id, name: id, enabled: !1, active: !1 }))], catalog.plugins);
         for (let entry of plan) {
           if (scope.closed) return;
           if (handlers.market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002");
@@ -9521,7 +10010,7 @@ ${FEEDBACK_STYLES}
       }
     }
     function renderMarket() {
-      var _a2, _b2, _c, _d, _e;
+      var _a3, _b2, _c, _d, _e;
       renderCoreUpgrade();
       let manager2 = handlers.manager;
       if (manager2 != null && manager2.initializing || manager2 != null && manager2.storageError) {
@@ -9550,7 +10039,7 @@ ${FEEDBACK_STYLES}
           }
         }, file.click();
       });
-      if (importPackage.disabled = bulkBusy, actions.append(refresh, importPackage), (_b2 = (_a2 = handlers.manager) == null ? void 0 : _a2.builtins) != null && _b2.has("cards") && !handlers.manager.list().some((p) => p.id === "cards")) {
+      if (importPackage.disabled = bulkBusy, actions.append(refresh, importPackage), (_b2 = (_a3 = handlers.manager) == null ? void 0 : _a3.builtins) != null && _b2.has("cards") && !handlers.manager.list().some((p) => p.id === "cards")) {
         let restore = button("\u6062\u590D\u5185\u7F6E\u5361\u724C", () => handlers.manager.restoreBuiltin("cards"));
         restore.disabled = bulkBusy, actions.append(restore);
       }
@@ -9563,7 +10052,7 @@ ${FEEDBACK_STYLES}
         let b = button(title, () => {
           management = id, render();
         });
-        management === id && (b.className = "active"), b.setAttribute("aria-pressed", String(management === id)), tabs.append(b);
+        management === id && (b.className = "active"), b.setAttribute("aria-pressed", String(management === id)), id === "sync" && (b.dataset.syncTab = ""), tabs.append(b);
       }
       if (content.append(tabs), management === "settings") renderSettings(cleanups);
       else if (management === "market") renderMarket();
@@ -9579,7 +10068,7 @@ ${FEEDBACK_STYLES}
       }
     }
     function render() {
-      var _a2, _b2, _c, _d, _e, _f, _g, _h;
+      var _a3, _b2, _c, _d, _e, _f, _g, _h;
       let previousKey = renderedKey, anchors = renderedKey === "manage:market" ? [...content.querySelectorAll("[data-catalog-key]")].filter((card) => !card.hidden && card.getBoundingClientRect().bottom > content.getBoundingClientRect().top).map((card) => ({ key: card.dataset.catalogKey, top: card.getBoundingClientRect().top })) : [], restoreScroll = () => {
         if (content.scrollTop = viewScroll.get(renderedKey) || 0, previousKey === renderedKey)
           for (let anchor of anchors) {
@@ -9604,20 +10093,20 @@ ${FEEDBACK_STYLES}
           } catch {
           }
       };
-      let installed = ((_a2 = handlers.manager) == null ? void 0 : _a2.list()) || [], market = currentMarketState(), failedPlugins = new Set((_c = (_b2 = handlers.manager) == null ? void 0 : _b2.loadIssues) == null ? void 0 : _c.keys());
+      let installed = ((_a3 = handlers.manager) == null ? void 0 : _a3.list()) || [], market = currentMarketState(), failedPlugins = new Set((_c = (_b2 = handlers.manager) == null ? void 0 : _b2.loadIssues) == null ? void 0 : _c.keys());
       for (let id of ((_e = (_d = handlers.manager) == null ? void 0 : _d.bundledInstallIssues) == null ? void 0 : _e.keys()) || []) failedPlugins.add(id);
       for (let item of installed) !item.maintenance && (item.error || item.enabled && !item.active) && failedPlugins.add(item.id);
-      let failures = failedPlugins.size, storageError = !!((_f = handlers.manager) != null && _f.storageError), upgrades = market.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter((item) => item.status === "update").length : 0, manage = shadow.querySelector('[data-category="manage"]');
-      (_g = manage.querySelector(".nav-alert")) == null || _g.remove();
+      let failures = failedPlugins.size, storageError = !!((_f = handlers.manager) != null && _f.storageError), upgrades = market.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter((item) => item.status === "update").length : 0;
+      (_g = manageButton.querySelector(".nav-alert")) == null || _g.remove();
       let coreUpgrade = !!(microUpdate != null && microUpdate.newer) && !(microUpdate != null && microUpdate.pending), updateHint = shadow.querySelector("[data-update-hint]");
       updateHint.hidden = !coreUpgrade && !upgrades, updateHint.parentElement.classList.toggle("has-update", !updateHint.hidden), updateHint.title = [coreUpgrade && "\u6838\u5FC3\u53EF\u5347\u7EA7", upgrades && `${upgrades} \u4E2A\u63D2\u4EF6\u53EF\u66F4\u65B0`, "\u70B9\u51FB\u524D\u5F80\u66F4\u65B0"].filter(Boolean).join(" \xB7 ");
       let alerts = [coreUpgrade && "\u6838\u5FC3\u53EF\u5347\u7EA7", storageError && "\u63D2\u4EF6\u5B58\u50A8\u8BFB\u53D6\u5931\u8D25", failures && `${failures} \u4E2A\u63D2\u4EF6\u5F02\u5E38`, upgrades && `${upgrades} \u4E2A\u63D2\u4EF6\u53EF\u66F4\u65B0`].filter(Boolean).join(" \xB7 ");
-      if (manage.title = alerts || "\u7BA1\u7406", alerts) {
+      if (alerts) {
         let badge = el("i", storageError ? "!" : String(failures || upgrades + Number(coreUpgrade)), `nav-alert${failures || storageError ? " is-error" : ""}`);
-        badge.setAttribute("aria-label", alerts), manage.append(badge);
+        badge.setAttribute("aria-label", alerts), manageButton.append(badge);
       }
       for (let b of shadow.querySelectorAll("[data-category]")) b.setAttribute("aria-selected", String(b.dataset.category === active));
-      renderedKey = active + ":" + (active === "game" ? gameView : active === "manage" ? management : ""), active === "manage" && (renderManagement(cleanups), filterPlugins());
+      renderedKey = active + ":" + (active === "game" ? gameView : active === "manage" ? management : ""), active === "manage" && (renderManagement(cleanups), filterPlugins()), refreshClaimBadges();
       let category = active === "manage" && management === "appearance" ? "appearance" : active, manager2 = handlers.manager, registered = [...panels.values()].filter((p) => p.category === category), placeholders = [];
       if (manager2 && !manager2.initializing) {
         let byId = new Map(installed.map((item) => [item.id, item])), issues = manager2.bundledInstallIssues;
@@ -9707,11 +10196,11 @@ ${FEEDBACK_STYLES}
     scope.listen(shadow.querySelector("[data-expand]"), "click", expandHUD), scope.listen(shadow.querySelector(".compact"), "dblclick", (event) => {
       event.target.closest("button") || (event.preventDefault(), expandHUD());
     }), scope.listen(shadow.querySelector("[data-screenshot]"), "click", () => {
-      var _a2;
-      return (_a2 = handlers.screenshot) == null ? void 0 : _a2.call(handlers);
+      var _a3;
+      return (_a3 = handlers.screenshot) == null ? void 0 : _a3.call(handlers);
     });
     let mobileDevice = () => {
-      var _a2, _b2;
+      var _a3, _b2;
       return !1;
     };
     settings.get("hudEdgeBehavior", "fixed") === "hide" && settings.set("hudEdgeBehavior", "fixed"), host.toggleAttribute("data-mobile", mobileDevice());
@@ -9723,10 +10212,10 @@ ${FEEDBACK_STYLES}
       clearTimeout(touchTipTimer), touchTip.matches(":popover-open") && touchTip.hidePopover();
     };
     scope.listen(shadow, "click", (event) => {
-      var _a2, _b2;
+      var _a3, _b2;
       if (!mobileDevice()) return;
       closeTouchTip();
-      let target = (_b2 = (_a2 = event.target).closest) == null ? void 0 : _b2.call(_a2, "[title]");
+      let target = (_b2 = (_a3 = event.target).closest) == null ? void 0 : _b2.call(_a3, "[title]");
       if (!(target != null && target.title) || target.hasAttribute("data-help-tip") || !touchTip.showPopover) return;
       touchTip.textContent = target.title, touchTip.showPopover();
       let box = target.getBoundingClientRect(), bounds = touchTip.getBoundingClientRect();
@@ -9738,8 +10227,8 @@ ${FEEDBACK_STYLES}
     }, gameViewport = createGameViewport({ window: win, document: doc, scope, canReserve: canReserveGameViewport, sceneWatch }), syncGameViewport = () => gameViewport.reserve(host.hasAttribute("data-edge-fixed") ? host.hasAttribute("data-collapsed") ? 156 : parseFloat(host.style.width) || 280 : 0), edgeHideTimer, draggingHUD = !1, revealEdge = () => {
       clearTimeout(edgeHideTimer), host.removeAttribute("data-edge-hidden");
     }, hasKeyboardFocus = () => {
-      var _a2;
-      return host.matches(":focus-visible") || !!((_a2 = shadow.activeElement) != null && _a2.matches(":focus-visible"));
+      var _a3;
+      return host.matches(":focus-visible") || !!((_a3 = shadow.activeElement) != null && _a3.matches(":focus-visible"));
     }, hideEdge = () => {
       clearTimeout(edgeHideTimer), !(!host.hasAttribute("data-edge-docked") || host.hasAttribute("data-edge-fixed") || draggingHUD || hasKeyboardFocus()) && (edgeHideTimer = setTimeout(() => {
         !scope.closed && !draggingHUD && !hasKeyboardFocus() && host.setAttribute("data-edge-hidden", "");
@@ -9771,8 +10260,8 @@ ${FEEDBACK_STYLES}
     }), scope.listen(host, "pointerdown", (event) => {
       (event.pointerType !== "touch" || !host.hasAttribute("data-edge-hidden")) && revealEdge();
     }), installEdgeSwipe({ win, host, scope, mobile: mobileDevice, reveal: revealEdge, hide: () => {
-      var _a2;
-      (_a2 = shadow.activeElement) == null || _a2.blur(), host.blur(), hideEdge();
+      var _a3;
+      (_a3 = shadow.activeElement) == null || _a3.blur(), host.blur(), hideEdge();
     } }), scope.listen(doc, "pointerdown", (event) => {
       mobileDevice() && !event.composedPath().includes(host) && hideEdge();
     }), scope.listen(host, "pointerenter", (event) => {
@@ -9789,9 +10278,9 @@ ${FEEDBACK_STYLES}
     let position = settings.get("position", null);
     if (position && (host.style.left = Math.max(0, Math.min(win.innerWidth - 248, position.x)) + "px", host.style.top = Math.max(0, Math.min(win.innerHeight - 50, position.y)) + "px", host.style.right = "auto"), host.style.width = Math.max(248, Math.min(420, settings.get("width", 280))) + "px", edgeResizer.setAttribute("aria-valuenow", String(parseFloat(host.style.width))), syncGameViewport(), win.ResizeObserver) {
       let saveWidth, observer = new win.ResizeObserver((entries) => {
-        var _a2, _b2;
+        var _a3, _b2;
         if (host.hasAttribute("data-collapsed")) return;
-        let width = Math.round(((_b2 = (_a2 = entries[0].borderBoxSize) == null ? void 0 : _a2[0]) == null ? void 0 : _b2.inlineSize) || shadow.querySelector(".shell").getBoundingClientRect().width);
+        let width = Math.round(((_b2 = (_a3 = entries[0].borderBoxSize) == null ? void 0 : _a3[0]) == null ? void 0 : _b2.inlineSize) || shadow.querySelector(".shell").getBoundingClientRect().width);
         host.toggleAttribute("data-tight-brand", width < 300), !(width < 248) && (host.style.width = width + "px", edgeResizer.setAttribute("aria-valuenow", String(width)), syncGameViewport(), clearTimeout(saveWidth), saveWidth = setTimeout(() => settings.set("width", width), 200));
       });
       observer.observe(shadow.querySelector(".shell")), scope.add(() => {
@@ -9804,8 +10293,8 @@ ${FEEDBACK_STYLES}
       let moved = !1, finished = !1, snapReady = !1, rect = host.getBoundingClientRect();
       !host.hasAttribute("data-edge-docked") && rect.right < win.innerWidth - 12 && settings.set("hudFloatingPosition", { x: rect.left, y: rect.top }), draggingHUD = !0, setEdgeDocked(!1), host.style.left = rect.left + "px", host.style.right = "auto";
       let dx = e.clientX - rect.left, dy = e.clientY - rect.top, cleanup = () => {
-        var _a2;
-        snapHint.hidden = !0, win.removeEventListener("pointermove", move, !0), win.removeEventListener("pointerup", up, !0), win.removeEventListener("pointercancel", up, !0), win.removeEventListener("blur", up), handle.removeEventListener("lostpointercapture", up), (_a2 = handle.hasPointerCapture) != null && _a2.call(handle, e.pointerId) && handle.releasePointerCapture(e.pointerId);
+        var _a3;
+        snapHint.hidden = !0, win.removeEventListener("pointermove", move, !0), win.removeEventListener("pointerup", up, !0), win.removeEventListener("pointercancel", up, !0), win.removeEventListener("blur", up), handle.removeEventListener("lostpointercapture", up), (_a3 = handle.hasPointerCapture) != null && _a3.call(handle, e.pointerId) && handle.releasePointerCapture(e.pointerId);
       }, up = (event) => {
         finished || (event == null ? void 0 : event.pointerId) !== void 0 && event.pointerId !== e.pointerId || ((event == null ? void 0 : event.type) === "pointerup" && updatePosition(event), finished = !0, cleanup(), draggingHUD = !1, !scope.closed && (settings.set("position", { x: host.offsetLeft, y: host.offsetTop }), moved && (event == null ? void 0 : event.type) !== "pointercancel" && edgeBehavior() !== "none" && snapReady && (setEdgeDocked(!0), (mobileDevice() || !host.matches(":hover")) && hideEdge())));
       }, updatePosition = (event) => {
@@ -9831,13 +10320,13 @@ ${FEEDBACK_STYLES}
       });
     });
     let mount = () => {
-      !host.isConnected && doc.documentElement && doc.documentElement.append(host);
+      doc.documentElement && (host.isConnected || doc.documentElement.append(host), warningHost.isConnected || doc.documentElement.append(warningHost));
     };
     mount(), scope.interval(mount, 1e3), scope.add(() => {
       try {
         renderedCleanup == null || renderedCleanup();
       } finally {
-        renderedCleanup = null, clearTimeout(toastTimer), host.remove();
+        renderedCleanup = null, clearTimeout(toastTimer), host.remove(), warningHost.remove();
       }
     });
     let compactSummaries = /* @__PURE__ */ new Map(), statusLine = shadow.querySelector(".status"), statusText = statusLine.querySelector("span"), compact = shadow.querySelector(".compact"), slashCount = compact.querySelector("[data-slash]"), slash = compact.querySelector(".slash");
@@ -9855,8 +10344,10 @@ ${FEEDBACK_STYLES}
       shadow,
       setCompactSummary,
       notify,
+      registerViewportWarning,
       showLegacyWarning,
       render,
+      checkFeedbackReplies: feedbackInbox.check,
       setGameView(value) {
         let next = value === "shanhe" || value === "shanhe-battle" ? value : "battle";
         next !== gameView && (gameView = next, active === "game" && render());
@@ -9872,9 +10363,9 @@ ${FEEDBACK_STYLES}
         slash.title !== title && (slash.title = title);
       },
       setHandlers(value, { deferStartupMarket = !1 } = {}) {
-        var _a2;
+        var _a3;
         let first = !handlers.manager;
-        handlers = value, render(), first && (_a2 = handlers.market) != null && _a2.call(handlers) && !deferStartupMarket && scope.timeout(() => fetchCatalog({ reuse: !0 }), 1500), first && typeof win.__SGS_TOOLBOX_SCRIPT_UPDATE__ == "function" && scope.timeout(() => runMicroUpdate("check"), 1500);
+        handlers = value, render(), first && (_a3 = handlers.market) != null && _a3.call(handlers) && !deferStartupMarket && scope.timeout(() => fetchCatalog({ reuse: !0 }), 1500), first && typeof win.__SGS_TOOLBOX_SCRIPT_UPDATE__ == "function" && scope.timeout(() => runMicroUpdate("check"), 1500);
       },
       startMarketUpdates() {
         return settings.get(autoUpdateKey, !0) === !0 && handlers.manager.list().length && !handlers.manager.storageError ? updateAllPlugins(!0) : fetchCatalog({ reuse: !0 });
@@ -9889,6 +10380,8 @@ ${FEEDBACK_STYLES}
         host.dataset.themeScheme = tokens.scheme === "light" ? "light" : "dark", host.toggleAttribute("data-theme-textured", OPTIONAL_THEME_TOKENS.some((key) => !!tokens[key]));
         for (let key of OPTIONAL_THEME_TOKENS) tokens[key] || host.style.removeProperty("--sgs-" + key);
         for (let [key, value] of Object.entries(tokens)) typeof value == "string" && host.style.setProperty("--sgs-" + key, value);
+        for (let key of ["raised", "text", "border", "font"])
+          typeof tokens[key] == "string" && warningHost.style.setProperty("--sgs-" + key, tokens[key]);
       },
       registerPanel(spec) {
         if (panels.has(spec.id)) throw new Error("\u9762\u677F\u91CD\u590D\u6CE8\u518C\uFF1A" + spec.id);
@@ -9990,6 +10483,37 @@ ${FEEDBACK_STYLES}
       knotWindow: window2
     }), { entry, conflicts };
   }
+  async function responseBytes(response, limit2) {
+    if (!response.ok || Number(response.headers.get("content-length")) > limit2 || !response.body) return null;
+    let reader = response.body.getReader(), chunks = [], size = 0;
+    try {
+      for (; ; ) {
+        let { value, done } = await reader.read();
+        if (done) break;
+        if (size += value.byteLength, size > limit2)
+          return await reader.cancel(), null;
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    let bytes2 = new Uint8Array(size), offset = 0;
+    for (let chunk of chunks)
+      bytes2.set(chunk, offset), offset += chunk.byteLength;
+    return bytes2;
+  }
+  async function downloadAppearanceReplay(win, connection, gameId, signal, current) {
+    var _a2;
+    if (!current() || !/^[1-9]\d{0,19}$/.test(gameId)) return null;
+    let url = new URL("https://ol-video.sanguosha.com/api/video/getRecord");
+    url.search = new URLSearchParams({ account: connection.account, gameid: gameId, ticket: "1", area: String(connection.area) });
+    let options = { signal, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" }, metadata = await responseBytes(await win.fetch(url.href, options), 65536);
+    if (!metadata || !current()) return null;
+    let reply2 = JSON.parse(new TextDecoder().decode(metadata));
+    if ((reply2 == null ? void 0 : reply2.code) !== 0 && (reply2 == null ? void 0 : reply2.code) !== "0" || typeof ((_a2 = reply2.data) == null ? void 0 : _a2.record_url) != "string") return null;
+    let replay = new URL(reply2.data.record_url);
+    return replay.origin !== "https://olgamevideofile.sanguosha.com" || replay.username || replay.password ? null : responseBytes(await win.fetch(replay.href, options), 12582912);
+  }
   var syncAccountSeed = (account) => `sgstoolbox-appearances-test:${account}`;
   async function installLocalAppearanceSyncPackage(manager2, settings, pkg) {
     let key = "localAppearanceSyncPackage";
@@ -10030,7 +10554,13 @@ ${FEEDBACK_STYLES}
         queued === acknowledged && nextNames && (oldNames = nextNames);
       }
       return ((_a2 = await backup.history(account)) == null ? void 0 : _a2.matches) ?? [];
-    }, { localBackup: !0, available: backup.canUpload, cacheKey: managed.cacheKey });
+    }, {
+      localBackup: !0,
+      available: backup.canUpload,
+      backfillReady: backup.caughtUp,
+      cacheKey: managed.cacheKey,
+      readReplay: (connection, gameId, signal, current) => downloadAppearanceReplay(win, connection, gameId, signal, current)
+    });
   }
   function createDevLedgerSync(win, managed, backup) {
     let exchange = createExchange(win, LEDGER_SYNC_PATH, managed), pages = /* @__PURE__ */ new WeakMap(), confirmed = (ledger) => (pages.has(ledger) || pages.set(ledger, confirmedLedgerEvents(ledger.events)), pages.get(ledger));
@@ -11169,9 +11699,9 @@ ${FEEDBACK_STYLES}
     let plaintext = await (await suite.createRecipientContext({ recipientKey, enc: bytes2.slice(16, 81), info: utf8.encode(prefix3) })).open(bytes2.slice(81), id);
     return { ...parseEndpoint(new Uint8Array(plaintext), prefix3 === PAIR_INVITE), requestId };
   }
-  function syncProofBytes({ nonce, origin, next, revision, challenge, stargazing }) {
+  function syncProofBytes({ nonce, origin, next, revision, challenge, stargazing, privateOnly }) {
     let fields2 = [nonce, origin, next, revision, challenge];
-    return typeof stargazing == "boolean" && fields2.push(stargazing), utf8.encode(JSON.stringify(fields2));
+    return typeof stargazing == "boolean" && fields2.push(stargazing), privateOnly === !0 && fields2.push("private-only"), utf8.encode(JSON.stringify(fields2));
   }
   var prefix = "SGPI1", PUBLIC_INVITE_PATH = "/v2/vault/redeem-invitation";
   function publicBindingTarget(value) {
@@ -11485,6 +12015,54 @@ ${FEEDBACK_STYLES}
     if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.href !== url.origin + "/") throw new Error("\u8BF7\u8F93\u5165\u5B8C\u6574\u7684 HTTP \u6216 HTTPS \u5730\u5740\uFF0C\u65E0\u9700\u586B\u5199\u8DEF\u5F84");
     return url.origin;
   }
+  function requestMicroclientSync(win, type, payload, signal, timeout = 1e4) {
+    if (signal != null && signal.aborted) return Promise.resolve(null);
+    let id = Array.from(win.crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, "0")).join(""), origin = win.location.origin, channel2 = "sgs-toolbox-local-sync-" + type;
+    return new Promise((resolve) => {
+      function finish(result) {
+        win.clearTimeout(timer), win.removeEventListener("message", receive), signal == null || signal.removeEventListener("abort", cancel), resolve(result);
+      }
+      function receive(event) {
+        var _a2;
+        event.source === win && event.origin === origin && ((_a2 = event.data) == null ? void 0 : _a2.type) === channel2 + "-result" && event.data.id === id && finish(event.data.result);
+      }
+      let cancel = () => finish(null), timer = win.setTimeout(cancel, timeout);
+      win.addEventListener("message", receive), signal == null || signal.addEventListener("abort", cancel, { once: !0 });
+      try {
+        win.postMessage({ type: channel2, id, payload }, origin);
+      } catch {
+        cancel();
+      }
+    });
+  }
+  function createPrivateHttpTransport(win, port) {
+    let source = port || win, origin = win.location.origin, send = port ? (data) => port.postMessage(data) : (data) => win.postMessage({ type: "sgs-toolbox-private-sync-http", ...data }, origin), nextId = 0;
+    return (request, signal) => new Promise((resolve, reject) => {
+      let id = port ? "sync:" + ++nextId : Array.from(win.crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, "0")).join("");
+      function finish() {
+        source.removeEventListener("message", receive), signal.removeEventListener("abort", abort);
+      }
+      function receive(event) {
+        let { data } = event;
+        (data == null ? void 0 : data.id) === id && (!port && (event.source !== win || event.origin !== origin || data.type !== "sgs-toolbox-private-sync-http-result") || (finish(), data.error ? reject(new Error(data.error)) : resolve(data.reply)));
+      }
+      function abort() {
+        finish();
+        try {
+          send({ id, cancel: !0 });
+        } catch {
+        }
+        reject(new Error("\u79C1\u6709\u540C\u6B65\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
+      }
+      if (signal.aborted) return reject(new Error("\u79C1\u6709\u540C\u6B65\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
+      source.addEventListener("message", receive), signal.addEventListener("abort", abort, { once: !0 });
+      try {
+        send({ id, ...request });
+      } catch (error) {
+        finish(), reject(error);
+      }
+    });
+  }
   var TEST_SYNC_ORIGIN = "https://test-sync.3gs.xyz:8888", knownTestRank = (level) => level >= 31 && level <= 38 || level === 255;
   function canUseSyncTest(game, accountId2) {
     var _a2;
@@ -11498,8 +12076,16 @@ ${FEEDBACK_STYLES}
     let rowId = (row) => Number((row == null ? void 0 : row.id) ?? (row == null ? void 0 : row.ID)), minimum = rows.find((row) => String((row == null ? void 0 : row.bigName) || "").trim() === "\u56FD\u90FD\u62A4"), current = rows.find((row) => rowId(row) === level), groupId = (row) => Number((row == null ? void 0 : row.officerid) ?? (row == null ? void 0 : row.Officerid));
     return groupId(minimum) > 0 && groupId(current) > 0 ? groupId(current) >= groupId(minimum) : current && rowId(minimum) > 0 ? level >= rowId(minimum) : knownTestRank(level);
   }
-  var databaseName = "sgs-toolbox-managed-sync", recoveryPrefix = "SGSR1.", messages = {
+  var databaseName = "sgs-toolbox-managed-sync", embeddedOrigin = "http://127.0.0.1:17439", embeddedBindingCheckMs = 2e3, embeddedReminders = /* @__PURE__ */ new Map([
+    ["primary_unclaimed", "claim"],
+    ["primary_disconnected", "reconnect"],
+    ["primary_reconnect_required", "switch-account"]
+  ]), recoveryPrefix = "SGSR1.", messages = {
     account_limit: "\u540C\u6B65\u8D26\u53F7\u540D\u989D\u5DF2\u6EE1",
+    primary_unclaimed: "\u8BF7\u5148\u5728\u670D\u52A1\u5668\u6240\u5728\u5FAE\u7AEF\u7684\u300C\u4E91\u540C\u6B65\u300D\u8BA4\u9886\u4E3B\u8D26\u53F7",
+    primary_disconnected: "\u8BF7\u5148\u5728\u670D\u52A1\u5668\u6240\u5728\u5FAE\u7AEF\u7684\u300C\u4E91\u540C\u6B65\u300D\u91CD\u65B0\u7ED1\u5B9A\u4E3B\u8D26\u53F7",
+    primary_reconnect_required: "\u8BF7\u5207\u6362\u5230\u539F\u4E3B\u8D26\u53F7\u5E76\u91CD\u65B0\u7ED1\u5B9A\u5FAE\u7AEF\u79C1\u6709\u540C\u6B65",
+    primary_already_claimed: "\u5DF2\u6709\u5176\u4ED6\u8D26\u53F7\u8BA4\u9886\u4E3B\u8D26\u53F7\uFF0C\u53EF\u5728\u5FAE\u7AEF\u8BBE\u7F6E\u4E2D\u7BA1\u7406\u540C\u6B65\u8D26\u53F7",
     account_mismatch: "\u7ED1\u5B9A\u8D26\u53F7\u548C\u5F53\u524D\u6E38\u620F\u8D26\u53F7\u4E0D\u4E00\u81F4",
     account_revoked: "\u7BA1\u7406\u5458\u5DF2\u89E3\u9664\u6B64\u8D26\u53F7\u7684\u7ED1\u5B9A",
     account_already_bound: "\u6B64\u8D26\u53F7\u5DF2\u6709\u540C\u6B65\u7ED1\u5B9A",
@@ -11515,6 +12101,7 @@ ${FEEDBACK_STYLES}
     rate_limited: "\u8BF7\u6C42\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
     wrong_pin: "\u786E\u8BA4\u7801\u9519\u8BEF",
     public_mode_required: "\u6B64\u670D\u52A1\u5668\u5DF2\u8F6C\u4E3A\u516C\u5171\u6A21\u5F0F",
+    private_only: "\u6B64\u670D\u52A1\u5668\u4EC5\u652F\u6301\u79C1\u6709\u540C\u6B65",
     not_public: "\u8BE5\u7F51\u5740\u8FD8\u672A\u542F\u7528\u516C\u5171\u6A21\u5F0F",
     invalid_view: "\u67E5\u770B\u7801\u9519\u8BEF\u6216\u5206\u4EAB\u51ED\u636E\u65E0\u6548",
     view_locked: "\u6B64 IP \u8F93\u9519 50 \u6B21\uFF0C\u67E5\u770B\u5DF2\u9501\u5B9A 30 \u5206\u949F",
@@ -11570,7 +12157,7 @@ ${FEEDBACK_STYLES}
       version >= 13 ? clientInfo.windows = 11 : version > 0 && version <= 10 && (clientInfo.windows = 10);
     }).catch(() => {
     });
-    let get2 = (name, id) => exchangeStore(name, "readonly", (store) => store.get(id)), put = (name, value) => exchangeStore(name, "readwrite", (store) => store.put(value)), del = (name, id) => exchangeStore(name, "readwrite", (store) => store.delete(id)), bindingIndex = /* @__PURE__ */ new Map(), installation, joinError = "", checkedAccount, retryAt = 0, changingInstallation = !1, bindingsReady = Promise.all([
+    let get2 = (name, id) => exchangeStore(name, "readonly", (store) => store.get(id)), put = (name, value) => exchangeStore(name, "readwrite", (store) => store.put(value)), del = (name, id) => exchangeStore(name, "readwrite", (store) => store.delete(id)), bindingIndex = /* @__PURE__ */ new Map(), installation, joinError = "", checkedAccount, retryAt = 0, changingInstallation = !1, pausedEmbeddedAccount, embeddedReminder, bindingsReady = Promise.all([
       exchangeStore("bindings", "readonly", (store) => store.getAll()),
       get2("requests", "private-installation")
     ]).then(([entries, saved]) => {
@@ -11597,7 +12184,7 @@ ${FEEDBACK_STYLES}
     }
     async function post(origin, path, body, { device, signal } = {}) {
       safeOrigin(origin);
-      let insecure = new URL(origin), useBridge = privateHttp && insecure.protocol === "http:" && !/^(?:127\.0\.0\.1|\[::1\]|(?:[a-z0-9-]+\.)*localhost)$/.test(insecure.hostname), timeout = new AbortController(), timer = win.setTimeout(() => timeout.abort(), useBridge ? PRIVATE_HTTP_TIMEOUT : path === BACKUP_READ_PATH || path === "/v2/vault/backup" ? 6e4 : 9500), cancel = () => timeout.abort();
+      let insecure = new URL(origin), useBridge = privateHttp && insecure.protocol === "http:" && (origin === embeddedOrigin || !/^(?:127\.0\.0\.1|\[::1\]|(?:[a-z0-9-]+\.)*localhost)$/.test(insecure.hostname)), timeout = new AbortController(), timer = win.setTimeout(() => timeout.abort(), useBridge ? PRIVATE_HTTP_TIMEOUT : path === BACKUP_READ_PATH || path === "/v2/vault/backup" ? 6e4 : 9500), cancel = () => timeout.abort();
       scope.signal.addEventListener("abort", cancel, { once: !0 }), signal == null || signal.addEventListener("abort", cancel, { once: !0 }), (signal != null && signal.aborted || scope.signal.aborted) && cancel();
       try {
         let url = origin + (useBridge && path === SYNC_CHANGES_PATH ? BACKUP_READ_PATH : path), data = JSON.stringify(body);
@@ -11645,7 +12232,7 @@ ${FEEDBACK_STYLES}
     }
     let preparedId = (id) => "public-prepared:" + id;
     async function prove(origin, signer, signal) {
-      let nonce = random(16), proof = await post(origin, "/v1/proof", { nonce, stargazing: !0 }, { signal });
+      let nonce = random(16), proof = await post(origin, "/v1/proof", { nonce, stargazing: !0, privateOnly: !0 }, { signal });
       try {
         if (proof.nonce !== nonce || proof.origin !== origin || !Number.isSafeInteger(proof.revision)) throw new Error();
         let key = await win.crypto.subtle.importKey("raw", fromBase64url(signer, 65), { name: "ECDSA", namedCurve: "P-256" }, !1, ["verify"]);
@@ -11664,10 +12251,12 @@ ${FEEDBACK_STYLES}
         writes.get(id) === pending && writes.delete(id);
       });
     }
-    let save = (entry, expected = null) => writeBinding(entry.id, async () => {
+    let save = (entry, expected = null, { clearEmbeddedPause = !1 } = {}) => writeBinding(entry.id, async () => {
       let before = bindingIndex.get(entry.id);
       if (((before == null ? void 0 : before.device) ?? null) !== expected || (before == null ? void 0 : before.revision) > entry.revision) throw fail("binding_required");
-      return await put("bindings", entry), bindingIndex.set(entry.id, entry), entry;
+      return clearEmbeddedPause ? (await exchangeStore(["requests", "bindings"], "readwrite", (tx) => {
+        tx.objectStore("requests").delete("embedded-disabled:" + entry.id), tx.objectStore("bindings").put(entry);
+      }), pausedEmbeddedAccount === entry.id && (pausedEmbeddedAccount = void 0)) : await put("bindings", entry), bindingIndex.set(entry.id, entry), entry;
     }), enroll = async (action) => {
       let id = obtainAccount();
       if (enrolling.has(id)) throw fail("enrollment_busy", "\u5DF2\u6709\u7ED1\u5B9A\u64CD\u4F5C\u6B63\u5728\u8FDB\u884C");
@@ -11752,7 +12341,8 @@ ${FEEDBACK_STYLES}
         requestId: request.id,
         device: request.device,
         recovery: request.recovery,
-        revision: proof.revision
+        revision: proof.revision,
+        privateOnly: proof.privateOnly === !0
       };
       privatePair ? await savePrivate({ ...entry, privatePair: !0 }, request) : (await save(entry), await put("requests", { id: request.id, keys: request.keys, expires: Number.MAX_SAFE_INTEGER })), await confirm(proof, request.device).catch(() => {
       });
@@ -11789,45 +12379,109 @@ ${FEEDBACK_STYLES}
         requestId: request.id,
         device: request.device,
         revision: proof.revision,
-        privatePair: !0
+        privatePair: !0,
+        privateOnly: proof.privateOnly === !0
       }, request, (previous == null ? void 0 : previous.device) ?? null, pendingId);
     }
     async function joinCurrent() {
       await bindingsReady;
       let id = currentAccount(), owner = installation;
-      if (!id || !owner || scope.signal.aborted || changingInstallation || enrolling.has(id)) return;
+      if (!id || scope.signal.aborted || changingInstallation || enrolling.has(id)) return;
       let bound = bindingIndex.get(id);
-      if (!(bound && !bound.privatePair) && !(id === checkedAccount && Date.now() < retryAt)) {
-        if (checkedAccount = id, joinError = "", retryAt = Date.now() + (bound ? 6e4 : 15e3), bound) {
-          await resolveOnce(bound).catch(async (error) => {
-            error.code === "binding_required" && (await forgetBinding(id, bound.device), retryAt = 0);
-          });
-          return;
-        }
-        await enroll(async () => {
-          let pendingId = "private-join:" + owner.secret + ":" + id, proposed = await get2("requests", pendingId);
-          proposed || (proposed = { id: pendingId, device: random(), recovery: random() }, await put("requests", proposed));
-          let proof = await prove(owner.origin, owner.signer), chosen = proof.next ? await prove(proof.next, owner.signer).catch(() => proof) : proof, gameKey = await gameAccountKey(id);
-          ensureAccount(id);
-          let { device, recovery } = proposed, { account } = await post(chosen.origin, "/v1/private/join", { installation: owner.secret, device, recovery, gameKey, userCode: id });
-          if (ensureAccount(id), changingInstallation || (installation == null ? void 0 : installation.secret) !== owner.secret) throw fail("binding_required");
-          await save({
-            id,
-            account,
-            origin: chosen.origin,
-            signer: owner.signer,
-            requestId: owner.requestId,
-            previous: chosen.origin === owner.origin ? void 0 : owner.origin,
-            device,
-            recovery,
-            revision: chosen.revision,
-            privatePair: !0
-          }), await del("requests", pendingId), await confirm(chosen, device).catch(() => {
-          });
-        }).catch((error) => {
+      if (!owner && bound && !bound.embedded || bound && !bound.privatePair || id === checkedAccount && Date.now() < retryAt) return;
+      checkedAccount = id, joinError = "";
+      let embedded = (bound == null ? void 0 : bound.embedded) || !bound && !owner;
+      if (retryAt = Date.now() + (embedded ? embeddedBindingCheckMs : bound ? 6e4 : 15e3), bound) {
+        await resolveOnce(bound).catch(async (error) => {
+          error.code !== "binding_required" && !(bound.embedded && error.code === "primary_unclaimed") || (await forgetBinding(id, bound.device, { pauseEmbedded: error.code === "binding_required" }), retryAt = 0);
+        });
+        return;
+      }
+      if (!owner) {
+        await enroll(() => joinEmbedded(id)).catch((error) => {
           currentAccount() === id && (joinError = error.message);
         });
+        return;
       }
+      await enroll(async () => {
+        let pendingId = "private-join:" + owner.secret + ":" + id, proposed = await get2("requests", pendingId);
+        proposed || (proposed = { id: pendingId, device: random(), recovery: random() }, await put("requests", proposed));
+        let proof = await prove(owner.origin, owner.signer), chosen = proof.next ? await prove(proof.next, owner.signer).catch(() => proof) : proof, gameKey = await gameAccountKey(id);
+        ensureAccount(id);
+        let { device, recovery } = proposed, { account } = await post(chosen.origin, "/v1/private/join", { installation: owner.secret, device, recovery, gameKey, userCode: id });
+        if (ensureAccount(id), changingInstallation || (installation == null ? void 0 : installation.secret) !== owner.secret) throw fail("binding_required");
+        await save({
+          id,
+          account,
+          origin: chosen.origin,
+          signer: owner.signer,
+          requestId: owner.requestId,
+          previous: chosen.origin === owner.origin ? void 0 : owner.origin,
+          device,
+          recovery,
+          revision: chosen.revision,
+          privatePair: !0,
+          privateOnly: chosen.privateOnly === !0
+        }), await del("requests", pendingId), await confirm(chosen, device).catch(() => {
+        });
+      }).catch((error) => {
+        currentAccount() === id && (joinError = error.message);
+      });
+    }
+    function setEmbeddedReminder(id, error) {
+      let mode = embeddedReminders.get(error);
+      return embeddedReminder = mode ? { id, mode } : void 0, !!mode;
+    }
+    async function joinEmbedded(id, claim = !1) {
+      let paused = !!await get2("requests", "embedded-disabled:" + id);
+      if (paused) {
+        if (pausedEmbeddedAccount = id, !await finishEmbeddedUnbind(id)) {
+          if (retryAt = Date.now() + 4e3, claim) throw fail("embedded_unavailable", "\u540C\u6B65\u670D\u52A1\u5668\u8FD8\u672A\u786E\u8BA4\u65AD\u5F00\uFF0C\u8BF7\u542F\u52A8\u670D\u52A1\u5668\u540E\u91CD\u8BD5");
+          return;
+        }
+        if (!claim) {
+          ensureAccount(id);
+          let result2 = await requestMicroclientSync(win, "enroll", { userCode: id, check: !0 }, scope.signal, 1500);
+          ensureAccount(id), setEmbeddedReminder(id, result2 == null ? void 0 : result2.error);
+          return;
+        }
+      }
+      !paused && pausedEmbeddedAccount === id && (pausedEmbeddedAccount = void 0);
+      let key = "embedded-enroll:" + id, pending = await get2("requests", key);
+      if (!pending) {
+        let request2 = await createPairingRequest(win.crypto);
+        pending = { id: key, request: request2, device: random(), recovery: random(), installation: random() }, await put("requests", pending);
+      }
+      ensureAccount(id);
+      let { request, device, recovery, installation: local } = pending, result = await requestMicroclientSync(
+        win,
+        "enroll",
+        { userCode: id, request: request.code, requestId: request.id, device, recovery, installation: local, ...claim && { claim } },
+        scope.signal
+      );
+      if (ensureAccount(id), !claim && setEmbeddedReminder(id, result == null ? void 0 : result.error)) return;
+      if (claim && (result == null ? void 0 : result.error) === "primary_already_claimed" && (embeddedReminder = void 0), !result) {
+        if (claim) throw fail("embedded_unavailable", "\u8BF7\u786E\u8BA4\u5FAE\u7AEF\u79C1\u6709\u540C\u6B65\u670D\u52A1\u5668\u6B63\u5728\u8FD0\u884C");
+        retryAt = Date.now() + 4e3;
+        return;
+      }
+      if (result.error === "device_revoked" && await del("requests", key), result.error) throw fail(result.error);
+      if (ensureAccount(id), installation || result.origin !== embeddedOrigin || !/^[a-f0-9]{64}$/.test(result.account)) throw fail("invalid_proof");
+      let proof = await prove(result.origin, result.signer);
+      ensureAccount(id), await save({
+        id,
+        account: result.account,
+        origin: proof.origin,
+        signer: result.signer,
+        requestId: request.id,
+        device,
+        recovery,
+        revision: proof.revision,
+        privatePair: !0,
+        privateOnly: !0,
+        embedded: !0
+      }, null, { clearEmbeddedPause: paused }), embeddedReminder = void 0, retryAt = Date.now() + embeddedBindingCheckMs, await confirm(proof, device).catch(() => {
+      });
     }
     let joinTimer = win.setInterval(() => {
       joinCurrent().catch(() => {
@@ -11873,7 +12527,13 @@ ${FEEDBACK_STYLES}
         let owner = { ...installation, origin: proof.origin };
         await put("requests", owner), (installation == null ? void 0 : installation.secret) === owner.secret && (installation = owner);
       }
-      return proof.origin !== entry.origin || proof.revision > entry.revision ? { ...await save({ ...entry, origin: proof.origin, previous: proof.origin === entry.origin ? entry.previous : entry.origin, revision: proof.revision }, entry.device), stargazing } : { ...entry, stargazing };
+      return proof.origin !== entry.origin || proof.revision > entry.revision || proof.privateOnly && !entry.privateOnly ? { ...await save({
+        ...entry,
+        origin: proof.origin,
+        previous: proof.origin === entry.origin ? entry.previous : entry.origin,
+        revision: proof.revision,
+        privateOnly: entry.privateOnly || proof.privateOnly === !0
+      }, entry.device), stargazing } : { ...entry, stargazing };
     }
     function resolveOnce(entry, signal) {
       var _a2;
@@ -11905,29 +12565,46 @@ ${FEEDBACK_STYLES}
         let reply2 = resolved.public ? { account: gameKey, ...await publicTransport.exchange(resolved, resolved.origin, path, data, controller.signal) } : path === BACKUP_READ_PATH ? await readPrivateBackup(resolved.origin, { account: gameKey }, options) : await post(resolved.origin, path, { ...data, account: gameKey }, options);
         return ensureAccount(account), reply2;
       } catch (error) {
-        throw entry.privatePair && error.code === "binding_required" && (await forgetBinding(account, entry.device), retryAt = 0), error;
+        throw entry.privatePair && error.code === "binding_required" && (await forgetBinding(account, entry.device, { pauseEmbedded: !0 }), retryAt = 0), error;
       } finally {
         signal == null || signal.removeEventListener("abort", cancel), requests.delete(controller), requests.size || active.delete(account);
       }
     }
-    function forgetBinding(id, expected) {
+    function forgetBinding(id, expected, { pauseEmbedded = !1, queueUnbind = !1 } = {}) {
       return writeBinding(id, async () => {
         let current = bindingIndex.get(id);
         if (!current || expected && current.device !== expected) return null;
         for (let request of active.get(id) ?? []) request.abort();
-        return await del("bindings", id), bindingIndex.delete(id), current;
+        return pauseEmbedded && current.embedded ? (await exchangeStore(["requests", "bindings"], "readwrite", (tx) => {
+          let requests = tx.objectStore("requests");
+          requests.put({ id: "embedded-disabled:" + id }), requests.delete("embedded-enroll:" + id), queueUnbind && requests.put({ id: "embedded-unbind:" + id, entry: current }), tx.objectStore("bindings").delete(id);
+        }), pausedEmbeddedAccount = id) : await del("bindings", id), bindingIndex.delete(id), current;
       });
     }
     async function disconnect() {
       let id = obtainAccount();
       await bindingsReady;
-      let entry = await forgetBinding(id);
+      let entry = await forgetBinding(id, void 0, { pauseEmbedded: !0, queueUnbind: !0 });
       if (!entry || entry.public) return !0;
+      if (entry.embedded) {
+        let complete = await finishEmbeddedUnbind(id);
+        return retryAt = complete ? 0 : Date.now() + 4e3, complete;
+      }
+      return revokeDevice(entry);
+    }
+    async function finishEmbeddedUnbind(id) {
+      let key = "embedded-unbind:" + id, pending = await get2("requests", key);
+      return pending ? await revokeDevice(pending.entry) ? (await writeBinding(id, async () => {
+        var _a2;
+        ((_a2 = await get2("requests", key)) == null ? void 0 : _a2.entry.device) === pending.entry.device && await del("requests", key);
+      }), !0) : !1 : !0;
+    }
+    async function revokeDevice(entry) {
       for (let origin of new Set([entry.origin, entry.previous].filter(Boolean)))
         try {
           return await prove(origin, entry.signer), await post(origin, "/v1/unbind", {}, { device: entry.device }), !0;
         } catch (error) {
-          if (error.code === "binding_required") return !0;
+          if (error.code === "binding_required" || entry.embedded && error.code === "primary_unclaimed") return !0;
         }
       return !1;
     }
@@ -12038,7 +12715,10 @@ ${FEEDBACK_STYLES}
       await bindingsReady;
       let current = bindingIndex.get(id);
       if (!current || current.public) throw fail("binding_required");
-      let proof = await prove(current.origin, current.signer), target = publicOrigin(proof.next || proof.origin), verified = await prove(target, current.signer);
+      if (current.privateOnly) throw fail("private_only");
+      let proof = await prove(current.origin, current.signer);
+      if (proof.privateOnly) throw fail("private_only");
+      let target = publicOrigin(proof.next || proof.origin), verified = await prove(target, current.signer);
       ensureAccount(id), await confirm(verified, current.device);
       let pending = (_a2 = await get2("requests", preparedId(id))) == null ? void 0 : _a2.entry, entry = (pending == null ? void 0 : pending.signer) === current.signer ? { ...pending, origin: verified.origin } : await newVault(id, verified.origin, current.signer);
       return await put("requests", { id: preparedId(id), entry }), await publicTransport.stage(entry, current.device, publicProfile(id)), ensureAccount(id), publicRecovery(entry);
@@ -12049,6 +12729,7 @@ ${FEEDBACK_STYLES}
       await bindingsReady;
       let current = bindingIndex.get(id), entry = (_a2 = await get2("requests", preparedId(id))) == null ? void 0 : _a2.entry;
       if (!current || current.public || !entry) throw fail("binding_required");
+      if (current.privateOnly) throw fail("private_only");
       let proof = await prove(entry.origin, entry.signer);
       await publicTransport.check(entry, publicProfile(id)), ensureAccount(id), await save({ ...entry, account: entry.vault, revision: proof.revision }, current.device), await del("requests", preparedId(id));
     }
@@ -12085,13 +12766,17 @@ ${FEEDBACK_STYLES}
         }
       },
       status() {
-        let id = currentAccount(), entry = bindingIndex.get(id);
+        let id = currentAccount(), entry = bindingIndex.get(id), embeddedBindingReminder = id && !entry && !installation && (embeddedReminder == null ? void 0 : embeddedReminder.id) === id ? embeddedReminder.mode : void 0;
         return {
           signedIn: !!id,
           accountId: id,
           connected: !!entry,
           origin: entry == null ? void 0 : entry.origin,
           privatePair: !!installation,
+          privateOnly: !!(entry != null && entry.privateOnly),
+          embedded: !!(entry != null && entry.embedded),
+          embeddedPaused: !!(id && pausedEmbeddedAccount === id),
+          embeddedBindingReminder,
           public: !!(entry != null && entry.public),
           password: entry != null && entry.public ? entry.password : "",
           bindingIdentity: entry == null ? void 0 : entry.device,
@@ -12107,6 +12792,17 @@ ${FEEDBACK_STYLES}
       },
       generate,
       bind: (code, pin) => enrollPrivate(() => bind(code, pin)),
+      claimEmbedded: () => enroll(async () => {
+        let id = obtainAccount();
+        if (await bindingsReady, ensureAccount(id), installation || bindingIndex.has(id) || (embeddedReminder == null ? void 0 : embeddedReminder.id) !== id || embeddedReminder.mode === "switch-account")
+          throw fail("binding_required", "\u5F53\u524D\u8D26\u53F7\u65E0\u6CD5\u7ED1\u5B9A\u4E3B\u8D26\u53F7\uFF0C\u8BF7\u5237\u65B0\u72B6\u6001\u540E\u91CD\u8BD5");
+        if (await joinEmbedded(id, !0), !bindingIndex.has(id)) throw fail("embedded_unavailable", "\u5F53\u524D\u8D26\u53F7\u672A\u5B8C\u6210\u7ED1\u5B9A");
+      }),
+      async resumeEmbedded() {
+        let id = obtainAccount();
+        if (!await finishEmbeddedUnbind(id)) throw fail("embedded_unavailable", "\u540C\u6B65\u670D\u52A1\u5668\u8FD8\u672A\u786E\u8BA4\u65AD\u5F00\uFF0C\u8BF7\u542F\u52A8\u670D\u52A1\u5668\u540E\u91CD\u8BD5");
+        await del("requests", "embedded-disabled:" + id), pausedEmbeddedAccount = void 0, retryAt = 0, await joinCurrent();
+      },
       bindPrivateCredential: (code) => enrollPrivate(() => bindPrivateCredential(code)),
       recover: (code, address) => enroll(() => recover(code, address)),
       disconnect,
@@ -12319,7 +13015,7 @@ ${FEEDBACK_STYLES}
     }
     async function save(state, history, cursor, acknowledged) {
       let accepted = await cache2.put(state.cacheKey, cursor ? { ...history, cursor, acknowledged } : history, state.cursor);
-      return ensureCurrent(state), accepted === !1 ? (state.hydrated = !1, await hydrate(state), onUpdated(["matches", "ledger"]), !1) : (Object.assign(state, { history, cursor, acknowledged, ready: !0, error: "" }), !0);
+      return ensureCurrent(state), accepted === !1 ? (state.hydrated = !1, await hydrate(state), onUpdated(["matches", "ledger"]), state.nextDownload = now() + 1e3, !1) : (Object.assign(state, { history, cursor, acknowledged, ready: !0, error: "" }), !0);
     }
     async function fullBackup(state, key, signal, manual) {
       let baseline = state.storage.baseline(), local = state.storage.collect(!0), reply2 = await sync.exchange(state.account, BACKUP_READ_PATH, {}, key, signal);
@@ -12328,7 +13024,7 @@ ${FEEDBACK_STYLES}
       let { snapshot, cursor } = reply2;
       if (!validHistory(snapshot) || cursor !== void 0 && !validSyncCursor(cursor)) throw new Error("\u4E91\u7AEF\u5907\u4EFD\u683C\u5F0F\u65E0\u6548");
       let values = cleanPreferences(snapshot.preferences ?? {}), allowed2 = !manual && state.cursor ? preservePending(values, local, state.acknowledged, state.unionCollections) : values, history = { matches: snapshot.matches, ledger: snapshot.ledger }, changed = applyPreferences(state, allowed2, baseline);
-      return onRestored(changed), await save(state, history, cursor, values), state.nextDownload = cursor ? now() + INTERVAL : null, onDownloaded(), changed.includes("toolbox") || changed.includes("pluginSettings") ? "\u5DF2\u4E0B\u8F7D\u8BBE\u7F6E\u3001\u6C34\u8868\u3001\u8D26\u672C\u548C\u6218\u7EE9\uFF0C\u5237\u65B0\u6E38\u620F\u540E\u5E94\u7528\u8BBE\u7F6E" : "\u5DF2\u4E0B\u8F7D\u8BBE\u7F6E\u3001\u6C34\u8868\u3001\u8D26\u672C\u548C\u6218\u7EE9";
+      return onRestored(changed), await save(state, history, cursor, values) ? (state.nextDownload = cursor ? now() + INTERVAL : null, state.caughtUp = {}, onDownloaded(), changed.includes("toolbox") || changed.includes("pluginSettings") ? "\u5DF2\u4E0B\u8F7D\u8BBE\u7F6E\u3001\u6C34\u8868\u3001\u8D26\u672C\u548C\u6218\u7EE9\uFF0C\u5237\u65B0\u6E38\u620F\u540E\u5E94\u7528\u8BBE\u7F6E" : "\u5DF2\u4E0B\u8F7D\u8BBE\u7F6E\u3001\u6C34\u8868\u3001\u8D26\u672C\u548C\u6218\u7EE9") : "";
     }
     async function pull(state, key, signal) {
       for (let page = 0; page < pagesPerRun; page++) {
@@ -12343,20 +13039,20 @@ ${FEEDBACK_STYLES}
             return state.nextDownload = now() + 1e3, "";
         }
         if (!reply2.more)
-          return state.nextDownload = now() + INTERVAL, state.error = "", "";
+          return state.nextDownload = now() + INTERVAL, state.error = "", state.caughtUp = {}, "";
       }
       return state.nextDownload = now() + 1e3, "";
     }
     async function download2(state, confirm) {
       if (!state) throw new Error("\u8BF7\u5148\u7ED1\u5B9A\u540C\u6B65\u670D\u52A1\u5668");
       if (state.job) throw new Error("\u540C\u6B65\u6B63\u5728\u8FDB\u884C\uFF0C\u8BF7\u7A0D\u7B49");
-      return confirm && !confirm() ? "" : run(state, async (key, signal) => {
+      return confirm && !confirm() ? "" : (state.caughtUp = !1, run(state, async (key, signal) => {
         try {
           return await hydrate(state), await (confirm || !state.cursor ? fullBackup(state, key, signal, !!confirm) : pull(state, key, signal));
         } catch (error) {
           throw refresh() === state && (state.error = error.code === "origin_not_allowed" || error.code === "not_found" ? "\u540C\u6B65\u670D\u52A1\u5668\u9700\u66F4\u65B0\u540E\u624D\u80FD\u4E0B\u8F7D\u4E91\u7AEF\u6570\u636E" : error.message, confirm || (state.nextDownload = now() + INTERVAL)), error;
         }
-      });
+      }));
     }
     async function upload(state, force) {
       if (!(state != null && state.ready)) throw new Error("\u8BF7\u7B49\u5F85\u9996\u6B21\u4E91\u7AEF\u4E0B\u8F7D\u5B8C\u6210");
@@ -12396,7 +13092,7 @@ ${FEEDBACK_STYLES}
       return (_a2 = session == null ? void 0 : session.job) == null ? void 0 : _a2.abort();
     }), scope.interval(tick, 500);
     function requestPull(state) {
-      state.job ? state.pullRequested = !0 : state.nextDownload = 0;
+      state.caughtUp = !1, state.job ? state.pullRequested = !0 : state.nextDownload = 0;
     }
     return {
       login(account) {
@@ -12412,6 +13108,10 @@ ${FEEDBACK_STYLES}
       canUpload(id) {
         let state = refresh();
         return !!(state != null && state.ready && state.account === id);
+      },
+      caughtUp(id) {
+        let state = refresh();
+        return (state == null ? void 0 : state.account) === id && !state.job && !state.error && state.caughtUp || null;
       },
       async history(id) {
         let state = refresh();
@@ -12461,34 +13161,6 @@ ${FEEDBACK_STYLES}
       }
     };
   }
-  function createPrivateHttpTransport(win, port) {
-    let source = port || win, origin = win.location.origin, send = port ? (data) => port.postMessage(data) : (data) => win.postMessage({ type: "sgs-toolbox-private-sync-http", ...data }, origin), nextId = 0;
-    return (request, signal) => new Promise((resolve, reject) => {
-      let id = port ? "sync:" + ++nextId : Array.from(win.crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, "0")).join("");
-      function finish() {
-        source.removeEventListener("message", receive), signal.removeEventListener("abort", abort);
-      }
-      function receive(event) {
-        let { data } = event;
-        (data == null ? void 0 : data.id) === id && (!port && (event.source !== win || event.origin !== origin || data.type !== "sgs-toolbox-private-sync-http-result") || (finish(), data.error ? reject(new Error(data.error)) : resolve(data.reply)));
-      }
-      function abort() {
-        finish();
-        try {
-          send({ id, cancel: !0 });
-        } catch {
-        }
-        reject(new Error("\u79C1\u6709\u540C\u6B65\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
-      }
-      if (signal.aborted) return reject(new Error("\u79C1\u6709\u540C\u6B65\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
-      source.addEventListener("message", receive), signal.addEventListener("abort", abort, { once: !0 });
-      try {
-        send({ id, ...request });
-      } catch (error) {
-        finish(), reject(error);
-      }
-    });
-  }
   function boot(win = window, mobileSkinPort) {
     let ownsPort = !1, ready = startOwnedRuntime(win, EDITION, (api) => (ownsPort = !0, mobileSkinPort && api.scope.add(() => {
       mobileSkinPort.postMessage({ close: !0 }), mobileSkinPort.close();
@@ -12499,7 +13171,7 @@ ${FEEDBACK_STYLES}
   }
   async function initialize(win, api, mobileSkinPort) {
     var _a2, _b2, _c;
-    let scope = api.scope, startup = null;
+    let scope = api.scope, startup = createStartupDiagnostics(win, scope, CORE_VERSION);
     installMicroCompatibility(win, scope);
     let onlyPlugin = null, settings = new Settings(win.localStorage, onlyPlugin ? `sgstoolbox:demo:${onlyPlugin}:` : "sgstoolbox:"), journal = new SessionJournal(), diagnostics = createCardDiagnostics({ journal, scope, version: CORE_VERSION });
     Object.assign(api, { version: CORE_VERSION, journal, diagnostics });
@@ -12556,12 +13228,20 @@ ${FEEDBACK_STYLES}
         startup.observeGame(!!((_a3 = win.Laya) != null && _a3.stage), game.getRenderedScene(), bridge.getStatus().targets.includes("ServerProxy")) && stop();
       }, 500, !0));
     }
-    let compat, mounted = !1, legacyWarned = !1, marketConnection = createMarketConnection(settings, win.fetch.bind(win), shell.notify);
+    let compat, mounted = !1, legacyWarned = !1, marketFetch = async (url, options) => {
+      let base = GITHUB_MARKET_URL + "/";
+      if (url.startsWith(base)) {
+        let cached = await requestMicroclientSync(win, "cache", url.slice(base.length), options.signal, 750);
+        if (typeof cached == "string") return new win.Response(cached, { headers: { "Content-Type": "application/json" } });
+      }
+      return win.fetch(url, options);
+    }, marketConnection = createMarketConnection(settings, marketFetch, shell.notify);
     marketConnection.start();
-    let snapshots, manager2 = new PluginManager({
+    let snapshots, localPackages = new PackageStore(win.indexedDB, onlyPlugin ? `sgs-ol-toolbox-demo-${onlyPlugin}` : "sgs-ol-toolbox"), sharedPackages = typeof win.__SGS_TOOLBOX_SHARED_PLUGINS__ == "function" ? new MicroclientPackageStore({ window: win, scope, local: localPackages, settings, notify: shell.notify }) : null, manager2 = new PluginManager({
       journal,
-      store: new PackageStore(win.indexedDB, onlyPlugin ? `sgs-ol-toolbox-demo-${onlyPlugin}` : "sgs-ol-toolbox"),
+      store: sharedPackages || localPackages,
       settings,
+      persistActivationFallback: !sharedPackages,
       context: {
         core: Object.freeze({ version: CORE_VERSION, distribution: EDITION, platform: "microclient" }),
         window: win,
@@ -12595,7 +13275,7 @@ ${FEEDBACK_STYLES}
     for (let pkg of bundledPackages) if ((!onlyPlugin || pkg.manifest.id === onlyPlugin || onlyPlugin === "gaizhu" && pkg.manifest.id === "baisheng") && (await manager2.registerBundled(pkg, replacements[pkg.manifest.id] || []).catch(() => {
     }), scope.closed))
       return null;
-    return shell.setHandlers({
+    if (shell.setHandlers({
       manager: manager2,
       themes,
       cardStyles,
@@ -12612,7 +13292,7 @@ ${FEEDBACK_STYLES}
       var _a3;
       shell.setRemainingSlash(game.getRemainingSlash());
       let ready = !!(game.getScene() || (_a3 = win.Laya) != null && _a3.stage || win.__SGS_TOOLBOX_DEMO__), display = ready ? "" : "none";
-      shell.host.style.display !== display && (shell.host.style.display = display), ready && !mounted && (mounted = !0, snapshots.request());
+      shell.host.style.display !== display && (shell.host.style.display = display), shell.checkFeedbackReplies(ready), ready && !mounted && (mounted = !0, snapshots.request());
       let capture = bridge.getStatus();
       shell.setStatus(bridge.error || (ready ? capture.received ? `\u5DF2\u6536 ${capture.received} \u6761\u6D88\u606F \xB7 ${journal.incomplete ? "\u7F3A\u5C11\u5F00\u5C40\u8BB0\u5F55" : "\u672C\u5C40\u8BB0\u5F55\u4E2D"}` : capture.targets.length ? "\u6D88\u606F\u5165\u53E3\u5DF2\u8FDE\u63A5 \xB7 \u7B49\u5F85\u6536\u5305" : "\u672A\u63A5\u5165\u6E38\u620F\u6D88\u606F \xB7 \u4EC5\u539F\u751F\u663E\u793A\u53EF\u7528" : "\u7B49\u5F85\u6E38\u620F\u8FD0\u884C\u65F6"));
     }, 500)), !win.__SGS_TOOLBOX_DEMO__ && !((_c = win.Laya) != null && _c.stage) && (shell.host.style.display = "none"), await manager2.init(async (records, builtins, store) => {
@@ -12621,7 +13301,16 @@ ${FEEDBACK_STYLES}
         return ((_a3 = result.reason) == null ? void 0 : _a3.message) || String(result.reason);
       });
       if (errors.length) throw new Error(errors.join("\uFF1B"));
-    }), scope.closed ? null : (scope.timeout(shell.startMarketUpdates, 1500), Object.assign(api, { manager: manager2, game, themes, cardStyles, backgrounds, compat, shell, settings, bridge, market: marketConnection.get }), win.__SGS_TOOLBOX_DEMO__ && snapshots.request(), manager2.storageError ? shell.notify("\u65E0\u6CD5\u8BFB\u53D6\u63D2\u4EF6\u5B58\u50A8\uFF0C\u8BF7\u5237\u65B0\u6E38\u620F\u91CD\u8BD5\u3002") : manager2.loadIssues.size ? shell.notify(`${manager2.loadIssues.size} \u4E2A\u63D2\u4EF6\u52A0\u8F7D\u5F02\u5E38\uFF0C\u5DF2\u4FDD\u7559\u5B89\u88C5\u8BB0\u5F55\u3002`) : manager2.errors.length && shell.notify(manager2.errors.join("\uFF1B")), api);
+    }), scope.closed) return null;
+    if (sharedPackages && !manager2.storageError) {
+      let refreshTimer;
+      sharedPackages.onChange(() => {
+        clearTimeout(refreshTimer), refreshTimer = setTimeout(() => {
+          scope.closed || manager2.refreshShared().catch((error) => shell.notify("\u5171\u4EAB\u63D2\u4EF6\u5237\u65B0\u5931\u8D25\uFF1A" + error.message));
+        }, 100);
+      }), scope.add(() => clearTimeout(refreshTimer));
+    }
+    return scope.timeout(shell.startMarketUpdates, 1500), Object.assign(api, { manager: manager2, game, themes, cardStyles, backgrounds, compat, shell, settings, bridge, market: marketConnection.get }), win.__SGS_TOOLBOX_DEMO__ && snapshots.request(), manager2.storageError ? shell.notify("\u65E0\u6CD5\u8BFB\u53D6\u63D2\u4EF6\u5B58\u50A8\uFF0C\u8BF7\u5237\u65B0\u6E38\u620F\u91CD\u8BD5\u3002") : manager2.loadIssues.size ? shell.notify(`${manager2.loadIssues.size} \u4E2A\u63D2\u4EF6\u52A0\u8F7D\u5F02\u5E38\uFF0C\u5DF2\u4FDD\u7559\u5B89\u88C5\u8BB0\u5F55\u3002`) : manager2.errors.length && shell.notify(manager2.errors.join("\uFF1B")), api;
   }
   boot(window, typeof sgsToolboxMobileSkinPort > "u" ? void 0 : sgsToolboxMobileSkinPort).catch((error) => {
     console.error("[\u4E09\u56FD\u6740OL\u5DE5\u5177\u7BB1]", error);

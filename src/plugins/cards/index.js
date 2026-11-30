@@ -4,7 +4,8 @@ import { isPokerReplayActive, POKER_REPLAY_ATTRIBUTE } from '../../shared/poker-
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
 import { scopedStyles } from '../../shared/scoped-styles.js';
 import { CARD_MINIATURE_STYLES, CARD_SUITS, colorCardRank, createCardMiniature } from '../../shared/card-miniatures.js';
-import { CARD_OVERLAY_STYLES, SEAT_REVEAL_STYLES } from '../../shared/card-reveals.js';
+import { CARD_OVERLAY_STYLES, SEAT_REVEAL_STYLES, nativeWindowClip } from '../../shared/card-reveals.js';
+import { panelFits, panelViewport, reportPanelOverflow } from '../../shared/panel-viewport.js';
 import { CARDS_ICON } from '../../ui/plugin-icons.js';
 import { initialState, reduce, CARD_JOURNAL_EVENTS, indexHandCards, observedHandCandidates, handCandidates, zoneKey, metadata, sortCards, queryCardNames, queryCardPreview, deckComposition, wasSeen, ZONE_NAMES, seatLabel } from './model.js';
 import { battleSettingsVisible, createNativeEnhancements, REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS, revealColumns, revealOpacity, roundInfoBounds } from './native.js';
@@ -73,7 +74,8 @@ ${CARD_MINIATURE_STYLES}
 .sgs-card-category-cards{display:flex;flex-wrap:wrap;gap:5px;padding:4px 0}.sgs-card-catalog-item{display:flex;flex-direction:column;align-items:center}.sgs-card-catalog-item.is-seen .sgs-card-mini{opacity:.45}
 .sgs-card-possibilities>summary{cursor:pointer;font-size:11px;color:var(--sgs-muted,#b7aa8c);margin:5px 0}.sgs-card-reason{margin:5px 0;font-size:11px;color:var(--sgs-muted,#b7aa8c)}
 ${CARD_OVERLAY_STYLES}
-.sgs-card-hud{position:absolute;top:132px;left:12px;max-width:calc(100vw - 24px);pointer-events:none;display:grid;grid-template-columns:60px var(--sgs-card-pile-width,186px);grid-template-rows:var(--sgs-card-round-height,58px) 32px;gap:6px;padding:0;font-variant-numeric:tabular-nums}
+.sgs-card-hud{position:absolute;top:132px;left:12px;pointer-events:none;display:grid;grid-template-columns:60px var(--sgs-card-pile-width,186px);grid-template-rows:var(--sgs-card-round-height,58px) 32px;gap:6px;padding:0;font-variant-numeric:tabular-nums}
+.sgs-card-hud>[data-viewport-hidden]{visibility:hidden}
 .sgs-card-hud:not(.has-recent){grid-template-columns:var(--sgs-card-pile-width,186px)}.sgs-card-hud:not(.has-piles){grid-template-columns:60px}
 .sgs-card-hud .sgs-card-hud-recent{grid-column:1;grid-row:1/3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:60px;height:calc(var(--sgs-card-round-height,58px) + 38px);pointer-events:auto;padding:4px;background:color-mix(in srgb,var(--sgs-bg,#201e1a) 80%,transparent);border:1px solid var(--sgs-accent,#dbba70);border-radius:6px}
 .sgs-card-hud-recent .sgs-card-mini{width:48px;height:min(66px,calc(var(--sgs-card-round-height,58px) + 14px))}.sgs-card-hud-recent-label{font-size:10px;line-height:1;color:var(--sgs-accent,#dbba70)}.sgs-card-hud-placeholder{white-space:pre-line;text-align:center;font:18px/1.2 "Microsoft YaHei",sans-serif;color:var(--sgs-muted,#b7aa8c)}
@@ -139,6 +141,7 @@ const DECK_LONG_PRESS_SLOP_PX = 8;
 const DECK_CONTEXT_MENU_SUPPRESSION_MS = 800;
 const SLASH_REFRESH_MS = 500;
 const HUD_PAGE_SIZE = 60;
+const HUD_OCCLUDING_WINDOWS = ['PopUpWindow', 'ActivityWindow', 'TaskWindow', 'WelfareWindow'];
 const QUERY_PREVIEW_LIMIT = 30;
 const HINT_SKILL_IDS = [...new Set(Object.values(SKILL_HINT_GROUPS).flatMap(group => group.ids))];
 
@@ -254,21 +257,22 @@ export function activate(ctx) {
   (document.body || document.documentElement).append(overlayHost);
   const hud = element('div', 'sgs-card-hud');
   hud.setAttribute('aria-label', '卡牌快捷查看');
+  const reportHudOverflow = reportPanelOverflow(ctx);
   function positionHud(state = currentState(), view) {
     if (disposed) return;
     if (!state.active || !['recent', 'deck', 'discard'].some(key => setting(key))) {
       if (!hud.hidden) hud.hidden = true;
+      reportHudOverflow(false);
       return;
     }
     view ??= readBattleView(state);
     const bounds = !view.shopVisible && !battleSettingsVisible(window, ctx.game, view.scene) && roundInfoBounds(window, view.scene);
     if (hud.hidden !== !bounds) hud.hidden = !bounds;
-    if (!bounds) return;
+    if (!bounds) { reportHudOverflow(false); return; }
     const recentWidth = setting('recent') ? 66 : 0;
-    const pileWidth = Math.max(60, Math.min(bounds.width, window.innerWidth - recentWidth - 24));
+    const pileWidth = Math.max(60, bounds.width);
     // Enlarge only the expanded list; keep the round-aligned action bar stable.
-    const listLeft = Math.max(12 + recentWidth, bounds.x);
-    const listWidth = Math.max(60, Math.min(bounds.width + 15, window.innerWidth - listLeft - 12));
+    const listWidth = Math.max(60, bounds.width + 15);
     const columns = Math.max(1, Math.round((listWidth - 12 + 3) / 33));
     const cardWidth = (listWidth - 12 - (columns - 1) * 3) / columns;
     for (const [key, value] of Object.entries({
@@ -278,13 +282,27 @@ export function activate(ctx) {
       const property = '--sgs-card-' + key;
       if (hud.style.getPropertyValue(property) !== value) hud.style.setProperty(property, value);
     }
-    const rect = hud.getBoundingClientRect();
-    const x = Math.max(12, Math.min(Math.max(12, window.innerWidth - Math.max(rect.width, recentWidth + listWidth) - 12), bounds.x - recentWidth));
-    const y = Math.max(12, Math.min(Math.max(12, window.innerHeight - rect.height - 12), bounds.y));
+    const x = bounds.x - recentWidth, y = bounds.y;
     if (hud.style.left !== x + 'px') hud.style.left = x + 'px';
     if (hud.style.top !== y + 'px') hud.style.top = y + 'px';
+    const viewport = panelViewport(window);
+    const recentOverflow = !recentButton.hidden && !panelFits(recentButton.getBoundingClientRect(), viewport);
+    const actionsOverflow = !hudActions.hidden && (!panelFits(hudActions.getBoundingClientRect(), viewport)
+      || Object.values(hudButtons).some(button => !button.hidden && button.scrollWidth > button.clientWidth + 1));
+    const listOverflow = !hudList.hidden && (actionsOverflow || !panelFits(hudList.getBoundingClientRect(), viewport));
+    recentButton.toggleAttribute('data-viewport-hidden', recentOverflow);
+    hudActions.toggleAttribute('data-viewport-hidden', actionsOverflow);
+    hudList.toggleAttribute('data-viewport-hidden', listOverflow);
+    reportHudOverflow(recentOverflow || actionsOverflow || listOverflow);
+    const clip = nativeWindowClip(window, ctx.game, HUD_OCCLUDING_WINDOWS, x, y);
+    if (hud.style.clipPath !== clip) hud.style.clipPath = clip;
   }
-  scope.listen(window, 'resize', () => positionHud());
+  const resizeHud = () => positionHud();
+  scope.listen(window, 'resize', resizeHud);
+  if (window.visualViewport?.addEventListener) {
+    scope.listen(window.visualViewport, 'resize', resizeHud);
+    scope.listen(window.visualViewport, 'scroll', resizeHud);
+  }
   scope.interval(positionHud, 180);
   const recentButton = element('button', 'sgs-card-hud-recent'); recentButton.type = 'button';
   recentButton.title = '点击切换本人／当前回合角色的最近用牌';
@@ -332,7 +350,7 @@ export function activate(ctx) {
   }
   function updateHud(state = currentState(), view) {
     if (disposed) return;
-    if (!state.active) { if (!hud.hidden) hud.hidden = true; return; }
+    if (!state.active) { positionHud(state, view); return; }
     const recent = setting('recent'), deck = setting('deck'), discard = setting('discard'), fourColors = setting('fourColors', false);
     hud.classList.toggle('has-recent', recent);
     hud.classList.toggle('has-piles', deck || discard);
@@ -450,6 +468,7 @@ export function activate(ctx) {
     if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || '')) return;
     const mapping = { '1': ['top'], '2': ['bottom'], '3': ['discard', 'time'], '4': ['discard', 'suit'], '5': ['discard', 'type'], '6': ['discard', 'number'] }[event.key];
     if (!mapping || !currentState().active || (mapping[0] === 'discard' ? !setting('discard') : !setting('deck'))) return;
+    if (hudActions.hasAttribute('data-viewport-hidden')) return;
     if (battleSettingsVisible(window, ctx.game, read(() => ctx.game.getScene?.()))) return;
     event.preventDefault();
     heldKey = event.key; activeHudList = mapping[0];
@@ -1021,14 +1040,14 @@ export function activate(ctx) {
   refresh();
   return () => {
     if (disposed) return;
-    disposed = true; cancelDeckRefresh(); unsubscribe?.(); releaseTheme?.(); unregister?.(); native?.dispose();
+    disposed = true; reportHudOverflow(false); cancelDeckRefresh(); unsubscribe?.(); releaseTheme?.(); unregister?.(); native?.dispose();
     deckPanels.clear(); panelRefreshers.clear(); hintRefreshers.clear(); overlayHost.remove();
   };
 }
 
 export default {
-  manifest: { id: 'cards', name: '卡牌', version: '0.1.106', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
-    releaseNotes: "打开牌局内的声音设置或游戏设置时，卡牌快捷栏暂时隐藏，相关数字键暂停响应。关闭设置后恢复。", minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
+  manifest: { id: 'cards', name: '卡牌', version: '0.1.109', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
+    releaseNotes: "卡牌快捷栏在声音设置或游戏设置打开时暂停；活动、任务等游戏窗口不再被快捷栏覆盖。窗口太小时会隐藏放不下的卡牌控件；如果整理手牌按钮放不下，可继续使用游戏原按钮。", minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
     description: '记牌、明牌、牌堆查询与理牌读秒' },
   initialState, reduce, activate,
 };
