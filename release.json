@@ -1,17 +1,17 @@
 {
-  "version": "0.6.369",
+  "version": "0.6.370",
   "editions": {
     "full": {
-      "bytes": 3618807,
-      "plugins": 19,
-      "sha256": "d16ea3bde417d9e419e735e284ea8a38154ea0267aaa8ddf99f3557a453fbc06",
+      "bytes": 3647530,
+      "plugins": 20,
+      "sha256": "cddc85ac38ef6f311b9d780c1b83e5e2dac5789e27696c65bb2629f68e758c39",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
       "bytes": 748014,
       "plugins": 0,
-      "sha256": "e129b890956872acf65c37041c2b3dfb4869b47db7a3d2343a1c674ff6b1e18c",
+      "sha256": "163e4a3c5431bfd34f18278adc0b4cb43b6bdf1dcbc4bdd7fe0a8d41b9dd44f3",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }

@@ -127,7 +127,7 @@ export async function buildMicroclientPreload(root) {
 export async function buildMicroclient({ root = resolve(import.meta.dirname, '..'), out = resolve(root, 'release/microclient'), editions = ['full', 'lite'] } = {}) {
   if (!editions.length || editions.some(edition => !['full', 'lite'].includes(edition))) throw new Error('Microclient builds support full/lite only');
   const { bundles } = await validateRepositoryPlugins({ root });
-  const packages = await Promise.all(fullBundledPackages(bundles).map(bundle => makePluginPackage(bundle)));
+  const packages = await Promise.all(bundles.map(bundle => makePluginPackage(bundle)));
   const [runtimeHost, runtimePreload, { version, bootstrapApi }] = await Promise.all([
     buildMicroclientRuntimeHost(root), buildMicroclientRuntimePreload(root), runtimeVersion(root)
   ]);
@@ -188,7 +188,7 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
     }
     await put('安装说明.txt', `三国杀OL工具箱 微端 ${edition.toUpperCase()} ${CORE_VERSION}\r\n\r\n` + readme);
     await put('LICENSE', await readFile(resolve(root, 'LICENSE')));
-    const manifest = { format: 'sgs-toolbox-microclient-v1', version: CORE_VERSION, edition, plugins: edition === 'lite' ? 0 : packages.length,
+    const manifest = { format: 'sgs-toolbox-microclient-v1', version: CORE_VERSION, edition, plugins: edition === 'lite' ? 0 : fullBundledPackages(packages).length,
       files: files.filter(f => f.path.startsWith('payload/')).map(f => ({ path: f.path.slice(8), sha256: createHash('sha256').update(f.data).digest('hex') })) };
     await put('payload.json', JSON.stringify(manifest, null, 2) + '\n');
     // No stale dev files or unlisted payloads may enter a rebuilt installer.

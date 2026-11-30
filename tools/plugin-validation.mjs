@@ -1,6 +1,6 @@
 import { readdir, stat } from 'node:fs/promises';
 import { resolve, relative, isAbsolute } from 'node:path';
-import { pluginReleases, bundlePlugin, bundlePluginEntry, makePluginPackage } from './plugin-packages.mjs';
+import { pluginReleases, bundlePlugin, bundlePluginEntry, makePluginPackage, validateStandaloneFullPackages } from './plugin-packages.mjs';
 import { verifyPackage, compilePackage } from '../src/core/packages.js';
 import { pluginQuality } from './plugin-quality.mjs';
 
@@ -40,6 +40,7 @@ export async function validateInventory(root, releases = pluginReleases, quality
 
 export async function validateRepositoryPlugins({ root = resolve(import.meta.dirname, '..') } = {}) {
   await validateInventory(root);
+  await validateStandaloneFullPackages();
   const bundles = [];
   for (const { id } of pluginReleases) bundles.push(await bundlePlugin(id, { root }));
   const template = await bundlePluginEntry(resolve(root, 'examples/plugin-template/index.js'), { root });

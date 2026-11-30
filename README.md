@@ -8,14 +8,14 @@
 
 | 版本 | 内容 | 浏览器安装 |
 | --- | --- | --- |
-| Full | 完整核心，随附下表中的全部 19 个官方插件 | [安装 Full](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/full/toolbox.user.js) |
+| Full | 完整核心，随附下表中的 20 个官方插件 | [安装 Full](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/full/toolbox.user.js) |
 | Lite | 完整核心，可从市场按需安装插件 | [安装 Lite](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/lite/toolbox.user.js) |
 
 两版相互替换，保留已安装插件和配置。首次安装时，Full 随附插件通常已启用。插件里的自动操作按各自开关生效。扩展自动更新保持当前发行版，工具箱里的浏览器核心更新使用 Lite。插件可在「管理 → 插件市场」单独更新。Windows 微端使用独立安装包。详见[发行版说明](docs/distributions.md)和[微端安装与恢复](docs/microclient.md)。
 
 ## 插件功能导航
 
-Lite 可从市场按需安装下表插件。Full 的浏览器与微端随附名单一致。
+Full 的浏览器与微端随附名单一致。Lite 可从市场按需安装插件；音乐与配音通过导入插件包安装。
 
 | 插件 | 能做什么 | 安装方式 | 使用说明 |
 | --- | --- | --- | --- |
@@ -23,6 +23,7 @@ Lite 可从市场按需安装下表插件。Full 的浏览器与微端随附名�
 | 资料与将池 | 查看玩家和将灯资料，保存、查找或载入禁将方案 | Full 随附 | [资料与将池](docs/player-info.md) |
 | 卡面卡背拓展 | 分别挑选牌的正面和背面 | Full 随附 | [卡面与卡背](docs/card-styles.md) |
 | 自定义背景 | 用皮肤、游戏壁纸或本地图片、视频换背景 | Full 随附 | [自定义背景](docs/backgrounds.md) |
+| 音乐与配音 | 在游戏声音设置中选择自定义牌局音乐与《新三国》配音，按需联网加载 | Full 随附；Lite 可导入 | [音乐与配音](standalone/audio-schemes/README.md) |
 | 山河图 | 查地图、商店、战法、流派和结局进度 | Full 随附 | [山河图](docs/shanhetu-placement-v2.md) |
 | 卡牌 | 查牌堆和已知明牌，排序手牌并显示读秒 | Full 随附 | [卡牌](src/plugins/cards/覆盖说明.md) |
 | 出牌辅助 | 为支持的技能提供长按辅助、局内提示和自动确定 | Full 随附 | [出牌辅助](docs/play-assist.md) |

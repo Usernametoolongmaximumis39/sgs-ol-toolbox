@@ -2,21 +2,33 @@ import { build } from 'esbuild';
 import { resolve, relative, sep } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { packageDigest, PACKAGE_FORMAT, validateManifest } from '../src/core/packages.js';
+import { compilePackage, packageDigest, PACKAGE_FORMAT, validateManifest, verifyPackage } from '../src/core/packages.js';
 import { pluginReleases } from './plugin-releases.mjs';
 import fullPluginIds from '../microclient/bundled-plugins.json' with { type: 'json' };
+import publishedAudio from '../standalone/audio-schemes/audio-schemes-0.1.9.json' with { type: 'json' };
 
 export { pluginReleases };
 
+// Full reuses the exact standalone release, not the local-market audio build.
+const standaloneFull = new Map([['audio-schemes', publishedAudio]]);
+export async function validateStandaloneFullPackages() {
+  if (publishedAudio.manifest.id !== 'audio-schemes' || publishedAudio.manifest.version !== '0.1.9'
+    || publishedAudio.sha256 !== '7541a7b0e08114f843287f00047d6b12e945e0bab233b2b07d42640499a91af4') {
+    throw new Error('Full 随附音乐包与已核实的发布版本不一致');
+  }
+  compilePackage(await verifyPackage(publishedAudio, { requireContract: true }));
+}
+
 export function fullBundledPackages(packages) {
   const selected = new Set(fullPluginIds);
-  const official = new Set(pluginReleases.filter(spec => !spec.localOnly && !spec.excludeFromFull).map(spec => spec.id));
+  const official = new Set([...pluginReleases.filter(spec => !spec.localOnly && !spec.excludeFromFull).map(spec => spec.id),
+    ...standaloneFull.keys()]);
   if (selected.size !== fullPluginIds.length || fullPluginIds.some(id => !official.has(id))) {
     throw new Error('Full 随附名单含重复或不可随附的插件');
   }
   const available = new Map(packages.map(pkg => [pkg.manifest.id, pkg]));
   return fullPluginIds.map(id => {
-    const pkg = available.get(id);
+    const pkg = standaloneFull.get(id) ?? available.get(id);
     if (!pkg) throw new Error('Full 缺少随附插件：' + id);
     for (const dependency of pkg.manifest.dependencies || []) {
       if (!selected.has(dependency)) throw new Error(`Full 的 ${id} 缺少显式随附的前置插件：${dependency}`);

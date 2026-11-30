@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { officialPluginIds, planOfficialPlugins } from '../src/market/official.js';
-import { fullBundledPackages, pluginReleases } from '../tools/plugin-packages.mjs';
+import { fullBundledPackages, pluginReleases, validateStandaloneFullPackages } from '../tools/plugin-packages.mjs';
+import { compilePackage } from '../src/core/packages.js';
 import microclientFull from '../microclient/bundled-plugins.json' with { type: 'json' };
 const catalog = () => officialPluginIds.map(id => ({ id, name: id, version: '1.0.0', ...(id === 'gaizhu' ? { dependencies: ['baisheng'] } : {}) }));
 test('official suite matches maintainer release identities and orders prerequisites', () => {
@@ -35,8 +36,27 @@ test('Full browser and microclient both include all official plugins and enforce
   assert.ok(bundled.some(pkg => pkg.manifest.id === 'stargazing'));
   assert.ok(microclientFull.includes('stargazing'));
   assert.deepEqual(bundled.map(pkg => pkg.manifest.id), microclientFull);
-  assert.deepEqual([...microclientFull].sort(), [...officialPluginIds].sort());
+  assert.deepEqual([...microclientFull].sort(), [...officialPluginIds, 'audio-schemes'].sort());
   assert.throws(() => fullBundledPackages(catalog().filter(m => m.id !== 'baisheng').map(manifest => ({ manifest }))), /缺少随附插件/);
   assert.throws(() => fullBundledPackages(catalog().map(manifest => ({ manifest: manifest.id === 'gaizhu'
     ? { ...manifest, dependencies: ['community.example'] } : manifest }))), /缺少显式随附的前置插件/);
+});
+
+test('Full reuses the verified standalone Music and Voice package, never the local test package', async () => {
+  await validateStandaloneFullPackages();
+  const localAudio = { manifest: { id: 'audio-schemes', version: '0.1.8' }, code: 'http://127.0.0.1:17321' };
+  const audio = fullBundledPackages([...catalog().map(manifest => ({ manifest })), localAudio])
+    .find(pkg => pkg.manifest.id === 'audio-schemes');
+  assert.equal(audio.manifest.version, '0.1.9');
+  assert.ok(!officialPluginIds.includes('audio-schemes'), 'standalone packages are not listed in the market suite');
+  const music = [], voices = [];
+  compilePackage(audio).activate({ audio: { registerMusic: entry => music.push(entry), registerQuickVoice: entry => voices.push(entry) } });
+  assert.equal(music.length, 4);
+  assert.equal(voices.length, 1);
+  const sources = [...music.map(entry => entry.src), ...voices[0].preload];
+  assert.ok(sources.length > 4);
+  for (const { url, sha256 } of sources) {
+    assert.match(url, /^https:\/\/raw\.githubusercontent\.com\/Usernametoolongmaximumis39\/sgs-ol-toolbox\/[a-f0-9]{40}\/standalone\/audio-schemes\/audio\//);
+    assert.match(sha256, /^[a-f0-9]{64}$/);
+  }
 });
