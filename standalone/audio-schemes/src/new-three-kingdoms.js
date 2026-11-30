@@ -1,11 +1,11 @@
 import bank from './new-three-kingdoms-assets.json' with { type: 'json' };
+import { audioAsset } from './audio-asset.js';
 
-const mediaRoot = 'http://127.0.0.1:17321/audio/audio-schemes/1.0.2/';
 const assets = new Map(Object.entries(bank.sha256).map(([key, sha256]) => {
   if (!/^voice-[a-z0-9-]+$/.test(key) || !/^[a-f0-9]{64}$/.test(sha256)) {
     throw new TypeError('新三国配音素材清单无效：' + key);
   }
-  return [key, { url: mediaRoot + key + '.mp3', sha256 }];
+  return [key, audioAsset('1.0.2', key, sha256)];
 }));
 
 function sourcesByClip(clips) {

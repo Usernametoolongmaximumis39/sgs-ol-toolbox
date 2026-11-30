@@ -1,14 +1,10 @@
-const mediaRoot = 'http://127.0.0.1:17321/audio/audio-schemes/';
-
-function musicAsset(key, version, sha256) {
-  return { url: mediaRoot + version + '/' + key + '.mp3', sha256 };
-}
+import { audioAsset } from './audio-asset.js';
 
 function musicTrack(key, name, version, sha256) {
   return {
     id: 'audio-schemes.' + key,
     name,
-    src: musicAsset(key, version, sha256),
+    src: audioAsset(version, key, sha256),
   };
 }
 
@@ -22,15 +18,3 @@ export const musicTracks = [
   musicTrack('genshin-rapid-as-wildfires', '疾如猛火（原神）', '1.0.1',
     '39cd5d4f28fe8f26d47374456c15e733f0b82d1b8640eb728d947b31d6c08c39'),
 ];
-
-// The local market also serves the assets referenced by installed rollback packages.
-export function previousMusicAssets() {
-  return [
-    musicAsset('genshin-dawn-winery', '1.0.0',
-      'fac2d7e05f7c5be043d9f0cd1bfda418845547968f8803350d7414db78a89763'),
-    musicAsset('genshin-liyue', '1.0.0',
-      '5a526f54c20418cdc542fd6b7ed2d6b9d22ffaf925846328dfe8ed5970c96030'),
-    musicAsset('genshin-rapid-as-wildfires', '1.0.0',
-      '061fc33a2fcf6f70ef915ee3645ca34c96576b4e5583ee8deee892910f94adda'),
-  ];
-}
