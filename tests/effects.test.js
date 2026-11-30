@@ -482,17 +482,19 @@ test('effects: tianshu blocks only type 6 spectator animation and preserves all 
 for (const [name, category, method] of [['AdPushWindow', 'ad', 'Close'], ['VersionNoticeWindow', 'version', 'Close'],
   ['GameMvpWindow', 'result', 'laterClose'], ['RogueLike1v1ZhanJiWindow', 'result', 'onClickClose'],
   ['GeneralOpenResultWindow', 'package', 'Close'], ['RogueChapterStoryWindow', 'rogue', 'Close']]) {
-  test(`effects: ${name} uses native close/continuation and disable restores future windows`, () => {
+  test(`effects: ${name} uses native close/continuation and disable restores future windows`, async () => {
     const f = setup();
     try {
       let advances = 0;
       class Popup {
         constructor() { this.closed = 0; this.curViewList = [{ closeClicker() { advances++; } }]; }
-        enterWindow(...args) { this.args = args; return 42; }
+        enterWindow(...args) { this.args = args; this.parent = {}; return 42; }
         [method]() { this.closed++; if (category === 'ad') advances++; }
       }
       f.classes.set(name, Popup); f.controller.setEnabled(category, true);
-      const win = new Popup(); assert.equal(win.enterWindow('payload', () => {}), 42); assert.equal(win.closed, 1);
+      const win = new Popup(); assert.equal(win.enterWindow('payload', () => {}), 42);
+      if (category === 'ad' || category === 'version') await Promise.resolve();
+      assert.equal(win.closed, 1);
       assert.equal(advances, category === 'ad' ? 1 : 0);
       if (category === 'result') { win.isShare = true; win.enterWindow('shared'); assert.equal(win.closed, 1); }
       f.controller.setEnabled(category, false); win.enterWindow('normal'); assert.equal(win.closed, 1);
@@ -816,7 +818,7 @@ for (const key of ['ad', 'version', 'result', 'package', 'rogue', 'prob']) test(
   } finally { f.dispose(); }
 });
 
-test('effects: ad closes once after full initialization, without closing other windows or leaving a modal', () => {
+test('effects: ad closes once after its opener has finished, without closing other windows or leaving a modal', async () => {
   const f = setup(), windows = windowFixture();
   try {
     Object.entries(windows.classes).forEach(([name, type]) => f.classes.set(name, type));
@@ -825,26 +827,37 @@ test('effects: ad closes once after full initialization, without closing other w
     const ad = new windows.classes.AdPushWindow();
     ad.curViewList = [{ closeClicker() { throw new Error('must not close the whole ad repeatedly through each view'); } }];
     assert.equal(ad.enterWindow('ad data'), 'ad-ready');
+    assert.equal(ad.closed, 0);
+    windows.trace.push('manager:opened');
+    assert.equal(ad.UpdateWindow('pending data'), 'updated');
+    f.scene._children = [ad, shop];
+    f.controller.refresh();
+    await Promise.resolve();
     assert.equal(ad.closed, 1); assert.equal(ad.closedAfterInit, true); assert.equal(ad.eventsAdded, false);
     assert.equal(ad.parent, null); assert.equal(ad.modalBg.parent, null); assert.equal(ad.modalBg.visible, false);
     assert.equal(shop.closed, 0); assert.equal(shop.click(), 1);
     assert.ok(windows.trace.indexOf('AdPushWindow:ready') < windows.trace.indexOf('AdPushWindow:close'));
+    assert.ok(windows.trace.indexOf('manager:opened') < windows.trace.indexOf('AdPushWindow:close'));
     f.controller.setEnabled('ad', false);
     const normalAd = new windows.classes.AdPushWindow(); normalAd.enterWindow(); assert.equal(normalAd.closed, 0);
     assert.equal(normalAd.click(), 1); normalAd.Close(); shop.Close(); assert.equal(windows.opened.size, 0);
   } finally { f.dispose(); }
 });
 
-test('effects: ad and version switches remain independent when their entries share the same base method', () => {
+test('effects: ad and version switches remain independent when their entries share the same base method', async () => {
   const f = setup(), windows = windowFixture();
   try {
     Object.entries(windows.classes).forEach(([name, type]) => f.classes.set(name, type));
     f.controller.setEnabled('ad', true); f.controller.setEnabled('version', true);
     const ad = new windows.classes.AdPushWindow(), version = new windows.classes.VersionNoticeWindow();
-    ad.enterWindow(); version.enterWindow(); assert.equal(ad.closed, 1); assert.equal(version.closed, 1);
-    f.controller.setEnabled('ad', false);
+    ad.enterWindow(); version.enterWindow();
+    await Promise.resolve();
+    assert.equal(ad.closed, 1); assert.equal(version.closed, 1);
     const nextAd = new windows.classes.AdPushWindow(), nextVersion = new windows.classes.VersionNoticeWindow();
-    nextAd.enterWindow(); nextVersion.enterWindow(); assert.equal(nextAd.closed, 0); assert.equal(nextVersion.closed, 1);
+    nextAd.enterWindow(); nextVersion.enterWindow();
+    f.controller.setEnabled('ad', false);
+    await Promise.resolve();
+    assert.equal(nextAd.closed, 0); assert.equal(nextVersion.closed, 1);
     f.dispose();
     const nextShop = new windows.classes.ShopWindow(); nextShop.enterWindow(); assert.equal(nextShop.click(), 1);
     assert.equal(Object.hasOwn(windows.classes.VersionNoticeWindow.prototype, 'enterWindow'), false);
@@ -863,16 +876,39 @@ test('effects: ad entry borrowed by a sibling window retains its native behavior
   } finally { f.dispose(); }
 });
 
-test('effects: an already-open named ad is closed through its instance without touching its siblings', () => {
+test('effects: an already-open named ad is closed through its instance without touching its siblings', async () => {
   const f = setup(), windows = windowFixture();
   try {
     const ad = new windows.classes.AdPushWindow(), shop = new windows.classes.ShopWindow();
     ad.enterWindow(); shop.enterWindow(); f.scene._children = [ad, shop];
     f.controller.setEnabled('ad', true);
+    await Promise.resolve();
     assert.equal(ad.closed, 1); assert.equal(shop.closed, 0); assert.equal(shop.click(), 1);
     f.controller.refresh(); assert.equal(ad.closed, 1); assert.equal(shop.closed, 0);
     assert.equal(Object.hasOwn(windows.BaseWindow.prototype, 'enterWindow'), true);
     assert.equal(Object.hasOwn(windows.classes.ShopWindow.prototype, 'enterWindow'), false);
+  } finally { f.dispose(); }
+});
+
+test('effects: deferred ad close respects a native close, a reopened instance, and plugin disposal', async () => {
+  const f = setup(), windows = windowFixture();
+  try {
+    const Ad = windows.classes.AdPushWindow;
+    f.classes.set('AdPushWindow', Ad);
+    f.controller.setEnabled('ad', true);
+    const ad = new Ad();
+    ad.enterWindow();
+    ad.Close();
+    await Promise.resolve();
+    assert.equal(ad.closed, 1);
+    ad.enterWindow();
+    await Promise.resolve();
+    assert.equal(ad.closed, 2);
+    ad.enterWindow();
+    f.dispose();
+    await Promise.resolve();
+    assert.equal(ad.closed, 2);
+    assert.equal(ad.click(), 1);
   } finally { f.dispose(); }
 });
 

@@ -221,7 +221,7 @@ function mountLocalBacks(container, doc, cardStyles) {
   return () => { active = false; off(); };
 }
 
-export function mountCardStyleWorkshop(container, { document: doc, cardStyles, settings, bindFold }) {
+export function mountCardStyleWorkshop(container, { document: doc, cardStyles, settings, bindFold, button, openOfficialGallery }) {
   const details = doc.createElement('section'); details.className = 'card-style-workshop plugin-group appearance-section';
   const heading = doc.createElement('h3'); heading.className = 'plugin-heading';
   const toggle = doc.createElement('button'); toggle.type = 'button'; toggle.className = 'plugin-toggle';
@@ -234,6 +234,12 @@ export function mountCardStyleWorkshop(container, { document: doc, cardStyles, s
     toggle.title = (expanded ? '收起' : '展开') + '卡牌外观'; toggle.setAttribute('aria-label', toggle.title);
   };
   heading.append(toggle); details.append(heading, body); container.append(details);
+  if (openOfficialGallery) {
+    const openGallery = button('前往个性化卡面卡背', openOfficialGallery);
+    const note = doc.createElement('p'); note.className = 'muted';
+    note.textContent = '选用的外观仅本机可见。';
+    body.append(openGallery, note);
+  }
   const options = doc.createElement('div'); body.append(options);
   const faceOptions = doc.createElement('div'); body.append(faceOptions);
   const catalog = cardStyles?.previewCardAtlas ? mountCardFaceCatalog(body, doc, cardStyles) : null;
@@ -276,6 +282,11 @@ export function mountCardStyleWorkshop(container, { document: doc, cardStyles, s
     const choices = doc.createElement('div'); choices.className = 'card-style-choices'; options.append(choices);
     const selectedId = cardStyles?.selection?.[side] ?? cardStyles?.current;
     const selectedStyle = cardStyles?.styleFor?.(side) || cardStyles?.list().find(item => item.id === selectedId);
+    if (selectedStyle?.id.startsWith(`local-official-card-${side}.`)) {
+      const active = doc.createElement('p'); active.className = 'muted';
+      active.textContent = side === 'face' ? '游戏个性化卡面已在本机选用' : '游戏个性化卡背已在本机选用';
+      options.append(active);
+    }
     const option = (id,name,style) => {
       const customActive = style?.localFace && selectedStyle?.localFaceBackground;
       const pressed = customActive || (selectedStyle?.id || '') === id;

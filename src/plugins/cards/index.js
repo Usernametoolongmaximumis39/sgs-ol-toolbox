@@ -7,7 +7,7 @@ import { CARD_MINIATURE_STYLES, CARD_SUITS, colorCardRank, createCardMiniature }
 import { CARD_OVERLAY_STYLES, SEAT_REVEAL_STYLES } from '../../shared/card-reveals.js';
 import { CARDS_ICON } from '../../ui/plugin-icons.js';
 import { initialState, reduce, CARD_JOURNAL_EVENTS, indexHandCards, observedHandCandidates, handCandidates, zoneKey, metadata, sortCards, queryCardNames, queryCardPreview, deckComposition, wasSeen, ZONE_NAMES, seatLabel } from './model.js';
-import { createNativeEnhancements, REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS, revealColumns, revealOpacity, roundInfoBounds } from './native.js';
+import { battleSettingsVisible, createNativeEnhancements, REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS, revealColumns, revealOpacity, roundInfoBounds } from './native.js';
 import { skillHints, SKILL_HINT_GROUPS } from './skill-hints.js';
 
 export { initialState, reduce } from './model.js';
@@ -261,7 +261,7 @@ export function activate(ctx) {
       return;
     }
     view ??= readBattleView(state);
-    const bounds = !view.shopVisible && roundInfoBounds(window, view.scene);
+    const bounds = !view.shopVisible && !battleSettingsVisible(window, ctx.game, view.scene) && roundInfoBounds(window, view.scene);
     if (hud.hidden !== !bounds) hud.hidden = !bounds;
     if (!bounds) return;
     const recentWidth = setting('recent') ? 66 : 0;
@@ -450,6 +450,7 @@ export function activate(ctx) {
     if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || '')) return;
     const mapping = { '1': ['top'], '2': ['bottom'], '3': ['discard', 'time'], '4': ['discard', 'suit'], '5': ['discard', 'type'], '6': ['discard', 'number'] }[event.key];
     if (!mapping || !currentState().active || (mapping[0] === 'discard' ? !setting('discard') : !setting('deck'))) return;
+    if (battleSettingsVisible(window, ctx.game, read(() => ctx.game.getScene?.()))) return;
     event.preventDefault();
     heldKey = event.key; activeHudList = mapping[0];
     if (mapping[1]) discardMode = mapping[1];
@@ -1026,8 +1027,8 @@ export function activate(ctx) {
 }
 
 export default {
-  manifest: { id: 'cards', name: '卡牌', version: '0.1.105', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
-    releaseNotes: "修复「问卦」把明牌放到牌堆顶或底后，随后摸牌时可能丢失这张牌的已知记录的问题。", minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
+  manifest: { id: 'cards', name: '卡牌', version: '0.1.106', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
+    releaseNotes: "打开牌局内的声音设置或游戏设置时，卡牌快捷栏暂时隐藏，相关数字键暂停响应。关闭设置后恢复。", minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
     description: '记牌、明牌、牌堆查询与理牌读秒' },
   initialState, reduce, activate,
 };

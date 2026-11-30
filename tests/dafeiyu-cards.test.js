@@ -59,7 +59,7 @@ test('dafeiyu package contains only its pinned external references and exact Lit
 test('dafeiyu installs offline and preserves independent selections across the complete plugin lifecycle', async t => {
   const dom = new JSDOM('', { url: 'https://example.test/' }), scope = new ResourceScope();
   const settings = new Settings(dom.window.localStorage), rows = new Map();
-  settings.set('cardFaceStyle', ''); settings.set('cardBackStyle', 'card-styles-extra.native-classic'); settings.set('cardStyleScope', 'self');
+  settings.set('cardFaceStyle', ''); settings.set('cardBackStyle', 'local-official-card-back.0'); settings.set('cardStyleScope', 'self');
   dom.window.fetch = () => assert.fail('installing or enabling a card pack must not download art');
   const registry = new CardStyleRegistry({ window: dom.window, document: dom.window.document, game: {}, settings, scope });
   const manager = new PluginManager({ journal: new SessionJournal(), settings,
@@ -70,8 +70,8 @@ test('dafeiyu installs offline and preserves independent selections across the c
   await manager.init();
   const packet = await makePluginPackage(await bundlePlugin('card-styles-extra'));
   await manager.install(packet);
-  assert.equal(registry.list().length, 6); assert.equal(registry.atlases.size, 0);
-  assert.deepEqual(registry.selection, { face: '', back: 'card-styles-extra.native-classic', scope: 'self' });
+  assert.equal(registry.list().length, 4); assert.equal(registry.atlases.size, 0);
+  assert.deepEqual(registry.selection, { face: '', back: 'local-official-card-back.0', scope: 'self' });
   // Network loading is covered by atlas tests; isolate lifecycle and stored selections here.
   registry.ensureAtlas = () => ({});
   registry.selectSide('face', 'card-styles-extra.dafeiyu');
@@ -80,9 +80,9 @@ test('dafeiyu installs offline and preserves independent selections across the c
   await manager.disable('card-styles-extra');
   assert.equal(registry.list().length, 0); assert.deepEqual(registry.selection, selection);
   await manager.enable('card-styles-extra'); await manager.reload('card-styles-extra');
-  assert.equal(registry.list().length, 6); assert.deepEqual(registry.selection, selection);
+  assert.equal(registry.list().length, 4); assert.deepEqual(registry.selection, selection);
   await manager.install(packet); await manager.rollback('card-styles-extra');
-  assert.equal(registry.list().length, 6); assert.deepEqual(registry.selection, selection);
+  assert.equal(registry.list().length, 4); assert.deepEqual(registry.selection, selection);
   await manager.uninstall('card-styles-extra');
   assert.equal(registry.list().length, 0); assert.equal(registry.atlases.size, 0);
   assert.deepEqual(registry.selection, selection);

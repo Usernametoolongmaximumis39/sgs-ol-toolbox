@@ -1,6 +1,6 @@
 import { ResourceScope } from './resources.js';
 import { createBackgroundMotion, createSkinBackgroundMotion, createWallpaperMotion } from './background-motion.js';
-import { backgroundImageBlob, localBackgroundImage, readLocalBackground } from './background-local.js';
+import { backgroundImageBlob, localBackgroundImage, readLocalBackground, readLocalBackgroundFile } from './background-local.js';
 import { BackgroundHistory, backgroundHistoryId } from './background-history.js';
 import { nativeSeat } from './seat.js';
 import { supportsSkinBackgroundAttack } from '../shared/skin-detail.js';
@@ -128,7 +128,7 @@ export class BackgroundRegistry {
     if (sceneWatch) scope.add(sceneWatch.watch(refresh, 500, true));
     else scope.interval(refresh, 500);
     scope.add(() => {
-      this.importing = null; this.ticket++; this.listeners.clear();
+      this.cancelImport(); this.ticket++; this.listeners.clear();
       try { this.detach(true); } finally { this.dropLocalImage(); }
     });
     if (window.addEventListener && settings.prefix) scope.listen(window, 'storage', event => {
@@ -154,7 +154,7 @@ export class BackgroundRegistry {
     return () => {
       if (!active) return;
       active = false; this.providers.delete(owner);
-      if (this.importing?.owner === owner) this.importing = null;
+      if (this.importing?.owner === owner) this.cancelImport();
       this.retryAt = 0; this.loadAttempts = 0; this.refresh(); this.emit();
     };
   }
@@ -194,8 +194,11 @@ export class BackgroundRegistry {
   setAnimated(owner, enabled) {
     const choice = this.current;
     if (choice?.owner !== owner || choice.officialWallpaper || !this.providers.has(owner)) return;
-    if (choice.skinMotion !== true) { if (!choice.localImageId) this.select(owner, { ...choice, animated: enabled }); return; }
-    this.settings.set('battleBackground', { ...choice, animated: enabled });
+    if (choice.skinMotion !== true && !choice.localVideo) { if (!choice.localImageId) this.select(owner, { ...choice, animated: enabled }); return; }
+    if (choice.animated === enabled) return;
+    const next = { ...choice, animated: enabled };
+    this.settings.set('battleBackground', next);
+    if (choice.localVideo) this.history.remember(next, null, { archived: true });
     this.selectionChanged();
   }
   setAttackEffects(owner, enabled) {
@@ -206,11 +209,17 @@ export class BackgroundRegistry {
     this.refresh(); this.emit();
   }
   selectLocal(owner, file, { skinKey, skinMotion, animated, isCurrent = () => true } = {}) {
-    return this.selectPrepared(owner, isCurrent, async () => ({
-      image: await readLocalBackground(this.window, file, Boolean(skinKey)),
-      spec: { name: file.name?.trim().slice(0, 160) || '本地图片', animated: Boolean(skinMotion && animated), dynamic: null,
-        ...(skinKey && { skinKey, skinMotion: Boolean(skinMotion) }) },
-    }));
+    return this.selectPrepared(owner, isCurrent, async signal => {
+      const image = owner === 'backgrounds' && !skinKey
+        ? await readLocalBackgroundFile(this.window, file, signal)
+        : await readLocalBackground(this.window, file, Boolean(skinKey));
+      return { image, spec: {
+        name: file.name?.trim().slice(0, 160) || (image.video ? '本地视频' : '本地图片'),
+        animated: Boolean(image.video || skinMotion && animated), dynamic: null,
+        ...(image.video && { localVideo: true }),
+        ...(skinKey && { skinKey, skinMotion: Boolean(skinMotion) }),
+      } };
+    });
   }
   restoreHistory(owner, historyId, { animated, attackEffects, isCurrent = () => true } = {}) {
     return this.selectPrepared(owner, isCurrent, async () => {
@@ -218,17 +227,23 @@ export class BackgroundRegistry {
       const { spec, image } = await this.history.restore(historyId);
       const playback = animated ?? spec.animated;
       return { image, archived: true, spec: { ...spec, attackEffects: attackEffects ?? spec.attackEffects,
-        animated: image ? spec.skinMotion === true && playback : playback,
+        animated: spec.localVideo ? spec.animated !== false : image ? spec.skinMotion === true && playback : playback,
         ...(image && { historyId }) } };
     });
   }
+  cancelImport() {
+    const pending = this.importing;
+    this.importing = null;
+    pending?.controller.abort();
+  }
   async selectPrepared(owner, isCurrent, prepare) {
     if (this.scope.closed || !this.providers.has(owner)) throw new Error('背景提供方未启用');
-    const pending = this.importing = { owner };
+    this.cancelImport();
+    const pending = this.importing = { owner, controller: new AbortController() };
     const canSave = () => this.importing === pending && isCurrent();
     let id;
     try {
-      const { spec, image, archived } = await prepare();
+      const { spec, image, archived } = await prepare(pending.controller.signal);
       if (!canSave()) return false;
       if (!image) {
         this.select(owner, spec);
@@ -262,7 +277,7 @@ export class BackgroundRegistry {
     }
   }
   selectionChanged() {
-    this.importing = null;
+    this.cancelImport();
     this.yieldedScene = this.binding?.yielded ? this.binding.scene : this.yieldedScene;
     this.ticket++; this.ready = this.loading = this.failed = null;
     this.retryAt = 0; this.loadAttempts = 0;
@@ -276,20 +291,27 @@ export class BackgroundRegistry {
     this.imageTexture = this.imageSize = null;
     try { asset.loader?.clearRes?.(asset.url); }
     catch { /* The native loader may already be tearing down. */ }
-    finally { this.window.URL.revokeObjectURL(asset.objectUrl); }
+    finally {
+      this.window.URL.revokeObjectURL(asset.objectUrl);
+      if (asset.video) this.window.URL.revokeObjectURL(asset.video.url);
+    }
   }
-  localUrl(id) {
+  localUrl(id, { localVideo, animated }) {
     if (this.localImage?.id !== id) {
       this.dropLocalImage();
       const asset = this.localImage = { id };
       localBackgroundImage(this.window, 'readonly', store => store.get(id)).then(image => {
         if (this.localImage !== asset) return;
-        if (!image) throw new Error('本地图片已丢失，请重新选择');
+        if (!image) throw new Error(localVideo ? '本地视频已丢失，请重新选择' : '本地图片已丢失，请重新选择');
         const blob = backgroundImageBlob(this.window, image);
         asset.objectUrl = this.window.URL.createObjectURL(blob);
         // The game sends URLs without :// through its resource path formatter.
         // An inert fragment keeps blob:null URLs local in the file-origin client.
         asset.url = asset.objectUrl.includes('://') ? asset.objectUrl : asset.objectUrl + '#://';
+        if (localVideo && animated !== false && image.video?.bytes?.byteLength && image.video.width > 0 && image.video.height > 0) {
+          const { width, height } = image.video;
+          asset.video = { kind: 'video', width, height, url: this.window.URL.createObjectURL(backgroundImageBlob(this.window, image.video)) };
+        }
         this.refresh();
       }).catch(error => {
         if (this.localImage !== asset) return;
@@ -297,7 +319,7 @@ export class BackgroundRegistry {
         this.refresh();
       });
     }
-    if (!this.localImage.url) this.state(this.localImage.error || '正在读取本地图片');
+    if (!this.localImage.url) this.state(this.localImage.error || (localVideo ? '正在读取本地视频' : '正在读取本地图片'));
     return this.localImage.url;
   }
   detach(restore) {
@@ -343,7 +365,7 @@ export class BackgroundRegistry {
     const localId = choice.localImageId;
     try {
       if (localId === undefined) backgroundSpec(choice);
-      else if (!Number.isSafeInteger(localId) || localId < 1) throw new Error('本地图片编号无效');
+      else if (!Number.isSafeInteger(localId) || localId < 1) throw new Error('本地背景编号无效');
     }
     catch (error) { this.detach(true); this.state('背景配置无效：' + error.message); return; }
     const scene = this.game.getScene();
@@ -359,9 +381,10 @@ export class BackgroundRegistry {
       this.state(this.globalBackground ? '已保存，等待游戏场景就绪' : '已保存，等待进入牌局'); return;
     }
     if (localId !== undefined) {
-      const url = this.localUrl(localId);
+      const url = this.localUrl(localId, choice);
       if (!url) return;
       choice = { ...choice, url };
+      if (choice.localVideo) choice.dynamic = this.localImage.video;
     }
     const wallpaper = choice.officialWallpaper && choice.wallpaperMotion;
     if (!wallpaper && this.ready !== choice.url) {
@@ -535,6 +558,7 @@ export class BackgroundRegistry {
       }
       if (this.binding !== b) return;
       const playSkinMotion = choice.skinMotion && !this.window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (choice.localVideo && choice.animated !== false && !choice.dynamic) b.motionError = '本地视频数据已丢失，请重新选择';
       if (wallpaper || (choice.dynamic || playSkinMotion) && choice.animated !== false) {
         const motionScope = new ResourceScope(); local.add(() => motionScope.dispose());
         const fail = message => {
@@ -571,7 +595,7 @@ export class BackgroundRegistry {
     }
     if (b.motion) b.syncAttackSeat?.(choice.attackEffects !== false);
     const place = global ? '全局' : '牌局';
-    const fallback = wallpaper ? '游戏背景' : '静态原画';
+    const fallback = wallpaper ? '游戏背景' : choice.localVideo ? '视频首帧' : '静态原画';
     this.state(overridden ? '技能背景优先'
       : b.motionError ? '动态背景失败，已显示' + fallback + '：' + b.motionError
       : b.motion?.unsuitableSize ? '当前窗口比例不适合动态构图，已显示静态原画'

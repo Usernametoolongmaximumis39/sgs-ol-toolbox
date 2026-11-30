@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import path from 'node:path';
-import { nativeWallpaperFixture } from './native-wallpaper-fixture.mjs';
+import { nativeWallpaperFixture, recordFixtureVideo } from './native-wallpaper-fixture.mjs';
 
 const currentClientPath = process.env.SGS_CURRENT_WALLPAPER_CLIENT;
 const out = path.resolve(currentClientPath ? 'test-results/backgrounds-current-client' : 'test-results/backgrounds');
@@ -453,16 +453,9 @@ try {
   await page.getByRole('button',{name:'动态',exact:true}).click();
   await page.waitForFunction(()=>fixture.registry.status==='动态牌局背景已启用');
   // Decode a real, locally generated video through the bundled VideoTexture.
-  const videoBytes = await page.evaluate(async () => {
-    const c=document.createElement('canvas');c.width=320;c.height=180;
-    const draw=c.getContext('2d');draw.fillStyle='#468b83';draw.fillRect(0,0,320,180);
-    document.body.append(c);const stream=c.captureStream(0),recorder=new MediaRecorder(stream,{mimeType:'video/webm'}),chunks=[];
-    const done=new Promise(resolve=>{recorder.ondataavailable=e=>chunks.push(e.data);recorder.onstop=resolve;});
-    recorder.start();for(let i=0;i<5;i++){draw.fillStyle=i%2?'#468b83':'#577c96';draw.fillRect(0,0,320,180);stream.getVideoTracks()[0].requestFrame();await new Promise(resolve=>setTimeout(resolve,150));}recorder.stop();await done;stream.getTracks().forEach(t=>t.stop());c.remove();
-    return [...new Uint8Array(await new Blob(chunks,{type:'video/webm'}).arrayBuffer())];
-  });
+  const videoBytes = await recordFixtureVideo(page, 'video/webm');
   assert.ok(videoBytes.length>200,'fixture video includes encoded frames');
-  await page.route('https://backgrounds.test/skin.mp4',route=>route.fulfill({status:200,contentType:'video/webm',headers:{'Access-Control-Allow-Origin':'*'},body:Buffer.from(videoBytes)}));
+  await page.route('https://backgrounds.test/skin.mp4',route=>route.fulfill({status:200,contentType:'video/webm',headers:{'Access-Control-Allow-Origin':'*'},body:videoBytes}));
   await page.evaluate(()=>{
     fixture.registry.select('backgrounds',{...fixture.registry.current,dynamic:{kind:'video',url:'https://backgrounds.test/skin.mp4',width:594,height:335}});
   });
@@ -525,7 +518,7 @@ try {
     }, { mimeType, width, height });
     return { name, mimeType, buffer: Buffer.from(data, 'base64') };
   };
-  const picker = page.getByRole('button', { name: '选择本地图片' });
+  const picker = page.getByRole('button', { name: '选择本地文件' });
   const png = await imageFile('本地背景.png', 'image/png');
   const dialogOpened = page.waitForEvent('filechooser');
   await picker.focus(); await page.keyboard.press('Enter');
@@ -613,6 +606,64 @@ try {
   assert.equal(await page.evaluate(() => fixture.native.bg.skin), 'res/personal.png');
   assert.equal(await readSaved(previousId), false);
   assert.equal(await page.getByRole('button', { name: '动态', exact:true }).getAttribute('aria-pressed'), 'true');
+
+  const mp4 = { name: '本地动态背景.mp4', mimeType: 'video/mp4',
+    buffer: await recordFixtureVideo(page, 'video/mp4;codecs=avc1.42001f') };
+  assert.equal(mp4.buffer.toString('ascii', 4, 8), 'ftyp');
+  const getVideo = () => Laya.VideoTexture._videoTexturePool.find(texture => texture.video)?.video;
+  await input.setInputFiles(mp4);
+  await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用');
+  await page.waitForFunction(() => {
+    const video = Laya.VideoTexture._videoTexturePool.find(texture => texture.video)?.video;
+    return video?.currentTime > .2;
+  });
+  const localVideo = await page.evaluate(() => {
+    const { video } = fixture.registry.localImage;
+    return { videoUrl: video.url, choice: fixture.registry.current, historyId: fixture.registry.currentHistoryId };
+  });
+  assert.equal(localVideo.choice.localVideo, true);
+  assert.equal(localVideo.choice.url, undefined);
+  assert.deepEqual(await page.evaluate(() => {
+    const { video } = Laya.VideoTexture._videoTexturePool.find(texture => texture.video);
+    return [video.videoWidth, video.videoHeight, video.muted, video.loop];
+  }), [320, 180, true, true]);
+  await page.screenshot({ path: path.join(out, 'local-video-playing.png') });
+  await page.evaluate(() => fixture.scene.SetWallPaperByUrl('res/skill.png'));
+  assert.equal(await page.evaluate(() => Laya.VideoTexture._videoTexturePool.find(texture => texture.video).video.paused), true);
+  assert.equal(await page.evaluate(() => fixture.native.bg.skin), 'res/skill.png');
+  await page.evaluate(() => fixture.scene.onWallPaperChange());
+  await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用'
+    && !Laya.VideoTexture._videoTexturePool.find(texture => texture.video)?.video.paused);
+
+  for (const [file, message] of [
+    [{ name: '损坏.mp4', mimeType: 'video/mp4', buffer: Buffer.from('invalid video') }, /无法打开视频/],
+    [{ name: '过大.webm', mimeType: 'video/webm', buffer: await recordFixtureVideo(page, 'video/webm', 4100, 64) }, /视频分辨率过大/],
+  ]) {
+    await input.setInputFiles(file);
+    await page.getByRole('alert').filter({ hasText: message }).waitFor();
+    assert.equal(await page.evaluate(() => fixture.registry.current?.name), mp4.name);
+  }
+  await page.getByRole('button', { name: '静态', exact: true }).click();
+  await page.waitForFunction(() => fixture.registry.status === '静态牌局背景已启用');
+  assert.equal(await page.evaluate(getVideo), undefined);
+  assert.equal(await page.evaluate(() => fixture.settings.get('animated')), true);
+  assert.equal(await page.evaluate(async url => fetch(url).then(() => false, () => true), localVideo.videoUrl), true);
+  await mount();
+  await page.waitForFunction(() => fixture.registry.status === '静态牌局背景已启用');
+  assert.equal(await page.getByRole('button', { name: '静态', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', { name: '动态', exact: true }).click();
+  await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用');
+  await page.evaluate(() => {
+    const { video } = Laya.VideoTexture._videoTexturePool.find(texture => texture.video);
+    video.dispatchEvent(new Event('error'));
+  });
+  assert.match(await page.evaluate(() => fixture.registry.status), /动态背景失败，已显示视频首帧/);
+  assert.match(await page.evaluate(() => fixture.native.bg.skin), /^blob:/);
+  await page.getByRole('button', { name: '恢复游戏背景' }).click();
+  await page.evaluate(id => fixture.registry.restoreHistory('backgrounds', id), localVideo.historyId);
+  await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用');
+  assert.equal(await page.evaluate(() => fixture.registry.current.name), mp4.name);
+  await page.getByRole('button', { name: '恢复游戏背景' }).click();
   assert.deepEqual(remoteRequests.filter(url => url !== 'https://backgrounds.fixture/'), []);
 
   const wide = await imageFile('一将横版.png', 'image/png', 1600, 640);
@@ -1059,5 +1110,5 @@ try {
   await page.evaluate(()=>fixture.dispose());
   assert.equal(await page.locator('.bg-skin-action').count(),0);
   assert.equal(await page.evaluate(()=>fixture.native.getChildByName('sgs-background-edge-fill')),null);
-  assert.deepEqual(errors,[]); console.log('背景浏览器演练通过：画质切换与刷新保留、横版原画铺满、竖版不显示入口、待机循环、技能让行及动静切换。');
+  assert.deepEqual(errors,[]); console.log('背景浏览器演练通过：本地 MP4 导入与播放、尺寸校验、首帧回退、历史恢复、技能让行、皮肤画质及动静切换。');
 } finally { await browser.close(); }

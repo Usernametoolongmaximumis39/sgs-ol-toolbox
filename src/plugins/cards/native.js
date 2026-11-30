@@ -10,6 +10,9 @@ import { createHandGrouping, setHandGroupingMode } from './hand-groups.js';
 import { ResourceScope } from '../../core/resources.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
 import { isPokerReplayActive } from '../../shared/poker-replay-mode.js';
+import { isNativeNodeVisibleOnStage } from '../../shared/native-tree.js';
+import { read } from '../../shared/safe-read.js';
+import { cachedNativeWindow } from '../../shared/window-cache.js';
 
 export const SORT_INHIBITOR_SKILL = 0xde2;
 export { REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS, nativeAnchor, revealColumns, revealOpacity,
@@ -119,6 +122,16 @@ export function roundInfoBounds(window, scene) {
     if (!start || !end || end.x <= start.x || end.y <= start.y) return null;
     return { x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y };
   } catch { return null; }
+}
+
+export function battleSettingsVisible(window, game, scene) {
+  const stage = (window.Laya ?? window.laya)?.stage;
+  if (!stage) return false;
+  // The sound pane belongs to the top menu. The gear opens a cached window.
+  const soundPane = read(() => scene.topMenu.soundUI);
+  if (isNativeNodeVisibleOnStage(soundPane, stage)) return true;
+  const settingsWindow = cachedNativeWindow(read(() => game.getDispatcher()), 'GameSettingWindow');
+  return isNativeNodeVisibleOnStage(settingsWindow, stage);
 }
 
 export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings, readState = ctx.getState,

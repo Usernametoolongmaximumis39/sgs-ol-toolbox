@@ -1,17 +1,17 @@
 {
-  "version": "0.6.328",
+  "version": "0.6.344",
   "editions": {
     "full": {
-      "bytes": 3505224,
+      "bytes": 3547677,
       "plugins": 19,
-      "sha256": "1ef889b615b501f131daa67040e45a31d9cf3989ded0313243138beb625709ed",
+      "sha256": "94ee433e241341edd19ab584c9487142d051804fd29570455a6db89bbb4d843f",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 670623,
+      "bytes": 711407,
       "plugins": 0,
-      "sha256": "27941b0f30e16341d3da2680b844709bd0e3af4c68495a15971c37a3125b0b37",
+      "sha256": "c1bbbb73bcfb833ad9141c890af402ccdedca544d94defa7d60d0493243c35f2",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -29,23 +29,23 @@
     },
     {
       "id": "card-styles-extra",
-      "version": "0.1.2",
-      "sha256": "25b3592d5c69230031813394696c9f6c9c8668d32d9d6244aeac47497bcd7734"
+      "version": "0.1.3",
+      "sha256": "6c66c4dcc54380d9933ee22b54766fb5a2445b822ba4dd41e1df8143d512fade"
     },
     {
       "id": "backgrounds",
-      "version": "0.2.21",
-      "sha256": "702cfcaf028bf8396deb3551f58f4245222b687dfcaf25c1a5b208295928bb4d"
+      "version": "0.2.22",
+      "sha256": "c4f95a4c99a9511f863527d647c190815abdff3e9985af7aa40e692fdf4a6508"
     },
     {
       "id": "shanhetu",
-      "version": "0.2.57",
-      "sha256": "176c1b76792a17929191a3e4ef6d638721ff682063a98d97f473612bb69d4ea8"
+      "version": "0.2.58",
+      "sha256": "176eeeac7ca31aae28cedefb23b6c7aa1fa00abb0268229e67302853cd06913f"
     },
     {
       "id": "cards",
-      "version": "0.1.105",
-      "sha256": "96d60adf2add112e594bc5e52d3a7870aade4d5f3c3c8e13bebea21c070f9cd3"
+      "version": "0.1.106",
+      "sha256": "d381b184774adc0a0aa2d16239dcdc65ec78aca14fc13f2cd673c97873254bb0"
     },
     {
       "id": "play-assist",
@@ -69,8 +69,8 @@
     },
     {
       "id": "effects",
-      "version": "0.5.17",
-      "sha256": "9e7d11691cc876dd820e28c4817240fc1dd58f50fd856ea28c88df0154708e9c"
+      "version": "0.5.18",
+      "sha256": "cb08ce6c46efd2ce58c0ed4b27dc38b427b6549a60c7c64db796fd7af247925a"
     },
     {
       "id": "skins",

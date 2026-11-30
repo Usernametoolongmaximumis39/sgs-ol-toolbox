@@ -1,4 +1,4 @@
-// 三国杀OL工具箱 · 微端 LITE · 0.6.328
+// 三国杀OL工具箱 · 微端 LITE · 0.6.344
 (() => {
   var __create = Object.create, __defProp = Object.defineProperty, __getOwnPropDesc = Object.getOwnPropertyDescriptor, __getOwnPropNames = Object.getOwnPropertyNames, __getProtoOf = Object.getPrototypeOf, __hasOwnProp = Object.prototype.hasOwnProperty, __commonJS = (cb, mod) => function() {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
@@ -266,7 +266,7 @@
       for (let [host, record] of watched) unwatch(host, record);
     });
   }
-  var bundledPackages = [], fullPluginPanels = [{ id: "social:market-placeholder", category: "tools", pluginId: "social", pluginName: "\u597D\u53CB\u4E0E\u804A\u5929", pluginIcon: { paths: ["M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M16 9h4a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-.5v3L16 18h-5a2 2 0 0 1-2-2v-2", "M6 8.2h6M6 11h4"] }, pluginPriority: 30300 }, { id: "player-info:market-placeholder", category: "game", pluginId: "player-info", pluginName: "\u8D44\u6599\u4E0E\u5C06\u6C60", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8.5 11.2a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8ZM5.5 16a3.1 3.1 0 0 1 6 0", "M14.5 9.5h4.5M14.5 12.8h4.5M14.5 16h3"] }, pluginPriority: 30200 }, { id: "backgrounds:market-placeholder", category: "appearance", pluginId: "backgrounds", pluginName: "\u81EA\u5B9A\u4E49\u80CC\u666F", pluginIcon: { paths: ["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M2.5 16.5 8 11l4 4 3.2-3.2L21.5 17.5", "M15.5 8.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0"] }, pluginPriority: 31e3 }, { id: "shanhetu:market-placeholder", category: "game", pluginId: "shanhetu", pluginName: "\u5C71\u6CB3\u56FE", pluginIcon: { paths: ["M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z", "M6 12 10 7l4 5 3-3 2 3", "M6 16c3-3 7 3 12-1"] }, pluginPriority: 11e3, gameView: "shanhe" }, { id: "cards:market-placeholder", category: "game", pluginId: "cards", pluginName: "\u5361\u724C", pluginIcon: { paths: ["M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M4 5 2 6l2 14M14 7l3 5-3 5-3-5Z"] }, pluginPriority: 1e4 }, { id: "play-assist:market-placeholder", category: "game", pluginId: "play-assist", pluginName: "\u51FA\u724C\u8F85\u52A9", pluginIcon: { paths: ["M6.8 9.4a4.8 4.8 0 1 1 8.2 0", "M9.5 15V6.8a1.4 1.4 0 0 1 2.8 0V12", "M12.3 11.4a1.4 1.4 0 0 1 2.8 0V13m0-.8a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8h-1.6a5.4 5.4 0 0 1-4.6-2.6l-1.9-3.2a1.4 1.4 0 0 1 2.3-1.6L9.5 15"] }, pluginPriority: 12e3, gameView: "battle" }, { id: "daily-rewards:market-placeholder", category: "automation", pluginId: "daily-rewards", pluginName: "\u65E5\u5E38\u9886\u5956", pluginIcon: { paths: ["M3 8h18v4H3ZM5 12v9h14v-9M12 8v13", "M12 8H8a3 3 0 1 1 3-3ZM12 8h4a3 3 0 1 0-3-3Z"] }, pluginPriority: 2e4 }, { id: "seckill:market-placeholder", category: "automation", pluginId: "seckill", pluginName: "\u81EA\u52A8\u79D2\u6740", pluginIcon: { paths: ["M5 7h14l2 14H3ZM8 7V5a4 4 0 0 1 8 0v2", "M13 10 9 15h3l-1 4 5-6h-4Z"] }, pluginPriority: 21e3 }, { id: "gaizhu:market-placeholder", category: "automation", pluginId: "gaizhu", pluginName: "\u76D6\u4E3B\u901F\u5237", pluginIcon: { paths: ["M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3", "M19.5 12.5a7.5 7.5 0 0 1-13 5.1L4.5 15.5M4.5 19.8v-4.3h4.3", "M10.4 9.6 14.8 12l-4.4 2.4Z"] }, pluginPriority: 21e3 }, { id: "effects:market-placeholder", category: "tools", pluginId: "effects", pluginName: "\u7279\u6548\u5C4F\u853D", pluginIcon: { paths: ["M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2", "M3 3 21 21M19 3v4M17 5h4"] }, pluginPriority: 2e4 }, { id: "skins:market-placeholder", category: "tools", pluginId: "skins", pluginName: "\u76AE\u80A4\u7BA1\u7406", pluginIcon: { paths: ["M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z", "M8 3l8 9M16 3l-6 7M8 16h8"] }, pluginPriority: 3e4 }, { id: "poker-lobby:market-placeholder", category: "tools", pluginId: "poker-lobby", pluginName: "\u4E09\u56FD\u6597\u5730\u4E3B", pluginIcon: { paths: ["M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z", "M12 16.5V21M8.5 21h7"] }, pluginPriority: 65535 }, { id: "stargazing:market-placeholder", category: "tools", pluginId: "stargazing", pluginName: "\u81EA\u52A9\u89C2\u661F", pluginIcon: { paths: ["M3.5 13.5 15.2 6l3 4.8-13 5.2Z", "M12 8.1l2.7 4.4", "M10.5 14 6.8 21M10.5 14 14.8 21M10.5 14v7", "M19.8 3v3M18.3 4.5h3"] }, pluginPriority: 32768 }, { id: "baisheng:market-placeholder", category: "info", pluginId: "baisheng", pluginName: "\u767E\u80DC\u6218\u529F", pluginIcon: { paths: ["M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4", "M12 14v4M8 21v-3h8v3ZM12 6l2 2-2 2-2-2Z"] }, pluginPriority: 31e3 }, { id: "appearances:market-placeholder", category: "info", pluginId: "appearances", pluginName: "\u51FA\u6846\u4E0E\u80DC\u7387\u7EDF\u8BA1", pluginIcon: { paths: ["M3 20h18", "M5 20v-4.5h3V20M10.5 20v-7.5h3V20M16 20v-10.5h3V20", "M5 10.5 10.5 6.5l3 2 5-4.5M15.5 4h3v3"] }, pluginPriority: 32e3 }, { id: "ledger:market-placeholder", category: "info", pluginId: "ledger", pluginName: "\u8D26\u672C", pluginIcon: { paths: ["M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18", "M2 7h4M2 12h4M2 17h4M12 8h5M12 12h5M12 16h3"] }, pluginPriority: 3e4 }, { id: "recharge:market-placeholder", category: "tools", pluginId: "recharge", pluginName: "\u65E7\u5468\u6708\u5361", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8 3v4M16 3v4M2 10h20", "M7 14h2.5M14.5 14h2.5M7 17.5h2.5M14.5 17.5h2.5"] }, pluginPriority: 45e3 }], localAppearanceSyncPackage = null, consolidationDigests = { "player-info": "3aec163b40aad895cb4ba568563f21bfe1bcc6c83d0b93f7d5d23d48e0f9692f", "card-styles-extra": "25b3592d5c69230031813394696c9f6c9c8668d32d9d6244aeac47497bcd7734", shanhetu: "176c1b76792a17929191a3e4ef6d638721ff682063a98d97f473612bb69d4ea8", ledger: "0ee82d5e59a24cd188969bdc37f294655cd9cd456fe661b8d38a87e8f03d136d" }, ResourceScope = class {
+  var bundledPackages = [], fullPluginPanels = [{ id: "social:market-placeholder", category: "tools", pluginId: "social", pluginName: "\u597D\u53CB\u4E0E\u804A\u5929", pluginIcon: { paths: ["M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M16 9h4a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-.5v3L16 18h-5a2 2 0 0 1-2-2v-2", "M6 8.2h6M6 11h4"] }, pluginPriority: 30300 }, { id: "player-info:market-placeholder", category: "game", pluginId: "player-info", pluginName: "\u8D44\u6599\u4E0E\u5C06\u6C60", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8.5 11.2a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8ZM5.5 16a3.1 3.1 0 0 1 6 0", "M14.5 9.5h4.5M14.5 12.8h4.5M14.5 16h3"] }, pluginPriority: 30200 }, { id: "backgrounds:market-placeholder", category: "appearance", pluginId: "backgrounds", pluginName: "\u81EA\u5B9A\u4E49\u80CC\u666F", pluginIcon: { paths: ["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M2.5 16.5 8 11l4 4 3.2-3.2L21.5 17.5", "M15.5 8.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0"] }, pluginPriority: 31e3 }, { id: "shanhetu:market-placeholder", category: "game", pluginId: "shanhetu", pluginName: "\u5C71\u6CB3\u56FE", pluginIcon: { paths: ["M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z", "M6 12 10 7l4 5 3-3 2 3", "M6 16c3-3 7 3 12-1"] }, pluginPriority: 11e3, gameView: "shanhe" }, { id: "cards:market-placeholder", category: "game", pluginId: "cards", pluginName: "\u5361\u724C", pluginIcon: { paths: ["M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M4 5 2 6l2 14M14 7l3 5-3 5-3-5Z"] }, pluginPriority: 1e4 }, { id: "play-assist:market-placeholder", category: "game", pluginId: "play-assist", pluginName: "\u51FA\u724C\u8F85\u52A9", pluginIcon: { paths: ["M6.8 9.4a4.8 4.8 0 1 1 8.2 0", "M9.5 15V6.8a1.4 1.4 0 0 1 2.8 0V12", "M12.3 11.4a1.4 1.4 0 0 1 2.8 0V13m0-.8a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8h-1.6a5.4 5.4 0 0 1-4.6-2.6l-1.9-3.2a1.4 1.4 0 0 1 2.3-1.6L9.5 15"] }, pluginPriority: 12e3, gameView: "battle" }, { id: "daily-rewards:market-placeholder", category: "automation", pluginId: "daily-rewards", pluginName: "\u65E5\u5E38\u9886\u5956", pluginIcon: { paths: ["M3 8h18v4H3ZM5 12v9h14v-9M12 8v13", "M12 8H8a3 3 0 1 1 3-3ZM12 8h4a3 3 0 1 0-3-3Z"] }, pluginPriority: 2e4 }, { id: "seckill:market-placeholder", category: "automation", pluginId: "seckill", pluginName: "\u81EA\u52A8\u79D2\u6740", pluginIcon: { paths: ["M5 7h14l2 14H3ZM8 7V5a4 4 0 0 1 8 0v2", "M13 10 9 15h3l-1 4 5-6h-4Z"] }, pluginPriority: 21e3 }, { id: "gaizhu:market-placeholder", category: "automation", pluginId: "gaizhu", pluginName: "\u76D6\u4E3B\u901F\u5237", pluginIcon: { paths: ["M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3", "M19.5 12.5a7.5 7.5 0 0 1-13 5.1L4.5 15.5M4.5 19.8v-4.3h4.3", "M10.4 9.6 14.8 12l-4.4 2.4Z"] }, pluginPriority: 21e3 }, { id: "effects:market-placeholder", category: "tools", pluginId: "effects", pluginName: "\u7279\u6548\u5C4F\u853D", pluginIcon: { paths: ["M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2", "M3 3 21 21M19 3v4M17 5h4"] }, pluginPriority: 2e4 }, { id: "skins:market-placeholder", category: "tools", pluginId: "skins", pluginName: "\u76AE\u80A4\u7BA1\u7406", pluginIcon: { paths: ["M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z", "M8 3l8 9M16 3l-6 7M8 16h8"] }, pluginPriority: 3e4 }, { id: "poker-lobby:market-placeholder", category: "tools", pluginId: "poker-lobby", pluginName: "\u4E09\u56FD\u6597\u5730\u4E3B", pluginIcon: { paths: ["M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z", "M12 16.5V21M8.5 21h7"] }, pluginPriority: 65535 }, { id: "stargazing:market-placeholder", category: "tools", pluginId: "stargazing", pluginName: "\u81EA\u52A9\u89C2\u661F", pluginIcon: { paths: ["M3.5 13.5 15.2 6l3 4.8-13 5.2Z", "M12 8.1l2.7 4.4", "M10.5 14 6.8 21M10.5 14 14.8 21M10.5 14v7", "M19.8 3v3M18.3 4.5h3"] }, pluginPriority: 32768 }, { id: "baisheng:market-placeholder", category: "info", pluginId: "baisheng", pluginName: "\u767E\u80DC\u6218\u529F", pluginIcon: { paths: ["M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4", "M12 14v4M8 21v-3h8v3ZM12 6l2 2-2 2-2-2Z"] }, pluginPriority: 31e3 }, { id: "appearances:market-placeholder", category: "info", pluginId: "appearances", pluginName: "\u51FA\u6846\u4E0E\u80DC\u7387\u7EDF\u8BA1", pluginIcon: { paths: ["M3 20h18", "M5 20v-4.5h3V20M10.5 20v-7.5h3V20M16 20v-10.5h3V20", "M5 10.5 10.5 6.5l3 2 5-4.5M15.5 4h3v3"] }, pluginPriority: 32e3 }, { id: "ledger:market-placeholder", category: "info", pluginId: "ledger", pluginName: "\u8D26\u672C", pluginIcon: { paths: ["M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18", "M2 7h4M2 12h4M2 17h4M12 8h5M12 12h5M12 16h3"] }, pluginPriority: 3e4 }, { id: "recharge:market-placeholder", category: "tools", pluginId: "recharge", pluginName: "\u65E7\u5468\u6708\u5361", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8 3v4M16 3v4M2 10h20", "M7 14h2.5M14.5 14h2.5M7 17.5h2.5M14.5 17.5h2.5"] }, pluginPriority: 45e3 }], localAppearanceSyncPackage = null, consolidationDigests = { "player-info": "3aec163b40aad895cb4ba568563f21bfe1bcc6c83d0b93f7d5d23d48e0f9692f", "card-styles-extra": "6c66c4dcc54380d9933ee22b54766fb5a2445b822ba4dd41e1df8143d512fade", shanhetu: "176eeeac7ca31aae28cedefb23b6c7aa1fa00abb0268229e67302853cd06913f", ledger: "0ee82d5e59a24cd188969bdc37f294655cd9cd456fe661b8d38a87e8f03d136d" }, ResourceScope = class {
     constructor() {
       this.controller = new AbortController(), this.signal = this.controller.signal, this.cleanups = [], this.closed = !1;
     }
@@ -448,7 +448,13 @@
     error_id: [...cardFieldNames.error_id, "errCode"],
     CastSeatID: ["CastSeatID", "castSeatId"],
     ItemID: ["ItemID", "itemId"],
-    ItemParams: ["ItemParams", "param"]
+    ItemParams: ["ItemParams", "param"],
+    Figure: ["Figure", "figure"],
+    IsReset: ["IsReset", "isReset"],
+    Players: ["Players", "players"],
+    RealModel: ["RealModel", "realModel"],
+    TypeID: ["TypeID", "TypeId", "typeID", "typeId"],
+    Result: ["Result", "result"]
   }, schemas = {
     MsgGamePlayCardNtf: ["CardList", "IsResume", "SeatID"],
     PubGsCMoveCard: ["FromID", "FromZone", "FromPosition", "FromZoneParam", "ToID", "ToZone", "ToPosition", "ToZoneParam", "MoveType", "CardIDs", "CardCount", "SpellID", "SrcSeatID"],
@@ -468,13 +474,15 @@
     GsCGuoZhanSetCharacter: ["SeatID", "GeneralData"],
     GsCRoleOptTargetNtf: ["SpellID", "SeatID", "SrcSeatID", "TargetSeatID", "Type", "Param", "Params"],
     CGsRoleSpellOptRep: ["SpellID", "SeatID", "Type", "Datas"],
-    SmsgGamePlayerDead: ["SeatID", "MurSeatID"],
+    SmsgGamePlayerDead: ["SeatID", "MurSeatID", "Figure", "IsReset"],
     GsCUpdateRoleDataExNtf: ["SeatID", "IsSpell", "DataID", "Datas"],
     MsgClientOperateInGameNtf: ["SeatID", "Type", "MsgID", "MData"],
-    MsgGameOver: [],
+    MsgGameOver: ["Players", "IsResume"],
     ClientLeavetableRep: [],
-    ClientLoginRep: ["userID"]
-  }, lists = /* @__PURE__ */ new Set(["CardList", "CardIDs", "DestSeatIDs", "list_card_id", "Infos", "GeneralData", "Params", "Datas", "ItemParams", "MData"]), isObservedMessage = (type) => typeof type == "string" && Object.hasOwn(schemas, type), get = (object2, key) => {
+    ClientLoginRep: ["userID"],
+    ClientSitdownRep: ["Result", "RealModel"],
+    CsClientReconnectinfoNtf: ["TypeID"]
+  }, lists = /* @__PURE__ */ new Set(["CardList", "CardIDs", "DestSeatIDs", "list_card_id", "Infos", "GeneralData", "Params", "Datas", "ItemParams", "MData", "Players"]), shortLists = /* @__PURE__ */ new Set(["Infos", "GeneralData", "DestSeatIDs", "Players"]), isObservedMessage = (type) => typeof type == "string" && Object.hasOwn(schemas, type), get = (object2, key) => {
     try {
       return object2 == null ? void 0 : object2[key];
     } catch {
@@ -482,13 +490,13 @@
     }
   }, scalar = (value) => value === null || ["string", "number", "boolean"].includes(typeof value) ? typeof value == "string" ? value.slice(0, 256) : value : void 0, loginUserId = (packet2) => get(packet2, "userID") ?? get(packet2, "UserID") ?? get(packet2, "userId");
   function smallList(value, key) {
-    let length = get(value, "length"), cap = key === "Infos" || key === "GeneralData" || key === "DestSeatIDs" ? 32 : 2048;
+    let length = get(value, "length"), cap = shortLists.has(key) ? 32 : 2048;
     if (!Number.isInteger(length) || length < 0 || length > cap) throw new Error(`${key} \u957F\u5EA6\u8D85\u9650\u6216\u65E0\u6548`);
     let result = [];
     for (let i2 = 0; i2 < length; i2++) {
       let item = get(value, i2);
       if (item && typeof item == "object") {
-        let fields2 = key === "Infos" ? ["SeatID", "CharacterID"] : key === "GeneralData" ? ["index", "cardID"] : ["CardId", "CardID", "cardId", "cardID", "id"], record = {};
+        let fields2 = key === "Infos" ? ["SeatID", "CharacterID"] : key === "GeneralData" ? ["index", "cardID"] : key === "Players" ? ["SeatID", "Result", "IsEscape"] : ["CardId", "CardID", "cardId", "cardID", "id"], record = {};
         for (let field2 of fields2) {
           let val = scalar(get(item, field2));
           val !== void 0 && (record[field2] = val);
@@ -521,7 +529,7 @@
       let names = observationFieldNames[key] || cardFieldNames[key] || [key], empty;
       outer: for (let source of sources) for (let name of names) {
         let value = get(source, name);
-        if (value == null || key === "Datas" && name === "data" && !Array.isArray(value) && !ArrayBuffer.isView(value)) continue;
+        if (value == null || key === "Datas" && name === "data" && !Array.isArray(value) && !ArrayBuffer.isView(value) || key === "Players" && (!Array.isArray(value) || get(value, "length") > 32)) continue;
         let projected = lists.has(key) ? smallList(value, key) : scalar(value);
         if (projected !== void 0) {
           if (Array.isArray(projected) && !projected.length) {
@@ -533,6 +541,14 @@
         }
       }
       !(key in result) && empty && (result[key] = empty);
+    }
+    if (type === "SmsgGamePlayerDead") {
+      let pb = sources.map((source) => get(source, "ProtoObj")).find((value) => value && typeof value == "object");
+      if (pb) {
+        let decoded = sources.find((source) => get(source, "ClassName") === type && (get(source, "ProtoObj") === pb || get(get(source, "Data"), "ProtoObj") === pb));
+        for (let [field2, wire] of [["SeatID", "src_seat_id"], ["MurSeatID", "mur_seat_id"]])
+          !Object.hasOwn(pb, wire) && (result[field2] !== 0 || get(decoded, field2) !== 0) && delete result[field2];
+      }
     }
     return result;
   }
@@ -561,9 +577,9 @@
     for (let key of Object.keys(value).slice(0, 4096)) {
       if (budget.remaining <= 0) break;
       if (["__proto__", "prototype", "constructor"].includes(key)) continue;
-      let descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (!descriptor || !("value" in descriptor)) continue;
-      let item = copy(descriptor.value, depth + 1, seen, budget);
+      let descriptor2 = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor2 || !("value" in descriptor2)) continue;
+      let item = copy(descriptor2.value, depth + 1, seen, budget);
       item !== void 0 && (result[key] = item);
     }
     return seen.delete(value), result;
@@ -670,7 +686,7 @@
     }
     let installConsole = () => {
       if (scope.closed || win.console.log === activeWrapper) return;
-      let original = win.console.log, descriptor = Object.getOwnPropertyDescriptor(win.console, "log"), wrapper = function(...args) {
+      let original = win.console.log, descriptor2 = Object.getOwnPropertyDescriptor(win.console, "log"), wrapper = function(...args) {
         if (scope.closed) return Reflect.apply(original, this, args);
         let outer = depth++ === 0;
         try {
@@ -694,9 +710,9 @@
         }
       };
       try {
-        if (!descriptor || descriptor.configurable ? Object.defineProperty(win.console, "log", { value: wrapper, writable: !0, configurable: !0, enumerable: (descriptor == null ? void 0 : descriptor.enumerable) ?? !0 }) : "value" in descriptor && descriptor.writable && (win.console.log = wrapper), win.console.log !== wrapper) throw new Error("\u65E5\u5FD7\u5165\u53E3\u88AB\u4E0D\u53EF\u914D\u7F6E\u7684\u65E7\u811A\u672C\u9501\u5B9A");
+        if (!descriptor2 || descriptor2.configurable ? Object.defineProperty(win.console, "log", { value: wrapper, writable: !0, configurable: !0, enumerable: (descriptor2 == null ? void 0 : descriptor2.enumerable) ?? !0 }) : "value" in descriptor2 && descriptor2.writable && (win.console.log = wrapper), win.console.log !== wrapper) throw new Error("\u65E5\u5FD7\u5165\u53E3\u88AB\u4E0D\u53EF\u914D\u7F6E\u7684\u65E7\u811A\u672C\u9501\u5B9A");
         activeWrapper = wrapper, consoleError = "", restoreCurrent = () => {
-          win.console.log === wrapper && (descriptor ? Object.defineProperty(win.console, "log", descriptor) : delete win.console.log);
+          win.console.log === wrapper && (descriptor2 ? Object.defineProperty(win.console, "log", descriptor2) : delete win.console.log);
         };
       } catch (error) {
         consoleError = `\u65E5\u5FD7\u63A5\u5165\u5931\u8D25\uFF1A${error.message}`;
@@ -739,7 +755,7 @@
       for (let { name, target } of targets)
         if (!(!target || typeof target.event != "function" || live.has(target)) && (live.add(target), ((_a2 = native.get(target)) == null ? void 0 : _a2.wrapper) !== target.event))
           try {
-            let descriptor = Object.getOwnPropertyDescriptor(target, "event"), original = target.event, entry = { name, wrapper: null, active: !0 }, wrapper = function(...args) {
+            let descriptor2 = Object.getOwnPropertyDescriptor(target, "event"), original = target.event, entry = { name, wrapper: null, active: !0 }, wrapper = function(...args) {
               if (scope.closed || !entry.active) return Reflect.apply(original, this, args);
               let [eventName, data] = args, packet2;
               try {
@@ -769,10 +785,10 @@
               }
               return result;
             };
-            if (!descriptor || descriptor.configurable ? Object.defineProperty(target, "event", { value: wrapper, writable: !0, configurable: !0, enumerable: (descriptor == null ? void 0 : descriptor.enumerable) ?? !0 }) : "value" in descriptor && descriptor.writable && (target.event = wrapper), target.event !== wrapper) throw new Error("\u4E8B\u4EF6\u5165\u53E3\u4E0D\u53EF\u5199");
+            if (!descriptor2 || descriptor2.configurable ? Object.defineProperty(target, "event", { value: wrapper, writable: !0, configurable: !0, enumerable: (descriptor2 == null ? void 0 : descriptor2.enumerable) ?? !0 }) : "value" in descriptor2 && descriptor2.writable && (target.event = wrapper), target.event !== wrapper) throw new Error("\u4E8B\u4EF6\u5165\u53E3\u4E0D\u53EF\u5199");
             entry.wrapper = wrapper, (_b2 = native.get(target)) == null || _b2.release();
             let release = () => {
-              entry.active = !1, target.event === wrapper && (descriptor ? Object.defineProperty(target, "event", descriptor) : delete target.event);
+              entry.active = !1, target.event === wrapper && (descriptor2 ? Object.defineProperty(target, "event", descriptor2) : delete target.event);
             };
             entry.release = release, native.set(target, entry), restores.push(release);
           } catch (error) {
@@ -802,26 +818,214 @@
     };
   }
   var LEGACY_CARD_STYLES = /* @__PURE__ */ new Map([
-    ["native-cards.classic", "card-styles-extra.native-classic"],
-    ["native-cards.general", "card-styles-extra.native-general"],
     ["gold-cards.classic", "card-styles-extra.gold"],
     ["yjcm-cards.miao", "card-styles-extra.miao"],
     ["yjcm-cards.zhuzhuxia", "card-styles-extra.zhuzhuxia"],
     ["dafeiyu-cards.beta", "card-styles-extra.dafeiyu"]
-  ]), HASH = /^[a-f0-9]{64}$/, INLINE_IMAGE = /^data:image\/(?:png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+  ]), removedOfficialCardStyles = /* @__PURE__ */ new Set([
+    "native-cards.classic",
+    "native-cards.general",
+    "card-styles-extra.native-classic",
+    "card-styles-extra.native-general"
+  ]);
+  function officialCardStyle(side, id) {
+    let key = typeof id == "string" && /^local-official-card-(face|back)\.(0|[1-9]\d{0,4})$/.exec(id);
+    if (!(!key || key[1] !== side))
+      return { id, native: { [side]: `${side === "face" ? "cardFace" : "cardBack"}_${key[2]}` } };
+  }
+  var read2 = (fn) => {
+    try {
+      return fn();
+    } catch {
+      return;
+    }
+  };
+  function findNativeListenerOwner(proxy, events, accepts) {
+    for (let event of events) {
+      let handlers = read2(() => proxy._events[event]);
+      for (let handler of Array.isArray(handlers) ? handlers.slice(0, 32) : [handlers]) {
+        let caller = read2(() => handler.caller);
+        if (accepts(caller)) return caller;
+      }
+    }
+    return null;
+  }
+  function isNativeNodeMounted(node, stage, maxDepth = 1 / 0, checkAlpha = !1) {
+    for (let depth = 0; node && depth < maxDepth; depth++, node = node.parent) {
+      if (node.destroyed || node.visible === !1 || checkAlpha && node.alpha === 0) return !1;
+      if (node === stage) return !0;
+    }
+    return !1;
+  }
+  var WINDOW = "SgxWindow", FACE = 2, BACK = 1;
+  function choiceFor(view) {
+    let card = view.selectCardVo;
+    if (!card) return null;
+    let type = Number(card.Type), side = type === FACE ? "face" : type === BACK ? "back" : null, id = typeof card.Id == "string" && /^\d{1,5}$/.test(card.Id) ? Number(card.Id) : card.Id;
+    return !side || !Number.isInteger(id) || id < 0 || id > 99999 ? null : { side, id: `local-official-card-${side}.${id}` };
+  }
+  function mountAction(view, classic, event, cardStyles, getDispatcher) {
+    let { useBtn: template, gotoBtn, usingTex } = view, host = classic ? view.userShowSprite : view;
+    if (typeof (template == null ? void 0 : template.InitSkin) != "function" || typeof (host == null ? void 0 : host.addDrawChild) != "function" || typeof host.removeDrawChild != "function" || !gotoBtn || !usingTex || !template.width || !template.height) return null;
+    let { x: x2, y, width, height } = template, gap = classic ? 8 : 10, secondaryWidth = classic ? 86 : 136, secondaryHeight = Math.round(height * 0.9), secondaryLabelSize = classic ? 14 : 22, localShift = Math.round((secondaryWidth + gap) / 2), secondaryShift = Math.round((width + gap) / 2), originalButtons = [template, gotoBtn].map((node) => {
+      var _a2;
+      return {
+        node,
+        x: node.x,
+        y: node.y,
+        width: node.width,
+        height: node.height,
+        labelSize: (_a2 = node.textField) == null ? void 0 : _a2.fontSize
+      };
+    }), badgeX = usingTex.x, local = new ResourceScope(), button = new template.constructor(), paired = !1;
+    function setPaired(value) {
+      var _a2;
+      if (paired !== value) {
+        paired = value;
+        for (let origin of originalButtons) {
+          let { node } = origin;
+          if (node.destroyed) continue;
+          let inset = classic ? (origin.width - secondaryWidth) / 2 : 0, movedX = origin.x + secondaryShift + inset, movedY = origin.y + (classic ? Math.round((origin.height - secondaryHeight) / 2) : 0);
+          (value || node.width === secondaryWidth && node.height === secondaryHeight) && node.size(value ? secondaryWidth : origin.width, value ? secondaryHeight : origin.height), (value || node.x === movedX && node.y === movedY) && node.pos(value ? movedX : origin.x, value ? movedY : origin.y), Number.isFinite(origin.labelSize) && (value || ((_a2 = node.textField) == null ? void 0 : _a2.fontSize) === secondaryLabelSize) && (node.labelSize = value ? secondaryLabelSize : origin.labelSize);
+        }
+        !usingTex.destroyed && (value || usingTex.x === badgeX + secondaryShift) && (usingTex.x = value ? badgeX + secondaryShift : badgeX), button.destroyed || button.pos(value ? x2 - localShift : x2, y);
+      }
+    }
+    try {
+      classic ? (button.InitSkin("red_small_btn_normal", "red_small_btn_over", "red_small_btn_down", "red_small_btn_disable"), button.sizeGrid = "18,30,18,30", button.labelFont = template.labelFont, button.labelColors = "#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA") : (button.InitSkin("secbtn_nrm", "", "", "", "", "", ""), button.Anchors(0.5, 0.5), button.labelColors = "#3e351a"), button.labelSize = classic ? 16 : 27, button.size(width, height), button.pos(x2, y), button.name = "toolbox-official-card-local", host.addDrawChild(button), local.add(() => {
+        setPaired(!1), host.destroyed || host.removeDrawChild(button), button.destroyed || button.destroy();
+      });
+      let sync = () => {
+        if (local.closed || view.destroyed) return;
+        let choice = choiceFor(view);
+        if (button.visible = !!choice, choice) {
+          let label = cardStyles.selection[choice.side] === choice.id ? "\u53D6\u6D88\u672C\u5730\u5E94\u7528" : "\u4EC5\u672C\u5730\u5E94\u7528";
+          button.label !== label && (button.label = label);
+        }
+        setPaired(!!choice);
+      }, apply = () => {
+        var _a2, _b2;
+        if (local.closed || view.destroyed) return;
+        let choice = choiceFor(view);
+        if (!choice) return;
+        let { side, id } = choice;
+        try {
+          cardStyles.selectSide(side, cardStyles.selection[side] === id ? "" : id);
+        } catch {
+          (_b2 = (_a2 = getDispatcher()) == null ? void 0 : _a2.ShowTextPrompt) == null || _b2.call(_a2, "\u65E0\u6CD5\u4FDD\u5B58\u672C\u673A\u5361\u724C\u5916\u89C2\uFF0C\u8BF7\u91CD\u8BD5\u3002");
+        }
+        sync();
+      };
+      return button.on(event, view, apply), local.add(() => {
+        button.destroyed || button.off(event, view, apply);
+      }), local.patch(view, "updateLeftCardArr", (original) => function(...args) {
+        let result = Reflect.apply(original, this, args);
+        return sync(), result;
+      }), sync(), { view, sync, dispose: () => local.dispose() };
+    } catch (error) {
+      throw local.dispose(), button.destroyed || button.destroy(), error;
+    }
+  }
+  function createOfficialCardGallery({ win, game, scope, cardStyles }) {
+    let dispatcher, manager2, action, getDispatcher = () => {
+      var _a2;
+      return (_a2 = game.getDispatcher) == null ? void 0 : _a2.call(game);
+    };
+    function locate() {
+      var _a2, _b2, _c, _d, _e, _f;
+      let windowType = (_b2 = (_a2 = game.getClass) == null ? void 0 : _a2.call(game, WINDOW)) == null ? void 0 : _b2.prototype;
+      if (!windowType) return null;
+      let classic = typeof windowType.selectOpenTargetView == "function", galleryType = (_d = (_c = game.getClass) == null ? void 0 : _c.call(game, classic ? "CardFaceView" : "HandCardsView")) == null ? void 0 : _d.prototype;
+      if (typeof (galleryType == null ? void 0 : galleryType.updateLeftCardArr) != "function") return null;
+      let next = getDispatcher();
+      dispatcher !== next && (dispatcher = next, manager2 = null), manager2 ||= findNativeListenerOwner(dispatcher, ["OPEN_WINDOW"], (caller) => typeof (caller == null ? void 0 : caller.GetWindowData) == "function");
+      let existing = manager2 == null ? void 0 : manager2.GetWindowData(WINDOW), stage = (_e = win.Laya) == null ? void 0 : _e.stage, wardrobe = windowType.isPrototypeOf(existing) && isNativeNodeMounted(existing, stage, 64) ? existing : null, candidate = (_f = wardrobe == null ? void 0 : wardrobe.viewStack) == null ? void 0 : _f.selectedChild, view = galleryType.isPrototypeOf(candidate) && isNativeNodeMounted(candidate, stage, 64) ? candidate : null;
+      return { classic, wardrobe, view };
+    }
+    function refresh() {
+      var _a2, _b2;
+      let gallery = locate();
+      (action == null ? void 0 : action.view) !== (gallery == null ? void 0 : gallery.view) && (action == null || action.dispose(), action = null);
+      let event = (_b2 = (_a2 = win.Laya) == null ? void 0 : _a2.Event) == null ? void 0 : _b2.CLICK;
+      !(gallery != null && gallery.view) || !event || (action ??= mountAction(gallery.view, gallery.classic, event, cardStyles, getDispatcher), action == null || action.sync());
+    }
+    return scope.add(() => action == null ? void 0 : action.dispose()), {
+      refresh,
+      open() {
+        let next = getDispatcher(), gallery = locate();
+        if (scope.closed || !gallery || typeof (next == null ? void 0 : next.ShowWindowAfterCloseOther) != "function")
+          throw new Error("\u4E2A\u6027\u5316\u5361\u9762\u5361\u80CC\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u56DE\u5927\u5385\u91CD\u8BD5\u3002");
+        let { classic, wardrobe, view } = gallery, tab = classic ? 4 : 5;
+        if (view) {
+          refresh();
+          return;
+        }
+        if (wardrobe && classic && typeof wardrobe.InitExData == "function") {
+          wardrobe.InitExData(tab, 0, FACE), wardrobe.selectOpenTargetView(), refresh();
+          return;
+        }
+        next.ShowWindowAfterCloseOther(WINDOW, wardrobe ? WINDOW : null, tab, 0, FACE), wardrobe == null || wardrobe.Close(), refresh();
+      }
+    };
+  }
+  var HASH = /^[a-f0-9]{64}$/;
+  function validateHashedResource(value, label = "\u5361\u56FE") {
+    if ((value == null ? void 0 : value.fallbackUrls) !== void 0 && (!Array.isArray(value.fallbackUrls) || value.fallbackUrls.length > 3)) throw new Error(label + "\u5907\u7528\u5730\u5740\u6700\u591A 3 \u4E2A");
+    let urls = [value == null ? void 0 : value.url, ...(value == null ? void 0 : value.fallbackUrls) || []].map((address) => {
+      let url = new URL(address);
+      if (!(url.protocol === "http:" && url.hostname === "127.0.0.1") && url.protocol !== "https:" || url.username || url.password || url.hash || !HASH.test(value == null ? void 0 : value.sha256)) throw new Error(label + "\u8D44\u6E90\u987B\u4E3A HTTPS \u6216\u672C\u673A 127.0.0.1 \u5730\u5740\u5E76\u58F0\u660E SHA-256");
+      return url.href;
+    });
+    if (new Set(urls).size !== urls.length) throw new Error(label + "\u5907\u7528\u5730\u5740\u4E0D\u80FD\u91CD\u590D");
+    return Object.freeze({ url: urls[0], sha256: value.sha256, fallbackUrls: Object.freeze(urls.slice(1)) });
+  }
+  async function verifiedBytesAt(win, spec, signal, limit2, label) {
+    let response = await win.fetch(spec.url, { credentials: "omit", redirect: "error", signal });
+    if (!response.ok || response.url && response.url !== spec.url) throw new Error(`${label}\u4E0B\u8F7D\u5931\u8D25\u6216\u91CD\u5B9A\u5411\uFF1A${spec.url}\uFF08HTTP ${response.status}\uFF09`);
+    if (Number(response.headers.get("content-length")) > limit2) throw new Error(label + "\u8D44\u6E90\u8D85\u8FC7\u5927\u5C0F\u9650\u5236");
+    let reader = response.body.getReader(), chunks = [], length = 0;
+    try {
+      for (; ; ) {
+        let { value, done } = await reader.read();
+        if (done) break;
+        if (length += value.length, length > limit2) throw new Error(label + "\u8D44\u6E90\u8D85\u8FC7\u5927\u5C0F\u9650\u5236");
+        chunks.push(value);
+      }
+    } finally {
+      await reader.cancel();
+    }
+    let bytes2 = new Uint8Array(length), at = 0;
+    for (let chunk of chunks)
+      bytes2.set(chunk, at), at += chunk.length;
+    if ([...new Uint8Array(await win.crypto.subtle.digest("SHA-256", bytes2))].map((n) => n.toString(16).padStart(2, "0")).join("") !== spec.sha256) throw new Error(label + "\u8D44\u6E90 SHA-256 \u4E0D\u5339\u914D\uFF1A" + spec.url);
+    return bytes2;
+  }
+  async function verifiedBytes(win, spec, signal, limit2, timeoutMs, label = "\u5361\u56FE") {
+    let failures = [];
+    for (let url of [spec.url, ...spec.fallbackUrls || []]) {
+      if (signal.aborted) throw signal.reason || new Error(label + "\u52A0\u8F7D\u5DF2\u53D6\u6D88");
+      let controller = new AbortController(), cancel = () => controller.abort(signal.reason);
+      signal.addEventListener("abort", cancel, { once: !0 });
+      let timer, interrupted = new Promise((_, reject) => {
+        controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: !0 }), timer = setTimeout(() => controller.abort(new Error(label + "\u4E0B\u8F7D\u8D85\u65F6\uFF1A" + url)), timeoutMs);
+      });
+      try {
+        return await Promise.race([verifiedBytesAt(win, { ...spec, url }, controller.signal, limit2, label), interrupted]);
+      } catch (error) {
+        if (signal.aborted) throw signal.reason || error;
+        failures.push(`${url}\uFF1A${error.message}`);
+      } finally {
+        clearTimeout(timer), signal.removeEventListener("abort", cancel);
+      }
+    }
+    throw new Error(failures.join(`
+`));
+  }
+  var INLINE_IMAGE = /^data:image\/(?:png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
   function validInlineImage(value, limit2) {
     return typeof value == "string" && value.length <= limit2 && INLINE_IMAGE.test(value);
   }
-  function resource(value) {
-    if ((value == null ? void 0 : value.fallbackUrls) !== void 0 && (!Array.isArray(value.fallbackUrls) || value.fallbackUrls.length > 3)) throw new Error("\u5361\u56FE\u5907\u7528\u5730\u5740\u6700\u591A 3 \u4E2A");
-    let urls = [value == null ? void 0 : value.url, ...(value == null ? void 0 : value.fallbackUrls) || []].map((address) => {
-      let url = new URL(address);
-      if (!(url.protocol === "http:" && url.hostname === "127.0.0.1") && url.protocol !== "https:" || url.username || url.password || url.hash || !HASH.test(value == null ? void 0 : value.sha256)) throw new Error("\u5361\u56FE\u8D44\u6E90\u987B\u4E3A HTTPS \u6216\u672C\u673A 127.0.0.1 \u5730\u5740\u5E76\u58F0\u660E SHA-256");
-      return url.href;
-    });
-    if (new Set(urls).size !== urls.length) throw new Error("\u5361\u56FE\u5907\u7528\u5730\u5740\u4E0D\u80FD\u91CD\u590D");
-    return Object.freeze({ url: urls[0], sha256: value.sha256, fallbackUrls: Object.freeze(urls.slice(1)) });
-  }
+  var resource = (value) => validateHashedResource(value);
   function validateCardAtlas(value) {
     if (!value || !Array.isArray(value.pages) || !value.pages.length || value.pages.length > 4 || typeof value.source != "string" || !value.source.trim() || value.source.length > 500) throw new Error("\u5361\u56FE\u6765\u6E90\u6216\u56FE\u7247\u6E05\u5355\u65E0\u6548");
     if (value.backImage !== void 0 && !validInlineImage(value.backImage, 1024 * 1024)) throw new Error("\u5361\u80CC\u987B\u4E3A\u4E0D\u8D85\u8FC7 1 MiB \u7684\u5185\u5D4C PNG \u6216 WebP");
@@ -843,12 +1047,12 @@
   function cardFrameName(name) {
     return typeof name == "string" && /^[A-Za-z][A-Za-z0-9_]{0,95}$/.test(name) ? name + "_png.png" : null;
   }
-  function parseCardFrames(index, pages, descriptor) {
+  function parseCardFrames(index, pages, descriptor2) {
     var _a2, _b2;
     if (!(index != null && index.frames) || typeof index.frames != "object" || Object.keys(index.frames).length > 2048) throw new Error("\u5361\u56FE\u7D22\u5F15\u65E0\u6548\u6216\u8D85\u9650");
     let names = (_b2 = (_a2 = index.meta) == null ? void 0 : _a2.image) == null ? void 0 : _b2.split(",");
-    if (!names || names.length !== pages.length || names.some((name, i2) => name !== new URL(descriptor.pages[i2].url).pathname.split("/").at(-1))) throw new Error("\u5361\u56FE\u56FE\u7247\u6E05\u5355\u4E0D\u5339\u914D");
-    let result = /* @__PURE__ */ new Map(), ratio = descriptor.pixelRatio ?? 1, width = 135 * ratio, height = 190 * ratio;
+    if (!names || names.length !== pages.length || names.some((name, i2) => name !== new URL(descriptor2.pages[i2].url).pathname.split("/").at(-1))) throw new Error("\u5361\u56FE\u56FE\u7247\u6E05\u5355\u4E0D\u5339\u914D");
+    let result = /* @__PURE__ */ new Map(), ratio = descriptor2.pixelRatio ?? 1, width = 135 * ratio, height = 190 * ratio;
     for (let [key, item] of Object.entries(index.frames)) {
       if (!/^[A-Za-z][A-Za-z0-9_]{0,95}_png\.png$/.test(key) || item.rotated || item.trimmed) continue;
       let f = item.frame, size = item.sourceSize, offset = item.spriteSourceSize, page = pages[(f == null ? void 0 : f.idx) ?? 0];
@@ -859,52 +1063,10 @@
     if (!result.size) throw new Error("\u56FE\u96C6\u4E2D\u6CA1\u6709\u53EF\u7528\u7684\u5B8C\u6574\u5361\u56FE");
     return result;
   }
-  async function verifiedBytesAt(win, spec, signal, limit2) {
-    let response = await win.fetch(spec.url, { credentials: "omit", redirect: "error", signal });
-    if (!response.ok || response.url && response.url !== spec.url) throw new Error(`\u5361\u56FE\u4E0B\u8F7D\u5931\u8D25\u6216\u91CD\u5B9A\u5411\uFF1A${spec.url}\uFF08HTTP ${response.status}\uFF09`);
-    if (Number(response.headers.get("content-length")) > limit2) throw new Error("\u5361\u56FE\u8D44\u6E90\u8D85\u8FC7\u5927\u5C0F\u9650\u5236");
-    let reader = response.body.getReader(), chunks = [], length = 0;
+  async function loadCardAtlas(win, descriptor2, signal, { timeoutMs = 15e3 } = {}) {
+    let index = JSON.parse(new TextDecoder().decode(await verifiedBytes(win, descriptor2.index, signal, 524288, timeoutMs))), pages = [];
     try {
-      for (; ; ) {
-        let { value, done } = await reader.read();
-        if (done) break;
-        if (length += value.length, length > limit2) throw new Error("\u5361\u56FE\u8D44\u6E90\u8D85\u8FC7\u5927\u5C0F\u9650\u5236");
-        chunks.push(value);
-      }
-    } finally {
-      await reader.cancel();
-    }
-    let bytes2 = new Uint8Array(length), at = 0;
-    for (let chunk of chunks)
-      bytes2.set(chunk, at), at += chunk.length;
-    if ([...new Uint8Array(await win.crypto.subtle.digest("SHA-256", bytes2))].map((n) => n.toString(16).padStart(2, "0")).join("") !== spec.sha256) throw new Error("\u5361\u56FE\u8D44\u6E90 SHA-256 \u4E0D\u5339\u914D\uFF1A" + spec.url);
-    return bytes2;
-  }
-  async function verifiedBytes(win, spec, signal, limit2, timeoutMs) {
-    let failures = [];
-    for (let url of [spec.url, ...spec.fallbackUrls || []]) {
-      if (signal.aborted) throw signal.reason || new Error("\u5361\u56FE\u52A0\u8F7D\u5DF2\u53D6\u6D88");
-      let controller = new AbortController(), cancel = () => controller.abort(signal.reason);
-      signal.addEventListener("abort", cancel, { once: !0 });
-      let timer, interrupted = new Promise((_, reject) => {
-        controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: !0 }), timer = setTimeout(() => controller.abort(new Error("\u5361\u56FE\u4E0B\u8F7D\u8D85\u65F6\uFF1A" + url)), timeoutMs);
-      });
-      try {
-        return await Promise.race([verifiedBytesAt(win, { ...spec, url }, controller.signal, limit2), interrupted]);
-      } catch (error) {
-        if (signal.aborted) throw signal.reason || error;
-        failures.push(`${url}\uFF1A${error.message}`);
-      } finally {
-        clearTimeout(timer), signal.removeEventListener("abort", cancel);
-      }
-    }
-    throw new Error(failures.join(`
-`));
-  }
-  async function loadCardAtlas(win, descriptor, signal, { timeoutMs = 15e3 } = {}) {
-    let index = JSON.parse(new TextDecoder().decode(await verifiedBytes(win, descriptor.index, signal, 524288, timeoutMs))), pages = [];
-    try {
-      for (let spec of descriptor.pages) {
+      for (let spec of descriptor2.pages) {
         let bytes2 = await verifiedBytes(win, spec, signal, 8388608, timeoutMs);
         if (bytes2[0] !== 137 || String.fromCharCode(...bytes2.slice(1, 4)) !== "PNG") throw new Error("\u5361\u56FE\u4E0D\u662F PNG \u56FE\u7247");
         let dimensions = new DataView(bytes2.buffer, bytes2.byteOffset, bytes2.byteLength);
@@ -912,7 +1074,7 @@
         let bitmap = await win.createImageBitmap(new win.Blob([bytes2], { type: "image/png" }));
         if (pages.push(bitmap), signal.aborted) throw new Error("\u5361\u56FE\u52A0\u8F7D\u5DF2\u53D6\u6D88");
       }
-      return { pages, frames: parseCardFrames(index, pages, descriptor), dispose() {
+      return { pages, frames: parseCardFrames(index, pages, descriptor2), dispose() {
         for (let page of pages) page.close();
       } };
     } catch (error) {
@@ -1070,7 +1232,7 @@
   }
   var CardStyleRegistry = class {
     constructor({ window: win, document: doc, game, settings, scope, sceneWatch }) {
-      Object.assign(this, { win, doc, game, settings, scope }), this.styles = /* @__PURE__ */ new Map(), this.listeners = /* @__PURE__ */ new Set(), this.textures = /* @__PURE__ */ new Map(), this.bindings = /* @__PURE__ */ new Map(), this.nativeResources = /* @__PURE__ */ new Map(), this.nativeAttempts = /* @__PURE__ */ new Map(), this.previews = /* @__PURE__ */ new WeakMap(), this.factories = /* @__PURE__ */ new Map(), this.pools = /* @__PURE__ */ new Map(), this.insertions = /* @__PURE__ */ new Map(), this.selfModels = /* @__PURE__ */ new WeakSet(), this.selfIds = /* @__PURE__ */ new Set(), this.selfHand = null, this.bookFaces = /* @__PURE__ */ new WeakSet(), this.scene = null, this.atlases = /* @__PURE__ */ new Map(), this.images = /* @__PURE__ */ new Map(), this.previewAtlasId = "", this.localBacks = /* @__PURE__ */ new Map(), this.localFaces = /* @__PURE__ */ new Map(), this.localFaceCatalog = null, this.localFaceCatalogPending = null, this.localFaceCatalogError = "", this.localFaceBackground = null, this.status = "\u8DDF\u968F\u6E38\u620F\u539F\u59CB\u5916\u89C2", this.closed = !1;
+      Object.assign(this, { win, doc, game, settings, scope }), this.styles = /* @__PURE__ */ new Map(), this.listeners = /* @__PURE__ */ new Set(), this.textures = /* @__PURE__ */ new Map(), this.bindings = /* @__PURE__ */ new Map(), this.nativeResources = /* @__PURE__ */ new Map(), this.nativeAttempts = /* @__PURE__ */ new Map(), this.previews = /* @__PURE__ */ new WeakMap(), this.factories = /* @__PURE__ */ new Map(), this.pools = /* @__PURE__ */ new Map(), this.insertions = /* @__PURE__ */ new Map(), this.selfModels = /* @__PURE__ */ new WeakSet(), this.selfIds = /* @__PURE__ */ new Set(), this.selfHand = null, this.bookFaces = /* @__PURE__ */ new WeakSet(), this.scene = null, this.atlases = /* @__PURE__ */ new Map(), this.images = /* @__PURE__ */ new Map(), this.previewAtlasId = "", this.localBacks = /* @__PURE__ */ new Map(), this.localFaces = /* @__PURE__ */ new Map(), this.localFaceCatalog = null, this.localFaceCatalogPending = null, this.localFaceCatalogError = "", this.localFaceBackground = null, this.officialGallery = createOfficialCardGallery({ win, game, scope, cardStyles: this }), this.status = "\u8DDF\u968F\u6E38\u620F\u539F\u59CB\u5916\u89C2", this.closed = !1;
       let refreshNative = () => this.refreshNative();
       sceneWatch ? scope.add(sceneWatch.watch(refreshNative, 400)) : scope.interval(refreshNative, 400), game.onSceneChange && scope.add(game.onSceneChange(() => this.queueRefresh())), scope.add(() => {
         this.closed = !0, this.restore(), this.clearTextures(), this.nativeResources.clear(), this.nativeAttempts.clear(), this.localBacks.clear(), this.localFaces.clear(), this.localFaceBackground = null, this.listeners.clear();
@@ -1081,6 +1243,8 @@
       if (this.closed) return () => {
       };
       if (!((_a2 = style2 == null ? void 0 : style2.id) != null && _a2.startsWith(owner + ".")) || !/^[a-z][a-z0-9.-]{0,63}$/.test(style2.id) || this.styles.has(style2.id)) throw new Error("\u5361\u724C\u6837\u5F0F ID \u65E0\u6548\u6216\u5DF2\u6CE8\u518C");
+      if (removedOfficialCardStyles.has(style2.id)) return () => {
+      };
       if (style2.id.startsWith(LOCAL_BACK_PREFIX) || style2.id.startsWith(LOCAL_FACE_STYLE.id + ".")) throw new Error("\u6B64 ID \u4FDD\u7559\u7ED9\u672C\u5730\u5361\u724C\u5916\u89C2");
       if (typeof style2.name != "string" || !style2.name.trim() || style2.name.length > 48) throw new Error("\u5361\u724C\u6837\u5F0F\u540D\u79F0\u65E0\u6548");
       if (style2.backName !== void 0 && (typeof style2.backName != "string" || !style2.backName.trim() || style2.backName.length > 48 || /[\r\n]/.test(style2.backName))) throw new Error("\u5361\u80CC\u540D\u79F0\u65E0\u6548");
@@ -1212,6 +1376,7 @@
       this.emit();
     }
     resolveStyleId(id) {
+      if (removedOfficialCardStyles.has(id)) return "";
       let mergedId = LEGACY_CARD_STYLES.get(id);
       if (!mergedId || this.styles.has(id) || !this.styles.has(mergedId)) return id;
       let inactive = this.settings.get("inactiveLegacyCardPacks", []);
@@ -1228,7 +1393,10 @@
       };
     }
     styleFor(side, id = this.selection[side]) {
-      return side === "face" && id === LOCAL_FACE_STYLE.id ? LOCAL_FACE_STYLE : side === "face" && id === LOCAL_FACE_BACKGROUND_STYLE.id ? LOCAL_FACE_BACKGROUND_STYLE : (side === "back" ? this.localBacks.get(id) : null) || this.styles.get(this.resolveStyleId(id));
+      return side === "face" && id === LOCAL_FACE_STYLE.id ? LOCAL_FACE_STYLE : side === "face" && id === LOCAL_FACE_BACKGROUND_STYLE.id ? LOCAL_FACE_BACKGROUND_STYLE : officialCardStyle(side, id) || (side === "back" ? this.localBacks.get(id) : null) || this.styles.get(this.resolveStyleId(id));
+    }
+    openOfficialGallery() {
+      this.officialGallery.open();
     }
     selectSide(side, id) {
       if (!["face", "back"].includes(side)) throw new Error("\u65E0\u6548\u5361\u724C\u9762");
@@ -1339,17 +1507,27 @@
       return this.textures.get(key);
     }
     nativeTexture(name, immediate = !1) {
-      var _a2, _b2;
       if (!nativeTextureName.test(name)) return null;
       let cached = this.nativeResources.get(name);
       if (validNativeTexture(cached)) return cached;
       cached && (this.nativeResources.delete(name), this.nativeAttempts.delete(name));
       let laya = this.win.Laya, texture;
       try {
-        if (texture = (_b2 = (_a2 = laya == null ? void 0 : laya.loader) == null ? void 0 : _a2.getRes) == null ? void 0 : _b2.call(_a2, name), !validNativeTexture(texture)) {
+        if (texture = read2(() => {
+          var _a2, _b2;
+          return (_b2 = (_a2 = laya == null ? void 0 : laya.loader) == null ? void 0 : _a2.getRes) == null ? void 0 : _b2.call(_a2, name);
+        }), !validNativeTexture(texture)) {
           let attempt = this.nativeAttempts.get(name), now = Date.now();
           if (attempt && attempt.laya === laya && now - attempt.at < 1e3 && (!immediate || attempt.immediate)) return null;
-          this.nativeAttempts.set(name, { laya, at: now, immediate }), texture = findNativeCardAlias(laya, name);
+          this.nativeAttempts.set(name, { laya, at: now, immediate });
+          let resources = this.win.RES, path = read2(() => {
+            var _a2, _b2;
+            return ((_a2 = resources == null ? void 0 : resources.GetAtlasUrl) == null ? void 0 : _a2.call(resources, name)) || ((_b2 = resources == null ? void 0 : resources.RetResourceUrl) == null ? void 0 : _b2.call(resources, name));
+          });
+          texture = path && read2(() => {
+            var _a2, _b2;
+            return (_b2 = (_a2 = laya == null ? void 0 : laya.loader) == null ? void 0 : _a2.getRes) == null ? void 0 : _b2.call(_a2, path);
+          }), validNativeTexture(texture) || (texture = findNativeCardAlias(laya, name));
         }
       } catch {
         return null;
@@ -1483,11 +1661,11 @@
             let dirty = ui.bmpFace.texture !== texture || ui.bmpFace.invalidateUpdateFlag === !0;
             ui.bmpFace.texture = texture, dirty && flush(ui.bmpFace);
           };
-          let registry = this, bitmap = ui.bmpFace, ownTexture = Object.getOwnPropertyDescriptor(bitmap, "texture"), textureOwner = bitmap, descriptor = ownTexture;
-          for (; !descriptor && (textureOwner = Object.getPrototypeOf(textureOwner)); ) descriptor = Object.getOwnPropertyDescriptor(textureOwner, "texture");
-          if (descriptor != null && descriptor.get && descriptor != null && descriptor.set && (ownTexture == null ? void 0 : ownTexture.configurable) !== !1) {
+          let registry = this, bitmap = ui.bmpFace, ownTexture = Object.getOwnPropertyDescriptor(bitmap, "texture"), textureOwner = bitmap, descriptor2 = ownTexture;
+          for (; !descriptor2 && (textureOwner = Object.getPrototypeOf(textureOwner)); ) descriptor2 = Object.getOwnPropertyDescriptor(textureOwner, "texture");
+          if (descriptor2 != null && descriptor2.get && descriptor2 != null && descriptor2.set && (ownTexture == null ? void 0 : ownTexture.configurable) !== !1) {
             let get2 = function() {
-              return descriptor.get.call(this);
+              return descriptor2.get.call(this);
             }, set = function(value) {
               var _a2;
               let ordinary = value === binding.original || value === binding.applied;
@@ -1496,7 +1674,7 @@
                   ordinary = value === ui.getCardFaceBaseTexture(((_a2 = ui.theCard) == null ? void 0 : _a2.Seat) || null);
                 } catch {
                 }
-              if (descriptor.set.call(this, value), !(binding.inNative || binding.inApply || binding.special || registry.closed)) {
+              if (descriptor2.set.call(this, value), !(binding.inNative || binding.inApply || binding.special || registry.closed)) {
                 if (binding.original = value, binding.applied = null, !ordinary) {
                   binding.special = !0, binding.restoreLayers();
                   return;
@@ -1504,7 +1682,7 @@
                 registry.applySafely(binding, !0);
               }
             };
-            Object.defineProperty(bitmap, "texture", { configurable: !0, enumerable: descriptor.enumerable, get: get2, set }), local.add(() => {
+            Object.defineProperty(bitmap, "texture", { configurable: !0, enumerable: descriptor2.enumerable, get: get2, set }), local.add(() => {
               var _a2;
               ((_a2 = Object.getOwnPropertyDescriptor(bitmap, "texture")) == null ? void 0 : _a2.set) === set && (ownTexture ? Object.defineProperty(bitmap, "texture", ownTexture) : delete bitmap.texture);
             });
@@ -1630,7 +1808,7 @@
       let seen = /* @__PURE__ */ new Set(), listType = (_b2 = (_a2 = this.game).getClass) == null ? void 0 : _b2.call(_a2, "CardsBookWindow"), detailType = (_d = (_c = this.game).getClass) == null ? void 0 : _d.call(_c, "CardBookDetailWindow");
       for (let i2 = 0; i2 < queue.length && i2 < 6e3; i2++) {
         let node = queue[i2];
-        if (!(!node || typeof node != "object" || seen.has(node) || node.destroyed)) {
+        if (!(!node || typeof node != "object" || seen.has(node) || node.destroyed || node.name === "SgxWindow")) {
           if (seen.add(node), isCardUI(node)) {
             onCard(node);
             continue;
@@ -1688,6 +1866,11 @@
     refreshNative() {
       var _a2, _b2, _c, _d, _e, _f, _g, _h, _i;
       if (this.closed) return;
+      try {
+        this.officialGallery.refresh();
+      } catch (error) {
+        console.warn("[\u5B98\u65B9\u5361\u724C\u5916\u89C2]", error);
+      }
       let { face, back: backId } = this.selection, customFaceSelected = face === LOCAL_FACE_STYLE.id, backgroundId = LOCAL_FACE_BACKGROUND_STYLE.id, background = face === backgroundId ? this.localFaceBackground : null;
       for (let id of this.images.keys())
         id === backId || background && id === backgroundId || customFaceSelected && id.startsWith(LOCAL_FACE_STYLE.id + ".") || this.clearTextures(id);
@@ -1695,7 +1878,7 @@
         let catalog = (_b2 = (_a2 = this.game).getCardFaceCatalog) == null ? void 0 : _b2.call(_a2);
         catalog && catalog !== this.localFaceCatalog && (this.localFaceCatalog = catalog, this.localFaceCatalogError = "", this.emit());
       }
-      let selectedAtlas = this.styles.get(face);
+      let selectedFace = this.styleFor("face"), selectedAtlas = (selectedFace == null ? void 0 : selectedFace.atlas) && selectedFace;
       for (let id of this.atlases.keys())
         id !== (selectedAtlas == null ? void 0 : selectedAtlas.id) && id !== backId && id !== this.previewAtlasId && this.clearTextures(id);
       if (selectedAtlas != null && selectedAtlas.atlas && this.ensureAtlas(selectedAtlas), this.listeners.size) {
@@ -1706,7 +1889,7 @@
       }
       let back = this.styleFor("back"), backSource = (back == null ? void 0 : back.localBackImage) || ((_c = back == null ? void 0 : back.atlas) == null ? void 0 : _c.backImage), backImage = backSource ? this.imageFor(back.id, backSource) : null, faceImage = background ? this.imageFor(backgroundId, background.url) : null;
       if (customFaceSelected) for (let [card, row] of this.localFaces) this.imageFor(localFaceKey(card), row.url);
-      if (!(back || selectedAtlas || faceImage || customFaceSelected && this.localFaces.size)) {
+      if (!(back || selectedFace && !selectedFace.localFace && !selectedFace.localFaceBackground && selectedFace || faceImage || customFaceSelected && this.localFaces.size)) {
         this.restore(), this.setStatus(this.current ? "\u6240\u9009\u5957\u88C5\u5DF2\u505C\u7528\uFF0C\u5F53\u524D\u8DDF\u968F\u6E38\u620F" : "\u8DDF\u968F\u6E38\u620F\u539F\u59CB\u5916\u89C2");
         return;
       }
@@ -1715,12 +1898,12 @@
         return;
       }
       try {
-        this.watchNativeResources((_f = selectedAtlas == null ? void 0 : selectedAtlas.native) == null ? void 0 : _f.face, (_g = back == null ? void 0 : back.native) == null ? void 0 : _g.back);
+        this.watchNativeResources((_f = selectedFace == null ? void 0 : selectedFace.native) == null ? void 0 : _f.face, (_g = back == null ? void 0 : back.native) == null ? void 0 : _g.back);
         let found = this.discover(this.syncScene());
         for (let [ui, binding] of this.bindings) found.has(ui) || (binding.release(), this.bindings.delete(ui));
         for (let ui of found)
           this.bindCard(ui);
-        let waiting = [(_h = selectedAtlas == null ? void 0 : selectedAtlas.native) == null ? void 0 : _h.face, (_i = back == null ? void 0 : back.native) == null ? void 0 : _i.back].some((name) => name && !this.nativeTexture(name)), localStatus = backImage && (backImage.complete ? backImage.naturalWidth !== (back.localBackImage ? LOCAL_BACK_WIDTH : LOCAL_FACE_WIDTH) || backImage.naturalHeight !== (back.localBackImage ? LOCAL_BACK_HEIGHT : LOCAL_FACE_HEIGHT) ? "\u81EA\u5B9A\u4E49\u5361\u80CC\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u8DDF\u968F\u6E38\u620F\u5361\u80CC" : "" : "\u6B63\u5728\u52A0\u8F7D\u81EA\u5B9A\u4E49\u5361\u80CC"), backgroundStatus = faceImage && (faceImage.complete ? faceImage.naturalWidth !== LOCAL_FACE_WIDTH || faceImage.naturalHeight !== LOCAL_FACE_HEIGHT ? "\u5361\u9762\u5E95\u56FE\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u8DDF\u968F\u6E38\u620F\u5361\u9762" : "" : "\u6B63\u5728\u52A0\u8F7D\u5361\u9762\u5E95\u56FE"), atlas = this.atlases.get(selectedAtlas == null ? void 0 : selectedAtlas.id), prefix3 = atlas != null && atlas.error ? "\u5B8C\u6574\u5361\u9762\u52A0\u8F7D\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u6E38\u620F\u5916\u89C2\uFF1A" + atlas.error : atlas != null && atlas.loading ? "\u6B63\u5728\u52A0\u8F7D\u5B8C\u6574\u5361\u9762\uFF0C\u5F53\u524D\u4FDD\u7559\u6E38\u620F\u5916\u89C2" : null, faces = atlas != null && atlas.data ? [...this.bindings].filter(([ui]) => {
+        let waiting = [(_h = selectedFace == null ? void 0 : selectedFace.native) == null ? void 0 : _h.face, (_i = back == null ? void 0 : back.native) == null ? void 0 : _i.back].some((name) => name && !this.nativeTexture(name)), localStatus = backImage && (backImage.complete ? backImage.naturalWidth !== (back.localBackImage ? LOCAL_BACK_WIDTH : LOCAL_FACE_WIDTH) || backImage.naturalHeight !== (back.localBackImage ? LOCAL_BACK_HEIGHT : LOCAL_FACE_HEIGHT) ? "\u81EA\u5B9A\u4E49\u5361\u80CC\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u8DDF\u968F\u6E38\u620F\u5361\u80CC" : "" : "\u6B63\u5728\u52A0\u8F7D\u81EA\u5B9A\u4E49\u5361\u80CC"), backgroundStatus = faceImage && (faceImage.complete ? faceImage.naturalWidth !== LOCAL_FACE_WIDTH || faceImage.naturalHeight !== LOCAL_FACE_HEIGHT ? "\u5361\u9762\u5E95\u56FE\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u8DDF\u968F\u6E38\u620F\u5361\u9762" : "" : "\u6B63\u5728\u52A0\u8F7D\u5361\u9762\u5E95\u56FE"), atlas = this.atlases.get(selectedAtlas == null ? void 0 : selectedAtlas.id), prefix3 = atlas != null && atlas.error ? "\u5B8C\u6574\u5361\u9762\u52A0\u8F7D\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u6E38\u620F\u5916\u89C2\uFF1A" + atlas.error : atlas != null && atlas.loading ? "\u6B63\u5728\u52A0\u8F7D\u5B8C\u6574\u5361\u9762\uFF0C\u5F53\u524D\u4FDD\u7559\u6E38\u620F\u5916\u89C2" : null, faces = atlas != null && atlas.data ? [...this.bindings].filter(([ui]) => {
           var _a3;
           return !((_a3 = ui.theCard) != null && _a3.IsEmpty);
         }) : [], applied = faces.filter(([ui, b]) => b.applied && !b.reason && !b.error && ui.bmpFace.texture === b.applied).length, fallback = [...new Set(faces.filter(([, b]) => b.reason).map(([, b]) => b.reason))], detail = atlas != null && atlas.data ? ` \xB7 \u5B8C\u6574\u5361\u9762 R3 \u5DF2\u66FF\u6362 ${applied}/${faces.length}${fallback.length ? " \xB7 \u56DE\u9000\uFF1A" + fallback.join("\uFF1B") : ""}` : "";
@@ -1729,7 +1912,7 @@
         this.restore(), this.setStatus("\u5361\u724C\u5916\u89C2\u672A\u5E94\u7528\uFF1A" + error.message);
       }
     }
-  }, CORE_VERSION = "0.6.328", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
+  }, CORE_VERSION = "0.6.344", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
     "89ade7342aac0ba92a8b0b6b4b22254a4dca7e7d531c8ebbc7a5ea07597ea68a",
     "18f813ddbdae1cb83949a59bf52379a64a5ebfed680d605936d849f3405f3987",
     "43a4cbff657c319e8b7b1bf2ec7689e0a557fc9bb17a9090d24a2163d1857dda",
@@ -1985,7 +2168,7 @@
       };
       if (!laya.VideoTexture || !laya.Texture || !window2.document) throw new Error("\u6E38\u620F\u89C6\u9891\u7EB9\u7406\u5C1A\u672A\u5C31\u7EEA");
       let video = window2.document.createElement("video");
-      video.crossOrigin = "anonymous", video.muted = !0, video.loop = !0, video.playsInline = !0, video.preload = "auto";
+      video.crossOrigin = "anonymous", video.defaultMuted = video.muted = !0, video.loop = !0, video.playsInline = !0, video.preload = "auto";
       let bitmap = new laya.VideoTexture();
       bitmap.video = video;
       let texture = new laya.Texture(bitmap), useVideoCallback = typeof video.requestVideoFrameCallback == "function" && typeof video.cancelVideoFrameCallback == "function", videoCallback, lastFrame, frameReady = !0;
@@ -2003,7 +2186,9 @@
       }, resume() {
         frameReady = !0, watchVideoFrame(), bitmap._needUpdate = !0;
         let attempt = video.play();
-        attempt == null || attempt.catch(error);
+        attempt == null || attempt.catch((failure) => {
+          visible && failure.name !== "AbortError" && error(failure);
+        });
       } });
       let frame = () => {
         var _a3, _b3;
@@ -2079,9 +2264,36 @@
     }
     return result;
   }
+  var videoExtensions = {
+    mp4: "video/mp4",
+    m4v: "video/mp4",
+    webm: "video/webm",
+    mov: "video/quicktime"
+  }, videoTypes = /* @__PURE__ */ new Set([...Object.values(videoExtensions), "video/x-m4v"]), backgroundVideoMaxBytes = 100 * 1024 * 1024, backgroundVideoMaxEdge = 4096, backgroundVideoMaxPixels = 4096 * 2160, backgroundFileAccept = [
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".bmp",
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/bmp",
+    ...Object.keys(videoExtensions).map((extension) => "." + extension),
+    ...videoTypes
+  ].join(",");
+  function backgroundVideoType(file) {
+    var _a2, _b2;
+    let extension = (_a2 = /\.([a-z0-9]+)$/i.exec(file == null ? void 0 : file.name)) == null ? void 0 : _a2[1].toLowerCase();
+    if (Object.hasOwn(videoExtensions, extension)) return videoExtensions[extension];
+    let type = (_b2 = file == null ? void 0 : file.type) == null ? void 0 : _b2.toLowerCase();
+    if (videoTypes.has(type)) return type === "video/x-m4v" ? "video/mp4" : type;
+    if (type != null && type.startsWith("video/")) throw new Error("\u8BF7\u9009\u62E9 MP4\u3001WebM\u3001M4V \u6216 MOV \u89C6\u9891");
+    return "";
+  }
   var MAX_TEXTURE_EDGE = 4096;
   function backgroundThumbnail(win, image) {
-    let { naturalWidth, naturalHeight } = image;
+    let naturalWidth = image.naturalWidth ?? image.width, naturalHeight = image.naturalHeight ?? image.height;
     if (!(naturalWidth > 0 && naturalHeight > 0)) return "";
     let canvas = win.document.createElement("canvas");
     canvas.width = 288, canvas.height = 162;
@@ -2115,6 +2327,41 @@
       return { bytes: await resized.arrayBuffer(), type: resized.type, preview };
     });
   }
+  async function readLocalBackgroundFile(win, file, signal) {
+    var _a2;
+    let type = backgroundVideoType(file);
+    if (!type) return readLocalBackground(win, file);
+    if (!file.size || file.size > backgroundVideoMaxBytes) throw new Error("\u8BF7\u9009\u62E9\u4E0D\u8D85\u8FC7 100 MB \u7684\u89C6\u9891\u6587\u4EF6");
+    if (!win.document || !((_a2 = win.URL) != null && _a2.createObjectURL) || typeof file.arrayBuffer != "function") throw new Error("\u5F53\u524D\u73AF\u5883\u65E0\u6CD5\u8BFB\u53D6\u672C\u5730\u89C6\u9891");
+    let scope = new ResourceScope(), video = win.document.createElement("video"), url = win.URL.createObjectURL(file.type === type ? file : new win.Blob([file], { type }));
+    scope.add(() => win.URL.revokeObjectURL(url)), scope.add(() => {
+      video.removeAttribute("src"), video.load();
+    }), video.preload = "auto", video.muted = video.playsInline = !0;
+    try {
+      await new Promise((resolve, reject) => {
+        if (signal.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        scope.listen(signal, "abort", () => reject(signal.reason)), scope.listen(video, "error", () => reject(new Error("\u65E0\u6CD5\u6253\u5F00\u89C6\u9891\uFF0C\u6587\u4EF6\u53EF\u80FD\u635F\u574F\u6216\u5F53\u524D\u5BA2\u6237\u7AEF\u4E0D\u652F\u6301\u5176\u7F16\u7801"))), scope.listen(video, "loadedmetadata", () => {
+          let { videoWidth: width2, videoHeight: height2 } = video;
+          width2 > 0 && height2 > 0 ? (Math.max(width2, height2) > backgroundVideoMaxEdge || width2 * height2 > backgroundVideoMaxPixels) && reject(new Error("\u89C6\u9891\u5206\u8FA8\u7387\u8FC7\u5927\uFF0C\u6700\u957F\u8FB9\u987B\u4E0D\u8D85\u8FC7 4096 \u50CF\u7D20\uFF0C\u603B\u50CF\u7D20\u987B\u4E0D\u8D85\u8FC7 4096 \xD7 2160")) : reject(new Error("\u6587\u4EF6\u4E2D\u6CA1\u6709\u53EF\u64AD\u653E\u7684\u89C6\u9891\u753B\u9762"));
+        }), scope.listen(video, "loadeddata", resolve), scope.timeout(() => reject(new Error("\u8BFB\u53D6\u89C6\u9891\u9996\u5E27\u8D85\u65F6")), 2e4), video.src = url, video.load();
+      }), signal.throwIfAborted();
+      let { videoWidth: width, videoHeight: height } = video, canvas = win.document.createElement("canvas"), scale = Math.min(1, 1920 / Math.max(width, height));
+      canvas.width = Math.max(1, Math.round(width * scale)), canvas.height = Math.max(1, Math.round(height * scale)), canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      let preview = backgroundThumbnail(win, canvas), poster = await new Promise((resolve, reject) => canvas.toBlob(
+        (blob) => blob ? resolve(blob) : reject(new Error("\u65E0\u6CD5\u751F\u6210\u89C6\u9891\u5C01\u9762")),
+        "image/jpeg",
+        0.92
+      ));
+      signal.throwIfAborted();
+      let [bytes2, videoBytes] = await Promise.all([poster.arrayBuffer(), file.arrayBuffer()]);
+      return { bytes: bytes2, type: poster.type, preview, video: { bytes: videoBytes, type, width, height } };
+    } finally {
+      scope.dispose();
+    }
+  }
   function localBackgroundImage(win, mode, operation) {
     return localImageTransaction(win, "sgs-toolbox-backgrounds", mode, operation);
   }
@@ -2136,7 +2383,7 @@
       this.pending = this.pending.then(async () => {
         if (localImageId && !image && !archived) {
           if (await this.read(entryKey(id))) return;
-          if (image = await this.read(localImageId), !image) throw new Error("\u6B64\u524D\u4FDD\u5B58\u7684\u80CC\u666F\u56FE\u7247\u5DF2\u4E22\u5931");
+          if (image = await this.read(localImageId), !image) throw new Error("\u6B64\u524D\u4FDD\u5B58\u7684\u672C\u5730\u80CC\u666F\u5DF2\u4E22\u5931");
         }
         let preview = image == null ? void 0 : image.preview;
         image && !preview && (preview = await storedBackgroundThumbnail(win, image).catch(() => "")), await localBackgroundImage(win, "readwrite", (store) => {
@@ -2165,7 +2412,7 @@
         name: spec.name,
         url: spec.url,
         preview,
-        source: spec.officialWallpaper ? "\u5B98\u65B9\u80CC\u666F" : id.startsWith("native:") ? "\u672C\u670D\u76AE\u80A4" : id.startsWith('skin:["mobile",') ? "\u79FB\u52A8\u7248\u76AE\u80A4" : id.startsWith("skin:") ? "\u4E00\u5C06\u6210\u540D" : "\u672C\u5730\u56FE\u7247"
+        source: spec.localVideo ? "\u672C\u5730\u89C6\u9891" : spec.officialWallpaper ? "\u5B98\u65B9\u80CC\u666F" : id.startsWith("native:") ? "\u672C\u670D\u76AE\u80A4" : id.startsWith('skin:["mobile",') ? "\u79FB\u52A8\u7248\u76AE\u80A4" : id.startsWith("skin:") ? "\u4E00\u5C06\u6210\u540D" : "\u672C\u5730\u56FE\u7247"
       }));
     }
     async restore(id) {
@@ -2173,7 +2420,7 @@
       let entry = await this.read(entryKey(id));
       if (!entry) throw new Error("\u627E\u4E0D\u5230\u8FD9\u6761\u80CC\u666F\u8BB0\u5F55");
       let image = entry.local ? await this.read(imageKey(id)) : null;
-      if (entry.local && !image) throw new Error("\u8FD9\u6761\u8BB0\u5F55\u7684\u56FE\u7247\u5DF2\u4E22\u5931\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+      if (entry.local && !image) throw new Error("\u8FD9\u6761\u8BB0\u5F55\u7684\u672C\u5730\u80CC\u666F\u5DF2\u4E22\u5931\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
       return { spec: entry.spec, image };
     }
     async cachePreview(id, image) {
@@ -2189,7 +2436,7 @@
       } catch {
       }
     }
-  }, read2 = (fn) => {
+  }, read3 = (fn) => {
     try {
       return fn();
     } catch {
@@ -2198,24 +2445,24 @@
   };
   function nativeSeatOccupied(ui) {
     let seat = nativeSeat(ui);
-    return read2(() => seat.IsFull) !== !1;
+    return read3(() => seat.IsFull) !== !1;
   }
   function nativeSeatPosition(ui) {
-    let seat = nativeSeat(ui), value = read2(() => seat.FixedViewId) ?? read2(() => seat.fixedViewId);
+    let seat = nativeSeat(ui), value = read3(() => seat.FixedViewId) ?? read3(() => seat.fixedViewId);
     return Number.isInteger(value) && value >= 1 && value <= 255 ? value : void 0;
   }
   function nativeSeat(ui) {
-    return read2(() => ui.Seat) ?? read2(() => ui.seat) ?? read2(() => ui.cardContainer.Seat) ?? read2(() => ui.cardContainer.seat) ?? null;
+    return read3(() => ui.Seat) ?? read3(() => ui.seat) ?? read3(() => ui.cardContainer.Seat) ?? read3(() => ui.cardContainer.seat) ?? null;
   }
   function nativeSeatId(ui) {
     let seat = nativeSeat(ui);
     for (let value of [
-      read2(() => seat.index),
-      read2(() => seat.Index),
-      read2(() => seat.SeatID),
-      read2(() => seat.ID),
-      read2(() => ui.seatID),
-      read2(() => ui.seatId)
+      read3(() => seat.index),
+      read3(() => seat.Index),
+      read3(() => seat.SeatID),
+      read3(() => seat.ID),
+      read3(() => ui.seatID),
+      read3(() => ui.seatId)
     ]) {
       if (value == null || value === "" || typeof value == "boolean") continue;
       let id = Number(value);
@@ -2332,7 +2579,7 @@
       });
       let refresh = () => this.refresh();
       sceneWatch ? scope.add(sceneWatch.watch(refresh, 500, !0)) : scope.interval(refresh, 500), scope.add(() => {
-        this.importing = null, this.ticket++, this.listeners.clear();
+        this.cancelImport(), this.ticket++, this.listeners.clear();
         try {
           this.detach(!0);
         } finally {
@@ -2374,7 +2621,7 @@
       let active = !0;
       return () => {
         var _a2;
-        active && (active = !1, this.providers.delete(owner), ((_a2 = this.importing) == null ? void 0 : _a2.owner) === owner && (this.importing = null), this.retryAt = 0, this.loadAttempts = 0, this.refresh(), this.emit());
+        active && (active = !1, this.providers.delete(owner), ((_a2 = this.importing) == null ? void 0 : _a2.owner) === owner && this.cancelImport(), this.retryAt = 0, this.loadAttempts = 0, this.refresh(), this.emit());
       };
     }
     select(owner, spec) {
@@ -2397,13 +2644,14 @@
     }
     setAnimated(owner, enabled) {
       let choice = this.current;
-      if (!((choice == null ? void 0 : choice.owner) !== owner || choice.officialWallpaper || !this.providers.has(owner))) {
-        if (choice.skinMotion !== !0) {
-          choice.localImageId || this.select(owner, { ...choice, animated: enabled });
-          return;
-        }
-        this.settings.set("battleBackground", { ...choice, animated: enabled }), this.selectionChanged();
+      if ((choice == null ? void 0 : choice.owner) !== owner || choice.officialWallpaper || !this.providers.has(owner)) return;
+      if (choice.skinMotion !== !0 && !choice.localVideo) {
+        choice.localImageId || this.select(owner, { ...choice, animated: enabled });
+        return;
       }
+      if (choice.animated === enabled) return;
+      let next = { ...choice, animated: enabled };
+      this.settings.set("battleBackground", next), choice.localVideo && this.history.remember(next, null, { archived: !0 }), this.selectionChanged();
     }
     setAttackEffects(owner, enabled) {
       var _a2, _b2;
@@ -2411,17 +2659,16 @@
       (choice == null ? void 0 : choice.owner) !== owner || !this.providers.has(owner) || !supportsSkinBackgroundAttack(choice.dynamic) || (this.settings.set("battleBackground", { ...choice, attackEffects: enabled === !0 }), enabled || (_b2 = (_a2 = this.binding) == null ? void 0 : _a2.motion) == null || _b2.stopAttack(), this.refresh(), this.emit());
     }
     selectLocal(owner, file, { skinKey, skinMotion, animated, isCurrent = () => !0 } = {}) {
-      return this.selectPrepared(owner, isCurrent, async () => {
+      return this.selectPrepared(owner, isCurrent, async (signal) => {
         var _a2;
-        return {
-          image: await readLocalBackground(this.window, file, !!skinKey),
-          spec: {
-            name: ((_a2 = file.name) == null ? void 0 : _a2.trim().slice(0, 160)) || "\u672C\u5730\u56FE\u7247",
-            animated: !!(skinMotion && animated),
-            dynamic: null,
-            ...skinKey && { skinKey, skinMotion: !!skinMotion }
-          }
-        };
+        let image = owner === "backgrounds" && !skinKey ? await readLocalBackgroundFile(this.window, file, signal) : await readLocalBackground(this.window, file, !!skinKey);
+        return { image, spec: {
+          name: ((_a2 = file.name) == null ? void 0 : _a2.trim().slice(0, 160)) || (image.video ? "\u672C\u5730\u89C6\u9891" : "\u672C\u5730\u56FE\u7247"),
+          animated: !!(image.video || skinMotion && animated),
+          dynamic: null,
+          ...image.video && { localVideo: !0 },
+          ...skinKey && { skinKey, skinMotion: !!skinMotion }
+        } };
       });
     }
     restoreHistory(owner, historyId, { animated, attackEffects, isCurrent = () => !0 } = {}) {
@@ -2431,16 +2678,21 @@
         return { image, archived: !0, spec: {
           ...spec,
           attackEffects: attackEffects ?? spec.attackEffects,
-          animated: image ? spec.skinMotion === !0 && playback : playback,
+          animated: spec.localVideo ? spec.animated !== !1 : image ? spec.skinMotion === !0 && playback : playback,
           ...image && { historyId }
         } };
       });
     }
+    cancelImport() {
+      let pending = this.importing;
+      this.importing = null, pending == null || pending.controller.abort();
+    }
     async selectPrepared(owner, isCurrent, prepare) {
       if (this.scope.closed || !this.providers.has(owner)) throw new Error("\u80CC\u666F\u63D0\u4F9B\u65B9\u672A\u542F\u7528");
-      let pending = this.importing = { owner }, canSave = () => this.importing === pending && isCurrent(), id;
+      this.cancelImport();
+      let pending = this.importing = { owner, controller: new AbortController() }, canSave = () => this.importing === pending && isCurrent(), id;
       try {
-        let { spec, image, archived } = await prepare();
+        let { spec, image, archived } = await prepare(pending.controller.signal);
         return canSave() ? image ? (id = await localBackgroundImage(this.window, "readwrite", (store) => store.add(image)), canSave() ? (this.saveSelection({ ...spec, localImageId: id, owner }, image, archived), id = void 0, !0) : !1) : (this.select(owner, spec), !0) : !1;
       } catch (error) {
         if (canSave()) throw error;
@@ -2460,7 +2712,7 @@
     }
     selectionChanged() {
       var _a2;
-      this.importing = null, this.yieldedScene = (_a2 = this.binding) != null && _a2.yielded ? this.binding.scene : this.yieldedScene, this.ticket++, this.ready = this.loading = this.failed = null, this.retryAt = 0, this.loadAttempts = 0;
+      this.cancelImport(), this.yieldedScene = (_a2 = this.binding) != null && _a2.yielded ? this.binding.scene : this.yieldedScene, this.ticket++, this.ready = this.loading = this.failed = null, this.retryAt = 0, this.loadAttempts = 0;
       try {
         this.detach(!0);
       } catch {
@@ -2476,25 +2728,30 @@
           (_b2 = (_a2 = asset.loader) == null ? void 0 : _a2.clearRes) == null || _b2.call(_a2, asset.url);
         } catch {
         } finally {
-          this.window.URL.revokeObjectURL(asset.objectUrl);
+          this.window.URL.revokeObjectURL(asset.objectUrl), asset.video && this.window.URL.revokeObjectURL(asset.video.url);
         }
       }
     }
-    localUrl(id) {
+    localUrl(id, { localVideo, animated }) {
       var _a2;
       if (((_a2 = this.localImage) == null ? void 0 : _a2.id) !== id) {
         this.dropLocalImage();
         let asset = this.localImage = { id };
         localBackgroundImage(this.window, "readonly", (store) => store.get(id)).then((image) => {
+          var _a3, _b2;
           if (this.localImage !== asset) return;
-          if (!image) throw new Error("\u672C\u5730\u56FE\u7247\u5DF2\u4E22\u5931\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+          if (!image) throw new Error(localVideo ? "\u672C\u5730\u89C6\u9891\u5DF2\u4E22\u5931\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9" : "\u672C\u5730\u56FE\u7247\u5DF2\u4E22\u5931\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
           let blob = backgroundImageBlob(this.window, image);
-          asset.objectUrl = this.window.URL.createObjectURL(blob), asset.url = asset.objectUrl.includes("://") ? asset.objectUrl : asset.objectUrl + "#://", this.refresh();
+          if (asset.objectUrl = this.window.URL.createObjectURL(blob), asset.url = asset.objectUrl.includes("://") ? asset.objectUrl : asset.objectUrl + "#://", localVideo && animated !== !1 && (_b2 = (_a3 = image.video) == null ? void 0 : _a3.bytes) != null && _b2.byteLength && image.video.width > 0 && image.video.height > 0) {
+            let { width, height } = image.video;
+            asset.video = { kind: "video", width, height, url: this.window.URL.createObjectURL(backgroundImageBlob(this.window, image.video)) };
+          }
+          this.refresh();
         }).catch((error) => {
           this.localImage === asset && (asset.error = (error == null ? void 0 : error.message) || String(error), this.refresh());
         });
       }
-      return this.localImage.url || this.state(this.localImage.error || "\u6B63\u5728\u8BFB\u53D6\u672C\u5730\u56FE\u7247"), this.localImage.url;
+      return this.localImage.url || this.state(this.localImage.error || (localVideo ? "\u6B63\u5728\u8BFB\u53D6\u672C\u5730\u89C6\u9891" : "\u6B63\u5728\u8BFB\u53D6\u672C\u5730\u56FE\u7247")), this.localImage.url;
     }
     detach(restore) {
       var _a2;
@@ -2540,7 +2797,7 @@
       let localId2 = choice.localImageId;
       try {
         if (localId2 === void 0) backgroundSpec(choice);
-        else if (!Number.isSafeInteger(localId2) || localId2 < 1) throw new Error("\u672C\u5730\u56FE\u7247\u7F16\u53F7\u65E0\u6548");
+        else if (!Number.isSafeInteger(localId2) || localId2 < 1) throw new Error("\u672C\u5730\u80CC\u666F\u7F16\u53F7\u65E0\u6548");
       } catch (error) {
         this.detach(!0), this.state("\u80CC\u666F\u914D\u7F6E\u65E0\u6548\uFF1A" + error.message);
         return;
@@ -2551,9 +2808,9 @@
         return;
       }
       if (localId2 !== void 0) {
-        let url = this.localUrl(localId2);
+        let url = this.localUrl(localId2, choice);
         if (!url) return;
-        choice = { ...choice, url };
+        choice = { ...choice, url }, choice.localVideo && (choice.dynamic = this.localImage.video);
       }
       let wallpaper = choice.officialWallpaper && choice.wallpaperMotion;
       if (!wallpaper && this.ready !== choice.url) {
@@ -2694,7 +2951,7 @@
         };
         if (global ? wallpaper || apply() : (choice.officialWallpaper && !wallpaper && (b2.reapply = apply), this.bindBattle(b2, wallpaper ? null : apply, eligible)), this.binding !== b2) return;
         let playSkinMotion = choice.skinMotion && !((_j = (_i = this.window).matchMedia) != null && _j.call(_i, "(prefers-reduced-motion: reduce)").matches);
-        if (wallpaper || (choice.dynamic || playSkinMotion) && choice.animated !== !1) {
+        if (choice.localVideo && choice.animated !== !1 && !choice.dynamic && (b2.motionError = "\u672C\u5730\u89C6\u9891\u6570\u636E\u5DF2\u4E22\u5931\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9"), wallpaper || (choice.dynamic || playSkinMotion) && choice.animated !== !1) {
           let motionScope = new ResourceScope();
           local.add(() => motionScope.dispose());
           let fail2 = (message) => {
@@ -2733,7 +2990,7 @@
         b.syncMotion();
       }
       b.motion && ((_n = b.syncAttackSeat) == null || _n.call(b, choice.attackEffects !== !1));
-      let place = global ? "\u5168\u5C40" : "\u724C\u5C40", fallback = wallpaper ? "\u6E38\u620F\u80CC\u666F" : "\u9759\u6001\u539F\u753B";
+      let place = global ? "\u5168\u5C40" : "\u724C\u5C40", fallback = wallpaper ? "\u6E38\u620F\u80CC\u666F" : choice.localVideo ? "\u89C6\u9891\u9996\u5E27" : "\u9759\u6001\u539F\u753B";
       this.state(overridden ? "\u6280\u80FD\u80CC\u666F\u4F18\u5148" : b.motionError ? "\u52A8\u6001\u80CC\u666F\u5931\u8D25\uFF0C\u5DF2\u663E\u793A" + fallback + "\uFF1A" + b.motionError : (_o = b.motion) != null && _o.unsuitableSize ? "\u5F53\u524D\u7A97\u53E3\u6BD4\u4F8B\u4E0D\u9002\u5408\u52A8\u6001\u6784\u56FE\uFF0C\u5DF2\u663E\u793A\u9759\u6001\u539F\u753B" : b.motion ? b.motion.loaded ? "\u52A8\u6001" + place + "\u80CC\u666F\u5DF2\u542F\u7528" : "\u6B63\u5728\u52A0\u8F7D\u52A8\u6001\u80CC\u666F\uFF0C\u6682\u663E" + fallback : "\u9759\u6001" + place + "\u80CC\u666F\u5DF2\u542F\u7528");
     }
     bindBattle(b, apply, eligible) {
@@ -2781,7 +3038,540 @@
         }
       apply && !b.yielded && scene.onWallPaperChange();
     }
-  }, BLACK_GOLD = { id: "core.black-gold", name: "\u7384\u91D1", tokens: { bg: "#201e1a", surface: "#2c2922", raised: "#383327", text: "#eee3cc", muted: "#b7aa8c", accent: "#dbba70", border: "#665b42", danger: "#f3988c", radius: "10px", font: '"Microsoft YaHei", system-ui, sans-serif', motion: "240ms", scheme: "dark" } }, DECORATIVE_COLOR_TOKENS = Object.freeze(["bg2", "accent2"]), GRADIENT_TOKENS = Object.freeze(["backdrop", "card", "compact"]), OPTIONAL_THEME_TOKENS = Object.freeze([...DECORATIVE_COLOR_TOKENS, ...GRADIENT_TOKENS]), allowed = Object.keys(BLACK_GOLD.tokens), safeScalar = (value) => typeof value == "string" && value.length > 0 && value.length < 180 && !/[;{}]|url\s*\(/i.test(value), gradientHead = /^(?:repeating-)?(?:linear|radial|conic)-gradient\(/i;
+  };
+  function createAudioAssets(win) {
+    let entries = /* @__PURE__ */ new Map();
+    function ready(source) {
+      var _a2;
+      return typeof source == "string" ? source : (_a2 = entries.get(source)) == null ? void 0 : _a2.url;
+    }
+    function request(scheme, source, { limit: limit2, loaded, failed }) {
+      if (!source || typeof source == "string") return;
+      let existing = entries.get(source);
+      if (existing) return existing.pending;
+      let controller = new AbortController(), entry = { scheme, controller, url: "" };
+      return entries.set(source, entry), entry.pending = verifiedBytes(win, source, controller.signal, limit2, 15e3, "\u97F3\u9891").then((bytes2) => {
+        controller.signal.aborted || (entry.url = win.URL.createObjectURL(new win.Blob([bytes2], { type: "audio/mpeg" })), loaded == null || loaded());
+      }).catch((error) => {
+        controller.signal.aborted || failed == null || failed(error);
+      }), entry.pending;
+    }
+    function keep(music, voice) {
+      var _a2, _b2, _c;
+      for (let [source, entry] of entries)
+        entry.scheme === music || entry.scheme === voice || (entries.delete(source), entry.controller.abort(), entry.url && ((_c = (_b2 = (_a2 = win.Laya) == null ? void 0 : _a2.SoundManager) == null ? void 0 : _b2.disposeSoundIfNotUsed) == null || _c.call(_b2, entry.url), win.URL.revokeObjectURL(entry.url)));
+    }
+    return { ready, request, keep };
+  }
+  var SHANHE_MAP_SCENES = /* @__PURE__ */ new Set(["RogueLikeBigMapScene", "RogueSmallMapScene"]), SHANHE_BATTLE_SCENE = "RogueLikeGameScene", MUSIC_CUE = /\/voice\/bgm\/(sgs-toolbox-[a-z0-9.-]+)(?:~ready)?(\.[a-z0-9]+)([?#].*)?$/i, VOICE_CLIP = /^(?:[^?#]*\/)?voice\/(chat|spell\/card)\/([\w.-]+)\.(?:mp3|ogg)(?:[?#].*)?$/i, VOICE_OFFSET = 3, VOICE_DOWNLOAD_LIMIT = 1024 * 1024, VOICE_PRELOAD_CONCURRENCY = 4, NATIVE_BGM = /((?:^|\/)voice\/bgm\/)([\w-]+)(\.[a-z0-9]+)([?#].*)?$/i, SHANHE_BATTLE_BGM = /* @__PURE__ */ new Set(["bgm_huangjinzhiluan", "bgm_zhangqiandianbing", "bgm_dandaofuhui"]);
+  function isShanheBattle(scene) {
+    return ((scene == null ? void 0 : scene.SceneName) || (scene == null ? void 0 : scene.sceneName) || (scene == null ? void 0 : scene.name)) === SHANHE_BATTLE_SCENE;
+  }
+  function soundSetsFrom(caller) {
+    var _a2;
+    let managers = read2(() => caller.constructor.managerList);
+    return Array.isArray(managers) && ((_a2 = managers.find((manager2) => {
+      var _a3;
+      return (_a3 = manager2.SoundSets) == null ? void 0 : _a3.soundFileList;
+    })) == null ? void 0 : _a2.SoundSets);
+  }
+  function findSoundSets(game, scene) {
+    let sceneSettings = soundSetsFrom(read2(() => scene.gameManager));
+    if (sceneSettings) return sceneSettings;
+    let dispatcher = game.getDispatcher();
+    for (let listener of Object.values((dispatcher == null ? void 0 : dispatcher._events) ?? {}).flat()) {
+      let settings = soundSetsFrom(listener == null ? void 0 : listener.caller);
+      if (settings) return settings;
+    }
+  }
+  function findPanels(stage) {
+    let found = /* @__PURE__ */ new Map(), nodes = stage ? [stage] : [];
+    for (let remaining = 4e3; nodes.length && remaining > 0; remaining--) {
+      let node = nodes.pop();
+      if (!(!node || node.destroyed || node.visible === !1)) {
+        if (classicPane(node))
+          return found.set("classic", node), found;
+        if (remasteredMusic(node) && found.set("music", node), remasteredVoice(node) && found.set("voice", node), found.size === 2) break;
+        for (let child of node._children ?? []) nodes.push(child);
+      }
+    }
+    return found;
+  }
+  function descriptor(target, key) {
+    for (let cursor = target; cursor; cursor = Object.getPrototypeOf(cursor)) {
+      let property = Object.getOwnPropertyDescriptor(cursor, key);
+      if (property) return property;
+    }
+  }
+  function overlaySetting(scope, target, key, get2, suppressWrite) {
+    let original = descriptor(target, key);
+    if (!(original != null && original.get) || !original.set) return;
+    let own3 = Object.getOwnPropertyDescriptor(target, key), getter = function() {
+      return get2(() => original.get.call(this));
+    }, setter = function(value) {
+      suppressWrite() || original.set.call(this, value);
+    };
+    Object.defineProperty(target, key, { configurable: !0, get: getter, set: setter }), scope.add(() => {
+      let property = Object.getOwnPropertyDescriptor(target, key);
+      (property == null ? void 0 : property.get) !== getter || property.set !== setter || (own3 ? Object.defineProperty(target, key, own3) : delete target[key]);
+    });
+  }
+  function sameRows(current, rows) {
+    return current.length === rows.length && rows.every((row, index) => row.value === current[index].value && row.label === current[index].label);
+  }
+  function syncCombo(combo, rows, selected) {
+    if (!combo || combo.destroyed) return;
+    let changed = !sameRows(combo._data, rows);
+    if (!changed && combo.SelectedValue === selected) return;
+    let handler = combo.selectHandler;
+    combo.selectHandler = null;
+    try {
+      changed && (combo._isOpen && (combo.isOpen = !1), combo.data = rows), combo.SelectedValue = selected;
+    } finally {
+      combo.selectHandler = handler;
+    }
+  }
+  var classicPane = (node) => {
+    var _a2, _b2;
+    return Array.isArray((_a2 = node.bgComBox) == null ? void 0 : _a2._data) && Array.isArray((_b2 = node.chatFastComBox) == null ? void 0 : _b2._data) && typeof node.onComBoxSelect == "function" && typeof node.onChatFastComBoxSelect == "function";
+  }, remasteredMusic = (node) => {
+    var _a2;
+    return Array.isArray((_a2 = node.comboBgm) == null ? void 0 : _a2._data) && typeof node.refreshBgmOptions == "function" && typeof node.resolveBgmIndex == "function" && typeof node.playSelectedBgmPreview == "function";
+  }, remasteredVoice = (node) => {
+    var _a2;
+    return Array.isArray((_a2 = node.radioQuickSound) == null ? void 0 : _a2._childList) && typeof node.onChangeQuickSound == "function" && typeof node.syncControls == "function";
+  };
+  function attachNativeAudioSchemes({ window: window2, game, sceneWatch, scope, schemes, current, select, notify }) {
+    let stage, stageScope, sound, soundScope, sets, setsScope, musicBinding, shanheBinding, panels = /* @__PURE__ */ new Map(), assets = createAudioAssets(window2), voicePreload, selection = null, stockView = 0, nativeAudio, lastClassic, musicRows = () => [...schemes.music.values()], voiceRows = () => [...schemes.voice.values()], stockMusic = () => sets == null ? void 0 : sets.bgMusicName, stockVoice = () => (sets == null ? void 0 : sets.chatFastType) ?? 1, isStockMusic = (name) => typeof name == "string" && !name.startsWith("sgs-toolbox-"), cueFor = (scheme) => typeof scheme.src == "object" && assets.ready(scheme.src) ? scheme.cue + "~ready" : scheme.cue, actualUrl = (url) => read2(() => window2.Laya.URL.formatURL(url)) ?? url, defaultTrack = () => {
+      var _a2;
+      return stockMusic() && (_a2 = sets == null ? void 0 : sets.soundFileList) != null && _a2.includes(stockMusic()) ? stockMusic() : "BackGroundMusic02";
+    }, replaceCue = (url, cue) => url.replace(MUSIC_CUE, (_, _old, ext, suffix = "") => "/voice/bgm/" + cue + ext + suffix);
+    function syncAssets() {
+      var _a2;
+      let voice = current("voice");
+      if (assets.keep(current("music"), voice), (voicePreload == null ? void 0 : voicePreload.voice) === voice) return;
+      let run = { voice };
+      if (voicePreload = run, !((_a2 = voice == null ? void 0 : voice.preload) != null && _a2.length)) return;
+      let sources = voice.preload.values();
+      async function load() {
+        for (; voicePreload === run; ) {
+          let next = sources.next();
+          if (next.done) return;
+          await assets.request(voice, next.value, { limit: VOICE_DOWNLOAD_LIMIT });
+        }
+      }
+      for (let i2 = 0; i2 < Math.min(voice.preload.length, VOICE_PRELOAD_CONCURRENCY); i2++) load();
+    }
+    function requestMusic(scheme) {
+      assets.request(scheme, scheme.src, {
+        limit: 8 * 1024 * 1024,
+        loaded() {
+          updatePlayList();
+          let pending = musicBinding;
+          if ((pending == null ? void 0 : pending.scheme) === scheme && !pending.custom && pending.channel && !pending.channel.isStopped && (sound == null ? void 0 : sound._bgMusic) === actualUrl(pending.source) && !sound.muted && !sound.musicMuted && !(sets != null && sets.BgClose) && !(sets != null && sets.MainClose)) {
+            let volume = pending.channel.volume;
+            if (replayMusic(pending), musicBinding === pending) {
+              let channel2 = sound.playMusic(replaceCue(pending.url, cueFor(scheme)), ...pending.args);
+              channel2 && Number.isFinite(volume) && (channel2.volume = volume);
+            }
+          }
+          refresh();
+        },
+        failed(error) {
+          current("music") === scheme && (select("music", null), refresh(), notify == null || notify(`\u300A${scheme.name}\u300B\u4E0B\u8F7D\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u539F\u97F3\u4E50\u3002\u53EF\u91CD\u65B0\u9009\u62E9\u91CD\u8BD5\u3002
+${error.message}`));
+        }
+      });
+    }
+    function playBattleCue(key) {
+      let voice = current("voice"), clip = voice == null ? void 0 : voice.battleClips.get(key);
+      if (!clip || !sound || sound.muted || sound.soundMuted) return;
+      let source = assets.ready(clip);
+      if (!source) {
+        assets.request(voice, clip, { limit: VOICE_DOWNLOAD_LIMIT });
+        return;
+      }
+      if (typeof (nativeAudio == null ? void 0 : nativeAudio.PlaySkillSound) == "function") {
+        nativeAudio.PlaySkillSound(source, 1);
+        return;
+      }
+      if (!sets || sets.CardClose || sets.MainClose) return;
+      let volume = Math.min(sets.MainVol, sets.CardVol) / 100;
+      if (!(volume > 0 && volume <= 1)) return;
+      let channel2 = sound.playSound(source, 1);
+      channel2 && (channel2.volume = volume);
+    }
+    function shanheSource(url) {
+      var _a2, _b2;
+      if (!sets || !isShanheBattle((_a2 = game.getScene) == null ? void 0 : _a2.call(game))) return;
+      let path = NATIVE_BGM.exec(url);
+      if (!path) return;
+      let [, root, cue, extension, suffix = ""] = path;
+      if (!SHANHE_BATTLE_BGM.has(cue) && !((_b2 = sets.soundFileList) != null && _b2.includes(cue))) return;
+      let active = current("music");
+      return active && requestMusic(active), assets.ready(active == null ? void 0 : active.src) || url.slice(0, path.index) + root + defaultTrack() + extension + suffix;
+    }
+    function syncShanheMusic() {
+      let playing = sound == null ? void 0 : sound._bgMusic, previous = shanheBinding && actualUrl(shanheBinding.src) === playing ? shanheBinding : null, channel2 = sound == null ? void 0 : sound._musicChannel;
+      if (!channel2 || channel2.isStopped || sound.muted || sound.musicMuted || sets != null && sets.BgClose || sets != null && sets.MainClose) return;
+      let url = (previous == null ? void 0 : previous.url) ?? playing, source = shanheSource(url);
+      if (!source || actualUrl(source) === playing) return;
+      let volume = channel2.volume, next = sound.playMusic(url, ...(previous == null ? void 0 : previous.args) ?? [channel2.loops ?? 0, channel2.completeHandler]);
+      next && Number.isFinite(volume) && (next.volume = volume);
+    }
+    function releaseShanheMusic() {
+      let previous = shanheBinding;
+      shanheBinding = void 0;
+      let channel2 = sound == null ? void 0 : sound._musicChannel;
+      if (!previous || sound._bgMusic !== actualUrl(previous.src) || !channel2 || channel2.isStopped || previous.url === previous.src) return;
+      let volume = channel2.volume, next = sound.playMusic(previous.url, ...previous.args);
+      next && Number.isFinite(volume) && (next.volume = volume);
+    }
+    function replayMusic(previous) {
+      if (previous.preview && !previous.preview.destroyed ? read2(() => previous.preview.playSelectedBgmPreview(!0)) : (nativeAudio == null ? void 0 : nativeAudio.lastUrl) === previous.url && read2(() => nativeAudio.PlayMainBGM()), sound._bgMusic !== actualUrl(previous.source)) return;
+      let pane = lastClassic == null ? void 0 : lastClassic.deref();
+      if (pane && pane.manger === sets && !pane.destroyed) {
+        let prior = selection;
+        selection = { kind: "music", scheme: previous.scheme };
+        try {
+          read2(() => pane.onComBoxSelect());
+        } finally {
+          selection = prior;
+        }
+      }
+    }
+    function restoreMusic() {
+      var _a2, _b2;
+      let previous = musicBinding;
+      if (musicBinding = void 0, !(previous != null && previous.custom) || (sound == null ? void 0 : sound._bgMusic) !== actualUrl(previous.source) || (_a2 = previous.channel) != null && _a2.isStopped) return;
+      let volume = (_b2 = previous.channel) == null ? void 0 : _b2.volume;
+      if (replayMusic(previous), (sound == null ? void 0 : sound._bgMusic) !== actualUrl(previous.source)) return;
+      let channel2 = sound.playMusic(replaceCue(previous.url, defaultTrack()), ...previous.args);
+      channel2 && Number.isFinite(volume) && (channel2.volume = volume);
+    }
+    function connectSound(next) {
+      next !== sound && (restoreMusic(), soundScope == null || soundScope.dispose(), releaseShanheMusic(), sound = next, !(typeof (sound == null ? void 0 : sound.playMusic) != "function" || typeof sound.playSound != "function") && (soundScope = new ResourceScope(), soundScope.patch(sound, "playMusic", (original) => function(url, ...args) {
+        var _a2;
+        let source = shanheSource(url);
+        if (source)
+          return musicBinding = void 0, shanheBinding = { url, args, src: source }, this._bgMusic === actualUrl(source) && this._musicChannel && !this._musicChannel.isStopped ? this._musicChannel : Reflect.apply(original, this, [source, ...args]);
+        shanheBinding = void 0;
+        let active = current("music");
+        if (!active || ((_a2 = MUSIC_CUE.exec(url)) == null ? void 0 : _a2[1]) !== active.cue)
+          return musicBinding = void 0, Reflect.apply(original, this, [url, ...args]);
+        requestMusic(active);
+        let custom = assets.ready(active.src), sourceUrl = custom || replaceCue(url, defaultTrack()), before = this._musicChannel, channel2 = !custom && before && !before.isStopped && this._bgMusic === actualUrl(sourceUrl) ? before : Reflect.apply(original, this, [sourceUrl, ...args]);
+        return musicBinding = { scheme: active, url, args, channel: channel2, source: sourceUrl, custom, preview: selection == null ? void 0 : selection.preview }, channel2;
+      }), soundScope.patch(sound, "playSound", (original) => function(url, ...args) {
+        let voice = current("voice"), match = voice && typeof url == "string" ? VOICE_CLIP.exec(url) : null, clip = match && (match[1].toLowerCase() === "chat" ? voice.clips : voice.cardClips).get(match[2]);
+        return clip && assets.request(voice, clip, { limit: VOICE_DOWNLOAD_LIMIT }), Reflect.apply(original, this, [assets.ready(clip) || url, ...args]);
+      })));
+    }
+    function connectSettings(next) {
+      if (next !== sets && (updatePlayList(!0), setsScope == null || setsScope.dispose(), sets = next, !!sets)) {
+        setsScope = new ResourceScope(), overlaySetting(
+          setsScope,
+          sets,
+          "BgMusicName",
+          (stock) => stockView || !current("music") ? stock() : cueFor(current("music")),
+          () => (selection == null ? void 0 : selection.kind) === "music" && selection.scheme
+        ), overlaySetting(
+          setsScope,
+          sets,
+          "ChatFastType",
+          (stock) => stockView || !current("voice") ? stock() : 1,
+          () => (selection == null ? void 0 : selection.kind) === "voice" && selection.scheme
+        );
+        for (let key of ["updateInitialValues", "hasValuesChanged"])
+          typeof sets[key] == "function" && setsScope.patch(sets, key, (original) => function(...args) {
+            stockView++;
+            try {
+              return Reflect.apply(original, this, args);
+            } finally {
+              stockView--;
+            }
+          });
+      }
+    }
+    function updatePlayList(stockOnly = !1) {
+      let list2 = sets == null ? void 0 : sets.soundFileList;
+      if (!Array.isArray(list2)) return;
+      let originals = list2.filter((name) => !String(name).startsWith("sgs-toolbox-")), next = !stockOnly && originals.length ? originals.concat(musicRows().map(cueFor)) : originals;
+      (next.length !== list2.length || next.some((name, index) => name !== list2[index])) && list2.splice(0, list2.length, ...next);
+    }
+    function selectFromNative(kind, scheme, action, preview) {
+      let prior = selection;
+      select(kind, (scheme == null ? void 0 : scheme.id) ?? null), kind === "music" && scheme && requestMusic(scheme), selection = { kind, scheme, preview };
+      try {
+        return action();
+      } finally {
+        selection = prior, syncAssets();
+      }
+    }
+    function patchCombo(panelScope, box, kind, pane) {
+      let handler = box.selectHandler;
+      typeof (handler == null ? void 0 : handler.method) == "function" && panelScope.patch(handler, "method", (original) => function(...args) {
+        if (pane.syncing) return Reflect.apply(original, this, args);
+        let index = box.SelectedValue, scheme = kind === "music" ? musicRows().find((row) => {
+          var _a2;
+          return cueFor(row) === ((_a2 = sets == null ? void 0 : sets.soundFileList) == null ? void 0 : _a2[index]);
+        }) : voiceRows()[index - VOICE_OFFSET];
+        return selectFromNative(
+          kind,
+          scheme,
+          () => Reflect.apply(original, this, args),
+          kind === "music" && remasteredMusic(pane) ? pane : void 0
+        );
+      });
+    }
+    function renderMusic(box, stockOnly, remake = !1) {
+      let bg = sets == null ? void 0 : sets.soundbgVoList, files = sets == null ? void 0 : sets.soundFileList;
+      if (!Array.isArray(bg) || !bg.length || !Array.isArray(files)) return;
+      let rows = bg.map((row, index2) => remake ? { value: index2, label: (row == null ? void 0 : row.pram) || "BGM " + (index2 + 1) } : row && { value: row.pram2, label: row.pram }).filter(Boolean);
+      if (!stockOnly) for (let music of musicRows()) {
+        let index2 = files.indexOf(cueFor(music));
+        index2 >= 0 && rows.push({ value: index2, label: music.name });
+      }
+      let index = files.indexOf(stockOnly ? stockMusic() : sets.BgMusicName);
+      syncCombo(box, rows, index < 0 ? remake ? 0 : 1 : index);
+    }
+    function voiceOptions(currentRows, stockOnly) {
+      let rows = currentRows.filter((row) => Number(row.value) < VOICE_OFFSET), voices = stockOnly ? [] : voiceRows();
+      voices.forEach((voice, index2) => rows.push({ value: VOICE_OFFSET + index2, label: voice.name }));
+      let index = voices.indexOf(current("voice"));
+      return { rows, selected: index < 0 ? stockVoice() : VOICE_OFFSET + index };
+    }
+    function attachPanel(pane, kind) {
+      let panelScope = new ResourceScope(), render;
+      if (kind === "classic") {
+        typeof WeakRef == "function" && (lastClassic = new WeakRef(pane));
+        let { bgComBox, chatFastComBox } = pane, width = bgComBox.width;
+        patchCombo(panelScope, bgComBox, "music", pane), patchCombo(panelScope, chatFastComBox, "voice", pane), render = (stockOnly) => {
+          renderMusic(bgComBox, stockOnly);
+          let { rows, selected } = voiceOptions(chatFastComBox._data, stockOnly);
+          if (syncCombo(chatFastComBox, rows, selected), Number.isFinite(width) && Number.isFinite(pane.width) && Number.isFinite(bgComBox.x)) {
+            let longest = Math.max(0, ...musicRows().map((row) => row.name.length)), next = stockOnly ? width : Math.max(width, Math.min(pane.width - bgComBox.x - 16, longest * 13 + 36));
+            bgComBox.width !== next && (bgComBox.Width = next);
+          }
+        };
+      } else if (kind === "music")
+        patchCombo(panelScope, pane.comboBgm, "music", pane), render = (stockOnly) => renderMusic(pane.comboBgm, stockOnly, !0), panelScope.patch(pane, "refreshBgmOptions", (original) => function(...args) {
+          let result = Reflect.apply(original, this, args);
+          return render(!1), result;
+        }), panelScope.patch(pane, "resolveBgmIndex", (original) => function(index, ...args) {
+          if (index !== 0 || !(sets != null && sets.soundFileList)) return Reflect.apply(original, this, [index, ...args]);
+          let files = sets.soundFileList;
+          sets.soundFileList = files.filter(isStockMusic);
+          try {
+            return Reflect.apply(original, this, [index, ...args]);
+          } finally {
+            sets.soundFileList = files;
+          }
+        });
+      else {
+        let radio = pane.radioQuickSound, mode = radio.layoutMode, space = radio._space;
+        render = (stockOnly) => {
+          let { rows, selected } = voiceOptions(radio._childList, stockOnly);
+          if (!sameRows(radio._childList, rows)) {
+            let hasCustom = rows.some((row) => row.value >= VOICE_OFFSET);
+            radio.layoutMode = hasCustom ? "MODE_LAYOUT" : mode, radio.space = hasCustom ? 22 : space, radio.childList = rows;
+          }
+          radio.SelectedValue !== selected && (radio.SelectedValue = selected);
+        };
+        let change = window2.Laya.Event.CHANGE;
+        panelScope.patch(radio, "event", (original) => function(type, ...args) {
+          return type !== change || pane.syncing ? Reflect.apply(original, this, [type, ...args]) : selectFromNative(
+            "voice",
+            voiceRows()[radio.SelectedValue - VOICE_OFFSET],
+            () => Reflect.apply(original, this, [type, ...args])
+          );
+        }), panelScope.patch(pane, "syncControls", (original) => function(...args) {
+          let result = Reflect.apply(original, this, args);
+          return render(!1), result;
+        });
+      }
+      return panelScope.add(() => {
+        pane.destroyed || render(!0);
+      }), { pane, render, dispose: () => panelScope.dispose() };
+    }
+    function updatePanels(next) {
+      for (let [kind, old] of panels) next.get(kind) !== old.pane && (old.dispose(), panels.delete(kind));
+      for (let [kind, pane] of next)
+        panels.has(kind) || panels.set(kind, attachPanel(pane, kind)), panels.get(kind).render(!1);
+    }
+    function rememberNativeAudio() {
+      var _a2;
+      let listeners = (_a2 = stage == null ? void 0 : stage._events) == null ? void 0 : _a2.click;
+      for (let listener of Array.isArray(listeners) ? listeners : [listeners]) {
+        let caller = listener == null ? void 0 : listener.caller, ctor = caller == null ? void 0 : caller.constructor;
+        typeof (caller == null ? void 0 : caller.stageClickHandler) == "function" && typeof (ctor == null ? void 0 : ctor.PlayMainBGM) == "function" && (nativeAudio = ctor);
+      }
+    }
+    function refresh() {
+      var _a2, _b2, _c, _d, _e, _f, _g;
+      if (scope.closed) return;
+      let nextStage = (_a2 = window2.Laya) == null ? void 0 : _a2.stage;
+      if (stage !== nextStage && (stageScope == null || stageScope.dispose(), nativeAudio = lastClassic = null, stage = nextStage, typeof (stage == null ? void 0 : stage.on) == "function" && typeof stage.off == "function")) {
+        stageScope = new ResourceScope();
+        let currentStage = stage, clicked = () => queueMicrotask(refresh);
+        currentStage.on("click", stageScope, clicked);
+        let owner = stageScope;
+        owner.add(() => currentStage.off("click", owner, clicked));
+      }
+      nativeAudio || rememberNativeAudio();
+      let providers = schemes.music.size || schemes.voice.size, scene = (_b2 = game.getScene) == null ? void 0 : _b2.call(game), shanheBattle = isShanheBattle(scene), classic = (_c = panels.get("classic")) == null ? void 0 : _c.pane, visible = providers ? isNativeNodeMounted(classic, stage) ? /* @__PURE__ */ new Map([["classic", classic]]) : findPanels(stage) : /* @__PURE__ */ new Map();
+      providers || (updatePlayList(!0), updatePanels(visible));
+      let native = ((_d = visible.get("classic")) == null ? void 0 : _d.manger) ?? ((_e = visible.get("music")) == null ? void 0 : _e.soundSets) ?? ((_f = visible.get("voice")) == null ? void 0 : _f.soundSets);
+      connectSound(providers || shanheBattle ? (_g = window2.Laya) == null ? void 0 : _g.SoundManager : null), connectSettings(providers || shanheBattle ? native ?? findSoundSets(game, scene) ?? sets : null), updatePlayList(), musicBinding && current("music") !== musicBinding.scheme && restoreMusic(), shanheBattle ? syncShanheMusic() : releaseShanheMusic(), syncAssets(), updatePanels(visible);
+    }
+    return scope.add(sceneWatch.watch(refresh, 500, !0)), scope.add(() => {
+      updatePanels(/* @__PURE__ */ new Map()), stageScope == null || stageScope.dispose(), updatePlayList(!0), restoreMusic(), connectSettings(null), connectSound(null), voicePreload = void 0, assets.keep(), stage = nativeAudio = lastClassic = null;
+    }), { refresh, playBattleCue };
+  }
+  var POKER_REPLAY_ATTRIBUTE = "data-sgs-poker-replay-active";
+  function isPokerReplayActive(document2) {
+    var _a2;
+    return !!((_a2 = document2 == null ? void 0 : document2.documentElement) != null && _a2.hasAttribute(POKER_REPLAY_ATTRIBUTE));
+  }
+  var KEYS = /* @__PURE__ */ new Set(["teammateDeath", "killEnemy", "killTeammate", "selfDeath", "victory"]), IDENTITY = /* @__PURE__ */ new Set([1, 2, 3, 4, 5, 7, 136, 141, 142, 156, 173, 837]), COUNTRY_WAR = /* @__PURE__ */ new Set([28, 82, 85, 90, 95, 101, 104, 107, 112, 130]), LANDLORD = /* @__PURE__ */ new Set([117, 118, 119, 131, 148, 149, 154, 161, 162, 167]), WARM_COOL = /* @__PURE__ */ new Set([10, 27, 45, 61, 71, 72, 75, 80, 97, 108]), SAME_FIGURE = /* @__PURE__ */ new Set([33, 132, 133, 300, 301]), WILD_COUNTRY = 106, validSeat = (value) => Number.isInteger(value) && value >= 0 && value < 255, validMode = (value) => Number.isInteger(value) && value > 0, accountId = (value) => ["string", "number"].includes(typeof value) && /^\d{1,16}$/.test(String(value)) && Number(value) > 0 ? String(value) : null, occupiedPlayer = (seat) => read2(() => (seat.PlayerInfo ?? seat.playerInfo).ClientId) ?? read2(() => (seat.PlayerInfo ?? seat.playerInfo).clientId), validCountry = (country) => Number.isInteger(country) && country > 0 && country !== WILD_COUNTRY, flagged = (value) => value === !0 || value === 1, BATTLE_OWNER_EVENTS = ["SmsgGamePlayerDead", "MsgGameOver", "MsgGameTurnNtf"], battleAudioKey = (key) => KEYS.has(key);
+  function publicRelation(mode, self, victim, figure, seats) {
+    if (COUNTRY_WAR.has(mode)) {
+      let own3 = read2(() => self.FaceUpCountry), target = read2(() => victim.FaceUpCountry);
+      if (!validCountry(own3) || !validCountry(target)) return;
+      if (own3 === target) return "teammate";
+      let countries = seats.filter((seat) => seat === victim || read2(() => seat.IsDead) === !1).map((seat) => read2(() => seat.FaceUpCountry));
+      return countries.includes(own3) && countries.includes(target) && countries.every(validCountry) && new Set(countries).size === 2 ? "enemy" : void 0;
+    }
+    let mine = read2(() => self.Figure), theirs = figure;
+    if (IDENTITY.has(mode) && [1, 2, 3].includes(mine) && [1, 2, 3].includes(theirs))
+      return mine === 3 == (theirs === 3) ? "teammate" : "enemy";
+    if (LANDLORD.has(mode)) {
+      let publicFigure = [1, 3].includes(theirs) ? theirs : read2(() => victim.Figure);
+      if ([1, 3].includes(mine) && [1, 3].includes(publicFigure)) return mine === publicFigure ? "teammate" : "enemy";
+    }
+    if (WARM_COOL.has(mode) && [1, 2, 3, 4].includes(mine) && [1, 2, 3, 4].includes(theirs))
+      return mine <= 2 == theirs <= 2 ? "teammate" : "enemy";
+    if (SAME_FIGURE.has(mode) && [1, 2, 3, 4].includes(mine) && [1, 2, 3, 4].includes(theirs))
+      return mine === theirs ? "teammate" : "enemy";
+  }
+  function isBattleOwner(owner) {
+    return read2(() => owner.IsGameManager) === !0 && typeof read2(() => owner.GetSeat) == "function";
+  }
+  function activePlayer(game, window2, finishing) {
+    var _a2, _b2, _c, _d, _e;
+    let scene = (_a2 = game.getScene) == null ? void 0 : _a2.call(game);
+    if (!scene || (_b2 = game.isReplay) != null && _b2.call(game, scene) || isPokerReplayActive(window2.document)) return;
+    let context2 = (_c = game.getClass) == null ? void 0 : _c.call(game, "GameContext");
+    if (read2(() => context2.IsViewerOrReplay()) === !0) return;
+    let sceneOwner = read2(() => scene.gameManager), owner = isBattleOwner(sceneOwner) ? sceneOwner : findNativeListenerOwner(read2(() => game.getServerProxy()), BATTLE_OWNER_EVENTS, isBattleOwner), provedTransition = (finishing == null ? void 0 : finishing.owner) && owner === finishing.owner && (finishing.settlement ? read2(() => owner.IsGameOver) === !0 : read2(() => owner.GetSeat(finishing.victim).IsDead) === !0);
+    if (((_d = game.isInGame) == null ? void 0 : _d.call(game)) !== !0 && !isBattleOwner(sceneOwner) && !provedTransition) return;
+    let ui = (_e = game.getSelfSeatUI) == null ? void 0 : _e.call(game), ownModel = read2(() => owner.SelfSeat), self = ownModel ?? nativeSeat(ui), index = nativeSeatId(ownModel ? { Seat: ownModel } : ui), modelOwnsSeat = read2(() => self.IsSelf), uiOwnsSeat = read2(() => ui.IsSelf);
+    if (!validSeat(index) || modelOwnsSeat === !1 || !ownModel && uiOwnsSeat === !1 || modelOwnsSeat !== !0 && uiOwnsSeat !== !0) return;
+    let account = accountId(read2(() => {
+      var _a3;
+      return (_a3 = game.getLoginAccount()) == null ? void 0 : _a3.id;
+    })) ?? accountId(read2(() => {
+      var _a3;
+      return (_a3 = game.getSelf()) == null ? void 0 : _a3.ClientId;
+    }) ?? read2(() => {
+      var _a3;
+      return (_a3 = game.getSelf()) == null ? void 0 : _a3.clientId;
+    }));
+    if (!(!account || accountId(occupiedPlayer(self)) !== account))
+      return { scene, context: context2, self, index, owner };
+  }
+  function attachBattleAudio({ window: window2, game, journal, scope, cueEnabled, play }) {
+    let session, frame, roomMode, ended = !1, cold = !1, awaitingTurn = !1, deaths = /* @__PURE__ */ new Set();
+    scope.add(journal.subscribe(({ type, payload, sessionId }) => {
+      var _a2;
+      if (sessionId !== session && (session = sessionId, frame = null, ended = cold = awaitingTurn = !1, deaths.clear()), type === "MsgGamePlayCardNtf" && (cold = flagged(payload == null ? void 0 : payload.IsResume)), type === "ClientSitdownRep" && (payload == null ? void 0 : payload.Result) === 1 ? (roomMode = validMode(payload.RealModel) ? payload.RealModel : void 0, frame = null, ended = awaitingTurn = !0) : type === "CsClientReconnectinfoNtf" ? (roomMode = validMode(payload == null ? void 0 : payload.TypeID) ? payload.TypeID : void 0, frame = null, ended = awaitingTurn = !1, cold = !0) : (type === "ClientLeavetableRep" || type === "ClientLoginRep") && (roomMode = void 0, frame = null, ended = !0, awaitingTurn = !1), (type === "MsgReconnectGame" || type === "toolbox:gap") && (cold = !0), type === "MsgGameTurnNtf" && (cold = flagged(payload == null ? void 0 : payload.IsResume), !cold && (!ended || awaitingTurn) && (awaitingTurn || cueEnabled()) && Number.isInteger(payload == null ? void 0 : payload.TurnCnt) && payload.TurnCnt >= 1)) {
+        let player2 = activePlayer(game, window2);
+        player2 && read2(() => player2.owner.IsGameOver) !== !0 && (awaitingTurn && (ended = awaitingTurn = !1, deaths.clear()), (!frame || frame.scene === player2.scene || frame.owner && frame.owner === player2.owner) && (frame = player2));
+      }
+      if (cold || ended || !["SmsgGamePlayerDead", "MsgGameOver"].includes(type) || !cueEnabled()) return;
+      let finishing = (frame == null ? void 0 : frame.owner) && (type === "MsgGameOver" ? { owner: frame.owner, settlement: !0 } : (payload == null ? void 0 : payload.SeatID) === frame.index ? { owner: frame.owner, victim: frame.index } : null), player = activePlayer(game, window2, finishing);
+      if (!player || frame && frame.scene !== player.scene && (!frame.owner || frame.owner !== player.owner)) return;
+      if (frame = player, type === "MsgGameOver") {
+        if (flagged(payload == null ? void 0 : payload.IsResume)) return;
+        let rows = Array.isArray(payload == null ? void 0 : payload.Players) ? payload.Players.filter((row) => (row == null ? void 0 : row.SeatID) === player.index) : [];
+        if (rows.length !== 1 || !Number.isInteger(rows[0].Result)) return;
+        ended = !0, rows[0].Result === 0 && !flagged(rows[0].IsEscape) && play("victory");
+        return;
+      }
+      let { SeatID: victimId, MurSeatID: killer, Figure: figure, IsReset: resting } = payload ?? {};
+      if (flagged(resting) || !validSeat(victimId) || deaths.has(victimId)) return;
+      let roster = ((_a2 = game.getSeatUIs) == null ? void 0 : _a2.call(game)) ?? [], victim = victimId === player.index ? player.self : read2(() => player.owner.GetSeat(victimId)) ?? nativeSeat(roster.find((ui) => nativeSeatId(ui) === victimId));
+      if (read2(() => victim.IsDead) !== !0) return;
+      if (deaths.add(victimId), victimId === player.index) {
+        play("selfDeath");
+        return;
+      }
+      let mode = [read2(() => player.context.GetModeType()), read2(() => player.scene.ModeID), read2(() => player.scene.modeId), roomMode].find(validMode), nativeRoster = read2(() => player.owner.Seats), seats = Array.isArray(nativeRoster) ? nativeRoster : roster.map(nativeSeat), relation = publicRelation(mode, player.self, victim, figure, seats.filter((seat) => seat && read2(() => seat.IsFull) !== !1));
+      relation === "teammate" ? play(killer === player.index ? "killTeammate" : "teammateDeath") : relation === "enemy" && killer === player.index && play("killEnemy");
+    }));
+  }
+  var ASSET_KEY = /^[\w.-]{1,64}$/, CARD_AUDIO_KEY = /^\d{1,8}(?:\.\d{1,8}){0,3}$/, MP3 = /^data:audio\/mpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+  function audioSource(src) {
+    if (src && typeof src == "object") return validateHashedResource(src, "\u97F3\u9891");
+    if (typeof src == "string" && src.length <= 8 * 1024 * 1024 && MP3.test(src)) return src;
+    let url = new URL(src);
+    if (url.protocol !== "https:" || url.username || url.password) throw new TypeError("\u97F3\u9891\u9700\u8981 HTTPS \u5730\u5740\u6216\u5185\u5D4C MP3");
+    return url.href;
+  }
+  function createAudioSchemes({ window: window2, game, settings, sceneWatch, scope, notify, journal }) {
+    let preferences = settings.namespace("audio-schemes"), schemes = { music: /* @__PURE__ */ new Map(), voice: /* @__PURE__ */ new Map() }, selected = { music: preferences.get("music", null), voice: preferences.get("voice", null) }, current = (kind) => schemes[kind].get(selected[kind]);
+    function select(kind, id) {
+      selected[kind] = id;
+      try {
+        preferences.set(kind, id);
+      } catch {
+        notify == null || notify("\u97F3\u9891\u65B9\u6848\u5DF2\u5207\u6362\uFF0C\u672C\u6B21\u9009\u62E9\u65E0\u6CD5\u4FDD\u5B58");
+      }
+    }
+    function register(owner, kind, spec) {
+      let entries = schemes[kind];
+      if (!entries || typeof (spec == null ? void 0 : spec.id) != "string" || !spec.id.startsWith(owner + ".") || !/^[a-z][a-z0-9.-]{0,63}$/.test(spec.id) || typeof spec.name != "string" || !spec.name.trim() || /[,，\r\n]/.test(spec.name) || spec.name.length > 40 || entries.has(spec.id)) throw new TypeError("\u97F3\u9891\u65B9\u6848\u7684 ID \u6216\u540D\u79F0\u65E0\u6548");
+      let scheme = { id: spec.id, name: spec.name.trim() };
+      if (kind === "music")
+        scheme.src = audioSource(spec.src), scheme.cue = "sgs-toolbox-" + spec.id;
+      else {
+        let sources = /* @__PURE__ */ new Map(), clipMap = (clips, validKey, label) => new Map(Object.entries(clips ?? {}).map(([key, src]) => {
+          if (!validKey(key)) throw new TypeError(label + "\u97F3\u9891\u6807\u8BC6\u65E0\u6548");
+          return sources.has(src) || sources.set(src, audioSource(src)), [key, sources.get(src)];
+        }));
+        if (scheme.clips = clipMap(spec.clips, (key) => ASSET_KEY.test(key), "\u5FEB\u6377\u77ED\u8BED"), scheme.cardClips = clipMap(spec.cardClips, (key) => CARD_AUDIO_KEY.test(key), "\u5361\u724C"), scheme.battleClips = clipMap(spec.battleClips, battleAudioKey, "\u724C\u5C40\u4E8B\u4EF6"), spec.preload !== void 0) {
+          if (!Array.isArray(spec.preload) || spec.preload.some((src) => !sources.has(src)))
+            throw new TypeError("\u9884\u52A0\u8F7D\u97F3\u9891\u987B\u5F15\u7528\u65B9\u6848\u5DF2\u58F0\u660E\u7684\u97F3\u9891");
+          scheme.preload = [...new Set(spec.preload.map((src) => sources.get(src)))];
+        }
+      }
+      entries.set(scheme.id, scheme);
+      function release() {
+        entries.get(scheme.id) === scheme && (entries.delete(scheme.id), runtime.refresh());
+      }
+      try {
+        runtime.refresh();
+      } catch (error) {
+        throw release(), error;
+      }
+      return release;
+    }
+    let runtimeScope = new ResourceScope(), runtime = attachNativeAudioSchemes({ window: window2, game, sceneWatch, scope: runtimeScope, schemes, current, select, notify });
+    return journal && attachBattleAudio({
+      window: window2,
+      game,
+      journal,
+      scope: runtimeScope,
+      cueEnabled: () => {
+        var _a2;
+        return ((_a2 = current("voice")) == null ? void 0 : _a2.battleClips.size) > 0;
+      },
+      play: runtime.playBattleCue
+    }), scope.add(() => {
+      schemes.music.clear(), schemes.voice.clear(), runtimeScope.dispose();
+    }), { register };
+  }
+  var BLACK_GOLD = { id: "core.black-gold", name: "\u7384\u91D1", tokens: { bg: "#201e1a", surface: "#2c2922", raised: "#383327", text: "#eee3cc", muted: "#b7aa8c", accent: "#dbba70", border: "#665b42", danger: "#f3988c", radius: "10px", font: '"Microsoft YaHei", system-ui, sans-serif', motion: "240ms", scheme: "dark" } }, DECORATIVE_COLOR_TOKENS = Object.freeze(["bg2", "accent2"]), GRADIENT_TOKENS = Object.freeze(["backdrop", "card", "compact"]), OPTIONAL_THEME_TOKENS = Object.freeze([...DECORATIVE_COLOR_TOKENS, ...GRADIENT_TOKENS]), allowed = Object.keys(BLACK_GOLD.tokens), safeScalar = (value) => typeof value == "string" && value.length > 0 && value.length < 180 && !/[;{}]|url\s*\(/i.test(value), gradientHead = /^(?:repeating-)?(?:linear|radial|conic)-gradient\(/i;
   function isSafeGradient(value) {
     if (typeof value != "string") return !1;
     let trimmed = value.trim();
@@ -3576,33 +4366,16 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       }
     });
   }
-  var read3 = (fn) => {
-    try {
-      return fn();
-    } catch {
-      return;
-    }
-  };
-  function findNativeListenerOwner(proxy, events, accepts) {
-    for (let event of events) {
-      let handlers = read3(() => proxy._events[event]);
-      for (let handler of Array.isArray(handlers) ? handlers.slice(0, 32) : [handlers]) {
-        let caller = read3(() => handler.caller);
-        if (accepts(caller)) return caller;
-      }
-    }
-    return null;
-  }
   function field(packet2, key) {
     for (let node of [
       packet2,
-      read3(() => packet2.Protocol),
-      read3(() => packet2.ProtoObj),
-      read3(() => packet2.protoObj),
-      read3(() => packet2.data.protoObj),
-      read3(() => packet2.data.ProtoObj)
+      read2(() => packet2.Protocol),
+      read2(() => packet2.ProtoObj),
+      read2(() => packet2.protoObj),
+      read2(() => packet2.data.protoObj),
+      read2(() => packet2.data.ProtoObj)
     ]) {
-      let value = read3(() => node[key]);
+      let value = read2(() => node[key]);
       if (value != null) return value;
     }
   }
@@ -3633,9 +4406,9 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
     }
   }
   function createAchievementQueries(native, now) {
-    let subscribers = /* @__PURE__ */ new Set(), pending = null, serial = 0, stop, bound = null, manager2 = () => native.manager("AchievementManager", reply, (m) => typeof m.sendGetAchInfo == "function"), connection = (proxy = read3(native.getServerProxy)) => read3(() => proxy && proxy === bound && proxy.ConnectedSucess1 !== !1 && { proxy, id: proxy.ConnId }), queryConnection = () => {
+    let subscribers = /* @__PURE__ */ new Set(), pending = null, serial = 0, stop, bound = null, manager2 = () => native.manager("AchievementManager", reply, (m) => typeof m.sendGetAchInfo == "function"), connection = (proxy = read2(native.getServerProxy)) => read2(() => proxy && proxy === bound && proxy.ConnectedSucess1 !== !1 && { proxy, id: proxy.ConnId }), queryConnection = () => {
       let link = connection();
-      return link && read3(() => link.proxy.IsOffline !== !0) ? link : null;
+      return link && read2(() => link.proxy.IsOffline !== !0) ? link : null;
     };
     function observe() {
       let linkOf = (_packet, proxy) => connection(proxy);
@@ -3700,24 +4473,24 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
   }
   var achievementsByGame = /* @__PURE__ */ new WeakMap();
   function readNativeAccount(ctx) {
-    let login = manager(ctx, "LoginManager", "error", (m) => "IsOnLine" in m || "IsAccountLoggingOut" in m), online = read3(() => login.IsOnLine);
-    if (read3(() => login.IsAccountLoggingOut) === !0 || online === !1) return { id: "", nickname: "" };
-    let self = read3(() => ctx.game.getSelf()), id = read3(() => self.ClientId) ?? read3(() => self.clientId), selfId = /^(?:[1-9]\d*)$/.test(String(id)) ? String(id) : "", nickname = selfId ? String(read3(() => self.NickName) || read3(() => self.Nickname) || read3(() => self.nickname) || "") : "";
+    let login = manager(ctx, "LoginManager", "error", (m) => "IsOnLine" in m || "IsAccountLoggingOut" in m), online = read2(() => login.IsOnLine);
+    if (read2(() => login.IsAccountLoggingOut) === !0 || online === !1) return { id: "", nickname: "" };
+    let self = read2(() => ctx.game.getSelf()), id = read2(() => self.ClientId) ?? read2(() => self.clientId), selfId = /^(?:[1-9]\d*)$/.test(String(id)) ? String(id) : "", nickname = selfId ? String(read2(() => self.NickName) || read2(() => self.Nickname) || read2(() => self.nickname) || "") : "";
     if (selfId && nickname) return { id: selfId, nickname };
-    let account = online === !0 && read3(() => {
+    let account = online === !0 && read2(() => {
       var _a2, _b2;
       return (_b2 = (_a2 = ctx.game).getLoginAccount) == null ? void 0 : _b2.call(_a2);
     });
     return account != null && account.id && (!selfId || selfId === account.id) ? { ...account } : { id: selfId, nickname: "" };
   }
   function manager(ctx, name, event, guard) {
-    let type = read3(() => ctx.game.getClass(name)), valid = (value) => value && read3(() => value.destroyed) !== !0 && read3(() => guard(value));
+    let type = read2(() => ctx.game.getClass(name)), valid = (value) => value && read2(() => value.destroyed) !== !0 && read2(() => guard(value));
     if (valid(type)) return type;
     for (let key of ["instance", "_instance", "Instance", "s_instance"]) {
-      let descriptor = read3(() => Object.getOwnPropertyDescriptor(type, key));
-      if (descriptor && "value" in descriptor && valid(descriptor.value)) return descriptor.value;
+      let descriptor2 = read2(() => Object.getOwnPropertyDescriptor(type, key));
+      if (descriptor2 && "value" in descriptor2 && valid(descriptor2.value)) return descriptor2.value;
     }
-    return findNativeListenerOwner(read3(() => ctx.game.getServerProxy()), [event], valid);
+    return findNativeListenerOwner(read2(() => ctx.game.getServerProxy()), [event], valid);
   }
   function observeNative(ctx, project, consume, gap = () => {
   }, { scope = ctx.scope } = {}, onBound) {
@@ -3756,10 +4529,10 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       }
     };
     function bind() {
-      let proxy = read3(() => ctx.game.getServerProxy());
+      let proxy = read2(() => ctx.game.getServerProxy());
       if (proxy !== bound) {
         for (let release of releases) release();
-        if (releases = [], onBound == null || onBound(null), bound && (queue = [], gap({ reason: "rebind" })), !observation.closed && (bound = proxy, !(typeof read3(() => proxy.on) != "function" || typeof read3(() => proxy.off) != "function"))) {
+        if (releases = [], onBound == null || onBound(null), bound && (queue = [], gap({ reason: "rebind" })), !observation.closed && (bound = proxy, !(typeof read2(() => proxy.on) != "function" || typeof read2(() => proxy.off) != "function"))) {
           for (let type of Object.keys(project)) {
             let handler = (packet2) => enqueue(type, packet2, proxy);
             proxy.on(type, caller, handler), releases.push(observation.add(() => proxy.off(type, caller, handler)));
@@ -4044,12 +4817,20 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       if (this.closed) throw new Error("\u63D2\u4EF6\u7BA1\u7406\u5668\u5DF2\u505C\u6B62");
       let scope = new ResourceScope();
       slot.scope = scope, slot.reportedError = "";
-      let id = slot.module.manifest.id, { devAppearanceSync, devLedgerSync, ...context2 } = this.context, skinShortcutEnabled = () => !scope.closed && advancedSkinOption(this.settings.namespace("skins"), "backgroundShortcut"), canSelectSkinImage = () => {
+      let id = slot.module.manifest.id, { devAppearanceSync, devLedgerSync, audioSchemes, ...context2 } = this.context, skinShortcutEnabled = () => !scope.closed && advancedSkinOption(this.settings.namespace("skins"), "backgroundShortcut"), canSelectSkinImage = () => {
         var _a3, _b2;
         return id === "skins" && skinShortcutEnabled() && ((_b2 = (_a3 = context2.backgrounds) == null ? void 0 : _a3.isActive) == null ? void 0 : _b2.call(_a3, "backgrounds")) === !0;
       }, ctx = {
         ...context2,
         ...id === "appearances" && devAppearanceSync ? { devAppearanceSync } : {},
+        audio: {
+          registerMusic: (spec) => {
+            if (!scope.closed) return scope.add(audioSchemes.register(id, "music", spec));
+          },
+          registerQuickVoice: (spec) => {
+            if (!scope.closed) return scope.add(audioSchemes.register(id, "voice", spec));
+          }
+        },
         ...id === "ledger" && devLedgerSync ? { devLedgerSync } : {},
         ...id === "poker-lobby" && { pokerTableCards: {
           getSetting: (key, fallback) => scope.closed ? fallback : this.pokerTableCards.getSetting(key, fallback),
@@ -5227,11 +6008,6 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       }
     };
   }
-  var POKER_REPLAY_ATTRIBUTE = "data-sgs-poker-replay-active";
-  function isPokerReplayActive(document2) {
-    var _a2;
-    return !!((_a2 = document2 == null ? void 0 : document2.documentElement) != null && _a2.hasAttribute(POKER_REPLAY_ATTRIBUTE));
-  }
   var GAME_SCENE = /(?:^|\.)(?:GameScene|TableScene|HallScene)$/, STARTUP_SCENE = /(?:^|\.)(?:LoginScene|CreateUserScene|CreateRoleScene|MainNullScene|LoadingScene)$/, read5 = (fn) => {
     try {
       return fn();
@@ -5365,7 +6141,7 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       selfSearchAt = Date.now();
       let inspectUserNode = (node) => {
         for (let key of ["userData", "data"]) {
-          let descriptor = read5(() => Object.getOwnPropertyDescriptor(node, key)), value = descriptor && "value" in descriptor ? descriptor.value : null;
+          let descriptor2 = read5(() => Object.getOwnPropertyDescriptor(node, key)), value = descriptor2 && "value" in descriptor2 ? descriptor2.value : null;
           if (!object(value) || !number2(read5(() => value.ClientId))) continue;
           let ctor = read5(() => value.constructor), own3 = read5(() => Object.getOwnPropertyDescriptor(ctor, "self"));
           if (own3 && "value" in own3 && object(own3.value) && number2(read5(() => own3.value.ClientId)))
@@ -5386,7 +6162,7 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       if (!alive(registered)) return null;
       if (typeof registered != "function" && typeof read5(() => registered.event) == "function") return registered;
       for (let key of ["instance", "Instance", "I", "_instance", "s_instance"]) {
-        let descriptor = read5(() => Object.getOwnPropertyDescriptor(registered, key)), candidate = descriptor && "value" in descriptor ? descriptor.value : null;
+        let descriptor2 = read5(() => Object.getOwnPropertyDescriptor(registered, key)), candidate = descriptor2 && "value" in descriptor2 ? descriptor2.value : null;
         if (alive(candidate) && typeof read5(() => candidate.event) == "function") return candidate;
       }
       return null;
@@ -6060,8 +6836,8 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
   }, BRIDGE_NUMBERS = ["received", "console", "native", "lastAt", "dropped", "rejected", "pending"], own2 = (value, key) => {
     if (!(!value || typeof value != "object"))
       try {
-        let descriptor = Object.getOwnPropertyDescriptor(value, key);
-        return descriptor && "value" in descriptor ? descriptor.value : void 0;
+        let descriptor2 = Object.getOwnPropertyDescriptor(value, key);
+        return descriptor2 && "value" in descriptor2 ? descriptor2.value : void 0;
       } catch {
         return;
       }
@@ -6345,7 +7121,7 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
     return [...result.values()];
   }
   function createGameViewport({ window: win, document: doc, scope, canReserve = () => !0, sceneWatch }) {
-    let requested = 0, reserved = 0, stage, original, wrapper, descriptor, appliedWidth = 0, appliedHeight = 0, browser, widthDescriptor, widthGetter, styles = /* @__PURE__ */ new Map();
+    let requested = 0, reserved = 0, stage, original, wrapper, descriptor2, appliedWidth = 0, appliedHeight = 0, browser, widthDescriptor, widthGetter, styles = /* @__PURE__ */ new Map();
     function releaseBrowser() {
       var _a2;
       browser && ((_a2 = Object.getOwnPropertyDescriptor(browser, "clientWidth")) == null ? void 0 : _a2.get) === widthGetter && (widthDescriptor ? Object.defineProperty(browser, "clientWidth", widthDescriptor) : delete browser.clientWidth), browser = widthDescriptor = widthGetter = void 0;
@@ -6372,14 +7148,14 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       target.setScreenSize(win.innerWidth * ratio, win.innerHeight * ratio);
     }
     function releaseStage() {
-      stage && stage.setScreenSize === wrapper && (descriptor ? Object.defineProperty(stage, "setScreenSize", descriptor) : delete stage.setScreenSize), resize(stage), stage = original = wrapper = void 0;
+      stage && stage.setScreenSize === wrapper && (descriptor2 ? Object.defineProperty(stage, "setScreenSize", descriptor2) : delete stage.setScreenSize), resize(stage), stage = original = wrapper = void 0;
     }
     function sync() {
       var _a2, _b2, _c, _d;
       reserved = requested && canReserve() ? requested : 0;
       let next = reserved ? (_a2 = win.Laya) == null ? void 0 : _a2.stage : void 0, width = reserved ? Math.max(1, win.innerWidth - reserved) : 0;
       if (syncBrowser(), reserved || restoreStyles(), stage !== next && (releaseStage(), typeof (next == null ? void 0 : next.setScreenSize) == "function")) {
-        stage = next, original = stage.setScreenSize, descriptor = Object.getOwnPropertyDescriptor(stage, "setScreenSize");
+        stage = next, original = stage.setScreenSize, descriptor2 = Object.getOwnPropertyDescriptor(stage, "setScreenSize");
         let nativeResize = original;
         wrapper = function(screenWidth, screenHeight, ...args) {
           var _a3, _b3;
@@ -6674,7 +7450,7 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       active = !1, off();
     };
   }
-  function mountCardStyleWorkshop(container, { document: doc, cardStyles, settings, bindFold }) {
+  function mountCardStyleWorkshop(container, { document: doc, cardStyles, settings, bindFold, button, openOfficialGallery }) {
     let details = doc.createElement("section");
     details.className = "card-style-workshop plugin-group appearance-section";
     let heading = doc.createElement("h3");
@@ -6688,7 +7464,10 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
     let apply = (expanded) => {
       body.hidden = !expanded, toggle.setAttribute("aria-expanded", String(expanded)), toggle.title = (expanded ? "\u6536\u8D77" : "\u5C55\u5F00") + "\u5361\u724C\u5916\u89C2", toggle.setAttribute("aria-label", toggle.title);
     };
-    heading.append(toggle), details.append(heading, body), container.append(details);
+    if (heading.append(toggle), details.append(heading, body), container.append(details), openOfficialGallery) {
+      let openGallery = button("\u524D\u5F80\u4E2A\u6027\u5316\u5361\u9762\u5361\u80CC", openOfficialGallery), note = doc.createElement("p");
+      note.className = "muted", note.textContent = "\u9009\u7528\u7684\u5916\u89C2\u4EC5\u672C\u673A\u53EF\u89C1\u3002", body.append(openGallery, note);
+    }
     let options = doc.createElement("div");
     body.append(options);
     let faceOptions = doc.createElement("div");
@@ -6714,8 +7493,8 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       let scopes = doc.createElement("div");
       scopes.className = "sgs-segments", options.append(scopes);
       for (let [value, name] of [["self", "\u4EC5\u81EA\u5DF1\u7684\u624B\u724C"], ["all", "\u6240\u6709\u4EBA"]]) {
-        let button = doc.createElement("button");
-        button.type = "button", button.textContent = name, button.setAttribute("aria-pressed", String(((_a2 = cardStyles == null ? void 0 : cardStyles.selection) == null ? void 0 : _a2.scope) === value || !(cardStyles != null && cardStyles.selection) && value === "all")), button.onclick = () => cardStyles == null ? void 0 : cardStyles.selectScope(value), scopes.append(button);
+        let button2 = doc.createElement("button");
+        button2.type = "button", button2.textContent = name, button2.setAttribute("aria-pressed", String(((_a2 = cardStyles == null ? void 0 : cardStyles.selection) == null ? void 0 : _a2.scope) === value || !(cardStyles != null && cardStyles.selection) && value === "all")), button2.onclick = () => cardStyles == null ? void 0 : cardStyles.selectScope(value), scopes.append(button2);
       }
       let help = doc.createElement("p");
       help.className = "muted", help.textContent = "\u4EC5\u81EA\u5DF1\uFF1A\u81EA\u5DF1\u7684\u624B\u724C\u53CA\u5176\u4F7F\u7528\u3001\u6253\u51FA\u3001\u88AB\u987A\u8D70\u65F6\u6CBF\u7528\u6240\u9009\u5916\u89C2\uFF1B\u4ED6\u4EBA\u7684\u724C\u4FDD\u6301\u6E38\u620F\u5916\u89C2\u3002", options.append(help);
@@ -6726,7 +7505,12 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
         label.textContent = side === "face" ? "\u5361\u9762" : "\u5361\u80CC", options2.append(label);
         let choices = doc.createElement("div");
         choices.className = "card-style-choices", options2.append(choices);
-        let selectedId = ((_b2 = cardStyles == null ? void 0 : cardStyles.selection) == null ? void 0 : _b2[side]) ?? (cardStyles == null ? void 0 : cardStyles.current), selectedStyle = ((_c = cardStyles == null ? void 0 : cardStyles.styleFor) == null ? void 0 : _c.call(cardStyles, side)) || (cardStyles == null ? void 0 : cardStyles.list().find((item) => item.id === selectedId)), option = (id, name, style2) => {
+        let selectedId = ((_b2 = cardStyles == null ? void 0 : cardStyles.selection) == null ? void 0 : _b2[side]) ?? (cardStyles == null ? void 0 : cardStyles.current), selectedStyle = ((_c = cardStyles == null ? void 0 : cardStyles.styleFor) == null ? void 0 : _c.call(cardStyles, side)) || (cardStyles == null ? void 0 : cardStyles.list().find((item) => item.id === selectedId));
+        if (selectedStyle != null && selectedStyle.id.startsWith(`local-official-card-${side}.`)) {
+          let active2 = doc.createElement("p");
+          active2.className = "muted", active2.textContent = side === "face" ? "\u6E38\u620F\u4E2A\u6027\u5316\u5361\u9762\u5DF2\u5728\u672C\u673A\u9009\u7528" : "\u6E38\u620F\u4E2A\u6027\u5316\u5361\u80CC\u5DF2\u5728\u672C\u673A\u9009\u7528", options2.append(active2);
+        }
+        let option = (id, name, style2) => {
           let customActive = (style2 == null ? void 0 : style2.localFace) && (selectedStyle == null ? void 0 : selectedStyle.localFaceBackground), pressed = customActive || ((selectedStyle == null ? void 0 : selectedStyle.id) || "") === id, target = style2 != null && style2.localFace && !pressed ? LOCAL_FACE_BACKGROUND_STYLE.id : customActive ? selectedId : id, b = doc.createElement("button");
           if (b.type = "button", b.dataset.cardStyle = id, b.dataset.cardSide = side, b.setAttribute("aria-pressed", String(pressed)), style2 && !style2.localFace) {
             let previews = doc.createElement("span");
@@ -7491,7 +8275,6 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       checkCurrent(), await visit(id);
     return checkCurrent(), { updated, failures: [...entries].filter(([id]) => finished.get(id)).map(([id, entry]) => ({ entry, error: finished.get(id) })) };
   }
-  var SHANHE_MAP_SCENES = /* @__PURE__ */ new Set(["RogueLikeBigMapScene", "RogueSmallMapScene"]), SHANHE_BATTLE_SCENE = "RogueLikeGameScene";
   function gameViewForScene(scene) {
     let name = (scene == null ? void 0 : scene.SceneName) || (scene == null ? void 0 : scene.sceneName) || (scene == null ? void 0 : scene.name);
     return name === SHANHE_BATTLE_SCENE ? "shanhe-battle" : SHANHE_MAP_SCENES.has(name) ? "shanhe" : "battle";
@@ -7831,15 +8614,15 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
     }
     async function finishPublicBinding(work, success) {
       var _a2;
-      let accountId = sync.status().accountId;
+      let accountId2 = sync.status().accountId;
       try {
-        if (await work(), sync.status().accountId !== accountId) return;
+        if (await work(), sync.status().accountId !== accountId2) return;
         clearPublicJoin(), server.control.value = restore.control.value = "", say(success);
       } catch (error) {
         let status = sync.status();
-        if (status.accountId !== accountId || status.connected) return;
+        if (status.accountId !== accountId2 || status.connected) return;
         if (error.code !== "public_passcode_required" && error.code !== "public_vault_not_stale") throw error;
-        clearPublicJoin(), pendingPublicBinding = ((_a2 = error.publicBinding) == null ? void 0 : _a2.accountId) === accountId ? error.publicBinding : void 0, renderPublicJoin(), say(error.code === "public_passcode_required" && pendingPublicBinding ? "" : error.message, !0), pendingPublicBinding != null && pendingPublicBinding.seed && !publicPanel.hidden && joinPass.control.focus();
+        clearPublicJoin(), pendingPublicBinding = ((_a2 = error.publicBinding) == null ? void 0 : _a2.accountId) === accountId2 ? error.publicBinding : void 0, renderPublicJoin(), say(error.code === "public_passcode_required" && pendingPublicBinding ? "" : error.message, !0), pendingPublicBinding != null && pendingPublicBinding.seed && !publicPanel.hidden && joinPass.control.focus();
       }
     }
     joinHint.textContent = "\u8BF7\u5728\u539F\u8BBE\u5907\u6253\u5F00\u5DE5\u5177\u7BB1\u5E76\u5B8C\u6210\u4E00\u6B21\u540C\u6B65\uFF0C\u6216\u4F7F\u7528\u4E0B\u65B9\u7684\u5B8C\u6574\u516C\u5171\u6062\u590D\u51ED\u636E\u3002";
@@ -8279,6 +9062,7 @@ ${FEEDBACK_STYLES}
       var _a2;
     }
     function renderAppearance(cleanups) {
+      var _a2;
       content.classList.add("appearance-page");
       let sizeGroup = el("section", void 0, "plugin-group appearance-section font-settings"), sizeHeading = el("h3", void 0, "plugin-heading"), sizeToggle = el("button", void 0, "plugin-toggle");
       sizeToggle.type = "button", sizeToggle.append(createIcon(doc, "typography"), el("span", "\u754C\u9762\u5B57\u53F7", "plugin-title"), createIcon(doc, "chevron", "plugin-chevron"));
@@ -8305,7 +9089,11 @@ ${FEEDBACK_STYLES}
       let workshop = el("div", void 0, "plugin-body");
       workshop.id = "core-theme-workshop", bindPageFold(":theme-workshop", themeToggle, workshop, "\u4E3B\u9898\u5DE5\u574A", settings.get("themeWorkshopCollapsed", !1));
       let themeGroup = el("section", void 0, "plugin-group appearance-section");
-      themeHeading.append(themeToggle), themeGroup.append(themeHeading, workshop), content.append(themeGroup), cleanups.push(mountThemeWorkshop(workshop, { document: doc, themes: handlers.themes, notify })), cleanups.push(mountCardStyleWorkshop(content, { document: doc, cardStyles: handlers.cardStyles, settings, bindFold: bindPageFold }));
+      themeHeading.append(themeToggle), themeGroup.append(themeHeading, workshop), content.append(themeGroup), cleanups.push(mountThemeWorkshop(workshop, { document: doc, themes: handlers.themes, notify }));
+      let openOfficialGallery = ((_a2 = handlers.cardStyles) == null ? void 0 : _a2.openOfficialGallery) && (() => {
+        handlers.cardStyles.openOfficialGallery(), setCollapsed(!0);
+      });
+      cleanups.push(mountCardStyleWorkshop(content, { document: doc, cardStyles: handlers.cardStyles, settings, bindFold: bindPageFold, button, openOfficialGallery }));
     }
     function renderSettings(cleanups) {
       var _a2;
@@ -10440,7 +11228,7 @@ ${FEEDBACK_STYLES}
       rememberedSkillIds: listOf(positiveId, 1e4)
     },
     "player-info": { settings: isObject2 },
-    shanhetu: boolFields("labels enemies events optionImpact keepBattleBackground"),
+    shanhetu: boolFields("labels enemies events optionImpact"),
     skins: {
       ...boolFields("advanced quickDownload backgroundShortcut unlockSkin unlockDynamic otherPlayers crossServer yjcmDynamicOptimization"),
       nativeGroup: oneOf("country", "quality")
@@ -10698,14 +11486,14 @@ ${FEEDBACK_STYLES}
     return url.origin;
   }
   var TEST_SYNC_ORIGIN = "https://test-sync.3gs.xyz:8888", knownTestRank = (level) => level >= 31 && level <= 38 || level === 255;
-  function canUseSyncTest(game, accountId) {
+  function canUseSyncTest(game, accountId2) {
     var _a2;
-    if (!accountId) return !1;
-    let self = read3(() => game.getSelf());
-    if (String(read3(() => self.ClientId ?? self.clientId)) !== accountId) return !1;
-    let level = Number(read3(() => self.OfficerLevel));
+    if (!accountId2) return !1;
+    let self = read2(() => game.getSelf());
+    if (String(read2(() => self.ClientId ?? self.clientId)) !== accountId2) return !1;
+    let level = Number(read2(() => self.OfficerLevel));
     if (!Number.isSafeInteger(level) || level < 1) return !1;
-    let config = read3(() => game.getConfigData("h5_officer")), rows = ((_a2 = config == null ? void 0 : config.root) == null ? void 0 : _a2.officer) || (config == null ? void 0 : config.officer);
+    let config = read2(() => game.getConfigData("h5_officer")), rows = ((_a2 = config == null ? void 0 : config.root) == null ? void 0 : _a2.officer) || (config == null ? void 0 : config.officer);
     if (!Array.isArray(rows)) return knownTestRank(level);
     let rowId = (row) => Number((row == null ? void 0 : row.id) ?? (row == null ? void 0 : row.ID)), minimum = rows.find((row) => String((row == null ? void 0 : row.bigName) || "").trim() === "\u56FD\u90FD\u62A4"), current = rows.find((row) => rowId(row) === level), groupId = (row) => Number((row == null ? void 0 : row.officerid) ?? (row == null ? void 0 : row.Officerid));
     return groupId(minimum) > 0 && groupId(current) > 0 ? groupId(current) >= groupId(minimum) : current && rowId(minimum) > 0 ? level >= rowId(minimum) : knownTestRank(level);
@@ -11484,13 +12272,13 @@ ${FEEDBACK_STYLES}
     let session, applying = !1, scheduled = !1, now = Date.now;
     function refresh() {
       var _a2;
-      let { accountId, bindingIdentity, connected, public: unionCollections } = sync.status();
-      return connected && (session == null ? void 0 : session.account) === accountId && session.binding === bindingIdentity || ((_a2 = session == null ? void 0 : session.job) == null || _a2.abort(), session = connected ? {
-        account: accountId,
+      let { accountId: accountId2, bindingIdentity, connected, public: unionCollections } = sync.status();
+      return connected && (session == null ? void 0 : session.account) === accountId2 && session.binding === bindingIdentity || ((_a2 = session == null ? void 0 : session.job) == null || _a2.abort(), session = connected ? {
+        account: accountId2,
         binding: bindingIdentity,
         unionCollections,
-        cacheKey: sync.cacheKey(accountId),
-        storage: preferenceStorage(settings, accountId),
+        cacheKey: sync.cacheKey(accountId2),
+        storage: preferenceStorage(settings, accountId2),
         nextDownload: 0,
         nextUpload: 0,
         acknowledged: {},
@@ -11752,7 +12540,7 @@ ${FEEDBACK_STYLES}
       preferenceSync,
       getStartupDiagnostics: startup == null ? void 0 : startup.snapshot,
       canReserveGameViewport: () => !0
-    }), themes = new ThemeRegistry(settings, (tokens) => shell.applyTheme(tokens), THEMES), cardStyles = new CardStyleRegistry({ window: win, document: win.document, game, settings, scope, sceneWatch }), backgrounds = new BackgroundRegistry({ window: win, game, settings, scope, sceneWatch });
+    }), themes = new ThemeRegistry(settings, (tokens) => shell.applyTheme(tokens), THEMES), cardStyles = new CardStyleRegistry({ window: win, document: win.document, game, settings, scope, sceneWatch }), backgrounds = new BackgroundRegistry({ window: win, game, settings, scope, sceneWatch }), audioSchemes = createAudioSchemes({ window: win, game, settings, scope, sceneWatch, notify: shell.notify, journal });
     scope.add(game.onSceneChange((scene) => shell.setGameView(gameViewForScene(scene)))), shell.setGameView(gameViewForScene(game.getScene()));
     let screenshot = createScreenshotController({ window: win, game, settings, scope, notify: shell.notify });
     if (bridge = installMessageBridge(win, journal, scope, (message) => shell.setStatus(message), {
@@ -11783,6 +12571,7 @@ ${FEEDBACK_STYLES}
         themes,
         cardStyles,
         backgrounds,
+        audioSchemes,
         ...managedSync && {
           devAppearanceSync: createDevAppearanceSync(win, managedSync, preferenceSync),
           devLedgerSync: createDevLedgerSync(win, managedSync, preferenceSync)

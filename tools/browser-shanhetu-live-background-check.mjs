@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { readFile, mkdir } from 'node:fs/promises';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { nativeWallpaperFixture } from './native-wallpaper-fixture.mjs';
+
+const catalog = JSON.parse(await readFile('release/market/catalog.json', 'utf8'));
+const pkg = JSON.parse(await readFile('release/market/' + catalog.plugins.find(p => p.id === 'shanhetu').packageUrl, 'utf8'));
+const { nativeClass, nativeMethod } = await nativeWallpaperFixture();
+const helper = await build({ stdin: { contents: "export {ResourceScope} from './src/core/resources.js'; export {BackgroundRegistry} from './src/core/backgrounds.js'; export {fixtureConfig} from './tests/fixtures/shanhetu.js'; export {createNativeTheme} from './src/ui/native-theme.js'; export {mountPluginUI} from './src/ui/plugin-ui.js';", resolveDir: process.cwd() }, bundle: true, write: false, format: 'iife', globalName: 'Harness' });
+const out = 'test-results/shanhetu-live-background'; await mkdir(out, { recursive: true });
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+try {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } }), errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.setContent('<!doctype html><style>body{margin:0;background:#182125;font:14px "Microsoft YaHei";color:#e9ddbf}aside{position:fixed;left:24px;top:22px;z-index:5;padding:12px 16px;background:#171c20dd;border-radius:8px}main{position:fixed;right:20px;top:90px;width:280px;max-height:560px;overflow:auto;padding:14px;box-sizing:border-box;z-index:5;background:#24241fee;color:#eee3cc;--sgs-text:#eee3cc;--sgs-muted:#b7aa8c;--sgs-accent:#dbba70;--sgs-border:#665b42;--sgs-danger:#f3988c;--sgs-motion:0ms}</style><aside>原生动态背景调用演练 · 合成资源<br><span id="status"></span></aside><main></main>');
+  await page.addScriptTag({ path: 'C:/Users/Admin/AppData/Local/Temp/sgsres/game/laya.core.min.js' });
+  await page.addScriptTag({ content: helper.outputFiles[0].text });
+  await page.addScriptTag({ content: `window.plugin = new Function(${JSON.stringify(pkg.code)})();` });
+  await page.evaluate(() => {
+    Laya.init(1000, 700); Laya.stage.bgColor = '#182125';
+    class Dispatcher extends Laya.EventDispatcher {
+      static BACKGROUND_USEDID_GOT = 'BACKGROUND_USEDID_GOT';
+      static BACKGROUND_LOAD_COMPLETE = 'BACKGROUND_LOAD_COMPLETE';
+      static I() { return this.instance ||= new this(); }
+    }
+    window.ue = Dispatcher; window.aA = class {};
+    window.V2t = { IsLayaClassic: true, GetModeType: () => 123, IsInGame: false };
+    window.cAt = { gameWidth: 1000, gameHeight: 700, gameScale: 1, GetBackAniScale: () => 1 };
+    window.SystemContext = window.cAt;
+    window.ti = { backgroundLayer: 0 }; window.hi = { Lv1: 1 };
+    window.h0t = { I: () => ({ CurrenFightId: 1, CityVo: null }) };
+    window.mQi = { I: () => ({ GetFightInfo: () => ({ UseBg: 24 }) }) };
+    window.UZt = class extends Laya.Sprite { constructor() { super(); Laya.stage.addChild(this); } onGameResize() {} };
+    window.gO = class extends Laya.Sprite { addDrawChild(child) { return this.addChild(child); } };
+    window.fO = class extends Laya.Sprite {
+      constructor(texture = null) { super(); this.texture = texture; }
+      set texture(value) { this._fixtureTexture = value; this.graphics.clear(); if (value) this.graphics.drawRect(0, 0, 1600, 960, '#574830'); }
+      get texture() { return this._fixtureTexture; }
+      set scale(value) { this.scaleX = value; this.scaleY = value; }
+      get scale() { return this.scaleX; }
+      posInteger(x, y) { this.pos(x, y); }
+    };
+    const pending = []; window.chapterUrl = 'res/wallpaper/bg/26_2.jpg';
+    window.mNt = {
+      pending, requests: [],
+      GetResByUrl(url, caller, method) { const job = { url, caller, method }; pending.push(job); this.requests.push(url); if (url === chapterUrl) window.lastChapterJob = job; },
+      CancelGetResByUrl(url, caller, method) { for (let i = pending.length - 1; i >= 0; i--) if (pending[i].url === url && pending[i].caller === caller && pending[i].method === method) pending.splice(i, 1); },
+      AddRuntimeImageRes() {}, ClearRuntimeImageRes() {},
+      complete(url) { const index = pending.findIndex(item => item.url === url); if (index < 0) throw new Error('No pending native image: ' + url); const item = pending.splice(index, 1)[0]; item.method.call(item.caller, { url, width: 1600, height: 960 }, url); },
+    };
+    window.players = [];
+    // Only resource players are synthetic. Image cancellation/COMPLETE, live
+    // background switching, cleanup and START handlers use cached native code.
+    window.uO = window.E$t = class extends Laya.Sprite {
+      constructor() { super(); players.push(this); this.frames = 0; }
+      InitEffect(url) { this.url = url; this.graphics.drawRect(-500, -350, 1000, 700, '#263f45'); this.graphics.drawCircle(0, 0, 155, '#527e80'); this.graphics.drawCircle(95, 0, 22, '#d6bb75'); }
+      playEffect() { this.pending = true; }
+      start() { if (this.destroyed) throw new Error('Cannot start destroyed native effect'); this.pending = false; this.event(Laya.Event.START, this); Laya.timer.frameLoop(1, this, this.animate); }
+      animate() { this.frames++; this.rotation = Math.sin(this.frames / 20) * 5; }
+      destroy(...args) { Laya.timer.clearAll(this); super.destroy(...args); }
+    };
+  });
+  await page.addScriptTag({ content: `window.p$t = (${nativeClass('p$t')}); window._qt = (${nativeClass('_qt')}); window.Mm = (${nativeClass('Mm')});
+    window.Battle = class { ${['onWallPaperChange', 'OnNormalWallPaperChange', 'SetWallPaperById', 'SetWallPaperByUrl'].map(name => nativeMethod('Dqt', name)).join('\n')}
+      OnWeatherWallPaperChange() { _qt.I().wt('weather', 'play'); }
+    };
+    window.Rogue = class extends Battle { ${nativeMethod('_8t', 'onWallPaperChange')} };` });
+  await page.evaluate(() => {
+    const manager = Mm.I(), live = { ID: 100001, Name: '秉钧持衡*魔孙权', IsSamePower: true, IsCanUse: true, IsInPlatform: true, ActiveSource: 'beijingmosunquan', ActiveAniURL: 'fixture/beijingmosunquan' };
+    manager.saveObj = [{ modeId: 'default', wallId: '100001', time: '1' }]; manager.UsedId = 100001;
+    const rows = new Map([7, 24].map(id => [id, { ID: id, IsSamePower: true, IsCanUse: true, IsInPlatform: true, ActiveSource: `${id}.jpg`, ActiveBgURL: id === 7 ? 'selected-static' : chapterUrl }]));
+    Object.defineProperties(manager, { Confs: { value: rows }, ModeConfs: { value: { getNumberKey: () => 24 } }, BattleBgPreviewConfs: { value: [] }, LiveBgConfs: { value: [live] } });
+    const scene = new Rogue(); scene.SceneName = 'RogueLikeGameScene'; const dispatcher = ue.I(), configs = Harness.fixtureConfig();
+    dispatcher.on(ue.BACKGROUND_USEDID_GOT, scene, scene.SetWallPaperById);
+    dispatcher.on('SELECT_WALLPAPER', scene, scene.OnNormalWallPaperChange);
+    const rawRogue = scene.onWallPaperChange, rawById = scene.SetWallPaperById;
+    scene.onWallPaperChange(); // Chapter image starts loading before plugin discovery.
+    let scope, current = scene; const listeners = new Set(), store = new Map([['keepBattleBackground', true]]);
+    const mount = () => {
+      scope = new Harness.ResourceScope();
+      const ctx = { scope, window, document,
+        settings: { get: (key, fallback) => store.has(key) ? store.get(key) : fallback, set: (key, value) => store.set(key, value) }, getState: () => ({}),
+        game: { getScene: () => current, getDispatcher: () => dispatcher, getClass: () => null, getSelf: () => ({ ClientId: 1 }), getServerProxy: () => null, getConfigData: key => configs[key], onSceneChange(fn) { listeners.add(fn); return () => listeners.delete(fn); } },
+        ui: { registerPanel(spec) { return spec.render(document.querySelector('main')); } } };
+      Object.assign(ctx.ui, Harness.mountPluginUI(ctx, () => ctx));
+      ctx.ui.nativeTheme = Harness.createNativeTheme(ctx);
+      scope.add(plugin.activate(ctx));
+    };
+    mount(); window.h = { scene, manager, store, mount, rawRogue, rawById, native: _qt.I(), stop: () => scope.dispose(), enter(value) { current = value; for (const fn of listeners) fn(value); } };
+  });
+  assert.equal(await page.evaluate(() => Boolean(h.native.bgLiveEffect)), false, 'the official reselect waits until after entry');
+  await page.evaluate(() => Mm.I().SetGameWallPaper(100001));
+  assert.equal(await page.evaluate(() => Boolean(h.native.bgLiveEffect)), false, 'actual native setter skips the same selected ID');
+  assert.equal(await page.evaluate(() => mNt.pending.some(job => job.url === chapterUrl)), true, 'native chapter image is allowed to load');
+  await page.evaluate(() => mNt.complete(chapterUrl));
+  await page.waitForFunction(() => h.native.liveEffectPath === 'fixture/beijingmosunquan', null, { timeout: 5000 });
+  assert.equal(await page.evaluate(() => players.length), 1);
+  assert.equal(await page.evaluate(() => h.scene.onWallPaperChange === h.rawRogue && h.scene.SetWallPaperById === h.rawById), true, 'native scene methods remain untouched');
+  await page.evaluate(() => { h.firstLive = h.native.bgLiveEffect; h.native.bgLiveEffect.start(); });
+  await page.waitForFunction(() => h.native.bgLiveEffect.frames >= 3);
+  // A retained native Rogue method can still paint the chapter, then the same
+  // official selection callback covers it after its loading completes.
+  await page.evaluate(() => {
+    h.rawRogue.call(h.scene);
+    mNt.complete(chapterUrl);
+  });
+  assert.equal(await page.evaluate(() => h.firstLive.destroyed), true);
+  await page.waitForFunction(() => h.native.bgLiveEffect && h.native.bgLiveEffect !== h.firstLive);
+  await page.evaluate(() => { h.native.bgLiveEffect.start(); document.querySelector('#status').textContent = '进场后官方重选 · 魔孙权动态持续运行'; });
+  await page.waitForFunction(() => h.native.bgLiveEffect.frames >= 3);
+  await page.screenshot({ path: `${out}/native-live-restored.png` });
+  const count = await page.evaluate(() => players.length);
+  await page.waitForTimeout(800);
+  assert.equal(await page.evaluate(() => players.length), count, 'steady animation must not restart on polling');
+  await page.evaluate(() => { h.scene.currentWeatherWallPaper = 9; h.native.wt('weather', 'play'); h.native.bgEffect.start(); ue.I().event('UPDATE_ROGUE_INFO', { round_id: 1, fight_id: 2 }); h.native.bgLoadComplete(); });
+  assert.equal(await page.evaluate(() => Boolean(h.native.bgLiveEffect)), false, 'weather prevents live recovery');
+  await page.evaluate(() => { h.scene.currentWeatherWallPaper = 0; ue.I().event('BACKGROUND_LOAD_COMPLETE'); });
+  await page.waitForFunction(() => h.native.bgLiveEffect);
+  await page.evaluate(() => { h.native.bgLiveEffect.start(); h.scene.SetWallPaperByUrl('skill'); mNt.complete('skill'); });
+  assert.equal(await page.evaluate(() => Boolean(h.native.bgLiveEffect)), false, 'direct skill URL keeps control');
+  await page.evaluate(() => { h.manager.saveObj[0].wallId = '7'; ue.I().event('SELECT_WALLPAPER', 7); mNt.complete('selected-static'); });
+  assert.equal(await page.evaluate(() => Boolean(h.native.bgLiveEffect)), false, 'a real static selection never starts live recovery');
+  // Compose both plugins in the actual registry, including listener retargeting.
+  await page.evaluate(() => new Promise(resolve => {
+    const canvas = document.createElement('canvas'); canvas.width = 20; canvas.height = 10;
+    canvas.getContext('2d').fillRect(0, 0, 20, 10);
+    Laya.loader.load(canvas.toDataURL(), Laya.Handler.create(null, texture => { Laya.Loader.cacheRes('res/fixture-custom.png', texture); resolve(); }), null, Laya.Loader.IMAGE);
+  }));
+  await page.evaluate(() => {
+    h.manager.saveObj[0].wallId = '100001'; ue.I().event('SELECT_WALLPAPER', 100001); h.native.bgLiveEffect.start();
+    const values = new Map(); h.customScope = new Harness.ResourceScope();
+    h.registry = new Harness.BackgroundRegistry({ window, scope: h.customScope,
+      game: { getScene: () => h.scene, isInGame: () => true, getDispatcher: () => ue.I() },
+      settings: { get: (key, fallback) => values.get(key) ?? fallback, set: (key, value) => values.set(key, value) } });
+    h.releaseCustom = h.registry.register('backgrounds');
+    h.registry.select('backgrounds', { name: '自定义背景演练', url: 'res/fixture-custom.png' });
+  });
+  await page.waitForFunction(() => h.registry.binding);
+  const beforeCustom = await page.evaluate(() => players.length);
+  await page.evaluate(() => mNt.complete('res/fixture-custom.png'));
+  assert.equal(await page.evaluate(() => players.length), beforeCustom, 'custom plugin background must not trigger native live recovery');
+  assert.equal(await page.evaluate(() => h.native.bg.skin), 'res/fixture-custom.png');
+  await page.evaluate(() => { h.releaseCustom(); h.customScope.dispose(); mNt.complete(chapterUrl); });
+  await page.waitForFunction(() => h.native.bgLiveEffect);
+  await page.evaluate(() => h.native.bgLiveEffect.start());
+  assert.equal(await page.evaluate(() => h.native.liveEffectPath), 'fixture/beijingmosunquan', 'releasing custom background restores native dynamic selection');
+  await page.evaluate(() => { h.enter({ SceneName: 'HallScene' }); h.native.O(chapterUrl); mNt.complete(chapterUrl); });
+  assert.equal(await page.evaluate(() => Boolean(h.native.bgLiveEffect)), false, 'late completion after leaving is ignored');
+  await page.evaluate(() => { h.enter(h.scene); ue.I().event('BACKGROUND_LOAD_COMPLETE'); });
+  await page.waitForFunction(() => h.native.bgLiveEffect);
+  await page.evaluate(() => h.native.bgLiveEffect.start());
+  assert.equal(await page.evaluate(() => h.native.liveEffectPath), 'fixture/beijingmosunquan');
+  await page.evaluate(() => h.stop());
+  assert.equal(await page.evaluate(() => Boolean(h.native.bgLiveEffect)), true, 'unload only stops the automatic task');
+  await page.evaluate(() => h.rawRogue.call(h.scene));
+  await page.evaluate(() => mNt.complete(chapterUrl));
+  assert.equal(await page.evaluate(() => Boolean(h.native.bgLiveEffect)), false, 'unload cannot recreate native animation');
+  assert.equal(await page.evaluate(() => ue.I().hasListener(ue.BACKGROUND_LOAD_COMPLETE)), false);
+  assert.deepEqual(errors, []);
+  console.log('PASS: actual native setter same-ID short-circuit; official SELECT_WALLPAPER scene handler after chapter load; later native takeover covered; live animation advances; no scene/layer patches; custom registry/static/weather/skill/reentry/unload boundaries.');
+} finally { await browser.close(); }

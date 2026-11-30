@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.328"
+    "version": "0.6.344"
   },
   "plugins": [
     {
@@ -53,7 +53,7 @@
     {
       "id": "card-styles-extra",
       "name": "卡面卡背拓展",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "icon": {
         "paths": [
           "M10.5 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4",
@@ -67,15 +67,15 @@
       "contractVersion": 1,
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
-      "description": "经典、金色、一将及大肥鱼卡面卡背",
-      "releaseNotes": "首次发布：在一个插件中提供官方经典、官方大将军、金色、一将成名和大肥鱼等卡面与卡背。安装不会自动换装；部分图片在选用时联网下载，资源未加载时沿用游戏外观。",
-      "packageUrl": "packages/card-styles-extra/0.1.2.json",
-      "sha256": "25b3592d5c69230031813394696c9f6c9c8668d32d9d6244aeac47497bcd7734"
+      "description": "金色、一将及大肥鱼卡面卡背",
+      "releaseNotes": "官方卡面卡背移至游戏个性化窗口，可通过工具箱的「前往个性化卡面卡背」入口重新选用。金色、一将成名和大肥鱼外观仍在工具箱内选用。部分素材按需联网加载，替换效果仅本机可见。",
+      "packageUrl": "packages/card-styles-extra/0.1.3.json",
+      "sha256": "6c66c4dcc54380d9933ee22b54766fb5a2445b822ba4dd41e1df8143d512fade"
     },
     {
       "id": "backgrounds",
       "name": "自定义背景",
-      "version": "0.2.21",
+      "version": "0.2.22",
       "icon": {
         "paths": [
           "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -88,20 +88,20 @@
         "appearance"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.317",
+      "minCoreVersion": "0.6.329",
       "apiVersion": 1,
       "dependencies": [
         "skins"
       ],
-      "description": "本地图片、皮肤或官图换牌局背景",
-      "releaseNotes": "新增「全局背景」开关，可把已选背景延伸到支持的非牌局场景，默认关闭。原有牌局背景设置保留；导入图片只留在本机，官方素材按需联网加载。",
-      "packageUrl": "packages/backgrounds/0.2.21.json",
-      "sha256": "702cfcaf028bf8396deb3551f58f4245222b687dfcaf25c1a5b208295928bb4d"
+      "description": "用本地图片、视频或皮肤换背景",
+      "releaseNotes": "支持导入本地视频作为背景。动态模式静音循环，静态模式显示首帧，使用历史可重新选用。导入的文件只保存在本机。",
+      "packageUrl": "packages/backgrounds/0.2.22.json",
+      "sha256": "c4f95a4c99a9511f863527d647c190815abdff3e9985af7aa40e692fdf4a6508"
     },
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.57",
+      "version": "0.2.58",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -117,14 +117,14 @@
       "minCoreVersion": "0.6.121",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "减少密集地图重新排布标注时的卡顿；刷新节点详情时尽量保留正在查看的页。",
-      "packageUrl": "packages/shanhetu/0.2.57.json",
-      "sha256": "176c1b76792a17929191a3e4ef6d638721ff682063a98d97f473612bb69d4ea8"
+      "releaseNotes": "进入山河战斗时自动恢复选好的战斗背景，兼容经典版和重制版，游戏天气效果优先。动态素材可能需要联网加载。",
+      "packageUrl": "packages/shanhetu/0.2.58.json",
+      "sha256": "176eeeac7ca31aae28cedefb23b6c7aa1fa00abb0268229e67302853cd06913f"
     },
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.105",
+      "version": "0.1.106",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,9 +139,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "修复「问卦」把明牌放到牌堆顶或底后，随后摸牌时可能丢失这张牌的已知记录的问题。",
-      "packageUrl": "packages/cards/0.1.105.json",
-      "sha256": "96d60adf2add112e594bc5e52d3a7870aade4d5f3c3c8e13bebea21c070f9cd3"
+      "releaseNotes": "打开牌局内的声音设置或游戏设置时，卡牌快捷栏暂时隐藏，相关数字键暂停响应。关闭设置后恢复。",
+      "packageUrl": "packages/cards/0.1.106.json",
+      "sha256": "d381b184774adc0a0aa2d16239dcdc65ec78aca14fc13f2cd673c97873254bb0"
     },
     {
       "id": "play-assist",
@@ -239,7 +239,7 @@
     {
       "id": "effects",
       "name": "特效屏蔽",
-      "version": "0.5.17",
+      "version": "0.5.18",
       "icon": {
         "paths": [
           "M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2",
@@ -254,9 +254,9 @@
       "minCoreVersion": "0.6.37",
       "apiVersion": 1,
       "description": "按需屏蔽对局特效与界面提醒",
-      "releaseNotes": "「锦囊特效」可同时屏蔽更多锦囊动画及其配套音效，保留出牌语音。开启「过场结算」可跳过更多山河过场，保留战斗和入侵提示。",
-      "packageUrl": "packages/effects/0.5.17.json",
-      "sha256": "9e7d11691cc876dd820e28c4817240fc1dd58f50fd856ea28c88df0154708e9c"
+      "releaseNotes": "修复屏蔽登录广告或版本公告后，后续游戏弹窗有时无法继续显示的问题。",
+      "packageUrl": "packages/effects/0.5.18.json",
+      "sha256": "cb08ce6c46efd2ce58c0ed4b27dc38b427b6549a60c7c64db796fd7af247925a"
     },
     {
       "id": "skins",

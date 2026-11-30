@@ -54,7 +54,7 @@ const pluginFields = {
   'play-assist': { ...boolFields('skillLock autoConfirm fireAttack skipWuxie skipTao skipAssist quandaoCount rapid'),
     rememberedSkillIds: listOf(positiveId, 10000) },
   'player-info': { settings: isObject },
-  shanhetu: boolFields('labels enemies events optionImpact keepBattleBackground'),
+  shanhetu: boolFields('labels enemies events optionImpact'),
   skins: { ...boolFields('advanced quickDownload backgroundShortcut unlockSkin unlockDynamic otherPlayers crossServer yjcmDynamicOptimization'),
     nativeGroup: oneOf('country', 'quality') },
   social: boolFields('onlyPasswordFreeRooms'),

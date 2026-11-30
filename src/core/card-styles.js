@@ -1,4 +1,6 @@
-import { LEGACY_CARD_STYLES } from './card-style-ids.js';
+import { LEGACY_CARD_STYLES, officialCardStyle, removedOfficialCardStyles } from './card-style-ids.js';
+import { createOfficialCardGallery } from './official-card-gallery.js';
+import { read } from '../shared/safe-read.js';
 import { ResourceScope } from './resources.js';
 import { validateCardAtlas, loadCardAtlas, cardFrameName } from './card-atlas.js';
 import { LOCAL_BACK_PREFIX, LOCAL_BACK_WIDTH, LOCAL_BACK_HEIGHT, localCardBack, localCardBackTransaction, readLocalCardBack } from './card-back-local.js';
@@ -113,6 +115,7 @@ export class CardStyleRegistry {
     this.localBacks = new Map(); this.localFaces = new Map(); this.localFaceCatalog = null;
     this.localFaceCatalogPending = null; this.localFaceCatalogError = '';
     this.localFaceBackground = null;
+    this.officialGallery = createOfficialCardGallery({ win, game, scope, cardStyles: this });
     this.status = '跟随游戏原始外观'; this.closed = false;
     const refreshNative = () => this.refreshNative();
     if (sceneWatch) scope.add(sceneWatch.watch(refreshNative, 400));
@@ -125,6 +128,7 @@ export class CardStyleRegistry {
   register(style, owner) {
     if (this.closed) return () => {};
     if (!style?.id?.startsWith(owner + '.') || !/^[a-z][a-z0-9.-]{0,63}$/.test(style.id) || this.styles.has(style.id)) throw new Error('卡牌样式 ID 无效或已注册');
+    if (removedOfficialCardStyles.has(style.id)) return () => {};
     if (style.id.startsWith(LOCAL_BACK_PREFIX) || style.id.startsWith(LOCAL_FACE_STYLE.id + '.')) throw new Error('此 ID 保留给本地卡牌外观');
     if (typeof style.name !== 'string' || !style.name.trim() || style.name.length > 48) throw new Error('卡牌样式名称无效');
     if (style.backName !== undefined && (typeof style.backName !== 'string' || !style.backName.trim() || style.backName.length > 48 || /[\r\n]/.test(style.backName))) throw new Error('卡背名称无效');
@@ -279,6 +283,7 @@ export class CardStyleRegistry {
     this.emit();
   }
   resolveStyleId(id) {
+    if (removedOfficialCardStyles.has(id)) return '';
     const mergedId = LEGACY_CARD_STYLES.get(id);
     if (!mergedId || this.styles.has(id) || !this.styles.has(mergedId)) return id;
     const inactive = this.settings.get('inactiveLegacyCardPacks', []);
@@ -295,8 +300,9 @@ export class CardStyleRegistry {
   styleFor(side, id = this.selection[side]) {
     if (side === 'face' && id === LOCAL_FACE_STYLE.id) return LOCAL_FACE_STYLE;
     if (side === 'face' && id === LOCAL_FACE_BACKGROUND_STYLE.id) return LOCAL_FACE_BACKGROUND_STYLE;
-    return (side === 'back' ? this.localBacks.get(id) : null) || this.styles.get(this.resolveStyleId(id));
+    return officialCardStyle(side, id) || (side === 'back' ? this.localBacks.get(id) : null) || this.styles.get(this.resolveStyleId(id));
   }
+  openOfficialGallery() { this.officialGallery.open(); }
   selectSide(side, id) {
     if (!['face', 'back'].includes(side)) throw new Error('无效卡牌面');
     const style = this.styleFor(side, id);
@@ -425,7 +431,7 @@ export class CardStyleRegistry {
     const laya = this.win.Laya;
     let texture;
     try {
-      texture = laya?.loader?.getRes?.(name);
+      texture = read(() => laya?.loader?.getRes?.(name));
       if (!validNativeTexture(texture)) {
         const attempt = this.nativeAttempts.get(name);
         const now = Date.now();
@@ -433,7 +439,11 @@ export class CardStyleRegistry {
         // without a loader event. Other redraws share that result.
         if (attempt && attempt.laya === laya && now - attempt.at < 1000 && (!immediate || attempt.immediate)) return null;
         this.nativeAttempts.set(name, { laya, at: now, immediate });
-        texture = findNativeCardAlias(laya, name);
+        // The native gallery resolves these names through the game's atlas index.
+        const resources = this.win.RES;
+        const path = read(() => resources?.GetAtlasUrl?.(name) || resources?.RetResourceUrl?.(name));
+        texture = path && read(() => laya?.loader?.getRes?.(path));
+        if (!validNativeTexture(texture)) texture = findNativeCardAlias(laya, name);
       }
     } catch { return null; }
     if (texture) {
@@ -733,7 +743,10 @@ export class CardStyleRegistry {
     const seen = new Set();
     const listType = this.game.getClass?.('CardsBookWindow'), detailType = this.game.getClass?.('CardBookDetailWindow');
     for (let i = 0; i < queue.length && i < 6000; i++) {
-      const node = queue[i]; if (!node || typeof node !== 'object' || seen.has(node) || node.destroyed) continue; seen.add(node);
+      const node = queue[i];
+      // The wardrobe previews different official choices side by side.
+      if (!node || typeof node !== 'object' || seen.has(node) || node.destroyed || node.name === 'SgxWindow') continue;
+      seen.add(node);
       if (isCardUI(node)) { onCard(node); continue; }
       this.watchInsertions(node);
       this.hookFactory(node);
@@ -795,6 +808,8 @@ export class CardStyleRegistry {
   }
   refreshNative() {
     if (this.closed) return;
+    try { this.officialGallery.refresh(); }
+    catch (error) { console.warn('[官方卡牌外观]', error); }
     const { face, back: backId } = this.selection;
     const customFaceSelected = face === LOCAL_FACE_STYLE.id;
     const backgroundId = LOCAL_FACE_BACKGROUND_STYLE.id;
@@ -811,7 +826,8 @@ export class CardStyleRegistry {
         this.emit();
       }
     }
-    const selectedAtlas = this.styles.get(face);
+    const selectedFace = this.styleFor('face');
+    const selectedAtlas = selectedFace?.atlas && selectedFace;
     for (const id of this.atlases.keys()) {
       if (id !== selectedAtlas?.id && id !== backId && id !== this.previewAtlasId) this.clearTextures(id);
     }
@@ -827,17 +843,18 @@ export class CardStyleRegistry {
     const backImage = backSource ? this.imageFor(back.id, backSource) : null;
     const faceImage = background ? this.imageFor(backgroundId, background.url) : null;
     if (customFaceSelected) for (const [card, row] of this.localFaces) this.imageFor(localFaceKey(card), row.url);
-    const style = back || selectedAtlas || faceImage || (customFaceSelected && this.localFaces.size);
+    const style = back || (selectedFace && !selectedFace.localFace && !selectedFace.localFaceBackground && selectedFace)
+      || faceImage || (customFaceSelected && this.localFaces.size);
     if (!style) { this.restore(); this.setStatus(this.current ? '所选套装已停用，当前跟随游戏' : '跟随游戏原始外观'); return; }
     if (!this.win.Laya?.Texture2D || !this.win.Laya?.Texture) { this.setStatus('等待游戏原生渲染器'); return; }
     try {
-      this.watchNativeResources(selectedAtlas?.native?.face, back?.native?.back);
+      this.watchNativeResources(selectedFace?.native?.face, back?.native?.back);
       const found = this.discover(this.syncScene());
       for (const [ui,binding] of this.bindings) if (!found.has(ui)) { binding.release(); this.bindings.delete(ui); }
       for (const ui of found) {
         this.bindCard(ui);
       }
-      const waiting = [selectedAtlas?.native?.face, back?.native?.back].some(name => name && !this.nativeTexture(name));
+      const waiting = [selectedFace?.native?.face, back?.native?.back].some(name => name && !this.nativeTexture(name));
       const localStatus = backImage && (!backImage.complete ? '正在加载自定义卡背' :
         backImage.naturalWidth !== (back.localBackImage ? LOCAL_BACK_WIDTH : LOCAL_FACE_WIDTH)
         || backImage.naturalHeight !== (back.localBackImage ? LOCAL_BACK_HEIGHT : LOCAL_FACE_HEIGHT) ? '自定义卡背加载失败，当前跟随游戏卡背' : '');

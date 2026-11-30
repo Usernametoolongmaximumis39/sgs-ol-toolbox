@@ -157,6 +157,24 @@ test('HD card art serves only the bounded atlas page names and keeps private fil
   }
 });
 
+test('versioned audio assets are served separately as MP3 with the local market origin policy', async t => {
+  const { url, rootDir } = await fixture(t);
+  const directory = 'audio/audio-schemes/1.0.0';
+  await mkdir(path.join(rootDir, directory), { recursive: true });
+  await writeFile(path.join(rootDir, directory, 'guan-yu.mp3'), 'audio fixture');
+  await writeFile(path.join(rootDir, directory, 'notes.txt'), 'private fixture');
+  const endpoint = `${url}/${directory}/guan-yu.mp3`;
+  const origin = 'https://web.sanguosha.com';
+  const response = await fetch(endpoint, { headers: { Origin: origin } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Content-Type'), 'audio/mpeg');
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), origin);
+  assert.match(response.headers.get('Cache-Control'), /immutable/);
+  assert.equal(await response.text(), 'audio fixture');
+  assert.equal((await fetch(endpoint, { headers: { Origin: 'https://example.test' } })).status, 403);
+  assert.equal((await fetch(`${url}/${directory}/notes.txt`)).status, 404);
+});
+
 test('preflight supports authorized GET and private-network request only', async (t) => {
   const { url } = await fixture(t);
   const request = (origin, method = 'GET', extra = {}) => fetch(`${url}/catalog.json`, {

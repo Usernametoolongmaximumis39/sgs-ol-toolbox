@@ -402,7 +402,11 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const themeGroup = el('section', undefined, 'plugin-group appearance-section');
     themeHeading.append(themeToggle); themeGroup.append(themeHeading, workshop); content.append(themeGroup);
     cleanups.push(mountThemeWorkshop(workshop, { document: doc, themes: handlers.themes, notify }));
-    cleanups.push(mountCardStyleWorkshop(content, { document: doc, cardStyles: handlers.cardStyles, settings, bindFold: bindPageFold }));
+    const openOfficialGallery = handlers.cardStyles?.openOfficialGallery && (() => {
+      handlers.cardStyles.openOfficialGallery();
+      setCollapsed(true);
+    });
+    cleanups.push(mountCardStyleWorkshop(content, { document: doc, cardStyles: handlers.cardStyles, settings, bindFold: bindPageFold, button, openOfficialGallery }));
   }
   function renderSettings(cleanups) {
     const first = content.children.length;

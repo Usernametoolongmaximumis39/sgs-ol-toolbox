@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { nativeWallpaperFixture } from './native-wallpaper-fixture.mjs';
+import { nativeWallpaperFixture, recordFixtureVideo } from './native-wallpaper-fixture.mjs';
 
 const out = resolve('test-results/background-history');
 await mkdir(out, { recursive: true });
@@ -370,7 +370,7 @@ try {
     return ui.wallPaperItems.every(item => !item.visible) && !ui.allmodeSelectBox.visible;
   }), true);
 
-  const upload = region.getByRole('button', { name: '选择本地图片' });
+  const upload = region.getByRole('button', { name: '选择本地文件' });
   const first = await makeImage('晚霞山峦.png', '#99392a');
   const second = await makeImage('湖畔清晨.png', '#3f7f83');
   const official = await makeImage('本服立绘.png', '#535480');
@@ -457,6 +457,16 @@ try {
   await card('升级前本地背景').click();
   await page.waitForFunction(() => fixture.registry.current?.name === '升级前本地背景');
   assert.equal(await region.locator('.history-card').count(), 4);
+  const video = { name: '湖畔动态.webm', mimeType: 'video/webm', buffer: await recordFixtureVideo(page, 'video/webm') };
+  await region.locator('input[type=file]').setInputFiles(video);
+  await card('湖畔动态').waitFor();
+  assert.match(await card('湖畔动态').textContent(), /本地视频/);
+  assert.match(await card('湖畔动态').locator('img').getAttribute('src'), /^data:image\//);
+  await card('湖畔动态').locator('img').evaluate(image => image.decode());
+  await page.screenshot({ path: resolve(out, 'native-local-video-history.png') });
+  await region.getByRole('button', { name: '恢复游戏背景' }).click();
+  await card('湖畔动态').click();
+  await page.waitForFunction(name => fixture.registry.current?.name === name && fixture.registry.current.animated, video.name);
   await mount();
   await openMenu();
   await clickCanvas('theme', 2);
@@ -592,5 +602,5 @@ try {
     return [preview.botBtn.label, preview.botBtn._events[Laya.Event.CLICK].method === preview.clickBotBtn];
   }), ['开通 VIP 9', true]);
   assert.deepEqual(errors, []);
-  console.log('原生背景界面演练通过：换肤菜单与个人装扮预览本地设用、取消、原生切换、历史恢复和停用清理。');
+  console.log('原生背景界面演练通过：WebM 导入、缩略图与历史恢复、个人装扮预览本地设用、原生切换和停用清理。');
 } finally { await browser.close(); }

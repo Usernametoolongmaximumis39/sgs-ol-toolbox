@@ -239,7 +239,12 @@ try {
       const instances = {};
       for (const name of ['ShopWindow', 'BagWindow', 'MailWindow', 'AdPushWindow']) {
         const button = document.createElement('button'); button.textContent = '打开 ' + name; button.dataset.windowOpen = name;
-        button.onclick = () => { const win = instances[name] = new fixture.classes[name](); win.enterWindow('payload'); paint(); };
+        button.onclick = () => {
+          const win = instances[name] = new fixture.classes[name]();
+          win.enterWindow('payload');
+          fixture.trace.push(`${name}:opened-by-manager`);
+          paint();
+        };
         controls.append(button);
       }
       window.popupCheck = { fixture, instances, originals };
@@ -268,9 +273,10 @@ try {
     await page.locator('[data-window-open=AdPushWindow]').click();
     const ad = await page.evaluate(() => {
       const f = window.popupCheck, win = f.instances.AdPushWindow;
-      return { closed: win.closed, closedAfterInit: win.closedAfterInit, modalRemoved: win.modalBg.parent === null, opened: f.fixture.opened.size };
+      return { closed: win.closed, closedAfterInit: win.closedAfterInit, modalRemoved: win.modalBg.parent === null,
+        opened: f.fixture.opened.size, closedAfterOpen: f.fixture.trace.indexOf('AdPushWindow:close') > f.fixture.trace.indexOf('AdPushWindow:opened-by-manager') };
     });
-    if (!legacy) assert.deepEqual(ad, { closed: 1, closedAfterInit: true, modalRemoved: true, opened: 0 });
+    if (!legacy) assert.deepEqual(ad, { closed: 1, closedAfterInit: true, modalRemoved: true, opened: 0, closedAfterOpen: true });
     popup.ad = ad;
     let recruit = null;
     if (!legacy) {

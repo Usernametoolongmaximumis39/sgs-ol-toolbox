@@ -226,16 +226,20 @@ export const pluginQuality = {
   },
   "shanhetu": {
     "docs": [
-      "docs/shanhetu-placement-v2.md"
+      "docs/shanhetu-placement-v2.md",
+      "docs/shanhetu-background.md"
     ],
     "tests": [
       "tests/shanhetu.test.js",
       "tests/shanhetu-placement-v2.test.js",
-      "tests/shanhetu-extra.test.js"
+      "tests/shanhetu-extra.test.js",
+      "tests/shanhetu-background.test.js"
     ],
     "browser": [
       "tools/browser-shanhetu-placement-v2-check.mjs",
-      "tools/browser-shanhetu-extra-check.mjs"
+      "tools/browser-shanhetu-extra-check.mjs",
+      "tools/browser-shanhetu-background-check.mjs",
+      "tools/browser-shanhetu-live-background-check.mjs"
     ]
   },
   "baisheng": {

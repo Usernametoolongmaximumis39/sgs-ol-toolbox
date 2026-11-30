@@ -265,17 +265,15 @@ export function activate(ctx) {
     }
     function appendOptions() {
       const options = details('options', 'sh-options'); options.append(el('summary', '', '显示设置'));
-      for (const [key, label, fallback = true] of [['labels', '地图标注'], ['enemies', '敌军标注'], ['events', '问号与事件标注'], ['optionImpact', '数值变化标注', false], ['showExtra', '战绩分与结局倾向'], ['keepBattleBackground', '保留自选战斗背景']]) {
+      for (const [key, label, fallback = true] of [['labels', '地图标注'], ['enemies', '敌军标注'], ['events', '问号与事件标注'], ['optionImpact', '数值变化标注', false], ['showExtra', '战绩分与结局倾向']]) {
         const row = el('label'), input = ctx.ui.styleSwitch(el('input')); input.type = 'checkbox';
         input.checked = setting(key, fallback); input.dataset.key = key; input.setAttribute('aria-label', label);
         input.onchange = () => {
           ctx.settings.set(key, input.checked);
           if (key === 'showExtra') updateExtra();
-          background.refresh(); publish(true);
+          publish(true);
         };
-        const copy = el('span', '', label);
-        if (key === 'keepBattleBackground') copy.append(ctx.ui.helpTip('进入山河对局后，通过官方背景选择入口重新应用当前选择；每局自动触发。', '战斗背景说明'));
-        row.append(copy, input); options.append(row);
+        row.append(el('span', '', label), input); options.append(row);
       }
       if (background.error) {
         const failure = details('background-error', 'sh-error');
@@ -445,8 +443,8 @@ export function activate(ctx) {
   ctx.scope.add(() => { offManager?.(); offScene?.(); cancelPending(); listeners.clear(); });
   return () => { offPanel(); labels.clear(); };
 }
-export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.57', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
-    releaseNotes: "减少密集地图重新排布标注时的卡顿；刷新节点详情时尽量保留正在查看的页。", minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
+export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.58', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
+    releaseNotes: "进入山河战斗时自动恢复选好的战斗背景，兼容经典版和重制版，游戏天气效果优先。动态素材可能需要联网加载。", minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
     description: '敌军奇遇预览、战法流派与结局算分' }, initialState, reduce, activate };
 
 

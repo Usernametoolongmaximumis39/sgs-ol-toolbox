@@ -1,11 +1,9 @@
 import { ResourceScope } from '../../core/resources.js';
 
-// Replay the scene handler registered by the official SELECT_WALLPAPER action
-// after entry has settled. The official setter skips an already selected ID.
+// Replay the native SELECT_WALLPAPER handler. The official setter skips the current ID.
 export function createBackgroundPreference(ctx) {
   let entry = null, error = '';
   const listeners = new Set();
-  const enabled = () => ctx.settings.get('keepBattleBackground', true) === true;
   const scene = () => ctx.game.getScene?.();
   const account = () => ctx.game.getSelf?.()?.ClientId ?? null;
   const name = current => current && (current.SceneName || current.sceneName || current.name);
@@ -13,18 +11,22 @@ export function createBackgroundPreference(ctx) {
   function cancelJob(current) { current.job?.dispose(); current.job = null; }
   function clearEntry() { if (entry) { entry.scope.dispose(); entry = null; } publishError(); }
   function valid(current) {
-    return !ctx.scope.signal.aborted && !current.scope.closed && enabled()
-      && entry === current && scene() === current.scene && !current.scene.destroyed && account() === current.account;
+    return !ctx.scope.signal.aborted && !current.scope.closed && entry === current
+      && scene() === current.scene && !current.scene.destroyed && account() === current.account
+      && ctx.game.getDispatcher?.() === current.dispatcher;
   }
+  const wallpaperOwner = current => current.scene.wallPaper ?? current.scene;
+  const weather = current => wallpaperOwner(current).currentWeatherWallPaper > 0;
   function handler(current, event) {
     const entries = current.dispatcher._events?.[event];
-    return (Array.isArray(entries) ? entries : [entries]).find(value => value?.caller === current.scene && typeof value.method === 'function');
+    const owner = wallpaperOwner(current);
+    return (Array.isArray(entries) ? entries : [entries]).find(value => value?.caller === owner && typeof value.method === 'function');
   }
-  function ready(current) { return handler(current, 'SELECT_WALLPAPER') && handler(current, 'BACKGROUND_USEDID_GOT'); }
+  function ready(current) { return handler(current, 'BACKGROUND_USEDID_GOT') && handler(current, 'SELECT_WALLPAPER'); }
   function apply(current) {
     if (!valid(current) || !current.needed) return;
-    if (current.scene.currentWeatherWallPaper > 0) return;
-    const official = ready(current) && handler(current, 'SELECT_WALLPAPER');
+    if (weather(current)) return;
+    const official = ready(current);
     if (!official) return;
     // This is the exact callback captured by the native button's selection event.
     // It reads the native saved selection, then uses normal native ID loading.
@@ -37,10 +39,10 @@ export function createBackgroundPreference(ctx) {
       if (valid(current)) publishError(error?.stack || String(error));
     } finally { current.applying = false; }
   }
-  function schedule(current, delay = 1000) {
+  function schedule(current, delay = 200) {
     if (!valid(current) || !current.needed) return;
     cancelJob(current);
-    if (current.scene.currentWeatherWallPaper > 0 || !ready(current)) return;
+    if (weather(current) || !ready(current)) return;
     const job = new ResourceScope(); current.job = job;
     job.timeout(() => {
       if (current.job !== job) return;
@@ -58,12 +60,11 @@ export function createBackgroundPreference(ctx) {
       local.add(() => dispatcher.off(event, current, fn));
     };
     listen('BACKGROUND_LOAD_COMPLETE', () => {
-      if (!current.applying && valid(current) && current.needed) schedule(current, 150);
+      if (!current.applying && valid(current) && current.needed) schedule(current, 0);
     });
     listen('BACKGROUND_USEDID_GOT', (...args) => {
-      // Rogue's forced background event has one scalar argument. Native saved
-      // selection uses [id, ""], including when the selected image is ID 24.
-      if (args.length !== 1 || !['number', 'string'].includes(typeof args[0]) || Number(args[0]) !== 24 || current.applying || !valid(current)) return;
+      // Chapter IDs arrive as scalars, while the saved background sends [id, ""].
+      if (args.length !== 1 || !['number', 'string'].includes(typeof args[0]) || !(Number(args[0]) > 0) || current.applying || !valid(current)) return;
       current.needed = true; schedule(current);
     });
     listen('UPDATE_ROGUE_INFO', data => {
@@ -80,7 +81,6 @@ export function createBackgroundPreference(ctx) {
   }
   function refresh() {
     if (ctx.scope.signal.aborted) return;
-    if (!enabled()) { clearEntry(); return; }
     const current = scene();
     if (name(current) !== 'RogueLikeGameScene' || current.destroyed) {
       clearEntry(); return;

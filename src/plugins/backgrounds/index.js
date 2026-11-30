@@ -5,16 +5,17 @@ import { scopedStyles } from '../../shared/scoped-styles.js';
 import { isTyping, matchesShortcut, shortcutLabel } from '../../shared/keyboard-shortcut.js';
 import { isNativeNodeMounted } from '../../shared/native-tree.js';
 import { cachedNativeWindow } from '../../shared/window-cache.js';
+import { backgroundFileAccept, backgroundFileHint } from '../../shared/background-files.js';
 import { createNativeWallpaper } from './native-wallpaper.js';
 import { createWallpaperPreview } from './wallpaper-preview.js';
 
 const nativeSkinShortcut = { code: 'KeyK', ctrl: true, alt: true };
 
 export const manifest = {
-  id: 'backgrounds', name: '自定义背景', version: '0.2.21', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "新增「全局背景」开关，可把已选背景延伸到支持的非牌局场景，默认关闭。原有牌局背景设置保留；导入图片只留在本机，官方素材按需联网加载。", minCoreVersion: '0.6.317', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
+  id: 'backgrounds', name: '自定义背景', version: '0.2.22', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "支持导入本地视频作为背景。动态模式静音循环，静态模式显示首帧，使用历史可重新选用。导入的文件只保存在本机。", minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
   icon: BACKGROUNDS_ICON,
-  description: '本地图片、皮肤或官图换牌局背景',
+  description: '用本地图片、视频或皮肤换背景',
 };
 const STYLES = `
 [data-sgs-backgrounds]{color:var(--sgs-text);font:12px/1.6 "Microsoft YaHei",sans-serif}
@@ -102,6 +103,7 @@ export function activate(ctx) {
   });
   const animated = () => {
     const current = ctx.backgrounds.current;
+    if (current?.localVideo) return current.animated !== false;
     return ctx.settings.get('animated', current?.localImageId || current?.officialWallpaper ? true : current?.animated !== false) !== false;
   };
   const attackEffects = () => ctx.settings.get('attackEffects', ctx.backgrounds.current?.attackEffects !== false) !== false;
@@ -181,7 +183,7 @@ export function activate(ctx) {
     const segments = element('div', '', 'sgs-segments'); segments.setAttribute('role', 'group'); segments.setAttribute('aria-label', '背景播放');
     const dynamic = element('button', '动态'), still = element('button', '静态');
     dynamic.type = still.type = 'button'; segments.append(dynamic, still);
-    const hint = ctx.ui.helpTip('默认播放皮肤动态，无需拥有皮肤或解锁动态；没有动态时显示原画。仅横版或 16:9 原画可选，技能背景保持优先。', '背景播放说明');
+    const hint = ctx.ui.helpTip('本地视频静音循环，静态模式显示首帧。横版皮肤可播放动态，无需拥有或解锁动态；没有动态时显示原画。技能背景保持优先。', '背景播放说明');
     const modeLabel = element('span', '背景播放', 'bg-mode-label'); modeLabel.append(hint);
     mode.append(modeLabel, segments);
     const qualityRow = element('div', '', 'bg-mode');
@@ -231,35 +233,37 @@ export function activate(ctx) {
     skinLinks.addEventListener('click', openFromPanel);
     const reset = element('button', '恢复游戏背景'); reset.type = 'button';
     const picker = element('button', '', 'bg-picker'); picker.type = 'button';
-    picker.title = '支持 PNG、JPG、WebP 和 BMP 静态图片，最大 20 MB';
-    const pickerLabel = element('span', '选择本地图片');
+    picker.title = backgroundFileHint;
+    const pickerLabel = element('span', '选择本地文件');
     picker.append(ctx.ui.icon(manifest.icon), pickerLabel);
     const input = element('input'); input.type = 'file'; input.hidden = true;
-    input.accept = '.png,.jpg,.jpeg,.webp,.bmp,image/png,image/jpeg,image/webp,image/bmp';
+    input.accept = backgroundFileAccept;
     const actions = element('div', '', 'bg-actions'); actions.append(picker, reset, input);
-    const localNote = element('p', '图片仅保存在此设备', 'bg-note bg-local-note');
+    const localNote = element('p', '文件仅保存在此设备', 'bg-note bg-local-note');
     const error = element('p', '', 'bg-error'); error.setAttribute('role', 'alert');
     const update = () => {
       const current = ctx.backgrounds.current;
       const local = Boolean(current?.localImageId);
       const skinMotion = current?.skinMotion === true;
+      const localVideo = current?.localVideo === true;
       name.textContent = current?.name || '尚未选择背景'; name.title = name.textContent;
       status.textContent = ctx.backgrounds.status; reset.disabled = !current || importing;
       globalBackground.checked = ctx.backgrounds.globalBackground === true;
-      picker.disabled = importing; pickerLabel.textContent = importing ? '正在读取图片…' : '选择本地图片';
+      picker.disabled = importing; pickerLabel.textContent = importing ? '正在读取文件…' : '选择本地文件';
       error.textContent = importError; error.hidden = !importError;
-      mode.hidden = (local && !skinMotion) || Boolean(current?.officialWallpaper);
-      capability.hidden = local && !skinMotion;
+      mode.hidden = (local && !skinMotion && !localVideo) || Boolean(current?.officialWallpaper);
+      capability.hidden = local && !skinMotion && !localVideo;
       qualityRow.hidden = !skinMotion || ctx.backgrounds.skinQualityAvailable !== true;
       const lowQuality = ctx.settings.get('skinQuality') === 'low';
       high.setAttribute('aria-pressed', String(!lowQuality)); low.setAttribute('aria-pressed', String(lowQuality));
       dynamic.setAttribute('aria-pressed', String(animated())); still.setAttribute('aria-pressed', String(!animated()));
       attackRow.hidden = local || !supportsSkinBackgroundAttack(current?.dynamic);
       attack.disabled = !animated(); attack.checked = attackEffects();
-      capability.textContent = !current ? '也可在皮肤详情中选择「作为牌局背景」。' : current.officialWallpaper ? '官方背景仅在本地使用。' : skinMotion ? '动态背景循环播放待机动画。' : current.dynamic ? '此皮肤支持动态背景。' : current.dynamic === null ? '此皮肤没有动态，使用静态原画。' : '尚未识别此背景的动态；请在皮肤详情重新选择。';
+      if (localVideo) capability.textContent = animated() ? '视频静音循环播放。' : '静态模式显示视频首帧。';
+      else capability.textContent = !current ? '也可在皮肤详情中选择「作为牌局背景」。' : current.officialWallpaper ? '官方背景仅在本地使用。' : skinMotion ? '动态背景循环播放待机动画。' : current.dynamic ? '此皮肤支持动态背景。' : current.dynamic === null ? '此皮肤没有动态，使用静态原画。' : '尚未识别此背景的动态；请在皮肤详情重新选择。';
     };
     const change = value => {
-      ctx.settings.set('animated', value);
+      if (!ctx.backgrounds.current?.localVideo) ctx.settings.set('animated', value);
       ctx.backgrounds.setAnimated(value);
       update(); refreshButton();
     };
@@ -278,7 +282,7 @@ export function activate(ctx) {
       if (!file || importing) return;
       importing = true; importError = ''; update();
       try {
-        await ctx.backgrounds.selectLocal(file);
+        await ctx.backgrounds.selectLocal(file, () => !panelScope.closed);
         if (!ctx.scope.closed) refreshButton();
       } catch (failure) {
         importError = failure?.message || String(failure);

@@ -39,7 +39,7 @@ const HALL_AD_MANAGERS = [
 ];
 
 export function createExtendedEffects(ctx, api) {
-  const { enabled, mask, patch, read, alive, items, propertyOwner, ready, hit } = api;
+  const { enabled, mask, patch, read, alive, items, propertyOwner, ready, hit, warn } = api;
   let probStates = new WeakMap(), inspected = new Set();
   const redTrees = new Set(), closing = new WeakSet();
   const getters = new Map(), noticeBars = new Set();
@@ -48,6 +48,7 @@ export function createExtendedEffects(ctx, api) {
   const treeBars = new Set(), blessManagers = new Set();
   const blockedTree = () => enabled('banner') && [...blessManagers].some(manager => alive(manager) && read(() => manager.FreeBlessItemEnough) === false);
   const openingDepth = new WeakMap();
+  const adClosures = new WeakMap();
   let rogueTransitions = new WeakMap();
   const hidden = (node, category) => { if (alive(node)) mask(node, category, 'visible', false); };
   function wrap(target, method, categories, handler) {
@@ -82,6 +83,21 @@ export function createExtendedEffects(ctx, api) {
       if (alive(node)) node[method]();
       hit(category);
     } finally { closing.delete(node); }
+  }
+  function closeAdAfterOpen(node, category) {
+    const isOpen = () => enabled(category) && alive(node)
+      && read(() => node.parent && node.visible !== false && !node.closeing);
+    if (adClosures.has(node) || !isOpen()) return;
+    const request = {};
+    adClosures.set(node, request);
+    // Native Show and resource completion still publish window state after
+    // enterWindow returns. Close outside their stack so it can advance the
+    // login popup queue after the native opening notifications.
+    queueMicrotask(() => {
+      if (adClosures.get(node) !== request) return;
+      if (!isOpen()) { adClosures.delete(node); return; }
+      try { closeWindow(node, category); } catch (error) { warn(error); }
+    });
   }
   function maskRecruitEffect(view) {
     const effect = read(() => view.zhaoMuEffect);
@@ -135,21 +151,24 @@ export function createExtendedEffects(ctx, api) {
     if (PROB_WINDOWS.includes(name)) { probability(target, name, instance); return; }
     const spec = WINDOWS[name]; if (!spec || !enabled(spec[0])) return;
     const [category, method] = spec;
+    const defer = category === 'ad' || category === 'version';
+    const close = node => defer ? closeAdAfterOpen(node, category) : closeWindow(node, category, method);
     const eligible = node => !(category === 'result' && node.isShare)
       && !(name === 'SelectSkinWindow' && !(node.selectView?.usingSkinID >= 0));
     // showHandler runs halfway through native enterWindow, before listeners
     // and window initialization finish. Close only after the outer entry ends.
     for (const key of ['enterWindow', 'UpdateWindow']) windowWrap(target, key, [category], (self, _args, invoke) => {
       const depth = openingDepth.get(self) || 0;
+      if (defer && depth === 0 && key === 'enterWindow') adClosures.delete(self);
       openingDepth.set(self, depth + 1);
       let complete = false;
       try { const result = invoke(); complete = true; return result; }
       finally {
         if (depth) openingDepth.set(self, depth); else openingDepth.delete(self);
-        if (complete && depth === 0 && eligible(self)) closeWindow(self, category, method);
+        if (complete && depth === 0 && eligible(self)) close(self);
       }
     });
-    if (instance && eligible(target)) closeWindow(target, category, method);
+    if (instance && eligible(target)) close(target);
   }
   function hideProb(node) {
     hidden(node, 'prob'); hidden(read(() => node.modalBg), 'prob');

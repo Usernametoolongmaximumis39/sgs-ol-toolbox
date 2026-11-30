@@ -170,6 +170,9 @@ export async function createMarketServer({ rootDir = path.resolve('release/marke
       } else if (/^\/card-art\/dafeiyu\/\d+\.\d+\.\d+\/(?:card\.atlas|cards(?:[1-3])?\.png)$/.test(route)) {
         relative = route.slice(1);
         type = route.endsWith('.png') ? 'image/png' : 'application/json; charset=utf-8';
+      } else if (/^\/audio\/audio-schemes\/\d+\.\d+\.\d+\/[a-z0-9-]+\.mp3$/.test(route)) {
+        relative = route.slice(1);
+        type = 'audio/mpeg';
       } else if (route.startsWith('/dev/')) {
         relative = route.endsWith('/') ? `${route.slice(1)}index.html` : route.slice(1);
         type = MIME.get(path.extname(relative).toLowerCase());
@@ -192,6 +195,7 @@ export async function createMarketServer({ rootDir = path.resolve('release/marke
       if (details.size > MAX_BYTES) { sendJson(response, 413, { error: 'file_too_large' }, head); return; }
       const body = await readFile(resolvedFile);
       if (body.length > MAX_BYTES) { sendJson(response, 413, { error: 'file_too_large' }, head); return; }
+      if (type === 'audio/mpeg') response.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       response.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length });
       response.end(head ? undefined : body);
     } catch {

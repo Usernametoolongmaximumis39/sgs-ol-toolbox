@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ResourceScope } from '../src/core/resources.js';
 import { createBackgroundPreference } from '../src/plugins/shanhetu/background.js';
 
-function fixture(t, { enabled = true, ready = true } = {}) {
+function fixture(t, { ready = true, remastered = false } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const dispatcher = { _events: {},
     on(type, caller, method) { (this._events[type] ||= []).push({ caller, method }); },
@@ -15,22 +15,23 @@ function fixture(t, { enabled = true, ready = true } = {}) {
     OnNormalWallPaperChange() { calls++; if (fail) throw fail; dispatcher.event('BACKGROUND_USEDID_GOT', [selected, '']); }
     SetWallPaperById(id) { image = id; }
   }
-  class Rogue extends Battle { onWallPaperChange() { dispatcher.event('BACKGROUND_USEDID_GOT', 24); } }
+  class Rogue extends Battle { onWallPaperChange(id = 24) { dispatcher.event('BACKGROUND_USEDID_GOT', id); } }
   const battle = new Rogue(); battle.SceneName = 'RogueLikeGameScene'; let current = battle;
+  const owner = remastered ? battle.wallPaper = new Battle() : battle;
   const attach = () => {
-    dispatcher.on('SELECT_WALLPAPER', battle, battle.OnNormalWallPaperChange);
-    dispatcher.on('BACKGROUND_USEDID_GOT', battle, battle.SetWallPaperById);
+    dispatcher.on('SELECT_WALLPAPER', owner, owner.OnNormalWallPaperChange);
+    dispatcher.on('BACKGROUND_USEDID_GOT', owner, owner.SetWallPaperById);
   };
   if (ready) { attach(); battle.onWallPaperChange(); }
   const original = { event: dispatcher.event, rogue: Rogue.prototype.onWallPaperChange, normal: battle.OnNormalWallPaperChange, byId: battle.SetWallPaperById };
-  const scope = new ResourceScope(), settings = new Map([['keepBattleBackground', enabled]]);
-  const ctx = { scope, settings: { get: (key, fallback) => settings.get(key) ?? fallback }, game: {
+  const scope = new ResourceScope();
+  const ctx = { scope, settings: { get: () => false }, game: {
     getScene: () => current, getDispatcher: () => available ? dispatcher : null, getSelf: () => ({ ClientId: client }),
     getClass() { throw new Error('official reselect must not require a registered scene class'); },
   } };
   const adapter = createBackgroundPreference(ctx);
   t.after(() => scope.dispose());
-  return { scope, adapter, settings, battle, dispatcher, original, attach,
+  return { scope, adapter, owner, battle, dispatcher, original, attach,
     get image() { return image; }, get calls() { return calls; }, get scene() { return current; },
     set scene(value) { current = value; }, set selected(value) { selected = value; }, set client(value) { client = value; },
     set available(value) { available = value; }, set fail(value) { fail = value; },
@@ -41,17 +42,11 @@ function fixture(t, { enabled = true, ready = true } = {}) {
   };
 }
 
-test('default off preserves native methods, listeners and chapter wallpaper', t => {
-  const f = fixture(t, { enabled: false });
-  f.advance(5000); assert.equal(f.image, 24); assert.equal(f.calls, 0);
-  assert.equal(f.dispatcher._events.BACKGROUND_LOAD_COMPLETE, undefined);
-  assert.equal(f.dispatcher.event, f.original.event); assert.equal(f.battle.onWallPaperChange, f.original.rogue);
-});
-
-test('entry reselects through the official registered callback after settling, once per entry', t => {
+test('entry reselects once within 200 ms even with a saved disabled setting', t => {
   const f = fixture(t);
   assert.equal(f.calls, 0); assert.equal(f.image, 24);
-  f.advance(5000); assert.equal(f.calls, 1); assert.equal(f.image, 100001);
+  f.advance(199); assert.equal(f.calls, 0);
+  f.advance(1); assert.equal(f.calls, 1); assert.equal(f.image, 100001);
   assert.equal(f.adapter.error, '');
   for (let i = 0; i < 5; i++) { f.adapter.refresh(); f.advance(5000); }
   assert.equal(f.calls, 1);
@@ -63,7 +58,7 @@ test('entry reselects through the official registered callback after settling, o
 test('same selected ID is reapplied even though the official setter would skip it', t => {
   const f = fixture(t);
   assert.equal(f.selectSameId(), false); assert.equal(f.image, 24);
-  f.complete(); f.advance(1000);
+  f.complete(); f.advance(1);
   assert.equal(f.calls, 1); assert.equal(f.image, 100001);
 });
 
@@ -76,7 +71,7 @@ test('late official listener registration waits and then reselects', t => {
 
 test('a later native chapter takeover is allowed, then covered by official reselect', t => {
   const f = fixture(t); f.advance(5000); assert.equal(f.calls, 1);
-  f.battle.onWallPaperChange(); assert.equal(f.image, 24, 'the chapter request is no longer blocked');
+  f.battle.onWallPaperChange(26); assert.equal(f.image, 26);
   f.complete(); f.advance(1000); assert.equal(f.image, 100001); assert.equal(f.calls, 2);
   f.advance(10000); assert.equal(f.calls, 2);
 });
@@ -94,13 +89,19 @@ test('weather defers entry reselect until the normal background is available', t
   assert.equal(f.calls, 1); assert.equal(f.image, 100001);
 });
 
-test('leave, disable and unload cancel delayed reselect without changing the current image', t => {
+test('the remastered wallpaper controller owns selection and weather', t => {
+  const f = fixture(t, { remastered: true }); f.owner.currentWeatherWallPaper = 9;
+  f.advance(200); assert.equal(f.calls, 0);
+  f.owner.currentWeatherWallPaper = 0; f.adapter.refresh(); f.advance(200);
+  assert.equal(f.image, 100001); assert.equal(f.calls, 1);
+});
+
+test('leave and unload cancel delayed reselect without changing the current image', t => {
   const f = fixture(t);
   f.scene = { SceneName: 'HallScene' }; f.adapter.refresh(); f.advance(5000); assert.equal(f.calls, 0);
-  f.scene = f.battle; f.adapter.refresh(); f.settings.set('keepBattleBackground', false); f.adapter.refresh();
-  f.advance(5000); assert.equal(f.calls, 0); assert.equal(f.image, 24);
-  f.settings.set('keepBattleBackground', true); f.adapter.refresh(); f.scope.dispose();
+  f.scene = f.battle; f.adapter.refresh(); f.scope.dispose();
   f.advance(5000); assert.equal(f.calls, 0);
+  assert.equal(f.image, 24);
   assert.equal(f.dispatcher._events.BACKGROUND_LOAD_COMPLETE.length, 0);
   assert.equal(f.dispatcher._events.SELECT_WALLPAPER.length, 1, 'only the original native listener remains');
 });
@@ -125,12 +126,11 @@ test('account or dispatcher changes cannot execute an old delayed job', t => {
   f.available = true; f.adapter.refresh(); f.advance(5000); assert.equal(f.calls, 1);
 });
 
-test('native errors retain full details and a disable/re-enable can retry', t => {
+test('native errors retain full details and a later fight can retry', t => {
   const f = fixture(t); f.fail = new Error('native wallpaper detail '.repeat(40));
   f.advance(5000); assert.equal(f.calls, 1); assert.match(f.adapter.error, /native wallpaper detail/);
   assert.ok(f.adapter.error.length > 700);
-  f.fail = null; f.settings.set('keepBattleBackground', false); f.adapter.refresh();
-  f.settings.set('keepBattleBackground', true); f.adapter.refresh(); f.advance(5000);
+  f.fail = null; f.dispatcher.event('UPDATE_ROGUE_INFO', { round_id: 10, fight_id: 20 }); f.advance(200);
   assert.equal(f.calls, 2); assert.equal(f.image, 100001);
   assert.equal(f.adapter.error, '');
 });

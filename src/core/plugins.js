@@ -181,10 +181,14 @@ export class PluginManager {
     if (this.closed) throw new Error('插件管理器已停止');
     const scope = new ResourceScope(); slot.scope = scope; slot.reportedError = '';
     const id = slot.module.manifest.id;
-    const { devAppearanceSync, devLedgerSync, ...context } = this.context;
+    const { devAppearanceSync, devLedgerSync, audioSchemes, ...context } = this.context;
     const skinShortcutEnabled = () => !scope.closed && advancedSkinOption(this.settings.namespace('skins'), 'backgroundShortcut');
     const canSelectSkinImage = () => id === 'skins' && skinShortcutEnabled() && context.backgrounds?.isActive?.('backgrounds') === true;
     const ctx = { ...context, ...(id === 'appearances' && devAppearanceSync ? { devAppearanceSync } : {}),
+      audio: {
+        registerMusic: spec => { if (!scope.closed) return scope.add(audioSchemes.register(id, 'music', spec)); },
+        registerQuickVoice: spec => { if (!scope.closed) return scope.add(audioSchemes.register(id, 'voice', spec)); },
+      },
       ...(id === 'ledger' && devLedgerSync ? { devLedgerSync } : {}),
       ...(id === 'poker-lobby' && { pokerTableCards: {
         getSetting: (key, fallback) => scope.closed ? fallback : this.pokerTableCards.getSetting(key, fallback),

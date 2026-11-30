@@ -8,15 +8,16 @@ import { gzipSync, zipSync } from 'fflate';
 
 const clientPath = process.env.SGS_CLIENT_SOURCE || path.join(process.env.TEMP, 'sgs-client/game/sgsGame_a.sgs');
 const source = await readFile(clientPath,'utf8');
-const start = source.indexOf('class qqi extends '), end = source.indexOf('class Qqi extends ',start);
-assert(start >= 0 && end > start, 'Native NormalCardUi evidence is missing');
-const native = source.slice(start,end);
-const method = native.slice(native.indexOf('SetCardFace(t){'),native.indexOf('getCardFaceBaseTexture(t){'));
+const end = source.indexOf('getCardFaceBaseTexture(t){');
+const method = source.slice(source.lastIndexOf('SetCardFace(t){', end), end);
 assert(method.startsWith('SetCardFace(t){') && method.includes('this.theCard.IsEmpty'));
+const nativeSymbols = /([\w$]+)\.I\(\)\.GetBarDataById\(([\w$]+)\.Bottom_CardFace\)/.exec(method).slice(1);
+nativeSymbols.push(.../([\w$]+)\.I\(\)\.GetCardFaceVOByIdAndType\(\w+,([\w$]+)\.BACK\)/.exec(method).slice(1));
+for (const token of ['GetEmptyTextrue', 'GetRes', 'NORMAL_SIZE']) nativeSymbols.push(new RegExp('([\\w$]+)\\.'+token).exec(method)[1]);
 const playcards = { abbreviation: [{ Short: 'a', Long: 'id' }, { Short: 'b', Long: 'name' }, { Short: 'p', Long: 'res' }],
   GamePlayCards: { card: [{ a: 1, b: '杀', p: 'Sha' }, { a: 2, b: '杀', p: 'HuoSha' }, { a: 3, b: '闪', p: 'Shan' }] } };
 const configArchive = [...zipSync({ 'sys_playcard.sgs': gzipSync(Buffer.from(JSON.stringify(playcards))) })];
-const bundle = await build({stdin:{contents:`export { CardStyleRegistry } from './src/core/card-styles.js'; export { createGameAdapter } from './src/core/game.js'; export { ResourceScope } from './src/core/resources.js'; export { Settings } from './src/core/storage.js'; export { createShell } from './src/ui/shell.js'; export { ThemeRegistry, BLACK_GOLD } from './src/core/themes.js'; export { registerGoldCardStyles } from './src/plugins/card-styles-extra/gold/index.js'; export { registerNativeCardStyles } from './src/plugins/card-styles-extra/native/index.js';`,resolveDir:process.cwd()},bundle:true,write:false,format:'iife',globalName:'CardCheck',define:{__SGS_TOOLBOX_DEVELOPMENT__:'true',__SGS_TOOLBOX_EDITION__:'"dev"'}});
+const bundle = await build({stdin:{contents:`export { CardStyleRegistry } from './src/core/card-styles.js'; export { createGameAdapter } from './src/core/game.js'; export { ResourceScope } from './src/core/resources.js'; export { Settings } from './src/core/storage.js'; export { createShell } from './src/ui/shell.js'; export { ThemeRegistry, BLACK_GOLD } from './src/core/themes.js'; export { registerGoldCardStyles } from './src/plugins/card-styles-extra/gold/index.js';`,resolveDir:process.cwd()},bundle:true,write:false,format:'iife',globalName:'CardCheck',define:{__SGS_TOOLBOX_DEVELOPMENT__:'true',__SGS_TOOLBOX_EDITION__:'"dev"'}});
 await mkdir('test-results',{recursive:true});
 const browser = await chromium.launch({channel:'chrome',headless:true});
 const page = await browser.newPage({viewport:{width:1000,height:780},hasTouch:true}), errors=[];
@@ -28,15 +29,16 @@ try {
   if (reload) await page.reload(); else await page.goto('http://localhost/');
   await page.addScriptTag({path:process.env.SGS_LAYA_CORE || path.join(process.env.TEMP, 'sgsres/game/laya.core.min.js')});
   await page.addScriptTag({content:bundle.outputFiles[0].text});
-  await page.evaluate(({ method, playcards, configArchive })=>{
+  await page.evaluate(({ method, nativeSymbols, playcards, configArchive })=>{
     Laya.init(1000,780); Laya.stage.bgColor='#26332d';
     const {CardStyleRegistry,ResourceScope,Settings,createShell,ThemeRegistry}=CardCheck;
     const scope=new ResourceScope(),settings=new Settings(localStorage,'card-check:');
     const nativeTexture=(color)=>{const canvas=document.createElement('canvas');canvas.width=93;canvas.height=130;const c=canvas.getContext('2d');c.fillStyle=color;c.fillRect(0,0,93,130);const bitmap=new Laya.Texture2D(93,130);bitmap.loadImageSource(canvas);return new Laya.Texture(bitmap);};
     const originals={face:nativeTexture('#e4dcc8'),back:nativeTexture('#708c8c')};
-    window.JH={I:()=>({GetBarDataById:()=>null})};window.vCt={Bottom_CardFace:0};window.ZK={I:()=>({GetCardFaceVOByIdAndType:()=>true})};window.Ki={BACK:1};window.xk={NORMAL_SIZE:{width:93,height:130}};
-    window.wKi={GetEmptyTextrue:()=>null};window.mNt={GetRes:name=>name.startsWith('cardBack_')?originals.back:originals.face};
-    const Native= new Function('return class Native {'+method+'}')();
+    const Native = new Function(...nativeSymbols, 'return class Native {' + method + '}')(
+      { I: () => ({ GetBarDataById: () => null }) }, { Bottom_CardFace: 0 },
+      { I: () => ({ GetCardFaceVOByIdAndType: () => true }) }, { BACK: 1 }, { GetEmptyTextrue: () => null },
+      { GetRes: name => name.startsWith('cardBack_') ? originals.back : originals.face }, { NORMAL_SIZE: { width: 93, height: 130 } });
     const cards=[];
     function addCard(empty,x,res='Sha'){
       const ui={isNewCardUI:true,theCard:{IsEmpty:empty,ResName:res},bmpFace:new Laya.Sprite(),bmpFace2:{visible:!empty},bmpName:{visible:true},bmpFlower:{visible:true},bmpNumber:{visible:true},SetCardFace:Native.prototype.SetCardFace,getCardFaceBaseTexture:()=>originals.face,updateNewCardFace(){},measure(){}};
@@ -56,17 +58,137 @@ try {
         }));
       } };
     const game = CardCheck.createGameAdapter(configWindow, scope);
-    const registry=new CardStyleRegistry({window,document,game:{...game,getSelfSeatUI:()=>game.getSelfSeatUI() || self},settings,scope});
+    let galleryVersion = 'classic', nativeUses = 0, nativeArgs, activeWindow;
+    class NativeButton extends Laya.Sprite {
+      constructor() {
+        super(); this.mouseEnabled = true;
+        this.textField = this.text = new Laya.Text(); this.text.align = 'center'; this.text.valign = 'middle';
+        this.text.color = '#ffebc1'; this.addChild(this.text);
+      }
+      InitSkin() {}
+      Anchors(x, y) { this.anchor = [x, y]; }
+      size(width, height) {
+        super.size(width, height); this.text.size(width, height);
+        if (this.anchor) this.pivot(width * this.anchor[0], height * this.anchor[1]);
+        this.graphics.clear(); this.graphics.drawRect(0, 0, width, height, '#754437');
+        return this;
+      }
+      set label(value) { this.text.text = value; }
+      get label() { return this.text.text; }
+      set labelSize(value) { this.text.fontSize = value; }
+    }
+    class Gallery extends Laya.Sprite {
+      constructor(classic) {
+        super();
+        const previewWidth = classic ? 236 : 359;
+        const edge = classic ? 55 : 178, row = classic ? 206 : 242;
+        const width = classic ? 126 : 203, height = classic ? 41 : 68;
+        this.size(410, 290); this.graphics.drawRect(0, 0, 410, 290, '#221e1b');
+        this.graphics.drawRect(0, 0, previewWidth, 290, '#362821');
+        const title = new Laya.Text(); title.text = '展示效果'; title.fontSize = 18; title.color = '#ead7a4';
+        title.align = 'center'; title.width = previewWidth; this.addChild(title); title.pos(0, 24);
+        for (const [y, color] of [[60, '#f0d694'], [134, '#96713e']]) {
+          for (let i = 0; i < 4; i++) this.graphics.drawRect(previewWidth / 2 - 50 + i * 18, y, 46, 64, color, '#352e22', 1);
+        }
+        this.useBtn = new NativeButton();
+        this.gotoBtn = new NativeButton();
+        for (const native of [this.useBtn, this.gotoBtn]) {
+          if (!classic) native.Anchors(.5, .5);
+          native.size(width, height); native.pos(edge, row); native.labelSize = classic ? 16 : 32;
+          this.addChild(native);
+        }
+        this.useBtn.label = '使用'; this.useBtn.on(Laya.Event.CLICK, this, this.onClickUse);
+        this.gotoBtn.label = '前往获取';
+        this.usingTex = { visible: false, x: previewWidth / 2 - 30 };
+        this.userShowSprite = classic ? this : null;
+        this.curCardVoArr = [{ Id: 0, Type: 2, IsUnlock: true }, { Id: 0, Type: 1, IsUnlock: true },
+          { Id: 10, Type: 2, IsUnlock: false }, { Id: '5', Type: '1', IsUnlock: true }, { Id: 18, Type: 1, IsUnlock: false }];
+        this.previewCard = this.addChild(new Laya.Sprite());
+        Object.assign(this.previewCard, { isNewCardUI: true, theCard: { IsEmpty: false, ResName: 'Sha' },
+          bmpFace: { texture: originals.face }, SetCardFace() { this.bmpFace.texture = originals.face; },
+          getCardFaceBaseTexture() { return originals.face; }, updateNewCardFace() {} });
+        this.cachedItemClick = this.itemClick.bind(this);
+        this.itemClick(this.curCardVoArr[0]);
+      }
+      addDrawChild(node) { return this.addChild(node); }
+      removeDrawChild(node) { return this.removeChild(node); }
+      updateLeftCardArr() {}
+      itemClick(card) {
+        this.selectCardVo = card; this.updateLeftCardArr(card);
+        this.usingTex.visible = card.Id === 0;
+        this.useBtn.visible = card.Id > 0 && card.IsUnlock;
+        this.gotoBtn.visible = !card.IsUnlock;
+      }
+      onClickUse() { nativeUses++; }
+    }
+    class Wardrobe extends Laya.Sprite {
+      constructor(classic = false) { super(); this.name = 'SgxWindow'; this.pos(320, 96); this.gallery = this.addChild(new Gallery(classic)); this.viewStack = {}; }
+      enterWindow(...args) { nativeArgs = args; this.onTabClick(args[0] > 0); }
+      onTabClick(isGallery) { this.viewStack.selectedChild = isGallery ? this.gallery : null; this.gallery.visible = isGallery; }
+      Hide() { this.visible = false; }
+      Close() { this.removeSelf(); const callback = this.afterClose; this.afterClose = null; callback?.(); }
+    }
+    class ClassicWardrobe extends Wardrobe {
+      InitExData(tab) { this.targetTab = tab; }
+      selectOpenTargetView() { this.onTabClick(this.targetTab === 4); }
+    }
+    const windows = { classic: new ClassicWardrobe(true), remastered: new Wardrobe() };
+    const dispatcher = new Laya.EventDispatcher();
+    const manager = { GetWindowData: name => name === 'SgxWindow' ? windows[galleryVersion] : null };
+    dispatcher.on('OPEN_WINDOW', manager, function (name, args) {
+      if (name !== 'SgxWindow') throw Error('unexpected native window');
+      activeWindow = this.GetWindowData(name);
+      // Both shipped window managers swap a visible window to the top without calling enterWindow.
+      if (activeWindow.parent && activeWindow.visible) return;
+      Laya.stage.addChild(activeWindow); activeWindow.visible = true; activeWindow.enterWindow(...args);
+    });
+    const openWindow = (name, other, ...args) => {
+      const show = () => dispatcher.event('OPEN_WINDOW', [name, args]);
+      if (other === 'SgxWindow' && activeWindow?.parent) activeWindow.afterClose = show;
+      else show();
+    };
+    dispatcher.ShowWindowAfterCloseOther = openWindow;
+    const gallery = {
+      setVersion: version => { galleryVersion = version; },
+      get args() { return nativeArgs; }, get nativeUses() { return nativeUses; },
+      get view() { return activeWindow.gallery; },
+      get action() { return activeWindow?.gallery.getChildByName('toolbox-official-card-local'); },
+      get actionPoint() {
+        const button = this.action;
+        return button.localToGlobal(new Laya.Point(button.width / 2, button.height / 2));
+      },
+      rowLayout() {
+        const { action, view } = this;
+        const toRect = button => ({ left: button.x - button.pivotX, top: button.y - button.pivotY,
+          right: button.x - button.pivotX + button.width, bottom: button.y - button.pivotY + button.height });
+        const primary = toRect(action), secondary = toRect(view.gotoBtn);
+        return primary.left >= 0 && primary.right + 5 <= secondary.left && secondary.right <= (view.userShowSprite ? 236 : 359)
+          && Math.abs((primary.top + primary.bottom) - (secondary.top + secondary.bottom)) <= 2
+          && primary.top > 198 && action.text.fontSize > view.gotoBtn.text.fontSize
+          && action.text.textWidth <= action.width - 12 && view.gotoBtn.text.textWidth <= view.gotoBtn.width - 8;
+      },
+      choose: (side, id) => {
+        const view = activeWindow.gallery;
+        const card = view.curCardVoArr.find(row => Number(row.Type) === (side === 'face' ? 2 : 1) && Number(row.Id) === id);
+        view.cachedItemClick({ ...card });
+      },
+      close: () => activeWindow.Close(),
+      hide: () => activeWindow.Hide(),
+      openNormally: (galleryTab = false) => openWindow('SgxWindow', null, galleryTab ? (galleryVersion === 'classic' ? 4 : 5) : 0),
+    };
+    const registry = new CardStyleRegistry({window,document,game:{...game,getSelfSeatUI:()=>game.getSelfSeatUI() || self,
+      getClass: name => name === 'SgxWindow' ? windows[galleryVersion].constructor
+        : ['CardFaceView', 'HandCardsView'].includes(name) ? Gallery : null,
+      getDispatcher: () => dispatcher },settings,scope});
     let releases=[]; const enable=()=>CardCheck.registerGoldCardStyles({cardStyles:{register:s=>{const off=registry.register(s,'card-styles-extra');releases.push(off);return off;}}});
     enable();
     const officialFixtures = { cardFace_0: originals.face, cardBack_0: originals.back,
-      cardFace_10: nativeTexture('#f9d26e'), cardBack_5: nativeTexture('#705322') };
+      cardFace_10: nativeTexture('#f9d26e'), cardBack_5: nativeTexture('#705322'), cardBack_18: nativeTexture('#c99228') };
     for (const [key,texture] of Object.entries(officialFixtures)) Laya.Loader.cacheTexture('/fixture-atlas/'+key+'.png',texture);
-    CardCheck.registerNativeCardStyles({cardStyles:{register:s=>scope.add(registry.register(s,'card-styles-extra'))}});
     const shell=createShell({window,document,scope,settings});const themes=new ThemeRegistry(settings,t=>shell.applyTheme(t));
     shell.setHandlers({cardStyles:registry,themes,manager:{list:()=>[]},market:()=>null});
-    window.check={hand,scope,settings,registry,cards,originals,officialFixtures,shell,themes,enable,disable:()=>{releases.forEach(f=>f());releases=[];},addCard,configLoads,Native};
-  },{ method, playcards, configArchive });
+    window.check={hand,scope,settings,registry,cards,originals,officialFixtures,gallery,shell,themes,enable,disable:()=>{releases.forEach(f=>f());releases=[];},addCard,configLoads,Native};
+  },{ method, nativeSymbols, playcards, configArchive });
   await host.locator('[data-category="manage"]').click();await host.getByRole('button',{name:'外观',exact:true}).click();
   const workshop = host.locator('.card-style-workshop .plugin-toggle');
   if (await workshop.getAttribute('aria-expanded') === 'false') await workshop.click();
@@ -89,16 +211,90 @@ try {
     for(let i=0;i<5;i++){c.disable();c.enable();}assert(r.bindings.size===3,'leaked bindings');
     return {nativeCards:r.bindings.size,status:r.status};
   });
-  for (const side of ['face','back']) await host.locator('[data-card-style="card-styles-extra.native-general"][data-card-side="'+side+'"]').click();
-  await page.evaluate(()=>{
-    const {registry:r,cards,officialFixtures:f}=check;
-    if(cards[0].bmpFace.texture!==f.cardFace_10 || cards[1].bmpFace.texture!==f.cardBack_5) throw Error('official general pair mismatch');
-    cards[0].SetCardFace(null);if(cards[0].bmpFace.texture!==f.cardFace_10)throw Error('native refresh lost official face');
+  const openGallery = host.getByRole('button', { name: '前往个性化卡面卡背' });
+  async function openOfficialGallery({ stayCollapsed = false } = {}) {
+    await openGallery.click();
+    assert.equal(await host.getAttribute('data-collapsed'), '', 'the toolbar yields to the native gallery');
+    if (!stayCollapsed) await host.locator('[data-expand]').click();
+  }
+  assert.equal(await host.locator('[data-card-style^="card-styles-extra.native-"]').count(), 0);
+  async function chooseOfficial(side, id) {
+    await page.waitForFunction(() => check.gallery.action?.visible);
+    const label = await page.evaluate(async ({ side, id }) => {
+      check.gallery.choose(side, id);
+      await Promise.resolve();
+      return check.gallery.action.label;
+    }, { side, id });
+    assert.equal(label, '仅本地应用');
+    await clickLocalAction();
+    assert.equal(await page.evaluate(() => check.gallery.action.label), '取消本地应用');
+  }
+  async function clickLocalAction() {
+    const { x, y } = await page.evaluate(() => check.gallery.actionPoint);
+    await page.mouse.click(x, y);
+  }
+  await page.evaluate(() => check.gallery.openNormally(true));
+  await chooseOfficial('back', 18);
+  assert.equal(await page.evaluate(() => check.gallery.view.gotoBtn.visible && check.gallery.rowLayout() && check.gallery.nativeUses === 0), true,
+    'the native menu offers a separate local action on locked styles before opening the toolbox entry');
+  await page.screenshot({path:'test-results/card-styles-official-classic.png', clip: { x: 320, y: 96, width: 236, height: 290 }});
+  await page.evaluate(() => check.gallery.close());
+  await page.waitForFunction(() => !check.gallery.action);
+  assert.equal(await page.evaluate(() => check.gallery.view.gotoBtn.x === 55 && check.gallery.view.gotoBtn.width === 126
+    && check.gallery.view.gotoBtn.text.fontSize === 16), true,
+    'closing the wardrobe restores the original official action geometry');
+  await openOfficialGallery();
+  assert.deepEqual(await page.evaluate(() => check.gallery.args), [4, 0, 2]);
+  assert.equal(await page.evaluate(() => {
+    check.registry.refreshNative();
+    const preview = check.gallery.view.previewCard;
+    return !check.registry.bindings.has(preview) && preview.bmpFace.texture === check.originals.face;
+  }), true, 'active custom styles leave the official wardrobe previews intact');
+  await chooseOfficial('face', 10);
+  await chooseOfficial('back', 5);
+  await page.evaluate(() => {
+    const { cards, officialFixtures: textures, gallery } = check;
+    if (cards[0].bmpFace.texture !== textures.cardFace_10 || cards[1].bmpFace.texture !== textures.cardBack_5)
+      throw Error('official face and back did not apply independently');
+    cards[0].SetCardFace(null);
+    if (cards[0].bmpFace.texture !== textures.cardFace_10 || gallery.nativeUses !== 0)
+      throw Error('local appearance was lost or called the account action');
   });
-  for (const side of ['face','back']) await host.locator('[data-card-style="card-styles-extra.native-classic"][data-card-side="'+side+'"]').click();
-  await page.evaluate(()=>{const {cards,officialFixtures:f}=check;if(cards[0].bmpFace.texture!==f.cardFace_0||cards[1].bmpFace.texture!==f.cardBack_0)throw Error('official classic pair mismatch');});
-  assert.equal(await host.locator('[data-card-style^="card-styles-extra.native-"] canvas').count(),4);
-  for (const side of ['face','back']) await host.locator('[data-card-style="card-styles-extra.native-general"][data-card-side="'+side+'"]').click();
+  await clickLocalAction();
+  assert.equal(await page.evaluate(() => check.registry.selection.back), '');
+  await page.evaluate(() => {
+    check.gallery.close(); check.gallery.openNormally(true);
+    check.gallery.choose('back', 5);
+    if (check.gallery.view.useBtn.label !== '使用') throw Error('native action label was changed');
+    check.gallery.view.useBtn.event(Laya.Event.CLICK);
+    if (check.gallery.nativeUses !== 1) throw Error('native action was replaced');
+  });
+  await openOfficialGallery();
+  await chooseOfficial('back', 18);
+  assert.equal(await page.evaluate(() => check.cards[1].bmpFace.texture === check.officialFixtures.cardBack_18 && check.gallery.view.gotoBtn.visible), true,
+    'the locked anniversary back can be applied locally in an already visible wardrobe');
+  await chooseOfficial('back', 5);
+  assert.equal(await page.evaluate(() => check.gallery.nativeUses), 1, 'an already visible card gallery still uses the local action');
+  await page.evaluate(() => check.gallery.hide());
+  await page.waitForFunction(() => !check.gallery.action);
+  await page.evaluate(() => check.gallery.openNormally(true));
+  await page.waitForFunction(() => check.gallery.action?.label === '取消本地应用' && check.gallery.view.useBtn.label === '使用');
+  await page.evaluate(() => { check.gallery.close(); check.gallery.openNormally(); });
+  await openOfficialGallery();
+  assert.equal(await page.evaluate(() => check.gallery.view.visible), true, 'Classic jumps even when another tab is already open');
+  await page.evaluate(() => { check.gallery.close(); check.gallery.setVersion('remastered'); check.gallery.openNormally(); });
+  await openOfficialGallery();
+  assert.deepEqual(await page.evaluate(() => check.gallery.args), [5, 0, 2]);
+  await chooseOfficial('face', 0);
+  assert.equal(await page.evaluate(() => check.cards[0].bmpFace.texture === check.officialFixtures.cardFace_0), true);
+  await chooseOfficial('face', 10);
+  assert.equal(await page.evaluate(() => check.registry.selection.back), 'local-official-card-back.5');
+  assert.equal(await page.evaluate(() => check.gallery.rowLayout()), true, 'Remastered keeps both native actions on the same row');
+  await page.screenshot({path:'test-results/card-styles-official-remastered.png', clip: { x: 320, y: 96, width: 359, height: 290 }});
+  await page.evaluate(() => {
+    if (check.gallery.nativeUses !== 1) throw Error('remastered local apply called the account action');
+    check.gallery.close();
+  });
   await page.evaluate(()=>{
     const first=check.hand.createNormalCardUi({IsEmpty:false});
     if(first.bmpFace.texture!==check.officialFixtures.cardFace_10)throw Error('new native card flashes original before factory returns');
@@ -214,6 +410,9 @@ try {
   await page.evaluate(()=>{check.scope.dispose();if(check.cards[0].bmpFace.texture!==check.originals.face)throw Error('core disposal restore failed');if(Object.values(check.officialFixtures).some(t=>t.destroyed||t.bitmap.destroyed))throw Error('destroyed borrowed official texture');});
   await mount(true);
   const custom = host.locator('.custom-card-backs');
+  assert.deepEqual(await page.evaluate(() => check.registry.selection), {
+    face: 'local-official-card-face.10', back: 'local-official-card-back.5', scope: 'all',
+  }, 'native choices survive refresh as independent local settings');
   const requests = [];
   const trackRequest = request => { if (/^https?:/.test(request.url())) requests.push(request.url()); };
   page.on('request', trackRequest);
@@ -488,7 +687,10 @@ try {
     assert(await editor.getByRole('button', { name: '更换图片' }).isEnabled({ timeout: 2000 }));
   }
   await page.setViewportSize({ width: 1000, height: 540 });
-  await host.locator('[data-card-style="card-styles-extra.native-general"][data-card-side="face"]').click();
+  await openOfficialGallery({ stayCollapsed: true });
+  await chooseOfficial('face', 10);
+  await page.evaluate(() => check.gallery.close());
+  await host.locator('[data-expand]').click();
   await page.waitForFunction(() => check.cards[0].bmpFace.texture === check.officialFixtures.cardFace_10 && check.cards[0].bmpName.visible);
   await localFace.click();
   assert.equal(await backgroundMode.getAttribute('aria-pressed'), 'true');
@@ -525,6 +727,6 @@ try {
   assert.deepEqual(await page.evaluate(() => check.registry.listLocalFaces().map(face => face.card)), ['HuoSha']);
   await page.evaluate(() => check.scope.dispose());
   assert.deepEqual(errors,[]);
-  const evidence={...result,firstFrames,officialSourceSha256:createHash('sha256').update(source).digest('hex'),checks:'native SetCardFace replay with official Laya; first rendered frame during scene entry and nested card insertion, replacement before flat graphics submission, synchronous new-card creation, independent sides, pool transition, poker exclusion, restore, cleanup, sticky tabs, keyboard collapse; custom back import and deletion; uniform face background without card catalog, shared texture for different cards, native artwork and other layers, legacy fallback, persistent independent modes and deletion; catalog loading from a simulated official archive, failure and keyboard retry; custom face exact card match, invalid import, replacement, restore; 248/280/420px, four text sizes, dark and light, keyboard and touch; tablet portrait, landscape and split-screen viewport sizes',limitations:'Controlled native-method replay; native resource cache uses colored fixture textures, not official artwork or a logged-in game.'};
+  const evidence={...result,firstFrames,officialSourceSha256:createHash('sha256').update(source).digest('hex'),checks:'independent local and account actions in Classic and Remastered, direct game-menu entry, toolbox entry, already-open wardrobe, reopen after close or hide, locked anniversary back, native preview isolation and persisted independent choices; native SetCardFace replay with official Laya; first rendered frame during scene entry and nested card insertion, replacement before flat graphics submission, synchronous new-card creation, independent sides, pool transition, poker exclusion, restore, cleanup, sticky tabs, keyboard collapse; custom back import and deletion; uniform face background without card catalog, shared texture for different cards, native artwork and other layers, legacy fallback, persistent independent modes and deletion; catalog loading from a simulated official archive, failure and keyboard retry; custom face exact card match, invalid import, replacement, restore; 248/280/420px, four text sizes, dark and light, keyboard and touch; tablet portrait, landscape and split-screen viewport sizes',limitations:'Controlled native-method replay with simulated wardrobe and cached fixture textures. No logged-in game.'};
   await writeFile('test-results/card-styles-check.json',JSON.stringify(evidence,null,2));console.log(evidence);
 } finally {await browser.close();}

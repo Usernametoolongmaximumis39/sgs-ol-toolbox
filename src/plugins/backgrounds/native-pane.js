@@ -1,3 +1,5 @@
+import { backgroundFileAccept, backgroundFileHint } from '../../shared/background-files.js';
+
 const styles = `
   :host{position:fixed;inset:0;z-index:2147482950;pointer-events:none}
   [hidden]{display:none !important}
@@ -68,13 +70,13 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
   const sources = element('div', 'sources');
   sources.setAttribute('role', 'group');
   sources.setAttribute('aria-label', '选择背景来源');
-  const upload = button('上传图片', 'upload');
-  upload.setAttribute('aria-label', '选择本地图片');
-  upload.title = '图片仅保存在此设备。支持 PNG、JPG、WebP、BMP，最大 20 MB。';
+  const upload = button('导入文件', 'upload');
+  upload.setAttribute('aria-label', '选择本地文件');
+  upload.title = backgroundFileHint + ' 文件仅保存在此设备。';
   upload.prepend(ctx.ui.icon(uploadIcon));
   const file = element('input');
   file.type = 'file';
-  file.accept = '.png,.jpg,.jpeg,.webp,.bmp,image/png,image/jpeg,image/webp,image/bmp';
+  file.accept = backgroundFileAccept;
   file.hidden = true;
   const reset = button('恢复游戏背景');
   const heading = element('div', 'heading');
@@ -107,7 +109,8 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
     error.hidden = !failure;
     reset.disabled = !backgrounds.current || busy !== null;
     upload.disabled = busy !== null;
-    const state = busy?.label || (listError ? '' : rows === null ? '正在读取历史…' : rows.length ? '' : '选择背景后，预览会保存在这里。');
+    const state = busy?.label || (backgrounds.current?.localVideo ? backgrounds.status
+      : listError ? '' : rows === null ? '正在读取历史…' : rows.length ? '' : '选择背景后，预览会保存在这里。');
     if (status.textContent !== state) status.textContent = state;
     status.hidden = !state;
     const selectedId = backgrounds.currentHistoryId;
@@ -230,7 +233,7 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
   scope.listen(file, 'change', () => {
     const picked = file.files?.[0];
     file.value = '';
-    if (picked) void run('正在保存图片…', valid => backgrounds.selectLocal(picked, valid));
+    if (picked) void run('正在导入文件…', valid => backgrounds.selectLocal(picked, valid));
   });
   scope.listen(reset, 'click', () => void run('正在恢复…', () => backgrounds.select(null)));
   scope.listen(grid, 'click', event => {

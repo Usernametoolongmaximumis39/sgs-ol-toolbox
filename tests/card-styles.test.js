@@ -8,7 +8,6 @@ import { PluginManager } from '../src/core/plugins.js';
 import { SessionJournal } from '../src/core/session.js';
 import { registerGoldCardStyles } from '../src/plugins/card-styles-extra/gold/index.js';
 import plugin from '../src/plugins/card-styles-extra/index.js';
-import { registerNativeCardStyles } from '../src/plugins/card-styles-extra/native/index.js';
 import { bundlePlugin, makePluginPackage } from '../tools/plugin-packages.mjs';
 import { verifyPackage } from '../src/core/packages.js';
 
@@ -52,8 +51,12 @@ test('new native cards are styled synchronously at creation and pool checkout, w
   const hand={cardUis:[],createNormalCardUi(card){const ui=pool.BorrowObject();ui.theCard=card;ui.SetCardFace();return ui;}};
   const create=hand.createNormalCardUi;
   let sceneListener; const registry=new CardStyleRegistry({window:{Laya:{Texture(){},Texture2D(){},Loader:{textureMap:cache}}},document:{},game:{getSelfSeatUI:()=>({cardContainer:hand}),onSceneChange(fn){sceneListener=fn;return()=>{sceneListener=null;};}},settings,scope});
-  t.after(()=>scope.dispose());const releases=[];
-  registerNativeCardStyles({cardStyles:{register:s=>releases.push(registry.register(s,'card-styles-extra'))}});registry.select('card-styles-extra.native-general');
+  t.after(()=>scope.dispose());
+  const selectOfficial = () => {
+    registry.selectSide('face', 'local-official-card-face.10');
+    registry.selectSide('back', 'local-official-card-back.5');
+  };
+  selectOfficial();
   // Resource discovery just failed. Creation must bypass that negative-cache delay.
   cache['atlas/cardFace_10.png']=face;cache['atlas/cardBack_5.png']=back;
   const first=hand.createNormalCardUi({IsEmpty:false});assert.equal(first.bmpFace.texture,face,'first card must be styled before factory return');hand.cardUis.push(first);
@@ -61,7 +64,7 @@ test('new native cards are styled synchronously at creation and pool checkout, w
   pool.returnObject(borrowed);assert.equal(borrowed.bmpFace.texture,original);assert.equal(registry.bindings.has(borrowed),false);
   const reused=pool.BorrowObject();assert.equal(reused,borrowed);reused.theCard={IsEmpty:false};reused.SetCardFace();assert.equal(reused.bmpFace.texture,face);
   registry.select('');assert.equal(first.bmpFace.texture,original);assert.equal(reused.bmpFace.texture,original);assert.equal(hand.createNormalCardUi,create);assert.equal(pool.BorrowObject,nativeBorrow);assert.equal(pool.returnObject,nativeReturn);
-  registry.select('card-styles-extra.native-general');sceneListener();const external=function(){return 'external';};hand.createNormalCardUi=external;scope.dispose();assert.equal(hand.createNormalCardUi,external);assert.equal(pool.BorrowObject,nativeBorrow);assert.equal(sceneListener,null);
+  selectOfficial();sceneListener();const external=function(){return 'external';};hand.createNormalCardUi=external;scope.dispose();assert.equal(hand.createNormalCardUi,external);assert.equal(pool.BorrowObject,nativeBorrow);assert.equal(sceneListener,null);
 });
 
 test('same-scene card insertion styles the branch immediately and leaves full discovery to the poll', async t => {
@@ -152,12 +155,17 @@ test('native cards: exact official resources, delayed cache, native refresh and 
   const cards = [makeCard(false), makeCard(true)];
   const loader = { textureMap: cache, cacheTexture(path, value) { cache[path] = value; } };
   const cacheTexture = loader.cacheTexture;
-  const registry = new CardStyleRegistry({ window: { Laya: { Texture2D() {}, Texture() {}, Loader: loader } }, document: {},
+  const indexedTexture = texture('indexed face');
+  const atlasPath = 'res/atlas/cards/verified-frame.png';
+  const registry = new CardStyleRegistry({ window: {
+    RES: { GetAtlasUrl: name => name === 'cardFace_17' ? atlasPath : '' },
+    Laya: { Texture2D() {}, Texture() {}, Loader: loader, loader: { getRes: path => path === atlasPath ? indexedTexture : null } },
+  }, document: {},
     game: { getSelfSeatUI: () => ({cardContainer: {cardUis:cards}}) }, settings, scope });
-  t.after(() => scope.dispose()); const releases = [];
-  registerNativeCardStyles({cardStyles:{register:s=>releases.push(registry.register(s,'card-styles-extra'))}});
-  assert.deepEqual(registry.list().map(s=>s.native), [{face:'cardFace_0',back:'cardBack_0'},{face:'cardFace_10',back:'cardBack_5'}]);
-  registry.select('card-styles-extra.native-general');assert.match(registry.status,/等待官方/);assert.equal(cards[0].bmpFace.texture,originalFace);
+  t.after(() => scope.dispose());
+  assert.equal(registry.nativeTexture('cardFace_17'), indexedTexture);
+  registry.selectSide('face', 'local-official-card-face.10');
+  registry.selectSide('back', 'local-official-card-back.5');assert.match(registry.status,/等待官方/);assert.equal(cards[0].bmpFace.texture,originalFace);
   const face=texture('general face'),back=texture('general back');
   const initialScans = cacheScans;
   for (let i = 0; i < 20; i++) cards[0].SetCardFace();
@@ -172,22 +180,27 @@ test('native cards: exact official resources, delayed cache, native refresh and 
   assert.equal(cards[0].bmpFace.texture,face);assert.equal(cards[1].bmpFace.texture,back);
   cards[0].SetCardFace();assert.equal(cards[0].bmpFace.texture,face);assert.equal(face.width,93);
   cards[1].theCard.IsEmpty=false;cards[1].SetCardFace();assert.equal(cards[1].bmpFace.texture,face);
-  registry.select('card-styles-extra.native-classic');assert.equal(cards[0].bmpFace.texture,originalFace);
-  registry.select('card-styles-extra.native-general');releases.forEach(fn=>fn());assert.equal(cards[0].bmpFace.texture,originalFace);assert.equal(registry.textures.size,0);
+  registry.selectSide('face', 'local-official-card-face.0');assert.equal(cards[0].bmpFace.texture,originalFace);
+  registry.selectSide('face', 'local-official-card-face.10');registry.select('');assert.equal(cards[0].bmpFace.texture,originalFace);assert.equal(registry.textures.size,0);
   assert.equal(loader.cacheTexture, cacheTexture);
   assert.throws(()=>registry.register({id:'bad.x',name:'bad',native:{face:'https://x',back:'cardBack_0'}},'bad'),/原生/);
 });
 
-test('card styles: native legacy selection reappears through the merged package lifecycle', async t => {
+test('card styles: retired presets stay hidden through the merged package lifecycle', async t => {
   const dom=new JSDOM('',{url:'https://example.test/'}), scope=new ResourceScope(), settings=new Settings(dom.window.localStorage), rows=new Map();
   const registry=new CardStyleRegistry({window:dom.window,document:dom.window.document,game:{},settings,scope});
   const manager=new PluginManager({journal:new SessionJournal(),settings,store:{async list(){return [...rows.values()];},async put(r){rows.set(r.id,structuredClone(r));}},context:{window:dom.window,document:dom.window.document,cardStyles:registry,ui:{}}});
   t.after(()=>{manager.dispose();scope.dispose();dom.window.close();});manager.registerBuiltin(plugin);await manager.init();
-  assert.equal(registry.list().length,6);settings.set('cardStyle','native-cards.general');assert.equal(registry.current,'card-styles-extra.native-general');await manager.disable('card-styles-extra');assert.equal(registry.list().length,0);
-  await manager.enable('card-styles-extra');await manager.reload('card-styles-extra');assert.equal(registry.list().length,6);assert.equal(registry.current,'card-styles-extra.native-general');
+  assert.equal(registry.list().length,4);settings.set('cardStyle','native-cards.general');
+  settings.set('cardFaceStyle','card-styles-extra.native-general');
+  const release = registry.register({ id: 'card-styles-extra.native-general', name: '官方大将军',
+    native: { face: 'cardFace_10', back: 'cardBack_5' } }, 'card-styles-extra');
+  assert.deepEqual(registry.selection, { face: '', back: '', scope: 'all' });
+  assert.equal(registry.list().length,4);release();await manager.disable('card-styles-extra');assert.equal(registry.list().length,0);
+  await manager.enable('card-styles-extra');await manager.reload('card-styles-extra');assert.equal(registry.list().length,4);assert.equal(registry.current,'');
   const bundle=await bundlePlugin('card-styles-extra');assert(bundle.inputs.every(p=>p.startsWith('src/plugins/card-styles-extra/')));
-  const packet=await makePluginPackage(bundle);await verifyPackage(packet);await manager.install(packet);assert.equal(registry.list().length,6);
-  await manager.rollback('card-styles-extra');assert.equal(registry.list().length,6);await manager.uninstall('card-styles-extra');assert.equal(registry.list().length,0);
+  const packet=await makePluginPackage(bundle);await verifyPackage(packet);await manager.install(packet);assert.equal(registry.list().length,4);
+  await manager.rollback('card-styles-extra');assert.equal(registry.list().length,4);await manager.uninstall('card-styles-extra');assert.equal(registry.list().length,0);
 });
 
 test('card styles: standalone package, manager lifecycle, persisted selection and stale contexts', async t => {
@@ -197,16 +210,16 @@ test('card styles: standalone package, manager lifecycle, persisted selection an
   const manager=new PluginManager({journal:new SessionJournal(),settings,store:{async list(){return [...records.values()];},async put(r){records.set(r.id,structuredClone(r));}},context:{window:dom.window,document:dom.window.document,cardStyles:registry,ui:{registerPanel(){assert.fail('style pack must not own UI');}}}});
   t.after(()=>{manager.dispose();scope.dispose();dom.window.close();});
   manager.registerBuiltin({...plugin,activate(ctx){contexts.push(ctx);return plugin.activate(ctx);}});
-  await manager.init();assert.equal(manager.list().length,1);assert.equal(registry.list().length,6);assert.equal(registry.current,'');
+  await manager.init();assert.equal(manager.list().length,1);assert.equal(registry.list().length,4);assert.equal(registry.current,'');
   const stale=contexts[0].cardStyles;stale.select('card-styles-extra.gold');stale.subscribe(()=>{});
   await manager.disable('card-styles-extra');assert.equal(registry.list().length,0);assert.equal(registry.listeners.size,0);assert.equal(registry.current,'card-styles-extra.gold');
   stale.select('');assert.equal(registry.current,'card-styles-extra.gold');stale.subscribe(()=>{});assert.equal(registry.listeners.size,0);
   stale.register({id:'card-styles-extra.stale'});assert.equal(registry.list().length,0);
-  await manager.enable('card-styles-extra');await manager.reload('card-styles-extra');assert.equal(registry.list().length,6);
+  await manager.enable('card-styles-extra');await manager.reload('card-styles-extra');assert.equal(registry.list().length,4);
   assert.throws(()=>registry.select('missing'),/尚未启用/);assert.equal(registry.current,'card-styles-extra.gold');
   const bundle=await bundlePlugin('card-styles-extra');assert(bundle.inputs.every(p=>!p.startsWith('src/core/')&&!p.startsWith('src/plugins/cards/')));
   const packet=await makePluginPackage(bundle);await verifyPackage(packet);
-  await manager.install(packet);assert.equal(registry.list().length,6);await manager.rollback('card-styles-extra');assert.equal(registry.list().length,6);
+  await manager.install(packet);assert.equal(registry.list().length,4);await manager.rollback('card-styles-extra');assert.equal(registry.list().length,4);
   await manager.uninstall('card-styles-extra');assert.equal(registry.list().length,0);
 });
 

@@ -1,21 +1,12 @@
-const HASH = /^[a-f0-9]{64}$/;
+import { validateHashedResource, verifiedBytes } from './verified-resource.js';
+
 const INLINE_IMAGE = /^data:image\/(?:png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 function validInlineImage(value, limit) {
   return typeof value === 'string' && value.length <= limit && INLINE_IMAGE.test(value);
 }
 
-function resource(value) {
-  if (value?.fallbackUrls !== undefined && (!Array.isArray(value.fallbackUrls) || value.fallbackUrls.length > 3)) throw new Error('卡图备用地址最多 3 个');
-  const urls = [value?.url, ...(value?.fallbackUrls || [])].map(address => {
-    const url = new URL(address);
-    const loopback = url.protocol === 'http:' && url.hostname === '127.0.0.1';
-    if ((!loopback && url.protocol !== 'https:') || url.username || url.password || url.hash || !HASH.test(value?.sha256)) throw new Error('卡图资源须为 HTTPS 或本机 127.0.0.1 地址并声明 SHA-256');
-    return url.href;
-  });
-  if (new Set(urls).size !== urls.length) throw new Error('卡图备用地址不能重复');
-  return Object.freeze({ url: urls[0], sha256: value.sha256, fallbackUrls: Object.freeze(urls.slice(1)) });
-}
+const resource = value => validateHashedResource(value);
 export function validateCardAtlas(value) {
   if (!value || !Array.isArray(value.pages) || !value.pages.length || value.pages.length > 4
     || typeof value.source !== 'string' || !value.source.trim() || value.source.length > 500) throw new Error('卡图来源或图片清单无效');
@@ -56,37 +47,6 @@ export function parseCardFrames(index, pages, descriptor) {
   }
   if (!result.size) throw new Error('图集中没有可用的完整卡图');
   return result;
-}
-async function verifiedBytesAt(win, spec, signal, limit) {
-  const response = await win.fetch(spec.url, { credentials: 'omit', redirect: 'error', signal });
-  if (!response.ok || response.url && response.url !== spec.url) throw new Error(`卡图下载失败或重定向：${spec.url}（HTTP ${response.status}）`);
-  if (Number(response.headers.get('content-length')) > limit) throw new Error('卡图资源超过大小限制');
-  const reader = response.body.getReader(), chunks = []; let length = 0;
-  try {
-    while (true) { const { value, done } = await reader.read(); if (done) break; length += value.length; if (length > limit) throw new Error('卡图资源超过大小限制'); chunks.push(value); }
-  } finally { await reader.cancel(); }
-  const bytes = new Uint8Array(length); let at = 0; for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.length; }
-  const hash = [...new Uint8Array(await win.crypto.subtle.digest('SHA-256', bytes))].map(n => n.toString(16).padStart(2, '0')).join('');
-  if (hash !== spec.sha256) throw new Error('卡图资源 SHA-256 不匹配：' + spec.url);
-  return bytes;
-}
-async function verifiedBytes(win, spec, signal, limit, timeoutMs) {
-  const failures = [];
-  for (const url of [spec.url, ...(spec.fallbackUrls || [])]) {
-    if (signal.aborted) throw signal.reason || new Error('卡图加载已取消');
-    const controller = new AbortController();
-    const cancel = () => controller.abort(signal.reason);
-    signal.addEventListener('abort', cancel, { once: true });
-    let timer;
-    const interrupted = new Promise((_, reject) => {
-      controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
-      timer = setTimeout(() => controller.abort(new Error('卡图下载超时：' + url)), timeoutMs);
-    });
-    try { return await Promise.race([verifiedBytesAt(win, { ...spec, url }, controller.signal, limit), interrupted]); }
-    catch (error) { if (signal.aborted) throw signal.reason || error; failures.push(`${url}：${error.message}`); }
-    finally { clearTimeout(timer); signal.removeEventListener('abort', cancel); }
-  }
-  throw new Error(failures.join('\n'));
 }
 export async function loadCardAtlas(win, descriptor, signal, { timeoutMs = 15000 } = {}) {
   const index = JSON.parse(new TextDecoder().decode(await verifiedBytes(win, descriptor.index, signal, 512 * 1024, timeoutMs)));

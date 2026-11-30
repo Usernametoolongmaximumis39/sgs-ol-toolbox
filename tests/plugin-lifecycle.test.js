@@ -9,6 +9,7 @@ import { ResourceScope } from '../src/core/resources.js';
 import { ThemeRegistry } from '../src/core/themes.js';
 import { CardStyleRegistry } from '../src/core/card-styles.js';
 import { BackgroundRegistry } from '../src/core/backgrounds.js';
+import { createAudioSchemes } from '../src/core/audio-schemes.js';
 import { createPluginNative } from '../src/core/plugin-native.js';
 
 test('shared native observation projects immediately, drops cross-account deliveries and releases both scopes', async t => {
@@ -78,11 +79,12 @@ for (const { id } of pluginReleases) test(`${id}: package lifecycle and panel cl
   } };
   const coreScope = new ResourceScope(), records = new Map(), panels = new Map();
   const settings = new Settings(dom.window.localStorage), journal = new SessionJournal();
-  const game = { getScene: () => null, getClass: () => null, getSelf: () => null, getServerProxy: () => null,
+  const game = { getScene: () => null, getClass: () => null, getSelf: () => null, getServerProxy: () => null, getDispatcher: () => null,
     getSeatUIs: () => [], getSnapshot: () => ({}), getConfigData: () => null,
     loadConfigData: async () => { throw new Error('等待游戏配置解码器就绪'); } };
   const context = { window: dom.window, document: dom.window.document, game, settings, scope: coreScope };
   const themes = new ThemeRegistry(settings), cardStyles = new CardStyleRegistry(context), backgrounds = new BackgroundRegistry(context);
+  const audioSchemes = createAudioSchemes({ ...context, sceneWatch: { watch: () => () => {} } });
   const ui = { registerPanel(spec) {
     assert.equal(panels.has(spec.id), false, 'no duplicate live panel IDs');
     const container = dom.window.document.createElement('section'); dom.window.document.body.append(container);
@@ -93,7 +95,7 @@ for (const { id } of pluginReleases) test(`${id}: package lifecycle and panel cl
     return () => { cleanup(); cleanup(); container.remove(); panels.delete(spec.id); };
   } };
   const manager = new PluginManager({ journal, settings, store: { list: async () => [], put: async row => records.set(row.id, structuredClone(row)) },
-    context: { ...context, themes, cardStyles, backgrounds, ui, notify() {} } });
+    context: { ...context, themes, cardStyles, backgrounds, audioSchemes, ui, notify() {} } });
   t.after(() => { manager.dispose(); coreScope.dispose(); dom.window.close(); });
   await manager.init();
   const bundles = new Map();

@@ -95,9 +95,25 @@ try {
       onStateChange?.(gameState);
     };
     let clicks = 0;
-    const scene = { SelfSeatUi: self, SceneName: 'GameScene' };
+    const gameRoundInfo = new Laya.Sprite();
+    gameRoundInfo.pos(690, 40).size(186, 58);
+    gameLayer.addChild(gameRoundInfo);
+    const soundPane = new Laya.Sprite(), settingsWindow = new Laya.Sprite();
+    let settingsClicks = 0;
+    for (const [pane, title] of [[soundPane, '声音设置'], [settingsWindow, '游戏设置']]) {
+      pane.pos(600, 32).size(390, 260);
+      pane.graphics.drawRect(0, 0, 390, 260, '#292d32', '#b5a280', 2);
+      const label = new Laya.Text();
+      label.text = title; label.fontSize = 20; label.color = '#fff3dc'; label.pos(24, 20);
+      pane.addChild(label);
+      pane.on('click', pane, () => settingsClicks++);
+    }
+    const scene = { SelfSeatUi: self, SceneName: 'GameScene', gameRoundInfo, topMenu: { soundUI: soundPane } };
+    const dispatcher = { _events: { OPEN_WINDOW: { caller: { WindowInstanceDict: {
+      getStringKey: name => name === 'GameSettingWindow' ? settingsWindow : null,
+    } } } } };
     const dispose = NativeCardPlugin.activate({ document, window, scope, themes,
-      game: { getScene: () => scene, getSelfSeatUI: () => self, getSeatUIs: () => [self,observed], getClass: name => name === 'CheckSeatCardWindow' ? CheckSeatCardWindow : null,
+      game: { getScene: () => scene, getDispatcher: () => dispatcher, getSelfSeatUI: () => self, getSeatUIs: () => [self,observed], getClass: name => name === 'CheckSeatCardWindow' ? CheckSeatCardWindow : null,
         getCardMeta:id=>({name:'杀',suit:id===4?3:4,number:id===4?10:2}) },
       getState: () => gameState, settings: { get: (key, fallback) => settings.has(key) ? settings.get(key) : fallback, set: (key, value) => settings.set(key, value) },
       subscribe(fn) { onStateChange = fn; return () => { onStateChange = undefined; }; },
@@ -117,9 +133,36 @@ try {
     countdown.graphics.drawRect(0,0,230,12,'#70251c'); modal.addChild(countdown); modal.countdownTimer=countdown;
     modal.on('click', modal, () => clicks++);
     window.nativeCheck = { themes, themeListeners, state, scene, gameLayer, windowLayer, hand, self, avatar, staleTimer, settings, scope, enhancement, modal, renChe,
-      send, restoreGameState() { gameState = state; onStateChange?.(gameState); }, get clicks() { return clicks; },
+      send, soundPane, settingsWindow, get settingsClicks() { return settingsClicks; },
+      restoreGameState() { gameState = state; onStateChange?.(gameState); }, get clicks() { return clicks; },
       get handPresses() { return handPresses; }, get handLayouts() { return handLayouts; } };
   });
+  const hud = page.locator('.sgs-card-hud');
+  const discard = hud.getByRole('button', { name: /^弃 / });
+  const discardPoint = await discard.boundingBox();
+  assert.ok(discardPoint);
+  await discard.click();
+  await page.mouse.move(50, 30);
+  const pileList = hud.locator('.sgs-card-hud-list');
+  await pileList.waitFor({ state: 'visible' });
+  await page.screenshot({ path: path.join(output, 'card-hud-settings-closed.png'), clip: { x: 590, y: 20, width: 420, height: 280 } });
+  for (const [index, pane] of ['soundPane', 'settingsWindow'].entries()) {
+    await page.evaluate(pane => nativeCheck.windowLayer.addChild(nativeCheck[pane]), pane);
+    await hud.waitFor({ state: 'hidden' });
+    await page.mouse.click(discardPoint.x + discardPoint.width / 2, discardPoint.y + discardPoint.height / 2);
+    assert.equal(await page.evaluate(() => nativeCheck.settingsClicks), index + 1);
+    assert.equal(await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '1', cancelable: true }))), true);
+    await page.screenshot({ path: path.join(output, `card-hud-${pane}-open.png`), clip: { x: 590, y: 20, width: 420, height: 280 } });
+    await page.evaluate(pane => {
+      if (pane === 'soundPane') nativeCheck[pane].visible = false;
+      else nativeCheck[pane].removeSelf();
+    }, pane);
+    await pileList.waitFor({ state: 'visible' });
+    assert.equal(await discard.getAttribute('aria-expanded'), 'true');
+  }
+  await discard.click();
+  await discard.evaluate(button => button.blur());
+  await page.mouse.move(50, 30);
   await page.waitForFunction(() => !!nativeCheck.hand.getChildByName('sgs-toolbox-hand-sort'));
   const counts = () => page.evaluate(() => nativeCheck.self._children.filter(n => n.name === 'sgs-toolbox-skill-count').map(n => n.text));
   assert.deepEqual(await counts(), ['2', '0', '∞', '?', '1']);
@@ -633,6 +676,7 @@ try {
   assert.deepEqual(await page.evaluate(() => ({ toolbar: !!nativeCheck.hand.getChildByName('sgs-toolbox-hand-sort'), alpha: nativeCheck.self.sortCardBtn.alpha, enabled: nativeCheck.self.sortCardBtn.mouseEnabled })), { toolbar: false, alpha: 1, enabled: true });
   assert.deepEqual(errors, []);
   const result = { scope: '官方缓存Laya引擎2.12.2 + 独立牌局节点演练，非真实账号牌局', packageVersion: CARDS_VERSION, checks: ['理牌栏默认位置及 12 原生字号随 1／1.6 缩放', '排序及选中状态保留', '双击锁定/解锁', '真实引擎窗口层遮挡及点击归属', '选牌弹窗原生数字读秒8→4，停止/移除后清理', '旁观未挂载及停止计时器不生成数字', '双将scrollRect.x=36，明牌在1/1.6缩放下对齐可见头像左下', '弹窗关闭后恢复', '整排直接拖动，边界为画布下半部和可见视口，缩小视口后可从显示位置接着拖，不触发手牌手势', '山河图自动打牌图标的三档状态、单行提示、出牌顺序及右键按账号记住', '通过新客户端 getButtonBar 出南蛮入侵，兼容旧操作栏，技能询问不触发自动出牌', '卸载移除并恢复原生按钮'], pageErrors: errors };
+  result.checks.push('声音设置和游戏设置打开时接收原生点击，卡牌快捷栏与数字键暂停，关闭后恢复已固定的列表');
   result.checks.push('明牌每行 4／5／6／7／8 张，默认 7 张，卡片随档位缩放并保留滚轮和触控滚动');
   result.checks.push('驭势跨玩家回合累计，同轮通知不补次数，新一轮恢复，重连缺记录时显示问号');
   result.checks.push('理牌栏拖到中线或右下角后，悬停提示仍完整显示在画布下半部');

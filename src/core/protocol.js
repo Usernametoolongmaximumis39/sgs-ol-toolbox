@@ -5,6 +5,8 @@ import { cardFieldNames, cardPacketWrappers } from '../shared/card-packet-fields
 const observationFieldNames = {
   Datas: [...cardFieldNames.Datas, 'data'], error_id: [...cardFieldNames.error_id, 'errCode'],
   CastSeatID: ['CastSeatID', 'castSeatId'], ItemID: ['ItemID', 'itemId'], ItemParams: ['ItemParams', 'param'],
+  Figure: ['Figure', 'figure'], IsReset: ['IsReset', 'isReset'], Players: ['Players', 'players'],
+  RealModel: ['RealModel', 'realModel'], TypeID: ['TypeID', 'TypeId', 'typeID', 'typeId'], Result: ['Result', 'result'],
 };
 const schemas = {
   MsgGamePlayCardNtf: ['CardList', 'IsResume', 'SeatID'],
@@ -20,24 +22,27 @@ const schemas = {
   ClientHappyGetFriendHandcardRep: ['SeatID', 'CardIDs', 'error_id'],
   SmsgGameSetCharacter: ['Infos'], GsCGuoZhanSetCharacter: ['SeatID', 'GeneralData'],
   GsCRoleOptTargetNtf: ['SpellID', 'SeatID', 'SrcSeatID', 'TargetSeatID', 'Type', 'Param', 'Params'],
-  CGsRoleSpellOptRep: ['SpellID', 'SeatID', 'Type', 'Datas'], SmsgGamePlayerDead: ['SeatID', 'MurSeatID'],
+  CGsRoleSpellOptRep: ['SpellID', 'SeatID', 'Type', 'Datas'], SmsgGamePlayerDead: ['SeatID', 'MurSeatID', 'Figure', 'IsReset'],
   GsCUpdateRoleDataExNtf: ['SeatID', 'IsSpell', 'DataID', 'Datas'],
   MsgClientOperateInGameNtf: ['SeatID', 'Type', 'MsgID', 'MData'],
-  MsgGameOver: [], ClientLeavetableRep: [], ClientLoginRep: ['userID'],
+  MsgGameOver: ['Players', 'IsResume'], ClientLeavetableRep: [], ClientLoginRep: ['userID'],
+  ClientSitdownRep: ['Result', 'RealModel'], CsClientReconnectinfoNtf: ['TypeID'],
 };
-const lists = new Set(['CardList', 'CardIDs', 'DestSeatIDs', 'list_card_id', 'Infos', 'GeneralData', 'Params', 'Datas', 'ItemParams', 'MData']);
+const lists = new Set(['CardList', 'CardIDs', 'DestSeatIDs', 'list_card_id', 'Infos', 'GeneralData', 'Params', 'Datas', 'ItemParams', 'MData', 'Players']);
+const shortLists = new Set(['Infos', 'GeneralData', 'DestSeatIDs', 'Players']);
 export const isObservedMessage = type => typeof type === 'string' && Object.hasOwn(schemas, type);
 const get = (object, key) => { try { return object?.[key]; } catch { return undefined; } };
 const scalar = value => value === null || ['string', 'number', 'boolean'].includes(typeof value) ? (typeof value === 'string' ? value.slice(0, 256) : value) : undefined;
 const loginUserId = packet => get(packet, 'userID') ?? get(packet, 'UserID') ?? get(packet, 'userId');
 function smallList(value, key) {
-  const length = get(value, 'length'), cap = key === 'Infos' || key === 'GeneralData' || key === 'DestSeatIDs' ? 32 : 2048;
+  const length = get(value, 'length'), cap = shortLists.has(key) ? 32 : 2048;
   if (!Number.isInteger(length) || length < 0 || length > cap) throw new Error(`${key} 长度超限或无效`);
   const result = [];
   for (let i = 0; i < length; i++) {
     const item = get(value, i);
     if (item && typeof item === 'object') {
-      const fields = key === 'Infos' ? ['SeatID', 'CharacterID'] : key === 'GeneralData' ? ['index', 'cardID'] : ['CardId', 'CardID', 'cardId', 'cardID', 'id'];
+      const fields = key === 'Infos' ? ['SeatID', 'CharacterID'] : key === 'GeneralData' ? ['index', 'cardID']
+        : key === 'Players' ? ['SeatID', 'Result', 'IsEscape'] : ['CardId', 'CardID', 'cardId', 'cardID', 'id'];
       const record = {};
       for (const field of fields) { const val = scalar(get(item, field)); if (val !== undefined) record[field] = val; }
       result.push(record);
@@ -70,12 +75,27 @@ export function projectMessage(type, payload) {
       if (value === undefined || value === null) continue;
       // `data` also names a protocol wrapper, not necessarily the PB integer list.
       if (key === 'Datas' && name === 'data' && !Array.isArray(value) && !ArrayBuffer.isView(value)) continue;
+      // Other journal consumers still need the settlement signal with no roster.
+      if (key === 'Players' && (!Array.isArray(value) || get(value, 'length') > 32)) continue;
       const projected = lists.has(key) ? smallList(value, key) : scalar(value);
       if (projected === undefined) continue;
       if (Array.isArray(projected) && !projected.length) { empty = projected; continue; }
       result[key] = projected; break outer;
     }
     if (!(key in result) && empty) result[key] = empty;
+  }
+  if (type === 'SmsgGamePlayerDead') {
+    const pb = sources.map(source => get(source, 'ProtoObj')).find(value => value && typeof value === 'object');
+    if (pb) {
+      const decoded = sources.find(source => get(source, 'ClassName') === type
+        && (get(source, 'ProtoObj') === pb || get(get(source, 'Data'), 'ProtoObj') === pb));
+      // The native decoded death wrapper maps omitted seat scalars to 0.
+      // The game uses those seats for the death and kill record. It uses an
+      // invalid seat to omit the attacker, so preserve proved decoded zero.
+      for (const [field, wire] of [['SeatID', 'src_seat_id'], ['MurSeatID', 'mur_seat_id']]) {
+        if (!Object.hasOwn(pb, wire) && (result[field] !== 0 || get(decoded, field) !== 0)) delete result[field];
+      }
+    }
   }
   return result;
 }

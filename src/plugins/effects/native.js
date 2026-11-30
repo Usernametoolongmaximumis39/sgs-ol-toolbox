@@ -195,7 +195,7 @@ export function createEffectController(ctx, changed = () => {}) {
       map.set(key, record); return true;
     } catch (error) { warn(error); return false; }
   }
-  const extended = createExtendedEffects(ctx, { enabled, mask, patch, read, alive, items, propertyOwner,
+  const extended = createExtendedEffects(ctx, { enabled, mask, patch, read, alive, items, propertyOwner, warn,
     ready: key => available.add(key), hit: key => { counts[key]++; } });
   function inspectEffect(effect, category) {
     if (!alive(effect)) return;

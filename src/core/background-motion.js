@@ -211,7 +211,7 @@ export function createBackgroundMotion({ window, layer, spec, size, scope, ready
   if (spec.kind === 'video') {
     if (!laya.VideoTexture || !laya.Texture || !window.document) throw new Error('游戏视频纹理尚未就绪');
     const video = window.document.createElement('video');
-    video.crossOrigin = 'anonymous'; video.muted = true; video.loop = true; video.playsInline = true; video.preload = 'auto';
+    video.crossOrigin = 'anonymous'; video.defaultMuted = video.muted = true; video.loop = true; video.playsInline = true; video.preload = 'auto';
     const bitmap = new laya.VideoTexture(); bitmap.video = video;
     const texture = new laya.Texture(bitmap);
     let useVideoCallback = typeof video.requestVideoFrameCallback === 'function' && typeof video.cancelVideoFrameCallback === 'function';
@@ -253,7 +253,8 @@ export function createBackgroundMotion({ window, layer, spec, size, scope, ready
       frameReady = true;
       watchVideoFrame();
       bitmap._needUpdate = true;
-      const attempt = video.play(); attempt?.catch(error);
+      const attempt = video.play();
+      attempt?.catch(failure => { if (visible && failure.name !== 'AbortError') error(failure); });
     } });
     // This client's bundled Laya exposes VideoTexture, but its renderer never
     // invokes the static update pool. Keep uploads on the Laya frame loop and

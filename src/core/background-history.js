@@ -33,7 +33,7 @@ export class BackgroundHistory {
       if (localImageId && !image && !archived) {
         if (await this.read(entryKey(id))) return;
         image = await this.read(localImageId);
-        if (!image) throw new Error('此前保存的背景图片已丢失');
+        if (!image) throw new Error('此前保存的本地背景已丢失');
       }
       let preview = image?.preview;
       if (image && !preview) preview = await storedBackgroundThumbnail(win, image).catch(() => '');
@@ -67,7 +67,7 @@ export class BackgroundHistory {
     const entries = await localBackgroundImage(this.window, 'readonly', store => store.getAll(keys));
     return entries.sort((a, b) => b.usedAt - a.usedAt).map(({ id, spec, preview }) => ({
       id, name: spec.name, url: spec.url, preview,
-      source: spec.officialWallpaper ? '官方背景' : id.startsWith('native:') ? '本服皮肤'
+      source: spec.localVideo ? '本地视频' : spec.officialWallpaper ? '官方背景' : id.startsWith('native:') ? '本服皮肤'
         : id.startsWith('skin:["mobile",') ? '移动版皮肤' : id.startsWith('skin:') ? '一将成名' : '本地图片',
     }));
   }
@@ -77,7 +77,7 @@ export class BackgroundHistory {
     const entry = await this.read(entryKey(id));
     if (!entry) throw new Error('找不到这条背景记录');
     const image = entry.local ? await this.read(imageKey(id)) : null;
-    if (entry.local && !image) throw new Error('这条记录的图片已丢失，请重新选择');
+    if (entry.local && !image) throw new Error('这条记录的本地背景已丢失，请重新选择');
     return { spec: entry.spec, image };
   }
 

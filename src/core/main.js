@@ -9,6 +9,7 @@ import { SessionJournal, installMessageBridge } from './session.js';
 import { CardStyleRegistry } from './card-styles.js';
 import { REPLACED_BACKGROUND_PACKAGES } from './version.js';
 import { BackgroundRegistry } from './backgrounds.js';
+import { createAudioSchemes } from './audio-schemes.js';
 import { ThemeRegistry } from './themes.js';
 import { THEMES } from './theme-palettes.js';
 import { reconcileConsolidatedPlugins } from './consolidated-plugins.js';
@@ -96,6 +97,7 @@ async function initialize(win, api, mobileSkinPort) {
   const themes = new ThemeRegistry(settings, tokens => shell.applyTheme(tokens), THEMES);
   const cardStyles = new CardStyleRegistry({ window: win, document: win.document, game, settings, scope, sceneWatch });
   const backgrounds = new BackgroundRegistry({ window: win, game, settings, scope, sceneWatch });
+  const audioSchemes = createAudioSchemes({ window: win, game, settings, scope, sceneWatch, notify: shell.notify, journal });
   scope.add(game.onSceneChange(scene => shell.setGameView(gameViewForScene(scene))));
   shell.setGameView(gameViewForScene(game.getScene()));
   const screenshot = createScreenshotController({ window: win, game, settings, scope, notify: shell.notify });
@@ -122,7 +124,7 @@ async function initialize(win, api, mobileSkinPort) {
   void marketConnection.start();
   let snapshots;
   const manager = new PluginManager({ journal, store: new PackageStore(win.indexedDB, onlyPlugin ? `sgs-ol-toolbox-demo-${onlyPlugin}` : 'sgs-ol-toolbox'), settings,
-    context: { core: Object.freeze({ version: CORE_VERSION, distribution: EDITION, platform: MICROCLIENT ? 'microclient' : 'browser' }), window: win, document: win.document, game, ui: shell, themes, cardStyles, backgrounds,
+    context: { core: Object.freeze({ version: CORE_VERSION, distribution: EDITION, platform: MICROCLIENT ? 'microclient' : 'browser' }), window: win, document: win.document, game, ui: shell, themes, cardStyles, backgrounds, audioSchemes,
       ...(managedSync && { devAppearanceSync: createDevAppearanceSync(win, managedSync, preferenceSync),
         devLedgerSync: createDevLedgerSync(win, managedSync, preferenceSync) }),
       notify: shell.notify }, onChange: () => shell.render(), onReplayGap: () => snapshots?.refreshForReplay() });
@@ -131,7 +133,9 @@ async function initialize(win, api, mobileSkinPort) {
     'daily-rewards': REPLACED_REWARD_PACKAGES, effects: REPLACED_EFFECT_PACKAGES, skins: REPLACED_SKIN_PACKAGES,
     shanhetu: REPLACED_SHANHETU_PACKAGES,
     baisheng: REPLACED_BAISHENG_PACKAGES, appearances: REPLACED_APPEARANCE_PACKAGES,
-    ...(DEVELOPMENT && { social: ['eedafdde424b6459a73f1ace3733ea2be8113980ece70b3b402dc37dcb2335da'],
+    ...(DEVELOPMENT && { 'audio-schemes': ['14a5455d7b39fa219e23a37b47fb84160fbf240a70de9d4de25dad656e84cdbf',
+      '8089902eff8bd8e4183cf34db7841decc849f1debb33b2ca2003467787a6e8cd'],
+      social: ['eedafdde424b6459a73f1ace3733ea2be8113980ece70b3b402dc37dcb2335da'],
       ledger: ['149155e68884c22eb027d41cb5ce46829d3441bd8365567515b9a00d86837542'] }) };
   if (DEVELOPMENT) replacements.appearances = [...replacements.appearances,
     'f58af5e65b29699995e5584d7ccccf6736842e91f16fa808f651a711aaa3c358'];

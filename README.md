@@ -22,7 +22,7 @@ Lite 可从市场按需安装下表插件。Full 的浏览器与微端随附名�
 | 好友与聊天 | 从公屏进房、关注好友变化、设置本地气泡和表情 | Full 随附 | [好友与聊天](docs/social.md) |
 | 资料与将池 | 查看玩家和将灯资料，保存、查找或载入禁将方案 | Full 随附 | [资料与将池](docs/player-info.md) |
 | 卡面卡背拓展 | 分别挑选牌的正面和背面 | Full 随附 | [卡面与卡背](docs/card-styles.md) |
-| 自定义背景 | 用皮肤、游戏壁纸或本地图片换背景 | Full 随附 | [自定义背景](docs/backgrounds.md) |
+| 自定义背景 | 用皮肤、游戏壁纸或本地图片、视频换背景 | Full 随附 | [自定义背景](docs/backgrounds.md) |
 | 山河图 | 查地图、商店、战法、流派和结局进度 | Full 随附 | [山河图](docs/shanhetu-placement-v2.md) |
 | 卡牌 | 查牌堆和已知明牌，排序手牌并显示读秒 | Full 随附 | [卡牌](src/plugins/cards/覆盖说明.md) |
 | 出牌辅助 | 为支持的技能提供长按辅助、局内提示和自动确定 | Full 随附 | [出牌辅助](docs/play-assist.md) |
