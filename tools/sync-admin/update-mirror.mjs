@@ -146,7 +146,7 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
     let microVersion = current?.microVersion;
     if (manifestBytes) {
       const manifest = JSON.parse(manifestBytes);
-      if (manifest.format !== 'sgs-toolbox-script-v1' || manifest.hostApi !== 1 || !versionFormat.test(manifest.version)
+      if (manifest.format !== 'sgs-toolbox-script-v1' || ![1, 2].includes(manifest.hostApi) || !versionFormat.test(manifest.version)
         || microVersion && compareVersions(manifest.version, microVersion) < 0 || !digestFormat.test(manifest.sha256)
         || !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > MAX_SCRIPT) throw new Error('微端更新清单无效或回退');
       const scriptPath = 'microclient/toolbox.js', microScript = await download(scriptPath);

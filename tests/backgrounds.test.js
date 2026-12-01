@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { BackgroundRegistry, backgroundSpec, containBackground } from '../src/core/backgrounds.js';
+import { readLocalBackgroundFile } from '../src/core/background-local.js';
 import { createBackgroundMotion } from '../src/core/background-motion.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { activate as activateBackgrounds, skinBackgroundSpec } from '../src/plugins/backgrounds/index.js';
@@ -14,6 +15,50 @@ test('portrait, landscape and square backgrounds preserve the entire image insid
     assert.equal(f.x, (vw-w*f.scale)/2); assert.equal(f.y, (vh-h*f.scale)/2);
   }
   assert.equal(containBackground(0,1200,1200,850),null);
+});
+
+test('video import reads and cancels with the microclient Chromium 85 abort signal', async () => {
+  const makeFixture = () => {
+    const file = new File(['video'], 'local.mp4', { type: 'video/mp4' });
+    const signal = Object.assign(new EventTarget(), { aborted: false });
+    const video = Object.assign(new EventTarget(), { videoWidth: 320, videoHeight: 180 });
+    video.load = () => {
+      if (!video.src) return;
+      video.dispatchEvent(new Event('loadedmetadata'));
+      video.dispatchEvent(new Event('loadeddata'));
+    };
+    video.removeAttribute = () => { delete video.src; };
+    const canvas = {
+      getContext: () => ({ drawImage() {} }),
+      toDataURL: () => 'preview',
+      toBlob: done => done(new Blob(['poster'], { type: 'image/jpeg' })),
+    };
+    const revoked = [];
+    const window = {
+      URL: { createObjectURL: () => 'blob:local-video', revokeObjectURL: url => revoked.push(url) },
+      document: { createElement: tag => tag === 'video' ? video : canvas },
+    };
+    return {
+      read: () => readLocalBackgroundFile(window, file, signal),
+      abort: () => { signal.aborted = true; signal.dispatchEvent(new Event('abort')); },
+      video, revoked,
+    };
+  };
+
+  const complete = makeFixture();
+  const asset = await complete.read();
+  assert.deepEqual([asset.type, asset.preview, asset.video.type, asset.video.width, asset.video.height],
+    ['image/jpeg', 'preview', 'video/mp4', 320, 180]);
+  assert.equal(new TextDecoder().decode(asset.video.bytes), 'video');
+  assert.deepEqual(complete.revoked, ['blob:local-video']);
+  assert.equal(complete.video.src, undefined);
+
+  const cancelled = makeFixture();
+  const pending = cancelled.read();
+  cancelled.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.deepEqual(cancelled.revoked, ['blob:local-video']);
+  assert.equal(cancelled.video.src, undefined);
 });
 
 test('video background updates once per decoded frame and refreshes when resuming', async t => {

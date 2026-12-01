@@ -1,7 +1,7 @@
 import { installRefreshReentry } from './refresh-reentry.js';
 import { installTouchPreview } from './touch-preview.js';
 import { DEVELOPMENT, EDITION, MICROCLIENT, LOCAL_APPEARANCE_SYNC } from './distribution.js';
-import { createDevBattleContribution } from './dev-battle-contribution.js';
+import { createBattleContribution, createDevBattleContribution } from './dev-battle-contribution.js';
 import { installMicroCompatibility } from './micro-compatibility.js';
 import { bundledPackages, fullPluginPanels, localAppearanceSyncPackage, consolidationDigests } from './bundled-plugins.js';
 import { startOwnedRuntime } from './runtime-owner.js';
@@ -19,7 +19,8 @@ import { PluginManager } from './plugins.js';
 import { createGameAdapter } from './game.js';
 import { createSceneWatch } from './scene-watch.js';
 import { createCompatibility } from '../compat/index.js';
-import { createMarketConnection, GITHUB_MARKET_URL } from './market-connection.js';
+import { createMarketConnection } from './market-connection.js';
+import { connectMicroclientTools } from './microclient-tools.js';
 import { attachSessionSnapshots } from './snapshots.js';
 import { createCardDiagnostics } from './diagnostics.js';
 import { createStartupDiagnostics } from './startup-diagnostics.js';
@@ -34,7 +35,7 @@ import { createManagedSync } from './managed-sync.js';
 import { canUseSyncTest } from './sync-test-access.js';
 import { createPreferenceSync } from './sync-preferences.js';
 import { openSyncBackupCache } from './sync-backup-cache.js';
-import { createPrivateHttpTransport, requestMicroclientSync } from './private-sync-http.js';
+import { createPrivateHttpTransport } from './private-sync-http.js';
 import { BACKUP_RESTORED, PREFERENCES_RESTORED, SYNC_HISTORY_UPDATED } from '../shared/sync-paths.js';
 import { CORE_VERSION, REPLACED_CARD_PACKAGES, REPLACED_REWARD_PACKAGES, REPLACED_EFFECT_PACKAGES, REPLACED_SKIN_PACKAGES, REPLACED_SHANHETU_PACKAGES, REPLACED_BAISHENG_PACKAGES, REPLACED_APPEARANCE_PACKAGES } from './version.js';
 
@@ -122,23 +123,15 @@ async function initialize(win, api, mobileSkinPort) {
   if (!settings.get('compatPassiveDefaultV1', false)) { settings.set('compatEnabled', false); settings.set('compatPassiveDefaultV1', true); }
   compat.setEnabled(settings.get('compatEnabled', false)); compat.start(); scope.add(() => compat.stop());
   }
-  const marketFetch = MICROCLIENT ? async (url, options) => {
-    const base = GITHUB_MARKET_URL + '/';
-    if (url.startsWith(base)) {
-      const cached = await requestMicroclientSync(win, 'cache', url.slice(base.length), options.signal, 750);
-      if (typeof cached === 'string') return new win.Response(cached, { headers: { 'Content-Type': 'application/json' } });
-    }
-    return win.fetch(url, options);
-  } : win.fetch.bind(win);
-  const marketConnection = createMarketConnection(settings, marketFetch, shell.notify);
-  void marketConnection.start();
+  const marketConnection = MICROCLIENT ? null : createMarketConnection(settings, win.fetch.bind(win), shell.notify);
+  void marketConnection?.start();
   let snapshots;
   const localPackages = new PackageStore(win.indexedDB, onlyPlugin ? `sgs-ol-toolbox-demo-${onlyPlugin}` : 'sgs-ol-toolbox');
   const sharedPackages = MICROCLIENT && typeof win.__SGS_TOOLBOX_SHARED_PLUGINS__ === 'function'
     ? new MicroclientPackageStore({ window: win, scope, local: localPackages, settings, notify: shell.notify }) : null;
   const manager = new PluginManager({ journal, store: sharedPackages || localPackages, settings, persistActivationFallback: !sharedPackages,
     context: { core: Object.freeze({ version: CORE_VERSION, distribution: EDITION, platform: MICROCLIENT ? 'microclient' : 'browser' }), window: win, document: win.document, game, ui: shell, themes, cardStyles, backgrounds, audioSchemes,
-      ...(DEVELOPMENT && !MICROCLIENT && { devBattleContribution: createDevBattleContribution(win) }),
+      devBattleContribution: DEVELOPMENT ? createDevBattleContribution(win) : createBattleContribution(win),
       ...(managedSync && { devAppearanceSync: createDevAppearanceSync(win, managedSync, preferenceSync),
         devLedgerSync: createDevLedgerSync(win, managedSync, preferenceSync) }),
       notify: shell.notify }, onChange: () => shell.render(), onReplayGap: () => snapshots?.refreshForReplay() });
@@ -168,7 +161,7 @@ async function initialize(win, api, mobileSkinPort) {
     await manager.registerBundled(pkg, replacements[pkg.manifest.id] || []).catch(() => {});
     if (scope.closed) return null;
   }
-  shell.setHandlers({ manager, themes, cardStyles, compat, market: marketConnection.get, setMarketUrl: marketConnection.set,
+  shell.setHandlers({ manager, themes, cardStyles, compat, market: marketConnection?.get, setMarketUrl: marketConnection?.set,
     fullPluginPanels: onlyPlugin ? [] : fullPluginPanels,
     screenshot: screenshot.capture,
     exportDiagnostics: async () => { await bridge.flush(); return diagnostics.serialize({ bridge: bridge.getStatus() }); },
@@ -185,7 +178,7 @@ async function initialize(win, api, mobileSkinPort) {
     const ready = !!(game.getScene() || win.Laya?.stage || win.__SGS_TOOLBOX_DEMO__);
     const display = ready ? '' : 'none';
     if (shell.host.style.display !== display) shell.host.style.display = display;
-    shell.checkFeedbackReplies(ready);
+    shell.checkFeedbackReplies?.(ready);
     if (!MICROCLIENT && ready && !legacyWarned && compat.getStatus().sources.length) { legacyWarned = true; shell.showLegacyWarning(); }
     if (ready && !mounted) { mounted = true; snapshots.request(); }
     const capture = bridge.getStatus();
@@ -220,8 +213,9 @@ async function initialize(win, api, mobileSkinPort) {
     catch (error) { shell.notify(`同步内测插件安装失败：${error.message}`); }
     if (scope.closed) return null;
   }
-  scope.timeout(shell.startMarketUpdates, 1500);
-  Object.assign(api, { manager, game, themes, cardStyles, backgrounds, compat, shell, settings, bridge, market: marketConnection.get });
+  if (MICROCLIENT) connectMicroclientTools({ win, scope, manager, settings, getAccount });
+  else scope.timeout(shell.startMarketUpdates, 1500);
+  Object.assign(api, { manager, game, themes, cardStyles, backgrounds, compat, shell, settings, bridge, market: marketConnection?.get });
   if (win.__SGS_TOOLBOX_DEMO__) snapshots.request();
   if (manager.storageError) shell.notify('无法读取插件存储，请刷新游戏重试。');
   else if (manager.loadIssues.size) shell.notify(`${manager.loadIssues.size} 个插件加载异常，已保留安装记录。`);

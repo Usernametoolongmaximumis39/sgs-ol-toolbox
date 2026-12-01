@@ -106,4 +106,17 @@ function start() {
   return loadHost(bundledHostSource, context(null));
 }
 
-module.exports = start();
+// Acquire the lock before either runtime can touch the shared profile.
+if (app.requestSingleInstanceLock()) {
+  let mainWindow;
+  app.once('browser-window-created', (_, window) => { mainWindow = window; });
+  app.on('second-instance', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    if (!mainWindow.isVisible()) mainWindow.show();
+    mainWindow.focus();
+  });
+  module.exports = start();
+} else {
+  app.exit(0);
+}

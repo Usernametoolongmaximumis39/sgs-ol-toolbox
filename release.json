@@ -1,17 +1,17 @@
 {
-  "version": "0.6.371",
+  "version": "0.6.374",
   "editions": {
     "full": {
-      "bytes": 3648102,
+      "bytes": 3650812,
       "plugins": 20,
-      "sha256": "4c35350493a4cc030f9a77778e128c6fca9238dfc1d383dc9f509203e10e0967",
+      "sha256": "79c1f7ffeefeb9dc514259b35881868738aa70a726f5d3e778d206ecd0392661",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 748586,
+      "bytes": 750958,
       "plugins": 0,
-      "sha256": "d5ea49410d5bc0803d6ff8dee02d9cafbda89377ebeafccc20fa8c791535f159",
+      "sha256": "88bde499de33ec38b43350c8222192fba14b41141796bffc86741d920605f5dd",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -94,8 +94,8 @@
     },
     {
       "id": "baisheng",
-      "version": "0.1.13",
-      "sha256": "9f48f97e198ba2248eb5a8dcec6719c6de236b2870b150844f153ce51ae07ebc"
+      "version": "0.1.14",
+      "sha256": "249ed550a3b8790802a98d7c16c4d23353427ef8f3d36330ad9b70c362f0072f"
     },
     {
       "id": "appearances",

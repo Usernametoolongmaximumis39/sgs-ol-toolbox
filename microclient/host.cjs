@@ -77,7 +77,9 @@ function startDownload(url, limit, timeout, label = '更新', resource) {
       try {
         if (resource?.range) expectedLength = MobileSkinSecurity.mobileSkinPartialLength(resource, response.statusCode,
           response.headers?.['content-range'], response.headers?.['content-length'], response.headers?.['content-encoding']);
-        else if (response.statusCode !== 200) { response.resume(); reject(Object.assign(new Error(label + '服务器返回 ' + response.statusCode), { statusCode: response.statusCode })); return; }
+        else if (resource?.body ? response.statusCode < 200 || response.statusCode >= 300 : response.statusCode !== 200) {
+          response.resume(); reject(Object.assign(new Error(label + '服务器返回 ' + response.statusCode), { statusCode: response.statusCode })); return;
+        }
         if (Number(response.headers?.['content-length']) > limit) throw new Error(label + '文件过大');
       } catch (error) { request.destroy(error); return; }
       const chunks = []; let size = 0;
@@ -96,7 +98,12 @@ function startDownload(url, limit, timeout, label = '更新', resource) {
       response.on('aborted', () => reject(new Error(label + '下载中断')));
       response.on('error', reject);
     };
-    request = resource?.headers ? https.get(url, { headers: { ...resource.headers, 'Accept-Encoding': 'identity' } }, receive) : https.get(url, receive);
+    if (resource?.body) {
+      request = https.request(url, { method: 'POST', headers: resource.headers }, receive);
+      request.end(resource.body);
+    } else {
+      request = resource?.headers ? https.get(url, { headers: { ...resource.headers, 'Accept-Encoding': 'identity' } }, receive) : https.get(url, receive);
+    }
     const deadline = setTimeout(() => request.destroy(new Error(label + '下载超时')), timeout);
     request.once('close', () => clearTimeout(deadline));
     request.on('error', reject);
@@ -121,7 +128,7 @@ async function updateScript(action) {
       const metadata = await read(base, 'update.json', 16384, 10000);
       if (!metadata) continue;
       const manifest = JSON.parse(metadata.toString('utf8'));
-      if (manifest.format !== 'sgs-toolbox-script-v1' || manifest.hostApi !== 1 || !/^\d+\.\d+\.\d+$/.test(manifest.version) || !/^[a-f0-9]{64}$/.test(manifest.sha256) || !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > 12 * 1024 * 1024) throw new Error('脚本更新清单无效或需要新版接入层');
+      if (manifest.format !== 'sgs-toolbox-script-v1' || ![1, 2].includes(manifest.hostApi) || !/^\d+\.\d+\.\d+$/.test(manifest.version) || !/^[a-f0-9]{64}$/.test(manifest.sha256) || !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > 12 * 1024 * 1024) throw new Error('脚本更新清单无效或需要新版接入层');
       const newer = compare(manifest.version, current.version) > 0;
       if (action === 'check' || !newer) return { version: manifest.version, current: current.version, newer, rollback: !!(saved && valid(saved.previous)) };
       const bytes = await read(base, 'toolbox.js', 12 * 1024 * 1024, 20000);
@@ -424,12 +431,71 @@ ipcMain.handle('sgs-toolbox:shared-plugins:v1', async (event, request) => {
   }
   return result;
 });
+
+async function handleDesktopTools(shellContents, request) {
+  if (request.action === 'desktop:market') {
+    const url = typeof request.url === 'string' && request.url.length <= 512 ? request.url : '';
+    const bases = UPDATE_SOURCES.map(base => base.replace(/microclient\/$/, 'plugins/'));
+    const base = bases.find(candidate => url.startsWith(candidate));
+    const resource = base && url.slice(base.length);
+    if (!resource || !/^(?:catalog\.json|packages\/[a-z][a-z0-9._-]{0,95}\/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\.json)$/.test(resource)) {
+      throw new Error('插件市场资源地址无效');
+    }
+    const limit = 8 * 1024 * 1024;
+    const cached = localSync && base.startsWith('https://raw.githubusercontent.com/')
+      ? await localSync.cache('plugins/' + resource, limit).catch(() => null) : null;
+    return (cached || await startDownload(url, limit, request.probe === true ? 2400 : 9500, '插件市场').promise).toString('utf8');
+  }
+  if (request.action === 'desktop:feedback') {
+    if (!['', '/replies'].includes(request.path)) throw new Error('反馈请求无效');
+    const body = Buffer.from(JSON.stringify(request.data ?? null));
+    if (body.length > 32768) throw new Error('反馈内容过长');
+    const headers = { Origin: 'https://web.sanguosha.com', 'Content-Type': 'application/json', 'Content-Length': body.length };
+    try {
+      const bytes = await startDownload('https://redeem.3gs.xyz/feedback' + request.path, 512 * 1024, 9500, '反馈', { headers, body }).promise;
+      return { status: 200, body: JSON.parse(bytes.toString('utf8')) };
+    } catch (error) {
+      if (error.statusCode) return { status: error.statusCode, body: null };
+      throw error;
+    }
+  }
+  if (request.action !== 'desktop:guest' || !accounts) throw new Error('未知的微端管理操作');
+  const { operation, session, args, tabId } = request;
+  const snapshot = operation === 'snapshot';
+  if (!['snapshot', 'install', 'enable', 'reload', 'rollback', 'uninstall', 'restoreBuiltin', 'preference', 'mail-read', 'mail-write'].includes(operation) ||
+      (!snapshot && (typeof tabId !== 'string' || !/^[a-f0-9]{32}$/.test(session ?? ''))) ||
+      (args !== undefined && (!Array.isArray(args) || args.length > 3))) throw new Error('游戏页管理请求无效');
+  const { id, contents } = accounts.toolsGuest(shellContents, tabId);
+  const wait = { tabId: id, state: null };
+  if (!contents) {
+    if (snapshot) return wait;
+    throw new Error('游戏页尚未就绪，请稍后重试。');
+  }
+  const url = contents.getURL();
+  const payload = JSON.stringify({ operation, session, args });
+  if (payload.length > 12 * 1024 * 1024) throw new Error('插件包超过大小限制');
+  const command = `(${async (expectedURL, payload) => {
+    const handler = window.__SGS_TOOLBOX_MICRO_TOOLS__;
+    if (location.href !== expectedURL || typeof handler !== 'function') return null;
+    try { return { result: await handler(JSON.parse(payload)) }; }
+    catch (error) { return { error: String(error?.message || error) }; }
+  }})(${JSON.stringify(url)},${JSON.stringify(payload)});`;
+  const result = await contents.executeJavaScript(command);
+  if (accounts.toolsGuest(shellContents, tabId).contents !== contents || contents.getURL() !== url || !result) {
+    if (snapshot) return wait;
+    throw new Error('游戏页已切换，请重试。');
+  }
+  if (result.error) throw new Error(result.error);
+  return snapshot ? { tabId: id, state: result.result } : result.result;
+}
+
 ipcMain.handle('sgs-toolbox:channel-shell:v1', (event, request) => {
   if (accounts && typeof request?.action === 'string' && /^(?:accounts|tabs):/.test(request.action)) return accounts.handle(event, request);
-  if (typeof request?.action === 'string' && /^(?:core|window|sync):/.test(request.action)) {
+  if (typeof request?.action === 'string' && /^(?:core|window|sync|desktop):/.test(request.action)) {
     if (!shells.has(event.sender) || !isShell(event.sender.getURL()) || !isShell(topFrameURL(event))) {
       throw new Error('仅允许微端外壳管理工具箱');
     }
+    if (request.action.startsWith('desktop:')) return handleDesktopTools(event.sender, request);
     if (request.action.startsWith('window:')) {
       if (!windowPreferences?.owns(event.sender)) throw new Error('仅允许微端主窗口更改启动尺寸');
       return windowPreferences.handle(request);
@@ -508,6 +574,7 @@ app.on('web-contents-created', function (_, contents) {
       if (typeof MicroclientTopbar !== 'undefined') {
         contents.executeJavaScript('(' + MicroclientTopbar.mountTopbar.toString() + ')();').catch(() => {});
       }
+      if (typeof MICROCLIENT_TOOLS_SOURCE !== 'undefined') contents.executeJavaScript(MICROCLIENT_TOOLS_SOURCE).catch(() => {});
     });
   }
   contents.once('destroyed', function () {

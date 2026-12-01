@@ -26,5 +26,7 @@ export function evaluate(defs, snapshot, names, owns = () => null) {
     const finishTime = snapshot?.finish[d.id] || null;
     return { ...d, name: names[d.characterId] || `武将 #${d.characterId}`, owned: owns(d.characterId), required, value,
       completed: snapshot ? Boolean(finishTime || (required > 0 && value >= required)) : null, finishTime, skill: skill.get(d.characterId) || null };
-  }).sort((a, b) => Number(a.completed) - Number(b.completed) || (a.completed ? (a.finishTime || Infinity) - (b.finishTime || Infinity) : (b.value || 0) - (a.value || 0)) || a.characterId - b.characterId);
+  }).sort((a, b) => Number(a.completed) - Number(b.completed)
+    || (a.completed ? (b.finishTime ?? 0) - (a.finishTime ?? 0) : (b.value || 0) - (a.value || 0))
+    || a.characterId - b.characterId);
 }

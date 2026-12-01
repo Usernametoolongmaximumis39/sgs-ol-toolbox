@@ -11,11 +11,11 @@
 | Full | 完整核心，随附下表中的 20 个官方插件 | [安装 Full](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/full/toolbox.user.js) |
 | Lite | 完整核心，可从市场按需安装插件 | [安装 Lite](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/lite/toolbox.user.js) |
 
-两版相互替换，保留已安装插件和配置。首次安装时，Full 随附插件通常已启用。插件里的自动操作按各自开关生效。扩展自动更新保持当前发行版，工具箱里的浏览器核心更新使用 Lite。插件可在「管理 → 插件市场」单独更新。Windows 微端使用独立安装包。详见[发行版说明](docs/distributions.md)和[微端安装与恢复](docs/microclient.md)。
+两版相互替换，保留已安装插件和配置。首次安装时，Full 随附插件通常已启用。插件里的自动操作按各自开关生效。浏览器扩展自动更新保持当前发行版，手动核心更新使用 Lite。浏览器从工具箱「管理 → 插件市场」单独更新插件，Windows 微端从窗口右下角的「插件市场」更新插件。详见[发行版说明](docs/distributions.md)和[微端安装与恢复](docs/microclient.md)。
 
 ## 插件功能导航
 
-Full 的浏览器与微端随附名单一致。Lite 可在「管理 → 插件市场」搜索安装，或点「一键补齐官方插件」。
+Full 的浏览器与微端随附名单一致。Lite 可在各自的插件市场搜索安装，或点「一键补齐官方插件」。
 
 | 插件 | 能做什么 | 安装方式 | 使用说明 |
 | --- | --- | --- | --- |

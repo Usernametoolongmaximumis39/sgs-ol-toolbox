@@ -21,16 +21,16 @@ export async function postFeedback(win, scope, path, data, controller = new win.
   } finally { release(); }
 }
 
-export function createFeedbackInbox({ win, settings, scope, getAccount, onChange, onUnread }) {
-  const storage = settings.namespace('feedback-inbox');
+export function createFeedbackInbox({ win, settings, scope, getAccount, onChange, onUnread,
+  storage = settings.namespace('feedback-inbox'), post = (path, data, controller) => postFeedback(win, scope, path, data, controller) }) {
   const currentAccount = () => feedbackAccountId(getAccount()?.id);
-  const readToken = key => {
-    const token = storage.get(`token:${key}`);
+  const readToken = async (key, account) => {
+    const token = await storage.get(`token:${key}`, null, account);
     return typeof token === 'string' && TOKEN.test(token) ? token : null;
   };
   const receipts = new Map();
-  const received = key => {
-    const saved = storage.get(`seen:${key}`, 0);
+  const received = async (key, account) => {
+    const saved = await storage.get(`seen:${key}`, 0, account);
     return Math.max(receipts.get(key) ?? 0, Number.isSafeInteger(saved) ? saved : 0);
   };
   let session;
@@ -38,13 +38,15 @@ export function createFeedbackInbox({ win, settings, scope, getAccount, onChange
   async function load(entry) {
     entry.request = new win.AbortController();
     try {
-      const { status, body } = await postFeedback(win, scope, '/replies', {
-        tokens: entry.mailboxes.map(({ token }) => token),
-        received: entry.mailboxes.map(({ key }) => received(key)),
-      }, entry.request);
+      const mailboxes = await Promise.all([entry.account, 'guest'].map(async key => ({ key, token: await readToken(key, entry.account) })));
+      if (scope.closed || entry !== session || currentAccount() !== entry.account) return;
+      entry.mailboxes = mailboxes.filter(({ token }) => token);
+      if (!entry.mailboxes.length) return;
+      const confirmed = await Promise.all(entry.mailboxes.map(({ key }) => received(key, entry.account)));
+      if (scope.closed || entry !== session || currentAccount() !== entry.account) return;
+      const { status, body } = await post('/replies', { tokens: entry.mailboxes.map(({ token }) => token), received: confirmed }, entry.request);
       if (scope.closed || entry !== session || currentAccount() !== entry.account) return;
       if (status !== 200 || !Array.isArray(body?.items)) return;
-      const confirmed = entry.mailboxes.map(({ key }) => received(key));
       const latest = confirmed.slice();
       const items = body.items.filter(item => {
         const slot = item?.mailbox;
@@ -60,7 +62,8 @@ export function createFeedbackInbox({ win, settings, scope, getAccount, onChange
       entry.mailboxes.forEach(({ key }, index) => {
         if (latest[index] === confirmed[index]) return;
         receipts.set(key, latest[index]);
-        try { storage.set(`seen:${key}`, latest[index]); } catch { /* This tab still remembers delivery. */ }
+        try { void Promise.resolve(storage.set(`seen:${key}`, latest[index], entry.account)).catch(() => {}); }
+        catch { /* This tab still remembers delivery. */ }
       });
       entry.items = items;
       entry.unread = items.length > 0;
@@ -78,21 +81,20 @@ export function createFeedbackInbox({ win, settings, scope, getAccount, onChange
     const account = ready ? currentAccount() : '';
     if (session?.account === account) return;
     session?.request?.abort();
-    const mailboxes = account ? [account, 'guest'].map(key => ({ key, token: readToken(key) })).filter(({ token }) => token) : [];
-    session = { account, items: [], unread: false, mailboxes };
+    session = { account, items: [], unread: false, mailboxes: [] };
     onChange(session);
-    if (mailboxes.length) void load(session);
+    if (account) void load(session);
   }
 
   return {
     check,
-    tokenFor(account) {
+    async tokenFor(account) {
       const key = account || 'guest';
       try {
-        const token = readToken(key);
+        const token = await readToken(key, account || '');
         if (token) return token;
-        storage.set(`token:${key}`, feedbackRandomId(win, 32));
-        return readToken(key);
+        await storage.set(`token:${key}`, feedbackRandomId(win, 32), account || '');
+        return await readToken(key, account || '');
       } catch { return null; }
     },
     markRead() {

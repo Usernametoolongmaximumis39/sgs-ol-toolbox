@@ -68,12 +68,17 @@ function fixture(t, { syncHttp } = {}) {
       return request;
     }
   };
-  function start() {
+  function start({ ownsLock = true } = {}) {
     let ready;
     const readiness = new Promise(r => { ready = r; });
     const app = Object.assign(new EventEmitter(), {
-      getPath: () => path.dirname(updateFile),
+      requestSingleInstanceLock: () => ownsLock,
+      getPath() {
+        assert.ok(ownsLock, 'secondary startup must not read the shared profile');
+        return path.dirname(updateFile);
+      },
       whenReady: () => readiness,
+      exit: code => lifecycle.push(['exit', code]),
       relaunch: () => lifecycle.push('relaunch'),
       quit: () => lifecycle.push('quit')
     });
@@ -114,7 +119,7 @@ function fixture(t, { syncHttp } = {}) {
       wc.emit('did-finish-load');
       return wc;
     }
-    return { ready, exports: module.exports, events, lifecycle, contents,
+    return { app, ready, exports: module.exports, events, lifecycle, contents,
       core: (sender, request) => handlers.get('sgs-toolbox:channel-shell:v1')(sender,
         typeof request === 'string' ? { action: request } : request),
       legacy: (sender, action) => handlers.get('sgs-toolbox:update:v1')(sender, action),
@@ -124,6 +129,38 @@ function fixture(t, { syncHttp } = {}) {
   }
   return { updateFile, bootFile, prefsFile, requests, replies, opened, copied, start, shellURL, save: (entry, prev) => cache.writeCache(updateFile, entry, prev) };
 }
+
+test('a duplicate startup exits before touching the active runtime and wakes the original main window', t => {
+  const f = fixture(t);
+  f.save(cached(nextRuntimeVersion));
+  const first = f.start();
+  assert.equal(first.exports.context.activeRuntimeVersion, nextRuntimeVersion);
+  const boot = fs.readFileSync(f.bootFile, 'utf8');
+  const second = f.start({ ownsLock: false });
+  assert.deepEqual(second.lifecycle, [['exit', 0]]);
+  assert.equal(second.exports.channelPackageId, undefined);
+  assert.equal(fs.readFileSync(f.bootFile, 'utf8'), boot);
+
+  first.app.emit('second-instance');
+  const actions = [];
+  let minimized = true, visible = true, destroyed = false;
+  const mainWindow = {
+    isDestroyed: () => destroyed,
+    isMinimized: () => minimized,
+    isVisible: () => visible,
+    restore() { minimized = false; actions.push('restore'); },
+    show() { visible = true; actions.push('show'); },
+    focus() { actions.push('focus'); }
+  };
+  first.app.emit('browser-window-created', null, mainWindow);
+  first.app.emit('browser-window-created', null, { isDestroyed: () => { throw new Error('auxiliary window'); } });
+  first.app.emit('second-instance');
+  visible = false;
+  first.app.emit('second-instance');
+  destroyed = true;
+  first.app.emit('second-instance');
+  assert.deepEqual(actions, ['restore', 'focus', 'show', 'focus']);
+});
 
 test('bootstrap loads an updated host and preload, clears readiness marker, and prefers a matching or newer installer', async t => {
   const f = fixture(t);

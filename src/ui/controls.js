@@ -29,10 +29,16 @@ export function helpTip(doc, text, label = '说明') {
   const icon = controlIcon(doc, 'info'); icon.style.margin = '0'; button.append(icon);
   tip.textContent = text; tip.setAttribute('popover', 'manual'); tip.setAttribute('role', 'tooltip');
   tip.style.cssText = 'position:fixed;inset:auto;margin:0;padding:10px 12px;max-width:min(300px,calc(100vw - 24px));width:max-content;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.7 var(--sgs-font,sans-serif);color:var(--sgs-text);background:var(--sgs-raised);border:1px solid var(--sgs-border);border-radius:8px;box-shadow:0 6px 24px #0004';
-  const hide = () => { if (tip.matches(':popover-open')) tip.hidePopover(); };
+  const nativePopover = typeof tip.showPopover === 'function';
+  if (!nativePopover) tip.hidden = true;
+  const hide = () => {
+    if (!nativePopover) tip.hidden = true;
+    else if (tip.matches(':popover-open')) tip.hidePopover();
+  };
   const show = () => {
-    if (!tip.showPopover) return;
-    tip.showPopover(); const box = button.getBoundingClientRect(), bounds = tip.getBoundingClientRect(), win = doc.defaultView;
+    if (nativePopover) tip.showPopover();
+    else tip.hidden = false;
+    const box = button.getBoundingClientRect(), bounds = tip.getBoundingClientRect(), win = doc.defaultView;
     tip.style.left = Math.max(12, Math.min(box.left, win.innerWidth - bounds.width - 12)) + 'px';
     tip.style.top = Math.max(12, box.bottom + bounds.height + 8 < win.innerHeight ? box.bottom + 6 : box.top - bounds.height - 6) + 'px';
   };

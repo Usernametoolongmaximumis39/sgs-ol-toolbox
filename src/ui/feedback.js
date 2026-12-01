@@ -22,7 +22,9 @@ export const FEEDBACK_STYLES = `
 .feedback-replies article p.muted{font-size:11px}
 `;
 
-export function createFeedbackForm(win, doc, scope, getAccount, getReplyToken) {
+export function createFeedbackForm(win, doc, scope, getAccount, getReplyToken, {
+  version = () => `${CORE_VERSION}-${EDITION}`, post = (path, data) => postFeedback(win, scope, path, data),
+} = {}) {
   const form = doc.createElement('form');
   form.className = 'feedback-form';
   form.innerHTML = `
@@ -52,16 +54,20 @@ export function createFeedbackForm(win, doc, scope, getAccount, getReplyToken) {
     const account = getAccount();
     const userId = feedbackAccountId(account.id) || null;
     const nickname = userId ? Array.from(account.nickname?.trim() || '').slice(0, 128).join('') || null : null;
-    if (attempt?.message !== message || attempt.userId !== userId || attempt.nickname !== nickname) {
-      const id = feedbackRandomId(win, 16);
-      const replyToken = getReplyToken(userId);
-      attempt = { id, message, version: `${CORE_VERSION}-${EDITION}`, userId, nickname, ...(replyToken && { replyToken }) };
-    }
     input.readOnly = true;
     submit.disabled = true;
     showStatus('正在提交…');
     try {
-      const { status, body } = await postFeedback(win, scope, '', attempt);
+      if (attempt?.message !== message || attempt.userId !== userId || attempt.nickname !== nickname) {
+        const id = feedbackRandomId(win, 16);
+        const replyToken = await getReplyToken(userId);
+        if (scope.closed) return;
+        if (feedbackAccountId(getAccount().id) !== (userId || '')) {
+          showStatus('当前游戏账号已切换，请重试。', true); return;
+        }
+        attempt = { id, message, version: version(), userId, nickname, ...(replyToken && { replyToken }) };
+      }
+      const { status, body } = await post('', attempt);
       if (status === 429) {
         showStatus('提交过于频繁，请稍后重试。', true);
       } else if (body?.ok === true) {
@@ -108,7 +114,8 @@ export function createFeedbackReplies(doc, scope, { markRead }) {
       summary.textContent = entry.unread ? '反馈回复 · 有新回复' : '反馈回复';
       if (renderedItems === entry.items) return;
       renderedItems = entry.items;
-      items.replaceChildren(...entry.items.slice().reverse().map(item => {
+      items.textContent = '';
+      items.append(...entry.items.slice().reverse().map(item => {
         const article = doc.createElement('article');
         const date = doc.createElement('time');
         const timestamp = new Date(item.repliedAt * 1000);

@@ -1,4 +1,4 @@
-// 三国杀OL工具箱 · 微端 LITE · 0.6.371
+// 三国杀OL工具箱 · 微端 LITE · 0.6.374
 (() => {
   var __create = Object.create, __defProp = Object.defineProperty, __getOwnPropDesc = Object.getOwnPropertyDescriptor, __getOwnPropNames = Object.getOwnPropertyNames, __getProtoOf = Object.getPrototypeOf, __hasOwnProp = Object.prototype.hasOwnProperty, __commonJS = (cb, mod) => function() {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
@@ -126,17 +126,20 @@
   }
   var EDITION = "lite", GITHUB_UPDATE_URL = "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main", DOWNLOAD_UPDATE_URL = "https://dl.3gs.xyz", GITHUB_MARKET_URL = GITHUB_UPDATE_URL + "/plugins", DOWNLOAD_MARKET_URL = DOWNLOAD_UPDATE_URL + "/plugins", OSS_MARKET_URL = "https://tools.3gs.xyz/sgs-toolbox/market", HANGZHOU_MARKET_URL = "https://chk-sgstools-hangzhou.oss-cn-hangzhou.aliyuncs.com/sgs-toolbox/market", BATTLE_CONTRIBUTION_ORIGIN = "http://127.0.0.1:17436", BATTLE_BACKUP_ORIGIN = "http://127.0.0.1:17437", BATTLE_LOOKUP_URL = "https://battle.3gs.xyz/", BATTLE_RANKINGS_URL = `${BATTLE_LOOKUP_URL}rankings/`, CONTRIBUTION_BACKFILL = 30 * 864e5, UTC8 = 8 * 36e5, GRACE = 7 * 864e5, endpoints = /* @__PURE__ */ new Set(["share", "unshare", "contribute"]);
   function createDevBattleContribution(win) {
-    let preferred = BATTLE_CONTRIBUTION_ORIGIN;
+    return createBattleContribution(win, [BATTLE_CONTRIBUTION_ORIGIN, BATTLE_BACKUP_ORIGIN]);
+  }
+  function createBattleContribution(win, origins = [new URL(BATTLE_LOOKUP_URL).origin]) {
+    let preferred = origins[0];
     return async (path, body, device, signal) => {
       if (!endpoints.has(path)) throw new Error("contribution_endpoint");
       let headers = { "Content-Type": "application/json" };
       device && (headers.Authorization = `Bearer ${device}`);
-      let alternate = preferred === BATTLE_CONTRIBUTION_ORIGIN ? BATTLE_BACKUP_ORIGIN : BATTLE_CONTRIBUTION_ORIGIN;
-      for (let origin of [preferred, alternate]) {
-        signal.throwIfAborted();
-        let response;
+      for (let origin of [preferred, ...origins.filter((origin2) => origin2 !== preferred)]) {
+        if (signal.aborted) break;
+        let request = new AbortController(), abort = () => request.abort();
+        signal.addEventListener("abort", abort, { once: !0 });
+        let timer = setTimeout(abort, 6500), response;
         try {
-          let requestSignal = AbortSignal.any([signal, AbortSignal.timeout(6500)]);
           response = await win.fetch(`${origin}/api/${path}`, {
             method: "POST",
             headers,
@@ -144,17 +147,20 @@
             redirect: "error",
             cache: "no-store",
             body: JSON.stringify(body),
-            signal: requestSignal
+            signal: request.signal
           });
         } catch {
           continue;
+        } finally {
+          clearTimeout(timer), signal.removeEventListener("abort", abort);
         }
+        if (signal.aborted) break;
         if (response.ok)
           return preferred = origin, !0;
         if (path === "share" && response.status === 409) return !1;
         if (response.status !== 429 && response.status < 500) break;
       }
-      throw signal.throwIfAborted(), new Error("contribution_request");
+      throw signal.aborted ? new DOMException("The operation was aborted.", "AbortError") : new Error("contribution_request");
     };
   }
   function installMicroAPIs(win) {
@@ -2006,7 +2012,7 @@
         this.restore(), this.setStatus("\u5361\u724C\u5916\u89C2\u672A\u5E94\u7528\uFF1A" + error.message);
       }
     }
-  }, CORE_VERSION = "0.6.371", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
+  }, CORE_VERSION = "0.6.374", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
     "89ade7342aac0ba92a8b0b6b4b22254a4dca7e7d531c8ebbc7a5ea07597ea68a",
     "18f813ddbdae1cb83949a59bf52379a64a5ebfed680d605936d849f3405f3987",
     "43a4cbff657c319e8b7b1bf2ec7689e0a557fc9bb17a9090d24a2163d1857dda",
@@ -2431,17 +2437,18 @@
     scope.add(() => win.URL.revokeObjectURL(url)), scope.add(() => {
       video.removeAttribute("src"), video.load();
     }), video.preload = "auto", video.muted = video.playsInline = !0;
+    let abortReason = () => signal.reason ?? new DOMException("Video import aborted", "AbortError");
     try {
-      await new Promise((resolve, reject) => {
+      if (await new Promise((resolve, reject) => {
         if (signal.aborted) {
-          reject(signal.reason);
+          reject(abortReason());
           return;
         }
-        scope.listen(signal, "abort", () => reject(signal.reason)), scope.listen(video, "error", () => reject(new Error("\u65E0\u6CD5\u6253\u5F00\u89C6\u9891\uFF0C\u6587\u4EF6\u53EF\u80FD\u635F\u574F\u6216\u5F53\u524D\u5BA2\u6237\u7AEF\u4E0D\u652F\u6301\u5176\u7F16\u7801"))), scope.listen(video, "loadedmetadata", () => {
+        scope.listen(signal, "abort", () => reject(abortReason())), scope.listen(video, "error", () => reject(new Error("\u65E0\u6CD5\u6253\u5F00\u89C6\u9891\uFF0C\u6587\u4EF6\u53EF\u80FD\u635F\u574F\u6216\u5F53\u524D\u5BA2\u6237\u7AEF\u4E0D\u652F\u6301\u5176\u7F16\u7801"))), scope.listen(video, "loadedmetadata", () => {
           let { videoWidth: width2, videoHeight: height2 } = video;
           width2 > 0 && height2 > 0 ? (Math.max(width2, height2) > backgroundVideoMaxEdge || width2 * height2 > backgroundVideoMaxPixels) && reject(new Error("\u89C6\u9891\u5206\u8FA8\u7387\u8FC7\u5927\uFF0C\u6700\u957F\u8FB9\u987B\u4E0D\u8D85\u8FC7 4096 \u50CF\u7D20\uFF0C\u603B\u50CF\u7D20\u987B\u4E0D\u8D85\u8FC7 4096 \xD7 2160")) : reject(new Error("\u6587\u4EF6\u4E2D\u6CA1\u6709\u53EF\u64AD\u653E\u7684\u89C6\u9891\u753B\u9762"));
         }), scope.listen(video, "loadeddata", resolve), scope.timeout(() => reject(new Error("\u8BFB\u53D6\u89C6\u9891\u9996\u5E27\u8D85\u65F6")), 2e4), video.src = url, video.load();
-      }), signal.throwIfAborted();
+      }), signal.aborted) throw abortReason();
       let { videoWidth: width, videoHeight: height } = video, canvas = win.document.createElement("canvas"), scale = Math.min(1, 1920 / Math.max(width, height));
       canvas.width = Math.max(1, Math.round(width * scale)), canvas.height = Math.max(1, Math.round(height * scale)), canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
       let preview = backgroundThumbnail(win, canvas), poster = await new Promise((resolve, reject) => canvas.toBlob(
@@ -2449,8 +2456,9 @@
         "image/jpeg",
         0.92
       ));
-      signal.throwIfAborted();
+      if (signal.aborted) throw abortReason();
       let [bytes2, videoBytes] = await Promise.all([poster.arrayBuffer(), file.arrayBuffer()]);
+      if (signal.aborted) throw abortReason();
       return { bytes: bytes2, type: poster.type, preview, video: { bytes: videoBytes, type, width, height } };
     } finally {
       scope.dispose();
@@ -3875,7 +3883,7 @@ ${error.message}`));
     alert: '<path d="m12 3 10 18H2zM12 9v5M12 17v1"/>'
   }), aliases2 = Object.freeze({ game: "cards", manage: "settings", reload: "refresh", rollback: "reset" }), ICON_NAMES = Object.freeze([...Object.keys(markup), ...Object.keys(aliases2)]);
   function isIconSpec(value) {
-    return typeof value == "string" ? Object.hasOwn(markup, value) || Object.hasOwn(aliases2, value) : value !== null && typeof value == "object" && !Array.isArray(value) && Object.keys(value).length === 1 && Array.isArray(value.paths) && value.paths.length >= 1 && value.paths.length <= 8 && value.paths.every((path) => typeof path == "string" && path.length <= 1024 && /^[Mm][\s\d.,+\-eEMmLlHhVvCcSsQqTtAaZz]+$/.test(path) && /\d/.test(path));
+    return typeof value == "string" ? Object.prototype.hasOwnProperty.call(markup, value) || Object.prototype.hasOwnProperty.call(aliases2, value) : value !== null && typeof value == "object" && !Array.isArray(value) && Object.keys(value).length === 1 && Array.isArray(value.paths) && value.paths.length >= 1 && value.paths.length <= 8 && value.paths.every((path) => typeof path == "string" && path.length <= 1024 && /^[Mm][\s\d.,+\-eEMmLlHhVvCcSsQqTtAaZz]+$/.test(path) && /\d/.test(path));
   }
   function createIcon(doc, value = "package", className = "sgs-line-icon") {
     let spec = isIconSpec(value) ? value : "package", icon2 = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -4138,11 +4146,12 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
     wrap.className = "sgs-help-tip", wrap.style.cssText = "display:inline-flex;align-items:center;flex:0 0 auto;vertical-align:middle;margin:0;line-height:1", button.dataset.helpTip = "", button.type = "button", button.setAttribute("aria-label", label), button.title = text3, button.style.cssText = "box-sizing:border-box;display:inline-grid;place-items:center;flex:none;width:24px;height:24px;min-width:24px;min-height:24px;margin:0;padding:3px;border:0;background:transparent;box-shadow:none;color:var(--sgs-muted);cursor:help;border-radius:50%";
     let icon2 = controlIcon(doc, "info");
     icon2.style.margin = "0", button.append(icon2), tip.textContent = text3, tip.setAttribute("popover", "manual"), tip.setAttribute("role", "tooltip"), tip.style.cssText = "position:fixed;inset:auto;margin:0;padding:10px 12px;max-width:min(300px,calc(100vw - 24px));width:max-content;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.7 var(--sgs-font,sans-serif);color:var(--sgs-text);background:var(--sgs-raised);border:1px solid var(--sgs-border);border-radius:8px;box-shadow:0 6px 24px #0004";
+    let nativePopover = typeof tip.showPopover == "function";
+    nativePopover || (tip.hidden = !0);
     let hide = () => {
-      tip.matches(":popover-open") && tip.hidePopover();
+      nativePopover ? tip.matches(":popover-open") && tip.hidePopover() : tip.hidden = !0;
     }, show = () => {
-      if (!tip.showPopover) return;
-      tip.showPopover();
+      nativePopover ? tip.showPopover() : tip.hidden = !1;
       let box = button.getBoundingClientRect(), bounds = tip.getBoundingClientRect(), win = doc.defaultView;
       tip.style.left = Math.max(12, Math.min(box.left, win.innerWidth - bounds.width - 12)) + "px", tip.style.top = Math.max(12, box.bottom + bounds.height + 8 < win.innerHeight ? box.bottom + 6 : box.top - bounds.height - 6) + "px";
     };
@@ -6837,6 +6846,146 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       return settings.set("marketUrl", url), settings.set("marketCustomUrl", url), client = next, url;
     } };
   }
+  var FEEDBACK_URL = "https://redeem.3gs.xyz/feedback", TOKEN = /^[a-f0-9]{64}$/;
+  function feedbackAccountId(value) {
+    return typeof value == "string" && /^[1-9][0-9]{0,31}$/.test(value) ? value : "";
+  }
+  function feedbackRandomId(win, size) {
+    return Array.from(win.crypto.getRandomValues(new Uint8Array(size)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  async function postFeedback(win, scope, path, data, controller = new win.AbortController()) {
+    let timeout = win.setTimeout(() => controller.abort(), 1e4), release = scope.add(() => {
+      win.clearTimeout(timeout), controller.abort();
+    });
+    try {
+      let response = await win.fetch(FEEDBACK_URL + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        signal: controller.signal
+      });
+      return { status: response.status, body: response.ok ? await response.json() : null };
+    } finally {
+      release();
+    }
+  }
+  function createFeedbackInbox({
+    win,
+    settings,
+    scope,
+    getAccount,
+    onChange,
+    onUnread,
+    storage = settings.namespace("feedback-inbox"),
+    post = (path, data, controller) => postFeedback(win, scope, path, data, controller)
+  }) {
+    let currentAccount = () => {
+      var _a2;
+      return feedbackAccountId((_a2 = getAccount()) == null ? void 0 : _a2.id);
+    }, readToken = async (key, account) => {
+      let token = await storage.get(`token:${key}`, null, account);
+      return typeof token == "string" && TOKEN.test(token) ? token : null;
+    }, receipts = /* @__PURE__ */ new Map(), received = async (key, account) => {
+      let saved = await storage.get(`seen:${key}`, 0, account);
+      return Math.max(receipts.get(key) ?? 0, Number.isSafeInteger(saved) ? saved : 0);
+    }, session;
+    async function load(entry) {
+      entry.request = new win.AbortController();
+      try {
+        let mailboxes = await Promise.all([entry.account, "guest"].map(async (key) => ({ key, token: await readToken(key, entry.account) })));
+        if (scope.closed || entry !== session || currentAccount() !== entry.account || (entry.mailboxes = mailboxes.filter(({ token }) => token), !entry.mailboxes.length)) return;
+        let confirmed = await Promise.all(entry.mailboxes.map(({ key }) => received(key, entry.account)));
+        if (scope.closed || entry !== session || currentAccount() !== entry.account) return;
+        let { status, body } = await post("/replies", { tokens: entry.mailboxes.map(({ token }) => token), received: confirmed }, entry.request);
+        if (scope.closed || entry !== session || currentAccount() !== entry.account || status !== 200 || !Array.isArray(body == null ? void 0 : body.items)) return;
+        let latest = confirmed.slice(), items = body.items.filter((item) => {
+          let slot = item == null ? void 0 : item.mailbox;
+          return !Number.isInteger(slot) || !entry.mailboxes[slot] || !Number.isSafeInteger(item.sequence) || item.sequence <= confirmed[slot] || !Number.isSafeInteger(item.repliedAt) || item.repliedAt <= 0 || item.repliedAt > 864e10 || typeof item.reply != "string" || !item.reply.length || typeof item.message != "string" ? !1 : (latest[slot] = Math.max(latest[slot], item.sequence), !0);
+        });
+        entry.mailboxes.forEach(({ key }, index) => {
+          if (latest[index] !== confirmed[index]) {
+            receipts.set(key, latest[index]);
+            try {
+              Promise.resolve(storage.set(`seen:${key}`, latest[index], entry.account)).catch(() => {
+              });
+            } catch {
+            }
+          }
+        }), entry.items = items, entry.unread = items.length > 0, onChange(entry), entry.unread && onUnread();
+      } catch {
+      } finally {
+        entry.request = null;
+      }
+    }
+    function check(ready = !0) {
+      var _a2;
+      if (scope.closed) return;
+      let account = ready ? currentAccount() : "";
+      (session == null ? void 0 : session.account) !== account && ((_a2 = session == null ? void 0 : session.request) == null || _a2.abort(), session = { account, items: [], unread: !1, mailboxes: [] }, onChange(session), account && load(session));
+    }
+    return {
+      check,
+      async tokenFor(account) {
+        let key = account || "guest";
+        try {
+          return await readToken(key, account || "") || (await storage.set(`token:${key}`, feedbackRandomId(win, 32), account || ""), await readToken(key, account || ""));
+        } catch {
+          return null;
+        }
+      },
+      markRead() {
+        !(session != null && session.unread) || currentAccount() !== session.account || (session.unread = !1, onChange(session));
+      }
+    };
+  }
+  var marketKeys = ["marketAutoUpdate", "marketOnlyUninstalled"], pluginActions = ["enable", "reload", "rollback", "uninstall", "restoreBuiltin"], validId = /^[a-z][a-z0-9.-]{0,63}$/;
+  function connectMicroclientTools({ win, scope, manager: manager2, settings, getAccount }) {
+    let session = feedbackRandomId(win, 16), inbox = settings.namespace("feedback-inbox"), sequence = 0, request = async ({ operation, session: expected, args = [] }) => {
+      var _a2;
+      if (scope.closed || operation !== "snapshot" && expected !== session) throw new Error("\u6E38\u620F\u9875\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u8BD5\u3002");
+      let [key, value] = args;
+      if (operation === "snapshot")
+        return {
+          session,
+          sequence: ++sequence,
+          version: `${CORE_VERSION}-${EDITION}`,
+          account: getAccount(),
+          plugins: manager2.list(),
+          issues: [...manager2.loadIssues].map(([id, issue]) => [id, { message: issue.message }]),
+          bundledIssues: [...manager2.bundledInstallIssues.keys()],
+          builtins: [...manager2.builtins.keys()],
+          storageError: manager2.storageError,
+          preferences: Object.fromEntries(marketKeys.map((name) => [name, settings.get(name, !0)]))
+        };
+      if (operation === "install") {
+        await manager2.install(key, { updateOnly: value === !0 });
+        return;
+      }
+      if (pluginActions.includes(operation) && typeof key == "string" && validId.test(key)) {
+        await manager2[operation](key, value === !0);
+        return;
+      }
+      if (operation === "preference" && marketKeys.includes(key) && typeof value == "boolean") return settings.set(key, value);
+      if (operation === "mail-read" || operation === "mail-write") {
+        let [kind, owner] = typeof key == "string" ? key.split(":") : [], account = feedbackAccountId((_a2 = getAccount()) == null ? void 0 : _a2.id);
+        if (args[2] !== account || !["token", "seen"].includes(kind) || owner !== "guest" && owner !== account || key !== `${kind}:${owner}`)
+          throw new Error("\u5F53\u524D\u6E38\u620F\u8D26\u53F7\u5DF2\u5207\u6362\u3002");
+        if (operation === "mail-read") return inbox.get(key, value);
+        if (kind === "token" && typeof value == "string" && /^[a-f0-9]{64}$/.test(value)) {
+          let previous = inbox.get(key);
+          return typeof previous == "string" && /^[a-f0-9]{64}$/.test(previous) ? previous : inbox.set(key, value);
+        }
+        if (kind === "seen" && Number.isSafeInteger(value) && value > 0) return inbox.set(key, Math.max(value, Number(inbox.get(key)) || 0));
+      }
+      throw new Error("\u672A\u77E5\u7684\u6E38\u620F\u9875\u7BA1\u7406\u64CD\u4F5C\u3002");
+    };
+    win.__SGS_TOOLBOX_MICRO_TOOLS__ = request, scope.add(() => {
+      win.__SGS_TOOLBOX_MICRO_TOOLS__ === request && delete win.__SGS_TOOLBOX_MICRO_TOOLS__;
+    });
+  }
   var RESYNC = /* @__PURE__ */ new Set(["MsgGamePlayCardNtf", "MsgReconnectGame", "MsgReconnectGameHand", "SmsgGameSetCharacter", "GsCGuoZhanSetCharacter"]);
   function attachSessionSnapshots({ journal, game, scope, settled = () => Promise.resolve() }) {
     let generation = 0, lastSignature = "", pending = !1, deckIds = [], timers = /* @__PURE__ */ new Set();
@@ -7383,6 +7532,407 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       for (let item of [...planDependencies(entry, installed, [...latest.values()]), entry]) result.set(item.id, item);
     }
     return { packages: [...result.values()], pending };
+  }
+  async function updateInstalledPlugins({ manager: manager2, client, catalog, checkCurrent, onProgress }) {
+    let installed = new Map(manager2.list().map((item) => [item.id, item])), entries = new Map(findPluginUpdates([...installed.values()], catalog).filter((item) => item.status === "update").map((item) => [item.id, item.entry])), finished = /* @__PURE__ */ new Map(), visiting = /* @__PURE__ */ new Set(), updated = 0, processed = 0;
+    async function visit(id) {
+      var _a2, _b2;
+      if (visiting.has(id)) throw new Error("\u524D\u7F6E\u63D2\u4EF6\u5FAA\u73AF\u4F9D\u8D56\uFF1A" + id);
+      if (finished.has(id)) return finished.get(id);
+      let entry = entries.get(id);
+      visiting.add(id);
+      let error;
+      try {
+        for (let dependency of (entry == null ? void 0 : entry.dependencies) ?? ((_a2 = installed.get(id)) == null ? void 0 : _a2.dependencies) ?? [])
+          if (await visit(dependency)) throw new Error("\u8BF7\u5148\u4FEE\u590D\u524D\u7F6E\u63D2\u4EF6\u300C" + (((_b2 = installed.get(dependency)) == null ? void 0 : _b2.name) || dependency) + "\u300D\u7684\u66F4\u65B0\u3002");
+        if (entry) {
+          checkCurrent(), onProgress(++processed, entries.size, entry.name);
+          let checkInstall = () => {
+            let list2 = manager2.list(), current = list2.find((item) => item.id === id);
+            if (!current || compareVersions2(entry.version, current.version) <= 0) return !1;
+            if (current.enabled) {
+              let missing = planDependencies(entry, list2, catalog);
+              if (missing.length) throw new Error("\u8BF7\u5728\u6B64\u63D2\u4EF6\u7684\u66F4\u65B0\u5361\u7247\u4E2D\u5B89\u88C5\u65B0\u589E\u524D\u7F6E\uFF1A" + missing.map((item) => item.name).join("\u3001"));
+            }
+            return !0;
+          };
+          if (checkInstall()) {
+            let pkg = await client.getPackage(entry);
+            checkCurrent(), checkInstall() && (await manager2.install(pkg, { updateOnly: !0 }), updated++);
+          }
+        }
+      } catch (failure) {
+        error = failure;
+      } finally {
+        visiting.delete(id);
+      }
+      return finished.set(id, error), error;
+    }
+    for (let id of entries.keys())
+      checkCurrent(), await visit(id);
+    return checkCurrent(), { updated, failures: [...entries].filter(([id]) => finished.get(id)).map(([id, entry]) => ({ entry, error: finished.get(id) })) };
+  }
+  var MARKET_STYLES = `
+.plugin-release-notes{margin:8px 0 0;min-width:0;color:var(--sgs-muted);font-size:11px}.plugin-release-notes summary{cursor:pointer;min-height:30px;padding:6px 2px;color:var(--sgs-text);overflow-wrap:anywhere}.plugin-release-notes summary:focus-visible,.plugin-release-notes-text:focus-visible{outline:2px solid var(--sgs-accent);outline-offset:2px;border-radius:4px}.plugin-release-notes-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;padding:2px 6px 4px 8px;border-left:2px solid var(--sgs-border);max-height:160px;overflow:auto;scrollbar-width:thin}.plugin-update .plugin-release-notes summary{color:var(--sgs-accent)}
+.market-update-actions{margin-bottom:8px}.market-update-actions button{display:inline-flex;align-items:center;gap:4px;min-height:29px}
+.market-update-actions button:first-child{color:var(--sgs-accent);border-color:color-mix(in srgb,var(--sgs-accent) 45%,var(--sgs-border))}
+.market-update-actions svg{width:14px;height:14px;flex:none}.market-auto-update>span{font-size:12px}
+label.row[data-market-list-filter][hidden]{display:none}
+.plugin-card{padding:11px 10px 9px;border-color:color-mix(in srgb,var(--sgs-border) 65%,transparent);position:relative}.plugin-heading{display:flex;align-items:center;gap:8px;min-width:0}.plugin-symbol{display:grid;place-items:center;flex:none;width:29px;height:29px;border-radius:8px;background:var(--sgs-raised);color:var(--sgs-accent)}.plugin-symbol svg{width:18px;height:18px;stroke-width:1.5}.plugin-name{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}.plugin-version{flex:none;font-size:10px;color:var(--sgs-muted);font-variant-numeric:tabular-nums}.plugin-description{margin:7px 0 9px;color:var(--sgs-muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.plugin-prerequisites{margin:-3px 0 9px;color:var(--sgs-muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}.plugin-bottom{display:flex;align-items:center;gap:6px;min-width:0}.plugin-status{display:flex;align-items:center;gap:4px;color:var(--sgs-muted);font-size:10px;white-space:nowrap}.plugin-status::before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor}.plugin-status.is-running{color:var(--sgs-success,#a9cfac)}.plugin-status.is-error{color:var(--sgs-danger)}.plugin-tools{display:flex;align-items:center;gap:3px;margin-left:auto}.plugin-tools button{display:grid;place-items:center;width:27px;height:27px;padding:4px;border-color:transparent;background:transparent;color:var(--sgs-muted);border-radius:6px}.plugin-tools button:hover,.plugin-tools button:focus-visible{border-color:var(--sgs-border);background:var(--sgs-raised);color:var(--sgs-text)}.plugin-tools button.is-destructive:hover{color:var(--sgs-danger);border-color:var(--sgs-danger)}.plugin-tools button.is-enable{color:var(--sgs-success,#a9cfac)}.plugin-current{display:flex;align-items:center;color:var(--sgs-success,#a9cfac);margin-left:2px}.plugin-current svg{width:13px;height:13px}.plugin-card.has-update{border-color:var(--sgs-accent);box-shadow:inset 3px 0 var(--sgs-accent)}.plugin-card.has-error{border-color:var(--sgs-danger);box-shadow:inset 3px 0 var(--sgs-danger)}.plugin-update{margin-top:9px;padding:8px;background:color-mix(in srgb,var(--sgs-accent) 12%,transparent);border-radius:6px;color:var(--sgs-accent)}.plugin-update-info{display:flex;align-items:center;gap:5px;font-size:10px;overflow-wrap:anywhere}.plugin-update button{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;margin-top:6px;padding:4px 6px;border-color:var(--sgs-accent);background:var(--sgs-accent);color:var(--sgs-bg);font-size:11px;font-weight:600}.plugin-error{margin-top:8px;padding:7px 8px;border-radius:6px;background:color-mix(in srgb,var(--sgs-danger) 12%,transparent);color:var(--sgs-danger);font-size:11px}.plugin-error summary{cursor:pointer;display:flex;align-items:center;gap:5px}.plugin-error summary span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.plugin-error summary::after{content:'\u8BE6\u60C5';margin-left:auto;flex:none;font-size:10px}.plugin-error[open] summary::after{content:'\u6536\u8D77'}.plugin-error pre{font:11px/1.6 var(--sgs-font);white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 0}
+.plugin-search{display:block;width:100%;min-width:0;margin-top:9px;padding:8px 10px;background:var(--sgs-surface)}.plugin-search::placeholder{color:var(--sgs-muted);font-size:11px}.plugin-card[hidden],.plugin-search-empty[hidden]{display:none!important}.update-summary.has-update{color:var(--sgs-accent);font-weight:600}
+`;
+  function createPluginMarket({
+    doc,
+    content,
+    settings,
+    scope,
+    getHandlers,
+    render,
+    notify,
+    el,
+    button,
+    svgIcon,
+    iconButton,
+    browseWhileLoading = !1,
+    waitingMessage = "\u6B63\u5728\u8BFB\u53D6\u5DF2\u5B89\u88C5\u63D2\u4EF6\u2026"
+  }) {
+    let pluginSearch = "", marketPluginId = "", officialBusy = !1, officialStatus = "", bulkBusy = !1, bulkStatus = "", bulkFailures = [], autoUpdateKey = "marketAutoUpdate", marketState = {}, marketRequest = 0, installing = /* @__PURE__ */ new Set(), dependencyPrompts = /* @__PURE__ */ new Map();
+    function currentMarketState() {
+      var _a2, _b2;
+      let client = (_b2 = (_a2 = getHandlers()).market) == null ? void 0 : _b2.call(_a2);
+      return marketState.client !== client && (marketRequest++, marketState = { client }), marketState;
+    }
+    function releaseNotesBlock(item, expanded = !1) {
+      let details = el("details", void 0, "plugin-release-notes");
+      details.open = expanded;
+      let text3 = el("div", item.releaseNotes || "\u4F5C\u8005\u672A\u63D0\u4F9B\u6B64\u7248\u672C\u7684\u66F4\u65B0\u5185\u5BB9\u3002", "plugin-release-notes-text");
+      return text3.tabIndex = 0, text3.setAttribute("role", "region"), text3.setAttribute("aria-label", `${item.version} \u66F4\u65B0\u5185\u5BB9`), details.append(el("summary", `\u6700\u8FD1\u66F4\u65B0 \xB7 ${item.version}`), text3), [details];
+    }
+    function pluginIdentity(card, item, fallbackDescription) {
+      var _a2, _b2;
+      let heading = el("div", void 0, "plugin-heading"), symbol = el("div", void 0, "plugin-symbol");
+      symbol.append(svgIcon(item.icon || "package"));
+      let name = el("strong", item.name, "plugin-name");
+      name.title = item.name, heading.append(symbol, name, el("span", item.version, "plugin-version"));
+      let description = el("div", item.description || fallbackDescription || "\u6B64\u63D2\u4EF6\u6682\u672A\u63D0\u4F9B\u7B80\u4ECB", "plugin-description");
+      if (description.title = description.textContent, heading.append(helpTip(doc, description.textContent, `${item.name}\u7B80\u4ECB`)), card.append(heading, description), (_a2 = item.dependencies) != null && _a2.length) {
+        let installed = ((_b2 = getHandlers().manager) == null ? void 0 : _b2.list()) || [], label = "\u524D\u7F6E\uFF1A" + item.dependencies.map((id) => {
+          var _a3, _b3, _c;
+          return ((_a3 = installed.find((p) => p.id === id)) == null ? void 0 : _a3.name) || ((_c = (_b3 = currentMarketState().catalog) == null ? void 0 : _b3.plugins.find((p) => p.id === id)) == null ? void 0 : _c.name) || id;
+        }).join("\u3001"), dependency = el("div", label, "plugin-prerequisites");
+        dependency.title = label, card.append(dependency);
+      }
+    }
+    function pluginCards() {
+      var _a2, _b2;
+      let manager2 = getHandlers().manager, list2 = [...(manager2 == null ? void 0 : manager2.list()) || []].sort(comparePluginOrder), state = currentMarketState(), updates = new Map((state.catalog ? findPluginUpdates(list2, state.catalog.plugins) : []).map((item) => [item.id, item]));
+      if (list2.sort((a, b) => {
+        var _a3, _b3;
+        return +(((_a3 = updates.get(b.id)) == null ? void 0 : _a3.status) === "update") - +(((_b3 = updates.get(a.id)) == null ? void 0 : _b3.status) === "update") || comparePluginOrder(a, b);
+      }), content.append(el("h3", "\u5DF2\u5B89\u88C5\u63D2\u4EF6")), manager2 != null && manager2.initializing) {
+        content.append(el("p", waitingMessage, "notice"));
+        return;
+      }
+      if (manager2 != null && manager2.storageError) {
+        let error = el("p", userErrorMessage(manager2.storageError), "notice error");
+        error.setAttribute("role", "alert"), content.append(error);
+        return;
+      }
+      if ((_a2 = manager2 == null ? void 0 : manager2.loadIssues) != null && _a2.size) {
+        let details = el("details", void 0, "plugin-error"), summary = el("summary");
+        summary.append(svgIcon("alert"), el("span", `${manager2.loadIssues.size} \u4E2A\u63D2\u4EF6\u52A0\u8F7D\u5F02\u5E38`));
+        let errors = [...manager2.loadIssues].map(([id, issue]) => `${id}\uFF1A${userErrorMessage(issue.message)}`);
+        details.append(summary, el("pre", errors.join(`
+`))), content.append(details, el("p", "\u5DF2\u4FDD\u7559\u5B89\u88C5\u8BB0\u5F55\u3002\u8BF7\u5237\u65B0\u6E38\u620F\u91CD\u8BD5\u3002", "notice"));
+      } else list2.length || content.append(el("p", "\u6682\u65E0\u5DF2\u5B89\u88C5\u63D2\u4EF6\u3002\u4ECE\u4E0B\u65B9\u5E02\u573A\u5B89\u88C5\uFF0C\u6216\u5BFC\u5165\u63D2\u4EF6\u5305\u6587\u4EF6\u3002", "muted"));
+      for (let item of list2) {
+        let update = updates.get(item.id), maintenance = { updating: "\u6B63\u5728\u66F4\u65B0", waiting: "\u7B49\u5F85\u524D\u7F6E\u66F4\u65B0", restarting: "\u6B63\u5728\u6062\u590D" }[item.maintenance], failed = !maintenance && (!!item.error || item.enabled && !item.active), card = el("section", void 0, `card plugin-card${(update == null ? void 0 : update.status) === "update" ? " has-update" : ""}${failed ? " has-error" : ""}`);
+        card.dataset.pluginId = item.id, maintenance && card.setAttribute("aria-busy", "true"), pluginIdentity(card, item, (_b2 = update == null ? void 0 : update.entry) == null ? void 0 : _b2.description);
+        let bottom = el("div", void 0, "plugin-bottom"), status = el("span", maintenance || (failed ? "\u8FD0\u884C\u5F02\u5E38" : item.active ? "\u8FD0\u884C\u4E2D" : "\u5DF2\u505C\u7528"), `plugin-status ${maintenance ? "" : failed ? "is-error" : item.active ? "is-running" : ""}`);
+        if (status.title = `${status.textContent} \xB7 ${item.source}`, bottom.append(status), update && update.status !== "update" && !failed) {
+          let label = update.status === "current" ? "\u5DF2\u662F\u5E02\u573A\u6700\u65B0\u6B63\u5F0F\u7248" : update.status === "newer" ? `\u5F53\u524D\u7248\u672C\u9AD8\u4E8E\u5E02\u573A\u6B63\u5F0F\u7248 ${update.entry.version}` : "\u5E02\u573A\u6682\u65E0\u6B64\u63D2\u4EF6\u7684\u6B63\u5F0F\u7248", marker = el("span", void 0, "plugin-current");
+          marker.title = label, marker.setAttribute("aria-label", label), marker.append(svgIcon(update.status === "current" ? "check" : "info"), el("span", label, "sr-only")), bottom.append(marker);
+        }
+        let actions = el("div", void 0, "plugin-tools");
+        if (actions.append(iconButton(item.enabled ? "\u505C\u7528" : "\u542F\u7528", item.enabled ? "pause" : "play", () => getHandlers().manager.enable(item.id, !item.enabled), item.enabled ? "" : "is-enable"), iconButton("\u91CD\u8F7D", "reload", () => getHandlers().manager.reload(item.id))), item.hasPrevious && actions.append(iconButton("\u56DE\u9000", "rollback", () => getHandlers().manager.rollback(item.id))), actions.append(iconButton("\u5378\u8F7D", "trash", () => getHandlers().manager.uninstall(item.id), "is-destructive")), maintenance || bulkBusy) for (let action of actions.children) action.disabled = !0;
+        if (bottom.append(actions), card.append(bottom), failed) {
+          let details = el("details", void 0, "plugin-error"), summary = el("summary");
+          summary.append(svgIcon("alert"), el("span", "\u63D2\u4EF6\u8FD0\u884C\u5F02\u5E38")), details.append(summary, el("pre", userErrorMessage(item.error || "\u63D2\u4EF6\u672A\u80FD\u6FC0\u6D3B\uFF0C\u8BF7\u5C1D\u8BD5\u91CD\u8F7D\u3002"))), card.append(details);
+        }
+        if ((update == null ? void 0 : update.status) === "update") {
+          let notice = el("div", void 0, "plugin-update"), info = el("div", void 0, "plugin-update-info");
+          info.append(svgIcon("update"), el("span", `\u53D1\u73B0\u66F4\u65B0\uFF1A${item.version} \u2192 ${update.entry.version}`));
+          let upgrade = button(`\u66F4\u65B0\u81F3 ${update.entry.version}`, () => installEntry(update.entry, !0));
+          upgrade.prepend(svgIcon("update")), upgrade.disabled = bulkBusy || installing.has(item.id) || !!maintenance, notice.append(info, ...releaseNotesBlock(update.entry, !0), upgrade), card.append(notice);
+        } else card.append(...releaseNotesBlock(item));
+        renderDependencyPrompt(card, (update == null ? void 0 : update.entry) || item), markSearchable(card, item), content.append(card);
+      }
+    }
+    async function installEntry(entry, updateOnly = !1, confirmed = !1) {
+      var _a2, _b2;
+      let client = getHandlers().market();
+      if (bulkBusy || officialBusy || installing.has(entry.id)) return;
+      let dependencies;
+      try {
+        dependencies = planDependencies(entry, getHandlers().manager.list(), ((_a2 = currentMarketState().catalog) == null ? void 0 : _a2.plugins) || []);
+      } catch (error) {
+        dependencyPrompts.set(entry.id, { entry, error: userErrorMessage(error), updateOnly }), render();
+        return;
+      }
+      let previous = dependencyPrompts.get(entry.id), signature = JSON.stringify(dependencies.map((item) => [item.id, item.version, item.sha256]));
+      if (dependencies.length && (!confirmed || (previous == null ? void 0 : previous.signature) !== signature || (previous == null ? void 0 : previous.client) !== client)) {
+        dependencyPrompts.set(entry.id, { entry, dependencies, signature, client, updateOnly }), render();
+        return;
+      }
+      dependencyPrompts.delete(entry.id);
+      let locked = [entry.id, ...dependencies.map((item) => item.id)];
+      if (locked.some((id) => installing.has(id))) throw new Error("\u524D\u7F6E\u63D2\u4EF6\u6B63\u5728\u5B89\u88C5\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002");
+      for (let id of locked) installing.add(id);
+      render();
+      try {
+        for (let dependency of dependencies) {
+          if (scope.closed) return;
+          if (getHandlers().market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u6D4B\u66F4\u65B0\u3002");
+          if (getHandlers().manager.list().some((item) => item.id === dependency.id)) continue;
+          let dependencyPackage = await client.getPackage(dependency);
+          if (scope.closed) return;
+          if (getHandlers().market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u6D4B\u66F4\u65B0\u3002");
+          await getHandlers().manager.install(dependencyPackage);
+        }
+        planDependencies(entry, getHandlers().manager.list(), ((_b2 = currentMarketState().catalog) == null ? void 0 : _b2.plugins) || []);
+        let pkg = await client.getPackage(entry);
+        if (scope.closed) return;
+        if (getHandlers().market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u6D4B\u66F4\u65B0\u3002");
+        if (updateOnly) {
+          let installed = getHandlers().manager.list().find((item) => item.id === entry.id);
+          if (!installed || compareVersions2(entry.version, installed.version) <= 0) throw new Error("\u63D2\u4EF6\u5B89\u88C5\u72B6\u6001\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u6D4B\u66F4\u65B0\u3002");
+        }
+        await getHandlers().manager.install(pkg, { updateOnly }), notify(`${entry.name} ${entry.version} \u5DF2\u5B89\u88C5`);
+      } catch (error) {
+        throw scope.closed || dependencyPrompts.set(entry.id, { entry, error: userErrorMessage(error), updateOnly }), error;
+      } finally {
+        for (let id of locked) installing.delete(id);
+        scope.closed || render();
+      }
+    }
+    function renderDependencyPrompt(card, entry) {
+      let prompt = dependencyPrompts.get(entry.id);
+      if (!prompt || prompt.entry.version !== entry.version) return;
+      let box = el("div", void 0, "plugin-update");
+      box.dataset.dependencyPrompt = entry.id, box.setAttribute("role", "status");
+      let message = el("div", (prompt.error ? userErrorMessage(prompt.error) : "") || "\u9700\u8981\u5148\u5B89\u88C5\u5E76\u542F\u7528\uFF1A" + prompt.dependencies.map((item) => `${item.name} ${item.version}`).join("\u3001") + "\u3002\u662F\u5426\u7EE7\u7EED\uFF1F");
+      message.style.overflowWrap = "anywhere", box.append(message), prompt.error || box.append(button("\u5B89\u88C5\u524D\u7F6E\u5E76\u7EE7\u7EED", () => installEntry(entry, prompt.updateOnly, !0))), box.append(button(prompt.error ? "\u5173\u95ED\u63D0\u793A" : "\u53D6\u6D88", () => {
+        dependencyPrompts.delete(entry.id), render();
+      })), card.append(box);
+    }
+    async function fetchCatalog({ reuse = !1 } = {}) {
+      let state = currentMarketState();
+      if (!state.client) return;
+      if (state.loading) return state.loading;
+      if (reuse && state.catalog) return state.catalog;
+      let request = ++marketRequest;
+      return state.error = "", state.loading = (async () => {
+        try {
+          let catalog = await Promise.resolve().then(() => state.client.getCatalog());
+          return scope.closed || request !== marketRequest || getHandlers().market() !== state.client ? void 0 : (state.catalog = catalog, state.checkedAt = /* @__PURE__ */ new Date(), catalog);
+        } catch (e) {
+          if (scope.closed || request !== marketRequest || getHandlers().market() !== state.client) return;
+          state.catalog = null, state.checkedAt = null, state.error = userErrorMessage(e);
+        } finally {
+          state.loading = null, !scope.closed && request === marketRequest && render();
+        }
+      })(), render(), state.loading;
+    }
+    async function updateAllPlugins(startup = !1) {
+      let manager2 = getHandlers().manager, state = currentMarketState();
+      if (!state.client || manager2.initializing || manager2.storageError || bulkBusy || officialBusy || installing.size) return;
+      bulkBusy = !0, bulkStatus = "\u6B63\u5728\u68C0\u6D4B\u63D2\u4EF6\u66F4\u65B0\u2026", bulkFailures = [], render();
+      let checkCurrent = () => {
+        if (scope.closed) throw new Error("\u63D2\u4EF6\u66F4\u65B0\u5DF2\u53D6\u6D88\u3002");
+        if (getHandlers().market() !== state.client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u6D4B\u66F4\u65B0\u3002");
+      };
+      try {
+        let catalog = await fetchCatalog({ reuse: startup });
+        if (checkCurrent(), !catalog) throw new Error(state.error || "\u672A\u80FD\u8BFB\u53D6\u63D2\u4EF6\u5E02\u573A\u76EE\u5F55\u3002");
+        if (startup && settings.get(autoUpdateKey, !0) !== !0) {
+          bulkStatus = "";
+          return;
+        }
+        let result = await updateInstalledPlugins({
+          manager: manager2,
+          client: state.client,
+          catalog: catalog.plugins,
+          checkCurrent,
+          onProgress(index, total, name) {
+            bulkStatus = `\u6B63\u5728\u66F4\u65B0 ${index}/${total} \xB7 ${name}`, render();
+          }
+        });
+        bulkFailures = result.failures, bulkStatus = result.updated || bulkFailures.length ? `\u5DF2\u66F4\u65B0 ${result.updated} \u4E2A\u63D2\u4EF6${bulkFailures.length ? `\uFF0C${bulkFailures.length} \u4E2A\u5F85\u5904\u7406` : ""}` : startup ? "" : "\u6CA1\u6709\u53EF\u66F4\u65B0\u7684\u63D2\u4EF6";
+      } catch (error) {
+        bulkStatus = startup && state.error ? "" : userErrorMessage(error);
+      } finally {
+        bulkBusy = !1, scope.closed || render();
+      }
+    }
+    function markSearchable(card, item) {
+      card.dataset.searchId = item.id, card.dataset.searchText = [item.name, item.id, item.description].filter(Boolean).join(" ").toLocaleLowerCase();
+    }
+    function filterPlugins() {
+      let onlyUninstalled = settings.get("marketOnlyUninstalled", !0) === !0, terms = pluginSearch.trim().toLocaleLowerCase().split(/\s+/), cards = [...content.querySelectorAll("[data-search-text]")];
+      for (let card of cards) card.hidden = marketPluginId ? card.dataset.searchId !== marketPluginId : onlyUninstalled && card.dataset.catalogInstalled === "true" || !terms.every((term) => card.dataset.searchText.includes(term));
+      let empty = content.querySelector(".plugin-search-empty");
+      empty && (empty.hidden = !pluginSearch.trim() || cards.some((card) => !card.hidden));
+      let filter = content.querySelector("[data-market-list-filter]");
+      filter && (filter.hidden = !!marketPluginId);
+      let missing = content.querySelector("[data-market-target-missing]");
+      missing && (missing.hidden = !marketPluginId);
+    }
+    function updateControls() {
+      var _a2;
+      let state = currentMarketState(), actions = el("div", void 0, "actions market-update-actions"), update = button(bulkBusy ? "\u6B63\u5728\u66F4\u65B0\u63D2\u4EF6\u2026" : "\u4E00\u952E\u66F4\u65B0\u63D2\u4EF6", () => updateAllPlugins());
+      update.prepend(svgIcon("update")), update.disabled = !!((_a2 = getHandlers().manager) != null && _a2.initializing) || !state.client || bulkBusy || officialBusy || !!installing.size;
+      let check = button(state.loading ? "\u6B63\u5728\u68C0\u6D4B\u66F4\u65B0\u2026" : "\u68C0\u6D4B\u63D2\u4EF6\u66F4\u65B0", () => fetchCatalog());
+      check.disabled = !state.client || !!state.loading || bulkBusy, actions.append(update, check), content.append(actions);
+      let autoRow = el("label", void 0, "row market-auto-update"), auto = styleSwitch(el("input"));
+      if (auto.type = "checkbox", auto.checked = settings.get(autoUpdateKey, !0) === !0, auto.addEventListener("change", () => settings.set(autoUpdateKey, auto.checked)), autoRow.append(el("span", "\u542F\u52A8\u65F6\u81EA\u52A8\u66F4\u65B0\u63D2\u4EF6"), auto), content.append(autoRow), bulkStatus) {
+        let status = el("div", bulkStatus, "notice");
+        status.setAttribute("role", "status"), content.append(status);
+      }
+      if (bulkFailures.length) {
+        let details = el("details", void 0, "plugin-error");
+        details.append(el("summary", "\u67E5\u770B\u672A\u66F4\u65B0\u7684\u63D2\u4EF6"), el("pre", bulkFailures.map(({ entry, error }) => `${entry.name} \xB7 ${userErrorMessage(error)}`).join(`
+`))), content.append(details);
+      }
+      let search = el("input", void 0, "plugin-search");
+      search.type = "search", search.placeholder = "\u641C\u7D22\u63D2\u4EF6\u540D\u79F0\u3001\u7B80\u4ECB\u6216 ID", search.setAttribute("aria-label", "\u641C\u7D22\u63D2\u4EF6"), search.value = pluginSearch, search.addEventListener("input", () => {
+        marketPluginId = "", pluginSearch = search.value, filterPlugins();
+      }), content.append(search);
+      let empty = el("div", "\u6CA1\u6709\u5339\u914D\u7684\u63D2\u4EF6", "notice plugin-search-empty");
+      if (empty.setAttribute("role", "status"), empty.hidden = !0, content.append(empty), !state.client) content.append(el("div", "\u5E02\u573A\u8FDE\u63A5\u5DF2\u5173\u95ED\uFF0C\u53EF\u5728\u8BBE\u7F6E\u4E2D\u9009\u62E9\u672C\u673A\u6216\u81EA\u5B9A\u4E49\u5730\u5740\u3002", "notice"));
+      else if (state.error) content.append(el("div", `\u68C0\u6D4B\u5931\u8D25\uFF1A${state.error}`, "notice error"));
+      else if (state.catalog) {
+        let results = findPluginUpdates(getHandlers().manager.list(), state.catalog.plugins), count = results.filter((item) => item.status === "update").length;
+        content.append(el("div", `\u4E0A\u6B21\u68C0\u6D4B ${state.checkedAt.toLocaleTimeString()} \xB7 ${count ? `${count} \u4E2A\u63D2\u4EF6\u53EF\u66F4\u65B0` : "\u672A\u53D1\u73B0\u53EF\u66F4\u65B0\u7684\u6B63\u5F0F\u7248"}${results.some((item) => item.status === "unavailable") ? "\uFF08\u90E8\u5206\u63D2\u4EF6\u6682\u65E0\u6B63\u5F0F\u7248\uFF09" : ""}`, `notice update-summary${count ? " has-update" : ""}`));
+      } else content.append(el("div", "\u70B9\u51FB\u68C0\u6D4B\uFF0C\u6BD4\u8F83\u5DF2\u5B89\u88C5\u63D2\u4EF6\u4E0E\u5E02\u573A\u6700\u65B0\u7248\u672C\u3002", "notice"));
+    }
+    function catalogCards(container) {
+      var _a2, _b2, _c, _d;
+      let state = currentMarketState();
+      if (!state.client) {
+        container.append(el("div", "\u79BB\u7EBF\u6A21\u5F0F\uFF1A\u53EF\u5BFC\u5165\u63D2\u4EF6\u5305\u6587\u4EF6\uFF0C\u5DF2\u5B89\u88C5\u63D2\u4EF6\u7167\u5E38\u8FD0\u884C\u3002", "notice"));
+        return;
+      }
+      if (state.loading) {
+        container.append(el("div", "\u6B63\u5728\u8BFB\u53D6\u63D2\u4EF6\u76EE\u5F55\u2026", "notice"));
+        return;
+      }
+      if (state.error) {
+        container.append(el("div", "\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5\uFF0C\u5DF2\u5B89\u88C5\u63D2\u4EF6\u53EF\u7EE7\u7EED\u4F7F\u7528\u3002", "muted"));
+        return;
+      }
+      if (!state.catalog) {
+        container.append(el("div", "\u70B9\u51FB\u8FDE\u63A5\u540E\u8BFB\u53D6\u9759\u6001\u76EE\u5F55\u3002\u76EE\u5F55\u79BB\u7EBF\u4E0D\u4F1A\u505C\u6B62\u5DF2\u5B89\u88C5\u63D2\u4EF6\u3002", "notice"));
+        return;
+      }
+      let onlyUninstalled = settings.get("marketOnlyUninstalled", !0) === !0, installed = new Map((((_a2 = getHandlers().manager) == null ? void 0 : _a2.list()) || []).map((item) => [item.id, item])), loadIssues = (_b2 = getHandlers().manager) == null ? void 0 : _b2.loadIssues, bundleIssues = (_c = getHandlers().manager) == null ? void 0 : _c.bundledInstallIssues, filter = el("label", void 0, "row");
+      filter.dataset.marketListFilter = "";
+      let toggle = styleSwitch(el("input"));
+      toggle.type = "checkbox", toggle.checked = onlyUninstalled, toggle.addEventListener("change", () => {
+        settings.set("marketOnlyUninstalled", onlyUninstalled), render();
+      }), filter.append(el("span", "\u53EA\u663E\u793A\u672A\u5B89\u88C5"), toggle), container.append(filter);
+      let count = state.catalog.plugins.filter((entry) => !onlyUninstalled || !installed.has(entry.id) && !(loadIssues != null && loadIssues.has(entry.id))).length;
+      if (container.append(el("div", `${count} \u4E2A${onlyUninstalled ? "\u672A\u5B89\u88C5" : "\u53EF\u7528"}\u53D1\u5E03\u5305`, "muted")), !count && !marketPluginId && container.append(el("div", "\u76EE\u5F55\u4E2D\u7684\u63D2\u4EF6\u5747\u5DF2\u5B89\u88C5", "notice")), marketPluginId && !state.catalog.plugins.some((entry) => entry.id === marketPluginId)) {
+        let missing = el("div", "\u5F53\u524D\u5E02\u573A\u6682\u65E0\u6B64\u63D2\u4EF6\u3002", "notice");
+        missing.dataset.marketTargetMissing = "", container.append(missing);
+      }
+      for (let entry of [...state.catalog.plugins].sort(comparePluginOrder)) {
+        let card = el("section", void 0, "card plugin-card");
+        pluginIdentity(card, entry), card.dataset.catalogKey = JSON.stringify([entry.id, entry.version]);
+        let current = installed.get(entry.id), same = (current == null ? void 0 : current.version) === entry.version, unavailable = (loadIssues == null ? void 0 : loadIssues.has(entry.id)) || (bundleIssues == null ? void 0 : bundleIssues.has(entry.id)) || !!(current != null && current.error) && !current.maintenance;
+        card.dataset.catalogInstalled = String(!!current || !!unavailable);
+        let bottom = el("div", void 0, "plugin-bottom"), status = el("span", unavailable ? "\u5B89\u88C5\u6216\u52A0\u8F7D\u5F02\u5E38" : current ? `\u5DF2\u5B89\u88C5${same ? "\u6B64\u7248\u672C" : " " + current.version}` : "\u672A\u5B89\u88C5", "plugin-status");
+        status.title = status.textContent, status.style.whiteSpace = "normal", bottom.append(status);
+        let busy = installing.has(entry.id), install = button(busy ? "\u6B63\u5728\u5B89\u88C5\u2026" : same && !unavailable ? "\u5DF2\u5B89\u88C5" : current || unavailable ? "\u91CD\u65B0\u5B89\u88C5" : "\u5B89\u88C5\u6B64\u7248\u672C", () => installEntry(entry));
+        install.disabled = !!((_d = getHandlers().manager) != null && _d.initializing) || bulkBusy || officialBusy || busy || same && !unavailable, install.style.marginLeft = "auto", install.style.flexShrink = "0", busy && card.setAttribute("aria-busy", "true"), bottom.append(install), card.append(bottom, ...releaseNotesBlock(entry)), renderDependencyPrompt(card, entry), markSearchable(card, entry), container.append(card);
+      }
+    }
+    async function completeOfficialPlugins() {
+      var _a2, _b2;
+      if (bulkBusy || officialBusy || installing.size) return;
+      let client = getHandlers().market();
+      officialBusy = !0, officialStatus = "\u6B63\u5728\u51C6\u5907\u5B98\u65B9\u63D2\u4EF6\u5957\u88C5\u2026", render();
+      let completed = 0;
+      try {
+        let catalog = await client.getCatalog(), manager2 = getHandlers().manager, installed = manager2.list(), saved = [...((_a2 = manager2.loadIssues) == null ? void 0 : _a2.keys()) || []].filter((id) => !installed.some((item) => item.id === id)), { packages: plan, pending } = planOfficialPlugins([...installed, ...saved.map((id) => ({ id, name: id, enabled: !1, active: !1 }))], catalog.plugins, (_b2 = catalog.core) == null ? void 0 : _b2.version);
+        for (let entry of plan) {
+          if (scope.closed) return;
+          if (getHandlers().market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002");
+          if (getHandlers().manager.list().some((item) => item.id === entry.id)) continue;
+          officialStatus = `\u6B63\u5728\u5B89\u88C5 ${completed + 1}/${plan.length}\uFF1A${entry.name}`, render(), planDependencies(entry, getHandlers().manager.list(), catalog.plugins);
+          let pkg = await client.getPackage(entry);
+          if (scope.closed) return;
+          if (getHandlers().market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002");
+          getHandlers().manager.list().some((item) => item.id === entry.id) || (planDependencies(entry, getHandlers().manager.list(), catalog.plugins), await getHandlers().manager.install(pkg), completed++);
+        }
+        officialStatus = pending.length ? `\u5DF2\u8865\u9F50 ${completed} \u4E2A\u5B98\u65B9\u63D2\u4EF6\uFF1B\u5E02\u573A\u5C1A\u672A\u540C\u6B65 ${pending.length} \u4E2A\u65B0\u4E0A\u67B6\u63D2\u4EF6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u518D\u8BD5\u3002` : completed ? `\u5DF2\u8865\u9F50 ${completed} \u4E2A\u5B98\u65B9\u63D2\u4EF6` : "\u5B98\u65B9\u63D2\u4EF6\u5DF2\u9F50\u5168";
+      } catch (error) {
+        officialStatus = `\u5DF2\u5B89\u88C5 ${completed} \u4E2A\uFF0C\u8865\u9F50\u672A\u5B8C\u6210\uFF1A${userErrorMessage(error)}`;
+      } finally {
+        officialBusy = !1, scope.closed || render();
+      }
+    }
+    function renderMarket() {
+      var _a2, _b2, _c, _d, _e, _f, _g;
+      let manager2 = getHandlers().manager;
+      if (manager2 != null && manager2.storageError || manager2 != null && manager2.initializing && !browseWhileLoading) {
+        pluginCards();
+        return;
+      }
+      let pack = el("section", void 0, "card");
+      pack.append(el("strong", "\u5B98\u65B9\u63D2\u4EF6\u5957\u88C5"), el("div", `\u4E00\u952E\u8865\u9F50 ${officialPluginIds.length} \u4E2A\u5B98\u65B9\u63D2\u4EF6\uFF1B\u4FDD\u7559\u5DF2\u6709\u7248\u672C\u3001\u8BBE\u7F6E\u548C\u505C\u7528\u72B6\u6001\u3002`, "notice"));
+      let packActions = el("div", void 0, "actions"), complete = button(officialBusy ? "\u6B63\u5728\u8865\u9F50\u2026" : "\u4E00\u952E\u8865\u9F50\u5B98\u65B9\u63D2\u4EF6", completeOfficialPlugins);
+      if (complete.disabled = !!(manager2 != null && manager2.initializing) || bulkBusy || officialBusy || !!installing.size || !currentMarketState().client, packActions.append(complete), pack.append(packActions), officialStatus) {
+        let status = el("div", officialStatus, "notice");
+        status.setAttribute("role", "status"), pack.append(status);
+      }
+      content.append(pack), updateControls(), pluginCards(), content.append(el("h3", "\u63D2\u4EF6\u76EE\u5F55"));
+      let catalog = el("div"), actions = el("div", void 0, "actions"), refresh = button("\u8FDE\u63A5 / \u5237\u65B0\u5E02\u573A", () => fetchCatalog());
+      refresh.disabled = bulkBusy || !currentMarketState().client || !!currentMarketState().loading;
+      let importPackage = button("\u5BFC\u5165\u63D2\u4EF6\u5305", () => {
+        let file = doc.createElement("input");
+        file.type = "file", file.accept = ".json", file.onchange = async () => {
+          try {
+            if (!file.files[0]) return;
+            if (bulkBusy) throw new Error("\u8BF7\u7B49\u5F85\u63D2\u4EF6\u66F4\u65B0\u5B8C\u6210\u3002");
+            await getHandlers().manager.install(JSON.parse(await file.files[0].text())), notify("\u63D2\u4EF6\u5305\u5DF2\u5B89\u88C5");
+          } catch (e) {
+            notify(userErrorMessage(e));
+          }
+        }, file.click();
+      });
+      if (importPackage.disabled = !!(manager2 != null && manager2.initializing) || bulkBusy, actions.append(refresh, importPackage), (_b2 = (_a2 = getHandlers().manager) == null ? void 0 : _a2.builtins) != null && _b2.has("cards") && !getHandlers().manager.list().some((p) => p.id === "cards")) {
+        let restore = button("\u6062\u590D\u5185\u7F6E\u5361\u724C", () => getHandlers().manager.restoreBuiltin("cards"));
+        restore.disabled = bulkBusy, actions.append(restore);
+      }
+      (_g = (_f = getHandlers()).market) != null && _g.call(_f) && content.append(el("div", "\u4E0B\u8F7D\u6765\u6E90\uFF1A" + marketServerLabel(getHandlers().market().baseUrl), "muted")), content.append(actions, catalog), catalogCards(catalog);
+    }
+    return {
+      currentMarketState,
+      fetchCatalog,
+      filterPlugins,
+      pluginIdentity,
+      renderMarket,
+      selectPlugin(id) {
+        marketPluginId = pluginSearch = id;
+      },
+      isSelected(id) {
+        return marketPluginId === id;
+      },
+      start() {
+        let manager2 = getHandlers().manager;
+        return settings.get(autoUpdateKey, !0) === !0 && manager2.list().length && !manager2.storageError ? updateAllPlugins(!0) : fetchCatalog({ reuse: !0 });
+      }
+    };
   }
   function createGameViewport({ window: win, document: doc, scope, canReserve = () => !0, sceneWatch }) {
     let requested = 0, reserved = 0, stage, original, wrapper, descriptor2, appliedWidth = 0, appliedHeight = 0, browser, widthDescriptor, widthGetter, styles = /* @__PURE__ */ new Map();
@@ -8510,45 +9060,6 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       event.defaultPrevented || event.repeat || event.isComposing || isTyping(event) || matchesShortcut(event, settings.get("screenshotShortcut", DEFAULT_SCREENSHOT_SHORTCUT)) && (event.preventDefault(), event.stopPropagation(), capture());
     }), { capture };
   }
-  async function updateInstalledPlugins({ manager: manager2, client, catalog, checkCurrent, onProgress }) {
-    let installed = new Map(manager2.list().map((item) => [item.id, item])), entries = new Map(findPluginUpdates([...installed.values()], catalog).filter((item) => item.status === "update").map((item) => [item.id, item.entry])), finished = /* @__PURE__ */ new Map(), visiting = /* @__PURE__ */ new Set(), updated = 0, processed = 0;
-    async function visit(id) {
-      var _a2, _b2;
-      if (visiting.has(id)) throw new Error("\u524D\u7F6E\u63D2\u4EF6\u5FAA\u73AF\u4F9D\u8D56\uFF1A" + id);
-      if (finished.has(id)) return finished.get(id);
-      let entry = entries.get(id);
-      visiting.add(id);
-      let error;
-      try {
-        for (let dependency of (entry == null ? void 0 : entry.dependencies) ?? ((_a2 = installed.get(id)) == null ? void 0 : _a2.dependencies) ?? [])
-          if (await visit(dependency)) throw new Error("\u8BF7\u5148\u4FEE\u590D\u524D\u7F6E\u63D2\u4EF6\u300C" + (((_b2 = installed.get(dependency)) == null ? void 0 : _b2.name) || dependency) + "\u300D\u7684\u66F4\u65B0\u3002");
-        if (entry) {
-          checkCurrent(), onProgress(++processed, entries.size, entry.name);
-          let checkInstall = () => {
-            let list2 = manager2.list(), current = list2.find((item) => item.id === id);
-            if (!current || compareVersions2(entry.version, current.version) <= 0) return !1;
-            if (current.enabled) {
-              let missing = planDependencies(entry, list2, catalog);
-              if (missing.length) throw new Error("\u8BF7\u5728\u6B64\u63D2\u4EF6\u7684\u66F4\u65B0\u5361\u7247\u4E2D\u5B89\u88C5\u65B0\u589E\u524D\u7F6E\uFF1A" + missing.map((item) => item.name).join("\u3001"));
-            }
-            return !0;
-          };
-          if (checkInstall()) {
-            let pkg = await client.getPackage(entry);
-            checkCurrent(), checkInstall() && (await manager2.install(pkg, { updateOnly: !0 }), updated++);
-          }
-        }
-      } catch (failure) {
-        error = failure;
-      } finally {
-        visiting.delete(id);
-      }
-      return finished.set(id, error), error;
-    }
-    for (let id of entries.keys())
-      checkCurrent(), await visit(id);
-    return checkCurrent(), { updated, failures: [...entries].filter(([id]) => finished.get(id)).map(([id, entry]) => ({ entry, error: finished.get(id) })) };
-  }
   function gameViewForScene(scene) {
     let name = (scene == null ? void 0 : scene.SceneName) || (scene == null ? void 0 : scene.sceneName) || (scene == null ? void 0 : scene.name);
     return name === SHANHE_BATTLE_SCENE ? "shanhe-battle" : SHANHE_MAP_SCENES.has(name) ? "shanhe" : "battle";
@@ -8557,93 +9068,6 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
     if (view === "shanhe-battle") return panels;
     let selected = view === "shanhe" && panels.some((panel) => panel.gameView === "shanhe") ? "shanhe" : "battle";
     return panels.filter((panel) => !panel.gameView || panel.gameView === selected);
-  }
-  var FEEDBACK_URL = "https://redeem.3gs.xyz/feedback", TOKEN = /^[a-f0-9]{64}$/;
-  function feedbackAccountId(value) {
-    return typeof value == "string" && /^[1-9][0-9]{0,31}$/.test(value) ? value : "";
-  }
-  function feedbackRandomId(win, size) {
-    return Array.from(win.crypto.getRandomValues(new Uint8Array(size)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  }
-  async function postFeedback(win, scope, path, data, controller = new win.AbortController()) {
-    let timeout = win.setTimeout(() => controller.abort(), 1e4), release = scope.add(() => {
-      win.clearTimeout(timeout), controller.abort();
-    });
-    try {
-      let response = await win.fetch(FEEDBACK_URL + path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-        credentials: "omit",
-        redirect: "error",
-        referrerPolicy: "no-referrer",
-        signal: controller.signal
-      });
-      return { status: response.status, body: response.ok ? await response.json() : null };
-    } finally {
-      release();
-    }
-  }
-  function createFeedbackInbox({ win, settings, scope, getAccount, onChange, onUnread }) {
-    let storage = settings.namespace("feedback-inbox"), currentAccount = () => {
-      var _a2;
-      return feedbackAccountId((_a2 = getAccount()) == null ? void 0 : _a2.id);
-    }, readToken = (key) => {
-      let token = storage.get(`token:${key}`);
-      return typeof token == "string" && TOKEN.test(token) ? token : null;
-    }, receipts = /* @__PURE__ */ new Map(), received = (key) => {
-      let saved = storage.get(`seen:${key}`, 0);
-      return Math.max(receipts.get(key) ?? 0, Number.isSafeInteger(saved) ? saved : 0);
-    }, session;
-    async function load(entry) {
-      entry.request = new win.AbortController();
-      try {
-        let { status, body } = await postFeedback(win, scope, "/replies", {
-          tokens: entry.mailboxes.map(({ token }) => token),
-          received: entry.mailboxes.map(({ key }) => received(key))
-        }, entry.request);
-        if (scope.closed || entry !== session || currentAccount() !== entry.account || status !== 200 || !Array.isArray(body == null ? void 0 : body.items)) return;
-        let confirmed = entry.mailboxes.map(({ key }) => received(key)), latest = confirmed.slice(), items = body.items.filter((item) => {
-          let slot = item == null ? void 0 : item.mailbox;
-          return !Number.isInteger(slot) || !entry.mailboxes[slot] || !Number.isSafeInteger(item.sequence) || item.sequence <= confirmed[slot] || !Number.isSafeInteger(item.repliedAt) || item.repliedAt <= 0 || item.repliedAt > 864e10 || typeof item.reply != "string" || !item.reply.length || typeof item.message != "string" ? !1 : (latest[slot] = Math.max(latest[slot], item.sequence), !0);
-        });
-        entry.mailboxes.forEach(({ key }, index) => {
-          if (latest[index] !== confirmed[index]) {
-            receipts.set(key, latest[index]);
-            try {
-              storage.set(`seen:${key}`, latest[index]);
-            } catch {
-            }
-          }
-        }), entry.items = items, entry.unread = items.length > 0, onChange(entry), entry.unread && onUnread();
-      } catch {
-      } finally {
-        entry.request = null;
-      }
-    }
-    function check(ready = !0) {
-      var _a2;
-      if (scope.closed) return;
-      let account = ready ? currentAccount() : "";
-      if ((session == null ? void 0 : session.account) === account) return;
-      (_a2 = session == null ? void 0 : session.request) == null || _a2.abort();
-      let mailboxes = account ? [account, "guest"].map((key) => ({ key, token: readToken(key) })).filter(({ token }) => token) : [];
-      session = { account, items: [], unread: !1, mailboxes }, onChange(session), mailboxes.length && load(session);
-    }
-    return {
-      check,
-      tokenFor(account) {
-        let key = account || "guest";
-        try {
-          return readToken(key) || (storage.set(`token:${key}`, feedbackRandomId(win, 32)), readToken(key));
-        } catch {
-          return null;
-        }
-      },
-      markRead() {
-        !(session != null && session.unread) || currentAccount() !== session.account || (session.unread = !1, onChange(session));
-      }
-    };
   }
   var FEEDBACK_STYLES = `
 .feedback-form{display:grid;gap:7px;min-width:0}
@@ -8664,7 +9088,10 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
 .feedback-replies article p{margin:4px 0;font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 .feedback-replies article p.muted{font-size:11px}
 `;
-  function createFeedbackForm(win, doc, scope, getAccount, getReplyToken) {
+  function createFeedbackForm(win, doc, scope, getAccount, getReplyToken, {
+    version = () => `${CORE_VERSION}-${EDITION}`,
+    post = (path, data) => postFeedback(win, scope, path, data)
+  } = {}) {
     let form = doc.createElement("form");
     form.className = "feedback-form", form.innerHTML = `
     <textarea name="message" aria-label="\u53CD\u9988\u5185\u5BB9" aria-describedby="feedback-disclosure" maxlength="2000" rows="3" placeholder="\u63CF\u8FF0\u9047\u5230\u7684\u95EE\u9898\u6216\u60F3\u8981\u7684\u529F\u80FD" required></textarea>
@@ -8682,13 +9109,18 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       let message = input.value.trim();
       if (!message || input.readOnly || scope.closed) return;
       let account = getAccount(), userId2 = feedbackAccountId(account.id) || null, nickname = userId2 && Array.from(((_a2 = account.nickname) == null ? void 0 : _a2.trim()) || "").slice(0, 128).join("") || null;
-      if ((attempt == null ? void 0 : attempt.message) !== message || attempt.userId !== userId2 || attempt.nickname !== nickname) {
-        let id = feedbackRandomId(win, 16), replyToken = getReplyToken(userId2);
-        attempt = { id, message, version: `${CORE_VERSION}-${EDITION}`, userId: userId2, nickname, ...replyToken && { replyToken } };
-      }
       input.readOnly = !0, submit.disabled = !0, showStatus("\u6B63\u5728\u63D0\u4EA4\u2026");
       try {
-        let { status: status2, body } = await postFeedback(win, scope, "", attempt);
+        if ((attempt == null ? void 0 : attempt.message) !== message || attempt.userId !== userId2 || attempt.nickname !== nickname) {
+          let id = feedbackRandomId(win, 16), replyToken = await getReplyToken(userId2);
+          if (scope.closed) return;
+          if (feedbackAccountId(getAccount().id) !== (userId2 || "")) {
+            showStatus("\u5F53\u524D\u6E38\u620F\u8D26\u53F7\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u8BD5\u3002", !0);
+            return;
+          }
+          attempt = { id, message, version: version(), userId: userId2, nickname, ...replyToken && { replyToken } };
+        }
+        let { status: status2, body } = await post("", attempt);
         status2 === 429 ? showStatus("\u63D0\u4EA4\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002", !0) : (body == null ? void 0 : body.ok) === !0 ? (showStatus(attempt.replyToken ? "\u53CD\u9988\u5DF2\u6536\u5230\uFF0C\u611F\u8C22\u63D0\u4F9B\u610F\u89C1\u3002" : "\u53CD\u9988\u5DF2\u6536\u5230\u3002\u5F53\u524D\u8BBE\u5907\u65E0\u6CD5\u4FDD\u5B58\u56DE\u590D\u51ED\u636E\u3002"), input.value = "", attempt = void 0) : showStatus("\u63D0\u4EA4\u5931\u8D25\uFF0C\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002", !0);
       } catch {
         scope.closed || showStatus("\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u9001\u8FBE\uFF0C\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002", !0);
@@ -8712,7 +9144,7 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
         root.open = !0, markRead(), summary.focus({ preventScroll: !0 }), (_a2 = root.scrollIntoView) == null || _a2.call(root, { block: "nearest" });
       },
       update(entry) {
-        owner !== entry && (owner = entry, root.open = !1), root.hidden = !entry.items.length, summary.textContent = entry.unread ? "\u53CD\u9988\u56DE\u590D \xB7 \u6709\u65B0\u56DE\u590D" : "\u53CD\u9988\u56DE\u590D", renderedItems !== entry.items && (renderedItems = entry.items, items.replaceChildren(...entry.items.slice().reverse().map((item) => {
+        owner !== entry && (owner = entry, root.open = !1), root.hidden = !entry.items.length, summary.textContent = entry.unread ? "\u53CD\u9988\u56DE\u590D \xB7 \u6709\u65B0\u56DE\u590D" : "\u53CD\u9988\u56DE\u590D", renderedItems !== entry.items && (renderedItems = entry.items, items.textContent = "", items.append(...entry.items.slice().reverse().map((item) => {
           var _a2;
           let article = doc.createElement("article"), date = doc.createElement("time"), timestamp2 = new Date(item.repliedAt * 1e3);
           date.className = "muted", date.dateTime = timestamp2.toISOString();
@@ -9218,17 +9650,13 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
 @keyframes hud-edge-flow{from{background-position:0 220%}to{background-position:0 -220%}}
 @media(prefers-reduced-motion:reduce){.hud-locator rect{animation:none;stroke-dasharray:none;opacity:.8}:host([data-edge-hidden])::after{animation:none;background:var(--sgs-accent)}}
 
-.plugin-release-notes{margin:8px 0 0;min-width:0;color:var(--sgs-muted);font-size:11px}.plugin-release-notes summary{cursor:pointer;min-height:30px;padding:6px 2px;color:var(--sgs-text);overflow-wrap:anywhere}.plugin-release-notes summary:focus-visible,.plugin-release-notes-text:focus-visible{outline:2px solid var(--sgs-accent);outline-offset:2px;border-radius:4px}.plugin-release-notes-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;padding:2px 6px 4px 8px;border-left:2px solid var(--sgs-border);max-height:160px;overflow:auto;scrollbar-width:thin}.plugin-update .plugin-release-notes summary{color:var(--sgs-accent)}
+
 .appearance-page .plugin-heading{margin:0}
 .management-tabs{position:sticky;top:-12px;z-index:8;background:var(--sgs-bg)!important;box-shadow:0 5px 8px var(--sgs-bg)!important}
 .tabs.management-tabs button{flex:1 0 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap}
 .management-tabs [data-claim-pending]{position:relative}
 .management-tabs [data-claim-pending]::after,.nav [data-claim-pending]::after{content:'';position:absolute;top:3px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--sgs-danger,#e77470);pointer-events:none}
 .nav [data-claim-pending]::after{top:5px;left:5px;right:auto}
-.market-update-actions{margin-bottom:8px}.market-update-actions button{display:inline-flex;align-items:center;gap:4px;min-height:29px}
-.market-update-actions button:first-child{color:var(--sgs-accent);border-color:color-mix(in srgb,var(--sgs-accent) 45%,var(--sgs-border))}
-.market-update-actions svg{width:14px;height:14px;flex:none}.market-auto-update>span{font-size:12px}
-label.row[data-market-list-filter][hidden]{display:none}
 .plugin-toggle .plugin-placeholder-state{flex:none;color:var(--sgs-muted);font-size:10px}.plugin-toggle .plugin-placeholder-state.error{color:var(--sgs-danger)}
 .plugin-toggle[data-market-placeholder] .plugin-chevron{transform:rotate(-90deg)}
 .custom-card-backs{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--sgs-border)}
@@ -9294,7 +9722,7 @@ ${toastStyle}
 
 .compact-summary{display:none}:host([data-collapsed]) .compact-summary:not(:empty){display:grid;gap:3px;padding:6px 9px 8px;border-top:1px solid var(--sgs-border);max-height:35vh;overflow:auto}.compact-summary-row{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:11px}.compact-summary-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.compact-summary-row b{flex:none;color:var(--sgs-accent);font-variant-numeric:tabular-nums;font-weight:500}
 .ui-icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.plugin-card{padding:11px 10px 9px;border-color:color-mix(in srgb,var(--sgs-border) 65%,transparent);position:relative}.plugin-heading{display:flex;align-items:center;gap:8px;min-width:0}.plugin-symbol{display:grid;place-items:center;flex:none;width:29px;height:29px;border-radius:8px;background:var(--sgs-raised);color:var(--sgs-accent)}.plugin-symbol svg{width:18px;height:18px;stroke-width:1.5}.plugin-name{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}.plugin-version{flex:none;font-size:10px;color:var(--sgs-muted);font-variant-numeric:tabular-nums}.plugin-description{margin:7px 0 9px;color:var(--sgs-muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.plugin-prerequisites{margin:-3px 0 9px;color:var(--sgs-muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}.plugin-bottom{display:flex;align-items:center;gap:6px;min-width:0}.plugin-status{display:flex;align-items:center;gap:4px;color:var(--sgs-muted);font-size:10px;white-space:nowrap}.plugin-status::before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor}.plugin-status.is-running{color:var(--sgs-success,#a9cfac)}.plugin-status.is-error{color:var(--sgs-danger)}.plugin-tools{display:flex;align-items:center;gap:3px;margin-left:auto}.plugin-tools button{display:grid;place-items:center;width:27px;height:27px;padding:4px;border-color:transparent;background:transparent;color:var(--sgs-muted);border-radius:6px}.plugin-tools button:hover,.plugin-tools button:focus-visible{border-color:var(--sgs-border);background:var(--sgs-raised);color:var(--sgs-text)}.plugin-tools button.is-destructive:hover{color:var(--sgs-danger);border-color:var(--sgs-danger)}.plugin-tools button.is-enable{color:var(--sgs-success,#a9cfac)}.plugin-current{display:flex;align-items:center;color:var(--sgs-success,#a9cfac);margin-left:2px}.plugin-current svg{width:13px;height:13px}.plugin-card.has-update{border-color:var(--sgs-accent);box-shadow:inset 3px 0 var(--sgs-accent)}.plugin-card.has-error{border-color:var(--sgs-danger);box-shadow:inset 3px 0 var(--sgs-danger)}.plugin-update{margin-top:9px;padding:8px;background:color-mix(in srgb,var(--sgs-accent) 12%,transparent);border-radius:6px;color:var(--sgs-accent)}.plugin-update-info{display:flex;align-items:center;gap:5px;font-size:10px;overflow-wrap:anywhere}.plugin-update button{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;margin-top:6px;padding:4px 6px;border-color:var(--sgs-accent);background:var(--sgs-accent);color:var(--sgs-bg);font-size:11px;font-weight:600}.plugin-error{margin-top:8px;padding:7px 8px;border-radius:6px;background:color-mix(in srgb,var(--sgs-danger) 12%,transparent);color:var(--sgs-danger);font-size:11px}.plugin-error summary{cursor:pointer;display:flex;align-items:center;gap:5px}.plugin-error summary span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.plugin-error summary::after{content:'\u8BE6\u60C5';margin-left:auto;flex:none;font-size:10px}.plugin-error[open] summary::after{content:'\u6536\u8D77'}.plugin-error pre{font:11px/1.6 var(--sgs-font);white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 0}.nav button{position:relative}.nav .nav-alert{position:absolute;top:2px;right:3px;min-width:13px;height:13px;padding:0 3px;border-radius:7px;background:var(--sgs-accent);color:var(--sgs-bg);font:700 9px/13px system-ui;font-style:normal}.nav .nav-alert.is-error{background:var(--sgs-danger)}.plugin-search{display:block;width:100%;min-width:0;margin-top:9px;padding:8px 10px;background:var(--sgs-surface)}.plugin-search::placeholder{color:var(--sgs-muted);font-size:11px}.plugin-card[hidden],.plugin-search-empty[hidden]{display:none!important}.update-summary.has-update{color:var(--sgs-accent);font-weight:600}
+.nav button{position:relative}.nav .nav-alert{position:absolute;top:2px;right:3px;min-width:13px;height:13px;padding:0 3px;border-radius:7px;background:var(--sgs-accent);color:var(--sgs-bg);font:700 9px/13px system-ui;font-style:normal}.nav .nav-alert.is-error{background:var(--sgs-danger)}
 /* Light palettes use crisp ink and softer depth rather than dark-theme shadows. */
 :host([data-theme-scheme=light]){--sgs-success:#32613e}
 :host([data-theme-scheme=light]) .slash-seal,:host([data-theme-scheme=light]) .compact [data-slash]{text-shadow:none}
@@ -9320,35 +9748,23 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
 :host([data-tight-brand]) .brand [data-update-hint] span,:host([data-tight-brand]) .brand[data-sync-controls] [data-feedback] span{display:none}
 :host([data-tight-brand]) .brand [data-update-hint],:host([data-tight-brand]) .brand [data-collapse],:host([data-tight-brand]) .brand[data-sync-controls] [data-feedback]{width:28px;padding-left:0;padding-right:0}
 :host([data-tight-brand][data-sync-bound]) .brand.has-update .brand-name small{display:none}
-${FEEDBACK_STYLES}
+
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(max-height:500px){.content{max-height:50vh}}
 `;
   function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
-    var _a2;
-    let microUpdate = null, microUpdateBusy = !1, microUpdateError = "";
-    async function runMicroUpdate(action) {
-      microUpdateBusy = !0, microUpdateError = "", render();
-      try {
-        if (typeof win.__SGS_TOOLBOX_SCRIPT_UPDATE__ != "function") throw new Error("\u5F53\u524D\u5FAE\u7AEF\u63A5\u5165\u5C42\u5C1A\u4E0D\u652F\u6301\u811A\u672C\u66F4\u65B0\uFF0C\u8BF7\u5148\u5347\u7EA7\u63A5\u5165\u5C42\u4E00\u6B21\u3002");
-        microUpdate = await win.__SGS_TOOLBOX_SCRIPT_UPDATE__(action), action === "check" && microUpdate.current && compareVersions2(microUpdate.current, CORE_VERSION) > 0 && (microUpdate = { ...microUpdate, version: microUpdate.current, pending: !0 }), microUpdate.pending && notify("\u811A\u672C\u5DF2\u4FDD\u5B58\uFF0C\u4E0B\u6B21\u6253\u5F00\u6E38\u620F\u65F6\u751F\u6548\uFF1B\u5F53\u524D\u724C\u5C40\u4E0D\u53D7\u5F71\u54CD\u3002");
-      } catch (error) {
-        microUpdateError = userErrorMessage(error);
-      } finally {
-        microUpdateBusy = !1, render();
-      }
-    }
-    let pendingCoreUpgrade = settings.get("pendingCoreUpgrade", "");
+    var _a2, _b2;
+    let pendingCoreUpgrade = "";
     pendingCoreUpgrade && compareVersions2(CORE_VERSION, pendingCoreUpgrade) >= 0 && (pendingCoreUpgrade = "", settings.set("pendingCoreUpgrade", ""));
     let gameView = "battle", renderedKey = "", viewScroll = /* @__PURE__ */ new Map(), host = doc.createElement("div");
     host.dataset.sgsToolbox = "core";
     let shadow = host.attachShadow({ mode: "open" }), warningHost = doc.createElement("div");
     warningHost.dataset.sgsToolbox = "viewport-warning";
     let warningShadow = warningHost.attachShadow({ mode: "open" });
-    shadow.innerHTML = `<style>${scaleFonts(style)} .brand,.compact{--sgs-font-offset:0px}</style><section class="shell"><svg class="hud-locator" aria-hidden="true" focusable="false"><rect pathLength="100"/></svg><div class="compact" data-count-state="unknown"><span class="slash" title="\u5269\u4F59\u51FA\u6740\u6B21\u6570\u6682\u4E0D\u53EF\u7528\uFF1B\u53CC\u51FB\u5C55\u5F00\uFF0C\u6309\u4F4F\u62D6\u52A8"><span class="slash-seal" aria-hidden="true">\u6740</span><span class="slash-reading"><span class="slash-label">\u5269\u4F59</span><b data-slash aria-label="\u5269\u4F59\u51FA\u6740\u6B21\u6570\u6682\u4E0D\u53EF\u7528">\u2014</b></span></span><div class="compact-actions"><button data-screenshot title="\u622A\u56FE\u5E76\u590D\u5236" aria-label="\u622A\u56FE\u5E76\u590D\u5236"></button><button data-expand title="\u653E\u5927\u9762\u677F" aria-label="\u653E\u5927\u9762\u677F"></button></div></div><div class="compact-summary" aria-label="\u5173\u6CE8\u5361\u724C\u672A\u89C1\u5F20\u6570"></div><header class="brand"><div class="mark" aria-hidden="true"></div><div class="brand-name"><small>${EDITION.toUpperCase()} \xB7 ${CORE_VERSION}</small></div><button data-update-hint hidden title="\u6709\u66F4\u65B0\u53EF\u7528\uFF0C\u70B9\u51FB\u524D\u5F80\u66F4\u65B0" aria-label="\u6709\u66F4\u65B0\u53EF\u7528\uFF0C\u70B9\u51FB\u524D\u5F80\u66F4\u65B0"><span>\u66F4\u65B0</span></button><button data-collapse title="\u6298\u53E0\u9762\u677F" aria-label="\u6298\u53E0\u9762\u677F"></button></header><div class="status"><i class="dot"></i><span>\u7B49\u5F85\u6E38\u620F\u8FD0\u884C\u65F6</span></div><nav class="nav" role="tablist">${categories.map(([id, title]) => `<button data-category="${id}" role="tab" aria-label="${title}" aria-selected="false"><span>${title}</span></button>`).join("")}</nav><main class="content" role="tabpanel"></main><footer class="footer"><span>${EDITION === "dev" ? "\u5F00\u53D1\u7248" : EDITION === "lite" ? "\u8F7B\u91CF\u7248" : "\u5B8C\u6574\u7248"} ${CORE_VERSION}</span><button data-open-market title="\u6253\u5F00\u63D2\u4EF6\u5E02\u573A" aria-label="\u6253\u5F00\u63D2\u4EF6\u5E02\u573A">\u63D2\u4EF6\u5E02\u573A</button></footer></section>`;
+    shadow.innerHTML = `<style>${scaleFonts(style)} .brand,.compact{--sgs-font-offset:0px}</style><section class="shell"><svg class="hud-locator" aria-hidden="true" focusable="false"><rect pathLength="100"/></svg><div class="compact" data-count-state="unknown"><span class="slash" title="\u5269\u4F59\u51FA\u6740\u6B21\u6570\u6682\u4E0D\u53EF\u7528\uFF1B\u53CC\u51FB\u5C55\u5F00\uFF0C\u6309\u4F4F\u62D6\u52A8"><span class="slash-seal" aria-hidden="true">\u6740</span><span class="slash-reading"><span class="slash-label">\u5269\u4F59</span><b data-slash aria-label="\u5269\u4F59\u51FA\u6740\u6B21\u6570\u6682\u4E0D\u53EF\u7528">\u2014</b></span></span><div class="compact-actions"><button data-screenshot title="\u622A\u56FE\u5E76\u590D\u5236" aria-label="\u622A\u56FE\u5E76\u590D\u5236"></button><button data-expand title="\u653E\u5927\u9762\u677F" aria-label="\u653E\u5927\u9762\u677F"></button></div></div><div class="compact-summary" aria-label="\u5173\u6CE8\u5361\u724C\u672A\u89C1\u5F20\u6570"></div><header class="brand"><div class="mark" aria-hidden="true"></div><div class="brand-name"><small>${EDITION.toUpperCase()} \xB7 ${CORE_VERSION}</small></div><button data-collapse title="\u6298\u53E0\u9762\u677F" aria-label="\u6298\u53E0\u9762\u677F"></button></header><div class="status"><i class="dot"></i><span>\u7B49\u5F85\u6E38\u620F\u8FD0\u884C\u65F6</span></div><nav class="nav" role="tablist">${categories.map(([id, title]) => `<button data-category="${id}" role="tab" aria-label="${title}" aria-selected="false"><span>${title}</span></button>`).join("")}</nav><main class="content" role="tabpanel"></main><footer class="footer"><span>${EDITION === "dev" ? "\u5F00\u53D1\u7248" : EDITION === "lite" ? "\u8F7B\u91CF\u7248" : "\u5B8C\u6574\u7248"} ${CORE_VERSION}</span></footer></section>`;
     for (let [selector, name] of [[".mark", "toolbox"], ["[data-screenshot]", "camera"], ["[data-expand]", "expand"], ["[data-collapse]", "collapse"], ["[data-update-hint]", "refresh"], ["[data-open-market]", "package"]])
-      shadow.querySelector(selector).prepend(createIcon(doc, name));
+      (_a2 = shadow.querySelector(selector)) == null || _a2.prepend(createIcon(doc, name));
     for (let [id] of categories) shadow.querySelector('[data-category="' + id + '"]').prepend(createIcon(doc, id));
-    let content = shadow.querySelector(".content"), active = settings.get("category", "game"), management = "market", renderedCleanup, handlers = {}, panels = /* @__PURE__ */ new Map(), toastTimer, pageFolds = /* @__PURE__ */ new Map();
+    let content = shadow.querySelector(".content"), active = settings.get("category", "game"), management = "settings", renderedCleanup, handlers = {}, panels = /* @__PURE__ */ new Map(), toastTimer, pageFolds = /* @__PURE__ */ new Map();
     function bindPageFold(id, toggle, body, title, legacyCollapsed, { doubleClick = !1, onChange } = {}) {
       let pageKey = `openPluginGroup:${renderedKey}`, collapsedKey = `pluginCollapsed:${renderedKey}:${id}`, apply = (collapsed) => {
         let changed = body.hidden !== collapsed;
@@ -9365,26 +9781,7 @@ ${FEEDBACK_STYLES}
         doubleClick && event.detail > 1 || (body.hidden ? open() : (settings.get(pageKey) === void 0 ? settings.set(collapsedKey, !0) : settings.set(pageKey, null), apply(!0)));
       }, doubleClick && (toggle.ondblclick = open);
     }
-    let feedbackButton = doc.createElement("button");
-    feedbackButton.type = "button", feedbackButton.dataset.feedback = "", feedbackButton.title = "\u524D\u5F80\u53CD\u9988", feedbackButton.setAttribute("aria-label", "\u53CD\u9988");
-    let feedbackLabel = doc.createElement("span");
-    feedbackLabel.textContent = "\u53CD\u9988", feedbackButton.append(createIcon(doc, feedbackIcon), feedbackLabel), shadow.querySelector("[data-update-hint]").before(feedbackButton);
-    let expandButton = shadow.querySelector("[data-expand]"), dismissFeedbackToast, feedbackInbox = createFeedbackInbox({
-      win,
-      settings,
-      scope,
-      getAccount: getFeedbackAccount,
-      onChange(entry) {
-        feedbackReplies.update(entry), entry.unread || (dismissFeedbackToast == null || dismissFeedbackToast(), dismissFeedbackToast = void 0), feedbackButton.toggleAttribute("data-unread", entry.unread), feedbackButton.title = entry.unread ? "\u6709\u65B0\u7684\u53CD\u9988\u56DE\u590D" : "\u524D\u5F80\u53CD\u9988", feedbackButton.setAttribute("aria-label", entry.unread ? "\u53CD\u9988\uFF0C\u6709\u65B0\u56DE\u590D" : "\u53CD\u9988"), expandButton.toggleAttribute("data-unread", entry.unread), expandButton.title = entry.unread ? "\u653E\u5927\u9762\u677F\uFF0C\u6709\u65B0\u7684\u53CD\u9988\u56DE\u590D" : "\u653E\u5927\u9762\u677F", expandButton.setAttribute("aria-label", expandButton.title);
-      },
-      onUnread: () => {
-        dismissFeedbackToast = notify("\u6709\u65B0\u7684\u53CD\u9988\u56DE\u590D\uFF0C\u70B9\u51FB\u5DE5\u5177\u7BB1\u91CC\u7684\u300C\u53CD\u9988\u300D\u67E5\u770B\u3002");
-      }
-    }), feedbackForm = createFeedbackForm(win, doc, scope, getFeedbackAccount, feedbackInbox.tokenFor), feedbackReplies = createFeedbackReplies(doc, scope, feedbackInbox);
-    scope.listen(feedbackButton, "click", () => {
-      feedbackInbox.check(), (active !== "manage" || management !== "settings") && (active = "manage", management = "settings", settings.set("category", active), render()), content.scrollTop = 0, feedbackButton.hasAttribute("data-unread") ? feedbackReplies.reveal() : feedbackForm.elements.message.focus({ preventScroll: !0 });
-    });
-    let syncMode = "private", manageButton = shadow.querySelector('[data-category="manage"]');
+    let browserFeedback = null, syncMode = "private", manageButton = shadow.querySelector('[data-category="manage"]');
     function refreshClaimBadges() {
       var _a3;
       let binding = managedSync == null ? void 0 : managedSync.status().embeddedBindingReminder, pending = !!binding, reminder = binding === "claim" ? "\u4E3B\u8D26\u53F7\u5F85\u8BA4\u9886" : pending ? "\u4E3B\u8D26\u53F7\u5F85\u91CD\u65B0\u7ED1\u5B9A" : "", syncTab = content.querySelector("[data-sync-tab]");
@@ -9402,10 +9799,10 @@ ${FEEDBACK_STYLES}
         upload.hidden = !connected, host.toggleAttribute("data-sync-bound", connected), upload.disabled = download2.disabled = preferenceSync.busy;
         let label = connected ? "\u4E0B\u8F7D\u5168\u90E8\u5907\u4EFD" : "\u4E91\u540C\u6B65\u672A\u542F\u7528\uFF0C\u6253\u5F00\u540C\u6B65\u8BBE\u7F6E";
         download2.title !== label && (download2.toggleAttribute("data-sync-download", connected), download2.toggleAttribute("data-sync-settings", !connected), download2.title = label, download2.setAttribute("aria-label", label), download2.replaceChildren(createIcon(doc, connected ? "arrowDown" : cloudOffIcon)));
-      };
-      feedbackButton.parentElement.dataset.syncControls = "";
+      }, anchor = (browserFeedback == null ? void 0 : browserFeedback.button) || shadow.querySelector("[data-collapse]");
+      anchor.parentElement.dataset.syncControls = "";
       let upload = doc.createElement("button"), download2 = doc.createElement("button");
-      upload.type = download2.type = "button", upload.dataset.syncAction = download2.dataset.syncAction = "", upload.dataset.syncUpload = "", upload.title = "\u4E0A\u4F20\u5230\u4E91\u7AEF", upload.setAttribute("aria-label", upload.title), upload.append(createIcon(doc, "arrowUp")), feedbackButton.before(upload, download2);
+      upload.type = download2.type = "button", upload.dataset.syncAction = download2.dataset.syncAction = "", upload.dataset.syncUpload = "", upload.title = "\u4E0A\u4F20\u5230\u4E91\u7AEF", upload.setAttribute("aria-label", upload.title), upload.append(createIcon(doc, "arrowUp")), anchor.before(upload, download2);
       async function transferFromHeader(transfer) {
         try {
           let pending = transfer();
@@ -9447,23 +9844,12 @@ ${FEEDBACK_STYLES}
       });
       observer.observe(shadow, { childList: !0, subtree: !0 }), scope.add(() => observer.disconnect());
     }
-    scope.listen(shadow.querySelector("[data-update-hint]"), "click", () => {
-      active = "manage", management = "market", settings.set("category", active), render(), content.scrollTop = 0;
-      let target = content.querySelector("[data-core-upgrade].has-update, .plugin-card.has-update");
-      target == null || target.scrollIntoView({ block: "nearest" }), target == null || target.setAttribute("tabindex", "-1"), target == null || target.focus({ preventScroll: !0 });
-    });
-    let pluginSearch = "", marketPluginId = "", officialBusy = !1, officialStatus = "", bulkBusy = !1, bulkStatus = "", bulkFailures = [], autoUpdateKey = "marketAutoUpdate", onlyUninstalled = settings.get("marketOnlyUninstalled", !0) === !0, marketState = {}, marketRequest = 0, installing = /* @__PURE__ */ new Set(), dependencyPrompts = /* @__PURE__ */ new Map();
-    function currentMarketState() {
-      var _a3;
-      let client = (_a3 = handlers.market) == null ? void 0 : _a3.call(handlers);
-      return marketState.client !== client && (marketRequest++, marketState = { client }), marketState;
-    }
     function openMarketForPlugin(id) {
-      active = "manage", management = "market", settings.set("category", active), marketPluginId = pluginSearch = id, render(), fetchCatalog({ reuse: !0 }).then(() => {
-        var _a3, _b2, _c;
-        if (scope.closed || active !== "manage" || management !== "market" || marketPluginId !== id) return;
+      active = "manage", management = "market", settings.set("category", active), marketView.selectPlugin(id), render(), marketView.fetchCatalog({ reuse: !0 }).then(() => {
+        var _a3, _b3, _c;
+        if (scope.closed || active !== "manage" || management !== "market" || !marketView.isSelected(id)) return;
         let target = [...content.querySelectorAll("[data-catalog-key]")].find((card) => !card.hidden);
-        target ? ((_a3 = target.querySelector("button:not(:disabled)")) == null || _a3.focus({ preventScroll: !0 }), (_b2 = target.scrollIntoView) == null || _b2.call(target, { block: "center" })) : (_c = content.querySelector(".plugin-search")) == null || _c.focus();
+        target ? ((_a3 = target.querySelector("button:not(:disabled)")) == null || _a3.focus({ preventScroll: !0 }), (_b3 = target.scrollIntoView) == null || _b3.call(target, { block: "center" })) : (_c = content.querySelector(".plugin-search")) == null || _c.focus();
       });
     }
     let el = (tag, text3, cls) => {
@@ -9481,7 +9867,7 @@ ${FEEDBACK_STYLES}
           n.disabled = !1;
         }
       }), n;
-    }, viewportWarning = el("div", SMALL_VIEWPORT_MESSAGE, "toast");
+    }, marketView = null, viewportWarning = el("div", SMALL_VIEWPORT_MESSAGE, "toast");
     viewportWarning.dataset.position = "top", viewportWarning.setAttribute("role", "status"), viewportWarning.hidden = !0, warningShadow.append(el("style", scaleFonts(`${toastStyle}
     .toast[data-position=top]{top:calc(var(--viewport-top) + 22px);top:calc(var(--viewport-top) + 22px + env(safe-area-inset-top,0px));
       left:var(--viewport-center);width:max-content;max-width:min(36em,var(--viewport-width));
@@ -9503,7 +9889,7 @@ ${FEEDBACK_STYLES}
         visible !== wasVisible && (visible && positionViewportWarning(), viewportWarning.hidden = !visible);
       };
     }
-    scope.listen(win, "resize", positionViewportWarning), (_a2 = win.visualViewport) != null && _a2.addEventListener && (scope.listen(win.visualViewport, "resize", positionViewportWarning), scope.listen(win.visualViewport, "scroll", positionViewportWarning));
+    scope.listen(win, "resize", positionViewportWarning), (_b2 = win.visualViewport) != null && _b2.addEventListener && (scope.listen(win.visualViewport, "resize", positionViewportWarning), scope.listen(win.visualViewport, "scroll", positionViewportWarning));
     function notify(message, options) {
       var _a3;
       (_a3 = shadow.querySelector(".toast")) == null || _a3.remove(), clearTimeout(toastTimer);
@@ -9593,7 +9979,7 @@ ${FEEDBACK_STYLES}
           }
         })), content.append(el("h3", "\u542F\u52A8\u8BCA\u65AD"), status, actions, output);
       }
-      content.append(el("h3", "\u53CD\u9988"), feedbackReplies.root, feedbackForm);
+      browserFeedback && content.append(el("h3", "\u53CD\u9988"), browserFeedback.replies.root, browserFeedback.form);
       {
         let edgeHeading = el("h3", "HUD \u9760\u8FB9\u884C\u4E3A");
         content.append(edgeHeading);
@@ -9664,10 +10050,10 @@ ${FEEDBACK_STYLES}
       }
     }
     function formatCompat(status) {
-      var _a3, _b2, _c, _d, _e;
+      var _a3, _b3, _c, _d, _e;
       if (!status) return "\u517C\u5BB9\u63A7\u5236\u5668\u7B49\u5F85\u542F\u52A8\u3002";
       if (typeof status == "string") return status;
-      let hidden = status.hiddenCount ?? ((_a3 = status.hidden) == null ? void 0 : _a3.length) ?? ((_b2 = status.hiddenElements) == null ? void 0 : _b2.length) ?? 0, exits = ((_c = status.exitCalls) == null ? void 0 : _c.length) ?? ((_d = status.exitCalled) == null ? void 0 : _d.length) ?? ((_e = status.exits) == null ? void 0 : _e.length) ?? 0;
+      let hidden = status.hiddenCount ?? ((_a3 = status.hidden) == null ? void 0 : _a3.length) ?? ((_b3 = status.hiddenElements) == null ? void 0 : _b3.length) ?? 0, exits = ((_c = status.exitCalls) == null ? void 0 : _c.length) ?? ((_d = status.exitCalled) == null ? void 0 : _d.length) ?? ((_e = status.exits) == null ? void 0 : _e.length) ?? 0;
       return `\u5DF2\u9690\u85CF ${hidden} \u4E2A\u65E7\u754C\u9762\uFF1B\u9000\u51FA\u8C03\u7528 ${exits} \u6B21\u3002`;
     }
     function startPicker() {
@@ -9694,285 +10080,15 @@ ${FEEDBACK_STYLES}
       let n = button("", fn);
       return n.title = label, n.setAttribute("aria-label", label), n.className = cls, n.append(svgIcon(icon2), el("span", label, "sr-only")), n;
     };
-    function releaseNotesBlock(item, expanded = !1) {
-      let details = el("details", void 0, "plugin-release-notes");
-      details.open = expanded;
-      let text3 = el("div", item.releaseNotes || "\u4F5C\u8005\u672A\u63D0\u4F9B\u6B64\u7248\u672C\u7684\u66F4\u65B0\u5185\u5BB9\u3002", "plugin-release-notes-text");
-      return text3.tabIndex = 0, text3.setAttribute("role", "region"), text3.setAttribute("aria-label", `${item.version} \u66F4\u65B0\u5185\u5BB9`), details.append(el("summary", `\u6700\u8FD1\u66F4\u65B0 \xB7 ${item.version}`), text3), [details];
-    }
-    function pluginIdentity(card, item, fallbackDescription) {
-      var _a3, _b2;
-      let heading = el("div", void 0, "plugin-heading"), symbol = el("div", void 0, "plugin-symbol");
-      symbol.append(svgIcon(item.icon || "package"));
-      let name = el("strong", item.name, "plugin-name");
-      name.title = item.name, heading.append(symbol, name, el("span", item.version, "plugin-version"));
-      let description = el("div", item.description || fallbackDescription || "\u6B64\u63D2\u4EF6\u6682\u672A\u63D0\u4F9B\u7B80\u4ECB", "plugin-description");
-      if (description.title = description.textContent, heading.append(helpTip(doc, description.textContent, `${item.name}\u7B80\u4ECB`)), card.append(heading, description), (_a3 = item.dependencies) != null && _a3.length) {
-        let installed = ((_b2 = handlers.manager) == null ? void 0 : _b2.list()) || [], label = "\u524D\u7F6E\uFF1A" + item.dependencies.map((id) => {
-          var _a4, _b3, _c;
-          return ((_a4 = installed.find((p) => p.id === id)) == null ? void 0 : _a4.name) || ((_c = (_b3 = currentMarketState().catalog) == null ? void 0 : _b3.plugins.find((p) => p.id === id)) == null ? void 0 : _c.name) || id;
-        }).join("\u3001"), dependency = el("div", label, "plugin-prerequisites");
-        dependency.title = label, card.append(dependency);
-      }
-    }
-    function pluginCards() {
-      var _a3, _b2;
-      let manager2 = handlers.manager, list2 = [...(manager2 == null ? void 0 : manager2.list()) || []].sort(comparePluginOrder), state = currentMarketState(), updates = new Map((state.catalog ? findPluginUpdates(list2, state.catalog.plugins) : []).map((item) => [item.id, item]));
-      if (list2.sort((a, b) => {
-        var _a4, _b3;
-        return +(((_a4 = updates.get(b.id)) == null ? void 0 : _a4.status) === "update") - +(((_b3 = updates.get(a.id)) == null ? void 0 : _b3.status) === "update") || comparePluginOrder(a, b);
-      }), content.append(el("h3", "\u5DF2\u5B89\u88C5\u63D2\u4EF6")), manager2 != null && manager2.initializing) {
-        content.append(el("p", "\u6B63\u5728\u8BFB\u53D6\u5DF2\u5B89\u88C5\u63D2\u4EF6\u2026", "notice"));
-        return;
-      }
-      if (manager2 != null && manager2.storageError) {
-        let error = el("p", userErrorMessage(manager2.storageError), "notice error");
-        error.setAttribute("role", "alert"), content.append(error);
-        return;
-      }
-      if ((_a3 = manager2 == null ? void 0 : manager2.loadIssues) != null && _a3.size) {
-        let details = el("details", void 0, "plugin-error"), summary = el("summary");
-        summary.append(svgIcon("alert"), el("span", `${manager2.loadIssues.size} \u4E2A\u63D2\u4EF6\u52A0\u8F7D\u5F02\u5E38`));
-        let errors = [...manager2.loadIssues].map(([id, issue]) => `${id}\uFF1A${userErrorMessage(issue.message)}`);
-        details.append(summary, el("pre", errors.join(`
-`))), content.append(details, el("p", "\u5DF2\u4FDD\u7559\u5B89\u88C5\u8BB0\u5F55\u3002\u8BF7\u5237\u65B0\u6E38\u620F\u91CD\u8BD5\u3002", "notice"));
-      } else list2.length || content.append(el("p", "\u6682\u65E0\u5DF2\u5B89\u88C5\u63D2\u4EF6\u3002\u4ECE\u4E0B\u65B9\u5E02\u573A\u5B89\u88C5\uFF0C\u6216\u5BFC\u5165\u63D2\u4EF6\u5305\u6587\u4EF6\u3002", "muted"));
-      for (let item of list2) {
-        let update = updates.get(item.id), maintenance = { updating: "\u6B63\u5728\u66F4\u65B0", waiting: "\u7B49\u5F85\u524D\u7F6E\u66F4\u65B0", restarting: "\u6B63\u5728\u6062\u590D" }[item.maintenance], failed = !maintenance && (!!item.error || item.enabled && !item.active), card = el("section", void 0, `card plugin-card${(update == null ? void 0 : update.status) === "update" ? " has-update" : ""}${failed ? " has-error" : ""}`);
-        card.dataset.pluginId = item.id, maintenance && card.setAttribute("aria-busy", "true"), pluginIdentity(card, item, (_b2 = update == null ? void 0 : update.entry) == null ? void 0 : _b2.description);
-        let bottom = el("div", void 0, "plugin-bottom"), status = el("span", maintenance || (failed ? "\u8FD0\u884C\u5F02\u5E38" : item.active ? "\u8FD0\u884C\u4E2D" : "\u5DF2\u505C\u7528"), `plugin-status ${maintenance ? "" : failed ? "is-error" : item.active ? "is-running" : ""}`);
-        if (status.title = `${status.textContent} \xB7 ${item.source}`, bottom.append(status), update && update.status !== "update" && !failed) {
-          let label = update.status === "current" ? "\u5DF2\u662F\u5E02\u573A\u6700\u65B0\u6B63\u5F0F\u7248" : update.status === "newer" ? `\u5F53\u524D\u7248\u672C\u9AD8\u4E8E\u5E02\u573A\u6B63\u5F0F\u7248 ${update.entry.version}` : "\u5E02\u573A\u6682\u65E0\u6B64\u63D2\u4EF6\u7684\u6B63\u5F0F\u7248", marker = el("span", void 0, "plugin-current");
-          marker.title = label, marker.setAttribute("aria-label", label), marker.append(svgIcon(update.status === "current" ? "check" : "info"), el("span", label, "sr-only")), bottom.append(marker);
-        }
-        let actions = el("div", void 0, "plugin-tools");
-        if (actions.append(iconButton(item.enabled ? "\u505C\u7528" : "\u542F\u7528", item.enabled ? "pause" : "play", () => handlers.manager.enable(item.id, !item.enabled), item.enabled ? "" : "is-enable"), iconButton("\u91CD\u8F7D", "reload", () => handlers.manager.reload(item.id))), item.hasPrevious && actions.append(iconButton("\u56DE\u9000", "rollback", () => handlers.manager.rollback(item.id))), actions.append(iconButton("\u5378\u8F7D", "trash", () => handlers.manager.uninstall(item.id), "is-destructive")), maintenance || bulkBusy) for (let action of actions.children) action.disabled = !0;
-        if (bottom.append(actions), card.append(bottom), failed) {
-          let details = el("details", void 0, "plugin-error"), summary = el("summary");
-          summary.append(svgIcon("alert"), el("span", "\u63D2\u4EF6\u8FD0\u884C\u5F02\u5E38")), details.append(summary, el("pre", userErrorMessage(item.error || "\u63D2\u4EF6\u672A\u80FD\u6FC0\u6D3B\uFF0C\u8BF7\u5C1D\u8BD5\u91CD\u8F7D\u3002"))), card.append(details);
-        }
-        if ((update == null ? void 0 : update.status) === "update") {
-          let notice = el("div", void 0, "plugin-update"), info = el("div", void 0, "plugin-update-info");
-          info.append(svgIcon("update"), el("span", `\u53D1\u73B0\u66F4\u65B0\uFF1A${item.version} \u2192 ${update.entry.version}`));
-          let upgrade = button(`\u66F4\u65B0\u81F3 ${update.entry.version}`, () => installEntry(update.entry, !0));
-          upgrade.prepend(svgIcon("update")), upgrade.disabled = bulkBusy || installing.has(item.id) || !!maintenance, notice.append(info, ...releaseNotesBlock(update.entry, !0), upgrade), card.append(notice);
-        } else card.append(...releaseNotesBlock(item));
-        renderDependencyPrompt(card, (update == null ? void 0 : update.entry) || item), markSearchable(card, item), content.append(card);
-      }
-    }
-    async function installEntry(entry, updateOnly = !1, confirmed = !1) {
-      var _a3, _b2;
-      let client = handlers.market();
-      if (bulkBusy || officialBusy || installing.has(entry.id)) return;
-      let dependencies;
-      try {
-        dependencies = planDependencies(entry, handlers.manager.list(), ((_a3 = currentMarketState().catalog) == null ? void 0 : _a3.plugins) || []);
-      } catch (error) {
-        dependencyPrompts.set(entry.id, { entry, error: userErrorMessage(error), updateOnly }), render();
-        return;
-      }
-      let previous = dependencyPrompts.get(entry.id), signature = JSON.stringify(dependencies.map((item) => [item.id, item.version, item.sha256]));
-      if (dependencies.length && (!confirmed || (previous == null ? void 0 : previous.signature) !== signature || (previous == null ? void 0 : previous.client) !== client)) {
-        dependencyPrompts.set(entry.id, { entry, dependencies, signature, client, updateOnly }), render();
-        return;
-      }
-      dependencyPrompts.delete(entry.id);
-      let locked = [entry.id, ...dependencies.map((item) => item.id)];
-      if (locked.some((id) => installing.has(id))) throw new Error("\u524D\u7F6E\u63D2\u4EF6\u6B63\u5728\u5B89\u88C5\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002");
-      for (let id of locked) installing.add(id);
-      render();
-      try {
-        for (let dependency of dependencies) {
-          if (scope.closed) return;
-          if (handlers.market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u6D4B\u66F4\u65B0\u3002");
-          if (handlers.manager.list().some((item) => item.id === dependency.id)) continue;
-          let dependencyPackage = await client.getPackage(dependency);
-          if (scope.closed) return;
-          if (handlers.market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u6D4B\u66F4\u65B0\u3002");
-          await handlers.manager.install(dependencyPackage);
-        }
-        planDependencies(entry, handlers.manager.list(), ((_b2 = currentMarketState().catalog) == null ? void 0 : _b2.plugins) || []);
-        let pkg = await client.getPackage(entry);
-        if (scope.closed) return;
-        if (handlers.market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u6D4B\u66F4\u65B0\u3002");
-        if (updateOnly) {
-          let installed = handlers.manager.list().find((item) => item.id === entry.id);
-          if (!installed || compareVersions2(entry.version, installed.version) <= 0) throw new Error("\u63D2\u4EF6\u5B89\u88C5\u72B6\u6001\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u6D4B\u66F4\u65B0\u3002");
-        }
-        await handlers.manager.install(pkg, { updateOnly }), notify(`${entry.name} ${entry.version} \u5DF2\u5B89\u88C5`);
-      } catch (error) {
-        throw scope.closed || dependencyPrompts.set(entry.id, { entry, error: userErrorMessage(error), updateOnly }), error;
-      } finally {
-        for (let id of locked) installing.delete(id);
-        scope.closed || render();
-      }
-    }
-    function renderDependencyPrompt(card, entry) {
-      let prompt = dependencyPrompts.get(entry.id);
-      if (!prompt || prompt.entry.version !== entry.version) return;
-      let box = el("div", void 0, "plugin-update");
-      box.dataset.dependencyPrompt = entry.id, box.setAttribute("role", "status");
-      let message = el("div", (prompt.error ? userErrorMessage(prompt.error) : "") || "\u9700\u8981\u5148\u5B89\u88C5\u5E76\u542F\u7528\uFF1A" + prompt.dependencies.map((item) => `${item.name} ${item.version}`).join("\u3001") + "\u3002\u662F\u5426\u7EE7\u7EED\uFF1F");
-      message.style.overflowWrap = "anywhere", box.append(message), prompt.error || box.append(button("\u5B89\u88C5\u524D\u7F6E\u5E76\u7EE7\u7EED", () => installEntry(entry, prompt.updateOnly, !0))), box.append(button(prompt.error ? "\u5173\u95ED\u63D0\u793A" : "\u53D6\u6D88", () => {
-        dependencyPrompts.delete(entry.id), render();
-      })), card.append(box);
-    }
-    async function fetchCatalog({ reuse = !1 } = {}) {
-      let state = currentMarketState();
-      if (!state.client) return;
-      if (state.loading) return state.loading;
-      if (reuse && state.catalog) return state.catalog;
-      let request = ++marketRequest;
-      return state.error = "", state.loading = (async () => {
-        try {
-          let catalog = await Promise.resolve().then(() => state.client.getCatalog());
-          return scope.closed || request !== marketRequest || handlers.market() !== state.client ? void 0 : (state.catalog = catalog, state.checkedAt = /* @__PURE__ */ new Date(), catalog);
-        } catch (e) {
-          if (scope.closed || request !== marketRequest || handlers.market() !== state.client) return;
-          state.catalog = null, state.checkedAt = null, state.error = userErrorMessage(e);
-        } finally {
-          state.loading = null, !scope.closed && request === marketRequest && render();
-        }
-      })(), render(), state.loading;
-    }
-    async function updateAllPlugins(startup = !1) {
-      let manager2 = handlers.manager, state = currentMarketState();
-      if (!state.client || manager2.initializing || manager2.storageError || bulkBusy || officialBusy || installing.size) return;
-      bulkBusy = !0, bulkStatus = "\u6B63\u5728\u68C0\u6D4B\u63D2\u4EF6\u66F4\u65B0\u2026", bulkFailures = [], render();
-      let checkCurrent = () => {
-        if (scope.closed) throw new Error("\u63D2\u4EF6\u66F4\u65B0\u5DF2\u53D6\u6D88\u3002");
-        if (handlers.market() !== state.client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u6D4B\u66F4\u65B0\u3002");
-      };
-      try {
-        let catalog = await fetchCatalog({ reuse: startup });
-        if (checkCurrent(), !catalog) throw new Error(state.error || "\u672A\u80FD\u8BFB\u53D6\u63D2\u4EF6\u5E02\u573A\u76EE\u5F55\u3002");
-        if (startup && settings.get(autoUpdateKey, !0) !== !0) {
-          bulkStatus = "";
-          return;
-        }
-        let result = await updateInstalledPlugins({
-          manager: manager2,
-          client: state.client,
-          catalog: catalog.plugins,
-          checkCurrent,
-          onProgress(index, total, name) {
-            bulkStatus = `\u6B63\u5728\u66F4\u65B0 ${index}/${total} \xB7 ${name}`, render();
-          }
-        });
-        bulkFailures = result.failures, bulkStatus = result.updated || bulkFailures.length ? `\u5DF2\u66F4\u65B0 ${result.updated} \u4E2A\u63D2\u4EF6${bulkFailures.length ? `\uFF0C${bulkFailures.length} \u4E2A\u5F85\u5904\u7406` : ""}` : startup ? "" : "\u6CA1\u6709\u53EF\u66F4\u65B0\u7684\u63D2\u4EF6";
-      } catch (error) {
-        bulkStatus = startup && state.error ? "" : userErrorMessage(error);
-      } finally {
-        bulkBusy = !1, scope.closed || render();
-      }
-    }
-    function markSearchable(card, item) {
-      card.dataset.searchId = item.id, card.dataset.searchText = [item.name, item.id, item.description].filter(Boolean).join(" ").toLocaleLowerCase();
-    }
-    function filterPlugins() {
-      let terms = pluginSearch.trim().toLocaleLowerCase().split(/\s+/), cards = [...content.querySelectorAll("[data-search-text]")];
-      for (let card of cards) card.hidden = marketPluginId ? card.dataset.searchId !== marketPluginId : onlyUninstalled && card.dataset.catalogInstalled === "true" || !terms.every((term) => card.dataset.searchText.includes(term));
-      let empty2 = content.querySelector(".plugin-search-empty");
-      empty2 && (empty2.hidden = !pluginSearch.trim() || cards.some((card) => !card.hidden));
-      let filter = content.querySelector("[data-market-list-filter]");
-      filter && (filter.hidden = !!marketPluginId);
-      let missing = content.querySelector("[data-market-target-missing]");
-      missing && (missing.hidden = !marketPluginId);
-    }
-    function updateControls() {
-      let state = currentMarketState(), actions = el("div", void 0, "actions market-update-actions"), update = button(bulkBusy ? "\u6B63\u5728\u66F4\u65B0\u63D2\u4EF6\u2026" : "\u4E00\u952E\u66F4\u65B0\u63D2\u4EF6", () => updateAllPlugins());
-      update.prepend(svgIcon("update")), update.disabled = !state.client || bulkBusy || officialBusy || !!installing.size;
-      let check = button(state.loading ? "\u6B63\u5728\u68C0\u6D4B\u66F4\u65B0\u2026" : "\u68C0\u6D4B\u63D2\u4EF6\u66F4\u65B0", () => fetchCatalog());
-      check.disabled = !state.client || !!state.loading || bulkBusy, actions.append(update, check), content.append(actions);
-      let autoRow = el("label", void 0, "row market-auto-update"), auto = styleSwitch(el("input"));
-      if (auto.type = "checkbox", auto.checked = settings.get(autoUpdateKey, !0) === !0, auto.addEventListener("change", () => settings.set(autoUpdateKey, auto.checked)), autoRow.append(el("span", "\u542F\u52A8\u65F6\u81EA\u52A8\u66F4\u65B0\u63D2\u4EF6"), auto), content.append(autoRow), bulkStatus) {
-        let status = el("div", bulkStatus, "notice");
-        status.setAttribute("role", "status"), content.append(status);
-      }
-      if (bulkFailures.length) {
-        let details = el("details", void 0, "plugin-error");
-        details.append(el("summary", "\u67E5\u770B\u672A\u66F4\u65B0\u7684\u63D2\u4EF6"), el("pre", bulkFailures.map(({ entry, error }) => `${entry.name} \xB7 ${userErrorMessage(error)}`).join(`
-`))), content.append(details);
-      }
-      let search = el("input", void 0, "plugin-search");
-      search.type = "search", search.placeholder = "\u641C\u7D22\u63D2\u4EF6\u540D\u79F0\u3001\u7B80\u4ECB\u6216 ID", search.setAttribute("aria-label", "\u641C\u7D22\u63D2\u4EF6"), search.value = pluginSearch, search.addEventListener("input", () => {
-        marketPluginId = "", pluginSearch = search.value, filterPlugins();
-      }), content.append(search);
-      let empty2 = el("div", "\u6CA1\u6709\u5339\u914D\u7684\u63D2\u4EF6", "notice plugin-search-empty");
-      if (empty2.setAttribute("role", "status"), empty2.hidden = !0, content.append(empty2), !state.client) content.append(el("div", "\u5E02\u573A\u8FDE\u63A5\u5DF2\u5173\u95ED\uFF0C\u53EF\u5728\u8BBE\u7F6E\u4E2D\u9009\u62E9\u672C\u673A\u6216\u81EA\u5B9A\u4E49\u5730\u5740\u3002", "notice"));
-      else if (state.error) content.append(el("div", `\u68C0\u6D4B\u5931\u8D25\uFF1A${state.error}`, "notice error"));
-      else if (state.catalog) {
-        let results = findPluginUpdates(handlers.manager.list(), state.catalog.plugins), count = results.filter((item) => item.status === "update").length;
-        content.append(el("div", `\u4E0A\u6B21\u68C0\u6D4B ${state.checkedAt.toLocaleTimeString()} \xB7 ${count ? `${count} \u4E2A\u63D2\u4EF6\u53EF\u66F4\u65B0` : "\u672A\u53D1\u73B0\u53EF\u66F4\u65B0\u7684\u6B63\u5F0F\u7248"}${results.some((item) => item.status === "unavailable") ? "\uFF08\u90E8\u5206\u63D2\u4EF6\u6682\u65E0\u6B63\u5F0F\u7248\uFF09" : ""}`, `notice update-summary${count ? " has-update" : ""}`));
-      } else content.append(el("div", "\u70B9\u51FB\u68C0\u6D4B\uFF0C\u6BD4\u8F83\u5DF2\u5B89\u88C5\u63D2\u4EF6\u4E0E\u5E02\u573A\u6700\u65B0\u7248\u672C\u3002", "notice"));
-    }
-    function catalogCards(container) {
-      var _a3, _b2, _c;
-      let state = currentMarketState();
-      if (!state.client) {
-        container.append(el("div", "\u79BB\u7EBF\u6A21\u5F0F\uFF1A\u53EF\u5BFC\u5165\u63D2\u4EF6\u5305\u6587\u4EF6\uFF0C\u5DF2\u5B89\u88C5\u63D2\u4EF6\u7167\u5E38\u8FD0\u884C\u3002", "notice"));
-        return;
-      }
-      if (state.loading) {
-        container.append(el("div", "\u6B63\u5728\u8BFB\u53D6\u63D2\u4EF6\u76EE\u5F55\u2026", "notice"));
-        return;
-      }
-      if (state.error) {
-        container.append(el("div", "\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5\uFF0C\u5DF2\u5B89\u88C5\u63D2\u4EF6\u53EF\u7EE7\u7EED\u4F7F\u7528\u3002", "muted"));
-        return;
-      }
-      if (!state.catalog) {
-        container.append(el("div", "\u70B9\u51FB\u8FDE\u63A5\u540E\u8BFB\u53D6\u9759\u6001\u76EE\u5F55\u3002\u76EE\u5F55\u79BB\u7EBF\u4E0D\u4F1A\u505C\u6B62\u5DF2\u5B89\u88C5\u63D2\u4EF6\u3002", "notice"));
-        return;
-      }
-      let installed = new Map((((_a3 = handlers.manager) == null ? void 0 : _a3.list()) || []).map((item) => [item.id, item])), loadIssues = (_b2 = handlers.manager) == null ? void 0 : _b2.loadIssues, bundleIssues = (_c = handlers.manager) == null ? void 0 : _c.bundledInstallIssues, filter = el("label", void 0, "row");
-      filter.dataset.marketListFilter = "";
-      let toggle = styleSwitch(el("input"));
-      toggle.type = "checkbox", toggle.checked = onlyUninstalled, toggle.addEventListener("change", () => {
-        onlyUninstalled = toggle.checked, settings.set("marketOnlyUninstalled", onlyUninstalled), render();
-      }), filter.append(el("span", "\u53EA\u663E\u793A\u672A\u5B89\u88C5"), toggle), container.append(filter);
-      let count = state.catalog.plugins.filter((entry) => !onlyUninstalled || !installed.has(entry.id) && !(loadIssues != null && loadIssues.has(entry.id))).length;
-      if (container.append(el("div", `${count} \u4E2A${onlyUninstalled ? "\u672A\u5B89\u88C5" : "\u53EF\u7528"}\u53D1\u5E03\u5305`, "muted")), !count && !marketPluginId && container.append(el("div", "\u76EE\u5F55\u4E2D\u7684\u63D2\u4EF6\u5747\u5DF2\u5B89\u88C5", "notice")), marketPluginId && !state.catalog.plugins.some((entry) => entry.id === marketPluginId)) {
-        let missing = el("div", "\u5F53\u524D\u5E02\u573A\u6682\u65E0\u6B64\u63D2\u4EF6\u3002", "notice");
-        missing.dataset.marketTargetMissing = "", container.append(missing);
-      }
-      for (let entry of [...state.catalog.plugins].sort(comparePluginOrder)) {
-        let card = el("section", void 0, "card plugin-card");
-        pluginIdentity(card, entry), card.dataset.catalogKey = JSON.stringify([entry.id, entry.version]);
-        let current = installed.get(entry.id), same = (current == null ? void 0 : current.version) === entry.version, unavailable = (loadIssues == null ? void 0 : loadIssues.has(entry.id)) || (bundleIssues == null ? void 0 : bundleIssues.has(entry.id)) || !!(current != null && current.error) && !current.maintenance;
-        card.dataset.catalogInstalled = String(!!current || !!unavailable);
-        let bottom = el("div", void 0, "plugin-bottom"), status = el("span", unavailable ? "\u5B89\u88C5\u6216\u52A0\u8F7D\u5F02\u5E38" : current ? `\u5DF2\u5B89\u88C5${same ? "\u6B64\u7248\u672C" : " " + current.version}` : "\u672A\u5B89\u88C5", "plugin-status");
-        status.title = status.textContent, status.style.whiteSpace = "normal", bottom.append(status);
-        let busy = installing.has(entry.id), install = button(busy ? "\u6B63\u5728\u5B89\u88C5\u2026" : same && !unavailable ? "\u5DF2\u5B89\u88C5" : current || unavailable ? "\u91CD\u65B0\u5B89\u88C5" : "\u5B89\u88C5\u6B64\u7248\u672C", () => installEntry(entry));
-        install.disabled = bulkBusy || officialBusy || busy || same && !unavailable, install.style.marginLeft = "auto", install.style.flexShrink = "0", busy && card.setAttribute("aria-busy", "true"), bottom.append(install), card.append(bottom, ...releaseNotesBlock(entry)), renderDependencyPrompt(card, entry), markSearchable(card, entry), container.append(card);
-      }
-    }
     function coreUpdateStatus() {
-      var _a3, _b2;
-      let version = (_b2 = (_a3 = currentMarketState().catalog) == null ? void 0 : _a3.core) == null ? void 0 : _b2.version;
+      var _a3, _b3;
+      let version = (_b3 = (_a3 = marketView.currentMarketState().catalog) == null ? void 0 : _a3.core) == null ? void 0 : _b3.version;
       return typeof version == "string" && /^\d+\.\d+\.\d+$/.test(version) ? { version, order: compareVersions2(version, CORE_VERSION) } : null;
     }
     function renderCoreUpgrade() {
       var _a3;
-      {
-        let card2 = el("section", void 0, "card plugin-card" + (microUpdate != null && microUpdate.newer ? " has-update" : ""));
-        card2.dataset.coreUpgrade = "", pluginIdentity(card2, { name: "\u5DE5\u5177\u7BB1\u6838\u5FC3", version: CORE_VERSION, icon: "toolbox", description: "\u76F4\u63A5\u66F4\u65B0\u5DE5\u5177\u7BB1\u811A\u672C\uFF0C\u4FDD\u7559\u63D2\u4EF6\u4E0E\u8BBE\u7F6E\uFF0C\u4E0B\u6B21\u6253\u5F00\u6E38\u620F\u751F\u6548\u3002" });
-        let message = microUpdateBusy ? "\u6B63\u5728\u8FDE\u63A5\u811A\u672C\u66F4\u65B0\u670D\u52A1\u2026" : microUpdateError || (microUpdate != null && microUpdate.pending ? "\u5DF2\u4FDD\u5B58\u811A\u672C " + microUpdate.version + "\uFF0C\u4E0B\u6B21\u6253\u5F00\u6E38\u620F\u751F\u6548\u3002" : microUpdate != null && microUpdate.newer ? "\u53D1\u73B0\u811A\u672C\u66F4\u65B0\uFF1A" + CORE_VERSION + " \u2192 " + microUpdate.version : microUpdate ? "\u811A\u672C\u5DF2\u662F\u6700\u65B0\u7248\u672C" : "\u70B9\u51FB\u68C0\u67E5\u811A\u672C\u66F4\u65B0"), status2 = el("div", message, microUpdateError ? "error" : "notice");
-        status2.setAttribute("role", microUpdateError ? "alert" : "status"), card2.append(status2);
-        let actions2 = el("div", void 0, "core-upgrade-actions"), check = button("\u68C0\u67E5\u811A\u672C\u66F4\u65B0", () => runMicroUpdate("check"));
-        if (check.disabled = microUpdateBusy, actions2.append(check), microUpdate != null && microUpdate.newer && !microUpdate.pending) {
-          let install = button("\u66F4\u65B0\u811A\u672C", () => runMicroUpdate("install"));
-          install.disabled = microUpdateBusy, install.prepend(svgIcon("update")), actions2.append(install);
-        }
-        if (microUpdate != null && microUpdate.rollback) {
-          let rollback = button("\u56DE\u9000\u811A\u672C", () => runMicroUpdate("rollback"));
-          rollback.disabled = microUpdateBusy, actions2.append(rollback);
-        }
-        card2.append(actions2), content.append(card2);
-        return;
-      }
-      let state = currentMarketState(), latest = coreUpdateStatus(), card = el("section", void 0, "card plugin-card" + ((latest == null ? void 0 : latest.order) > 0 ? " has-update" : ""));
-      card.dataset.coreUpgrade = "", pluginIdentity(card, { name: "\u5DE5\u5177\u7BB1\u6838\u5FC3", version: CORE_VERSION, icon: "toolbox", description: "\u901A\u8FC7\u7528\u6237\u811A\u672C\u5B89\u88C5\u9875\u5347\u7EA7\uFF0C\u5B89\u88C5\u5B8C\u6210\u540E\u5237\u65B0\u6E38\u620F\u3002" });
+      let state = marketView.currentMarketState(), latest = coreUpdateStatus(), card = el("section", void 0, "card plugin-card" + ((latest == null ? void 0 : latest.order) > 0 ? " has-update" : ""));
+      card.dataset.coreUpgrade = "", marketView.pluginIdentity(card, { name: "\u5DE5\u5177\u7BB1\u6838\u5FC3", version: CORE_VERSION, icon: "toolbox", description: "\u901A\u8FC7\u7528\u6237\u811A\u672C\u5B89\u88C5\u9875\u5347\u7EA7\uFF0C\u5B89\u88C5\u5B8C\u6210\u540E\u5237\u65B0\u6E38\u620F\u3002" });
       let status = state.client ? state.loading ? "\u6B63\u5728\u68C0\u6D4B\u6838\u5FC3\u7248\u672C\u2026" : state.error ? "\u6838\u5FC3\u7248\u672C\u68C0\u6D4B\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5" : latest ? latest.order > 0 ? "\u53D1\u73B0\u6838\u5FC3\u66F4\u65B0\uFF1A" + CORE_VERSION + " \u2192 " + latest.version : latest.order < 0 ? "\u5F53\u524D\u6838\u5FC3\u9AD8\u4E8E\u5E02\u573A\u6B63\u5F0F\u7248 " + latest.version : "\u6838\u5FC3\u5DF2\u662F\u5E02\u573A\u6700\u65B0\u6B63\u5F0F\u7248" : "\u5C1A\u672A\u83B7\u53D6\u6838\u5FC3\u6B63\u5F0F\u7248\u4FE1\u606F" : "\u79BB\u7EBF \xB7 \u672A\u68C0\u6D4B\u6838\u5FC3\u7248\u672C";
       card.append(el("div", status, "notice"));
       let link = el("a", (latest == null ? void 0 : latest.order) > 0 ? "\u8DF3\u8F6C\u5347\u7EA7\u81F3 " + latest.version : "\u67E5\u770B\u6838\u5FC3\u5B89\u88C5\u9875"), marketUrl = (_a3 = state.client) == null ? void 0 : _a3.baseUrl, installMarketUrl = !marketUrl || marketUrl === DOWNLOAD_MARKET_URL ? GITHUB_MARKET_URL : marketUrl;
@@ -9990,69 +10106,8 @@ ${FEEDBACK_STYLES}
       }
       content.append(card);
     }
-    async function completeOfficialPlugins() {
-      var _a3, _b2;
-      if (bulkBusy || officialBusy || installing.size) return;
-      let client = handlers.market();
-      officialBusy = !0, officialStatus = "\u6B63\u5728\u51C6\u5907\u5B98\u65B9\u63D2\u4EF6\u5957\u88C5\u2026", render();
-      let completed = 0;
-      try {
-        let catalog = await client.getCatalog(), manager2 = handlers.manager, installed = manager2.list(), saved = [...((_a3 = manager2.loadIssues) == null ? void 0 : _a3.keys()) || []].filter((id) => !installed.some((item) => item.id === id)), { packages: plan, pending } = planOfficialPlugins([...installed, ...saved.map((id) => ({ id, name: id, enabled: !1, active: !1 }))], catalog.plugins, (_b2 = catalog.core) == null ? void 0 : _b2.version);
-        for (let entry of plan) {
-          if (scope.closed) return;
-          if (handlers.market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002");
-          if (handlers.manager.list().some((item) => item.id === entry.id)) continue;
-          officialStatus = `\u6B63\u5728\u5B89\u88C5 ${completed + 1}/${plan.length}\uFF1A${entry.name}`, render(), planDependencies(entry, handlers.manager.list(), catalog.plugins);
-          let pkg = await client.getPackage(entry);
-          if (scope.closed) return;
-          if (handlers.market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002");
-          handlers.manager.list().some((item) => item.id === entry.id) || (planDependencies(entry, handlers.manager.list(), catalog.plugins), await handlers.manager.install(pkg), completed++);
-        }
-        officialStatus = pending.length ? `\u5DF2\u8865\u9F50 ${completed} \u4E2A\u5B98\u65B9\u63D2\u4EF6\uFF1B\u5E02\u573A\u5C1A\u672A\u540C\u6B65 ${pending.length} \u4E2A\u65B0\u4E0A\u67B6\u63D2\u4EF6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u518D\u8BD5\u3002` : completed ? `\u5DF2\u8865\u9F50 ${completed} \u4E2A\u5B98\u65B9\u63D2\u4EF6` : "\u5B98\u65B9\u63D2\u4EF6\u5DF2\u9F50\u5168";
-      } catch (error) {
-        officialStatus = `\u5DF2\u5B89\u88C5 ${completed} \u4E2A\uFF0C\u8865\u9F50\u672A\u5B8C\u6210\uFF1A${userErrorMessage(error)}`;
-      } finally {
-        officialBusy = !1, scope.closed || render();
-      }
-    }
-    function renderMarket() {
-      var _a3, _b2, _c, _d, _e;
-      renderCoreUpgrade();
-      let manager2 = handlers.manager;
-      if (manager2 != null && manager2.initializing || manager2 != null && manager2.storageError) {
-        pluginCards();
-        return;
-      }
-      let pack = el("section", void 0, "card");
-      pack.append(el("strong", "\u5B98\u65B9\u63D2\u4EF6\u5957\u88C5"), el("div", `\u4E00\u952E\u8865\u9F50 ${officialPluginIds.length} \u4E2A\u5B98\u65B9\u63D2\u4EF6\uFF1B\u4FDD\u7559\u5DF2\u6709\u7248\u672C\u3001\u8BBE\u7F6E\u548C\u505C\u7528\u72B6\u6001\u3002`, "notice"));
-      let packActions = el("div", void 0, "actions"), complete = button(officialBusy ? "\u6B63\u5728\u8865\u9F50\u2026" : "\u4E00\u952E\u8865\u9F50\u5B98\u65B9\u63D2\u4EF6", completeOfficialPlugins);
-      if (complete.disabled = bulkBusy || officialBusy || !!installing.size || !currentMarketState().client, packActions.append(complete), pack.append(packActions), officialStatus) {
-        let status = el("div", officialStatus, "notice");
-        status.setAttribute("role", "status"), pack.append(status);
-      }
-      content.append(pack), updateControls(), pluginCards(), content.append(el("h3", "\u63D2\u4EF6\u76EE\u5F55"));
-      let catalog = el("div"), actions = el("div", void 0, "actions"), refresh = button("\u8FDE\u63A5 / \u5237\u65B0\u5E02\u573A", () => fetchCatalog());
-      refresh.disabled = bulkBusy || !currentMarketState().client || !!currentMarketState().loading;
-      let importPackage = button("\u5BFC\u5165\u63D2\u4EF6\u5305", () => {
-        let file = doc.createElement("input");
-        file.type = "file", file.accept = ".json", file.onchange = async () => {
-          try {
-            if (!file.files[0]) return;
-            if (bulkBusy) throw new Error("\u8BF7\u7B49\u5F85\u63D2\u4EF6\u66F4\u65B0\u5B8C\u6210\u3002");
-            await handlers.manager.install(JSON.parse(await file.files[0].text())), notify("\u63D2\u4EF6\u5305\u5DF2\u5B89\u88C5");
-          } catch (e) {
-            notify(userErrorMessage(e));
-          }
-        }, file.click();
-      });
-      if (importPackage.disabled = bulkBusy, actions.append(refresh, importPackage), (_b2 = (_a3 = handlers.manager) == null ? void 0 : _a3.builtins) != null && _b2.has("cards") && !handlers.manager.list().some((p) => p.id === "cards")) {
-        let restore = button("\u6062\u590D\u5185\u7F6E\u5361\u724C", () => handlers.manager.restoreBuiltin("cards"));
-        restore.disabled = bulkBusy, actions.append(restore);
-      }
-      (_e = handlers.market) != null && _e.call(handlers) && content.append(el("div", "\u4E0B\u8F7D\u6765\u6E90\uFF1A" + marketServerLabel(handlers.market().baseUrl), "muted")), content.append(actions, catalog), catalogCards(catalog);
-    }
     function renderManagement(cleanups) {
-      let tabs = el("div", void 0, "tabs management-tabs"), sections = [["settings", "\u8BBE\u7F6E"], ["market", "\u63D2\u4EF6\u5E02\u573A"], ["appearance", "\u5916\u89C2"]];
+      let tabs = el("div", void 0, "tabs management-tabs"), sections = [["settings", "\u8BBE\u7F6E"], ["appearance", "\u5916\u89C2"]];
       managedSync && sections.push(["sync", "\u4E91\u540C\u6B65"]);
       for (let [id, title] of sections) {
         let b = button(title, () => {
@@ -10061,7 +10116,6 @@ ${FEEDBACK_STYLES}
         management === id && (b.className = "active"), b.setAttribute("aria-pressed", String(management === id)), id === "sync" && (b.dataset.syncTab = ""), tabs.append(b);
       }
       if (content.append(tabs), management === "settings") renderSettings(cleanups);
-      else if (management === "market") renderMarket();
       else if (management === "appearance") renderAppearance(cleanups);
       else if (management === "sync") {
         let syncSettings = mountSyncSettings(doc, win, managedSync, preferenceSync, {
@@ -10074,7 +10128,7 @@ ${FEEDBACK_STYLES}
       }
     }
     function render() {
-      var _a3, _b2, _c, _d, _e, _f, _g, _h;
+      var _a3, _b3, _c, _d, _e, _f, _g, _h;
       let previousKey = renderedKey, anchors = renderedKey === "manage:market" ? [...content.querySelectorAll("[data-catalog-key]")].filter((card) => !card.hidden && card.getBoundingClientRect().bottom > content.getBoundingClientRect().top).map((card) => ({ key: card.dataset.catalogKey, top: card.getBoundingClientRect().top })) : [], restoreScroll = () => {
         if (content.scrollTop = viewScroll.get(renderedKey) || 0, previousKey === renderedKey)
           for (let anchor of anchors) {
@@ -10099,24 +10153,24 @@ ${FEEDBACK_STYLES}
           } catch {
           }
       };
-      let installed = ((_a3 = handlers.manager) == null ? void 0 : _a3.list()) || [], market = currentMarketState(), failedPlugins = new Set((_c = (_b2 = handlers.manager) == null ? void 0 : _b2.loadIssues) == null ? void 0 : _c.keys());
+      let installed = ((_a3 = handlers.manager) == null ? void 0 : _a3.list()) || [], market = marketView == null ? void 0 : marketView.currentMarketState(), failedPlugins = new Set((_c = (_b3 = handlers.manager) == null ? void 0 : _b3.loadIssues) == null ? void 0 : _c.keys());
       for (let id of ((_e = (_d = handlers.manager) == null ? void 0 : _d.bundledInstallIssues) == null ? void 0 : _e.keys()) || []) failedPlugins.add(id);
       for (let item of installed) !item.maintenance && (item.error || item.enabled && !item.active) && failedPlugins.add(item.id);
-      let failures = failedPlugins.size, storageError = !!((_f = handlers.manager) != null && _f.storageError), upgrades = market.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter((item) => item.status === "update").length : 0;
+      let failures = failedPlugins.size, storageError = !!((_f = handlers.manager) != null && _f.storageError), upgrades = market != null && market.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter((item) => item.status === "update").length : 0;
       (_g = manageButton.querySelector(".nav-alert")) == null || _g.remove();
-      let coreUpgrade = !!(microUpdate != null && microUpdate.newer) && !(microUpdate != null && microUpdate.pending), updateHint = shadow.querySelector("[data-update-hint]");
-      updateHint.hidden = !coreUpgrade && !upgrades, updateHint.parentElement.classList.toggle("has-update", !updateHint.hidden), updateHint.title = [coreUpgrade && "\u6838\u5FC3\u53EF\u5347\u7EA7", upgrades && `${upgrades} \u4E2A\u63D2\u4EF6\u53EF\u66F4\u65B0`, "\u70B9\u51FB\u524D\u5F80\u66F4\u65B0"].filter(Boolean).join(" \xB7 ");
+      let coreUpgrade = !1, updateHint = shadow.querySelector("[data-update-hint]");
+      updateHint && (updateHint.hidden = !coreUpgrade && !upgrades, updateHint.parentElement.classList.toggle("has-update", !updateHint.hidden), updateHint.title = [coreUpgrade && "\u6838\u5FC3\u53EF\u5347\u7EA7", upgrades && `${upgrades} \u4E2A\u63D2\u4EF6\u53EF\u66F4\u65B0`, "\u70B9\u51FB\u524D\u5F80\u66F4\u65B0"].filter(Boolean).join(" \xB7 "));
       let alerts = [coreUpgrade && "\u6838\u5FC3\u53EF\u5347\u7EA7", storageError && "\u63D2\u4EF6\u5B58\u50A8\u8BFB\u53D6\u5931\u8D25", failures && `${failures} \u4E2A\u63D2\u4EF6\u5F02\u5E38`, upgrades && `${upgrades} \u4E2A\u63D2\u4EF6\u53EF\u66F4\u65B0`].filter(Boolean).join(" \xB7 ");
       if (alerts) {
         let badge = el("i", storageError ? "!" : String(failures || upgrades + Number(coreUpgrade)), `nav-alert${failures || storageError ? " is-error" : ""}`);
         badge.setAttribute("aria-label", alerts), manageButton.append(badge);
       }
       for (let b of shadow.querySelectorAll("[data-category]")) b.setAttribute("aria-selected", String(b.dataset.category === active));
-      renderedKey = active + ":" + (active === "game" ? gameView : active === "manage" ? management : ""), active === "manage" && (renderManagement(cleanups), filterPlugins()), refreshClaimBadges();
+      renderedKey = active + ":" + (active === "game" ? gameView : active === "manage" ? management : ""), active === "manage" && (renderManagement(cleanups), marketView == null || marketView.filterPlugins()), refreshClaimBadges();
       let category = active === "manage" && management === "appearance" ? "appearance" : active, manager2 = handlers.manager, registered = [...panels.values()].filter((p) => p.category === category), placeholders = [];
       if (manager2 && !manager2.initializing) {
         let byId = new Map(installed.map((item) => [item.id, item])), issues = manager2.bundledInstallIssues;
-        for (let spec of handlers.fullPluginPanels || []) {
+        for (let spec of []) {
           if (spec.category !== category) continue;
           let id = spec.pluginId, state = byId.get(id);
           if (state != null && state.maintenance || state && !state.enabled || registered.some((panel) => panel.pluginId === id) && !(issues != null && issues.has(id)) || state != null && state.active && !(issues != null && issues.has(id))) continue;
@@ -10184,8 +10238,6 @@ ${FEEDBACK_STYLES}
       if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
       let buttons = [...shadow.querySelectorAll("[data-category]")], i2 = buttons.indexOf(shadow.activeElement);
       buttons[(i2 + (e.key === "ArrowLeft" ? 4 : 1)) % 5].focus(), e.preventDefault();
-    }), scope.listen(shadow.querySelector("[data-open-market]"), "click", () => {
-      active = "manage", management = "market", render();
     });
     let setCollapsed = (value) => {
       if (value && host.hasAttribute("data-edge-docked")) {
@@ -10206,7 +10258,7 @@ ${FEEDBACK_STYLES}
       return (_a3 = handlers.screenshot) == null ? void 0 : _a3.call(handlers);
     });
     let mobileDevice = () => {
-      var _a3, _b2;
+      var _a3, _b3;
       return !1;
     };
     settings.get("hudEdgeBehavior", "fixed") === "hide" && settings.set("hudEdgeBehavior", "fixed"), host.toggleAttribute("data-mobile", mobileDevice());
@@ -10218,10 +10270,10 @@ ${FEEDBACK_STYLES}
       clearTimeout(touchTipTimer), touchTip.matches(":popover-open") && touchTip.hidePopover();
     };
     scope.listen(shadow, "click", (event) => {
-      var _a3, _b2;
+      var _a3, _b3;
       if (!mobileDevice()) return;
       closeTouchTip();
-      let target = (_b2 = (_a3 = event.target).closest) == null ? void 0 : _b2.call(_a3, "[title]");
+      let target = (_b3 = (_a3 = event.target).closest) == null ? void 0 : _b3.call(_a3, "[title]");
       if (!(target != null && target.title) || target.hasAttribute("data-help-tip") || !touchTip.showPopover) return;
       touchTip.textContent = target.title, touchTip.showPopover();
       let box = target.getBoundingClientRect(), bounds = touchTip.getBoundingClientRect();
@@ -10284,9 +10336,9 @@ ${FEEDBACK_STYLES}
     let position = settings.get("position", null);
     if (position && (host.style.left = Math.max(0, Math.min(win.innerWidth - 248, position.x)) + "px", host.style.top = Math.max(0, Math.min(win.innerHeight - 50, position.y)) + "px", host.style.right = "auto"), host.style.width = Math.max(248, Math.min(420, settings.get("width", 280))) + "px", edgeResizer.setAttribute("aria-valuenow", String(parseFloat(host.style.width))), syncGameViewport(), win.ResizeObserver) {
       let saveWidth, observer = new win.ResizeObserver((entries) => {
-        var _a3, _b2;
+        var _a3, _b3;
         if (host.hasAttribute("data-collapsed")) return;
-        let width = Math.round(((_b2 = (_a3 = entries[0].borderBoxSize) == null ? void 0 : _a3[0]) == null ? void 0 : _b2.inlineSize) || shadow.querySelector(".shell").getBoundingClientRect().width);
+        let width = Math.round(((_b3 = (_a3 = entries[0].borderBoxSize) == null ? void 0 : _a3[0]) == null ? void 0 : _b3.inlineSize) || shadow.querySelector(".shell").getBoundingClientRect().width);
         host.toggleAttribute("data-tight-brand", width < 300), !(width < 248) && (host.style.width = width + "px", edgeResizer.setAttribute("aria-valuenow", String(width)), syncGameViewport(), clearTimeout(saveWidth), saveWidth = setTimeout(() => settings.set("width", width), 200));
       });
       observer.observe(shadow.querySelector(".shell")), scope.add(() => {
@@ -10353,7 +10405,7 @@ ${FEEDBACK_STYLES}
       registerViewportWarning,
       showLegacyWarning,
       render,
-      checkFeedbackReplies: feedbackInbox.check,
+      checkFeedbackReplies: browserFeedback == null ? void 0 : browserFeedback.inbox.check,
       setGameView(value) {
         let next = value === "shanhe" || value === "shanhe-battle" ? value : "battle";
         next !== gameView && (gameView = next, active === "game" && render());
@@ -10371,10 +10423,10 @@ ${FEEDBACK_STYLES}
       setHandlers(value, { deferStartupMarket = !1 } = {}) {
         var _a3;
         let first = !handlers.manager;
-        handlers = value, render(), first && (_a3 = handlers.market) != null && _a3.call(handlers) && !deferStartupMarket && scope.timeout(() => fetchCatalog({ reuse: !0 }), 1500), first && typeof win.__SGS_TOOLBOX_SCRIPT_UPDATE__ == "function" && scope.timeout(() => runMicroUpdate("check"), 1500);
+        handlers = value, render(), marketView && first && (_a3 = handlers.market) != null && _a3.call(handlers) && !deferStartupMarket && scope.timeout(() => marketView.fetchCatalog({ reuse: !0 }), 1500);
       },
       startMarketUpdates() {
-        return settings.get(autoUpdateKey, !0) === !0 && handlers.manager.list().length && !handlers.manager.storageError ? updateAllPlugins(!0) : fetchCatalog({ reuse: !0 });
+        return marketView == null ? void 0 : marketView.start();
       },
       setStatusVisible(visible) {
         statusLine.hidden !== !visible && (statusLine.hidden = !visible);
@@ -13234,15 +13286,8 @@ ${FEEDBACK_STYLES}
         startup.observeGame(!!((_a3 = win.Laya) != null && _a3.stage), game.getRenderedScene(), bridge.getStatus().targets.includes("ServerProxy")) && stop();
       }, 500, !0));
     }
-    let compat, mounted = !1, legacyWarned = !1, marketFetch = async (url, options) => {
-      let base = GITHUB_MARKET_URL + "/";
-      if (url.startsWith(base)) {
-        let cached = await requestMicroclientSync(win, "cache", url.slice(base.length), options.signal, 750);
-        if (typeof cached == "string") return new win.Response(cached, { headers: { "Content-Type": "application/json" } });
-      }
-      return win.fetch(url, options);
-    }, marketConnection = createMarketConnection(settings, marketFetch, shell.notify);
-    marketConnection.start();
+    let compat, mounted = !1, legacyWarned = !1, marketConnection = null;
+    marketConnection == null || marketConnection.start();
     let snapshots, localPackages = new PackageStore(win.indexedDB, onlyPlugin ? `sgs-ol-toolbox-demo-${onlyPlugin}` : "sgs-ol-toolbox"), sharedPackages = typeof win.__SGS_TOOLBOX_SHARED_PLUGINS__ == "function" ? new MicroclientPackageStore({ window: win, scope, local: localPackages, settings, notify: shell.notify }) : null, manager2 = new PluginManager({
       journal,
       store: sharedPackages || localPackages,
@@ -13258,6 +13303,7 @@ ${FEEDBACK_STYLES}
         cardStyles,
         backgrounds,
         audioSchemes,
+        devBattleContribution: createBattleContribution(win),
         ...managedSync && {
           devAppearanceSync: createDevAppearanceSync(win, managedSync, preferenceSync),
           devLedgerSync: createDevLedgerSync(win, managedSync, preferenceSync)
@@ -13286,8 +13332,8 @@ ${FEEDBACK_STYLES}
       themes,
       cardStyles,
       compat,
-      market: marketConnection.get,
-      setMarketUrl: marketConnection.set,
+      market: marketConnection == null ? void 0 : marketConnection.get,
+      setMarketUrl: marketConnection == null ? void 0 : marketConnection.set,
       fullPluginPanels: onlyPlugin ? [] : fullPluginPanels,
       screenshot: screenshot.capture,
       exportDiagnostics: async () => (await bridge.flush(), diagnostics.serialize({ bridge: bridge.getStatus() }))
@@ -13295,10 +13341,10 @@ ${FEEDBACK_STYLES}
       var _a3;
       event.type === "toolbox:snapshot" && typeof ((_a3 = event.payload) == null ? void 0 : _a3.inGame) == "boolean" ? shell.setStatusVisible(event.payload.inGame) : event.type === "MsgGamePlayCardNtf" ? shell.setStatusVisible(!0) : ["MsgGameOver", "ClientLeavetableRep"].includes(event.type) && shell.setStatusVisible(!1);
     })), snapshots = attachSessionSnapshots({ journal, game, scope, settled: bridge.flush }), scope.add(sceneWatch.watch(() => {
-      var _a3;
+      var _a3, _b3;
       shell.setRemainingSlash(game.getRemainingSlash());
       let ready = !!(game.getScene() || (_a3 = win.Laya) != null && _a3.stage || win.__SGS_TOOLBOX_DEMO__), display = ready ? "" : "none";
-      shell.host.style.display !== display && (shell.host.style.display = display), shell.checkFeedbackReplies(ready), ready && !mounted && (mounted = !0, snapshots.request());
+      shell.host.style.display !== display && (shell.host.style.display = display), (_b3 = shell.checkFeedbackReplies) == null || _b3.call(shell, ready), ready && !mounted && (mounted = !0, snapshots.request());
       let capture = bridge.getStatus();
       shell.setStatus(bridge.error || (ready ? capture.received ? `\u5DF2\u6536 ${capture.received} \u6761\u6D88\u606F \xB7 ${journal.incomplete ? "\u7F3A\u5C11\u5F00\u5C40\u8BB0\u5F55" : "\u672C\u5C40\u8BB0\u5F55\u4E2D"}` : capture.targets.length ? "\u6D88\u606F\u5165\u53E3\u5DF2\u8FDE\u63A5 \xB7 \u7B49\u5F85\u6536\u5305" : "\u672A\u63A5\u5165\u6E38\u620F\u6D88\u606F \xB7 \u4EC5\u539F\u751F\u663E\u793A\u53EF\u7528" : "\u7B49\u5F85\u6E38\u620F\u8FD0\u884C\u65F6"));
     }, 500)), !win.__SGS_TOOLBOX_DEMO__ && !((_c = win.Laya) != null && _c.stage) && (shell.host.style.display = "none"), await manager2.init(async (records, builtins, store) => {
@@ -13316,7 +13362,7 @@ ${FEEDBACK_STYLES}
         }, 100);
       }), scope.add(() => clearTimeout(refreshTimer));
     }
-    return scope.timeout(shell.startMarketUpdates, 1500), Object.assign(api, { manager: manager2, game, themes, cardStyles, backgrounds, compat, shell, settings, bridge, market: marketConnection.get }), win.__SGS_TOOLBOX_DEMO__ && snapshots.request(), manager2.storageError ? shell.notify("\u65E0\u6CD5\u8BFB\u53D6\u63D2\u4EF6\u5B58\u50A8\uFF0C\u8BF7\u5237\u65B0\u6E38\u620F\u91CD\u8BD5\u3002") : manager2.loadIssues.size ? shell.notify(`${manager2.loadIssues.size} \u4E2A\u63D2\u4EF6\u52A0\u8F7D\u5F02\u5E38\uFF0C\u5DF2\u4FDD\u7559\u5B89\u88C5\u8BB0\u5F55\u3002`) : manager2.errors.length && shell.notify(manager2.errors.join("\uFF1B")), api;
+    return connectMicroclientTools({ win, scope, manager: manager2, settings, getAccount }), Object.assign(api, { manager: manager2, game, themes, cardStyles, backgrounds, compat, shell, settings, bridge, market: marketConnection == null ? void 0 : marketConnection.get }), win.__SGS_TOOLBOX_DEMO__ && snapshots.request(), manager2.storageError ? shell.notify("\u65E0\u6CD5\u8BFB\u53D6\u63D2\u4EF6\u5B58\u50A8\uFF0C\u8BF7\u5237\u65B0\u6E38\u620F\u91CD\u8BD5\u3002") : manager2.loadIssues.size ? shell.notify(`${manager2.loadIssues.size} \u4E2A\u63D2\u4EF6\u52A0\u8F7D\u5F02\u5E38\uFF0C\u5DF2\u4FDD\u7559\u5B89\u88C5\u8BB0\u5F55\u3002`) : manager2.errors.length && shell.notify(manager2.errors.join("\uFF1B")), api;
   }
   boot(window, typeof sgsToolboxMobileSkinPort > "u" ? void 0 : sgsToolboxMobileSkinPort).catch((error) => {
     console.error("[\u4E09\u56FD\u6740OL\u5DE5\u5177\u7BB1]", error);

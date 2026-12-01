@@ -480,13 +480,6 @@ function mountGithubQuality(toolbar, request) {
     #sgs-microclient-github button { grid-area:check; width:24px; min-width:24px; height:24px; padding:0 }
     #sgs-microclient-github button[aria-disabled=true] { cursor:default; opacity:.55 }
     #sgs-microclient-github svg { width:13px; height:13px }
-    @media (max-width:520px) {
-      #sgs-microclient-github {
-        grid-template-areas:"name check" "routes routes"; grid-template-columns:minmax(0,1fr) 24px;
-        grid-template-rows:22px minmax(0,1fr); gap:0 3px; width:96px; height:46px; padding:0 3px 1px 6px;
-      }
-      #sgs-microclient-github [data-route-suffix] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-    }
   `;
   document.head.append(style);
   const status = document.createElement('div');
@@ -496,8 +489,8 @@ function mountGithubQuality(toolbar, request) {
   status.innerHTML = `
     <strong title="GitHub 连接质量">GitHub</strong>
     <dl aria-live="polite" aria-atomic="true">
-      <div><dt>发布<span data-route-suffix>接口</span></dt><dd data-github-api>检测中</dd></div>
-      <div><dt>下载<span data-route-suffix>线路</span></dt><dd data-github-download>检测中</dd></div>
+      <div><dt>发布接口</dt><dd data-github-api>检测中</dd></div>
+      <div><dt>下载线路</dt><dd data-github-download>检测中</dd></div>
     </dl>
     <button type="button" data-action="github-check" title="重新检测 GitHub" aria-label="重新检测 GitHub 连接质量">
       <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">

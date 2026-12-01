@@ -1,5 +1,5 @@
-import { marketServerLabel, userErrorMessage } from '../core/market-display.js';
-import { officialPluginIds, planOfficialPlugins } from '../market/official.js';
+import { userErrorMessage } from '../core/market-display.js';
+import { createPluginMarket, MARKET_STYLES } from './plugin-market.js';
 import { createGameViewport } from './game-viewport.js';
 import { panelViewport, SMALL_VIEWPORT_MESSAGE } from '../shared/panel-viewport.js';
 import { installEdgeSwipe } from './edge-swipe.js';
@@ -11,11 +11,9 @@ import { OPTIONAL_THEME_TOKENS } from '../core/themes.js';
 import { CONTROL_STYLES, controlIcon, styleSwitch, helpTip } from './controls.js';
 import { CORE_VERSION } from '../core/version.js';
 import { DEFAULT_SCREENSHOT_SHORTCUT, shortcutFromEvent, shortcutLabel } from '../core/screenshot.js';
-import { planDependencies } from '../market/dependencies.js';
 import { findPluginUpdates, compareVersions } from '../market/updates.js';
-import { updateInstalledPlugins } from '../market/bulk-updates.js';
 import { selectGamePanels } from '../core/game-view.js';
-import { comparePanelOrder, comparePluginOrder } from '../core/plugin-contract.js';
+import { comparePanelOrder } from '../core/plugin-contract.js';
 import { createIcon } from './icons.js';
 import { createFeedbackForm, createFeedbackReplies, FEEDBACK_STYLES } from './feedback.js';
 import { createFeedbackInbox } from '../core/feedback.js';
@@ -43,17 +41,13 @@ const style = `
 @keyframes hud-edge-flow{from{background-position:0 220%}to{background-position:0 -220%}}
 @media(prefers-reduced-motion:reduce){.hud-locator rect{animation:none;stroke-dasharray:none;opacity:.8}:host([data-edge-hidden])::after{animation:none;background:var(--sgs-accent)}}
 
-.plugin-release-notes{margin:8px 0 0;min-width:0;color:var(--sgs-muted);font-size:11px}.plugin-release-notes summary{cursor:pointer;min-height:30px;padding:6px 2px;color:var(--sgs-text);overflow-wrap:anywhere}.plugin-release-notes summary:focus-visible,.plugin-release-notes-text:focus-visible{outline:2px solid var(--sgs-accent);outline-offset:2px;border-radius:4px}.plugin-release-notes-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;padding:2px 6px 4px 8px;border-left:2px solid var(--sgs-border);max-height:160px;overflow:auto;scrollbar-width:thin}.plugin-update .plugin-release-notes summary{color:var(--sgs-accent)}
+${MICROCLIENT ? '' : MARKET_STYLES}
 .appearance-page .plugin-heading{margin:0}
 .management-tabs{position:sticky;top:-12px;z-index:8;background:var(--sgs-bg)!important;box-shadow:0 5px 8px var(--sgs-bg)!important}
 .tabs.management-tabs button{flex:1 0 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap}
 .management-tabs [data-claim-pending]{position:relative}
 .management-tabs [data-claim-pending]::after,.nav [data-claim-pending]::after{content:'';position:absolute;top:3px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--sgs-danger,#e77470);pointer-events:none}
 .nav [data-claim-pending]::after{top:5px;left:5px;right:auto}
-.market-update-actions{margin-bottom:8px}.market-update-actions button{display:inline-flex;align-items:center;gap:4px;min-height:29px}
-.market-update-actions button:first-child{color:var(--sgs-accent);border-color:color-mix(in srgb,var(--sgs-accent) 45%,var(--sgs-border))}
-.market-update-actions svg{width:14px;height:14px;flex:none}.market-auto-update>span{font-size:12px}
-label.row[data-market-list-filter][hidden]{display:none}
 .plugin-toggle .plugin-placeholder-state{flex:none;color:var(--sgs-muted);font-size:10px}.plugin-toggle .plugin-placeholder-state.error{color:var(--sgs-danger)}
 .plugin-toggle[data-market-placeholder] .plugin-chevron{transform:rotate(-90deg)}
 .custom-card-backs{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--sgs-border)}
@@ -119,7 +113,7 @@ ${toastStyle}
 
 .compact-summary{display:none}:host([data-collapsed]) .compact-summary:not(:empty){display:grid;gap:3px;padding:6px 9px 8px;border-top:1px solid var(--sgs-border);max-height:35vh;overflow:auto}.compact-summary-row{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:11px}.compact-summary-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.compact-summary-row b{flex:none;color:var(--sgs-accent);font-variant-numeric:tabular-nums;font-weight:500}
 .ui-icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.plugin-card{padding:11px 10px 9px;border-color:color-mix(in srgb,var(--sgs-border) 65%,transparent);position:relative}.plugin-heading{display:flex;align-items:center;gap:8px;min-width:0}.plugin-symbol{display:grid;place-items:center;flex:none;width:29px;height:29px;border-radius:8px;background:var(--sgs-raised);color:var(--sgs-accent)}.plugin-symbol svg{width:18px;height:18px;stroke-width:1.5}.plugin-name{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}.plugin-version{flex:none;font-size:10px;color:var(--sgs-muted);font-variant-numeric:tabular-nums}.plugin-description{margin:7px 0 9px;color:var(--sgs-muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.plugin-prerequisites{margin:-3px 0 9px;color:var(--sgs-muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}.plugin-bottom{display:flex;align-items:center;gap:6px;min-width:0}.plugin-status{display:flex;align-items:center;gap:4px;color:var(--sgs-muted);font-size:10px;white-space:nowrap}.plugin-status::before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor}.plugin-status.is-running{color:var(--sgs-success,#a9cfac)}.plugin-status.is-error{color:var(--sgs-danger)}.plugin-tools{display:flex;align-items:center;gap:3px;margin-left:auto}.plugin-tools button{display:grid;place-items:center;width:27px;height:27px;padding:4px;border-color:transparent;background:transparent;color:var(--sgs-muted);border-radius:6px}.plugin-tools button:hover,.plugin-tools button:focus-visible{border-color:var(--sgs-border);background:var(--sgs-raised);color:var(--sgs-text)}.plugin-tools button.is-destructive:hover{color:var(--sgs-danger);border-color:var(--sgs-danger)}.plugin-tools button.is-enable{color:var(--sgs-success,#a9cfac)}.plugin-current{display:flex;align-items:center;color:var(--sgs-success,#a9cfac);margin-left:2px}.plugin-current svg{width:13px;height:13px}.plugin-card.has-update{border-color:var(--sgs-accent);box-shadow:inset 3px 0 var(--sgs-accent)}.plugin-card.has-error{border-color:var(--sgs-danger);box-shadow:inset 3px 0 var(--sgs-danger)}.plugin-update{margin-top:9px;padding:8px;background:color-mix(in srgb,var(--sgs-accent) 12%,transparent);border-radius:6px;color:var(--sgs-accent)}.plugin-update-info{display:flex;align-items:center;gap:5px;font-size:10px;overflow-wrap:anywhere}.plugin-update button{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;margin-top:6px;padding:4px 6px;border-color:var(--sgs-accent);background:var(--sgs-accent);color:var(--sgs-bg);font-size:11px;font-weight:600}.plugin-error{margin-top:8px;padding:7px 8px;border-radius:6px;background:color-mix(in srgb,var(--sgs-danger) 12%,transparent);color:var(--sgs-danger);font-size:11px}.plugin-error summary{cursor:pointer;display:flex;align-items:center;gap:5px}.plugin-error summary span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.plugin-error summary::after{content:'详情';margin-left:auto;flex:none;font-size:10px}.plugin-error[open] summary::after{content:'收起'}.plugin-error pre{font:11px/1.6 var(--sgs-font);white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 0}.nav button{position:relative}.nav .nav-alert{position:absolute;top:2px;right:3px;min-width:13px;height:13px;padding:0 3px;border-radius:7px;background:var(--sgs-accent);color:var(--sgs-bg);font:700 9px/13px system-ui;font-style:normal}.nav .nav-alert.is-error{background:var(--sgs-danger)}.plugin-search{display:block;width:100%;min-width:0;margin-top:9px;padding:8px 10px;background:var(--sgs-surface)}.plugin-search::placeholder{color:var(--sgs-muted);font-size:11px}.plugin-card[hidden],.plugin-search-empty[hidden]{display:none!important}.update-summary.has-update{color:var(--sgs-accent);font-weight:600}
+.nav button{position:relative}.nav .nav-alert{position:absolute;top:2px;right:3px;min-width:13px;height:13px;padding:0 3px;border-radius:7px;background:var(--sgs-accent);color:var(--sgs-bg);font:700 9px/13px system-ui;font-style:normal}.nav .nav-alert.is-error{background:var(--sgs-danger)}
 /* Light palettes use crisp ink and softer depth rather than dark-theme shadows. */
 :host([data-theme-scheme=light]){--sgs-success:#32613e}
 :host([data-theme-scheme=light]) .slash-seal,:host([data-theme-scheme=light]) .compact [data-slash]{text-shadow:none}
@@ -145,22 +139,11 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
 :host([data-tight-brand]) .brand [data-update-hint] span,:host([data-tight-brand]) .brand[data-sync-controls] [data-feedback] span{display:none}
 :host([data-tight-brand]) .brand [data-update-hint],:host([data-tight-brand]) .brand [data-collapse],:host([data-tight-brand]) .brand[data-sync-controls] [data-feedback]{width:28px;padding-left:0;padding-right:0}
 :host([data-tight-brand][data-sync-bound]) .brand.has-update .brand-name small{display:none}
-${FEEDBACK_STYLES}
+${MICROCLIENT ? '' : FEEDBACK_STYLES}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(max-height:500px){.content{max-height:50vh}}
 `;
 export function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
-  let microUpdate = null, microUpdateBusy = false, microUpdateError = '';
-  async function runMicroUpdate(action) {
-    microUpdateBusy = true; microUpdateError = ''; render();
-    try {
-      if (typeof win.__SGS_TOOLBOX_SCRIPT_UPDATE__ !== 'function') throw new Error('当前微端接入层尚不支持脚本更新，请先升级接入层一次。');
-      microUpdate = await win.__SGS_TOOLBOX_SCRIPT_UPDATE__(action);
-      if (action === 'check' && microUpdate.current && compareVersions(microUpdate.current, CORE_VERSION) > 0) microUpdate = { ...microUpdate, version: microUpdate.current, pending: true };
-      if (microUpdate.pending) notify('脚本已保存，下次打开游戏时生效；当前牌局不受影响。');
-    } catch (error) { microUpdateError = userErrorMessage(error); }
-    finally { microUpdateBusy = false; render(); }
-  }
-  let pendingCoreUpgrade = settings.get('pendingCoreUpgrade', '');
+  let pendingCoreUpgrade = MICROCLIENT ? '' : settings.get('pendingCoreUpgrade', '');
   if (pendingCoreUpgrade && compareVersions(CORE_VERSION, pendingCoreUpgrade) >= 0) { pendingCoreUpgrade = ''; settings.set('pendingCoreUpgrade', ''); }
   let gameView = 'battle', renderedKey = '', viewScroll = new Map();
   const host = doc.createElement('div'); host.dataset.sgsToolbox = 'core';
@@ -168,12 +151,12 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   const warningHost = doc.createElement('div');
   warningHost.dataset.sgsToolbox = 'viewport-warning';
   const warningShadow = warningHost.attachShadow({ mode: 'open' });
-  shadow.innerHTML = `<style>${scaleFonts(style)} .brand,.compact{--sgs-font-offset:0px}</style><section class="shell"><svg class="hud-locator" aria-hidden="true" focusable="false"><rect pathLength="100"/></svg><div class="compact" data-count-state="unknown"><span class="slash" title="剩余出杀次数暂不可用；双击展开，按住拖动"><span class="slash-seal" aria-hidden="true">杀</span><span class="slash-reading"><span class="slash-label">剩余</span><b data-slash aria-label="剩余出杀次数暂不可用">—</b></span></span><div class="compact-actions"><button data-screenshot title="截图并复制" aria-label="截图并复制"></button><button data-expand title="放大面板" aria-label="放大面板"></button></div></div><div class="compact-summary" aria-label="关注卡牌未见张数"></div><header class="brand"><div class="mark" aria-hidden="true"></div><div class="brand-name"><small>${EDITION.toUpperCase()} · ${CORE_VERSION}</small></div><button data-update-hint hidden title="有更新可用，点击前往更新" aria-label="有更新可用，点击前往更新"><span>更新</span></button><button data-collapse title="折叠面板" aria-label="折叠面板"></button></header><div class="status"><i class="dot"></i><span>等待游戏运行时</span></div><nav class="nav" role="tablist">${categories.map(([id, title]) => `<button data-category="${id}" role="tab" aria-label="${title}" aria-selected="false"><span>${title}</span></button>`).join('')}</nav><main class="content" role="tabpanel"></main><footer class="footer"><span>${EDITION === 'dev' ? '开发版' : EDITION === 'lite' ? '轻量版' : '完整版'} ${CORE_VERSION}</span><button data-open-market title="打开插件市场" aria-label="打开插件市场">插件市场</button></footer></section>`;
+  shadow.innerHTML = `<style>${scaleFonts(style)} .brand,.compact{--sgs-font-offset:0px}</style><section class="shell"><svg class="hud-locator" aria-hidden="true" focusable="false"><rect pathLength="100"/></svg><div class="compact" data-count-state="unknown"><span class="slash" title="剩余出杀次数暂不可用；双击展开，按住拖动"><span class="slash-seal" aria-hidden="true">杀</span><span class="slash-reading"><span class="slash-label">剩余</span><b data-slash aria-label="剩余出杀次数暂不可用">—</b></span></span><div class="compact-actions"><button data-screenshot title="截图并复制" aria-label="截图并复制"></button><button data-expand title="放大面板" aria-label="放大面板"></button></div></div><div class="compact-summary" aria-label="关注卡牌未见张数"></div><header class="brand"><div class="mark" aria-hidden="true"></div><div class="brand-name"><small>${EDITION.toUpperCase()} · ${CORE_VERSION}</small></div>${MICROCLIENT ? '' : '<button data-update-hint hidden title="有更新可用，点击前往更新" aria-label="有更新可用，点击前往更新"><span>更新</span></button>'}<button data-collapse title="折叠面板" aria-label="折叠面板"></button></header><div class="status"><i class="dot"></i><span>等待游戏运行时</span></div><nav class="nav" role="tablist">${categories.map(([id, title]) => `<button data-category="${id}" role="tab" aria-label="${title}" aria-selected="false"><span>${title}</span></button>`).join('')}</nav><main class="content" role="tabpanel"></main><footer class="footer"><span>${EDITION === 'dev' ? '开发版' : EDITION === 'lite' ? '轻量版' : '完整版'} ${CORE_VERSION}</span>${MICROCLIENT ? '' : '<button data-open-market title="打开插件市场" aria-label="打开插件市场">插件市场</button>'}</footer></section>`;
   for (const [selector, name] of [['.mark', 'toolbox'], ['[data-screenshot]', 'camera'], ['[data-expand]', 'expand'], ['[data-collapse]', 'collapse'], ['[data-update-hint]', 'refresh'], ['[data-open-market]', 'package']]) {
-    shadow.querySelector(selector).prepend(createIcon(doc, name));
+    shadow.querySelector(selector)?.prepend(createIcon(doc, name));
   }
   for (const [id] of categories) shadow.querySelector('[data-category="' + id + '"]').prepend(createIcon(doc, id));
-  const content = shadow.querySelector('.content'); let active = settings.get('category', 'game'); let management = 'market'; let renderedCleanup; let handlers = {}; const panels = new Map(); let toastTimer;
+  const content = shadow.querySelector('.content'); let active = settings.get('category', 'game'); let management = MICROCLIENT ? 'settings' : 'market'; let renderedCleanup; let handlers = {}; const panels = new Map(); let toastTimer;
   const pageFolds = new Map();
   function bindPageFold(id, toggle, body, title, legacyCollapsed, { doubleClick = false, onChange } = {}) {
     const pageKey = `openPluginGroup:${renderedKey}`, collapsedKey = `pluginCollapsed:${renderedKey}:${id}`;
@@ -204,38 +187,41 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     };
     if (doubleClick) toggle.ondblclick = open;
   }
-  const feedbackButton = doc.createElement('button');
-  feedbackButton.type = 'button'; feedbackButton.dataset.feedback = ''; feedbackButton.title = '前往反馈';
-  feedbackButton.setAttribute('aria-label', '反馈');
-  const feedbackLabel = doc.createElement('span'); feedbackLabel.textContent = '反馈';
-  feedbackButton.append(createIcon(doc, feedbackIcon), feedbackLabel);
-  shadow.querySelector('[data-update-hint]').before(feedbackButton);
-  const expandButton = shadow.querySelector('[data-expand]');
-  let dismissFeedbackToast;
-  const feedbackInbox = createFeedbackInbox({ win, settings, scope, getAccount: getFeedbackAccount,
-    onChange(entry) {
-      feedbackReplies.update(entry);
-      if (!entry.unread) { dismissFeedbackToast?.(); dismissFeedbackToast = undefined; }
-      feedbackButton.toggleAttribute('data-unread', entry.unread);
-      feedbackButton.title = entry.unread ? '有新的反馈回复' : '前往反馈';
-      feedbackButton.setAttribute('aria-label', entry.unread ? '反馈，有新回复' : '反馈');
-      expandButton.toggleAttribute('data-unread', entry.unread);
-      expandButton.title = entry.unread ? '放大面板，有新的反馈回复' : '放大面板';
-      expandButton.setAttribute('aria-label', expandButton.title);
-    },
-    onUnread: () => { dismissFeedbackToast = notify('有新的反馈回复，点击工具箱里的「反馈」查看。'); },
-  });
-  const feedbackForm = createFeedbackForm(win, doc, scope, getFeedbackAccount, feedbackInbox.tokenFor);
-  const feedbackReplies = createFeedbackReplies(doc, scope, feedbackInbox);
-  scope.listen(feedbackButton, 'click', () => {
-    feedbackInbox.check();
-    if (active !== 'manage' || management !== 'settings') {
-      active = 'manage'; management = 'settings'; settings.set('category', active); render();
-    }
-    content.scrollTop = 0;
-    if (feedbackButton.hasAttribute('data-unread')) feedbackReplies.reveal();
-    else feedbackForm.elements.message.focus({ preventScroll: true });
-  });
+  const browserFeedback = MICROCLIENT ? null : (() => {
+    const feedbackButton = doc.createElement('button');
+    feedbackButton.type = 'button'; feedbackButton.dataset.feedback = ''; feedbackButton.title = '前往反馈';
+    feedbackButton.setAttribute('aria-label', '反馈');
+    const feedbackLabel = doc.createElement('span'); feedbackLabel.textContent = '反馈';
+    feedbackButton.append(createIcon(doc, feedbackIcon), feedbackLabel);
+    shadow.querySelector('[data-update-hint]').before(feedbackButton);
+    const expandButton = shadow.querySelector('[data-expand]');
+    let dismissFeedbackToast;
+    const feedbackInbox = createFeedbackInbox({ win, settings, scope, getAccount: getFeedbackAccount,
+      onChange(entry) {
+        feedbackReplies.update(entry);
+        if (!entry.unread) { dismissFeedbackToast?.(); dismissFeedbackToast = undefined; }
+        feedbackButton.toggleAttribute('data-unread', entry.unread);
+        feedbackButton.title = entry.unread ? '有新的反馈回复' : '前往反馈';
+        feedbackButton.setAttribute('aria-label', entry.unread ? '反馈，有新回复' : '反馈');
+        expandButton.toggleAttribute('data-unread', entry.unread);
+        expandButton.title = entry.unread ? '放大面板，有新的反馈回复' : '放大面板';
+        expandButton.setAttribute('aria-label', expandButton.title);
+      },
+      onUnread: () => { dismissFeedbackToast = notify('有新的反馈回复，点击工具箱里的「反馈」查看。'); },
+    });
+    const feedbackForm = createFeedbackForm(win, doc, scope, getFeedbackAccount, feedbackInbox.tokenFor);
+    const feedbackReplies = createFeedbackReplies(doc, scope, feedbackInbox);
+    scope.listen(feedbackButton, 'click', () => {
+      feedbackInbox.check();
+      if (active !== 'manage' || management !== 'settings') {
+        active = 'manage'; management = 'settings'; settings.set('category', active); render();
+      }
+      content.scrollTop = 0;
+      if (feedbackButton.hasAttribute('data-unread')) feedbackReplies.reveal();
+      else feedbackForm.elements.message.focus({ preventScroll: true });
+    });
+    return { button: feedbackButton, inbox: feedbackInbox, form: feedbackForm, replies: feedbackReplies };
+  })();
   let syncMode = 'private';
   const manageButton = shadow.querySelector('[data-category="manage"]');
   function refreshClaimBadges() {
@@ -260,7 +246,8 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     content.scrollTop = 0;
   }
   if (managedSync && preferenceSync) {
-    feedbackButton.parentElement.dataset.syncControls = '';
+    const anchor = browserFeedback?.button || shadow.querySelector('[data-collapse]');
+    anchor.parentElement.dataset.syncControls = '';
     const upload = doc.createElement('button'), download = doc.createElement('button');
     upload.type = download.type = 'button';
     upload.dataset.syncAction = download.dataset.syncAction = '';
@@ -268,7 +255,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     upload.title = '上传到云端';
     upload.setAttribute('aria-label', upload.title);
     upload.append(createIcon(doc, 'arrowUp'));
-    feedbackButton.before(upload, download);
+    anchor.before(upload, download);
     function refreshSyncButtons() {
       const { connected } = managedSync.status();
       upload.hidden = !connected;
@@ -328,30 +315,19 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     });
     observer.observe(shadow, { childList: true, subtree: true }); scope.add(() => observer.disconnect());
   }
-  scope.listen(shadow.querySelector('[data-update-hint]'), 'click', () => {
+  if (!MICROCLIENT) scope.listen(shadow.querySelector('[data-update-hint]'), 'click', () => {
     active = 'manage'; management = 'market'; settings.set('category', active); render();
     content.scrollTop = 0;
     const target = content.querySelector('[data-core-upgrade].has-update, .plugin-card.has-update');
     target?.scrollIntoView({ block: 'nearest' });
     target?.setAttribute('tabindex', '-1'); target?.focus({ preventScroll: true });
   });
-  let pluginSearch = '', marketPluginId = '';
-  let officialBusy = false, officialStatus = '';
-  let bulkBusy = false, bulkStatus = '', bulkFailures = [];
-  const autoUpdateKey = 'marketAutoUpdate';
-  let onlyUninstalled = settings.get('marketOnlyUninstalled', true) === true;
-  let marketState = {}; let marketRequest = 0; const installing = new Set(); const dependencyPrompts = new Map();
-  function currentMarketState() {
-    const client = handlers.market?.();
-    if (marketState.client !== client) { marketRequest++; marketState = { client }; }
-    return marketState;
-  }
   function openMarketForPlugin(id) {
     active = 'manage'; management = 'market'; settings.set('category', active);
-    marketPluginId = pluginSearch = id;
+    marketView.selectPlugin(id);
     render();
-    void fetchCatalog({ reuse: true }).then(() => {
-      if (scope.closed || active !== 'manage' || management !== 'market' || marketPluginId !== id) return;
+    void marketView.fetchCatalog({ reuse: true }).then(() => {
+      if (scope.closed || active !== 'manage' || management !== 'market' || !marketView.isSelected(id)) return;
       const target = [...content.querySelectorAll('[data-catalog-key]')].find(card => !card.hidden);
       if (target) { target.querySelector('button:not(:disabled)')?.focus({ preventScroll: true }); target.scrollIntoView?.({ block: 'center' }); }
       else content.querySelector('.plugin-search')?.focus();
@@ -359,6 +335,10 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   }
   const el = (tag, text, cls) => { const n = doc.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
   const button = (text, fn) => { const n = el('button', text); n.addEventListener('click', async () => { n.disabled = true; try { await fn(); } catch (e) { notify(userErrorMessage(e)); } finally { n.disabled = false; } }); return n; };
+  const marketView = MICROCLIENT ? null : createPluginMarket({ doc, content, settings, scope,
+    getHandlers: () => handlers, render, notify, el, button, svgIcon: name => createIcon(doc, name, 'ui-icon'),
+    iconButton: (...args) => iconButton(...args),
+  });
   const viewportWarning = el('div', SMALL_VIEWPORT_MESSAGE, 'toast');
   viewportWarning.dataset.position = 'top';
   viewportWarning.setAttribute('role', 'status');
@@ -524,7 +504,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       }));
       content.append(el('h3', '启动诊断'), status, actions, output);
     }
-    content.append(el('h3', '反馈'), feedbackReplies.root, feedbackForm);
+    if (browserFeedback) content.append(el('h3', '反馈'), browserFeedback.replies.root, browserFeedback.form);
     {
       const edgeHeading = el('h3', 'HUD 靠边行为'); content.append(edgeHeading);
       const choices = el('div', undefined, 'sgs-segments'); choices.setAttribute('role', 'group'); choices.setAttribute('aria-label', 'HUD 靠边行为');
@@ -635,286 +615,15 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   }
   const svgIcon = name => createIcon(doc, name, 'ui-icon');
   const iconButton = (label, icon, fn, cls = '') => { const n = button('', fn); n.title = label; n.setAttribute('aria-label', label); n.className = cls; n.append(svgIcon(icon), el('span', label, 'sr-only')); return n; };
-  function releaseNotesBlock(item, expanded = false) {
-    if (DEVELOPMENT) return [];
-    const details = el('details', undefined, 'plugin-release-notes');
-    details.open = expanded;
-    const text = el('div', item.releaseNotes || '作者未提供此版本的更新内容。', 'plugin-release-notes-text');
-    text.tabIndex = 0; text.setAttribute('role', 'region'); text.setAttribute('aria-label', `${item.version} 更新内容`);
-    details.append(el('summary', `最近更新 · ${item.version}`), text);
-    return [details];
-  }
-  function pluginIdentity(card, item, fallbackDescription) {
-    const heading = el('div', undefined, 'plugin-heading'), symbol = el('div', undefined, 'plugin-symbol');
-    symbol.append(svgIcon(item.icon || 'package'));
-    const name = el('strong', item.name, 'plugin-name'); name.title = item.name;
-    heading.append(symbol, name, el('span', item.version, 'plugin-version'));
-    const description = el('div', item.description || fallbackDescription || '此插件暂未提供简介', 'plugin-description'); description.title = description.textContent;
-    heading.append(helpTip(doc, description.textContent, `${item.name}简介`)); card.append(heading, description);
-    if (item.dependencies?.length) {
-      const installed = handlers.manager?.list() || [];
-      const label = '前置：' + item.dependencies.map(id => installed.find(p => p.id === id)?.name || currentMarketState().catalog?.plugins.find(p => p.id === id)?.name || id).join('、');
-      const dependency = el('div', label, 'plugin-prerequisites'); dependency.title = label; card.append(dependency);
-    }
-  }
-  function pluginCards() {
-    const manager = handlers.manager;
-    const list = [...(manager?.list() || [])].sort(comparePluginOrder);
-    const state = currentMarketState();
-    const updates = new Map((state.catalog ? findPluginUpdates(list, state.catalog.plugins) : []).map(item => [item.id, item]));
-    list.sort((a, b) => Number(updates.get(b.id)?.status === 'update') - Number(updates.get(a.id)?.status === 'update') || comparePluginOrder(a, b));
-    content.append(el('h3', '已安装插件'));
-    if (manager?.initializing) { content.append(el('p', '正在读取已安装插件…', 'notice')); return; }
-    if (manager?.storageError) {
-      const error = el('p', userErrorMessage(manager.storageError), 'notice error');
-      error.setAttribute('role', 'alert'); content.append(error); return;
-    }
-    if (manager?.loadIssues?.size) {
-      const details = el('details', undefined, 'plugin-error'), summary = el('summary');
-      summary.append(svgIcon('alert'), el('span', `${manager.loadIssues.size} 个插件加载异常`));
-      const errors = [...manager.loadIssues].map(([id, issue]) => `${id}：${userErrorMessage(issue.message)}`);
-      details.append(summary, el('pre', errors.join('\n')));
-      content.append(details, el('p', '已保留安装记录。请刷新游戏重试。', 'notice'));
-    } else if (!list.length) content.append(el('p', '暂无已安装插件。从下方市场安装，或导入插件包文件。', 'muted'));
-    for (const item of list) {
-      const update = updates.get(item.id);
-      const maintenance = { updating: '正在更新', waiting: '等待前置更新', restarting: '正在恢复' }[item.maintenance];
-      const failed = !maintenance && (!!item.error || (item.enabled && !item.active));
-      const card = el('section', undefined, `card plugin-card${update?.status === 'update' ? ' has-update' : ''}${failed ? ' has-error' : ''}`); card.dataset.pluginId = item.id;
-      if (maintenance) card.setAttribute('aria-busy', 'true');
-      pluginIdentity(card, item, update?.entry?.description);
-      const bottom = el('div', undefined, 'plugin-bottom');
-      const status = el('span', maintenance || (failed ? '运行异常' : item.active ? '运行中' : '已停用'), `plugin-status ${maintenance ? '' : failed ? 'is-error' : item.active ? 'is-running' : ''}`);
-      status.title = `${status.textContent} · ${item.source}`; bottom.append(status);
-      if (update && update.status !== 'update' && !failed) {
-        const label = update.status === 'current' ? '已是市场最新正式版' : update.status === 'newer' ? `当前版本高于市场正式版 ${update.entry.version}` : '市场暂无此插件的正式版';
-        const marker = el('span', undefined, 'plugin-current'); marker.title = label; marker.setAttribute('aria-label', label);
-        marker.append(svgIcon(update.status === 'current' ? 'check' : 'info'), el('span', label, 'sr-only')); bottom.append(marker);
-      }
-      const actions = el('div', undefined, 'plugin-tools');
-      actions.append(iconButton(item.enabled ? '停用' : '启用', item.enabled ? 'pause' : 'play', () => handlers.manager.enable(item.id, !item.enabled), item.enabled ? '' : 'is-enable'), iconButton('重载', 'reload', () => handlers.manager.reload(item.id)));
-      if (item.hasPrevious) actions.append(iconButton('回退', 'rollback', () => handlers.manager.rollback(item.id)));
-      actions.append(iconButton('卸载', 'trash', () => handlers.manager.uninstall(item.id), 'is-destructive'));
-      if (maintenance || bulkBusy) for (const action of actions.children) action.disabled = true;
-      bottom.append(actions); card.append(bottom);
-      if (failed) {
-        const details = el('details', undefined, 'plugin-error'), summary = el('summary');
-        summary.append(svgIcon('alert'), el('span', '插件运行异常')); details.append(summary, el('pre', userErrorMessage(item.error || '插件未能激活，请尝试重载。'))); card.append(details);
-      }
-      if (update?.status === 'update') {
-        const notice = el('div', undefined, 'plugin-update'), info = el('div', undefined, 'plugin-update-info');
-        info.append(svgIcon('update'), el('span', `发现更新：${item.version} → ${update.entry.version}`));
-        const upgrade = button(`更新至 ${update.entry.version}`, () => installEntry(update.entry, true)); upgrade.prepend(svgIcon('update')); upgrade.disabled = bulkBusy || installing.has(item.id) || !!maintenance;
-        notice.append(info, ...releaseNotesBlock(update.entry, true), upgrade); card.append(notice);
-      }
-      else card.append(...releaseNotesBlock(item));
-      renderDependencyPrompt(card, update?.entry || item); markSearchable(card, item); content.append(card);
-    }
-  }
-  async function installEntry(entry, updateOnly = false, confirmed = false) {
-    const client = handlers.market();
-    if (bulkBusy || officialBusy || installing.has(entry.id)) return;
-    let dependencies;
-    try { dependencies = planDependencies(entry, handlers.manager.list(), currentMarketState().catalog?.plugins || []); }
-    catch (error) { dependencyPrompts.set(entry.id, { entry, error: userErrorMessage(error), updateOnly }); render(); return; }
-    const previous = dependencyPrompts.get(entry.id);
-    const signature = JSON.stringify(dependencies.map(item => [item.id, item.version, item.sha256]));
-    if (dependencies.length && (!confirmed || previous?.signature !== signature || previous?.client !== client)) {
-      dependencyPrompts.set(entry.id, { entry, dependencies, signature, client, updateOnly }); render(); return;
-    }
-    dependencyPrompts.delete(entry.id);
-    const locked = [entry.id, ...dependencies.map(item => item.id)];
-    if (locked.some(id => installing.has(id))) throw new Error('前置插件正在安装，请稍后重试。');
-    for (const id of locked) installing.add(id);
-    render();
-    try {
-      for (const dependency of dependencies) {
-        if (scope.closed) return;
-        if (handlers.market() !== client) throw new Error('市场地址已改变，请重新检测更新。');
-        if (handlers.manager.list().some(item => item.id === dependency.id)) continue;
-        const dependencyPackage = await client.getPackage(dependency);
-        if (scope.closed) return;
-        if (handlers.market() !== client) throw new Error('市场地址已改变，请重新检测更新。');
-        await handlers.manager.install(dependencyPackage);
-      }
-      // Recheck disabled/failed prerequisites after asynchronous installs.
-      planDependencies(entry, handlers.manager.list(), currentMarketState().catalog?.plugins || []);
-      const pkg = await client.getPackage(entry);
-      if (scope.closed) return;
-      if (handlers.market() !== client) throw new Error('市场地址已改变，请重新检测更新。');
-      if (updateOnly) {
-        const installed = handlers.manager.list().find(item => item.id === entry.id);
-        if (!installed || compareVersions(entry.version, installed.version) <= 0) throw new Error('插件安装状态已改变，请重新检测更新。');
-      }
-      await handlers.manager.install(pkg, { updateOnly }); notify(`${entry.name} ${entry.version} 已安装`);
-    } catch (error) {
-      if (!scope.closed) dependencyPrompts.set(entry.id, { entry, error: userErrorMessage(error), updateOnly });
-      throw error;
-    } finally { for (const id of locked) installing.delete(id); if (!scope.closed) render(); }
-  }
-  function renderDependencyPrompt(card, entry) {
-    const prompt = dependencyPrompts.get(entry.id);
-    if (!prompt || prompt.entry.version !== entry.version) return;
-    const box = el('div', undefined, 'plugin-update'); box.dataset.dependencyPrompt = entry.id;
-    box.setAttribute('role', 'status');
-    const message = el('div', (prompt.error ? userErrorMessage(prompt.error) : '') || '需要先安装并启用：' + prompt.dependencies.map(item => `${item.name} ${item.version}`).join('、') + '。是否继续？');
-    message.style.overflowWrap = 'anywhere'; box.append(message);
-    if (!prompt.error) box.append(button('安装前置并继续', () => installEntry(entry, prompt.updateOnly, true)));
-    box.append(button(prompt.error ? '关闭提示' : '取消', () => { dependencyPrompts.delete(entry.id); render(); }));
-    card.append(box);
-  }
-  async function fetchCatalog({ reuse = false } = {}) {
-    const state = currentMarketState();
-    if (!state.client) return;
-    if (state.loading) return state.loading;
-    if (reuse && state.catalog) return state.catalog;
-    const request = ++marketRequest;
-    state.error = '';
-    state.loading = (async () => {
-      try {
-        const catalog = await Promise.resolve().then(() => state.client.getCatalog());
-        if (scope.closed || request !== marketRequest || handlers.market() !== state.client) return;
-        state.catalog = catalog; state.checkedAt = new Date();
-        return catalog;
-      } catch (e) {
-        if (scope.closed || request !== marketRequest || handlers.market() !== state.client) return;
-        state.catalog = null; state.checkedAt = null; state.error = userErrorMessage(e);
-      } finally {
-        state.loading = null;
-        if (!scope.closed && request === marketRequest) render();
-      }
-    })();
-    render();
-    return state.loading;
-  }
-  async function updateAllPlugins(startup = false) {
-    const manager = handlers.manager, state = currentMarketState();
-    if (!state.client || manager.initializing || manager.storageError || bulkBusy || officialBusy || installing.size) return;
-    bulkBusy = true; bulkStatus = '正在检测插件更新…'; bulkFailures = []; render();
-    const checkCurrent = () => {
-      if (scope.closed) throw new Error('插件更新已取消。');
-      if (handlers.market() !== state.client) throw new Error('市场地址已改变，请重新检测更新。');
-    };
-    try {
-      const catalog = await fetchCatalog({ reuse: startup });
-      checkCurrent();
-      if (!catalog) throw new Error(state.error || '未能读取插件市场目录。');
-      if (startup && settings.get(autoUpdateKey, true) !== true) { bulkStatus = ''; return; }
-      const result = await updateInstalledPlugins({ manager, client: state.client, catalog: catalog.plugins, checkCurrent,
-        onProgress(index, total, name) { bulkStatus = `正在更新 ${index}/${total} · ${name}`; render(); },
-      });
-      bulkFailures = result.failures;
-      bulkStatus = result.updated || bulkFailures.length
-        ? `已更新 ${result.updated} 个插件${bulkFailures.length ? `，${bulkFailures.length} 个待处理` : ''}`
-        : startup ? '' : '没有可更新的插件';
-    } catch (error) { bulkStatus = startup && state.error ? '' : userErrorMessage(error); }
-    finally { bulkBusy = false; if (!scope.closed) render(); }
-  }
-  function markSearchable(card, item) {
-    card.dataset.searchId = item.id;
-    card.dataset.searchText = [item.name, item.id, item.description].filter(Boolean).join(' ').toLocaleLowerCase();
-  }
-  function filterPlugins() {
-    const terms = pluginSearch.trim().toLocaleLowerCase().split(/\s+/);
-    const cards = [...content.querySelectorAll('[data-search-text]')];
-    for (const card of cards) card.hidden = marketPluginId ? card.dataset.searchId !== marketPluginId
-      : (onlyUninstalled && card.dataset.catalogInstalled === 'true') || !terms.every(term => card.dataset.searchText.includes(term));
-    const empty = content.querySelector('.plugin-search-empty');
-    if (empty) empty.hidden = !pluginSearch.trim() || cards.some(card => !card.hidden);
-    const filter = content.querySelector('[data-market-list-filter]');
-    if (filter) filter.hidden = !!marketPluginId;
-    const missing = content.querySelector('[data-market-target-missing]');
-    if (missing) missing.hidden = !marketPluginId;
-  }
-  function updateControls() {
-    const state = currentMarketState();
-    const actions = el('div', undefined, 'actions market-update-actions');
-    const update = button(bulkBusy ? '正在更新插件…' : '一键更新插件', () => updateAllPlugins());
-    update.prepend(svgIcon('update'));
-    update.disabled = !state.client || bulkBusy || officialBusy || !!installing.size;
-    const check = button(state.loading ? '正在检测更新…' : '检测插件更新', () => fetchCatalog()); check.disabled = !state.client || !!state.loading || bulkBusy;
-    actions.append(update, check); content.append(actions);
-    const autoRow = el('label', undefined, 'row market-auto-update');
-    const auto = styleSwitch(el('input')); auto.type = 'checkbox'; auto.checked = settings.get(autoUpdateKey, true) === true;
-    auto.addEventListener('change', () => settings.set(autoUpdateKey, auto.checked));
-    autoRow.append(el('span', '启动时自动更新插件'), auto); content.append(autoRow);
-    if (bulkStatus) {
-      const status = el('div', bulkStatus, 'notice'); status.setAttribute('role', 'status'); content.append(status);
-    }
-    if (bulkFailures.length) {
-      const details = el('details', undefined, 'plugin-error');
-      details.append(el('summary', '查看未更新的插件'), el('pre', bulkFailures.map(({ entry, error }) => `${entry.name} · ${userErrorMessage(error)}`).join('\n')));
-      content.append(details);
-    }
-    const search = el('input', undefined, 'plugin-search'); search.type = 'search'; search.placeholder = '搜索插件名称、简介或 ID'; search.setAttribute('aria-label', '搜索插件'); search.value = pluginSearch;
-    search.addEventListener('input', () => { marketPluginId = ''; pluginSearch = search.value; filterPlugins(); }); content.append(search);
-    const empty = el('div', '没有匹配的插件', 'notice plugin-search-empty'); empty.setAttribute('role', 'status'); empty.hidden = true; content.append(empty);
-    if (!state.client) content.append(el('div', '市场连接已关闭，可在设置中选择本机或自定义地址。', 'notice'));
-    else if (state.error) content.append(el('div', `检测失败：${state.error}`, 'notice error'));
-    else if (state.catalog) {
-      const results = findPluginUpdates(handlers.manager.list(), state.catalog.plugins);
-      const count = results.filter(item => item.status === 'update').length;
-      content.append(el('div', `上次检测 ${state.checkedAt.toLocaleTimeString()} · ${count ? `${count} 个插件可更新` : '未发现可更新的正式版'}${results.some(item => item.status === 'unavailable') ? '（部分插件暂无正式版）' : ''}`, `notice update-summary${count ? ' has-update' : ''}`));
-    } else content.append(el('div', '点击检测，比较已安装插件与市场最新版本。', 'notice'));
-  }
-  function catalogCards(container) {
-    const state = currentMarketState();
-    if (!state.client) { container.append(el('div', '离线模式：可导入插件包文件，已安装插件照常运行。', 'notice')); return; }
-    if (state.loading) { container.append(el('div', '正在读取插件目录…', 'notice')); return; }
-    if (state.error) { container.append(el('div', DEVELOPMENT ? '请检查目录地址、网络与跨域权限。' : '请检查网络后重试，已安装插件可继续使用。', 'muted')); return; }
-    if (!state.catalog) { container.append(el('div', '点击连接后读取静态目录。目录离线不会停止已安装插件。', 'notice')); return; }
-    const installed = new Map((handlers.manager?.list() || []).map(item => [item.id, item]));
-    const loadIssues = handlers.manager?.loadIssues, bundleIssues = handlers.manager?.bundledInstallIssues;
-    const filter = el('label', undefined, 'row');
-    filter.dataset.marketListFilter = '';
-    const toggle = styleSwitch(el('input')); toggle.type = 'checkbox'; toggle.checked = onlyUninstalled;
-    toggle.addEventListener('change', () => { onlyUninstalled = toggle.checked; settings.set('marketOnlyUninstalled', onlyUninstalled); render(); });
-    filter.append(el('span', '只显示未安装'), toggle);
-    container.append(filter);
-    const count = state.catalog.plugins.filter(entry => !onlyUninstalled || (!installed.has(entry.id) && !loadIssues?.has(entry.id))).length;
-    container.append(el('div', `${count} 个${onlyUninstalled ? '未安装' : '可用'}发布包`, 'muted'));
-    if (!count && !marketPluginId) container.append(el('div', '目录中的插件均已安装', 'notice'));
-    if (marketPluginId && !state.catalog.plugins.some(entry => entry.id === marketPluginId)) {
-      const missing = el('div', '当前市场暂无此插件。', 'notice'); missing.dataset.marketTargetMissing = ''; container.append(missing);
-    }
-
-    for (const entry of [...state.catalog.plugins].sort(comparePluginOrder)) {
-      const card = el('section', undefined, 'card plugin-card'); pluginIdentity(card, entry);
-      card.dataset.catalogKey = JSON.stringify([entry.id, entry.version]);
-      const current = installed.get(entry.id), same = current?.version === entry.version;
-      const unavailable = loadIssues?.has(entry.id) || bundleIssues?.has(entry.id) || (!!current?.error && !current.maintenance);
-      card.dataset.catalogInstalled = String(!!current || !!unavailable);
-      const bottom = el('div', undefined, 'plugin-bottom');
-      const status = el('span', unavailable ? '安装或加载异常' : current ? `已安装${same ? '此版本' : ' ' + current.version}` : '未安装', 'plugin-status');
-      status.title = status.textContent; status.style.whiteSpace = 'normal'; bottom.append(status);
-      const busy = installing.has(entry.id);
-      const install = button(busy ? '正在安装…' : same && !unavailable ? '已安装' : current || unavailable ? '重新安装' : '安装此版本', () => installEntry(entry));
-      install.disabled = bulkBusy || officialBusy || busy || (same && !unavailable); install.style.marginLeft = 'auto'; install.style.flexShrink = '0';
-      if (busy) card.setAttribute('aria-busy', 'true');
-      bottom.append(install); card.append(bottom, ...releaseNotesBlock(entry)); renderDependencyPrompt(card, entry); markSearchable(card, entry); container.append(card);
-    }
-  }
   function coreUpdateStatus() {
-    const version = currentMarketState().catalog?.core?.version;
+    const version = marketView.currentMarketState().catalog?.core?.version;
     return typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? { version, order: compareVersions(version, CORE_VERSION) } : null;
   }
   function renderCoreUpgrade() {
-    if (MICROCLIENT) {
-      const card = el('section', undefined, 'card plugin-card' + (microUpdate?.newer ? ' has-update' : ''));
-      card.dataset.coreUpgrade = '';
-      pluginIdentity(card, { name: '工具箱核心', version: CORE_VERSION, icon: 'toolbox', description: '直接更新工具箱脚本，保留插件与设置，下次打开游戏生效。' });
-      const message = microUpdateBusy ? '正在连接脚本更新服务…' : microUpdateError || (microUpdate?.pending ? '已保存脚本 ' + microUpdate.version + '，下次打开游戏生效。' : microUpdate?.newer ? '发现脚本更新：' + CORE_VERSION + ' → ' + microUpdate.version : microUpdate ? '脚本已是最新版本' : '点击检查脚本更新');
-      const status = el('div', message, microUpdateError ? 'error' : 'notice'); status.setAttribute('role', microUpdateError ? 'alert' : 'status'); card.append(status);
-      const actions = el('div', undefined, 'core-upgrade-actions');
-      const check = button('检查脚本更新', () => runMicroUpdate('check')); check.disabled = microUpdateBusy; actions.append(check);
-      if (microUpdate?.newer && !microUpdate.pending) { const install = button('更新脚本', () => runMicroUpdate('install')); install.disabled = microUpdateBusy; install.prepend(svgIcon('update')); actions.append(install); }
-      if (microUpdate?.rollback) { const rollback = button('回退脚本', () => runMicroUpdate('rollback')); rollback.disabled = microUpdateBusy; actions.append(rollback); }
-      card.append(actions); content.append(card); return;
-    }
-    const state = currentMarketState(), latest = coreUpdateStatus();
+    const state = marketView.currentMarketState(), latest = coreUpdateStatus();
     const card = el('section', undefined, 'card plugin-card' + (latest?.order > 0 ? ' has-update' : ''));
     card.dataset.coreUpgrade = '';
-    pluginIdentity(card, { name: '工具箱核心', version: CORE_VERSION, icon: 'toolbox', description: DEVELOPMENT ? '开发版：仅通过本机开发版安装页升级，安装完成后刷新游戏。' : '通过用户脚本安装页升级，安装完成后刷新游戏。' });
+    marketView.pluginIdentity(card, { name: '工具箱核心', version: CORE_VERSION, icon: 'toolbox', description: DEVELOPMENT ? '开发版：仅通过本机开发版安装页升级，安装完成后刷新游戏。' : '通过用户脚本安装页升级，安装完成后刷新游戏。' });
     const status = !state.client ? '离线 · 未检测核心版本' : state.loading ? '正在检测核心版本…' : state.error ? '核心版本检测失败，请重试' : !latest ? '尚未获取核心正式版信息' : latest.order > 0 ? '发现核心更新：' + CORE_VERSION + ' → ' + latest.version : latest.order < 0 ? '当前核心高于市场正式版 ' + latest.version : '核心已是市场最新正式版';
     card.append(el('div', DEVELOPMENT ? '开发版仅从本机 dev 构建升级；请先运行 npm run dev。' : status, 'notice'));
     const link = el('a', latest?.order > 0 ? '跳转升级至 ' + latest.version : '查看核心安装页');
@@ -943,61 +652,9 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
     content.append(card);
   }
-  async function completeOfficialPlugins() {
-    if (bulkBusy || officialBusy || installing.size) return;
-    const client = handlers.market();
-    officialBusy = true; officialStatus = '正在准备官方插件套装…'; render();
-    let completed = 0;
-    try {
-      const catalog = await client.getCatalog();
-      const manager = handlers.manager, installed = manager.list();
-      const saved = [...(manager.loadIssues?.keys() || [])].filter(id => !installed.some(item => item.id === id));
-      const { packages: plan, pending } = planOfficialPlugins([...installed, ...saved.map(id => ({ id, name: id, enabled: false, active: false }))], catalog.plugins, catalog.core?.version);
-      for (const entry of plan) {
-        if (scope.closed) return;
-        if (handlers.market() !== client) throw new Error('市场地址已改变，请重新连接后重试。');
-        if (handlers.manager.list().some(item => item.id === entry.id)) continue;
-        officialStatus = `正在安装 ${completed + 1}/${plan.length}：${entry.name}`; render();
-        planDependencies(entry, handlers.manager.list(), catalog.plugins);
-        const pkg = await client.getPackage(entry);
-        if (scope.closed) return;
-        if (handlers.market() !== client) throw new Error('市场地址已改变，请重新连接后重试。');
-        if (!handlers.manager.list().some(item => item.id === entry.id)) { planDependencies(entry, handlers.manager.list(), catalog.plugins); await handlers.manager.install(pkg); completed++; }
-      }
-      officialStatus = pending.length ? `已补齐 ${completed} 个官方插件；市场尚未同步 ${pending.length} 个新上架插件，请稍后刷新再试。`
-        : completed ? `已补齐 ${completed} 个官方插件` : '官方插件已齐全';
-    } catch (error) { officialStatus = `已安装 ${completed} 个，补齐未完成：${userErrorMessage(error)}`; }
-    finally { officialBusy = false; if (!scope.closed) render(); }
-  }
-  function renderMarket() {
-    renderCoreUpgrade();
-    const manager = handlers.manager;
-    if (manager?.initializing || manager?.storageError) { pluginCards(); return; }
-    const pack = el('section', undefined, 'card');
-    pack.append(el('strong', '官方插件套装'), el('div', `一键补齐 ${officialPluginIds.length} 个官方插件；保留已有版本、设置和停用状态。`, 'notice'));
-    const packActions = el('div', undefined, 'actions');
-    const complete = button(officialBusy ? '正在补齐…' : '一键补齐官方插件', completeOfficialPlugins);
-    complete.disabled = bulkBusy || officialBusy || !!installing.size || !currentMarketState().client;
-    packActions.append(complete);
-    pack.append(packActions); if (officialStatus) { const status = el('div', officialStatus, 'notice'); status.setAttribute('role', 'status'); pack.append(status); } content.append(pack);
-    updateControls();
-    pluginCards(); content.append(el('h3', '插件目录'));
-    const catalog = el('div'); const actions = el('div', undefined, 'actions');
-    const refresh = button('连接 / 刷新市场', () => fetchCatalog()); refresh.disabled = bulkBusy || !currentMarketState().client || !!currentMarketState().loading;
-    const importPackage = button('导入插件包', () => { const file = doc.createElement('input'); file.type = 'file'; file.accept = '.json'; file.onchange = async () => { try { if (!file.files[0]) return; if (bulkBusy) throw new Error('请等待插件更新完成。'); await handlers.manager.install(JSON.parse(await file.files[0].text())); notify('插件包已安装'); } catch (e) { notify(userErrorMessage(e)); } }; file.click(); });
-    importPackage.disabled = bulkBusy;
-    actions.append(refresh, importPackage);
-    if (handlers.manager?.builtins?.has('cards') && !handlers.manager.list().some(p => p.id === 'cards')) {
-      const restore = button('恢复内置卡牌', () => handlers.manager.restoreBuiltin('cards')); restore.disabled = bulkBusy; actions.append(restore);
-    }
-    if (DEVELOPMENT) content.append(el('div', handlers.market?.()?.baseUrl || '离线 · 未连接市场', 'muted'));
-    else if (handlers.market?.()) content.append(el('div', '下载来源：' + marketServerLabel(handlers.market().baseUrl), 'muted'));
-    content.append(actions, catalog);
-    catalogCards(catalog);
-  }
   function renderManagement(cleanups) {
     const tabs = el('div', undefined, 'tabs management-tabs');
-    const sections = [['settings', '设置'], ['market', '插件市场'], ['appearance', '外观']];
+    const sections = [['settings', '设置'], ...(!MICROCLIENT ? [['market', '插件市场']] : []), ['appearance', '外观']];
     if (managedSync) sections.push(['sync', '云同步']);
     for (const [id, title] of sections) {
       const b = button(title, () => { management = id; render(); });
@@ -1008,7 +665,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
     content.append(tabs);
     if (management === 'settings') renderSettings(cleanups);
-    else if (management === 'market') renderMarket();
+    else if (!MICROCLIENT && management === 'market') { renderCoreUpgrade(); marketView.renderMarket(); }
     else if (management === 'appearance') renderAppearance(cleanups);
     else if (management === 'sync') {
       const syncSettings = mountSyncSettings(doc, win, managedSync, preferenceSync, {
@@ -1035,23 +692,25 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     try { renderedCleanup?.(); } catch {} renderedCleanup = null; content.replaceChildren(); pageFolds.clear(); content.classList.remove('has-plugin-panels', 'appearance-page');
     const cleanups = [];
     renderedCleanup = () => { for (const clean of cleanups.splice(0)) { try { clean(); } catch {} } };
-    const installed = handlers.manager?.list() || [], market = currentMarketState();
+    const installed = handlers.manager?.list() || [], market = marketView?.currentMarketState();
     const failedPlugins = new Set(handlers.manager?.loadIssues?.keys());
     for (const id of handlers.manager?.bundledInstallIssues?.keys() || []) failedPlugins.add(id);
     for (const item of installed) if (!item.maintenance && (item.error || (item.enabled && !item.active))) failedPlugins.add(item.id);
     const failures = failedPlugins.size, storageError = !!handlers.manager?.storageError;
-    const upgrades = market.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter(item => item.status === 'update').length : 0;
+    const upgrades = market?.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter(item => item.status === 'update').length : 0;
     manageButton.querySelector('.nav-alert')?.remove();
-    const coreUpgrade = MICROCLIENT ? !!microUpdate?.newer && !microUpdate?.pending : coreUpdateStatus()?.order > 0;
+    const coreUpgrade = !MICROCLIENT && coreUpdateStatus()?.order > 0;
     const updateHint = shadow.querySelector('[data-update-hint]');
-    updateHint.hidden = !coreUpgrade && !upgrades;
-    updateHint.parentElement.classList.toggle('has-update', !updateHint.hidden);
-    updateHint.title = [coreUpgrade && '核心可升级', upgrades && `${upgrades} 个插件可更新`, '点击前往更新'].filter(Boolean).join(' · ');
+    if (updateHint) {
+      updateHint.hidden = !coreUpgrade && !upgrades;
+      updateHint.parentElement.classList.toggle('has-update', !updateHint.hidden);
+      updateHint.title = [coreUpgrade && '核心可升级', upgrades && `${upgrades} 个插件可更新`, '点击前往更新'].filter(Boolean).join(' · ');
+    }
     const alerts = [coreUpgrade && '核心可升级', storageError && '插件存储读取失败', failures && `${failures} 个插件异常`, upgrades && `${upgrades} 个插件可更新`].filter(Boolean).join(' · ');
     if (alerts) { const badge = el('i', storageError ? '!' : String(failures || (upgrades + Number(coreUpgrade))), `nav-alert${failures || storageError ? ' is-error' : ''}`); badge.setAttribute('aria-label', alerts); manageButton.append(badge); }
     for (const b of shadow.querySelectorAll('[data-category]')) b.setAttribute('aria-selected', String(b.dataset.category === active));
     renderedKey = active + ':' + (active === 'game' ? gameView : active === 'manage' ? management : '');
-    if (active === 'manage') { renderManagement(cleanups); filterPlugins(); }
+    if (active === 'manage') { renderManagement(cleanups); marketView?.filterPlugins(); }
     refreshClaimBadges();
     const category = active === 'manage' && management === 'appearance' ? 'appearance' : active;
     const manager = handlers.manager, registered = [...panels.values()].filter(p => p.category === category);
@@ -1059,7 +718,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     if (manager && !manager.initializing) {
       const byId = new Map(installed.map(item => [item.id, item]));
       const issues = manager.bundledInstallIssues;
-      for (const spec of handlers.fullPluginPanels || []) {
+      for (const spec of MICROCLIENT ? [] : handlers.fullPluginPanels || []) {
         if (spec.category !== category) continue;
         const id = spec.pluginId, state = byId.get(id);
         if (state?.maintenance || (state && !state.enabled)) continue;
@@ -1133,7 +792,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   }
   for (const b of shadow.querySelectorAll('[data-category]')) scope.listen(b, 'click', () => { active = b.dataset.category; settings.set('category', active); render(); });
   scope.listen(shadow.querySelector('.nav'), 'keydown', e => { if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; const buttons = [...shadow.querySelectorAll('[data-category]')]; const i = buttons.indexOf(shadow.activeElement); buttons[(i + (e.key === 'ArrowLeft' ? 4 : 1)) % 5].focus(); e.preventDefault(); });
-  scope.listen(shadow.querySelector('[data-open-market]'), 'click', () => { active = 'manage'; management = 'market'; render(); });
+  if (!MICROCLIENT) scope.listen(shadow.querySelector('[data-open-market]'), 'click', () => { active = 'manage'; management = 'market'; render(); });
   const setCollapsed = value => {
     if (value && host.hasAttribute('data-edge-docked')) {
       setEdgeDocked(false);
@@ -1305,7 +964,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
   }
   render();
-  return { host, shadow, setCompactSummary, notify, registerViewportWarning, showLegacyWarning, render, checkFeedbackReplies: feedbackInbox.check, setGameView(value) {
+  return { host, shadow, setCompactSummary, notify, registerViewportWarning, showLegacyWarning, render, checkFeedbackReplies: browserFeedback?.inbox.check, setGameView(value) {
     const next = value === 'shanhe' || value === 'shanhe-battle' ? value : 'battle';
     if (next === gameView) return;
     gameView = next; if (active === 'game') render();
@@ -1322,13 +981,9 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     if (slash.title !== title) slash.title = title;
   }, setHandlers(value, { deferStartupMarket = false } = {}) {
     const first = !handlers.manager; handlers = value; render();
-    if (first && handlers.market?.() && !deferStartupMarket) scope.timeout(() => fetchCatalog({ reuse: true }), 1500);
-    if (first && MICROCLIENT && typeof win.__SGS_TOOLBOX_SCRIPT_UPDATE__ === 'function') scope.timeout(() => runMicroUpdate('check'), 1500);
+    if (marketView && first && handlers.market?.() && !deferStartupMarket) scope.timeout(() => marketView.fetchCatalog({ reuse: true }), 1500);
   },
-  startMarketUpdates() {
-    if (settings.get(autoUpdateKey, true) === true && handlers.manager.list().length && !handlers.manager.storageError) return updateAllPlugins(true);
-    return fetchCatalog({ reuse: true });
-  },
+  startMarketUpdates() { return marketView?.start(); },
   setStatusVisible(visible) { if (statusLine.hidden !== !visible) statusLine.hidden = !visible; },
   setStatus(text) { if (statusText.textContent !== text) statusText.textContent = text; },
   applyTheme(tokens) {

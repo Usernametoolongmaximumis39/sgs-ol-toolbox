@@ -61,10 +61,11 @@ export async function readLocalBackgroundFile(win, file, signal) {
   scope.add(() => { video.removeAttribute('src'); video.load(); });
   video.preload = 'auto';
   video.muted = video.playsInline = true;
+  const abortReason = () => signal.reason ?? new DOMException('Video import aborted', 'AbortError');
   try {
     await new Promise((resolve, reject) => {
-      if (signal.aborted) { reject(signal.reason); return; }
-      scope.listen(signal, 'abort', () => reject(signal.reason));
+      if (signal.aborted) { reject(abortReason()); return; }
+      scope.listen(signal, 'abort', () => reject(abortReason()));
       scope.listen(video, 'error', () => reject(new Error('无法打开视频，文件可能损坏或当前客户端不支持其编码')));
       scope.listen(video, 'loadedmetadata', () => {
         const { videoWidth: width, videoHeight: height } = video;
@@ -78,7 +79,8 @@ export async function readLocalBackgroundFile(win, file, signal) {
       video.src = url;
       video.load();
     });
-    signal.throwIfAborted();
+    // The microclient's Chromium 85 exposes aborted but not throwIfAborted().
+    if (signal.aborted) throw abortReason();
     const { videoWidth: width, videoHeight: height } = video;
     const canvas = win.document.createElement('canvas');
     const scale = Math.min(1, 1920 / Math.max(width, height));
@@ -89,8 +91,9 @@ export async function readLocalBackgroundFile(win, file, signal) {
     const poster = await new Promise((resolve, reject) => canvas.toBlob(
       blob => blob ? resolve(blob) : reject(new Error('无法生成视频封面')), 'image/jpeg', .92,
     ));
-    signal.throwIfAborted();
+    if (signal.aborted) throw abortReason();
     const [bytes, videoBytes] = await Promise.all([poster.arrayBuffer(), file.arrayBuffer()]);
+    if (signal.aborted) throw abortReason();
     return { bytes, type: poster.type, preview, video: { bytes: videoBytes, type, width, height } };
   } finally { scope.dispose(); }
 }

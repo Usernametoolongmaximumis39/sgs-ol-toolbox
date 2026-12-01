@@ -66,6 +66,11 @@ try {
       await root.getByText('技能战功：未完成', { exact: true }).waitFor();
       await root.getByText('一局游戏中使用技能完成对应条件并获胜；较长的技能战功说明会自动换行，完整展示。', { exact: true }).waitFor();
       assert.equal(await root.locator('.row details').count(), 0);
+      assert.deepEqual(await root.locator('.row .name').allTextContents(), ['刘备', '谋诸葛亮', '界赵云', '关羽']);
+      await root.getByRole('button', { name: '已完成', exact: true }).press('Enter');
+      assert.deepEqual(await root.locator('.row .name').allTextContents(), ['界赵云', '关羽']);
+      const completedShot = fileURLToPath(new URL('baisheng-completed-order.png', output));
+      await host.screenshot({ path: completedShot, animations: 'disabled' }); screenshots.push(completedShot);
       await root.getByRole('button', { name: '未完成', exact: true }).click(); assert.equal(await root.locator('.row').count(), 2);
       // Download via the real button with active filters: export must still include all rows.
       await root.getByRole('searchbox', { name: '搜索武将或战功' }).fill('刘备');
@@ -80,6 +85,10 @@ try {
       assert.equal(report.完成汇总.全部武将.总数, 5);
       assert.equal(report.完成汇总.已拥有武将.总数, 4);
       assert.ok(report.武将列表.some(row => row.百胜战功.进度 === '83 / 100'));
+      const completed = report.武将列表.filter(row => row.百胜战功.状态 === '已完成');
+      assert.deepEqual(completed.map(row => row.武将), ['界赵云', '关羽', '用于窄面板演练的超长武将名称']);
+      assert.equal(completed.at(-1).百胜战功.完成时间, '未记录');
+      checks.push('baisheng: dated completions are newest first in both list modes and the export; an undated completion is last');
       assert.match(report.快照时间, /UTC[+-]\d\d:\d\d$/);
       assert.ok(report.原始快照.progress);
       await writeFile(new URL('baisheng-export-example.json', output), JSON.stringify(report, null, 2));

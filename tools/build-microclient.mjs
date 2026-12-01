@@ -48,12 +48,13 @@ export async function buildMicroclientSyncPayload(root) {
 }
 
 export async function buildMicroclientRuntimeHost(root) {
+  const mirror = configuredUpdateMirror();
   const localSyncModule = buildMicroclientSyncPayload(root).then(payload => build({
     absWorkingDir: root, entryPoints: ['microclient/local-sync.cjs'], bundle: true,
     platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientLocalSync', write: false,
     define: { MICROCLIENT_BUNDLED_SYNC: JSON.stringify(payload) }
   }));
-  const [security, accounts, plugins, topbar, updater, windowPrefs, localSync, host, { version }] = await Promise.all([
+  const [security, accounts, plugins, topbar, updater, windowPrefs, localSync, desktopTools, host, { version }] = await Promise.all([
     build({ absWorkingDir: root, stdin: {
       contents: `export { toolboxDownloadRequest, mobileSkinPartialLength } from './src/core/mobile-skin-download.js';
         export { privateHttpRequest, PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT } from './src/shared/private-sync-http.js';`, resolveDir: root,
@@ -69,13 +70,16 @@ export async function buildMicroclientRuntimeHost(root) {
     build({ absWorkingDir: root, entryPoints: ['microclient/window-preferences.cjs'], bundle: true,
       platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientWindowPreferences', write: false }),
     localSyncModule,
+    build({ absWorkingDir: root, entryPoints: ['microclient/tools-shell.js'], bundle: true,
+      format: 'iife', target: 'chrome85', write: false,
+      define: { __SGS_TOOLBOX_UPDATE_MIRROR__: JSON.stringify(mirror || '') } }),
     readFile(resolve(root, 'microclient/host.cjs'), 'utf8'),
     runtimeVersion(root)
   ]);
-  const mirror = configuredUpdateMirror();
   const source = mirror ? host.replace('const UPDATE_SOURCES = [', `const UPDATE_SOURCES = [\n  ${JSON.stringify(mirror + '/microclient/')},`) : host;
   const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync].map(result => result.outputFiles[0].text).join('\n');
-  return Buffer.from(source.replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules));
+  const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\n`;
+  return Buffer.from(source.replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules + toolsSource));
 }
 
 export async function buildMicroclientRuntimePreload(root) {
@@ -165,7 +169,7 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
   const results = {};
   await mkdir(out, { recursive: true });
   await writeFile(resolve(out, 'toolbox.js'), built.lite.source);
-  await writeFile(resolve(out, 'update.json'), JSON.stringify({ format: 'sgs-toolbox-script-v1', hostApi: 1, version: CORE_VERSION, bytes: Buffer.byteLength(built.lite.source), sha256: hash(built.lite.source) }, null, 2) + '\n');
+  await writeFile(resolve(out, 'update.json'), JSON.stringify({ format: 'sgs-toolbox-script-v1', hostApi: 2, version: CORE_VERSION, bytes: Buffer.byteLength(built.lite.source), sha256: hash(built.lite.source) }, null, 2) + '\n');
   await writeFile(resolve(out, runtimeManifest.host.file), runtimeHost);
   await writeFile(resolve(out, runtimeManifest.preload.file), runtimePreload);
   await writeFile(resolve(out, 'runtime-update.json'), JSON.stringify(runtimeManifest, null, 2) + '\n');

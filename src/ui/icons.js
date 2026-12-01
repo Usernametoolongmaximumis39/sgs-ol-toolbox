@@ -38,7 +38,7 @@ const markup = Object.freeze({
 const aliases = Object.freeze({ game: 'cards', manage: 'settings', reload: 'refresh', rollback: 'reset' });
 export const ICON_NAMES = Object.freeze([...Object.keys(markup), ...Object.keys(aliases)]);
 export function isIconSpec(value) {
-  if (typeof value === 'string') return Object.hasOwn(markup, value) || Object.hasOwn(aliases, value);
+  if (typeof value === 'string') return Object.prototype.hasOwnProperty.call(markup, value) || Object.prototype.hasOwnProperty.call(aliases, value);
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     && Object.keys(value).length === 1 && Array.isArray(value.paths) && value.paths.length >= 1 && value.paths.length <= 8
     && value.paths.every(path => typeof path === 'string' && path.length <= 1024 && /^[Mm][\s\d.,+\-eEMmLlHhVvCcSsQqTtAaZz]+$/.test(path) && /\d/.test(path));

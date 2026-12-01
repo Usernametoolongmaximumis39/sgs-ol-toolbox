@@ -36,6 +36,15 @@ function mountTopbar() {
     #sgs-toolbox-core-trigger[data-state=available] .sgs-core-dot,
     #sgs-toolbox-core-trigger[data-state=pending] .sgs-core-dot { display:block; background:#e5b85d }
     #sgs-toolbox-core-trigger[data-state=error] .sgs-core-dot { display:block; background:#f18271 }
+    html[data-sgs-footer-collapse~=labels] #sgs-window-core #sgs-toolbox-core-trigger,
+    html[data-sgs-footer-collapse~=labels] #sgs-window-core #sgs-toolbox-core-restart {
+      width:26px; padding:0; position:relative;
+    }
+    html[data-sgs-footer-collapse~=labels] #sgs-window-core .sgs-core-label,
+    html[data-sgs-footer-collapse~=labels] #sgs-window-core .sgs-core-restart-label { display:none }
+    html[data-sgs-footer-collapse~=labels] #sgs-window-core .sgs-core-dot {
+      position:absolute; top:3px; right:3px; width:4px; height:4px;
+    }
     #sgs-toolbox-core-bar .sgs-core-shade { position:fixed; top:30px; right:0; bottom:50px; left:0; z-index:-1 }
     html[data-sgs-game-fullscreen] #sgs-toolbox-core-bar { display:none }
     #sgs-toolbox-core-panel {
@@ -104,17 +113,17 @@ function mountTopbar() {
     #sgs-toolbox-core-panel footer { border-top:1px solid #423625; margin-top:9px; padding-top:2px }
     #sgs-toolbox-core-panel .sgs-core-restart-note { margin-top:6px; color:#d0bc93; font-size:11px }
     @media (max-width:560px) {
-      #sgs-toolbox-core-trigger .sgs-core-version { display:none }
+      body > #sgs-toolbox-core-bar .sgs-core-version { display:none }
       #sgs-toolbox-core-panel, #sgs-toolbox-core-toast { right:8px; width:min(312px,calc(100vw - 16px)) }
     }
     @media (max-width:480px) {
-      #sgs-toolbox-core-bar #sgs-toolbox-core-restart { padding:0 7px }
+      body > #sgs-toolbox-core-bar #sgs-toolbox-core-restart { padding:0 7px }
     }
     @media (max-width:360px) {
-      #sgs-toolbox-core-bar #sgs-toolbox-core-restart { display:none }
-      #sgs-toolbox-core-bar #sgs-toolbox-core-trigger { width:26px; padding:0; position:relative }
-      #sgs-toolbox-core-trigger .sgs-core-label { display:none }
-      #sgs-toolbox-core-trigger .sgs-core-dot { position:absolute; top:3px; right:3px; width:4px; height:4px }
+      body > #sgs-toolbox-core-bar #sgs-toolbox-core-restart { display:none }
+      body > #sgs-toolbox-core-bar #sgs-toolbox-core-trigger { width:26px; padding:0; position:relative }
+      body > #sgs-toolbox-core-bar .sgs-core-label { display:none }
+      body > #sgs-toolbox-core-bar .sgs-core-dot { position:absolute; top:3px; right:3px; width:4px; height:4px }
     }
     @media (prefers-reduced-motion:no-preference) {
       #sgs-toolbox-core-bar button { transition:border-color .15s,color .15s }
@@ -125,9 +134,9 @@ function mountTopbar() {
   const bar = document.createElement('div');
   bar.id = 'sgs-toolbox-core-bar';
   bar.innerHTML = `
-    <button type="button" id="sgs-toolbox-core-restart" data-action="relaunch" title="更新已就绪，点击重启微端生效（牌局中建议对局结束后再重启）" hidden>
+    <button type="button" id="sgs-toolbox-core-restart" data-action="relaunch" aria-label="重启微端以应用更新" title="更新已就绪，点击重启微端生效（牌局中建议对局结束后再重启）" hidden>
       <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M13.1 6a5.5 5.5 0 1 0 .1 4M13.1 2.8V6h-3.2"/></svg>
-      <span>重启生效</span>
+      <span class="sgs-core-restart-label">重启生效</span>
     </button>
     <button type="button" id="sgs-toolbox-core-trigger" aria-expanded="false" aria-controls="sgs-toolbox-core-panel" aria-label="工具箱核心" title="工具箱核心">
       <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M8 1.5 14 5v6L8 14.5 2 11V5z"/><path d="m2 5 6 3.5L14 5M8 8.5v6"/></svg>
@@ -291,7 +300,9 @@ function mountTopbar() {
     const indicator = busyText || (pending ? '待重启' : (available ? '有更新' : (error ? '更新异常' : '')));
     const version = state?.script.version;
     trigger.dataset.state = error ? 'error' : (pending ? 'pending' : (available ? 'available' : ''));
-    find('.sgs-core-version').textContent = indicator ? ' · ' + indicator : (version ? ' v' + version : '');
+    const versionLabel = find('.sgs-core-version');
+    const label = indicator ? ' · ' + indicator : (version ? ' v' + version : '');
+    if (versionLabel.textContent !== label) versionLabel.textContent = label;
     trigger.title = '工具箱核心' + (indicator ? ' · ' + indicator : (version ? ' v' + version : ''));
     trigger.setAttribute('aria-label', trigger.title);
     const notice = find('.sgs-core-error');

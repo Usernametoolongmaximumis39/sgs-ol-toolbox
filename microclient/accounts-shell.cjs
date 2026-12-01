@@ -29,12 +29,16 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
     webview[data-sgs-game-tab][aria-hidden=false] { z-index:2 }
     html[data-sgs-game-fullscreen] webview[data-sgs-game-tab] { top:0 !important; bottom:0 !important }
     html[data-sgs-game-tabs] #eBottomDiv {
-      max-width:calc(100% - var(--sgs-footer-reserved, 0px)); box-sizing:border-box;
+      max-width:max(0px, calc(100% - var(--sgs-footer-reserved, 0px))); box-sizing:border-box;
       padding-right:10px; white-space:nowrap; overflow-x:auto; overflow-y:hidden;
     }
     html[data-sgs-game-tabs] #eBottomDiv::-webkit-scrollbar { height:4px }
     html[data-sgs-game-tabs] #eBottomDiv::-webkit-scrollbar-thumb { background:#6b5333; border-radius:4px }
+    html[data-sgs-footer-collapse~=native] #eBottomDiv > [data-sgs-stock-footer-control],
+    html[data-sgs-footer-collapse~=guide] #sgs-room-shortcuts,
+    html[data-sgs-footer-collapse~=github] #sgs-microclient-github { display:none }
     #sgs-room-roster { display:inline-flex; align-items:center; gap:7px; height:44px; margin-left:24px; vertical-align:top; white-space:nowrap }
+    html[data-sgs-footer-collapse~=native] #sgs-room-roster { margin-left:10px }
     #sgs-room-roster[hidden] { display:none }
     #sgs-room-roster:focus-visible { outline:1px solid #e6bf7a; outline-offset:-1px; border-radius:6px }
     .sgs-room-member { display:inline-flex; align-items:center; gap:6px; flex:none; padding:3px 8px; border:1px solid #483c2b;
@@ -64,21 +68,10 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
       background:#3c3021; border-color:#947241; color:#ffebbe;
     }
     #sgs-window-tools > button[data-control] svg { width:16px; height:16px; flex:none }
-    #sgs-room-shortcuts { flex:none }
-    #sgs-window-tools .sgs-room-shortcut-toggle { display:none }
-    #sgs-room-shortcuts-list { display:grid; grid-template-columns:max-content max-content; gap:2px 12px;
+    #sgs-room-shortcuts { flex:none; display:grid; grid-template-columns:max-content max-content; gap:2px 12px;
       color:#cfc0a4; font-size:11px; padding:0 4px }
-    #sgs-room-shortcuts-list > span { display:inline-flex; align-items:baseline; gap:5px; white-space:nowrap }
-    #sgs-room-shortcuts-list kbd { font:600 11px/1.25 "Microsoft YaHei",sans-serif; color:#f3d79d }
-    @media(max-width:1024px) {
-      #sgs-window-tools .sgs-room-shortcut-toggle { display:inline-flex; padding:0; min-width:24px; width:24px; height:24px;
-        border-color:#554831; border-radius:12px; background:linear-gradient(#352b1e,#1a1712) }
-      #sgs-window-tools .sgs-room-shortcut-toggle svg { width:15px; height:15px; flex:none }
-      #sgs-room-shortcuts-list { position:absolute; right:0; bottom:50px; grid-template-columns:max-content; gap:5px;
-        max-width:calc(100vw - 18px); padding:9px 11px; background:#252017; border:1px solid #6b5333;
-        border-radius:8px; box-shadow:0 7px 20px #0009 }
-      #sgs-room-shortcuts .sgs-room-shortcut-toggle[aria-expanded=false] + div { display:none }
-    }
+    #sgs-room-shortcuts > span { display:inline-flex; align-items:baseline; gap:5px; white-space:nowrap }
+    #sgs-room-shortcuts kbd { font:600 11px/1.25 "Microsoft YaHei",sans-serif; color:#f3d79d }
     #sgs-window-tools [data-sync-icon] { display:none }
     #sgs-window-tools [data-sync-state=off] [data-sync-icon=off] { display:inline; color:#b9a789 }
     #sgs-window-tools [data-sync-state=unbound] [data-sync-icon=unbound] { display:inline; color:#f0c67e }
@@ -98,6 +91,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
     #sgs-game-tabs .sgs-tab-close svg { width:12px }
     #sgs-game-tabs > button { flex:none }
     #sgs-game-tabs [data-control=accounts] { margin-left:auto }
+    #sgs-window-core { display:flex; align-items:center; gap:4px }
     #sgs-window-tools #sgs-window-core:empty { display:none }
     #sgs-window-tools[data-settings-open] #sgs-toolbox-core-toast { visibility:hidden }
     .sgs-microclient-controls .sgs-tab-panel {
@@ -246,24 +240,10 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
   const svg = path => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
   const guide = document.createElement('div');
   guide.id = 'sgs-room-shortcuts';
-  const guideButton = button('同房操作快捷键', () => {
-    const open = guideButton.getAttribute('aria-expanded') === 'false';
-    closePanels();
-    if (open) {
-      guideButton.setAttribute('aria-expanded', 'true');
-      windowTools.setAttribute('data-settings-open', '');
-    }
-  }, svg('<rect x="2.7" y="5.8" width="18.6" height="12.4" rx="2"/><path d="M6.5 10h.1m3.5 0h.1m3.5 0h.1m3.5 0h.1M7.5 14h9"/>'));
-  guideButton.className = 'sgs-room-shortcut-toggle';
-  guideButton.setAttribute('aria-expanded', 'false');
-  guideButton.setAttribute('aria-controls', 'sgs-room-shortcuts-list');
-  const guideList = document.createElement('div');
-  guideList.id = 'sgs-room-shortcuts-list';
-  guideList.setAttribute('role', 'group');
-  guideList.setAttribute('aria-label', '同房操作快捷键');
-  guideList.innerHTML = '<span><kbd>C</kbd>同房切号</span><span><kbd>K</kbd>另一号刷手气卡（仅双开）</span>' +
+  guide.setAttribute('role', 'group');
+  guide.setAttribute('aria-label', '同房操作快捷键');
+  guide.innerHTML = '<span><kbd>C</kbd>同房切号</span><span><kbd>K</kbd>另一号刷手气卡（仅双开）</span>' +
     '<span><kbd>Q</kbd>取消全部无懈</span><span><kbd>W + 编号</kbd>使用无懈</span>';
-  guide.append(guideButton, guideList);
   windowTools.prepend(guide);
   const closeIcon = svg('<path d="m6 6 12 12M18 6 6 18"/>');
   const editIcon = svg('<path d="m4 16-1 5 5-1L20 8l-4-4ZM14 6l4 4"/>');
@@ -322,15 +302,46 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
   roomRoster.tabIndex = 0;
   roomRoster.hidden = true;
   nativeFooter?.append(roomRoster);
-  if (nativeFooter) {
-    const reserveFooter = () => {
-      const box = windowTools.getBoundingClientRect();
-      nativeFooter.style.setProperty('--sgs-footer-reserved', box.width ? innerWidth - box.left + 8 + 'px' : '0px');
+  const nativeControls = Array.from(nativeFooter?.querySelectorAll('#eChagre, #eOffice, #eFeed, #eInput, #eBtn') || []);
+  for (const control of nativeControls) control.setAttribute('data-sgs-stock-footer-control', '');
+  const footerContent = [...nativeControls, roomRoster];
+  const root = document.documentElement;
+  const fitFooter = () => {
+    if (root.hasAttribute('data-sgs-game-fullscreen')) {
+      nativeFooter?.style.removeProperty('--sgs-footer-reserved');
+      return;
+    }
+    root.removeAttribute('data-sgs-footer-collapse');
+    const fits = () => {
+      // Use the controls' natural positions even when the roster is scrolled.
+      const scroll = nativeFooter?.scrollLeft || 0;
+      const stockRight = Math.max(0, ...footerContent.map(node => {
+        const box = node.getBoundingClientRect();
+        return box.width ? box.right + scroll : 0;
+      }));
+      return stockRight + 8 <= windowTools.getBoundingClientRect().left;
     };
-    new ResizeObserver(reserveFooter).observe(windowTools);
-    window.addEventListener('resize', reserveFooter);
-    reserveFooter();
-  }
+    const collapsed = [];
+    for (const part of ['native', 'guide', 'github', 'labels']) {
+      if (fits()) break;
+      collapsed.push(part);
+      root.dataset.sgsFooterCollapse = collapsed.join(' ');
+    }
+    nativeFooter?.style.setProperty('--sgs-footer-reserved', innerWidth - windowTools.getBoundingClientRect().left + 8 + 'px');
+  };
+  let footerFrame = 0;
+  const scheduleFooter = () => {
+    if (footerFrame) return;
+    footerFrame = requestAnimationFrame(() => { footerFrame = 0; fitFooter(); });
+  };
+  const footerSizes = new ResizeObserver(scheduleFooter);
+  for (const node of [windowTools, ...footerContent]) footerSizes.observe(node);
+  // An icon-only core button keeps the same size when its label changes.
+  new MutationObserver(changes => {
+    if (changes.some(({ target }) => target === coreMount || target.matches?.('.sgs-core-version'))) scheduleFooter();
+  }).observe(coreMount, { childList: true, subtree: true });
+  window.addEventListener('resize', scheduleFooter);
+  fitFooter();
   window.addEventListener('resize', () => items.get(tabs.active)?.node.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
 
   function channelName(id) {
@@ -389,7 +400,6 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
     if (windowTools.contains(control)) windowTools.toggleAttribute('data-settings-open', open);
   }
   function closePanels() {
-    guideButton.setAttribute('aria-expanded', 'false');
     panelOpen(createPanel, create, false);
     panelOpen(accountsPanel, accounts, false);
     panelOpen(soundPanel, sound, false);
@@ -782,8 +792,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
       return;
     }
     if (event.key !== 'Escape') return;
-    if (guideButton.getAttribute('aria-expanded') === 'true') { closePanels(); guideButton.focus(); }
-    else if (!syncPanel.hidden) { closePanels(); syncControl.focus(); }
+    if (!syncPanel.hidden) { closePanels(); syncControl.focus(); }
     else if (!resolutionPanel.hidden) { closePanels(); resolution.focus(); }
     else if (!soundPanel.hidden) { closePanels(); sound.focus(); }
     else if (!accountsPanel.hidden) { closePanels(); accounts.focus(); }

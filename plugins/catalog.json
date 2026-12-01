@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.371"
+    "version": "0.6.374"
   },
   "plugins": [
     {
@@ -349,7 +349,7 @@
     {
       "id": "baisheng",
       "name": "百胜战功",
-      "version": "0.1.13",
+      "version": "0.1.14",
       "icon": {
         "paths": [
           "M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4",
@@ -364,9 +364,9 @@
       "minCoreVersion": "0.6.222",
       "apiVersion": 1,
       "description": "本机记录百胜进度、日期与技能战功",
-      "releaseNotes": "修复断线或重新登录时刷新战功可能报错的问题。连接恢复前仍可查看和导出当前账号已保存的进度，连接就绪后自动恢复查询。",
-      "packageUrl": "packages/baisheng/0.1.13.json",
-      "sha256": "9f48f97e198ba2248eb5a8dcec6719c6de236b2870b150844f153ce51ae07ebc"
+      "releaseNotes": "修复断线或重新登录时刷新战功可能报错的问题。连接恢复前仍可查看和导出当前账号已保存的进度，连接就绪后自动恢复查询。已完成的战功按完成时间从新到旧排列。",
+      "packageUrl": "packages/baisheng/0.1.14.json",
+      "sha256": "249ed550a3b8790802a98d7c16c4d23353427ef8f3d36330ad9b70c362f0072f"
     },
     {
       "id": "appearances",

@@ -215,5 +215,19 @@
     "toolboxSha256": "6e86d3a48a8b574c3f3728554cbf100fcc252df9ba9c524c8b1e2e4dd5a79440",
     "hostSha256": "a13cc3debc9b5c911ea8b3a01e09b6a1ae3c01d23f2a7435ccce45738cfb7c3c",
     "preloadSha256": "aa6917abf1ffa64ac42e1a7ef4722356642ea26aba7b40f46479057e1be5f67f"
+  },
+  {
+    "version": "0.6.371",
+    "edition": "full",
+    "toolboxSha256": "a873dcb6271be1a1fba914d55aabf43d77a4d9ce9e6962de1993d7e070df2032",
+    "hostSha256": "389241deb5d7cd0645e2f222e62a1aae2979cf1bc352ef8b921e9444151ac717",
+    "preloadSha256": "aa6917abf1ffa64ac42e1a7ef4722356642ea26aba7b40f46479057e1be5f67f"
+  },
+  {
+    "version": "0.6.371",
+    "edition": "lite",
+    "toolboxSha256": "ff05125e7fbc7a2b227aa66d8a3741c9c53db745691e1a94d968c6b397200707",
+    "hostSha256": "389241deb5d7cd0645e2f222e62a1aae2979cf1bc352ef8b921e9444151ac717",
+    "preloadSha256": "aa6917abf1ffa64ac42e1a7ef4722356642ea26aba7b40f46479057e1be5f67f"
   }
 ]

@@ -41,7 +41,9 @@ test('microclient excludes dev, browser compatibility implementation and lite pl
   assert(!inputs.some(p => p.includes('src/plugins/') || p.endsWith('compat/profiles.js')));
   assert(!code.includes('sgstoolbox:refresh-reentry:v1'));
   assert(!code.includes('userscriptDashboardAddress'));
-  assert(code.includes('__SGS_TOOLBOX_SCRIPT_UPDATE__'));
+  assert(code.includes('__SGS_TOOLBOX_MICRO_TOOLS__'));
+  assert(!code.includes('__SGS_TOOLBOX_SCRIPT_UPDATE__'));
+  assert(!code.includes('一键补齐官方插件') && !code.includes('提交反馈') && !code.includes('查看核心安装页'));
   assert(!code.includes('sgs-toolbox-microclient-lite.zip'));
 });
 test('old Chromium receives the APIs used by unchanged market packages', () => {

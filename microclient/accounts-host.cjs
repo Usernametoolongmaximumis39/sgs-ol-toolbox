@@ -241,7 +241,14 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
       try { guest.contents.send(ipc.fill, id); } catch (_) { finish('form'); }
     });
   }
-  return { handle, tabId: contents => {
+  return { handle, toolsGuest(shell, tabId) {
+    const layout = tabs().current();
+    const id = tabId ?? layout.active;
+    const guest = shells.get(shell)?.guests.get(id);
+    const contents = guest?.contents;
+    return { id, contents: contents && !guest.closed && !contents.isDestroyed() &&
+      layout.tabs.some(tab => tab.id === id && tab.open) && isGameURL(contents.getURL()) ? contents : null };
+  }, tabId: contents => {
     const guest = guests.get(contents);
     if (!guest || guest.closed || !tabs().current().tabs.some(tab => tab.id === guest.tabId && tab.open)) return null;
     return guest.tabId;
