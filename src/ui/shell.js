@@ -952,7 +952,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       const catalog = await client.getCatalog();
       const manager = handlers.manager, installed = manager.list();
       const saved = [...(manager.loadIssues?.keys() || [])].filter(id => !installed.some(item => item.id === id));
-      const plan = planOfficialPlugins([...installed, ...saved.map(id => ({ id, name: id, enabled: false, active: false }))], catalog.plugins);
+      const { packages: plan, pending } = planOfficialPlugins([...installed, ...saved.map(id => ({ id, name: id, enabled: false, active: false }))], catalog.plugins, catalog.core?.version);
       for (const entry of plan) {
         if (scope.closed) return;
         if (handlers.market() !== client) throw new Error('市场地址已改变，请重新连接后重试。');
@@ -964,7 +964,8 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
         if (handlers.market() !== client) throw new Error('市场地址已改变，请重新连接后重试。');
         if (!handlers.manager.list().some(item => item.id === entry.id)) { planDependencies(entry, handlers.manager.list(), catalog.plugins); await handlers.manager.install(pkg); completed++; }
       }
-      officialStatus = completed ? `已补齐 ${completed} 个官方插件` : '官方插件已齐全';
+      officialStatus = pending.length ? `已补齐 ${completed} 个官方插件；市场尚未同步 ${pending.length} 个新上架插件，请稍后刷新再试。`
+        : completed ? `已补齐 ${completed} 个官方插件` : '官方插件已齐全';
     } catch (error) { officialStatus = `已安装 ${completed} 个，补齐未完成：${userErrorMessage(error)}`; }
     finally { officialBusy = false; if (!scope.closed) render(); }
   }

@@ -1,4 +1,4 @@
-// 三国杀OL工具箱 · 微端 LITE · 0.6.370
+// 三国杀OL工具箱 · 微端 LITE · 0.6.371
 (() => {
   var __create = Object.create, __defProp = Object.defineProperty, __getOwnPropDesc = Object.getOwnPropertyDescriptor, __getOwnPropNames = Object.getOwnPropertyNames, __getProtoOf = Object.getPrototypeOf, __hasOwnProp = Object.prototype.hasOwnProperty, __commonJS = (cb, mod) => function() {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
@@ -2006,7 +2006,7 @@
         this.restore(), this.setStatus("\u5361\u724C\u5916\u89C2\u672A\u5E94\u7528\uFF1A" + error.message);
       }
     }
-  }, CORE_VERSION = "0.6.370", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
+  }, CORE_VERSION = "0.6.371", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
     "89ade7342aac0ba92a8b0b6b4b22254a4dca7e7d531c8ebbc7a5ea07597ea68a",
     "18f813ddbdae1cb83949a59bf52379a64a5ebfed680d605936d849f3405f3987",
     "43a4cbff657c319e8b7b1bf2ec7689e0a557fc9bb17a9090d24a2163d1857dda",
@@ -7364,19 +7364,25 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
     }
     return visit(target), result;
   }
-  var officialPluginIds = Object.freeze(["social", "player-info", "card-styles-extra", "backgrounds", "shanhetu", "cards", "play-assist", "daily-rewards", "seckill", "gaizhu", "effects", "skins", "poker-lobby", "themes-flow", "stargazing", "baisheng", "appearances", "ledger", "recharge"]);
-  function planOfficialPlugins(installed, catalog) {
+  var officialPluginIds = Object.freeze(["social", "player-info", "card-styles-extra", "backgrounds", "audio-schemes", "shanhetu", "cards", "play-assist", "daily-rewards", "seckill", "gaizhu", "effects", "skins", "poker-lobby", "themes-flow", "stargazing", "baisheng", "appearances", "ledger", "recharge"]), marketIntroductions = Object.freeze({ "audio-schemes": "0.6.371" }), stableVersion2 = /^\d+\.\d+\.\d+$/;
+  function planOfficialPlugins(installed, catalog, catalogVersion) {
     let latest = /* @__PURE__ */ new Map();
     for (let entry of catalog)
-      !officialPluginIds.includes(entry.id) || !/^\d+\.\d+\.\d+$/.test(entry.version) || (!latest.has(entry.id) || compareVersions2(entry.version, latest.get(entry.id).version) > 0) && latest.set(entry.id, entry);
-    let result = /* @__PURE__ */ new Map(), existing = new Set(installed.map((item) => item.id));
+      !officialPluginIds.includes(entry.id) || !stableVersion2.test(entry.version) || (!latest.has(entry.id) || compareVersions2(entry.version, latest.get(entry.id).version) > 0) && latest.set(entry.id, entry);
+    let result = /* @__PURE__ */ new Map(), existing = new Set(installed.map((item) => item.id)), pending = [];
     for (let id of officialPluginIds) {
       if (existing.has(id)) continue;
-      let entry = latest.get(id);
-      if (!entry) throw new Error("\u5E02\u573A\u7F3A\u5C11\u5B98\u65B9\u63D2\u4EF6\uFF1A" + id);
+      let entry = latest.get(id), since = marketIntroductions[id];
+      if (!entry) {
+        if (since && stableVersion2.test(catalogVersion) && compareVersions2(catalogVersion, since) < 0) {
+          pending.push(id);
+          continue;
+        }
+        throw new Error("\u5E02\u573A\u7F3A\u5C11\u5B98\u65B9\u63D2\u4EF6\uFF1A" + id);
+      }
       for (let item of [...planDependencies(entry, installed, [...latest.values()]), entry]) result.set(item.id, item);
     }
-    return [...result.values()];
+    return { packages: [...result.values()], pending };
   }
   function createGameViewport({ window: win, document: doc, scope, canReserve = () => !0, sceneWatch }) {
     let requested = 0, reserved = 0, stage, original, wrapper, descriptor2, appliedWidth = 0, appliedHeight = 0, browser, widthDescriptor, widthGetter, styles = /* @__PURE__ */ new Map();
@@ -9985,13 +9991,13 @@ ${FEEDBACK_STYLES}
       content.append(card);
     }
     async function completeOfficialPlugins() {
-      var _a3;
+      var _a3, _b2;
       if (bulkBusy || officialBusy || installing.size) return;
       let client = handlers.market();
       officialBusy = !0, officialStatus = "\u6B63\u5728\u51C6\u5907\u5B98\u65B9\u63D2\u4EF6\u5957\u88C5\u2026", render();
       let completed = 0;
       try {
-        let catalog = await client.getCatalog(), manager2 = handlers.manager, installed = manager2.list(), saved = [...((_a3 = manager2.loadIssues) == null ? void 0 : _a3.keys()) || []].filter((id) => !installed.some((item) => item.id === id)), plan = planOfficialPlugins([...installed, ...saved.map((id) => ({ id, name: id, enabled: !1, active: !1 }))], catalog.plugins);
+        let catalog = await client.getCatalog(), manager2 = handlers.manager, installed = manager2.list(), saved = [...((_a3 = manager2.loadIssues) == null ? void 0 : _a3.keys()) || []].filter((id) => !installed.some((item) => item.id === id)), { packages: plan, pending } = planOfficialPlugins([...installed, ...saved.map((id) => ({ id, name: id, enabled: !1, active: !1 }))], catalog.plugins, (_b2 = catalog.core) == null ? void 0 : _b2.version);
         for (let entry of plan) {
           if (scope.closed) return;
           if (handlers.market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002");
@@ -10002,7 +10008,7 @@ ${FEEDBACK_STYLES}
           if (handlers.market() !== client) throw new Error("\u5E02\u573A\u5730\u5740\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002");
           handlers.manager.list().some((item) => item.id === entry.id) || (planDependencies(entry, handlers.manager.list(), catalog.plugins), await handlers.manager.install(pkg), completed++);
         }
-        officialStatus = completed ? `\u5DF2\u8865\u9F50 ${completed} \u4E2A\u5B98\u65B9\u63D2\u4EF6` : "\u5B98\u65B9\u63D2\u4EF6\u5DF2\u9F50\u5168";
+        officialStatus = pending.length ? `\u5DF2\u8865\u9F50 ${completed} \u4E2A\u5B98\u65B9\u63D2\u4EF6\uFF1B\u5E02\u573A\u5C1A\u672A\u540C\u6B65 ${pending.length} \u4E2A\u65B0\u4E0A\u67B6\u63D2\u4EF6\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u518D\u8BD5\u3002` : completed ? `\u5DF2\u8865\u9F50 ${completed} \u4E2A\u5B98\u65B9\u63D2\u4EF6` : "\u5B98\u65B9\u63D2\u4EF6\u5DF2\u9F50\u5168";
       } catch (error) {
         officialStatus = `\u5DF2\u5B89\u88C5 ${completed} \u4E2A\uFF0C\u8865\u9F50\u672A\u5B8C\u6210\uFF1A${userErrorMessage(error)}`;
       } finally {

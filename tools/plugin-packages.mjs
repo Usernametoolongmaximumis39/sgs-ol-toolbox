@@ -9,26 +9,34 @@ import publishedAudio from '../standalone/audio-schemes/audio-schemes-0.1.9.json
 
 export { pluginReleases };
 
-// Full reuses the exact standalone release, not the local-market audio build.
-const standaloneFull = new Map([['audio-schemes', publishedAudio]]);
-export async function validateStandaloneFullPackages() {
+// Full and the public market reuse the exact standalone release, not the local audio build.
+const pinnedPublicPackages = new Map([['audio-schemes', publishedAudio]]);
+export const publicMarketPluginIds = Object.freeze([...new Set([
+  ...pluginReleases.filter(spec => !spec.localOnly).map(spec => spec.id), ...pinnedPublicPackages.keys(),
+])]);
+
+export function publicMarketPackages(packages) {
+  return [...packages.filter(pkg => publicMarketPluginIds.includes(pkg.manifest.id) && !pinnedPublicPackages.has(pkg.manifest.id)),
+    ...pinnedPublicPackages.values()];
+}
+
+export async function validatePinnedPublicPackages() {
   if (publishedAudio.manifest.id !== 'audio-schemes' || publishedAudio.manifest.version !== '0.1.9'
     || publishedAudio.sha256 !== '7541a7b0e08114f843287f00047d6b12e945e0bab233b2b07d42640499a91af4') {
-    throw new Error('Full 随附音乐包与已核实的发布版本不一致');
+    throw new Error('公开音乐包与已核实的发布版本不一致');
   }
   compilePackage(await verifyPackage(publishedAudio, { requireContract: true }));
 }
 
 export function fullBundledPackages(packages) {
   const selected = new Set(fullPluginIds);
-  const official = new Set([...pluginReleases.filter(spec => !spec.localOnly && !spec.excludeFromFull).map(spec => spec.id),
-    ...standaloneFull.keys()]);
+  const official = new Set(publicMarketPluginIds.filter(id => !pluginReleases.some(spec => spec.id === id && spec.excludeFromFull)));
   if (selected.size !== fullPluginIds.length || fullPluginIds.some(id => !official.has(id))) {
     throw new Error('Full 随附名单含重复或不可随附的插件');
   }
   const available = new Map(packages.map(pkg => [pkg.manifest.id, pkg]));
   return fullPluginIds.map(id => {
-    const pkg = standaloneFull.get(id) ?? available.get(id);
+    const pkg = pinnedPublicPackages.get(id) ?? available.get(id);
     if (!pkg) throw new Error('Full 缺少随附插件：' + id);
     for (const dependency of pkg.manifest.dependencies || []) {
       if (!selected.has(dependency)) throw new Error(`Full 的 ${id} 缺少显式随附的前置插件：${dependency}`);

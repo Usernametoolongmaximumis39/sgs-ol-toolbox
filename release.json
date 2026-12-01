@@ -1,17 +1,17 @@
 {
-  "version": "0.6.370",
+  "version": "0.6.371",
   "editions": {
     "full": {
-      "bytes": 3647530,
+      "bytes": 3648102,
       "plugins": 20,
-      "sha256": "cddc85ac38ef6f311b9d780c1b83e5e2dac5789e27696c65bb2629f68e758c39",
+      "sha256": "4c35350493a4cc030f9a77778e128c6fca9238dfc1d383dc9f509203e10e0967",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 748014,
+      "bytes": 748586,
       "plugins": 0,
-      "sha256": "163e4a3c5431bfd34f18278adc0b4cb43b6bdf1dcbc4bdd7fe0a8d41b9dd44f3",
+      "sha256": "d5ea49410d5bc0803d6ff8dee02d9cafbda89377ebeafccc20fa8c791535f159",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -111,6 +111,11 @@
       "id": "recharge",
       "version": "0.1.18",
       "sha256": "9fd518223acf7a5376a2eebd501374c2b231d0b7bd1c893aaed29b64fd928439"
+    },
+    {
+      "id": "audio-schemes",
+      "version": "0.1.9",
+      "sha256": "7541a7b0e08114f843287f00047d6b12e945e0bab233b2b07d42640499a91af4"
     }
   ],
   "assets": [

@@ -4,11 +4,11 @@
 
 ## 安装
 
-浏览器和 Windows 微端的 Full 已随附，无需导入。使用 Lite 且尚未安装时，可按下面的步骤导入。
+浏览器和 Windows 微端的 Full 已随附。未安装时，在「管理 → 插件市场」搜索「音乐与配音」并安装，或点「一键补齐官方插件」，一并补装缺少的官方插件。已停用的插件需手动启用；补齐不会改动它的停用状态。
 
-1. 打开 [音乐与配音插件包](https://github.com/Usernametoolongmaximumis39/sgs-ol-toolbox/blob/main/standalone/audio-schemes/audio-schemes-0.1.9.json)，点 **Download raw file（下载原始文件）**，保存为 `.json` 文件，不要把网页另存为插件包。
-2. 进入游戏，在工具箱打开「管理 → 插件市场 → 导入插件包」，选择下载的 JSON 文件。已装旧版也用同一入口导入，不必卸载。导入后可以在插件列表确认状态为「运行中」；如果旧版原本已停用，需手动启用。
-3. 打开游戏的「设置 → 声音」。在牌局背景音乐里可选《关羽之歌》《晨曦酒庄》《璃月》和《疾如猛火》。在「快捷短语配音」里选「新三国短语配音」，也会替换已收录的卡牌和部分牌局事件的声音。
+也可下载 [音乐与配音插件包](https://github.com/Usernametoolongmaximumis39/sgs-ol-toolbox/blob/main/standalone/audio-schemes/audio-schemes-0.1.9.json) 的原始 JSON 文件，通过「管理 → 插件市场 → 导入插件包」安装。
+
+打开游戏的「设置 → 声音」。在牌局背景音乐里可选《关羽之歌》《晨曦酒庄》《璃月》和《疾如猛火》。在「快捷短语配音」里选「新三国短语配音」，也会替换已收录的卡牌和部分牌局事件的声音。
 
 ## 播放
 
