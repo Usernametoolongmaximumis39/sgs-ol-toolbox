@@ -35,7 +35,7 @@ export function expandRows(rows, abbreviations) {
 export function buildConfig(files) {
   const raw = files.hd_roguelike, root = raw?.Root;
   if (!root || !Array.isArray(root.Level) || !Array.isArray(root.Fight)) throw new Error('山河配置缺少地图或战斗表');
-  const tables = Object.fromEntries(['Chapter', 'Level', 'Fight', 'General', 'Adventure', 'Choose', 'Tactics', 'Spell', 'Card', 'Text', 'Other', 'RewardGroup', 'DifficultySelection', 'EXDifficultySelection', 'EnemyGrowth', 'EnemyNumGrowth', 'EnemyDiffGrowth', 'EnemyShow'].map(key => [key, expandRows(root[key], raw.root?.abbreviation)]));
+  const tables = Object.fromEntries(['Chapter', 'Level', 'Fight', 'General', 'Adventure', 'Choose', 'Roundid', 'Tactics', 'Spell', 'Card', 'Text', 'Other', 'RewardGroup', 'DifficultySelection', 'EXDifficultySelection', 'EnemyGrowth', 'EnemyNumGrowth', 'EnemyDiffGrowth', 'EnemyShow'].map(key => [key, expandRows(root[key], raw.root?.abbreviation)]));
   const spells = new Map(list(files.cha_spell?.GameSpells?.spell).map(row => [String(row.a ?? row.id), { id: row.a ?? row.id, name: plain(row.c ?? row.name), desc: plain(row.o ?? row.desc) }]));
   const cards = new Map(expandRows(files.sys_playcard?.GamePlayCards?.card, files.sys_playcard?.abbreviation).map(row => [String(row.id), { ...row, name: plain(row.name || spells.get(String(row.spellId))?.name || `卡牌 #${row.id}`), desc: spells.get(String(row.spellId))?.desc || '' }]));
   const generals = new Map(list(files.character?.GameCharacters?.character).map(row => [String(row.a ?? row.id), plain((row.ai || '') + (row.b ?? row.name ?? ''))]));

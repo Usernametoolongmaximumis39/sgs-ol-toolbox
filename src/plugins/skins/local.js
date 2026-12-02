@@ -22,6 +22,7 @@ import { createSeatFormButton } from './seat-form-button.js';
 import { createSeatNameToggle } from './seat-name.js';
 import { createChatRowToggle } from './chat-row.js';
 import { createLocalGradeEffects } from './grade-effects.js';
+import { createNativeVoiceReader, normalizeNativeVoices } from './native-voice.js';
 import { CARD_SKILL_DETAILS, createFormProgress, defaultCrossFormRules, nativeConversionUpdate, normalizeFormRule } from './form-rules.js';
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -72,13 +73,14 @@ export function createLocalSkins(ctx) {
   const updateSeatName = createSeatNameToggle(ctx);
   const updateChatRow = createChatRowToggle(ctx);
   const localGrade = createLocalGradeEffects(ctx);
+  const nativeVoiceURL = createNativeVoiceReader(ctx);
   const selfVoiceHistory = new Map();
   const presentations = new Map();
   const killPresentations = new Map();
   const debutPresentations = new Map();
   const renderingSkins = new WeakSet();
   const formObservers = new Map();
-  const formData = { skills: null, classicRows: null, rules: null };
+  const formData = { skills: null, classicRows: null, rules: null, characters: null };
   const formSources = new Map(), requestedFormSources = new Map();
   let scene, inGame, lastAutoDynamic, owner = '', seatPreview;
   let optimizedChoices = [], automaticCollapse;
@@ -154,6 +156,11 @@ export function createLocalSkins(ctx) {
   function saveFormRule(general, kind, skin, config) {
     const key = ruleKey(general, kind, skin);
     if (key && (config || ctx.settings.get(key, null))) ctx.settings.set(key, config);
+  }
+  const nativeVoiceKey = (general, skin, accountId = ctx.native.account().id) => accountId && `nativeVoice.${accountId}.${general}.${skin}`;
+  function nativeVoiceBindings(general, skin) {
+    const key = nativeVoiceKey(general, skin);
+    return key ? normalizeNativeVoices(ctx.settings.get(key, null)) : {};
   }
   function effectBindingKey(general, entry, accountId = ctx.native.account().id) {
     if (!accountId || !Number.isSafeInteger(general) || general < 1 || !entry) return;
@@ -246,6 +253,30 @@ export function createLocalSkins(ctx) {
   function officialForms(vo) {
     const forms = skinFormInfo(vo);
     return forms?.count === 2 && !forms.rule ? formData.rules?.get(Number(vo.skinID)) ?? forms : forms;
+  }
+  function sameNameSkins(generalId, nativeList) {
+    const skins = new Map();
+    const rows = read(() => ctx.game.getConfigData('character').GameCharacters.character) ?? formData.characters;
+    if (!Array.isArray(rows)) return skins;
+    const current = rows.find(row => Number(row?.id ?? row?.a) === generalId);
+    const baseName = current?.name ?? current?.b;
+    if (typeof baseName !== 'string' || !baseName.trim()) return skins;
+    const manager = resolveSkinManager(ctx.game);
+    if (!manager) return skins;
+    const included = new Set(nativeList.map(vo => Number(vo?.skinID)));
+    for (const row of rows) {
+      const sourceId = Number(row?.id ?? row?.a);
+      if (!(sourceId > 0) || sourceId === generalId || (row.name ?? row.b) !== baseName) continue;
+      const sourceName = (row.name_prefix ?? row.ai ?? '') + baseName;
+      for (const vo of catalogue(manager, { id: sourceId })) {
+        const id = Number(vo?.skinID);
+        if (!Number.isSafeInteger(id) || id <= 0 || Number(vo.generalID) !== sourceId || included.has(id)) continue;
+        included.add(id);
+        skins.set(id, { id, vo, sourceId, sourceName, name: vo.skinname || `皮肤 ${id}`, owned: false,
+          dynamic: Boolean(read(() => vo.SeatAnimateUrl)), forms: officialForms(vo) });
+      }
+    }
+    return skins;
   }
   function options(target) {
     if (!allows(target)) return [];
@@ -344,7 +375,8 @@ export function createLocalSkins(ctx) {
     const selected = () => [...choices.values()].filter(choice => choice.target.ui === ui && choice.target.seat === seat);
     const covered = () => [...rememberedAttempts.values()].filter(({ target, cover }) => cover && target.ui === ui && target.seat === seat);
     const portraits = () => [...selected().filter(choice => choice.portrait), ...covered()].filter(currentPortrait);
-    const findVoice = general => portraits().find(({ target, voice }) => voice && target.general === general);
+    const findVoice = general => portraits().find(({ target, voice }) => voice && target.general === general) ??
+      selected().find(choice => choice.voice && choice.target.general === general && currentNative(choice));
     const cardVoice = (name, event) => {
       const owner = Number(event?.GeneralID);
       const candidates = portraits();
@@ -403,6 +435,7 @@ export function createLocalSkins(ctx) {
     for (const [name, key, parse] of [
       ['cha_spell', 'skills', indexFormSkills],
       [SKIN_CONFIG, 'classicRows', config => config?.generalskin?.specialgeneral ?? null],
+      ['character', 'characters', config => config?.GameCharacters?.character ?? null],
     ]) {
       if (formData[key]) continue;
       const accept = config => {
@@ -704,7 +737,8 @@ export function createLocalSkins(ctx) {
       if (imports.has(target.key) || rememberedAttempts.get(target.key)?.controller) continue;
       if (previous && !rememberedAttempts.has(target.key)) {
         if (previous.kind === 'native' && allows(target)) {
-          const option = options(target).find(entry => entry.id === previous.id);
+          const option = options(target).find(entry => entry.id === previous.id) ??
+            sameNameSkins(target.id, catalogue(resolveSkinManager(ctx.game), target)).get(previous.id);
           if (option) {
             rememberedAttempts.set(target.key, { target, kind: 'native' });
             try { applyNativeChoice(target, original, option, formRule(target.id, 'native', option.id)); }
@@ -873,7 +907,7 @@ export function createLocalSkins(ctx) {
     chooseNative(target, option, config);
     return option;
   }
-  function applyNativeChoice(target, original, option, config) {
+  function applyNativeChoice(target, original, option, config, bindings = option.sourceId ? nativeVoiceBindings(target.id, option.id) : {}) {
     let progress;
     if (option.forms?.count === 2) {
       const official = previous => localSkinForm(option, currentSkin(target), target, usesFor(target), formData, previous);
@@ -882,7 +916,14 @@ export function createLocalSkins(ctx) {
       progress = formProgress(target, config, { form, official });
     }
     const applied = selectedSkin(target, original, option, setting(ctx, 'unlockDynamic'), 1, progress, { initial: true });
-    const choice = applySkin(target, original, applied, option, { progress });
+    const choice = { progress };
+    if (option.sourceId && Object.keys(bindings).length) {
+      choice.voice = { replaces: skill => Boolean(bindings[skill]), next(skill) {
+        const voice = bindings[skill];
+        return nativeVoiceURL(voice, voice?.skin === option.id ? choice.applied.form : 1);
+      } };
+    }
+    applySkin(target, original, applied, option, choice);
     if (progress) {
       choice.formControl = { count: 2, get current() { return choice.applied.form; }, destinations: progress.destinations, advance(signal, to) {
         if (signal.aborted || choices.get(target.key) !== choice || !isCurrent(target)) return;
@@ -895,25 +936,28 @@ export function createLocalSkins(ctx) {
     }
     updateFormButton();
   }
-  function chooseNative(target, option, config = formRule(target.id, 'native', option.id)) {
+  function chooseNative(target, option, config = formRule(target.id, 'native', option.id), voice) {
     cancelRemembered(target);
     const original = currentSkin(target);
     config = option.forms?.count === 2 ? normalizeFormRule(config) : null;
-    applyNativeChoice(target, original, option, config);
+    applyNativeChoice(target, original, option, config, voice);
     if (option.forms?.count === 2) saveFormRule(target.id, 'native', option.id, config);
     if (target.isSelf) save(target.id, option.owned === false || option.forms?.count === 2 ? { kind: 'native', id: option.id } : null);
   }
-  function selectNative(generalId, option, waitForSeat, config) {
+  function selectNative(generalId, option, waitForSeat, config, bindings) {
     const current = refresh();
     if (!scene || !ctx.game.isInGame?.() || !setting(ctx, 'unlockSkin')) throw new Error('当前牌局的本地换肤未启用。');
     const target = current.find(entry => entry.isSelf && entry.id === generalId);
+    const voice = option.sourceId && bindings !== undefined ? normalizeNativeVoices(bindings) : undefined;
     if (!target) {
       if (!waitForSeat) throw new Error('当前武将无法本地换肤。');
       if (option.forms?.count === 2 && config !== undefined) saveFormRule(generalId, 'native', option.id, normalizeFormRule(config));
+      if (voice && nativeVoiceKey(generalId, option.id)) ctx.settings.set(nativeVoiceKey(generalId, option.id), voice);
       pending.set(generalId, option);
       return;
     }
-    chooseNative(target, option, config);
+    chooseNative(target, option, config, voice);
+    if (voice && nativeVoiceKey(generalId, option.id)) ctx.settings.set(nativeVoiceKey(generalId, option.id), voice);
   }
   function clearNative(generalId) {
     save(generalId, null, ctx.native.account().id);
@@ -927,6 +971,9 @@ export function createLocalSkins(ctx) {
   }
   function hasOwnGeneral(generalId) {
     return targets().some(target => target.isSelf && target.id === generalId);
+  }
+  function ownNativeTarget(generalId, deputy) {
+    return targets().find(target => target.isSelf && target.id === generalId && target.deputy === deputy && allows(target));
   }
   function ownPortraitTarget(generalId, deputy) {
     return targets().find(target => target.isSelf && target.id === generalId &&
@@ -1302,7 +1349,7 @@ export function createLocalSkins(ctx) {
     const base = selected && catalogue.skinForms(selected)[0];
     if (base && base.id === entry.id && base.general === entry.general) return selection;
   }
-  return { yjcm, mobile, refresh, allows, options, select, selectNative, clearNative, hasOwnGeneral, ownPortraitTarget, importPortrait, previewMobileCard, previewYjcm, applyYjcm, rememberYjcm, has, formRule, officialForms, effectBindings,
+  return { yjcm, mobile, refresh, allows, options, select, selectNative, clearNative, sameNameSkins, hasOwnGeneral, ownNativeTarget, ownPortraitTarget, importPortrait, previewMobileCard, previewYjcm, applyYjcm, rememberYjcm, has, formRule, officialForms, effectBindings, nativeVoiceBindings, nativeVoiceURL,
     portraitBinding,
     bindings: (target, entry) => portraitBinding(target, crossSkinKind(entry), entry)?.bindings,
     voiceOptions: (target, entry) => entry.source === 'mobile' ?

@@ -936,6 +936,49 @@ test('snapshot without a previously attached table does not adopt an unrelated p
   assert.deepEqual(f.requests, []);
 });
 
+test('an automatically matched table confirms the first general then enables native trusteeship once', t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const f = fixture({ activate: false });
+  t.after(() => f.ctx.scope.dispose());
+  const matchActions = {}, results = [], statuses = [];
+  let closed = false;
+  const visit = { matchActions };
+  const lobby = { captureTableOrigin: () => visit, matchSuccessDeadline: () => 0, restoreAfterTable() {} };
+  installPokerLiveTable(f.ctx, lobby, {
+    takeTable(match, actions) {
+      assert.equal(match.tableId, 77);
+      assert.equal(actions, matchActions);
+      return {
+        status: message => statuses.push(message),
+        fail: reason => assert.fail(reason),
+        result: result => results.push(result),
+        close: () => { closed = true; },
+      };
+    },
+  });
+  f.sit();
+  f.start();
+  f.signal(201000, {});
+  f.signal(201006, { ...turn, general_ids: [1002, 1001] });
+  t.mock.timers.tick(100);
+  assert.deepEqual(f.requests, [{ type: 201010, data: { general_ids: [1002] } }]);
+  f.signal(201011, { req_msg: { general_ids: [1002] } });
+  t.mock.timers.tick(100);
+  assert.deepEqual(f.requests.at(-1), { type: 201036, data: { open_trust: true } });
+  f.signal(201026, { state_list: [{ seat: 0, is_trust: true }] });
+  t.mock.timers.tick(100);
+  assert.equal(f.requests.length, 2);
+  assert.equal(statuses.at(-1), '托管中');
+  f.signal(108023, { gamemodel: 47, label_model: 175, table_id: 78, game_results: [{ figure: 1, param1: 960 }] });
+  assert.deepEqual(results, []);
+  f.signal(108023, { gamemodel: 47, label_model: 175, table_id: 77, game_results: [{ figure: 1, param1: 960 }] });
+  assert.deepEqual(results, [{ seat: 0, role: 1, result: 0, beans: 960 }]);
+  t.mock.timers.tick(6000);
+  assert.deepEqual(f.leaves, [77]);
+  f.leftTable();
+  assert.equal(closed, true);
+});
+
 test('the live table reserves the general draft for the stock window and connects bidding and skills', async t => {
   const f = fixture();
   t.after(() => f.ctx.scope.dispose());

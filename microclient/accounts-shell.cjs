@@ -1,6 +1,6 @@
 'use strict';
 
-function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
+function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSchedule) {
   const request = window.__SGS_TOOLBOX_CHANNEL__;
   const primary = document.getElementById('wb');
   if (typeof request !== 'function' || !primary || document.getElementById('sgs-game-tabs')) return;
@@ -147,10 +147,6 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
     }
     #sgs-window-tools [data-startup-status] { display:block; margin-top:6px; padding:2px 4px; color:#cbb797; overflow-wrap:anywhere }
     #sgs-window-tools [data-startup-status][data-error] { color:#f2ab9e }
-    #sgs-window-tools [data-panel=sound] { width:min(224px, calc(100vw - 18px)) }
-    #sgs-window-tools [data-panel=sound]::-webkit-scrollbar { width:6px }
-    #sgs-window-tools [data-panel=sound]::-webkit-scrollbar-thumb { border-radius:4px; background:#6b5333 }
-    #sgs-window-tools [data-panel=sound]::-webkit-scrollbar-thumb:hover { background:#947241 }
     #sgs-window-tools .sgs-sound-options {
       display:grid; padding:2px; background:#1b1712; border:1px solid #493c2a; border-radius:7px;
     }
@@ -166,6 +162,40 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
     }
     #sgs-window-tools [data-sound-status] { display:block; padding:6px 4px 0; overflow-wrap:anywhere }
     #sgs-window-tools [data-sound-status][data-error] { color:#f2ab9e }
+    #sgs-window-tools [data-panel=settings] { width:min(390px, calc(100vw - 18px)); padding:10px }
+    #sgs-window-tools [data-panel=settings]::-webkit-scrollbar,
+    #sgs-window-tools [data-panel=settings] *::-webkit-scrollbar { width:6px }
+    #sgs-window-tools [data-panel=settings]::-webkit-scrollbar-thumb,
+    #sgs-window-tools [data-panel=settings] *::-webkit-scrollbar-thumb { border-radius:4px; background:#6b5333 }
+    #sgs-window-tools [data-panel=settings]::-webkit-scrollbar-thumb:hover,
+    #sgs-window-tools [data-panel=settings] *::-webkit-scrollbar-thumb:hover { background:#947241 }
+    #sgs-window-tools .sgs-setting-sections { display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+      padding:2px; gap:2px; border:1px solid #50402b; border-radius:7px; background:#1a1611; margin-bottom:9px }
+    #sgs-window-tools .sgs-setting-sections button[aria-pressed=true] { color:#ffe1a0; background:#49351e; font-weight:600 }
+    #sgs-window-tools [data-panel=seckill] { display:grid; gap:7px; min-width:0 }
+    #sgs-window-tools [data-panel=seckill] small { color:#c6b597; overflow-wrap:anywhere }
+    #sgs-window-tools .sgs-schedule-heading { display:flex; align-items:center; justify-content:space-between; gap:6px; color:#f3e0b4 }
+    #sgs-window-tools .sgs-schedule-heading button { border-color:#574630; height:24px }
+    #sgs-window-tools .sgs-schedule-field { display:grid; gap:3px; color:#d6c3a4 }
+    #sgs-window-tools .sgs-schedule-field select { width:100%; min-width:0; min-height:30px; padding:4px 25px 4px 8px;
+      appearance:none; color:#f0ddba; border:1px solid #604b32; border-radius:6px; font:inherit;
+      background:linear-gradient(45deg,transparent 50%,#d7b779 50%) right 12px center/5px 5px no-repeat,
+        linear-gradient(135deg,#d7b779 50%,transparent 50%) right 7px center/5px 5px no-repeat,#1c1711 }
+    #sgs-window-tools .sgs-schedule-field select:focus-visible { outline:2px solid #e0b96f; outline-offset:-2px }
+    #sgs-window-tools .sgs-schedule-accounts { display:grid; grid-template-columns:minmax(0,1fr); gap:3px; max-height:130px; overflow:auto }
+    #sgs-window-tools .sgs-schedule-accounts button { display:grid; grid-template-columns:minmax(0,1fr) auto 2em;
+      border:1px solid #473926; height:27px; text-align:left; border-radius:5px; width:100% }
+    #sgs-window-tools .sgs-schedule-accounts button[aria-pressed=true] { border-left:2px solid #d6ad62; background:#43321e; color:#ffe6ad }
+    #sgs-window-tools .sgs-schedule-accounts button span { overflow:hidden; text-overflow:ellipsis }
+    #sgs-window-tools .sgs-schedule-book { justify-self:end; color:#ffe5aa; border-color:#987545; background:#4b361c }
+    #sgs-window-tools [data-panel=seckill] [data-notice]:empty { display:none }
+    #sgs-window-tools [data-panel=seckill] [data-notice][data-error] { color:#f2ab9e; overflow-wrap:anywhere }
+    #sgs-window-tools .sgs-schedule-history { max-height:215px; overflow:auto; border-top:1px solid #4f3e2b; padding-top:3px }
+    #sgs-window-tools .sgs-schedule-job { display:flex; align-items:center; gap:6px; padding:6px 0; border-bottom:1px solid #3e3122 }
+    #sgs-window-tools .sgs-schedule-job > div { flex:1; min-width:0; overflow-wrap:anywhere }
+    #sgs-window-tools .sgs-schedule-job strong, #sgs-window-tools .sgs-schedule-job small { display:block }
+    #sgs-window-tools .sgs-schedule-job [data-job-status=success] { color:#b3d3aa }
+    #sgs-window-tools .sgs-schedule-job [data-job-status$=failed], #sgs-window-tools .sgs-schedule-job [data-job-status=unconfirmed] { color:#f2ab9e }
     @media(max-width:560px) {
       html[data-sgs-game-tabs] #topDiv #WDVerSion { display:none }
       #sgs-game-tabs { left:33px; gap:3px }
@@ -204,26 +234,35 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
   windowTools.className = 'sgs-microclient-controls';
   windowTools.setAttribute('aria-label', '微端工具栏');
   windowTools.innerHTML = `
-    <button type="button" data-control="sound" aria-controls="sgs-game-window-sound" aria-expanded="false" aria-label="声音设置" title="声音设置"></button>
-    <button type="button" data-control="resolution" aria-controls="sgs-game-window-resolution" aria-expanded="false" aria-label="启动分辨率" title="启动分辨率"></button>
+    <button type="button" data-control="settings" aria-controls="sgs-game-window-settings" aria-expanded="false" aria-label="微端设置" title="微端设置"></button>
     <button type="button" data-control="sync" data-sync-state="off" aria-controls="sgs-microclient-sync" aria-expanded="false" aria-label="私有同步服务器，未启用" title="私有同步服务器 · 未启用" hidden></button>
     <div id="sgs-window-core"></div>
-    <section id="sgs-game-window-sound" class="sgs-tab-panel" data-panel="sound" aria-labelledby="sgs-sound-heading" hidden>
-      <strong id="sgs-sound-heading" class="sgs-tab-heading">声音设置</strong>
-      <div class="sgs-sound-options" role="group" aria-label="播放策略"></div>
-      <span data-sound-status role="status" hidden></span>
-    </section>
-    <section id="sgs-game-window-resolution" class="sgs-tab-panel" data-panel="resolution" aria-labelledby="sgs-startup-heading" hidden>
-      <strong id="sgs-startup-heading" class="sgs-tab-heading">启动分辨率</strong>
-      <div class="sgs-startup-options" data-startup-special role="group" aria-label="启动大小模式"></div>
-      <div class="sgs-startup-options" data-startup-presets role="group" aria-label="分辨率预设" hidden></div>
-      <span data-startup-status role="status"></span>
+    <section id="sgs-game-window-settings" class="sgs-tab-panel" data-panel="settings" aria-label="微端设置" hidden>
+      <div class="sgs-setting-sections" role="group" aria-label="设置分类">
+        <button type="button" data-control="seckill" aria-controls="sgs-game-window-seckill" aria-pressed="true">定时秒杀</button>
+        <button type="button" data-control="sound" aria-controls="sgs-game-window-sound" aria-pressed="false">声音</button>
+        <button type="button" data-control="resolution" aria-controls="sgs-game-window-resolution" aria-pressed="false">分辨率</button>
+      </div>
+      <section id="sgs-game-window-seckill" data-panel="seckill" aria-label="定时秒杀"></section>
+      <section id="sgs-game-window-sound" data-panel="sound" aria-label="声音设置" hidden>
+        <div class="sgs-sound-options" role="group" aria-label="播放策略"></div>
+        <span data-sound-status role="status" hidden></span>
+      </section>
+      <section id="sgs-game-window-resolution" data-panel="resolution" aria-label="启动分辨率" hidden>
+        <div class="sgs-startup-options" data-startup-special role="group" aria-label="启动大小模式"></div>
+        <div class="sgs-startup-options" data-startup-presets role="group" aria-label="分辨率预设" hidden></div>
+        <span data-startup-status role="status"></span>
+      </section>
     </section>
     <section id="sgs-microclient-sync" class="sgs-tab-panel" data-panel="sync" aria-label="私有同步服务器" hidden></section>
   `;
   document.body.append(bar, windowTools);
   const [tablist, create, accounts, createPanel, accountsPanel, status] = bar.children;
-  const [sound, resolution, syncControl, coreMount, soundPanel, resolutionPanel, syncPanel] = windowTools.children;
+  const [settings, syncControl, coreMount, settingsPanel, syncPanel] = windowTools.children;
+  const [sectionBar, seckillPanel, soundPanel, resolutionPanel] = settingsPanel.children;
+  const [seckillControl, sound, resolution] = sectionBar.children;
+  const refreshSchedule = mountSeckillSchedule?.(seckillPanel, request);
+  let selectedSection = seckillControl;
   const coreBar = document.getElementById('sgs-toolbox-core-bar');
   if (coreBar) coreMount.append(coreBar);
   const [message, nameSaved] = status.children;
@@ -250,11 +289,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
   const deleteIcon = svg('<path d="M5 7h14m-9-3h4m-7 3 1 13h8l1-13m-7 3v7m4-7v7"/>');
   create.innerHTML = svg('<path d="M12 5v14M5 12h14"/>');
   accounts.innerHTML = svg('<circle cx="12" cy="8" r="3.25"/><path d="M5.5 19v-.8c0-2.6 2.5-4.7 6.5-4.7s6.5 2.1 6.5 4.7v.8"/>') + '<span>账号</span>';
-  resolution.innerHTML = svg('<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M12 16.5V20m-4 0h8"/>');
-  const speaker = '<path d="M11 4 6 8H3v8h3l5 4z"/>';
-  const soundOn = svg(speaker + '<path d="M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>');
-  const soundOff = svg(speaker + '<path d="m15 10 5 5m0-5-5 5"/>');
-  sound.innerHTML = soundOn;
+  settings.innerHTML = svg('<path d="M4 7h16M4 12h16M4 17h16"/><path d="M8 5v4m8 1v4m-6 1v4" stroke-width="2.4"/>');
   const soundLabels = new Map([
     ['first', '只有第一个标签页播放声音'],
     ['active', '只有活跃窗口播放声音'],
@@ -402,8 +437,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
   function closePanels() {
     panelOpen(createPanel, create, false);
     panelOpen(accountsPanel, accounts, false);
-    panelOpen(soundPanel, sound, false);
-    panelOpen(resolutionPanel, resolution, false);
+    panelOpen(settingsPanel, settings, false);
     if (!syncPanel.hidden) {
       panelOpen(syncPanel, syncControl, false);
       sync.close();
@@ -413,7 +447,12 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
     resolutionGeneration++;
   }
   function renderTabs(scroll) {
-    for (const entry of tabs.tabs) {
+    const runners = tabs.runners || [];
+    for (const [id, view] of views) {
+      if (!view.hasAttribute('data-sgs-reservation')) continue;
+      if (!runners.some(entry => entry.id === id)) { view.remove(); views.delete(id); }
+    }
+    for (const entry of [...tabs.tabs, ...runners]) {
       const { id, open, label, channelId } = entry;
       if (!open) {
         items.get(id)?.node.remove();
@@ -428,7 +467,8 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
         view.removeAttribute('src');
         view.dataset.sgsGameTab = id;
         view.setAttribute('aria-hidden', 'true');
-        view.setAttribute('partition', 'persist:sgs-toolbox-game-' + id);
+        view.setAttribute('partition', entry.partition || 'persist:sgs-toolbox-game-' + id);
+        if (entry.partition) view.setAttribute('data-sgs-reservation', '');
         const login = new URL(tabs.channels.find(channel => channel.id === channelId).url);
         login.searchParams.set('t', Date.now());
         view.setAttribute('src', login.href);
@@ -439,6 +479,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
         views.set(id, view);
         primary.before(view);
       }
+      if (entry.partition) continue;
       let item = items.get(id);
       if (!item) {
         const node = document.createElement('div');
@@ -716,10 +757,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
       if (!soundLabels.has(selected)) throw new Error('声音策略无效');
       soundMode = selected;
       for (const [key, node] of soundButtons) node.setAttribute('aria-pressed', String(key === selected));
-      const label = '声音设置 · ' + soundLabels.get(selected);
-      sound.title = label;
-      sound.setAttribute('aria-label', label);
-      sound.innerHTML = selected === 'muted' ? soundOff : soundOn;
+      sound.title = '声音 · ' + soundLabels.get(selected);
       soundStatus.hidden = true;
     } catch (_) {
       soundStatus.setAttribute('data-error', '');
@@ -743,19 +781,25 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
     notice('');
     if (open) { panelOpen(accountsPanel, accounts, true); void showAccounts(); }
   });
-  resolution.addEventListener('click', () => {
-    const open = resolutionPanel.hidden;
-    closePanels();
-    notice('');
-    if (open) { panelOpen(resolutionPanel, resolution, true); void showStartupSizes(); }
-  });
-  sound.addEventListener('click', () => {
-    const open = soundPanel.hidden;
+  function showSection(control) {
+    selectedSection = control;
+    resolutionGeneration++;
+    for (const entry of sectionBar.children) {
+      entry.setAttribute('aria-pressed', String(entry === control));
+      document.getElementById(entry.getAttribute('aria-controls')).hidden = entry !== control;
+    }
+    if (control === seckillControl) void refreshSchedule?.();
+    if (control === resolution) void showStartupSizes();
+    if (control === sound && !soundMode) void updateSound();
+  }
+  for (const control of sectionBar.children) control.addEventListener('click', () => showSection(control));
+  settings.addEventListener('click', () => {
+    const open = settingsPanel.hidden;
     closePanels();
     notice('');
     if (open) {
-      panelOpen(soundPanel, sound, true);
-      if (!soundMode) void updateSound();
+      panelOpen(settingsPanel, settings, true);
+      showSection(selectedSection);
     }
   });
   if (sync) {
@@ -793,8 +837,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
     }
     if (event.key !== 'Escape') return;
     if (!syncPanel.hidden) { closePanels(); syncControl.focus(); }
-    else if (!resolutionPanel.hidden) { closePanels(); resolution.focus(); }
-    else if (!soundPanel.hidden) { closePanels(); sound.focus(); }
+    else if (!settingsPanel.hidden) { closePanels(); settings.focus(); }
     else if (!accountsPanel.hidden) { closePanels(); accounts.focus(); }
     else if (!createPanel.hidden) { closePanels(); create.focus(); }
   });
@@ -815,6 +858,10 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality) {
   }, { passive: false });
   window.addEventListener('sgs-toolbox-accounts-state', event => {
     const detail = event.detail;
+    if (detail?.type === 'seckill-schedule') {
+      if (!settingsPanel.hidden && !seckillPanel.hidden) void refreshSchedule?.();
+      return;
+    }
     if (detail?.type === 'room-roster') { renderRoomRoster(detail.rows); return; }
     if (detail?.type === 'room-switch') {
       closePanels();

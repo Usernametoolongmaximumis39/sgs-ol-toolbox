@@ -40,9 +40,10 @@ const gradeEffects = {
   card: nativeMethod('uls', 'PlaySkillEffect'), cardName: nativeMethod('fKt', 'GetCardAnimationName'),
   hover: nativeMethod('dqt', 'CardUI_RollOver'),
 };
-const selectorMethods = ['itemClick', 'closeSelectSure', 'destroy'].map(name => nativeMethod('XPt', name));
+const selectorMethods = ['itemClick', 'composeSkinClick', 'closeSelectSure', 'destroy', 'updateContent', 'clearItems'].map(name => nativeMethod('XPt', name));
 const seatSkinEntryMethods = ['OnSomeTextureOver', 'OnSomeTextureOut', 'onSKinClick'].map(name => nativeMethod('Els', name));
 const selectGeneralClose = nativeMethod('r_s', 'Close');
+const changeSkinEnter = nativeMethod('F6i', 'enterWindow');
 const previewFactory = nativeMethod('Els', 'showGeneralTipHandler');
 const previewLoadSkin = nativeMethod('tQi', 'loadSkin');
 const generalSkinTitle = nativeMethod('Eei', 'initTitle');
@@ -897,7 +898,7 @@ try {
   }), [true, false, 'res/current-tip.png', true]);
   await page.mouse.move(995, 605);
   await page.waitForFunction(() => !localPortraitFixture.mask.openTip);
-  await page.addScriptTag({ content: `window.capturedSelector={${selectorMethods.join(',')}};window.capturedSelectGeneral={${selectGeneralClose}};` });
+  await page.addScriptTag({ content: `window.capturedSelector={${selectorMethods.join(',')}};window.capturedSelectGeneral={${selectGeneralClose}};window.capturedChangeSkin={${changeSkinEnter}};` });
   const setupMatchSelectorFixture = () => page.evaluate(() => {
     const { avatar, target, mask } = localPortraitFixture;
     const scope = new NativeSkinCheck.ResourceScope();
@@ -925,6 +926,7 @@ try {
       { skinID: 10101, skinname: '已开通演练皮肤' },
       { skinID: 10102, skinname: '未开通演练皮肤', SeatAnimateUrl: 'res/fixture.sk' },
     ];
+    const sameNameCatalogues = new Map();
     const tables = { character: { GameCharacters: { character: [{ a: 101, b: '谋陆逊', j: 31, k: 32, l: 33, m: 35 },
       { a: 102, b: '界赵云', j: 36 }, { a: 758, b: '钟会', ai: '界', j: 3913, k: 3914 }] } },
       cha_spell: { GameSpells: { spell: [{ a: 31, c: '谦逊' }, { a: 32, c: '连营' }, { a: 33, c: '牌面第三技' },
@@ -948,7 +950,7 @@ try {
         return new Promise(resolve => { runtimeIndex.finish = () => resolve(window.yjcmSourceFixture); });
       },
       getClass: name => name === 'GeneralSkinManager' ? {
-        GetOnlineSKinList: () => catalogue, GetSkinListBySkinID: () => [],
+        GetOnlineSKinList: id => sameNameCatalogues.get(id) ?? catalogue, GetSkinListBySkinID: () => [],
       } : name === 'GameMvpWindow' ? GameMvpFixture : null };
     const played = [];
     seat.PlaySkillSound = capturedSeatAudio.PlaySkillSound;
@@ -984,10 +986,11 @@ try {
     Object.setPrototypeOf(capturedSelector, { destroy() {} });
     const close = owner => { capturedSelector.destroy.call(owner.selectView); owner.removeSelf(); };
     Object.setPrototypeOf(capturedSelectGeneral, { Close() { close(this); } });
-    function open(name, signalWindow = false) {
+    function open(name, signalWindow = false, sameNameTest = false, nativeType) {
       if (signalWindow) dispatcher.event('OPEN_WINDOW', { WindowName: name });
       const owner = new Laya.Sprite();
-      Object.assign(owner, { _className_: name, generalID: 101,
+      const generalId = sameNameTest ? seat.GeneralId : 101;
+      Object.assign(owner, { _className_: name, generalID: generalId,
         Close: name === 'SelectSkinWindow' ? capturedSelectGeneral.Close : function () { close(this); } });
       owner.pos(290, 210); owner.size(550, 360);
       owner.graphics.drawRect(0, 0, owner.width, owner.height, '#24201c', '#725e3d', 1);
@@ -995,13 +998,56 @@ try {
       const panel = new Laya.Panel(); panel.pos(20, 55); panel.size(510, 270); owner.addChild(panel);
       const content = new Laya.Sprite(); content.size(510, 270); panel.addChild(content);
       const view = Object.assign(new Laya.EventDispatcher(), {
-        realGeneralID: 101, defaultGeneralID: 101, clientID: 1001, closeSelectSkinId: 10101,
+        realGeneralID: generalId, defaultGeneralID: generalId, clientID: 1001, closeSelectSkinId: 10101,
         closeSelectSure: capturedSelector.closeSelectSure, clickCheck: false, pannel: panel, pannelContent: content, itemList: [],
         list: catalogue,
       });
       owner.selectView = view;
       view.on(XPt.CLOSE_SKIN_WINDOW, owner, owner.Close);
-      for (const [index, item] of view.list.entries()) {
+      if (sameNameTest) {
+        window.EO = { SGSFLATCONTAINER_OVER: 'mouseover', SGSFLATCONTAINER_OUT: 'mouseout', SGSFLATCONTAINER_CLICK: 'click' };
+        window.KPt = class extends Laya.Sprite {
+          static COMPSE_SKIN_CLICK = 'compose';
+          InitData(item) {
+            this.size(154, 182); this.mouseEnabled = true;
+            Object.assign(this, { SkinID: item.skinID, HasSkin: item.skinID !== 10102, IsUsing: false, DynamicState: 0 });
+            this.graphics.drawRect(0, 0, 154, 182, '#3c444c', '#9c8c68', 1);
+            const label = this.addChild(new Laya.Text()); label.text = item.skinname;
+            label.color = '#f7eac9'; label.fontSize = 14; label.pos(22, 36);
+            this.composeBg = this.addChild(new Laya.Sprite()); this.composeBg.size(154, 24);
+            this.composeBg.pos(0, 156); this.composeBg.mouseEnabled = true;
+            this.composeBg.on('click', this, () => calls.push(['compose-ui']));
+          }
+          clear() { this.destroy(true); }
+        };
+        content.addDrawChild = content.addChild;
+        content.setDrawChildIndex = () => {};
+        panel.refresh = () => {};
+        if (!nativeType) {
+          const stock = window.JJt.I;
+          window.JJt.I = () => ({ ...stock(), GetSkinListBySkinID: () => [] });
+          owner.once('undisplay', owner, () => { window.JJt.I = stock; });
+        }
+        Object.assign(view, {
+          itemClick: capturedSelector.itemClick, composeSkinClick: capturedSelector.composeSkinClick,
+          updateContent: capturedSelector.updateContent, clearItems: capturedSelector.clearItems,
+          itemCtn: 3, selectItem() {}, selectOut() {}, selectTex: {},
+          initDefultItem() {
+            const card = content.addChild(new KPt());
+            card.InitData({ skinID: 0, skinname: '经典形象' }); this.itemList.push(card); return card;
+          },
+        });
+        if (nativeType) {
+          Object.assign(owner, { calculateSize() {}, updateSkinNum() {} });
+          view.UpdateInfo = id => {
+            view.generalInfo = { ItemID: id };
+            view.list = fGameSkinManager().GetOnlineSKinList(id);
+            view.updateContent();
+          };
+          nativeType.prototype.enterWindow.call(owner, generalId);
+          if (!view.list) return;
+        } else view.updateContent();
+      } else for (const [index, item] of view.list.entries()) {
         const card = new Laya.Sprite(); card.size(154, 182); card.pos(index * 175, 18); card.mouseEnabled = true;
         Object.assign(card, { SkinID: item.skinID, HasSkin: index === 0, IsUsing: false, DynamicState: 0 });
         card.graphics.drawRect(0, 0, 154, 182, index ? '#3c444c' : '#485447', '#9c8c68', 1);
@@ -1022,7 +1068,54 @@ try {
       window.matchSelectorFixture.owner = owner;
       window.matchSelectorFixture.title = title;
     }
+    const fGameSkinManager = () => game.getClass('GeneralSkinManager');
     window.matchSelectorFixture = { scope, settings, calls, notices, avatar, mask, ui, game, local, check, open, openYjcm, openForms, played,
+      enableSameName(noOwnSkin = false) {
+        const rows = tables.character.GameCharacters.character;
+        const length = rows.length;
+        const targetId = noOwnSkin ? 229 : 567;
+        rows.push({ a: 567, b: '钟会', ai: '族', j: 3322 }, { a: 173, b: '钟会' }, { a: 201, b: '关羽', ai: '神' }, { a: 2, b: '关羽' },
+          { a: 229, b: '典韦', ai: '神' }, { a: 34, b: '典韦' });
+        const spells = tables.cha_spell.GameSpells.spell;
+        spells.push({ a: 3322, c: '迂志' });
+        const donor = noOwnSkin ? { skinID: 3401, skinname: '典韦演练皮肤', generalID: 34 } :
+          { skinID: 75801, skinname: '潜蛟觊天', generalID: 758 };
+        sameNameCatalogues.set(donor.generalID, noOwnSkin ? [donor] : [donor, { ...catalogue[0], generalID: donor.generalID }]);
+        if (noOwnSkin) sameNameCatalogues.set(targetId, []);
+        sameNameCatalogues.set(173, [donor]);
+        sameNameCatalogues.set(2, [{ skinID: 201, skinname: '关羽演练皮肤', generalID: 2 }]);
+        const stock = ZJt.I;
+        ZJt.I = () => {
+          const manager = stock();
+          return { ...manager, GetGeneralSkinBySkinID: id => id === donor.skinID ? donor : manager.GetGeneralSkinBySkinID(id) };
+        };
+        const originalCardId = seat.General.CardId;
+        seat.GeneralId = seat.General.CardId = targetId;
+        const getClass = game.getClass;
+        const playSound = Laya.SoundManager.playSound;
+        this.auditions = [];
+        Laya.SoundManager.playSound = url => { this.auditions.push(url); return { stop() {} }; };
+        game.getClass = name => {
+          if (name === 'GeneralCard') return { GetInstance: id => ({ SoundCardID: id, get DeadSoundUrl() { return 'ol-death:' + id + ':' + this.skinId; } }) };
+          if (name === 'Skill') return { GetInstance: skill => ({ GetSoundUrl: seat => {
+            const general = seat.GetGeneralBySkillIdOnlyId(skill);
+            return `ol-skill:${general.CardId}:${general.SkinId}:${skill}`;
+          } }) };
+          return getClass(name);
+        };
+        this.nextMatch(1001);
+        return () => {
+          this.settings.set('localSkin.1001.' + targetId, null);
+          Laya.SoundManager.playSound = playSound;
+          game.getClass = getClass;
+          seat.GeneralId = seat.General.CardId = originalCardId;
+          ZJt.I = stock;
+          sameNameCatalogues.clear();
+          rows.splice(length);
+          spells.pop();
+          this.nextMatch(1001);
+        };
+      },
       mountToolbox() {
         const root = document.createElement('div');
         root.style.cssText = 'position:absolute;right:20px;top:20px;width:248px;padding:10px;background:#252119;color:#eee3cc';
@@ -1199,6 +1292,69 @@ try {
     f.nextMatch(1001);
     return [remembered, other, f.avatar.skinItemID];
   }), [{ kind: 'native', id: 10102 }, 10101, 10102]);
+  const sameNamePoint = await page.evaluate(() => {
+    const f = matchSelectorFixture;
+    f.restoreSameName = f.enableSameName();
+    if (f.local.sameNameSkins(201, []).get(201)?.sourceName !== '关羽') throw Error('没有识别神关羽的同名皮肤');
+    f.open('ChangeSkinWindow', false, true);
+    let view = f.owner.selectView;
+    if (view.list.length !== 2 || view.itemList.map(card => card.SkinID).join(',') !== '0,10101,10102,75801') {
+      throw Error('同名皮肤应通过原生列表追加一次，且不能改动原列表');
+    }
+    f.settings.set('unlockSkin', false); f.check();
+    if (view.itemList.some(card => card.SkinID === 75801)) throw Error('停用后未还原原生列表');
+    f.settings.set('unlockSkin', true); f.check();
+    view = f.owner.selectView;
+    const card = view.itemList.find(item => item.SkinID === 75801);
+    f.sameNameCalls = f.calls.length;
+    card.event('click', { currentTarget: card });
+    card.event('compose', card);
+    if (view.clickCheck || f.calls.length !== f.sameNameCalls || card.composeBg.visible || card.composeBg.mouseEnabled) {
+      throw Error('同名皮肤暴露了原生提交或合成操作');
+    }
+    const action = view.pannelContent.getChildByName('sgs-local-skin-75801');
+    if (action?.getChildAt(0).getChildAt(0).text !== '界钟会 · 本地') throw Error('同名皮肤缺少来源武将标记');
+    view.pannelContent.y = -144;
+    const { x, y } = action.localToGlobal(new Laya.Point(77, 36), true);
+    return { x, y };
+  });
+  await page.screenshot({ path: path.join(output, 'match-selector-same-name.png') });
+  await page.mouse.click(sameNamePoint.x, sameNamePoint.y);
+  const voicePicker = page.locator('[data-sgs-skin-native-voices]');
+  const clanSkillVoice = voicePicker.getByLabel('迂志', { exact: true });
+  await clanSkillVoice.waitFor();
+  for (const width of [248, 280, 420]) {
+    await page.setViewportSize({ width: width + 20, height: 260 });
+    for (const offset of [-2, -1, 0, 2]) {
+      assert.ok(await voicePicker.evaluate((host, offset) => {
+        host.style.setProperty('--sgs-font-offset', offset + 'px');
+        const dialog = host.shadowRoot.querySelector('dialog'), body = dialog.querySelector('.body');
+        return parseFloat(getComputedStyle(dialog).fontSize) === 11 + offset && body.scrollWidth <= body.clientWidth + 1 &&
+          [...dialog.querySelectorAll('.row')].every(row => row.scrollWidth <= row.clientWidth + 1);
+      }, offset));
+    }
+    if (width === 248) await page.screenshot({ path: path.join(output, 'match-selector-same-name-voices-248.png') });
+  }
+  await page.setViewportSize({ width: 1200, height: 850 });
+  await voicePicker.getByLabel('阵亡', { exact: true }).selectOption({ label: '阵亡' });
+  await voicePicker.getByLabel('配音来源').selectOption('758:0');
+  await clanSkillVoice.selectOption({ label: '权计' });
+  await voicePicker.getByRole('button', { name: '试听迂志' }).click();
+  await voicePicker.getByRole('button', { name: '试听阵亡' }).click();
+  assert.deepEqual(await page.evaluate(() => matchSelectorFixture.auditions), ['ol-skill:758:0:3913', 'ol-death:758:75801']);
+  await page.screenshot({ path: path.join(output, 'match-selector-same-name-voices.png') });
+  await voicePicker.getByRole('button', { name: '使用皮肤' }).click();
+  assert.deepEqual(await page.evaluate(() => {
+    const f = matchSelectorFixture;
+    const results = [f.avatar.drawnSkin, f.avatar.generalCard.SkinId, f.calls.length === f.sameNameCalls];
+    f.useSkill(3322); results.push(f.played.at(-1));
+    f.useDeath(); results.push(f.played.at(-1));
+    f.nextMatch(1002); results.push(f.avatar.drawnSkin);
+    f.nextMatch(1001); results.push(f.avatar.drawnSkin);
+    f.useSkill(3322); results.push(f.played.at(-1));
+    f.restoreSameName();
+    return results;
+  }), [75801, 10101, true, 'ol-skill:758:0:3913', 'ol-death:758:75801', 10101, 75801, 'ol-skill:758:0:3913']);
   const [bigArt, seatArt, sparseSeat, head, windowArt] = (await page.evaluate(() => {
     const image = document.createElement('canvas'); image.width = 172; image.height = 206;
     const g = image.getContext('2d'); g.fillStyle = '#28433e'; g.fillRect(18, 12, 136, 180);
@@ -3322,8 +3478,52 @@ try {
   await picker.waitFor({ state: 'detached' });
   assert.equal(await portrait(), true);
   assert.deepEqual(await page.evaluate(() => noOlSkinEntry.requests), [['ChangeSkinWindow', 101]], 'external apply is local');
+  const godDian = await page.evaluate(() => {
+    const f = matchSelectorFixture, entry = noOlSkinEntry;
+    if (f.owner?.parent) f.owner.Close();
+    f.restoreSameName = f.enableSameName(true);
+    f.settings.set('crossServer', false);
+    f.settings.set('unlockSkin', true);
+    class NativeChangeSkin {}
+    Object.setPrototypeOf(capturedChangeSkin, { enterWindow() {} });
+    Object.assign(NativeChangeSkin.prototype, capturedChangeSkin);
+    const getClass = f.game.getClass;
+    f.game.getClass = name => name === 'ChangeSkinWindow' ? NativeChangeSkin : getClass(name);
+    const original = ue;
+    ue = { I: () => ({ _(name) {
+      // The native window may finish loading after the original button event returns.
+      setTimeout(() => f.open(name, false, true, NativeChangeSkin), 20);
+    } }) };
+    f.restoreGodDian = () => { ue = original; f.restoreSameName(); };
+    entry.top.OnSomeTextureOut();
+    f.check();
+    return entry.point(entry.top);
+  });
+  assert.equal(godDian.gateRestored, true);
+  await page.mouse.click(godDian.x, godDian.y);
+  await page.waitForFunction(() => {
+    const owner = matchSelectorFixture.owner;
+    return owner?.parent && owner.generalID === 229 && owner.selectView.pannelContent.getChildByName('sgs-local-skin-3401');
+  });
+  assert.deepEqual(await page.evaluate(() => {
+    const f = matchSelectorFixture, view = f.owner.selectView;
+    return [f.game.getClass('GeneralSkinManager').GetOnlineSKinList(229), view.list, view.clickCheck, view.itemList.some(card => card.SkinID === 0)];
+  }), [[], [], false, true]);
+  await page.screenshot({ path: path.join(output, 'god-dian-wei-same-name.png'), clip: { x: 290, y: 210, width: 550, height: 360 } });
+  const godDianCalls = await page.evaluate(() => {
+    const f = matchSelectorFixture;
+    f.owner.selectView.pannelContent.getChildByName('sgs-local-skin-3401').event('click');
+    return f.calls.length;
+  });
+  await voicePicker.getByRole('button', { name: '使用皮肤' }).click();
+  assert.deepEqual(await page.evaluate(() => {
+    const f = matchSelectorFixture;
+    return [f.avatar.drawnSkin, f.avatar.generalCard.CardId, f.calls.length];
+  }), [3401, 229, godDianCalls]);
   await page.evaluate(() => {
     const f = matchSelectorFixture;
+    if (f.owner.parent) f.owner.Close();
+    f.restoreGodDian();
     f.settings.set('crossServer', false);
     f.local.refresh();
     f.check();

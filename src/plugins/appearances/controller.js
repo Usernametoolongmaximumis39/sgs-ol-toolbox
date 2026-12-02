@@ -14,7 +14,8 @@ export const BACKUP_FORMAT = 'sgs-toolbox-appearances-v1';
 const HISTORY_MODES = [26, 35, 44];
 const BACKFILL_SCAN_INTERVAL = 10 * 60000;
 const REPLAY_INTERVAL = 5000;
-export function createController(ctx, { onContributionInvite, recordOnly = false, canQueryHistory = () => true } = {}) {
+export function createController(ctx, { onContributionInvite, canOfferContribution = () => true,
+  recordOnly = false, canQueryHistory = () => true } = {}) {
   let who = { id: '' }, records = [], matches = [], startedAt = null, gaps = 0, draft = null, active = null;
   let error = '', names = {}, loading = false, storageBlocked = false, saveFailed = false, reviewing = false, reviewFailed = false, epoch = 0;
   let discardedBaisheng = 0, tableEvidence = null, inTraining = false, restoring = false, pending = null, lastSaved = null;
@@ -568,7 +569,8 @@ export function createController(ctx, { onContributionInvite, recordOnly = false
     sync();
     if (recordOnly) return;
     contribution?.update(who.id, matches);
-    if (contributionLobbyUntil && (contributionLobbyUntil < Date.now() || ctx.game.getScene() && !ctx.game.isInGame())) {
+    if (contributionLobbyUntil && (contributionLobbyUntil < Date.now()
+      || ctx.game.getScene() && !ctx.game.isInGame() && canOfferContribution())) {
       const inTime = contributionLobbyUntil >= Date.now();
       contributionLobbyUntil = 0;
       if (inTime && onContributionInvite && contribution.offer()) onContributionInvite();

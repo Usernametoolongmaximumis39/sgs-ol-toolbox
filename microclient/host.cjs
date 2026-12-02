@@ -405,7 +405,8 @@ ipcMain.on('sgs-toolbox:private-sync-http-cancel:v1', (event, id) => {
   if (allowed(event)) privateSyncJobs.get(event.sender)?.get(id)?.destroy(new Error('私有同步请求已取消'));
 });
 const accounts = typeof MicroclientAccounts === 'undefined' ? null : MicroclientAccounts.register({
-  app, BrowserWindow, ipcMain, session, channelState, shellFile: path.resolve(__dirname, '..', 'index_wd.html'), isGameURL
+  app, BrowserWindow, ipcMain, session, channelState, shellFile: path.resolve(__dirname, '..', 'index_wd.html'), isGameURL, topFrameURL,
+  downloadNews: url => startDownload(url, 2 * 1024 * 1024, 10_000, '官网资讯').promise.then(bytes => bytes.toString('utf8'))
 });
 let contentReads = 0;
 ipcMain.handle('sgs-toolbox:content-cache:v1', async (event, request) => {
@@ -513,7 +514,7 @@ async function handleDesktopTools(shellContents, request) {
 }
 
 ipcMain.handle('sgs-toolbox:channel-shell:v1', (event, request) => {
-  if (accounts && typeof request?.action === 'string' && /^(?:accounts|tabs):/.test(request.action)) return accounts.handle(event, request);
+  if (accounts && typeof request?.action === 'string' && /^(?:accounts|tabs|seckill):/.test(request.action)) return accounts.handle(event, request);
   if (typeof request?.action === 'string' && /^(?:core|window|sync|desktop):/.test(request.action)) {
     if (!shells.has(event.sender) || !isShell(event.sender.getURL()) || !isShell(topFrameURL(event))) {
       throw new Error('仅允许微端外壳管理工具箱');

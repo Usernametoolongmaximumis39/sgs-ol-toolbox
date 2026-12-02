@@ -6,9 +6,21 @@ export const ITEMS = [
   ['qifulideng', '祈福灯', '祈福灯', '仅 6666 元宝的 10 个装'], ['longzhu', '龙珠', '龙珠', '仅 5 个装，匹配各期名称'],
 ];
 export const normalize = text => String(text ?? '').replace(/[\s\u00a0]+/g, '').toLowerCase();
+const exactName = value => normalize(String(value ?? '').normalize('NFKC'));
+export const GENERAL_RULE_LIMIT = 20;
+
+export function generalRule(price, name) {
+  if (typeof price !== 'number' || !Number.isSafeInteger(price) || price <= 0 || typeof name !== 'string') return null;
+  return { price, name: name.trim().slice(0, 24) };
+}
+
+export const generalRuleKey = rule => `${rule.price}:${exactName(rule.name)}`;
+
 export function cleanConfig(value = {}) {
+  const generals = (Array.isArray(value.generals) ? value.generals : []).map(rule => generalRule(rule?.price, rule?.name)).filter(Boolean);
   return { enabled: value.enabled === true, items: Object.fromEntries(ITEMS.map(([id]) => [id, (value.items?.[id] ?? ['gongxun', 'pifubao'].includes(id)) === true])),
-    custom: [...new Map((Array.isArray(value.custom) ? value.custom : []).filter(s => typeof s === 'string').map(s => s.trim().slice(0, 24)).filter(Boolean).map(s => [normalize(s), s])).values()].slice(0, 20) };
+    custom: [...new Map((Array.isArray(value.custom) ? value.custom : []).filter(s => typeof s === 'string').map(s => s.trim().slice(0, 24)).filter(Boolean).map(s => [normalize(s), s])).values()].slice(0, 20),
+    generals: [...new Map(generals.map(rule => [generalRuleKey(rule), rule])).values()].slice(0, GENERAL_RULE_LIMIT) };
 }
 export function keywords(config) { return [...ITEMS.filter(([id]) => config.items[id]).map(([, , kw]) => kw), ...config.custom]; }
 export function matches(row, keyword) {
@@ -20,6 +32,16 @@ export function matches(row, keyword) {
   if (/祈福灯/.test(kw) && (row.count !== 10 || row.price !== 6666 || row.currency !== 2)) return false;
   return true;
 }
+export function matchesGeneral(row, rule) {
+  return row.general === true && row.owned === false && row.count === 1 && row.currency === 2 && row.price === rule.price &&
+    (!rule.name || exactName(row.name) === exactName(rule.name));
+}
+export function matchesReservation(row, target) {
+  const label = exactName(row.name), name = exactName(target.name);
+  const counted = /^(.*?)[*×x](\d+)$/.exec(label);
+  const sameName = label === name || (counted?.[1] === name && Number(counted[2]) === target.count);
+  return sameName && row.count === target.count && row.price === target.price && row.currency === target.currency && row.startMs === target.startsAt;
+}
 export function roundStart(now) {
   // Official rounds use China time, independent of the computer's timezone.
   const shifted = now + 8 * 3600000, date = new Date(shifted), hour = date.getUTCHours();
@@ -30,6 +52,7 @@ export const rowKey = row => [row.actId, row.itemId, row.baseId, row.startMs].jo
 export function blocked(row, now) {
   if (!row.valid) return '数据未就绪';
   if (row.endMs <= now) return '已结束';
+  if (row.general === true && row.owned !== false) return row.owned === true ? '已拥有武将' : '等待同步武将持有状态';
   if (row.limit > 0 && row.bought >= row.limit) return '限购已满';
   if (row.stock <= 0) return '已售罄';
   return '';

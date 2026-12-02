@@ -17,7 +17,7 @@ export function createPlayerSettings(ctx, changed) {
     catch (error) { ctx.reportError?.(error); }
   } };
 }
-export function renderPlayerSettings(ctx, container, options, lamps, pools) {
+export function renderPlayerSettings(ctx, container, options, lamps, pools, trialCards) {
   const { root, el, listen, segments, input, dispose } = ctx.ui.panel(container);
   root.dataset.playerSettings = '';
   const style = el('style', '', `
@@ -48,12 +48,13 @@ export function renderPlayerSettings(ctx, container, options, lamps, pools) {
   trusteeship.type = 'checkbox';
   trusteeRow.append(el('span', 'pi-toggle-title', '显示托管'), trusteeship);
   root.append(trusteeRow);
-  if (pools) {
+  for (const [control, title] of [[pools, '拓展将池'], [trialCards, '自动禁用体验卡']]) {
+    if (!control) continue;
     const group = el('label', 'pi-toggle'), toggle = ctx.ui.styleSwitch(el('input'));
     toggle.type = 'checkbox';
-    toggle.checked = pools.enabled();
-    group.append(el('span', 'pi-toggle-title', '拓展将池'), toggle);
-    listen(toggle, 'change', () => pools.set(toggle.checked));
+    toggle.checked = control.enabled();
+    group.append(el('span', 'pi-toggle-title', title), toggle);
+    listen(toggle, 'change', () => { control.set(toggle.checked); toggle.checked = control.enabled(); });
     root.append(group);
   }
   const schemes = segments([['default', '默认方案'], ['custom', '自定义方案']], options.get().scheme, scheme => {

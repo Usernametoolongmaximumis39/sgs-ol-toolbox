@@ -858,6 +858,23 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
   receive(PROTOCOL.settlement, settle);
   receive(PROTOCOL.settlementPb, settle);
 
+  function setTrustee(desired) {
+    if (desired === trustee || !canUseTableActions() || pendingTrustee || pending) return false;
+    const request = { desired };
+    pendingTrustee = request;
+    if (!send(PROTOCOL.trust, { open_trust: request.desired })) {
+      if (pendingTrustee === request) pendingTrustee = null;
+      return false;
+    }
+    if (pendingTrustee === request) emit('trustee', { seat: selfSeat, enabled: trustee, pending: true });
+    scope.timeout(() => {
+      if (pendingTrustee !== request) return;
+      pendingTrustee = null;
+      if (sameTable()) emit('trustee', { seat: selfSeat, enabled: trustee, pending: false });
+    }, TRUSTEE_TIMEOUT);
+    return true;
+  }
+
   return {
     isSynchronized: () => !awaitSnapshot,
     canUseTableActions,
@@ -865,22 +882,8 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     canSurrender,
     surrender,
     requestHint,
-    toggleTrustee() {
-      if (!canUseTableActions() || pendingTrustee || pending) return false;
-      const request = { desired: !trustee };
-      pendingTrustee = request;
-      if (!send(PROTOCOL.trust, { open_trust: request.desired })) {
-        if (pendingTrustee === request) pendingTrustee = null;
-        return false;
-      }
-      if (pendingTrustee === request) emit('trustee', { seat: selfSeat, enabled: trustee, pending: true });
-      scope.timeout(() => {
-        if (pendingTrustee !== request) return;
-        pendingTrustee = null;
-        if (sameTable()) emit('trustee', { seat: selfSeat, enabled: trustee, pending: false });
-      }, TRUSTEE_TIMEOUT);
-      return true;
-    },
+    setTrustee,
+    toggleTrustee: () => setTrustee(!trustee),
     countdown() {
       return countdown && now() < countdown.expiresAt && sameTable() ? countdown : null;
     },

@@ -83,6 +83,7 @@ export function mountPokerMatch(ctx, scope, scene, click, mode, active, log = ()
   const canCancel = () => phase === 'matching' && !cancelDelay.locked && waitable() && !scene.matchSuccess;
   const sendMatch = manager.Bt.bind(manager);
   let phase = 'idle';
+  let authorizeStart;
   let connection;
   let table;
   let shownTable;
@@ -137,11 +138,12 @@ export function mountPokerMatch(ctx, scope, scene, click, mode, active, log = ()
   function send(op) {
     setPhase(op === START_MATCH ? 'starting' : 'cancelling');
     log(op === START_MATCH ? '开始匹配' : '取消匹配');
-    try { requestPokerMatch(sendMatch, op); }
+    try { requestPokerMatch(sendMatch, op); return true; }
     catch {
       log('匹配请求发送失败');
       setPhase(op === START_MATCH ? 'idle' : 'matching');
       ctx.notify('匹配请求发送失败。');
+      return false;
     }
   }
 
@@ -150,25 +152,31 @@ export function mountPokerMatch(ctx, scope, scene, click, mode, active, log = ()
       send(CANCEL_MATCH);
       return;
     }
-    if (!canStart()) return;
+    begin();
+  }
+
+  function begin(authorize) {
+    if (!canStart()) return false;
     if (mode.GetOpenState() !== 0 || mode.IsOpenTime !== true) {
       ctx.notify('三国斗地主当前未开放匹配。');
-      return;
+      return false;
     }
     if (Number.isFinite(scene.coinOwnCnt) && scene.coinOwnCnt <= 0) {
       ctx.notify('欢乐豆不足。');
-      return;
+      return false;
     }
-    if (!confirmPokerMatch(ctx) || !canStart()) return;
+    if (!confirmPokerMatch(ctx) || !canStart() || authorize && !authorize()) return false;
+    authorizeStart = authorize;
     connection = proxy.ConnId;
     cancelDelay.start();
     setPhase('entering');
     log('进入初级场');
-    try { manager.SendEnterPage(ENTER_PAGE, MODE, SECTION); }
+    try { manager.SendEnterPage(ENTER_PAGE, MODE, SECTION); return true; }
     catch {
       log('入场请求发送失败');
       setPhase('idle');
       ctx.notify('无法请求进入三国斗地主初级场。');
+      return false;
     }
   }
 
@@ -194,6 +202,7 @@ export function mountPokerMatch(ctx, scope, scene, click, mode, active, log = ()
       setPhase('idle');
       return;
     }
+    if (authorizeStart && !authorizeStart()) { setPhase('idle'); return; }
     send(START_MATCH);
   });
   receive(MATCH_REPLY, data => {
@@ -262,6 +271,15 @@ export function mountPokerMatch(ctx, scope, scene, click, mode, active, log = ()
   refresh();
   return {
     match: act,
+    startAutomatic: begin,
+    cancelAutomatic() {
+      if (!canCancel()) return false;
+      send(CANCEL_MATCH);
+      return true;
+    },
+    get canStartAutomatic() { return canStart() && mode.GetOpenState() === 0 && mode.IsOpenTime === true; },
+    get automaticPhase() { return ({ starting: 'matching', matching: 'queued', joining: 'seated' })[phase] ?? phase; },
+    get assignedTable() { return table; },
     get enabled() { return active() && button.enabled === true; },
     get showAction() { return phase !== 'joining' && !scene.matchSuccess; },
     get assigned() { return waitable() && phase === 'joining' && table > 0 && table === room.TableId; },

@@ -1,5 +1,5 @@
 import { read } from '../../shared/info-runtime.js';
-import { mounted, nativeWindow } from './native-windows.js';
+import { mounted, nativeTipManager, nativeWindow } from './native-windows.js';
 import { placementRectToClient } from './placement-geometry.js';
 
 const BUTTON_WIDTH = 88;
@@ -20,16 +20,9 @@ export function paintSchoolFollow(button, school, followed) {
 }
 
 function pinnedTacticTip(game, stage) {
-  // T8t registers TipsHide on the shared dispatcher. Use the existing tip
-  // pinned by a click, whose lifetime does not depend on hovering the icon.
-  const listeners = read(() => game.getDispatcher()._events.TIPS_OUT_EVENT);
-  for (const listener of Array.isArray(listeners) ? listeners.slice(0, 16) : [listeners]) {
-    const owner = listener?.caller;
-    const tip = read(() => owner.currentStaticTip);
-    if (typeof owner?.ShowStaticTip === 'function' && typeof tip?.ShowToolTipZhanfa === 'function'
-      && typeof tip.showExtendSuit2 === 'function' && mounted(tip, stage)) return tip;
-  }
-  return null;
+  const owner = nativeTipManager(read(() => game.getDispatcher()));
+  const tip = read(() => owner.currentStaticTip);
+  return typeof tip?.ShowToolTipZhanfa === 'function' && typeof tip.showExtendSuit2 === 'function' && mounted(tip, stage) ? tip : null;
 }
 
 export function createNativeSchoolFollow(ctx, toggle) {

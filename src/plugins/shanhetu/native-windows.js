@@ -18,6 +18,24 @@ export function nativeWindow(game, stage, name) {
   return null;
 }
 
+export function nativeTipManager(dispatcher) {
+  const handlers = read(() => dispatcher._events.TIPS_OUT_EVENT);
+  for (const handler of Array.isArray(handlers) ? handlers.slice(0, 16) : [handlers]) {
+    const owner = handler?.caller;
+    if (typeof owner?.ShowStaticTip === 'function') return owner;
+  }
+  return null;
+}
+
+export function nativeConfirmLayer(dispatcher) {
+  const handlers = read(() => dispatcher._events.SHOW_COMFIRM_TIPS_EVENT);
+  for (const handler of Array.isArray(handlers) ? handlers.slice(0, 32) : [handlers]) {
+    const layer = handler?.caller;
+    if (typeof layer?.HideConfirmWin === 'function') return layer;
+  }
+  return null;
+}
+
 export function createSchoolWindowSync(ctx, sync) {
   const caller = {};
   let dispatcher = null, win = null, refreshButton = null, tabGroup = null;

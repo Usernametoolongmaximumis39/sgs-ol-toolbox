@@ -17,7 +17,7 @@ const bundle = await build({
     import { createPluginNative } from './src/core/plugin-native.js';
     import { ThemeRegistry } from './src/core/themes.js';
     import { THEMES } from './src/core/theme-palettes.js';
-    export function open(kind, offset, shortList, light) {
+    export function open(kind, offset, shortList, light, panelWidth) {
       document.body.innerHTML = '<button data-sgs-toolbox="core">打开皮肤</button><div class="game-fixture"></div>';
       const trigger = document.body.firstElementChild;
       const game = trigger.nextElementSibling;
@@ -45,7 +45,8 @@ const bundle = await build({
       scope.patch(window, 'fetch', fetch => (url, options) => String(url).endsWith('/fixture-viewport.png')
         ? fetch(art, options) : fetch(url, options));
       const forms = shortList ? [entries[0], { ...entries[0], mobileForm: 2 }, { ...entries[0], mobileForm: 3 }] : null;
-      const catalogue = { searchSkins: () => ({ all: entries, categories: new Map() }),
+      const categories = panelWidth ? new Map([['势魏延', entries], ['界魏延', [entries[1]]]]) : new Map();
+      const catalogue = { searchSkins: () => ({ all: entries, categories }),
         findSkin: (id, general) => entries.find(entry => entry.id === id && entry.general === general),
         skinForms: entry => forms && entry === entries[0] ? forms : [entry], skinVoices: () => [],
         skinTransitions: () => [{ from: 1, to: 2 }, { from: 1, to: 3 }] };
@@ -64,11 +65,20 @@ const bundle = await build({
         game: { getSelf: () => ({ ClientId: 41 }), getConfigData: name => config[name] } };
       ctx.ui = mountPluginUI(ctx, () => ctx);
       ctx.native = createPluginNative(ctx);
-      const local = { portraitBinding: () => shortList ? { id: 83502, general: '势魏延' } : undefined, mobile: { load }, yjcm: { load } };
+      const general = { id: 101, name: '势魏延' };
+      let applied;
+      const local = { portraitBinding: () => shortList ? { id: 83502, general: '势魏延' } : undefined,
+        mobile: { load }, yjcm: { load }, previewYjcm: async () => undefined,
+        applyYjcm: async (_target, skin) => { applied = skin.id; return true; } };
       trigger.focus();
-      createYjcmPicker(ctx, local, createFormPicker(ctx))({ trigger, general: { id: 101, name: '势魏延' } }, kind);
+      const picker = createYjcmPicker(ctx, local, createFormPicker(ctx));
+      if (panelWidth) picker({ trigger, target: { ...general, label: '自己 · 势魏延' }, mountPanel(host) {
+        Object.assign(host.style, { position: 'fixed', top: '12px', left: '12px', width: panelWidth + 'px', height: '280px' });
+      } }, kind);
+      else picker({ trigger, general }, kind);
       const dialog = document.querySelector('[data-sgs-toolbox="skin-picker"]').shadowRoot.querySelector('dialog');
       const body = dialog.querySelector('.body');
+      const results = dialog.querySelector('.results');
       let ruleHost, rules;
       const readSwitches = () => [...rules.querySelectorAll('[role=switch]')].map(input => {
         const track = getComputedStyle(input);
@@ -90,11 +100,50 @@ const bundle = await build({
           footerVisible: apply.top >= 0 && apply.bottom <= innerHeight,
           bodyScroll: body.scrollTop, bodyOverflows: body.scrollHeight > body.clientHeight,
           bodyFitsWidth: body.scrollWidth <= body.clientWidth + 1,
-          backgroundFits: action.height >= 36 && action.right <= bodyRect.right && range.getClientRects().length === 1,
+          fontSize: parseFloat(getComputedStyle(dialog).fontSize),
+          searchHeight: dialog.querySelector('input[type=search]').offsetHeight,
+          rowHeight: results.querySelector('.result')?.offsetHeight ?? 0,
+          backgroundFits: action.height >= 32 && action.right <= bodyRect.right && range.getClientRects().length === 1,
           previewVisible: Boolean(select.value) && preview.top >= bodyRect.top - 1 && preview.bottom <= bodyRect.bottom + 1 };
       };
       window.fixture = {
         read, finish() { finish(); },
+        showSkinList() {
+          body.scrollTop = 0;
+          const listBottom = results.getBoundingClientRect().bottom;
+          body.scrollTop = Math.max(0, listBottom - body.getBoundingClientRect().bottom + 8);
+        },
+        skinList() {
+          const categories = dialog.querySelector('.categories');
+          const row = results.querySelectorAll('.result')[1];
+          const { top, left, width, height } = row.getBoundingClientRect();
+          const x = left + width / 2, y = top + height / 2;
+          const purpose = dialog.querySelector('.purpose').getBoundingClientRect();
+          const count = dialog.querySelector('.count').getBoundingClientRect();
+          return { x, y, hit: row.contains(dialog.getRootNode().elementFromPoint(x, y)),
+            resultsHeight: results.clientHeight, categoriesHeight: categories.clientHeight, rowHeight: height,
+            fontSize: parseFloat(getComputedStyle(dialog).fontSize),
+            countBesidePurpose: count.left >= purpose.right && count.top >= purpose.top && count.bottom <= purpose.bottom,
+            selected: dialog.querySelector('.selection h3').textContent };
+        },
+        wheelState(edge) {
+          if (edge) {
+            body.scrollTop = edge === 'top' ? 40 : 0;
+            results.scrollTop = edge === 'bottom' ? results.scrollHeight : 0;
+          }
+          const list = results.getBoundingClientRect(), area = body.getBoundingClientRect();
+          const x = Math.round(list.left + list.width / 2);
+          const y = Math.round((Math.max(area.top, list.top) + Math.min(area.bottom, list.bottom)) / 2);
+          return { x, y, hit: results.contains(dialog.getRootNode().elementFromPoint(x, y)),
+            body: body.scrollTop, results: results.scrollTop, resultsMax: results.scrollHeight - results.clientHeight,
+            page: window.scrollY };
+        },
+        chooseOtherSkin() { dialog.querySelectorAll('.result')[1].click(); },
+        async applySkin() {
+          dialog.querySelector('.footer button').click();
+          await Promise.resolve();
+          return applied;
+        },
         select() {
           dialog.querySelector('.result').click();
           const effect = dialog.querySelector('.skin-effects');
@@ -158,11 +207,12 @@ const sizes = [
   [873, 968, 0, 'mobile', true, true],
   [600, 430, 2, 'mobile', true, false],
 ];
+const embeddedSizes = [[248, 2, 'mobile', true], [280, 0, 'cross', false], [420, -1, 'mobile', false]];
 const runtime = process.env.SGS_SKIN_PICKER_MICRO_RUNTIME && resolve(process.env.SGS_SKIN_PICKER_MICRO_RUNTIME);
 const ipad = process.env.SGS_SKIN_PICKER_IPAD === '1';
 await mkdir(output, { recursive: true });
 
-async function replay(evaluate, resize, capture, pressSpace) {
+async function replay(evaluate, resize, capture, pressSpace, clickPoint, mouseWheel) {
   const rows = [];
   for (const [width, height, offset, kind, shortList, light] of sizes) {
     await resize(width, height);
@@ -195,6 +245,38 @@ async function replay(evaluate, resize, capture, pressSpace) {
     const resized = await evaluate('fixture.read()');
     rows.push({ kind, offset, initial, listed, selected, scrolled, resized, ruleAppearance, closed: await evaluate('fixture.close()') });
   }
+  for (const [width, offset, kind, light] of embeddedSizes) {
+    await resize(660, 430);
+    await evaluate(`SkinPickerCheck.open(...${JSON.stringify([kind, offset, true, light, width])})`);
+    await evaluate('fixture.finish()');
+    await evaluate('fixture.select()');
+    await evaluate('fixture.showSkinList()');
+    const before = await evaluate('fixture.skinList()');
+    if (before.hit) {
+      if (clickPoint) await clickPoint(before.x, before.y);
+      else await evaluate('fixture.chooseOtherSkin()');
+    }
+    const after = await evaluate('fixture.skinList()');
+    await capture(`change-skin-${width}.png`);
+    rows.push({ width, offset, before, after, applied: await evaluate('fixture.applySkin()'), closed: await evaluate('fixture.close()') });
+  }
+  for (const shortList of mouseWheel ? [true, false] : []) {
+    await resize(660, 430);
+    await evaluate(`SkinPickerCheck.open('mobile', 0, ${shortList}, true, 420)`);
+    await evaluate('fixture.finish()');
+    await evaluate('fixture.select()');
+    const wheel = async (delta, edge) => {
+      const before = await evaluate(`fixture.wheelState('${edge}')`);
+      await mouseWheel(before.x, before.y, delta);
+      await new Promise(resolve => setTimeout(resolve, 250));
+      return { before, after: await evaluate('fixture.wheelState()') };
+    };
+    const down = await wheel(90, 'initial');
+    if (shortList) await capture('wheel-over-short-list.png');
+    const bottom = shortList ? null : await wheel(90, 'bottom');
+    const top = await wheel(-90, 'top');
+    rows.push({ shortList, down, bottom, top, closed: await evaluate('fixture.close()') });
+  }
   return rows;
 }
 
@@ -225,12 +307,18 @@ if (runtime) {
         await window.loadURL(${JSON.stringify(html)});
         await evaluate(readFileSync(resolve(output, 'bundle.js'), 'utf8'));
         const sizes = ${JSON.stringify(sizes)};
+        const embeddedSizes = ${JSON.stringify(embeddedSizes)};
         const report = await (${replay.toString()})(evaluate, async (width, height) => {
           window.setContentSize(width, height);
           await new Promise(resolve => setTimeout(resolve, 80));
         }, async name => {
           await new Promise(resolve => setTimeout(resolve, 80));
           writeFileSync(resolve(output, 'micro-' + name), (await window.webContents.capturePage()).toPNG());
+        }, undefined, undefined, async (x, y, deltaY) => {
+          window.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+          // Let the previous wheel gesture end in the offscreen Chromium window.
+          await new Promise(resolve => setTimeout(resolve, 500));
+          window.webContents.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: 0, deltaY: -deltaY, canScroll: true });
         });
         writeFileSync(resolve(output, 'micro-report.json'), JSON.stringify({ engine: process.versions.chrome, report }, null, 2));
         app.exit(0);
@@ -253,7 +341,9 @@ if (runtime) {
     await page.addScriptTag({ content: source });
     const report = await replay(code => page.evaluate(code), (width, height) => page.setViewportSize({ width, height }),
       name => page.screenshot({ path: resolve(output, ipad ? 'ipad-' + name : name) }),
-      () => page.locator('[data-sgs-skin-form-rules]').getByRole('switch').first().press('Space'));
+      () => page.locator('[data-sgs-skin-form-rules]').getByRole('switch').first().press('Space'),
+      (x, y) => ipad ? page.touchscreen.tap(x, y) : page.mouse.click(x, y),
+      ipad ? undefined : async (x, y, deltaY) => { await page.mouse.move(x, y); await page.mouse.wheel(0, deltaY); });
     result = { engine: browser.version(), report };
     await writeFile(resolve(output, ipad ? 'ipad-report.json' : 'browser-report.json'), JSON.stringify(result, null, 2));
   } finally { await browser.close(); }
@@ -266,10 +356,13 @@ const contrast = (a, b) => {
   const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
   return (light + 0.05) / (dark + 0.05);
 };
-for (const [index, { initial, listed, selected, scrolled, resized, ruleAppearance, closed }] of result.report.entries()) {
-  const [width, height] = sizes[index];
+for (const [index, { initial, listed, selected, scrolled, resized, ruleAppearance, closed }] of result.report.slice(0, sizes.length).entries()) {
+  const [width, height, offset] = sizes[index];
   assert.deepEqual(initial.viewport, [width, height]);
   assert.deepEqual(resized.viewport, [width, 330]);
+  assert.equal(selected.fontSize, 14 + offset, 'Standalone pickers use the normal font size with the configured offset');
+  assert.equal(listed.searchHeight, 38);
+  assert.equal(listed.rowHeight, 44);
   assert.ok(listed.top < initial.top, 'The dialog must grow upward as the results load');
   for (const state of [initial, listed, selected, scrolled, resized]) {
     assert.equal(state.outerScrollRequests, 0, 'The picker must scroll only its own content: ' + JSON.stringify(state));
@@ -310,5 +403,32 @@ for (const [index, { initial, listed, selected, scrolled, resized, ruleAppearanc
     assert.ok(closed, 'Closing the rules must return focus to the picker');
   }
   assert.ok(closed, 'Closing must restore focus to the entry point');
+}
+const wheelStart = sizes.length + embeddedSizes.length;
+for (const { width, offset, before, after, applied, closed } of result.report.slice(sizes.length, wheelStart)) {
+  assert.ok(before.hit && before.resultsHeight >= 66 && before.categoriesHeight >= 30, `Skin list must remain usable at ${width}px: ${JSON.stringify(before)}`);
+  assert.equal(before.rowHeight, 32);
+  assert.equal(before.fontSize, 10 + offset);
+  assert.ok(before.countBesidePurpose, 'The skin count shares a row with the purpose control');
+  assert.equal(before.selected, '狂志吞天');
+  assert.equal(after.selected, '皮肤 1');
+  assert.equal(applied, 83501);
+  assert.ok(closed);
+}
+for (const { shortList, down, bottom, top, closed } of result.report.slice(wheelStart)) {
+  assert.ok(closed);
+  for (const step of [down, bottom, top].filter(Boolean)) {
+    assert.ok(step.before.hit, `Wheel input needs to hit a visible result: ${JSON.stringify(step)}`);
+    assert.equal(step.after.page, step.before.page, 'Wheel input must stay inside the picker');
+  }
+  if (shortList) {
+    assert.equal(down.before.resultsMax, 0);
+    assert.ok(down.after.body > down.before.body, `A short results list must pass the wheel to the picker: ${JSON.stringify(down)}`);
+  } else {
+    assert.ok(down.after.results > down.before.results);
+    assert.equal(down.after.body, down.before.body, 'A long results list scrolls independently while there are more results');
+    assert.ok(bottom.after.body > bottom.before.body, `Scrolling down at the last result must continue in the picker: ${JSON.stringify(bottom)}`);
+  }
+  assert.ok(top.after.body < top.before.body, `Scrolling up at the first result must continue in the picker: ${JSON.stringify(top)}`);
 }
 console.log(`Skin picker viewport passed on ${ipad ? 'iPad WebKit' : 'Chromium'} ${result.engine}`);

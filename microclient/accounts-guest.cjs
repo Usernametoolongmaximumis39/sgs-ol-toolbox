@@ -10,6 +10,7 @@ function connect() {
   let pending = null;
   let expiry;
   let filling = false;
+  let attempt;
   const clear = () => { clearTimeout(expiry); pending = null; };
   function capture(fields, source) {
     if (filling) return;
@@ -51,6 +52,10 @@ function connect() {
       // The official password SDK writes this key in its successful login callback.
       if (pending && this === localStorage && key === 'SGS_LASTLOGIN_ACCOUNT1' &&
         value === pending.credentials.username) save();
+      if (attempt && this === localStorage && key === 'SGS_LASTLOGIN_ACCOUNT1' && value === attempt.username) {
+        ipcRenderer.sendSync(ipc.authenticated, attempt.id);
+        attempt = null;
+      }
       return result;
     };
   }
@@ -146,14 +151,33 @@ function connect() {
     agreement.click();
     return agreement.checked;
   }
-  async function fill(credentials) {
+  async function enterPartner(id, username) {
+    for (let i = 0; i < 120 && loginChannel(location.href) === 3; i++) {
+      const nativeUser = window.UniLogin?.getUid?.() && window.UniLogin?.getUname?.();
+      if (nativeUser && String(nativeUser).toLowerCase() !== username.toLowerCase()) return;
+      if (nativeUser) {
+        const entry = document.querySelector('#pane2 a.server_link[sid="1"][onclick*="join._play"]');
+        if (entry && entry.textContent.trim() === '三国杀OL' && visible(entry) && typeof window.join?._play === 'function') {
+          if (ipcRenderer.sendSync(ipc.authenticated, id)) entry.click();
+          return;
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  }
+
+  async function fill(credentials, id) {
     clear();
     let form;
     if (channel === 1) {
       form = officialFields();
       if (['thirdLoginPop', 'sgsSmsPop', 'sgsRegPop'].some(id => visible(document.getElementById(id)))) return 'form';
     } else {
-      if (window.UniLogin?.getUid?.()) return 'signed-in';
+      if (window.UniLogin?.getUid?.()) {
+        if (String(window.UniLogin.getUname?.()).toLowerCase() !== credentials.username.trim().toLowerCase()) return 'signed-in';
+        void enterPartner(id, credentials.username.trim()).catch(() => {});
+        return 'submitted';
+      }
       form = partnerFields();
       if (!form && typeof window.UniLogin?.showPopupUsernameLogin === 'function') {
         // This SDK accepts a password argument in its iframe URL. Open its form with no credentials.
@@ -170,10 +194,12 @@ function connect() {
     const account = channel === 3 ? credentials.username.trim() : credentials.username;
     fillField(form.username, account);
     fillField(form.password, credentials.password);
+    if (channel === 1) attempt = { id, username: account };
     filling = true;
     try {
       form.submit.click();
     } finally { filling = false; }
+    if (channel === 3) void enterPartner(id, account).catch(() => {});
     return 'submitted';
   }
 
@@ -184,7 +210,7 @@ function connect() {
     let status = 'form';
     try {
       const credentials = await ipcRenderer.invoke(ipc.take, id);
-      if (validCredentials(credentials)) status = await fill(credentials);
+      if (validCredentials(credentials)) status = await fill(credentials, id);
     } catch (_) {}
     ipcRenderer.send(ipc.result, id, status);
   });

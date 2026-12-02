@@ -3,6 +3,7 @@ import { read } from './native-model.js';
 import { createNativeCatalogueButton } from './native-catalogue-button.js';
 import { cachedNativeWindow, isMountedWindowNode, watchNativeWindowEvents } from '../../shared/window-cache.js';
 import { createMatchSkinEntry } from './match-skin-entry.js';
+import { createNativeVoicePicker } from './native-voice-picker.js';
 
 const windows = ['ChangeSkinWindow', 'SelectSkinWindow'];
 
@@ -26,9 +27,10 @@ function findSelector(stage, unlockNative) {
   return null;
 }
 
-function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile, changed) {
+function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile, openVoice, changed) {
   const view = owner.selectView, content = view.pannelContent, stage = laya.stage;
   const scene = ctx.game.getScene();
+  const account = ctx.native.account().id;
   const selectingGeneral = owner._className_ === 'SelectSkinWindow';
   const mounted = () => laya.stage === stage && owner.selectView === view && view.pannelContent === content && isMountedWindowNode(stage, owner);
   const visible = () => !ctx.scope.signal.aborted && ctx.game.isInGame?.() && scene === ctx.game.getScene() && mounted();
@@ -37,12 +39,14 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
   const enabled = () => visible() && (nativeEnabled() || crossEnabled());
   const generalId = () => Number(view.realGeneralID);
   const portraitTarget = () => local.ownPortraitTarget(Number(owner.generalID) || generalId());
+  const canChooseNative = () => visible() && nativeEnabled() && (selectingGeneral || local.hasOwnGeneral(generalId()));
   const actions = new Map();
   const theme = ctx.ui.nativeTheme;
   const crossActions = [];
   const sources = [{ value: 'ol', label: 'OL' }, { value: 'cross', label: '一将成名', open: openYjcm },
     { value: 'mobile', label: '移动版', open: openMobile }];
   let closeCatalogue, tabs, embedded, tabEvent;
+  let sameName = new Map(), sameNameFailed = false;
   let palette = theme.palette;
 
   function mountCataloguePanel(host, source, target) {
@@ -151,11 +155,15 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
   function show(card, option) {
     const button = new laya.Sprite(), badge = new laya.Sprite();
     const width = Math.min(card.width - 12, 130), height = 24;
-    const label = textNode(laya, option.forms?.count === 2 ? '形态规则' : '未开通 · 本地使用', 0, 0, width, height);
+    const borrowed = Boolean(option.sourceName);
+    const caption = borrowed ? `${option.sourceName} · ${option.forms?.count === 2 ? '形态规则' : '本地'}` :
+      option.forms?.count === 2 ? '形态规则' : '未开通 · 本地使用';
+    const label = textNode(laya, caption, 0, 0, width, height);
     button.name = 'sgs-local-skin-' + option.id;
     // Leave the existing composition control below the portrait reachable.
-    const left = (card.width - width) / 2, top = card.height - 30 - height - 4;
-    button.size(option.owned ? width : card.width, option.owned ? height : card.height - 30);
+    const footer = borrowed ? 0 : 30;
+    const left = (card.width - width) / 2, top = card.height - footer - height - 4;
+    button.size(option.owned ? width : card.width, option.owned ? height : card.height - footer);
     button.pos(card.x + (option.owned ? left : 0), card.y + (option.owned ? top : 0));
     button.mouseEnabled = true;
     button.zOrder = 40;
@@ -165,40 +173,51 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
     badge.addChild(label);
     button.addChild(badge);
     content.addChild(button);
-    let hovered = false, closeRules;
+    let hovered = false, closeRules, closeVoice;
     function paint() {
       const focused = stage.focus === button;
       theme.surface(badge, { hover: hovered, selected: focused });
       label.color = focused || hovered ? palette.accent : palette.text;
     }
     function available() {
-      return visible() && nativeEnabled() && view.itemList.includes(card) && card.HasSkin === option.owned &&
+      return canChooseNative() && view.itemList.includes(card) &&
+        (borrowed ? ctx.native.account().id === account && sameName.get(option.id)?.vo === option.vo : card.HasSkin === option.owned) &&
         Number(card.SkinID) === option.id && Number(owner.generalID) === generalId();
     }
-    function apply(config) {
+    function apply(config, voice) {
       if (!available()) throw new Error('皮肤选项已变化，请重新选择。');
-      local.selectNative(generalId(), option, selectingGeneral, config);
+      local.selectNative(generalId(), option, selectingGeneral, config, voice);
       // The native close path still confirms the chosen general. This local
       // rendering choice must never enter the native skin submission path.
       view.clickCheck = false;
       owner.Close();
-      ctx.notify?.(option.owned ? '已应用本地皮肤规则。' : '已选用未开通皮肤，仅自己可见。');
+      ctx.notify?.(borrowed ? `已使用${option.sourceName}的皮肤，仅自己可见。` :
+        option.owned ? '已应用本地皮肤规则。' : '已选用未开通皮肤，仅自己可见。');
+    }
+    function finish(voice) {
+      if (option.forms?.count === 2 && openForms) {
+        closeRules = openForms({ generalId: generalId(), name: option.name, official: option.forms.text,
+          value: local.formRule(generalId(), 'native', option.id), onApply: config => apply(config, voice) });
+        return;
+      }
+      apply(undefined, voice);
     }
     function choose() {
       if (!available()) return;
-      if (option.forms?.count === 2 && openForms) {
-        closeRules = openForms({ generalId: generalId(), name: option.name, official: option.forms.text,
-          value: local.formRule(generalId(), 'native', option.id), onApply: apply });
-        return;
+      try {
+        if (borrowed && openVoice) {
+          closeVoice?.();
+          closeVoice = openVoice({ generalId: generalId(), option, sources: [...sameName.values()],
+            value: local.nativeVoiceBindings(generalId(), option.id), onApply: finish });
+        } else finish();
       }
-      try { apply(); }
       catch (error) { ctx.notify?.(error.message); }
     }
     button.on('click', button, event => { event?.stopPropagation?.(); choose(); });
     button.on('mouseover', button, () => { hovered = true; paint(); });
     button.on('mouseout', button, () => { hovered = false; paint(); });
     paint();
-    return { button, paint, choose, option, close() { closeRules?.(); } };
+    return { button, paint, choose, option, close() { closeVoice?.(); closeRules?.(); } };
   }
   function remove(card, action) {
     action.close();
@@ -206,6 +225,43 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
     if (!action.button.destroyed) action.button.destroy(true);
     actions.delete(card);
   }
+  const stockUpdate = view.updateContent;
+  const supportsSameName = [stockUpdate, view.itemClick, view.composeSkinClick].every(method => typeof method === 'function');
+  const nextSameName = () => supportsSameName && !sameNameFailed && canChooseNative() && ctx.native.account().id === account &&
+    (Array.isArray(view.list) || view.list == null && view.generalInfo) ? local.sameNameSkins(generalId(), view.list ?? []) : new Map();
+  const offSameName = supportsSameName ? [
+    ctx.scope.patch(view, 'itemClick', original => function (event, ...args) {
+      if (this === view && sameName.has(Number(event?.currentTarget?.SkinID))) return;
+      return Reflect.apply(original, this, [event, ...args]);
+    }),
+    ctx.scope.patch(view, 'composeSkinClick', original => function (card, ...args) {
+      if (this === view && sameName.has(Number(card?.SkinID))) return;
+      return Reflect.apply(original, this, [card, ...args]);
+    }),
+    ctx.scope.patch(view, 'updateContent', original => function (...args) {
+      if (this !== view) return Reflect.apply(original, this, args);
+      sameName = nextSameName();
+      if (!sameName.size) return Reflect.apply(original, this, args);
+      const originalList = view.list;
+      view.list = [...(originalList ?? []), ...[...sameName.values()].map(option => option.vo)];
+      try {
+        const result = Reflect.apply(original, this, args);
+        for (const card of view.itemList) if (sameName.has(Number(card.SkinID))) {
+          // A skin borrowed from another general only has a local-use action here.
+          if (card.composeBg) card.composeBg.mouseEnabled = false;
+          for (const node of [card.composeBg, card.composeIcon, card.composeTxt1, card.composeTxt2, card.composeTxt]) {
+            if (node) node.visible = false;
+          }
+        }
+        return result;
+      } catch (error) {
+        sameNameFailed = true;
+        sameName.clear();
+        ctx.window.console?.warn('皮肤管理：同名皮肤列表加载失败', error);
+      } finally { view.list = originalList; }
+      return Reflect.apply(original, this, args);
+    }),
+  ] : [];
   const unwatch = theme.watch(colors => {
     palette = colors;
     for (const action of actions.values()) action.paint();
@@ -242,15 +298,21 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
       items[index]?.paint();
     }
   });
-  return { scene, mounted, selectingGeneral, check(unlockNative, allowCrossServer) {
+  return { scene, mounted, selectingGeneral, check(allowCrossServer) {
     const panel = view.pannel;
     if (allowCrossServer && !selectingGeneral && panel?.y >= 36 && portraitTarget()) layoutCatalogueActions(panel);
     else removeCatalogueActions();
-    const canChoose = unlockNative && (selectingGeneral || local.hasOwnGeneral(generalId()));
-    if (!Array.isArray(view.list)) return;
+    if (!Array.isArray(view.list) && !(view.list == null && view.generalInfo)) return;
+    const next = nextSameName();
+    if (next.size !== sameName.size || [...next].some(([id, option]) => sameName.get(id)?.vo !== option.vo)) {
+      const scroll = panel?.vScrollBar?.value;
+      view.updateContent();
+      if (Number.isFinite(scroll) && panel.vScrollBar) panel.vScrollBar.value = scroll;
+    }
     const cards = new Map();
-    if (canChoose) for (const card of view.itemList) {
+    if (canChooseNative()) for (const card of view.itemList) {
       const id = Number(card.SkinID);
+      if (sameName.has(id)) { cards.set(card, sameName.get(id)); continue; }
       if (!(id > 0) || (card.HasSkin !== false && !openForms)) continue;
       const vo = view.list.find(entry => Number(entry?.skinID) === id);
       const forms = vo && local.officialForms(vo);
@@ -271,12 +333,15 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
     for (const stop of stops) stop();
     removeCatalogueActions();
     for (const [card, action] of actions) remove(card, action);
+    for (const off of offSameName) off();
+    if (sameName.size && mounted() && Array.isArray(view.list)) stockUpdate.call(view);
   } };
 }
 
 export function createMatchSkinSelector(ctx, local, openYjcm, openForms, openMobile) {
   const { scope, game, settings } = ctx;
-  const updateEntry = openYjcm && createMatchSkinEntry(ctx, local, openYjcm);
+  const updateEntry = createMatchSkinEntry(ctx, local, openYjcm);
+  const openVoice = typeof local.nativeVoiceURL === 'function' && createNativeVoicePicker(ctx, local.nativeVoiceURL);
   const bindWindows = watchNativeWindowEvents(scope, windows, queueCheck);
   let attached, queued = false;
   function detach() { attached?.dispose(); attached = null; }
@@ -285,7 +350,7 @@ export function createMatchSkinSelector(ctx, local, openYjcm, openForms, openMob
     const unlockNative = settings.get('unlockSkin', false) === true;
     const allowCrossServer = Boolean((openYjcm || openMobile) && settings.get('crossServer', false) === true);
     const scene = (unlockNative || allowCrossServer) && game.isInGame?.() ? game.getScene() : null;
-    updateEntry?.(allowCrossServer ? scene : null);
+    updateEntry(scene);
     if (!unlockNative && !allowCrossServer) { bindWindows(null); detach(); return; }
     if (attached && (!attached.mounted() || !unlockNative && attached.selectingGeneral)) detach();
     if (ctx.document?.hidden) return;
@@ -299,9 +364,9 @@ export function createMatchSkinSelector(ctx, local, openYjcm, openForms, openMob
       const cached = windows.map(name => cachedNativeWindow(dispatcher, name)).find(owner =>
         isSelector(owner, unlockNative) && isMountedWindowNode(stage, owner));
       const owner = cached ?? findSelector(stage, unlockNative);
-      if (owner) attached = attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile, queueCheck);
+      if (owner) attached = attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile, openVoice, queueCheck);
     }
-    attached?.check(unlockNative, allowCrossServer);
+    attached?.check(allowCrossServer);
   }
   function check() { return game.withSceneCycle ? game.withSceneCycle(refresh) : refresh(); }
   function queueCheck() {

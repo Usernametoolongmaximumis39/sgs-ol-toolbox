@@ -59,6 +59,7 @@ async function initialize(win, api, mobileSkinPort) {
   if (!MICROCLIENT && installRefreshReentry(win, startup?.trace)) return api;
   if (!MICROCLIENT) installTouchPreview(win, scope);
   if (MICROCLIENT) installMicroCompatibility(win, scope);
+  const scheduledMicroclient = MICROCLIENT && Boolean(win.__SGS_TOOLBOX_SECKILL_RESERVATION__);
   const onlyPlugin = DEVELOPMENT && ['daily-rewards', 'effects', 'skins', 'shanhetu', 'themes', 'baisheng', 'appearances', 'seckill', 'gaizhu', 'ledger'].includes(win.__SGS_TOOLBOX_DEMO__?.onlyPlugin)
     && win.location?.hostname === '127.0.0.1' ? win.__SGS_TOOLBOX_DEMO__.onlyPlugin : null;
   const settings = new Settings(win.localStorage, onlyPlugin ? `sgstoolbox:demo:${onlyPlugin}:` : 'sgstoolbox:'), journal = new SessionJournal();
@@ -70,7 +71,7 @@ async function initialize(win, api, mobileSkinPort) {
   const sceneWatch = createSceneWatch({ game, scope });
   const getAccount = () => readNativeAccount({ game });
   const syncKey = id => syncGameAccountKey(win, id);
-  const managedSync = !win.__SGS_TOOLBOX_DEMO__ || win.__SGS_TOOLBOX_DEMO__.managedSync === true
+  const managedSync = !scheduledMicroclient && (!win.__SGS_TOOLBOX_DEMO__ || win.__SGS_TOOLBOX_DEMO__.managedSync === true)
     ? createManagedSync(win, scope, getAccount, syncKey, createPrivateHttpTransport(win, mobileSkinPort), {
       testEligible: id => canUseSyncTest(game, id),
       loadOfficerConfig: () => game.loadConfigData('h5_officer'),
@@ -131,7 +132,10 @@ async function initialize(win, api, mobileSkinPort) {
   const localPackages = new PackageStore(win.indexedDB, onlyPlugin ? `sgs-ol-toolbox-demo-${onlyPlugin}` : 'sgs-ol-toolbox');
   const sharedPackages = MICROCLIENT && typeof win.__SGS_TOOLBOX_SHARED_PLUGINS__ === 'function'
     ? new MicroclientPackageStore({ window: win, scope, local: localPackages, settings, notify: shell.notify }) : null;
-  const manager = new PluginManager({ journal, store: sharedPackages || localPackages, settings, persistActivationFallback: !sharedPackages,
+  const store = scheduledMicroclient ? {
+    list: async () => (await (sharedPackages || localPackages).list()).filter(record => record.id === 'seckill'),
+  } : sharedPackages || localPackages;
+  const manager = new PluginManager({ journal, store, settings, persistActivationFallback: !sharedPackages && !scheduledMicroclient,
     context: { core: Object.freeze({ version: CORE_VERSION, distribution: EDITION, platform: MICROCLIENT ? 'microclient' : 'browser' }), window: win, document: win.document, game, ui: shell, themes, cardStyles, backgrounds, audioSchemes,
       devBattleContribution: DEVELOPMENT ? createDevBattleContribution(win) : createBattleContribution(win),
       ...(managedSync && { devAppearanceSync: createDevAppearanceSync(win, managedSync, preferenceSync),
@@ -161,7 +165,7 @@ async function initialize(win, api, mobileSkinPort) {
   if (DEVELOPMENT) replacements.cards = [...replacements.cards,
     'ff578a1e34c6a4e6ff66c4bac3832ce6735be769e043676f749e4334921aacd0',
     '1cb8356638ef3b0463d77b166e34d391de0e99c0da1434320c8bbc42b69e1320'];
-  for (const pkg of bundledPackages) if (!onlyPlugin || pkg.manifest.id === onlyPlugin || (onlyPlugin === 'gaizhu' && pkg.manifest.id === 'baisheng')) {
+  for (const pkg of scheduledMicroclient ? [] : bundledPackages) if (!onlyPlugin || pkg.manifest.id === onlyPlugin || (onlyPlugin === 'gaizhu' && pkg.manifest.id === 'baisheng')) {
     await manager.registerBundled(pkg, replacements[pkg.manifest.id] || []).catch(() => {});
     if (scope.closed) return null;
   }

@@ -29,6 +29,17 @@ const json = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const bundledSync = typeof MICROCLIENT_BUNDLED_SYNC === 'undefined' ? null : MICROCLIENT_BUNDLED_SYNC;
 
+function availableControlPort(port = 0) {
+  return new Promise((resolve, reject) => {
+    const server = require('net').createServer();
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => {
+      const assigned = server.address().port;
+      server.close(error => error ? reject(error) : resolve(assigned));
+    });
+  });
+}
+
 function save(filename, bytes) {
   const temp = filename + '.' + randomBytes(8).toString('hex') + '.tmp';
   try { fs.writeFileSync(temp, bytes, { mode: 0o600, flag: 'wx' }); fs.renameSync(temp, filename); }
@@ -235,21 +246,20 @@ function createLocalSync({ app, fetch = fetchBytes, runtimePath, launch, startup
     catch (error) { if (error.code === 'ENOENT') return {}; throw error; }
   }
   function saveSettings(state) { save(filename('settings.json'), JSON.stringify(state)); }
-  function identity(create = false) {
-    const file = filename('control.json');
-    try {
-      const value = json(file);
-      if (!Number.isInteger(value.controlPort) || value.controlPort < 1024 || value.controlPort > 65535 ||
-          !/^[A-Za-z0-9_-]{43}$/.test(value.secret)) throw new Error('同步管理配置已损坏');
-      return value;
-    } catch (error) {
-      if (error.code !== 'ENOENT' || !create) throw error;
-      const value = { controlPort: 49152 + (randomBytes(2).readUInt16BE() & 0x3fff),
-        secret: randomBytes(32).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') };
-      try { fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600, flag: 'wx' }); }
-      catch (failure) { if (failure.code === 'EEXIST') return identity(); throw failure; }
-      return value;
-    }
+  function identity() {
+    const value = json(filename('control.json'));
+    if (!Number.isInteger(value.controlPort) || value.controlPort < 1024 || value.controlPort > 65535 ||
+        !/^[A-Za-z0-9_-]{43}$/.test(value.secret)) throw new Error('同步管理配置已损坏');
+    return value;
+  }
+  async function ensureIdentity() {
+    try { return identity(); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const value = { controlPort: await availableControlPort(),
+      secret: randomBytes(32).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') };
+    try { fs.writeFileSync(filename('control.json'), JSON.stringify(value), { mode: 0o600, flag: 'wx' }); }
+    catch (error) { if (error.code === 'EEXIST') return identity(); throw error; }
+    return value;
   }
   async function online() {
     try {
@@ -382,12 +392,21 @@ function createLocalSync({ app, fetch = fetchBytes, runtimePath, launch, startup
     return latest(previous);
   }
   async function begin(version) {
+    const config = await ensureIdentity();
     const present = await online();
     if (present) {
       if (present.version !== version) throw new Error('已有其他版本的同步服务在运行');
       return;
     }
     if (!cached(version)) throw new Error('同步组件缓存不可用');
+    try { await availableControlPort(config.controlPort); }
+    catch (error) {
+      if (!['EACCES', 'EADDRINUSE'].includes(error.code)) throw error;
+      const active = await online();
+      if (active?.version === version) return;
+      if (active) throw new Error('已有其他版本的同步服务在运行');
+      save(filename('control.json'), JSON.stringify({ ...config, controlPort: await availableControlPort() }));
+    }
     try { fs.unlinkSync(filename('startup-error.txt')); } catch (_) {}
     save(launcher(), launcherSource);
     const child = (launch || spawn)(runtime(), [launcher()], { windowsHide: true, detached: true,
@@ -491,7 +510,6 @@ function createLocalSync({ app, fetch = fetchBytes, runtimePath, launch, startup
   }
   async function start(update = false) {
     fs.mkdirSync(root(), { recursive: true });
-    identity(true);
     const previous = settings();
     const floor = [previous.version, bundled?.version].filter(validVersion).sort(compareVersions).pop();
     const version = await (update ? latest(floor) : initialRelease(previous.version));

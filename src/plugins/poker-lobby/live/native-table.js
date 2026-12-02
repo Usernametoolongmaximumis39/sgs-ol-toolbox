@@ -101,8 +101,9 @@ function readStart(ctx, ticket, data, proxy) {
   return { ...identity, room, selfSeat: own.id, seats };
 }
 
-function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefore) {
+function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefore, managed) {
   const scope = new ResourceScope();
+  if (managed) scope.add(managed.close);
   const fail = error => {
     if (scope.closed) return;
     scope.dispose();
@@ -115,6 +116,8 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
     let scene, transport, view, settlement, renderQueued = false;
     let waitingForResult = false, canLeaveWithoutResult = false, serverEnded = false;
     let surrendered = false, battleReady = false, battlePlayed = false, skinIntent;
+    let autoGeneralSent = false, autoGeneralConfirmed = false, autoTrustSent = false;
+    let autoTrustConfirmed = false, autoFailed = false;
     let started = match.room.IsGameStart === true, closedAt;
     const roomLeft = () => match.room.TableId === 0;
     const waitForClosedResult = () => {
@@ -164,6 +167,29 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
         render();
       }
       return sent;
+    }
+    function failAuto(reason) {
+      autoFailed = true;
+      managed.fail(reason);
+    }
+    if (managed) {
+      scope.interval(() => {
+        if (!canAct() || !transport || serverEnded || autoFailed || autoTrustConfirmed) return;
+        const snapshot = state.view();
+        if (!autoGeneralSent && !autoGeneralConfirmed && snapshot.decision?.kind === 'general') {
+          autoGeneralSent = true;
+          managed.status('正在选择第一个武将');
+          if (!submit('first-general')) autoGeneralSent = false;
+        }
+        if (autoGeneralConfirmed && !autoTrustSent) {
+          autoTrustSent = true;
+          managed.status('等待托管确认');
+          if (!transport.setTrustee(true)) autoTrustSent = false;
+        }
+      }, 100);
+      scope.timeout(() => {
+        if (!autoTrustConfirmed && !autoFailed && !serverEnded) failAuto('选将或托管未获确认，请手动继续本局');
+      }, 45_000);
     }
     function leave({ escape = false } = {}) {
       if (escape ? !canEscape() : !canLeave()) return;
@@ -255,14 +281,32 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
       }
       if (type === 'end') {
         serverEnded = true;
-        if (data.settled) settlement ??= data.settlement;
+        if (data.settled) {
+          if (!settlement && managed) scope.timeout(() => leave(), SETTLEMENT_WAIT_MS);
+          settlement ??= data.settlement;
+          managed?.result(data.player);
+        }
         else waitForResult();
       }
       state.receive(type, data);
+      if (managed && !autoFailed && !serverEnded) {
+        if (type === 'ack' && data.action === 'general' && autoGeneralSent) {
+          if (data.accepted) autoGeneralConfirmed = true;
+          else failAuto('选将被拒绝，请手动继续本局');
+        }
+        if (type === 'general' && data.seat === match.selfSeat) autoGeneralConfirmed = true;
+        if (type === 'trustee' && data.seat === match.selfSeat && !data.pending) {
+          if (data.enabled) {
+            autoTrustConfirmed = true;
+            managed.status('托管中');
+          } else if (autoTrustSent || autoTrustConfirmed) failAuto('托管未开启或已取消，请手动继续本局');
+        }
+      }
       schedule();
     }, { acceptsLateResult: waitForClosedResult, knowsHandCard: state.knowsHandCard, awaitSnapshot: fromSnapshot });
     if (!transport) {
       if (fromSnapshot) throw new Error('原生牌桌重连消息暂不可用');
+      if (managed) failAuto('牌桌操作暂不可用，请手动继续本局');
       state.receive('unavailable');
     }
     scene = openClassicPokerScene(ctx, scope, origin, match, active, mounted => {
@@ -333,7 +377,7 @@ export function isPokerLiveTableOpen(ctx) {
   return liveOpeners.get(ctx)?.isOpen() === true;
 }
 
-export function installPokerLiveTable(ctx, lobby) {
+export function installPokerLiveTable(ctx, lobby, automation) {
   const { game, scope } = ctx;
   let proxy, router, proxyRelease, routerRelease, ticket, starting, table, binding = false;
   let room, roomRelease, previousMatch, reconnect, failedMatch, pokerSeats;
@@ -559,11 +603,12 @@ export function installPokerLiveTable(ctx, lobby) {
     const visit = lobby?.captureTableOrigin(origin, match);
     const notBefore = fromSnapshot || force ? 0 : lobby?.matchSuccessDeadline(visit, match.tableId);
     const left = () => finishTable(visit, origin, match);
+    const managed = fromSnapshot ? null : automation?.takeTable(match, visit?.matchActions);
     table = openTable(ctx, origin, match, left, (failed, error) => {
       failedMatch = failed;
       if (ctx.core?.distribution === 'dev') ctx.window.console?.warn('三国斗地主原生牌桌', error);
       ctx.notify(`三国斗地主牌桌创建失败：${error?.message || String(error)}`);
-    }, fromSnapshot, notBefore);
+    }, fromSnapshot, notBefore, managed);
     if (!table) return false;
     table.lobbyVisit = visit;
     previousMatch = match;

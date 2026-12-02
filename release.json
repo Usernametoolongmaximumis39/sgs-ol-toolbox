@@ -1,17 +1,17 @@
 {
-  "version": "0.6.390",
+  "version": "0.6.408",
   "editions": {
     "full": {
-      "bytes": 3749991,
+      "bytes": 3845801,
       "plugins": 20,
-      "sha256": "2a43865e61ea32de8a7cb1c8f0bf8616df4a105eb10daad27d0b5a3586399127",
+      "sha256": "cd4cff30a891b4be65f6a5603aa1ae3ca9dbede5c597168abc064c263614a72f",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 760217,
+      "bytes": 760442,
       "plugins": 0,
-      "sha256": "461c8ef4499c99fe8dd60b7461d478592f6b3dc5e8631f85c887e86a8918c3cf",
+      "sha256": "397e00efe1bf8d469bc6b0db11a4307cd83c0bd9843d29591817abb90440da8b",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -24,8 +24,8 @@
     },
     {
       "id": "player-info",
-      "version": "0.4.38",
-      "sha256": "83658d05f87c9e3c06a448b742ab9f4164af60e1ee84b8d7d2790567cccb8f72"
+      "version": "0.4.39",
+      "sha256": "f1211568de703563b6e7b6ab79087ab6bf0c84b41696bf7a6f7d8cd33b078d19"
     },
     {
       "id": "card-styles-extra",
@@ -39,8 +39,8 @@
     },
     {
       "id": "shanhetu",
-      "version": "0.2.62",
-      "sha256": "b7992b42c5cbe86bdabfdf9db5b9d724075f3bba4315b17fbb0edfda88b9d4d2"
+      "version": "0.2.73",
+      "sha256": "326f41f22c93892282e2875ff8d89287527c2d5b592fe1d64558992283a2598f"
     },
     {
       "id": "cards",
@@ -59,8 +59,8 @@
     },
     {
       "id": "seckill",
-      "version": "0.1.6",
-      "sha256": "582002dca94de79d86ed3c519db7a7cff6a31a77148cec5f754a83562a1c2653"
+      "version": "0.1.8",
+      "sha256": "92611279c00e4353055b5e93291e2634118c9be7b7a9b00cc89606a4f16bc07c"
     },
     {
       "id": "gaizhu",
@@ -74,13 +74,13 @@
     },
     {
       "id": "skins",
-      "version": "0.4.119",
-      "sha256": "7ff4db692cbd26a5bcf559a3c2ed1bbf3c3762db3a05e91eb7307e4ee7e9e0fd"
+      "version": "0.4.124",
+      "sha256": "5346c60025694ff9fce306b507d40b152ef9518a7f55b792b8903e42af3c8d4b"
     },
     {
       "id": "poker-lobby",
-      "version": "0.3.73",
-      "sha256": "52d48ab0c3d73634868babddb6b0bc31c303422edccde8589bb16abd41c4bb82"
+      "version": "0.3.75",
+      "sha256": "3008e446ff21fc7d1eee276b1c395f238fb2e37f08ea22dbff4753dc968735f1"
     },
     {
       "id": "themes-flow",
@@ -99,8 +99,8 @@
     },
     {
       "id": "appearances",
-      "version": "0.4.51",
-      "sha256": "394527d76ece11de916ba30a8da21fb05d7ac539e87f2465d813492ad4a553fd"
+      "version": "0.4.52",
+      "sha256": "5b1c28c2776c3a9bf1b8de57bfaf26c0420da5f7ea031c4836b5c4e13c306129"
     },
     {
       "id": "ledger",
@@ -893,7 +893,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 50035337,
-    "sha256": "4339d43a2c147e7729c047465406496765ceef6b6c9d25ec81da2604d76b9c76"
+    "bytes": 50142102,
+    "sha256": "fe7b01d16f23aac79bdf6d4eba834bc51162e5f56639079cebe63a3a82fcbb2d"
   }
 }

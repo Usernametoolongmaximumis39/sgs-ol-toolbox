@@ -45,7 +45,16 @@ try {
       for (const [key, value] of Object.entries(tokens)) node.style.setProperty('--sgs-' + key, value); }, { width, tokens });
     await page.evaluate(theme => { document.body.style.background = theme === 'light' ? '#e9e4da' : '#172025'; }, theme);
     await page.waitForTimeout(120);
-    assert.equal(await root.evaluate(node => node.scrollWidth > node.clientWidth + 1), false, `${theme} ${width}px overflow`);
+    for (const offset of [-2, -1, 0, 2]) {
+      await host.evaluate((node, offset) => node.style.setProperty('--sgs-font-offset', offset + 'px'), offset);
+      assert.ok(await root.evaluate(node => {
+        const host = node.getRootNode().host.getBoundingClientRect(), panel = node.getBoundingClientRect();
+        const fields = node.querySelector('.sk-general-form').getBoundingClientRect();
+        return node.scrollWidth <= node.clientWidth + 1 && panel.left >= host.left && panel.right <= host.right &&
+          fields.left >= panel.left && fields.right <= panel.right;
+      }), `${theme} ${width}px ${offset}px: plugin or general form exceeds its panel`);
+    }
+    await host.evaluate(node => node.style.setProperty('--sgs-font-offset', '0px'));
     assert.equal(await root.getByRole('switch').evaluate(node => getComputedStyle(node).appearance), 'none');
     const file = resolve(output, `${theme}-${width}.png`); await host.screenshot({ path: file }); screenshots.push(file);
   }
@@ -68,12 +77,38 @@ try {
   assert.equal(subscriptions.DbsCBuyShopogoodsRep, 1);
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.switchAccount(42)); await page.waitForTimeout(400);
   assert.equal(await root.getByRole('switch').isChecked(), false); assert.equal(await root.getByRole('button', { name: '删除关键词 超长自定义关键词用于窄面板换行检查龙珠' }).count(), 0);
+  await page.evaluate(() => {
+    const game = window.__SGS_TOOLBOX_DEMO__;
+    game.result('success');
+    game.proxy.event('decodeClientNewSeckillInfoRep');
+  });
+  await root.getByRole('button', { name: '功勋：不限数量', exact: true }).click();
+  await root.getByRole('button', { name: '皮肤包：不限数量', exact: true }).click();
+  const generalPrice = root.getByRole('textbox', { name: '元宝标价' });
+  await generalPrice.fill('6666');
+  await root.getByRole('textbox', { name: '武将名（选填）' }).fill('马承');
+  await generalPrice.press('Enter');
+  await generalPrice.fill('3888');
+  await root.getByRole('button', { name: '添加武将条件', exact: true }).click();
+  assert.equal(await root.getByRole('button', { name: '删除武将条件 马承 · 6666 元宝' }).count(), 1);
+  assert.equal(await root.getByRole('button', { name: '删除武将条件 全部武将 · 3888 元宝' }).count(), 1);
+  await root.getByRole('switch').click();
+  await page.waitForFunction(() => window.__SGS_TOOLBOX_DEMO__.requests.some(row => row[0] === 'buy' && row[1] === 42 && row[4] === 9));
+  await root.locator('.sk-row').filter({ hasText: '马承 ×1' }).filter({ hasNotText: '界马承' }).getByText('本场已抢到', { exact: false }).waitFor({ state: 'attached' });
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.advance(3100));
+  await page.waitForFunction(() => window.__SGS_TOOLBOX_DEMO__.requests.some(row => row[0] === 'buy' && row[1] === 42 && row[4] === 10));
+  assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(row => row[0] === 'buy' && row[1] === 42).map(row => row[4])), [9, 10]);
+  const generalFile = resolve(output, 'general-prices-248.png');
+  await host.evaluate(node => { node.style.width = '248px'; });
+  assert.equal(await root.evaluate(node => node.scrollWidth > node.clientWidth + 1), false);
+  await host.screenshot({ path: generalFile }); screenshots.push(generalFile);
   await page.setViewportSize({ width: 900, height: 340 });
   const lowFile = resolve(output, 'low-height.png'); await host.screenshot({ path: lowFile }); screenshots.push(lowFile);
   await page.evaluate(async () => { const api = window[Symbol.for('sgs.ol.toolbox.core')]; await api.manager.uninstall('seckill'); });
   assert.equal(await root.count(), 0);
   assert.equal(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.proxy._events.DbsCBuyShopogoodsRep.length), 0);
   checks.push('pending debit survives install/disable/enable/reload/upgrade/rollback; subscriptions do not accumulate; account defaults off; uninstall cleans listeners');
+  checks.push('two exact general prices, optional complete name, and no purchase of another name, an owned general or same-price skin');
   assert.deepEqual(errors, []);
   await writeFile(resolve(output, 'report.json'), JSON.stringify({ environment: 'offline Chrome synthetic game fixture; not official live gameplay', checks, screenshots, errors }, null, 2));
   console.log(JSON.stringify({ checks, screenshots, errors }, null, 2));

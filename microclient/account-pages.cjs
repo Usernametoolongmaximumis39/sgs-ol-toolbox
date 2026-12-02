@@ -8,7 +8,8 @@ const ipc = {
   save: 'sgs-toolbox:accounts-save:v1',
   fill: 'sgs-toolbox:accounts-fill:v1',
   take: 'sgs-toolbox:accounts-take:v1',
-  result: 'sgs-toolbox:accounts-result:v1'
+  result: 'sgs-toolbox:accounts-result:v1',
+  authenticated: 'sgs-toolbox:accounts-authenticated:v1'
 };
 function loginChannel(value) {
   try {

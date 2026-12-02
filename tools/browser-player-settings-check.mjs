@@ -4,6 +4,7 @@ import {chromium} from 'playwright';
 import {mkdir,writeFile} from 'node:fs/promises';
 const out='test-results/player-info/settings';await mkdir(out,{recursive:true});
 const bundle=await build({stdin:{contents:`export {renderPlayerSettings,createPlayerSettings} from './src/plugins/player-info/settings.js';
+  export {createTrialCardShield} from './src/plugins/player-info/general-pools/trial-cards.js';
   export {ResourceScope} from './src/core/resources.js'; export {mountPluginUI} from './src/ui/plugin-ui.js';`,resolveDir:process.cwd()},bundle:true,format:'iife',globalName:'Check',write:false});
 const browser=await chromium.launch({channel:'chrome',headless:true});const report=[];
 try{
@@ -11,11 +12,14 @@ const page=await browser.newPage({viewport:{width:900,height:640},hasTouch:true}
 await page.setContent('<body><aside></aside></body>');await page.addScriptTag({content:bundle.outputFiles[0].text});
 await page.evaluate(()=>{
   let saved={cards:true,lamps:true};
-  const ctx={document,scope:new Check.ResourceScope(),storage:{get:()=>saved,set:(_key,value)=>{saved=value;}}};
+  const values=new Map();
+  const ctx={document,scope:new Check.ResourceScope(),storage:{get:()=>saved,set:(_key,value)=>{saved=value;}},
+    settings:{get:(key,fallback)=>values.get(key)??fallback,set:(key,value)=>values.set(key,value)}};
   ctx.ui=Check.mountPluginUI(ctx,()=>ctx);window.poolsEnabled=true;
   window.mountSettings=()=>{
     const options=Check.createPlayerSettings(ctx,()=>{});
-    window.dispose=Check.renderPlayerSettings(ctx,document.querySelector('aside'),options,{searchCatalogue:()=>new Map()},{enabled:()=>poolsEnabled,set:enabled=>{window.poolsEnabled=enabled;}});
+    window.dispose=Check.renderPlayerSettings(ctx,document.querySelector('aside'),options,{searchCatalogue:()=>new Map()},
+      {enabled:()=>poolsEnabled,set:enabled=>{window.poolsEnabled=enabled;}},Check.createTrialCardShield(ctx));
   };
   mountSettings();
 });
@@ -32,5 +36,9 @@ await trustee.focus();await page.keyboard.press('Space');assert.equal(await trus
 await page.evaluate(()=>{dispose();mountSettings();});assert.equal(await trustee.isChecked(),false);
 await trustee.check();assert.equal(await trustee.isChecked(),true);
 const pools=page.getByRole('switch',{name:'拓展将池'});await pools.uncheck();assert.equal(await page.evaluate(()=>poolsEnabled),false);await pools.check();assert.equal(await page.evaluate(()=>poolsEnabled),true);
+const trialCards=page.getByRole('switch',{name:'自动禁用体验卡'});
+assert.equal(await trialCards.isChecked(),true);
+await trialCards.focus();await page.keyboard.press('Space');assert.equal(await trialCards.isChecked(),false);
+await page.evaluate(()=>{dispose();mountSettings();});assert.equal(await trialCards.isChecked(),false);
 await page.evaluate(()=>dispose());assert.equal(await page.locator('[data-player-settings]').count(),0);await writeFile(`${out}/report.json`,JSON.stringify({report,interaction:'keyboard, Escape, touch, hover, dependency, setting persistence, cleanup passed'},null,2));console.log('24 layout combinations and setting interactions passed');
 }finally{await browser.close()}

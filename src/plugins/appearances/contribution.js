@@ -1,4 +1,4 @@
-import { BATTLE_ACCOUNT_ID, CONTRIBUTION_BACKFILL, CONTRIBUTION_BATCH,
+import { BATTLE_ACCOUNT_ID, CONTRIBUTION_BACKFILL, CONTRIBUTION_BATCH, DEVICE_PROOF,
   contributionQuarter, openContributionQuarters } from '../../shared/battle-contributions.js';
 import { eligibleMode, retainedScope } from './battle.js';
 import { sideOf } from './groups.js';
@@ -135,7 +135,10 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
       const revision = Math.max(consent.revision + 1, clock);
       try {
         const device = choice === 'public' && !consent.device
-          ? Array.from(ctx.window.crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('') : consent.device;
+          ? (ctx.createContributionDeviceProof?.()
+            ?? Array.from(ctx.window.crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join(''))
+          : consent.device;
+        if (choice === 'public' && !DEVICE_PROOF.test(device)) return false;
         save({ ...consent, choice, revision, device,
           since: consent.choice === 'off' ? clock : consent.since,
           ...(choice === 'public' ? { quarter, publicSince: clock }

@@ -9,6 +9,7 @@ import { openNativePokerPool } from './native-pool.js';
 import { openPokerRankWindow, openPokerStatsWindow } from './native-windows.js';
 import { bindPokerRules } from './rules.js';
 import { mountPokerStreak } from './streak.js';
+import { POKER_MODE, POKER_SECTION } from './poker-room.js';
 
 export const STOCK_SCENE = 'DouDiZhu2023Scene';
 export const LOBBY_ART = 'https://web.sanguosha.com/220/miniGame/release/client/version/version_26/res/assets/BigBg/doudizhu_bg.png';
@@ -191,6 +192,27 @@ export function createNativeLobby(ctx) {
     && lastMatchLog.proxy?.ConnId === lastMatchLog.connection ? lastMatchLog.entries : null;
   const actions = () => current?.active?.() ? current.actions : null;
   const canSwitchTable = () => actions()?.assigned === true && canSwitchPokerLiveTable(ctx);
+  function entryIssue(origin, account) {
+    if (!account || !origin) return '请登录经典版游戏后再进入三国斗地主。';
+    const game = ctx.game.getClass('GameContext');
+    if (ctx.game.isInGame() || ctx.game.isReplay?.(origin) || origin.isMatching || origin.adManager?.IsMatching
+      || game?.IsAgainGame || origin.rc?.TableId > 0) return '请退出当前牌局或匹配后再进入三国斗地主。';
+    if (ctx.game.getClass('PokerDdzScene') || ctx.game.getClass(POKER_TABLE_SCENE)) return '请使用游戏内的三国斗地主入口。';
+    if (!readyScene(origin, ctx.window.Laya)
+      && (!ctx.window.Laya?.stage || typeof ctx.game.getDispatcher()?.SwitchScene !== 'function')) {
+      return '经典版原生大厅暂未就绪。';
+    }
+    return '';
+  }
+
+  function nativePokerMode() {
+    // The classic getter reads the native mode dictionary using its receiver.
+    const mode = read(() => ctx.game.getClass('GameContext').GetModeVO.call({
+      GetModeType: () => POKER_MODE, GetGroupID: () => POKER_SECTION, groupID: POKER_SECTION,
+    }));
+    if (mode?.ModeID === POKER_MODE && mode.Section === POKER_SECTION) return mode;
+  }
+
   function stop() {
     current = null;
     mounted?.dispose();
@@ -208,7 +230,7 @@ export function createNativeLobby(ctx) {
     if (!readyScene(scene, Laya) || !sameAccount(identity)) return false;
     const proxy = serverProxy();
     if (identity.proxy && proxy !== identity.proxy) return false;
-    const visit = current = { account: identity.account, proxy, scene, mode: identity.mode };
+    const visit = current = { account: identity.account, proxy, scene, mode: identity.mode ?? nativePokerMode() };
     const connection = proxy?.ConnId;
     const entries = [];
     function log(event, result) {
@@ -262,6 +284,16 @@ export function createNativeLobby(ctx) {
 
   return {
     actions,
+    entry() {
+      if (pending || restoration) return { label: '正在进入', status: '正在打开三国斗地主大厅…', enabled: false };
+      const issue = entryIssue(ctx.game.getScene(), accountId());
+      return { label: '进入大厅', status: issue || '可直接进入三国斗地主大厅。', enabled: !issue && !mounted };
+    },
+    happyBeans() {
+      // DouDiZhu2023Scene fills this from the native spendable 欢乐豆 balance.
+      const count = current?.active?.() && read(() => current.scene.coinOwnCnt);
+      return Number.isSafeInteger(count) ? Math.max(0, count) : null;
+    },
     canSwitchTable,
     switchTable() {
       if (!canSwitchTable()) return false;
@@ -283,14 +315,11 @@ export function createNativeLobby(ctx) {
       playbackOrigin = undefined;
       const account = accountId();
       const origin = ctx.game.getScene();
-      if (!account || !origin) return ctx.notify('请登录经典版游戏后再进入三国斗地主。');
-      if (ctx.game.isInGame() || ctx.game.isReplay?.(origin) || origin.isMatching || origin.adManager?.IsMatching || ctx.game.getClass('GameContext')?.IsAgainGame) {
-        return ctx.notify('请退出当前牌局或匹配后再进入三国斗地主。');
-      }
+      const issue = entryIssue(origin, account);
+      if (issue) return ctx.notify(issue);
       const identity = { account, proxy: serverProxy(), mode };
       if (tryMount(origin, identity)) return;
       const dispatcher = ctx.game.getDispatcher();
-      if (!ctx.window.Laya?.stage || typeof dispatcher?.SwitchScene !== 'function') return ctx.notify('经典版原生大厅暂未就绪。');
       const transition = new ResourceScope();
       pending = ctx.scope.add(() => { transition.dispose(); pending = undefined; });
       const blockCanvas = event => {
@@ -312,7 +341,8 @@ export function createNativeLobby(ctx) {
     captureTableOrigin(scene, match) {
       if (sceneName(scene) !== STOCK_SCENE || scene.rc !== match.room || !sameSession(match)) return;
       return { scene, room: match.room, proxy: match.proxy, account: match.account, connection: match.connection,
-        mode: current?.scene === scene ? current.mode : undefined };
+        mode: current?.scene === scene ? current.mode : undefined,
+        matchActions: current?.scene === scene ? current.actions : undefined };
     },
 
     matchSuccessDeadline(visit, tableId) {

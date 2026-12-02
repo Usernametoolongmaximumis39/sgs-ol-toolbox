@@ -308,6 +308,7 @@ test('preload bootstrap runs active code once and falls back with older or fault
     const require = () => ({
       ipcRenderer: { sendSync(channel) {
         if (channel === 'sgs-toolbox:source:v1') return script('0.6.300');
+        if (channel === 'sgs-toolbox:seckill-reservation:v1') return null;
         assert.equal(channel, 'sgs-toolbox:preload:v1');
         if (reply instanceof Error) throw reply;
         return reply;

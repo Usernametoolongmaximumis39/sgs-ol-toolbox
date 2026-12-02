@@ -9,14 +9,15 @@ import { createPlayerStats } from './stats.js';
 import { createBattleLamps } from './lamps.js';
 import { createPlayerSettings, renderPlayerSettings } from './settings.js';
 import { createTrusteeshipLabels } from './trusteeship.js';
+import { createTrialCardShield } from './general-pools/trial-cards.js';
 import { cachedNativeWindow, watchNativeWindowEvents } from '../../shared/window-cache.js';
 
 const BATTLE_EVENTS = new Set(['toolbox:gap', 'MsgGamePlayCardNtf', 'MsgReconnectGame',
   'MsgReconnectGameHand', 'SmsgGameSetCharacter', 'GsCGuoZhanSetCharacter', 'ClientLeavetableRep', 'ClientLoginRep']);
 export const manifest = {
-  id: 'player-info', name: '资料与将池', version: '0.4.38', apiVersion: 1, contractVersion: 1,
+  id: 'player-info', name: '资料与将池', version: '0.4.39', apiVersion: 1, contractVersion: 1,
   journalEvents: ['toolbox:snapshot', ...BATTLE_EVENTS],
-  releaseNotes: "经典版在支持的模式补齐座位昵称和人机标记，「显示托管」默认开启。修复部分点将房身份提示及斗地主地主换座后的资料卡位置。", minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
+  releaseNotes: '新增「自动禁用体验卡」开关，在支持的身份模式中自动禁用通过体验卡临时获得的武将。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
   icon: PLAYER_INFO_ICON,
   priority: 30200, categories: ['game'],
 };
@@ -82,7 +83,8 @@ export function activate(ctx) {
     enabled: poolsEnabled,
     set(enabled) { ctx.settings.set('generalPools', enabled); updateGeneralPools(); },
   };
-  ctx.ui?.registerPanel({ id: 'settings', category: 'game', render: container => renderPlayerSettings(ctx, container, settings, lamps, pools) });
+  const trialCards = createTrialCardShield(ctx);
+  ctx.ui?.registerPanel({ id: 'settings', category: 'game', render: container => renderPlayerSettings(ctx, container, settings, lamps, pools, trialCards) });
   let banner = null, account, battle = null, announced = false, profiles = new Map();
   let battleQueued = false, profileQueued = false, pendingSnapshot;
   const bindWindows = watchNativeWindowEvents(scope, PROFILE_WINDOWS, queueProfiles);

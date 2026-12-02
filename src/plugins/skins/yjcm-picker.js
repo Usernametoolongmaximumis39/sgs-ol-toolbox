@@ -19,26 +19,26 @@ dialog{box-sizing:border-box;width:min(486px,calc(100% - 24px));max-width:none;m
 dialog[open]{position:fixed;top:0;right:0;bottom:0;left:0;height:fit-content;display:flex;flex-direction:column}
 dialog::backdrop{background:#0a0806a8}
 dialog[data-seat-preview]::backdrop{background:#0a080630}
-:host([data-native-panel]) dialog[open]{position:absolute;inset:0;width:100%;height:100%;max-height:none;margin:0;border-radius:6px;box-shadow:none}
-:host([data-native-panel]) .head{display:none}
-:host([data-native-panel]) .body{flex:1}
 .head,.footer{display:flex;align-items:center;justify-content:space-between;gap:.65em;padding:.65em 1em;flex:none}
 .head{border-bottom:1px solid var(--sgs-border,#665b42)}
 h2{margin:0;font-size:1.18em}
-button{box-sizing:border-box;appearance:none;min-height:36px;padding:.3em .65em;border:1px solid var(--sgs-border,#665b42);border-radius:7px;background:var(--sgs-surface,#2c2922);color:inherit;font:inherit;cursor:pointer}
+button{box-sizing:border-box;appearance:none;min-height:var(--skin-picker-button-height,36px);padding:var(--skin-picker-button-padding,.3em .65em);border:1px solid var(--sgs-border,#665b42);border-radius:7px;background:var(--sgs-surface,#2c2922);color:inherit;font:inherit;cursor:pointer}
 button:hover:not(:disabled){color:var(--sgs-accent,#dbba70);border-color:var(--sgs-accent,#dbba70)}
 button:focus-visible{outline:2px solid var(--sgs-accent,#dbba70);outline-offset:-2px}
 button:disabled{opacity:.5;cursor:default}
 .close{display:grid;place-items:center;width:36px;flex:none;padding:0;background:transparent;border-color:transparent}
-.body{display:grid;align-content:start;gap:.5em;padding:.85em;min-height:0;overflow:auto;overscroll-behavior:contain}
+.body{display:grid;grid-auto-rows:max-content;align-content:start;gap:.5em;padding:.85em;min-height:0;overflow:auto;overscroll-behavior:contain}
 input.sgs-input{width:100%;height:38px;font:inherit;border-color:var(--sgs-border,#665b42)}
 input::-webkit-search-cancel-button{filter:grayscale(1);cursor:pointer}
 .categories{min-width:0;overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
 .categories>button{flex:0 0 auto;min-height:33px;padding:4px .65em;white-space:nowrap;font-size:.92em}
+.browse-meta{display:grid;gap:.5em;min-width:0}
+.count{min-width:0}
 .purpose,.skin-sources{justify-self:start;max-width:100%}
-.purpose>button{flex:0 0 auto;min-height:33px;padding:4px .65em;white-space:nowrap;font:inherit}
-.skin-sources>button{min-width:0;min-height:33px;padding:4px .65em;white-space:nowrap;font:inherit}
-.results{display:grid;align-content:start;gap:2px;min-height:0;max-height:min(42vh,325px);overflow:auto;overscroll-behavior:contain}
+.purpose>button,.skin-sources>button{min-height:33px;padding:4px .65em;white-space:nowrap;font:inherit}
+.purpose>button{flex:0 0 auto}
+/* Let wheel and touch scrolling continue into the picker body at either end of the list. */
+.results{display:grid;align-content:start;gap:2px;min-height:0;max-height:min(42vh,325px);overflow:auto}
 .index-retry{justify-self:start}
 .result{display:flex;align-items:center;gap:.55em;width:100%;min-width:0;min-height:44px;padding:3px .55em;border-color:transparent;background:transparent;text-align:left}
 .result .name{min-width:0;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -97,6 +97,24 @@ details p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9em}
 .voice-extra summary:hover{color:var(--sgs-accent,#dbba70)}
 .voice-extra summary:focus-visible{outline:2px solid var(--sgs-accent,#dbba70);outline-offset:-2px}
 .voice-extra .voice-group{margin-top:.2em;color:var(--sgs-text,#eee3cc)}
+
+/* The native in-game panel uses fixed game coordinates and scales its contents together. */
+:host([data-native-panel]) dialog[open]{--skin-picker-button-height:32px;--skin-picker-button-padding:.25em .6em;position:absolute;inset:0;width:100%;height:100%;max-height:none;margin:0;border-radius:6px;box-shadow:none;font-size:calc(10px + var(--sgs-font-offset,0px));line-height:1.4}
+:host([data-native-panel]) .head{display:none}
+:host([data-native-panel]) .body{flex:1;gap:.45em;padding:.75em}
+:host([data-native-panel]) .footer{gap:.55em;padding:.55em .85em}
+:host([data-native-panel]) .footer p{word-break:keep-all}
+:host([data-native-panel]) input.sgs-input{height:30px}
+:host([data-native-panel]) .browse-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.35em .6em}
+:host([data-native-panel]) .count{font-size:.92em}
+:host([data-native-panel]) .categories>button,:host([data-native-panel]) .skin-forms>button{min-height:30px}
+:host([data-native-panel]) .skin-forms>button{font-size:.92em}
+:host([data-native-panel]) .categories>button,:host([data-native-panel]) .purpose>button,:host([data-native-panel]) .skin-sources>button{padding:3px .6em}
+:host([data-native-panel]) .purpose>button,:host([data-native-panel]) .skin-sources>button{min-height:28px}
+:host([data-native-panel]) .result{gap:.5em;min-height:32px;padding:2px .5em}
+:host([data-native-panel]) .thumb{flex-basis:26px;width:26px;height:26px}
+:host([data-native-panel]) .selection{gap:.55em;padding-top:.5em}
+:host([data-native-panel]) .voice-head button,:host([data-native-panel]) .voice-group button{min-height:32px}
 [hidden]{display:none!important}
 `;
 
@@ -145,10 +163,12 @@ export function createYjcmPicker(ctx, local, openForms) {
         </div>` : ''}
         <input class="sgs-input" type="search" aria-label="搜索所属武将" placeholder="搜索所属武将" maxlength="80">
         <div class="categories sgs-segments" role="group" aria-label="按所属武将筛选" hidden></div>
-        <div class="purpose sgs-segments" role="group" aria-label="皮肤选择用途" hidden>
-          <button type="button" aria-pressed="true">选立绘</button><button type="button" aria-pressed="false" disabled>选配音</button>
+        <div class="browse-meta">
+          <div class="purpose sgs-segments" role="group" aria-label="皮肤选择用途" hidden>
+            <button type="button" aria-pressed="true">选立绘</button><button type="button" aria-pressed="false" disabled>选配音</button>
+          </div>
+          <p class="count" role="status"></p>
         </div>
-        <p class="count" role="status"></p>
         <button class="index-retry" type="button" hidden>重试加载</button>
         <div class="results" aria-label="皮肤搜索结果"></div>
         <section class="selection" aria-labelledby="yjcm-selection-title" tabindex="-1" hidden>

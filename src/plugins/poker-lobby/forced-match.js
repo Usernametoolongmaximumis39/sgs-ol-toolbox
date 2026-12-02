@@ -66,7 +66,7 @@ export function createPokerForcedMatchSession({ scope, proxy, manager, room, acc
   function enter({ autoStart = false } = {}) {
     if (!isCurrent() || !['idle', 'failed'].includes(step)) return false;
     step = 'entering'; table = 0; error = ''; prepared = false;
-    startAfterEnter = autoStart === true;
+    startAfterEnter = autoStart;
     log('进入初级场');
     changed();
     schedule(() => { if (step === 'entering') { log('入场无回包'); fail(`入场无回包（${ENTER_TIMEOUT / 1000} 秒）`); } }, ENTER_TIMEOUT);
@@ -129,7 +129,7 @@ export function createPokerForcedMatchSession({ scope, proxy, manager, room, acc
     log('入场结果', data.Result);
     if (data.Result === 1 || data.Result === 2) {
       step = 'entered'; error = '';
-      if (startAfterEnter) { start(); return; }
+      if (startAfterEnter === true || typeof startAfterEnter === 'function' && startAfterEnter()) { start(); return; }
     } else { step = 'failed'; error = data.why || `入场失败：${resultName(ENTER_RESULTS, data.Result)}`; }
     changed();
   });
@@ -238,12 +238,18 @@ export function mountPokerForcedMatch(ctx, scope, scene, click, active, log = ()
     const state = session.state;
     if (!enabled(state)) return;
     if (state.step === 'idle' || state.step === 'failed' || state.step === 'entered') {
-      if (!confirmPokerMatch(ctx) || !enabled(session.state) || session.state.step !== state.step) return;
-      cancelDelay.start();
-      if (state.step === 'entered') session.start();
-      else session.enter({ autoStart: true });
+      begin();
     } else if (state.step === 'queued') session.cancel();
     else if (state.step === 'seated') session.ready();
+  }
+
+  const canStart = () => ['idle', 'failed', 'entered'].includes(session.state.step) && enabled(session.state);
+  function begin(authorize) {
+    const step = session.state.step;
+    if (!canStart() || !confirmPokerMatch(ctx) || !canStart() || session.state.step !== step
+      || authorize && !authorize()) return false;
+    cancelDelay.start();
+    return step === 'entered' ? session.start() : session.enter({ autoStart: authorize ?? true });
   }
 
   function stockClick(event) {
@@ -317,6 +323,15 @@ export function mountPokerForcedMatch(ctx, scope, scene, click, active, log = ()
   applyNative(session.state);
   return {
     match: act,
+    startAutomatic: begin,
+    cancelAutomatic: () => session.state.step === 'queued' && enabled(session.state) && session.cancel(),
+    prepareAutomatic: () => session.state.step === 'seated' && !session.state.error && enabled(session.state) && session.ready(),
+    get canStartAutomatic() {
+      return canStart() && room.TableId === 0 && room.IsGameStart !== true && !manager.IsMatching
+        && !ctx.game.isInGame?.() && !ctx.game.isReplay?.(scene);
+    },
+    get automaticPhase() { return session.state.step; },
+    get assignedTable() { return session.state.table; },
     get enabled() { return enabled(session.state); },
     get showAction() { return session.state.step !== 'started'; },
     get assigned() {

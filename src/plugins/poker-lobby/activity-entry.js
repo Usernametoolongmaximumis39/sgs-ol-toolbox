@@ -200,4 +200,5 @@ export function installPokerActivityEntry(ctx, open) {
 
   ctx.scope.add(ctx.game.onSceneChange?.(watchScene));
   watchScene(ctx.game.getScene());
+  return () => stockMode;
 }

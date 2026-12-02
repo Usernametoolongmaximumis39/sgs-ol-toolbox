@@ -754,6 +754,19 @@ try {
   const mobile = links.getByRole('button', { name: '手杀皮肤', exact: true });
   const nativeEntry = links.getByRole('button', { name: /本服皮肤管理/ });
   assert.equal(await nativeEntry.getAttribute('aria-keyshortcuts'), 'Control+Alt+K');
+  async function checkStandaloneSkinPicker(picker) {
+    assert.deepEqual(await picker.evaluate(dialog => {
+      const style = getComputedStyle(dialog);
+      const offset = parseFloat(style.getPropertyValue('--sgs-font-offset')) || 0;
+      return {
+        embedded: dialog.getRootNode().host.hasAttribute('data-native-panel'),
+        fontSize: parseFloat(style.fontSize) - offset,
+        searchHeight: dialog.querySelector('input[type=search]').offsetHeight,
+        rowHeight: dialog.querySelector('.result').offsetHeight,
+        thumbWidth: dialog.querySelector('.thumb').offsetWidth,
+      };
+    }), { embedded: false, fontSize: 14, searchHeight: 38, rowHeight: 44, thumbWidth: 36 });
+  }
   await one.press('Enter');
   const crossPicker = page.getByRole('dialog', { name: '一将成名皮肤' });
   const query = crossPicker.getByRole('searchbox');
@@ -761,6 +774,7 @@ try {
   assert.equal(await crossPicker.locator('.result').count(), 0);
   await query.fill('陆逊');
   await crossPicker.locator('.result').waitFor();
+  await checkStandaloneSkinPicker(crossPicker);
   await query.press('Control+Alt+k');
   assert.deepEqual(await page.evaluate(() => fixture.skinShortcut.nativeOpens), []);
   await crossPicker.getByRole('button', { name: '关闭' }).click();
@@ -769,6 +783,8 @@ try {
   const mobilePicker = page.getByRole('dialog', { name: '移动版皮肤' });
   await mobilePicker.getByRole('searchbox').fill('魏延');
   await mobilePicker.locator('.result').waitFor();
+  await checkStandaloneSkinPicker(mobilePicker);
+  await mobilePicker.screenshot({ path: path.join(out, 'standalone-mobile-skin-picker.png') });
   await mobilePicker.getByRole('button', { name: '关闭' }).click();
   await nativeEntry.click();
   await page.keyboard.press('Control+Alt+k');

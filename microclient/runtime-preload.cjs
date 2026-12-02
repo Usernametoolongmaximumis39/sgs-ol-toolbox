@@ -57,6 +57,15 @@ var MicroclientRoomPlayPreload = (() => {
     if (!/^https?:\/\/web\.sanguosha\.com\/220\/h5_2\/index(?:_\d+)?\.php(?:[?#]|$)/.test(window.location.href)) return;
     window.__SGS_TOOLBOX_MICRO_PRELOAD__ = true;
     const electron = require('electron');
+    const reservation = electron.ipcRenderer.sendSync('sgs-toolbox:seckill-reservation:v1');
+    if (reservation?.assignment) {
+      window.addEventListener('message', event => {
+        if (event.source === window && event.origin === location.origin && event.data?.type === 'sgs-toolbox-seckill-reservation-result' &&
+          event.data.report?.id === reservation.assignment.id) {
+          electron.ipcRenderer.send('sgs-toolbox:seckill-reservation-result:v1', event.data.report);
+        }
+      });
+    }
     try {
       if (typeof MicroclientRoomPlayPreload !== 'undefined') MicroclientRoomPlayPreload.connect(window, electron);
     } catch (error) { console.warn('[工具箱微端] 同房间协作初始化失败', error); }
@@ -219,7 +228,8 @@ var MicroclientRoomPlayPreload = (() => {
         window.postMessage({ type: 'sgs-toolbox-update-request', id, action }, window.location.origin);
       });
     }.toString() + ')();\n';
-    electron.webFrame.executeJavaScript(bridge + source + '\nvoid 0;').catch(error => console.error('[工具箱微端]', error));
+    const reserved = reservation ? 'window.__SGS_TOOLBOX_SECKILL_RESERVATION__ = ' + JSON.stringify(reservation) + ';\n' : '';
+    electron.webFrame.executeJavaScript(reserved + bridge + source + '\nvoid 0;').catch(error => console.error('[工具箱微端]', error));
   } catch (error) { console.error('[工具箱微端]', error); }
 })();
 
@@ -248,7 +258,8 @@ var MicroclientRoomPlayPreload = (() => {
         save: "sgs-toolbox:accounts-save:v1",
         fill: "sgs-toolbox:accounts-fill:v1",
         take: "sgs-toolbox:accounts-take:v1",
-        result: "sgs-toolbox:accounts-result:v1"
+        result: "sgs-toolbox:accounts-result:v1",
+        authenticated: "sgs-toolbox:accounts-authenticated:v1"
       };
       function loginChannel(value) {
         try {
@@ -277,6 +288,7 @@ var MicroclientRoomPlayPreload = (() => {
         let pending = null;
         let expiry;
         let filling = false;
+        let attempt;
         const clear = () => {
           clearTimeout(expiry);
           pending = null;
@@ -318,6 +330,10 @@ var MicroclientRoomPlayPreload = (() => {
           Storage.prototype.setItem = function(key, value) {
             const result = Reflect.apply(setItem, this, arguments);
             if (pending && this === localStorage && key === "SGS_LASTLOGIN_ACCOUNT1" && value === pending.credentials.username) save();
+            if (attempt && this === localStorage && key === "SGS_LASTLOGIN_ACCOUNT1" && value === attempt.username) {
+              ipcRenderer.sendSync(ipc.authenticated, attempt.id);
+              attempt = null;
+            }
             return result;
           };
         }
@@ -416,17 +432,37 @@ var MicroclientRoomPlayPreload = (() => {
           agreement.click();
           return agreement.checked;
         }
-        async function fill(credentials) {
+        async function enterPartner(id, username) {
           var _a, _b, _c, _d, _e;
+          for (let i = 0; i < 120 && loginChannel(location.href) === 3; i++) {
+            const nativeUser = ((_b = (_a = window.UniLogin) == null ? void 0 : _a.getUid) == null ? void 0 : _b.call(_a)) && ((_d = (_c = window.UniLogin) == null ? void 0 : _c.getUname) == null ? void 0 : _d.call(_c));
+            if (nativeUser && String(nativeUser).toLowerCase() !== username.toLowerCase()) return;
+            if (nativeUser) {
+              const entry = document.querySelector('#pane2 a.server_link[sid="1"][onclick*="join._play"]');
+              if (entry && entry.textContent.trim() === "\u4E09\u56FD\u6740OL" && visible(entry) && typeof ((_e = window.join) == null ? void 0 : _e._play) === "function") {
+                if (ipcRenderer.sendSync(ipc.authenticated, id)) entry.click();
+                return;
+              }
+            }
+            await new Promise((resolve) => setTimeout(resolve, 500));
+          }
+        }
+        async function fill(credentials, id) {
+          var _a, _b, _c, _d, _e, _f, _g;
           clear();
           let form;
           if (channel === 1) {
             form = officialFields();
-            if (["thirdLoginPop", "sgsSmsPop", "sgsRegPop"].some((id) => visible(document.getElementById(id)))) return "form";
+            if (["thirdLoginPop", "sgsSmsPop", "sgsRegPop"].some((id2) => visible(document.getElementById(id2)))) return "form";
           } else {
-            if ((_b = (_a = window.UniLogin) == null ? void 0 : _a.getUid) == null ? void 0 : _b.call(_a)) return "signed-in";
+            if ((_b = (_a = window.UniLogin) == null ? void 0 : _a.getUid) == null ? void 0 : _b.call(_a)) {
+              if (String((_d = (_c = window.UniLogin).getUname) == null ? void 0 : _d.call(_c)).toLowerCase() !== credentials.username.trim().toLowerCase()) return "signed-in";
+              void enterPartner(id, credentials.username.trim()).catch(() => {
+              });
+              return "submitted";
+            }
             form = partnerFields();
-            if (!form && typeof ((_c = window.UniLogin) == null ? void 0 : _c.showPopupUsernameLogin) === "function") {
+            if (!form && typeof ((_e = window.UniLogin) == null ? void 0 : _e.showPopupUsernameLogin) === "function") {
               window.UniLogin.showPopupUsernameLogin();
               for (let i = 0; i < 50 && !form; i++) {
                 await new Promise((resolve) => setTimeout(resolve, 120));
@@ -435,17 +471,20 @@ var MicroclientRoomPlayPreload = (() => {
             }
           }
           if (!form || !visible(form.form) || !visible(form.password) || loginChannel(location.href) !== channel) return "form";
-          if (channel === 3 && (partnerDocument() !== form.form.ownerDocument || ((_e = (_d = window.UniLogin) == null ? void 0 : _d.getUid) == null ? void 0 : _e.call(_d)))) return "form";
+          if (channel === 3 && (partnerDocument() !== form.form.ownerDocument || ((_g = (_f = window.UniLogin) == null ? void 0 : _f.getUid) == null ? void 0 : _g.call(_f)))) return "form";
           if (!acceptAgreement(form.form)) return "agreement";
           const account = channel === 3 ? credentials.username.trim() : credentials.username;
           fillField(form.username, account);
           fillField(form.password, credentials.password);
+          if (channel === 1) attempt = { id, username: account };
           filling = true;
           try {
             form.submit.click();
           } finally {
             filling = false;
           }
+          if (channel === 3) void enterPartner(id, account).catch(() => {
+          });
           return "submitted";
         }
         if (channel === 1) watchOfficial();
@@ -456,7 +495,7 @@ var MicroclientRoomPlayPreload = (() => {
           let status = "form";
           try {
             const credentials = await ipcRenderer.invoke(ipc.take, id);
-            if (validCredentials(credentials)) status = await fill(credentials);
+            if (validCredentials(credentials)) status = await fill(credentials, id);
           } catch (_2) {
           }
           ipcRenderer.send(ipc.result, id, status);

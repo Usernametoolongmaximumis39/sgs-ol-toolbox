@@ -1,10 +1,14 @@
-import { cleanConfig, keywords, matches, blocked, roundStart } from './model.js';
+import { cleanConfig, keywords, matches, matchesGeneral, matchesReservation, blocked, roundStart } from './model.js';
 
-export function createController({ adapter, settings, scope, reportError = () => {}, notify = () => {} }) {
+export function createController({ adapter, settings, scope, reportError = () => {}, notify = () => {}, reservation, wallClock = Date.now }) {
   let account = '', config = cleanConfig(), records = {}, list = [], listKnown = false, status = '等待账号登录', error = '', manual = '', pauseUntil = 0;
   let refreshAt = 0, supplementAt = 0, round = 0, signature = '', nextBuyAt = 0, prepared = false, preparing = false, generation = 0, disposed = false;
   let lastTick = -Infinity, prepareRetryAt = 0;
   const stockChecks = new Map();
+  const scheduled = reservation !== undefined;
+  const targets = reservation?.targets || [];
+  const bindings = new Map();
+  let scheduledAccount = '';
   const subscribers = new Set();
   const alive = () => !disposed && !scope.signal.aborted;
   const emit = () => subscribers.forEach(fn => fn());
@@ -44,7 +48,7 @@ export function createController({ adapter, settings, scope, reportError = () =>
     if (!alive()) return;
     try {
       syncAccount();
-      if (!account || !config.enabled || !reply) return;
+      if (!account || !reply || (scheduled ? account !== scheduledAccount : !config.enabled)) return;
       const now = adapter.now(); list = adapter.rows() || [];
       const candidates = list.filter(row => row.baseId === reply.baseId && records[row.key]?.pending && now - records[row.key].pending.at <= 15000);
       if (candidates.length !== 1 || !Number.isInteger(reply.result)) return;
@@ -58,10 +62,15 @@ export function createController({ adapter, settings, scope, reportError = () =>
       emit();
     } catch (e) { fail(e); emit(); }
   }
-  function stateFor(row, now) {
+  function selected(row, kws) {
+    return row.key === manual || config.generals.some(rule => matchesGeneral(row, rule)) || kws.some(kw => matches(row, kw));
+  }
+  const purchasedBases = () => new Set(Object.keys(records).filter(key => records[key].done).map(key => Number(key.split('|')[2])));
+  function stateFor(row, now, purchased) {
     const r = records[row.key];
     if (r?.done) return '本场已抢到';
     if (r?.pending) return now - r.pending.at < 1200 ? '等待购买结果' : '结果未确认，等待库存核实';
+    if (row.general && purchased.has(row.baseId)) return '已抢到同一武将';
     const reason = blocked(row, now); if (reason) return reason;
     if (r?.attempts >= 9) return '已试满 3×3 次';
     if (r?.nextAt > now) return `${Math.ceil((r.nextAt - now) / 1000)} 秒后重试`;
@@ -73,11 +82,13 @@ export function createController({ adapter, settings, scope, reportError = () =>
     try {
       syncAccount();
       if (!account) { status = '等待账号登录'; emit(); return; }
+      if (scheduled && !scheduledAccount) scheduledAccount = account;
+      if (scheduled && account !== scheduledAccount) { status = '游戏账号已变更'; emit(); return; }
       const now = adapter.now();
       const nativeRows = adapter.rows(); listKnown = Array.isArray(nativeRows); list = nativeRows || [];
-      if (!config.enabled) { status = '自动购买已关闭'; emit(); return; }
+      if (scheduled ? !targets.length : !config.enabled) { status = '自动购买已关闭'; emit(); return; }
       const kws = keywords(config);
-      if (!kws.length && !manual) { status = '请选择物品或添加关键词'; emit(); return; }
+      if (!scheduled && !kws.length && !config.generals.length && !manual) { status = '请添加武将价格或选择其他商品'; emit(); return; }
       if (!adapter.ready()) { status = '等待游戏秒杀管理器'; emit(); return; }
       if (!prepared) { status = preparing ? '正在读取物品名称' : '准备商品数据'; prepare(); emit(); return; }
       const currentRound = roundStart(now);
@@ -91,12 +102,13 @@ export function createController({ adapter, settings, scope, reportError = () =>
         else refreshAt = now + 3000;
       }
       const sig = list.map(row => `${row.key}:${row.name}:${row.count}:${row.price}:${row.currency}`).join(';');
-      if (signature && sig !== signature) for (const r of Object.values(records)) if (!r.done && !r.pending) { r.attempts = 0; r.nextAt = 0; }
+      if (!scheduled && signature && sig !== signature) for (const r of Object.values(records)) if (!r.done && !r.pending) { r.attempts = 0; r.nextAt = 0; }
       signature = sig;
       // A native personal purchase count increase is also authoritative evidence.
       for (const row of list) {
         const r = records[row.key]; if (r?.pending && row.valid && row.bought > r.pending.bought) complete(row, r, now);
       }
+      if (scheduled && wallClock() >= reservation.deadline) { emit(); return; }
       const pending = list.filter(row => records[row.key]?.pending);
       // Missing/expired rows still own their unresolved debit. A future activity
       // with the same base item cannot consume it or trigger a second purchase.
@@ -107,20 +119,27 @@ export function createController({ adapter, settings, scope, reportError = () =>
       if (pending.some(row => now - records[row.key].pending.at < 1200)) { status = '等待购买结果'; emit(); return; }
       if (now < pauseUntil) { status = `已手动取消，${Math.ceil((pauseUntil - now) / 60000)} 分钟后恢复`; emit(); return; }
       if (now < nextBuyAt) { status = `已抢到一件，${Math.ceil((nextBuyAt - now) / 1000)} 秒后继续`; emit(); return; }
-      const hits = list.filter(row => row.key === manual || kws.some(kw => matches(row, kw)));
+      const scheduledRows = new Map();
+      for (const target of targets) {
+        const rows = list.filter(row => matchesReservation(row, target));
+        if (rows.length === 1 && (!bindings.has(target.id) || bindings.get(target.id) === rows[0].key)) scheduledRows.set(rows[0].key, target);
+      }
+      const hits = list.filter(row => scheduled ? scheduledRows.has(row.key) : selected(row, kws));
+      const purchased = purchasedBases();
       const candidates = hits.filter(row => !blocked(row, now) && !records[row.key]?.done && !records[row.key]?.pending
         && (records[row.key]?.attempts || 0) < 9 && (records[row.key]?.nextAt || 0) <= now
-        && !pendingBaseIds.has(row.baseId));
+        && !pendingBaseIds.has(row.baseId) && (!row.general || !purchased.has(row.baseId)));
       candidates.sort((a, b) => Number(b.key === manual) - Number(a.key === manual) || Number(a.startMs > now) - Number(b.startMs > now) || a.startMs - b.startMs || a.key.localeCompare(b.key));
       const row = candidates[0];
-      if (!row) { status = !listKnown ? '等待商品列表同步' : !list.length ? '秒杀列表暂无商品' : pendingBaseIds.size ? '购买结果未确认，等待库存核实' : hits.length ? '当前目标已完成或暂不可购买' : `列表 ${list.length} 项未命中所选关键词`; emit(); return; }
-      if (row.startMs > now) { status = `等待开抢：${row.name}`; emit(); return; }
+      if (!row) { status = !listKnown ? '等待商品列表同步' : !list.length ? '秒杀列表暂无商品' : pendingBaseIds.size ? '购买结果未确认，等待库存核实' : hits.length ? '当前目标已完成或暂不可购买' : `列表 ${list.length} 项未匹配购买条件`; emit(); return; }
+      if (row.startMs > now || (scheduled && (row.startMs > wallClock() || wallClock() >= reservation.deadline))) { status = `等待开抢：${row.name}`; emit(); return; }
       if (!records[row.key]) {
         const keys = Object.keys(records);
         for (const key of keys) if (Object.keys(records).length >= 512 && !records[key].pending) delete records[key];
         if (Object.keys(records).length >= 512) { status = '未确认购买记录较多，请先核实'; emit(); return; }
       }
       const r = records[row.key] ||= { attempts: 0, nextAt: 0, done: false, pending: null };
+      if (scheduled) bindings.set(scheduledRows.get(row.key).id, row.key);
       r.attempts++; r.pending = { bought: row.bought, at: now };
       // Persist BEFORE sending. Reload/disable must not blindly repeat an unconfirmed debit.
       save(); adapter.stock(row); adapter.buy(row);
@@ -134,7 +153,28 @@ export function createController({ adapter, settings, scope, reportError = () =>
   tick();
   return {
     tick,
-    snapshot: () => ({ account, config: cleanConfig(config), status, error, manual, listKnown, rows: list.map(row => ({ ...row, state: stateFor(row, adapter.now()), selected: row.key === manual || keywords(config).some(kw => matches(row, kw)) })) }),
+    reservationResult() {
+      if (!scheduled || !account) return null;
+      const results = [];
+      if (account === scheduledAccount) for (const target of targets) {
+        const record = records[bindings.get(target.id)];
+        const result = (status, detail) => results.push({ id: target.id, status, detail });
+        if (record?.done) result('success', '游戏已确认购买');
+        else if (wallClock() >= reservation.deadline + 1200) {
+          const candidates = list.filter(row => matchesReservation(row, target));
+          if (record?.pending) result('unconfirmed', '已发出购买请求，游戏未确认结果');
+          else if (record?.attempts) result('failed', '尝试购买后未抢到');
+          else if (candidates.length === 1) result('unavailable', blocked(candidates[0], adapter.now()) || '商品在执行窗口内未能购买');
+          else result('unavailable', candidates.length ? '游戏内有多项相同商品，无法唯一确认' : '游戏内未找到名称、数量、价格和开场时间一致的商品');
+        }
+      }
+      return { id: reservation.id, account, results };
+    },
+    snapshot() {
+      const kws = keywords(config), now = adapter.now(), purchased = purchasedBases();
+      return { account, config: cleanConfig(config), status, error, manual, listKnown,
+        rows: list.map(row => ({ ...row, state: stateFor(row, now, purchased), selected: selected(row, kws) })) };
+    },
     subscribe(fn) { subscribers.add(fn); return () => subscribers.delete(fn); },
     options(changes) {
       try { syncAccount(); if (!account || !alive()) return; config = cleanConfig({ ...config, ...changes }); if (!config.enabled) manual = ''; pauseUntil = 0; save(); clearError(); tick(); }

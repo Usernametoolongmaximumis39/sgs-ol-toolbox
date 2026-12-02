@@ -19,7 +19,7 @@ class NativeNode {
   destroy() { this.destroyed = true; }
 }
 
-function fixture({ matching = false, forbidden = false, label = false, allowMatch = true } = {}) {
+function fixture({ matching = false, forbidden = false, label = false, allowMatch = true, nativeModeLookup = false } = {}) {
   const scope = new ResourceScope();
   const calls = [];
   const stock = {
@@ -82,7 +82,12 @@ function fixture({ matching = false, forbidden = false, label = false, allowMatc
     game: {
       getScene: () => scene, isInGame: () => false,
       getServerProxy: () => proxy,
-      getClass: name => name === 'RankWindow' || name === 'GoToU3dWindow' ? class NativeWindow {} : null,
+      getClass(name) {
+        if (name === 'GameContext' && nativeModeLookup) return {
+          GetModeVO() { return this.GetModeType() === 175 && this.groupID === 2 ? mode : null; },
+        };
+        return name === 'RankWindow' || name === 'GoToU3dWindow' ? class NativeWindow {} : null;
+      },
       getDispatcher: () => ({ ShowWindowAfterCloseOther: (...args) => calls.push(args) }),
       onSceneChange(fn) { sceneChanged = fn; return () => { sceneChanged = null; }; },
     },
@@ -145,6 +150,26 @@ test('离开场景恢复普通斗地主原生行为，未登录不会改动大�
     ui.stock.btnList[0].event('click');
     assert.deepEqual(ui.calls.slice(1), [['match'], ['ordinary', 'zgs_rank_tex']]);
   } finally { ui.scope.dispose(); }
+});
+
+test('面板直达使用原生场次，进入大厅后由玩家单独发起匹配', t => {
+  const f = fixture({ matching: true, nativeModeLookup: true });
+  t.after(() => f.scope.dispose());
+  f.setAccount('');
+  assert.equal(f.lobby.entry().enabled, false);
+  assert.match(f.lobby.entry().status, /请登录/);
+  f.setAccount('11');
+  f.stock.adManager.IsMatching = true;
+  assert.equal(f.lobby.entry().enabled, false);
+  f.stock.adManager.IsMatching = false;
+  assert.equal(f.lobby.entry().enabled, true);
+  assert.equal(f.lobby.entry().label, '进入大厅');
+  f.lobby.open();
+  assert.equal(f.stock.topView.nameTxt.text, '三国斗地主');
+  assert.equal(f.lobby.actions().label, '开始匹配');
+  assert.deepEqual(f.requests, []);
+  f.lobby.actions().match();
+  assert.deepEqual(f.requests, [['enter', 2, 175, 2]]);
 });
 
 test('三国斗地主等待原生入场回复，并用同一个原生按钮开始和取消匹配', t => {

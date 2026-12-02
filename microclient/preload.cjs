@@ -5,6 +5,15 @@
     if (!/^https?:\/\/web\.sanguosha\.com\/220\/h5_2\/index(?:_\d+)?\.php(?:[?#]|$)/.test(window.location.href)) return;
     window.__SGS_TOOLBOX_MICRO_PRELOAD__ = true;
     const electron = require('electron');
+    const reservation = electron.ipcRenderer.sendSync('sgs-toolbox:seckill-reservation:v1');
+    if (reservation?.assignment) {
+      window.addEventListener('message', event => {
+        if (event.source === window && event.origin === location.origin && event.data?.type === 'sgs-toolbox-seckill-reservation-result' &&
+          event.data.report?.id === reservation.assignment.id) {
+          electron.ipcRenderer.send('sgs-toolbox:seckill-reservation-result:v1', event.data.report);
+        }
+      });
+    }
     try {
       if (typeof MicroclientRoomPlayPreload !== 'undefined') MicroclientRoomPlayPreload.connect(window, electron);
     } catch (error) { console.warn('[工具箱微端] 同房间协作初始化失败', error); }
@@ -167,6 +176,7 @@
         window.postMessage({ type: 'sgs-toolbox-update-request', id, action }, window.location.origin);
       });
     }.toString() + ')();\n';
-    electron.webFrame.executeJavaScript(bridge + source + '\nvoid 0;').catch(error => console.error('[工具箱微端]', error));
+    const reserved = reservation ? 'window.__SGS_TOOLBOX_SECKILL_RESERVATION__ = ' + JSON.stringify(reservation) + ';\n' : '';
+    electron.webFrame.executeJavaScript(reserved + bridge + source + '\nvoid 0;').catch(error => console.error('[工具箱微端]', error));
   } catch (error) { console.error('[工具箱微端]', error); }
 })();

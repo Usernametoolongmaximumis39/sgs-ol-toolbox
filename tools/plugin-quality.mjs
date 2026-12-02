@@ -207,7 +207,8 @@ export const pluginQuality = {
       "tests/poker-live-table.test.js",
       "tests/poker-live-transport.test.js",
       "tests/poker-live-skill-actions.test.js",
-      "tests/poker-forced-match.test.js"
+      "tests/poker-forced-match.test.js",
+      "tests/poker-auto-trustee.test.js"
     ],
     "browser": []
   },
@@ -233,14 +234,16 @@ export const pluginQuality = {
       "tests/shanhetu.test.js",
       "tests/shanhetu-placement-v2.test.js",
       "tests/shanhetu-extra.test.js",
-      "tests/shanhetu-background.test.js"
+      "tests/shanhetu-background.test.js",
+      "tests/shanhetu-talent.test.js"
     ],
     "browser": [
       "tools/browser-shanhetu-placement-v2-check.mjs",
       "tools/browser-shanhetu-extra-check.mjs",
       "tools/browser-shanhetu-background-check.mjs",
       "tools/browser-shanhetu-live-background-check.mjs",
-      "tools/browser-shanhetu-first-move-check.mjs"
+      "tools/browser-shanhetu-first-move-check.mjs",
+      "tools/browser-shanhetu-talent-check.mjs"
     ]
   },
   "baisheng": {

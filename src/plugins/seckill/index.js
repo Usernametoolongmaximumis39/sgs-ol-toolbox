@@ -1,13 +1,30 @@
 import { SECKILL_ICON } from '../../ui/plugin-icons.js';
 import { createNativeAdapter } from './native.js';
 import { createController } from './controller.js';
-import { ITEMS, normalize, rowLabel } from './model.js';
+import { GENERAL_RULE_LIMIT, ITEMS, generalRule, generalRuleKey, normalize, rowLabel } from './model.js';
 
 export default {
-  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.6', apiVersion: 1, contractVersion: 1, releaseNotes: "调整自动购买界面的标题和图标。自动购买默认关闭，启用后可能消耗游戏货币。", minCoreVersion: '0.6.37',
-    description: '按物品与关键词自动排队抢购秒杀', icon: SECKILL_ICON, priority: 21000, categories: ['automation'] },
+  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.8', apiVersion: 1, contractVersion: 1, releaseNotes: '支持按元宝标价和可选的武将名设置购买条件。配合新版 Windows 微端还可设置秒杀预约。启用自动购买或确认预约后，符合条件的商品可能消耗游戏货币。', minCoreVersion: '0.6.37',
+    description: '按武将标价、物品与关键词自动抢购秒杀', icon: SECKILL_ICON, priority: 21000, categories: ['automation'] },
   activate(ctx) {
-    const controller = createController({ adapter: createNativeAdapter(ctx), settings: ctx.settings, scope: ctx.scope, reportError: e => ctx.reportError?.(e), notify: ctx.notify });
+    const reserved = ctx.core?.platform === 'microclient' && ctx.window.__SGS_TOOLBOX_SECKILL_RESERVATION__;
+    if (reserved && !reserved.assignment) return;
+    const controller = createController({ adapter: createNativeAdapter(ctx), settings: ctx.settings, scope: ctx.scope,
+      reportError: e => ctx.reportError?.(e), notify: ctx.notify, reservation: reserved ? reserved.assignment : undefined });
+    if (reserved) {
+      let last;
+      const report = () => {
+        const value = controller.reservationResult();
+        if (!value) return;
+        const next = JSON.stringify(value);
+        if (next === last) return;
+        last = next;
+        ctx.window.postMessage({ type: 'sgs-toolbox-seckill-reservation-result', report: value }, ctx.window.location.origin);
+      };
+      ctx.scope.add(controller.subscribe(report));
+      report();
+      return;
+    }
     ctx.ui.registerPanel({ id: 'main', category: 'automation', render(container) {
       const doc = ctx.document, cleanups = [];
       const el = (tag, text, cls) => { const node = doc.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
@@ -19,6 +36,11 @@ export default {
         [data-seckill] .sk-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--sgs-border)}
         [data-seckill] h3{font-size:13px;margin:0;display:flex;gap:6px;align-items:center}[data-seckill] .sk-power{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--sgs-muted)}
         [data-seckill] .sk-note{color:var(--sgs-muted);font-size:10px;margin:8px 0;overflow-wrap:anywhere}
+        [data-seckill] .sk-general{margin:8px 0 10px;padding-bottom:8px;border-bottom:1px solid var(--sgs-border)}
+        [data-seckill] .sk-general-form{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr) auto;align-items:end;gap:5px}
+        [data-seckill] .sk-general-form label{display:grid;gap:2px;min-width:0;color:var(--sgs-muted);font:inherit}
+        [data-seckill] .sk-general-form input{width:100%;min-width:0;padding-inline:5px;font:inherit}
+        [data-seckill] .sk-general .sk-note{margin:4px 0 5px;font:inherit;color:var(--sgs-muted)}
         [data-seckill] .sk-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
         [data-seckill] .sk-option{position:relative;text-align:left;min-width:0;padding:5px 8px 5px 10px;line-height:1.45;border:0;border-radius:6px;color:var(--sgs-muted);background:color-mix(in srgb,var(--sgs-surface) 55%,transparent);box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text) 3%,transparent)}
         [data-seckill] .sk-option:before{content:'';position:absolute;left:0;top:9px;bottom:9px;width:2px;background:var(--sgs-border);border-radius:2px}
@@ -30,12 +52,37 @@ export default {
         [data-seckill] .sk-goods{max-height:260px;overflow:auto;margin-top:4px}[data-seckill] .sk-row{display:flex;align-items:center;gap:7px;padding:8px 0;border-top:1px solid color-mix(in srgb,var(--sgs-border) 45%,transparent)}[data-seckill] .sk-row>div{flex:1;min-width:0;overflow-wrap:anywhere}[data-seckill] .sk-row small{display:block;color:var(--sgs-muted);font-size:10px;font-variant-numeric:tabular-nums}[data-seckill] .sk-row[data-selected=true]{border-left:2px solid var(--sgs-accent);padding-left:6px}[data-seckill] details{margin-top:7px}[data-seckill] summary{cursor:pointer;color:var(--sgs-muted)}[data-seckill] pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;color:var(--sgs-danger);font:11px/1.5 var(--sgs-font)}
       `;
       const listen = (target, type, fn) => cleanups.push(ctx.scope.listen(target, type, fn));
-      const iconButton = (icon, name, fn) => { const b = el('button', undefined, 'sk-icon'); b.type = 'button'; b.title = name; b.setAttribute('aria-label', name); b.append(ctx.ui.icon(icon)); listen(b, 'click', fn); return b; };
+      const iconButton = (icon, name, fn) => { const b = el('button', undefined, 'sk-icon'); b.type = 'button'; b.title = name; b.setAttribute('aria-label', name); b.append(ctx.ui.icon(icon)); if (fn) listen(b, 'click', fn); return b; };
       const heading = el('div', undefined, 'sk-heading'), title = el('h3', '自动购买'); title.prepend(ctx.ui.icon(SECKILL_ICON));
       const power = el('label', undefined, 'sk-power'), powerText = el('span'), toggle = ctx.ui.styleSwitch(el('input')); toggle.type = 'checkbox'; toggle.setAttribute('aria-label', '自动购买所选秒杀物品');
       power.append(powerText, toggle); heading.append(title, power);
       listen(toggle, 'change', () => controller.options({ enabled: toggle.checked }));
-      const note = el('p', '开启后会自动购买并扣除对应游戏货币。预置物品与自定义关键词共同生效。', 'sk-note');
+      const note = el('p', '开启后会购买满足任一已选条件的商品，并扣除对应游戏货币。', 'sk-note');
+      const generals = el('section', undefined, 'sk-general'); generals.setAttribute('aria-label', '武将秒杀');
+      const generalForm = el('form', undefined, 'sk-general-form'), priceLabel = el('label', '元宝标价'), nameLabel = el('label', '武将名（选填）');
+      const price = el('input'), name = el('input'); price.className = name.className = 'sgs-input';
+      price.inputMode = 'numeric'; price.maxLength = 16; price.placeholder = '如 6666'; name.maxLength = 24;
+      priceLabel.append(price); nameLabel.append(name);
+      const generalTags = el('div', undefined, 'sk-tags');
+      function addGeneral() {
+        const amount = price.value.normalize('NFKC').trim();
+        const rule = /^\d+$/.test(amount) && generalRule(Number(amount), name.value);
+        if (!rule) { ctx.notify('请输入正整数元宝标价'); price.focus(); return; }
+        const { generals: rules } = controller.snapshot().config;
+        if (rules.some(existing => generalRuleKey(existing) === generalRuleKey(rule))) { ctx.notify('这个武将条件已添加'); return; }
+        if (rules.length >= GENERAL_RULE_LIMIT) { ctx.notify(`最多添加 ${GENERAL_RULE_LIMIT} 个武将条件`); return; }
+        controller.options({ generals: [...rules, rule] }); name.value = price.value = '';
+      }
+      const appendGeneral = iconButton('play', '添加武将条件'); appendGeneral.type = 'submit';
+      listen(generalForm, 'submit', event => { event.preventDefault(); addGeneral(); });
+      listen(generalTags, 'click', event => {
+        const key = event.target.closest('button')?.dataset.generalRule;
+        if (!key) return;
+        controller.options({ generals: controller.snapshot().config.generals.filter(rule => generalRuleKey(rule) !== key) });
+        price.focus();
+      });
+      generalForm.append(priceLabel, nameLabel, appendGeneral);
+      generals.append(el('strong', '武将秒杀'), el('p', '武将名留空时，会选中所有同价的未拥有武将。', 'sk-note'), generalForm, generalTags);
       const options = el('div', undefined, 'sk-options'), buttons = new Map(); options.setAttribute('role', 'group'); options.setAttribute('aria-label', '自动购买目标');
       for (const [id, name, , tip] of ITEMS) {
         const b = el('button', name, 'sk-option'); b.type = 'button'; b.title = tip; b.setAttribute('aria-label', `${name}：${tip}`); const state = el('span'); b.append(state);
@@ -56,13 +103,25 @@ export default {
       listen(tags, 'click', e => { const kw = e.target.closest('button')?.dataset.keyword; if (kw) controller.options({ custom: controller.snapshot().config.custom.filter(s => s !== kw) }); });
       const goodsDetails = el('details', undefined, 'sgs-fold'), summary = el('summary'), goods = el('div', undefined, 'sk-goods'); goodsDetails.append(summary, goods);
       const errors = el('details'), errorSummary = el('summary', '查看完整错误'), errorText = el('pre'); errors.append(errorSummary, errorText);
-      root.append(style, heading, note, options, custom, tags, statusRow, goodsDetails, errors); container.append(root);
-      let rowSignature = '', tagSignature = '', dynamicCleanups = [];
+      root.append(style, heading, note, generals, options, custom, tags, statusRow, goodsDetails, errors); container.append(root);
+      let rowSignature = '', tagSignature = '', generalSignature = '', shownAccount, dynamicCleanups = [];
       const redraw = () => {
         const s = controller.snapshot(); toggle.checked = s.config.enabled; toggle.disabled = !s.account; powerText.textContent = s.config.enabled ? '已开启' : '已关闭';
-        input.disabled = add.disabled = refresh.disabled = !s.account;
+        input.disabled = add.disabled = refresh.disabled = price.disabled = name.disabled = appendGeneral.disabled = !s.account;
+        if (shownAccount !== s.account) { shownAccount = s.account; name.value = price.value = ''; }
         for (const [id, { b, state }] of buttons) { b.disabled = !s.account; b.setAttribute('aria-pressed', String(s.config.items[id])); state.textContent = s.config.items[id] ? '已选 · 自动购买' : '未选择'; }
         status.textContent = s.status; statusRow.classList.toggle('is-error', Boolean(s.error)); errors.hidden = !s.error; errorText.textContent = s.error;
+        const generalRules = JSON.stringify(s.config.generals);
+        if (generalRules !== generalSignature) {
+          generalSignature = generalRules; generalTags.replaceChildren();
+          for (const rule of s.config.generals) {
+            const label = `${rule.name || '全部武将'} · ${rule.price} 元宝`;
+            const tag = el('span', undefined, 'sk-tag'), remove = el('button', undefined, 'sk-icon');
+            remove.type = 'button'; remove.title = `删除武将条件 ${label}`; remove.setAttribute('aria-label', remove.title);
+            remove.dataset.generalRule = generalRuleKey(rule); remove.append(ctx.ui.icon('close'));
+            tag.append(el('span', label), remove); generalTags.append(tag);
+          }
+        }
         if (JSON.stringify(s.config.custom) !== tagSignature) {
           tagSignature = JSON.stringify(s.config.custom); tags.replaceChildren();
           for (const kw of s.config.custom) { const tag = el('span', undefined, 'sk-tag'), remove = el('button', undefined, 'sk-icon'); remove.type = 'button'; remove.title = `删除关键词 ${kw}`; remove.setAttribute('aria-label', remove.title); remove.append(ctx.ui.icon('close'));
@@ -77,7 +136,7 @@ export default {
           const item = el('div', undefined, 'sk-row'); item.dataset.selected = String(row.selected);
           const text = el('div', rowLabel(row)); text.append(el('small', `${row.state}${row.stockTotal === 0 ? ' · 库存不限' : Number.isFinite(row.stock) ? ` · 库存 ${row.stock}` : ' · 库存未知'}${row.limit === 0 ? ' · 限购不限' : Number.isFinite(row.limit) ? ` · 已购 ${row.bought}/${row.limit}` : ' · 限购未知'}`));
           const pick = el('button', s.manual === row.key ? '取消' : '优先', 'sk-icon'); pick.style.width = 'auto'; pick.type = 'button'; pick.title = s.manual === row.key ? '取消本场优先，暂停自动购买 10 分钟' : `优先购买 ${row.name}，仍需开启总开关`; pick.setAttribute('aria-label', pick.title); pick.setAttribute('aria-pressed', String(s.manual === row.key));
-          pick.disabled = !row.valid || ['已结束', '限购已满', '本场已抢到'].includes(row.state);
+          pick.disabled = !row.valid || ['已结束', '限购已满', '本场已抢到', '已抢到同一武将', '已拥有武将', '等待同步武将持有状态'].includes(row.state);
           dynamicCleanups.push(ctx.scope.listen(pick, 'click', () => controller.manual(row.key))); item.append(text, pick); goods.append(item);
         }
       };

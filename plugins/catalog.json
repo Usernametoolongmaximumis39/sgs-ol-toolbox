@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.390"
+    "version": "0.6.408"
   },
   "plugins": [
     {
@@ -30,7 +30,7 @@
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.38",
+      "version": "0.4.39",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,9 +46,9 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "经典版在支持的模式补齐座位昵称和人机标记，「显示托管」默认开启。修复部分点将房身份提示及斗地主地主换座后的资料卡位置。",
-      "packageUrl": "packages/player-info/0.4.38.json",
-      "sha256": "83658d05f87c9e3c06a448b742ab9f4164af60e1ee84b8d7d2790567cccb8f72"
+      "releaseNotes": "新增「自动禁用体验卡」开关，在支持的身份模式中自动禁用通过体验卡临时获得的武将。",
+      "packageUrl": "packages/player-info/0.4.39.json",
+      "sha256": "f1211568de703563b6e7b6ab79087ab6bf0c84b41696bf7a6f7d8cd33b078d19"
     },
     {
       "id": "card-styles-extra",
@@ -101,7 +101,7 @@
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.62",
+      "version": "0.2.73",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -117,9 +117,9 @@
       "minCoreVersion": "0.6.121",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "改进地图标注的加载和战后返回，补齐第三赛季结局倾向。进入战斗时自动恢复已选背景，游戏天气效果优先。动态素材可能需要联网加载。",
-      "packageUrl": "packages/shanhetu/0.2.62.json",
-      "sha256": "b7992b42c5cbe86bdabfdf9db5b9d724075f3bba4315b17fbb0edfda88b9d4d2"
+      "releaseNotes": "山河册支持模拟加点和战法搭配、分享及导入方案链接。确认应用后会消耗所需图册，并更新已解锁方案的战法。分享会打开 Toy，链接包含所选方案和已开盲盒的奖励信息。",
+      "packageUrl": "packages/shanhetu/0.2.73.json",
+      "sha256": "326f41f22c93892282e2875ff8d89287527c2d5b592fe1d64558992283a2598f"
     },
     {
       "id": "cards",
@@ -191,7 +191,7 @@
     {
       "id": "seckill",
       "name": "自动秒杀",
-      "version": "0.1.6",
+      "version": "0.1.8",
       "icon": {
         "paths": [
           "M5 7h14l2 14H3ZM8 7V5a4 4 0 0 1 8 0v2",
@@ -205,10 +205,10 @@
       "contractVersion": 1,
       "minCoreVersion": "0.6.37",
       "apiVersion": 1,
-      "description": "按物品与关键词自动排队抢购秒杀",
-      "releaseNotes": "调整自动购买界面的标题和图标。自动购买默认关闭，启用后可能消耗游戏货币。",
-      "packageUrl": "packages/seckill/0.1.6.json",
-      "sha256": "582002dca94de79d86ed3c519db7a7cff6a31a77148cec5f754a83562a1c2653"
+      "description": "按武将标价、物品与关键词自动抢购秒杀",
+      "releaseNotes": "支持按元宝标价和可选的武将名设置购买条件。配合新版 Windows 微端还可设置秒杀预约。启用自动购买或确认预约后，符合条件的商品可能消耗游戏货币。",
+      "packageUrl": "packages/seckill/0.1.8.json",
+      "sha256": "92611279c00e4353055b5e93291e2634118c9be7b7a9b00cc89606a4f16bc07c"
     },
     {
       "id": "gaizhu",
@@ -261,7 +261,7 @@
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.119",
+      "version": "0.4.124",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,14 +276,14 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "支持在经典版为自己使用的武将显示本地五阶特效，默认关闭。开启外服皮肤后，部分没有 OL 皮肤的己方武将也可通过游戏换肤按钮选用外服素材。改进移动版动态皮肤的牌桌构图。外服立绘和配音按需联网加载，外观只在本机生效。",
-      "packageUrl": "packages/skins/0.4.119.json",
-      "sha256": "7ff4db692cbd26a5bcf559a3c2ed1bbf3c3762db3a05e91eb7307e4ee7e9e0fd"
+      "releaseNotes": "改进对局内的换肤面板和皮肤品质标识，支持从游戏原生语音中为技能和阵亡选择台词。外观和替换语音仅在本机生效，素材可能需要联网加载。",
+      "packageUrl": "packages/skins/0.4.124.json",
+      "sha256": "5346c60025694ff9fce306b507d40b152ef9518a7f55b792b8903e42af3c8d4b"
     },
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.73",
+      "version": "0.3.75",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -298,9 +298,9 @@
       "minCoreVersion": "0.6.272",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "整理了录像读取逻辑，导入和播放的操作方式不变。部分技能移牌的明暗显示仍可能不完整。",
-      "packageUrl": "packages/poker-lobby/0.3.73.json",
-      "sha256": "52d48ab0c3d73634868babddb6b0bc31c303422edccde8589bb16abd41c4bb82"
+      "releaseNotes": "新增可手动开启和停止的一键托管，改进活动场次匹配、回到大厅和断线重连后的牌桌恢复。开始匹配前请核对所选场次的入场条件。",
+      "packageUrl": "packages/poker-lobby/0.3.75.json",
+      "sha256": "3008e446ff21fc7d1eee276b1c395f238fb2e37f08ea22dbff4753dc968735f1"
     },
     {
       "id": "themes-flow",
@@ -371,7 +371,7 @@
     {
       "id": "appearances",
       "name": "出框与胜率统计",
-      "version": "0.4.51",
+      "version": "0.4.52",
       "icon": {
         "paths": [
           "M3 20h18",
@@ -387,9 +387,9 @@
       "minCoreVersion": "0.6.346",
       "apiVersion": 1,
       "description": "统计排位、斗地主、单骑出框与胜率",
-      "releaseNotes": "改进战绩补收与同步。在绑定支持补收的私有服务器后，工具箱可在大厅向游戏官方查询最近七天的战绩和录像，尝试补齐出框，并将已核实的战绩和出框同步至该服务器。",
-      "packageUrl": "packages/appearances/0.4.51.json",
-      "sha256": "394527d76ece11de916ba30a8da21fb05d7ac539e87f2465d813492ad4a553fd"
+      "releaseNotes": "改进自愿贡献战绩的开启流程和提示时机。主动选择公开贡献后，符合条件的战绩会上传至战绩统计服务。",
+      "packageUrl": "packages/appearances/0.4.52.json",
+      "sha256": "5b1c28c2776c3a9bf1b8de57bfaf26c0420da5f7ea031c4836b5c4e13c306129"
     },
     {
       "id": "ledger",

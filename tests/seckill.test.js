@@ -1,19 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanConfig, matches, rowKey, roundStart, blocked } from '../src/plugins/seckill/model.js';
+import { cleanConfig, generalRule, matches, matchesGeneral, rowKey, roundStart, blocked } from '../src/plugins/seckill/model.js';
 import { createController } from '../src/plugins/seckill/controller.js';
 import { createNativeAdapter, purchaseMethod } from '../src/plugins/seckill/native.js';
 import { ResourceScope } from '../src/core/resources.js';
 
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-function fixture(t, storage = new Map()) {
+function fixture(t, storage = new Map(), reservation) {
   const scope = new ResourceScope(); t.after(() => scope.dispose());
   let now = Date.parse('2026-11-14T04:00:01Z'), id = '41', callback;
   let rows = [product()]; const sent = [], errors = [];
   const settings = { get: (key, fallback) => structuredClone(storage.get(key) || fallback), set: (key, value) => storage.set(key, structuredClone(value)) };
   const adapter = { account: () => id, now: () => now, rows: () => rows, ready: () => true, prepare: async () => {},
     refresh: () => { sent.push(['list']); return true; }, stock: row => sent.push(['stock', row.key]), buy: row => sent.push(['buy', row.key]), subscribe: fn => { callback = fn; } };
-  const controller = createController({ adapter, settings, scope, reportError: e => errors.push(e) });
+  const controller = createController({ adapter, settings, scope, reportError: e => errors.push(e), reservation, wallClock: () => now });
   return { controller, adapter, scope, settings, sent, storage, errors, setAccount: s => { id = s; }, setRows: r => { rows = r; }, rows: () => rows,
     advance(ms) { now += ms; controller.tick(); }, response: p => callback(p), async enable(items = { huijuanmaobi: true }) { controller.options({ enabled: true, items }); await flush(); } };
 }
@@ -23,6 +23,62 @@ function product(changes = {}) {
   row.key = rowKey(row); return row;
 }
 const buys = f => f.sent.filter(r => r[0] === 'buy');
+
+test('general rules default empty and use exact yuanbao prices and optional complete names', () => {
+  const config = cleanConfig({ generals: [null, { price: '6666', name: '' }, { price: 0, name: '' },
+    generalRule(6666, '马承'), generalRule(6666, '马 承'), generalRule(3888, '')] });
+  assert.deepEqual(cleanConfig({ enabled: true }).generals, []);
+  assert.deepEqual(config.generals, [{ price: 6666, name: '马 承' }, { price: 3888, name: '' }]);
+  const row = product({ name: '马承', price: 6666, count: 1, general: true, owned: false });
+  assert.ok(matchesGeneral(row, config.generals[0]));
+  for (const changed of [{ name: '界马承' }, { currency: 1 }, { count: 2 }, { general: false }, { owned: true }, { owned: undefined }, { price: 3888 }]) {
+    assert.equal(matchesGeneral({ ...row, ...changed }, config.generals[0]), false);
+  }
+  assert.ok(matchesGeneral({ ...row, name: '杨艳', price: 3888 }, config.generals[1]));
+});
+
+test('general price rules participate in the normal purchase loop and avoid another purchase of the same general', async t => {
+  const f = fixture(t);
+  const first = product({ name: '马承', price: 6666, count: 1, general: true, owned: false });
+  const second = product({ name: '杨艳', price: 3888, count: 1, general: true, owned: false, baseId: 12, itemId: 1003 });
+  const duplicate = product({ ...first, itemId: 1002 });
+  f.setRows([first, duplicate, second, product({ name: '祈福灯', count: 10, price: 6666, itemId: 1004, baseId: 13 })]);
+  f.controller.options({ enabled: true, items: { gongxun: false, pifubao: false }, generals: [generalRule(6666, '马承'), generalRule(3888, '')] });
+  await flush();
+  assert.deepEqual(buys(f), [['buy', first.key]]);
+  f.response({ baseId: 11, result: 1 });
+  f.advance(3100);
+  assert.deepEqual(buys(f), [['buy', first.key], ['buy', second.key]]);
+  f.response({ baseId: 12, result: 1 });
+  f.advance(3100);
+  assert.equal(f.controller.snapshot().rows.find(row => row.key === duplicate.key).state, '已抢到同一武将');
+  assert.equal(buys(f).length, 2);
+  f.setAccount('42'); f.advance(300);
+  assert.deepEqual(f.controller.snapshot().config.generals, []);
+});
+
+test('microclient reservation buys only the exact approved general and records unknown charges without repeating', async t => {
+  const row = product({ name: '马承', count: 1, price: 6666, general: true, owned: false });
+  const target = { id: 'booked', name: row.name, count: row.count, price: row.price, currency: row.currency, startsAt: row.startMs };
+  const reservation = { id: 'run', deadline: row.startMs + 180000, targets: [target] };
+  const f = fixture(t, new Map(), reservation);
+  f.setRows([product({ name: '功勋' }), { ...row, currency: 1 }, { ...row, price: 8888 }, { ...row, startMs: row.startMs - 3600000 }]);
+  await flush();
+  assert.equal(buys(f).length, 0);
+  f.setRows([row, { ...row, key: 'duplicate' }]);
+  f.advance(300);
+  assert.equal(buys(f).length, 0);
+  f.setRows([row]);
+  f.advance(300);
+  assert.deepEqual(buys(f), [['buy', row.key]]);
+  f.advance(181000);
+  assert.deepEqual(f.controller.reservationResult().results, [{ id: 'booked', status: 'unconfirmed', detail: '已发出购买请求，游戏未确认结果' }]);
+  assert.equal(buys(f).length, 1);
+  f.setAccount('42');
+  f.advance(300);
+  assert.deepEqual(f.controller.reservationResult().results, []);
+  assert.equal(buys(f).length, 1);
+});
 
 test('seckill: defaults off; custom keywords deduplicate and cap; presets enforce quantity/price/currency', () => {
   assert.equal(cleanConfig().enabled, false); assert.deepEqual(Object.entries(cleanConfig().items).filter(([, v]) => v).map(([key]) => key), ['gongxun', 'pifubao']);

@@ -2,6 +2,8 @@ import { rowKey } from './model.js';
 const read = fn => { try { return fn(); } catch { return undefined; } };
 const live = value => value && read(() => value.destroyed) !== true;
 const EVENTS = ['decodeClientNewSeckillInfoRep', 'decodeClientNewSeckillStockRep'];
+// The native combined general/skin activity classifies its first item via the goods metadata.
+const isGeneral = (activity, goods) => read(() => activity.FirstGoods === goods && activity.IsGen === true) === true;
 // Match the unique native purchase method when its exported name is obfuscated.
 // Checked against z0t.tt in the cached official client; never instantiate managers.
 export function purchaseMethod(object) {
@@ -71,10 +73,12 @@ export function createNativeAdapter(ctx) {
       const goods = read(() => activity.GoodsDataDic.datum);
       if (!Array.isArray(goods)) return [];
       return goods.slice(0, 128).map(g => {
+        const general = isGeneral(activity, g);
         const row = { actId: read(() => activity.ActID), itemId: read(() => g.itemId), baseId: read(() => g.baseId),
           startMs: read(() => activity.BuyTime) * 1000, endMs: read(() => activity.BuyEndTime) * 1000,
           name: goodsName(read(() => g.baseId)), count: read(() => g.count), price: read(() => g.price), currency: read(() => g.price_type),
-          stock: read(() => g.StockNow), stockTotal: read(() => g.StockTotal), bought: read(() => g.LimitSelfCount), limit: read(() => g.limitSumCount) };
+          stock: read(() => g.StockNow), stockTotal: read(() => g.StockTotal), bought: read(() => g.LimitSelfCount), limit: read(() => g.limitSumCount),
+          general, owned: general ? read(() => g.IsGenSkinHad) : undefined };
         row.valid = [row.actId, row.itemId, row.baseId, row.count].every(n => Number.isInteger(n) && n > 0)
           && [row.startMs, row.endMs, row.price, row.stock, row.bought, row.limit].every(n => Number.isFinite(n) && n >= 0)
           && row.endMs > row.startMs && row.price >= 0 && [1, 2, 3].includes(row.currency) && Boolean(row.name);
@@ -94,6 +98,8 @@ export function createNativeAdapter(ctx) {
       const fn = purchaseMethod(m);
       if (!fn) throw new Error('未找到唯一可用的原生秒杀购买方法');
       if (!goods || goods.baseId !== row.baseId || activity.BuyTime * 1000 !== row.startMs) throw new Error('秒杀商品已变化，等待列表更新');
+      const general = isGeneral(activity, goods);
+      if (general !== row.general || (general && read(() => goods.IsGenSkinHad) !== false)) throw new Error('武将类型或持有状态已变化，等待列表更新');
       if (goods.price !== row.price || goods.price_type !== row.currency || goods.count !== row.count
         || goods.StockNow <= 0 || goods.limitSumCount > 0 && goods.LimitSelfCount >= goods.limitSumCount
         || now() < row.startMs || now() >= activity.BuyEndTime * 1000) throw new Error('商品价格、库存或售卖时间已变化，等待列表更新');

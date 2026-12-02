@@ -17,6 +17,7 @@ import { schoolMatcher } from './school-progress.js';
 import { createSchoolAlerts } from './school-alerts.js';
 import { createNativeSchoolFollow, paintSchoolFollow } from './native-school-follow.js';
 import { createSchoolWindowSync } from './native-windows.js';
+import { createTalentSimulation } from './talent-preview.js';
 
 const CSS = `
 .sh-main-content,.sh-main-chrome{font-size:12px;line-height:1.65}
@@ -59,6 +60,7 @@ export function activate(ctx) {
   const shopButton = createShopButtonReveal(ctx);
   const native = createNativeAdapter(ctx), labels = createMapLabels(ctx), listeners = new Set();
   const generalPreview = createGeneralPreview(ctx, native);
+  const talentSimulation = createTalentSimulation(ctx, native, () => config?.tables ?? ctx.game.getConfigData?.('hd_roguelike')?.Root);
   const impactLabels = createImpactLabels(ctx);
   const schoolAlerts = createSchoolAlerts(ctx);
   const schoolWindowSync = createSchoolWindowSync(ctx, () => tick());
@@ -145,6 +147,7 @@ export function activate(ctx) {
     if (ctx.scope.signal.aborted) return;
     background.refresh();
     generalPreview.refresh();
+    talentSimulation.refresh();
     const scene = native.scene(), nextScene = native.sceneName(scene), nowActive = isShanhe(nextScene);
     const nextAccount = native.account(), nextManager = nowActive ? native.manager() : null;
     if (nextAccount !== account) { blockedAccount = nowActive && !!manager; account = nextAccount; snapshot = {}; identity = ''; expanded.clear(); attempted = ''; cancelPending(); }
@@ -451,8 +454,8 @@ export function activate(ctx) {
   ctx.scope.add(() => { offManager?.(); offScene?.(); cancelPending(); listeners.clear(); });
   return () => { offPanel(); labels.clear(); };
 }
-export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.62', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
-    releaseNotes: "改进地图标注的加载和战后返回，补齐第三赛季结局倾向。进入战斗时自动恢复已选背景，游戏天气效果优先。动态素材可能需要联网加载。", minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
+export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.73', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
+    releaseNotes: '山河册支持模拟加点和战法搭配、分享及导入方案链接。确认应用后会消耗所需图册，并更新已解锁方案的战法。分享会打开 Toy，链接包含所选方案和已开盲盒的奖励信息。', minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
     description: '敌军奇遇预览、战法流派与结局算分' }, initialState, reduce, activate };
 
 
