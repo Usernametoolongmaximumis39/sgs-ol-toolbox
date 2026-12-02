@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { JSDOM } from 'jsdom';
 import { createAutoInviteBind } from '../src/plugins/invite-bind/automatic.js';
 import { codesIn } from '../src/plugins/invite-bind/notebook.js';
 import { initializePool, updatePool } from '../services/invite-bind/match-pool.mjs';
+import worker from '../services/invite-bind/handler.mjs';
 
 function pool(t) {
   const db = new DatabaseSync(':memory:');
@@ -20,9 +22,9 @@ function pool(t) {
   let now = 1_000_000;
   return {
     advance: ms => { now += ms; },
-    poll: (code, remaining = 3, owner = code) => updatePool(sql, { op: 'poll', code, owner, remaining }, now),
-    leave: (code, owner = code) => updatePool(sql, { op: 'leave', code, owner }, now),
-    report: (code, pair, result, owner = code) => updatePool(sql, { op: 'report', code, owner, pair, result }, now),
+    poll: (code, remaining = 3, owner = code, generation = 1) => updatePool(sql, { op: 'poll', code, owner, remaining, generation }, now),
+    leave: (code, owner = code, generation = 1) => updatePool(sql, { op: 'leave', code, owner, generation }, now),
+    report: (code, pair, result, owner = code) => updatePool(sql, { op: 'report', code, owner, pair, result, generation: 1 }, now),
   };
 }
 
@@ -66,13 +68,71 @@ test('unknown or rejected result does not tell the other player to bind', t => {
   assert.equal(room.poll('AAAA0002').state, 'waiting');
 });
 
+test('leave is recorded even before the first poll and old requests cannot undo it', t => {
+  const room = pool(t);
+  room.leave('AAAA0001');
+  assert.equal(room.poll('AAAA0001').state, 'stale');
+  assert.equal(room.poll('AAAA0002').state, 'waiting');
+  assert.equal(room.poll('AAAA0001', 3, 'AAAA0001', 2).state, 'waiting');
+  room.leave('AAAA0001', 'AAAA0001', 1);
+  assert.equal(room.poll('AAAA0002').code, 'AAAA0001');
+  assert.equal(room.poll('AAAA0001').state, 'stale');
+});
+
+test('an immediate reactivation cannot inherit the previous match', t => {
+  const room = pool(t);
+  room.poll('AAAA0001');
+  room.poll('AAAA0002');
+  const first = room.poll('AAAA0001');
+  assert.equal(first.state, 'matched');
+  assert.equal(room.poll('AAAA0001', 3, 'AAAA0001', 2).state, 'waiting');
+  assert.equal(room.poll('AAAA0002').state, 'waiting');
+  assert.equal(room.poll('AAAA0001').state, 'stale');
+});
+
+const pollBody = { act: 123, code: 'AAAA0001', key: 'a'.repeat(64), op: 'poll', remaining: 3, generation: 1 };
+const poll = (env, updates = {}) => worker.fetch(new Request('https://pool.example/v3/invite-bind', {
+  method: 'POST', body: JSON.stringify({ ...pollBody, ...updates }),
+}), env);
+
+test('unverified callers never reach the pool or reserve a code', async () => {
+  let reached = 0;
+  const base = { MATCH_POOL: { idFromName() { reached++; } } };
+  assert.equal((await poll(base)).status, 503);
+  const env = { ...base, OWNERSHIP_VERIFIER: { fetch: () => new Response(null, { status: 403 }) } };
+  assert.equal((await poll(env)).status, 403);
+  assert.equal((await poll(env, { proof: 'untrusted' })).status, 403);
+  assert.equal(reached, 0);
+});
+
+test('the verifier must approve the exact activity, code, key hash and activation', async () => {
+  let binding;
+  let namespace;
+  const env = {
+    OWNERSHIP_VERIFIER: { async fetch(_url, options) {
+      binding = JSON.parse(options.body);
+      return new Response(null, { status: binding.code === 'AAAA0001' ? 204 : 403 });
+    } },
+    MATCH_POOL: {
+      idFromName(name) { namespace = name; return name; },
+      get: () => ({ exchange: request => ({ ok: !!request.owner, state: 'waiting' }) }),
+    },
+  };
+  assert.equal((await poll(env, { proof: 'fixture' })).status, 200);
+  assert.equal(namespace, 'v3:123');
+  assert.deepEqual(binding, { act: 123, code: 'AAAA0001', proof: 'fixture', generation: 1,
+    owner: 'ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb' });
+  assert.equal((await poll(env, { proof: 'fixture', code: 'BBBB0001' })).status, 403);
+});
+
 const MATCH = 'a51ab5ba-6f3a-40be-89d1-57831e5a70de';
-function gameFixture(t, { used = 0, result = 0, hidden = false, act = 123 } = {}) {
+function gameFixture(t, { used = 0, result = 0, hidden = false, act = 123, waitForPoll } = {}) {
   let tick;
   const scope = new AbortController();
   const key = 'auto-invite-bind-v2:123';
   const origin = 'https://pairing.example';
-  const settings = new Map([[key, { enabled: true, origin, act }]]);
+  const settings = new Map([[key, { enabled: true, origin, act, generation: 1 }]]);
+  const dom = new JSDOM('<main></main>', { pretendToBeVisual: !hidden });
   const sent = [];
   let handler;
   let busy = false;
@@ -95,26 +155,33 @@ function gameFixture(t, { used = 0, result = 0, hidden = false, act = 123 } = {}
   };
   const view = { enterSt: 1, inputtxt: {}, bindProgressTxt: {}, ActId: 123, mgr: manager,
     Config: { dailyBindLimit: 3 }, onBindBtnClick() {}, isUnavailable() {} };
-  createAutoInviteBind({
+  const render = createAutoInviteBind({
     native: { account: () => ({ id: '123' }) },
     game: { getClass: () => ({ prototype: { get mgr() { return manager; } } }), isInGame: () => false },
     scope: { signal: scope.signal, interval: fn => { tick = fn; } },
     storage: { get: (id, fallback) => settings.get(id) ?? fallback, set: (id, value) => settings.set(id, value) },
-    document: { hidden },
+    document: dom.window.document,
     window: { crypto, Laya: { stage: { _children: [view] } }, async fetch(url, options) {
-      assert.equal(url, origin + '/v2/invite-bind');
+      assert.equal(url, origin + '/v3/invite-bind');
       assert.equal(options.credentials, 'omit');
       const body = JSON.parse(options.body);
       sent.push(body);
+      if (body.op === 'poll') await waitForPoll?.(options.signal);
       return { ok: true, async json() {
         return body.op === 'poll'
           ? { ok: true, state: 'matched', code: 'AAAA0002', pair: MATCH }
           : { ok: true, state: 'recorded' };
       } };
     } },
-  }, origin);
-  t.after(() => scope.abort());
-  return { tick, key, settings, binds, sent, get handler() { return handler; } };
+  }, origin, { getOwnershipProof: () => 'verified-fixture' });
+  const mount = () => {
+    const container = dom.window.document.querySelector('main');
+    const cleanup = render(container);
+    t.after(cleanup);
+    return container;
+  };
+  t.after(() => { scope.abort(); dom.window.close(); });
+  return { tick, key, settings, binds, sent, mount, get handler() { return handler; } };
 }
 
 test('first use reads the opened game dialog, submits one bind and reports success', async t => {
@@ -134,9 +201,42 @@ test('unknown game result is reported and pauses the current account', async t =
   f.tick();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.binds.length, 1);
-  assert.equal(f.sent[1].result, 'unknown');
+  assert.equal(f.sent.find(row => row.op === 'report').result, 'unknown');
   assert.equal(f.settings.get(f.key).enabled, false);
   assert.equal(f.settings.get(f.key).review, true);
+});
+
+test('close and immediately reopen cannot consume a delayed match response', async t => {
+  let complete;
+  let signal;
+  const f = gameFixture(t, { waitForPoll: currentSignal => {
+    signal = currentSignal;
+    return new Promise(resolve => { complete = resolve; });
+  } });
+  const panel = f.mount();
+  f.tick();
+  await new Promise(resolve => setImmediate(resolve));
+  const toggle = panel.querySelector('button');
+  toggle.click();
+  toggle.click();
+  assert.equal(signal.aborted, true);
+  assert.equal(f.settings.get(f.key).generation, 2);
+  assert.equal(f.sent.find(row => row.op === 'leave').generation, 1);
+  complete();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.binds.length, 0);
+});
+
+test('the default plugin displays the unavailable state without scheduling or requests', () => {
+  const dom = new JSDOM('<main></main>');
+  const panel = dom.window.document.querySelector('main');
+  const render = createAutoInviteBind({ document: dom.window.document });
+  const dispose = render(panel);
+  assert.match(panel.textContent, /暂未开放/);
+  assert.equal(panel.querySelector('button'), null);
+  dispose();
+  assert.equal(panel.childElementCount, 0);
+  dom.window.close();
 });
 
 test('game limit and hidden pages prevent automatic submission', async t => {

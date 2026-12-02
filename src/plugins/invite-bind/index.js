@@ -4,23 +4,21 @@ import { renderNotebook } from './notebook.js';
 export const manifest = {
   id: 'invite-bind',
   name: '互绑笔记',
-  version: '0.3.3',
+  version: '0.3.4',
   apiVersion: 1,
   contractVersion: 1,
   minCoreVersion: '0.6.185',
-  description: '周年臻礼自动互绑和本地绑定码笔记。',
-  releaseNotes: '首次投稿。支持在线玩家自动配对、提交和回绑，并兼容预览版的本地设置。',
+  description: '周年臻礼本地绑定码笔记，保留每日标记和绑定历史。',
+  releaseNotes: '修复跨午夜刷新、删除后绑定历史、面板表单样式和监听器清理。公开自动互绑等待接入归属验证。',
   icon: 'gift',
   priority: 46000,
   categories: ['tools'],
 };
 
-const SERVICE_ORIGIN = 'https://sgs-toolbox-invite-bind.1062078978.workers.dev';
-
 export default {
   manifest,
   activate(ctx) {
-    const renderAutomatic = createAutoInviteBind(ctx, SERVICE_ORIGIN);
+    const renderAutomatic = createAutoInviteBind(ctx);
     ctx.ui.registerPanel({
       id: 'main',
       category: 'tools',
