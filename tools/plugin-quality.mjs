@@ -1,4 +1,9 @@
 export const pluginQuality = {
+  "invite-bind": {
+    "docs": ["docs/invite-bind.md"],
+    "tests": ["tests/invite-bind.test.js"],
+    "browser": ["tools/browser-invite-bind-check.mjs"]
+  },
   "social": {
     "docs": [
       "docs/social.md"
