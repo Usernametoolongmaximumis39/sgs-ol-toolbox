@@ -214,7 +214,7 @@ function asar(files) {
   const prefix = Buffer.alloc(16); prefix.writeUInt32LE(4); prefix.writeUInt32LE(padded + 4, 4); prefix.writeUInt32LE(padded, 8); prefix.writeUInt32LE(json.length, 12);
   return Buffer.concat([prefix, json, Buffer.alloc(padded - 4 - json.length), ...blobs]);
 }
-test('Windows installer blocks residual/modified scripts and supports transactional full/lite/restore', { skip: process.platform !== 'win32', timeout: 180000 }, async () => {
+test('Windows installer blocks residual/modified scripts and supports transactional full/lite/max/restore', { skip: process.platform !== 'win32', timeout: 180000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'sgs-micro-install-')), resources = join(directory, 'SGSOL/resources'), pkg = join(directory, 'package');
   const archive = asar({ 'main.js': OFFICIAL_MAIN_TEXT, 'package.json': '{"name":"SGSOL","version":"1.1.6"}', 'script/electron_renderer.js': 'OFFICIAL_PRELOAD', 'script/electron_frame.js': FRAME_TEXT, 'index_wd.html': SHELL_HTML });
   try {
@@ -229,8 +229,9 @@ test('Windows installer blocks residual/modified scripts and supports transactio
     const payload = [];
     for (const name of ['host.cjs', 'preload.cjs']) { const data = await readFile(join(root, 'microclient', name)); await writeFile(join(pkg, 'payload', name), data); payload.push({ path: name, sha256: sha(data) }); }
     await writeFile(join(pkg, 'payload/toolbox.js'), 'void 0;'); payload.push({ path: 'toolbox.js', sha256: sha('void 0;') });
-    await writeFile(join(pkg, 'approved-payloads.json'), JSON.stringify([{ toolboxSha256: sha('void 0;'), hostSha256: payload.find(f=>f.path==='host.cjs').sha256, preloadSha256: payload.find(f=>f.path==='preload.cjs').sha256 }]));
-    const manifest = edition => writeFile(join(pkg, 'payload.json'), JSON.stringify({ format: 'sgs-toolbox-microclient-v1', edition, version: '1.0.0', files: payload }));
+    const approvals = [{ toolboxSha256: sha('void 0;'), hostSha256: payload.find(f=>f.path==='host.cjs').sha256, preloadSha256: payload.find(f=>f.path==='preload.cjs').sha256 }];
+    await writeFile(join(pkg, 'approved-payloads.json'), JSON.stringify(approvals));
+    const manifest = (edition, files = payload) => writeFile(join(pkg, 'payload.json'), JSON.stringify({ format: 'sgs-toolbox-microclient-v1', edition, version: '1.0.0', files }));
     await manifest('full');
     const run = (action, input = '') => spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(pkg, 'installer.ps1'), '-Resources', resources, '-Action', action], { input, encoding: 'utf8', timeout: 45000, windowsHide: true });
     // Windows PowerShell restores ProgramFiles at startup. Apply the fixture's
@@ -268,7 +269,31 @@ test('Windows installer blocks residual/modified scripts and supports transactio
     await rm(join(resources, 'app/forged-script.js')); await writeFile(join(resources, 'app/sgs-toolbox-install.json'), savedState);
     await writeFile(join(resources, 'app/unknown.js'), 'unknown'); fail('Install', '\n'); fail('Restore'); fail('Uninstall'); await rm(join(resources, 'app/unknown.js'));
     const main = await readFile(join(resources, 'app/main.js')); await writeFile(join(resources, 'app/main.js'), 'tampered'); fail('Install', '\n'); await writeFile(join(resources, 'app/main.js'), main);
+    const maxFiles = { 'toolbox.js': '// MAX\nvoid 0;', 'content-pack.json': '{"entries":[]}', 'content-pack.bin': 'bundled assets' };
+    for (const [name, data] of Object.entries(maxFiles)) await writeFile(join(pkg, 'payload', name), data);
+    approvals.push({ ...approvals[0], edition: 'max', toolboxSha256: sha(maxFiles['toolbox.js']),
+      contentIndexSha256: sha(maxFiles['content-pack.json']), contentPackSha256: sha(maxFiles['content-pack.bin']) });
+    await writeFile(join(pkg, 'approved-payloads.json'), JSON.stringify(approvals));
+    await manifest('max', [...payload.filter(file => file.path !== 'toolbox.js'),
+      ...Object.entries(maxFiles).map(([path, data]) => ({ path, sha256: sha(data) }))]);
+    pass('Install'); pass('Audit');
+    const stateFile = join(resources, 'app/sgs-toolbox-install.json');
+    const maxState = await readFile(stateFile, 'utf8');
+    assert.equal(JSON.parse(maxState).edition, 'max');
+    const installedPack = join(resources, 'app/sgs-toolbox/content-pack.bin');
+    assert.equal(await readFile(installedPack, 'utf8'), maxFiles['content-pack.bin']);
+    const forgedMax = JSON.parse(maxState);
+    forgedMax.files.find(file => file.path === 'sgs-toolbox/content-pack.bin').sha256 = sha('modified');
+    await writeFile(installedPack, 'modified');
+    await writeFile(stateFile, JSON.stringify(forgedMax));
+    fail('Audit');
+    await writeFile(installedPack, maxFiles['content-pack.bin']);
+    await writeFile(stateFile, maxState);
+    await rm(join(pkg, 'payload/content-pack.bin'));
+    await rm(join(pkg, 'payload/content-pack.json'));
+    await writeFile(join(pkg, 'payload/toolbox.js'), 'void 0;');
     await manifest('lite'); pass('Install');
+    assert.equal(existsSync(installedPack), false);
     assert.equal(JSON.parse(await readFile(join(resources, 'app/sgs-toolbox-install.json'), 'utf8')).edition, 'lite');
     assert.equal(await readFile(join(directory, 'user-data-sentinel'), 'utf8'), 'plugins/settings/disabled/rollback remain');
     await writeFile(join(pkg, 'payload/toolbox.js'), 'tampered payload'); fail('Install', '\n'); await writeFile(join(pkg, 'payload/toolbox.js'), 'void 0;');

@@ -1,5 +1,19 @@
-export function limitedAtlasScale(pixels) {
-  return Math.min(1, Math.sqrt(8 * 1024 * 1024 / pixels));
+const pixelBudget = 8 * 1024 * 1024;
+
+export function limitedAtlasScale(pixels, budget = pixelBudget) {
+  return Math.min(1, Math.sqrt(budget / pixels));
+}
+
+export function seatAtlasScales(pages, focusPage) {
+  const pixels = pages.reduce((sum, page) => sum + page.width * page.height, 0);
+  const focus = pages.find(page => page.name === focusPage);
+  if (!focus || pages.length === 1 || pixels <= pixelBudget) return pages.map(() => limitedAtlasScale(pixels));
+  // Give the page that paints the face its original detail where possible.
+  // The other pages share the remaining budget for the body and effects.
+  const area = focus.width * focus.height;
+  const reserved = Math.min(area, Math.max(pixelBudget * .6, pixelBudget * area / pixels));
+  return pages.map(page => page === focus ? limitedAtlasScale(area, reserved)
+    : limitedAtlasScale(pixels - area, pixelBudget - reserved));
 }
 
 export function resizeAtlasPage(doc, image, scale) {

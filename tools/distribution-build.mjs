@@ -46,9 +46,13 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
   if (microclient) {
     code = (await transform(pageCode, { target: 'chrome85', minifySyntax: true, legalComments: 'inline' })).code;
   } else {
-    const loader = await build({ absWorkingDir: root, entryPoints: [resolve(root, 'src/core/userscript.js')], bundle: true,
-      format: 'iife', target: 'es2022', globalName: 'Userscript', write: false, minifySyntax: true, minifyWhitespace: true });
-    code = `(() => {\n${loader.outputFiles[0].text}\nUserscript.runUserscript(function (sgsToolboxMobileSkinPort) {\n${pageCode}\n});\n})();\n`;
+    const browserBundle = { absWorkingDir: root, bundle: true, format: 'iife', target: 'es2022', write: false, minifySyntax: true, minifyWhitespace: true };
+    const [loader, notice] = await Promise.all([
+      build({ ...browserBundle, entryPoints: ['src/core/userscript.js'], globalName: 'Userscript' }),
+      build({ ...browserBundle, entryPoints: ['src/core/poker-classic-notice.js'],
+        define: { __SGS_TOOLBOX_POKER_BUNDLED__: String(injected.some(pkg => pkg.manifest.id === 'poker-lobby')) } }),
+    ]);
+    code = `(() => {\n${loader.outputFiles[0].text}\nUserscript.runUserscript(function (sgsToolboxMobileSkinPort) {\n${pageCode}\n}, function () {\n${notice.outputFiles[0].text}\n});\n})();\n`;
   }
   return { code, inputs };
 }

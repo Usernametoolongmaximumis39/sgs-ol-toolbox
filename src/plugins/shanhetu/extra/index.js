@@ -1,7 +1,7 @@
 import { nativeSeat } from '../../../core/seat.js';
 import { SHANHE_MAP_SCENES, SHANHE_BATTLE_SCENE } from '../../../shared/shanhe-scenes.js';
 import { shanheManager } from '../../../shared/shanhe-manager.js';
-import { endingConfig, endingTendency, readEndingRun } from './model.js';
+import { endingConfig, endingTendency, readEndingRun, seasonEndingConfig } from './model.js';
 import { createBossMonthTracker, estimateBattlePoints, estimateScore, readScoreBattle, readScoreRun, readSettlementScore, ROGUE_REBIRTH_SKILL, scoreConfig } from './score.js';
 import { createScorePanel, scoreCss } from './score-panel.js';
 
@@ -35,6 +35,7 @@ export function createShanheExtra(ctx) {
   let settledRebirthKey = null;
   let releaseManager, releaseProxy, proxy;
   let previous = '', view = null, score = null, expanded = false, scoreExpanded = false;
+  let usingCachedEndings = false;
 
   function load() {
     if (config || loading || configError || !active) return;
@@ -178,7 +179,9 @@ export function createShanheExtra(ctx) {
     const signature = JSON.stringify([active, waiting, run, scoringRun, settlement, rebirthUsed, projected, bossMonthStatus, !!config, configError]);
     if (signature === previous) return;
     previous = signature;
-    view = run && config ? endingTendency(config.endings, run) : null;
+    const endings = run && seasonEndingConfig(config?.endings, run.season);
+    usingCachedEndings = Boolean(endings?.cached);
+    view = endings ? endingTendency(endings, run) : null;
     score = scoringRun && config
       ? { ...estimateScore(config.score, { ...scoringRun, rebirthUsed }, projected), bossMonthStatus } : null;
     for (const update of listeners) update();
@@ -211,17 +214,17 @@ export function createShanheExtra(ctx) {
       rememberOpenEndings();
       const focused = root.getRootNode()?.activeElement?.closest?.('details')?.dataset.ending;
       root.replaceChildren();
+      if (configError) {
+        const retry = el('button', '重试'); retry.type = 'button';
+        retry.onclick = () => { configError = ''; tick(); };
+        root.append(el('p', configError), retry);
+      }
       if (!view?.length) {
-        root.append(el('p', configError || (!active ? '进入山河图后显示结局倾向'
-          : view ? '官方配置未收录本赛季结局' : '等待官方结局配置和本局数据')));
-        if (configError) {
-          const retry = el('button', '重试'); retry.type = 'button';
-          retry.onclick = () => { configError = ''; tick(); };
-          root.append(retry);
-        }
+        if (!configError) root.append(el('p', !active ? '进入山河图后显示结局倾向'
+          : view ? '官方配置未收录本赛季结局' : '等待官方结局配置和本局数据'));
         return;
       }
-      root.append(el('p', '以游戏结算为准'));
+      root.append(el('p', usingCachedEndings ? '使用本地结局缓存，以游戏结算为准' : '以游戏结算为准'));
       for (const ending of view) {
         const fold = el('details'), summary = el('summary'), rules = el('ul');
         fold.className = 'sgs-fold';
@@ -232,7 +235,8 @@ export function createShanheExtra(ctx) {
         status.className = 'shb-status';
         if (ending.status === 'met') status.append(ctx.ui.icon('check'));
         if (ending.status === 'difficulty') status.append(ctx.ui.icon('close'));
-        status.append(endingText[ending.status] || `${ending.done}/${ending.total}`);
+        const defeatTarget = ending.status === 'loss' && ending.conditions.find(row => row.kind === 'defeatTarget');
+        status.append(defeatTarget?.text || endingText[ending.status] || `${ending.done}/${ending.total}`);
         if (ending.status === 'progress') status.setAttribute('aria-label', `已满足 ${ending.done}/${ending.total} 项条件`);
         summary.append(el('strong', ending.name), status);
         for (const condition of ending.conditions) {

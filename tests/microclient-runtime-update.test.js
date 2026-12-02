@@ -36,12 +36,12 @@ const cached = (version, hostSource = 'module.exports = { channelPackageId: Numb
 });
 const asJSON = value => JSON.parse(JSON.stringify(value));
 
-function fixture(t, { syncHttp } = {}) {
+function fixture(t, { syncHttp, edition = 'FULL' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgs-runtime-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const addon = path.join(dir, 'app', 'sgs-toolbox');
   fs.mkdirSync(addon, { recursive: true });
-  fs.writeFileSync(path.join(addon, 'toolbox.js'), script('0.6.300', 'FULL'));
+  fs.writeFileSync(path.join(addon, 'toolbox.js'), script('0.6.300', edition));
   const updateFile = path.join(dir, 'profile', 'sgs-toolbox-runtime-update.json');
   const bootFile = path.join(dir, 'profile', 'sgs-toolbox-runtime-boot.json');
   const prefsFile = path.join(dir, 'profile', 'sgs-toolbox-core-prefs.json');
@@ -464,6 +464,23 @@ test('titlebar script and runtime operations share state with in-game updates an
   });
   await core('relaunch');
   assert.deepEqual(boot.lifecycle, ['relaunch', 'quit']);
+});
+
+test('Max keeps its installed identity across script updates and rollback', async t => {
+  const f = fixture(t, { edition: 'MAX' });
+  const boot = f.start();
+  const guest = { sender: boot.contents(game), frameId: 4 };
+  const shell = { sender: boot.contents(f.shellURL, 'window'), frameId: 4 };
+  assert.equal(boot.sync('sgs-toolbox:source:v1', guest), script('0.6.300', 'MAX'));
+  assert.equal((await boot.core(shell, 'core:status')).script.edition, 'max');
+  const remote = publishScript(f.replies);
+  assert.equal((await boot.core(shell, 'core:update-script')).script.pending, '0.6.301');
+  const restarted = f.start();
+  const newGuest = { sender: restarted.contents(game), frameId: 4 };
+  const newShell = { sender: restarted.contents(f.shellURL, 'window'), frameId: 4 };
+  assert.equal(restarted.sync('sgs-toolbox:source:v1', newGuest), remote);
+  assert.equal((await restarted.core(newShell, 'core:status')).script.edition, 'max');
+  assert.equal((await restarted.core(newShell, 'core:rollback-script')).script.pending, '0.6.300');
 });
 
 test('runtime rollback selects the previous verified cache, then the bundled version', async t => {

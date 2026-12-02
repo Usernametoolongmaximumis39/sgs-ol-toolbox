@@ -1,8 +1,9 @@
+import season3 from './shanhe-impact-season-3.json' with { type: 'json' };
 import season5 from './shanhe-impact-season-5.json' with { type: 'json' };
 import { attributes } from './shanhe-attributes.js';
 
 export { attributes };
-const impactBySeason = new Map([[season5.season, season5]]);
+const impactBySeason = new Map([season3, season5].map(table => [table.season, table]));
 
 export function hasOptionImpactData(season) {
   return impactBySeason.has(Number(season));
@@ -15,5 +16,6 @@ export function optionImpact(season, option) {
   if (!row) return null;
   const changes = row.delta.flatMap((value, index) => value
     ? [`${attributes[table.attributes[index]]} ${value > 0 ? '+' : '−'}${Math.abs(value)}`] : []);
-  return changes.length ? { changes, samples: row.samples, consistency: row.consistency } : null;
+  if (!changes.length) changes.push('实测属性无变化');
+  return { changes, samples: row.samples, consistency: row.consistency };
 }

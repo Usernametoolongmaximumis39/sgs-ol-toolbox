@@ -1,4 +1,5 @@
 import { enclosingRect, rectCorners } from './map-rect.js';
+import { SHANHE_MAP_LABEL_LAYER } from '../../shared/shanhe-scenes.js';
 
 // The overlay is a scene sibling of the native UI, while all placement
 // coordinates remain local to cityView. Native scene/map nodes are read only.
@@ -71,7 +72,7 @@ export function createPlacementOverlay(L, context) {
   let root = null, content = null;
   try {
     root = new L.Sprite();
-    root.name = 'sgs-shanhetu-labels-v2';
+    root.name = SHANHE_MAP_LABEL_LAYER;
     root.mouseEnabled = false;
     root.pos(clip.x, clip.y);
     root.size(clip.w, clip.h);

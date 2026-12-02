@@ -4,6 +4,7 @@ const options = [
   ['backgroundShortcut', '一键牌局背景（需插件）', true, 'advanced'],
   ['unlockSkin', '本地解锁皮肤', false],
   ['unlockDynamic', '本地解锁动态', false],
+  ['unlockFifthGradeEffects', '本地解锁五阶特效', false],
   ['otherPlayers', '切换他人皮肤', false],
   ['crossServer', '更换其他服务器皮肤', false],
   ['yjcmDynamicOptimization', '皮肤显示优化', true],
@@ -40,6 +41,10 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, op
     input.checked = ctx.settings.get(key, fallback) === true;
     if (key === 'yjcmDynamicOptimization') {
       label.title = '为本方出框立绘自动收起武将名条和聊天输入行。';
+      input.setAttribute('aria-description', label.title);
+    }
+    if (key === 'unlockFifthGradeEffects') {
+      label.title = '未达五阶的自用武将在牌局中显示五阶特效，仅你可见。';
       input.setAttribute('aria-description', label.title);
     }
     label.append(el('span', '', title), input);

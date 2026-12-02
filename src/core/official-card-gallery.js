@@ -16,17 +16,17 @@ function choiceFor(view) {
   return { side, id: `local-official-card-${side}.${id}` };
 }
 
-function mountAction(view, classic, event, cardStyles, getDispatcher) {
+function mountAction(view, event, cardStyles, getDispatcher) {
   const { useBtn: template, gotoBtn, usingTex } = view;
-  const host = classic ? view.userShowSprite : view;
+  const host = view.userShowSprite;
   if (typeof template?.InitSkin !== 'function' || typeof host?.addDrawChild !== 'function'
     || typeof host.removeDrawChild !== 'function' || !gotoBtn || !usingTex || !template.width || !template.height) return null;
 
   const { x, y, width, height } = template;
-  const gap = classic ? 8 : 10;
-  const secondaryWidth = classic ? 86 : 136;
+  const gap = 8;
+  const secondaryWidth = 86;
   const secondaryHeight = Math.round(height * .9);
-  const secondaryLabelSize = classic ? 14 : 22;
+  const secondaryLabelSize = 14;
   const localShift = Math.round((secondaryWidth + gap) / 2);
   const secondaryShift = Math.round((width + gap) / 2);
   const originalButtons = [template, gotoBtn].map(node => ({
@@ -43,9 +43,9 @@ function mountAction(view, classic, event, cardStyles, getDispatcher) {
     for (const origin of originalButtons) {
       const { node } = origin;
       if (node.destroyed) continue;
-      const inset = classic ? (origin.width - secondaryWidth) / 2 : 0;
+      const inset = (origin.width - secondaryWidth) / 2;
       const movedX = origin.x + secondaryShift + inset;
-      const movedY = origin.y + (classic ? Math.round((origin.height - secondaryHeight) / 2) : 0);
+      const movedY = origin.y + Math.round((origin.height - secondaryHeight) / 2);
       if (value || (node.width === secondaryWidth && node.height === secondaryHeight)) {
         node.size(value ? secondaryWidth : origin.width, value ? secondaryHeight : origin.height);
       }
@@ -61,17 +61,11 @@ function mountAction(view, classic, event, cardStyles, getDispatcher) {
   }
 
   try {
-    if (classic) {
-      button.InitSkin('red_small_btn_normal', 'red_small_btn_over', 'red_small_btn_down', 'red_small_btn_disable');
-      button.sizeGrid = '18,30,18,30';
-      button.labelFont = template.labelFont;
-      button.labelColors = '#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA';
-    } else {
-      button.InitSkin('secbtn_nrm', '', '', '', '', '', '');
-      button.Anchors(.5, .5);
-      button.labelColors = '#3e351a';
-    }
-    button.labelSize = classic ? 16 : 27;
+    button.InitSkin('red_small_btn_normal', 'red_small_btn_over', 'red_small_btn_down', 'red_small_btn_disable');
+    button.sizeGrid = '18,30,18,30';
+    button.labelFont = template.labelFont;
+    button.labelColors = '#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA';
+    button.labelSize = 16;
     button.size(width, height);
     button.pos(x, y);
     button.name = 'toolbox-official-card-local';
@@ -103,7 +97,7 @@ function mountAction(view, classic, event, cardStyles, getDispatcher) {
     };
     button.on(event, view, apply);
     local.add(() => { if (!button.destroyed) button.off(event, view, apply); });
-    // Both clients update the preview after writing selectCardVo.
+    // The native gallery updates the preview after writing selectCardVo.
     local.patch(view, 'updateLeftCardArr', original => function (...args) {
       const result = Reflect.apply(original, this, args);
       sync();
@@ -124,8 +118,7 @@ export function createOfficialCardGallery({ win, game, scope, cardStyles }) {
   function locate() {
     const windowType = game.getClass?.(WINDOW)?.prototype;
     if (!windowType) return null;
-    const classic = typeof windowType.selectOpenTargetView === 'function';
-    const galleryType = game.getClass?.(classic ? 'CardFaceView' : 'HandCardsView')?.prototype;
+    const galleryType = game.getClass?.('CardFaceView')?.prototype;
     if (typeof galleryType?.updateLeftCardArr !== 'function') return null;
     const next = getDispatcher();
     if (dispatcher !== next) { dispatcher = next; manager = null; }
@@ -135,7 +128,7 @@ export function createOfficialCardGallery({ win, game, scope, cardStyles }) {
     const wardrobe = windowType.isPrototypeOf(existing) && isNativeNodeMounted(existing, stage, 64) ? existing : null;
     const candidate = wardrobe?.viewStack?.selectedChild;
     const view = galleryType.isPrototypeOf(candidate) && isNativeNodeMounted(candidate, stage, 64) ? candidate : null;
-    return { classic, wardrobe, view };
+    return { wardrobe, view };
   }
 
   function refresh() {
@@ -143,7 +136,7 @@ export function createOfficialCardGallery({ win, game, scope, cardStyles }) {
     if (action?.view !== gallery?.view) { action?.dispose(); action = null; }
     const event = win.Laya?.Event?.CLICK;
     if (!gallery?.view || !event) return;
-    action ??= mountAction(gallery.view, gallery.classic, event, cardStyles, getDispatcher);
+    action ??= mountAction(gallery.view, event, cardStyles, getDispatcher);
     action?.sync();
   }
   scope.add(() => action?.dispose());
@@ -156,12 +149,12 @@ export function createOfficialCardGallery({ win, game, scope, cardStyles }) {
       if (scope.closed || !gallery || typeof next?.ShowWindowAfterCloseOther !== 'function') {
         throw new Error('个性化卡面卡背尚未就绪，请回大厅重试。');
       }
-      const { classic, wardrobe, view } = gallery;
-      const tab = classic ? 4 : 5;
+      const { wardrobe, view } = gallery;
+      const tab = 4;
       // The manager only brings a visible popup to the front. It skips
       // enterWindow and drops jump arguments for that path.
       if (view) { refresh(); return; }
-      if (wardrobe && classic && typeof wardrobe.InitExData === 'function') {
+      if (typeof wardrobe?.InitExData === 'function' && typeof wardrobe.selectOpenTargetView === 'function') {
         wardrobe.InitExData(tab, 0, FACE);
         wardrobe.selectOpenTargetView();
         refresh();

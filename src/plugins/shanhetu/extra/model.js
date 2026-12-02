@@ -1,4 +1,5 @@
 import { attributes } from '../../../shared/shanhe-attributes.js';
+import yao from './endings-season-3.json' with { type: 'json' };
 
 const numeric = value => (typeof value === 'number' || (typeof value === 'string' && value.trim()))
   && Number.isFinite(Number(value)) ? Number(value) : null;
@@ -53,6 +54,13 @@ export function endingConfig(config) {
   };
 }
 
+const cachedYaoEndings = { ...endingConfig({ Root: { ending: yao.endings } }), cached: true };
+
+export function seasonEndingConfig(live, season) {
+  if (season === yao.season && !live?.endings.some(row => row.seasons.includes(season))) return cachedYaoEndings;
+  return live;
+}
+
 function specialCondition(code, args, config, run) {
   const [value] = args;
   switch (code) {
@@ -66,7 +74,8 @@ function specialCondition(code, args, config, run) {
     case 7:
       return compare('单次最高伤害', run.maxDamage, value, integerRules.get(1));
     case 10:
-      return { text: value === 1 ? '败于士兵' : value === 2 ? '败于首领' : '战败对象条件', status: 'final' };
+      return { text: value === 1 ? '败于士兵' : value === 2 ? '败于首领' : '战败对象条件',
+        kind: 'defeatTarget', status: value === 1 || value === 2 ? 'final' : 'unknown' };
     case 11: {
       const difficulty = config.difficulties.find(row => Number(row.difID) === value
         && String(row.seasonID ?? '').split(/[;,]/).map(numeric).includes(run.season));
@@ -91,15 +100,16 @@ export function endingTendency(config, run) {
       ...ending.needs.map(([key, expression]) => attributeCondition(key, expression, run.attrs)),
       ...ending.special.map(([code, ...args]) => specialCondition(code, args, config, run)),
     ];
-    const loss = ending.name === '折戟沉沙';
+    const defeatEnding = ending.special.some(([code, value]) => code === 1 && value === 2);
     const requirements = conditions.filter(condition => condition.kind !== 'clear');
     const done = requirements.filter(condition => condition.status === 'met').length;
     const total = requirements.length;
     const wrongDifficulty = requirements.some(condition => condition.kind === 'difficulty' && condition.status === 'miss');
-    const status = loss ? 'loss' : wrongDifficulty ? 'difficulty'
+    const awaitsDefeat = defeatEnding && requirements.every(row => row.status === 'final' || row.status === 'met');
+    const status = wrongDifficulty ? 'difficulty' : awaitsDefeat ? 'loss'
       : conditions.length && done === total ? 'met' : conditions.length ? 'progress' : 'unknown';
-    return { id: ending.id, name: ending.name, priority: ending.priority ?? 0, conditions, status, done, total, loss };
-  }).sort((a, b) => Number(a.loss) - Number(b.loss) || a.priority - b.priority || a.id - b.id);
+    return { id: ending.id, name: ending.name, priority: ending.priority ?? 0, conditions, status, done, total, loss: defeatEnding };
+  }).sort((a, b) => Number(a.name === '折戟沉沙') - Number(b.name === '折戟沉沙') || a.priority - b.priority || a.id - b.id);
 }
 
 export function readEndingRun(data) {

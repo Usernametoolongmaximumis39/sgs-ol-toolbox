@@ -7,6 +7,7 @@ import { overlaps, placeDdzStats, placeStats, placeStatsMarker, STATS_CARD_WIDTH
 import { officerColor } from './officer-style.js';
 import { createLampStrip } from './lamps-view.js';
 import { createStatsToggle, STATS_TOGGLE_SIZE } from './stats-toggle.js';
+import { drawRobotIcon } from './robot-icon.js';
 
 export function displayRect(host, L) {
   if (!host || host.destroyed || host.visible === false || host.parent === null || !host.localToGlobal) return null;
@@ -298,12 +299,7 @@ export function createStatsView(ctx, requestUpdate) {
       badge.graphics.clear();
       badge.pos(badgeX, 10); e.badgeText.visible = !row.robot;
       if (row.robot) {
-        // Compact line icon, not a font-dependent emoji.
-        badge.graphics.drawRect(5, 3, 18, 12, null, p.accent, 1.5);
-        badge.graphics.drawLine(14, 0, 14, 3, p.accent, 1.5);
-        badge.graphics.drawCircle(10, 8, 1.3, p.accent); badge.graphics.drawCircle(18, 8, 1.3, p.accent);
-        badge.graphics.drawLine(10, 12, 18, 12, p.accent, 1); badge.graphics.drawLine(2, 6, 2, 12, p.accent, 1.5);
-        badge.graphics.drawLine(26, 6, 26, 12, p.accent, 1.5);
+        drawRobotIcon(badge.graphics, p.accent);
       } else {
         const native = row.ui.otherTopManager, texture = native?.officerIcon?.texture;
         if (texture) badge.graphics.drawTexture(texture, 0, -1, 23, 20);

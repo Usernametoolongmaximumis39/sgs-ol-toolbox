@@ -11,6 +11,7 @@ export function setup() {
   const demo = window.__SGS_TOOLBOX_DEMO__ = { onlyPlugin: 'shanhetu', self: { ClientId: 41 }, configs: fixtureConfig(), cards: {} };
   demo.configs.hd_roguelike.Root.Choose[0].showitem=1;
   demo.configs.hd_roguelike.Root.Fight[0].text='&nbsp;&nbsp;&nbsp;&nbsp;最近诸侯齐聚讨伐。<br/>&amp;nbsp;诸侯联军再次进军。';
+  Object.assign(demo.configs.hd_roguelike.Root.Fight[1], { startnum: 5, CanStart: '15' });
   demo.configs.cha_spell.GameSpells.spell.push(...['灵动','刚烈','鸡肋','巳蛇','贞烈'].map((name,i)=>({a:9100+i,c:name,o:'本地演练重点技能说明'})));
   demo.configs.hd_roguelike.Root.General[0].getspell_ZD='9100;9101';
   demo.configs.hd_roguelike.Root.General[1].getspell='295;296;9102';

@@ -17,19 +17,14 @@ const bundle = await build({
 });
 const clients = {
   classic: process.env.SGS_BUBBLE_CLASSIC_SOURCE || '.tmp/poker-client-inspect/classic/sgsGame_a.sgs',
-  remastered: process.env.SGS_BUBBLE_REMASTERED_SOURCE || '.tmp/poker-client-inspect/remastered/main.sgs',
 };
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const report = [];
 try {
   for (const [client, path] of Object.entries(clients)) {
-    const classic = client === 'classic';
     const source = await readFile(path, 'utf8');
-    const names = classic
-      ? { dictionary: /let s=(\w+)\.I\(\)\.N\(t\)/, bubble: 'xM', gallery: 'hFt',
-        bg: 'SetBackGround(t,i=!1){', seatEnd: 'addTakeShotBbl(){' }
-      : { dictionary: /let i=(\w+)\.I\(\)\.N\(t\)/, bubble: 'SQi', gallery: 'Fys',
-        bg: 'SetBackGround(t){', seatEnd: 'ShowTakeShotBbl(t,i,s){' };
+    const names = { dictionary: /let s=(\w+)\.I\(\)\.N\(t\)/, bubble: 'xM', gallery: 'hFt',
+        bg: 'SetBackGround(t,i=!1){', seatEnd: 'addTakeShotBbl(){' };
     const extract = (start, end, offset = 0) => {
       const from = source.indexOf(start, offset), to = source.indexOf(end, from + start.length);
       assert.ok(from > 0 && to > from, `${client} missing ${start}`);
@@ -57,7 +52,7 @@ try {
       await page.addScriptTag({ path: resolve(process.env.SGS_LAYA_DIR || 'C:/Users/Admin/AppData/Local/Temp/sgsres/game', file) });
     }
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
-    await page.evaluate(({ classic, bg, seat, preview, previewState, countdown, dictionary }) => {
+    await page.evaluate(({ bg, seat, preview, previewState, countdown, dictionary }) => {
       const { createChatBubbles, renderBubblePanel, ResourceScope, mountPluginUI } = BubbleCheck;
       Laya.init(720, 520, Laya.WebGL);
       Laya.stage.bgColor = '#231e19';
@@ -99,14 +94,11 @@ try {
         GetTextLineCount() { return 1; }
         ItemShopBigIconUrl() { return ''; }
       }
-      const bgGlobals = classic
-        ? { YD: styles, xM: { LINE_THRESHOLD: 2 }, rMt: conf, qni: {}, Zni: {}, ZOt: { GetRes: () => initial } }
-        : { mqi: styles, SQi: { LINE_THRESHOLD: 2, BUBBLE_W: 200 }, nOt: conf, Zkt: {}, Kkt: { GetRes: () => initial } };
+      const bgGlobals = { YD: styles, xM: { LINE_THRESHOLD: 2 }, rMt: conf, qni: {}, Zni: {}, ZOt: { GetRes: () => initial } };
       Bubble.prototype.SetBackGround = getOriginal(bg, 'SetBackGround', { ...bgGlobals, [dictionary]: goods });
       const context = { SelfSeatIndex: 1 }, left = { Left: 1 };
-      const draw = getOriginal(seat, 'ShowChatBubleView', classic
-        ? { xM: Bubble, Dbt: { Lv10: 10 }, PN: { EasyChatMag: t => t.chatMsg }, qni: context, Zni: context, NM: left }
-        : { SQi: Bubble, zU: { layerMax: 10 }, JG: { EasyChatMagApp: t => t.chatMsg }, Zkt: context, HM: left });
+      const draw = getOriginal(seat, 'ShowChatBubleView',
+        { xM: Bubble, Dbt: { Lv10: 10 }, PN: { EasyChatMag: t => t.chatMsg }, qni: context, Zni: context, NM: left });
       function createSeat(index, nickname) {
         const host = { seat: { Index: index, PlayerInfo: { Nickname: nickname } },
           x: index === 1 ? 404 : 179, y: index === 1 ? 180 : 296, width: 200, height: 70,
@@ -116,8 +108,7 @@ try {
           ShowChatMessage(message) { draw.call(host, message, 5000, left.Left); },
           get nativeBubble() { return host.chatBubleView; },
         };
-        if (classic) Object.defineProperty(ui, 'chatBubleView', { get: () => host.chatBubleView });
-        else ui.otherTopManager = host;
+        Object.defineProperty(ui, 'chatBubleView', { get: () => host.chatBubleView });
         return ui;
       }
       window.selfSeat = createSeat(1, '青山');
@@ -195,7 +186,7 @@ try {
       Gallery.prototype.getPreviewGoodsId = getOriginal(preview, 'getPreviewGoodsId', {});
       Gallery.prototype.updatePreviewState = getOriginal(previewState, 'updatePreviewState', { tMt: time, q: time });
       class Wardrobe {}
-      if (classic) Wardrobe.prototype.selectOpenTargetView = () => {};
+      Wardrobe.prototype.selectOpenTargetView = () => {};
       window.createGallery = () => Laya.stage.addChild(new Gallery());
       window.gallery = createGallery();
       window.account = { id: '1001', nickname: '青山' };
@@ -216,12 +207,12 @@ try {
         renderBubblePanel(ctx, document.querySelector('main'), runtime);
       }
       window.boot = boot; boot();
-    }, { classic, bg, seat, preview, previewState, countdown, dictionary });
+    }, { bg, seat, preview, previewState, countdown, dictionary });
     const upload = page.getByRole('button', { name: '导入图片' });
     await upload.waitFor();
     await page.waitForFunction(() => runtime.state().ready && !runtime.state().busy);
     await page.getByRole('button', { name: '打开个性化' }).click();
-    assert.deepEqual(await page.evaluate(() => opens), [['SgxWindow', null, classic ? 6 : 0]]);
+    assert.deepEqual(await page.evaluate(() => opens), [['SgxWindow', null, 6]]);
     assert.equal(await page.evaluate(() => gallery.itemArr[0].lockContainer.visible), false);
     const flashed = await page.evaluate(() => new Promise(resolve => {
       const until = performance.now() + 2200;
@@ -343,5 +334,5 @@ try {
     await page.close();
   }
   await writeFile(resolve(out, 'report.json'), JSON.stringify(report, null, 2));
-  console.log('Chat bubble checks passed in Classic and Remastered fixtures.');
+  console.log('Chat bubble checks passed in Classic.');
 } finally { await browser.close(); }

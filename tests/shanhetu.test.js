@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { plain, buildConfig, buildView, enemyStats, fightPreview, generalList, nodePreview, reward, shopPreview } from '../src/plugins/shanhetu/model.js';
+import { labelLines, optionTokens } from '../src/plugins/shanhetu/presentation.js';
 import { projectSnapshot, createNativeAdapter } from '../src/plugins/shanhetu/native.js';
 import { activate } from '../src/plugins/shanhetu/index.js';
 import { ResourceScope } from '../src/core/resources.js';
@@ -53,6 +54,32 @@ test('stage cycles are bounded, hidden and later-chapter generals are omitted', 
   assert.equal(fightPreview(c, 2001, s.chapterData.locations[0], s).generals.length, 2);
   c.groups.get('2001')[0].inStage = 0;
   assert.equal(fightPreview(c, 2001, s.chapterData.locations[0], s).generals.length, 1);
+});
+
+test('first move requires the exact enabled difficulty and the initial enemy stage', () => {
+  const c = config(), s = fixtureData(), location = s.chapterData.locations[0];
+  for (const [difficulty, expected] of [[15, true], [103, true], [1, false], [undefined, false]]) {
+    s.seasonData.difficulty = difficulty;
+    assert.deepEqual(fightPreview(c, 2001, location, s).generals.map(general => general.first), [expected, false]);
+  }
+  s.seasonData.difficulty = 15;
+  delete c.fights.get('2001').CanStart;
+  assert.ok(fightPreview(c, 2001, location, s).generals.every(general => !general.first));
+});
+
+test('first enemies appear once per event label for single and multiple opponents', () => {
+  const c = config(), s = fixtureData(), location = s.chapterData.locations[1];
+  Object.assign(c.fights.get('2002'), { startnum: 5, CanStart: '15' });
+  const node = () => nodePreview(c, location, s);
+  const names = () => labelLines(node()).filter(line => line.kind === 'name').map(line => line.text);
+  assert.deepEqual(names(), ['② 战斗：赵云（先行）']);
+  c.groups.get('2002').push({ generalID: 10, generalname: '张辽' });
+  const lines = labelLines(node());
+  assert.deepEqual(names(), ['赵云（先行）', '张辽']);
+  assert.match(optionTokens(node().options[1]).map(token => token.text).join(''), /赵云（先行）、张辽/);
+  assert.doesNotMatch(lines.find(line => line.text.includes('战斗')).text, /先行/);
+  s.seasonData.difficulty = 1;
+  assert.deepEqual(names(), ['赵云', '张辽']);
 });
 
 test('chapter list removals and desperate deletions follow native order; repeated cards remain', () => {

@@ -286,6 +286,42 @@ try {
     return icons.length === 6 && icons.every(icon => icon.y === 0 && icon.width === 22
       && geometry(icon).left >= portrait.left && geometry(icon).right <= portrait.right);
   }), 'all six full-size icons fit the native portrait');
+  if (process.env.SGS_QUANYU_PORTRAIT) {
+    const art = await readFile(process.env.SGS_QUANYU_PORTRAIT);
+    await page.evaluate(async data => {
+      const avatar = targetUI.seatAvatar;
+      await new Promise(done => avatar.graphics.loadImage(data, 0, 0, avatar.width, avatar.height, done));
+      avatar.getChildAt(0).text = '魔孙权';
+    }, 'data:image/png;base64,' + art.toString('base64'));
+  }
+  const portraitClip = { x: 358, y: 118, width: 146, height: 172 };
+  await page.screenshot({ path: resolve(output,'quanyu-color-22.png'), clip: portraitClip });
+  const quanyuColors = [];
+  for (const [size, bg] of [[22,'#171b1d'], [14,'#faf6ee']]) {
+    const samples = await page.evaluate(({size, bg}) => {
+      setThemeBackground(bg);
+      targetUI.seatAvatar.scrollRect = size === 14 ? new Laya.Rectangle(0,0,94,172) : null;
+      runtime.tick();
+      return effectIcons().map(icon => {
+        const [edge, plate] = icon.graphics.cmds;
+        return { effect: icon.ToolTip, width: icon.width, height: icon.height,
+          ink: icon.getChildAt(0).color, surface: plate.fillColor, edge: edge.fillColor };
+      });
+    }, {size, bg});
+    assert.equal(samples.length, 6);
+    assert.ok(samples.every(s => s.width === size && s.height === size && /^#[\da-f]{6}$/i.test(s.surface)));
+    const accents = samples.map((s, i) => i === 0 ? s.surface : s.ink);
+    assert.equal(new Set(accents).size, 6, 'each effect has its own color');
+    assert.ok(samples.every((s, i) => (i === 0 ? contrast(s.surface,s.ink) : contrast(s.ink,s.surface)) >= 7),
+      'current and recorded glyphs contrast against their opaque plates');
+    quanyuColors.push({size, accents, samples});
+  }
+  assert.deepEqual(quanyuColors[0].accents, quanyuColors[1].accents, 'effect colors survive shrinking and theme changes');
+  await page.screenshot({ path: resolve(output,'quanyu-color-14.png'), clip: portraitClip });
+  await page.evaluate(() => {
+    targetUI.seatAvatar.scrollRect = null;
+    setThemeBackground('#171b1d'); runtime.tick();
+  });
   await page.screenshot({ path: resolve(output,'quanyu-replaced-card-button.png') });
   const point = await page.evaluate(() => row().getChildByName('sgs-quanyu-5').localToGlobal(new Laya.Point(12,12)));
   await page.mouse.move(point.x,point.y);
@@ -493,6 +529,7 @@ try {
   assert.equal(await page.evaluate(()=>window.failure),undefined);
   await writeFile(resolve(output,'report.json'),JSON.stringify({
     clientSha256: createHash('sha256').update(client).digest('hex'),
+    quanyuColors,
     checks:['Laya native window order and click IDs','effect guides and highlights','six icons on one line in observed order in full and clipped portraits','replaces only the stock card button while keeping side markers','the entire row avoids scaled native skill markers while keeping their clicks','selection keeps the replacement during temporary operation, state and button changes','mouse hover and native history button','high-contrast HP tags follow native own and opponent HP layouts','text size and spacing survive reduced viewport and seat scaling','direct color changes, numeric HP, sync, turn reset and reconnect','hidden native HP, toggle and end-of-game cleanup'], compactTags, errors,
   },null,2)+'\n');
   console.log('PASS play-assist Laya TianShu, QuanYu and ZhuoHun');

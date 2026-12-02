@@ -12,11 +12,12 @@ import { chromium } from 'playwright';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const performanceOnly = process.argv.includes('--performance-only'), baselinePerformance = process.argv.includes('--perf-baseline');
 const nodeDetailsOnly = process.argv.includes('--node-details-only');
-const output = path.join(root, nodeDetailsOnly ? 'test-results/shanhetu-node-details' : performanceOnly ? 'test-results/shanhetu-placement-v2-performance' : process.argv.includes('--measure-card-widths-only') ? 'test-results/shanhetu-placement-v2-widths' : 'test-results/shanhetu-placement-v2');
+const transitionsOnly = process.argv.includes('--battle-transitions-only');
+const output = path.join(root, transitionsOnly ? 'test-results/shanhetu-battle-transitions' : nodeDetailsOnly ? 'test-results/shanhetu-node-details' : performanceOnly ? 'test-results/shanhetu-placement-v2-performance' : process.argv.includes('--measure-card-widths-only') ? 'test-results/shanhetu-placement-v2-widths' : 'test-results/shanhetu-placement-v2');
 const layaPath = process.env.SGS_LAYA_CORE || path.resolve(root, '../小抄屏蔽服务器/公告语料整理/临时/laya.core.min.js');
 const clientPath = process.env.SGS_CLIENT_SOURCE || 'C:/Users/Admin/AppData/Local/Temp/sgs-client/game/sgsGame_a.sgs';
 const officialAssetDirectory = path.join(root, 'test-results/shanhetu-placement-v2/official-assets');
-const assetManifest = async name => nodeDetailsOnly ? null : JSON.parse(await readFile(path.join(officialAssetDirectory, name), 'utf8'));
+const assetManifest = async name => nodeDetailsOnly || transitionsOnly ? null : JSON.parse(await readFile(path.join(officialAssetDirectory, name), 'utf8'));
 const [officialAssets, officialControlPngs, officialControlAtlasList] = await Promise.all([
   assetManifest('city-assets.json'), assetManifest('control-png-evidence.json'), assetManifest('control-atlas-evidence.json'),
 ]);
@@ -69,7 +70,7 @@ const assets = new Map([
   ['/native-flat.js', { type: 'application/javascript', body: flatClasses }],
   ['/fixture.js', { type: 'application/javascript', body: fixtureBytes }],
 ]);
-if (!nodeDetailsOnly) {
+if (officialAssets) {
   await Promise.all(officialAssets.assets.map(async asset => {
     const bytes = await readFile(path.join(officialAssetDirectory, asset.name));
     assert.equal(createHash('sha256').update(bytes).digest('hex'), asset.sha256, `original official PNG ${asset.name}`);
@@ -516,7 +517,40 @@ try {
     assert.deepEqual(state.fixture.cityClicks.slice(priorClicks), [1], 'native city receives its original click exactly once');
     assert(state.frozen && !state.pending, 'native city click also freezes the map');
   }
-  if (nodeDetailsOnly) {
+  if (transitionsOnly) {
+    report.transitions = [];
+    for (const [name, config] of [
+      ['ordinary', { width: 1200, height: 800, count: 4 }],
+      ['dense', { width: 900, height: 520, count: 8, long: true, longOptionCount: 11 }],
+    ]) {
+      const initial = await scenario(name, config);
+      for (const change of [false, false, false, true]) {
+        const sample = await page.evaluate(change => window.fixture.measureBattleReturn(change), change);
+        const state = await page.evaluate(() => window.fixture.inspect());
+        verify(state, name);
+        assert(sample.cleared && sample.firstVisibleMs !== null);
+        assert.deepEqual(sample.firstIds.toSorted((a, b) => a - b), state.fixture.sourceIds.toSorted((a, b) => a - b));
+        if (change) {
+          assert(sample.work.solveMs > 0, 'changed map gets a fresh final layout');
+          assert(!state.fixture.sourceIds.includes(initial.fixture.sourceIds[0]));
+          assert(![...state.cards, ...state.localDetails].some(card => card.id === initial.fixture.sourceIds[0]));
+        } else {
+          assert.equal(sample.work.solveMs, 0, 'same map restores its completed arrangement without a placement search');
+          assert.deepEqual(state.cards, initial.cards);
+          assert.deepEqual(state.localDetails, initial.localDetails);
+        }
+        report.transitions.push({ name, change, ...sample });
+      }
+      await screenshot(name + '-changed-return');
+      const late = await page.evaluate(() => window.fixture.delayedCityViewReturn());
+      assert(late.detached, 'native undisplay releases map cards and controls before a scene notification');
+      assert.equal(late.waiting, 'waiting-for-city-view');
+      assert(!late.frozenWhileEmpty, 'a native city click before first paint cannot freeze a blank map');
+      assert.equal(late.state.status.state, 'ready');
+      report.scenarios.push(verify(late.state, name + '-late-city-view'));
+    }
+    assert.deepEqual(await page.evaluate(() => window.fixture.dispose()), { overlays: 0, detailLayers: 0, themeListeners: 0 });
+  } else if (nodeDetailsOnly) {
     const ordinary = await scenario('ordinary-complete-cards', { width: 1200, height: 800, count: 4 });
     assert.equal(ordinary.cards.length, 4, 'all full cards remain visible when they fit');
     assert.equal(ordinary.localDetails.length, 0, 'fitting cards do not need pagination');

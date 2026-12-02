@@ -15,7 +15,8 @@ export function lampSettings(value = {}) {
   for(const key of ['landlordIds','farmerIds','defaultLandlordIds','defaultFarmerIds']){
     ids[key]=Array.from({length:10},(_,i)=>Number.isSafeInteger(value[key]?.[i])&&value[key][i]>0?value[key][i]:null);
   }
-  return { watchVersion:2, ...ids, cards: value.cards !== false, lamps: value.lamps !== false, scheme: value.scheme === 'custom' ? 'custom' : 'default', ...lists };
+  return { watchVersion:2, ...ids, cards: value.cards !== false, lamps: value.lamps !== false,
+    showTrusteeship: value.showTrusteeship !== false, scheme: value.scheme === 'custom' ? 'custom' : 'default', ...lists };
 }
 // Names are a display/migration aid. Once an ID exists, never re-resolve it by name.
 export function resolveWatchSettings(value,catalogue){

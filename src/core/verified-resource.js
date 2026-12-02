@@ -1,3 +1,5 @@
+import { MICROCLIENT } from './distribution.js';
+
 const HASH = /^[a-f0-9]{64}$/;
 
 export function validateHashedResource(value, label = '卡图') {
@@ -21,11 +23,21 @@ async function verifiedBytesAt(win, spec, signal, limit, label) {
     while (true) { const { value, done } = await reader.read(); if (done) break; length += value.length; if (length > limit) throw new Error(label + '资源超过大小限制'); chunks.push(value); }
   } finally { await reader.cancel(); }
   const bytes = new Uint8Array(length); let at = 0; for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.length; }
-  const hash = [...new Uint8Array(await win.crypto.subtle.digest('SHA-256', bytes))].map(n => n.toString(16).padStart(2, '0')).join('');
-  if (hash !== spec.sha256) throw new Error(label + '资源 SHA-256 不匹配：' + spec.url);
+  if (!await matchesDigest(win, bytes, spec.sha256)) throw new Error(label + '资源 SHA-256 不匹配：' + spec.url);
   return bytes;
 }
+async function matchesDigest(win, bytes, expected) {
+  const hash = [...new Uint8Array(await win.crypto.subtle.digest('SHA-256', bytes))].map(n => n.toString(16).padStart(2, '0')).join('');
+  return hash === expected;
+}
 export async function verifiedBytes(win, spec, signal, limit, timeoutMs, label = '卡图') {
+  if (MICROCLIENT && typeof win.__SGS_TOOLBOX_CONTENT_CACHE__ === 'function') {
+    try {
+      const cached = await win.__SGS_TOOLBOX_CONTENT_CACHE__(spec.sha256, limit, signal);
+      if (cached instanceof win.ArrayBuffer && cached.byteLength > 0 && cached.byteLength <= limit &&
+          await matchesDigest(win, cached, spec.sha256) && !signal.aborted) return new Uint8Array(cached);
+    } catch (_) {}
+  }
   const failures = [];
   for (const url of [spec.url, ...(spec.fallbackUrls || [])]) {
     if (signal.aborted) throw signal.reason || new Error(label + '加载已取消');

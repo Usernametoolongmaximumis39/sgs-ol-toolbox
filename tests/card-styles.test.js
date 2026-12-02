@@ -28,11 +28,13 @@ test('card discovery visits known own display fields without invoking getters or
   const card = id => ({ id, bmpFace: {}, SetCardFace() {}, getCardFaceBaseTexture() {}, updateNewCardFace() {} });
   const root = Object.create({ cardUIs: [card('inherited')] });
   Object.defineProperty(root, 'cardUis', { get() { assert.fail('discovery must not invoke a container getter'); } });
-  root._children = [card('child')];
+  const labels = { name: 'sgs-shanhetu-labels-v2', addChild() {}, _children: [card('toolbox label')] };
+  root._children = [labels, card('child')];
   root.cardUi = card('flat');
   const scanned = [];
   registry.scanCards([root], ui => scanned.push(ui.id));
   assert.deepEqual(scanned, ['child', 'flat']);
+  assert(!registry.insertions.has(labels), 'map labels do not need native playing-card hooks');
 });
 
 test('new native cards are styled synchronously at creation and pool checkout, without polling', t => {

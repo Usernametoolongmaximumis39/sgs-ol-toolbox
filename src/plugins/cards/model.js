@@ -20,6 +20,7 @@ const CONSERVATIVE = new Set(CONSERVATIVE_SKILLS);
 const ZUIFENG = 4025, OPT_SKILL_FLAG1 = 28;
 const QIANGZHI_PO = 3876, OPT_SEL_CARD_HAND = 3;
 const SIQI = 3543, JIELI = 3483, WENGUA = 780;
+const GUANXING_SKILLS = new Set([35, 869]); // GuanXing and GuanXingPo
 export const YUSHI = 3751;
 const orderedSiqiMove = data => Number(data.SpellID) === SIQI &&
   (Number(data.ToZone) === 1 && Number(data.ToPosition) === POSITION.bottom && Number(data.CardCount) === 1 ||
@@ -382,7 +383,11 @@ function move(state, data, seq) {
   }
   if (source.kind === 1 && state.historyComplete && previousCount > 0 && source.count === 0) state.deckCycleCompleted = true;
   target.count += count;
-  addOrder(target, ids, count, destination);
+  // Guanxing's return packet lists cards in placement order. The last card
+  // placed is the first one drawn from that edge.
+  const guanxingReturn = source.kind === 8 && target.kind === 1 && GUANXING_SKILLS.has(skill) &&
+    (destination === POSITION.top || destination === POSITION.bottom) && supplied.length === count && count > 1;
+  addOrder(target, guanxingReturn ? ids.slice().reverse() : ids, count, destination);
   // A complete departure also eliminates cards whose identities were only possible here.
   if (source.kind === 5 && wholeZone) reveal(state, [], from, seq, 0, true);
   legacyAfterMove(state, data, seq, ids, legacyHelpers);

@@ -1,7 +1,7 @@
 import { EFFECTS_ICON } from '../../ui/plugin-icons.js';
 import { OPTIONS, OTHER_OPTIONS, OPTION_GROUPS, EFFECT_LEVELS, createEffectController } from './native.js';
 
-export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.18', apiVersion: 1, contractVersion: 1,
+export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.19', apiVersion: 1, contractVersion: 1,
     releaseNotes: "修复屏蔽登录广告或版本公告后，后续游戏弹窗有时无法继续显示的问题。", minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
     description: '按需屏蔽对局特效与界面提醒' };
 export function activate(ctx) {

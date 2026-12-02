@@ -15,12 +15,10 @@ export function createBackgroundPreference(ctx) {
       && scene() === current.scene && !current.scene.destroyed && account() === current.account
       && ctx.game.getDispatcher?.() === current.dispatcher;
   }
-  const wallpaperOwner = current => current.scene.wallPaper ?? current.scene;
-  const weather = current => wallpaperOwner(current).currentWeatherWallPaper > 0;
+  const weather = current => current.scene.currentWeatherWallPaper > 0;
   function handler(current, event) {
     const entries = current.dispatcher._events?.[event];
-    const owner = wallpaperOwner(current);
-    return (Array.isArray(entries) ? entries : [entries]).find(value => value?.caller === owner && typeof value.method === 'function');
+    return (Array.isArray(entries) ? entries : [entries]).find(value => value?.caller === current.scene && typeof value.method === 'function');
   }
   function ready(current) { return handler(current, 'BACKGROUND_USEDID_GOT') && handler(current, 'SELECT_WALLPAPER'); }
   function apply(current) {

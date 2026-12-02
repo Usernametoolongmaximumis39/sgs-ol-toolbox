@@ -135,6 +135,9 @@ export function fightPreview(config, id, location, s) {
   const fight = config.fights.get(String(id)) || (config.groups.has(String(id)) ? { Ggroup: id } : null);
   if (!fight) return null;
   const diff = difficulty(config, s), d = Number(s.seasonData?.difficulty), big = Number(diff?.bdif || 0), chapterNumber = list(s.gameData?.passChapter).length + 1;
+  // The native preview requires the exact difficulty ID in Fight.CanStart.
+  const firstId = d > 0 && typeof fight.CanStart === 'string' && fight.CanStart.split(';').map(Number).includes(d)
+    ? Number(fight.startnum) : 0;
   const base = list(config.groups.get(String(fight.Ggroup)), 32).filter(row => Number(row.hide) !== 1 && Number(row.startChapter || 0) <= chapterNumber);
   const generals = [];
   for (const initial of base) {
@@ -143,7 +146,7 @@ export function fightPreview(config, id, location, s) {
       seen.add(row);
       const details = (field, source) => generalList(row, field, big, d, chapterNumber).map(id => source.get(String(id)) || { id, name: `未知 #${id}`, desc: '' });
       generals.push({ id: row.generalID, name: plain(row.generalname || config.generals.get(String(row.generalID)) || `武将 #${row.generalID}`).replaceAll('&', ''), stage,
-        first: Number(fight.startnum) > 0 && Number(fight.startnum) === Number(row.generalID), stats: enemyStats(row, fight, location, config, s, base.length),
+        first: stage === 1 && firstId > 0 && firstId === Number(row.generalID), stats: enemyStats(row, fight, location, config, s, base.length),
         skills: details('getspell', config.spells), tactics: details('getzhanfa', config.items), cards: [...details('carddesc', config.cards), ...details('equip', config.cards)],
         armors: details('equip', config.cards).filter(card => Number(card.type) === 3 && Number(card.subType) === 2) });
       if (!(Number(row.inStage) > 0) || (row.CanStage && !ids(row.CanStage).includes(big))) break;

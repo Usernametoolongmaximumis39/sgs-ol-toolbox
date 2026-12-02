@@ -5,7 +5,7 @@ export function fixtureConfig() {
       Chapter: [{ seasonID: '6', uniqueID: 61, chapter: 1, chaptername: '北伐 · 祁山初阵', bosslocation: 103 }],
       Level: [{ cityID: 101, cityname: '阳平关' }, { cityID: 102, cityname: '山间驿站' }, { cityID: 103, cityname: '祁山营寨' }, { cityID: 104, cityname: '迷雾渡口' }],
       Text: [{ ID: 9001, text: '守关先锋' }],
-      Fight: [{ fightID: 2001, name: '9001', text: '敌军驻守关隘。', Ggroup: 2001, startnum: 27, itemgroup: 200, reward: '101' }, { fightID: 2002, name: '破阵之战', Ggroup: 2002, iselite: 1, itemgroup: 300 }],
+      Fight: [{ fightID: 2001, name: '9001', text: '敌军驻守关隘。', Ggroup: 2001, startnum: 27, CanStart: '15;103', itemgroup: 200, reward: '101' }, { fightID: 2002, name: '破阵之战', Ggroup: 2002, iselite: 1, itemgroup: 300 }],
       General: [{ a: 2001, b: 27, c: '魏延', hp: 4, maxhp: 4, cardnum: 4, draw: 2, exshatimes: 0, armor: 0, getarmor: 0, getspell: '295', getzhanfa: '2100', startChapter: 1, att_KN: 'hp,2', inStage: 1, JumpStage: '2003;1' },
         { a: 2003, b: 27, c: '魏延·奋勇', hp: 6, cardnum: 5, draw: 3, getspell: '295;296' }, { a: 2002, b: 5, c: '赵云', hp: 4, cardnum: 4, draw: 2, getspell: '37' }],
       Adventure: [{ ID: 1001, chapname: '山间奇遇', text: '行军途中，有商旅前来求助。', option1: '解囊相助', effect1: 10011, option2: '护送商队', effect2: 10012 }, { ID: 1002, chapname: '安营扎寨', option1: '搭建营地', effect1: 10021 }],

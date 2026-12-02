@@ -18,38 +18,39 @@ function sameArt(left, right) {
   return a === b || a.endsWith('/' + b) || b.endsWith('/' + a);
 }
 
-// The native player reads skin metadata again when resolving battle audio and
-// effects. Expose the local choice only for the duration of those calls.
-function useLocalSkin(choices, play) {
+// Native presentation methods read their models synchronously.
+export function withVisualValues(entries, play) {
   const restore = [];
-  function show(owner, values) {
-    for (const [key, value] of Object.entries(values)) {
-      const descriptor = Object.getOwnPropertyDescriptor(owner, key);
-      if (descriptor ? !descriptor.configurable : !Object.isExtensible(owner)) continue;
-      const get = () => value;
-      Object.defineProperty(owner, key, { configurable: true, enumerable: descriptor?.enumerable, get });
-      restore.push(() => {
-        if (Object.getOwnPropertyDescriptor(owner, key)?.get !== get) return;
-        if (descriptor) Object.defineProperty(owner, key, descriptor);
-        else delete owner[key];
-      });
-    }
-  }
   try {
-    for (const { target, applied, multiForm } of choices) {
-      const { seat, general, deputy } = target;
-      show(general, {
-        SkinId: applied.id, SkinItemId: applied.id, IsDynamic: applied.dynamic, DySkinType: applied.form,
-        JuexingNum: multiForm ? applied.form : 0,
-      });
-      show(seat, deputy
-        ? { Skin2ID: applied.id, SkinItem2ID: applied.id, DySkinType2: applied.form }
-        : { SkinID: applied.id, SkinItemID: applied.id, DySkinType: applied.form });
+    for (const [owner, values] of entries) {
+      for (const [key, value] of Object.entries(values)) {
+        const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+        if (descriptor ? !descriptor.configurable : !Object.isExtensible(owner)) continue;
+        const get = () => value;
+        Object.defineProperty(owner, key, { configurable: true, enumerable: descriptor?.enumerable, get });
+        restore.push(() => {
+          if (Object.getOwnPropertyDescriptor(owner, key)?.get !== get) return;
+          if (descriptor) Object.defineProperty(owner, key, descriptor);
+          else delete owner[key];
+        });
+      }
     }
     return play();
   } finally {
     for (const reset of restore.reverse()) reset();
   }
+}
+
+function useLocalSkin(choices, play) {
+  return withVisualValues(choices.flatMap(({ target, applied, multiForm }) => {
+    const { seat, general, deputy } = target;
+    return [[general, {
+      SkinId: applied.id, SkinItemId: applied.id, IsDynamic: applied.dynamic, DySkinType: applied.form,
+      JuexingNum: multiForm ? applied.form : 0,
+    }], [seat, deputy
+      ? { Skin2ID: applied.id, SkinItem2ID: applied.id, DySkinType2: applied.form }
+      : { SkinID: applied.id, SkinItemID: applied.id, DySkinType: applied.form }]];
+  }), play);
 }
 
 export function bindSkinPresentation(scope, ui, seat, getChoices, getPortraits, { skillVoice, deathVoice, cardEffect, skillEffect }) {
@@ -208,7 +209,7 @@ export function bindSkinPresentation(scope, ui, seat, getChoices, getPortraits, 
   } };
 }
 
-export function bindSkinDebut(scope, ui, replaced, splitDebut) {
+export function bindSkinDebut(scope, ui, replaced, splitDebut, getGrade) {
   const sides = new WeakMap();
   let layer, releaseRender;
 
@@ -218,28 +219,33 @@ export function bindSkinDebut(scope, ui, replaced, splitDebut) {
     if (!main && !deputy) return;
     const split = splitDebut();
     const seat = ui.Seat ?? ui.seat;
+    const grade = getGrade?.();
     for (let index = layer.numChildren - 1; index >= 0; index--) {
       const effect = layer.getChildAt(index);
       const asset = DEBUT_ASSET.exec(effect?.EffectUrl ?? effect?.effectUrl);
-      if (!asset) continue;
+      if (!asset || grade?.ownsDebut(effect)) continue;
       let side = sides.get(effect);
       if (side === undefined && split && main !== deputy) {
         // Before our hook was installed, a country-war seat may already have
         // created a debut. The visual identifies the rank that was revealed.
-        const grade = asset[1].toLowerCase() === 'jin' ? 4 : 3;
+        const visualGrade = asset[1].toLowerCase() === 'jin' ? 4 : 3;
         const mainGrade = Number(seat?.General?.Gradation), deputyGrade = Number(seat?.General2?.Gradation);
-        if ((mainGrade === grade) === (deputyGrade === grade)) continue;
-        side = deputyGrade === grade;
+        if ((mainGrade === visualGrade) === (deputyGrade === visualGrade)) continue;
+        side = deputyGrade === visualGrade;
       }
+      if (asset[1].toLowerCase() === 'yin' && grade?.canUpgradeDebut(split && side ? 1 : 0)) continue;
       if (!split || (main && deputy) || (side ? deputy : main)) effect.destroy?.();
     }
   }
   const releasePlay = scope.patch(ui, 'PlayDebutEffect', original => function (position = 0, ...args) {
     if (this !== ui) return Reflect.apply(original, this, [position, ...args]);
     const split = splitDebut(), deputy = position === 1;
-    if (split ? replaced(deputy) : replaced(false) || replaced(true)) return;
+    const grade = getGrade?.();
+    const upgrade = grade?.canUpgradeDebut(position);
+    if (!upgrade && (split ? replaced(deputy) : replaced(false) || replaced(true))) return;
     const before = split ? layer?.numChildren : undefined;
-    const result = Reflect.apply(original, this, [position, ...args]);
+    const play = () => Reflect.apply(original, this, [position, ...args]);
+    const result = upgrade ? grade.playDebut(position, play) : play();
     if (before !== undefined && typeof layer.getChildAt === 'function') {
       for (let index = before; index < layer.numChildren; index++) {
         const effect = layer.getChildAt(index);

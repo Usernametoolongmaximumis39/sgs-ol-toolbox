@@ -27,10 +27,9 @@ function activeGalleryFace(ctx) {
   if (typeof EmojiView !== 'function' || !(view instanceof EmojiView) || !isMountedWindowNode(stage, view)) return null;
 
   // Use the same thumbnail field as the selected native card.
-  const classic = view.crtEmojiData;
-  const face = classic ?? view.faceDataList?.find(face => face.EmojiID === view.currectSelId);
+  const face = view.crtEmojiData;
   if (!face) return null;
-  const source = read(() => classic ? face.FaceUrl : face.U3dFaceStaticUrl);
+  const source = read(() => face.FaceUrl);
   const formatted = source && (read(() => laya.URL.formatURL(source)) || source);
   const url = formatted && read(() => new URL(formatted, ctx.document.baseURI));
   const image = url && ['https:', 'http:'].includes(url.protocol) ? url.href : '';

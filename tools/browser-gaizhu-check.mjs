@@ -356,7 +356,17 @@ try {
     const slash = { Card: { CardId: 21, FirstSkillId: 1 }, Activated: true,
       CardUI_Click() { hand.CardUI_Click({ CardUi: this }); } };
     const wine = { Card: { CardId: 22, FirstSkillId: 82 }, Activated: true };
+    const tricks = [4, 5, 7].map(id => ({ Card: { CardId: 30 + id, FirstSkillId: id }, Activated: true }));
     const ok = { name: 'btnOK', enabled: false, onClick() {
+      const trick = tricks.find(ui => ui.Selected);
+      if (trick) {
+        if (trick.Card.FirstSkillId !== 7 && !target.Seat.Selected) throw Error('Trick confirmed without target');
+        d.requests.push(['setup-trick', trick.Card.FirstSkillId]);
+        hand.cardUis = hand.cardUis.filter(ui => ui !== trick);
+        if (trick.Card.FirstSkillId === 7) hand.cardUis.push(tricks[1]);
+        nextPlay();
+        return;
+      }
       if (wine.Selected) { d.requests.push(['wine-play']); return; }
       if (!slash.Selected || !target.Seat.Selected) throw Error('Slash confirmed without a native target');
       d.requests.push(['slash-play']);
@@ -379,22 +389,23 @@ try {
       ];
       self.CurStepHelpData = { target: self.Ai.btns[0] };
     } };
-    const hand = { cardUis: [slash, wine], CardUI_Click({ CardUi }) {
+    const hand = { cardUis: [slash, wine, tricks[0], tricks[2]], CardUI_Click({ CardUi }) {
       select(CardUi.Selected ? null : CardUi);
     } };
     function select(ui) {
       slash.Selected = ui === slash;
       wine.Selected = ui === wine;
-      target.Activated = ui === slash;
+      for (const trick of tricks) trick.Selected = trick === ui;
+      target.Activated = ui === slash || [4, 5].includes(ui?.Card.FirstSkillId);
       target.Seat.Selected = false;
       hand.SelectContext.CardSelector.FirstSelectedCard = ui?.Card;
-      self.SelectSeatContext = ui === slash ? { Card: slash.Card, get SelectedTargetSeatIDs() {
+      self.SelectSeatContext = target.Activated ? { Card: ui.Card, get SelectedTargetSeatIDs() {
         return target.Seat.Selected ? [1] : [];
       } } : null;
-      ok.enabled = ui === wine;
+      ok.enabled = ui === wine || ui?.Card.FirstSkillId === 7;
     }
     function nextPlay() {
-      hand.SelectContext = { Purpose: 'deal', Message: '出牌阶段，请选择一张卡牌', CardSelector: {} };
+      hand.SelectContext = { Purpose: 'deal', Skill: { SkillId: 0 }, Message: '出牌阶段，请选择一张卡牌', CardSelector: {} };
       select(null);
     }
     d.beginWineSlash = () => {
@@ -414,6 +425,8 @@ try {
   assert.equal(await requestCount('enemy-peach'), 0);
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.beginWineSlash());
   await hasRequest('wine-play');
+  assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests
+    .filter(([type]) => type === 'setup-trick').map(([, id]) => id)), [7, 5, 4]);
   await page.clock.fastForward(1250);
   assert.equal(await requestCount('wine-play'), 1);
   assert.equal(await requestCount('slash-play'), 0);
@@ -424,7 +437,34 @@ try {
   assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.map(([type]) => type)
     .filter(type => ['enemy-peach-declined', 'wine-play', 'slash-play', 'ice-sword-declined'].includes(type))),
   ['enemy-peach-declined', 'wine-play', 'slash-play', 'ice-sword-declined']);
-  checks.push('training declines an enemy Peach hint, confirms Wine before Slash with a delayed native update, and keeps the damage instead of using Ice Sword');
+  checks.push('单骑拒绝救敌，在小杀提示出杀时先用无中、拆、顺，确认酒后等原生回执再出杀，并拒绝寒冰剑替换伤害');
+  for (const id of [3726, 237]) {
+    await page.evaluate(skillId => {
+      const d = window.__SGS_TOOLBOX_DEMO__, self = d.scene.SelfSeatUi;
+      const oldBar = self.Ai.btns, oldHand = self.cardContainer;
+      const card = { Activated: true, Card: { CardId: 77, FirstSkillId: 4 },
+        setSelected() { throw Error('单骑不应给对手选牌'); } };
+      self.cardContainer = { SelectContext: { Skill: { ID: skillId }, SelectCountMin: 1 }, cardUis: [card],
+        AllSelectHandCards() { throw Error('不应全选手牌'); } };
+      self.seat.LastAskSkill = { ID: skillId };
+      self.Ai.visible = true;
+      self.Ai.btns = [
+        { name: 'btnOK', enabled: true, onClick() { throw Error('不应对单骑敌人发动该技能'); } },
+        { name: 'btnCancel', enabled: true, onClick() {
+          d.requests.push(['declined-skill', skillId]);
+          self.Ai.btns = oldBar;
+          self.Ai.visible = false;
+          self.cardContainer = oldHand;
+          self.seat.LastAskSkill = null;
+          self.CurStepHelpData = null;
+        } },
+      ];
+      self.CurStepHelpData = { target: self.Ai.btns[0], cardUis: [card], seatIds: [1] };
+      d.proxy.event('GsCTriggerSpellNew', { FirstTriggerParam: { SpellId: skillId, SeatId: 0, Targets: [1] } });
+    }, id);
+    await hasRequest('declined-skill', id);
+  }
+  checks.push('单骑在小杀提示确认和赠牌时，先取消对敌人的抚宁和制蛮');
   const wuxieCancelBefore = await requestCount('cancel');
   await page.evaluate(() => {
     const d = window.__SGS_TOOLBOX_DEMO__, self = d.scene.SelfSeatUi;

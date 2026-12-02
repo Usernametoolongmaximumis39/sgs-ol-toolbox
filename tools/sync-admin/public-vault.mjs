@@ -149,7 +149,7 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
     db.prepare('DELETE FROM vault_migrations WHERE vault = ?').run(id);
     changes.reset('public:' + id);
   }
-  function register(body, enforceLimit, invitation) {
+  function register(body, enforceLimit, invitation, scanning = false) {
     const { vault, credential, verifier, seed, replaceStale } = body;
     requireValue([vault, credential, verifier].every(isToken), 'invalid_binding');
     requireValue(seed === undefined || isToken(seed), 'invalid_binding');
@@ -185,7 +185,7 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
         const digest = hash(invitation);
         requireValue(removeInvite.run(digest).changes, 'public_invite_unavailable', 409);
         useInviteHistory.run(digest, time, profile.userCode, profile.name || null);
-      } else {
+      } else if (!scanning) {
         requireValue(!invitationsEnabled(), 'public_invite_required', 403);
       }
     }
@@ -198,7 +198,16 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
   const recordJoinAttempt = db.prepare('INSERT OR REPLACE INTO join_attempts VALUES (?, ?, ?)');
   return {
     register(body, invitation) { transaction(() => register(body, true, invitation)); },
-    join(body, remote) {
+    registerScanned(body, origin) {
+      requireValue(isToken(body.vault) && isToken(body.credential) && body.replaceStale === undefined, 'invalid_binding');
+      const redeemer = hash(body.vault + ':' + body.credential);
+      transaction(() => {
+        const scan = store.requireScanGrant(body.grant, 'public', origin, redeemer);
+        register(body, true, undefined, true);
+        store.redeemScanGrant(scan, redeemer);
+      });
+    },
+    join(body, remote, scanOrigin) {
       const { vault, verifier, credential } = body;
       const ip = hash(remote), time = now();
       const rejected = transaction(() => {
@@ -206,6 +215,9 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
         const failures = attempt?.until > time ? JSON.parse(attempt.failures) : [];
         requireValue(failures.length < JOIN_LIMIT, 'join_locked', 429);
         requireValue(isToken(credential), 'invalid_binding');
+        if (scanOrigin) requireValue(isToken(vault), 'invalid_binding');
+        const redeemer = scanOrigin && hash(vault + ':' + credential);
+        const scan = scanOrigin && store.requireScanGrant(body.grant, 'public', scanOrigin, redeemer);
         const userCode = publicUserCode(body.profile?.userCode);
         const row = isToken(vault) ? lookup.get(vault) : undefined;
         const expected = row?.verifier ?? hash('unregistered-vault');
@@ -214,6 +226,7 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
             && typeof body.profile.name === 'string' && body.profile.name.length <= 100 && byUserCode.get(userCode)?.id === vault) {
           addCredential.run(vault, hash(credential));
           noteSync.run(time, null, vault);
+          if (scan) store.redeemScanGrant(scan, redeemer);
           return 0;
         }
         pruneJoinAttempts.run(time);

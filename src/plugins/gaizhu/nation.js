@@ -105,7 +105,7 @@ export function createNationRun(ctx, native) {
       getCardMeta: id => read(() => ctx.game.getCardMeta(id)),
       getSkill: id => read(() => ctx.game.getClass('Skill').GetInstance(id)),
     }));
-    const acted = decision.run(frame, now);
+    const acted = decision.run(frame, now, { nation: true });
     return decision.reason() || (decision.mode() === 'local' ? '国战：本地处理询问'
         : acted ? '国战：正在执行小杀助手提示' : '国战：等待小杀助手提示');
   }

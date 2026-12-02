@@ -1,9 +1,9 @@
 import { ResourceScope } from '../../core/resources.js';
 import { createShanheExtra } from './extra/index.js';
 import { SHANHETU_ICON } from '../../ui/plugin-icons.js';
-import { CONFIG_FILES, MAP_SCENES, buildConfig, buildView, itemTypes, num } from './model.js';
+import { CONFIG_FILES, MAP_SCENES, buildConfig, buildView, isShanhe, itemTypes, num } from './model.js';
 import { createNativeAdapter, createMapLabels } from './native.js';
-import { statTokens, nodeCaption, optionTokens } from './presentation.js';
+import { enemyLabel, statTokens, nodeCaption, optionTokens } from './presentation.js';
 import { isPrioritySkill, nodePrioritySkills, prioritySkills } from './priority-skills.js';
 import { rewardTokens, currencyTokens } from './reward-tokens.js';
 import { infoIcon } from './info-icons.js';
@@ -64,6 +64,7 @@ export function activate(ctx) {
   const schoolWindowSync = createSchoolWindowSync(ctx, () => tick());
   let config = null, configJob = null, configAttempt = false, error = '', snapshot = {}, view = null, manager = null, offManager = null;
   let active = false, account = native.account(), lastScene = '', identity = '', signature = '', blockedAccount = false;
+  let lastSnapshot = null, lastOptionImpact = null;
   let pending = null, attempted = '', epoch = 0, tab = 'nodes', queuedEvent = null;
   const expanded = new Map();
   let followedGoods = new Set(), shopRefresh = 0;
@@ -96,11 +97,16 @@ export function activate(ctx) {
   const emit = () => { for (const fn of listeners) fn(); };
   ctx.scope.add(background.subscribe(emit));
   function cancelPending() { pending = null; epoch++; }
-  function publish(force = false) {
+  function publish(force = false, scene = native.scene()) {
     const showOptionImpact = setting('optionImpact', false) === true;
-    view = config && active && !blockedAccount ? buildView(config, snapshot, showOptionImpact) : null;
+    const snapshotKey = JSON.stringify(snapshot), changed = snapshotKey !== lastSnapshot;
+    if (!config || !active || blockedAccount) view = null;
+    else if (!view || changed || showOptionImpact !== lastOptionImpact) view = buildView(config, snapshot, showOptionImpact);
+    lastSnapshot = snapshotKey; lastOptionImpact = showOptionImpact;
     const onMap = MAP_SCENES.has(lastScene);
-    const scene = native.scene();
+    const labelsEnabled = onMap && active && !blockedAccount && setting('labels');
+    const nodes = labelsEnabled ? view?.nodes.filter(node => node.type === 'fight' ? setting('enemies') : setting('events')) : null;
+    labels.update(scene, nodes || [], labelsEnabled, labelsEnabled ? mapProgress(snapshot.chapterData, identity) : null, identity);
     const followed = follows();
     const match = view && account ? schoolMatcher(config.tactics, view.schools, followed) : null;
     const shopWindow = schoolWindowSync.update(onMap && active && !blockedAccount);
@@ -108,11 +114,8 @@ export function activate(ctx) {
     followedGoods = schoolAlerts.update({ identity, shop: view?.shop, goods: view?.shop?.goods || [],
       refresh: shopRefresh, match, tactics: config?.items, onMap, left: scene?.leftView, shopWindow });
     impactLabels.update(showOptionImpact && active && !blockedAccount && onMap ? snapshot.seasonData?.seasonId : null);
-    const next = JSON.stringify([active, blockedAccount, snapshot, !!config, error, !!pending, [...followedGoods]]);
-    if (force || next !== signature) { signature = next; emit(); }
-    const labelsEnabled = onMap && active && !blockedAccount && setting('labels');
-    const nodes = labelsEnabled ? view?.nodes.filter(node => node.type === 'fight' ? setting('enemies') : setting('events')) : null;
-    labels.update(scene, nodes || [], labelsEnabled, labelsEnabled ? mapProgress(snapshot.chapterData, identity) : null);
+    const next = JSON.stringify([active, blockedAccount, !!config, error, !!pending, [...followedGoods]]);
+    if (force || changed || next !== signature) { signature = next; emit(); }
   }
   async function loadConfig(force = false) {
     if (configJob || config || (configAttempt && !force) || !active) return;
@@ -142,7 +145,8 @@ export function activate(ctx) {
     if (ctx.scope.signal.aborted) return;
     background.refresh();
     generalPreview.refresh();
-    const nextScene = native.sceneName(), nowActive = native.active(), nextAccount = native.account(), nextManager = nowActive ? native.manager() : null;
+    const scene = native.scene(), nextScene = native.sceneName(scene), nowActive = isShanhe(nextScene);
+    const nextAccount = native.account(), nextManager = nowActive ? native.manager() : null;
     if (nextAccount !== account) { blockedAccount = nowActive && !!manager; account = nextAccount; snapshot = {}; identity = ''; expanded.clear(); attempted = ''; cancelPending(); }
     if (fullSync) blockedAccount = false;
     if (manager !== nextManager) {
@@ -173,7 +177,7 @@ export function activate(ctx) {
     if (lastScene !== nextScene && !MAP_SCENES.has(nextScene)) cancelPending();
     if (!active && nowActive) configAttempt = false;
     active = nowActive; lastScene = nextScene;
-    shopButton.refresh(native.scene(), active && !blockedAccount);
+    shopButton.refresh(scene, active && !blockedAccount);
     if (active && manager && !blockedAccount) try {
       snapshot = native.snapshot(manager);
       const nextIdentity = JSON.stringify([account, snapshot.seasonData?.seasonId, snapshot.seasonData?.roundId, snapshot.seasonData?.uniqueLogId, snapshot.seasonData?.lastEnterTime, snapshot.chapterData?.chapterId]);
@@ -189,7 +193,7 @@ export function activate(ctx) {
     }
     void loadConfig();
     if (active && !blockedAccount && manager && MAP_SCENES.has(nextScene) && missing() && attempted !== identity) { attempted = identity; query(); }
-    publish();
+    publish(false, scene);
   }
   function openShop() {
     try { if (snapshot.shopData) native.openShop(); else query(true); }
@@ -241,14 +245,14 @@ export function activate(ctx) {
     const lootParts = rewards => infoLineTokens({ kind: 'reward', tokens: rewardTokens(rewards) });
     const warnings = names => infoLineTokens({ kind: 'warning', text: names.join(' ') });
     const armors = cards => infoLineTokens({ kind: 'armor', text: '防具 · ' + [...new Set(cards.map(c => c.name))].join('、') });
-    const optionParts = (option, index) => infoLineTokens({ inlineTokens: optionTokens(option, index) });
+    const optionParts = (option, index, display) => infoLineTokens({ inlineTokens: optionTokens(option, index, display) });
     const unknown = value => value === null || value === undefined ? '待同步' : String(value);
     function details(key, cls) { const wrap = el('details', 'sgs-fold ' + cls); wrap.dataset.key = key; wrap.open = expanded.get(key) || false; wrap.addEventListener('toggle', () => { if (root.contains(wrap)) expanded.set(key, wrap.open); }); return wrap; }
     function battle(parent, fight) {
       if (!fight) return;
       if (fight.desc) parent.append(muted(fight.desc));
       for (const g of fight.generals) {
-        const row = el('div', 'sh-general'); row.append(el('b', '', g.name + (g.stage > 1 ? ` · 第${g.stage}阶段` : '') + (g.first ? ' · 先行' : '')));
+        const row = el('div', 'sh-general'); row.append(el('b', '', enemyLabel(g)));
         if (prioritySkills(g).length) row.append(el('span', 'sh-warning', warnings(prioritySkills(g))));
         row.append(el('div', 'sh-stats', statTokens(g.stats)));
         for (const skill of [...g.skills, ...g.tactics]) {
@@ -373,7 +377,7 @@ export function activate(ctx) {
             const caption = el('div', 'sh-caption sh-enemies');
             for (const g of node.fight.generals) {
               const row = el('div', 'sh-enemy');
-              const name = el('div', 'sh-enemy-name', g.name + (g.stage > 1 ? ` · ${g.stage}阶段` : ''));
+              const name = el('div', 'sh-enemy-name', enemyLabel(g));
               if (prioritySkills(g).length) name.append(el('span', 'sh-warning', warnings(prioritySkills(g))));
               row.append(name, el('div', 'sh-enemy-stats', statTokens(g.stats)));
               if (g.armors?.length) row.append(el('div', 'sh-muted', armors(g.armors)));
@@ -390,7 +394,11 @@ export function activate(ctx) {
           if (!node.fight && priority.length) text.append(el('div', 'sh-warning', warnings(priority)));
           summary.append(text); fold.append(summary);
           const body = el('div', 'sh-body'); if (node.desc) body.append(muted(node.desc)); battle(body, node.fight);
-          for (const option of node.options) { const choice = el('div', 'sh-choice'); choice.append(el('b', '', optionParts(option, node.options.indexOf(option)))); battle(choice, option.battle); body.append(choice); }
+          for (const [index, option] of node.options.entries()) {
+            const choice = el('div', 'sh-choice');
+            choice.append(el('b', '', optionParts(option, index, { showFirst: false })));
+            battle(choice, option.battle); body.append(choice);
+          }
           if (node.type === 'unknown') body.append(muted('当前未取得可解析的事件内容。')); fold.append(body); root.append(fold);
         }
         root.append(ctx.ui.helpTip('敌军数值依当前难度、月份与章节配置推算；随机奖励保留随机。'));
@@ -443,8 +451,8 @@ export function activate(ctx) {
   ctx.scope.add(() => { offManager?.(); offScene?.(); cancelPending(); listeners.clear(); });
   return () => { offPanel(); labels.clear(); };
 }
-export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.58', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
-    releaseNotes: "进入山河战斗时自动恢复选好的战斗背景，兼容经典版和重制版，游戏天气效果优先。动态素材可能需要联网加载。", minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
+export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.62', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
+    releaseNotes: "改进地图标注的加载和战后返回，补齐第三赛季结局倾向。进入战斗时自动恢复已选背景，游戏天气效果优先。动态素材可能需要联网加载。", minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
     description: '敌军奇遇预览、战法流派与结局算分' }, initialState, reduce, activate };
 
 

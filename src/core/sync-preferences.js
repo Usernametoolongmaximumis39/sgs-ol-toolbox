@@ -110,7 +110,7 @@ function preservePending(remote, local, acknowledged, unionCollections) {
   return safe;
 }
 
-export function createPreferenceSync({ settings, sync, gameAccountKey, scope, cache, onRestored, onDownloaded, onUpdated = () => {} }) {
+export function createPreferenceSync({ settings, sync, gameAccountKey, scope, cache, onRestored = () => {}, onDownloaded, onUpdated = () => {} }) {
   let session, applying = false, scheduled = false;
   const now = Date.now;
   function refresh() {
@@ -118,7 +118,8 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
     if (connected && session?.account === accountId && session.binding === bindingIdentity) return session;
     session?.job?.abort();
     session = connected ? { account: accountId, binding: bindingIdentity, unionCollections, cacheKey: sync.cacheKey(accountId),
-      storage: preferenceStorage(settings, accountId), nextDownload: 0, nextUpload: 0, acknowledged: {}, error: '', ready: false } : null;
+      storage: settings && preferenceStorage(settings, accountId), nextDownload: 0, nextUpload: 0, acknowledged: {}, error: '',
+      ready: false, downloadResult: 'pending' } : null;
     return session;
   }
   function ensureCurrent(state) {
@@ -158,7 +159,7 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
   }
   function applyPreferences(state, values, baseline) {
     applying = true;
-    try { return state.storage.restore(values, baseline, state.unionCollections); }
+    try { return state.storage?.restore(values, baseline, state.unionCollections) ?? []; }
     finally { applying = false; }
   }
   async function save(state, history, cursor, acknowledged) {
@@ -174,16 +175,17 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
     Object.assign(state, { history, cursor, acknowledged, ready: true, error: '' });
     return true;
   }
-  async function fullBackup(state, key, signal, manual) {
-    const baseline = state.storage.baseline(), local = state.storage.collect(true);
+  async function fullBackup(state, key, signal, manual, requested = false) {
+    const baseline = state.storage?.baseline(), local = state.storage?.collect(true) ?? {};
     const reply = await sync.exchange(state.account, BACKUP_READ_PATH, {}, key, signal);
     ensureCurrent(state);
     if (Number.isSafeInteger(reply.retryAfter) && reply.retryAfter > 0) {
       if (!state.ready) state.acknowledged = local;
       state.ready = true;
       state.error = '';
+      state.downloadResult = 'failed';
       if (!manual || !state.cursor) state.nextDownload = now() + reply.retryAfter;
-      return manual ? '每小时最多下载一次，约 ' + Math.ceil(reply.retryAfter / 60000) + ' 分钟后可再次下载' : '';
+      return manual || requested ? '每小时最多下载一次，约 ' + Math.ceil(reply.retryAfter / 60000) + ' 分钟后可再次下载' : '';
     }
     const { snapshot, cursor } = reply;
     if (!validHistory(snapshot) || cursor !== undefined && !validSyncCursor(cursor)) throw new Error('云端备份格式无效');
@@ -195,16 +197,18 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
     if (!await save(state, history, cursor, values)) return '';
     state.nextDownload = cursor ? now() + INTERVAL : null;
     state.caughtUp = {};
+    state.downloadResult = 'synced';
     onDownloaded();
+    if (!state.storage) return '已下载账本和战绩';
     return changed.includes('toolbox') || changed.includes('pluginSettings')
       ? '已下载设置、水表、账本和战绩，刷新游戏后应用设置' : '已下载设置、水表、账本和战绩';
   }
-  async function pull(state, key, signal) {
+  async function pull(state, key, signal, requested) {
     for (let page = 0; page < pagesPerRun; page++) {
-      const baseline = state.storage.baseline(), local = state.storage.collect(true), after = state.cursor;
+      const baseline = state.storage?.baseline(), local = state.storage?.collect(true) ?? {}, after = state.cursor;
       const reply = await sync.exchange(state.account, SYNC_CHANGES_PATH, { after }, key, signal);
       ensureCurrent(state);
-      if (reply.reset === true) return fullBackup(state, key, signal, false);
+      if (reply.reset === true) return fullBackup(state, key, signal, false, requested);
       const { history, preferences, updated } = applySyncChangePage(state.history, after, reply);
       if (reply.records.length) {
         const values = preservePending(preferences, local, state.acknowledged, state.unionCollections);
@@ -222,33 +226,41 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
         state.nextDownload = now() + INTERVAL;
         state.error = '';
         state.caughtUp = {};
+        state.downloadResult = 'synced';
         return '';
       }
     }
     state.nextDownload = now() + 1000;
     return '';
   }
-  async function download(state, confirm) {
+  async function download(state, confirm, requested = false) {
     if (!state) throw new Error('请先绑定同步服务器');
     if (state.job) throw new Error('同步正在进行，请稍等');
     if (confirm && !confirm()) return '';
     state.caughtUp = false;
-    return run(state, async (key, signal) => {
-      try {
+    state.downloadResult = 'pending';
+    state.downloading = true;
+    try {
+      return await run(state, async (key, signal) => {
         await hydrate(state);
-        return await (confirm || !state.cursor ? fullBackup(state, key, signal, Boolean(confirm)) : pull(state, key, signal));
-      } catch (error) {
-        if (refresh() === state) {
-          state.error = error.code === 'origin_not_allowed' || error.code === 'not_found'
-            ? '同步服务器需更新后才能下载云端数据' : error.message;
-          if (!confirm) state.nextDownload = now() + INTERVAL;
-        }
-        throw error;
+        const message = confirm || !state.cursor ? await fullBackup(state, key, signal, Boolean(confirm), requested)
+          : await pull(state, key, signal, requested);
+        if (message || !requested) return message;
+        return state.downloadResult === 'synced' ? '已下载账本和战绩' : '剩余变更将继续自动下载';
+      });
+    } catch (error) {
+      if (refresh() === state) {
+        state.error = error.code === 'origin_not_allowed' || error.code === 'not_found'
+          ? '同步服务器需更新后才能下载云端数据' : error.message;
+        state.downloadResult = 'failed';
+        if (!confirm) state.nextDownload = now() + INTERVAL;
       }
-    });
+      throw error;
+    } finally { state.downloading = false; }
   }
   async function upload(state, force) {
     if (!state?.ready) throw new Error('请等待首次云端下载完成');
+    if (!state.storage) return '';
     return run(state, async (key, signal) => {
       state.nextUpload = now() + INTERVAL;
       const local = state.storage.collect();
@@ -278,9 +290,9 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
     const state = refresh();
     if (!state || state.job) return;
     if (state.nextDownload !== null && state.nextDownload <= now()) void download(state).catch(() => {});
-    else if (state.ready && state.nextUpload <= now()) void upload(state, false).catch(() => {});
+    else if (state.storage && state.ready && state.nextUpload <= now()) void upload(state, false).catch(() => {});
   }
-  scope.add(settings.subscribe(key => {
+  if (settings) scope.add(settings.subscribe(key => {
     const state = session;
     if (applying || !state?.storage.watches(key)) return;
     state.nextUpload = 0;
@@ -311,7 +323,13 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
     },
     upload: () => upload(refresh(), true),
     restore: confirm => download(refresh(), confirm),
+    downloadNow: () => download(refresh(), undefined, true),
     canUpload(id) { const state = refresh(); return Boolean(state?.ready && state.account === id); },
+    downloadStatus(id) {
+      const state = refresh();
+      if (state?.account === id) return state.downloading || state.pullRequested
+        || state.nextDownload !== null && state.nextDownload <= now() ? 'pending' : state.downloadResult;
+    },
     caughtUp(id) {
       const state = refresh();
       return state?.account === id && !state.job && !state.error ? state.caughtUp || null : null;

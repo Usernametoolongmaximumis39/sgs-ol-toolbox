@@ -3,18 +3,20 @@ import { ResourceScope } from '../../core/resources.js';
 import { createGeneralPoolControls } from './general-pools/index.js';
 import { nativeSeat } from '../../core/seat.js';
 import { BLACK_GOLD } from '../../core/themes.js';
-import { createIdentityHints } from './identity.js';
+import { createIdentityHints, roomController, roomMode } from './identity.js';
+import { createSeatLabels, legacyRobot } from './seat-labels.js';
 import { createPlayerStats } from './stats.js';
 import { createBattleLamps } from './lamps.js';
 import { createPlayerSettings, renderPlayerSettings } from './settings.js';
+import { createTrusteeshipLabels } from './trusteeship.js';
 import { cachedNativeWindow, watchNativeWindowEvents } from '../../shared/window-cache.js';
 
 const BATTLE_EVENTS = new Set(['toolbox:gap', 'MsgGamePlayCardNtf', 'MsgReconnectGame',
   'MsgReconnectGameHand', 'SmsgGameSetCharacter', 'GsCGuoZhanSetCharacter', 'ClientLeavetableRep', 'ClientLoginRep']);
 export const manifest = {
-  id: 'player-info', name: '资料与将池', version: '0.4.35', apiVersion: 1, contractVersion: 1,
+  id: 'player-info', name: '资料与将池', version: '0.4.38', apiVersion: 1, contractVersion: 1,
   journalEvents: ['toolbox:snapshot', ...BATTLE_EVENTS],
-  releaseNotes: "调整斗地主资料卡和收起圆点的位置，避免遮挡右侧面板。地主换座后，资料卡会跟随新座位重新摆放。", minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
+  releaseNotes: "经典版在支持的模式补齐座位昵称和人机标记，「显示托管」默认开启。修复部分点将房身份提示及斗地主地主换座后的资料卡位置。", minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
   icon: PLAYER_INFO_ICON,
   priority: 30200, categories: ['game'],
 };
@@ -28,12 +30,7 @@ export const reduce = (state, event) => {
   if (sessionId === state.sessionId && identityBlocked === state.identityBlocked) return state;
   return { sessionId, identityBlocked };
 };
-// UserInfoView.onWinInfo in the legacy script uses a strict comparison.
-export function legacyRobot(id) {
-  if (typeof id !== 'number' && typeof id !== 'string' || String(id).trim() === '') return null;
-  const n = Number(id);
-  return Number.isSafeInteger(n) && n > 0 ? n > 4000000000 : null;
-}
+export { legacyRobot };
 function visible(node, stage) {
   const seen = new Set();
   for (let n = node; n && seen.size < 64 && !seen.has(n); n = n.parent) {
@@ -64,7 +61,9 @@ export function profileViews(stage, ViewClass, root = stage) {
 export function activate(ctx) {
   const { document: doc, scope } = ctx;
   const identities = createIdentityHints(ctx);
+  const seatLabels = createSeatLabels(ctx);
   const settings = createPlayerSettings(ctx, queueBattle);
+  const trusteeship = createTrusteeshipLabels(ctx, () => settings.get().showTrusteeship, queueBattle);
   const lamps = createBattleLamps(ctx, settings.get, queueBattle);
   const stats = createPlayerStats(ctx, lamps, queueBattle);
   let poolsScope;
@@ -117,13 +116,13 @@ export function activate(ctx) {
     banner.style.top = Math.max(8, r.top + 12) + 'px';
   }
   function clearBattle() {
-    identities.clear(); lamps.clear(); stats.clear();
+    identities.clear(); seatLabels.clear(); lamps.clear(); stats.clear(); trusteeship.clear();
     battle = null; announced = false;
   }
   function reconcileAccount() {
     const nextAccount = read(() => ctx.game.getSelf()?.ClientId);
     if (account === nextAccount) return false;
-    clear(); profiles.clear(); identities.clear(); stats.clear();
+    clear(); profiles.clear(); identities.clear(); seatLabels.clear(); stats.clear(); trusteeship.clear();
     announced = false; account = nextAccount;
     return true;
   }
@@ -152,11 +151,15 @@ export function activate(ctx) {
       // Lamp and stats observers track their own match key and may already have received opening packets.
       identities.clear(); battle = { scene, key }; announced = false;
     }
-    identities.update(snapshot, state?.identityBlocked === true);
+    const seats = read(() => ctx.game.getSeatUIs()) || [];
+    const rc = roomController(ctx);
+    const modeId = snapshot.modeId ?? roomMode(read(() => rc.TableId));
+    identities.update(snapshot, state?.identityBlocked === true, seats, rc);
+    seatLabels.update(snapshot, modeId, seats);
     lamps.update(snapshot);
+    trusteeship.update(snapshot);
     if (settings.get().cards) stats.update(snapshot, key); else stats.clear();
     if (!announced && !doc.hidden) {
-      const seats = read(() => ctx.game.getSeatUIs()) || [];
       if (seats.slice(0, 8).some(ui => {
         const seat = nativeSeat(ui);
         return seat?.IsFull !== false && legacyRobot(read(() => (seat.playerInfo ?? seat.PlayerInfo).ClientId)) === true;

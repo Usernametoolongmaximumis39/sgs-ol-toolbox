@@ -28,8 +28,8 @@ function openStore(win, scope, fail, database, table, schema) {
 }
 
 // Keep the original archive readable by older installed or rolled-back packages.
-export function openLedgerStore(win, scope, fail) {
-  const transaction = openStore(win, scope, fail, 'sgs-toolbox-ledger-v1', 'records', db => {
+export function openLedgerStore(win, scope, fail, database = 'sgs-toolbox-ledger-v1') {
+  const transaction = openStore(win, scope, fail, database, 'records', db => {
     db.createObjectStore('records', { keyPath: 'id' }).createIndex('account', 'account');
   });
   return { list: id => transaction('readonly', store => store.index('account').getAll(id)),

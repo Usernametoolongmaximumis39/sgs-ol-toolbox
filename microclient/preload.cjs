@@ -76,7 +76,38 @@
     });
     const source = electron.ipcRenderer.sendSync('sgs-toolbox:source:v1');
     if (!source) throw new Error('工具箱微端脚本不可用，请重新运行安装包');
+    window.addEventListener?.('message', async event => {
+      const message = event.data;
+      if (event.source !== window || event.origin !== window.location.origin || message?.type !== 'sgs-toolbox-content-cache' ||
+          typeof message.id !== 'string' || !/^[a-f0-9]{32}$/.test(message.id) ||
+          typeof message.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(message.sha256) ||
+          !Number.isSafeInteger(message.limit)) return;
+      const { id, sha256, limit } = message;
+      let bytes;
+      try { bytes = await electron.ipcRenderer.invoke('sgs-toolbox:content-cache:v1', { sha256, limit }); }
+      catch (_) {}
+      window.postMessage({ type: message.type + '-result', id, bytes }, window.location.origin, bytes ? [bytes] : []);
+    });
     const bridge = '(' + function () {
+      window.__SGS_TOOLBOX_CONTENT_CACHE__ = (sha256, limit, signal) => new Promise(resolve => {
+        if (signal.aborted) { resolve(null); return; }
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+        const finish = bytes => {
+          clearTimeout(timer);
+          window.removeEventListener('message', receive);
+          signal.removeEventListener('abort', cancel);
+          resolve(bytes ?? null);
+        };
+        const cancel = () => finish(null);
+        const receive = event => {
+          if (event.source === window && event.origin === location.origin &&
+              event.data?.type === 'sgs-toolbox-content-cache-result' && event.data.id === id) finish(event.data.bytes);
+        };
+        const timer = setTimeout(cancel, 1500);
+        window.addEventListener('message', receive);
+        signal.addEventListener('abort', cancel, { once: true });
+        window.postMessage({ type: 'sgs-toolbox-content-cache', id, sha256, limit }, location.origin);
+      });
       window.__SGS_TOOLBOX_SHARED_PLUGINS__ = request => new Promise((resolve, reject) => {
         const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
         const finish = () => { clearTimeout(timer); window.removeEventListener('message', receive); };

@@ -5,8 +5,9 @@ import { publicUserCode, publicUserName } from '../shared/public-sync-account.js
 import { publicBindingTarget } from '../shared/public-sync-invite.js';
 import { openPrivateCredential } from './private-sync-code.js';
 import { MICROCLIENT } from './distribution.js';
-import { BACKUP_READ_PATH, SYNC_CHANGES_PATH } from '../shared/sync-paths.js';
+import { BACKUP_READ_PATH, PRIVATE_QR_PAIRING_PATH, PUBLIC_QR_PAIRING_PATH, SYNC_CHANGES_PATH } from '../shared/sync-paths.js';
 import { PRIVATE_HTTP_TIMEOUT, privateSyncOrigin } from '../shared/private-sync-http.js';
+import { readSyncQrCode } from '../shared/sync-qr-code.js';
 import { requestMicroclientSync } from './private-sync-http.js';
 import { readStargazingJson, STARGAZING_REPORT_LIMIT, STARGAZING_SYNC_PATH } from '../shared/stargazing-source.js';
 import { TEST_SYNC_ORIGIN } from './sync-test-access.js';
@@ -29,6 +30,11 @@ const messages = {
   account_already_bound: '此账号已有同步绑定',
   installation_already_bound: '服务器已有一个绑定的浏览器或微端',
   private_request_expired: '四位配对码已失效，请重新生成',
+  invalid_scan_code: '请扫描云同步服务器生成的绑定二维码',
+  scan_expired: '二维码已过期或已被替换，请在服务器上重新生成',
+  scan_used: '此二维码已绑定过其他设备，请重新生成',
+  scan_upgrade_required: '同步服务器需要更新后才支持扫码绑定',
+  origin_not_allowed: '请从官方游戏页面连接同步服务器',
   binding_required: '绑定已失效，请重新连接',
   stargazing_unavailable: '同步服务器暂时无法提供观星报表',
   device_revoked: '管理员已撤销此设备',
@@ -62,7 +68,7 @@ const messages = {
 };
 const fail = (code, message = messages[code]) => Object.assign(new Error(message ?? '同步服务响应异常'), { code });
 
-function openStore(win, scope) {
+function openStore(win, scope, databaseName) {
   let database;
   const ready = new Promise((resolve, reject) => {
     if (!win.indexedDB) return reject(fail('storage', '当前浏览器无法保存设备配对'));
@@ -99,9 +105,10 @@ function describeOrigin(data) {
   return safeOrigin(`${data.tls ? 'https' : 'http'}://${data.domain || data.ipv4 || '[' + data.ipv6 + ']'}:${data.port}`);
 }
 
-export function createManagedSync(win, scope, getAccount, gameAccountKey, privateHttp, { testEligible, loadOfficerConfig } = {}) {
+export function createManagedSync(win, scope, getAccount, gameAccountKey, privateHttp,
+  { testEligible, loadOfficerConfig, database = databaseName, localNetwork = false } = {}) {
   const currentAccount = () => getAccount().id;
-  const exchangeStore = openStore(win, scope);
+  const exchangeStore = openStore(win, scope, database);
   const navigator = win.navigator;
   const clientInfo = MICROCLIENT ? { microclient: true }
     : { ipad: navigator?.platform === 'MacIntel' && navigator.maxTouchPoints > 1 || undefined };
@@ -144,11 +151,15 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
   async function post(origin, path, body, { device, signal } = {}) {
     safeOrigin(origin);
     const insecure = new URL(origin);
+    const loopback = /^(?:127\.[0-9.]+|\[::1\]|(?:[a-z0-9-]+\.)*localhost)$/.test(insecure.hostname);
     const useBridge = privateHttp && insecure.protocol === 'http:' && (MICROCLIENT && origin === embeddedOrigin ||
       !/^(?:127\.0\.0\.1|\[::1\]|(?:[a-z0-9-]+\.)*localhost)$/.test(insecure.hostname));
+    const lan = localNetwork && insecure.protocol === 'http:' && /^(?:(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.)[0-9.]+$|.*\.local$|\[(?:f[cd]|fe[89ab])[0-9a-f:]+\])/i.test(insecure.hostname);
+    const targetAddressSpace = lan ? 'local' : localNetwork && !useBridge && insecure.protocol === 'http:' && loopback ? 'loopback' : '';
+    const scanning = path === PRIVATE_QR_PAIRING_PATH || path === PUBLIC_QR_PAIRING_PATH;
     const timeout = new AbortController();
     const timer = win.setTimeout(() => timeout.abort(), useBridge ? PRIVATE_HTTP_TIMEOUT :
-      path === BACKUP_READ_PATH || path === '/v2/vault/backup' ? 60000 : 9500);
+      path === BACKUP_READ_PATH || path === '/v2/vault/backup' ? 60000 : targetAddressSpace ? PRIVATE_HTTP_TIMEOUT : 9500);
     const cancel = () => timeout.abort();
     scope.signal.addEventListener('abort', cancel, { once: true });
     signal?.addEventListener('abort', cancel, { once: true });
@@ -162,12 +173,15 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
         if (path === STARGAZING_SYNC_PATH && new TextEncoder().encode(text).byteLength > STARGAZING_REPORT_LIMIT)
           throw fail('stargazing_unavailable');
         const payload = JSON.parse(text);
+        if (scanning && status === 404) throw fail('scan_upgrade_required');
         if (status < 200 || status >= 300) throw fail(payload?.error);
         return payload;
       }
       const response = await win.fetch(url, { method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store',
+        ...(targetAddressSpace && { targetAddressSpace }),
         headers: { 'Content-Type': 'application/json', ...(device ? { Authorization: 'Bearer ' + device } : {}) },
         body: data, signal: timeout.signal });
+      if (scanning && response.status === 404) throw fail('scan_upgrade_required');
       const payload = path === STARGAZING_SYNC_PATH ? await readStargazingJson(response) : await response.json();
       if (response.status === 404 && (path === BACKUP_READ_PATH || path === '/v2/vault/backup')) throw fail('backup_upgrade_required');
       if (!response.ok) {
@@ -178,6 +192,16 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       return payload;
     } catch (error) {
       if (error.code) throw error;
+      if (!useBridge && targetAddressSpace) {
+        let permission;
+        try { permission = await navigator?.permissions?.query({ name: targetAddressSpace + '-network' }); } catch { /* Older hosts omit this permission. */ }
+        throw fail('connection_error', permission?.state === 'denied'
+          ? '本地网络访问已被拒绝，请在游戏页面的权限设置中允许后重试'
+          : lan ? `无法连接内网地址 ${insecure.host}。请检查手机和服务器是否在同一局域网、端口和防火墙是否放行，并允许访问本地网络`
+            : `无法连接本机地址 ${insecure.host}。请检查服务器是否在当前设备上运行、端口是否正确，并允许访问本地网络`);
+      }
+      if (localNetwork && insecure.protocol === 'http:' && !useBridge) throw fail('connection_error',
+        `无法连接 ${insecure.host}。请检查同步端口和防火墙；若客户端拦截了 HTTP，请使用受信任的 HTTPS 地址`);
       throw fail('connection_error', insecure.protocol === 'http:'
         ? '无法连接私有同步服务，请检查 HTTP 地址、端口和客户端访问权限'
         : '无法连接同步服务，请检查地址、端口和证书');
@@ -224,15 +248,17 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     writes.set(id, pending);
     return result.finally(() => { if (writes.get(id) === pending) writes.delete(id); });
   }
-  const save = (entry, expected = null, { clearEmbeddedPause = false } = {}) => writeBinding(entry.id, async () => {
+  const save = (entry, expected = null, { clearEmbeddedPause = false, pendingScan } = {}) => writeBinding(entry.id, async () => {
     const before = bindingIndex.get(entry.id);
     if ((before?.device ?? null) !== expected || before?.revision > entry.revision) throw fail('binding_required');
-    if (clearEmbeddedPause) {
+    if (pendingScan) ensureAccount(entry.id);
+    if (clearEmbeddedPause || pendingScan) {
       await exchangeStore(['requests', 'bindings'], 'readwrite', tx => {
-        tx.objectStore('requests').delete('embedded-disabled:' + entry.id);
+        if (clearEmbeddedPause) tx.objectStore('requests').delete('embedded-disabled:' + entry.id);
+        if (pendingScan) tx.objectStore('requests').delete(pendingScan);
         tx.objectStore('bindings').put(entry);
       });
-      if (pausedEmbeddedAccount === entry.id) pausedEmbeddedAccount = undefined;
+      if (clearEmbeddedPause && pausedEmbeddedAccount === entry.id) pausedEmbeddedAccount = undefined;
     } else await put('bindings', entry);
     bindingIndex.set(entry.id, entry);
     return entry;
@@ -349,6 +375,62 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     await confirm(proof, request.device);
     await savePrivate({ id, account, origin, signer, requestId: request.id, device: request.device,
       revision: proof.revision, privatePair: true, privateOnly: proof.privateOnly === true }, request, previous?.device ?? null, pendingId);
+    if (previous?.scanInstallation && previous.origin === origin && previous.signer === signer) {
+      void post(origin, '/v1/private/release', { installation: previous.scanInstallation }).catch(() => {});
+    }
+  }
+  async function bindQr(code, passcode) {
+    const id = obtainAccount();
+    if (!win.crypto?.subtle) throw fail('crypto_unavailable', '当前游戏环境未提供安全绑定所需的加密功能');
+    await bindingsReady;
+    if (bindingIndex.has(id)) throw fail('already_bound', '当前账号已有云同步绑定');
+    let qr;
+    try { qr = readSyncQrCode(code); } catch { throw fail('invalid_scan_code'); }
+    const { mode, origin, signer, grant } = qr;
+    const proof = await prove(origin, signer);
+    if (mode === 'public' && proof.privateOnly) throw fail('private_only');
+    ensureAccount(id);
+    const pendingId = 'scan-pending:' + id;
+    let pending = await get('requests', pendingId);
+    if (pending?.grant !== grant || pending.origin !== origin || pending.signer !== signer) {
+      pending = { id: pendingId, grant, origin, signer, proposed: mode === 'public' ? await newVault(id, origin, signer)
+        : { ...await createPairingRequest(win.crypto), device: random(), installation: random(), recovery: random() } };
+      await put('requests', pending);
+    }
+    const proposed = pending.proposed;
+    if (mode === 'public') {
+      let entry = proposed, reply;
+      if (passcode === undefined) {
+        try { reply = await publicTransport.register(entry, publicProfile(id), undefined, false, grant); }
+        catch (error) {
+          if (error.code === 'public_passcode_required' && tokenFormat.test(error.details?.vault ?? '') && tokenFormat.test(error.details?.seed ?? '')) {
+            await put('requests', { ...pending, existingVault: { vault: error.details.vault, seed: error.details.seed } });
+            error.canJoinFromScan = true;
+          }
+          throw error;
+        }
+      } else {
+        const password = passcode.trim().toUpperCase();
+        if (!passFormat.test(password)) throw fail('invalid_passcode', '请输入有效的六位查看码');
+        if (!pending.existingVault) throw fail('public_recovery_required');
+        entry = { ...proposed, ...pending.existingVault, password };
+        reply = await publicTransport.join(entry, publicProfile(id), grant);
+      }
+      if (reply.signer !== signer || reply.revision !== proof.revision) throw fail('invalid_proof', '服务器地址已变化，请重新扫码');
+      ensureAccount(id);
+      await save({ ...entry, account: entry.vault, revision: proof.revision }, null, { pendingScan: pendingId });
+    } else {
+      const gameKey = await gameAccountKey(id);
+      ensureAccount(id);
+      const { device, installation: scanInstallation, recovery, id: requestId } = proposed;
+      const { account, privatePair } = await post(origin, PRIVATE_QR_PAIRING_PATH, { grant, gameKey, userCode: id,
+        device, installation: scanInstallation, recovery, requestId, request: proposed.code });
+      if (!privatePair || !/^[a-f0-9]{64}$/.test(account ?? '')) throw fail('invalid_binding');
+      ensureAccount(id);
+      await save({ id, account, origin, signer, device, recovery, requestId, scanInstallation, revision: proof.revision,
+        privatePair: true, privateOnly: proof.privateOnly === true }, null, { pendingScan: pendingId });
+      await confirm(proof, device).catch(() => {});
+    }
   }
   async function joinCurrent() {
     await bindingsReady;
@@ -605,7 +687,8 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     for (const origin of new Set([entry.origin, entry.previous].filter(Boolean))) {
       try {
         await prove(origin, entry.signer);
-        await post(origin, '/v1/unbind', {}, { device: entry.device });
+        if (entry.scanInstallation) await post(origin, '/v1/private/release', { installation: entry.scanInstallation });
+        else await post(origin, '/v1/unbind', {}, { device: entry.device });
         return true;
       } catch (error) {
         if (error.code === 'binding_required' || entry.embedded && error.code === 'primary_unclaimed') return true;
@@ -783,6 +866,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       const id = currentAccount(), entry = bindingIndex.get(id);
       const embeddedBindingReminder = id && !entry && !installation && embeddedReminder?.id === id ? embeddedReminder.mode : undefined;
       return { signedIn: Boolean(id), accountId: id, connected: Boolean(entry), origin: entry?.origin, privatePair: Boolean(installation),
+        privateInstallation: Boolean(installation && entry?.privatePair && entry.requestId === installation.requestId),
         privateOnly: Boolean(entry?.privateOnly), embedded: Boolean(entry?.embedded), embeddedPaused: Boolean(id && pausedEmbeddedAccount === id),
         embeddedBindingReminder,
         public: Boolean(entry?.public), password: entry?.public ? entry.password : '', bindingIdentity: entry?.device,
@@ -811,6 +895,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       await joinCurrent();
     },
     bindPrivateCredential: code => enrollPrivate(() => bindPrivateCredential(code)),
+    bindQr: (code, passcode) => enrollPrivate(() => bindQr(code, passcode)),
     recover: (code, address) => enroll(() => recover(code, address)), disconnect, detachPrivate: () => enrollPrivate(detachPrivate), update, exchange, previewLink,
     bindPublic: (target, recovery) => enroll(() => bindPublic(target, recovery)),
     joinPublic: (conflict, passcode) => enroll(() => bindPublic(conflict.origin, undefined, { conflict, passcode })),

@@ -9,8 +9,8 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.115', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "开启外服皮肤后，没有 OL 皮肤的己方武将在支持的牌局中也可通过游戏换肤按钮选用外服素材。改进移动版动态皮肤在牌桌头像上的构图与裁切。外服立绘和配音按需联网加载，仅自己可见或可听。",
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.119', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "支持在经典版为自己使用的武将显示本地五阶特效，默认关闭。开启外服皮肤后，部分没有 OL 皮肤的己方武将也可通过游戏换肤按钮选用外服素材。改进移动版动态皮肤的牌桌构图。外服立绘和配音按需联网加载，外观只在本机生效。",
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },
   activate(ctx) {

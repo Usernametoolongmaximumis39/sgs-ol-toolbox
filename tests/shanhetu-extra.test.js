@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { buildConfig, buildView, nodePreview } from '../src/plugins/shanhetu/model.js';
 import { projectSnapshot } from '../src/plugins/shanhetu/native.js';
 import { labelLines, optionTokens } from '../src/plugins/shanhetu/presentation.js';
-import { endingConfig, endingTendency, readEndingRun } from '../src/plugins/shanhetu/extra/model.js';
+import { endingConfig, endingTendency, readEndingRun, seasonEndingConfig } from '../src/plugins/shanhetu/extra/model.js';
 import { createBossMonthTracker, estimateBattlePoints, estimateLoss, estimateScore, readScoreBattle, readScoreRun, scoreConfig } from '../src/plugins/shanhetu/extra/score.js';
 import { optionImpact } from '../src/shared/shanhe-impact.js';
 import { fixtureConfig, fixtureData, fixtureDesperateScore } from './fixtures/shanhetu.js';
@@ -324,9 +324,44 @@ test('ending rules are selected by season and preserve unknown and settlement co
 
 test('bundled impact facts are exact-season and exact-option matches', () => {
   assert.deepEqual(optionImpact(5, 126701), { changes: ['战功 +5'], samples: 27, consistency: 100 });
+  assert.deepEqual(optionImpact('3', '103810008'), { changes: ['魅力 +1'], samples: 1, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 14201), { changes: ['声望 −1', '智谋 +10'], samples: 2, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 103800001), { changes: ['实测属性无变化'], samples: 286, consistency: 100 });
+  assert.equal(optionImpact(3, 126701), null);
+  assert.equal(optionImpact(16, 103810008), null);
+  assert.equal(optionImpact(5, 103810008), null);
   assert.equal(optionImpact(6, 126701), null);
   assert.equal(optionImpact(5, 999999), null);
   assert.equal(optionImpact(null, 126701), null);
+});
+
+test('Yao round 16 falls back to the eight official season 3 endings until live rules exist', () => {
+  const data = fixtureData();
+  Object.assign(data.seasonData, { seasonId: 3, roundId: 16 });
+  data.gameData.attrInfo = { cha: 1, tro: 4 };
+  data.gameData.maxDamage = 20;
+  data.chapterData.record = { money: 3000 };
+  const other = endingConfig({ Root: { ending: [{ ID: 99, SeasonList: '5', endingName: '旧剧本' }] } });
+  const cached = seasonEndingConfig(other, 3);
+  assert.equal(seasonEndingConfig(null, 3), cached);
+  assert.equal(seasonEndingConfig(other, 5), other);
+  assert.equal(seasonEndingConfig(null, 16), null);
+  assert.equal(cached.cached, true);
+  const view = () => endingTendency(cached, readEndingRun(data));
+  assert.deepEqual(view().map(row => [row.name, row.status]), [
+    ['照夜同行', 'met'], ['天下第一', 'progress'], ['商贾之魁', 'progress'], ['天眷之人', 'progress'],
+    ['廓清寰宇', 'progress'], ['谋定天下', 'met'], ['明哲保身', 'loss'], ['折戟沉沙', 'loss'],
+  ]);
+  assert.ok(view().find(row => row.id === 4).conditions.some(condition => condition.status === 'unknown'));
+  assert.ok(view().find(row => row.id === 7).conditions.some(condition => condition.text === '败于首领'));
+  Object.assign(data.gameData.attrInfo, { cha: 0, tro: 5 });
+  data.gameData.maxDamage++;
+  data.chapterData.record.money++;
+  assert.deepEqual(view().filter(row => row.status === 'met').map(row => row.id), [2, 3, 6, 5]);
+
+  const live = endingConfig({ Root: { ending: [{ ID: 2, SeasonList: '3', endingName: '官服新规则', special: '1,1' }] } });
+  assert.equal(seasonEndingConfig(live, 3), live);
+  assert.deepEqual(endingTendency(live, readEndingRun(data)).map(row => row.name), ['官服新规则']);
 });
 
 test('each adventure reward keeps the matching attribute changes in the panel and on the map', () => {

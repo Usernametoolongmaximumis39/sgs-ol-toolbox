@@ -1,5 +1,6 @@
 import { openMobileZip } from './mobile-cloud.js';
 import { createMobileMotion, readMobileMotionEffects } from './mobile-dynamic.js';
+import { mobileHeadReference } from './mobile-motion-reference.js';
 import { read } from './native-model.js';
 
 const sources = new WeakMap();
@@ -87,9 +88,10 @@ export async function loadMobileMotion(win, entry, signal, backgroundQuality) {
   const laya = win.Laya ?? win.laya;
   if (!entry.mobileMotion || !entry.download || signal.aborted || !laya?.SpineTemplet || !win.spine?.SkeletonJson ||
       win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-  const archive = await openMotionArchive(win, entry, signal);
+  const [archive, guide] = await Promise.all([openMotionArchive(win, entry, signal),
+    !backgroundQuality && mobileHeadReference(win, entry, signal).catch(() => undefined)]);
   if (!archive || signal.aborted) return;
-  const motion = await createMobileMotion(win, archive, signal, entry.mobileForm, entry.mobileMotionLayout, backgroundQuality);
+  const motion = await createMobileMotion(win, archive, signal, entry.mobileForm, entry.mobileMotionLayout, backgroundQuality, guide);
   if (!motion || signal.aborted) { motion?.dispose(); return; }
   if (backgroundQuality) return motion;
   descriptions.set(entry, motion.effects);

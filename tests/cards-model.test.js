@@ -296,6 +296,31 @@ test('deck top and bottom order support subsequent hidden draws', () => {
   assert.deepEqual(cardsInZone(r.state, zoneKey(5, 3)), [3]);
 });
 
+test('Guanxing returns are tracked from the corresponding edge of the pile', () => {
+  for (const SpellID of [35, 869]) {
+    const r = recording([1, 2, 3, 4, 5, 6, 7, 8]);
+    const move = fields => r.send('PubGsCMoveCard', transfer({ SpellID, ...fields }));
+    move({ FromPosition: POSITION.top, ToZone: 8, CardIDs: [1, 2, 3, 4, 5], CardCount: 5 });
+    const putBack = (ToPosition, CardIDs) => move({ FromZone: 8, FromID: 1, ToZone: 1, ToID: 255,
+      ToPosition, CardIDs, CardCount: CardIDs.length, MoveType: 15 });
+    const topPacket = [2, 1, 3], bottomPacket = [5, 4];
+    putBack(POSITION.top, topPacket);
+    putBack(POSITION.bottom, bottomPacket);
+
+    const pile = () => r.state.zones[zoneKey(1)];
+    assert.deepEqual(pile().top, [3, 1, 2]);
+    assert.deepEqual(pile().bottom, [4, 5]);
+    assert.deepEqual(r.state.moves.slice(-2).map(item => item.ids), [topPacket, bottomPacket]);
+
+    r.send('PubGsCMoveCard', transfer({ ToID: 2, FromPosition: POSITION.top, CardIDs: [] }));
+    r.send('PubGsCMoveCard', transfer({ ToID: 3, FromPosition: POSITION.bottom, CardIDs: [] }));
+    assert.deepEqual(cardsInZone(r.state, zoneKey(5, 2)), [3]);
+    assert.deepEqual(cardsInZone(r.state, zoneKey(5, 3)), [4]);
+    assert.deepEqual(pile().top, [1, 2]);
+    assert.deepEqual(pile().bottom, [5]);
+  }
+});
+
 test('unknown insertion invalidates remembered deck order', () => {
   const r = recording();
   r.send('decodeGameDealPileTopCardList', { IsResume: true, ProtoObj: { list_card_id: [1, 2] } });

@@ -10,6 +10,10 @@ const skillId = v => spellId(v?.Skill);
 const legal = v => usable(v) && (v.activated ?? v.Activated ?? v.Skill?.Activated) === true;
 const TAO = 3;
 export const ICE_SWORD = 201;
+const FUNING = 3726;
+const giftReserve = new Set([2, 3, 13, 82]); // 闪、桃、无懈、酒
+export const ZHIMAN = new Set([237, 992]); // 身份、国战
+const triggerNames = new Map([['抚宁', FUNING], ['制蛮', 237], ['寒冰剑', ICE_SWORD]]);
 const DEFENSIVE_ARMOR = new Set([16, 88, 200]); // 八卦阵、藤甲、仁王盾
 const SILVER_LION = 89;
 const RESCUE_PROMPT = /求桃|濒死.{0,50}(?:桃|自救)|桃(?:或者|或)酒.{0,20}(?:回复|恢复).*体力/;
@@ -18,6 +22,32 @@ const seatIndex = seat => Number(seat?.Index ?? seat?.index ?? NaN);
 const figure = seat => Number(seat?.Figure ?? seat?.figure);
 const buttonData = button => button?.data ?? button?.Data;
 const choiceText = button => label(buttonData(button)) || label(button);
+
+export function isKnownAlly(self, other, { identity, nation }) {
+  if (!self || !other || self === other || seatIndex(self) === seatIndex(other) || other.IsSelf || other.IsDead || other.IsLegalOperable === false) return false;
+  if (identity) {
+    const mine = figure(self), theirs = figure(other);
+    return mine === 3 ? theirs === 3 : [1, 2].includes(mine) && [1, 2].includes(theirs);
+  }
+  // Country is the seat's current allegiance. Unknown and careerists do not
+  // form a team, even when both seats report the same value.
+  return nation === true && [1, 2, 3, 4, 6].includes(Number(self.Country)) && Number(self.Country) === Number(other.Country);
+}
+
+function giftCards(container, minimum, selecting = true) {
+  if (!Number.isInteger(minimum) || minimum < 1) return [];
+  const pool = [...new Set([...list(container?.cardUis), ...list(container?.equipCardUis)])]
+    .filter(ui => usable(ui) && ui.Card && !ui.Card.IsVirtualCard && (!selecting || legal(ui) || chosen(ui)));
+  const skill = ui => Number(ui.Card.FirstSkillId ?? ui.Card.FirstSkill?.ID);
+  const cost = ui => ui.Card.Equipped ? 2 : [1, 11111, 11112, 11114].includes(skill(ui)) ? 0 : 1;
+  const candidates = pool.filter(ui => skill(ui) > 0 && !giftReserve.has(skill(ui))).sort((a, b) => cost(a) - cost(b));
+  if (candidates.length < minimum) return [];
+  const suit = ui => Number(ui.Card.FlowerOnSeat);
+  const groups = [[1, 2], [3, 4]].map(suits => candidates.filter(ui => suits.includes(suit(ui))).slice(0, minimum))
+    .filter(group => group.length === minimum);
+  const total = group => group.reduce((sum, card) => sum + cost(card), 0);
+  return groups.sort((a,b) => total(a) - total(b))[0] ?? candidates.slice(0, minimum);
+}
 
 function canRescue(frame, index, training) {
   const self = seatOf(frame.self);
@@ -52,7 +82,7 @@ export function projectBattleGuard(packet) {
 }
 
 export function createBattleGuards({ getCardMeta = () => null, getPeachTarget } = {}) {
-  let nullification = null, iceInquiry = null, peachTarget, lastSlash = null;
+  let nullification = null, iceInquiry = null, zhimanInquiry = null, peachTarget, lastSlash = null;
   const judgments = new Map(), colorChoices = new Map(), done = new WeakSet(), tries = new WeakMap();
   function recordPlay(source, spell, boost, targets) {
     lastSlash = spell === 1 && boost === 0 && targets.length
@@ -62,11 +92,13 @@ export function createBattleGuards({ getCardMeta = () => null, getPeachTarget } 
     if (type === 'GsCTriggerSpellNew') {
       nullification = data.trigger === 13 ? data : null;
       iceInquiry = data.trigger === ICE_SWORD ? data : null;
+      zhimanInquiry = ZHIMAN.has(data.trigger) ? data : null;
       peachTarget = data.trigger === TAO && data.targets.length === 1 ? data.targets[0] : undefined;
     }
     if (type === 'GsCGamephaseNtf' || type === 'MsgGameTurnNtf') {
       nullification = null;
       iceInquiry = null;
+      zhimanInquiry = null;
       peachTarget = undefined;
       lastSlash = null;
     }
@@ -101,7 +133,8 @@ export function createBattleGuards({ getCardMeta = () => null, getPeachTarget } 
     const equipment = list(target.EquipCards).map(card => Number(card?.FirstSkillId ?? card?.FirstSkill?.ID));
     return equipment.some(id => DEFENSIVE_ARMOR.has(id)) && !equipment.includes(SILVER_LION);
   }
-  function run(frame, { official = false, identity = false, training = false } = {}) {
+  function run(frame, options = {}) {
+    const { official = false, identity = false, training = false } = options;
     const self = frame.self, container = self?.cardContainer, context = container?.selectCardContext ?? container?.SelectContext;
     if (!self) return null;
     const bar = selfButtonBar(self), selector = usable(self.spellSelector) ? self.spellSelector : null;
@@ -116,8 +149,8 @@ export function createBattleGuards({ getCardMeta = () => null, getPeachTarget } 
     const cancel = () => {
       const b = choices.find(b => {
         const data = buttonData(b);
-        return enabled(b) && (b.name === 'btnCancel' || /^(取消|放弃)$/.test(choiceText(b)) || Number(data?.sendData) === 255
-          || Number(data?.sendData) === 0 && !data?.callBack);
+        return enabled(b) && (b.name === 'btnCancel' || /^(取消|放弃|否|不发动)$/.test(choiceText(b)) || Number(data?.sendData) === 255
+          || Number(data?.sendData) === 0 && !data?.callBack && !data?.callBackParams?.length && !choiceText(b));
       });
       if (b && typeof selector.btnClick === 'function') { selector.btnClick(b); return true; }
       return click(buttons.find(b => b.name === 'btnCancel'));
@@ -134,9 +167,90 @@ export function createBattleGuards({ getCardMeta = () => null, getPeachTarget } 
         return { acted, reason: acted ? declined : '求桃：等待可用取消按钮' };
       }
     }
-    const iceChoice = choices.find(button => Number(buttonData(button)?.callBackParams?.[0]?.FirstTriggerParam?.SpellId) === ICE_SWORD
-      || choiceText(button) === '寒冰剑');
-    if (iceChoice) return shouldUseIceSword(frame) ? null : { excludedChoice: iceChoice };
+    const seats = list(frame.scene.seatContainer?.seatUIs);
+    const ally = ui => usable(ui) && isKnownAlly(seatOf(self), seatOf(ui), options);
+    function protectsAlly(id, trigger) {
+      const data = trigger ? { source: Number(trigger.SeatId ?? NaN), targets: trigger.Targets } : zhimanInquiry;
+      return (trigger || zhimanInquiry?.trigger === id) && data?.source === seatIndex(seatOf(self))
+        && data.targets?.length === 1 && seats.some(ui => ally(ui) && seatIndex(seatOf(ui)) === Number(data.targets[0] ?? NaN));
+    }
+    const excludedChoices = new Set();
+    let triggerMenu = false;
+    for (const button of choices) {
+      const trigger = buttonData(button)?.callBackParams?.[0]?.FirstTriggerParam;
+      const id = Number(trigger?.SpellId ?? triggerNames.get(choiceText(button)));
+      if (!Number.isInteger(id)) continue;
+      triggerMenu = true;
+      if (id === FUNING && (!seats.some(ally) || !giftCards(container, Math.max(1, Number(trigger?.Datas?.[0] ?? 1)), false).length)
+        || ZHIMAN.has(id) && !protectsAlly(trigger ? id : zhimanInquiry?.trigger, trigger)
+        || id === ICE_SWORD && !shouldUseIceSword(frame)) {
+        excludedChoices.add(button);
+        excludedChoices.add(id);
+      }
+    }
+    if (excludedChoices.size) return { excludedChoices };
+    if (triggerMenu) return null;
+    const seatContext = self.SelectSeatContext ?? self.selectSeatContext;
+    const current = [...ids, skillId(seatContext), skillId(self.selectedSkillItem), asked];
+    const funing = current.includes(FUNING) || messages.some(m => /是否发动抚宁/.test(m));
+    // 抚宁 can open a *mandatory discard* after the gift to adjust hand size.
+    // It has a different native purpose and must go to the discard handler.
+    if (funing && context?.Purpose !== 'discard') {
+      if (context && done.has(context)) return { acted: false, reason: '等待抚宁询问结束' };
+      const decline = () => {
+        const acted = cancel();
+        if (acted && context) done.add(context);
+        return { acted, reason: '抚宁：保留手牌' };
+      };
+      const allies = seats.filter(ally);
+      if (!allies.length || choices.length) return decline();
+      const selectedTargets = seats.filter(ui => ui.Selected || ui.selected || seatOf(ui)?.Selected);
+      if (selectedTargets.some(ui => !allies.includes(ui))) return decline();
+      const minimum = Math.max(1, Number(context?.SelectCountMin ?? context?.CardSelector?.SelectCountMin ?? NaN));
+      const gift = giftCards(container, minimum);
+      if (!gift.length) return decline();
+      const selectedCards = [...list(container?.cardUis), ...list(container?.equipCardUis)].filter(chosen);
+      if (selectedCards.some(ui => !gift.includes(ui))) return decline();
+      const next = gift.find(ui => !chosen(ui));
+      if (next) {
+        if (!legal(next)) return decline();
+        if (typeof container.CardUI_Click === 'function') container.CardUI_Click({ CardUi: next, Card: next.Card });
+        else if (typeof next.setSelected === 'function') next.setSelected(true);
+        return chosen(next) ? { acted: true, reason: '抚宁：按所需张数选牌' } : decline();
+      }
+      const selectedIds = context.SelectedCardIds;
+      if (selectedIds && (selectedIds.length !== gift.length
+        || !gift.every(ui => selectedIds.some(id => Number(id) === Number(cardId(ui)))))) return decline();
+      if (!seatContext || skillId(seatContext) !== FUNING) return decline();
+      if (!selectedTargets.length) {
+        const ally = allies.find(ui => legal(ui) && typeof ui.seatClickHandler === 'function');
+        if (!ally) return decline();
+        ally.seatClickHandler();
+        return { acted: true, reason: '抚宁：选择己方角色' };
+      }
+      const recipients = seatContext.SelectedTargetSeatIDs;
+      if (selectedTargets.length !== 1 || recipients?.length !== 1
+        || Number(recipients[0] ?? NaN) !== seatIndex(seatOf(selectedTargets[0]))) return decline();
+      if (ok()) { done.add(context); return { acted: true, reason: '抚宁：已确认赠牌目标与张数' }; }
+      return decline();
+    }
+    const zhiman = current.find(id => ZHIMAN.has(id)) ?? (messages.some(m => /是否.{0,15}发动制蛮/.test(m)) ? zhimanInquiry?.trigger ?? 237 : null);
+    if (zhiman) {
+      const takingCard = (frame.nodes || []).some(win => usable(win) && !win.closeing && !win.isClosing
+        && (win.name || win.constructor?.name) === 'SelectCardWindow' && ZHIMAN.has(skillId(win)));
+      if (takingCard) return null;
+      const prompt = zhimanInquiry ?? context;
+      if (prompt && done.has(prompt) && !choices.length) return { acted: false, reason: '等待制蛮询问结束' };
+      const protect = protectsAlly(zhiman) && (!choices.length || messages.some(m => /是否.{0,15}发动制蛮/.test(m)));
+      const yes = choices.find(b => enabled(b) && (b.name === 'btnOK' || Number(buttonData(b)?.sendData) === 1));
+      let acted;
+      if (protect && yes && typeof selector.btnClick === 'function') {
+        selector.btnClick(yes);
+        acted = true;
+      } else acted = protect && !choices.length ? ok() : cancel();
+      if (acted && prompt) done.add(prompt);
+      return { acted, reason: protect ? '制蛮：保护队友' : '制蛮：保留伤害' };
+    }
     const icePrompt = ids.includes(ICE_SWORD) || asked === ICE_SWORD
       || messages.some(message => /是否.{0,24}发动寒冰剑/.test(message));
     const removingCards = (frame.nodes || []).some(win => usable(win) && !win.closeing && !win.isClosing
@@ -227,7 +341,8 @@ export function createBattleGuards({ getCardMeta = () => null, getPeachTarget } 
       if (submitted) done.add(context);
       return { acted: Boolean(changed || submitted), reason: '已处理火攻选牌' };
     }
-    const discard = message.match(/需要弃置\s*(\d+)\s*张卡牌/);
+    const discard = message.match(/需要弃置\s*(\d+)\s*张卡牌/) ?? (funing && context?.Purpose === 'discard'
+      ? String(context.Message ?? context.message).match(/请选择\s*(\d+)\s*张手牌弃置/) : null);
     if (discard && context) {
       if (done.has(context) || (tries.get(context) || 0) >= 10) return { acted: false, reason: '等待弃牌询问结束' };
       const cards = [...new Set(list(container.activatedCardtems).length ? container.activatedCardtems : list(container.cardUis))].filter(c => usable(c) && (chosen(c) || legal(c)));

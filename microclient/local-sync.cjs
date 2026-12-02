@@ -592,11 +592,11 @@ function createLocalSync({ app, fetch = fetchBytes, runtimePath, launch, startup
           if (endpoint === undefined) throw new Error('所选网卡地址当前不可用');
           saveSettings({ ...settings(), preferredEndpoint: endpoint });
           if (service.customEndpoint) await control(identity(), 'endpoint', { address: '' });
-        } else if (['pair', 'credential', 'refresh', 'remove', 'restore', 'promote', 'https'].includes(operation)) {
+        } else if (['pair', 'credential', 'scan', 'refresh', 'remove', 'restore', 'promote', 'https'].includes(operation)) {
           return control(identity(), operation, body);
         } else throw new Error('未知的同步服务器操作');
       });
-      return ['pair', 'credential'].includes(operation) ? result : status();
+      return ['pair', 'credential', 'scan'].includes(operation) ? result : status();
     }
   };
 }

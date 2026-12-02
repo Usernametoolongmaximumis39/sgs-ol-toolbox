@@ -147,6 +147,128 @@ test('guards: forced discard selects exact count and preserves Peach/Shan/Wuxie 
   assert.deepEqual(f.self.cardContainer.cardUis.filter(c => c.selected).map(c => c.Card.CardId), [99,100]);
   assert.equal(f.calls.at(-1), 'btnOK'); g.run(f.frame); assert.equal(f.calls.filter(c => c === 'btnOK').length, 1);
 });
+
+function strategySeat(index, figure, country) {
+  return { Activated: true, Seat: { Index: index, Figure: figure, Country: country }, seatClickHandler() { this.Seat.Selected = true; } };
+}
+
+test('Funing gives just the required cards of one color to a verified ally despite an all-hand enemy hint', () => {
+  for (const mode of ['identity', 'nation']) {
+    const f = fixture(3726, { SelectCountMin: 2, SelectCountMax: 99 }), a = createAssistant();
+    const ally = strategySeat(1, 2, 1), enemy = strategySeat(2, 3, 2);
+    Object.assign(f.self.seat, { Figure: 1, Country: 1 });
+    f.frame.scene.seatContainer = { seatUIs: [enemy, ally] };
+    f.self.SelectSeatContext = { Skill: { ID: 3726 }, get SelectedTargetSeatIDs() { return ally.Seat.Selected ? [1] : []; } };
+    const cards = [3, 5, 1, 4, 13].map((id, i) => {
+      const ui = f.card(id);
+      ui.Card.FlowerOnSeat = [2, 4, 1, 2, 1][i];
+      return ui;
+    });
+    Object.assign(f.self.cardContainer, { cardUis: cards, activatedCardtems: cards });
+    f.self.cardContainer.CardUI_Click = ({ CardUi, Card }) => {
+      assert.equal(Card, CardUi.Card);
+      CardUi.setSelected(true);
+      f.context.SelectedCardIds = cards.filter(ui => ui.selected).map(ui => ui.Card.CardId);
+    };
+    f.self.CurStepHelpData = { cardUis: cards, seatIds: [2], buttonName: 'btnOK' };
+    for (let i = 0; i < 10; i++) a.run(f.frame, i * 500, { [mode]: true });
+    assert.deepEqual(cards.filter(ui => ui.selected).map(ui => ui.Card.CardId), [1, 4]);
+    assert.equal(ally.Seat.Selected, true);
+    assert.ok(!enemy.Seat.Selected);
+    assert.deepEqual(f.calls.filter(c => typeof c === 'string'), ['btnOK']);
+  }
+});
+
+test('Funing declines enemy, unknown, careerist, preselected enemy and unaffordable gifts before AI or fallback', () => {
+  for (const [mode, figure, country, preselected, protectedOnly] of [
+    ['identity', 3, 1], ['identity', 0, 1], ['nation', 1, 0], ['nation', 1, 106],
+    ['training', 1, 1], ['identity', 2, 1, true], ['identity', 2, 1, false, true],
+  ]) {
+    const f = fixture(3726, { SelectCountMin: 1 }), a = createAssistant();
+    Object.assign(f.self.seat, { Figure: 1, Country: country === 106 ? 106 : 1 });
+    const other = strategySeat(1, figure, country), enemy = strategySeat(2, 3, 2);
+    enemy.Seat.Selected = preselected;
+    f.frame.scene.seatContainer = { seatUIs: [enemy, other] };
+    if (!protectedOnly) f.cards.push(f.card(4));
+    f.self.CurStepHelpData = { cardUis: f.cards, target: f.self.Pt.btns[0] };
+    for (const now of [0, 1000, 2000]) a.run(f.frame, now, { [mode]: true });
+    assert.deepEqual(f.calls, ['btnCancel']);
+  }
+});
+
+test('Funing can still resolve its mandatory discard after the gift', () => {
+  const f = fixture(3726, { Purpose: 'discard', Message: '请选择1张手牌弃置', SelectCountMin: 1, SelectCountMax: 1 });
+  f.cards.push(f.card(4));
+  const a = createAssistant();
+  a.run(f.frame, 0, { training: true });
+  assert.deepEqual(f.calls, [['select', 4, true], 'btnOK']);
+});
+
+test('Zhiman prevents damage only for a single verified ally of the current trigger', () => {
+  for (const [id, mode, figure, country, source, targets, expected] of [
+    [237, 'identity', 3, 1, 0, [1], 'btnCancel'], [237, 'identity', 0, 1, 0, [1], 'btnCancel'],
+    [237, 'identity', 2, 1, 0, [1], 'btnOK'], [237, 'training', 2, 1, 0, [1], 'btnCancel'],
+    [992, 'nation', 3, 1, 0, [1], 'btnOK'], [992, 'nation', 2, 0, 0, [1], 'btnCancel'],
+    [237, 'identity', 2, 1, 1, [1], 'btnCancel'], [237, 'identity', 2, 1, 0, [], 'btnCancel'],
+  ]) {
+    const f = fixture(id), a = createAssistant();
+    Object.assign(f.self.seat, { Figure: 1, Country: 1 });
+    f.frame.scene.seatContainer = { seatUIs: [strategySeat(1, figure, country)] };
+    f.self.CurStepHelpData = { target: f.self.Pt.btns[0] };
+    a.observe('GsCTriggerSpellNew', projectBattleGuard({ FirstTriggerParam: { SeatId: source, SpellId: id, Targets: targets } }));
+    for (const now of [0, 1000, 2000]) a.run(f.frame, now, { [mode]: true });
+    assert.deepEqual(f.calls, [expected]);
+  }
+});
+
+test('mixed trigger menus exclude both risky skills for direct, indexed, and underlying bar hints', () => {
+  for (const hint of ['direct', 'index', 'bar', 'none']) {
+    const f = fixture(0), a = createAssistant();
+    const options = [3726, 237].map(id => ({ enabled: true, data: { callBackParams: [{ FirstTriggerParam: { SpellId: id, SeatId: 0, Targets: [1] } }] } }));
+    const cancel = { name: 'btnCancel', enabled: true };
+    f.self.spellSelector = { btnList: [...options, cancel], btnClick(b) { f.calls.push(b); this.visible = false; f.self.Pt.visible = false; } };
+    f.self.CurStepHelpData = { direct: { target: options[0] }, index: { optionIndex: 1 }, bar: { target: f.self.Pt.btns[0] } }[hint];
+    for (const now of [0, 1000, 2000]) a.run(f.frame, now, { training: true });
+    assert.deepEqual(f.calls, [cancel]);
+  }
+});
+
+test('Zhiman can protect a revealed country ally using only the native question text and clears the previous trigger', () => {
+  const f = fixture(0), a = createAssistant();
+  f.self.cardContainer = {};
+  f.self.seat.Country = 1;
+  f.self.Pt.txtOptMsg = { _innerHTML: '是否发动<font>制蛮</font>' };
+  f.frame.scene.seatContainer = { seatUIs: [strategySeat(1, 0, 1)] };
+  f.self.Pt.Button_Click = b => f.calls.push(b.name);
+  a.observe('GsCTriggerSpellNew', { trigger: 992, source: 0, targets: [1] });
+  a.run(f.frame, 0, { nation: true });
+  a.run(f.frame, 250, { nation: true });
+  a.observe('MsgGameTurnNtf', {});
+  a.run(f.frame, 1000, { nation: true });
+  assert.deepEqual(f.calls, ['btnOK', 'btnCancel']);
+});
+
+test('Zhiman removes an ally’s Indulgence ahead of the assistant’s equipment hint', () => {
+  const f = fixture(237), a = createAssistant();
+  f.self.seat.Figure = 1;
+  const ally = strategySeat(2, 2, 1);
+  f.frame.scene.seatContainer = { seatUIs: [ally] };
+  const indulgence = { CanBeSelected: true, Card: { FirstSkillId: 15 } };
+  const armor = { CanBeSelected: true, Card: { FirstSkillId: 16 } };
+  const win = { name: 'SelectCardWindow', TargetSeat: ally.Seat, Skill: { ID: 237 }, aiEffectCards: [armor],
+    judgeCardUis: [indulgence], equipCardUis: [armor], onTouchCard({ target }) { this.visible = false; f.calls.push(target); } };
+  f.frame.nodes = [win];
+  a.run(f.frame, 0, { identity: true });
+  assert.deepEqual(f.calls, [indulgence]);
+});
+
+test('an optional unfamiliar skill without a usable hint is declined before choosing a cost or target', () => {
+  const f = fixture(9999, { Purpose: 'general', CardSelector: { CanCancel: true }, SelectCountMin: 2 });
+  const a = createAssistant();
+  a.run(f.frame, 0);
+  a.run(f.frame, 1000);
+  assert.deepEqual(f.calls, ['btnCancel']);
+});
 test('guards: insufficient legal discard and disabled confirmation never send a partial choice', () => {
   const f = fixture(0, { message: '需要弃置 3 张卡牌', SelectCountMax: 3 }), g = createBattleGuards();
   assert.equal(g.run(f.frame).acted, false); assert.deepEqual(f.calls, []);

@@ -13,8 +13,8 @@ const mocks = new Map([
   ['overlay-host.js', `export const placementOverlaySignature = ({viewport}) => JSON.stringify(viewport);
     export function createPlacementOverlay(L) { const root=new L.Sprite(); root.name='sgs-shanhetu-labels-v2'; const content=new L.Sprite(); root.addChild(content); return {root,content}; }`],
   ['card-view-v2.js', `export function createInfoCardView(ctx) { return {
-    measure(node, lines, w) { ctx.window.calls.measure++; return {id:node.id,w,h:80}; },
-    build(spec) { ctx.window.calls.build++; const sprite=new ctx.window.Laya.Sprite(); sprite.name='shanhe-card-'+spec.id; sprite.size(spec.w,spec.h); return sprite; },
+    measure(node, lines, w) { ctx.window.calls.measure++; return {id:node.id,w,h:80,text:lines[0]?.text}; },
+    build(spec) { ctx.window.calls.build++; const sprite=new ctx.window.Laya.Sprite(); sprite.name='shanhe-card-'+spec.id; sprite.text=spec.text; sprite.size(spec.w,spec.h); return sprite; },
     inspect() { return {}; }
   }; }`],
 ]);
@@ -119,6 +119,59 @@ test('numeric timeout fallback is really cancelled and a captured old timeout ca
     assert.equal(h.window.calls.measure, measured);
     h.drain(); assert.equal(h.overlays().length, 1);
     assert.equal(h.timers.size, 0);
+  } finally { h.scope.dispose(); }
+});
+
+test('battle releases native objects and a returning map can attach a late cityView without another plugin tick', () => {
+  const h = harness();
+  try {
+    h.renderer.update(h.scene, h.nodes, true, 'before fight', 'run A');
+    const first = h.drain(), old = h.overlays()[0];
+    assert(first.performance.last.solveMs > 0);
+    const battle = { SceneName: 'RogueLikeGameScene' };
+    h.renderer.update(battle, [], false, null, 'run A');
+    assert(old.destroyed);
+    assert.equal(h.renderer.inspect().pending, false);
+    const map = new h.Sprite();
+    h.renderer.update(map, h.nodes, true, 'after fight', 'run A'); h.tick();
+    assert.equal(h.renderer.inspect().status.state, 'waiting-for-city-view');
+    map.cityView = map.addChild(new h.Sprite());
+    const restored = h.drain();
+    assert.deepEqual(restored.cards, first.cards);
+    assert.equal(restored.performance.last.solveMs, 0);
+    assert.equal(h.overlays()[0].parent, map);
+    for (const owner of ['run B', 'new account']) {
+      h.renderer.update(battle, [], false, null, 'run A');
+      h.renderer.update(map, h.nodes, true, 'after fight', owner);
+      assert(h.drain().performance.last.solveMs > 0, 'an identical map in another run must build its own layout');
+    }
+  } finally { h.scope.dispose(); }
+});
+
+test('changed return paints current text first, rechecks moved cities and cancels refinement on battle entry', () => {
+  const h = harness();
+  try {
+    const battle = { SceneName: 'RogueLikeGameScene' };
+    h.renderer.update(h.scene, h.nodes, true); const initial = h.drain();
+    h.renderer.update(battle, [], false);
+    const nodes = [{ ...h.nodes[0], lines: [{ text: '战后新奖励' }] }];
+    h.renderer.update(h.scene, nodes, true);
+    while (!h.overlays().length) h.tick();
+    assert.equal(h.renderer.inspect().status.state, 'placing');
+    assert.equal(h.overlays()[0].children[0].children[0].text, '战后新奖励');
+    const stale = h.frames.values().next().value;
+    h.renderer.update(battle, [], false); stale();
+    assert.equal(h.overlays().length, 0);
+    assert.equal(h.frames.size, 0);
+    h.window.testGeometry = h.geometry('moved');
+    h.window.testGeometry.nodes[0].anchor.x += 200;
+    h.renderer.update(h.scene, nodes, true);
+    while (!h.overlays().length) h.tick();
+    assert.equal(h.renderer.inspect().cards.length, 0, 'the old connector no longer reaches this city');
+    const final = h.drain();
+    assert(final.performance.last.solveMs > 0);
+    assert.notDeepEqual(final.cards, initial.cards);
+    assert.equal(final.cards.length, 1);
   } finally { h.scope.dispose(); }
 });
 

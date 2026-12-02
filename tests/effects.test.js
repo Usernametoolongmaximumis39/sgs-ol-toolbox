@@ -27,7 +27,10 @@ function setup(initial = {}) {
       const result = new Effect(); result.EffectData = data; result.effectName = name;
       result.InitEffect(`${data.EffectPath}.${extension}`, 0, false);
       params.beforeSound?.();
-      if (data.Sound) soundManager.playSound(`res/assets/voice/spelleffect/${data.Sound}.ogg?rev=1`);
+      if (data.Sound) {
+        const file = /\.(?:ogg|mp3)$/.test(data.Sound) ? data.Sound : `${data.Sound}.ogg`;
+        soundManager.playSound(`res/assets/voice/spelleffect/${file}?rev=1`);
+      }
       result.hit = () => { hits++; params.HitTrigger?.(); };
       result.end = () => { ends++; params.EndTrigger?.(); result.destroyed = true; };
       this.effectDic._maps[name || data.EffectPath] = [result]; return result;
@@ -90,10 +93,10 @@ for (const [category, path, name] of [
   } finally { f.dispose(); }
 });
 
-test('effects: masked battle visuals also mute their declared sound during native playback', () => {
+test('effects: matched visual scopes also mute newly declared sound cues during native playback', () => {
   const f = setup(), stockSound = f.soundManager.playSound;
-  const duel = Object.freeze({ EffectPath: 'EF_Plot_juedou', Sound: '3d_8_spell1' });
-  const sound = 'res/assets/voice/spelleffect/3d_8_spell1.ogg?rev=1';
+  const duel = Object.freeze({ EffectPath: 'EF_Plot_juedou', Sound: 'fixture_duel' });
+  const sound = 'res/assets/voice/spelleffect/fixture_duel.ogg?rev=1';
   const cardVoice = 'res/assets/voice/spell/card/8.ogg';
   try {
     f.controller.setEnabled('trick', true);
@@ -104,16 +107,17 @@ test('effects: masked battle visuals also mute their declared sound during nativ
     assert.equal(f.nativeController.ShowEffectByData(duel, 0, 'juedou', params).alpha, 0);
     assert.deepEqual(f.nativeController.calls[0], [duel, 0, 'juedou', params]);
     assert.deepEqual(f.sounds, [cardVoice, sound]);
-    const json = { EffectPath: 'EFF_NanManRuQing', Sound: '3d_9_spell1' };
+    const json = { EffectPath: 'EFF_NanManRuQing', Sound: 'fixture_nanman' };
     assert.equal(f.nativeController.ShowEffectByDataWithJson(json, 0, 'nanman').alpha, 0);
     assert.equal(f.nativeController.ShowMulitEffectByData(duel, 0, 1, 'juedou').alpha, 0);
     assert.deepEqual(f.sounds, [cardVoice, sound]);
     const failure = new Error('native effect failed');
     assert.throws(() => f.nativeController.ShowEffectByData({ ...duel, fail: failure }), error => error === failure);
     assert.deepEqual(f.soundManager.playSound(sound), { url: sound });
-    const preserved = { EffectPath: 'Plot_tiesuolianhuan', Sound: '3d_85_spell1' };
-    assert.equal(f.nativeController.ShowEffectByData(preserved, 0, 'tiesuo01').alpha, 0.8);
-    assert.match(f.sounds.at(-1), /3d_85_spell1/);
+    assert.equal(f.nativeController.ShowEffectByData({ ...duel, Sound: 'fixture_duel.mp3' }, 0, '', {
+      beforeSound: () => assert.equal(f.soundManager.playSound('voice/spelleffect/fixture_duel.mp3'), null),
+    }).alpha, 0);
+    assert.deepEqual(f.sounds, [cardVoice, sound, sound]);
     assert.equal(f.nativeController.ShowEffectByData({ EffectPath: 'OL_PaiJu_FireAttack', Sound: '3d_83_spell1' }).alpha, 0);
     assert.doesNotMatch(f.sounds.at(-1), /3d_83_spell1/);
     f.controller.setEnabled('trick', false);
@@ -121,6 +125,44 @@ test('effects: masked battle visuals also mute their declared sound during nativ
     assert.equal(f.nativeController.ShowEffectByData(duel).alpha, 0.8);
     assert.equal(f.sounds.at(-1), sound);
   } finally { f.dispose(); }
+});
+
+test('effects: trick-only and level 5 both mute independent trick cues and preserve the chain marker', () => {
+  const f = setup(), stockSound = f.soundManager.playSound;
+  const cues = [
+    '4_spell1', '4_spell2', '5_spell1', '5_spell2', '6_spell1', '6_spell2', '7_spell1', '8_spell1', '9_spell1', '9_spell2',
+    '10_spell1', '10_hit', '10_miss', '11_spell1', '12_spell1', '13_spell1', '14_spell1', '15_spell1', '83_spell1', '84_spell1',
+    '85_spell1', '85_spell2', '85_spell3', '85_spell4', '85_broken_fire', '2020_spell1', '2021_spell1', '2022_spell1',
+    '3713_spell1', '3716_spell1', '3717_spell1', '3720_spell1',
+  ].map(cue => `spelleffect/3d_${cue}`);
+  cues.push('spell/card/11.3', 'spell/card/85.3');
+  const preserved = [
+    'voice/spell/card/85.2.1.ogg', 'voice/spell/card/85.3.1.mp3', 'voice/spell/card/11.1.2.mp3',
+    'voice/spell/card/8.ogg', 'voice/spell/card/88.3.ogg', 'voice/spell/chat/85.3.mp3',
+    'voice/spelleffect/3d_86_spell1.ogg', 'voice/spelleffect/3d_85_spell10.ogg',
+    'voice/spelleffect/xiaosha/TieSuoLianHuan_1.mp3', 'voice/other/3d_85_spell1.ogg',
+  ];
+  try {
+    for (const settings of [{ trick: true }, Object.fromEntries(EFFECT_LEVELS[5].keys.map(key => [key, true]))]) {
+      f.controller.setMany(settings);
+      for (const cue of cues) {
+        assert.equal(f.soundManager.playSound(`res/runtime/m/voice/${cue}.ogg?v=1`), null, cue);
+        assert.equal(f.soundManager.playSound(`https://example.test/res/runtime/pc/voice/${cue}.mp3#v`), null, cue);
+      }
+      for (const url of preserved) assert.deepEqual(f.soundManager.playSound(url), { url });
+      for (const EffectPath of ['Plot_tiesuolianhuan', 'EF_Plot_TSLH2']) {
+        const marker = f.nativeController.ShowEffectByData({ EffectPath, Sound: '3d_85_spell2' }, 0, 'tiesuo01');
+        assert.equal(marker.alpha, 0.8);
+        marker.hit(); marker.end();
+      }
+    }
+    assert.deepEqual(f.sounds, [...preserved, ...preserved]);
+    assert.equal(f.hits, 4); assert.equal(f.ends, 4);
+    f.controller.setEnabled('trick', false);
+    const chain = 'voice/spell/card/85.3.mp3';
+    assert.deepEqual(f.soundManager.playSound(chain), { url: chain });
+  } finally { f.dispose(); }
+  assert.equal(f.soundManager.playSound, stockSound);
 });
 
 test('effects: preserved state markers, unknown effects and other categories remain visible', () => {

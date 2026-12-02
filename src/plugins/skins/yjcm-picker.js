@@ -19,6 +19,9 @@ dialog{box-sizing:border-box;width:min(486px,calc(100% - 24px));max-width:none;m
 dialog[open]{position:fixed;top:0;right:0;bottom:0;left:0;height:fit-content;display:flex;flex-direction:column}
 dialog::backdrop{background:#0a0806a8}
 dialog[data-seat-preview]::backdrop{background:#0a080630}
+:host([data-native-panel]) dialog[open]{position:absolute;inset:0;width:100%;height:100%;max-height:none;margin:0;border-radius:6px;box-shadow:none}
+:host([data-native-panel]) .head{display:none}
+:host([data-native-panel]) .body{flex:1}
 .head,.footer{display:flex;align-items:center;justify-content:space-between;gap:.65em;padding:.65em 1em;flex:none}
 .head{border-bottom:1px solid var(--sgs-border,#665b42)}
 h2{margin:0;font-size:1.18em}
@@ -102,7 +105,7 @@ export function createYjcmPicker(ctx, local, openForms) {
   function open(options, kind, session, focusSource = false) {
     if (ctx.scope.signal.aborted) return;
     closeCurrent?.();
-    const { target, general, trigger, onApply, initialQuery, chooseSource } = options;
+    const { target, general, trigger, onApply, initialQuery, chooseSource, mountPanel } = options;
     const { document: doc, window: win, scope } = ctx;
     const accountId = ctx.native.account().id;
     const matchScene = target && ctx.game.getScene?.();
@@ -116,11 +119,13 @@ export function createYjcmPicker(ctx, local, openForms) {
     const resume = resumeKey ? ctx.settings.get(resumeKey, null) : null;
     const host = doc.createElement('div');
     host.dataset.sgsToolbox = 'skin-picker';
+    host.toggleAttribute('data-native-panel', Boolean(mountPanel));
     const mobile = kind === 'mobile';
     const title = mobile ? '移动版皮肤' : '一将成名皮肤';
     const sourceCatalogue = mobile ? local.mobile : local.yjcm;
-    const loadWindow = mobile ? loadMobilePreview : loadYjcmWindow;
-    const loadPreview = mobile ? loadMobilePreview : loadYjcmPreview;
+    const mobilePreview = (_win, entry, signal) => local.previewMobileCard?.(entry, signal) ?? loadMobilePreview(win, entry, signal);
+    const loadWindow = mobile ? mobilePreview : loadYjcmWindow;
+    const loadPreview = mobile ? mobilePreview : loadYjcmPreview;
     host.toggleAttribute(mobile ? 'data-sgs-mobile-skins' : 'data-sgs-yjcm-skins', true);
     const toolbox = doc.querySelector('[data-sgs-toolbox="core"]');
     if (toolbox) host.style.setProperty('--sgs-font-offset', win.getComputedStyle(toolbox).getPropertyValue('--sgs-font-offset'));
@@ -441,6 +446,7 @@ export function createYjcmPicker(ctx, local, openForms) {
     syncTheme(ctx.themes?.current);
     const offTheme = ctx.themes?.subscribe(syncTheme);
     const offBackground = ctx.backgrounds?.subscribe?.(updateBackground);
+    let unmountPanel;
     const release = scope.add(() => {
       rememberView();
       closeCurrent = session.close = null;
@@ -459,6 +465,7 @@ export function createYjcmPicker(ctx, local, openForms) {
       if (dialog.open) dialog.close();
       offStyles();
       host.remove();
+      unmountPanel?.();
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     });
     closeCurrent = session.close = release;
@@ -842,7 +849,7 @@ export function createYjcmPicker(ctx, local, openForms) {
         canvas.height = 256;
         canvas.setAttribute('role', 'img');
         canvas.setAttribute('aria-label', entry.name + '动态预览');
-        const motion = entry.mobileMotion ? previewSeatMotion(win, canvas, pending.signal, () => loadMobileMotion(win, entry, pending.signal))
+        const motion = entry.mobileMotion ? previewSeatMotion(win, canvas, pending.signal, () => loadMobileMotion(win, entry, pending.signal), true)
           : previewYjcmMotion(win, entry, canvas, pending.signal);
         void motion.then(playing => {
           if (playing && !pending.signal.aborted) art.append(canvas);
@@ -878,7 +885,10 @@ export function createYjcmPicker(ctx, local, openForms) {
       void imageRequest.then(image => {
         if (pending.signal.aborted) return;
         if (!image) { artStatus.textContent = '预览暂不可用'; return; }
-        image.alt = entry.name + '预览';
+        if (image.tagName === 'CANVAS') {
+          image.setAttribute('role', 'img');
+          image.setAttribute('aria-label', entry.name + '预览');
+        } else image.alt = entry.name + '预览';
         artStatus.replaceWith(image);
       }).catch(() => { if (!pending.signal.aborted) artStatus.textContent = '预览暂不可用'; });
     }
@@ -1126,7 +1136,10 @@ export function createYjcmPicker(ctx, local, openForms) {
       input.setAttribute('aria-label', '搜索移动版武将名、皮肤名或编号');
     }
     doc.body.append(host);
-    dialog.showModal();
+    if (mountPanel) {
+      unmountPanel = mountPanel(host);
+      dialog.show();
+    } else dialog.showModal();
     if (focusSource) sources?.querySelector('[aria-pressed="true"]')?.focus();
     if (catalogue && !mobile) showCatalogue();
     else void loadCatalogue();

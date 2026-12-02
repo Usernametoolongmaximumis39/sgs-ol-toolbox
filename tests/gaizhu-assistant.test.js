@@ -399,7 +399,7 @@ function ordinaryTurn({ slashSkill = 1, reachable = true, canSlash = true, boost
     AllSelectHandCards() { assert.fail('ordinary play should select just one card'); },
   };
   function startSelection() {
-    container.SelectContext = { Purpose: 'deal', SelectResultCallback: self.PlayCard_Result, CardSelector: {} };
+    container.SelectContext = { Purpose: 'deal', Skill: { ID: 0 }, SelectResultCallback: self.PlayCard_Result, CardSelector: {} };
     setSelection(null);
   }
   function setSelection(ui) {
@@ -462,6 +462,27 @@ test('ordinary play saves Wine when Slash has no legal target or cannot be playe
     for (const now of [0, 250, 1000, 2400, 3500, 5000]) assistant.run(f.frame, now);
     assert.deepEqual(f.actions, ['end']);
     assert.equal(f.wine.Selected, false);
+  }
+});
+
+test('a targetless Snatch before Slash is skipped even when the hint keeps recommending it', () => {
+  for (const hinted of [true, false]) {
+    const f = ordinaryTurn(), assistant = createAssistant();
+    const hand = f.self.cardContainer, click = hand.CardUI_Click.bind(hand);
+    const snatch = { Activated: true, Card: { CardId: 40, FirstSkillId: 4 }, Selected: false };
+    hand.cardUis.push(snatch);
+    hand.CardUI_Click = ({ CardUi }) => {
+      click({ CardUi });
+      if (CardUi !== snatch) return;
+      snatch.Selected = hand.SelectContext.CardSelector.FirstSelectedCard === snatch.Card;
+      f.self.SelectSeatContext = snatch.Selected ? { Card: snatch.Card, SelectedTargetSeatIDs: [] } : null;
+    };
+    if (hinted) f.self.CurStepHelpData = { target: snatch };
+    for (let now = 0; now <= 8000; now += 250) assistant.run(f.frame, now, { training: true });
+    assert.deepEqual(f.actions, ['wine']);
+    f.acknowledgeWine();
+    for (let now = 8250; now <= 9250; now += 250) assistant.run(f.frame, now, { training: true });
+    assert.deepEqual(f.actions.slice(0, 2), ['wine', 'slash']);
   }
 });
 

@@ -90,8 +90,7 @@ export function createLedgerSync(ctx, account, notify, cache) {
       } while (offset < ready.length);
       if (transport.readHistory) {
         await readCloud(expected);
-        if (current()) finish(conflicts);
-        return;
+        return current() ? finish(conflicts) : undefined;
       }
       const version = reply.download?.version;
       if (!validLedgerVersion(version)) throw new Error('本机服务未返回下载回执，请更新同步服务');
@@ -123,10 +122,11 @@ export function createLedgerSync(ctx, account, notify, cache) {
         if (!current()) return;
         restore(snapshot);
       }
-      finish(conflicts);
+      return finish(conflicts);
     } catch (reason) {
       if (current()) {
         status = '账本同步失败'; error = String(reason?.message || reason);
+        return 'failed';
       }
     } finally {
       if (request === active) {
@@ -139,6 +139,7 @@ export function createLedgerSync(ctx, account, notify, cache) {
   function finish(conflicts) {
     status = conflicts ? `账本已同步 · ${conflicts} 条冲突待核对` : '账本已同步';
     if (transport.localBackup) for (const row of pending.values()) if (row.urgent) nextAt = Math.min(nextAt, row.readyAt);
+    return 'synced';
   }
 
   return { queue, reset, restore, run, due, readCloud, requestLogin: () => { nextAt = 0; },

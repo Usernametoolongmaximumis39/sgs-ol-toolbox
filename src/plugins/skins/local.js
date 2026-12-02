@@ -15,11 +15,13 @@ import { allowsSkinEffects, createYjcmEffects, normalizeYjcmEffectBindings, reso
 import { createYjcmCatalogue } from './yjcm-catalogue.js';
 import { createMobileCatalogue, loadMobileAudio, loadMobileMotion, loadMobilePreview, resizeMobileArtwork } from './mobile-skins.js';
 import { mobileBattleViewport } from './mobile-effects.js';
-import { mobileSeatLayout } from './mobile-portrait-layout.js';
+import { mobileArtworkGuide, mobileCardPreview, mobileSeatLayout, nativeMobilePortraitFocus, staticMobilePlacement } from './mobile-portrait-layout.js';
+import { mobileClipOffset } from './mobile-seat-framing.js';
 import { createPortraitCache } from './portrait-cache.js';
 import { createSeatFormButton } from './seat-form-button.js';
 import { createSeatNameToggle } from './seat-name.js';
 import { createChatRowToggle } from './chat-row.js';
+import { createLocalGradeEffects } from './grade-effects.js';
 import { CARD_SKILL_DETAILS, createFormProgress, defaultCrossFormRules, nativeConversionUpdate, normalizeFormRule } from './form-rules.js';
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -36,12 +38,13 @@ async function loadCrossWindow(win, entry, signal) {
   if (image) return resizeMobileArtwork(win.document, image);
 }
 
-function seatArtwork(win, entry, image) {
+function seatArtwork(win, entry, { image, focus }) {
   if (entry.source !== 'mobile') return { image };
   const { top, hasArtworkAbove } = mobileSeatLayout(win.document, image, entry.nativePortrait);
   const artwork = resizeMobileArtwork(win.document, image);
   const seatTop = top ? top * (artwork.naturalHeight ?? artwork.height) / image.naturalHeight : 0;
-  return { image: artwork, seatTop, hasArtworkAbove };
+  const guide = focus ?? (entry.nativePortrait ? nativeMobilePortraitFocus : mobileArtworkGuide(win.document, image));
+  return { image: artwork, seatTop, hasArtworkAbove, focus: guide };
 }
 
 function currentSkin(target) {
@@ -68,6 +71,7 @@ export function createLocalSkins(ctx) {
   const updateSeatFormButton = createSeatFormButton(ctx);
   const updateSeatName = createSeatNameToggle(ctx);
   const updateChatRow = createChatRowToggle(ctx);
+  const localGrade = createLocalGradeEffects(ctx);
   const selfVoiceHistory = new Map();
   const presentations = new Map();
   const killPresentations = new Map();
@@ -301,11 +305,12 @@ export function createLocalSkins(ctx) {
   function updateDebutPresentation(ui) {
     const previous = debutPresentations.get(ui);
     const replaced = deputy => entranceReplacement(ui, deputy);
-    if (!ui.destroyed && (replaced(false) || replaced(true))) {
+    if (!ui.destroyed && (replaced(false) || replaced(true) || localGrade.forUI(ui))) {
       clearWaitingRoundEntrance(ui);
       if (!previous && typeof ui.PlayDebutEffect !== 'function') return;
       const binding = previous ?? bindSkinDebut(ctx.scope, ui, replaced, () =>
-        (ui.Seat ?? ui.seat)?.IsSelf && read(() => ctx.game.getClass('GameContext')?.IsCountryWar) === true);
+        (ui.Seat ?? ui.seat)?.IsSelf && read(() => ctx.game.getClass('GameContext')?.IsCountryWar) === true,
+      () => localGrade.forUI(ui));
       debutPresentations.set(ui, binding);
       binding.refresh();
     } else if (previous) {
@@ -624,6 +629,8 @@ export function createLocalSkins(ctx) {
     owner = nextOwner;
     scene = nextScene;
     inGame = playing;
+    const self = playing ? ctx.game.getSelfSeatUI?.() : null;
+    localGrade.prepare(nextScene, self, nextOwner);
     if (seatPreview && (!sameScene || !sameOwner || !matchesTarget(seatPreview.target, byKey.get(seatPreview.target.key)) ||
         !isCurrent(seatPreview.target, allowsPortrait(seatPreview.target)))) seatPreview.release();
     watchEntry();
@@ -713,7 +720,6 @@ export function createLocalSkins(ctx) {
     seatPreview?.portrait?.refresh();
     for (const presentation of presentations.values()) presentation.refreshEvents();
     updateKillPresentations();
-    const self = ctx.game.getSelfSeatUI?.();
     for (const ui of new Set([...debutPresentations.keys(), ...presentations.keys(), ...(playing && self ? [self] : [])])) {
       if (playing && (ui === self || presentations.has(ui))) updateDebutPresentation(ui);
       else {
@@ -721,6 +727,7 @@ export function createLocalSkins(ctx) {
         debutPresentations.delete(ui);
       }
     }
+    localGrade.refresh();
     updatePreviews();
     updateFormButton();
     updateBattleChrome(playing ? nextScene : null);
@@ -742,7 +749,8 @@ export function createLocalSkins(ctx) {
   }
   function watchEntry() {
     const { window: win, scope } = ctx;
-    const stage = (setting(ctx, 'crossServer') || setting(ctx, 'unlockSkin')) && (win.Laya ?? win.laya)?.stage;
+    const gradeEffects = setting(ctx, 'unlockFifthGradeEffects');
+    const stage = (setting(ctx, 'crossServer') || setting(ctx, 'unlockSkin') || gradeEffects) && (win.Laya ?? win.laya)?.stage;
     if (entryStage === stage) return;
     releaseEntry?.();
     entryStage = stage;
@@ -759,6 +767,7 @@ export function createLocalSkins(ctx) {
       const seat = ui?.Seat ?? ui?.seat;
       const state = [active, seat, owner || ctx.native.account().id, seat?.General, seat?.General2, ui?.effectSprite,
         seat?.IsFaceUp?.(0), seat?.IsFaceUp?.(1), seat?.SkinID, seat?.Skin2ID];
+      if (setting(ctx, 'unlockFifthGradeEffects')) state.push(seat?.General?.Gradation, seat?.General2?.Gradation, seat?.IsLegalOperable);
       for (const deputy of [false, true]) {
         const avatar = ui && seatAvatar(ui, deputy);
         state.push(avatar, avatar?.generalCard, avatar?.skinItemID, !!(avatar?.skinTex && avatar.width > 0 && avatar.height > 0));
@@ -923,6 +932,11 @@ export function createLocalSkins(ctx) {
     return targets().find(target => target.isSelf && target.id === generalId &&
       (deputy === undefined || target.deputy === deputy) && allowsPortrait(target));
   }
+  async function previewMobileCard(entry, signal) {
+    const artwork = artworkCache.get(entry) ?? await artworkCache.load(entry, signal);
+    if (artwork && !signal.aborted) return mobileCardPreview(ctx.window.document, seatArtwork(ctx.window, entry, artwork));
+  }
+
   async function previewYjcm(target, entry, signal) {
     if (signal.aborted || ctx.scope.signal.aborted) return;
     target = liveTarget(target);
@@ -942,7 +956,7 @@ export function createLocalSkins(ctx) {
     try {
       const artwork = artworkCache.get(entry) ?? await artworkCache.load(entry, controller.signal);
       if (!artwork || controller.signal.aborted || ctx.native.account().id !== accountId || !isCurrent(target, allowsPortrait(target))) return;
-      const { image, ...framing } = seatArtwork(ctx.window, entry, artwork.image);
+      const { image, ...framing } = seatArtwork(ctx.window, entry, artwork);
       preview.portrait = preparePortrait(target, image, {
         trimPadding: !entry.nativePortrait, seatBounds: artwork.seatBounds, preview: true, alignTop: entry.nativePortrait, ...framing,
       });
@@ -1028,7 +1042,7 @@ export function createLocalSkins(ctx) {
         formVoiceBindings[index - 1], playback, reference => audible(voiceCatalogue.findVoice(reference, form)), audio);
     }
     releaseCover(attempt);
-    const { image, ...framing } = seatArtwork(ctx.window, initialForm, artwork.image);
+    const { image, ...framing } = seatArtwork(ctx.window, initialForm, artwork);
     const choice = installPortrait(target, image, {
       trimPadding: !initialForm.nativePortrait, seatBounds: artwork.seatBounds, alignTop: initialForm.nativePortrait, ...framing, voice: voiceAt(initial),
       loadPreview: signal => loadCrossWindow(ctx.window, initialForm, signal),
@@ -1130,7 +1144,7 @@ export function createLocalSkins(ctx) {
           const art = artworkCache.get(form) ?? await artworkCache.load(form, controller.signal);
           if (controller.signal.aborted || !active()) return;
           if (!art) throw new Error('当前形态的立绘暂不可用。');
-          const { image, ...framing } = seatArtwork(ctx.window, form, art.image);
+          const { image, ...framing } = seatArtwork(ctx.window, form, art);
           const portrait = preparePortrait(target, image, {
             trimPadding: !form.nativePortrait, seatBounds: art.seatBounds, alignTop: form.nativePortrait, ...framing,
           });
@@ -1178,17 +1192,17 @@ export function createLocalSkins(ctx) {
     return true;
   }
   function preparePortrait(target, image, {
-    trimPadding = false, seatBounds, preview = false, alignTop = false, seatTop = 0, hasArtworkAbove = false,
+    trimPadding = false, seatBounds, preview = false, alignTop = false, seatTop = 0, hasArtworkAbove = false, focus,
   } = {}) {
     const { window: win } = ctx;
     const laya = win.Laya ?? win.laya, { avatar } = target;
     if (!avatar?.skinTex || !laya?.Texture2D || !laya?.Texture || !laya?.Sprite || !laya?.Rectangle) throw new Error('当前座位不支持外服立绘。');
     const source = seatBounds ? cropPortrait(win.document, image, seatBounds)
-      : trimPadding ? trimPortraitPadding(win.document, image) : image;
+      : trimPadding && !focus ? trimPortraitPadding(win.document, image) : image;
     return createPortrait(laya, avatar, source, Boolean(seatBounds) || alignTop, preview,
       target.isSelf ? ctx.game.getScene?.() : null, {
         seatTop: source === image ? seatTop : 0, hasArtworkAbove: source === image && hasArtworkAbove,
-        idleRate: target.isSelf && !target.deputy ? seatIdleRate : undefined,
+        focus: source === image ? focus : undefined, idleRate: target.isSelf && !target.deputy ? seatIdleRate : undefined,
       });
   }
   function installPortrait(target, image, { loadPreview, voice, ...placement } = {}) {
@@ -1251,8 +1265,8 @@ export function createLocalSkins(ctx) {
     }
   }
   const tick = () => {
-    if (choices.size || pending.size || formObservers.size ||
-        ['unlockDynamic', 'unlockSkin', 'otherPlayers', 'crossServer'].some(key => setting(ctx, key))) refresh();
+    if (choices.size || pending.size || formObservers.size || localGrade.active() ||
+        ['unlockDynamic', 'unlockSkin', 'otherPlayers', 'crossServer', 'unlockFifthGradeEffects'].some(key => setting(ctx, key))) refresh();
     else {
       refreshBattleChrome();
       watchEntry();
@@ -1288,7 +1302,7 @@ export function createLocalSkins(ctx) {
     const base = selected && catalogue.skinForms(selected)[0];
     if (base && base.id === entry.id && base.general === entry.general) return selection;
   }
-  return { yjcm, mobile, refresh, allows, options, select, selectNative, clearNative, hasOwnGeneral, ownPortraitTarget, importPortrait, previewYjcm, applyYjcm, rememberYjcm, has, formRule, officialForms, effectBindings,
+  return { yjcm, mobile, refresh, allows, options, select, selectNative, clearNative, hasOwnGeneral, ownPortraitTarget, importPortrait, previewMobileCard, previewYjcm, applyYjcm, rememberYjcm, has, formRule, officialForms, effectBindings,
     portraitBinding,
     bindings: (target, entry) => portraitBinding(target, crossSkinKind(entry), entry)?.bindings,
     voiceOptions: (target, entry) => entry.source === 'mobile' ?
@@ -1377,13 +1391,15 @@ function createPortraitOverhang(laya, avatar, portrait, name, paint) {
       alpha *= node.alpha;
     }
     if (!alpha) return;
-    portrait.localToGlobal(origin.setTo(0, 0), false, parent);
-    portrait.localToGlobal(unitX.setTo(1, 0), false, parent);
-    portrait.localToGlobal(unitY.setTo(0, 1), false, parent);
+    const clipX = portrait.scrollRect?.x ?? 0, clipY = portrait.scrollRect?.y ?? 0;
+    portrait.localToGlobal(origin.setTo(clipX, clipY), false, parent);
+    portrait.localToGlobal(unitX.setTo(clipX + 1, clipY), false, parent);
+    portrait.localToGlobal(unitY.setTo(clipX, clipY + 1), false, parent);
     context.save();
     try {
       context.transform(unitX.x - origin.x, unitX.y - origin.y, unitY.x - origin.x, unitY.y - origin.y, x + origin.x, y + origin.y);
       context.clipRect(0, -layer.height, portrait.width, layer.height);
+      if (clipX || clipY) context.translate(-clipX, -clipY);
       context.globalAlpha *= alpha;
       // The spine triangle batch can otherwise keep the clip of the card draw
       // even though this pass uses a different viewport.
@@ -1412,7 +1428,7 @@ function portraitFrame(avatar) {
   return { x, y, width, height, fullWidth, fullHeight };
 }
 
-function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop, hasArtworkAbove, idleRate }) {
+function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop, hasArtworkAbove, focus, idleRate }) {
   const art = createImageTexture(laya, image);
   const { texture } = art;
   const sourceWidth = texture.width, bodyHeight = texture.height - seatTop;
@@ -1431,21 +1447,22 @@ function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop
     const { x, y, width, height, fullWidth, fullHeight } = frame;
     const key = [x, y, width, height, fullWidth, fullHeight].join('/');
     if (lastBounds === key) return true;
-    const scale = Math.max(fullWidth / sourceWidth, fullHeight / bodyHeight);
+    const placement = focus && staticMobilePlacement(fullWidth, fullHeight, sourceWidth, texture.height, seatTop, focus);
+    const scale = placement?.scale ?? Math.max(fullWidth / sourceWidth, fullHeight / bodyHeight);
     const imageWidth = sourceWidth * scale, imageHeight = bodyHeight * scale;
     // Seat artwork places faces near the top. Crop excess height below them.
     const imageY = alignTop ? 0 : (fullHeight - imageHeight) / 2;
     sprite.pos(x, y);
     sprite.size(width, height);
-    sprite.scrollRect = new laya.Rectangle(0, 0, width, height);
     sprite.graphics.clear();
     frameTransform = yjcmSeatTransform(-x, -y, fullWidth, fullHeight);
     clipped = x !== 0 || y !== 0 || width < fullWidth || height < fullHeight;
-    let heightAbove;
+    let heightAbove, core;
     if (motion) {
       heightAbove = motion.fit ? motion.fit(-x, -y, fullWidth, fullHeight)
         : fitYjcmMotion(motion, -x, -y, fullWidth, fullHeight);
       motionVisible = heightAbove !== undefined;
+      if (motionVisible) core = motion.getSeatCore?.();
       if (motion.actor.visible !== motionVisible) {
         motion.actor.visible = motionVisible;
         if (!motionVisible) motion.stopEffect?.();
@@ -1454,11 +1471,29 @@ function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop
     }
     if (!motionVisible) {
       heightAbove = seatTop * scale;
-      staticDraw = [(fullWidth - imageWidth) / 2 - x, imageY - y - heightAbove, imageWidth, texture.height * scale];
+      staticDraw = [(placement?.x ?? (fullWidth - imageWidth) / 2) - x,
+        (placement?.y ?? imageY - heightAbove) - y, imageWidth, texture.height * scale];
+      if (placement) {
+        const cx = placement.x + focus.x * imageWidth, cy = placement.y + focus.y * texture.height * scale;
+        const rx = .31 * focus.width * imageWidth, ry = .31 * focus.height * texture.height * scale;
+        core = { left: cx - rx, right: cx + rx, top: cy - ry, bottom: cy + ry };
+      }
+      if (placement && heightAbove) {
+        // Only draw the portion of the authored headdress that meets the card edge.
+        heightAbove = placement.y < -heightAbove - .5 ? 0 : Math.min(heightAbove, -placement.y);
+      }
+      if (placement?.underlayScale) {
+        const cover = placement.underlayScale;
+        sprite.graphics.drawTexture(texture, (fullWidth - sourceWidth * cover) / 2 - x,
+          -seatTop * cover - y, sourceWidth * cover, texture.height * cover);
+      }
       sprite.graphics.drawTexture(texture, ...staticDraw);
     }
+    const clipX = core ? mobileClipOffset(x, width, fullWidth, core.left, core.right) : 0;
+    const clipY = core ? mobileClipOffset(y, height, fullHeight, core.top, core.bottom) : 0;
+    sprite.scrollRect = new laya.Rectangle(clipX, clipY, width, height);
     if (heightAbove && !overhang) {
-      const name = seatTop || motion?.renderOverhang ? 'sgs-mobile-seat-overhang' : 'sgs-yjcm-idle-overhang';
+      const name = seatTop || motion?.getSeatCore ? 'sgs-mobile-seat-overhang' : 'sgs-yjcm-idle-overhang';
       overhang = createPortraitOverhang(laya, avatar, sprite, name, paintOverhang);
     }
     if (overhang) overhang.height = y === 0 ? heightAbove : 0;
@@ -1485,7 +1520,7 @@ function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop
       if (parent && (overhang.parent !== parent || overhangAnchor !== anchor)) {
         overhang.removeSelf();
         overhang.zOrder = anchor.zOrder;
-        const behindChat = (seatTop || motion?.renderOverhang) && anchor === chat;
+        const behindChat = (seatTop || motion?.getSeatCore) && anchor === chat;
         parent.addChildAt(overhang, parent.getChildIndex(anchor) + (behindChat ? 0 : 1));
         overhangAnchor = anchor;
       }

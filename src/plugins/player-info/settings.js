@@ -43,6 +43,11 @@ export function renderPlayerSettings(ctx, container, options, lamps, pools) {
     heading.append(title); group.append(heading, input); root.append(group);
     if (input === check) heading.append(ctx.ui.helpTip('将灯检查需开启玩家资料卡。仅斗地主生效：进场自动查询，地主确认后自动显示，无需输入用户 ID。将向游戏服务器查询在场玩家的将灯，并加载官方原画；未开通仍可能使用体验卡或限免。', '将灯检查说明'));
   }
+  const trusteeRow = el('label', 'pi-toggle');
+  const trusteeship = ctx.ui.styleSwitch(el('input'));
+  trusteeship.type = 'checkbox';
+  trusteeRow.append(el('span', 'pi-toggle-title', '显示托管'), trusteeship);
+  root.append(trusteeRow);
   if (pools) {
     const group = el('label', 'pi-toggle'), toggle = ctx.ui.styleSwitch(el('input'));
     toggle.type = 'checkbox';
@@ -83,6 +88,7 @@ export function renderPlayerSettings(ctx, container, options, lamps, pools) {
   }
   function paint() {
     const opts = options.get(lamps.catalogue?.()??lamps.searchCatalogue?.()); cards.checked = opts.cards; check.checked = opts.lamps; check.disabled = !opts.cards;
+    trusteeship.checked = opts.showTrusteeship;
     schemeButtons.forEach((b,i) => { b.setAttribute('aria-pressed',String(opts.scheme === (i ? 'custom' : 'default'))); b.disabled = !opts.cards || !opts.lamps; });
     lists.replaceChildren(); lists.hidden = opts.scheme !== 'custom';
     for (const [role, label] of [['landlord','地主关注'],['farmer','农民关注']]) {
@@ -99,6 +105,7 @@ export function renderPlayerSettings(ctx, container, options, lamps, pools) {
   }
   listen(cards, 'change', () => { options.set({ cards: cards.checked }); paint(); });
   listen(check, 'change', () => { options.set({ lamps: check.checked }); paint(); });
+  listen(trusteeship, 'change', () => { options.set({ showTrusteeship: trusteeship.checked }); paint(); });
   listen(search, 'input', searchResults);
   const timer = setInterval(() => { if (!target) return; const choices = lamps.searchCatalogue(); const stamp = choices === null ? 'pending'+(lamps.searchStatus?.()||'') : JSON.stringify([...choices.values()].map(g => [g.id,g.name])); if (stamp !== catalogueStamp) searchResults(); },1000);
   const stop = ctx.scope.add(() => clearInterval(timer));

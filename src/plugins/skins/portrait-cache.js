@@ -25,7 +25,7 @@ export function createPortraitCache(win, scope) {
       const image = new win.Image();
       image.src = url;
       await image.decode();
-      if (!signal.aborted) return { image, seatBounds: record.seatBounds };
+      if (!signal.aborted) return { image, seatBounds: record.seatBounds, focus: record.focus, mobileFramed: record.mobileFramed };
     } finally { win.URL.revokeObjectURL(url); }
   }
   function readRecent() {
@@ -33,7 +33,8 @@ export function createPortraitCache(win, scope) {
   }
   function warm() {
     return warmed ??= readRecent().then(async record => {
-      if (!record?.key || images.has(record.key) || loading.has(record.key)) return;
+      if (!record?.key || images.has(record.key) || loading.has(record.key) ||
+          (record.key.startsWith('["mobile",') && !record.mobileFramed)) return;
       const artwork = await decode(record, scope.signal);
       if (artwork && !images.has(record.key) && !loading.has(record.key)) retain(record.key, artwork);
     }).catch(() => {});
@@ -68,24 +69,27 @@ export function createPortraitCache(win, scope) {
     return artwork;
   }
   async function loadArtwork(key, entry, signal) {
-    const cached = await transaction('readonly', store => store.get(key)).then(async record => {
+    const record = await transaction('readonly', store => store.get(key)).then(async record => {
       if (!record) {
         const legacy = await readRecent();
         if (legacy?.key === key) record = legacy;
       }
-      return decode(record, signal);
+      return record;
     }).catch(() => null);
+    const cached = await decode(record, signal).catch(() => null);
     if (signal.aborted) return;
-    if (cached) {
+    if (cached && (entry.source !== 'mobile' || cached.mobileFramed)) {
       retain(key, cached);
       return cached;
     }
     const loader = entry.source === 'mobile' ? loadMobilePortrait : loadYjcmPortrait;
-    const result = await loader(win, entry, signal);
+    const result = await loader(win, entry, signal, cached && { image: cached.image, blob: record.blob });
     if (!result || signal.aborted) return;
-    const { blob, ...artwork } = result;
+    const { blob, cacheable = true, ...artwork } = result;
     retain(key, artwork);
-    write({ key, blob, seatBounds: artwork.seatBounds });
+    if (cacheable && (!cached || artwork.mobileFramed)) {
+      write({ key, blob, seatBounds: artwork.seatBounds, focus: artwork.focus, mobileFramed: artwork.mobileFramed });
+    }
     return artwork;
   }
   function load(entry, signal) {

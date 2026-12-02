@@ -27,14 +27,11 @@ const nativeChatRefresh=method('onChatUpdateMsg(t){','chatInputEvent(t){',source
 const nativeShowDecree=method('showSuperZhaoLing(t){','layoutSuperZhao(){',source.indexOf('onChatMsg(t,i){let s=!0;if(this.currentShowChanel'));
 const nativeLayoutDecree=method('layoutSuperZhao(){','hideSuperZhaoLing(){',source.indexOf(nativeShowDecree));
 const nativeInsertDecree=method('updateData(t){','getHtmlBase(t){',source.lastIndexOf('class ',source.indexOf('i.SetSuperZhaoLing(t),i.SetRescriptMsg(!0),i}')));
-const remasteredSourcePath=resolve(process.env.SGS_SOCIAL_REMASTERED_SOURCE||'.tmp/poker-client-inspect/remastered/main.sgs');
-const remasteredSource=await readFile(remasteredSourcePath,'utf8');
 const emojiClients=[
  {client:'classic',path:sourcePath,source,entry:/\.(?:_|A)\("SgxWindow",\w+\.EMO_SET,\w+\)/},
- {client:'remastered',path:remasteredSourcePath,source:remasteredSource,entry:/\.A\("SgxWindow",1,\w+\)/},
 ].map(({client,path,source,entry})=>{
  assert.ok(entry.test(source),`${client} must link to the native emoji page`);
- if(client==='classic') assert.ok(/\[\w+\.EMO_SET=1\]="EMO_SET"/.test(source));
+ assert.ok(/\[\w+\.EMO_SET=1\]="EMO_SET"/.test(source));
  const start=source.indexOf('ShowWindowAfterCloseOther(t,i'),end=source.indexOf('ShowGiftWindow(',start);
  assert.ok(start>=0&&end>start,`${client} dispatcher not found`);
  const drawCall=source.indexOf('this.bigFaceView.PlaySoundOnLoop=');
@@ -69,7 +66,7 @@ try{
   context.fill();return canvas.toDataURL().split(',')[1];
  }));
  await page.route('http://social.fixture/emoji/**',route=>{
-  const match=route.request().url().match(/\/(?:classic|remastered)-([1-3])\.png$/);
+  const match=route.request().url().match(/\/classic-([1-3])\.png$/);
   if(!match) return route.fulfill({status:404});
   return route.fulfill({contentType:'image/png',body:Buffer.from(emojiIcons[Number(match[1])-1],'base64')});
  });
@@ -315,7 +312,7 @@ try{
  const playSecond=page.getByRole('button',{name:'播放「夯」'});
  const playThird=page.getByRole('button',{name:'播放「拉」'});
  for(const clientMethods of emojiClients){
-  await page.evaluate(({client,code,draw,globals})=>{
+  await page.evaluate(({code,draw,globals})=>{
    window.emojiWindows=[];
    window.localEmojiPlayed=[];
    const faces=[
@@ -323,17 +320,12 @@ try{
     { EmojiID:37050889, Tp:'夯', Data:'zhouyu_hang' },
     { EmojiID:37050888, Tp:'拉', Data:'zhouyu_la' },
    ].map((face,i)=>({...face,FaceName:'限时',CanShow:true,FaceWidth:128,FaceScale:1,
-    FaceUrl:`http://social.fixture/emoji/classic-${i+1}.png`,
-    U3dFaceStaticUrl:`http://social.fixture/emoji/remastered-${i+1}.png`}));
+    FaceUrl:`http://social.fixture/emoji/classic-${i+1}.png`}));
    class EmojiView extends Laya.Sprite {}
    const wardrobe=new Laya.Sprite();
    const view=wardrobe.addChild(new EmojiView());
    wardrobe.viewStack={selectedChild:view};
-   if(client==='remastered') view.faceDataList=faces;
-   window.chooseFixtureEmoji=index=>{
-    if(client==='classic') view.crtEmojiData=faces[index];
-    else view.currectSelId=faces[index].EmojiID;
-   };
+   window.chooseFixtureEmoji=index=>{ view.crtEmojiData=faces[index]; };
    chooseFixtureEmoji(0);
    const mount=(...args)=>{emojiWindows.push(args);Laya.stage.addChild(wardrobe);};
    const cache={WindowInstanceDict:{getStringKey:name=>name==='SgxWindow'?wardrobe:null}};
@@ -362,8 +354,8 @@ try{
    window.closeEmojiGallery=()=>wardrobe.removeSelf();
    window.disposeEmojiFixture=()=>{wardrobe.destroy(true);effectLayer.destroy(true);delete ctx.game.getSelfSeatUI};
   },clientMethods);
-  if(clientMethods.client==='classic') await emojiButton.click();
-  else {await emojiButton.focus();await page.keyboard.press('Enter');}
+  await emojiButton.focus();
+  await page.keyboard.press('Enter');
   assert.deepEqual(await page.evaluate(()=>emojiWindows),[['SgxWindow',1]]);
   await localEmojiButton.click();
   await localEmojiButton.click();
@@ -404,7 +396,7 @@ try{
  }
  await page.evaluate(()=>{delete ctx.game.getDispatcher;ctx.game.getClass=()=>null});
  await writeFile(resolve(out,'emoji-source-report.json'),JSON.stringify(emojiClients,null,2));
- checks.push('three emoji catalog rows in the same timed group keep their own native titles and loaded thumbnails, playback and removal in Classic and Remastered');
+ checks.push('three emoji catalog rows in the same timed group keep their own native titles and loaded thumbnails, playback and removal in Classic');
  assert.equal(await page.locator('[data-social-history] li').count(),1);
  const downloadPromise=page.waitForEvent('download');await page.locator('[data-social-export]').focus();await page.keyboard.press('Enter');const download=await downloadPromise;
  assert.equal(download.suggestedFilename(),'好友-1234567890.json');const exported=JSON.parse(await readFile(await download.path(),'utf8'));assert.equal(exported.friends['1234567891'].name,'青山新名');assert.deepEqual(exported.pins,['1234567891']);

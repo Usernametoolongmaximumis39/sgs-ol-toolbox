@@ -277,8 +277,8 @@ try {
         const radians = layer.rotation * Math.PI / 180;
         const cosine = Math.cos(radians), sine = Math.sin(radians);
         for (let i = 0; i < vertices.length; i += 2) {
-          xs.push(layer.x + (vertices[i] * cosine + vertices[i + 1] * sine) * layer.scaleX);
-          ys.push(layer.y + (vertices[i] * sine - vertices[i + 1] * cosine) * layer.scaleY);
+          xs.push(layer.x - portrait.scrollRect.x + (vertices[i] * cosine + vertices[i + 1] * sine) * layer.scaleX);
+          ys.push(layer.y - portrait.scrollRect.y + (vertices[i] * sine - vertices[i + 1] * cosine) * layer.scaleY);
         }
         return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
       }
@@ -411,6 +411,12 @@ try {
       }, { shape: layouts[label], id, progress, measureFraming: Boolean(framing) });
       cropped[label] = (await capture(`${id}-headroom-${label}.png`, layouts[label], true)).pixels;
       assert.equal(cropped[label].crownOverflow, 0, `${id} ${label} respects the seat edges above the card`);
+      const face = croppedSubjects[label]?.face;
+      if (!baseline && face) {
+        const [w, h] = layouts[label];
+        assert.ok(face.left >= 0 && face.right <= w && face.top >= 0 && face.bottom <= h,
+          `${id} ${label} keeps the visible face inside the native clip`);
+      }
       if (framing) {
         assert.ok(cropped[label].uncovered < .025, `${id} ${label} paints the top edge inside the card`);
         assert.equal(cropped[label].overflow, 0, `${id} ${label} stays inside the rendered card edge`);
@@ -476,6 +482,20 @@ try {
   for (const [id, motion] of cases) {
     const choiceFromFirst = id === '91401#2';
     const entry = await applySample(id, choiceFromFirst ? '91401' : id);
+    if (!baseline && id === 'char-668') {
+      const preview = await page.evaluate(async id => {
+        const { local, catalogue } = seatFixture;
+        const canvas = await local.previewMobileCard(catalogue.findSkin('cloud-' + id), new AbortController().signal);
+        const { width, height } = canvas;
+        const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+        let opaque = 0;
+        for (let i = 3; i < data.length; i += 4) if (data[i] >= 128) opaque++;
+        return { width, height, coverage: opaque / (width * height), png: canvas.toDataURL().split(',')[1] };
+      }, id);
+      assert.ok(preview.width >= 192 && preview.height >= 256 && Math.abs(preview.width / preview.height - .75) < .003);
+      assert.ok(preview.coverage > .97, 'the static picker uses the card framing and fills its preview');
+      await writeFile(path.join(output, 'picker-static.png'), Buffer.from(preview.png, 'base64'));
+    }
     if (choiceFromFirst) {
       await page.evaluate(() => seatFixture.clickForm());
       await page.getByRole('button', { name: '第三形态' }).click();

@@ -1,6 +1,7 @@
 import { LEGACY_CARD_STYLES, officialCardStyle, removedOfficialCardStyles } from './card-style-ids.js';
 import { createOfficialCardGallery } from './official-card-gallery.js';
 import { read } from '../shared/safe-read.js';
+import { SHANHE_MAP_LABEL_LAYER } from '../shared/shanhe-scenes.js';
 import { ResourceScope } from './resources.js';
 import { validateCardAtlas, loadCardAtlas, cardFrameName } from './card-atlas.js';
 import { LOCAL_BACK_PREFIX, LOCAL_BACK_WIDTH, LOCAL_BACK_HEIGHT, localCardBack, localCardBackTransaction, readLocalCardBack } from './card-back-local.js';
@@ -744,8 +745,10 @@ export class CardStyleRegistry {
     const listType = this.game.getClass?.('CardsBookWindow'), detailType = this.game.getClass?.('CardBookDetailWindow');
     for (let i = 0; i < queue.length && i < 6000; i++) {
       const node = queue[i];
-      // The wardrobe previews different official choices side by side.
-      if (!node || typeof node !== 'object' || seen.has(node) || node.destroyed || node.name === 'SgxWindow') continue;
+      if (!node || typeof node !== 'object' || seen.has(node) || node.destroyed) continue;
+      // The wardrobe owns its previews. Shanhe map labels contain only text and
+      // icons; installing card hooks there makes every map transition more expensive.
+      if (node.name === 'SgxWindow' || node.name === SHANHE_MAP_LABEL_LAYER) continue;
       seen.add(node);
       if (isCardUI(node)) { onCard(node); continue; }
       this.watchInsertions(node);

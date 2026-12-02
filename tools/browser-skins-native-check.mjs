@@ -35,6 +35,11 @@ const roundEffects = ['playSkinRoundEffect', 'showSkinEffect', 'skinInWindowLoad
   'changeRoundEffctSkin', 'changeRoundPlayCompelte', 'addRoundEffectList'].map(name => nativeMethod('zzt', name));
 const debutEffects = ['General_GradationChanged', 'RePlayDebutEffect', 'PlayDebutEffect', 'playRoundStart']
   .map(name => nativeMethod('zzt', name));
+const gradeEffects = {
+  frame: nativeMethod('YKi', 'General_GradationChanged'), line: nativeMethod('rzt', 'Show'),
+  card: nativeMethod('uls', 'PlaySkillEffect'), cardName: nativeMethod('fKt', 'GetCardAnimationName'),
+  hover: nativeMethod('dqt', 'CardUI_RollOver'),
+};
 const selectorMethods = ['itemClick', 'closeSelectSure', 'destroy'].map(name => nativeMethod('XPt', name));
 const seatSkinEntryMethods = ['OnSomeTextureOver', 'OnSomeTextureOut', 'onSKinClick'].map(name => nativeMethod('Els', name));
 const selectGeneralClose = nativeMethod('r_s', 'Close');
@@ -107,6 +112,133 @@ try {
     NativeSkinCheck.setupSkinFixture();
     if (assets) await NativeSkinCheck.provideSkinChromeTextures(assets);
   }, skinAssets);
+  for (const [key, method] of Object.entries(gradeEffects)) {
+    await page.addScriptTag({ content: `(window.capturedGrade ??= {})[${JSON.stringify(key)}] = Object.values({${method}})[0];` });
+  }
+  await page.addScriptTag({ content: `window.capturedDebutEffects={${debutEffects.join(',')}};` });
+  const fifthGradeChecks = await page.evaluate(() => {
+    const { ResourceScope, createLocalSkins, prepareSkinContext } = NativeSkinCheck;
+    const scope = new ResourceScope(), values = new Map(), records = [];
+    const gameContext = { IsCountryWar: false, IsViewerOrReplay() { return this.IsViewer || this.IsReplay; } };
+    const globals = {
+      V2t: gameContext, Xas: { ZHUJIANG_GUO: 0 }, Ps: { I: () => ({ IsStar6Open: false }) },
+      mNt: { GetRes: name => name }, fO: class { posInteger() {} },
+      VJt: { MinCardEffectGradation: 4, MinLineEffectGradation: 4 }, cAt: { gameWidth: 1200 },
+      E$t: class extends Laya.Sprite {
+        InitEffect(url) { this.EffectUrl = url; }
+        playEffect() { this.played = true; }
+      },
+      nzt: class extends Laya.Sprite { Init(...args) { records.push(['line', args[4]]); } },
+      _ls: class extends Laya.Sprite { playEffect(skill, seat) { records.push(['card', seat.Index, skill.GetCardAnimationName(seat)]); } },
+    };
+    const originalGlobals = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(window, key)]));
+    Object.assign(window, globals);
+    class General { constructor(grade) { this.grade = grade; } get Gradation() { return this.grade; } }
+    class Seat extends Laya.EventDispatcher {
+      constructor(index, grade) { super(); this.Index = index; this.General = new General(grade); this.GeneralId = index + 1; }
+      get IsSelf() { return this.Index === 0; }
+      get IsLegalOperable() { return true; }
+      get Gradation() { return Math.max(this.General.Gradation, this.General2?.Gradation ?? 0); }
+      IsFaceUp(position) { return this.faces?.[position] ?? position === 0; }
+    }
+    const seat = new Seat(0, 3), other = { Seat: new Seat(1, 3), x: 4, y: 4, ScaledWidth: 20, ScaledHeight: 20 };
+    const effectSprite = new Laya.Sprite(), card = new Laya.Sprite(), line = new Laya.Sprite(), discard = new Laya.Sprite();
+    const hand = { seat, areChoosingCard: true, cardUis: [card], additionalCardUis: [], virtualCardUis: [],
+      virtualGeneralUis: [], pileCardUis: [], invalidateLayoutHandCard() {} };
+    Object.assign(card, { Activated: true, PlayOverEffect() { records.push(['hover']); } });
+    card.on('CARD_ROLL_OVER', hand, capturedGrade.hover);
+    const ui = { ...capturedDebutEffects, seat, Seat: seat, effectSprite, cardContainer: hand, lastDebutGradation: 0,
+      unscaledWidth: 160, unscaledHeight: 220, x: 14, y: 14, ScaledWidth: 160, ScaledHeight: 220,
+      General_GradationChanged: capturedGrade.frame, bg: { y: 0 }, generalBg: {}, seatBaseSprite: { addDrawChild() {} }, width: 160,
+      otherContainer: {}, otherTopManager: { SetGeneralGrade(value) { this.grade = value; } }, updateDeadSeatBg() {},
+      playGeneralSkillEffect(_, show) { records.push(['skill', show]); } };
+    Object.assign(line, { Show: capturedGrade.line, lines: [], ClearLines() {}, startLineTween() {} });
+    const skill = { GetCardAnimationName: capturedGrade.cardName, cardAnimationName: 'sha' };
+    const scene = { SelfSeatUi: ui, directionLineContainer: line, stackCardContainer: {
+      AddCard(_card, _position, _time, _text, caster) { capturedGrade.card.call(discard, skill, caster); },
+    } };
+    const game = { getScene: () => scene, getSeatUIs: () => [ui, other], getSelfSeatUI: () => ui, isInGame: () => true,
+      getSelf: () => ({ ClientId: 1001 }), getClass: name => name === 'GameContext' ? gameContext : null };
+    const settings = { get: (key, fallback) => values.get(key) ?? fallback, set: (key, value) => values.set(key, value) };
+    const ctx = prepareSkinContext({ window, document, scope, settings, game });
+    const local = createLocalSkins(ctx), setting = 'unlockFifthGradeEffects';
+    const gradeChanged = () => seat.event('GENERAL_GRADATION_CHANGED');
+    seat.on('GENERAL_GRADATION_CHANGED', ui, capturedGrade.frame);
+    const triggerVisuals = () => {
+      records.length = 0;
+      for (const player of [ui, other]) {
+        line.Show(player, [player === ui ? other : ui]); line.lines.length = 0;
+        scene.stackCardContainer.AddCard(null, null, 0, '', player.Seat);
+      }
+      card.event('CARD_ROLL_OVER', { CardUi: card });
+      ui.playGeneralSkillEffect(skill, false, { Skill: skill });
+      return records.slice();
+    };
+    const snapshot = () => ({ frame: ui.otherTopManager.grade, border: ui.generalBg.texture,
+      debuts: Array.from({ length: effectSprite.numChildren }, (_, i) => effectSprite.getChildAt(i).EffectUrl.split('/').at(-1)),
+      trueRank: [seat.Gradation, seat.General.Gradation, other.Seat.Gradation], visuals: triggerVisuals() });
+    try {
+      gradeChanged();
+      const off = snapshot();
+      settings.set(setting, true); local.refresh(); gradeChanged();
+      const on = snapshot();
+      settings.set(setting, false); local.refresh();
+      const restored = snapshot();
+      settings.set('unlockSkin', true);
+      settings.set('localSkin.1001.1', { kind: 'native', id: 101 });
+      local.refresh(); ui.RePlayDebutEffect();
+      const skinOnly = snapshot();
+      settings.set(setting, true); local.refresh();
+      const skinAndGrade = snapshot();
+      settings.set(setting, false);
+      settings.set('unlockSkin', false);
+      local.refresh();
+      ui.lastDebutGradation = 0; seat.General.grade = 4; gradeChanged();
+      settings.set(setting, true); local.refresh();
+      const alreadyFive = snapshot();
+      settings.set(setting, false); local.refresh();
+      const preservedFive = snapshot();
+      effectSprite.destroyChildren(); ui.lastDebutGradation = 0;
+      seat.General.grade = 1; seat.General2 = new General(2); seat.General2Id = 5; seat.faces = [false, false];
+      gameContext.IsCountryWar = true;
+      settings.set(setting, true); local.refresh();
+      const hidden = snapshot();
+      seat.faces[1] = true; local.refresh();
+      const deputyRevealed = snapshot();
+      gameContext.IsViewer = true; local.refresh();
+      const viewing = snapshot();
+      gameContext.IsViewer = false; gameContext.IsReplay = true; local.refresh();
+      const replay = snapshot();
+      gameContext.IsReplay = false; local.refresh(); scope.dispose();
+      const unloaded = snapshot();
+      return { off, on, restored, skinOnly, skinAndGrade, alreadyFive, preservedFive, hidden, deputyRevealed, viewing, replay, unloaded };
+    } finally {
+      scope.dispose(); effectSprite.destroy(true); card.destroy(true); discard.destroy(true); line.destroy(true);
+      for (const key of Object.keys(globals)) {
+        if (originalGlobals[key]) Object.defineProperty(window, key, originalGlobals[key]);
+        else delete window[key];
+      }
+    }
+  });
+  const defaultVisuals = [['line', false], ['line', false], ['skill', false]];
+  const localVisuals = [['line', true], ['card', 0, 'sha'], ['line', false], ['hover'], ['skill', true]];
+  assert.deepEqual(fifthGradeChecks.off, { frame: 3, border: 'self_general_bg3', debuts: ['yinlongkuang.sk'], trueRank: [3, 3, 3], visuals: defaultVisuals });
+  assert.deepEqual(fifthGradeChecks.on, { frame: 4, border: 'self_general_bg4', debuts: ['jinlongkuang.sk'], trueRank: [3, 3, 3], visuals: localVisuals });
+  assert.deepEqual(fifthGradeChecks.restored, { ...fifthGradeChecks.off, debuts: [] });
+  assert.deepEqual(fifthGradeChecks.skinOnly.debuts, []);
+  assert.deepEqual(fifthGradeChecks.skinAndGrade.debuts, ['jinlongkuang.sk']);
+  assert.deepEqual(fifthGradeChecks.alreadyFive, fifthGradeChecks.preservedFive);
+  assert.deepEqual(fifthGradeChecks.alreadyFive.debuts, ['jinlongkuang.sk']);
+  assert.deepEqual(fifthGradeChecks.hidden.debuts, []);
+  assert.deepEqual(fifthGradeChecks.hidden.visuals, defaultVisuals);
+  assert.deepEqual(fifthGradeChecks.deputyRevealed.debuts, ['jinlongkuang.sk']);
+  assert.deepEqual(fifthGradeChecks.deputyRevealed.trueRank, [2, 1, 3]);
+  for (const key of ['viewing', 'replay', 'unloaded']) {
+    assert.equal(fifthGradeChecks[key].frame, 2);
+    assert.deepEqual(fifthGradeChecks[key].debuts, []);
+    assert.deepEqual(fifthGradeChecks[key].visuals, defaultVisuals);
+  }
+  await writeFile(path.join(output, 'fifth-grade-effects.json'), JSON.stringify(fifthGradeChecks, null, 2));
   await page.evaluate(source => { window.yjcmSourceFixture = source; }, yjcmSource);
   await page.addScriptTag({ content: `window.CapturedSkinPage=(${cii});window.CapturedNewSkinPage=(${newPage});window.CapturedSkinPanel=(${panelClass});window.capturedSetSkin=({${seatSkin}}).SetSkin;` });
   await page.addScriptTag({ content: `window.capturedStaticSkin={${staticSkin.join(',')}};` });
@@ -114,7 +246,6 @@ try {
   await page.addScriptTag({ content: `window.capturedSeatSkillOwner={${seatSkillOwner.join(',')}};` });
   await page.addScriptTag({ content: `window.CapturedConversionSkill=class extends class { UpdateRoleDataResponse() {} } { ${conversionUpdate} };` });
   await page.addScriptTag({ content: `window.capturedRoundEffects={${roundEffects.join(',')}};` });
-  await page.addScriptTag({ content: `window.capturedDebutEffects={${debutEffects.join(',')}};` });
   await page.addScriptTag({ content: `window.capturedChatRowLayout=({${chatRowLayout}}).layoutBottomButtonBar;` });
   await page.addScriptTag({ content: `window.capturedPreviewFactory={${previewFactory}}.showGeneralTipHandler;window.capturedPreviewLoad={${previewLoadSkin}}.loadSkin;` });
   await page.evaluate(() => {
@@ -1691,10 +1822,14 @@ try {
         const dialog = host.shadowRoot.querySelector('dialog');
         const body = dialog.querySelector('.body');
         const art = dialog.querySelector('.art');
-        const image = art.querySelector('img');
+        const image = art.querySelector('img,canvas');
+        const bounds = image.getBoundingClientRect(), frame = art.getBoundingClientRect();
+        const proportional = image instanceof HTMLCanvasElement
+          ? Math.abs(bounds.width / bounds.height - image.width / image.height) < .015
+          : getComputedStyle(image).objectFit === 'contain';
         return Math.abs(dialog.getBoundingClientRect().width - width) < 1 &&
           parseFloat(getComputedStyle(dialog).fontSize) === 14 + offset && body.scrollWidth <= body.clientWidth + 1 &&
-          image.getBoundingClientRect().width <= art.getBoundingClientRect().width + 1 && getComputedStyle(image).objectFit === 'contain';
+          bounds.width <= frame.width + 1 && bounds.height <= frame.height + 1 && proportional;
       }, { width, offset }), true, `mobile preview fits at ${width}px and font offset ${offset}px`);
     }
     if (width === 248) {
@@ -2205,7 +2340,7 @@ try {
   for (const form of [1, 2, 3]) {
     if (form === 3) await mobileFormButton(form).press('Enter');
     else await mobileFormButton(form).click();
-    await mobilePicker.locator('.art img').waitFor();
+    await mobilePicker.locator('.art').getByRole('img', { name: /(?<!动态)预览$/ }).waitFor();
     await mobileSkills.getByRole('button', { name: '阵亡', exact: true }).click();
     await mobilePicker.locator('.voice-playback[data-playing]').filter({ hasText: '阵亡' }).waitFor();
     assert.ok(cloudRequests.includes(formDeaths[form - 1][0]), 'audition plays the selected form');
@@ -3196,6 +3331,90 @@ try {
     f.settings.set('crossServer', true);
   });
 
+  // Use the captured native group's selection and layout against the real
+  // Laya stage. The fixture supplies the tab chrome without loading game UI atlases.
+  await page.addScriptTag({ content: `{
+    const gO = Laya.Sprite;
+    class Tab extends Laya.Sprite {
+      constructor() { super(); this.size(82, 30); this.enabled = this.mouseEnabled = true; }
+      init() {
+        this.caption = this.addChild(new Laya.Text()).size(82, 30);
+        Object.assign(this.caption, { align: 'center', valign: 'middle', mouseEnabled: false, color: '#e4d5a0' });
+        this.selected = false;
+      }
+      set label(value) { this.caption.text = value; }
+      set selected(value) {
+        this.active = value; this.graphics.clear();
+        this.graphics.drawRect(0, 0, 81, 29, value ? '#645338' : '#343027', '#85704b');
+      }
+      get selected() { return this.active; }
+      ShowLock() {} AfterInitUiByGroup() {} layoutStaticTexX() {} layoutSubLabelX() {}
+    }
+    const xe = { GetInstanceByClassName: () => new Tab() };
+    window.testSkinGroup = ${extract('Izt')};
+  }` });
+  const originalCalls = await page.evaluate(() => {
+    const f = matchSelectorFixture;
+    if (f.owner?.parent) f.owner.Close();
+    f.check();
+    const original = f.game.getClass;
+    f.game.getClass = name => name === 'SgsTabButtonGroup' ? testSkinGroup : original.call(f.game, name);
+    f.restoreTabClass = () => { f.game.getClass = original; };
+    f.open('ChangeSkinWindow');
+    return f.calls.length;
+  });
+  async function clickTab(value) {
+    const point = await page.evaluate(value => {
+      const group = matchSelectorFixture.owner.getChildByName('sgs-skin-source-tabs');
+      const button = group.GetButtonByValue(value);
+      return Laya.Utils.getTransformRelativeToWindow(button, button.width / 2, button.height / 2);
+    }, value);
+    await page.mouse.click(point.x, point.y);
+  }
+  await clickTab('cross');
+  const embeddedPicker = page.locator('[data-native-panel]');
+  await embeddedPicker.getByRole('searchbox').waitFor();
+  const boundsMatch = () => {
+    const { pannel } = matchSelectorFixture.owner.selectView;
+    const host = document.querySelector('[data-native-panel]');
+    const box = host?.getBoundingClientRect(), anchor = Laya.Utils.getTransformRelativeToWindow(pannel, 0, 0);
+    return box && !pannel.visible && Math.abs(box.left - anchor.x) < 1 && Math.abs(box.top - anchor.y) < 1 &&
+      Math.abs(box.width - pannel.width * anchor.scaleX) < 1 && Math.abs(box.height - pannel.height * anchor.scaleY) < 1;
+  };
+  await page.waitForFunction(boundsMatch);
+  await page.evaluate(() => matchSelectorFixture.owner.pos(190, 140).scale(.85, .9));
+  await page.waitForFunction(boundsMatch);
+  await clickTab('mobile');
+  await embeddedPicker.getByRole('searchbox', { name: /移动版/ }).waitFor();
+  await mobileQuery.fill('登锋陷阵');
+  await mobileRow.waitFor();
+  await page.evaluate(() => {
+    const cover = matchSelectorFixture.owner.parent.addChild(new Laya.Sprite());
+    cover.Close = () => cover.destroy(true);
+    window.coverSkinPanel = cover;
+  });
+  await embeddedPicker.waitFor({ state: 'hidden' });
+  await page.evaluate(() => coverSkinPanel.Close());
+  await embeddedPicker.waitFor();
+  await page.screenshot({ path: path.join(output, 'match-source-tabs.png') });
+  await clickTab('ol');
+  await embeddedPicker.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => matchSelectorFixture.owner.selectView.pannel.visible), true);
+  await clickTab('cross');
+  await embeddedPicker.getByRole('searchbox').press('Escape');
+  await embeddedPicker.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => matchSelectorFixture.owner.getChildByName('sgs-skin-source-tabs').selectIndex), 0);
+  await clickTab('mobile');
+  await embeddedPicker.waitFor();
+  await page.evaluate(() => {
+    const f = matchSelectorFixture;
+    f.owner.Close();
+    f.check();
+    f.restoreTabClass();
+  });
+  await embeddedPicker.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => matchSelectorFixture.calls.length), originalCalls);
+
   await page.evaluate(() => {
     matchSelectorFixture.settings.set('unlockSkin', true);
     matchSelectorFixture.open('ChangeSkinWindow');
@@ -3631,6 +3850,7 @@ try {
     checks: ['native select and change windows', 'card and keyboard activation', 'draft-to-seat handoff',
       'native compose and owned clicks', 'local-only skin selection', 'Yjcm native and Toolbox entry, trial exclusion, merged standard and Jie results and voices, inline lazy head images, official path fallback and restoration',
       'the native seat button opens both external catalogues for revealed generals without OL skins, applies locally, and restores the native action for generals with OL skins',
+      'captured source tabs share the native panel, track scaling, restore the OL list and close without submitting a skin',
       'trimmed transparent margins, native seat clipping, split seat geometry and top-aligned seat artwork with restored background',
       'window art loads separately, keeps transparent edges and grows to a 280-unit portrait, fits beside skill text at narrow positions, and preserves the native tip on HTTP failure',
       'click-to-preview in the native seat before apply, cancel and late artwork handling, skill bindings, native skill audio selection and no repeated clip, acquired skills, remembered skins and account isolation',

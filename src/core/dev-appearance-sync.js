@@ -35,7 +35,7 @@ export function createDevAppearanceSync(win, managed, backup) {
     async (account, matches, signal, names) => (await exchange(account, { matches, names }, signal)).matches,
     { available: managed.available, cacheKey: managed.cacheKey });
   let binding, acknowledged = new Map(), oldNames;
-  const sync = async (account, matches, signal, names) => {
+  const sync = async (account, matches, signal, names, { uploadOnly = false } = {}) => {
     const key = managed.cacheKey(account);
     if (key !== binding) { binding = key; acknowledged = new Map(); oldNames = undefined; }
     const queued = acknowledged;
@@ -52,7 +52,7 @@ export function createDevAppearanceSync(win, managed, backup) {
       for (const row of changed) queued.set(row.gameId, JSON.stringify(row));
       if (queued === acknowledged && nextNames) oldNames = nextNames;
     }
-    return (await backup.history(account))?.matches ?? [];
+    return uploadOnly ? [] : (await backup.history(account))?.matches ?? [];
   };
   return Object.assign(sync, { localBackup: true, available: backup.canUpload,
     backfillReady: backup.caughtUp, cacheKey: managed.cacheKey,
@@ -61,6 +61,8 @@ export function createDevAppearanceSync(win, managed, backup) {
 
 export function createDevLedgerSync(win, managed, backup) {
   const exchange = createExchange(win, LEDGER_SYNC_PATH, managed);
+  let bindingsStatus = managed.ready ? 'pending' : undefined;
+  void managed.ready?.then(() => { bindingsStatus = undefined; }, () => { bindingsStatus = 'failed'; });
   const pages = new WeakMap();
   const confirmed = ledger => {
     if (!pages.has(ledger)) pages.set(ledger, confirmedLedgerEvents(ledger.events));
@@ -68,6 +70,7 @@ export function createDevLedgerSync(win, managed, backup) {
   };
   return Object.freeze({
     available: backup?.canUpload ?? managed.available,
+    downloadStatus: id => bindingsStatus ?? backup?.downloadStatus?.(id),
     cacheKey: id => (!backup || backup.canUpload(id)) ? managed.cacheKey(id) : undefined,
     localBackup: Boolean(backup),
     ...(backup && { async readHistory(account) {

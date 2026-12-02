@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile, readdir, unlink } from 'node:fs/promises';
-import { resolve, relative } from 'node:path';
+import { posix, resolve, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
@@ -7,9 +7,13 @@ import { build } from 'esbuild';
 import { bundleCore, configuredUpdateMirror } from './distribution-build.mjs';
 import { validateRepositoryPlugins } from './plugin-validation.mjs';
 import { fullBundledPackages, makePluginPackage } from './plugin-packages.mjs';
+import { builtInAudioAssets } from './public-audio-assets.mjs';
+import { buildMaxAssets, cardAssetPath, publicCardAssets, readPublicCardFile } from './microclient-max-assets.mjs';
 import { CORE_VERSION } from '../src/core/version.js';
 import { zipFiles } from './microclient-zip.mjs';
 import runtimeCache from '../microclient/runtime-cache.cjs';
+
+export const MICROCLIENT_EDITIONS = ['full', 'lite', 'max'];
 
 async function runtimeVersion(root) {
   const value = JSON.parse(await readFile(resolve(root, 'microclient/runtime-version.json'), 'utf8'));
@@ -25,12 +29,13 @@ export async function microclientSyncFiles(root) {
     bundle: true, platform: 'node', format: 'esm', target: 'node22.13', write: false, metafile: true
   });
   const sources = Object.keys(metafile.inputs);
-  const allowed = /^(?:src\/[a-z0-9._/-]+\.js|tools\/(?:appearance-sync\.mjs|ledger-sync-store\.mjs|general-catalogue\.mjs|sync-admin\/[a-z0-9-]+\.mjs)|node_modules\/@hpke\/(?:core|common)\/esm\/[a-z0-9._/-]+\.js)$/i;
+  const allowed = /^(?:src\/[a-z0-9._/-]+\.js|tools\/(?:appearance-sync\.mjs|ledger-sync-store\.mjs|general-catalogue\.mjs|sync-admin\/[a-z0-9-]+\.mjs)|node_modules\/(?:@hpke\/(?:core|common)\/esm\/[a-z0-9._/-]+\.js|qrcode-generator\/dist\/qrcode\.mjs))$/i;
   const unexpected = sources.find(file => !allowed.test(file));
   if (unexpected) throw new Error('Unexpected bundled sync server source: ' + unexpected);
 
   // Preserve the worker's module layout for relative imports and private ledger previews.
-  const assets = ['LICENSE', 'tools/ledger-preview/index.html', 'tools/ledger-preview/preview.css', 'tools/ledger-preview/preview.js'];
+  const assets = ['LICENSE', 'tools/ledger-preview/index.html', 'tools/ledger-preview/preview.css', 'tools/ledger-preview/preview.js',
+    'tools/sync-admin/qrcode-license.txt', 'node_modules/qrcode-generator/package.json'];
   for (const name of ['core', 'common']) {
     assets.push('node_modules/@hpke/' + name + '/package.json', 'node_modules/@hpke/' + name + '/LICENSE');
   }
@@ -54,7 +59,7 @@ export async function buildMicroclientRuntimeHost(root) {
     platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientLocalSync', write: false,
     define: { MICROCLIENT_BUNDLED_SYNC: JSON.stringify(payload) }
   }));
-  const [security, accounts, plugins, topbar, updater, windowPrefs, localSync, desktopTools, host, { version }] = await Promise.all([
+  const [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, audio, desktopTools, host, { version }] = await Promise.all([
     build({ absWorkingDir: root, stdin: {
       contents: `export { toolboxDownloadRequest, mobileSkinPartialLength } from './src/core/mobile-skin-download.js';
         export { privateHttpRequest, PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT } from './src/shared/private-sync-http.js';`, resolveDir: root,
@@ -70,6 +75,9 @@ export async function buildMicroclientRuntimeHost(root) {
     build({ absWorkingDir: root, entryPoints: ['microclient/window-preferences.cjs'], bundle: true,
       platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientWindowPreferences', write: false }),
     localSyncModule,
+    build({ absWorkingDir: root, entryPoints: ['microclient/content-cache.cjs'], bundle: true,
+      platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientContentCache', write: false }),
+    builtInAudioAssets(root),
     build({ absWorkingDir: root, entryPoints: ['microclient/tools-shell.js'], bundle: true,
       format: 'iife', target: 'chrome85', write: false,
       define: { __SGS_TOOLBOX_UPDATE_MIRROR__: JSON.stringify(mirror || '') } }),
@@ -77,8 +85,8 @@ export async function buildMicroclientRuntimeHost(root) {
     runtimeVersion(root)
   ]);
   const source = mirror ? host.replace('const UPDATE_SOURCES = [', `const UPDATE_SOURCES = [\n  ${JSON.stringify(mirror + '/microclient/')},`) : host;
-  const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync].map(result => result.outputFiles[0].text).join('\n');
-  const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\n`;
+  const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache].map(result => result.outputFiles[0].text).join('\n');
+  const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\nconst MICROCLIENT_BUILT_IN_AUDIO = ${JSON.stringify(audio)};\n`;
   return Buffer.from(source.replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules + toolsSource));
 }
 
@@ -128,12 +136,13 @@ export async function buildMicroclientPreload(root) {
   return wrapPreload(root, await buildMicroclientRuntimePreload(root));
 }
 
-export async function buildMicroclient({ root = resolve(import.meta.dirname, '..'), out = resolve(root, 'release/microclient'), editions = ['full', 'lite'] } = {}) {
-  if (!editions.length || editions.some(edition => !['full', 'lite'].includes(edition))) throw new Error('Microclient builds support full/lite only');
+export async function buildMicroclient({ root = resolve(import.meta.dirname, '..'), out = resolve(root, 'release/microclient'), editions = MICROCLIENT_EDITIONS } = {}) {
+  if (!editions.length || editions.some(edition => !MICROCLIENT_EDITIONS.includes(edition))) throw new Error('Microclient builds support full/lite/max only');
   const { bundles } = await validateRepositoryPlugins({ root });
   const packages = await Promise.all(bundles.map(bundle => makePluginPackage(bundle)));
-  const [runtimeHost, runtimePreload, { version, bootstrapApi }] = await Promise.all([
-    buildMicroclientRuntimeHost(root), buildMicroclientRuntimePreload(root), runtimeVersion(root)
+  const [runtimeHost, runtimePreload, { version, bootstrapApi }, maxAssets] = await Promise.all([
+    buildMicroclientRuntimeHost(root), buildMicroclientRuntimePreload(root), runtimeVersion(root),
+    editions.includes('max') ? buildMaxAssets(root) : null
   ]);
   const [host, preload] = await Promise.all([
     wrapHost(root, runtimeHost, runtimePreload, version), wrapPreload(root, runtimePreload)
@@ -162,8 +171,17 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
   const approved = JSON.parse(await readFile(resolve(root, 'microclient/approved-payloads.json'), 'utf8'));
   for (const edition of ['full', 'lite']) {
     built[edition] = await bundleCore({ root, edition, packages, microclient: true });
-    built[edition].source = '// 三国杀OL工具箱 · 微端 ' + edition.toUpperCase() + ' · ' + CORE_VERSION + '\n' + built[edition].code;
+  }
+  if (maxAssets) built.max = { ...built.full };
+  for (const edition of Object.keys(built)) {
+    const header = '// 三国杀OL工具箱 · 微端 ' + edition.toUpperCase() + ' · ' + CORE_VERSION + '\n';
+    const contentIndexSha256 = edition === 'max' ? hash(maxAssets.index) : null;
+    built[edition].source = header + (contentIndexSha256 ? `// Max content SHA-256 index: ${contentIndexSha256}\n` : '') + built[edition].code;
     const entry = { version: CORE_VERSION, edition, toolboxSha256: hash(built[edition].source), hostSha256: hash(host), preloadSha256: hash(preload) };
+    if (edition === 'max') {
+      entry.contentIndexSha256 = contentIndexSha256;
+      entry.contentPackSha256 = hash(maxAssets.data);
+    }
     if (!approved.some(item => Object.keys(entry).every(key => item[key] === entry[key]))) approved.push(entry);
   }
   const results = {};
@@ -182,6 +200,14 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
     await put('approved-payloads.json', JSON.stringify(approved, null, 2) + '\n');
     await put('payload/host.cjs', host);
     await put('payload/preload.cjs', preload);
+    if (edition === 'max') {
+      await put('payload/content-pack.json', maxAssets.index);
+      await put('payload/content-pack.bin', maxAssets.data);
+      await put('THIRD_PARTY_NOTICES.md', await readFile(resolve(root, 'THIRD_PARTY_NOTICES.md')));
+      for (const folder of new Set(publicCardAssets.map(spec => posix.dirname(cardAssetPath(spec.url))))) {
+        await put(`${folder}/ATTRIBUTION.txt`, await readPublicCardFile(root, `${folder}/ATTRIBUTION.txt`));
+      }
+    }
     for (const name of ['install.bat', 'uninstall.bat', 'restore.bat', 'installer.ps1', 'official-windows.json']) {
       await put(name, await installerText(name));
     }
@@ -205,11 +231,12 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
     await check(dir);
     const zip = zipFiles(files.sort((a, b) => a.path.localeCompare(b.path)));
     await writeFile(resolve(dir, zipName), zip);
-    results[edition] = { version: CORE_VERSION, plugins: manifest.plugins, scriptBytes: Buffer.byteLength(source), zipBytes: zip.length, zipSha256: createHash('sha256').update(zip).digest('hex'), inputs };
+    results[edition] = { version: CORE_VERSION, plugins: manifest.plugins, scriptBytes: Buffer.byteLength(source), zipBytes: zip.length, zipSha256: hash(zip),
+      ...(edition === 'max' && { assetCount: maxAssets.count, assetBytes: maxAssets.data.length }), inputs };
   }
   await writeFile(resolve(out, 'distributions.json'), JSON.stringify(results, null, 2) + '\n');
   return results;
 }
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  console.log(JSON.stringify(await buildMicroclient({ editions: process.argv[2] ? [process.argv[2]] : ['full', 'lite'] }), null, 2));
+  console.log(JSON.stringify(await buildMicroclient({ editions: process.argv[2] ? [process.argv[2]] : MICROCLIENT_EDITIONS }), null, 2));
 }

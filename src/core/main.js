@@ -1,4 +1,5 @@
 import { installRefreshReentry } from './refresh-reentry.js';
+import { isRemasteredPage } from './official-entry-page.js';
 import { installTouchPreview } from './touch-preview.js';
 import { DEVELOPMENT, EDITION, MICROCLIENT, LOCAL_APPEARANCE_SYNC } from './distribution.js';
 import { createBattleContribution, createDevBattleContribution } from './dev-battle-contribution.js';
@@ -40,6 +41,7 @@ import { BACKUP_RESTORED, PREFERENCES_RESTORED, SYNC_HISTORY_UPDATED } from '../
 import { CORE_VERSION, REPLACED_CARD_PACKAGES, REPLACED_REWARD_PACKAGES, REPLACED_EFFECT_PACKAGES, REPLACED_SKIN_PACKAGES, REPLACED_SHANHETU_PACKAGES, REPLACED_BAISHENG_PACKAGES, REPLACED_APPEARANCE_PACKAGES } from './version.js';
 
 export function boot(win = window, mobileSkinPort) {
+  if (isRemasteredPage(win)) return Promise.resolve(null);
   let ownsPort = false;
   const ready = startOwnedRuntime(win, EDITION, api => {
     ownsPort = true;
@@ -154,6 +156,8 @@ async function initialize(win, api, mobileSkinPort) {
     '55510a34c82f555983cdb2b27956e4262d28efc9f84aacc20178db68f4578bd0'];
   if (DEVELOPMENT) replacements.backgrounds = [...replacements.backgrounds,
     '9179358de3c4aedd40c8d165a30d8555288cbf63cd22785614c5da6a5702289c'];
+  if (DEVELOPMENT) replacements.shanhetu = [...replacements.shanhetu,
+    '5d8166ef9f2acaf8c6c788edfbcda43e8d5df456a0e465f86168df7393063748'];
   if (DEVELOPMENT) replacements.cards = [...replacements.cards,
     'ff578a1e34c6a4e6ff66c4bac3832ce6735be769e043676f749e4334921aacd0',
     '1cb8356638ef3b0463d77b166e34d391de0e99c0da1434320c8bbc42b69e1320'];

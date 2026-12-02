@@ -322,6 +322,13 @@ try {
             [pscustomobject]@{ path=$_.path; sha256=$digest }
         })
         $expectedTree += @([pscustomobject]@{path='sgs-toolbox/toolbox.js';sha256=$coreHash}, [pscustomobject]@{path='sgs-toolbox/host.cjs';sha256=$hostHash}, [pscustomobject]@{path='sgs-toolbox/preload.cjs';sha256=$preloadHash})
+        $knownMax = $matches | Where-Object { $_.PSObject.Properties['edition'] -and $_.edition -ceq 'max' } | Select-Object -First 1
+        if ($knownMax) {
+            if (-not $state.PSObject.Properties['edition'] -or $state.edition -cne 'max' -or
+                -not $knownMax.PSObject.Properties['contentIndexSha256'] -or $knownMax.contentIndexSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+                -not $knownMax.PSObject.Properties['contentPackSha256'] -or $knownMax.contentPackSha256 -cnotmatch '^[a-f0-9]{64}$') { throw '已安装的 Max 素材不属于已核实的微端发行包。' }
+            $expectedTree += @([pscustomobject]@{path='sgs-toolbox/content-pack.json';sha256=$knownMax.contentIndexSha256}, [pscustomobject]@{path='sgs-toolbox/content-pack.bin';sha256=$knownMax.contentPackSha256})
+        } elseif ($state.PSObject.Properties['edition'] -and $state.edition -ceq 'max') { throw '已安装的工具箱版本记录与 Max 发行包不符。' }
         Verify-Tree $app $expectedTree @('sgs-toolbox-install.json')
     }
     # Original unpacked assets remain untouched so restore is byte-for-byte.
@@ -343,14 +350,15 @@ try {
     }
     if ($Action -eq 'Install') {
         $payload = Join-Path $PackageRoot 'payload'; $manifest = Read-Json (Join-Path $PackageRoot 'payload.json')
-        if ($manifest.format -cne 'sgs-toolbox-microclient-v1' -or $manifest.edition -notin @('full', 'lite')) { throw '安装包清单无效。' }
+        if ($manifest.format -cne 'sgs-toolbox-microclient-v1' -or $manifest.edition -cnotin @('full', 'lite', 'max')) { throw '安装包清单无效。' }
+        if ($manifest.edition -ceq 'max' -and ('content-pack.json' -cnotin $manifest.files.path -or 'content-pack.bin' -cnotin $manifest.files.path)) { throw 'Max 安装包缺少随附素材。' }
         Verify-Tree $payload $manifest.files
     }
     } catch {
         if ($Action -eq 'Install') {
             if (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'payload.json') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $PackageRoot 'payload') -PathType Container)) { throw '安装包不完整，无法继续安装，未修改微端。' }
             $probe = Read-Json (Join-Path $PackageRoot 'payload.json')
-            if ($probe.format -cne 'sgs-toolbox-microclient-v1' -or $probe.edition -notin @('full', 'lite')) { throw '安装包清单无效，无法继续安装，未修改微端。' }
+            if ($probe.format -cne 'sgs-toolbox-microclient-v1' -or $probe.edition -cnotin @('full', 'lite', 'max')) { throw '安装包清单无效，无法继续安装，未修改微端。' }
             if (-not (Test-Path -LiteralPath $asar -PathType Leaf) -and -not (Test-Path -LiteralPath $backup -PathType Leaf)) { throw '既没有 app.asar，也没有官方备份，无法继续安装。请先重装官方微端。' }
             Write-Host '安装检查未通过。你可能以前使用过小抄或其他辅助脚本，安装可能会导致你丢失这些脚本，确认风险后按 y 继续。'
             $answer = Read-Host '按 y 继续（其他输入均取消）'
@@ -400,7 +408,7 @@ try {
         $payload = Join-Path $PackageRoot 'payload'
         if (-not (Test-Path -LiteralPath $payload -PathType Container) -or -not (Test-Path -LiteralPath (Join-Path $PackageRoot 'payload.json') -PathType Leaf)) { throw '安装包缺少 payload / payload.json，无法强制安装。' }
         $manifest = Read-Json (Join-Path $PackageRoot 'payload.json')
-        if ($manifest.format -cne 'sgs-toolbox-microclient-v1' -or $manifest.edition -notin @('full', 'lite')) { throw '安装包清单无效，无法强制安装。' }
+        if ($manifest.format -cne 'sgs-toolbox-microclient-v1' -or $manifest.edition -cnotin @('full', 'lite', 'max')) { throw '安装包清单无效，无法强制安装。' }
         if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
         if (Test-Path -LiteralPath $rollback) { Remove-Item -LiteralPath $rollback -Recurse -Force }
         if (Test-Path -LiteralPath $asar -PathType Leaf) { $original = $asar }

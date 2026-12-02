@@ -83,6 +83,7 @@ function mountTopbar() {
       display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:31px;
       padding:5px 2px 0; color:#dacaab; cursor:pointer; user-select:none; -webkit-app-region:no-drag;
     }
+    #sgs-toolbox-core-panel .sgs-core-preference small { display:block; margin-top:2px; color:#b9a988; font-size:11px }
     #sgs-toolbox-core-panel .sgs-core-switch { position:relative; flex:none; width:34px; height:20px }
     #sgs-toolbox-core-panel .sgs-core-switch input {
       position:absolute; top:0; left:0; width:100%; height:100%; margin:0; opacity:0; cursor:inherit;
@@ -174,6 +175,14 @@ function mountTopbar() {
           <span class="sgs-core-track" aria-hidden="true"></span>
         </span>
       </label>
+      <label class="sgs-core-preference" id="sgs-toolbox-core-content-setting" hidden>
+        <span>缓存素材<small id="sgs-toolbox-core-content-description">后台下载卡面、卡背和配音</small></span>
+        <span class="sgs-core-switch">
+          <input id="sgs-toolbox-core-content-cache" type="checkbox" role="switch" aria-label="缓存素材"
+            aria-describedby="sgs-toolbox-core-content-description" disabled>
+          <span class="sgs-core-track" aria-hidden="true"></span>
+        </span>
+      </label>
       <footer>
         <div class="sgs-core-error" role="alert" hidden></div>
         <div class="sgs-core-actions">
@@ -198,6 +207,7 @@ function mountTopbar() {
   const show = (node, value) => { node.hidden = !value; };
   const action = name => panel.querySelector('[data-action="' + name + '"]');
   const autoUpdate = find('#sgs-toolbox-core-auto-update');
+  const contentCache = find('#sgs-toolbox-core-content-cache');
   const toastMessage = toast.querySelector('.sgs-core-toast-message');
   const announcementsKey = 'sgs-toolbox-core-announcements';
   let announced = [];
@@ -310,7 +320,12 @@ function mountTopbar() {
     show(notice, uiError);
     for (const button of buttons) button.disabled = requesting || !!state?.busy || (!state && button.dataset.action !== 'check');
     autoUpdate.disabled = !state || savingPreference;
-    if (!savingPreference) autoUpdate.checked = state?.autoUpdate ?? true;
+    contentCache.disabled = !state || savingPreference;
+    show(find('#sgs-toolbox-core-content-setting'), typeof state?.contentCache === 'boolean');
+    if (!savingPreference) {
+      autoUpdate.checked = state?.autoUpdate ?? true;
+      contentCache.checked = state?.contentCache ?? true;
+    }
     show(restart, pending);
     panel.querySelector('footer [data-action="check"]').textContent = busyText || '检查更新';
     if (!state) return;
@@ -345,15 +360,16 @@ function mountTopbar() {
       render();
     }
   }
-  autoUpdate.addEventListener('change', async () => {
-    const enabled = autoUpdate.checked;
+  async function savePreference(action, enabled, label) {
     savingPreference = true;
     uiError = '';
     render();
-    try { accept(await request({ action: 'core:set-auto-update', enabled })); }
-    catch (error) { uiError = '保存启动设置失败：' + String(error.message || error); }
+    try { accept(await request({ action, enabled })); }
+    catch (error) { uiError = label + '设置保存失败：' + String(error.message || error); }
     finally { savingPreference = false; render(); }
-  });
+  }
+  autoUpdate.addEventListener('change', () => savePreference('core:set-auto-update', autoUpdate.checked, '启动'));
+  contentCache.addEventListener('change', () => savePreference('core:set-content-cache', contentCache.checked, '缓存素材'));
   toast.querySelector('.sgs-core-toast-close').addEventListener('click', hideToast);
   toast.addEventListener('mouseenter', pauseToastTimer);
   toast.addEventListener('mouseleave', syncToastTimer);

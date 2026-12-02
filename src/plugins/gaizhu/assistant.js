@@ -1,7 +1,7 @@
 import { createSpecialWindows } from './special-windows.js';
-import { createBattleGuards, ICE_SWORD } from './battle-guards.js';
+import { createBattleGuards, isKnownAlly, ZHIMAN } from './battle-guards.js';
 import { read } from '../../shared/info-runtime.js';
-import { shown, usable, selfButtonBar, clickSkill, press } from './native.js';
+import { shown, usable, selfButtonBar, clickSkill, press, label } from './native.js';
 
 const list = value => Array.isArray(value) ? value : [];
 const same = (a, b) => a != null && b != null && String(a) === String(b);
@@ -12,6 +12,8 @@ const enabled = button => usable(button) && (button._enabled ?? button.enabled) 
 const figure = seat => Number(seat?.Figure ?? seat?.figure);
 const SHUNQIAN = 4;
 const GUOCHAI = 5;
+const WUZHONG = 7;
+const preparation = [WUZHONG, GUOCHAI, SHUNQIAN];
 const TAOYUAN = 12;
 const ARMOUR = 4;
 const DEF_HORSE = 6;
@@ -64,6 +66,12 @@ function fallbackPopupCard(win, chosen) {
     ?? list(win.judgeCardUis).find(legal) ?? list(win.regionCardUis).find(legal);
 }
 
+function allyJudgment(win, self, options) {
+  if (!ZHIMAN.has(Number(win.Skill?.ID ?? win.Skill?.SkillId)) || !isKnownAlly(seatOf(self), win.TargetSeat, options)) return null;
+  return list(win.judgeCardUis).find(ui => usable(ui) && ui.CanBeSelected && !selected(ui)
+    && !list(win.selectCardUis).includes(ui) && [15, 84, 11].includes(cardSkill(ui.Card)));
+}
+
 function isHostilePlay(self, container, seatContainer, cards) {
   if (self.seat?.InOwnRound !== true) return false;
   const context = container?.selectCardContext;
@@ -83,7 +91,8 @@ function identityAttackTarget(targets, ownFigure) {
 
 function ordinaryPlay(self, context, bar) {
   if (seatOf(self)?.InActiveState !== true || context?.Purpose !== 'deal' || !usable(bar) || usable(self.spellSelector)
-    || Number(context.SpecifySkillId ?? 0) !== 0 || context.Skill || self.selectedSkillItem || context.CardSelector?.TurnCard) return false;
+    || Number(context.SpecifySkillId ?? 0) !== 0 || Number(context.Skill?.ID ?? context.Skill?.SkillId ?? 0) !== 0
+    || self.selectedSkillItem || context.CardSelector?.TurnCard) return false;
   return typeof self.PlayCard_Result === 'function' && context.SelectResultCallback === self.PlayCard_Result
     || String(context.Message ?? context.message ?? '').replace(/<[^>]*>|\s/g, '') === '出牌阶段，请选择一张卡牌';
 }
@@ -102,7 +111,12 @@ export function createAssistant(config = {}) {
   const guards = createBattleGuards(config), specialWindows = createSpecialWindows(config);
   let requested = -Infinity;
   let winePlan = null;
-  const wineAttempted = new WeakSet(), blockedSlashes = new WeakMap();
+  const wineAttempted = new WeakSet(), skippedCards = new WeakMap(), submittedTricks = new WeakMap();
+  function skipCard(play, card) {
+    let skipped = skippedCards.get(play.context);
+    if (!skipped) skippedCards.set(play.context, skipped = new Set());
+    skipped.add(card);
+  }
   const completed = new WeakSet(), confirmedPopupSelections = new WeakSet(), chosenPopupCards = new WeakMap();
   function confirmPopup(win, official = false) {
     const chosen = list(win.selectCardUis);
@@ -131,7 +145,7 @@ export function createAssistant(config = {}) {
     return clickSkill(skill) && (selected(skill) || self.CurStepHelpData !== data
       || cardContext(self.cardContainer) !== context || (self.SelectSeatContext ?? self.selectSeatContext) !== targets);
   }
-  function runOfficial(frame, now, play, excludedChoice) {
+  function runOfficial(frame, now, play, excludedChoices, options) {
     const self = frame.self, data = read(() => self.CurStepHelpData);
     // Popup windows receive their own assistant response; use only highlighted
     // native choices, never the first available card as a fallback.
@@ -144,7 +158,7 @@ export function createAssistant(config = {}) {
         : [...list(win.handCardUis), ...list(win.equipCardUis), ...list(win.judgeCardUis), ...list(win.regionCardUis)];
       const specialCard = name === 'SelectCardWindow' && Number(win.Skill?.SkillId) === 3572
         ? [...list(win.handCardUis), ...list(win.equipCardUis)].find(ui => usable(ui) && ui.CanBeSelected && !list(win.selectCardUis).includes(ui)) : null;
-      const hinted = specialCard || pool.find(ui => usable(ui) && !selected(ui) && (list(win.aiEffectCards).includes(ui)
+      const hinted = specialCard || allyJudgment(win, self, options) || pool.find(ui => usable(ui) && !selected(ui) && (list(win.aiEffectCards).includes(ui)
         || ui.AiHelpEffect && (!win.aiHelpEffect || ui.AiHelpEffect === win.aiHelpEffect)));
       if (hinted && name === 'WuGuFengDengWindow' && typeof win.OnSelectNormalCardUi === 'function') { win.OnSelectNormalCardUi(hinted); return true; }
       if (hinted && name === 'SelectCardWindow' && hinted.CanBeSelected && typeof win.onTouchCard === 'function'
@@ -169,7 +183,14 @@ export function createAssistant(config = {}) {
     const buttons = usable(bar) ? list(bar.btns) : [];
     const choices = usable(selector) ? list(selector.btnList) : [];
     const target = data.target;
-    if (excludedChoice && (target === excludedChoice || Number(data.skillId) === ICE_SWORD)) return false;
+    if (excludedChoices) {
+      const choice = choices.includes(target) ? target
+        : choices.find(ui => same(ui.name, data.buttonName) || same(ui.data?.sendData, data.buttonName))
+          ?? (Number.isInteger(data.optionIndex) ? choices[data.optionIndex] : null);
+      if (!enabled(choice) || excludedChoices.has(choice) || excludedChoices.has(Number(data.skillId))
+        || typeof selector.btnClick !== 'function') return false;
+      completed.add(data); selector.btnClick(choice); return true;
+    }
     if (list(self.skillItems).includes(target) && !selected(target)) return clickHintedSkill(self, data, target);
     if (choices.includes(target) && usable(target) && typeof selector.btnClick === 'function') {
       completed.add(data); selector.btnClick(target); return true;
@@ -198,10 +219,10 @@ export function createAssistant(config = {}) {
       if (play && !canPlayCard(seatOf(self), card.Card)) return false;
       if (play && cardSkill(card.Card) === WINE) {
         const slash = play.cards.find(ui => selectable(ui) && SLASH_SKILLS.has(cardSkill(ui.Card))
-          && !blockedSlashes.get(play.context)?.has(ui.Card));
+          && !skippedCards.get(play.context)?.has(ui.Card));
         return Boolean(slash && selectPlayCard(container, slash, true));
       }
-      if (play && blockedSlashes.get(play.context)?.has(card.Card)) return false;
+      if (play && skippedCards.get(play.context)?.has(card.Card)) return false;
       return clickHintedCard(self, data, card);
     }
     const seatIds = list(data.completeSeatIds).length ? data.completeSeatIds : list(data.seatIds);
@@ -218,7 +239,7 @@ export function createAssistant(config = {}) {
     }
     let button = choices.find(ui => same(ui.name, data.buttonName) || same(ui.data?.sendData, data.buttonName));
     if (!button && Number.isInteger(data.optionIndex)) button = choices[data.optionIndex];
-    if (button) { if (button === excludedChoice || !usable(button) || typeof selector.btnClick !== 'function') return false; completed.add(data); selector.btnClick(button); return true; }
+    if (button) { if (!usable(button) || typeof selector.btnClick !== 'function') return false; completed.add(data); selector.btnClick(button); return true; }
     button = buttons.find(ui => same(ui.name, data.buttonName));
     if (!button && !data.buttonName && (cards.length || targets.length)) button = buttons.find(ui => ui.name === 'btnOK');
     if (!dispatch(bar, button, frame)) return false;
@@ -227,7 +248,7 @@ export function createAssistant(config = {}) {
   }
   let task = null, mode = 'ai', reason = '';
   function dispatch(bar, button, frame) {
-    if (!usable(button)) return false;
+    if (!usable(button) || /^btn(?:All|Quick)Select/.test(button.name)) return false;
     if (frame && button.name === 'btnOK') {
       const self = frame.self, context = cardContext(self.cardContainer);
       if (context?.Purpose === 'deal') {
@@ -243,13 +264,67 @@ export function createAssistant(config = {}) {
     else if (!press(button)) return false;
     return true;
   }
-  function orderWineAndSlash(frame, now, play, identity) {
+  function prepareAttack(frame, play, options) {
+    const { card, cards, context, bar } = play, { self } = frame;
+    const skill = cardSkill(card);
+    const isAttack = id => id === WINE || SLASH_SKILLS.has(id);
+    // Once the drink is submitted the reserved Slash takes precedence, even
+    // if another card became available while the server was resolving Wine.
+    if (winePlan) return null;
+    const clicked = cards.find(ui => ui.Card === card);
+    if (!preparation.includes(skill)) {
+      if (card ? !isAttack(skill) : !cards.some(ui => selectable(ui) && isAttack(cardSkill(ui.Card)))) return null;
+      const next = preparation.map(id => cards.find(ui => selectable(ui) && cardSkill(ui.Card) === id
+        && !skippedCards.get(context)?.has(ui.Card))).find(Boolean);
+      if (!next) return null;
+      if (card) return Boolean(clicked && selectPlayCard(self.cardContainer, clicked, false));
+      const acted = selectPlayCard(self.cardContainer, next, true);
+      if (!acted) skipCard(play, next.Card);
+      return acted;
+    }
+    if (submittedTricks.get(context) === card) return false;
+    const confirm = list(bar.btns).find(b => enabled(b) && b.name === 'btnOK');
+    if (skill !== WUZHONG) {
+      const targets = playTargets(frame, card) ?? [];
+      const allies = targets.filter(ui => isKnownAlly(seatOf(self), seatOf(ui), options));
+      const candidates = targets.filter(ui => !allies.includes(ui));
+      const chosen = candidates.find(selected);
+      if (!chosen || allies.some(selected)) {
+        const target = options.identity ? identityAttackTarget(candidates, figure(seatOf(self))) : candidates[0];
+        if (target && !allies.some(selected) && typeof target.seatClickHandler === 'function') {
+          target.seatClickHandler();
+          return true;
+        }
+        skipCard(play, card);
+        return Boolean(clicked && selectPlayCard(self.cardContainer, clicked, false));
+      }
+    }
+    if (confirm) {
+      submittedTricks.set(context, card);
+      return dispatch(bar, confirm, frame);
+    }
+    if (skill === WUZHONG && targetContext(self)?.Card === card) {
+      const own = list(frame.scene.seatContainer?.seatUIs).find(ui => seatOf(ui) === seatOf(self) && selectable(ui));
+      if (typeof own?.seatClickHandler === 'function') { own.seatClickHandler(); return true; }
+    }
+    // A disabled confirmation with no further legal selection must not
+    // monopolize this play prompt.
+    skipCard(play, card);
+    return Boolean(clicked && selectPlayCard(self.cardContainer, clicked, false));
+  }
+  function orderWineAndSlash(frame, now, play, options) {
     const { self } = frame, container = self.cardContainer;
     const { context, cards, card, bar } = play;
     const selectedUI = cards.find(ui => ui.Card === card);
     const slash = SLASH_SKILLS.has(cardSkill(card)), drink = cardSkill(card) === WINE;
-    const targets = slash ? playTargets(frame, card) : null;
-    const fallback = targets && (identity ? identityAttackTarget(targets, figure(seatOf(self))) : targets[0]);
+    const legalTargets = slash ? playTargets(frame, card) : null;
+    if (legalTargets?.some(ui => selected(ui) && isKnownAlly(seatOf(self), seatOf(ui), options))) {
+      winePlan = null;
+      skipCard(play, card);
+      return Boolean(selectedUI && selectPlayCard(container, selectedUI, false));
+    }
+    const targets = legalTargets?.filter(ui => !isKnownAlly(seatOf(self), seatOf(ui), options));
+    const fallback = targets && (options.identity ? identityAttackTarget(targets, figure(seatOf(self))) : targets[0]);
     if (winePlan?.phase === 'waiting') {
       const wineStillHeld = cards.some(ui => same(ui.Card?.CardId, winePlan.wineId));
       if (drink && same(card.CardId, winePlan.wineId)) return false;
@@ -273,9 +348,7 @@ export function createAssistant(config = {}) {
       const ids = list(hint?.completeSeatIds).length ? hint.completeSeatIds : list(hint?.seatIds);
       const preferred = targets.filter(ui => selected(ui) || ids.some(id => same(id, seatIndex(ui))) || hint?.target === ui);
       if (!preferred.length && !fallback) {
-        const blocked = blockedSlashes.get(context) || new Set();
-        blocked.add(card);
-        blockedSlashes.set(context, blocked);
+        skipCard(play, card);
         return selectPlayCard(container, selectedUI, false);
       }
       wineAttempted.add(context);
@@ -303,7 +376,7 @@ export function createAssistant(config = {}) {
     if (!slash || !targets) return false;
     const available = targets.filter(ui => selectable(ui) && typeof ui.seatClickHandler === 'function');
     const target = winePlan.targets.map(id => available.find(ui => seatIndex(ui) === id)).find(Boolean)
-      || (!confirm && (identity ? identityAttackTarget(available, figure(seatOf(self))) : available[0]));
+      || (!confirm && (options.identity ? identityAttackTarget(available, figure(seatOf(self))) : available[0]));
     if (target) { target.seatClickHandler(); return true; }
     if (confirm && targets.some(selected)) {
       winePlan = null;
@@ -325,7 +398,8 @@ export function createAssistant(config = {}) {
       ?? cardChoices(container).find(ui => ui !== container?.activatedSkillEquip && selected(ui))?.Card;
     return Number(card?.FirstSkillId ?? card?.FirstSkill?.ID) === IRON_CHAIN && dispatch(bar, recast);
   }
-  function local(frame, now, identity, preferIronChainRecast, play, excludedChoice) {
+  function local(frame, now, options, play, excludedChoices) {
+    const { identity, training: preferIronChainRecast } = options;
     for (const win of frame.nodes || []) {
       if (!usable(win) || win.closeing || win.isClosing) continue;
       const name = win.name || win.constructor?.name;
@@ -340,7 +414,7 @@ export function createAssistant(config = {}) {
         if (now - task.first < 2500 || confirmedPopupSelections.has(chosen)) return false;
         if (confirmPopup(win)) return true;
         if (chosen.length < Number(win.Skill?.SelectCardCountWhenResponse || 1)) {
-          const card = fallbackPopupCard(win, chosen);
+          const card = allyJudgment(win, frame.self, options) || fallbackPopupCard(win, chosen);
           if (card && typeof win.onTouchCard === 'function') return choosePopupCard(win, card);
         }
         if (usable(win.cancel_btn) && typeof win.cancelClick === 'function') { win.cancelClick(); return true; }
@@ -352,12 +426,16 @@ export function createAssistant(config = {}) {
     }
     const self = frame.self, bar = selfButtonBar(self), selector = self.spellSelector;
     if (usable(selector) && typeof selector.btnClick === 'function') {
-      const choice = list(selector.btnList).find(b => b !== excludedChoice && enabled(b));
+      const choices = list(selector.btnList).filter(b => !excludedChoices?.has(b) && enabled(b));
+      const optional = excludedChoices || choices.some(b => (b.data ?? b.Data)?.callBackParams?.[0]?.FirstTriggerParam)
+        || /是否发动/.test(selector.txtOptMsg?.text ?? selector.txtOptMsg?._innerHTML ?? '');
+      const decline = optional && choices.find(b => b.name === 'btnCancel' || /^(取消|放弃|不发动)$/.test((b.data ?? b.Data)?.label ?? b.label));
+      const choice = decline || choices[0];
       if (choice) { selector.btnClick(choice); return true; }
-      if (excludedChoice) return false;
+      if (excludedChoices) return false;
     }
     const container = self.cardContainer, context = cardContext(container);
-    const buttons = usable(bar) ? list(bar.btns) : [];
+    const buttons = usable(bar) ? list(bar.btns).filter(b => !/^btn(?:All|Quick)Select/.test(b.name)) : [];
     const ok = buttons.find(b => enabled(b) && b.name === 'btnOK');
     const cancel = buttons.find(b => enabled(b) && b.name === 'btnCancel');
     const seatContext = self.SelectSeatContext ?? self.selectSeatContext;
@@ -366,6 +444,11 @@ export function createAssistant(config = {}) {
       || oxSkill && Number(context.SelectCountMin) === 0 && Number(context.SelectCountMax) === 0;
     const cards = cardChoices(container).filter(ui => ui !== container?.activatedSkillEquip);
     const minimum = Number(context?.SelectCountMin ?? context?.CardSelector?.SelectCountMin);
+    const optionalSkill = context?.Purpose === 'general' && context.CardSelector?.CanCancel === true
+      || /是否发动/.test([context?.Message, context?.message, label(bar?.txtOptMsg)].join(' '));
+    if (cancel && optionalSkill) {
+      return dispatch(bar, cancel);
+    }
     if (transferringOx) {
       if (cancel || ok) return dispatch(bar, cancel || ok);
     } else if (minimum > 1 && cardCount(context, cards) < minimum) {
@@ -387,17 +470,12 @@ export function createAssistant(config = {}) {
       if (!hasSelectedCard) {
         if (play) {
           const card = cards.find(ui => selectable(ui) && cardSkill(ui.Card) !== WINE && canPlayCard(seatOf(self), ui.Card)
-            && !blockedSlashes.get(context)?.has(ui.Card));
+            && !skippedCards.get(context)?.has(ui.Card));
           if (card) return selectPlayCard(container, card, true);
           return dispatch(bar, buttons.find(b => enabled(b) && b.name === 'btnDiscard'));
         }
-        // Legacy card() uses native AllSelectHandCards before its first legal
-        // activated card. Do not choose disabled or unavailable cards ourselves.
-        if (typeof container?.AllSelectHandCards === 'function') container.AllSelectHandCards();
-        if (!cards.some(selected)) {
-          const card = cards.find(selectable);
-          if (card && typeof card.setSelected === 'function') card.setSelected(true);
-        }
+        const card = cards.find(selectable);
+        if (card && typeof card.setSelected === 'function') card.setSelected(true);
       }
       // Card selection can replace the operation bar or auto-select a target.
       if (preferIronChainRecast && recastIronChain(self)) return true;
@@ -421,7 +499,7 @@ export function createAssistant(config = {}) {
     // when optional skills such as Yingyuan have no legal confirmation.
     return dispatch(bar, buttons.slice(0, 4).find(enabled), frame);
   }
-  function run(frame, now, { identity = false, training = false } = {}) {
+  function run(frame, now, options = {}) {
     const self = frame.self, seat = seatOf(self);
     reason = '';
     if (winePlan && (winePlan.scene !== frame.scene || winePlan.self !== self || seat?.InOwnRound === false)) winePlan = null;
@@ -430,10 +508,10 @@ export function createAssistant(config = {}) {
     if (seat?.IsAiControl === true) {
       mode = 'ai'; reason = '等待退出游戏托管'; return false;
     }
-    const protection = guards.run(frame, { official: true, identity, training });
+    const protection = guards.run(frame, { ...options, official: true });
     const wuxie = protection?.officialOnly;
-    const excludedChoice = protection?.excludedChoice;
-    if (protection && !wuxie && !excludedChoice) { mode = 'local'; reason = protection.reason; return protection.acted; }
+    const excludedChoices = protection?.excludedChoices;
+    if (protection && !wuxie && !excludedChoices) { mode = 'local'; reason = protection.reason; return protection.acted; }
     const special = !wuxie && specialWindows.run(frame);
     if (special) { mode = 'local'; reason = special.reason; return special.acted; }
     const bar = selfButtonBar(self), context = cardContext(self.cardContainer);
@@ -455,7 +533,7 @@ export function createAssistant(config = {}) {
       if (play) play.card = card;
     }
     if (play) {
-      const ordered = orderWineAndSlash(frame, now, play, identity);
+      const ordered = prepareAttack(frame, play, options) ?? orderWineAndSlash(frame, now, play, options);
       if (ordered !== null) { mode = 'local'; return ordered; }
     }
     const key = [context?.SpecifySkillId ?? context?.Skill?.SkillId ?? '', context?.message ?? '',
@@ -474,7 +552,7 @@ export function createAssistant(config = {}) {
       || (frame.nodes || []).some(win => usable(win) && ['WuGuFengDengWindow', 'SelectCardWindow'].includes(win.name || win.constructor?.name));
     // A late Wuxie hint can still be used once. An unchanged or unexecutable
     // hint gives the current prompt no extra time before local handling.
-    if ((task.localAt == null || wuxie && hint && task.help !== hint) && runOfficial(frame, now, play, excludedChoice)) {
+    if ((task.localAt == null || wuxie && hint && task.help !== hint) && runOfficial(frame, now, play, excludedChoices, options)) {
       task.lastOfficial = now; task.help = hint; mode = 'ai'; return true;
     }
     task.help = hint;
@@ -495,7 +573,7 @@ export function createAssistant(config = {}) {
         const fallback = guards.run(frame);
         reason = fallback?.reason || '';
         acted = fallback?.playWuxie ? fallback.playWuxie() : Boolean(fallback?.acted);
-      } else acted = local(frame, now, identity, training, play, excludedChoice);
+      } else acted = local(frame, now, options, play, excludedChoices);
     }
     return acted;
   }

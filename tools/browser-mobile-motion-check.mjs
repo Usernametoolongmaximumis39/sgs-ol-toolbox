@@ -30,6 +30,9 @@ const seatSamples = [
   ['3000405_2', '曹纯 · 追亡逐北', 'caochun128', { scale: .6, offsetX: -65.987, offsetY: -182.996, rotation: 16 }],
   ['10403_2', '杨修 · 鼠年端午', 'daunwu_20', layouts['10403_2']],
 ];
+const anonymousRigs = new Set(['10403_2', '39305_1', '42504_1', '58809_1', '75903_1']);
+const withoutCamera = seatSamples.filter(([id]) => anonymousRigs.has(id))
+  .map(([id, title, slot]) => [id, title + ' · 无官方取景', slot]);
 const inputs = await Promise.all(Object.keys(expected).map(async id =>
   [id, (await readFile(path.join(source, id + '.zip'))).toString('base64'), layouts[id]]));
 const weiYan = (await readFile(path.join(source, '83502_2.zip'))).toString('base64');
@@ -37,6 +40,7 @@ await mkdir(output, { recursive: true });
 const bundle = await build({
   stdin: { resolveDir: process.cwd(), contents: `
     export { createMobileMotion } from './src/plugins/skins/mobile-dynamic.js';
+    export { previewSeatMotion } from './src/plugins/skins/yjcm-motion.js';
     export { openMobileZip } from './src/plugins/skins/mobile-cloud.js';
     export { readMobileSpine36 } from './src/plugins/skins/mobile-spine36.js';
     export { attachmentFrame } from './src/plugins/skins/spine-layout.js';
@@ -99,12 +103,16 @@ try {
       const mipLevels = Math.max(...uploaded.map(({ bitmap }) => bitmap.mipmapCount));
       const face = actor.skeleton.findSlot('r-lian');
       const attachment = face.getAttachment();
+      const facePage = attachment.region.page;
+      const faceTexture = actor._templet._textureDic[facePage.name];
       const vertices = new Float32Array(attachment.worldVerticesLength);
       attachment.computeWorldVertices(face, 0, vertices.length, vertices, 0, 2);
       const columns = Array.from(vertices).filter((_, index) => index % 2 === 0);
       const left = actor.x + Math.min(...columns) * actor.scaleX;
       const right = actor.x + Math.max(...columns) * actor.scaleX;
-      return { meshCount, uvDelta, atlasPixels, uploadedPixels, mipLevels, faceWidth: right - left, faceCenter: (left + right) / 2 };
+      return { meshCount, uvDelta, atlasPixels, uploadedPixels, mipLevels,
+        faceDetail: [faceTexture.sourceWidth / facePage.width, faceTexture.sourceHeight / facePage.height],
+        faceWidth: right - left, faceCenter: (left + right) / 2 };
     }
     for (const [index, [id, base64, layout]] of inputs.entries()) {
       const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
@@ -128,13 +136,16 @@ try {
       const split = state(motion.actor);
       motion.fit(0, 0, width, height);
       const character = id === '87002_1' ? await verifyCharacter(archive, motion.actor.getChildAt(1)) : null;
-      const duplicate = await createMobileMotion(window, archive, controller.signal, '', layout);
+      const paths = new Map(archive.names.map(name => [name.replace(id + '/', 'anonymous-rig/'), name]));
+      const anonymous = { names: [...paths.keys()], read: (name, options) => archive.read(paths.get(name), options) };
+      const duplicate = await createMobileMotion(window, anonymous, controller.signal, '', layout);
       const crop = new Laya.Sprite();
       crop.pos(225 + index * 375, 72); crop.size(splitWidth, height); crop.scale(parent.scaleX, parent.scaleY);
       crop.scrollRect = new Laya.Rectangle(0, 0, splitWidth, height);
       Laya.stage.addChild(crop);
       crop.addChild(duplicate.actor);
       duplicate.fit(-cut, 0, width, height);
+      if (JSON.stringify(state(duplicate.actor)) !== JSON.stringify(split)) throw new Error('Archive names changed the camera');
       fixtures.push({ id, controller, actor: motion.actor, duplicate: duplicate.actor, parent, crop, full, split, character, trackTimes });
     }
     window.fixtures = fixtures;
@@ -155,6 +166,7 @@ try {
   const { character } = states.find(({ id }) => id === '87002_1');
   assert.ok(character.atlasPixels > 8 * 1024 * 1024 && character.uploadedPixels <= 8 * 1024 * 1024);
   assert.equal(character.mipLevels, 1, 'the resized character pages allocate only the base texture level');
+  assert.deepEqual(character.faceDetail, [1, 1], 'the face uses the original atlas pixels');
   assert.ok(character.meshCount > 0 && character.uvDelta < 1e-6, 'resized textures preserve the original mesh UVs');
   assert.ok(character.faceWidth >= 16 && character.faceCenter >= 36 && character.faceCenter <= 110,
     'the face remains readable in the full and split seat');
@@ -178,14 +190,36 @@ try {
     return actor.destroyed && duplicate.destroyed && !parent.numChildren && !crop.numChildren;
   }));
   assert.equal(disposed, true);
+  const previewSize = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 192; canvas.height = 256;
+    canvas.style.cssText = 'width:216px;height:288px';
+    document.body.append(canvas);
+    const controller = new AbortController(), actor = new Laya.Sprite(), fits = [];
+    const frame = { Laya, devicePixelRatio: 2, setInterval: window.setInterval.bind(window), clearInterval: window.clearInterval.bind(window) };
+    await MobileMotionCheck.previewSeatMotion(frame, canvas, controller.signal, async () => ({
+      actor, fit(x, y, w, h) { fits.push([w, h]); return 0; }, dispose() { actor.destroy(true); },
+    }), true);
+    const first = [canvas.width, canvas.height];
+    canvas.style.cssText = 'width:144px;height:192px';
+    await new Promise(resolve => setTimeout(resolve, 180));
+    const second = [canvas.width, canvas.height];
+    controller.abort();
+    return { first, second, fits, released: !canvas.isConnected };
+  });
+  assert.deepEqual(previewSize, { first: [432, 576], second: [288, 384], fits: [[192, 256]], released: true });
   await page.route('https://motion-fixtures.invalid/*.zip', route =>
     route.fulfill({ path: path.join(source, new URL(route.request().url()).pathname.slice(1)),
       headers: { 'access-control-allow-origin': '*' } }));
   const seatFraming = [];
-  for (const [id, title, slotName, layout] of seatSamples) {
+  for (const [id, title, slotName, layout] of [...seatSamples, ...withoutCamera]) {
     const sample = await page.evaluate(async ({ id, slotName, layout }) => {
       const bytes = await (await fetch('https://motion-fixtures.invalid/' + id + '.zip')).arrayBuffer();
-      const archive = MobileMotionCheck.openMobileZip(window, bytes);
+      let archive = MobileMotionCheck.openMobileZip(window, bytes);
+      if (!layout) {
+        const source = archive, paths = new Map(source.names.map(name => [name.replace(id + '/', 'anonymous/'), name]));
+        archive = { names: [...paths.keys()], read: (name, options) => source.read(paths.get(name), options) };
+      }
       const controller = new AbortController();
       const motion = await MobileMotionCheck.createMobileMotion(window, archive, controller.signal, '', layout);
       const panel = new Laya.Sprite();
@@ -196,7 +230,7 @@ try {
       const faceSlot = facePose.findSlot(slotName);
       const helmetSlot = id === '75903_1' && facePose.findSlot('BaoXin_9');
       const idle = character.state.getCurrent(0).animation;
-      const radians = layout.rotation * Math.PI / 180;
+      const radians = (layout?.rotation ?? 0) * Math.PI / 180;
       const cosine = Math.cos(radians), sine = Math.sin(radians);
       for (const child of [background, character]) {
         child.paused();
@@ -206,7 +240,7 @@ try {
       try {
         for (const [width, height, clipWidth, cut] of [[146, 172, 146, 0], [124, 196, 124, 0], [186, 160, 186, 0], [146, 172, 74, 36]]) {
           panel.scrollRect = new Laya.Rectangle(0, 0, clipWidth, height);
-          motion.fit(-cut, 0, width, height);
+          if (motion.fit(-cut, 0, width, height) === undefined) throw new Error(id + ' failed to frame the idle');
           const transform = [background, character].map(layer => [layer.x, layer.y, layer.scaleX, layer.rotation]);
           const poses = [];
           for (const ratio of [0, .2, .4, .6, .8]) {
@@ -245,7 +279,7 @@ try {
             }
             paint.destroy();
             character.visible = true;
-            const helmet = helmetSlot && MobileMotionCheck.attachmentFrame(spine, helmetSlot, layout.rotation);
+            const helmet = helmetSlot && MobileMotionCheck.attachmentFrame(spine, helmetSlot, layout?.rotation ?? 0);
             const helmetTop = helmet ? character.y + helmet.y * character.scaleY : undefined;
             poses.push({ face, openEdge, helmetTop });
           }
@@ -262,7 +296,7 @@ try {
     for (const { width, height, cut, clipWidth, transform, poses } of sample) {
       const caption = `${id} ${width}×${height}, clip ${cut}+${clipWidth}`;
       assert.deepEqual(transform[0], transform[1], `${caption} shared transform`);
-      assert.equal(transform[0][3], layout.rotation, `${caption} retains authored rotation`);
+      assert.equal(transform[0][3], layout?.rotation ?? 0, `${caption} retains authored rotation`);
       if (cut) {
         const [x, ...unchanged] = sample[0].transform[0];
         assert.ok(Math.abs(transform[0][0] - x + cut) < 1e-6, `${caption} translates the full-size scene`);
@@ -285,7 +319,7 @@ try {
       }
     }
     seatFraming.push({ id, title, viewports: sample.map(({ image, ...viewport }) => viewport) });
-    await page.evaluate(({ title, sample }) => {
+    await page.evaluate(({ title, sample, hasCamera }) => {
       let gallery = document.getElementById('seat-framing');
       if (!gallery) {
         gallery = document.createElement('div');
@@ -294,6 +328,7 @@ try {
         document.body.append(gallery);
       }
       const entry = document.createElement('div');
+      entry.toggleAttribute('data-authored-camera', hasCamera);
       entry.append(title);
       const row = document.createElement('div');
       row.style = 'display:flex;align-items:flex-start;gap:6px;margin:6px 0 12px';
@@ -305,9 +340,11 @@ try {
       }
       entry.append(row);
       gallery.append(entry);
-    }, { title, sample });
+    }, { title, sample, hasCamera: Boolean(layout) });
   }
   await page.locator('#seat-framing').screenshot({ path: path.join(output, 'seat-framing.png') });
+  await page.locator('#seat-framing [data-authored-camera]').evaluateAll(rows => rows.forEach(row => row.remove()));
+  await page.locator('#seat-framing').screenshot({ path: path.join(output, 'automatic-framing.png') });
   await page.locator('#seat-framing').evaluate(node => node.remove());
   await writeFile(path.join(output, 'seat-framing.json'), JSON.stringify(seatFraming, null, 2) + '\n');
   await page.evaluate(base64 => {

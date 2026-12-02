@@ -7,7 +7,6 @@ import { chromium } from 'playwright';
 
 const cases = [
   ['classic', process.env.SGS_SOCIAL_CLIENT_SOURCE || '.tmp/poker-client-inspect/classic/sgsGame_a.sgs'],
-  ['remastered', process.env.SGS_SOCIAL_REMASTERED_SOURCE || '.tmp/poker-client-inspect/remastered/main.sgs'],
 ];
 const layaDir = process.env.SGS_LAYA_DIR || 'C:/Users/Admin/AppData/Local/Temp/sgsres/game';
 const output = resolve('test-results/social/quick-voice');
@@ -127,4 +126,4 @@ try {
 
 await mkdir(output, { recursive: true });
 await writeFile(resolve(output, 'report.json'), JSON.stringify({ passed: true, report }, null, 2));
-console.log('Native quick-voice filter passed in classic and remastered Laya replays.');
+console.log('Native quick-voice filter passed in a Classic Laya replay.');

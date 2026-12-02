@@ -43,9 +43,8 @@ export function mulliganButton(windows, top, seat, getCount) {
       typeof button.event !== 'function') return null;
   const count = getCount();
   if (Number.isSafeInteger(count)) return count > 0 ? button : null;
-  // Classic draws the count in an HTML label, while the remaster uses a text field.
   const label = useAsk ? ask.disSQKLabel : build.txtShouQi;
-  const text = String(label?.innerHTML || label?.text || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ');
+  const text = String(label?.innerHTML || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ');
   const remaining = /(?:剩余手气卡|手气卡剩余|剩余)\s*[：:]\s*(\d+)/.exec(text);
   return Number(remaining?.[1]) > 0 ? button : null;
 }

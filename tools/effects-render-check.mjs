@@ -53,12 +53,30 @@ try {
       assert.equal(await panel.locator('.effects-detail-grid').isVisible(), false);
       assert.equal(await panel.locator('[data-effect=ads] .effects-option-state-text').textContent(), '未屏蔽');
       assert.match(await panel.locator('[data-effect=ads]').getAttribute('aria-label'), /未屏蔽，点击屏蔽/);
+      await page.evaluate(() => { Laya.SoundManager = { playSound: url => url }; });
+      const playTrickSamples = () => page.evaluate(() => [
+        'res/runtime/m/voice/spelleffect/3d_85_spell2.ogg', 'res/runtime/pc/voice/spell/card/85.3.mp3',
+        'res/runtime/pc/voice/spelleffect/3d_5_spell2.mp3', 'res/runtime/pc/voice/spell/card/11.3.ogg',
+        'res/runtime/pc/voice/spell/card/85.2.1.mp3',
+      ].map(url => Laya.SoundManager.playSound(url) === null));
+      const mutedTrickSamples = [true, true, true, true, false];
       const slider = panel.getByRole('slider', { name: '对局特效屏蔽程度' });
       await slider.focus(); await slider.press('End');
       assert.equal(await panel.locator('.effects-detail-grid [aria-pressed=true]').count(), 12);
       assert.equal(await panel.locator('[data-effect=ads]').getAttribute('aria-pressed'), 'false');
+      assert.deepEqual(await playTrickSamples(), mutedTrickSamples);
       await slider.press('Home');
       assert.equal(await panel.locator('.effects-detail-grid [aria-pressed=true]').count(), 0);
+      assert.deepEqual(await playTrickSamples(), [false, false, false, false, false]);
+      const details = panel.getByRole('button', { name: '对局特效详情' });
+      await details.click();
+      const trick = panel.locator('[data-effect=trick]');
+      await trick.click();
+      assert.deepEqual(await playTrickSamples(), mutedTrickSamples);
+      await trick.click();
+      assert.deepEqual(await playTrickSamples(), [false, false, false, false, false]);
+      await details.click();
+      await slider.focus();
       await slider.press('ArrowRight');
       assert.equal(await panel.locator('.effects-detail-grid [aria-pressed=true]').count(), 1);
       assert.equal(await panel.locator('[data-effect=tianshu]').getAttribute('aria-pressed'), 'true');

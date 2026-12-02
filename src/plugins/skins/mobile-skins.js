@@ -6,6 +6,8 @@ import { mobileCatalogueVoices, mobileVoiceId } from './mobile-catalogue-voices.
 import { formLabel } from './form-label.js';
 import { mobileGeneralName, mobileOwner, mobileSkinName, mobileSearchName } from './mobile-skin-names.js';
 import { isMobileCardVoiceName } from './mobile-voice.js';
+import { detailedMobilePortrait, mobilePortraitFocus, wholeMobileArtwork } from './mobile-portrait-layout.js';
+import { rememberMobileHead, rememberMobilePortraitHead } from './mobile-motion-reference.js';
 
 const catalogueRoot = 'https://share.sanguosha.cn/api/skins/';
 const mediaOrigin = 'https://sjwx-oss.sanguosha.cn';
@@ -389,8 +391,12 @@ export async function loadMobileAudio(win, voice, path, signal) {
 
 export { loadMobileMotion } from './mobile-effects.js';
 
-async function readCloudImage(win, entry, path, signal) {
-  const blob = await loadCloudImage(entry.download, win, path, signal, artworkLimit);
+async function readCloudImage(win, entry, path, signal, limit = artworkLimit) {
+  const blob = await loadCloudImage(entry.download, win, path, signal, limit);
+  return decodeMobileImage(win, blob, signal);
+}
+
+async function decodeMobileImage(win, blob, signal) {
   if (!blob || signal.aborted) return;
   const url = win.URL.createObjectURL(blob);
   try {
@@ -423,15 +429,47 @@ export async function loadMobileArtwork(win, entry, signal) {
   return read(entry.art);
 }
 
-export async function loadMobilePortrait(win, entry, signal) {
-  if (entry.download) return readCloudImage(win, entry, entry.portrait ?? entry.art, signal);
-  const read = url => readImage(win, url, signal, (image, blob) => ({ image, blob }));
-  try {
-    return await read(entry.art);
-  } catch (error) {
-    if (!entry.details?.portrait || entry.details.portrait === entry.art) throw error;
-    return read(entry.details.portrait);
+export async function loadMobilePortrait(win, entry, signal, cached) {
+  const read = (path, limit) => entry.download ? readCloudImage(win, entry, path, signal, limit)
+    : readImage(win, path, signal, (image, blob) => ({ image, blob }));
+  const path = entry.portrait ?? entry.art;
+  const headPath = entry.details?.portrait ?? entry.head;
+  const [seat, art, head] = await Promise.allSettled([cached ?? read(path),
+    entry.art && entry.art !== path ? read(entry.art) : undefined,
+    headPath && headPath !== path && headPath !== entry.art ? read(headPath, headLimit) : undefined]);
+  if (signal.aborted) return;
+  let result = seat.value ?? art.value ?? head.value;
+  if (!result) {
+    if (seat.status === 'rejected') throw seat.reason;
+    return;
   }
+  let focus;
+  const mobileFramed = seat.status === 'fulfilled' && art.status === 'fulfilled' && head.status === 'fulfilled';
+  try {
+    if (head.value && head.value !== result) {
+      focus = mobilePortraitFocus(win.document, result.image, head.value.image);
+      if (entry.mobileMotion) rememberMobileHead(win.document, entry, head.value.image);
+      const icon = head.value.image;
+      if (!focus && !entry.nativePortrait && result.image.naturalWidth > result.image.naturalHeight * 1.4 &&
+          Math.abs(icon.naturalWidth / icon.naturalHeight - 1) < .15) {
+        // A square official portrait can still show the subject of a wide
+        // group painting whose individual faces do not match the icon.
+        result = head.value;
+        focus = wholeMobileArtwork;
+      }
+    } else if (entry.mobileMotion && seat.value) {
+      rememberMobilePortraitHead(win.document, entry, seat.value.image);
+    }
+    if (art.value && seat.value && mobileFramed) {
+      const detail = detailedMobilePortrait(win.document, result.image, art.value.image, focus);
+      const blob = detail && await new Promise(resolve => detail.canvas.toBlob(resolve, 'image/png'));
+      if (blob && !signal.aborted) {
+        result = await decodeMobileImage(win, blob, signal);
+        focus = detail.focus;
+      }
+    }
+  } catch { /* The decoded seat remains usable if canvas readback is unavailable. */ }
+  if (!signal.aborted) return { ...result, focus, mobileFramed, cacheable: mobileFramed || result === seat.value };
 }
 
 export function resizeMobileArtwork(doc, image) {

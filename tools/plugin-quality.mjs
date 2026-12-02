@@ -239,7 +239,8 @@ export const pluginQuality = {
       "tools/browser-shanhetu-placement-v2-check.mjs",
       "tools/browser-shanhetu-extra-check.mjs",
       "tools/browser-shanhetu-background-check.mjs",
-      "tools/browser-shanhetu-live-background-check.mjs"
+      "tools/browser-shanhetu-live-background-check.mjs",
+      "tools/browser-shanhetu-first-move-check.mjs"
     ]
   },
   "baisheng": {

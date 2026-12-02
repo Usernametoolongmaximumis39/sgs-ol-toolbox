@@ -33,21 +33,28 @@ function impactToken(option) {
   const text = `（${known ? option.impact.join(' · ') : '属性变化待确认'}）`;
   return { text, atomic: true, impact: known ? 'known' : 'unknown' };
 }
-export function optionSummary(option, index = 0, includeLoss = true) {
+export function enemyLabel(general, showStage = true) {
+  const stage = showStage && general.stage > 1 ? ` · ${general.stage}阶段` : '';
+  return general.name + stage + (general.first ? '（先行）' : '');
+}
+function optionBattleText(battle, showFirst) {
+  return '战斗：' + battle.generals.map(general => showFirst ? enemyLabel(general, false) : general.name).join('、');
+}
+export function optionSummary(option, index = 0, { includeLoss = true, showFirst = true } = {}) {
   const mark = ['①','②','③'][Number(option.order || index + 1) - 1] || String(index + 1);
   if (option.camp) return `${mark} 营地`;
   const gain = shortReward(option.gain || '').replace('（内容待同步）', option.reveal === 'on-entry' ? '（待揭示）' : '（名称未下发）');
-  const target = [gain, option.battle ? '战斗：' + option.battle.generals.map(g=>g.name).join('、') : '', option.note].filter(Boolean).join(' · ') || '内容待同步';
+  const target = [gain, option.battle ? optionBattleText(option.battle, showFirst) : '', option.note].filter(Boolean).join(' · ') || '内容待同步';
   const money = option.gainDetail?.abandonMoney;
   return `${mark} ${option.lost ? shortReward(option.lost) + ' → ' : option.costHint && option.costHint !== '免费' ? option.costHint + ' → ' : ''}${target}${money > 0 ? `（可弃换${money}铜钱）` : ''}${impactToken(option)?.text ?? ''}${includeLoss && lossHint(option) ? `（${lossHint(option)}）` : ''}`;
 }
-export function optionTokens(option,index=0) {
-  const tokens = optionBaseTokens(option, index), impact = impactToken(option), hint = lossHint(option);
+export function optionTokens(option, index = 0, { showFirst = true } = {}) {
+  const tokens = optionBaseTokens(option, index, showFirst), impact = impactToken(option), hint = lossHint(option);
   if (impact) tokens.push(impact);
   if (hint) tokens.push({ text: hint, breakBefore: true, ...(option.loss.source === 'unavailable' ? { warning: true } : {}) });
   return tokens;
 }
-function optionBaseTokens(option,index=0) {
+function optionBaseTokens(option, index, showFirst) {
   const lost=rewardToken(option.lost),gain=rewardToken(option.gain);
   const family=token=>token?.icon?.match(/^rogue_event_(zhanfa|skill|card|equip)[012]$/)?.[1];
   // Show the shared category once, retaining the cost and exact reward choice
@@ -57,14 +64,14 @@ function optionBaseTokens(option,index=0) {
     return [{text:mark+' '},lost,{text:' → '},{text:gain.text,full:gain.full,atomic:true},
       ...currencyTokens(option.gainDetail?.abandonMoney>0 ? `（可弃换${option.gainDetail.abandonMoney}铜钱）` : '')];
   }
-  if (option.camp) return [{ text: optionSummary(option,index,false) }];
+  if (option.camp) return [{ text: optionSummary(option, index, { includeLoss: false }) }];
   const mark=['①','②','③'][Number(option.order||index+1)-1]||String(index+1);
   const tokens=[{text:mark+' '}];
   if (option.lost) tokens.push(...(lost?.icon ? [lost] : currencyTokens(shortReward(option.lost))),{text:' → '});
   else if (option.costHint && option.costHint!=='免费') tokens.push(...currencyTokens(option.costHint),{text:' → '});
   const parts=[];
   if (option.gain) parts.push(gain?.icon ? [gain] : currencyTokens(shortReward(option.gain).replace('（内容待同步）',option.reveal==='on-entry'?'（待揭示）':'（名称未下发）')));
-  if (option.battle) parts.push([{text:'战斗：'+option.battle.generals.map(g=>g.name).join('、')}]);
+  if (option.battle) parts.push([{ text: optionBattleText(option.battle, showFirst) }]);
   if (option.note) parts.push(currencyTokens(option.note));
   tokens.push(...(parts.length ? parts.flatMap((part,i)=>[...(i?[{text:' · '}]:[]),...part]) : [{text:'内容待同步'}]));
   if (option.gainDetail?.abandonMoney>0) tokens.push(...currencyTokens(`（可弃换${option.gainDetail.abandonMoney}铜钱）`));
@@ -80,19 +87,21 @@ export function labelLines(node, compact = false) {
   const lines = [], add = (text, kind) => { if (text) lines.push({ text: String(text), kind }); };
   if (node.fight) {
     for (const g of node.fight.generals) {
-      const name = g.name + (g.stage > 1 ? ` · ${g.stage}阶段` : '') + (g.first && g.stage === 1 ? ' · 先手' : '');
-      lines.push({ text: name, kind: 'name', warnings: prioritySkills(g) });
+      lines.push({ text: enemyLabel(g), kind: 'name', warnings: prioritySkills(g) });
       lines.push({ text: statLine(g.stats), kind: 'stats', tokens: statTokens(g.stats) });
       if (g.armors?.length) add('防具 · ' + [...new Set(g.armors.map(c => c.name))].join('、'), 'armor');
     }
     const tokens = rewardTokens(node.fight.rewardDetails || node.fight.rewards); if (tokens.length) lines.push({ kind: 'reward', text: tokens.map(t => t.fallback).join(' · '), tokens });
   } else {
-    for (const option of node.options) {
+    for (const [index, option] of node.options.entries()) {
       const single = option.battle?.generals.length === 1;
-      if (single) lines.push({text:optionSummary(option,node.options.indexOf(option)),kind:'name',warnings:prioritySkills(option.battle.generals[0])});
-      else lines.push({text:optionSummary(option,node.options.indexOf(option)),kind:'option',inlineTokens:optionTokens(option,node.options.indexOf(option))});
+      if (single) lines.push({ text: optionSummary(option, index), kind: 'name', warnings: prioritySkills(option.battle.generals[0]) });
+      else {
+        const display = { showFirst: false };
+        lines.push({ text: optionSummary(option, index, display), kind: 'option', inlineTokens: optionTokens(option, index, display) });
+      }
       for (const g of option.battle?.generals || []) {
-        if (!single) lines.push({text: g.name, kind: 'name', warnings: prioritySkills(g)});
+        if (!single) lines.push({ text: enemyLabel(g), kind: 'name', warnings: prioritySkills(g) });
         lines.push({ text: statLine(g.stats), kind: 'stats', tokens: statTokens(g.stats) });
         if (g.armors?.length) add('防具 · ' + [...new Set(g.armors.map(c=>c.name))].join('、'), 'armor');
       }

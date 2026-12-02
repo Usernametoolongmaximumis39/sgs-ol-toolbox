@@ -10,7 +10,7 @@ import { managerSpecs as freeWelfareSpecs, planFreeWelfare, prepareFreeWelfare }
 import { DAILY_FREE_GIFT_KEY, DAILY_FREE_GIFT_LABEL } from './daily-free-gift.js';
 import { planMailClaims, confirmedMailAttempt } from './mail-claims.js';
 import { createMilitaryPopupGuard } from './military-popup.js';
-import { confirmedJieyueAttempt } from './military-rewards.js';
+import { confirmedJieyueAttempt, confirmedShanheAttempt } from './military-rewards.js';
 import { managerSpecs as exchangeSpecs } from './exchange-native.js';
 import { nativeMethod } from './native-method.js';
 import { findNativeListenerOwner } from '../../shared/native-manager.js';
@@ -96,11 +96,11 @@ export function createNativeAdapter(ctx, ready = () => true) {
     return [];
   }
   const sendMilitaryQuietly = createMilitaryPopupGuard(ctx, account);
-  const adapter = { manager, ready, account, day, config, signRows, sendMilitaryQuietly,
+  const adapter = { manager, ready, account, day, config, signRows, sendMilitaryQuietly, shanheState: { snapshot: null },
     confirmedAttempt: actionKey => {
       const task = /^task:(\d+)$/.exec(actionKey);
       if (task) return read(() => manager('TaskManager').GetServerTaskDataByTaskID(Number(task[1])).HasAward) === true;
-      return confirmedJieyueAttempt(adapter, actionKey) || confirmedMailAttempt(adapter, actionKey);
+      return confirmedJieyueAttempt(adapter, actionKey) || confirmedShanheAttempt(adapter, actionKey) || confirmedMailAttempt(adapter, actionKey);
     },
     describeAttempt(actionKey) {
       if (actionKey === DAILY_FREE_GIFT_KEY) return { label: DAILY_FREE_GIFT_LABEL };

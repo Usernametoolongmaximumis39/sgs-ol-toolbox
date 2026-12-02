@@ -32,22 +32,15 @@ function findSoundSets(game, scene) {
   }
 }
 
-function findPanels(stage) {
-  const found = new Map();
+function findPanel(stage) {
   const nodes = stage ? [stage] : [];
   for (let remaining = 4000; nodes.length && remaining > 0; remaining--) {
     const node = nodes.pop();
     if (!node || node.destroyed || node.visible === false) continue;
-    if (classicPane(node)) {
-      found.set('classic', node);
-      return found;
-    }
-    if (remasteredMusic(node)) found.set('music', node);
-    if (remasteredVoice(node)) found.set('voice', node);
-    if (found.size === 2) break;
+    if (soundPane(node)) return node;
     for (const child of node._children ?? []) nodes.push(child);
   }
-  return found;
+  return null;
 }
 
 function descriptor(target, key) {
@@ -92,17 +85,12 @@ function syncCombo(combo, rows, selected) {
   } finally { combo.selectHandler = handler; }
 }
 
-const classicPane = node => Array.isArray(node.bgComBox?._data) && Array.isArray(node.chatFastComBox?._data)
+const soundPane = node => Array.isArray(node.bgComBox?._data) && Array.isArray(node.chatFastComBox?._data)
   && typeof node.onComBoxSelect === 'function' && typeof node.onChatFastComBoxSelect === 'function';
-const remasteredMusic = node => Array.isArray(node.comboBgm?._data)
-  && typeof node.refreshBgmOptions === 'function' && typeof node.resolveBgmIndex === 'function'
-  && typeof node.playSelectedBgmPreview === 'function';
-const remasteredVoice = node => Array.isArray(node.radioQuickSound?._childList)
-  && typeof node.onChangeQuickSound === 'function' && typeof node.syncControls === 'function';
 
 export function attachNativeAudioSchemes({ window, game, sceneWatch, scope, schemes, current, select, notify }) {
   let stage, stageScope, sound, soundScope, sets, setsScope, musicBinding, shanheBinding;
-  const panels = new Map();
+  let panel;
   const assets = createAudioAssets(window);
   let voicePreload;
   let selection = null, stockView = 0, nativeAudio, lastClassic;
@@ -110,7 +98,6 @@ export function attachNativeAudioSchemes({ window, game, sceneWatch, scope, sche
   const voiceRows = () => [...schemes.voice.values()];
   const stockMusic = () => sets?.bgMusicName;
   const stockVoice = () => sets?.chatFastType ?? 1;
-  const isStockMusic = name => typeof name === 'string' && !name.startsWith('sgs-toolbox-');
   const cueFor = scheme => typeof scheme.src === 'object' && assets.ready(scheme.src) ? scheme.cue + '~ready' : scheme.cue;
   const actualUrl = url => read(() => window.Laya.URL.formatURL(url)) ?? url;
   const defaultTrack = () => stockMusic() && sets?.soundFileList?.includes(stockMusic()) ? stockMusic() : 'BackGroundMusic02';
@@ -216,9 +203,7 @@ export function attachNativeAudioSchemes({ window, game, sceneWatch, scope, sche
   }
 
   function replayMusic(previous) {
-    if (previous.preview && !previous.preview.destroyed) {
-      read(() => previous.preview.playSelectedBgmPreview(true));
-    } else if (nativeAudio?.lastUrl === previous.url) {
+    if (nativeAudio?.lastUrl === previous.url) {
       read(() => nativeAudio.PlayMainBGM());
     }
     if (sound._bgMusic !== actualUrl(previous.source)) return;
@@ -271,7 +256,7 @@ export function attachNativeAudioSchemes({ window, game, sceneWatch, scope, sche
       const before = this._musicChannel;
       const channel = !custom && before && !before.isStopped && this._bgMusic === actualUrl(sourceUrl)
         ? before : Reflect.apply(original, this, [sourceUrl, ...args]);
-      musicBinding = { scheme: active, url, args, channel, source: sourceUrl, custom, preview: selection?.preview };
+      musicBinding = { scheme: active, url, args, channel, source: sourceUrl, custom };
       return channel;
     });
     soundScope.patch(sound, 'playSound', original => function (url, ...args) {
@@ -314,11 +299,11 @@ export function attachNativeAudioSchemes({ window, game, sceneWatch, scope, sche
     if (next.length !== list.length || next.some((name, index) => name !== list[index])) list.splice(0, list.length, ...next);
   }
 
-  function selectFromNative(kind, scheme, action, preview) {
+  function selectFromNative(kind, scheme, action) {
     const prior = selection;
     select(kind, scheme?.id ?? null);
     if (kind === 'music' && scheme) requestMusic(scheme);
-    selection = { kind, scheme, preview };
+    selection = { kind, scheme };
     try { return action(); }
     finally {
       selection = prior;
@@ -326,33 +311,28 @@ export function attachNativeAudioSchemes({ window, game, sceneWatch, scope, sche
     }
   }
 
-  function patchCombo(panelScope, box, kind, pane) {
+  function patchCombo(panelScope, box, kind) {
     const handler = box.selectHandler;
     if (typeof handler?.method !== 'function') return;
     panelScope.patch(handler, 'method', original => function (...args) {
-      // The remake changes its selection programmatically during refresh.
-      if (pane.syncing) return Reflect.apply(original, this, args);
       const index = box.SelectedValue;
       const scheme = kind === 'music'
         ? musicRows().find(row => cueFor(row) === sets?.soundFileList?.[index])
         : voiceRows()[index - VOICE_OFFSET];
-      return selectFromNative(kind, scheme, () => Reflect.apply(original, this, args),
-        kind === 'music' && remasteredMusic(pane) ? pane : undefined);
+      return selectFromNative(kind, scheme, () => Reflect.apply(original, this, args));
     });
   }
 
-  function renderMusic(box, stockOnly, remake = false) {
+  function renderMusic(box, stockOnly) {
     const bg = sets?.soundbgVoList, files = sets?.soundFileList;
     if (!Array.isArray(bg) || !bg.length || !Array.isArray(files)) return;
-    const rows = bg.map((row, index) => remake
-      ? { value: index, label: row?.pram || 'BGM ' + (index + 1) }
-      : row && { value: row.pram2, label: row.pram }).filter(Boolean);
+    const rows = bg.filter(Boolean).map(row => ({ value: row.pram2, label: row.pram }));
     if (!stockOnly) for (const music of musicRows()) {
       const index = files.indexOf(cueFor(music));
       if (index >= 0) rows.push({ value: index, label: music.name });
     }
     const index = files.indexOf(stockOnly ? stockMusic() : sets.BgMusicName);
-    syncCombo(box, rows, index < 0 ? (remake ? 0 : 1) : index);
+    syncCombo(box, rows, index < 0 ? 1 : index);
   }
 
   function voiceOptions(currentRows, stockOnly) {
@@ -363,79 +343,33 @@ export function attachNativeAudioSchemes({ window, game, sceneWatch, scope, sche
     return { rows, selected: index < 0 ? stockVoice() : VOICE_OFFSET + index };
   }
 
-  function attachPanel(pane, kind) {
+  function attachPanel(pane) {
     const panelScope = new ResourceScope();
-    let render;
-    if (kind === 'classic') {
-      if (typeof WeakRef === 'function') lastClassic = new WeakRef(pane);
-      const { bgComBox, chatFastComBox } = pane;
-      const width = bgComBox.width;
-      patchCombo(panelScope, bgComBox, 'music', pane);
-      patchCombo(panelScope, chatFastComBox, 'voice', pane);
-      render = stockOnly => {
-        renderMusic(bgComBox, stockOnly);
-        const { rows, selected } = voiceOptions(chatFastComBox._data, stockOnly);
-        syncCombo(chatFastComBox, rows, selected);
-        if (Number.isFinite(width) && Number.isFinite(pane.width) && Number.isFinite(bgComBox.x)) {
-          const longest = Math.max(0, ...musicRows().map(row => row.name.length));
-          const next = stockOnly ? width : Math.max(width, Math.min(pane.width - bgComBox.x - 16, longest * 13 + 36));
-          if (bgComBox.width !== next) bgComBox.Width = next;
-        }
-      };
-    } else if (kind === 'music') {
-      patchCombo(panelScope, pane.comboBgm, 'music', pane);
-      render = stockOnly => renderMusic(pane.comboBgm, stockOnly, true);
-      panelScope.patch(pane, 'refreshBgmOptions', original => function (...args) {
-        const result = Reflect.apply(original, this, args);
-        render(false);
-        return result;
-      });
-      panelScope.patch(pane, 'resolveBgmIndex', original => function (index, ...args) {
-        if (index !== 0 || !sets?.soundFileList) return Reflect.apply(original, this, [index, ...args]);
-        const files = sets.soundFileList;
-        sets.soundFileList = files.filter(isStockMusic);
-        try { return Reflect.apply(original, this, [index, ...args]); }
-        finally { sets.soundFileList = files; }
-      });
-    } else {
-      const radio = pane.radioQuickSound;
-      const mode = radio.layoutMode, space = radio._space;
-      render = stockOnly => {
-        const { rows, selected } = voiceOptions(radio._childList, stockOnly);
-        const changed = !sameRows(radio._childList, rows);
-        if (changed) {
-          const hasCustom = rows.some(row => row.value >= VOICE_OFFSET);
-          radio.layoutMode = hasCustom ? 'MODE_LAYOUT' : mode;
-          radio.space = hasCustom ? 22 : space;
-          radio.childList = rows;
-        }
-        if (radio.SelectedValue !== selected) radio.SelectedValue = selected;
-      };
-      const change = window.Laya.Event.CHANGE;
-      panelScope.patch(radio, 'event', original => function (type, ...args) {
-        if (type !== change || pane.syncing) return Reflect.apply(original, this, [type, ...args]);
-        return selectFromNative('voice', voiceRows()[radio.SelectedValue - VOICE_OFFSET],
-          () => Reflect.apply(original, this, [type, ...args]));
-      });
-      panelScope.patch(pane, 'syncControls', original => function (...args) {
-        const result = Reflect.apply(original, this, args);
-        render(false);
-        return result;
-      });
-    }
+    if (typeof WeakRef === 'function') lastClassic = new WeakRef(pane);
+    const { bgComBox, chatFastComBox } = pane;
+    const width = bgComBox.width;
+    patchCombo(panelScope, bgComBox, 'music');
+    patchCombo(panelScope, chatFastComBox, 'voice');
+    const render = stockOnly => {
+      renderMusic(bgComBox, stockOnly);
+      const { rows, selected } = voiceOptions(chatFastComBox._data, stockOnly);
+      syncCombo(chatFastComBox, rows, selected);
+      if (Number.isFinite(width) && Number.isFinite(pane.width) && Number.isFinite(bgComBox.x)) {
+        const longest = Math.max(0, ...musicRows().map(row => row.name.length));
+        const next = stockOnly ? width : Math.max(width, Math.min(pane.width - bgComBox.x - 16, longest * 13 + 36));
+        if (bgComBox.width !== next) bgComBox.Width = next;
+      }
+    };
     panelScope.add(() => { if (!pane.destroyed) render(true); });
     return { pane, render, dispose: () => panelScope.dispose() };
   }
 
-  function updatePanels(next) {
-    for (const [kind, old] of panels) if (next.get(kind) !== old.pane) {
-      old.dispose();
-      panels.delete(kind);
+  function updatePanel(next) {
+    if (next !== panel?.pane) {
+      panel?.dispose();
+      panel = next ? attachPanel(next) : null;
     }
-    for (const [kind, pane] of next) {
-      if (!panels.has(kind)) panels.set(kind, attachPanel(pane, kind));
-      panels.get(kind).render(false);
-    }
+    panel?.render(false);
   }
 
   function rememberNativeAudio() {
@@ -467,14 +401,13 @@ export function attachNativeAudioSchemes({ window, game, sceneWatch, scope, sche
     const providers = schemes.music.size || schemes.voice.size;
     const scene = game.getScene?.();
     const shanheBattle = isShanheBattle(scene);
-    const classic = panels.get('classic')?.pane;
-    const visible = !providers ? new Map()
-      : isNativeNodeMounted(classic, stage) ? new Map([['classic', classic]]) : findPanels(stage);
+    const currentPane = panel?.pane;
+    const visible = !providers ? null : isNativeNodeMounted(currentPane, stage) ? currentPane : findPanel(stage);
     if (!providers) {
       updatePlayList(true);
-      updatePanels(visible);
+      updatePanel(visible);
     }
-    const native = visible.get('classic')?.manger ?? visible.get('music')?.soundSets ?? visible.get('voice')?.soundSets;
+    const native = visible?.manger;
     connectSound(providers || shanheBattle ? window.Laya?.SoundManager : null);
     connectSettings(providers || shanheBattle ? native ?? findSoundSets(game, scene) ?? sets : null);
     updatePlayList();
@@ -482,12 +415,12 @@ export function attachNativeAudioSchemes({ window, game, sceneWatch, scope, sche
     if (shanheBattle) syncShanheMusic();
     else releaseShanheMusic();
     syncAssets();
-    updatePanels(visible);
+    updatePanel(visible);
   }
 
   scope.add(sceneWatch.watch(refresh, 500, true));
   scope.add(() => {
-    updatePanels(new Map());
+    updatePanel(null);
     stageScope?.dispose();
     updatePlayList(true);
     restoreMusic();

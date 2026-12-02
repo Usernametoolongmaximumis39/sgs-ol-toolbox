@@ -1,4 +1,4 @@
-// 三国杀OL工具箱 · 微端 LITE · 0.6.374
+// 三国杀OL工具箱 · 微端 LITE · 0.6.390
 (() => {
   var __create = Object.create, __defProp = Object.defineProperty, __getOwnPropDesc = Object.getOwnPropertyDescriptor, __getOwnPropNames = Object.getOwnPropertyNames, __getProtoOf = Object.getPrototypeOf, __hasOwnProp = Object.prototype.hasOwnProperty, __commonJS = (cb, mod) => function() {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
@@ -20,6 +20,14 @@
   });
   function installRefreshReentry() {
     return !1;
+  }
+  var GAME_PATH = /^\/220\/h5_2\/index(?:_\d+)?\.php$/;
+  function isRemasteredPage(win) {
+    var _a2, _b2;
+    return ((_a2 = win.location) == null ? void 0 : _a2.hostname) === "web.sanguosha.com" && ((_b2 = win.location.pathname) == null ? void 0 : _b2.startsWith("/220/miniGame/"));
+  }
+  function officialEntryPage(win) {
+    return win.location.hostname !== "web.sanguosha.com" || win.top !== win.self ? null : win.location.pathname === "/login/index.html" ? "portal" : GAME_PATH.test(win.location.pathname) ? "game" : null;
   }
   var read = (fn) => {
     try {
@@ -304,7 +312,7 @@
       for (let [host, record] of watched) unwatch(host, record);
     });
   }
-  var bundledPackages = [], fullPluginPanels = [{ id: "social:market-placeholder", category: "tools", pluginId: "social", pluginName: "\u597D\u53CB\u4E0E\u804A\u5929", pluginIcon: { paths: ["M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M16 9h4a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-.5v3L16 18h-5a2 2 0 0 1-2-2v-2", "M6 8.2h6M6 11h4"] }, pluginPriority: 30300 }, { id: "player-info:market-placeholder", category: "game", pluginId: "player-info", pluginName: "\u8D44\u6599\u4E0E\u5C06\u6C60", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8.5 11.2a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8ZM5.5 16a3.1 3.1 0 0 1 6 0", "M14.5 9.5h4.5M14.5 12.8h4.5M14.5 16h3"] }, pluginPriority: 30200 }, { id: "backgrounds:market-placeholder", category: "appearance", pluginId: "backgrounds", pluginName: "\u81EA\u5B9A\u4E49\u80CC\u666F", pluginIcon: { paths: ["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M2.5 16.5 8 11l4 4 3.2-3.2L21.5 17.5", "M15.5 8.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0"] }, pluginPriority: 31e3 }, { id: "shanhetu:market-placeholder", category: "game", pluginId: "shanhetu", pluginName: "\u5C71\u6CB3\u56FE", pluginIcon: { paths: ["M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z", "M6 12 10 7l4 5 3-3 2 3", "M6 16c3-3 7 3 12-1"] }, pluginPriority: 11e3, gameView: "shanhe" }, { id: "cards:market-placeholder", category: "game", pluginId: "cards", pluginName: "\u5361\u724C", pluginIcon: { paths: ["M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M4 5 2 6l2 14M14 7l3 5-3 5-3-5Z"] }, pluginPriority: 1e4 }, { id: "play-assist:market-placeholder", category: "game", pluginId: "play-assist", pluginName: "\u51FA\u724C\u8F85\u52A9", pluginIcon: { paths: ["M6.8 9.4a4.8 4.8 0 1 1 8.2 0", "M9.5 15V6.8a1.4 1.4 0 0 1 2.8 0V12", "M12.3 11.4a1.4 1.4 0 0 1 2.8 0V13m0-.8a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8h-1.6a5.4 5.4 0 0 1-4.6-2.6l-1.9-3.2a1.4 1.4 0 0 1 2.3-1.6L9.5 15"] }, pluginPriority: 12e3, gameView: "battle" }, { id: "daily-rewards:market-placeholder", category: "automation", pluginId: "daily-rewards", pluginName: "\u65E5\u5E38\u9886\u5956", pluginIcon: { paths: ["M3 8h18v4H3ZM5 12v9h14v-9M12 8v13", "M12 8H8a3 3 0 1 1 3-3ZM12 8h4a3 3 0 1 0-3-3Z"] }, pluginPriority: 2e4 }, { id: "seckill:market-placeholder", category: "automation", pluginId: "seckill", pluginName: "\u81EA\u52A8\u79D2\u6740", pluginIcon: { paths: ["M5 7h14l2 14H3ZM8 7V5a4 4 0 0 1 8 0v2", "M13 10 9 15h3l-1 4 5-6h-4Z"] }, pluginPriority: 21e3 }, { id: "gaizhu:market-placeholder", category: "automation", pluginId: "gaizhu", pluginName: "\u76D6\u4E3B\u901F\u5237", pluginIcon: { paths: ["M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3", "M19.5 12.5a7.5 7.5 0 0 1-13 5.1L4.5 15.5M4.5 19.8v-4.3h4.3", "M10.4 9.6 14.8 12l-4.4 2.4Z"] }, pluginPriority: 21e3 }, { id: "effects:market-placeholder", category: "tools", pluginId: "effects", pluginName: "\u7279\u6548\u5C4F\u853D", pluginIcon: { paths: ["M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2", "M3 3 21 21M19 3v4M17 5h4"] }, pluginPriority: 2e4 }, { id: "skins:market-placeholder", category: "tools", pluginId: "skins", pluginName: "\u76AE\u80A4\u7BA1\u7406", pluginIcon: { paths: ["M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z", "M8 3l8 9M16 3l-6 7M8 16h8"] }, pluginPriority: 3e4 }, { id: "poker-lobby:market-placeholder", category: "tools", pluginId: "poker-lobby", pluginName: "\u4E09\u56FD\u6597\u5730\u4E3B", pluginIcon: { paths: ["M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z", "M12 16.5V21M8.5 21h7"] }, pluginPriority: 65535 }, { id: "stargazing:market-placeholder", category: "tools", pluginId: "stargazing", pluginName: "\u81EA\u52A9\u89C2\u661F", pluginIcon: { paths: ["M3.5 13.5 15.2 6l3 4.8-13 5.2Z", "M12 8.1l2.7 4.4", "M10.5 14 6.8 21M10.5 14 14.8 21M10.5 14v7", "M19.8 3v3M18.3 4.5h3"] }, pluginPriority: 32768 }, { id: "baisheng:market-placeholder", category: "info", pluginId: "baisheng", pluginName: "\u767E\u80DC\u6218\u529F", pluginIcon: { paths: ["M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4", "M12 14v4M8 21v-3h8v3ZM12 6l2 2-2 2-2-2Z"] }, pluginPriority: 31e3 }, { id: "appearances:market-placeholder", category: "info", pluginId: "appearances", pluginName: "\u51FA\u6846\u4E0E\u80DC\u7387\u7EDF\u8BA1", pluginIcon: { paths: ["M3 20h18", "M5 20v-4.5h3V20M10.5 20v-7.5h3V20M16 20v-10.5h3V20", "M5 10.5 10.5 6.5l3 2 5-4.5M15.5 4h3v3"] }, pluginPriority: 32e3 }, { id: "ledger:market-placeholder", category: "info", pluginId: "ledger", pluginName: "\u8D26\u672C", pluginIcon: { paths: ["M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18", "M2 7h4M2 12h4M2 17h4M12 8h5M12 12h5M12 16h3"] }, pluginPriority: 3e4 }, { id: "recharge:market-placeholder", category: "tools", pluginId: "recharge", pluginName: "\u65E7\u5468\u6708\u5361", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8 3v4M16 3v4M2 10h20", "M7 14h2.5M14.5 14h2.5M7 17.5h2.5M14.5 17.5h2.5"] }, pluginPriority: 45e3 }], localAppearanceSyncPackage = null, consolidationDigests = { "player-info": "c83a3ae34c21d4514848654a87e04b031a637a5b0ca82c528620b9df2bf8e33b", "card-styles-extra": "6c66c4dcc54380d9933ee22b54766fb5a2445b822ba4dd41e1df8143d512fade", shanhetu: "176eeeac7ca31aae28cedefb23b6c7aa1fa00abb0268229e67302853cd06913f", ledger: "fc2791d045f486840d2f20fd869dce89f7b3f4d42034be04d10eb1863c67274b" }, ResourceScope = class {
+  var bundledPackages = [], fullPluginPanels = [{ id: "social:market-placeholder", category: "tools", pluginId: "social", pluginName: "\u597D\u53CB\u4E0E\u804A\u5929", pluginIcon: { paths: ["M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M16 9h4a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-.5v3L16 18h-5a2 2 0 0 1-2-2v-2", "M6 8.2h6M6 11h4"] }, pluginPriority: 30300 }, { id: "player-info:market-placeholder", category: "game", pluginId: "player-info", pluginName: "\u8D44\u6599\u4E0E\u5C06\u6C60", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8.5 11.2a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8ZM5.5 16a3.1 3.1 0 0 1 6 0", "M14.5 9.5h4.5M14.5 12.8h4.5M14.5 16h3"] }, pluginPriority: 30200 }, { id: "backgrounds:market-placeholder", category: "appearance", pluginId: "backgrounds", pluginName: "\u81EA\u5B9A\u4E49\u80CC\u666F", pluginIcon: { paths: ["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M2.5 16.5 8 11l4 4 3.2-3.2L21.5 17.5", "M15.5 8.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0"] }, pluginPriority: 31e3 }, { id: "shanhetu:market-placeholder", category: "game", pluginId: "shanhetu", pluginName: "\u5C71\u6CB3\u56FE", pluginIcon: { paths: ["M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z", "M6 12 10 7l4 5 3-3 2 3", "M6 16c3-3 7 3 12-1"] }, pluginPriority: 11e3, gameView: "shanhe" }, { id: "cards:market-placeholder", category: "game", pluginId: "cards", pluginName: "\u5361\u724C", pluginIcon: { paths: ["M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M4 5 2 6l2 14M14 7l3 5-3 5-3-5Z"] }, pluginPriority: 1e4 }, { id: "play-assist:market-placeholder", category: "game", pluginId: "play-assist", pluginName: "\u51FA\u724C\u8F85\u52A9", pluginIcon: { paths: ["M6.8 9.4a4.8 4.8 0 1 1 8.2 0", "M9.5 15V6.8a1.4 1.4 0 0 1 2.8 0V12", "M12.3 11.4a1.4 1.4 0 0 1 2.8 0V13m0-.8a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8h-1.6a5.4 5.4 0 0 1-4.6-2.6l-1.9-3.2a1.4 1.4 0 0 1 2.3-1.6L9.5 15"] }, pluginPriority: 12e3, gameView: "battle" }, { id: "daily-rewards:market-placeholder", category: "automation", pluginId: "daily-rewards", pluginName: "\u65E5\u5E38\u9886\u5956", pluginIcon: { paths: ["M3 8h18v4H3ZM5 12v9h14v-9M12 8v13", "M12 8H8a3 3 0 1 1 3-3ZM12 8h4a3 3 0 1 0-3-3Z"] }, pluginPriority: 2e4 }, { id: "seckill:market-placeholder", category: "automation", pluginId: "seckill", pluginName: "\u81EA\u52A8\u79D2\u6740", pluginIcon: { paths: ["M5 7h14l2 14H3ZM8 7V5a4 4 0 0 1 8 0v2", "M13 10 9 15h3l-1 4 5-6h-4Z"] }, pluginPriority: 21e3 }, { id: "gaizhu:market-placeholder", category: "automation", pluginId: "gaizhu", pluginName: "\u76D6\u4E3B\u901F\u5237", pluginIcon: { paths: ["M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3", "M19.5 12.5a7.5 7.5 0 0 1-13 5.1L4.5 15.5M4.5 19.8v-4.3h4.3", "M10.4 9.6 14.8 12l-4.4 2.4Z"] }, pluginPriority: 21e3 }, { id: "effects:market-placeholder", category: "tools", pluginId: "effects", pluginName: "\u7279\u6548\u5C4F\u853D", pluginIcon: { paths: ["M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2", "M3 3 21 21M19 3v4M17 5h4"] }, pluginPriority: 2e4 }, { id: "skins:market-placeholder", category: "tools", pluginId: "skins", pluginName: "\u76AE\u80A4\u7BA1\u7406", pluginIcon: { paths: ["M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z", "M8 3l8 9M16 3l-6 7M8 16h8"] }, pluginPriority: 3e4 }, { id: "poker-lobby:market-placeholder", category: "tools", pluginId: "poker-lobby", pluginName: "\u4E09\u56FD\u6597\u5730\u4E3B", pluginIcon: { paths: ["M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z", "M12 16.5V21M8.5 21h7"] }, pluginPriority: 65535 }, { id: "stargazing:market-placeholder", category: "tools", pluginId: "stargazing", pluginName: "\u81EA\u52A9\u89C2\u661F", pluginIcon: { paths: ["M3.5 13.5 15.2 6l3 4.8-13 5.2Z", "M12 8.1l2.7 4.4", "M10.5 14 6.8 21M10.5 14 14.8 21M10.5 14v7", "M19.8 3v3M18.3 4.5h3"] }, pluginPriority: 32768 }, { id: "baisheng:market-placeholder", category: "info", pluginId: "baisheng", pluginName: "\u767E\u80DC\u6218\u529F", pluginIcon: { paths: ["M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4", "M12 14v4M8 21v-3h8v3ZM12 6l2 2-2 2-2-2Z"] }, pluginPriority: 31e3 }, { id: "appearances:market-placeholder", category: "info", pluginId: "appearances", pluginName: "\u51FA\u6846\u4E0E\u80DC\u7387\u7EDF\u8BA1", pluginIcon: { paths: ["M3 20h18", "M5 20v-4.5h3V20M10.5 20v-7.5h3V20M16 20v-10.5h3V20", "M5 10.5 10.5 6.5l3 2 5-4.5M15.5 4h3v3"] }, pluginPriority: 32e3 }, { id: "ledger:market-placeholder", category: "info", pluginId: "ledger", pluginName: "\u8D26\u672C", pluginIcon: { paths: ["M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18", "M2 7h4M2 12h4M2 17h4M12 8h5M12 12h5M12 16h3"] }, pluginPriority: 3e4 }, { id: "recharge:market-placeholder", category: "tools", pluginId: "recharge", pluginName: "\u65E7\u5468\u6708\u5361", pluginIcon: { paths: ["M4 5h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M8 3v4M16 3v4M2 10h20", "M7 14h2.5M14.5 14h2.5M7 17.5h2.5M14.5 17.5h2.5"] }, pluginPriority: 45e3 }], localAppearanceSyncPackage = null, consolidationDigests = { "player-info": "83658d05f87c9e3c06a448b742ab9f4164af60e1ee84b8d7d2790567cccb8f72", "card-styles-extra": "6c66c4dcc54380d9933ee22b54766fb5a2445b822ba4dd41e1df8143d512fade", shanhetu: "b7992b42c5cbe86bdabfdf9db5b9d724075f3bba4315b17fbb0edfda88b9d4d2", ledger: "343a566cb30cca156d601d6061a19fa4b06a932f329fd3822b991a1437a65a98" }, ResourceScope = class {
     constructor() {
       this.controller = new AbortController(), this.signal = this.controller.signal, this.cleanups = [], this.closed = !1;
     }
@@ -379,8 +387,8 @@
     })(), api.ready;
   }
   var Settings = class _Settings {
-    constructor(storage, prefix3 = "sgstoolbox:", listeners = /* @__PURE__ */ new Set()) {
-      this.storage = storage, this.prefix = prefix3, this.listeners = listeners;
+    constructor(storage, prefix4 = "sgstoolbox:", listeners = /* @__PURE__ */ new Set()) {
+      this.storage = storage, this.prefix = prefix4, this.listeners = listeners;
     }
     get(key, fallback) {
       var _a2;
@@ -408,20 +416,20 @@
     namespace(id) {
       return new _Settings(this.storage, this.prefix + id + ":", this.listeners);
     }
-  }, PackageStore = class {
-    constructor(indexedDB, databaseName2 = "sgs-ol-toolbox") {
+  }, PACKAGE_DATABASE = "sgs-ol-toolbox", PACKAGE_STORE = "plugins", PackageStore = class {
+    constructor(indexedDB, databaseName2 = PACKAGE_DATABASE) {
       this.indexedDB = indexedDB, this.databaseName = databaseName2, this.dbPromise = null;
     }
     open() {
       return this.indexedDB ? (this.dbPromise || (this.dbPromise = new Promise((resolve, reject) => {
         let request = this.indexedDB.open(this.databaseName, 1);
-        request.onupgradeneeded = () => request.result.createObjectStore("plugins", { keyPath: "id" }), request.onsuccess = () => resolve(request.result), request.onerror = () => reject(request.error);
+        request.onupgradeneeded = () => request.result.createObjectStore(PACKAGE_STORE, { keyPath: "id" }), request.onsuccess = () => resolve(request.result), request.onerror = () => reject(request.error);
       })), this.dbPromise) : Promise.reject(new Error("\u6D4F\u89C8\u5668\u672A\u63D0\u4F9B IndexedDB\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u63D2\u4EF6\u5B89\u88C5\u3002"));
     }
     async list() {
       let db = await this.open();
       return new Promise((resolve, reject) => {
-        let req = db.transaction("plugins").objectStore("plugins").getAll();
+        let req = db.transaction(PACKAGE_STORE).objectStore(PACKAGE_STORE).getAll();
         req.onsuccess = () => resolve(req.result), req.onerror = () => reject(req.error);
       });
     }
@@ -431,7 +439,7 @@
     async putMany(records) {
       let db = await this.open();
       return new Promise((resolve, reject) => {
-        let tx = db.transaction("plugins", "readwrite"), store = tx.objectStore("plugins");
+        let tx = db.transaction(PACKAGE_STORE, "readwrite"), store = tx.objectStore(PACKAGE_STORE);
         tx.oncomplete = () => resolve(), tx.onerror = () => reject(tx.error), tx.onabort = () => reject(tx.error || new Error("\u63D2\u4EF6\u5B58\u50A8\u4E8B\u52A1\u5DF2\u4E2D\u6B62"));
         try {
           for (let record of records) store.put(record);
@@ -443,8 +451,8 @@
     async delete(id) {
       let db = await this.open();
       return new Promise((resolve, reject) => {
-        let tx = db.transaction("plugins", "readwrite");
-        tx.objectStore("plugins").delete(id), tx.oncomplete = resolve, tx.onerror = () => reject(tx.error), tx.onabort = () => reject(tx.error);
+        let tx = db.transaction(PACKAGE_STORE, "readwrite");
+        tx.objectStore(PACKAGE_STORE).delete(id), tx.oncomplete = resolve, tx.onerror = () => reject(tx.error), tx.onabort = () => reject(tx.error);
       });
     }
   };
@@ -792,8 +800,8 @@
         try {
           if (outer)
             try {
-              let prefix3 = args.filter((x2) => typeof x2 == "string").join(" ");
-              if (!/\bsend\b|发送/i.test(prefix3)) for (let i2 = args.length - 1; i2 >= 0; i2--) {
+              let prefix4 = args.filter((x2) => typeof x2 == "string").join(" ");
+              if (!/\bsend\b|发送/i.test(prefix4)) for (let i2 = args.length - 1; i2 >= 0; i2--) {
                 let data = args[i2], type = (data == null ? void 0 : data.ClassName) || (data == null ? void 0 : data.className);
                 if (typeof type == "string" && (receive(type, data, "console"), isObservedMessage(type)))
                   break;
@@ -964,10 +972,10 @@
     let type = Number(card.Type), side = type === FACE ? "face" : type === BACK ? "back" : null, id = typeof card.Id == "string" && /^\d{1,5}$/.test(card.Id) ? Number(card.Id) : card.Id;
     return !side || !Number.isInteger(id) || id < 0 || id > 99999 ? null : { side, id: `local-official-card-${side}.${id}` };
   }
-  function mountAction(view, classic, event, cardStyles, getDispatcher) {
-    let { useBtn: template, gotoBtn, usingTex } = view, host = classic ? view.userShowSprite : view;
+  function mountAction(view, event, cardStyles, getDispatcher) {
+    let { useBtn: template, gotoBtn, usingTex } = view, host = view.userShowSprite;
     if (typeof (template == null ? void 0 : template.InitSkin) != "function" || typeof (host == null ? void 0 : host.addDrawChild) != "function" || typeof host.removeDrawChild != "function" || !gotoBtn || !usingTex || !template.width || !template.height) return null;
-    let { x: x2, y, width, height } = template, gap = classic ? 8 : 10, secondaryWidth = classic ? 86 : 136, secondaryHeight = Math.round(height * 0.9), secondaryLabelSize = classic ? 14 : 22, localShift = Math.round((secondaryWidth + gap) / 2), secondaryShift = Math.round((width + gap) / 2), originalButtons = [template, gotoBtn].map((node) => {
+    let { x: x2, y, width, height } = template, gap = 8, secondaryWidth = 86, secondaryHeight = Math.round(height * 0.9), secondaryLabelSize = 14, localShift = Math.round((secondaryWidth + gap) / 2), secondaryShift = Math.round((width + gap) / 2), originalButtons = [template, gotoBtn].map((node) => {
       var _a2;
       return {
         node,
@@ -985,14 +993,14 @@
         for (let origin of originalButtons) {
           let { node } = origin;
           if (node.destroyed) continue;
-          let inset = classic ? (origin.width - secondaryWidth) / 2 : 0, movedX = origin.x + secondaryShift + inset, movedY = origin.y + (classic ? Math.round((origin.height - secondaryHeight) / 2) : 0);
+          let inset = (origin.width - secondaryWidth) / 2, movedX = origin.x + secondaryShift + inset, movedY = origin.y + Math.round((origin.height - secondaryHeight) / 2);
           (value || node.width === secondaryWidth && node.height === secondaryHeight) && node.size(value ? secondaryWidth : origin.width, value ? secondaryHeight : origin.height), (value || node.x === movedX && node.y === movedY) && node.pos(value ? movedX : origin.x, value ? movedY : origin.y), Number.isFinite(origin.labelSize) && (value || ((_a2 = node.textField) == null ? void 0 : _a2.fontSize) === secondaryLabelSize) && (node.labelSize = value ? secondaryLabelSize : origin.labelSize);
         }
         !usingTex.destroyed && (value || usingTex.x === badgeX + secondaryShift) && (usingTex.x = value ? badgeX + secondaryShift : badgeX), button.destroyed || button.pos(value ? x2 - localShift : x2, y);
       }
     }
     try {
-      classic ? (button.InitSkin("red_small_btn_normal", "red_small_btn_over", "red_small_btn_down", "red_small_btn_disable"), button.sizeGrid = "18,30,18,30", button.labelFont = template.labelFont, button.labelColors = "#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA") : (button.InitSkin("secbtn_nrm", "", "", "", "", "", ""), button.Anchors(0.5, 0.5), button.labelColors = "#3e351a"), button.labelSize = classic ? 16 : 27, button.size(width, height), button.pos(x2, y), button.name = "toolbox-official-card-local", host.addDrawChild(button), local.add(() => {
+      button.InitSkin("red_small_btn_normal", "red_small_btn_over", "red_small_btn_down", "red_small_btn_disable"), button.sizeGrid = "18,30,18,30", button.labelFont = template.labelFont, button.labelColors = "#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA,#FCE1AA", button.labelSize = 16, button.size(width, height), button.pos(x2, y), button.name = "toolbox-official-card-local", host.addDrawChild(button), local.add(() => {
         setPaired(!1), host.destroyed || host.removeDrawChild(button), button.destroyed || button.destroy();
       });
       let sync = () => {
@@ -1035,19 +1043,19 @@
       var _a2, _b2, _c, _d, _e, _f;
       let windowType = (_b2 = (_a2 = game.getClass) == null ? void 0 : _a2.call(game, WINDOW)) == null ? void 0 : _b2.prototype;
       if (!windowType) return null;
-      let classic = typeof windowType.selectOpenTargetView == "function", galleryType = (_d = (_c = game.getClass) == null ? void 0 : _c.call(game, classic ? "CardFaceView" : "HandCardsView")) == null ? void 0 : _d.prototype;
+      let galleryType = (_d = (_c = game.getClass) == null ? void 0 : _c.call(game, "CardFaceView")) == null ? void 0 : _d.prototype;
       if (typeof (galleryType == null ? void 0 : galleryType.updateLeftCardArr) != "function") return null;
       let next = getDispatcher();
       dispatcher !== next && (dispatcher = next, manager2 = null), manager2 ||= findNativeListenerOwner(dispatcher, ["OPEN_WINDOW"], (caller) => typeof (caller == null ? void 0 : caller.GetWindowData) == "function");
       let existing = manager2 == null ? void 0 : manager2.GetWindowData(WINDOW), stage = (_e = win.Laya) == null ? void 0 : _e.stage, wardrobe = windowType.isPrototypeOf(existing) && isNativeNodeMounted(existing, stage, 64) ? existing : null, candidate = (_f = wardrobe == null ? void 0 : wardrobe.viewStack) == null ? void 0 : _f.selectedChild, view = galleryType.isPrototypeOf(candidate) && isNativeNodeMounted(candidate, stage, 64) ? candidate : null;
-      return { classic, wardrobe, view };
+      return { wardrobe, view };
     }
     function refresh() {
       var _a2, _b2;
       let gallery = locate();
       (action == null ? void 0 : action.view) !== (gallery == null ? void 0 : gallery.view) && (action == null || action.dispose(), action = null);
       let event = (_b2 = (_a2 = win.Laya) == null ? void 0 : _a2.Event) == null ? void 0 : _b2.CLICK;
-      !(gallery != null && gallery.view) || !event || (action ??= mountAction(gallery.view, gallery.classic, event, cardStyles, getDispatcher), action == null || action.sync());
+      !(gallery != null && gallery.view) || !event || (action ??= mountAction(gallery.view, event, cardStyles, getDispatcher), action == null || action.sync());
     }
     return scope.add(() => action == null ? void 0 : action.dispose()), {
       refresh,
@@ -1055,12 +1063,12 @@
         let next = getDispatcher(), gallery = locate();
         if (scope.closed || !gallery || typeof (next == null ? void 0 : next.ShowWindowAfterCloseOther) != "function")
           throw new Error("\u4E2A\u6027\u5316\u5361\u9762\u5361\u80CC\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u56DE\u5927\u5385\u91CD\u8BD5\u3002");
-        let { classic, wardrobe, view } = gallery, tab = classic ? 4 : 5;
+        let { wardrobe, view } = gallery, tab = 4;
         if (view) {
           refresh();
           return;
         }
-        if (wardrobe && classic && typeof wardrobe.InitExData == "function") {
+        if (typeof (wardrobe == null ? void 0 : wardrobe.InitExData) == "function" && typeof wardrobe.selectOpenTargetView == "function") {
           wardrobe.InitExData(tab, 0, FACE), wardrobe.selectOpenTargetView(), refresh();
           return;
         }
@@ -1068,7 +1076,7 @@
       }
     };
   }
-  var HASH = /^[a-f0-9]{64}$/;
+  var SHANHE_MAP_SCENES = /* @__PURE__ */ new Set(["RogueLikeBigMapScene", "RogueSmallMapScene"]), SHANHE_BATTLE_SCENE = "RogueLikeGameScene", SHANHE_MAP_LABEL_LAYER = "sgs-shanhetu-labels-v2", HASH = /^[a-f0-9]{64}$/;
   function validateHashedResource(value, label = "\u5361\u56FE") {
     if ((value == null ? void 0 : value.fallbackUrls) !== void 0 && (!Array.isArray(value.fallbackUrls) || value.fallbackUrls.length > 3)) throw new Error(label + "\u5907\u7528\u5730\u5740\u6700\u591A 3 \u4E2A");
     let urls = [value == null ? void 0 : value.url, ...(value == null ? void 0 : value.fallbackUrls) || []].map((address) => {
@@ -1097,10 +1105,19 @@
     let bytes2 = new Uint8Array(length), at = 0;
     for (let chunk of chunks)
       bytes2.set(chunk, at), at += chunk.length;
-    if ([...new Uint8Array(await win.crypto.subtle.digest("SHA-256", bytes2))].map((n) => n.toString(16).padStart(2, "0")).join("") !== spec.sha256) throw new Error(label + "\u8D44\u6E90 SHA-256 \u4E0D\u5339\u914D\uFF1A" + spec.url);
+    if (!await matchesDigest(win, bytes2, spec.sha256)) throw new Error(label + "\u8D44\u6E90 SHA-256 \u4E0D\u5339\u914D\uFF1A" + spec.url);
     return bytes2;
   }
+  async function matchesDigest(win, bytes2, expected) {
+    return [...new Uint8Array(await win.crypto.subtle.digest("SHA-256", bytes2))].map((n) => n.toString(16).padStart(2, "0")).join("") === expected;
+  }
   async function verifiedBytes(win, spec, signal, limit2, timeoutMs, label = "\u5361\u56FE") {
+    if (typeof win.__SGS_TOOLBOX_CONTENT_CACHE__ == "function")
+      try {
+        let cached = await win.__SGS_TOOLBOX_CONTENT_CACHE__(spec.sha256, limit2, signal);
+        if (cached instanceof win.ArrayBuffer && cached.byteLength > 0 && cached.byteLength <= limit2 && await matchesDigest(win, cached, spec.sha256) && !signal.aborted) return new Uint8Array(cached);
+      } catch {
+      }
     let failures = [];
     for (let url of [spec.url, ...spec.fallbackUrls || []]) {
       if (signal.aborted) throw signal.reason || new Error(label + "\u52A0\u8F7D\u5DF2\u53D6\u6D88");
@@ -1908,7 +1925,7 @@
       let seen = /* @__PURE__ */ new Set(), listType = (_b2 = (_a2 = this.game).getClass) == null ? void 0 : _b2.call(_a2, "CardsBookWindow"), detailType = (_d = (_c = this.game).getClass) == null ? void 0 : _d.call(_c, "CardBookDetailWindow");
       for (let i2 = 0; i2 < queue.length && i2 < 6e3; i2++) {
         let node = queue[i2];
-        if (!(!node || typeof node != "object" || seen.has(node) || node.destroyed || node.name === "SgxWindow")) {
+        if (!(!node || typeof node != "object" || seen.has(node) || node.destroyed) && !(node.name === "SgxWindow" || node.name === SHANHE_MAP_LABEL_LAYER)) {
           if (seen.add(node), isCardUI(node)) {
             onCard(node);
             continue;
@@ -2003,16 +2020,16 @@
         for (let [ui, binding] of this.bindings) found.has(ui) || (binding.release(), this.bindings.delete(ui));
         for (let ui of found)
           this.bindCard(ui);
-        let waiting = [(_h = selectedFace == null ? void 0 : selectedFace.native) == null ? void 0 : _h.face, (_i = back == null ? void 0 : back.native) == null ? void 0 : _i.back].some((name) => name && !this.nativeTexture(name)), localStatus = backImage && (backImage.complete ? backImage.naturalWidth !== (back.localBackImage ? LOCAL_BACK_WIDTH : LOCAL_FACE_WIDTH) || backImage.naturalHeight !== (back.localBackImage ? LOCAL_BACK_HEIGHT : LOCAL_FACE_HEIGHT) ? "\u81EA\u5B9A\u4E49\u5361\u80CC\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u8DDF\u968F\u6E38\u620F\u5361\u80CC" : "" : "\u6B63\u5728\u52A0\u8F7D\u81EA\u5B9A\u4E49\u5361\u80CC"), backgroundStatus = faceImage && (faceImage.complete ? faceImage.naturalWidth !== LOCAL_FACE_WIDTH || faceImage.naturalHeight !== LOCAL_FACE_HEIGHT ? "\u5361\u9762\u5E95\u56FE\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u8DDF\u968F\u6E38\u620F\u5361\u9762" : "" : "\u6B63\u5728\u52A0\u8F7D\u5361\u9762\u5E95\u56FE"), atlas = this.atlases.get(selectedAtlas == null ? void 0 : selectedAtlas.id), prefix3 = atlas != null && atlas.error ? "\u5B8C\u6574\u5361\u9762\u52A0\u8F7D\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u6E38\u620F\u5916\u89C2\uFF1A" + atlas.error : atlas != null && atlas.loading ? "\u6B63\u5728\u52A0\u8F7D\u5B8C\u6574\u5361\u9762\uFF0C\u5F53\u524D\u4FDD\u7559\u6E38\u620F\u5916\u89C2" : null, faces = atlas != null && atlas.data ? [...this.bindings].filter(([ui]) => {
+        let waiting = [(_h = selectedFace == null ? void 0 : selectedFace.native) == null ? void 0 : _h.face, (_i = back == null ? void 0 : back.native) == null ? void 0 : _i.back].some((name) => name && !this.nativeTexture(name)), localStatus = backImage && (backImage.complete ? backImage.naturalWidth !== (back.localBackImage ? LOCAL_BACK_WIDTH : LOCAL_FACE_WIDTH) || backImage.naturalHeight !== (back.localBackImage ? LOCAL_BACK_HEIGHT : LOCAL_FACE_HEIGHT) ? "\u81EA\u5B9A\u4E49\u5361\u80CC\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u8DDF\u968F\u6E38\u620F\u5361\u80CC" : "" : "\u6B63\u5728\u52A0\u8F7D\u81EA\u5B9A\u4E49\u5361\u80CC"), backgroundStatus = faceImage && (faceImage.complete ? faceImage.naturalWidth !== LOCAL_FACE_WIDTH || faceImage.naturalHeight !== LOCAL_FACE_HEIGHT ? "\u5361\u9762\u5E95\u56FE\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u8DDF\u968F\u6E38\u620F\u5361\u9762" : "" : "\u6B63\u5728\u52A0\u8F7D\u5361\u9762\u5E95\u56FE"), atlas = this.atlases.get(selectedAtlas == null ? void 0 : selectedAtlas.id), prefix4 = atlas != null && atlas.error ? "\u5B8C\u6574\u5361\u9762\u52A0\u8F7D\u5931\u8D25\uFF0C\u5DF2\u4FDD\u7559\u6E38\u620F\u5916\u89C2\uFF1A" + atlas.error : atlas != null && atlas.loading ? "\u6B63\u5728\u52A0\u8F7D\u5B8C\u6574\u5361\u9762\uFF0C\u5F53\u524D\u4FDD\u7559\u6E38\u620F\u5916\u89C2" : null, faces = atlas != null && atlas.data ? [...this.bindings].filter(([ui]) => {
           var _a3;
           return !((_a3 = ui.theCard) != null && _a3.IsEmpty);
         }) : [], applied = faces.filter(([ui, b]) => b.applied && !b.reason && !b.error && ui.bmpFace.texture === b.applied).length, fallback = [...new Set(faces.filter(([, b]) => b.reason).map(([, b]) => b.reason))], detail = atlas != null && atlas.data ? ` \xB7 \u5B8C\u6574\u5361\u9762 R3 \u5DF2\u66FF\u6362 ${applied}/${faces.length}${fallback.length ? " \xB7 \u56DE\u9000\uFF1A" + fallback.join("\uFF1B") : ""}` : "";
-        this.setStatus(prefix3 || backgroundStatus || localStatus || (waiting ? "\u7B49\u5F85\u5B98\u65B9\u5361\u9762\uFF0F\u5361\u80CC\u8D44\u6E90\u52A0\u8F7D\uFF0C\u5DF2\u5C31\u7EEA\u7684\u9762\u72EC\u7ACB\u5E94\u7528" : found.size ? `\u5DF2\u63A5\u5165 ${found.size} \u5F20\u539F\u751F\u5361\u724C \xB7 \u4EC5\u672C\u673A\u663E\u793A${detail}` : "\u5957\u88C5\u5DF2\u5C31\u7EEA\uFF0C\u7B49\u5F85\u539F\u751F\u5361\u724C\u51FA\u73B0"));
+        this.setStatus(prefix4 || backgroundStatus || localStatus || (waiting ? "\u7B49\u5F85\u5B98\u65B9\u5361\u9762\uFF0F\u5361\u80CC\u8D44\u6E90\u52A0\u8F7D\uFF0C\u5DF2\u5C31\u7EEA\u7684\u9762\u72EC\u7ACB\u5E94\u7528" : found.size ? `\u5DF2\u63A5\u5165 ${found.size} \u5F20\u539F\u751F\u5361\u724C \xB7 \u4EC5\u672C\u673A\u663E\u793A${detail}` : "\u5957\u88C5\u5DF2\u5C31\u7EEA\uFF0C\u7B49\u5F85\u539F\u751F\u5361\u724C\u51FA\u73B0"));
       } catch (error) {
         this.restore(), this.setStatus("\u5361\u724C\u5916\u89C2\u672A\u5E94\u7528\uFF1A" + error.message);
       }
     }
-  }, CORE_VERSION = "0.6.374", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
+  }, CORE_VERSION = "0.6.390", REPLACED_APPEARANCE_PACKAGES = Object.freeze(["e2c8e04c364afd9ffaa53e56156c0590377d55151ff0b2e86248ab2032be824b", "7ef5c15f358262e51a2329f759097dfb987c5334b8a7fd3051d4a92db25f9815", "4ca6f3e6c66a2ab1395cc5112f61a3d6f034ad3efc9b3c86f00de3b739f86b58", "7bec5a6b883a24f2c1a2d0a13ed72acec8d6eb8e833ceb63f1c7658ea3f2e030", "53f94a22c97502e972edffd5b5124537e7ac1db802a7894199429eef2cf29335", "87df68acc195b8129a2491c70a8e267072588afe4abeeea2f9c6b95770b5faea"]), REPLACED_BAISHENG_PACKAGES = Object.freeze(["0a16a51e7d259d0eeabf566a3dd249a0c59e9258dde6691079fcfc8248a3b3f9", "1921ab510f12f1733711b40eaa7dacc0fa0aff8f28155e0b41dcc2415d0d628a"]), REPLACED_EFFECT_PACKAGES = Object.freeze(["03eb9e28e9ec775d3ceacfeb22d0ab8a3e19a0a8f707a7c07c1ca216e5c3afc5", "fce15684f99e3323fa3eefaa60df9b4c90bd85650248a3bac28875d32f8b93d7", "88d3c1037f3a54138f0cfa1134a3f125617ed18bf09a89b40b8824cee5561890", "539f036598d1e330a7131c912dc61ea09467153dfa2afc151494316eb700e717", "083214a3c8649667d30580a128b11e0992b6d7cd17debd125b30789f70271523", "a37337cd1ffac142bdda9a32a4836eb201fc6df8fdf9e684e713ab7681f7ada6"]), REPLACED_REWARD_PACKAGES = Object.freeze(["527539a0735f246222503c007436ced375c41b4d947baec94e9ed37b44ee8716", "1eaac52669cd397aa4c99807367bc313b4a79d17c0f97b773a297e6ebd13c3bb", "b5f2d99e5ba0f0a2560de36763deea20e4566c69057a6ed7de1a10452fb3fecc", "4263c63d08130fab8e1503600732eef86dc271ef31487471f25cf922aa2d3288", "9fd45a179f960d091e7eb2809c1f5d07083ece95de712ab555a63648134a7a45", "7e3632ff06f32fdffc4dcb8361df8d588b9bcd1ffd72517bd32f8a69cbc165c3", "e620754ebe4ccdf7548347f690fdb308050251ded636b9a69a729e0e367294ae", "0ac4bf9d6684cf1acdfc532bc0dbd3c98b89740fbd0e2139da217648ca3f4cf0", "60bdd051a1bf5768561ba2b8c5d8b812fb13c58785d4116d2fdaf68bc5b83b9d", "62c6b1d542d010db621f56903a1337ef26bfc786f765bb0109e52c08be42fb0e", "583f57d57f1bbb511c7a65e7d84c2a2aa8473d423397787d38c9c89f670046ad", "72ff62b4ba885edffb9feddb000944de79bdbda2a324faa858ab0fe2b5dfa2f3", "388c6ac86b1cb7e8c39fdb74df849628f7f009d3bf7b50eec0dda19f0b66544c", "73ef27a716f2b73718be28ab30d9651dcb10fb3cabe02e15415aecd31c40e6bd"]), REPLACED_CARD_PACKAGES = Object.freeze([
     "89ade7342aac0ba92a8b0b6b4b22254a4dca7e7d531c8ebbc7a5ea07597ea68a",
     "18f813ddbdae1cb83949a59bf52379a64a5ebfed680d605936d849f3405f3987",
     "43a4cbff657c319e8b7b1bf2ec7689e0a557fc9bb17a9090d24a2163d1857dda",
@@ -3165,7 +3182,7 @@
     }
     return { ready, request, keep };
   }
-  var SHANHE_MAP_SCENES = /* @__PURE__ */ new Set(["RogueLikeBigMapScene", "RogueSmallMapScene"]), SHANHE_BATTLE_SCENE = "RogueLikeGameScene", MUSIC_CUE = /\/voice\/bgm\/(sgs-toolbox-[a-z0-9.-]+)(?:~ready)?(\.[a-z0-9]+)([?#].*)?$/i, VOICE_CLIP = /^(?:[^?#]*\/)?voice\/(chat|spell\/card)\/([\w.-]+)\.(?:mp3|ogg)(?:[?#].*)?$/i, VOICE_OFFSET = 3, VOICE_DOWNLOAD_LIMIT = 1024 * 1024, VOICE_PRELOAD_CONCURRENCY = 4, NATIVE_BGM = /((?:^|\/)voice\/bgm\/)([\w-]+)(\.[a-z0-9]+)([?#].*)?$/i, SHANHE_BATTLE_BGM = /* @__PURE__ */ new Set(["bgm_huangjinzhiluan", "bgm_zhangqiandianbing", "bgm_dandaofuhui"]);
+  var MUSIC_CUE = /\/voice\/bgm\/(sgs-toolbox-[a-z0-9.-]+)(?:~ready)?(\.[a-z0-9]+)([?#].*)?$/i, VOICE_CLIP = /^(?:[^?#]*\/)?voice\/(chat|spell\/card)\/([\w.-]+)\.(?:mp3|ogg)(?:[?#].*)?$/i, VOICE_OFFSET = 3, VOICE_DOWNLOAD_LIMIT = 1024 * 1024, VOICE_PRELOAD_CONCURRENCY = 4, NATIVE_BGM = /((?:^|\/)voice\/bgm\/)([\w-]+)(\.[a-z0-9]+)([?#].*)?$/i, SHANHE_BATTLE_BGM = /* @__PURE__ */ new Set(["bgm_huangjinzhiluan", "bgm_zhangqiandianbing", "bgm_dandaofuhui"]);
   function isShanheBattle(scene) {
     return ((scene == null ? void 0 : scene.SceneName) || (scene == null ? void 0 : scene.sceneName) || (scene == null ? void 0 : scene.name)) === SHANHE_BATTLE_SCENE;
   }
@@ -3186,18 +3203,16 @@
       if (settings) return settings;
     }
   }
-  function findPanels(stage) {
-    let found = /* @__PURE__ */ new Map(), nodes = stage ? [stage] : [];
+  function findPanel(stage) {
+    let nodes = stage ? [stage] : [];
     for (let remaining = 4e3; nodes.length && remaining > 0; remaining--) {
       let node = nodes.pop();
       if (!(!node || node.destroyed || node.visible === !1)) {
-        if (classicPane(node))
-          return found.set("classic", node), found;
-        if (remasteredMusic(node) && found.set("music", node), remasteredVoice(node) && found.set("voice", node), found.size === 2) break;
+        if (soundPane(node)) return node;
         for (let child of node._children ?? []) nodes.push(child);
       }
     }
-    return found;
+    return null;
   }
   function descriptor(target, key) {
     for (let cursor = target; cursor; cursor = Object.getPrototypeOf(cursor)) {
@@ -3233,18 +3248,12 @@
       combo.selectHandler = handler;
     }
   }
-  var classicPane = (node) => {
+  var soundPane = (node) => {
     var _a2, _b2;
     return Array.isArray((_a2 = node.bgComBox) == null ? void 0 : _a2._data) && Array.isArray((_b2 = node.chatFastComBox) == null ? void 0 : _b2._data) && typeof node.onComBoxSelect == "function" && typeof node.onChatFastComBoxSelect == "function";
-  }, remasteredMusic = (node) => {
-    var _a2;
-    return Array.isArray((_a2 = node.comboBgm) == null ? void 0 : _a2._data) && typeof node.refreshBgmOptions == "function" && typeof node.resolveBgmIndex == "function" && typeof node.playSelectedBgmPreview == "function";
-  }, remasteredVoice = (node) => {
-    var _a2;
-    return Array.isArray((_a2 = node.radioQuickSound) == null ? void 0 : _a2._childList) && typeof node.onChangeQuickSound == "function" && typeof node.syncControls == "function";
   };
   function attachNativeAudioSchemes({ window: window2, game, sceneWatch, scope, schemes, current, select, notify }) {
-    let stage, stageScope, sound, soundScope, sets, setsScope, musicBinding, shanheBinding, panels = /* @__PURE__ */ new Map(), assets = createAudioAssets(window2), voicePreload, selection = null, stockView = 0, nativeAudio, lastClassic, musicRows = () => [...schemes.music.values()], voiceRows = () => [...schemes.voice.values()], stockMusic = () => sets == null ? void 0 : sets.bgMusicName, stockVoice = () => (sets == null ? void 0 : sets.chatFastType) ?? 1, isStockMusic = (name) => typeof name == "string" && !name.startsWith("sgs-toolbox-"), cueFor = (scheme) => typeof scheme.src == "object" && assets.ready(scheme.src) ? scheme.cue + "~ready" : scheme.cue, actualUrl = (url) => read2(() => window2.Laya.URL.formatURL(url)) ?? url, defaultTrack = () => {
+    let stage, stageScope, sound, soundScope, sets, setsScope, musicBinding, shanheBinding, panel, assets = createAudioAssets(window2), voicePreload, selection = null, stockView = 0, nativeAudio, lastClassic, musicRows = () => [...schemes.music.values()], voiceRows = () => [...schemes.voice.values()], stockMusic = () => sets == null ? void 0 : sets.bgMusicName, stockVoice = () => (sets == null ? void 0 : sets.chatFastType) ?? 1, cueFor = (scheme) => typeof scheme.src == "object" && assets.ready(scheme.src) ? scheme.cue + "~ready" : scheme.cue, actualUrl = (url) => read2(() => window2.Laya.URL.formatURL(url)) ?? url, defaultTrack = () => {
       var _a2;
       return stockMusic() && (_a2 = sets == null ? void 0 : sets.soundFileList) != null && _a2.includes(stockMusic()) ? stockMusic() : "BackGroundMusic02";
     }, replaceCue = (url, cue) => url.replace(MUSIC_CUE, (_, _old, ext, suffix = "") => "/voice/bgm/" + cue + ext + suffix);
@@ -3330,7 +3339,7 @@ ${error.message}`));
       next && Number.isFinite(volume) && (next.volume = volume);
     }
     function replayMusic(previous) {
-      if (previous.preview && !previous.preview.destroyed ? read2(() => previous.preview.playSelectedBgmPreview(!0)) : (nativeAudio == null ? void 0 : nativeAudio.lastUrl) === previous.url && read2(() => nativeAudio.PlayMainBGM()), sound._bgMusic !== actualUrl(previous.source)) return;
+      if ((nativeAudio == null ? void 0 : nativeAudio.lastUrl) === previous.url && read2(() => nativeAudio.PlayMainBGM()), sound._bgMusic !== actualUrl(previous.source)) return;
       let pane = lastClassic == null ? void 0 : lastClassic.deref();
       if (pane && pane.manger === sets && !pane.destroyed) {
         let prior = selection;
@@ -3363,7 +3372,7 @@ ${error.message}`));
           return musicBinding = void 0, Reflect.apply(original, this, [url, ...args]);
         requestMusic(active);
         let custom = assets.ready(active.src), sourceUrl = custom || replaceCue(url, defaultTrack()), before = this._musicChannel, channel2 = !custom && before && !before.isStopped && this._bgMusic === actualUrl(sourceUrl) ? before : Reflect.apply(original, this, [sourceUrl, ...args]);
-        return musicBinding = { scheme: active, url, args, channel: channel2, source: sourceUrl, custom, preview: selection == null ? void 0 : selection.preview }, channel2;
+        return musicBinding = { scheme: active, url, args, channel: channel2, source: sourceUrl, custom }, channel2;
       }), soundScope.patch(sound, "playSound", (original) => function(url, ...args) {
         let voice = current("voice"), match = voice && typeof url == "string" ? VOICE_CLIP.exec(url) : null, clip = match && (match[1].toLowerCase() === "chat" ? voice.clips : voice.cardClips).get(match[2]);
         return clip && assets.request(voice, clip, { limit: VOICE_DOWNLOAD_LIMIT }), Reflect.apply(original, this, [assets.ready(clip) || url, ...args]);
@@ -3401,41 +3410,35 @@ ${error.message}`));
       let originals = list2.filter((name) => !String(name).startsWith("sgs-toolbox-")), next = !stockOnly && originals.length ? originals.concat(musicRows().map(cueFor)) : originals;
       (next.length !== list2.length || next.some((name, index) => name !== list2[index])) && list2.splice(0, list2.length, ...next);
     }
-    function selectFromNative(kind, scheme, action, preview) {
+    function selectFromNative(kind, scheme, action) {
       let prior = selection;
-      select(kind, (scheme == null ? void 0 : scheme.id) ?? null), kind === "music" && scheme && requestMusic(scheme), selection = { kind, scheme, preview };
+      select(kind, (scheme == null ? void 0 : scheme.id) ?? null), kind === "music" && scheme && requestMusic(scheme), selection = { kind, scheme };
       try {
         return action();
       } finally {
         selection = prior, syncAssets();
       }
     }
-    function patchCombo(panelScope, box, kind, pane) {
+    function patchCombo(panelScope, box, kind) {
       let handler = box.selectHandler;
       typeof (handler == null ? void 0 : handler.method) == "function" && panelScope.patch(handler, "method", (original) => function(...args) {
-        if (pane.syncing) return Reflect.apply(original, this, args);
         let index = box.SelectedValue, scheme = kind === "music" ? musicRows().find((row) => {
           var _a2;
           return cueFor(row) === ((_a2 = sets == null ? void 0 : sets.soundFileList) == null ? void 0 : _a2[index]);
         }) : voiceRows()[index - VOICE_OFFSET];
-        return selectFromNative(
-          kind,
-          scheme,
-          () => Reflect.apply(original, this, args),
-          kind === "music" && remasteredMusic(pane) ? pane : void 0
-        );
+        return selectFromNative(kind, scheme, () => Reflect.apply(original, this, args));
       });
     }
-    function renderMusic(box, stockOnly, remake = !1) {
+    function renderMusic(box, stockOnly) {
       let bg = sets == null ? void 0 : sets.soundbgVoList, files = sets == null ? void 0 : sets.soundFileList;
       if (!Array.isArray(bg) || !bg.length || !Array.isArray(files)) return;
-      let rows = bg.map((row, index2) => remake ? { value: index2, label: (row == null ? void 0 : row.pram) || "BGM " + (index2 + 1) } : row && { value: row.pram2, label: row.pram }).filter(Boolean);
+      let rows = bg.filter(Boolean).map((row) => ({ value: row.pram2, label: row.pram }));
       if (!stockOnly) for (let music of musicRows()) {
         let index2 = files.indexOf(cueFor(music));
         index2 >= 0 && rows.push({ value: index2, label: music.name });
       }
       let index = files.indexOf(stockOnly ? stockMusic() : sets.BgMusicName);
-      syncCombo(box, rows, index < 0 ? remake ? 0 : 1 : index);
+      syncCombo(box, rows, index < 0 ? 1 : index);
     }
     function voiceOptions(currentRows, stockOnly) {
       let rows = currentRows.filter((row) => Number(row.value) < VOICE_OFFSET), voices = stockOnly ? [] : voiceRows();
@@ -3443,63 +3446,25 @@ ${error.message}`));
       let index = voices.indexOf(current("voice"));
       return { rows, selected: index < 0 ? stockVoice() : VOICE_OFFSET + index };
     }
-    function attachPanel(pane, kind) {
-      let panelScope = new ResourceScope(), render;
-      if (kind === "classic") {
-        typeof WeakRef == "function" && (lastClassic = new WeakRef(pane));
-        let { bgComBox, chatFastComBox } = pane, width = bgComBox.width;
-        patchCombo(panelScope, bgComBox, "music", pane), patchCombo(panelScope, chatFastComBox, "voice", pane), render = (stockOnly) => {
-          renderMusic(bgComBox, stockOnly);
-          let { rows, selected } = voiceOptions(chatFastComBox._data, stockOnly);
-          if (syncCombo(chatFastComBox, rows, selected), Number.isFinite(width) && Number.isFinite(pane.width) && Number.isFinite(bgComBox.x)) {
-            let longest = Math.max(0, ...musicRows().map((row) => row.name.length)), next = stockOnly ? width : Math.max(width, Math.min(pane.width - bgComBox.x - 16, longest * 13 + 36));
-            bgComBox.width !== next && (bgComBox.Width = next);
-          }
-        };
-      } else if (kind === "music")
-        patchCombo(panelScope, pane.comboBgm, "music", pane), render = (stockOnly) => renderMusic(pane.comboBgm, stockOnly, !0), panelScope.patch(pane, "refreshBgmOptions", (original) => function(...args) {
-          let result = Reflect.apply(original, this, args);
-          return render(!1), result;
-        }), panelScope.patch(pane, "resolveBgmIndex", (original) => function(index, ...args) {
-          if (index !== 0 || !(sets != null && sets.soundFileList)) return Reflect.apply(original, this, [index, ...args]);
-          let files = sets.soundFileList;
-          sets.soundFileList = files.filter(isStockMusic);
-          try {
-            return Reflect.apply(original, this, [index, ...args]);
-          } finally {
-            sets.soundFileList = files;
-          }
-        });
-      else {
-        let radio = pane.radioQuickSound, mode = radio.layoutMode, space = radio._space;
-        render = (stockOnly) => {
-          let { rows, selected } = voiceOptions(radio._childList, stockOnly);
-          if (!sameRows(radio._childList, rows)) {
-            let hasCustom = rows.some((row) => row.value >= VOICE_OFFSET);
-            radio.layoutMode = hasCustom ? "MODE_LAYOUT" : mode, radio.space = hasCustom ? 22 : space, radio.childList = rows;
-          }
-          radio.SelectedValue !== selected && (radio.SelectedValue = selected);
-        };
-        let change = window2.Laya.Event.CHANGE;
-        panelScope.patch(radio, "event", (original) => function(type, ...args) {
-          return type !== change || pane.syncing ? Reflect.apply(original, this, [type, ...args]) : selectFromNative(
-            "voice",
-            voiceRows()[radio.SelectedValue - VOICE_OFFSET],
-            () => Reflect.apply(original, this, [type, ...args])
-          );
-        }), panelScope.patch(pane, "syncControls", (original) => function(...args) {
-          let result = Reflect.apply(original, this, args);
-          return render(!1), result;
-        });
-      }
+    function attachPanel(pane) {
+      let panelScope = new ResourceScope();
+      typeof WeakRef == "function" && (lastClassic = new WeakRef(pane));
+      let { bgComBox, chatFastComBox } = pane, width = bgComBox.width;
+      patchCombo(panelScope, bgComBox, "music"), patchCombo(panelScope, chatFastComBox, "voice");
+      let render = (stockOnly) => {
+        renderMusic(bgComBox, stockOnly);
+        let { rows, selected } = voiceOptions(chatFastComBox._data, stockOnly);
+        if (syncCombo(chatFastComBox, rows, selected), Number.isFinite(width) && Number.isFinite(pane.width) && Number.isFinite(bgComBox.x)) {
+          let longest = Math.max(0, ...musicRows().map((row) => row.name.length)), next = stockOnly ? width : Math.max(width, Math.min(pane.width - bgComBox.x - 16, longest * 13 + 36));
+          bgComBox.width !== next && (bgComBox.Width = next);
+        }
+      };
       return panelScope.add(() => {
         pane.destroyed || render(!0);
       }), { pane, render, dispose: () => panelScope.dispose() };
     }
-    function updatePanels(next) {
-      for (let [kind, old] of panels) next.get(kind) !== old.pane && (old.dispose(), panels.delete(kind));
-      for (let [kind, pane] of next)
-        panels.has(kind) || panels.set(kind, attachPanel(pane, kind)), panels.get(kind).render(!1);
+    function updatePanel(next) {
+      next !== (panel == null ? void 0 : panel.pane) && (panel == null || panel.dispose(), panel = next ? attachPanel(next) : null), panel == null || panel.render(!1);
     }
     function rememberNativeAudio() {
       var _a2;
@@ -3510,7 +3475,7 @@ ${error.message}`));
       }
     }
     function refresh() {
-      var _a2, _b2, _c, _d, _e, _f, _g;
+      var _a2, _b2, _c;
       if (scope.closed) return;
       let nextStage = (_a2 = window2.Laya) == null ? void 0 : _a2.stage;
       if (stage !== nextStage && (stageScope == null || stageScope.dispose(), nativeAudio = lastClassic = null, stage = nextStage, typeof (stage == null ? void 0 : stage.on) == "function" && typeof stage.off == "function")) {
@@ -3521,13 +3486,13 @@ ${error.message}`));
         owner.add(() => currentStage.off("click", owner, clicked));
       }
       nativeAudio || rememberNativeAudio();
-      let providers = schemes.music.size || schemes.voice.size, scene = (_b2 = game.getScene) == null ? void 0 : _b2.call(game), shanheBattle = isShanheBattle(scene), classic = (_c = panels.get("classic")) == null ? void 0 : _c.pane, visible = providers ? isNativeNodeMounted(classic, stage) ? /* @__PURE__ */ new Map([["classic", classic]]) : findPanels(stage) : /* @__PURE__ */ new Map();
-      providers || (updatePlayList(!0), updatePanels(visible));
-      let native = ((_d = visible.get("classic")) == null ? void 0 : _d.manger) ?? ((_e = visible.get("music")) == null ? void 0 : _e.soundSets) ?? ((_f = visible.get("voice")) == null ? void 0 : _f.soundSets);
-      connectSound(providers || shanheBattle ? (_g = window2.Laya) == null ? void 0 : _g.SoundManager : null), connectSettings(providers || shanheBattle ? native ?? findSoundSets(game, scene) ?? sets : null), updatePlayList(), musicBinding && current("music") !== musicBinding.scheme && restoreMusic(), shanheBattle ? syncShanheMusic() : releaseShanheMusic(), syncAssets(), updatePanels(visible);
+      let providers = schemes.music.size || schemes.voice.size, scene = (_b2 = game.getScene) == null ? void 0 : _b2.call(game), shanheBattle = isShanheBattle(scene), currentPane = panel == null ? void 0 : panel.pane, visible = providers ? isNativeNodeMounted(currentPane, stage) ? currentPane : findPanel(stage) : null;
+      providers || (updatePlayList(!0), updatePanel(visible));
+      let native = visible == null ? void 0 : visible.manger;
+      connectSound(providers || shanheBattle ? (_c = window2.Laya) == null ? void 0 : _c.SoundManager : null), connectSettings(providers || shanheBattle ? native ?? findSoundSets(game, scene) ?? sets : null), updatePlayList(), musicBinding && current("music") !== musicBinding.scheme && restoreMusic(), shanheBattle ? syncShanheMusic() : releaseShanheMusic(), syncAssets(), updatePanel(visible);
     }
     return scope.add(sceneWatch.watch(refresh, 500, !0)), scope.add(() => {
-      updatePanels(/* @__PURE__ */ new Map()), stageScope == null || stageScope.dispose(), updatePlayList(!0), restoreMusic(), connectSettings(null), connectSound(null), voicePreload = void 0, assets.keep(), stage = nativeAudio = lastClassic = null;
+      updatePanel(null), stageScope == null || stageScope.dispose(), updatePlayList(!0), restoreMusic(), connectSettings(null), connectSound(null), voicePreload = void 0, assets.keep(), stage = nativeAudio = lastClassic = null;
     }), { refresh, playBattleCue };
   }
   var POKER_REPLAY_ATTRIBUTE = "data-sgs-poker-replay-active";
@@ -3612,9 +3577,23 @@ ${error.message}`));
       relation === "teammate" ? play(killer === player.index ? "killTeammate" : "teammateDeath") : relation === "enemy" && killer === player.index && play("killEnemy");
     }));
   }
+  var STANDALONE_AUDIO_ROOT = "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/9567120ebb7c99f3be70705a3d03a08e0bea2dbb/standalone/audio-schemes/", AUDIO_PATH = /^audio\/audio-schemes\/\d+\.\d+\.\d+\/[a-z0-9-]+\.mp3$/;
+  function officialAudioPath(url) {
+    if (typeof url != "string" || !url.startsWith(STANDALONE_AUDIO_ROOT)) return null;
+    let path = url.slice(STANDALONE_AUDIO_ROOT.length);
+    return AUDIO_PATH.test(path) ? path : null;
+  }
+  function withOfficialAudioMirror(source) {
+    if (source.fallbackUrls.length) return source;
+    let path = officialAudioPath(source.url);
+    return path ? Object.freeze({ ...source, fallbackUrls: Object.freeze([DOWNLOAD_UPDATE_URL + "/" + path]) }) : source;
+  }
   var ASSET_KEY = /^[\w.-]{1,64}$/, CARD_AUDIO_KEY = /^\d{1,8}(?:\.\d{1,8}){0,3}$/, MP3 = /^data:audio\/mpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
-  function audioSource(src) {
-    if (src && typeof src == "object") return validateHashedResource(src, "\u97F3\u9891");
+  function audioSource(src, useOfficialMirror) {
+    if (src && typeof src == "object") {
+      let source = validateHashedResource(src, "\u97F3\u9891");
+      return useOfficialMirror ? withOfficialAudioMirror(source) : source;
+    }
     if (typeof src == "string" && src.length <= 8 * 1024 * 1024 && MP3.test(src)) return src;
     let url = new URL(src);
     if (url.protocol !== "https:" || url.username || url.password) throw new TypeError("\u97F3\u9891\u9700\u8981 HTTPS \u5730\u5740\u6216\u5185\u5D4C MP3");
@@ -3633,13 +3612,13 @@ ${error.message}`));
     function register(owner, kind, spec) {
       let entries = schemes[kind];
       if (!entries || typeof (spec == null ? void 0 : spec.id) != "string" || !spec.id.startsWith(owner + ".") || !/^[a-z][a-z0-9.-]{0,63}$/.test(spec.id) || typeof spec.name != "string" || !spec.name.trim() || /[,，\r\n]/.test(spec.name) || spec.name.length > 40 || entries.has(spec.id)) throw new TypeError("\u97F3\u9891\u65B9\u6848\u7684 ID \u6216\u540D\u79F0\u65E0\u6548");
-      let scheme = { id: spec.id, name: spec.name.trim() };
+      let scheme = { id: spec.id, name: spec.name.trim() }, useOfficialMirror = owner === "audio-schemes";
       if (kind === "music")
-        scheme.src = audioSource(spec.src), scheme.cue = "sgs-toolbox-" + spec.id;
+        scheme.src = audioSource(spec.src, useOfficialMirror), scheme.cue = "sgs-toolbox-" + spec.id;
       else {
         let sources = /* @__PURE__ */ new Map(), clipMap = (clips, validKey, label) => new Map(Object.entries(clips ?? {}).map(([key, src]) => {
           if (!validKey(key)) throw new TypeError(label + "\u97F3\u9891\u6807\u8BC6\u65E0\u6548");
-          return sources.has(src) || sources.set(src, audioSource(src)), [key, sources.get(src)];
+          return sources.has(src) || sources.set(src, audioSource(src, useOfficialMirror)), [key, sources.get(src)];
         }));
         if (scheme.clips = clipMap(spec.clips, (key) => ASSET_KEY.test(key), "\u5FEB\u6377\u77ED\u8BED"), scheme.cardClips = clipMap(spec.cardClips, (key) => CARD_AUDIO_KEY.test(key), "\u5361\u724C"), scheme.battleClips = clipMap(spec.battleClips, battleAudioKey, "\u724C\u5C40\u4E8B\u4EF6"), spec.preload !== void 0) {
           if (!Array.isArray(spec.preload) || spec.preload.some((src) => !sources.has(src)))
@@ -7247,10 +7226,6 @@ select.sgs-select:focus-visible,input.sgs-input:focus-visible{outline:1px solid 
       dispose
     };
   }
-  var GAME_PATH = /^\/220\/h5_2\/index(?:_\d+)?\.php$/;
-  function officialEntryPage(win) {
-    return win.location.hostname !== "web.sanguosha.com" || win.top !== win.self ? null : win.location.pathname === "/login/index.html" ? "portal" : GAME_PATH.test(win.location.pathname) ? "game" : null;
-  }
   var HANDOFF = "sgstoolbox:dev:startup-handoff:v1", MAX_HANDOFF_AGE = 6e4, STEPS = {
     R10: "\u5DF2\u8BF7\u6C42\u8DF3\u56DE\u5B98\u65B9\u5165\u53E3",
     R11: "\u5237\u65B0\u91CD\u8FDB\u672A\u80FD\u542F\u52A8",
@@ -9185,11 +9160,11 @@ label.row[data-market-list-filter][hidden]{display:none}
       throw new Error("\u8BF7\u8F93\u5165 HTTPS \u670D\u52A1\u5668\u5730\u5740\uFF0C\u5730\u5740\u4E2D\u65E0\u9700\u586B\u5199\u8DEF\u5F84");
     return url.origin;
   }
-  var packPublicCode = (prefix3, values) => prefix3 + "." + base64url(encode.encode(JSON.stringify(values)));
-  function unpackPublicCode(prefix3, value, count) {
+  var packPublicCode = (prefix4, values) => prefix4 + "." + base64url(encode.encode(JSON.stringify(values)));
+  function unpackPublicCode(prefix4, value, count) {
     try {
-      if (!value.startsWith(prefix3 + ".") || value.length > 1600) throw invalidPublicCode();
-      let data = JSON.parse(decode.decode(fromBase64url(value.slice(prefix3.length + 1))));
+      if (!value.startsWith(prefix4 + ".") || value.length > 1600) throw invalidPublicCode();
+      let data = JSON.parse(decode.decode(fromBase64url(value.slice(prefix4.length + 1))));
       if (!Array.isArray(data) || data.length !== count || data.some((item) => typeof item != "string")) throw invalidPublicCode();
       return data;
     } catch {
@@ -9635,7 +9610,7 @@ label.row[data-market-list-filter][hidden]{display:none}
       disposed = !0, window2.clearInterval(timer);
     } };
   }
-  var feedbackIcon = { paths: ["M20 16h-8l-5 4v-4H4V4h16z", "M8 8h8M8 12h6"] }, cloudOffIcon = { paths: ["M8.5 6.5A5.5 5.5 0 0 1 18 10a4 4 0 0 1 2.6 6.9M16 18H6a4 4 0 0 1-1.2-7.8", "M3 3l18 18"] }, categories = [["game", "\u724C\u5C40"], ["automation", "\u81EA\u52A8"], ["tools", "\u5DE5\u5177"], ["manage", "\u7BA1\u7406"], ["info", "\u4FE1\u606F"]], FONT_SIZES = [["tiny", "\u7279\u5C0F", -2], ["small", "\u5C0F", -1], ["standard", "\u6807\u51C6", 0], ["large", "\u5927", 2]], COMPACT_OPACITIES = [60, 80, 100], DEFAULT_COMPACT_OPACITY = 80, scaleFonts = (css) => css.replace(/(font:\s*(?:\d+\s+)?)(\d+)px/g, (_, prefix3, size) => `${prefix3}calc(${size}px + var(--sgs-font-offset, 0px))`).replace(/font-size:\s*(\d+)px/g, (_, size) => `font-size:calc(${size}px + var(--sgs-font-offset, 0px))`), toastStyle = `
+  var feedbackIcon = { paths: ["M20 16h-8l-5 4v-4H4V4h16z", "M8 8h8M8 12h6"] }, cloudOffIcon = { paths: ["M8.5 6.5A5.5 5.5 0 0 1 18 10a4 4 0 0 1 2.6 6.9M16 18H6a4 4 0 0 1-1.2-7.8", "M3 3l18 18"] }, categories = [["game", "\u724C\u5C40"], ["automation", "\u81EA\u52A8"], ["tools", "\u5DE5\u5177"], ["manage", "\u7BA1\u7406"], ["info", "\u4FE1\u606F"]], FONT_SIZES = [["tiny", "\u7279\u5C0F", -2], ["small", "\u5C0F", -1], ["standard", "\u6807\u51C6", 0], ["large", "\u5927", 2]], COMPACT_OPACITIES = [60, 80, 100], DEFAULT_COMPACT_OPACITY = 80, scaleFonts = (css) => css.replace(/(font:\s*(?:\d+\s+)?)(\d+)px/g, (_, prefix4, size) => `${prefix4}calc(${size}px + var(--sgs-font-offset, 0px))`).replace(/font-size:\s*(\d+)px/g, (_, size) => `font-size:calc(${size}px + var(--sgs-font-offset, 0px))`), toastStyle = `
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);max-width:80vw;background:var(--sgs-raised);color:var(--sgs-text);padding:10px 16px;border:1px solid var(--sgs-border);border-radius:8px;box-shadow:0 4px 20px #0008;z-index:2147483647}
 .toast[data-position=top]{top:22px;top:calc(22px + env(safe-area-inset-top, 0px));bottom:auto;box-sizing:border-box;max-width:min(36em,calc(100vw - 32px));text-align:center;overflow-wrap:anywhere;pointer-events:none}
 `, style = `
@@ -10449,7 +10424,7 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
       }
     };
   }
-  var MATCH_SYNC_PATH = "/appearances/sync", LEDGER_SYNC_PATH = "/ledger/sync", PREFERENCES_SYNC_PATH = "/v1/preferences/sync", PREFERENCES_RESTORED = "sgs-toolbox:preferences-restored", BACKUP_READ_PATH = "/v1/backup/read", BACKUP_RESTORED = "sgs-toolbox:backup-restored", SYNC_CHANGES_PATH = "/v1/sync/changes", PUBLIC_CHANGES_PATH = "/v2/vault/changes", SYNC_HISTORY_UPDATED = "sgs-toolbox:sync-history-updated";
+  var MATCH_SYNC_PATH = "/appearances/sync", LEDGER_SYNC_PATH = "/ledger/sync", PREFERENCES_SYNC_PATH = "/v1/preferences/sync", PREFERENCES_RESTORED = "sgs-toolbox:preferences-restored", BACKUP_READ_PATH = "/v1/backup/read", BACKUP_RESTORED = "sgs-toolbox:backup-restored", SYNC_CHANGES_PATH = "/v1/sync/changes", PUBLIC_CHANGES_PATH = "/v2/vault/changes", SYNC_HISTORY_UPDATED = "sgs-toolbox:sync-history-updated", PRIVATE_QR_PAIRING_PATH = "/v1/private/scan", PUBLIC_QR_PAIRING_PATH = "/v2/vault/scan";
   function validSyncCursor(cursor) {
     return /^[A-Za-z0-9_-]{43}$/.test((cursor == null ? void 0 : cursor.epoch) ?? "") && Number.isSafeInteger(cursor == null ? void 0 : cursor.seq) && cursor.seq >= 0;
   }
@@ -10598,7 +10573,7 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
       { available: managed.available, cacheKey: managed.cacheKey }
     );
     let binding, acknowledged = /* @__PURE__ */ new Map(), oldNames;
-    return Object.assign(async (account, matches, signal, names) => {
+    return Object.assign(async (account, matches, signal, names, { uploadOnly = !1 } = {}) => {
       var _a2;
       let key = managed.cacheKey(account);
       key !== binding && (binding = key, acknowledged = /* @__PURE__ */ new Map(), oldNames = void 0);
@@ -10611,7 +10586,7 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
         for (let row of changed) queued.set(row.gameId, JSON.stringify(row));
         queued === acknowledged && nextNames && (oldNames = nextNames);
       }
-      return ((_a2 = await backup.history(account)) == null ? void 0 : _a2.matches) ?? [];
+      return uploadOnly ? [] : ((_a2 = await backup.history(account)) == null ? void 0 : _a2.matches) ?? [];
     }, {
       localBackup: !0,
       available: backup.canUpload,
@@ -10621,22 +10596,33 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
     });
   }
   function createDevLedgerSync(win, managed, backup) {
-    let exchange = createExchange(win, LEDGER_SYNC_PATH, managed), pages = /* @__PURE__ */ new WeakMap(), confirmed = (ledger) => (pages.has(ledger) || pages.set(ledger, confirmedLedgerEvents(ledger.events)), pages.get(ledger));
+    var _a2;
+    let exchange = createExchange(win, LEDGER_SYNC_PATH, managed), bindingsStatus = managed.ready ? "pending" : void 0;
+    (_a2 = managed.ready) == null || _a2.then(() => {
+      bindingsStatus = void 0;
+    }, () => {
+      bindingsStatus = "failed";
+    });
+    let pages = /* @__PURE__ */ new WeakMap(), confirmed = (ledger) => (pages.has(ledger) || pages.set(ledger, confirmedLedgerEvents(ledger.events)), pages.get(ledger));
     return Object.freeze({
       available: (backup == null ? void 0 : backup.canUpload) ?? managed.available,
+      downloadStatus: (id) => {
+        var _a3;
+        return bindingsStatus ?? ((_a3 = backup == null ? void 0 : backup.downloadStatus) == null ? void 0 : _a3.call(backup, id));
+      },
       cacheKey: (id) => !backup || backup.canUpload(id) ? managed.cacheKey(id) : void 0,
       localBackup: !!backup,
       ...backup && { async readHistory(account) {
-        var _a2;
-        let ledger = ((_a2 = await backup.history(account)) == null ? void 0 : _a2.ledger) ?? EMPTY_LEDGER;
+        var _a3;
+        let ledger = ((_a3 = await backup.history(account)) == null ? void 0 : _a3.ledger) ?? EMPTY_LEDGER;
         return { version: ledger.eventVersion, events: confirmed(ledger), balances: visibleBalances(ledger) };
       } },
       async exchange(account, data, signal) {
-        var _a2;
+        var _a3;
         let { pull, ...upload } = data, reply2 = backup && pull != null && pull.offset ? { conflicts: 0 } : await exchange(account, backup ? { ...upload, uploadOnly: !0 } : data, signal);
         if (!Number.isSafeInteger(reply2.conflicts) || reply2.conflicts < 0) throw new Error("\u8D26\u672C\u540C\u6B65\u56DE\u6267\u65E0\u6548");
         if (backup && pull) {
-          let ledger = ((_a2 = await backup.history(account)) == null ? void 0 : _a2.ledger) ?? EMPTY_LEDGER;
+          let ledger = ((_a3 = await backup.history(account)) == null ? void 0 : _a3.ledger) ?? EMPTY_LEDGER;
           return { ...reply2, download: ledgerDownload(ledger, pull, confirmed(ledger)) };
         }
         return reply2;
@@ -11728,10 +11714,10 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
       bytes2.set(part, offset), offset += part.length;
     return bytes2;
   }
-  function unpack(code, prefix3, limit2) {
+  function unpack(code, prefix4, limit2) {
     let value = typeof code == "string" ? code.trim() : "";
-    if (value.length > limit2 || !value.startsWith(prefix3 + ".")) throw new Error("invalid_code");
-    return fromBase64url(value.slice(prefix3.length + 1));
+    if (value.length > limit2 || !value.startsWith(prefix4 + ".")) throw new Error("invalid_code");
+    return fromBase64url(value.slice(prefix4.length + 1));
   }
   async function createPairingRequest(crypto) {
     let id = crypto.getRandomValues(new Uint8Array(16)), keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, !1, ["deriveBits"]), publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey));
@@ -11749,13 +11735,13 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
     if (offset !== bytes2.length || hasDomain && !domainFormat.test(domain)) throw new Error("invalid_endpoint");
     return { tls: !!(flags & 1), local: !!(flags & 2), port, expiry, token, signer, ipv4, ipv6, domain };
   }
-  async function openPairing(code, prefix3, findRecipientKeys) {
-    let bytes2 = unpack(code, prefix3, 640);
+  async function openPairing(code, prefix4, findRecipientKeys) {
+    let bytes2 = unpack(code, prefix4, 640);
     if (bytes2.length < 173) throw new Error("invalid_code");
     let id = bytes2.slice(0, 16), requestId = base64url(id), recipientKey = await findRecipientKeys(requestId);
     if (!recipientKey) throw new Error("pairing_device_mismatch");
-    let plaintext = await (await suite.createRecipientContext({ recipientKey, enc: bytes2.slice(16, 81), info: utf8.encode(prefix3) })).open(bytes2.slice(81), id);
-    return { ...parseEndpoint(new Uint8Array(plaintext), prefix3 === PAIR_INVITE), requestId };
+    let plaintext = await (await suite.createRecipientContext({ recipientKey, enc: bytes2.slice(16, 81), info: utf8.encode(prefix4) })).open(bytes2.slice(81), id);
+    return { ...parseEndpoint(new Uint8Array(plaintext), prefix4 === PAIR_INVITE), requestId };
   }
   function syncProofBytes({ nonce, origin, next, revision, challenge, stargazing, privateOnly }) {
     let fields2 = [nonce, origin, next, revision, challenge];
@@ -12021,17 +12007,24 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
     }
     return {
       exchange,
-      async register(entry, profile, invitation, replaceStale) {
+      async register(entry, profile, invitation, replaceStale, scanGrant) {
+        let { cipher } = await stateFor(entry), path = scanGrant ? PUBLIC_QR_PAIRING_PATH : invitation ? PUBLIC_INVITE_PATH : "/v2/vault/register";
+        return post(entry.origin, path, {
+          ...authorize(entry),
+          verifier: cipher.verifier,
+          profile,
+          ...invitation && { invitation },
+          ...replaceStale && { replaceStale },
+          ...scanGrant && { grant: scanGrant }
+        });
+      },
+      async join(entry, profile, scanGrant) {
         let { cipher } = await stateFor(entry);
         return post(
           entry.origin,
-          invitation ? PUBLIC_INVITE_PATH : "/v2/vault/register",
-          { ...authorize(entry), verifier: cipher.verifier, profile, ...invitation && { invitation }, ...replaceStale && { replaceStale } }
+          scanGrant ? PUBLIC_QR_PAIRING_PATH : "/v2/vault/join",
+          { vault: entry.vault, verifier: cipher.verifier, credential: entry.credential, profile, ...scanGrant && { grant: scanGrant, join: !0 } }
         );
-      },
-      async join(entry, profile) {
-        let { cipher } = await stateFor(entry);
-        return post(entry.origin, "/v2/vault/join", { vault: entry.vault, verifier: cipher.verifier, credential: entry.credential, profile });
       },
       async stage(entry, device, profile) {
         let { cipher } = await stateFor(entry), { snapshot, fingerprint } = await post(entry.origin, "/v2/migrate/read", {}, { device }), records = await Promise.all(vaultRecords(snapshot).map(cipher.seal));
@@ -12072,6 +12065,19 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
     let url = new URL(value);
     if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.href !== url.origin + "/") throw new Error("\u8BF7\u8F93\u5165\u5B8C\u6574\u7684 HTTP \u6216 HTTPS \u5730\u5740\uFF0C\u65E0\u9700\u586B\u5199\u8DEF\u5F84");
     return url.origin;
+  }
+  var prefix3 = "SGSQR1.";
+  function readSyncQrCode(code) {
+    if (typeof code != "string" || !code.startsWith(prefix3) || code.length > 768) throw new Error("invalid_scan_code");
+    try {
+      let parts = JSON.parse(new TextDecoder("utf-8", { fatal: !0 }).decode(fromBase64url(code.slice(prefix3.length))));
+      if (!Array.isArray(parts) || parts.length !== 4) throw new Error();
+      let [kind, origin, signer, grant] = parts;
+      if (![0, 1].includes(kind) || typeof origin != "string" || privateSyncOrigin(origin) !== origin || kind === 1 && !origin.startsWith("https:") || fromBase64url(signer, 65)[0] !== 4) throw new Error();
+      return fromBase64url(grant, 32), { mode: kind === 1 ? "public" : "private", origin, signer, grant };
+    } catch {
+      throw new Error("invalid_scan_code");
+    }
   }
   function requestMicroclientSync(win, type, payload, signal, timeout = 1e4) {
     if (signal != null && signal.aborted) return Promise.resolve(null);
@@ -12149,6 +12155,11 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
     account_already_bound: "\u6B64\u8D26\u53F7\u5DF2\u6709\u540C\u6B65\u7ED1\u5B9A",
     installation_already_bound: "\u670D\u52A1\u5668\u5DF2\u6709\u4E00\u4E2A\u7ED1\u5B9A\u7684\u6D4F\u89C8\u5668\u6216\u5FAE\u7AEF",
     private_request_expired: "\u56DB\u4F4D\u914D\u5BF9\u7801\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210",
+    invalid_scan_code: "\u8BF7\u626B\u63CF\u4E91\u540C\u6B65\u670D\u52A1\u5668\u751F\u6210\u7684\u7ED1\u5B9A\u4E8C\u7EF4\u7801",
+    scan_expired: "\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F\u6216\u5DF2\u88AB\u66FF\u6362\uFF0C\u8BF7\u5728\u670D\u52A1\u5668\u4E0A\u91CD\u65B0\u751F\u6210",
+    scan_used: "\u6B64\u4E8C\u7EF4\u7801\u5DF2\u7ED1\u5B9A\u8FC7\u5176\u4ED6\u8BBE\u5907\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210",
+    scan_upgrade_required: "\u540C\u6B65\u670D\u52A1\u5668\u9700\u8981\u66F4\u65B0\u540E\u624D\u652F\u6301\u626B\u7801\u7ED1\u5B9A",
+    origin_not_allowed: "\u8BF7\u4ECE\u5B98\u65B9\u6E38\u620F\u9875\u9762\u8FDE\u63A5\u540C\u6B65\u670D\u52A1\u5668",
     binding_required: "\u7ED1\u5B9A\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5",
     stargazing_unavailable: "\u540C\u6B65\u670D\u52A1\u5668\u6682\u65F6\u65E0\u6CD5\u63D0\u4F9B\u89C2\u661F\u62A5\u8868",
     device_revoked: "\u7BA1\u7406\u5458\u5DF2\u64A4\u9500\u6B64\u8BBE\u5907",
@@ -12180,10 +12191,10 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
     backup_upgrade_required: "\u540C\u6B65\u670D\u52A1\u5668\u9700\u66F4\u65B0\u540E\u624D\u80FD\u4E0B\u8F7D\u5B8C\u6574\u5907\u4EFD",
     backup_page_expired: "\u672C\u6B21\u4E0B\u8F7D\u7EED\u4F20\u5DF2\u5931\u6548\uFF0C\u8BF7\u5728\u4E0B\u4E00\u4E2A\u53EF\u4E0B\u8F7D\u65F6\u6BB5\u91CD\u8BD5"
   }, fail = (code, message = messages[code]) => Object.assign(new Error(message ?? "\u540C\u6B65\u670D\u52A1\u54CD\u5E94\u5F02\u5E38"), { code });
-  function openStore(win, scope) {
+  function openStore(win, scope, databaseName2) {
     let database, ready = new Promise((resolve, reject) => {
       if (!win.indexedDB) return reject(fail("storage", "\u5F53\u524D\u6D4F\u89C8\u5668\u65E0\u6CD5\u4FDD\u5B58\u8BBE\u5907\u914D\u5BF9"));
-      let request = win.indexedDB.open(databaseName, 1);
+      let request = win.indexedDB.open(databaseName2, 1);
       request.onupgradeneeded = () => {
         request.result.createObjectStore("requests", { keyPath: "id" }), request.result.createObjectStore("bindings", { keyPath: "id" });
       }, request.onsuccess = () => {
@@ -12208,8 +12219,8 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
   function describeOrigin(data) {
     return safeOrigin(`${data.tls ? "https" : "http"}://${data.domain || data.ipv4 || "[" + data.ipv6 + "]"}:${data.port}`);
   }
-  function createManagedSync(win, scope, getAccount, gameAccountKey, privateHttp, { testEligible, loadOfficerConfig } = {}) {
-    let currentAccount = () => getAccount().id, exchangeStore = openStore(win, scope), navigator = win.navigator, clientInfo = { microclient: !0 }, clientHints = navigator == null ? void 0 : navigator.userAgentData;
+  function createManagedSync(win, scope, getAccount, gameAccountKey, privateHttp, { testEligible, loadOfficerConfig, database = databaseName, localNetwork = !1 } = {}) {
+    let currentAccount = () => getAccount().id, exchangeStore = openStore(win, scope, database), navigator = win.navigator, clientInfo = { microclient: !0 }, clientHints = navigator == null ? void 0 : navigator.userAgentData;
     (clientHints == null ? void 0 : clientHints.platform) === "Windows" && typeof clientHints.getHighEntropyValues == "function" && clientHints.getHighEntropyValues(["platformVersion"]).then(({ platformVersion }) => {
       let version = Number(platformVersion == null ? void 0 : platformVersion.split(".")[0]);
       version >= 13 ? clientInfo.windows = 11 : version > 0 && version <= 10 && (clientInfo.windows = 10);
@@ -12241,8 +12252,9 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
       return { userCode, name: publicUserName(account.nickname) };
     }
     async function post(origin, path, body, { device, signal } = {}) {
+      var _a2;
       safeOrigin(origin);
-      let insecure = new URL(origin), useBridge = privateHttp && insecure.protocol === "http:" && (origin === embeddedOrigin || !/^(?:127\.0\.0\.1|\[::1\]|(?:[a-z0-9-]+\.)*localhost)$/.test(insecure.hostname)), timeout = new AbortController(), timer = win.setTimeout(() => timeout.abort(), useBridge ? PRIVATE_HTTP_TIMEOUT : path === BACKUP_READ_PATH || path === "/v2/vault/backup" ? 6e4 : 9500), cancel = () => timeout.abort();
+      let insecure = new URL(origin), loopback = /^(?:127\.[0-9.]+|\[::1\]|(?:[a-z0-9-]+\.)*localhost)$/.test(insecure.hostname), useBridge = privateHttp && insecure.protocol === "http:" && (origin === embeddedOrigin || !/^(?:127\.0\.0\.1|\[::1\]|(?:[a-z0-9-]+\.)*localhost)$/.test(insecure.hostname)), lan = localNetwork && insecure.protocol === "http:" && /^(?:(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.)[0-9.]+$|.*\.local$|\[(?:f[cd]|fe[89ab])[0-9a-f:]+\])/i.test(insecure.hostname), targetAddressSpace = lan ? "local" : localNetwork && !useBridge && insecure.protocol === "http:" && loopback ? "loopback" : "", scanning = path === PRIVATE_QR_PAIRING_PATH || path === PUBLIC_QR_PAIRING_PATH, timeout = new AbortController(), timer = win.setTimeout(() => timeout.abort(), useBridge ? PRIVATE_HTTP_TIMEOUT : path === BACKUP_READ_PATH || path === "/v2/vault/backup" ? 6e4 : targetAddressSpace ? PRIVATE_HTTP_TIMEOUT : 9500), cancel = () => timeout.abort();
       scope.signal.addEventListener("abort", cancel, { once: !0 }), signal == null || signal.addEventListener("abort", cancel, { once: !0 }), (signal != null && signal.aborted || scope.signal.aborted) && cancel();
       try {
         let url = origin + (useBridge && path === SYNC_CHANGES_PATH ? BACKUP_READ_PATH : path), data = JSON.stringify(body);
@@ -12251,6 +12263,7 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
           if (path === STARGAZING_SYNC_PATH && new TextEncoder().encode(text3).byteLength > STARGAZING_REPORT_LIMIT)
             throw fail("stargazing_unavailable");
           let payload2 = JSON.parse(text3);
+          if (scanning && status === 404) throw fail("scan_upgrade_required");
           if (status < 200 || status >= 300) throw fail(payload2 == null ? void 0 : payload2.error);
           return payload2;
         }
@@ -12259,10 +12272,13 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
           redirect: "error",
           credentials: "omit",
           cache: "no-store",
+          ...targetAddressSpace && { targetAddressSpace },
           headers: { "Content-Type": "application/json", ...device ? { Authorization: "Bearer " + device } : {} },
           body: data,
           signal: timeout.signal
-        }), payload = path === STARGAZING_SYNC_PATH ? await readStargazingJson(response) : await response.json();
+        });
+        if (scanning && response.status === 404) throw fail("scan_upgrade_required");
+        let payload = path === STARGAZING_SYNC_PATH ? await readStargazingJson(response) : await response.json();
         if (response.status === 404 && (path === BACKUP_READ_PATH || path === "/v2/vault/backup")) throw fail("backup_upgrade_required");
         if (!response.ok) {
           let error = fail(payload == null ? void 0 : payload.error);
@@ -12270,7 +12286,19 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
         }
         return payload;
       } catch (error) {
-        throw error.code ? error : fail("connection_error", insecure.protocol === "http:" ? "\u65E0\u6CD5\u8FDE\u63A5\u79C1\u6709\u540C\u6B65\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5 HTTP \u5730\u5740\u3001\u7AEF\u53E3\u548C\u5BA2\u6237\u7AEF\u8BBF\u95EE\u6743\u9650" : "\u65E0\u6CD5\u8FDE\u63A5\u540C\u6B65\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5\u5730\u5740\u3001\u7AEF\u53E3\u548C\u8BC1\u4E66");
+        if (error.code) throw error;
+        if (!useBridge && targetAddressSpace) {
+          let permission;
+          try {
+            permission = await ((_a2 = navigator == null ? void 0 : navigator.permissions) == null ? void 0 : _a2.query({ name: targetAddressSpace + "-network" }));
+          } catch {
+          }
+          throw fail("connection_error", (permission == null ? void 0 : permission.state) === "denied" ? "\u672C\u5730\u7F51\u7EDC\u8BBF\u95EE\u5DF2\u88AB\u62D2\u7EDD\uFF0C\u8BF7\u5728\u6E38\u620F\u9875\u9762\u7684\u6743\u9650\u8BBE\u7F6E\u4E2D\u5141\u8BB8\u540E\u91CD\u8BD5" : lan ? `\u65E0\u6CD5\u8FDE\u63A5\u5185\u7F51\u5730\u5740 ${insecure.host}\u3002\u8BF7\u68C0\u67E5\u624B\u673A\u548C\u670D\u52A1\u5668\u662F\u5426\u5728\u540C\u4E00\u5C40\u57DF\u7F51\u3001\u7AEF\u53E3\u548C\u9632\u706B\u5899\u662F\u5426\u653E\u884C\uFF0C\u5E76\u5141\u8BB8\u8BBF\u95EE\u672C\u5730\u7F51\u7EDC` : `\u65E0\u6CD5\u8FDE\u63A5\u672C\u673A\u5730\u5740 ${insecure.host}\u3002\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u662F\u5426\u5728\u5F53\u524D\u8BBE\u5907\u4E0A\u8FD0\u884C\u3001\u7AEF\u53E3\u662F\u5426\u6B63\u786E\uFF0C\u5E76\u5141\u8BB8\u8BBF\u95EE\u672C\u5730\u7F51\u7EDC`);
+        }
+        throw localNetwork && insecure.protocol === "http:" && !useBridge ? fail(
+          "connection_error",
+          `\u65E0\u6CD5\u8FDE\u63A5 ${insecure.host}\u3002\u8BF7\u68C0\u67E5\u540C\u6B65\u7AEF\u53E3\u548C\u9632\u706B\u5899\uFF1B\u82E5\u5BA2\u6237\u7AEF\u62E6\u622A\u4E86 HTTP\uFF0C\u8BF7\u4F7F\u7528\u53D7\u4FE1\u4EFB\u7684 HTTPS \u5730\u5740`
+        ) : fail("connection_error", insecure.protocol === "http:" ? "\u65E0\u6CD5\u8FDE\u63A5\u79C1\u6709\u540C\u6B65\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5 HTTP \u5730\u5740\u3001\u7AEF\u53E3\u548C\u5BA2\u6237\u7AEF\u8BBF\u95EE\u6743\u9650" : "\u65E0\u6CD5\u8FDE\u63A5\u540C\u6B65\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5\u5730\u5740\u3001\u7AEF\u53E3\u548C\u8BC1\u4E66");
       } finally {
         win.clearTimeout(timer), scope.signal.removeEventListener("abort", cancel), signal == null || signal.removeEventListener("abort", cancel);
       }
@@ -12309,12 +12337,12 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
         writes.get(id) === pending && writes.delete(id);
       });
     }
-    let save = (entry, expected = null, { clearEmbeddedPause = !1 } = {}) => writeBinding(entry.id, async () => {
+    let save = (entry, expected = null, { clearEmbeddedPause = !1, pendingScan } = {}) => writeBinding(entry.id, async () => {
       let before = bindingIndex.get(entry.id);
       if (((before == null ? void 0 : before.device) ?? null) !== expected || (before == null ? void 0 : before.revision) > entry.revision) throw fail("binding_required");
-      return clearEmbeddedPause ? (await exchangeStore(["requests", "bindings"], "readwrite", (tx) => {
-        tx.objectStore("requests").delete("embedded-disabled:" + entry.id), tx.objectStore("bindings").put(entry);
-      }), pausedEmbeddedAccount === entry.id && (pausedEmbeddedAccount = void 0)) : await put("bindings", entry), bindingIndex.set(entry.id, entry), entry;
+      return pendingScan && ensureAccount(entry.id), clearEmbeddedPause || pendingScan ? (await exchangeStore(["requests", "bindings"], "readwrite", (tx) => {
+        clearEmbeddedPause && tx.objectStore("requests").delete("embedded-disabled:" + entry.id), pendingScan && tx.objectStore("requests").delete(pendingScan), tx.objectStore("bindings").put(entry);
+      }), clearEmbeddedPause && pausedEmbeddedAccount === entry.id && (pausedEmbeddedAccount = void 0)) : await put("bindings", entry), bindingIndex.set(entry.id, entry), entry;
     }), enroll = async (action) => {
       let id = obtainAccount();
       if (enrolling.has(id)) throw fail("enrollment_busy", "\u5DF2\u6709\u7ED1\u5B9A\u64CD\u4F5C\u6B63\u5728\u8FDB\u884C");
@@ -12361,15 +12389,15 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
       if (!PIN_FORMAT.test(pin)) throw fail("invalid_code", "\u670D\u52A1\u7AEF\u8FD4\u56DE\u7684\u914D\u5BF9\u7801\u65E0\u6548");
       return pin;
     }
-    async function readInvite(code, prefix3) {
+    async function readInvite(code, prefix4) {
       let invitation;
       try {
-        invitation = await openPairing(code, prefix3, async (id) => {
+        invitation = await openPairing(code, prefix4, async (id) => {
           let request = await get2("requests", id);
           return request && request.expires > Date.now() ? request.keys : null;
         });
       } catch (error) {
-        throw error.message === "pairing_device_mismatch" ? fail(error.message) : fail("invalid_code", prefix3 === PAIR_INVITE ? "\u9080\u8BF7\u7801\u683C\u5F0F\u9519\u8BEF\u6216\u5DF2\u635F\u574F" : "\u5730\u5740\u66F4\u65B0\u7801\u683C\u5F0F\u9519\u8BEF\u6216\u5DF2\u635F\u574F");
+        throw error.message === "pairing_device_mismatch" ? fail(error.message) : fail("invalid_code", prefix4 === PAIR_INVITE ? "\u9080\u8BF7\u7801\u683C\u5F0F\u9519\u8BEF\u6216\u5DF2\u635F\u574F" : "\u5730\u5740\u66F4\u65B0\u7801\u683C\u5F0F\u9519\u8BEF\u6216\u5DF2\u635F\u574F");
       }
       if (invitation.expiry <= Math.floor(Date.now() / 1e3)) throw fail("invitation_unavailable");
       return invitation;
@@ -12439,7 +12467,71 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
         revision: proof.revision,
         privatePair: !0,
         privateOnly: proof.privateOnly === !0
-      }, request, (previous == null ? void 0 : previous.device) ?? null, pendingId);
+      }, request, (previous == null ? void 0 : previous.device) ?? null, pendingId), previous != null && previous.scanInstallation && previous.origin === origin && previous.signer === signer && post(origin, "/v1/private/release", { installation: previous.scanInstallation }).catch(() => {
+      });
+    }
+    async function bindQr(code, passcode) {
+      var _a2, _b2, _c;
+      let id = obtainAccount();
+      if (!((_a2 = win.crypto) != null && _a2.subtle)) throw fail("crypto_unavailable", "\u5F53\u524D\u6E38\u620F\u73AF\u5883\u672A\u63D0\u4F9B\u5B89\u5168\u7ED1\u5B9A\u6240\u9700\u7684\u52A0\u5BC6\u529F\u80FD");
+      if (await bindingsReady, bindingIndex.has(id)) throw fail("already_bound", "\u5F53\u524D\u8D26\u53F7\u5DF2\u6709\u4E91\u540C\u6B65\u7ED1\u5B9A");
+      let qr;
+      try {
+        qr = readSyncQrCode(code);
+      } catch {
+        throw fail("invalid_scan_code");
+      }
+      let { mode, origin, signer, grant } = qr, proof = await prove(origin, signer);
+      if (mode === "public" && proof.privateOnly) throw fail("private_only");
+      ensureAccount(id);
+      let pendingId = "scan-pending:" + id, pending = await get2("requests", pendingId);
+      ((pending == null ? void 0 : pending.grant) !== grant || pending.origin !== origin || pending.signer !== signer) && (pending = { id: pendingId, grant, origin, signer, proposed: mode === "public" ? await newVault(id, origin, signer) : { ...await createPairingRequest(win.crypto), device: random(), installation: random(), recovery: random() } }, await put("requests", pending));
+      let proposed = pending.proposed;
+      if (mode === "public") {
+        let entry = proposed, reply2;
+        if (passcode === void 0)
+          try {
+            reply2 = await publicTransport.register(entry, publicProfile(id), void 0, !1, grant);
+          } catch (error) {
+            throw error.code === "public_passcode_required" && tokenFormat.test(((_b2 = error.details) == null ? void 0 : _b2.vault) ?? "") && tokenFormat.test(((_c = error.details) == null ? void 0 : _c.seed) ?? "") && (await put("requests", { ...pending, existingVault: { vault: error.details.vault, seed: error.details.seed } }), error.canJoinFromScan = !0), error;
+          }
+        else {
+          let password = passcode.trim().toUpperCase();
+          if (!passFormat.test(password)) throw fail("invalid_passcode", "\u8BF7\u8F93\u5165\u6709\u6548\u7684\u516D\u4F4D\u67E5\u770B\u7801");
+          if (!pending.existingVault) throw fail("public_recovery_required");
+          entry = { ...proposed, ...pending.existingVault, password }, reply2 = await publicTransport.join(entry, publicProfile(id), grant);
+        }
+        if (reply2.signer !== signer || reply2.revision !== proof.revision) throw fail("invalid_proof", "\u670D\u52A1\u5668\u5730\u5740\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u626B\u7801");
+        ensureAccount(id), await save({ ...entry, account: entry.vault, revision: proof.revision }, null, { pendingScan: pendingId });
+      } else {
+        let gameKey = await gameAccountKey(id);
+        ensureAccount(id);
+        let { device, installation: scanInstallation, recovery, id: requestId } = proposed, { account, privatePair } = await post(origin, PRIVATE_QR_PAIRING_PATH, {
+          grant,
+          gameKey,
+          userCode: id,
+          device,
+          installation: scanInstallation,
+          recovery,
+          requestId,
+          request: proposed.code
+        });
+        if (!privatePair || !/^[a-f0-9]{64}$/.test(account ?? "")) throw fail("invalid_binding");
+        ensureAccount(id), await save({
+          id,
+          account,
+          origin,
+          signer,
+          device,
+          recovery,
+          requestId,
+          scanInstallation,
+          revision: proof.revision,
+          privatePair: !0,
+          privateOnly: proof.privateOnly === !0
+        }, null, { pendingScan: pendingId }), await confirm(proof, device).catch(() => {
+        });
+      }
     }
     async function joinCurrent() {
       await bindingsReady;
@@ -12660,7 +12752,7 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
     async function revokeDevice(entry) {
       for (let origin of new Set([entry.origin, entry.previous].filter(Boolean)))
         try {
-          return await prove(origin, entry.signer), await post(origin, "/v1/unbind", {}, { device: entry.device }), !0;
+          return await prove(origin, entry.signer), entry.scanInstallation ? await post(origin, "/v1/private/release", { installation: entry.scanInstallation }) : await post(origin, "/v1/unbind", {}, { device: entry.device }), !0;
         } catch (error) {
           if (error.code === "binding_required" || entry.embedded && error.code === "primary_unclaimed") return !0;
         }
@@ -12831,6 +12923,7 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
           connected: !!entry,
           origin: entry == null ? void 0 : entry.origin,
           privatePair: !!installation,
+          privateInstallation: !!(installation && entry != null && entry.privatePair && entry.requestId === installation.requestId),
           privateOnly: !!(entry != null && entry.privateOnly),
           embedded: !!(entry != null && entry.embedded),
           embeddedPaused: !!(id && pausedEmbeddedAccount === id),
@@ -12862,6 +12955,7 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
         await del("requests", "embedded-disabled:" + id), pausedEmbeddedAccount = void 0, retryAt = 0, await joinCurrent();
       },
       bindPrivateCredential: (code) => enrollPrivate(() => bindPrivateCredential(code)),
+      bindQr: (code, passcode) => enrollPrivate(() => bindQr(code, passcode)),
       recover: (code, address) => enroll(() => recover(code, address)),
       disconnect,
       detachPrivate: () => enrollPrivate(detachPrivate),
@@ -13021,7 +13115,8 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
       })) : (unionCollections || JSON.stringify(local[group]) === JSON.stringify(acknowledged[group])) && (safe[group] = value);
     return safe;
   }
-  function createPreferenceSync({ settings, sync, gameAccountKey, scope, cache: cache2, onRestored, onDownloaded, onUpdated = () => {
+  function createPreferenceSync({ settings, sync, gameAccountKey, scope, cache: cache2, onRestored = () => {
+  }, onDownloaded, onUpdated = () => {
   } }) {
     let session, applying = !1, scheduled = !1, now = Date.now;
     function refresh() {
@@ -13032,12 +13127,13 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
         binding: bindingIdentity,
         unionCollections,
         cacheKey: sync.cacheKey(accountId2),
-        storage: preferenceStorage(settings, accountId2),
+        storage: settings && preferenceStorage(settings, accountId2),
         nextDownload: 0,
         nextUpload: 0,
         acknowledged: {},
         error: "",
-        ready: !1
+        ready: !1,
+        downloadResult: "pending"
       } : null), session;
     }
     function ensureCurrent(state) {
@@ -13064,9 +13160,10 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
       ensureCurrent(state), validHistory(saved) && (state.history = { matches: saved.matches, ledger: saved.ledger }, validSyncCursor(saved.cursor) ? (state.acknowledged = cleanPreferences(saved.acknowledged ?? {}), state.cursor = saved.cursor, state.ready = !0) : state.cursor = void 0), state.hydrated = !0;
     }
     function applyPreferences(state, values, baseline) {
+      var _a2;
       applying = !0;
       try {
-        return state.storage.restore(values, baseline, state.unionCollections);
+        return ((_a2 = state.storage) == null ? void 0 : _a2.restore(values, baseline, state.unionCollections)) ?? [];
       } finally {
         applying = !1;
       }
@@ -13075,19 +13172,21 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
       let accepted = await cache2.put(state.cacheKey, cursor ? { ...history, cursor, acknowledged } : history, state.cursor);
       return ensureCurrent(state), accepted === !1 ? (state.hydrated = !1, await hydrate(state), onUpdated(["matches", "ledger"]), state.nextDownload = now() + 1e3, !1) : (Object.assign(state, { history, cursor, acknowledged, ready: !0, error: "" }), !0);
     }
-    async function fullBackup(state, key, signal, manual) {
-      let baseline = state.storage.baseline(), local = state.storage.collect(!0), reply2 = await sync.exchange(state.account, BACKUP_READ_PATH, {}, key, signal);
+    async function fullBackup(state, key, signal, manual, requested = !1) {
+      var _a2, _b2;
+      let baseline = (_a2 = state.storage) == null ? void 0 : _a2.baseline(), local = ((_b2 = state.storage) == null ? void 0 : _b2.collect(!0)) ?? {}, reply2 = await sync.exchange(state.account, BACKUP_READ_PATH, {}, key, signal);
       if (ensureCurrent(state), Number.isSafeInteger(reply2.retryAfter) && reply2.retryAfter > 0)
-        return state.ready || (state.acknowledged = local), state.ready = !0, state.error = "", (!manual || !state.cursor) && (state.nextDownload = now() + reply2.retryAfter), manual ? "\u6BCF\u5C0F\u65F6\u6700\u591A\u4E0B\u8F7D\u4E00\u6B21\uFF0C\u7EA6 " + Math.ceil(reply2.retryAfter / 6e4) + " \u5206\u949F\u540E\u53EF\u518D\u6B21\u4E0B\u8F7D" : "";
+        return state.ready || (state.acknowledged = local), state.ready = !0, state.error = "", state.downloadResult = "failed", (!manual || !state.cursor) && (state.nextDownload = now() + reply2.retryAfter), manual || requested ? "\u6BCF\u5C0F\u65F6\u6700\u591A\u4E0B\u8F7D\u4E00\u6B21\uFF0C\u7EA6 " + Math.ceil(reply2.retryAfter / 6e4) + " \u5206\u949F\u540E\u53EF\u518D\u6B21\u4E0B\u8F7D" : "";
       let { snapshot, cursor } = reply2;
       if (!validHistory(snapshot) || cursor !== void 0 && !validSyncCursor(cursor)) throw new Error("\u4E91\u7AEF\u5907\u4EFD\u683C\u5F0F\u65E0\u6548");
       let values = cleanPreferences(snapshot.preferences ?? {}), allowed2 = !manual && state.cursor ? preservePending(values, local, state.acknowledged, state.unionCollections) : values, history = { matches: snapshot.matches, ledger: snapshot.ledger }, changed = applyPreferences(state, allowed2, baseline);
-      return onRestored(changed), await save(state, history, cursor, values) ? (state.nextDownload = cursor ? now() + INTERVAL : null, state.caughtUp = {}, onDownloaded(), changed.includes("toolbox") || changed.includes("pluginSettings") ? "\u5DF2\u4E0B\u8F7D\u8BBE\u7F6E\u3001\u6C34\u8868\u3001\u8D26\u672C\u548C\u6218\u7EE9\uFF0C\u5237\u65B0\u6E38\u620F\u540E\u5E94\u7528\u8BBE\u7F6E" : "\u5DF2\u4E0B\u8F7D\u8BBE\u7F6E\u3001\u6C34\u8868\u3001\u8D26\u672C\u548C\u6218\u7EE9") : "";
+      return onRestored(changed), await save(state, history, cursor, values) ? (state.nextDownload = cursor ? now() + INTERVAL : null, state.caughtUp = {}, state.downloadResult = "synced", onDownloaded(), state.storage ? changed.includes("toolbox") || changed.includes("pluginSettings") ? "\u5DF2\u4E0B\u8F7D\u8BBE\u7F6E\u3001\u6C34\u8868\u3001\u8D26\u672C\u548C\u6218\u7EE9\uFF0C\u5237\u65B0\u6E38\u620F\u540E\u5E94\u7528\u8BBE\u7F6E" : "\u5DF2\u4E0B\u8F7D\u8BBE\u7F6E\u3001\u6C34\u8868\u3001\u8D26\u672C\u548C\u6218\u7EE9" : "\u5DF2\u4E0B\u8F7D\u8D26\u672C\u548C\u6218\u7EE9") : "";
     }
-    async function pull(state, key, signal) {
+    async function pull(state, key, signal, requested) {
+      var _a2, _b2;
       for (let page = 0; page < pagesPerRun; page++) {
-        let baseline = state.storage.baseline(), local = state.storage.collect(!0), after = state.cursor, reply2 = await sync.exchange(state.account, SYNC_CHANGES_PATH, { after }, key, signal);
-        if (ensureCurrent(state), reply2.reset === !0) return fullBackup(state, key, signal, !1);
+        let baseline = (_a2 = state.storage) == null ? void 0 : _a2.baseline(), local = ((_b2 = state.storage) == null ? void 0 : _b2.collect(!0)) ?? {}, after = state.cursor, reply2 = await sync.exchange(state.account, SYNC_CHANGES_PATH, { after }, key, signal);
+        if (ensureCurrent(state), reply2.reset === !0) return fullBackup(state, key, signal, !1, requested);
         let { history, preferences, updated } = applySyncChangePage(state.history, after, reply2);
         if (reply2.records.length) {
           let values = preservePending(preferences, local, state.acknowledged, state.unionCollections), acknowledged = { ...state.acknowledged, ...preferences }, changed = applyPreferences(state, values, baseline);
@@ -13097,24 +13196,30 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
             return state.nextDownload = now() + 1e3, "";
         }
         if (!reply2.more)
-          return state.nextDownload = now() + INTERVAL, state.error = "", state.caughtUp = {}, "";
+          return state.nextDownload = now() + INTERVAL, state.error = "", state.caughtUp = {}, state.downloadResult = "synced", "";
       }
       return state.nextDownload = now() + 1e3, "";
     }
-    async function download2(state, confirm) {
+    async function download2(state, confirm, requested = !1) {
       if (!state) throw new Error("\u8BF7\u5148\u7ED1\u5B9A\u540C\u6B65\u670D\u52A1\u5668");
       if (state.job) throw new Error("\u540C\u6B65\u6B63\u5728\u8FDB\u884C\uFF0C\u8BF7\u7A0D\u7B49");
-      return confirm && !confirm() ? "" : (state.caughtUp = !1, run(state, async (key, signal) => {
-        try {
-          return await hydrate(state), await (confirm || !state.cursor ? fullBackup(state, key, signal, !!confirm) : pull(state, key, signal));
-        } catch (error) {
-          throw refresh() === state && (state.error = error.code === "origin_not_allowed" || error.code === "not_found" ? "\u540C\u6B65\u670D\u52A1\u5668\u9700\u66F4\u65B0\u540E\u624D\u80FD\u4E0B\u8F7D\u4E91\u7AEF\u6570\u636E" : error.message, confirm || (state.nextDownload = now() + INTERVAL)), error;
-        }
-      }));
+      if (confirm && !confirm()) return "";
+      state.caughtUp = !1, state.downloadResult = "pending", state.downloading = !0;
+      try {
+        return await run(state, async (key, signal) => {
+          await hydrate(state);
+          let message = confirm || !state.cursor ? await fullBackup(state, key, signal, !!confirm, requested) : await pull(state, key, signal, requested);
+          return message || !requested ? message : state.downloadResult === "synced" ? "\u5DF2\u4E0B\u8F7D\u8D26\u672C\u548C\u6218\u7EE9" : "\u5269\u4F59\u53D8\u66F4\u5C06\u7EE7\u7EED\u81EA\u52A8\u4E0B\u8F7D";
+        });
+      } catch (error) {
+        throw refresh() === state && (state.error = error.code === "origin_not_allowed" || error.code === "not_found" ? "\u540C\u6B65\u670D\u52A1\u5668\u9700\u66F4\u65B0\u540E\u624D\u80FD\u4E0B\u8F7D\u4E91\u7AEF\u6570\u636E" : error.message, state.downloadResult = "failed", confirm || (state.nextDownload = now() + INTERVAL)), error;
+      } finally {
+        state.downloading = !1;
+      }
     }
     async function upload(state, force) {
       if (!(state != null && state.ready)) throw new Error("\u8BF7\u7B49\u5F85\u9996\u6B21\u4E91\u7AEF\u4E0B\u8F7D\u5B8C\u6210");
-      return run(state, async (key, signal) => {
+      return state.storage ? run(state, async (key, signal) => {
         var _a2, _b2;
         state.nextUpload = now() + INTERVAL;
         let local = state.storage.collect(), groups2 = Object.keys(local).filter((group) => force || JSON.stringify(local[group]) !== JSON.stringify(state.acknowledged[group]));
@@ -13132,15 +13237,15 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
         } catch (error) {
           throw refresh() === state && (state.error = error.message), error;
         }
-      });
+      }) : "";
     }
     function tick() {
       let state = refresh();
       !state || state.job || (state.nextDownload !== null && state.nextDownload <= now() ? download2(state).catch(() => {
-      }) : state.ready && state.nextUpload <= now() && upload(state, !1).catch(() => {
+      }) : state.storage && state.ready && state.nextUpload <= now() && upload(state, !1).catch(() => {
       }));
     }
-    scope.add(settings.subscribe((key) => {
+    settings && scope.add(settings.subscribe((key) => {
       let state = session;
       applying || !(state != null && state.storage.watches(key)) || (state.nextUpload = 0, !scheduled && (scheduled = !0, scope.timeout(() => {
         scheduled = !1, tick();
@@ -13163,9 +13268,14 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
       },
       upload: () => upload(refresh(), !0),
       restore: (confirm) => download2(refresh(), confirm),
+      downloadNow: () => download2(refresh(), void 0, !0),
       canUpload(id) {
         let state = refresh();
         return !!(state != null && state.ready && state.account === id);
+      },
+      downloadStatus(id) {
+        let state = refresh();
+        if ((state == null ? void 0 : state.account) === id) return state.downloading || state.pullRequested || state.nextDownload !== null && state.nextDownload <= now() ? "pending" : state.downloadResult;
       },
       caughtUp(id) {
         let state = refresh();
@@ -13186,10 +13296,10 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
       }
     };
   }
-  function openSyncBackupCache(win, scope) {
+  function openSyncBackupCache(win, scope, databaseName2 = "sgs-toolbox-cloud-backups") {
     let database, ready = new Promise((resolve, reject) => {
       if (!win.indexedDB) return reject(new Error("\u6D4F\u89C8\u5668\u65E0\u6CD5\u4FDD\u5B58\u4E91\u7AEF\u8D26\u672C\u548C\u6218\u7EE9"));
-      let request = win.indexedDB.open("sgs-toolbox-cloud-backups", 1);
+      let request = win.indexedDB.open(databaseName2, 1);
       request.onupgradeneeded = () => request.result.createObjectStore("backups"), request.onsuccess = () => {
         database = request.result, scope.closed && database.close(), database.onversionchange = () => database.close(), resolve(database);
       }, request.onerror = () => reject(request.error);
@@ -13220,6 +13330,7 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
     };
   }
   function boot(win = window, mobileSkinPort) {
+    if (isRemasteredPage(win)) return Promise.resolve(null);
     let ownsPort = !1, ready = startOwnedRuntime(win, EDITION, (api) => (ownsPort = !0, mobileSkinPort && api.scope.add(() => {
       mobileSkinPort.postMessage({ close: !0 }), mobileSkinPort.close();
     }), initialize(win, api, mobileSkinPort)));

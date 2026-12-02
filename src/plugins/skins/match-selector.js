@@ -40,24 +40,96 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
   const actions = new Map();
   const theme = ctx.ui.nativeTheme;
   const crossActions = [];
-  let closeCatalogue;
+  const sources = [{ value: 'ol', label: 'OL' }, { value: 'cross', label: '一将成名', open: openYjcm },
+    { value: 'mobile', label: '移动版', open: openMobile }];
+  let closeCatalogue, tabs, embedded, tabEvent;
   let palette = theme.palette;
+
+  function mountCataloguePanel(host, source, target) {
+    const panel = view.pannel, wasVisible = panel.visible;
+    embedded = { target, account: ctx.native.account().id };
+    tabs.OnlyUpdateTab(sources.indexOf(source));
+    panel.visible = false;
+    let last;
+    function align() {
+      if (!mounted()) { host.hidden = true; return; }
+      const siblings = owner.parent?._children;
+      host.hidden = siblings?.slice(siblings.indexOf(owner) + 1).some(node =>
+        node.visible !== false && !node.destroyed && typeof node.Close === 'function') ?? false;
+      if (host.hidden) return;
+      const { x, y, scaleX, scaleY } = laya.Utils.getTransformRelativeToWindow(panel, 0, 0);
+      const frame = [x, y, scaleX, scaleY, panel.width, panel.height, stage.canvasDegree];
+      if (last && frame.every((value, i) => value === last[i])) return;
+      last = frame;
+      laya.Utils.fitDOMElementInArea(host, panel, 0, 0, panel.width, panel.height);
+    }
+    align();
+    laya.timer.frameLoop(3, host, align);
+    return () => {
+      laya.timer.clear(host, align);
+      embedded = null;
+      if (!panel.destroyed) panel.visible = wasVisible;
+      if (tabs && !tabs.destroyed) tabs.OnlyUpdateTab(0);
+    };
+  }
+
+  function chooseSource(source) {
+    const target = visible() && crossEnabled() && portraitTarget();
+    if (!target) return;
+    closeCatalogue?.();
+    closeCatalogue = null;
+    if (!source.open) { tabs?.OnlyUpdateTab(0); return; }
+    const mountPanel = tabs ? host => mountCataloguePanel(host, source, target) : undefined;
+    closeCatalogue = source.open({ target, mountPanel, onApply() {
+      if (!visible()) return;
+      view.clickCheck = false;
+      owner.Close();
+    } });
+  }
+
+  function createSourceTabs() {
+    const Group = read(() => ctx.game.getClass('SgsTabButtonGroup')) ?? laya.ClassUtils?.getClass?.('SgsTabButtonGroup');
+    if (!Group || !openYjcm || !openMobile || !laya.Utils?.fitDOMElementInArea ||
+        !laya.Utils.getTransformRelativeToWindow || !laya.timer?.frameLoop) return;
+    const group = read(() => new Group(sources.map(({ value, label }) => ({ value, label })), -3, false, 'TabCommonButton', 82, 30));
+    if (!group) return;
+    const buttons = sources.map(({ value }) => group.GetButtonByValue?.(value));
+    if (!buttons.every(Boolean) || typeof group.OnlyUpdateTab !== 'function') {
+      group.Clear?.(); group.destroy(true); return;
+    }
+    group.name = 'sgs-skin-source-tabs';
+    tabEvent = Group.TAP_CLICKED ?? 'TAP_CLICKED';
+    group.on(tabEvent, group, value => {
+      const source = sources.find(entry => entry.value === value);
+      if (source) chooseSource(source);
+    });
+    group.OnlyUpdateTab(0);
+    owner.addChild(group);
+    tabs = group;
+    for (const [i, button] of buttons.entries()) crossActions.push({ button, choose: () => chooseSource(sources[i]),
+      paint() { button.labelBold = stage.focus === button; } });
+  }
+
   function layoutCatalogueActions(panel) {
+    if (!crossActions.length && owner.height - (panel.y + panel.height) >= 30) createSourceTabs();
+    if (tabs) {
+      tabs.pos(Math.round(panel.x + (panel.width - tabs.width) / 2),
+        Math.round((panel.y + panel.height + owner.height - tabs.height) / 2));
+      if (embedded) {
+        const target = portraitTarget();
+        if (target?.general !== embedded.target.general || target?.avatar !== embedded.target.avatar ||
+            ctx.native.account().id !== embedded.account) closeCatalogue?.();
+      }
+      return;
+    }
     if (!crossActions.length) for (const [open, name, text, width] of [
       [openYjcm, 'sgs-yjcm-skin-selector', '一将成名皮肤', openMobile ? 96 : 112],
       [openMobile, '__sgsSkinToolMobileEntry', '移动版皮肤', 86],
     ]) {
       if (!open) continue;
       crossActions.push(createNativeCatalogueButton(laya, owner, theme, { name, text, width, height: 30, fontSize: 13 }, () => {
-        const target = visible() && crossEnabled() && portraitTarget();
-        if (!target) return;
         for (const action of crossActions) action.paint();
-        closeCatalogue?.();
-        closeCatalogue = open({ target, onApply() {
-          if (!visible()) return;
-          view.clickCheck = false;
-          owner.Close();
-        } });
+        chooseSource(sources.find(source => source.open === open));
       }));
     }
     let left = Math.max(10, panel.x);
@@ -69,7 +141,12 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
   function removeCatalogueActions() {
     closeCatalogue?.();
     closeCatalogue = null;
-    for (const action of crossActions.splice(0)) action.dispose();
+    for (const action of crossActions.splice(0)) {
+      if (stage.focus === action.button) stage.focus = null;
+      action.dispose?.();
+    }
+    if (tabs && !tabs.destroyed) { tabs.offAll(tabEvent); tabs.Clear?.(); tabs.destroy(true); }
+    tabs = null;
   }
   function show(card, option) {
     const button = new laya.Sprite(), badge = new laya.Sprite();
@@ -149,7 +226,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
   }
   const offKeys = ctx.scope.listen(ctx.window, 'keydown', event => {
     if (!enabled() || event.defaultPrevented || event.composedPath()[0]?.closest?.('input,select,textarea,button,[contenteditable]')) return;
-    const items = [...actions.values(), ...crossActions];
+    const items = embedded ? crossActions : [...actions.values(), ...crossActions];
     const index = items.findIndex(action => stage.focus === action.button);
     if (index >= 0 && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault(); items[index].choose();

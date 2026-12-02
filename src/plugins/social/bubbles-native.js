@@ -12,9 +12,7 @@ export function openBubbleGallery(ctx) {
   if (!wardrobe || !ctx.game.getClass('DialogueBubbleView') || typeof dispatcher?.ShowWindowAfterCloseOther !== 'function') {
     throw new Error('当前客户端的个性化窗口尚未就绪，请回大厅重试。');
   }
-  // Classic accepts a fixed tab value. Remastered numbers only visible tabs.
-  const tab = typeof wardrobe.selectOpenTargetView === 'function' ? 6 : 0;
-  dispatcher.ShowWindowAfterCloseOther('SgxWindow', null, tab);
+  dispatcher.ShowWindowAfterCloseOther('SgxWindow', null, 6);
 }
 
 export function installNativeBubbles(ctx, current, enabled, useOfficial) {
@@ -104,7 +102,7 @@ export function installNativeBubbles(ctx, current, enabled, useOfficial) {
     const timer = layaOf(ctx)?.timer;
     const updatePreview = view.updatePreviewState;
     const rebind = updatePreview !== nativePreview && typeof timer?.clear === 'function' && typeof timer.loop === 'function';
-    // Both native galleries schedule the method reference at construction.
+    // The native gallery schedules the method reference at construction.
     // Move an already-open window's countdown to the same callback new views use.
     if (rebind) {
       timer.clear(view, nativePreview);

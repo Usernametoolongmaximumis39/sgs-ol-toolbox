@@ -11,7 +11,9 @@ import { isNativeNodeMounted, isNativeNodeVisibleOnStage } from '../src/shared/n
 import { createNativeSkins, openNativeSkinWindow } from '../src/plugins/skins/native.js';
 import { createSkinDownload } from '../src/plugins/skins/download.js';
 import { createLocalSkins } from '../src/plugins/skins/local.js';
-import { fitMobileSeat, mobileSeatCandidates } from '../src/plugins/skins/mobile-seat-framing.js';
+import { fitMobileSeat, mobileClipOffset, mobileSeatCandidates } from '../src/plugins/skins/mobile-seat-framing.js';
+import { staticMobilePlacement } from '../src/plugins/skins/mobile-portrait-layout.js';
+import { seatAtlasScales } from '../src/plugins/skins/motion-atlas.js';
 import { configuredCardSkills, normalizeMobileVoiceOptions, updateVoiceBindingsForForms, voiceBindingsForForm } from '../src/plugins/skins/cross-voice.js';
 import { indexFormSkills, indexOfficialFormRules, localSkinForm, skinFormInfo } from '../src/plugins/skins/local-forms.js';
 import { CARD_SKILL_DETAILS, createFormProgress, defaultCrossFormRules, normalizeFormRule } from '../src/plugins/skins/form-rules.js';
@@ -156,6 +158,35 @@ test('mobile seat camera generates both closer and wider crops from the subject 
     const centerY = .5 + ((small.top + small.bottom) / 2 - y) * scale / 172;
     return centerY >= .13 && centerY <= .73;
   }));
+});
+
+test('narrow mobile views retain the full zoom while bringing both edges of the subject inside the clip', () => {
+  for (const [start, near, far] of [[0, 48, 95], [36, 20, 57], [36, 45, 87]]) {
+    const left = start + mobileClipOffset(start, 74, 146, near, far);
+    assert.ok(left >= 0 && left + 74 <= 146 && left <= near && left + 74 >= far);
+  }
+  assert.equal(mobileClipOffset(36, 74, 146, 45, 87), 0);
+  const entire = { x: .5, y: .5, width: 1, height: 1, whole: true };
+  for (const [w, h] of [[600, 280], [64, 64]]) {
+    const p = staticMobilePlacement(146, 172, w, h, 0, entire);
+    assert.ok(p.scale <= 1 && p.x >= 0 && p.y >= 0 &&
+      p.x + w * p.scale <= 146 && p.y + h * p.scale <= 172);
+  }
+  for (const top of [0, 32]) for (const y of [.19, .72]) {
+    const focus = { x: .5, y, width: .95, height: .52 };
+    const p = staticMobilePlacement(186, 160, 138, 253, top, focus);
+    const center = p.y + y * 253 * p.scale, radius = .31 * focus.height * 253 * p.scale;
+    assert.ok(center - radius >= 0 && center + radius <= 160);
+  }
+});
+
+test('the mobile subject atlas keeps its detail within the same total GPU pixel budget', () => {
+  const pages = ['a', 'b', 'c', 'd', 'e', 'f'].map(name => ({ name, width: 2048, height: 2048 }));
+  const scales = seatAtlasScales(pages, 'd');
+  assert.equal(scales[3], 1);
+  assert.ok(scales[0] < 1);
+  assert.ok(pages.reduce((sum, page, i) => sum + Math.floor(page.width * scales[i]) * Math.floor(page.height * scales[i]), 0) <= 8 * 1024 * 1024);
+  assert.deepEqual(seatAtlasScales(pages.slice(0, 2), 'b'), [1, 1]);
 });
 
 test('native mount and seat visibility preserve distinct alpha and ancestor rules', () => {
@@ -768,8 +799,12 @@ test('skin tools panel has independent persisted switches and does not read inve
     assert.deepEqual(skins.manifest.categories, ['tools']);
     const switches = () => [...h.dom.window.document.querySelectorAll('[role=switch]')];
     h.render();
-    assert.deepEqual(switches().map(input => input.checked), [true, true, true, false, false, false, false, true]);
+    assert.deepEqual(switches().map(input => input.checked), [true, true, true, false, false, false, false, false, true]);
     const [crossServer, optimize] = switches().slice(-2);
+    const fifthGrade = switches().find(input => input.labels[0].textContent === '本地解锁五阶特效');
+    fifthGrade.click();
+    assert.equal(h.settings.get('unlockFifthGradeEffects'), true);
+    assert.equal(h.settings.get('unlockSkin', false), false);
     assert.equal(optimize.disabled, false);
     assert.equal(optimize.labels[0].textContent, '皮肤显示优化');
     crossServer.click();
@@ -782,6 +817,7 @@ test('skin tools panel has independent persisted switches and does not read inve
     switches()[0].click();
     assert.deepEqual(switches().slice(0, 3).map(input => [input.checked, input.disabled]), [[false, false], [false, true], [true, true]]);
     h.unmount(); h.render();
+    assert.equal(switches().find(input => input.labels[0].textContent === '本地解锁五阶特效').checked, true);
     switches()[0].click();
     assert.deepEqual(switches().slice(0, 3).map(input => input.checked), [true, false, true]);
     assert.equal(h.source.loads, 0);

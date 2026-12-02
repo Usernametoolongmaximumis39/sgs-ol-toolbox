@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.374"
+    "version": "0.6.390"
   },
   "plugins": [
     {
       "id": "social",
       "name": "好友与聊天",
-      "version": "0.1.37",
+      "version": "0.1.38",
       "icon": {
         "paths": [
           "M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -23,14 +23,14 @@
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
       "description": "好友置顶进房、聊天过滤与本地泡泡",
-      "releaseNotes": "修复牌桌上已被游戏屏蔽聊天的玩家仍会播放技能快捷语音的问题。",
-      "packageUrl": "packages/social/0.1.37.json",
-      "sha256": "3161eb13edbfd984be0bbac4031487c6f06ca17154860f890f9fe9d972f14e2e"
+      "releaseNotes": "修复屏蔽玩家聊天后仍可能听到其技能快捷语音的问题，改进部分表情的显示。",
+      "packageUrl": "packages/social/0.1.38.json",
+      "sha256": "5d25bba4d27c363ffb4505ef596985e7e1e0f7ec247e9c964aadb8d68571279b"
     },
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.35",
+      "version": "0.4.38",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,9 +46,9 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "调整斗地主资料卡和收起圆点的位置，避免遮挡右侧面板。地主换座后，资料卡会跟随新座位重新摆放。",
-      "packageUrl": "packages/player-info/0.4.35.json",
-      "sha256": "c83a3ae34c21d4514848654a87e04b031a637a5b0ca82c528620b9df2bf8e33b"
+      "releaseNotes": "经典版在支持的模式补齐座位昵称和人机标记，「显示托管」默认开启。修复部分点将房身份提示及斗地主地主换座后的资料卡位置。",
+      "packageUrl": "packages/player-info/0.4.38.json",
+      "sha256": "83658d05f87c9e3c06a448b742ab9f4164af60e1ee84b8d7d2790567cccb8f72"
     },
     {
       "id": "card-styles-extra",
@@ -101,7 +101,7 @@
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.58",
+      "version": "0.2.62",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -117,14 +117,14 @@
       "minCoreVersion": "0.6.121",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "进入山河战斗时自动恢复选好的战斗背景，兼容经典版和重制版，游戏天气效果优先。动态素材可能需要联网加载。",
-      "packageUrl": "packages/shanhetu/0.2.58.json",
-      "sha256": "176eeeac7ca31aae28cedefb23b6c7aa1fa00abb0268229e67302853cd06913f"
+      "releaseNotes": "改进地图标注的加载和战后返回，补齐第三赛季结局倾向。进入战斗时自动恢复已选背景，游戏天气效果优先。动态素材可能需要联网加载。",
+      "packageUrl": "packages/shanhetu/0.2.62.json",
+      "sha256": "b7992b42c5cbe86bdabfdf9db5b9d724075f3bba4315b17fbb0edfda88b9d4d2"
     },
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.109",
+      "version": "0.1.110",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -140,13 +140,13 @@
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
       "releaseNotes": "卡牌快捷栏在声音设置或游戏设置打开时暂停；活动、任务等游戏窗口不再被快捷栏覆盖。窗口太小时会隐藏放不下的卡牌控件；如果整理手牌按钮放不下，可继续使用游戏原按钮。",
-      "packageUrl": "packages/cards/0.1.109.json",
-      "sha256": "6cf86653130b6203e4a15c8b7726242f0391c13da1a2259e3afdf5aa2d70f0d2"
+      "packageUrl": "packages/cards/0.1.110.json",
+      "sha256": "dffe5bda4a573d30c072c7fed8da24d176887048f855c8fc72a8ed26cbd8b333"
     },
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.53",
+      "version": "0.2.54",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,14 +162,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "裴秀的路线和花色提示改为固定在地图或确认按钮附近，避免挤到牌桌控件。窗口太小时，放不下的提示会隐藏；仍可用游戏原按钮操作。",
-      "packageUrl": "packages/play-assist/0.2.53.json",
-      "sha256": "96d5db40da2c69279379ba814bb6256d0866c80e752bd59dcc88cc4d9e64f5f6"
+      "releaseNotes": "改进裴秀路线与花色提示的位置，窗口较窄时自动收起放不下的提示。调整魔孙权的权御图标。",
+      "packageUrl": "packages/play-assist/0.2.54.json",
+      "sha256": "a1de67b01c491e7627be7b9390822e4a5f72734a5b7fe8699d6336a926f2bcd2"
     },
     {
       "id": "daily-rewards",
       "name": "日常领奖",
-      "version": "0.7.54",
+      "version": "0.7.55",
       "icon": {
         "paths": [
           "M3 8h18v4H3ZM5 12v9h14v-9M12 8v13",
@@ -184,9 +184,9 @@
       "minCoreVersion": "0.6.38",
       "apiVersion": 1,
       "description": "签到、任务、邮件与活动自动领奖",
-      "releaseNotes": "登录或加载时暂停自动领奖，等游戏界面就绪后再处理。关闭「自动领取」时，斗地主和单骑商店的自动兑换也会暂停，保留已选商品；启用自动兑换仍可能消耗欢乐豆。",
-      "packageUrl": "packages/daily-rewards/0.7.54.json",
-      "sha256": "08a5add85f180b9e4de4f11319d28d18a4b4322973f30aa3de56eb15ae60b3ce"
+      "releaseNotes": "支持领取已达成的山河行牒奖励。登录和加载期间暂停自动领奖，界面就绪后再处理。关闭「自动领取」也会暂停斗地主和单骑商店自动兑换，并保留已选商品。启用自动兑换可能消耗欢乐豆。",
+      "packageUrl": "packages/daily-rewards/0.7.55.json",
+      "sha256": "3c02adc767664fed1fc943d94cdd4599e6c7c8f94bcfef978016d9d36bc653c5"
     },
     {
       "id": "seckill",
@@ -213,7 +213,7 @@
     {
       "id": "gaizhu",
       "name": "盖主速刷",
-      "version": "0.2.15",
+      "version": "0.2.16",
       "icon": {
         "paths": [
           "M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3",
@@ -232,14 +232,14 @@
         "baisheng"
       ],
       "description": "双人盖主速刷，身份国战单骑挂机",
-      "releaseNotes": "改进盖主房首局的座位检查、补位与同伴恢复。点将和部分商店操作可能消耗游戏道具或局内货币。",
-      "packageUrl": "packages/gaizhu/0.2.15.json",
-      "sha256": "dbfc5a691ac25a49a963781e00577981e5ade0fa906a39580e12cbf206d2281e"
+      "releaseNotes": "改进盖主房首局的座位检查、补位和同伴恢复，调整抚宁、制蛮等牌局操作。点将和部分商店操作可能消耗游戏道具或局内货币。",
+      "packageUrl": "packages/gaizhu/0.2.16.json",
+      "sha256": "6431f8ba5b653dac73935e131abc09301c20c7dbfb461d1ed0b0c5d9df6bec27"
     },
     {
       "id": "effects",
       "name": "特效屏蔽",
-      "version": "0.5.18",
+      "version": "0.5.19",
       "icon": {
         "paths": [
           "M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2",
@@ -255,13 +255,13 @@
       "apiVersion": 1,
       "description": "按需屏蔽对局特效与界面提醒",
       "releaseNotes": "修复屏蔽登录广告或版本公告后，后续游戏弹窗有时无法继续显示的问题。",
-      "packageUrl": "packages/effects/0.5.18.json",
-      "sha256": "cb08ce6c46efd2ce58c0ed4b27dc38b427b6549a60c7c64db796fd7af247925a"
+      "packageUrl": "packages/effects/0.5.19.json",
+      "sha256": "b95bed49483e2e4a1f98ba61cb04e382675092caeb337099a3a663a2aba163d7"
     },
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.115",
+      "version": "0.4.119",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,9 +276,9 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "开启外服皮肤后，没有 OL 皮肤的己方武将在支持的牌局中也可通过游戏换肤按钮选用外服素材。改进移动版动态皮肤在牌桌头像上的构图与裁切。外服立绘和配音按需联网加载，仅自己可见或可听。",
-      "packageUrl": "packages/skins/0.4.115.json",
-      "sha256": "d16fd5cbbfb6ebeb6822704c25a9a9692d25681d7376fab88f6de6544c62c5dc"
+      "releaseNotes": "支持在经典版为自己使用的武将显示本地五阶特效，默认关闭。开启外服皮肤后，部分没有 OL 皮肤的己方武将也可通过游戏换肤按钮选用外服素材。改进移动版动态皮肤的牌桌构图。外服立绘和配音按需联网加载，外观只在本机生效。",
+      "packageUrl": "packages/skins/0.4.119.json",
+      "sha256": "7ff4db692cbd26a5bcf559a3c2ed1bbf3c3762db3a05e91eb7307e4ee7e9e0fd"
     },
     {
       "id": "poker-lobby",
@@ -371,7 +371,7 @@
     {
       "id": "appearances",
       "name": "出框与胜率统计",
-      "version": "0.4.50",
+      "version": "0.4.51",
       "icon": {
         "paths": [
           "M3 20h18",
@@ -387,14 +387,14 @@
       "minCoreVersion": "0.6.346",
       "apiVersion": 1,
       "description": "统计排位、斗地主、单骑出框与胜率",
-      "releaseNotes": "改进官方历史战绩补收。绑定支持此功能的私有服务器并同步后，工具箱会在大厅向游戏官方查询最近七日战绩和录像，尝试补齐缺少的出框。已核实的战绩和关联出框可同步至所绑定的服务器。",
-      "packageUrl": "packages/appearances/0.4.50.json",
-      "sha256": "d39356e414d5f563e67008f116e73b132308e8791af88c76c6383ad2b1d14dfd"
+      "releaseNotes": "改进战绩补收与同步。在绑定支持补收的私有服务器后，工具箱可在大厅向游戏官方查询最近七天的战绩和录像，尝试补齐出框，并将已核实的战绩和出框同步至该服务器。",
+      "packageUrl": "packages/appearances/0.4.51.json",
+      "sha256": "394527d76ece11de916ba30a8da21fb05d7ac539e87f2465d813492ad4a553fd"
     },
     {
       "id": "ledger",
       "name": "账本",
-      "version": "0.3.26",
+      "version": "0.3.28",
       "icon": {
         "paths": [
           "M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18",
@@ -409,9 +409,9 @@
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
       "description": "余额收支、祈愿、背包与心愿进度",
-      "releaseNotes": "减少心愿进度窗口打开时的卡顿，切换账号或停用插件时会清除工具箱附加的进度显示。查看进度不会代为抽取。绑定云同步后，账号资料、余额和流水可同步至所绑定的服务器。",
-      "packageUrl": "packages/ledger/0.3.26.json",
-      "sha256": "fc2791d045f486840d2f20fd869dce89f7b3f4d42034be04d10eb1863c67274b"
+      "releaseNotes": "改进余额变动提醒与云端到账提示，减少打开心愿进度窗口时的卡顿。切换账号或停用插件时会清除附加的进度显示。绑定云同步后，账号资料、余额和流水可同步至所绑定的服务器。",
+      "packageUrl": "packages/ledger/0.3.28.json",
+      "sha256": "343a566cb30cca156d601d6061a19fa4b06a932f329fd3822b991a1437a65a98"
     },
     {
       "id": "recharge",

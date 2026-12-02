@@ -25,8 +25,8 @@ function rewardSceneReady(ctx) {
 }
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.54', apiVersion: 1, contractVersion: 1,
-    releaseNotes: "登录或加载时暂停自动领奖，等游戏界面就绪后再处理。关闭「自动领取」时，斗地主和单骑商店的自动兑换也会暂停，保留已选商品；启用自动兑换仍可能消耗欢乐豆。", minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.55', apiVersion: 1, contractVersion: 1,
+    releaseNotes: "支持领取已达成的山河行牒奖励。登录和加载期间暂停自动领奖，界面就绪后再处理。关闭「自动领取」也会暂停斗地主和单骑商店自动兑换，并保留已选商品。启用自动兑换可能消耗欢乐豆。", minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));

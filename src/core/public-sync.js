@@ -5,7 +5,7 @@ import { PUBLIC_INVITE_PATH } from '../shared/public-sync-invite.js';
 import { EMPTY_LEDGER, ledgerDownload, mergeLedgerUpload } from './sync-ledger-records.js';
 import { vaultRecords, vaultSnapshot } from './sync-vault-records.js';
 import { MATCH_SYNC_LIMIT, sameSyncMatch } from '../shared/match-sync-records.js';
-import { BACKUP_READ_PATH, LEDGER_SYNC_PATH, PUBLIC_CHANGES_PATH, SYNC_CHANGES_PATH } from '../shared/sync-paths.js';
+import { BACKUP_READ_PATH, LEDGER_SYNC_PATH, PUBLIC_CHANGES_PATH, PUBLIC_QR_PAIRING_PATH, SYNC_CHANGES_PATH } from '../shared/sync-paths.js';
 import { cleanPreferences, mergePreferenceUpload, PREFERENCES_SYNC_PATH } from '../shared/sync-preferences.js';
 
 export { createVaultCipher, publicOrigin, publicViewCode };
@@ -109,14 +109,16 @@ export function createPublicTransport(crypto, post) {
   }
   return {
     exchange,
-    async register(entry, profile, invitation, replaceStale) {
+    async register(entry, profile, invitation, replaceStale, scanGrant) {
       const { cipher } = await stateFor(entry);
-      return post(entry.origin, invitation ? PUBLIC_INVITE_PATH : '/v2/vault/register',
-        { ...authorize(entry), verifier: cipher.verifier, profile, ...(invitation && { invitation }), ...(replaceStale && { replaceStale }) });
+      const path = scanGrant ? PUBLIC_QR_PAIRING_PATH : invitation ? PUBLIC_INVITE_PATH : '/v2/vault/register';
+      return post(entry.origin, path, { ...authorize(entry), verifier: cipher.verifier, profile,
+        ...(invitation && { invitation }), ...(replaceStale && { replaceStale }), ...(scanGrant && { grant: scanGrant }) });
     },
-    async join(entry, profile) {
+    async join(entry, profile, scanGrant) {
       const { cipher } = await stateFor(entry);
-      return post(entry.origin, '/v2/vault/join', { vault: entry.vault, verifier: cipher.verifier, credential: entry.credential, profile });
+      return post(entry.origin, scanGrant ? PUBLIC_QR_PAIRING_PATH : '/v2/vault/join',
+        { vault: entry.vault, verifier: cipher.verifier, credential: entry.credential, profile, ...(scanGrant && { grant: scanGrant, join: true }) });
     },
     async stage(entry, device, profile) {
       const { cipher } = await stateFor(entry);

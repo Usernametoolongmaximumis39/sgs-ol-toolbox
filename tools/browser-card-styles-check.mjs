@@ -58,7 +58,7 @@ try {
         }));
       } };
     const game = CardCheck.createGameAdapter(configWindow, scope);
-    let galleryVersion = 'classic', nativeUses = 0, nativeArgs, activeWindow;
+    let nativeUses = 0, nativeArgs, activeWindow;
     class NativeButton extends Laya.Sprite {
       constructor() {
         super(); this.mouseEnabled = true;
@@ -66,7 +66,6 @@ try {
         this.text.color = '#ffebc1'; this.addChild(this.text);
       }
       InitSkin() {}
-      Anchors(x, y) { this.anchor = [x, y]; }
       size(width, height) {
         super.size(width, height); this.text.size(width, height);
         if (this.anchor) this.pivot(width * this.anchor[0], height * this.anchor[1]);
@@ -78,11 +77,11 @@ try {
       set labelSize(value) { this.text.fontSize = value; }
     }
     class Gallery extends Laya.Sprite {
-      constructor(classic) {
+      constructor() {
         super();
-        const previewWidth = classic ? 236 : 359;
-        const edge = classic ? 55 : 178, row = classic ? 206 : 242;
-        const width = classic ? 126 : 203, height = classic ? 41 : 68;
+        const previewWidth = 236;
+        const edge = 55, row = 206;
+        const width = 126, height = 41;
         this.size(410, 290); this.graphics.drawRect(0, 0, 410, 290, '#221e1b');
         this.graphics.drawRect(0, 0, previewWidth, 290, '#362821');
         const title = new Laya.Text(); title.text = '展示效果'; title.fontSize = 18; title.color = '#ead7a4';
@@ -93,14 +92,13 @@ try {
         this.useBtn = new NativeButton();
         this.gotoBtn = new NativeButton();
         for (const native of [this.useBtn, this.gotoBtn]) {
-          if (!classic) native.Anchors(.5, .5);
-          native.size(width, height); native.pos(edge, row); native.labelSize = classic ? 16 : 32;
+          native.size(width, height); native.pos(edge, row); native.labelSize = 16;
           this.addChild(native);
         }
         this.useBtn.label = '使用'; this.useBtn.on(Laya.Event.CLICK, this, this.onClickUse);
         this.gotoBtn.label = '前往获取';
         this.usingTex = { visible: false, x: previewWidth / 2 - 30 };
-        this.userShowSprite = classic ? this : null;
+        this.userShowSprite = this;
         this.curCardVoArr = [{ Id: 0, Type: 2, IsUnlock: true }, { Id: 0, Type: 1, IsUnlock: true },
           { Id: 10, Type: 2, IsUnlock: false }, { Id: '5', Type: '1', IsUnlock: true }, { Id: 18, Type: 1, IsUnlock: false }];
         this.previewCard = this.addChild(new Laya.Sprite());
@@ -122,7 +120,7 @@ try {
       onClickUse() { nativeUses++; }
     }
     class Wardrobe extends Laya.Sprite {
-      constructor(classic = false) { super(); this.name = 'SgxWindow'; this.pos(320, 96); this.gallery = this.addChild(new Gallery(classic)); this.viewStack = {}; }
+      constructor() { super(); this.name = 'SgxWindow'; this.pos(320, 96); this.gallery = this.addChild(new Gallery()); this.viewStack = {}; }
       enterWindow(...args) { nativeArgs = args; this.onTabClick(args[0] > 0); }
       onTabClick(isGallery) { this.viewStack.selectedChild = isGallery ? this.gallery : null; this.gallery.visible = isGallery; }
       Hide() { this.visible = false; }
@@ -132,9 +130,9 @@ try {
       InitExData(tab) { this.targetTab = tab; }
       selectOpenTargetView() { this.onTabClick(this.targetTab === 4); }
     }
-    const windows = { classic: new ClassicWardrobe(true), remastered: new Wardrobe() };
+    const wardrobe = new ClassicWardrobe();
     const dispatcher = new Laya.EventDispatcher();
-    const manager = { GetWindowData: name => name === 'SgxWindow' ? windows[galleryVersion] : null };
+    const manager = { GetWindowData: name => name === 'SgxWindow' ? wardrobe : null };
     dispatcher.on('OPEN_WINDOW', manager, function (name, args) {
       if (name !== 'SgxWindow') throw Error('unexpected native window');
       activeWindow = this.GetWindowData(name);
@@ -149,7 +147,6 @@ try {
     };
     dispatcher.ShowWindowAfterCloseOther = openWindow;
     const gallery = {
-      setVersion: version => { galleryVersion = version; },
       get args() { return nativeArgs; }, get nativeUses() { return nativeUses; },
       get view() { return activeWindow.gallery; },
       get action() { return activeWindow?.gallery.getChildByName('toolbox-official-card-local'); },
@@ -162,7 +159,7 @@ try {
         const toRect = button => ({ left: button.x - button.pivotX, top: button.y - button.pivotY,
           right: button.x - button.pivotX + button.width, bottom: button.y - button.pivotY + button.height });
         const primary = toRect(action), secondary = toRect(view.gotoBtn);
-        return primary.left >= 0 && primary.right + 5 <= secondary.left && secondary.right <= (view.userShowSprite ? 236 : 359)
+        return primary.left >= 0 && primary.right + 5 <= secondary.left && secondary.right <= 236
           && Math.abs((primary.top + primary.bottom) - (secondary.top + secondary.bottom)) <= 2
           && primary.top > 198 && action.text.fontSize > view.gotoBtn.text.fontSize
           && action.text.textWidth <= action.width - 12 && view.gotoBtn.text.textWidth <= view.gotoBtn.width - 8;
@@ -174,11 +171,11 @@ try {
       },
       close: () => activeWindow.Close(),
       hide: () => activeWindow.Hide(),
-      openNormally: (galleryTab = false) => openWindow('SgxWindow', null, galleryTab ? (galleryVersion === 'classic' ? 4 : 5) : 0),
+      openNormally: (galleryTab = false) => openWindow('SgxWindow', null, galleryTab ? 4 : 0),
     };
     const registry = new CardStyleRegistry({window,document,game:{...game,getSelfSeatUI:()=>game.getSelfSeatUI() || self,
-      getClass: name => name === 'SgxWindow' ? windows[galleryVersion].constructor
-        : ['CardFaceView', 'HandCardsView'].includes(name) ? Gallery : null,
+      getClass: name => name === 'SgxWindow' ? ClassicWardrobe
+        : name === 'CardFaceView' ? Gallery : null,
       getDispatcher: () => dispatcher },settings,scope});
     let releases=[]; const enable=()=>CardCheck.registerGoldCardStyles({cardStyles:{register:s=>{const off=registry.register(s,'card-styles-extra');releases.push(off);return off;}}});
     enable();
@@ -282,17 +279,17 @@ try {
   await page.evaluate(() => { check.gallery.close(); check.gallery.openNormally(); });
   await openOfficialGallery();
   assert.equal(await page.evaluate(() => check.gallery.view.visible), true, 'Classic jumps even when another tab is already open');
-  await page.evaluate(() => { check.gallery.close(); check.gallery.setVersion('remastered'); check.gallery.openNormally(); });
+  await page.evaluate(() => check.gallery.close());
   await openOfficialGallery();
-  assert.deepEqual(await page.evaluate(() => check.gallery.args), [5, 0, 2]);
+  assert.deepEqual(await page.evaluate(() => check.gallery.args), [4, 0, 2]);
   await chooseOfficial('face', 0);
   assert.equal(await page.evaluate(() => check.cards[0].bmpFace.texture === check.officialFixtures.cardFace_0), true);
   await chooseOfficial('face', 10);
   assert.equal(await page.evaluate(() => check.registry.selection.back), 'local-official-card-back.5');
-  assert.equal(await page.evaluate(() => check.gallery.rowLayout()), true, 'Remastered keeps both native actions on the same row');
-  await page.screenshot({path:'test-results/card-styles-official-remastered.png', clip: { x: 320, y: 96, width: 359, height: 290 }});
+  assert.equal(await page.evaluate(() => check.gallery.rowLayout()), true, 'Native actions stay on the same row after reopening');
+  await page.screenshot({path:'test-results/card-styles-official-reopened.png', clip: { x: 320, y: 96, width: 236, height: 290 }});
   await page.evaluate(() => {
-    if (check.gallery.nativeUses !== 1) throw Error('remastered local apply called the account action');
+    if (check.gallery.nativeUses !== 1) throw Error('local apply called the account action');
     check.gallery.close();
   });
   await page.evaluate(()=>{
@@ -727,6 +724,6 @@ try {
   assert.deepEqual(await page.evaluate(() => check.registry.listLocalFaces().map(face => face.card)), ['HuoSha']);
   await page.evaluate(() => check.scope.dispose());
   assert.deepEqual(errors,[]);
-  const evidence={...result,firstFrames,officialSourceSha256:createHash('sha256').update(source).digest('hex'),checks:'independent local and account actions in Classic and Remastered, direct game-menu entry, toolbox entry, already-open wardrobe, reopen after close or hide, locked anniversary back, native preview isolation and persisted independent choices; native SetCardFace replay with official Laya; first rendered frame during scene entry and nested card insertion, replacement before flat graphics submission, synchronous new-card creation, independent sides, pool transition, poker exclusion, restore, cleanup, sticky tabs, keyboard collapse; custom back import and deletion; uniform face background without card catalog, shared texture for different cards, native artwork and other layers, legacy fallback, persistent independent modes and deletion; catalog loading from a simulated official archive, failure and keyboard retry; custom face exact card match, invalid import, replacement, restore; 248/280/420px, four text sizes, dark and light, keyboard and touch; tablet portrait, landscape and split-screen viewport sizes',limitations:'Controlled native-method replay with simulated wardrobe and cached fixture textures. No logged-in game.'};
+  const evidence={...result,firstFrames,officialSourceSha256:createHash('sha256').update(source).digest('hex'),checks:'independent local and account actions in Classic, direct game-menu entry, toolbox entry, already-open wardrobe, reopen after close or hide, locked anniversary back, native preview isolation and persisted independent choices; native SetCardFace replay with official Laya; first rendered frame during scene entry and nested card insertion, replacement before flat graphics submission, synchronous new-card creation, independent sides, pool transition, poker exclusion, restore, cleanup, sticky tabs, keyboard collapse; custom back import and deletion; uniform face background without card catalog, shared texture for different cards, native artwork and other layers, legacy fallback, persistent independent modes and deletion; catalog loading from a simulated official archive, failure and keyboard retry; custom face exact card match, invalid import, replacement, restore; 248/280/420px, four text sizes, dark and light, keyboard and touch; tablet portrait, landscape and split-screen viewport sizes',limitations:'Controlled native-method replay with simulated wardrobe and cached fixture textures. No logged-in game.'};
   await writeFile('test-results/card-styles-check.json',JSON.stringify(evidence,null,2));console.log(evidence);
 } finally {await browser.close();}

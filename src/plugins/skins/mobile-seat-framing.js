@@ -1,12 +1,21 @@
 import { attachmentFrame } from './spine-layout.js';
 
 const idleSamples = [0, .125, .25, .375, .5, .625, .75, .875];
-const framedIdleSamples = [0, .2, .4, .6, .8];
+const effectSlot = /^(?:effect|v?fx|v[xs])[/_-]/i;
 const faceName = /^(?:(?:[a-z\d]+[-_]){0,2})?(?:tou|lian|head|face)(?:[-_]?\d{1,2})?$/i;
 const compactFaceName = /^[a-z]{2,12}\d{0,2}(?:tou|lian|head|face)$/i;
 const secondaryHead = /(?:^|[-_])(?:long|ma|lang|hu|niao|she|chuan|dragon|horse|wolf|tiger|bird|snake|boat)(?:[-_]|tou|lian)/i;
 const faceMargin = .08;
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
+
+// A native split or inset is a window onto the full card. Keep its zoom
+// and move the window only when the sampled subject would cross an edge.
+export function mobileClipOffset(start, size, fullSize, near, far) {
+  if (size >= fullSize || !Number.isFinite(near + far)) return 0;
+  const margin = Math.min(size * .04, Math.max(0, (size - far + near) / 2));
+  if (near >= start + margin && far <= start + size - margin) return 0;
+  return clamp((near + far - size) / 2, 0, fullSize - size) - start;
+}
 
 function withHeadwear(spine, skeleton, animation, rotation, face) {
   const { x, top, bottom, width } = face;
@@ -16,72 +25,81 @@ function withHeadwear(spine, skeleton, animation, rotation, face) {
     animation.apply(skeleton, -1, phase * animation.duration, false, null, 1, spine.MixBlend.setup, spine.MixDirection.mixIn);
     skeleton.updateWorldTransform();
     for (const slot of skeleton.slots) {
-      if (/^(?:effect|fx|vx)[\/_-]/i.test(slot.data.name) || slot.getAttachment()?.worldVerticesLength > 1024) continue;
+      if (effectSlot.test(slot.data.name) || slot.getAttachment()?.worldVerticesLength > 1024) continue;
       const box = attachmentFrame(spine, slot, rotation);
       if (!box || box.y >= headTop || box.y < top - width * 1.35 || box.y + box.height < top - width * .32 ||
           box.width < width * .24 || box.width > width * 1.8 || box.height > (bottom - top) * 1.25 ||
           Math.abs(box.x + box.width / 2 - x) > width * .6) continue;
-      headTop = box.y;
+      // The narrow tip of a horn or plume can use the native overhang.
+      const tip = /(?:jiao|horn|lingyu|feather)\d*$/i.test(slot.data.name) ? Math.min(width * .28, box.height * .25) : 0;
+      headTop = Math.min(headTop, box.y + tip);
     }
   }
   if (headTop < top - width * .12) face.headTop = headTop;
   return face;
 }
 
-export function measureMobileSeatFace(spine, actor, rotation, slotName, authored, width, height) {
-  const animation = actor.state.getCurrent(0)?.animation;
-  if (!animation || (!slotName && !authored)) return;
-  const skeleton = new spine.Skeleton(actor.skeleton.data);
-  const eyeBones = new Set(slotName ? [] : skeleton.slots
-    .filter(slot => /yanbai|yanzhu|eye/i.test(slot.data.name)).map(slot => slot.bone));
-  const slots = slotName ? [skeleton.findSlot(slotName)].filter(Boolean) : skeleton.slots.filter(({ data, bone }) => {
-    const name = data.name.split('/').at(-1);
-    return !secondaryHead.test(name) && (faceName.test(name) || (compactFaceName.test(name) && eyeBones.has(bone)));
-  });
-  if (!slots.length || slots.length > 32) return;
-  const measurements = slots.map(slot => ({
-    slot, left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity, count: 0, totalWidth: 0,
-  }));
-  for (const time of slotName ? framedIdleSamples : idleSamples) {
+// Mobile offsets place the portrait's focal point left of and below the
+// centre of its design viewport. Compare landmarks in that coordinate system,
+// including for rigs whose author numbered every attachment.
+export function measureMobileSeatFace(spine, skeletonData, animation, rotation, authored, width = 146, height = 172) {
+  if (!animation) return;
+  const skeleton = new spine.Skeleton(skeletonData);
+  function pose(phase) {
     skeleton.setToSetupPose();
-    animation.apply(skeleton, -1, time * animation.duration, false, null, 1, spine.MixBlend.setup, spine.MixDirection.mixIn);
+    animation.apply(skeleton, -1, phase * animation.duration, false, null, 1, spine.MixBlend.setup, spine.MixDirection.mixIn);
     skeleton.updateWorldTransform();
-    for (const measured of measurements) {
-      const frame = attachmentFrame(spine, measured.slot, rotation);
-      if (!frame) continue;
-      measured.left = Math.min(measured.left, frame.x);
-      measured.top = Math.min(measured.top, frame.y);
-      measured.right = Math.max(measured.right, frame.x + frame.width);
-      measured.bottom = Math.max(measured.bottom, frame.y + frame.height);
-      measured.count++;
-      measured.totalWidth += frame.width;
-    }
   }
+  pose(0);
   const candidates = [];
-  for (const { slot, left, top, right, bottom, count, totalWidth } of measurements) {
-    if (!count) continue;
-    const face = { left, top, right, bottom, x: (left + right) / 2, y: (top + bottom) / 2, width: totalWidth / count };
-    if (slotName) return withHeadwear(spine, skeleton, animation, rotation, face);
-    const dx = Math.abs(face.x - authored.x) * authored.scale / width;
-    const dy = Math.abs(face.y - authored.y) * authored.scale / height;
-    const relativeWidth = face.width * authored.scale / width;
-    if (count < idleSamples.length * .75 || dx > .65 || dy > .65 || relativeWidth < .035 || relativeWidth > .65) continue;
-    candidates.push({ face, name: slot.data.name, distance: Math.hypot(dx, dy) });
-  }
-  candidates.sort((a, b) => a.distance - b.distance);
-  const best = candidates[0];
-  // Overlapping pieces can be alternate attachments for the same head. If two
-  // separate figures fit the authored camera equally well, keep it as the guide.
-  if (best && !candidates.some(({ face, distance }) => distance < best.distance + .09 &&
-      (Math.abs(face.x - best.face.x) * authored.scale > width * .14 ||
-       Math.abs(face.y - best.face.y) * authored.scale > height * .14))) {
-    const family = name => name.replace(/[-_]?\d+$/, '');
-    const group = family(best.name);
-    if (group !== best.name && candidates.filter(({ name }) => family(name) === group).length >= 4) {
-      best.face.fragmented = true;
+  const eyeBones = new Set(skeleton.slots.filter(slot => /yanbai|yanzhu|eye/i.test(slot.data.name)).map(slot => slot.bone));
+  for (const slot of skeleton.slots) {
+    const name = slot.data.name.split('/').at(-1);
+    if (effectSlot.test(slot.data.name) || secondaryHead.test(name)) continue;
+    const named = faceName.test(name) || (compactFaceName.test(name) && eyeBones.has(slot.bone) && name === slot.bone.data.name);
+    if (!named && !authored) continue;
+    const box = attachmentFrame(spine, slot, rotation);
+    if (!box) continue;
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    let score = 0;
+    if (authored) {
+      const w = box.width * authored.scale / width, h = box.height * authored.scale / height;
+      const dx = .5 + (cx - authored.x) * authored.scale / width - .30;
+      const dy = .5 + (cy - authored.y) * authored.scale / height - .62;
+      if (Math.abs(dx) > (named ? .6 : .22) || Math.abs(dy) > (named ? .6 : .21) ||
+          w < (named ? .045 : .085) || w > .64 || h < (named ? .05 : .08) || h > .63) continue;
+      score = Math.hypot(dx / .065, dy / .068) + Math.abs(Math.log(w / .16)) +
+        Math.abs(Math.log(h / .175)) + .8 * Math.abs(Math.log(box.height / box.width / 1.3));
     }
-    return withHeadwear(spine, skeleton, animation, rotation, best.face);
+    candidates.push({ slot, named, score: score - (named ? 2 : 0), cx, cy, width: box.width });
   }
+  candidates.sort((a, b) => a.score - b.score);
+  const best = candidates[0];
+  if (!best || (!best.named && best.score > 3.8)) return;
+  // Overlapping pieces often represent the same head. Widely separated,
+  // equally plausible figures are better served by the authored focal point.
+  if (candidates.some(c => c.score < best.score + .12 &&
+      Math.hypot(c.cx - best.cx, c.cy - best.cy) > best.width * .85)) return;
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity, count = 0, totalWidth = 0;
+  for (const phase of idleSamples) {
+    pose(phase);
+    const box = attachmentFrame(spine, best.slot, rotation);
+    if (!box) continue;
+    left = Math.min(left, box.x); top = Math.min(top, box.y);
+    right = Math.max(right, box.x + box.width); bottom = Math.max(bottom, box.y + box.height);
+    totalWidth += box.width;
+    count++;
+  }
+  if (count < idleSamples.length * .75) return;
+  const region = best.slot.getAttachment()?.region;
+  const face = { left, right, top, bottom, x: (left + right) / 2, y: (top + bottom) / 2,
+    width: totalWidth / count, named: best.named };
+  if (region?.width && region.height) {
+    // Bound zoom by the actual number of texels available for the face.
+    face.texelWidth = Math.sqrt(region.width * region.height * face.width / (bottom - top));
+    face.page = region.page.name;
+  }
+  return withHeadwear(spine, skeleton, animation, rotation, face);
 }
 
 function backgroundCenter(preferred, size, start, length, scale) {
@@ -103,7 +121,7 @@ function subjectCenter(focus, size, start, length, scale, faceStart, faceEnd) {
   return sharedLow <= sharedHigh ? clamp(desired, sharedLow, sharedHigh) : desired;
 }
 
-export function mobileSeatCandidates(frame, width, height, preferred, face, authored, composition) {
+export function mobileSeatCandidates(frame, width, height, preferred, face, authored, companion) {
   const original = fitMobileSeat(frame, width, height, preferred, face, authored);
   const covered = fitMobileSeat(frame, width, height, preferred);
   const candidates = [], seen = new Map();
@@ -143,14 +161,23 @@ export function mobileSeatCandidates(frame, width, height, preferred, face, auth
   const faceX = (face.left + face.right) / 2;
   const faceY = (face.top + face.bottom) / 2;
   const targetX = .47;
-  const targetY = composition === 'group' ? .35 : .37;
-  const targetWidth = composition === 'group' ? .145 : composition === 'foreground' ? .32 : .23;
+  const targetY = companion ? .35 : .37;
+  const authoredSize = Math.max(face.width, (face.bottom - face.top) * .9) * (authored?.scale ?? 0) / referenceWidth;
+  const headHeight = face.bottom - (face.headTop ?? face.top);
+  const upperBodyRoom = .54 * 172 / 146 * face.width / headHeight;
+  const targetWidth = companion ? .145 : clamp(Math.min(authoredSize * 1.55, upperBodyRoom), .23, .32);
+  const textureLimit = face.texelWidth ? face.texelWidth / face.width * referenceWidth / 146 : Infinity;
   function addPortrait(placement, keep) {
     const { x, y, scale } = placement;
     const projectedX = .5 + (faceX - x) * scale / width;
     const projectedY = .5 + (faceY - y) * scale / height;
     // A full backdrop alone cannot make a crop usable if it excludes its subject.
-    if (projectedX < .16 || projectedX > .84 || projectedY < .13 || projectedY > .73) return;
+    const halfX = (face.right - face.left) * scale / (2 * width);
+    const halfY = (face.bottom - face.top) * scale / (2 * height);
+    const ratio = face.width * scale / referenceWidth;
+    if (scale > textureLimit || ratio < .135 || ratio > .38 || projectedX - halfX < .035 ||
+        projectedX + halfX > .965 || projectedY - halfY < .025 || projectedY + halfY > .90 ||
+        projectedY < .15 || projectedY > .54) return;
     add(placement, score(placement, keep));
   }
   function score(placement, keep = 0) {
@@ -164,7 +191,7 @@ export function mobileSeatCandidates(frame, width, height, preferred, face, auth
       (faceY - face.headTop) * scale / height;
     const clip = Math.max(0, .065 - centerX + halfX, centerX + halfX - .935,
       .045 - centerY + halfY, centerY + halfY - .92);
-    const crown = Math.max(0, (composition === 'foreground' ? -.05 : .018) - centerY + headroom);
+    const crown = Math.max(0, .018 - centerY + headroom);
     return Math.abs(centerX - targetX) * 1.1 + Math.abs(centerY - targetY) * .8 +
       Math.abs(ratio - targetWidth) + Math.max(0, ratio - .33) * 2 +
       clip * 5 + crown * 1.8 - keep;
@@ -177,7 +204,7 @@ export function mobileSeatCandidates(frame, width, height, preferred, face, auth
   addPortrait(original, ordinary ? .11 : 0);
   addPortrait(covered);
   if (authored) addPortrait(authored);
-  const zoomLimit = preferred.scale * (face.fragmented ? 1.55 : 3);
+  const zoomLimit = Math.min(preferred.scale * 3, textureLimit);
   for (const ratio of [.145, .17, .19, .21, .23, .25, .28, .30, .32, .34, .36, .38, .41, .44, .47]) {
     const scale = ratio * referenceWidth / face.width;
     if (scale < preferred.scale * .28 || scale > zoomLimit) continue;

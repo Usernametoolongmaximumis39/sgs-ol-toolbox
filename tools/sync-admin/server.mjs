@@ -16,11 +16,12 @@ import { publicUserCode } from '../../src/shared/public-sync-account.js';
 import { publicSharePath, publicViewPath } from '../../src/shared/public-sync-view.js';
 import { PUBLIC_INVITE_PATH, publicBindingTarget, publicInviteCode } from '../../src/shared/public-sync-invite.js';
 import { EXISTING_SYNC_FILE, openAppearanceSyncData, readJson, send, syncOrigins } from '../appearance-sync.mjs';
-import { equal, hash, isDigest, isToken, openState, requireValue, SyncError, token } from './state.mjs';
+import { equal, hash, isDigest, isToken, openState, PRIVATE_ACCOUNT_LIMIT, requireValue, SyncError, token } from './state.mjs';
+import { pairingQrImage } from './qr-pairing.mjs';
 import { openPublicVaults, VAULT_BYTES } from './public-vault.mjs';
 import { openPrivatePreferences } from './preferences.mjs';
 import { PREFERENCES_LIMIT, PREFERENCES_SYNC_PATH } from '../../src/shared/sync-preferences.js';
-import { BACKUP_READ_PATH, PUBLIC_CHANGES_PATH, SYNC_CHANGES_PATH } from '../../src/shared/sync-paths.js';
+import { BACKUP_READ_PATH, PRIVATE_QR_PAIRING_PATH, PUBLIC_CHANGES_PATH, PUBLIC_QR_PAIRING_PATH, SYNC_CHANGES_PATH } from '../../src/shared/sync-paths.js';
 import { openBackupReads } from './backup-reads.mjs';
 import { openSyncChanges } from './sync-changes.mjs';
 import { openPrivateHistory } from './private-history.mjs';
@@ -45,9 +46,10 @@ const shareAssets = new Map([
     [publicSharePath + file, ['../../src/shared/' + file, 'text/javascript']]),
 ]);
 const pairingPaths = new Set(['/v1/proof', '/v1/bind', '/v1/recover', '/v1/confirm', '/v1/unbind',
-  '/v1/private/request', '/v1/private/join', '/v1/private/release', '/v1/private/view', '/v1/private/bind-credential', PREFERENCES_SYNC_PATH, BACKUP_READ_PATH, SYNC_CHANGES_PATH]);
+  '/v1/private/request', '/v1/private/join', '/v1/private/release', '/v1/private/view', '/v1/private/bind-credential', PRIVATE_QR_PAIRING_PATH, PREFERENCES_SYNC_PATH, BACKUP_READ_PATH, SYNC_CHANGES_PATH]);
 const vaultPaths = new Set(['/v2/vault/register', '/v2/vault/join', '/v2/vault/exchange', '/v2/vault/backup', publicViewPath, '/v2/migrate/read', '/v2/migrate/stage',
-  PUBLIC_CHANGES_PATH, PUBLIC_INVITE_PATH]);
+  PUBLIC_CHANGES_PATH, PUBLIC_INVITE_PATH, PUBLIC_QR_PAIRING_PATH]);
+const gameScanOrigin = 'https://web.sanguosha.com';
 const nonceFormat = /^[A-Za-z0-9_-]{22}$/;
 const maxAdminBody = 128 * 1024;
 const setupNetworkPaths = ['/admin/status', '/admin/network', '/admin/cancel', '/admin/public/enable'];
@@ -60,7 +62,7 @@ const isPublicIp = value => isIPv4(value) && !isLan(value) &&
   !/^(?:0\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.|169\.254\.|192\.0\.[02]\.|198\.(?:18\.|19\.|51\.100\.)|203\.0\.113\.|22[4-9]\.|2[34]\d\.|25[0-5]\.)/.test(value);
 const localAddresses = check => Object.entries(networkInterfaces()).flatMap(([name, entries]) => entries
   .filter(item => !item.internal && check(item.address)).map(({ address }) => ({ name, address })));
-const adminAuthorization = ['status', 'enroll', 'pair', 'credential', 'view', 'remove', 'restore', 'promote', 'mirror', 'refresh', 'https', 'endpoint', 'stop'];
+const adminAuthorization = ['status', 'enroll', 'pair', 'credential', 'scan', 'view', 'remove', 'restore', 'promote', 'mirror', 'refresh', 'https', 'endpoint', 'stop'];
 function mappedEndpoint(address, defaultPort) {
   if (address === '') return '';
   const match = typeof address === 'string' && /^(?:http:\/\/)?([0-9.]+)(?::(\d{1,5}))?$/.exec(address.trim());
@@ -179,6 +181,19 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
   const externalEndpoint = config => externalSync() && !isLocalDomain(config.domain) && (config.tls || !publicMode());
   const publicConfig = () => [candidate, active].find(listener => listener?.enabled && listener.server.listening && listener.config.tls)?.config;
   const httpsReady = config => Boolean(config && Date.parse(config.certificateExpires) > now());
+  function scanEndpoint() {
+    const config = publicConfig() || (!publicMode() && [candidate, active]
+      .find(listener => listener?.enabled && listener.server.listening && externalEndpoint(listener.config))?.config);
+    return config && externalEndpoint(config) && (!config.tls || httpsReady(config)) ? endpointUrl(config) : null;
+  }
+  function scanPairing(origin) {
+    requireValue(origin, 'scan_endpoint_required', 409);
+    const mode = publicMode() ? 'public' : 'private';
+    const count = mode === 'public' ? () => vaults.accountStatus().active : store.activeCount;
+    const limit = mode === 'public' ? vaults.accountStatus().limit : PRIVATE_ACCOUNT_LIMIT;
+    const { grant, expires } = store.issueScanGrant(mode, origin, count, limit);
+    return { image: pairingQrImage({ mode, origin, signer: store.identity.signer, grant }), expires, remaining: expires - now() };
+  }
   const canPreview = () => publicMode() && store.get('publicPreview') !== false;
   const snapshot = key => {
     const { matches, ledger } = data.snapshot(key);
@@ -340,6 +355,9 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
       const sameOriginView = request.url === publicViewPath && request.method === 'POST'
         && current.tls && authorities.includes(origin) && new URL(origin).host === request.headers.host;
       requireValue(allowedOrigins.has(origin) || sameOriginView, 'origin_not_allowed', 403);
+      if (request.url === PRIVATE_QR_PAIRING_PATH || request.url === PUBLIC_QR_PAIRING_PATH) {
+        requireValue(origin === gameScanOrigin, 'origin_not_allowed', 403);
+      }
       response.setHeader('Vary', 'Origin');
       response.setHeader('Access-Control-Allow-Origin', origin);
       if (request.method === 'OPTIONS') {
@@ -388,8 +406,17 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
           await serialize(() => confirmCandidate(listener, request.socket.remoteAddress));
           return send(response, 200, reply);
         }
-        if (request.url === '/v2/vault/register' || request.url === PUBLIC_INVITE_PATH) {
-          attempt('vault-register:' + request.socket.remoteAddress, 15, 3600000);
+        if (request.url === '/v2/vault/register' || request.url === PUBLIC_INVITE_PATH || request.url === PUBLIC_QR_PAIRING_PATH) {
+          if (request.url === PUBLIC_QR_PAIRING_PATH) {
+            const address = authorities.find(value => new URL(value).host === request.headers.host);
+            if (body.join === true) vaults.join(body, remote, address);
+            else {
+              attempt('vault-register:' + remote, 15, 3600000);
+              vaults.registerScanned(body, address);
+            }
+            return send(response, 200, { signer: store.identity.signer, revision: network.revision });
+          }
+          attempt('vault-register:' + remote, 15, 3600000);
           const invitation = request.url === PUBLIC_INVITE_PATH ? body.invitation : undefined;
           requireValue(request.url !== PUBLIC_INVITE_PATH || isToken(invitation), 'public_invite_unavailable', 409);
           vaults.register(body, invitation);
@@ -464,6 +491,14 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
         if (embedded) requireEmbeddedBinding();
         return send(response, 200, store.bindPrivateGrant(body));
       }
+      if (request.url === PRIVATE_QR_PAIRING_PATH) {
+        attempt('private-scan:' + remote, 20, 60000);
+        if (embedded) requireEmbeddedBinding();
+        const recipient = await readPairingRequest(webcrypto, body.request).catch(() => null);
+        requireValue(recipient && base64url(recipient.id) === body.requestId, 'invalid_pairing_request');
+        return send(response, 200, store.bind({ ...body, invite: body.grant }, existingKeyFor(body.gameKey),
+          { scanOrigin: address, request: body.request.trim(), parallel: Boolean(embedded) }));
+      }
       if (request.url === '/v1/private/release') {
         store.detachInstallation(body.installation);
         return send(response, 200, { ok: true });
@@ -530,7 +565,8 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
   function embeddedStatus() {
     const accounts = store.listAccounts().filter(row => !row.revoked || row.recoverUntil);
     const connectedCount = accounts.filter(row => !row.revoked && row.deviceCount > 0).length;
-    return { api: 1, version: embedded.version, count: store.activeCount(), primaryReady: Boolean(store.primaryAccount()), connectedCount,
+    return { api: 1, version: embedded.version, count: store.activeCount(), limit: PRIVATE_ACCOUNT_LIMIT, scanPairing: true,
+      primaryReady: Boolean(store.primaryAccount()), connectedCount,
       endpoints: embeddedEndpoints(), customEndpoint: embeddedEndpoint,
       https: embeddedHttps && endpointUrl(embeddedHttps.config), httpsError: embeddedHttpsError, publicIps: localAddresses(isPublicIp),
       updates: updates.status(), accounts: accounts.map(({ id, userCode, role, recoverUntil, deviceCount }) =>
@@ -591,10 +627,12 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
         case 'pair':
           requireEmbeddedBinding();
           return issuePrivate(body.pin);
+        case 'scan':
         case 'credential': {
           requireEmbeddedBinding();
           requireValue([embeddedEndpoint, embeddedHttps && endpointUrl(embeddedHttps.config), ...embeddedEndpoints().map(item => item.url)]
             .some(origin => origin && origin === body.origin), 'invalid_endpoint');
+          if (action === 'scan') return scanPairing(body.origin);
           const { gameKey, grant, expires } = store.issuePrivateGrant();
           return { expires, code: await sealPrivateCredential(webcrypto, gameKey, { origin: body.origin, signer: store.identity.signer, grant }) };
         }
@@ -771,6 +809,7 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
     return { ...info, accounts: shared ? [] : info.accounts.map(row => ({ ...row, label: labels.get(row.storeKey) ?? row.userCode })),
       ...base, publicPreview: canPreview(), publicInvitations: shared && vaults.invitationsEnabled(),
       privateNetwork: !shared && privateNetwork,
+      scanEndpoint: scanEndpoint(), scanFull: shared ? vaults.accountStatus().active >= vaults.accountStatus().limit : store.activeCount() >= PRIVATE_ACCOUNT_LIMIT,
       recoveryPending: !shared && store.archivedStores().length > 0,
       updates: { ...updates.status(), url: updateEndpoint ? endpointUrl(updateEndpoint) + '/updates' : null },
       stargazing: stargazingEnabled(),
@@ -798,7 +837,7 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
       && request.headers['sec-fetch-mode'] === 'navigate';
     requireValue(!site || site === 'none' || site === 'same-origin' || landing, 'origin_not_allowed', 403);
     if (request.method === 'POST') requireValue(request.headers.origin === adminAddress, 'origin_not_allowed', 403);
-    response.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    response.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     if (request.method === 'GET' && route === '/admin') {
       return response.writeHead(308, { Location: prefix + '/' }).end();
     }
@@ -885,7 +924,7 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
     }
     if (publicMode()) requireValue(['/admin/network', '/admin/cancel', '/admin/public/preview', '/admin/public/revoke',
       '/admin/public/limit', '/admin/public/invitations', '/admin/public/invite', '/admin/public/invite/list',
-      '/admin/public/invite/show', '/admin/public/invite/delete', '/admin/updates', '/admin/stargazing', '/admin/server-update'].includes(route),
+      '/admin/public/invite/show', '/admin/public/invite/delete', '/admin/updates', '/admin/stargazing', '/admin/server-update', '/admin/scan'].includes(route),
       'public_mode_required', 409);
     switch (route) {
       case '/admin/public/enable':
@@ -989,6 +1028,8 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
         break;
       case '/admin/private/invite':
         return send(response, 200, await serialize(() => issuePrivate(body.pin)));
+      case '/admin/scan':
+        return send(response, 200, await serialize(() => scanPairing(scanEndpoint())));
       case '/admin/private/credential':
         return send(response, 200, await serialize(async () => {
           const { gameKey, grant, expires } = store.issuePrivateGrant();

@@ -17,6 +17,7 @@ const bundle = await build({ stdin: { contents: `
   export { mountPluginUI } from './src/ui/plugin-ui.js';
   export { createLocalSkins } from './src/plugins/skins/local.js';
   export { createYjcmPicker } from './src/plugins/skins/yjcm-picker.js';
+  export { playYjcmSeatMotion, fitYjcmMotion } from './src/plugins/skins/yjcm-motion.js';
   export { buildYjcmData } from './src/plugins/skins/yjcm-data.js';
 `, resolveDir: process.cwd() }, bundle: true, write: false, format: 'iife', globalName: 'SkinEffectsCheck' });
 const staticArt = await readFile(path.join(fixtures, 'static-6123201.png'));
@@ -44,12 +45,19 @@ try {
   await page.route('https://effects-test.invalid/', route => route.fulfill({
     contentType: 'text/html', body: '<html><body style="margin:0"></body></html>',
   }));
-  let missingDodge = false, missingSecondIdle = false, firstIdleGate, slowCompanions = false;
+  let missingDodge = false, missingSecondIdle = false, firstIdleGate, slowCompanions = false, backdropGate, missingBackdrop = false;
   const soundPath = 'voice/skinSpellEffect/test_skin_cue.mp3';
   await page.route('https://web.sanguosha.com/x/pc/res/assets/runtime/**', async route => {
     const name = new URL(route.request().url()).pathname.split('/runtime/')[1];
     requests.push(name);
     if (name === 'general/big/dynamic/8123201/daiji2.sk' && firstIdleGate) await firstIdleGate;
+    if (name === 'general/big/dynamic/8123201/beijing.skel') {
+      if (backdropGate) await backdropGate;
+      if (missingBackdrop) {
+        await route.fulfill({ headers: { 'access-control-allow-origin': '*' }, status: 404 }).catch(() => {});
+        return;
+      }
+    }
     assert.equal(route.request().headers().cookie, undefined);
     const headers = { 'access-control-allow-origin': '*' };
     const file = dynamicArt.get(name.replace('general/big/dynamic/', '')) ??
@@ -601,9 +609,67 @@ try {
   await picker.getByRole('button', { name: '关闭', exact: true }).click();
 
   await page.evaluate(() => skinEffects.scope.dispose());
+  assert.equal(requests.filter(path => path.endsWith('/8123201/beijing.skel')).length, 0,
+    'the framed idle does not download full-size scenery');
+  async function openFullIdle() {
+    return page.evaluate(async () => {
+      const controller = new AbortController();
+      const panel = Laya.stage.addChild(new Laya.Sprite()).pos(150, 50);
+      panel.scrollRect = new Laya.Rectangle(0, 0, 146, 172);
+      const spec = { resource: '8123201', files: ['absent.sk', 'daiji.skel'], seat: [{ file: 'absent.sk' }] };
+      await SkinEffectsCheck.playYjcmSeatMotion(window, spec, controller.signal, motion => {
+        window.fullIdle = { motion, controller, panel };
+        panel.addChild(motion.actor);
+        SkinEffectsCheck.fitYjcmMotion(motion, 0, 0, 146, 172);
+      });
+      return fullIdle.motion.actor.numChildren;
+    });
+  }
+  const stopFullIdle = () => page.evaluate(() => {
+    const { motion, controller, panel } = fullIdle;
+    controller.abort();
+    panel.destroy(true);
+    return motion.actor.destroyed;
+  });
+  let releaseBackdrop;
+  backdropGate = new Promise(resolve => { releaseBackdrop = resolve; });
+  assert.equal(await openFullIdle(), 1, 'the figure appears while its scenery is pending');
+  releaseBackdrop(); backdropGate = null;
+  await page.waitForFunction(() => fullIdle.motion.actor.numChildren === 2);
+  const fullIdleLayers = await page.evaluate(() => {
+    const { motion } = fullIdle, { actor } = motion;
+    const background = actor.getChildAt(0), figure = actor.getChildAt(1);
+    const render = actor.render;
+    let aboveEdge;
+    actor.render = () => { aboveEdge = [background.visible, figure.visible]; };
+    try { motion.renderOverhang(); } finally { actor.render = render; }
+    return { aboveEdge, restored: background.visible, origin: [background.x, background.y, figure.x, figure.y] };
+  });
+  assert.deepEqual(fullIdleLayers, { aboveEdge: [false, true], restored: true, origin: [0, 0, 0, 0] });
+  const fullIdleCrop = await page.evaluate(() => {
+    const { bounds, seatPanel } = fullIdle.motion;
+    return { sourceWidth: bounds.width, cropWidth: seatPanel.width, cropHeight: seatPanel.height };
+  });
+  assert.ok(fullIdleCrop.cropWidth < fullIdleCrop.sourceWidth * .8, 'the figure fills a portrait crop of the landscape idle');
+  assert.ok(Math.abs(fullIdleCrop.cropWidth / fullIdleCrop.cropHeight - 146 / 172) < .01);
+  await page.screenshot({ path: path.join(output, 'full-idle-layers.png'), clip: { x: 150, y: 50, width: 146, height: 172 } });
+  assert.equal(await stopFullIdle(), true);
+  missingBackdrop = true;
+  const failedBackdrop = page.waitForResponse(response => response.url().endsWith('/beijing.skel') && response.status() === 404);
+  assert.equal(await openFullIdle(), 1);
+  await failedBackdrop;
+  assert.equal(await page.evaluate(() => fullIdle.motion.actor.numChildren), 1);
+  assert.equal(await stopFullIdle(), true);
+  missingBackdrop = false;
+  backdropGate = new Promise(resolve => { releaseBackdrop = resolve; });
+  const pendingBackdrop = page.waitForRequest(request => request.url().endsWith('/beijing.skel'));
+  assert.equal(await openFullIdle(), 1);
+  await pendingBackdrop;
+  assert.equal(await stopFullIdle(), true);
+  releaseBackdrop(); backdropGate = null;
   assert.deepEqual(errors, []);
   await writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, source: source.version,
-    refreshedLegacyIndex: true, delayedCompanions: true, mockedEffectSound: true,
+    refreshedLegacyIndex: true, delayedCompanions: true, mockedEffectSound: true, fullIdleLayers, fullIdleCrop,
     carousel: { skin: 8133801, primaryLoops, placement: firstPlacement }, framing, officialCases,
     panel: { previewLabels, skillEffectLabels, savedEffectBindings, panelLayouts, animatedPixels: true,
       openBoundSkin: true, resumeAnotherDraft: true }, requests, errors }, null, 2));

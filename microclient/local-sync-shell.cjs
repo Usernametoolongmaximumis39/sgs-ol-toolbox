@@ -35,6 +35,13 @@ function mountLocalSyncPanel(panel, request, trigger) {
     #sgs-microclient-sync [data-address-row] { flex-wrap:wrap; gap:2px 7px }
     #sgs-microclient-sync [data-address-value] { font-size:11px; color:#f0d39b }
     #sgs-microclient-sync p[data-network-warning] { color:#ead2a0; border-left:2px solid #9d7440; padding-left:7px; line-height:1.42 }
+    #sgs-microclient-sync .sgs-sync-scan { display:grid; grid-template-columns:minmax(0,1fr); gap:7px }
+    #sgs-microclient-sync [data-scan-hint] { word-break:keep-all }
+    #sgs-microclient-sync [data-scan-code]:not([hidden]) {
+      display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; gap:8px; padding:10px 4px;
+      border:1px solid #483a28; border-radius:8px; background:#19150f; text-align:center }
+    #sgs-microclient-sync [data-scan-image]:not([hidden]) {
+      position:static; display:block; width:232px; max-width:100%; height:auto; background:white }
     #sgs-microclient-sync ul { list-style:none; padding:0 }
     #sgs-microclient-sync [data-accounts] li { flex-wrap:wrap; gap:4px 6px }
     #sgs-microclient-sync [data-accounts] button { padding:0 4px }
@@ -90,7 +97,15 @@ function mountLocalSyncPanel(panel, request, trigger) {
           <button type="submit">使用此地址</button>
         </form>
       </details>
-      <p data-pair-hint>在手机工具箱的「云同步 → 私有服务器」填入地址，生成四位码。</p>
+      <div class="sgs-sync-scan">
+        <div class="sgs-sync-actions"><button type="button" data-action="scan" data-main>生成绑定二维码</button></div>
+        <p data-scan-hint>重制版内「云同步 → 扫码绑定」</p>
+        <div data-scan-code hidden>
+          <img data-scan-image alt="重制版云同步绑定二维码" width="232" height="232">
+          <p data-scan-time role="status"></p>
+        </div>
+      </div>
+      <p data-pair-hint>四位码从工具箱的「云同步 → 私有服务器」生成。</p>
       <form data-pair><label>手机四位码<input name="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" required></label>
       <button type="submit">生成配对凭据</button></form>
       <button type="button" data-action="credential">生成主账号凭据</button>
@@ -126,13 +141,20 @@ function mountLocalSyncPanel(panel, request, trigger) {
   const accounts = find('[data-accounts]');
   const accountNotice = find('[data-account-notice]');
   const code = find('[data-code] textarea');
+  const scanCode = find('[data-scan-code]'), scanImage = find('[data-scan-image]'), scanTime = find('[data-scan-time]');
   const https = find('[data-https-form]');
   const transfer = find('[data-transfer]');
   const progressBar = transfer.querySelector('progress');
   const transferLabel = find('[data-transfer-label]');
   const transferSize = find('[data-transfer-size]');
   let state, pending, timer, transferTimer, transferPending, indicatorPending, refreshPending,
-    fingerprint, detectedIp, selectedOrigin, lastCustom, operationGeneration = 0;
+    fingerprint, detectedIp, selectedOrigin, lastCustom, scanTimer, operationGeneration = 0;
+
+  function clearScan() {
+    clearTimeout(scanTimer);
+    scanImage.removeAttribute('src');
+    scanCode.hidden = true;
+  }
   const phases = {
     release: '正在读取 GitHub 发行信息…', component: '正在下载同步组件…', extract: '正在校验并解压同步组件…',
     'install-bundled': '正在准备内置同步组件…',
@@ -143,6 +165,7 @@ function mountLocalSyncPanel(panel, request, trigger) {
     invalid_certificate: '证书或私钥无效，或证书与填写的域名、IP 不匹配。', invalid_port: '请输入有效端口。',
     invalid_embedded_https: '请选择独立端口，并填写可达的公网域名或 IPv4。',
     invalid_mapped_endpoint: '请输入有效的 IPv4 或 IPv4:端口。',
+    invalid_endpoint: '所选同步地址当前不可用，请刷新后重新选择。',
     EADDRINUSE: '端口已被占用。', account_limit: '同步账号已达五个。', child_required: '当前账号状态已变化，请刷新。',
     primary_unclaimed: '请先在工具箱「云同步」认领主账号。',
     primary_disconnected: '请先在工具箱「云同步」重新绑定主账号。', not_found: '该账号暂时无法查看，请刷新账号列表。'
@@ -210,6 +233,7 @@ function mountLocalSyncPanel(panel, request, trigger) {
     state = value;
     const { running, version, service, busy, startup, defaultsError } = state;
     const bound = Boolean(service && isBound(service));
+    if (!bound) clearScan();
     renderIndicator({ running, primaryReady: service?.primaryReady, connectedCount: service?.connectedCount, version });
     const working = Boolean(pending || busy);
     const current = service?.version || version;
@@ -282,6 +306,7 @@ function mountLocalSyncPanel(panel, request, trigger) {
       }
       address.selectedIndex = preferred ? choices.indexOf(preferred) + 1 : preferredEndpoint ? address.options.length - 1 : 0;
       const selected = preferredEndpoint ? preferred : endpoints.length === 1 ? endpoints[0] : undefined;
+      if (selectedOrigin !== selected?.url) clearScan();
       selectedOrigin = selected?.url;
       find('[data-address-value]').textContent = selectedOrigin || '';
       find('[data-address-row]').hidden = !selectedOrigin;
@@ -356,6 +381,11 @@ function mountLocalSyncPanel(panel, request, trigger) {
     address.disabled = working;
     action('copy-address').disabled = working || !bound || !selectedOrigin;
     action('credential').disabled = working || !bound || !selectedOrigin;
+    const scanFull = service && service.count >= (service.limit || 5);
+    action('scan').disabled = working || !bound || !selectedOrigin || !service?.scanPairing || scanFull;
+    const scanHint = scanFull ? '同步账号名额已满。' : !service?.scanPairing ? '更新服务组件后可生成绑定二维码。'
+      : '重制版内「云同步 → 扫码绑定」';
+    if (find('[data-scan-hint]').textContent !== scanHint) find('[data-scan-hint]').textContent = scanHint;
   }
   async function run(name, body) {
     if (pending) return;
@@ -373,6 +403,20 @@ function mountLocalSyncPanel(panel, request, trigger) {
         code.value = value.code;
         find('[data-code]').hidden = false;
         code.focus();
+      } else if (name === 'scan') {
+        if (panel.hidden) return;
+        clearScan();
+        scanImage.hidden = false;
+        scanImage.src = value.image;
+        scanTime.textContent = '5 分钟内有效，绑定成功后失效。';
+        scanCode.hidden = false;
+        const scanArea = scanCode.parentElement;
+        (scanArea.offsetHeight <= panel.clientHeight ? scanArea : scanCode).scrollIntoView({ block: 'nearest' });
+        scanTimer = setTimeout(() => {
+          scanImage.removeAttribute('src');
+          scanImage.hidden = true;
+          scanTime.textContent = '二维码已过期，请重新生成。';
+        }, value.remaining);
       } else if (name === 'copy') notice('已复制。');
       else if (name === 'open-view') notice('已在默认浏览器打开。');
       else if (name === 'copy-view') {
@@ -416,7 +460,7 @@ function mountLocalSyncPanel(panel, request, trigger) {
       void run(rowAction, { id: account });
     } else if (name === 'copy-address' || name === 'copy-code') void run('copy', { text: name === 'copy-address' ? selectedOrigin : code.value });
     else if (name === 'startup' || name === 'mirror') void run(name, { enabled: button.getAttribute('aria-checked') !== 'true' });
-    else if (name === 'credential') void run(name, { origin: selectedOrigin });
+    else if (name === 'credential' || name === 'scan') void run(name, { origin: selectedOrigin });
     else if (name === 'disable-https') void run('https', { enabled: false });
     else if (name) void run(name);
   });
@@ -458,6 +502,7 @@ function mountLocalSyncPanel(panel, request, trigger) {
       accountNotice.hidden = true;
       code.value = '';
       find('[data-code]').hidden = true;
+      clearScan();
       https.elements.key.value = '';
     }
   };

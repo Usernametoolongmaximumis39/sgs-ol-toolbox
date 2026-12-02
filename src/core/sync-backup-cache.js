@@ -1,8 +1,8 @@
-export function openSyncBackupCache(win, scope) {
+export function openSyncBackupCache(win, scope, databaseName = 'sgs-toolbox-cloud-backups') {
   let database;
   const ready = new Promise((resolve, reject) => {
     if (!win.indexedDB) return reject(new Error('浏览器无法保存云端账本和战绩'));
-    const request = win.indexedDB.open('sgs-toolbox-cloud-backups', 1);
+    const request = win.indexedDB.open(databaseName, 1);
     request.onupgradeneeded = () => request.result.createObjectStore('backups');
     request.onsuccess = () => {
       database = request.result;

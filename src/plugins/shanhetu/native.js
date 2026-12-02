@@ -62,7 +62,7 @@ export function projectSnapshot(data, manager) {
 export function createNativeAdapter(ctx) {
   let notification = null;
   const scene = () => read(() => ctx.game.getScene()) || null;
-  const sceneName = () => String(read(() => scene().SceneName) || read(() => scene().sceneName) || read(() => scene().name) || '');
+  const sceneName = (current = scene()) => String(read(() => current?.SceneName) || read(() => current?.sceneName) || read(() => current?.name) || '');
   const account = () => String(read(() => ctx.game.getSelf()?.ClientId) || '');
   const manager = () => shanheManager(ctx.game);
   const runKey = data => JSON.stringify([account(), data?.seasonData?.seasonId, data?.seasonData?.roundId,

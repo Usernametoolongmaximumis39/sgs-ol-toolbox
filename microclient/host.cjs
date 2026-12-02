@@ -55,7 +55,8 @@ const UPDATE_SOURCES = [
   'https://dl.3gs.xyz/microclient/'
 ];
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
-const versionOf = source => { const match = /^\/\/ 三国杀OL工具箱 · 微端 (?:LITE|FULL) · (\d+\.\d+\.\d+)\r?\n/.exec(source); return match && match[1]; };
+const versionOf = source => { const match = /^\/\/ 三国杀OL工具箱 · 微端 (?:LITE|FULL|MAX) · (\d+\.\d+\.\d+)\r?\n/.exec(source); return match && match[1]; };
+const maxInstalled = code.startsWith('// 三国杀OL工具箱 · 微端 MAX · ');
 const compare = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i] ? 1 : -1; return 0; };
 function updateFile() { return path.join(app.getPath('userData'), 'sgs-toolbox-script-update.json'); }
 function valid(entry) { return entry && typeof entry.source === 'string' && Buffer.byteLength(entry.source) <= 12 * 1024 * 1024 && versionOf(entry.source) === entry.version && hash(entry.source) === entry.sha256; }
@@ -112,6 +113,14 @@ function startDownload(url, limit, timeout, label = '更新', resource) {
 }
 function download(url, limit, timeout) {
   return startDownload(url, limit, timeout).promise;
+}
+const contentCache = typeof MicroclientContentCache === 'undefined' ? null : MicroclientContentCache.createContentCache({
+  directory: () => app.getPath('userData'), startDownload, builtInAudio: MICROCLIENT_BUILT_IN_AUDIO,
+  bundledDirectory: maxInstalled ? __dirname : undefined
+});
+if (contentCache) {
+  if (app.whenReady) void app.whenReady().then(() => contentCache.start()).catch(() => {});
+  app.on('before-quit', () => contentCache.stop());
 }
 async function updateScript(action) {
   const saved = loadUpdate(), current = saved ? saved.current : { source: code, version: versionOf(code) || '0.0.0', sha256: hash(code) };
@@ -180,7 +189,7 @@ function isShell(url) {
 function scriptIdentity(source) {
   return {
     version: versionOf(source),
-    edition: source.startsWith('// 三国杀OL工具箱 · 微端 FULL · ') ? 'full' : 'lite',
+    edition: maxInstalled ? 'max' : source.startsWith('// 三国杀OL工具箱 · 微端 FULL · ') ? 'full' : 'lite',
     source: source === code ? 'bundled' : 'updated'
   };
 }
@@ -190,7 +199,7 @@ function coreStatus() {
   const target = scriptIdentity(saved?.current.source || code);
   const script = runningScript || target;
   return {
-    busy, revision, autoUpdate: autoUpdateEnabled(), lastUpdate,
+    busy, revision, autoUpdate: autoUpdateEnabled(), contentCache: contentCache?.enabled(), lastUpdate,
     script: {
       ...script, pending: script.version !== target.version ? target.version : null,
       rollback: !!saved && valid(saved.previous) && compare(saved.previous.version, versionOf(code) || '0.0.0') >= 0,
@@ -312,6 +321,11 @@ async function handleCore(request) {
     notifyCore();
     return coreStatus();
   }
+  if (action === 'core:set-content-cache' && contentCache) {
+    contentCache.setEnabled(request.enabled);
+    notifyCore();
+    return coreStatus();
+  }
   if (action === 'core:startup-sync') {
     if (!startupSynced) startupSynced = startupSync();
     await startupSynced;
@@ -392,6 +406,15 @@ ipcMain.on('sgs-toolbox:private-sync-http-cancel:v1', (event, id) => {
 });
 const accounts = typeof MicroclientAccounts === 'undefined' ? null : MicroclientAccounts.register({
   app, BrowserWindow, ipcMain, session, channelState, shellFile: path.resolve(__dirname, '..', 'index_wd.html'), isGameURL
+});
+let contentReads = 0;
+ipcMain.handle('sgs-toolbox:content-cache:v1', async (event, request) => {
+  if (!contentCache || !accounts?.tabId(event.sender) || !allowed(event) || contentReads >= 24) return null;
+  contentReads++;
+  try {
+    const bytes = await contentCache.read(request?.sha256, request?.limit);
+    return bytes ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) : null;
+  } finally { contentReads--; }
 });
 const localSync = typeof MicroclientLocalSync === 'undefined' ? null : MicroclientLocalSync.createLocalSync({ app });
 if (localSync && app.whenReady) void app.whenReady().then(() => localSync.resume()).catch(error => {

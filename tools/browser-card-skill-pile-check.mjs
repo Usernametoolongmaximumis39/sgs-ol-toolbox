@@ -64,6 +64,28 @@ try {
     await waitForCount(shownSide, 0);
     assert.deepEqual(await shown(), []);
   }
+
+  await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: [1, 2, 3, 4, 5, 6, 7, 8] });
+  await transfer({ SpellID: 35, FromZone: 1, FromID: 255, FromPosition: 65280, ToZone: 8, ToID: 0,
+    CardIDs: [1, 2, 3, 4, 5], CardCount: 5, MoveType: 6 });
+  for (const { edge, packet } of [{ edge: 65280, packet: [2, 1, 3] }, { edge: 0, packet: [5, 4] }]) {
+    await transfer({ SpellID: 35, FromZone: 8, FromID: 0, ToZone: 1, ToID: 255, ToPosition: edge,
+      CardIDs: packet, CardCount: packet.length });
+  }
+  for (const { side, edge, cards, remaining, label } of [
+    { side: 0, edge: 65280, cards: [3, 1, 2], remaining: [1, 2], label: 'top' },
+    { side: 1, edge: 0, cards: [5, 4], remaining: [5], label: 'bottom' },
+  ]) {
+    await waitForCount(side, cards.length);
+    const shortcut = String(side + 1);
+    await page.keyboard.down(shortcut);
+    assert.deepEqual(await shown(), cards);
+    await page.screenshot({ path: `test-results/skill-pile/guanxing-${label}.png` });
+    await transfer({ FromZone: 1, FromID: 255, FromPosition: edge, ToZone: 5, ToID: side + 1, MoveType: 1 });
+    await waitForCount(side, remaining.length);
+    assert.deepEqual(await shown(), remaining);
+    await page.keyboard.up(shortcut);
+  }
   assert.deepEqual(errors, []);
-  console.log('Siqi, Jieli and Wengua: HUD pile order, opposite-end draws and draw consumption passed; screenshots in test-results/skill-pile.');
+  console.log('Siqi, Jieli, Wengua and Guanxing: HUD pile order and draw consumption passed; screenshots in test-results/skill-pile.');
 } finally { await browser.close(); await market.close(); }

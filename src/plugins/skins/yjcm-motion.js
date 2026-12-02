@@ -2,6 +2,7 @@ import { readYjcmImage, seatPortraitPanel } from './yjcm.js';
 import { yjcmClipFile } from './yjcm-effect-data.js';
 import { spineIdleRate } from './seat-idle-rate.js';
 import { limitedAtlasScale, resizeAtlasPage } from './motion-atlas.js';
+import { portraitSilhouette, staticMobilePlacement } from './mobile-portrait-layout.js';
 
 const runtime = 'https://web.sanguosha.com/x/pc/res/assets/runtime/';
 const motionRoot = runtime + 'general/big/dynamic/';
@@ -139,7 +140,13 @@ function measureSeatPanel(laya, actor, bounds) {
     sample = root.drawToCanvas(width, height, 0, 0);
     const pixels = sample.source.getContext('2d').getImageData(0, 0, width, height);
     const panel = seatPortraitPanel(pixels);
-    if (!panel) return;
+    if (!panel) {
+      const figure = bounds.width > bounds.height && portraitSilhouette(pixels);
+      if (!figure) return;
+      const crop = staticMobilePlacement(146, 172, bounds.width, bounds.height, 0, figure);
+      return { x: bounds.x - crop.x / crop.scale, y: bounds.y - crop.y / crop.scale,
+        width: 146 / crop.scale, height: 172 / crop.scale, overhang: 0 };
+    }
     // Leave a few pixels for the headdress to move during the idle loop.
     const overhang = panel.overhang ? Math.min(panel.y, panel.overhang + 4) / scale : 0;
     return { x: bounds.x + panel.x / scale, y: bounds.y + panel.y / scale,
@@ -222,8 +229,39 @@ export async function loadYjcmBackgroundMotion(win, motion, signal, quality = 'h
   };
 }
 
+async function loadSeatIdle(win, spec, signal) {
+  const foreground = await loadYjcmMotion(win, spec, signal, true);
+  if (!foreground || foreground.framed || signal.aborted) return foreground;
+  // Fit the foreground first. Independently shipped scenery uses the same origin.
+  const actor = new (win.Laya ?? win.laya).Sprite();
+  actor.mouseEnabled = false;
+  actor.addChild(foreground.actor);
+  const file = 'beijing' + foreground.file.slice(foreground.file.lastIndexOf('.'));
+  let backdrop, disposed = false;
+  void loadYjcmMotion(win, { resource: spec.resource, files: [file] }, signal, false, 'low').then(layer => {
+    if (!layer) return;
+    if (disposed || signal.aborted) { layer.dispose(); return; }
+    backdrop = layer;
+    actor.addChildAt(layer.actor, 0);
+  });
+  return { ...foreground, actor,
+    renderOverhang(context) {
+      const background = backdrop?.actor, visible = background?.visible;
+      if (background) background.visible = false;
+      try { actor.render(context, 0, 0); }
+      finally { if (background) background.visible = visible; }
+    },
+    dispose() {
+      disposed = true;
+      backdrop?.dispose();
+      foreground.dispose();
+      actor.destroy(true);
+    },
+  };
+}
+
 export async function playYjcmSeatMotion(win, spec, signal, show) {
-  const first = await loadYjcmMotion(win, spec, signal, true);
+  const first = await loadSeatIdle(win, spec, signal);
   if (!first) return;
   if (signal.aborted) { first.dispose(); return; }
   const clips = spec.seat ?? [];
@@ -305,7 +343,7 @@ export function fitYjcmMotion({ actor, bounds, seatPanel, framed }, x, y, width,
   return (seatPanel?.overhang ?? 0) * scale;
 }
 
-export async function previewSeatMotion(win, canvas, signal, load) {
+export async function previewSeatMotion(win, canvas, signal, load, displayPixels = false) {
   if (signal.aborted || win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
   const laya = win.Laya ?? win.laya;
   const context = canvas.getContext('2d');
@@ -314,6 +352,7 @@ export async function previewSeatMotion(win, canvas, signal, load) {
   if (!motion) return;
   if (signal.aborted) { motion.dispose(); return; }
   const root = new laya.Sprite();
+  const logicalWidth = canvas.width, logicalHeight = canvas.height;
   let timer;
   function dispose() {
     signal.removeEventListener('abort', dispose);
@@ -325,6 +364,18 @@ export async function previewSeatMotion(win, canvas, signal, load) {
   function draw() {
     let frame;
     try {
+      if (displayPixels) {
+        const bounds = canvas.getBoundingClientRect();
+        const density = Math.min(1536 / Math.max(logicalWidth, logicalHeight),
+          (bounds.width || logicalWidth) * (win.devicePixelRatio || 1) / logicalWidth);
+        const width = Math.max(1, Math.round(logicalWidth * density));
+        const height = Math.max(1, Math.round(logicalHeight * density));
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+          motion.actor.scale(width / logicalWidth, height / logicalHeight);
+        }
+      }
       frame = root.drawToCanvas(canvas.width, canvas.height, 0, 0);
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.drawImage(frame.source, 0, 0);
@@ -333,8 +384,8 @@ export async function previewSeatMotion(win, canvas, signal, load) {
     finally { frame?.destroy(); }
   }
   signal.addEventListener('abort', dispose, { once: true });
-  const heightAbove = motion.fit ? motion.fit(0, 0, canvas.width, canvas.height)
-    : fitYjcmMotion(motion, 0, 0, canvas.width, canvas.height);
+  const heightAbove = motion.fit ? motion.fit(0, 0, logicalWidth, logicalHeight)
+    : fitYjcmMotion(motion, 0, 0, logicalWidth, logicalHeight);
   if (heightAbove === undefined) { dispose(); return; }
   root.addChild(motion.actor);
   if (!draw()) return;
@@ -343,7 +394,7 @@ export async function previewSeatMotion(win, canvas, signal, load) {
 }
 
 export function previewYjcmMotion(win, entry, canvas, signal) {
-  if (entry.motion) return previewSeatMotion(win, canvas, signal, () => loadYjcmMotion(win, entry.motion, signal));
+  if (entry.motion) return previewSeatMotion(win, canvas, signal, () => loadSeatIdle(win, entry.motion, signal));
 }
 
 export function createEffectArmature(asset, name) {

@@ -14,16 +14,16 @@ export const BACKUP_FORMAT = 'sgs-toolbox-appearances-v1';
 const HISTORY_MODES = [26, 35, 44];
 const BACKFILL_SCAN_INTERVAL = 10 * 60000;
 const REPLAY_INTERVAL = 5000;
-export function createController(ctx, { onContributionInvite } = {}) {
+export function createController(ctx, { onContributionInvite, recordOnly = false, canQueryHistory = () => true } = {}) {
   let who = { id: '' }, records = [], matches = [], startedAt = null, gaps = 0, draft = null, active = null;
   let error = '', names = {}, loading = false, storageBlocked = false, saveFailed = false, reviewing = false, reviewFailed = false, epoch = 0;
   let discardedBaisheng = 0, tableEvidence = null, inTraining = false, restoring = false, pending = null, lastSaved = null;
   let joinedSeat = null, firstSeat = null, opening = null;
   let captureNotice = '', captureDetail = '', historyRequest = null, historyStatus = '', historyAccount = '', historyLastAt = 0;
   let rankedHistory = null;
-  const contribution = typeof ctx.devBattleContribution === 'function' ? createContribution(ctx) : null;
+  const contribution = !recordOnly && typeof ctx.devBattleContribution === 'function' ? createContribution(ctx) : null;
   let contributionSettled = false, contributionLobbyUntil = 0;
-  const transport = ctx.devAppearanceSync;
+  const transport = recordOnly ? null : ctx.devAppearanceSync;
   const canSyncMatches = typeof transport === 'function' && typeof transport.available === 'function';
   const bindingKey = () => canSyncMatches && transport.available(who.id) ? transport.cacheKey?.(who.id) ?? who.id : null;
   let matchBinding = null;
@@ -100,24 +100,28 @@ export function createController(ctx, { onContributionInvite } = {}) {
     syncRequested = Boolean(next);
     notify();
   }
-  async function syncMatches() {
-    if (!syncRequested || syncWork || !who.id || active || draft || storageBlocked || saveFailed
+  async function syncMatches(uploadOnly = false) {
+    if ((!uploadOnly && !syncRequested) || syncWork || !who.id || active || draft || storageBlocked || saveFailed
       || restoring || reviewing || ctx.scope.signal.aborted) return;
     const binding = bindingKey();
     if (!binding) return;
-    const request = new AbortController(), expected = who.id, round = replayCloud(), quiet = syncQuiet;
+    const request = new AbortController(), expected = who.id, round = replayCloud(), quiet = !uploadOnly && syncQuiet;
     syncWork = request;
-    replaySynced = null;
-    syncRequested = syncQuiet = false;
+    if (!uploadOnly) {
+      replaySynced = null;
+      syncRequested = syncQuiet = false;
+    }
     syncVisible = !quiet;
     if (!quiet) { syncStatus = '正在同步已核实记录…'; notify(); }
     const timer = setTimeout(() => request.abort(), 15000);
     const cancelTimer = ctx.scope.add(() => clearTimeout(timer));
     const current = () => syncWork === request && !ctx.scope.signal.aborted && ctx.native.account().id === expected && bindingKey() === binding;
     try {
-      const incoming = await exchangeSyncMatches(transport, expected, records, matches, request.signal, names);
+      const exchange = uploadOnly ? (...args) => transport(...args, { uploadOnly: true }) : transport;
+      const incoming = await exchangeSyncMatches(exchange, expected, records, matches, request.signal, names);
       if (!current()) return;
       if (request.signal.aborted) throw new Error('云同步超时');
+      if (uploadOnly) { syncStatus = '已核实战绩上传完成'; return true; }
       if (active || draft || storageBlocked || saveFailed || restoring || reviewing) {
         if (!syncRequested) { syncRequested = true; syncQuiet = quiet; }
         if (!quiet) syncStatus = '将在赛后或本机记录可用时同步';
@@ -132,8 +136,9 @@ export function createController(ctx, { onContributionInvite } = {}) {
       }
       if (!quiet) syncStatus = `云同步完成 · 新增 ${addedMatches.length} 局${addedFrames.length ? ` · 补齐 ${addedFrames.length} 条出框` : ''}${skipped ? ` · ${skipped} 局暂未合并` : ''}`;
       if (round && replayCloud() === round) replaySynced = round;
-    } catch {
+    } catch (error) {
       if (current() && !quiet) syncStatus = '云同步失败，请重试';
+      if (uploadOnly) throw error;
     } finally {
       cancelTimer();
       if (syncWork === request) { syncWork = null; syncVisible = false; notify(); }
@@ -290,8 +295,9 @@ export function createController(ctx, { onContributionInvite } = {}) {
     queryHistory(false);
   }
   function queryHistory(silent) {
+    if (recordOnly) return;
     sync();
-    if (!who.id || storageBlocked || saveFailed || restoring || reviewing || ctx.scope.signal.aborted) return;
+    if (!who.id || !canQueryHistory(who.id) || storageBlocked || saveFailed || restoring || reviewing || ctx.scope.signal.aborted) return;
     if (historyRequest || Date.now() - historyLastAt < 10000) return;
     const mgr = ctx.native.manager('UserInfoManger', 'ClientGameRecordInfoRep', m => typeof m.SendClientGameRecordInfoReq === 'function');
     if (!mgr) { historyLastAt = Date.now(); if (!silent) { historyStatus = '战绩查询暂不可用，请稍后刷新'; notify(); } return; }
@@ -520,8 +526,7 @@ export function createController(ctx, { onContributionInvite } = {}) {
   }
   sync(); names = generalNames(read(() => ctx.game.getConfigData('character')));
   ctx.native.observe({
-    ClientGameRecordInfoRep: projectHistory,
-    [RANKED_DETAIL_EVENT]: projectRankedDetail,
+    ...(!recordOnly && { ClientGameRecordInfoRep: projectHistory, [RANKED_DETAIL_EVENT]: projectRankedDetail }),
     ClientEnterpageRep: () => ({}), ClientTrainingRep: p => ({ result: field(p, 'Result') }),
     ClientSitdownRep: p => ({ result: field(p, 'Result'), rawMode: field(p, 'TypeID'), rawGroup: field(p, 'GroupID'), viewer: field(p, 'IsViewer'), seat: field(p, 'SeatID') }),
     GsCModifyUserseatNtf: p => {
@@ -550,6 +555,7 @@ export function createController(ctx, { onContributionInvite } = {}) {
     try {
       const config = await ctx.game.loadConfigData('character');
       if (!ctx.scope.signal.aborted && ctx.native.account().id === expected && epoch === generation) {
+        if (config == null) { nameAttempts--; return; }
         const next = generalNames(config);
         if (!Object.keys(next).length) throw new Error('武将名称配置为空');
         names = next; namesReady = true; namesError = '';
@@ -560,6 +566,7 @@ export function createController(ctx, { onContributionInvite } = {}) {
   }
   const initialize = () => {
     sync();
+    if (recordOnly) return;
     contribution?.update(who.id, matches);
     if (contributionLobbyUntil && (contributionLobbyUntil < Date.now() || ctx.game.getScene() && !ctx.game.isInGame())) {
       const inTime = contributionLobbyUntil >= Date.now();
@@ -573,7 +580,8 @@ export function createController(ctx, { onContributionInvite } = {}) {
       if (!syncRequested) { syncRequested = true; syncQuiet = true; }
     }
     if (syncRequested) void syncMatches();
-    if (who.id && historyAccount !== who.id) { refreshHistory(); if (historyRequest) historyAccount = who.id; }
+    if (!who.id || !canQueryHistory(who.id)) historyAccount = '';
+    else if (historyAccount !== who.id) { refreshHistory(); if (historyRequest) historyAccount = who.id; }
     if (transport?.backfillReady) pollBackfill(Date.now());
     if (who.id && !namesReady && !loading && nameAttempts < 3 && Date.now() >= nextNamesAt) void refreshNames();
   };
@@ -592,6 +600,12 @@ export function createController(ctx, { onContributionInvite } = {}) {
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     refreshNames, refreshHistory,
     syncVerifiedMatches() { sync(); requestMatchSync(); },
+    async uploadVerifiedMatches(account) {
+      sync();
+      if (!account || who.id !== account) throw new Error('当前账号已变更');
+      checkMatchBinding();
+      if (!await syncMatches(true)) throw new Error('战绩暂不可上传，请在赛后或同步空闲时重试');
+    },
     dismissCaptureNotice() { captureNotice = captureDetail = ''; notify(); },
     async restore(file) { sync(); if (!who.id || restoring || reviewing || storageBlocked) return; const expected = who.id; restoring = true; notify();
       try {

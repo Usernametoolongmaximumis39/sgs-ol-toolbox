@@ -133,6 +133,9 @@ test('microclient starts the bundled sync server offline when the Node runtime i
   knownOrigins['203.0.113.85'] = 'dhcp';
   assert.equal((await manager.handle({ action: 'sync:status' })).service.customAddressOrigin, 'dhcp');
   assert.equal((await manager.handle({ action: 'sync:status' })).service.customEndpoint, mappedUrl);
+  const qr = await manager.handle({ action: 'sync:scan', origin: mappedUrl });
+  assert.match(qr.image, /^data:image\/gif;base64,/);
+  assert.ok(qr.remaining > 290000 && qr.remaining <= 300000);
   await assert.rejects(manager.handle({ action: 'sync:endpoint', name: '不存在的网卡', url: 'http://192.0.2.1' }), /网卡地址当前不可用/);
   const endpoint = status.service.endpoints[0];
   if (endpoint) {

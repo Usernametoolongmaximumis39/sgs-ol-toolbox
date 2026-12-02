@@ -2,7 +2,7 @@ import { read } from '../../shared/safe-read.js';
 import { isReturnTask } from './return-tasks.js';
 // Reconstructed from static client evidence; only already-owned reward rights.
 // This module does not import another plugin or execute the old userscript.
-import { planMilitaryRewards } from './military-rewards.js';
+import { planMilitaryRewards, planShanheRewards, syncShanheRewards } from './military-rewards.js';
 const positive = value => Number.isSafeInteger(Number(value)) && Number(value) > 0;
 const has = (list, id) => Array.isArray(list) && list.some(value => Number(value) === Number(id));
 const method = (object, name) => typeof read(() => object[name]) === 'function';
@@ -139,7 +139,7 @@ function seasonRewards(adapter, manager, round) {
 
 export const managerSpecs = {
   WelfareManger: { events: ['decodeClientTavernInfoRep', 180004], guard: value => method(value, 'ReqJgqyInfo') && method(value, 'JgqyHasRedNew') },
-  ActivityManager: { events: ['ClientFestivalSignDataNtf', 'decodeFestivalSignConfigDataRep', 'decodeClientInviteLoginInfoRep', 'decodeClientNewJDInfoNtf', 29297, 120010, 170299], guard: value => method(value, 'GetFestivalSignData') || method(value, 'SendDDZTLLAwardReq') },
+  ActivityManager: { events: ['ClientFestivalSignDataNtf', 'decodeFestivalSignConfigDataRep', 'decodeClientInviteLoginInfoRep', 'decodeClientNewJDInfoNtf', 'decodeClientShanhePassInfoRep', 29297, 120010, 170299, 102120], guard: value => method(value, 'GetFestivalSignData') || method(value, 'SendDDZTLLAwardReq') || method(value, 'SendGetRogueBPRwdReq') && method(value, 'ReqRogueBPInfo') },
   NewFuLiManager: { events: ['decodeSetOutGiftInfoResp', 'decodeSetOutGiftRewardResp', 200018, 200020], guard: value => method(value, 'GetPassData') && method(value, 'SendSetOutRewardReq') },
   OfficerManager: { events: ['ClientOfficerGetWeekRewardRep', 'decodeUserOfficerGetDayRewardRep', 23969, 190082, 23973, 23975], guard: value => method(value, 'CanGetOfficerWeekReward') },
   GameGeneralManager: { events: ['ClientUserDataCounterNtf', 'decodeClientGeneralAtlasResp', 'decodeClientGeneralAtlasLightResp', 195002, 195006], guard: value => method(value, 'LampRewardReq') || method(value, 'CanFreeOpenGeneral') },
@@ -178,9 +178,10 @@ export async function prepareActivities(adapter, selected = {}) {
   if (!selected.excludeRecruit && method(general, 'SendClientUseGeneralDrawCardReq') && !adapter.config('ff_general_chest_info_config.sgs')) loads.push('ff_general_chest_info_config');
   if ((method(adapter.manager('ActivityGameDataManager'), 'SendDDZ2023StreakWinAwardReq') || method(adapter.manager('ActivityGameDataManager'), 'Sendrogue1v1StreakWinAwardReq')) && !adapter.config('hd_fight_lord_config.sgs')) loads.push('hd_fight_lord_config');
   const activity = adapter.manager('ActivityManager');
-  if ((method(task, 'SendGetJdCalcQuestRewardReq') || method(activity, 'SendGetJDRewardReq') || method(activity, 'SendGetNewJDRewardReq') || method(activity, 'SendDDZTLLAwardReq')) && !adapter.config('ff_task_daily.sgs')) loads.push('ff_task_daily');
+  if ((method(task, 'SendGetJdCalcQuestRewardReq') || method(activity, 'SendGetJDRewardReq') || method(activity, 'SendGetNewJDRewardReq') || method(activity, 'SendDDZTLLAwardReq') || method(activity, 'ReqRogueBPInfo')) && !adapter.config('ff_task_daily.sgs')) loads.push('ff_task_daily');
   if (positive(latestHistory(ranked)) && !seasonRewards(adapter, ranked, latestHistory(ranked)) && !adapter.config('mod_new_ttrank_config.sgs')) loads.push('mod_new_ttrank_config');
   await Promise.all([...loads.map(name => adapter.loadConfig?.(name)), tavernRefresh, officerRefresh]);
+  await syncShanheRewards(adapter, activity);
 }
 
 export function planActivities(adapter, selected = {}) {
@@ -264,6 +265,8 @@ export function planActivities(adapter, selected = {}) {
       });
     }
   });
+
+  group('山河行牒', () => actions.push(...planShanheRewards(adapter, activity)));
 
   group('新福利军令', () => {
     const manager = adapter.manager('NewFuLiManager');

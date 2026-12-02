@@ -227,6 +227,82 @@ try {
   await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.reload('daily-rewards'));
   await status.filter({ hasText: '本轮完成，已确认领取 0 项' }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.sent), [2]);
+
+  await page.evaluate(async () => {
+    const api = window[Symbol.for('sgs.ol.toolbox.core')], demo = window.__SGS_TOOLBOX_DEMO__;
+    const settings = api.settings.namespace('daily-rewards'), dispatcher = demo.scene.ged;
+    const classes = window.Laya.ClassUtils, getClass = classes.getClass.bind(classes);
+    const free = [], paid = [];
+    demo.sent.length = 0;
+    demo.rewardWindows.length = 0;
+    demo.shanheReplies = 0;
+    class SpecialRewardWindow {
+      UpdateWindow(_items, type) { demo.rewardWindows.push(`update:${type}`); }
+    }
+    classes.getClass = name => name === 'GetPropSpecialWindow' ? SpecialRewardWindow :
+      name === 'ActivityManager' ? null : getClass(name);
+    const activity = Object.assign(Object.create(Object.getPrototypeOf(demo.mail)), { _events: {},
+      RogueBPPeriodId: 7, RogueBPQuerySucceeded: false, IsRogueBPInPeriod: () => true,
+      RogueBPHaveRewardList: [], RogueBPHaveRewardList_bp: [], RogueBPScore: 100, HadBuyRogueBP: false,
+      ReqRogueBPInfo() {
+        demo.sent.push('行牒查询');
+        this.RogueBPHaveRewardList = free.slice(); this.RogueBPHaveRewardList_bp = paid.slice();
+        this.RogueBPQuerySucceeded = true;
+        this.event('ROGUE_BP_INFO_SUC');
+      },
+      SendGetRogueBPRwdReq(id, high, all) {
+        demo.sent.push([id, high, all]);
+        (high ? paid : free).push(id);
+        this.RogueBPHaveRewardList = free.slice(); this.RogueBPHaveRewardList_bp = paid.slice();
+        this.event('ROGUE_BP_REWARD_REP');
+        if (!this.HadBuyRogueBP) setTimeout(() => {
+          dispatcher.A('OldbackOneClickDrawAwdWin', [], true, 2061);
+          dispatcher.A('GetPropSpecialWindow', [], 2061);
+          new SpecialRewardWindow().UpdateWindow([], 2061);
+          demo.shanheReplies++;
+        }, 30);
+      },
+    });
+    demo.scene.proxy.on(102120, activity, () => {});
+    demo.configs['ff_task_daily.sgs'] = { root: {
+      roguebp: [{ id: 7, reward: 301, stime: '20261101T000000', etime: '20261130T235959' }],
+      abbreviation: [{ Short: 'g', Long: 'teamid' }, { Short: 'p', Long: 'point' }],
+      roguereward: [
+        { g: 301, id: 1, p: 0, item: '100011,200', ffitem: '100011,200' },
+        { g: 301, id: 2, p: 100, item: '9020101,100', ffitem: '100011,300' },
+        { g: 301, id: 3, p: 1000, item: '100011,400' },
+      ],
+    } };
+    settings.set('account:41:attempts', { day: '2026-11-13', items: {} });
+    settings.set('account:41:options', { ...settings.get('account:41:options'), welfare: false, activities: true, excludeBeans: true });
+    await api.manager.reload('daily-rewards');
+  });
+  await page.waitForFunction(() => window.__SGS_TOOLBOX_DEMO__.shanheReplies === 1);
+  assert.deepEqual(await page.evaluate(() => {
+    const demo = window.__SGS_TOOLBOX_DEMO__;
+    return [demo.sent, demo.rewardWindows];
+  }), [['行牒查询', [1, false, false]], []]);
+  await host.screenshot({ path: 'test-results/reward-issues/shanhe-codex.png' });
+  await page.evaluate(() => {
+    const demo = window.__SGS_TOOLBOX_DEMO__;
+    demo.scene.ged.A('GetPropCommonWindow', [], 2061);
+    demo.scene.ged.A('RogueCodexBuyWindow');
+    demo.scene.proxy._events[102120][0].caller.SendGetRogueBPRwdReq(2, false, false);
+  });
+  await page.waitForFunction(() => window.__SGS_TOOLBOX_DEMO__.shanheReplies === 2);
+  assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.rewardWindows),
+    ['GetPropCommonWindow', 'RogueCodexBuyWindow', 'OldbackOneClickDrawAwdWin', 'GetPropSpecialWindow', 'update:2061']);
+  await page.evaluate(async () => {
+    const demo = window.__SGS_TOOLBOX_DEMO__;
+    demo.scene.proxy._events[102120][0].caller.HadBuyRogueBP = true;
+    await window[Symbol.for('sgs.ol.toolbox.core')].manager.reload('daily-rewards');
+  });
+  await page.waitForFunction(() => {
+    const settings = window[Symbol.for('sgs.ol.toolbox.core')].settings.namespace('daily-rewards');
+    return settings.get('account:41:attempts').items['activity:shanhe:tier:7:2:1']?.status === 'confirmed';
+  });
+  assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.sent),
+    ['行牒查询', [1, false, false], [2, false, false], '行牒查询', [2, true, false]]);
   assert.deepEqual(errors, []);
-  console.log('PASS: daily reward issues, Jieyue tier, five-star quest, mail recovery, and same-day weekly card renewal.');
+  console.log('PASS: daily reward issues, Jieyue tier, five-star quest, mail recovery, weekly card renewal, and Shanhe Codex popup scope.');
 } finally { await browser.close(); await market.close(); }

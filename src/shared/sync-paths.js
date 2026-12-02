@@ -9,6 +9,8 @@ export const PUBLIC_CHANGES_PATH = '/v2/vault/changes';
 export const SYNC_HISTORY_UPDATED = 'sgs-toolbox:sync-history-updated';
 export const BACKUP_COOLDOWN = 60 * 60000;
 export const LEDGER_PREVIEW_PATH = '/ledger/';
+export const PRIVATE_QR_PAIRING_PATH = '/v1/private/scan';
+export const PUBLIC_QR_PAIRING_PATH = '/v2/vault/scan';
 
 export function validSyncCursor(cursor) {
   return /^[A-Za-z0-9_-]{43}$/.test(cursor?.epoch ?? '')

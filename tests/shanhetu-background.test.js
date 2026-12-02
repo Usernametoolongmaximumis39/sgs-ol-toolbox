@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ResourceScope } from '../src/core/resources.js';
 import { createBackgroundPreference } from '../src/plugins/shanhetu/background.js';
 
-function fixture(t, { ready = true, remastered = false } = {}) {
+function fixture(t, { ready = true } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const dispatcher = { _events: {},
     on(type, caller, method) { (this._events[type] ||= []).push({ caller, method }); },
@@ -17,10 +17,9 @@ function fixture(t, { ready = true, remastered = false } = {}) {
   }
   class Rogue extends Battle { onWallPaperChange(id = 24) { dispatcher.event('BACKGROUND_USEDID_GOT', id); } }
   const battle = new Rogue(); battle.SceneName = 'RogueLikeGameScene'; let current = battle;
-  const owner = remastered ? battle.wallPaper = new Battle() : battle;
   const attach = () => {
-    dispatcher.on('SELECT_WALLPAPER', owner, owner.OnNormalWallPaperChange);
-    dispatcher.on('BACKGROUND_USEDID_GOT', owner, owner.SetWallPaperById);
+    dispatcher.on('SELECT_WALLPAPER', battle, battle.OnNormalWallPaperChange);
+    dispatcher.on('BACKGROUND_USEDID_GOT', battle, battle.SetWallPaperById);
   };
   if (ready) { attach(); battle.onWallPaperChange(); }
   const original = { event: dispatcher.event, rogue: Rogue.prototype.onWallPaperChange, normal: battle.OnNormalWallPaperChange, byId: battle.SetWallPaperById };
@@ -31,7 +30,7 @@ function fixture(t, { ready = true, remastered = false } = {}) {
   } };
   const adapter = createBackgroundPreference(ctx);
   t.after(() => scope.dispose());
-  return { scope, adapter, owner, battle, dispatcher, original, attach,
+  return { scope, adapter, battle, dispatcher, original, attach,
     get image() { return image; }, get calls() { return calls; }, get scene() { return current; },
     set scene(value) { current = value; }, set selected(value) { selected = value; }, set client(value) { client = value; },
     set available(value) { available = value; }, set fail(value) { fail = value; },
@@ -87,13 +86,6 @@ test('weather defers entry reselect until the normal background is available', t
   f.advance(5000); assert.equal(f.calls, 0);
   f.battle.currentWeatherWallPaper = 0; f.adapter.refresh(); f.advance(5000);
   assert.equal(f.calls, 1); assert.equal(f.image, 100001);
-});
-
-test('the remastered wallpaper controller owns selection and weather', t => {
-  const f = fixture(t, { remastered: true }); f.owner.currentWeatherWallPaper = 9;
-  f.advance(200); assert.equal(f.calls, 0);
-  f.owner.currentWeatherWallPaper = 0; f.adapter.refresh(); f.advance(200);
-  assert.equal(f.image, 100001); assert.equal(f.calls, 1);
 });
 
 test('leave and unload cancel delayed reselect without changing the current image', t => {

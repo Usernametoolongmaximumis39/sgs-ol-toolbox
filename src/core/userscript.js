@@ -1,5 +1,6 @@
 import { mobileSkinPartialLength, mobileSkinResponseBytes, toolboxDownloadRequest } from './mobile-skin-download.js';
 import { PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT, privateHttpRequest } from '../shared/private-sync-http.js';
+import { isRemasteredPage } from './official-entry-page.js';
 
 function responseHeader(raw, name) {
   if (typeof raw !== 'string') return null;
@@ -129,36 +130,49 @@ function enterPage(token, startPage) {
   window.addEventListener('message', receive);
 }
 
-export function runUserscript(startPage) {
+function injectScript(document, source) {
+  const script = document.createElement('script');
+  const nonce = document.querySelector('script[nonce]')?.nonce;
+  if (nonce) script.nonce = nonce;
+  script.textContent = source;
+  document.documentElement.append(script);
+  script.remove();
+}
+
+function whenDocumentRoot(document, run) {
+  if (document.documentElement) { run(); return; }
+  const observer = new MutationObserver(() => {
+    if (!document.documentElement) return;
+    observer.disconnect();
+    run();
+  });
+  observer.observe(document, { childList: true });
+}
+
+export function runUserscript(startPage, startPokerNotice) {
   const gm = typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest
     : typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function' ? GM.xmlHttpRequest.bind(GM) : null;
-  if (!gm) { startPage(); return; }
   const { document } = window;
   const page = document.defaultView ?? window;
+  if (isRemasteredPage(page)) {
+    if (page.top !== page.self || !startPokerNotice) return;
+    if (!gm) startPokerNotice();
+    else whenDocumentRoot(document, () => injectScript(document, `(${startPokerNotice})();`));
+    return;
+  }
+  if (!gm) { startPage(); return; }
   const { origin } = page.location;
   const token = [...crypto.getRandomValues(new Uint32Array(4))].join('-');
-  let waitForRoot;
-  function inject() {
-    if (!document.documentElement) return;
-    waitForRoot?.disconnect();
+  whenDocumentRoot(document, () => {
     const { port1, port2 } = new MessageChannel();
     const close = () => { port1.close(); port2.close(); };
     const timeout = page.setTimeout(close, 5500);
     serveDownloads(port1, gm, origin, () => page.clearTimeout(timeout));
-    const script = document.createElement('script');
-    const nonce = document.querySelector('script[nonce]')?.nonce;
-    if (nonce) script.nonce = nonce;
-    script.textContent = `(${enterPage})(${JSON.stringify(token)}, ${startPage});`;
     // The inline script registers its receiver synchronously. Send from the
     // DOM's WindowProxy so a userscript manager's window facade cannot break
     // the handshake by changing the identity of the reply's event.source.
-    document.documentElement.append(script);
-    script.remove();
+    injectScript(document, `(${enterPage})(${JSON.stringify(token)}, ${startPage});`);
     try { page.postMessage({ type: 'sgs-toolbox-skins-port', token }, origin, [port2]); }
     catch { page.clearTimeout(timeout); close(); }
-  }
-  if (!document.documentElement) {
-    waitForRoot = new MutationObserver(inject);
-    waitForRoot.observe(document, { childList: true });
-  } else inject();
+  });
 }

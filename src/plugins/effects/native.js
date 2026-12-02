@@ -50,6 +50,17 @@ const TRICK_NAMES = new Set(['juedou', 'juedouSL', 'juedouSB', 'huogong', 'lebus
   'wanjianqifaHit', 'wanjianqifaDodge', 'zjzb', 'yydl', 'chuqibuyi', 'hongyundangtou', 'younantongdang',
   'quanjiu', 'liangleichadao', 'wutianwujie', 'lgzw', 'ssyg', 'ljxs', 'xdqx', 'nswh']);
 const TRICK_PATHS = new Set(['EFF_LBSS', 'EFF_Plot_BLCD', 'EFF_shandian_01', 'OL_PaiJu_FireAttack']);
+// Native EffectData and voice resource manifest.
+// These cues can also play outside the effect controller or without a visual.
+const TRICK_SOUND_CUES = new Set([
+  '3d_4_spell1', '3d_4_spell2', '3d_5_spell1', '3d_5_spell2', '3d_6_spell1', '3d_6_spell2', '3d_7_spell1', '3d_8_spell1',
+  '3d_9_spell1', '3d_9_spell2', '3d_10_spell1', '3d_10_hit', '3d_10_miss', '3d_11_spell1', '3d_12_spell1',
+  '3d_13_spell1', '3d_14_spell1', '3d_15_spell1', '3d_83_spell1', '3d_84_spell1',
+  '3d_85_spell1', '3d_85_spell2', '3d_85_spell3', '3d_85_spell4', '3d_85_broken_fire',
+  '3d_2020_spell1', '3d_2021_spell1', '3d_2022_spell1', '3d_3713_spell1', '3d_3716_spell1', '3d_3717_spell1', '3d_3720_spell1',
+]);
+const TRICK_CARD_EFFECT_CUES = new Set(['11.3', '85.3']); // Lightning judgment and chained state. Card announcements use separate files.
+const EFFECT_AUDIO_PATH = /(?:^|\/)voice\/(spelleffect|spell\/card)\/(.+)\.(?:ogg|mp3)$/i;
 const NOTICE_EVENTS = ['CHAT_MARQUEE_ADD', 'CHAT_MARQUEE2023_ADD', 'CHAT_MARQUEE2023_ACT_ADD'];
 const CONTROLLER_METHODS = ['ShowEffectByData', 'ShowEffectByDataWithJson', 'ShowMulitEffectByData'];
 const read = fn => { try { return fn(); } catch { return undefined; } };
@@ -223,7 +234,8 @@ export function createEffectController(ctx, changed = () => {}) {
         const previousSound = effectSound, sound = read(() => data.Sound);
         // The native controller plays EffectData.Sound synchronously even
         // when it schedules the animation for later. Card voices use a separate path.
-        effectSound = enabled(category) && typeof sound === 'string' && sound ? { category, file: `${sound}.ogg` } : null;
+        effectSound = enabled(category) && typeof sound === 'string' && sound
+          ? { category, cue: sound.replace(/\.(?:ogg|mp3)$/i, '') } : null;
         let result;
         try { result = invoke(); }
         finally { effectSound = previousSound; }
@@ -313,11 +325,13 @@ export function createEffectController(ctx, changed = () => {}) {
       if (hasVisual) {
         const soundManager = read(() => ctx.window.Laya.SoundManager);
         patch(soundManager, 'playSound', null, '', (_self, [url], invoke) => {
-          if (effectSound && enabled(effectSound.category) && typeof url === 'string') {
-            const path = url.split(/[?#]/)[0];
-            const resource = `voice/spelleffect/${effectSound.file}`;
-            if (path === resource || path.endsWith(`/${resource}`)) return null;
-          }
+          if (typeof url !== 'string' || (!enabled('trick') && !effectSound)) return invoke();
+          const match = EFFECT_AUDIO_PATH.exec(url.split(/[?#]/, 1)[0]);
+          if (!match) return invoke();
+          const [, directory, cue] = match;
+          const isEffect = directory.toLowerCase() === 'spelleffect';
+          if (enabled('trick') && (isEffect ? TRICK_SOUND_CUES : TRICK_CARD_EFFECT_CUES).has(cue)) return null;
+          if (isEffect && effectSound?.cue === cue && enabled(effectSound.category)) return null;
           return invoke();
         });
         const base = read(() => ctx.game.getClass('BaseEffect').prototype);

@@ -74,6 +74,86 @@ function item(value) {
   return pair.length === 2 && positive(pair[0]) && positive(pair[1]) ? { ItemID: pair[0], ItemNum: pair[1] } : null;
 }
 
+const shanheInfoEvent = 'ROGUE_BP_INFO_SUC';
+const shanheList = paid => paid ? 'RogueBPHaveRewardList_bp' : 'RogueBPHaveRewardList';
+
+export async function syncShanheRewards(adapter, activity) {
+  const state = adapter.shanheState;
+  if (!state || typeof activity?.ReqRogueBPInfo !== 'function') return;
+  state.snapshot = null;
+  const season = currentSeason(adapter, 'roguebp'), owner = adapter.account();
+  if (!season || !owner || activity.IsRogueBPInPeriod?.() !== true ||
+      !Array.isArray(root(adapter)?.roguereward) || adapter.signal?.aborted || adapter.valid?.() === false) return;
+  const free = activity.RogueBPHaveRewardList, paid = activity.RogueBPHaveRewardList_bp;
+  await new Promise(resolve => {
+    const caller = {};
+    const finish = () => {
+      clearTimeout(timer);
+      activity.off?.(shanheInfoEvent, caller, check);
+      adapter.signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const check = () => {
+      const period = activity.RogueBPPeriodId;
+      if (adapter.signal?.aborted || adapter.valid?.() === false || adapter.account() !== owner) return finish();
+      if (activity.RogueBPQuerySucceeded !== true || !positive(period) ||
+          !Array.isArray(activity.RogueBPHaveRewardList) || activity.RogueBPHaveRewardList === free ||
+          !Array.isArray(activity.RogueBPHaveRewardList_bp) || activity.RogueBPHaveRewardList_bp === paid) return;
+      state.snapshot = { owner, activity, season, period };
+      finish();
+    };
+    const timer = setTimeout(finish, 800);
+    activity.on?.(shanheInfoEvent, caller, check);
+    adapter.signal?.addEventListener('abort', finish, { once: true });
+    if (adapter.signal?.aborted || adapter.valid?.() === false) return finish();
+    try { activity.ReqRogueBPInfo(); } catch { finish(); }
+  });
+}
+
+function currentShanhe(adapter, activity) {
+  const snapshot = adapter.shanheState?.snapshot;
+  if (!snapshot || snapshot.activity !== activity || adapter.signal?.aborted || activity.destroyed === true ||
+      snapshot.owner !== adapter.account() || adapter.manager('ActivityManager') !== activity ||
+      activity.RogueBPQuerySucceeded !== true || snapshot.period !== activity.RogueBPPeriodId ||
+      activity.IsRogueBPInPeriod?.() !== true || currentSeason(adapter, 'roguebp') !== snapshot.season) return null;
+  return snapshot;
+}
+
+export function confirmedShanheAttempt(adapter, key) {
+  const tier = /^activity:shanhe:tier:(\d+):(\d+):([01])$/.exec(key);
+  if (!tier) return false;
+  const activity = adapter.manager('ActivityManager');
+  const snapshot = currentShanhe(adapter, activity);
+  return Number(snapshot?.period) === Number(tier[1]) && has(activity[shanheList(tier[3] === '1')], Number(tier[2]));
+}
+
+export function planShanheRewards(adapter, activity) {
+  const snapshot = currentShanhe(adapter, activity);
+  if (!snapshot || typeof activity.SendGetRogueBPRwdReq !== 'function') return [];
+  const actions = [], group = Number(snapshot.season.reward);
+  const samePeriod = () => currentShanhe(adapter, activity) === snapshot;
+  for (const row of rewards(adapter, 'roguereward', group)) for (const paid of [false, true]) {
+    const id = Number(row.id), threshold = Number(row.point), field = shanheList(paid);
+    const reward = item(paid ? row.ffitem : row.item);
+    // The zero-point premium slot advertises a pass privilege, not a claim.
+    if (!positive(id) || row.point == null || row.point === '' || !Number.isSafeInteger(threshold) || threshold < 0 ||
+        !reward || (paid && threshold === 0)) continue;
+    const eligible = () => {
+      const score = activity.RogueBPScore;
+      return samePeriod() && Number.isSafeInteger(score) && score >= threshold &&
+        (paid ? activity.HadBuyRogueBP === true : typeof activity.HadBuyRogueBP === 'boolean') &&
+        Array.isArray(activity[field]) && !has(activity[field], id);
+    };
+    if (!read(eligible)) continue;
+    actions.push({ key: `activity:shanhe:tier:${snapshot.period}:${id}:${Number(paid)}`, category: 'activities',
+      label: `山河行牒第 ${id} 档${paid ? '进阶' : '免费'}奖励`, manager: activity, rewards: () => reward, eligible,
+      done: () => samePeriod() && has(activity[field], id), skipUnsent: true,
+      send: () => eligible() ? activity.SendGetRogueBPRwdReq(id, paid, false) : false,
+    });
+  }
+  return actions;
+}
+
 export function planMilitaryRewards(adapter, activity) {
   const actions = [], notes = [], handled = new Set();
   for (const [kind, label, seasons, table, flag, lowList, highList, owned, send, scoreId] of [

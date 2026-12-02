@@ -1,17 +1,17 @@
 {
-  "version": "0.6.374",
+  "version": "0.6.390",
   "editions": {
     "full": {
-      "bytes": 3650812,
+      "bytes": 3749991,
       "plugins": 20,
-      "sha256": "79c1f7ffeefeb9dc514259b35881868738aa70a726f5d3e778d206ecd0392661",
+      "sha256": "2a43865e61ea32de8a7cb1c8f0bf8616df4a105eb10daad27d0b5a3586399127",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 750958,
+      "bytes": 760217,
       "plugins": 0,
-      "sha256": "88bde499de33ec38b43350c8222192fba14b41141796bffc86741d920605f5dd",
+      "sha256": "461c8ef4499c99fe8dd60b7461d478592f6b3dc5e8631f85c887e86a8918c3cf",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -19,13 +19,13 @@
   "plugins": [
     {
       "id": "social",
-      "version": "0.1.37",
-      "sha256": "3161eb13edbfd984be0bbac4031487c6f06ca17154860f890f9fe9d972f14e2e"
+      "version": "0.1.38",
+      "sha256": "5d25bba4d27c363ffb4505ef596985e7e1e0f7ec247e9c964aadb8d68571279b"
     },
     {
       "id": "player-info",
-      "version": "0.4.35",
-      "sha256": "c83a3ae34c21d4514848654a87e04b031a637a5b0ca82c528620b9df2bf8e33b"
+      "version": "0.4.38",
+      "sha256": "83658d05f87c9e3c06a448b742ab9f4164af60e1ee84b8d7d2790567cccb8f72"
     },
     {
       "id": "card-styles-extra",
@@ -39,23 +39,23 @@
     },
     {
       "id": "shanhetu",
-      "version": "0.2.58",
-      "sha256": "176eeeac7ca31aae28cedefb23b6c7aa1fa00abb0268229e67302853cd06913f"
+      "version": "0.2.62",
+      "sha256": "b7992b42c5cbe86bdabfdf9db5b9d724075f3bba4315b17fbb0edfda88b9d4d2"
     },
     {
       "id": "cards",
-      "version": "0.1.109",
-      "sha256": "6cf86653130b6203e4a15c8b7726242f0391c13da1a2259e3afdf5aa2d70f0d2"
+      "version": "0.1.110",
+      "sha256": "dffe5bda4a573d30c072c7fed8da24d176887048f855c8fc72a8ed26cbd8b333"
     },
     {
       "id": "play-assist",
-      "version": "0.2.53",
-      "sha256": "96d5db40da2c69279379ba814bb6256d0866c80e752bd59dcc88cc4d9e64f5f6"
+      "version": "0.2.54",
+      "sha256": "a1de67b01c491e7627be7b9390822e4a5f72734a5b7fe8699d6336a926f2bcd2"
     },
     {
       "id": "daily-rewards",
-      "version": "0.7.54",
-      "sha256": "08a5add85f180b9e4de4f11319d28d18a4b4322973f30aa3de56eb15ae60b3ce"
+      "version": "0.7.55",
+      "sha256": "3c02adc767664fed1fc943d94cdd4599e6c7c8f94bcfef978016d9d36bc653c5"
     },
     {
       "id": "seckill",
@@ -64,18 +64,18 @@
     },
     {
       "id": "gaizhu",
-      "version": "0.2.15",
-      "sha256": "dbfc5a691ac25a49a963781e00577981e5ade0fa906a39580e12cbf206d2281e"
+      "version": "0.2.16",
+      "sha256": "6431f8ba5b653dac73935e131abc09301c20c7dbfb461d1ed0b0c5d9df6bec27"
     },
     {
       "id": "effects",
-      "version": "0.5.18",
-      "sha256": "cb08ce6c46efd2ce58c0ed4b27dc38b427b6549a60c7c64db796fd7af247925a"
+      "version": "0.5.19",
+      "sha256": "b95bed49483e2e4a1f98ba61cb04e382675092caeb337099a3a663a2aba163d7"
     },
     {
       "id": "skins",
-      "version": "0.4.115",
-      "sha256": "d16fd5cbbfb6ebeb6822704c25a9a9692d25681d7376fab88f6de6544c62c5dc"
+      "version": "0.4.119",
+      "sha256": "7ff4db692cbd26a5bcf559a3c2ed1bbf3c3762db3a05e91eb7307e4ee7e9e0fd"
     },
     {
       "id": "poker-lobby",
@@ -99,13 +99,13 @@
     },
     {
       "id": "appearances",
-      "version": "0.4.50",
-      "sha256": "d39356e414d5f563e67008f116e73b132308e8791af88c76c6383ad2b1d14dfd"
+      "version": "0.4.51",
+      "sha256": "394527d76ece11de916ba30a8da21fb05d7ac539e87f2465d813492ad4a553fd"
     },
     {
       "id": "ledger",
-      "version": "0.3.26",
-      "sha256": "fc2791d045f486840d2f20fd869dce89f7b3f4d42034be04d10eb1863c67274b"
+      "version": "0.3.28",
+      "sha256": "343a566cb30cca156d601d6061a19fa4b06a932f329fd3822b991a1437a65a98"
     },
     {
       "id": "recharge",
@@ -159,5 +159,741 @@
       "bytes": 6435718,
       "sha256": "a219423abe51480d1028bc8f525dab88c13d2bdf792feafd5ce9ea994d1e430a"
     }
-  ]
+  ],
+  "audioAssets": [
+    {
+      "path": "audio/audio-schemes/1.0.0/guan-yu.mp3",
+      "bytes": 3328996,
+      "sha256": "5ac8329bf5f38375d382e41cdffaec8b444bb8e4d9600db9a256ddf947fc4159"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.1/genshin-dawn-winery.mp3",
+      "bytes": 1642796,
+      "sha256": "f13a2ef1f4b19bac8a4e90f0f47d9139dc47c68638d9a4d1a1185728cba90d94"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.1/genshin-liyue.mp3",
+      "bytes": 6633260,
+      "sha256": "eee87621a1cf6cf28e058e89dbd23908256073240a7c6d67f4549719f77ff70a"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.1/genshin-rapid-as-wildfires.mp3",
+      "bytes": 6232940,
+      "sha256": "39cd5d4f28fe8f26d47374456c15e733f0b82d1b8640eb728d947b31d6c08c39"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-command-the-army.mp3",
+      "bytes": 48740,
+      "sha256": "cee74d02bc71136f12faa078a4a08a0b73b7ab307c3a6733ae78cbd907af3505"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-do-not-anger.mp3",
+      "bytes": 61124,
+      "sha256": "89c21e8a9c44762f19261f1d703e37f102a489debf10d61d54bbe84309522b9b"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-execute-him.mp3",
+      "bytes": 16700,
+      "sha256": "d841bf3a6ac7c6aa48552092fbf57d302cc3961cc021beae87192461c4d1a891"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-fight-our-enemies.mp3",
+      "bytes": 82868,
+      "sha256": "362ea2206aeec6ce85183bda78ffaa9905db000d068f8c07d9dcc8ebeb25b6ce"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-friendly-fire.mp3",
+      "bytes": 12140,
+      "sha256": "5e4dff76e09a832923adbb8b65c53251893b713b073a742dce566d889ca09786"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-get-out.mp3",
+      "bytes": 13724,
+      "sha256": "95044b4cdceb5e65cf6d63ef0c53a951ee35f4a0ddfb186b533274b2fd5236e4"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-hold-xuzhou.mp3",
+      "bytes": 41852,
+      "sha256": "cb29d56cd2a288bdb8ea5aa64427e6901d60819f3352f257a2c8c9634ebefd2d"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-how-did-it-vanish.mp3",
+      "bytes": 27212,
+      "sha256": "ccb736249d0aa5e9397ca70dc362b670335b33b53c5dba1b1194fbfb511ac0c2"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-impossible.mp3",
+      "bytes": 41924,
+      "sha256": "1f039918836326d92e61d4cd4649985c32cf7c35063739dcc983a2fe3a454019"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-need-half-a-month.mp3",
+      "bytes": 25868,
+      "sha256": "4fd078691ec63c7bee2bcbb97b7ee9a18a7cd4a5580417fbcc4f067a56595269"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-quite-possible.mp3",
+      "bytes": 16436,
+      "sha256": "12652598aa7f0fb7994f1d07382f6887f9368349e424c57b844126cea390466e"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-summer-night.mp3",
+      "bytes": 56420,
+      "sha256": "5219e1128abfe135b8921866b2cc2345af0b235f39c4e56eb7dcf94db0f4d99e"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-there-can-be-eight-buns.mp3",
+      "bytes": 25460,
+      "sha256": "3ca65290d3a62b3de5d6402fa2b91b2f0497ad981b53a97c98c8dfc298659096"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-toast-warrior.mp3",
+      "bytes": 27692,
+      "sha256": "62e50e089c34b166a09d2f31f4fb576636282e61fa2aa3852d9763ffe01c0b51"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-victory.mp3",
+      "bytes": 18476,
+      "sha256": "2ffc5a3ae026501ba58fe1689d4e283179e5a7162d6d3ea77eea41db8a8baaec"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-what-did-you-say.mp3",
+      "bytes": 12764,
+      "sha256": "c4f6f81f66922af519952e865790e0f4fc5798dbd39eb9cbf092682705cd3451"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-xuzhou-is-mine.mp3",
+      "bytes": 32756,
+      "sha256": "70a2f013ee557cd64e9e1942a2f1c387e243ef78c799cdc9d936477907539876"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-you-are-an-assassin.mp3",
+      "bytes": 39404,
+      "sha256": "f5253a76182f145df010014dc8b7970a81392152292e49aa8394a37baa1c3169"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-cao-your-wine-too-cheap.mp3",
+      "bytes": 31004,
+      "sha256": "4d5fac3e34c38aac27f96fe18fadbf85d8d1013ae61928b6c3a9e8b6dfc49615"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-empress-decree.mp3",
+      "bytes": 23228,
+      "sha256": "238e42eca9721fce83077602c8eaca530e765ab21dda6636ce08dc9c92660f4c"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-empress-protect.mp3",
+      "bytes": 30332,
+      "sha256": "3f8bc1d52199d21e5ea4a9f9a460da53ba6457051fdb28eb4afdb68f4205c98c"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-guan-enemy-kill.mp3",
+      "bytes": 11564,
+      "sha256": "aad18ac7359b0a766dfcfca75892a7b6a808576d34704520ea1364f717c0ba82"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-guan-go-and-return.mp3",
+      "bytes": 37700,
+      "sha256": "e80241970fa25baee1887d1646f648945f92995aff5dcc0b4c6a6d7cce8ef366"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-guan-one-life-fame.mp3",
+      "bytes": 55820,
+      "sha256": "287dde93a8db3761c62f5d2afe32befb620aec4ae700de020a0d3dc7bb411523"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-guan-raise-to-fight.mp3",
+      "bytes": 35852,
+      "sha256": "a067cc464add2fbec695f8efcb52ad3615eed9f7273d9f33871d3109718cbbb2"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-guan-wait-third-brother.mp3",
+      "bytes": 18644,
+      "sha256": "991dc9e7b2b9c29148cb4b0270df36c1e1fd977ac530dfbbe399687faab4a08e"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-guan-why-borrow-wine.mp3",
+      "bytes": 35468,
+      "sha256": "4dc07116f1b55ff55734d7b4789164742f659cb5de4d82072be6e0c200e055d1"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-liu-a-lifetime-at-war.mp3",
+      "bytes": 28988,
+      "sha256": "78be757b77c6fd3a214d66a999e9a94e55bdae07a661ce58f4f12ef1756fcbfb"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-liu-heartless-sword.mp3",
+      "bytes": 27764,
+      "sha256": "3f04f2f8cfa90eba5699c0a67f89ac00eb210bf8e42ab09530252f53cfdbbfc5"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-liu-honor-and-disgrace.mp3",
+      "bytes": 18692,
+      "sha256": "bc4d90a80f449f0ad5dda9981b18503d5300fe68d8f5166604586edbdc4799c3"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-liu-keep-dancing.mp3",
+      "bytes": 32588,
+      "sha256": "dbcb449a4146cc7bca7ef6275576bbe68acaa1c41b95be162407e41cb53fdc3a"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-liu-let-him-think.mp3",
+      "bytes": 24476,
+      "sha256": "d797bf3035a9392647430130291909c74264cb4bdf8c57c0645d7739bee7e0ff"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-liu-listen-heaven-earth.mp3",
+      "bytes": 51524,
+      "sha256": "78876aeb30409a4c5f39ec19cbce2a9bce6d1e75802c65fdb3e97b69b1af1619"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-liu-my-brother-invincible.mp3",
+      "bytes": 23180,
+      "sha256": "4c2fea82d28a560e462c5ef8efc35fde6514f226c66719371971a54a1d3ea8ef"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-liu-quick-let-him-in.mp3",
+      "bytes": 17276,
+      "sha256": "1066d260cdb400a3fd169d6f3f79a63e241e81b269b480ebf4d837f44800b5c9"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-liu-work-together.mp3",
+      "bytes": 52244,
+      "sha256": "368cc9af6c88b641d58370ace861fc67315298b41753df15cadd20eb61241be3"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-lu-fetch-halberd.mp3",
+      "bytes": 41948,
+      "sha256": "ddc2fb56f174ecc9745a45c58021d182bdc11c83f613a3e91ca0cd90905a917c"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-lu-heaven-decides.mp3",
+      "bytes": 31628,
+      "sha256": "643f36b464fd5b74244ede9d0caf34a61bc659c33e2011eb0592566d9bf4ee57"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-lu-where-is-bow.mp3",
+      "bytes": 16220,
+      "sha256": "1db2fdd02229cae0fd68a33c575b0e18a930699e574da7be628e70d3e985fe6d"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-lusu-one-heart.mp3",
+      "bytes": 28268,
+      "sha256": "cf704a1341655d4145a48ba46a24eac00bf017f37571e18e063c605872015cf6"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-lusu-remember.mp3",
+      "bytes": 8876,
+      "sha256": "326a7b8263793a2e603c16e9e532fe3fb0e98ec39fa224bc1e978f58b4c74bc1"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-lvbu-another-arrow.mp3",
+      "bytes": 14636,
+      "sha256": "b98ada166efe25e5fa4d13df92598842aeec6d1ad14bbcce91acb776656679d6"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-lvbu-fight-as-you-like.mp3",
+      "bytes": 11948,
+      "sha256": "ea831f3c12d6ff2450cea901e867dceb1621b25b7954f5a01875433b5e465705"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-lvbu-follow-me.mp3",
+      "bytes": 9260,
+      "sha256": "f3e965b1d773bf46b6c5dd6ece58a330c41ae7225a0931042ac98b6e697288e3"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-lvbu-one-arrow.mp3",
+      "bytes": 19628,
+      "sha256": "768db0c7ae881783de90aa5d6d587e36a2f318795a633ae2eb0e31f45303608d"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-maid-two-swords.mp3",
+      "bytes": 17372,
+      "sha256": "82a0aa367d6e6c9d176673f21afdd37b19d44be22ea838567f64126741713913"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-maid-use-sword.mp3",
+      "bytes": 40268,
+      "sha256": "7abdb4d64c1ea3c3ac4a8d4272e43047bc8cd28bbaa2323f79624f7b9819d7cf"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-pan-axe-thirsty.mp3",
+      "bytes": 29516,
+      "sha256": "8db2417aac9b39912377f5e91b3e84917b7f7be7aafbc9dacfe834fa42750534"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-sima-brag.mp3",
+      "bytes": 21740,
+      "sha256": "9d27368aaf48892f7daf6c467741d49a57d5d07db87cc3bcd5ce54ed2ed637d3"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-sima-end-fight.mp3",
+      "bytes": 40364,
+      "sha256": "15d288ff4cec6a089e50a5f0eed5de289acae52e39e8811dada9e586f57e86f7"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-sima-hear-me.mp3",
+      "bytes": 13676,
+      "sha256": "87a466ea117f72bb6bf3b01bab570fa4894785590f1dcfb4b57b9f81276ba03a"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-sima-retreat.mp3",
+      "bytes": 12332,
+      "sha256": "60e3f8a25e24e93b872e0c8289e373a032e36adfb2e302845d69512864489524"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-sima-watch-for-ambush.mp3",
+      "bytes": 24812,
+      "sha256": "256d5389338c6aaeba00034be22aa96e2d9554f32e920559ce11ea3e05d3b58e"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-cruel-mother.mp3",
+      "bytes": 30812,
+      "sha256": "bdfff33d2a542a527b2eaee726dc29a5a50eb38b2f6c64a437f7496d69da9ea3"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-dont-come-near.mp3",
+      "bytes": 30380,
+      "sha256": "404ef27472087cac9602f645db6da1ca1bd5715cd12a150f1ec4f92fcc484e4d"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-fate-go.mp3",
+      "bytes": 25652,
+      "sha256": "8e24a5a21134a33a2bd3ef51421092ce2b02ca18a7784501788dbf2a21464c6b"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-last-to-know.mp3",
+      "bytes": 35684,
+      "sha256": "7b5007157820f3b55ebfa9bae62daa2b79b51f0a8a71dc002de209144cc68ffa"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-no-marriage.mp3",
+      "bytes": 27596,
+      "sha256": "206b1cd193ee7878407116d7c1ee82be2dd378ab0cfee31fc493592b716fbe93"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-not-a-gift.mp3",
+      "bytes": 27980,
+      "sha256": "a549069a240f850f0ac7e4d1f71ae19cf56f3400643838ba908198d9f662121a"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-old-man.mp3",
+      "bytes": 26924,
+      "sha256": "93c77ee1bcadda812f0f2280a73cd6decf7907bb95894d8386c7362fae5170d1"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-stand-back.mp3",
+      "bytes": 11372,
+      "sha256": "59217f0083d210e14cf5c178fc8b699fe483eefb04a311b8ee994cb9c3e619bf"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-stay-by-you.mp3",
+      "bytes": 29996,
+      "sha256": "7712cdbb144be3af8f2a0e245c3deeada4af1a9ce30aa1c6e622fbe4afe8850b"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-sword-sharp.mp3",
+      "bytes": 19724,
+      "sha256": "931afe11b40596c679d2e9a178735d25bd3e5ef48b0f2a85ab63d02d1cb969ab"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-too-cruel.mp3",
+      "bytes": 17084,
+      "sha256": "cabb987373c89db04e242b894bf132c18c9648d902eb3ea26d4cfe9af953473e"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-ssx-what-talk.mp3",
+      "bytes": 17804,
+      "sha256": "59a8f068bfec93115e546383e045edc60513600b1299c43bae122b25863c0da2"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-sun-cannot-be-done.mp3",
+      "bytes": 17564,
+      "sha256": "a9bdf493cb496f96fd9883287e8c529917fde8ad9263d1ccb455d089fa9b71c4"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-sun-who-rules-jiangdong.mp3",
+      "bytes": 75596,
+      "sha256": "ab1a60788acf81b214cbd0c045e6e9974f5b62a8c782747806dc77d22f9d6855"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-did-you-know.mp3",
+      "bytes": 20132,
+      "sha256": "a9b2576f909d8c284dcccb2890bb1bc0f2afe239d138c8fcc43c42ce669ec3ae"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-do-anyway.mp3",
+      "bytes": 23468,
+      "sha256": "2e57efc24171fd03eccc5ab1f2af2b46637d2179764897b72952e1f10c5dc529"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-do-not-worry.mp3",
+      "bytes": 21284,
+      "sha256": "6a43f6f52940853eab65dd882174b9181e54fb9545e6ef611f90708f65fb3428"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-family-inheritance.mp3",
+      "bytes": 30332,
+      "sha256": "a91091d865edc1766907ce1cb05691fdaed64f7a0ef23ced63ccee93a76876a0"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-forthright-question.mp3",
+      "bytes": 24140,
+      "sha256": "39fafd3839b067fb93db2554aafdaa3d4b9e28694b742c5195897d329d429831"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-go-sleep.mp3",
+      "bytes": 26252,
+      "sha256": "e99b4288c2096fc2e4478d949a498ce0fb64729b0c25eeb46880c4611021c45f"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-hero-praise.mp3",
+      "bytes": 53468,
+      "sha256": "41b28581bda1e89dabef6bf387318253b6866195ad2dda3544b56d48e7a63a48"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-hold-it.mp3",
+      "bytes": 43244,
+      "sha256": "c9565a9c106a8245f336c150e78a5a07916c4df4be58f17d8335c846d7270215"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-how-dare-say.mp3",
+      "bytes": 24476,
+      "sha256": "3c5ddb68fc4320778cebeff9dadafb48a131a90958de8c4d4f0911a04c4f4863"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-how-many-cups.mp3",
+      "bytes": 34436,
+      "sha256": "f25760512a4d09baa0d786a36ae7d4ef60889cbacda25638f6f531c6c9ea6b0a"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-hundred-cups.mp3",
+      "bytes": 31556,
+      "sha256": "90c745839599c0f608a023cedab94c8e09ffd9e7e4ef6efc3f87366274a4a750"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-hundred-years.mp3",
+      "bytes": 22316,
+      "sha256": "8832b7c6a1de068708f38ee34e8ff36d2fa27ea747d426f8da5c56fafc008071"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-keep.mp3",
+      "bytes": 22076,
+      "sha256": "542cc7bd83183b303f3d9d43c52d20e84afa5b1e7d7bf004fc37eee7fda9a3f6"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-must-go.mp3",
+      "bytes": 22580,
+      "sha256": "f4a3e407d8336f4f01d51df5081b68b66a6ef1ea3dee6e4f9a8edac705d96c26"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-not-enough-wine.mp3",
+      "bytes": 32012,
+      "sha256": "9fdc0bdd77024980c4651f64e3de2d57a79de25af1a16b1fe5d6d8e0d7aec090"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-pleased.mp3",
+      "bytes": 30092,
+      "sha256": "df46ecfc7c066a96205a914c47494e2352f3691ff2474084b39b602dff804a99"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-sleep-anyway.mp3",
+      "bytes": 42236,
+      "sha256": "0b175a5dc4ea3d29206fe98636e4bf62b7dc1312cf3a19573ba0e9f981cba408"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-sun-liu-alliance.mp3",
+      "bytes": 45788,
+      "sha256": "4b4669761e1955e3133bd0ae7b2ec7b8ae5a7d1a28874bc3baf0f16a39ff53e7"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-take-your-seat-tight.mp3",
+      "bytes": 10460,
+      "sha256": "37659c261bdf01567ee384bcb9728ca21b32d3b36872b120a8ce9a8a5ec7b8e8"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-wu-willing.mp3",
+      "bytes": 22604,
+      "sha256": "9ec6c2ab705c25299e5743f1a601664d3500de795a081c28906d26dd8859d939"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xiao-defeat-cao-by-fire.mp3",
+      "bytes": 97964,
+      "sha256": "2452ad4f4b327ccca305f046f2ec54acebd4dfa29159670148eeabadf87b7fc0"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xing-name-and-fright.mp3",
+      "bytes": 31388,
+      "sha256": "d477fd2021288ea6d8b8828e58597e258b599a575d36b06b7cec53ca98e55586"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xq-check-wife.mp3",
+      "bytes": 38012,
+      "sha256": "954fdc4fce8b6d9064313ac3e37d57e0b7002aff05869456030f654f4edf0415"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xq-cure.mp3",
+      "bytes": 31532,
+      "sha256": "6f4b07224b70e1f2e0d846277c0db64eb95c90fd424a7c3c033cc89858ccb5f3"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xq-ferryman-praise.mp3",
+      "bytes": 25772,
+      "sha256": "554739cbc023ac12f08be564d20f1eef7a605589d255dad6127f408d24282fd6"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xq-fire-attack.mp3",
+      "bytes": 44924,
+      "sha256": "277dc75540bc9c33a624d3b9dc58de96fd16cd783e155e5eece752c8a0082be4"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xq-go-ahead.mp3",
+      "bytes": 21404,
+      "sha256": "f560f477026d6a2fc21bd3f593cbf71c125147ab2e1a849ac79b699440f19cde"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xq-missing-east-wind.mp3",
+      "bytes": 55724,
+      "sha256": "9953952af1bf3735dbd843d86b0c55217d0071379efe190da3af96d65bc16f6c"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xq-no-fisherman.mp3",
+      "bytes": 25364,
+      "sha256": "ca5c81d73ba0378b868256ed392858ff4e69efdcdd0c540be6a7e8125954cfbe"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xq-quick-boat.mp3",
+      "bytes": 33500,
+      "sha256": "c4891d5c255851a071bc9595ec0999cd2c4ae6b71e94dde427e567f0eba261f8"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xq-use-fire.mp3",
+      "bytes": 21740,
+      "sha256": "a4fc434cbf97d709cb75206586ca61152422a6ff01545d2b8f84338270e8fab2"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-xq-waiting-outside.mp3",
+      "bytes": 24476,
+      "sha256": "1d6313fdeebe80e25055664d3e64ef615411434477d025ddbd3b37e6aea22a72"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-yuan-bring-honey-water.mp3",
+      "bytes": 33068,
+      "sha256": "7f3e38532a1189271d3c9177d7c56b829af2d7e1a7dd60719553577594427b27"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-yuan-retire.mp3",
+      "bytes": 43628,
+      "sha256": "b1586f08a6264001521c61168441926a1f8ea526426fc96fb501931febaf6175"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-yuanshu-audacity.mp3",
+      "bytes": 21164,
+      "sha256": "d3468bbd9e798cd73a58df86aaf9f8575495607568a805a5e8a8b699f678501f"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-yuanshu-fork-out.mp3",
+      "bytes": 9644,
+      "sha256": "cc319797fd9d4e03263a9fe712e91986d289aaccc341d9cb8d305b074e964272"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhang-be-the-vanguard.mp3",
+      "bytes": 17540,
+      "sha256": "ae8a92542ae6503093775a5f44762986d44d2ded65177a80623a3f50d76dc45d"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhang-bridge-torn.mp3",
+      "bytes": 26540,
+      "sha256": "5eb06692f2b10986fa534dfff31f49651addb53bc69b1d1daba5abbf07fc2d94"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhang-come-and-face-me.mp3",
+      "bytes": 32204,
+      "sha256": "a72a82fa8ab8aac5dd0d5684b20ed00bc41fcc95c5430aa435d2f9be7ef12958"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhang-go-rescue-brother.mp3",
+      "bytes": 35420,
+      "sha256": "860048d6b5bcb34560f9c9487499f349c0cabe321124038039f7ce40f4bde5f2"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhang-grab-your-weapon.mp3",
+      "bytes": 23060,
+      "sha256": "f7af5af6a68fb7b6e9679732f44391f5b2c8f17dcf50f3cf1d29d9701f3b297a"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhang-is-it-the-command-chair.mp3",
+      "bytes": 39308,
+      "sha256": "79e49efa12ca30aebaff7ca289d5a5f63795e6b5547175efa6661f7329cd3a43"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhang-one-incense-stick.mp3",
+      "bytes": 24428,
+      "sha256": "deb69b45ff3da3fc68a2b5b227e9de7980901fdb42c1b37f134ddd9f3d8e7420"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhang-poke-holes.mp3",
+      "bytes": 30020,
+      "sha256": "4a0aba641f0b13806f0b7a0576d4fb76e6b92b8546f0fcb4eb4fdccaacbc9cf6"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhang-three-hundred-rounds.mp3",
+      "bytes": 30140,
+      "sha256": "fe8e59f855f74d2ca54e2fbb5fc88db41cdd959443065cd951962b6137ae2c8a"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhang-who-are-these-men.mp3",
+      "bytes": 23972,
+      "sha256": "be2acbb37b612f04caa9ef299a11f906c3e60d2fd69db4dacf8157ed9dac3f2f"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhang-why-not-my-brother.mp3",
+      "bytes": 28004,
+      "sha256": "ff558abadcf0ea0f5a2bf08080cf8c4e9110c571103fad5c3830e3283db9ebb3"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-burn-supplies.mp3",
+      "bytes": 15596,
+      "sha256": "19d5ca7c4a5630002b54f4fc1ee07108ffffad35ed865621e8365f5736f84495"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-cut-reinforcements.mp3",
+      "bytes": 15020,
+      "sha256": "e6a502733e28b71a4bc3c8bb06976ffda5ee1b06d7304591e613ea78187481e8"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-enemy-plan.mp3",
+      "bytes": 16748,
+      "sha256": "2bd3613f1426de17e31d0ca5ab7c9cce427f40b418a0db975f38ee46b7a8a0cc"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-fire-attack.mp3",
+      "bytes": 21740,
+      "sha256": "9e11e7badb00a6e6660a7b3aa1b1322251a7ff13b59e4e0fd1e50bd24a11027a"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-fire-backlash.mp3",
+      "bytes": 21164,
+      "sha256": "954fb22111005e18498f6ee04a44f70df5a9340eb3d4c126a14833befd7f3f4c"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-have-cure.mp3",
+      "bytes": 15788,
+      "sha256": "07f2694de65298c8944ac9c8ad13b07c7c03bcd798c7882445ef9f60e09cf632"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-light-fire.mp3",
+      "bytes": 12716,
+      "sha256": "923db6e7dae34b97bcc708bd06c72d9ec27c2a08d233262a813bf17df1dd2276"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-missed-wind.mp3",
+      "bytes": 19820,
+      "sha256": "7aa68e3638a761019925487c710a9218e10c9911369629092b43c2790a061981"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-planned.mp3",
+      "bytes": 17708,
+      "sha256": "166a795b42c231f039efe8e3e794e7e95dfd5beacafc1ecf40ac7e1b2b72c6ef"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-river-decision.mp3",
+      "bytes": 18284,
+      "sha256": "60c9d839e56f1ea731ec99bd4295797960539bc385e0ca4ee92d8ebf66755e17"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-two-enough.mp3",
+      "bytes": 11948,
+      "sha256": "fd5967bc6e405db74a90cf966b8261fb658a73ab6038b6f2743b51f93e94ee12"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-victory-outnumbered.mp3",
+      "bytes": 20204,
+      "sha256": "70447cb04625e1357394285c5cb0a50075cc31d57baf2df5708c8a53d0ece60c"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-war-imminent.mp3",
+      "bytes": 13484,
+      "sha256": "d038005521f6ac65d6d5b948d4e2ab82ccd3e428b8bdc4534e93f92e90a6a32e"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-what-a-genius.mp3",
+      "bytes": 29588,
+      "sha256": "5dcb43446e30d3f08f64d523bf701f74a12f4c0325f850d24a84fb9992e1bdf0"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhou-which-two.mp3",
+      "bytes": 12716,
+      "sha256": "add26985d87f04e23a2ac655b877d1c7202fa753759ec8aad08f403d899e3111"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-ashes.mp3",
+      "bytes": 28460,
+      "sha256": "3e175f816ed36c8f7cf3c0c4437e4d08b61629834fa79dd1475016d4ea21e626"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-coincidence.mp3",
+      "bytes": 8108,
+      "sha256": "f0af8016583660cc31b21eef4e4abdd2283ba95ca27fd00b457cca441f771bf3"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-exhausted-army.mp3",
+      "bytes": 19436,
+      "sha256": "717a8de853b1d80cf7cd5f72904f6035e628b00db006f83f85e077a7b0d728f7"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-fan.mp3",
+      "bytes": 21932,
+      "sha256": "c1aa4ff4dc23a1b9fe05c0b7459eee4d2b2049ade9bcf1e6c77ab15575baa05a"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-finish-plan.mp3",
+      "bytes": 22892,
+      "sha256": "17553a17e9cd278e7e519628ca92f4739dcd39bc33a07398835d52cbb5265103"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-lead-with-bows.mp3",
+      "bytes": 10796,
+      "sha256": "ab2a2bc624181d17c881ed5c3c868408dfa02e3d86efca503d00de288c9668b7"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-not-concerned.mp3",
+      "bytes": 17324,
+      "sha256": "320fc7c57e871b086c4c51e3bb7a6c31ca1f04b503be4278eb73d6452c94c6cb"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-old-traitor-retreat.mp3",
+      "bytes": 13676,
+      "sha256": "e6c7c4780ec9a379f41d542f4d2eadd956015f148f962d2fbd729539d9fb0888"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-only-three-days.mp3",
+      "bytes": 8684,
+      "sha256": "2c2deaf85bcfbb69bdede590e075cdbf6f0e56355660a50032dd0790f972d41c"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-stop-war.mp3",
+      "bytes": 22124,
+      "sha256": "b3d5af5694eb405dd7c483b2cafacb8607b737ea7366187f041c3235762047ef"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-summon-wind.mp3",
+      "bytes": 13484,
+      "sha256": "a86071322de3d6c40513d343dfecbe5c52ff28957c38b20b3ec08889a263fb40"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-vile-words.mp3",
+      "bytes": 28652,
+      "sha256": "3b690b0fb8ea9e937feb5d104ad40f74f8ddcf1e1e60168248ac60b08c9333d8"
+    },
+    {
+      "path": "audio/audio-schemes/1.0.2/voice-zhuge-wooden-ox.mp3",
+      "bytes": 17900,
+      "sha256": "6b3123c7b22c04d128980d1ee5786c3ca1ef5a48a4bb0384e1107d64eb97778d"
+    }
+  ],
+  "microclientMax": {
+    "bytes": 50035337,
+    "sha256": "4339d43a2c147e7729c047465406496765ceef6b6c9d25ec81da2604d76b9c76"
+  }
 }

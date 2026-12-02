@@ -1,4 +1,5 @@
 import { isNativeNodeMounted } from '../../shared/native-tree.js';
+import { SHANHE_BATTLE_SCENE } from '../../shared/shanhe-scenes.js';
 import { labelLines } from './presentation.js';
 import { createPlacementTask, validatePlacement, comparePlacementResults } from './placement.js';
 import { capturePlacementGeometry, placementRectToClient } from './placement-geometry.js';
@@ -26,6 +27,7 @@ export function createMapLabels(ctx) {
   let work = null, workFrame = null, sourceRows = [], lastPerformance = null, cancelledJobs = 0;
   let scene = null, host = null, source = [], enabled = false, disposed = false;
   let layer = null, frozen = false, mapProgress = null, committedPosition = '';
+  let savedPlan = null, restoring = false, runOwner = null, hostWaitUntil = 0;
   let iconHints = [], tooltip = null, accessibleMap = null;
   let lastSignature = '', contentSignature = '', previous = [], revision = 0, scheduled = false;
   let geometry = null, lastLayout = null, localDetails = [], measuredCards = [];
@@ -98,6 +100,7 @@ export function createMapLabels(ctx) {
     if (enabled && !frozen && nodeDetails.ownsClick(event)) freezeLayout();
   }, { capture: true, passive: true });
   function freezeLayout() {
+    if (!layer || (!previous.length && !localDetails.length)) return;
     frozen = true;
     cancelScheduled();
     cancelWork();
@@ -132,6 +135,11 @@ export function createMapLabels(ctx) {
   function bindScene() {
     release(sceneCleanup);
     const L = engine(), stage = L?.stage, click = L?.Event?.CLICK;
+    if (L?.Event?.UNDISPLAY && scene?.on && scene.off) {
+      const owner = scene;
+      owner.on(L.Event.UNDISPLAY, owner, detachScene);
+      sceneCleanup.push(ctx.scope.add(() => owner.off(L.Event.UNDISPLAY, owner, detachScene)));
+    }
     if (click && stage?.on && stage.off) {
       const caller = {};
       stage.on(click, caller, onMapClick);
@@ -171,6 +179,7 @@ export function createMapLabels(ctx) {
   }
   function fail(error) {
     destroyLayer(); nodeDetails.clear(); localDetails = []; previous = []; measuredCards = []; lastLayout = null; lastSignature = '';
+    savedPlan = null; restoring = false;
     displayStatus('render-error', error?.message || String(error));
     const message = String(error?.stack || error);
     if (message !== reportedFailure) { reportedFailure = message; ctx.reportError?.(error); }
@@ -183,6 +192,7 @@ export function createMapLabels(ctx) {
       workFrame = null;
       const job = work;
       if (!job || !alive() || !enabled || frozen) return;
+      if (scene.destroyed || host.destroyed || scene.cityView !== host) { cancelWork(); schedule(); return; }
       const started = now();
       try {
         let progress;
@@ -215,12 +225,8 @@ export function createMapLabels(ctx) {
       workFrame = release;
     }
   }
-  function* renderLayout(job) {
-    const { next, position, signature, ownerScene, ownerHost, rows } = job;
-    const transient = [];
-    const timed = (name, fn) => {
-      const start = now(); try { return fn(); } finally { job.performance[name] += now() - start; }
-    };
+  function* computeLayout(job, byId, anchors, timed, prior) {
+    const { next, rows } = job;
     const measure = (row, width) => timed('measureMs', () => cardView.measure(row.node, row.lines, width));
     const solve = function* (snapshot) {
       const task = job.task = createPlacementTask(snapshot);
@@ -233,18 +239,17 @@ export function createMapLabels(ctx) {
       } finally { if (job.task === task) { task.cancel(); job.task = null; } }
     };
     try {
-      const priorWidths = new Map(previous.map(card => [key(card.id), card.w]));
-      const built = [], cards = [];
+      const priorWidths = new Map(prior.map(card => [key(card.id), card.w]));
+      const cards = [];
       for (const row of rows) {
         const priorWidth = priorWidths.get(key(row.node.id));
         const spec = measure(row, CARD_WIDTHS.includes(priorWidth) ? priorWidth : CARD_WIDTH);
-        built.push({ ...row, specs: new Map([[spec.w, spec]]) });
+        byId.get(key(row.node.id)).specs.set(spec.w, spec);
         cards.push({ id: row.node.id, w: spec.w, h: spec.h }); yield;
       }
-      const byId = new Map(built.map(row => [key(row.node.id), row]));
       const knownIds = new Set(next.nodes.map(node => key(node.id)));
       const knownCards = cards.filter(card => knownIds.has(key(card.id)));
-      const snapshot = { ...next, cards: knownCards, previous };
+      const snapshot = { ...next, cards: knownCards, previous: prior };
       let result = next.ready ? yield* solve(snapshot)
         : { placements: [], overflow: cards.map(card => ({ id: card.id, reason: '节点几何待就绪' })) };
       const attempts = [{ phase: next.ready ? 'nearby' : 'geometry-pending',
@@ -285,7 +290,6 @@ export function createMapLabels(ctx) {
         if (validatePlacement(snapshot, placement, final).valid) final.push(placement);
         yield;
       }
-      const anchors = new Map(next.nodes.filter(({ anchor }) => intersects(anchor, next.viewport)).map(node => [key(node.id), node.anchor]));
       const wholeById = new Map(final.map(card => [key(card.id), card]));
       const missing = knownCards.filter(card => anchors.has(key(card.id)) && !wholeById.has(key(card.id)));
       const sizes = COMPACT_DETAIL_SIZES.filter(size => size.w <= next.viewport.w - 16 && size.h <= next.viewport.h - 16);
@@ -359,6 +363,14 @@ export function createMapLabels(ctx) {
           if (!layout.overflow.length) carousels = layout.placements;
         }
       }
+      return { final, carousels, cards, diagnostics: result.diagnostics || null, attempts };
+    } finally { job.task?.cancel(); job.task = null; }
+  }
+  function* paintLayout(job, byId, anchors, plan, timed, preview = false) {
+    const { next, position, signature, ownerScene, ownerHost, rows } = job;
+    const { final, carousels, cards, diagnostics, attempts } = plan;
+    const transient = [];
+    try {
       const placed = new Set(final.map(({ id }) => key(id)));
       const detailRows = rows.filter(({ node }) => !placed.has(key(node.id)) && anchors.has(key(node.id)));
       const carouselById = new Map(carousels.map(card => [key(card.id), card]));
@@ -377,8 +389,9 @@ export function createMapLabels(ctx) {
       transient.push(fresh); fresh.zOrder = 990;
       const fullViews = [];
       for (const placement of final) {
-        const spec = byId.get(key(placement.id))?.specs.get(placement.w);
-        if (!spec || spec.h !== placement.h) throw new Error('完整卡片实测尺寸与布局结果不一致');
+        const row = byId.get(key(placement.id));
+        const spec = row.specs.get(placement.w) || timed('measureMs', () => cardView.measure(row.node, row.lines, placement.w));
+        if (spec.w !== placement.w || spec.h !== placement.h) throw new Error('完整卡片实测尺寸与布局结果不一致');
         const sprite = timed('renderMs', () => cardView.build(spec)); transient.push(sprite);
         drawLine(placement);
         sprite.pos(placement.x, placement.y); drawing.addChild(sprite);
@@ -394,7 +407,7 @@ export function createMapLabels(ctx) {
       } while (!detailProgress.done);
       // No obsolete computation is ever committed after resize, content change,
       // battle return, disable or a native scene replacement.
-      if (work !== job || !alive() || !enabled || frozen || scene !== ownerScene || host !== ownerHost
+      if (work !== job || !alive() || !enabled || frozen || scene !== ownerScene || host !== ownerHost || ownerScene.cityView !== ownerHost
         || snapshotSignature(positionSignature(capturePlacementGeometry(mapping()))) !== signature) { schedule(); return; }
       const priorLayer = layer; ownerScene.addChild(fresh); layer = fresh; priorLayer?.destroy(true);
       showIconHints(fullViews);
@@ -403,19 +416,85 @@ export function createMapLabels(ctx) {
       const visible = new Set([...final, ...localDetails].map(({ id }) => key(id)));
       lastLayout = { placements: final, carousels, overflow: rows.filter(({ node }) => !visible.has(key(node.id)))
         .map(({ node }) => ({ id: node.id, reason: anchors.has(key(node.id)) ? '节点详情暂不可用' : '节点不在可见地图或几何待就绪' })),
-        diagnostics: result.diagnostics || null, attempts };
+        diagnostics, attempts };
       previous = final.map(({ id, x, y, w, h }) => ({ id, x, y, w, h }));
-      if (detailRows.length && !final.length && !localDetails.length) displayStatus('no-display-space', '未找到节点详情位置');
+      if (preview) displayStatus('placing');
+      else if (detailRows.length && !final.length && !localDetails.length) displayStatus('no-display-space', '未找到节点详情位置');
       else displayStatus(rows.length ? next.ready ? 'ready' : 'geometry-pending' : 'no-content', next.reason || null);
-      committedPosition = position; lastSignature = signature; revision++;
+      committedPosition = position; lastSignature = preview ? '' : signature; revision++;
+      return true;
     } finally {
-      job.task?.cancel(); job.task = null;
       for (const sprite of transient) if (!sprite.destroyed && !sprite.parent) sprite.destroy(true);
+    }
+  }
+  // Geometry can change while fighting (for example a city disappears). Only
+  // reuse rectangles that still fit the current text, owner and other cards.
+  function* survivingPlacements(next, byId, anchors, plan, timed) {
+    const candidates = [], cards = [];
+    for (const card of [...plan.final, ...plan.carousels]) {
+      const id = key(card.id), row = byId.get(id);
+      if (!row || !anchors.has(id)) continue;
+      if (!card.carousel) {
+        const spec = timed('measureMs', () => cardView.measure(row.node, row.lines, card.w));
+        if (spec.w !== card.w || spec.h !== card.h) continue;
+      }
+      cards.push({ id: card.id, w: card.w, h: card.h });
+      candidates.push(card);
+      yield;
+    }
+    const snapshot = { ...next, cards }, valid = [];
+    for (const card of candidates) {
+      if (validatePlacement(snapshot, card, valid).valid) valid.push(card);
+      yield;
+    }
+    return { final: valid.filter(card => !card.carousel), carousels: valid.filter(card => card.carousel),
+      cards, diagnostics: null, attempts: [] };
+  }
+  function* renderLayout(job) {
+    const { next, rows } = job;
+    const prior = previous;
+    const timed = (name, fn) => {
+      const start = now(); try { return fn(); } finally { job.performance[name] += now() - start; }
+    };
+    const byId = new Map(rows.map(row => [key(row.node.id), { ...row, specs: new Map() }]));
+    const anchors = new Map(next.nodes.filter(({ anchor }) => intersects(anchor, next.viewport)).map(node => [key(node.id), node.anchor]));
+    // Only scalar content and map-local rectangles persist across battle. All
+    // native display objects, client coordinates and event bindings are fresh.
+    const planKey = next.ready && rows.length && anchors.size
+      ? JSON.stringify([contentSignature, next.viewport, next.nodes, next.controls, next.shop]) : null;
+    const saved = restoring && planKey && savedPlan;
+    let plan;
+    if (saved && saved.key === planKey) {
+      plan = saved.plan;
+    } else {
+      if (saved) {
+        const preview = yield* survivingPlacements(next, byId, anchors, saved.plan, timed);
+        if (!(yield* paintLayout(job, byId, anchors, preview, timed, true))) return;
+        yield 'frame';
+      }
+      plan = yield* computeLayout(job, byId, anchors, timed, prior);
+    }
+    if ((yield* paintLayout(job, byId, anchors, plan, timed)) && planKey) {
+      savedPlan = { key: planKey, plan };
+      restoring = false;
     }
   }
   function refresh() {
     if (!alive() || !enabled || frozen) return;
-    if (!host || host.destroyed || !scene || scene.destroyed) { clear(); return; }
+    if (!scene || scene.destroyed) { detachScene(); return; }
+    const cityView = scene.cityView;
+    const nextHost = cityView && !cityView.destroyed ? cityView : null;
+    if (host !== nextHost) {
+      cancelWork(); resetVisuals();
+      host = nextHost; restoring = Boolean(savedPlan); bindScene();
+    }
+    if (!host) {
+      displayStatus('waiting-for-city-view');
+      // Check just the native field during map entry; slow loads still use the
+      // regular geometry poll and native scene callbacks after this window.
+      if (source.length && ctx.window.requestAnimationFrame && now() < hostWaitUntil) schedule();
+      return;
+    }
     const L = engine();
     if (!L?.Sprite || !L?.Text) { cancelWork(); lastSignature = ''; displayStatus('engine-unavailable', 'Laya Sprite/Text 尚未就绪'); return; }
     try {
@@ -442,17 +521,27 @@ export function createMapLabels(ctx) {
       job.iterator = renderLayout(job); work = job; displayStatus('placing'); queueWork();
     } catch (error) { cancelWork(); fail(error); }
   }
-  function clear() {
+  function detachScene() {
     cancelScheduled();
     enabled = frozen = false; cancelWork(); release(sceneCleanup); resetVisuals(); scene = host = null; source = []; sourceRows = []; contentSignature = '';
-    mapProgress = null;
+    mapProgress = null; restoring = false; hostWaitUntil = 0;
     displayStatus('inactive');
   }
-  function update(nextScene, nodes, nextEnabled, nextMapProgress = null) {
+  function clear() { detachScene(); savedPlan = null; runOwner = null; }
+  function update(nextScene, nodes, nextEnabled, nextMapProgress = null, nextOwner = null) {
     if (!alive()) return;
-    const nextHost = nextScene?.cityView;
-    if (!nextEnabled || !nextHost || nextHost.destroyed || nextScene.destroyed) { clear(); return; }
-    if (scene !== nextScene || host !== nextHost) { clear(); scene = nextScene; host = nextHost; bindScene(); }
+    if (nextOwner !== runOwner) { clear(); runOwner = nextOwner; }
+    const battle = (nextScene?.SceneName || nextScene?.sceneName || nextScene?.name) === SHANHE_BATTLE_SCENE;
+    if (battle || !nextEnabled || !nextScene || nextScene.destroyed) {
+      if (scene) detachScene();
+      if (!battle) savedPlan = null;
+      return;
+    }
+    const nextHost = nextScene.cityView && !nextScene.cityView.destroyed ? nextScene.cityView : null;
+    if (scene !== nextScene || host !== nextHost) {
+      detachScene(); scene = nextScene; host = nextHost; restoring = Boolean(savedPlan);
+      hostWaitUntil = now() + 700; bindScene();
+    }
     if (frozen) {
       // Adventures can advance the chapter map without replacing its scene.
       if (nextMapProgress === null || nextMapProgress === mapProgress) return;

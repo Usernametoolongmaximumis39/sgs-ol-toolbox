@@ -64,14 +64,30 @@ try {
   const context = await browser.newContext({ viewport: { width: 1200, height: 850 }, colorScheme: 'dark' });
   context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
   let rejectGameSync = false, exchanges = 0, latestExchange, defaultSyncAttempts = 0;
+  let holdDownload, holdUpload;
   // Keep this fixture isolated from running local services and their archived accounts.
   await context.route('http://127.0.0.1:17429/**', route => {
     defaultSyncAttempts++;
     return route.abort();
   });
-  await context.route(base + LEDGER_SYNC_PATH, route => {
+  await context.route(base + SYNC_CHANGES_PATH, async route => {
+    if (route.request().method() === 'POST' && holdDownload) {
+      const { promise } = holdDownload;
+      holdDownload = null;
+      if (!await promise) return route.abort();
+    }
+    return route.continue();
+  });
+  await context.route(base + LEDGER_SYNC_PATH, async route => {
     const request = route.request();
-    if (request.method() === 'POST') { exchanges++; latestExchange = request; }
+    if (request.method() === 'POST') {
+      exchanges++; latestExchange = request;
+      if (holdUpload && request.postDataJSON().balances.some(row => row.id === 21223901 && row.count === holdUpload.count)) {
+        const { promise } = holdUpload;
+        holdUpload = null;
+        if (!await promise) return route.abort();
+      }
+    }
     return rejectGameSync ? route.abort() : route.continue();
   });
   const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aUioAAAAASUVORK5CYII=', 'base64');
@@ -213,6 +229,44 @@ try {
   }
   await host.evaluate(node => { node.style.width = '248px'; });
   await root.locator('.ledger-sync').screenshot({ path: resolve(out, 'panel-248-dark.png') });
+
+  await game.evaluate(() => {
+    const demo = window.__SGS_TOOLBOX_DEMO__;
+    demo.gm.goodsList[0].Count = 40;
+    demo.emit('DbsCcUserGoodslistRep', { GoodsList: demo.gm.goodsList });
+  });
+  const jadeAsset = root.locator('.asset').filter({ hasText: '传世玉玺' });
+  await jadeAsset.locator('.balance').getByText('40', { exact: true }).waitFor();
+  const alert = game.getByRole('alertdialog', { name: '重要物品减少预警' });
+  for (const [count, failed] of [[30, ''], [20, 'upload'], [10, 'download']]) {
+    const downloadGate = holdDownload = Promise.withResolvers();
+    const uploadGate = failed !== 'download' ? holdUpload = { count, ...Promise.withResolvers() } : null;
+    const downloadRequest = game.waitForRequest(r => r.url() === base + SYNC_CHANGES_PATH && r.method() === 'POST');
+    await game.evaluate(count => {
+      const demo = window.__SGS_TOOLBOX_DEMO__;
+      demo.emit('ClientLoginRep', { userID: 41 });
+      demo.gm.goodsList[0].Count = count;
+      demo.emit('DbsCcUserGoodslistRep', { GoodsList: demo.gm.goodsList });
+    }, count);
+    await game.clock.runFor(1300);
+    await downloadRequest;
+    await jadeAsset.getByText('较上次 −10', { exact: true }).waitFor({ timeout: 5000 });
+    assert.equal(await alert.isVisible(), false, 'warning while cloud download is pending');
+    const uploadRequest = uploadGate && game.waitForRequest(r => r.url() === base + LEDGER_SYNC_PATH && r.method() === 'POST'
+      && r.postDataJSON().balances.some(row => row.id === 21223901 && row.count === count));
+    downloadGate.resolve(failed !== 'download');
+    if (uploadGate) {
+      await uploadRequest;
+      assert.equal(await alert.isVisible(), false, 'warning while ledger upload is pending');
+      uploadGate.resolve(!failed);
+    }
+    await alert.getByText(failed ? /云同步失败，云端流水可能尚未更新/ : /云同步已完成，可在详细账本查看流水/).waitFor();
+    await alert.getByText(/玉玺合计（含碎片折算）较上次在线减少 10/).waitFor();
+    await alert.screenshot({ path: resolve(out, `warning-${failed || 'success'}.png`) });
+    await alert.getByRole('button', { name: '知道了，立即检查' }).click();
+    await alert.waitFor({ state: 'hidden' });
+  }
+
   rejectGameSync = true;
   await game.reload();
   await host.locator('[data-category=info]').click();
@@ -280,12 +334,16 @@ try {
   await writeFile(resolve(out, 'report.json'), JSON.stringify({ passed: true, chrome: browser.version(),
     checks: ['native fixture capture', 'unbound accounts do not contact the default server', 'cloud pairing, login and same-account relogin',
       'immediate and 60-second upload without a download response',
-      'manual sync', 'confirmed download and offline cache', 'account archive after game tab closed',
+      'manual sync', 'confirmed download and offline cache', 'item decrease warning waits for cloud download and ledger upload, with distinct success and failure messages',
+      'account archive after game tab closed',
       'played and candidate avatar loading, portrait fallback and unknown placeholders', 'balanced candidate rows across desktop and mobile resizes',
       'official item icon paths and full-width balance rows across resizes', 'account code and nickname', 'login/type/date filters and export',
       'match mode, side, result, frame, filtered summary and export',
       'expired and active knots', 'four font sizes at 248/280/420 px', 'desktop dark and mobile light'] }, null, 2));
   console.log('账本同步浏览器演练通过');
+} catch (error) {
+  console.error(error);
+  throw error;
 } finally {
   await browser?.close();
   await syncServer?.close();

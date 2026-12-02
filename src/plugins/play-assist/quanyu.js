@@ -1,5 +1,6 @@
 import { nativeSeat, nativeSeatId } from '../../core/seat.js';
 import { field, read } from '../../shared/info-runtime.js';
+import { mixNativeColors } from '../../ui/native-theme.js';
 
 const QUANYU = 3793;
 const QIANGANG = 3795;
@@ -11,12 +12,12 @@ const ICON_GAP = 2;
 const ROW_NAME = 'sgs-play-assist-quanyu';
 const EFFECTS = [
   null,
-  { tip: '白虹 · 伤害+1', lines: [[3,18,7,14,5,12,13,4,15,6,8,13,10,15,5,20,3,18]], text: '+1' },
-  { tip: '青冥 · 目标+1', lines: [[9,3,5,3,5,7],[13,3,17,3,17,7],[5,11,5,15,9,15],[17,11,17,15,13,15],[10.5,9,11.5,9]], text: '+1' },
-  { tip: '辟邪 · 无视防具', lines: [[11,3,18,6,18,11,16,15,11,19,6,15,4,11,4,6,11,3],[3,19,19,3]] },
-  { tip: '紫电 · 不可响应', lines: [[5,4,17,4,19,6,19,13,17,15,10,15,6,18,6,15,3,13,3,6,5,4],[3,19,19,3]] },
-  { tip: '百里 · 额外结算', lines: [[17,8,19,8,19,3],[19,8,15,4,10,3,6,5,4,8],[5,14,3,14,3,19],[3,14,7,18,12,19,16,17,18,14]], text: '2' },
-  { tip: '流星 · 无次数限制', lines: [[11,11,8,8,5,7,3,9,3,13,5,15,8,14,14,8,17,7,19,9,19,13,17,15,14,14,11,11]] },
+  { tip: '白虹 · 伤害+1', color: '#ff9384', fill: [6,11,13,4,17,3,16,7,9,14], lines: [[4,10,10,16],[7,13,3.5,16.5]], text: '+1' },
+  { tip: '青冥 · 目标+1', color: '#53e1c9', lines: [[8,4,4,4,4,8],[11,4,15,4,15,8],[4,11,4,15,8,15],[9.5,7.5,9.5,11.5],[7.5,9.5,11.5,9.5]], text: '+1' },
+  { tip: '辟邪 · 无视防具', color: '#ffcd59', lines: [[15,5,11,3.5,5,6,5,11,6.5,14],[8.5,16.5,11,18.5,15,15.5,17,11.5,17,9],[4,18,18,4]] },
+  { tip: '紫电 · 不可响应', color: '#d89aff', fill: [12,3,6,12,10,12,8,19,17,9,12,9,15,3] },
+  { tip: '百里 · 额外结算', color: '#77baff', lines: [[18,4,18,8,14,8],[17.5,7.5,14,4.5,10,4,6,5.5,4,8],[4,18,4,14,8,14],[4.5,14.5,8,17.5,12,18,16,16.5,18,14]], text: '2' },
+  { tip: '流星 · 无次数限制', color: '#b1e768', lines: [[11,11,8,8,5.5,7.5,3.5,9.5,3.5,12.5,5.5,14.5,8,14,14,8,16.5,7.5,18.5,9.5,18.5,12.5,16.5,14.5,14,14,11,11]] },
 ];
 const validEffect = id => Number.isInteger(id) && id >= 1 && id <= 6;
 const effectMask = value => Number.isInteger(value) && value >= 0 && (value & ALL_EFFECTS) === value;
@@ -120,7 +121,8 @@ function createRow(ctx, L, parent, seat, dispatcher) {
   });
   function paint(p = theme?.palette) {
     if (!p || root.destroyed) return;
-    const unit = size / 22;
+    const unit = size / ICON_SIZE;
+    const keyline = mixNativeColors('#080c12', p.bg, .04);
     for (let i = 0; i < icons.length; i++) {
       const id = i + 1, effect = EFFECTS[id], { icon, text } = icons[i], index = layout.indexOf(id);
       icon.visible = index >= 0;
@@ -128,18 +130,22 @@ function createRow(ctx, L, parent, seat, dispatcher) {
       icon.name = `sgs-quanyu-${id}`;
       icon.size(size, size);
       icon.pos(index * (size + ICON_GAP), 0);
-      const current = id === active, ink = current ? p.text : p.muted;
+      const current = id === active, ink = current ? keyline : effect.color;
+      const surface = mixNativeColors(keyline, effect.color, .10);
       icon.graphics.clear();
-      icon.graphics.drawRect(0.5, 0.5, size - 1, size - 1, current ? p.raised : p.surface, ink, current ? 1.6 : 0.8);
-      const shrink = effect.text === '+1' ? 0.76 : 1;
-      for (const line of effect.lines) {
-        const points = line.map((value, j) => (value * shrink + (j % 2 ? 1 : 0)) * unit);
-        icon.graphics.drawLines(0, 0, points, ink, Math.max(1.25, unit * 1.45));
+      // Keep both edges inside the native hit area, even on the narrowest portrait.
+      icon.graphics.drawRect(0, 0, size, size, keyline);
+      icon.graphics.drawRect(1, 1, size - 2, size - 2, current ? effect.color : surface,
+        current ? mixNativeColors(effect.color, '#ffffff', .6) : mixNativeColors(surface, effect.color, .65), 1);
+      if (effect.fill) icon.graphics.drawPoly(0, 0, effect.fill.map(n => n * unit), ink);
+      for (const line of effect.lines || []) {
+        icon.graphics.drawLines(0, 0, line.map(n => n * unit), ink, Math.max(1.3, unit * 1.9));
       }
       text.text = effect.text || '';
-      text.color = ink; text.fontSize = Math.round((effect.text === '2' ? 9 : 10) * unit);
-      text.size((effect.text === '+1' ? 14 : 11) * unit, 11 * unit);
-      text.pos((effect.text === '+1' ? 6 : 5.5) * unit, (effect.text === '+1' ? 10 : 5.5) * unit);
+      text.color = ink; text.fontSize = Math.round(10 * unit);
+      const corner = effect.text === '+1';
+      text.size((corner ? 12 : 10) * unit, 10 * unit);
+      text.pos((corner ? 8.5 : 6) * unit, (corner ? 10.5 : 6) * unit);
     }
   }
   const releaseTheme = theme?.watch(paint, { target: root });

@@ -5,6 +5,8 @@ import { syncAccountSeed } from '../../src/core/dev-appearance-sync.js';
 
 const recoveryPeriod = 30 * 86400000;
 const grantPeriod = 15 * 60000;
+const scanPeriod = 5 * 60000;
+export const PRIVATE_ACCOUNT_LIMIT = 5;
 
 export const token = () => randomBytes(32).toString('base64url');
 export const hash = value => createHash('sha256').update(value).digest('hex');
@@ -48,6 +50,9 @@ export function openState(path, port, now) {
     );
     CREATE TABLE IF NOT EXISTS private_grants (
       digest TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL, redeemed_by TEXT
+    );
+    CREATE TABLE IF NOT EXISTS scan_grants (
+      digest TEXT PRIMARY KEY, mode TEXT NOT NULL, origin TEXT NOT NULL, expires INTEGER NOT NULL, redeemed_by TEXT
     );
     CREATE TABLE IF NOT EXISTS device_profiles (id TEXT PRIMARY KEY, client TEXT, system TEXT, name TEXT);
   `);
@@ -205,7 +210,7 @@ export function openState(path, port, now) {
     requireValue(!removed || confirmedPairing && removed.purged, 'account_revoked', 403);
     const entry = findAccount(gameKey);
     requireValue(!entry || entry.installation === owner.digest, 'account_already_bound', 409);
-    requireValue(entry || activeCount() < 5, 'account_limit', 409);
+    requireValue(entry || activeCount() < PRIVATE_ACCOUNT_LIMIT, 'account_limit', 409);
     if (removed && !entry) {
       db.prepare('UPDATE accounts SET installation = ?, recovery = ?, revoked = 0, removed_at = NULL, purged = 0 WHERE id = ?')
         .run(owner.digest, hash(recovery), removed.id);
@@ -214,12 +219,36 @@ export function openState(path, port, now) {
     return entry?.id ?? createAccount(gameKey, recovery, existingKey, owner.digest);
   }
 
-  function bind({ device, requestId, gameKey, invite, pin, recovery, installation, userCode }, existingKey, { automatic = false, parallel = false } = {}) {
+  function issueScanGrant(mode, origin, count, limit) {
+    return transaction(() => {
+      requireValue(count() < limit, 'account_limit', 409);
+      const grant = token(), createdAt = now(), expires = createdAt + scanPeriod;
+      db.prepare('DELETE FROM scan_grants WHERE expires <= ? OR (mode = ? AND redeemed_by IS NULL)').run(createdAt, mode);
+      db.prepare('INSERT INTO scan_grants (digest, mode, origin, expires) VALUES (?, ?, ?, ?)').run(hash(grant), mode, origin, expires);
+      return { grant, expires };
+    });
+  }
+  function requireScanGrant(grant, mode, origin, redeemer) {
+    requireValue(isToken(grant), 'invalid_scan_code');
+    const row = db.prepare('SELECT * FROM scan_grants WHERE digest = ?').get(hash(grant));
+    requireValue(row && row.mode === mode && row.origin === origin && row.expires > now(), 'scan_expired', 410);
+    requireValue(!row.redeemed_by || equal(row.redeemed_by, redeemer), 'scan_used', 409);
+    return row;
+  }
+  function redeemScanGrant(row, redeemer) {
+    db.prepare('UPDATE scan_grants SET redeemed_by = ? WHERE digest = ?').run(redeemer, row.digest);
+  }
+
+  function bind({ device, requestId, gameKey, invite, pin, recovery, installation, userCode }, existingKey,
+    { automatic = false, parallel = false, scanOrigin, request } = {}) {
     requireValue(isToken(device) && isRequestId(requestId) && isDigest(gameKey) && isToken(recovery), 'invalid_binding');
     const deviceId = hash(device);
     const result = transaction(() => {
+      const scan = scanOrigin && requireScanGrant(invite, 'private', scanOrigin, deviceId);
+      if (scan) requireValue(validUserCode(userCode) && equal(gameKey, userCodeKey(userCode)), 'account_mismatch', 403);
       const existing = auth(deviceId);
       if (existing) {
+        requireValue(!scan || scan.redeemed_by === deviceId, 'invalid_binding', 403);
         requireValue(existing.gameKey === gameKey && existing.requestId === requestId, 'account_mismatch', 403);
         const row = db.prepare('SELECT installation FROM devices WHERE id = ?').get(deviceId);
         if (row.installation) requireValue(isToken(installation) && equal(hash(installation), row.installation), 'invalid_binding');
@@ -228,10 +257,10 @@ export function openState(path, port, now) {
       requireValue(!db.prepare('SELECT id FROM devices WHERE id = ?').get(deviceId), 'device_revoked', 403);
       requireValue(isToken(invite), 'invalid_binding');
       const digest = hash(invite);
-      const row = invitation(digest);
-      requireValue(row && !row.revoked && !row.group_revoked && !row.redeemed_by && row.expires > now() &&
+      const row = scan ? { request } : invitation(digest);
+      if (!scan) requireValue(row && !row.revoked && !row.group_revoked && !row.redeemed_by && row.expires > now() &&
         row.request_id === requestId && row.remaining > 0, 'invitation_unavailable', 403);
-      const privatePair = row.private_pair === '1';
+      const privatePair = Boolean(scan) || row.private_pair === '1';
       const currentOwner = privateOwner();
       requireValue(privatePair || !currentOwner, 'installation_already_bound', 409);
       requireValue(privatePair ? isToken(installation) : typeof pin === 'string' && PIN_FORMAT.test(pin), 'invalid_binding');
@@ -249,8 +278,11 @@ export function openState(path, port, now) {
       if (privatePair) addInstallation(digestInstallation, owner.digest, requestId, row.request);
       noteUserCode(account, userCode, gameKey);
       addDevice(deviceId, account, requestId, row.request, digestInstallation);
-      db.prepare('UPDATE invite_groups SET remaining = remaining - 1 WHERE id = ?').run(row.group_id);
-      db.prepare('UPDATE invitations SET redeemed_by = ? WHERE digest = ?').run(deviceId, digest);
+      if (scan) redeemScanGrant(scan, deviceId);
+      else {
+        db.prepare('UPDATE invite_groups SET remaining = remaining - 1 WHERE id = ?').run(row.group_id);
+        db.prepare('UPDATE invitations SET redeemed_by = ? WHERE digest = ?').run(deviceId, digest);
+      }
       if (privatePair) {
         if (!currentOwner?.main || accountById(currentOwner.main)?.revoked) set('privateOwner', { digest: owner.digest, main: account });
         if (!currentOwner && !parallel) db.prepare('UPDATE invitations SET revoked = 1 WHERE redeemed_by IS NULL').run();
@@ -328,6 +360,7 @@ export function openState(path, port, now) {
       db.prepare('UPDATE accounts SET revoked = 1 WHERE installation = ?').run(owner.digest);
       db.prepare('DELETE FROM private_installations WHERE owner = ?').run(owner.digest);
       db.exec('DELETE FROM private_grants');
+      db.exec("DELETE FROM scan_grants WHERE mode = 'private'");
       set('privateOwner', null);
     });
   }
@@ -344,7 +377,7 @@ export function openState(path, port, now) {
       requireValue(row && row.removed_at !== null && row.removed_at + recoveryPeriod > now(), 'recovery_expired', 409);
       requireValue(owner?.main && !accountById(owner.main)?.revoked, 'primary_required', 409);
       requireValue(!findAccount(row.game_key), 'account_already_bound', 409);
-      requireValue(activeCount() < 5, 'account_limit', 409);
+      requireValue(activeCount() < PRIVATE_ACCOUNT_LIMIT, 'account_limit', 409);
       db.prepare('UPDATE accounts SET installation = ?, revoked = 0, removed_at = NULL, purged = 0 WHERE id = ?').run(owner.digest, id);
     });
   }
@@ -377,6 +410,7 @@ export function openState(path, port, now) {
   }
 
   return {
+    issueScanGrant, requireScanGrant, redeemScanGrant,
     identity, get, set, db, transaction, activeCount, hasConnectedAccount, issue, bind, recover, isManagedStore, joinPrivate, privateOwner, primaryAccount, releasePrivate,
     listAccounts,
     issuePrivateGrant, bindPrivateGrant, detachInstallation, restoreChild, promoteChild, archivedStores,
@@ -434,7 +468,7 @@ export function openState(path, port, now) {
     list() {
       const owner = privateOwner();
       return {
-        accountLimit: owner ? 5 : get('accountLimit'), active: activeCount(), installationBound: Boolean(owner),
+        accountLimit: owner ? PRIVATE_ACCOUNT_LIMIT : get('accountLimit'), active: activeCount(), installationBound: Boolean(owner),
         installationCount: db.prepare('SELECT count(*) AS count FROM private_installations').get().count,
         primaryReady: Boolean(primaryAccount()),
         groups: db.prepare('SELECT id, expires, remaining, revoked FROM invite_groups ORDER BY rowid DESC LIMIT 100').all(),
