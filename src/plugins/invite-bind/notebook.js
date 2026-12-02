@@ -4,10 +4,10 @@ const CODE = /^[A-Z0-9]{8}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const STYLES = `
   .invite-notebook{display:grid;gap:8px;padding:8px 0;overflow-wrap:anywhere}
-  .invite-notebook :is(input,textarea,button){box-sizing:border-box;color:var(--sgs-text,#eee3cc);background:var(--sgs-surface,#2c2922);border:1px solid var(--sgs-border,#665b42);border-radius:7px;padding:6px 8px;font:inherit}
-  .invite-notebook :is(input,textarea){display:block;width:100%;min-width:0}
+  .invite-notebook input,.invite-notebook textarea,.invite-notebook button{box-sizing:border-box;color:var(--sgs-text,#eee3cc);background:var(--sgs-surface,#2c2922);border:1px solid var(--sgs-border,#665b42);border-radius:7px;padding:6px 8px;font:inherit}
+  .invite-notebook input,.invite-notebook textarea{display:block;width:100%;min-width:0}
   .invite-notebook textarea{resize:vertical;min-height:4rem;line-height:1.45}
-  .invite-notebook :is(input,textarea,button):focus-visible{outline:2px solid var(--sgs-accent,#dbba70);outline-offset:1px}
+  .invite-notebook input:focus,.invite-notebook textarea:focus,.invite-notebook button:focus{outline:2px solid var(--sgs-accent,#dbba70);outline-offset:1px}
   .invite-notebook li button{margin:2px}
 `;
 
@@ -32,28 +32,38 @@ function normalizeNotebook(raw) {
   for (const entry of Array.isArray(raw.codes) ? raw.codes : []) {
     if (!entry || typeof entry.code !== 'string' || !CODE.test(entry.code) || seen.has(entry.code)) continue;
     seen.add(entry.code);
-    state.codes.push({
+    const item = {
       code: entry.code,
       note: typeof entry.note === 'string' ? entry.note.slice(0, 40) : '',
       boundAt: DAY.test(entry.boundAt ?? '') ? entry.boundAt : state.history[entry.code] ?? '',
       addedAt: Number(entry.addedAt) || 0,
-    });
-    const date = state.codes.at(-1).boundAt;
-    if (date) state.history[entry.code] = date;
+    };
+    state.codes.push(item);
+    if (item.boundAt) state.history[item.code] = item.boundAt;
   }
+  excludeOwnCode(state);
   return state;
+}
+
+function excludeOwnCode(state) {
+  state.codes = state.codes.filter(item => item.code !== state.myCode);
+  delete state.history[state.myCode];
 }
 
 export function renderNotebook(ctx, container) {
   const doc = ctx.document;
-  const scope = new (doc.defaultView?.AbortController ?? AbortController)();
   const state = normalizeNotebook(ctx.storage.get(STATE_KEY, null));
+  const disposers = [];
+  let disposed = false;
   const element = (tag, text) => {
     const node = doc.createElement(tag);
     if (text) node.textContent = text;
     return node;
   };
-  const listen = (node, type, handler) => node.addEventListener(type, handler, { signal: scope.signal });
+  const listen = (node, type, handler) => {
+    node.addEventListener(type, handler);
+    disposers.push(() => node.removeEventListener(type, handler));
+  };
   const button = (label, action) => {
     const node = element('button', label);
     node.type = 'button';
@@ -75,10 +85,11 @@ export function renderNotebook(ctx, container) {
   const paste = element('textarea');
   paste.rows = 3;
   const list = element('ul');
+  const rows = new Map();
   const summary = element('p');
   const status = element('p');
   status.setAttribute('aria-live', 'polite');
-  const pending = () => state.codes.filter(item => !item.boundAt && item.code !== state.myCode);
+  const pending = () => state.codes.filter(item => !item.boundAt);
   const remaining = (day = dayKey()) => Math.max(0, 3 - Object.values(state.history).filter(date => date === day).length);
   const save = () => { ctx.storage.set(STATE_KEY, state); refresh(); };
   let displayedDay;
@@ -91,42 +102,70 @@ export function renderNotebook(ctx, container) {
   function refresh() {
     refreshSummary();
     const noSlots = remaining(displayedDay) === 0;
-    list.replaceChildren(...state.codes.map(item => {
-      const row = element('li');
-      const itemButton = (text, action) => {
-        const control = element('button', text);
-        control.type = 'button';
-        control.dataset.action = action;
-        control.dataset.code = item.code;
-        control.disabled = action === 'mark' && !item.boundAt && noSlots;
-        return control;
-      };
-      row.append(element('span', `${item.code} · ${item.boundAt || '待绑'} `),
-        itemButton(item.boundAt ? '撤销标记' : '标记已绑', 'mark'), itemButton('删除', 'remove'));
-      return row;
-    }));
+    const codes = new Set(state.codes.map(item => item.code));
+    for (const [code, row] of rows) {
+      if (codes.has(code)) continue;
+      row.node.remove();
+      rows.delete(code);
+    }
+    for (const item of state.codes) {
+      let row = rows.get(item.code);
+      if (!row) {
+        const itemButton = (action, text) => {
+          const control = element('button', text);
+          control.type = 'button';
+          control.dataset.action = action;
+          control.dataset.code = item.code;
+          return control;
+        };
+        row = {
+          node: element('li'), text: element('span'),
+          mark: itemButton('mark'), remove: itemButton('remove', '删除'),
+        };
+        row.node.append(row.text, row.mark, row.remove);
+        rows.set(item.code, row);
+        list.append(row.node);
+      }
+      const text = `${item.code} · ${item.boundAt || '待绑'} `;
+      const label = item.boundAt ? '撤销标记' : '标记已绑';
+      if (row.text.textContent !== text) row.text.textContent = text;
+      if (row.mark.textContent !== label) row.mark.textContent = label;
+      row.mark.disabled = !item.boundAt && noSlots;
+    }
   }
   listen(list, 'click', event => {
     const control = event.target.closest?.('button[data-code]');
     const index = state.codes.findIndex(item => item.code === control?.dataset.code);
     if (index < 0) return;
     const item = state.codes[index];
-    if (control.dataset.action === 'remove') state.codes.splice(index, 1);
-    else if (item.boundAt) {
+    if (item.code === state.myCode) return;
+    if (control.dataset.action === 'remove') {
+      const focused = control.getRootNode().activeElement === control;
+      state.codes.splice(index, 1);
+      save();
+      if (focused) {
+        const neighbor = state.codes[index] ?? state.codes[index - 1];
+        (rows.get(neighbor?.code)?.remove ?? paste).focus();
+      }
+      return;
+    }
+    if (item.boundAt) {
       delete state.history[item.code];
       item.boundAt = '';
-    } else if (remaining() > 0) {
-      item.boundAt = dayKey();
-      state.history[item.code] = item.boundAt;
+    } else {
+      const day = dayKey();
+      if (remaining(day) === 0) return;
+      item.boundAt = day;
+      state.history[item.code] = day;
     }
     save();
   });
   async function copy(value) {
     try {
       await ctx.window.navigator?.clipboard?.writeText?.(value);
-      if (!scope.signal.aborted) status.textContent = ctx.window.navigator?.clipboard ? '已复制。' : '当前浏览器不支持复制。';
+      if (!disposed) status.textContent = ctx.window.navigator?.clipboard ? '已复制。' : '当前浏览器不支持复制。';
     } catch {
-      if (!scope.signal.aborted) status.textContent = '复制失败，请检查浏览器权限。';
+      if (!disposed) status.textContent = '复制失败，请检查浏览器权限。';
     }
   }
   root.append(styles, element('strong', '本地笔记'), element('p', '这里保存手工记录，实际绑定结果和名额以游戏为准。'),
@@ -135,6 +174,7 @@ export function renderNotebook(ctx, container) {
       const codes = codesIn(own.value);
       if (own.value.trim() && codes.length !== 1) { status.textContent = '请输入一个 8 位字母数字绑定码。'; return; }
       state.myCode = codes[0] ?? '';
+      excludeOwnCode(state);
       status.textContent = '已保存。';
       save();
     }), label('粘贴绑定码或码池（可多行）', paste), button('导入', () => {
@@ -157,5 +197,12 @@ export function renderNotebook(ctx, container) {
   const win = doc.defaultView ?? ctx.window;
   listen(doc, 'visibilitychange', refreshOnDayChange);
   const timer = win.setInterval(refreshOnDayChange, 1000);
-  return () => { scope.abort(); win.clearInterval(timer); root.remove(); };
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    for (const dispose of disposers) dispose();
+    disposers.length = 0;
+    win.clearInterval(timer);
+    root.remove();
+  };
 }
