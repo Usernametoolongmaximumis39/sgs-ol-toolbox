@@ -250,6 +250,7 @@ export function createShanheExtra(ctx) {
           }
           rules.append(item);
         }
+        if (ending.sampleCount) rules.append(el('li', `图鉴实测 ${ending.sampleCount} 局`));
         fold.append(summary, rules); root.append(fold);
         if (focused === fold.dataset.ending) summary.focus({ preventScroll: true });
       }

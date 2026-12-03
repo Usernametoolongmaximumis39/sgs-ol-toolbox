@@ -4,7 +4,7 @@ export function zipFiles(files) {
   const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let i = 0; i < 8; i++) c = c & 1 ? 0xedb88320 ^ c >>> 1 : c >>> 1; return c >>> 0; });
   const locals = [], directory = []; let offset = 0;
   for (const { path, data } of files) {
-    const name = Buffer.from(path, 'utf8'), packed = deflateRawSync(data); let crc = 0xffffffff;
+    const name = Buffer.from(path, 'utf8'), packed = deflateRawSync(data, { level: 9 }); let crc = 0xffffffff;
     for (const byte of data) crc = table[(crc ^ byte) & 255] ^ crc >>> 8;
     crc = (crc ^ 0xffffffff) >>> 0;
     const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x800, 6); local.writeUInt16LE(8, 8);

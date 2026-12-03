@@ -167,7 +167,7 @@ export async function createMarketServer({ rootDir = path.resolve('release/marke
       }
       else if (/^\/packages\/[a-z][a-z0-9._-]{0,95}\/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\.json$/.test(route)) {
         relative = route.slice(1);
-      } else if (/^\/card-art\/dafeiyu\/\d+\.\d+\.\d+\/(?:card\.atlas|cards(?:[1-3])?\.png)$/.test(route)) {
+      } else if (/^\/card-art\/dafeiyu\/\d+\.\d+\.\d+\/(?:card\.atlas|cards(?:[1-7])?\.png)$/.test(route)) {
         relative = route.slice(1);
         type = route.endsWith('.png') ? 'image/png' : 'application/json; charset=utf-8';
       } else if (/^\/audio\/audio-schemes\/\d+\.\d+\.\d+\/[a-z0-9-]+\.mp3$/.test(route)) {

@@ -101,14 +101,16 @@ export const pluginQuality = {
       "tests/play-assist-runtime.test.js",
       "tests/peixiu.test.js",
       "tests/play-assist-peixiu-plays.test.js",
-      "tests/play-assist-peixiu-fuzz.test.js"
+      "tests/play-assist-peixiu-fuzz.test.js",
+      "tests/play-assist-xushao.test.js"
     ],
     "browser": [
       "tools/browser-play-assist-check.mjs",
       "tools/browser-play-assist-native-check.mjs",
       "tools/browser-play-assist-expansion-check.mjs",
       "tools/browser-play-assist-generals-check.mjs",
-      "tools/browser-peixiu-check.mjs"
+      "tools/browser-peixiu-check.mjs",
+      "tools/browser-play-assist-xushao-check.mjs"
     ]
   },
   "daily-rewards": {
@@ -120,6 +122,7 @@ export const pluginQuality = {
     "tests": [
       "tests/daily-exchange.test.js",
       "tests/daily-rewards.test.js",
+      "tests/daily-welfare.test.js",
       "tests/daily-free-welfare.test.js",
       "tests/daily-code-sources.test.js",
       "tests/daily-codes.test.js",

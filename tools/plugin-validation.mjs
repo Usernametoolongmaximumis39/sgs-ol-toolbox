@@ -46,6 +46,7 @@ export async function validateRepositoryPlugins({ root = resolve(import.meta.dir
   const template = await bundlePluginEntry(resolve(root, 'examples/plugin-template/index.js'), { root });
   validateDependencyGraph([...bundles.map(bundle => bundle.manifest), template.manifest]);
   // Exercise the exact package format, digest, size limit and manifest/code agreement.
-  for (const bundle of [...bundles, template]) compilePackage(await verifyPackage(await makePluginPackage(bundle)));
-  return { bundles, template };
+  const packages = await Promise.all(bundles.map(bundle => makePluginPackage(bundle)));
+  for (const pkg of [...packages, await makePluginPackage(template)]) compilePackage(await verifyPackage(pkg));
+  return { bundles, packages, template };
 }

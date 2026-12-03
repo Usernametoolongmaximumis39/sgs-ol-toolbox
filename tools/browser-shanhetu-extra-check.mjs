@@ -18,6 +18,8 @@ const mainEntry = catalog.plugins.find(plugin => plugin.id === 'shanhetu');
 const mainPackage = JSON.parse(await readFile(resolve('release/market', mainEntry.packageUrl), 'utf8'));
 const assistEntry = catalog.plugins.find(plugin => plugin.id === 'play-assist');
 const assistPackage = JSON.parse(await readFile(resolve('release/market', assistEntry.packageUrl), 'utf8'));
+const cardsEntry = catalog.plugins.find(plugin => plugin.id === 'cards');
+const cardsPackage = JSON.parse(await readFile(resolve('release/market', cardsEntry.packageUrl), 'utf8'));
 const coldBundle = await bundleCore({ root: resolve('.'), edition: 'dev', packages: [mainPackage] });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
@@ -26,6 +28,81 @@ page.on('pageerror', error => errors.push(error.message));
 page.on('request', req => { if (!req.url().startsWith('http://127.0.0.1:') && !req.url().startsWith('data:')) unexpected.push(req.url()); });
 const host = page.locator('[data-sgs-toolbox=core]');
 try {
+  const integration = await browser.newPage({ viewport: { width: 1200, height: 850 } });
+  try {
+    const integrationErrors = [];
+    integration.on('pageerror', error => integrationErrors.push(error.message));
+    await integration.route('**/shanhe-integration', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }));
+    await integration.goto('http://127.0.0.1:17321/shanhe-integration');
+    await integration.addScriptTag({ path: laya });
+    await integration.addScriptTag({ content: fixture.outputFiles[0].text });
+    await integration.evaluate(() => ShanheCheck.setup());
+    await integration.addScriptTag({ content: coldBundle.code });
+    const integrationGroup = integration.locator('[data-plugin-group=shanhetu]');
+    await integrationGroup.getByText('魏延', { exact: false }).first().waitFor();
+    const integrationHost = integration.locator('[data-sgs-toolbox=core]');
+    await integration.evaluate(() => {
+      const { demo, manager, switchScene } = shanheFixture;
+      const describeNativeMap = () => {
+        const { scene } = demo;
+        if (!scene.cityView) return;
+        scene.size(1200, 850);
+        for (const id of [101, 102, 103, 104, 105]) {
+          const city = scene.cityView.GetCityItemById(id);
+          city.CityId = id;
+          Object.assign(city.cityImg, { textureWidth: city.width, textureHeight: city.height });
+        }
+        manager.event('CLIENT_ROGUE_ALL_DATA_REP');
+      };
+      shanheFixture.switchScene = name => {
+        switchScene(name);
+        describeNativeMap();
+      };
+      manager.AllDatas.chapterData.locations.find(node => node.location === 104).event = 1001;
+      describeNativeMap();
+    });
+    const readNativeMap = () => {
+      const { demo } = shanheFixture;
+      const content = demo.scene.getChildByName('sgs-shanhetu-labels-v2')?.getChildByName('sgs-shanhetu-label-content-v2');
+      return content?._children.filter(node => node.name.startsWith('shanhe-card-')).map(node => node.name).sort() ?? [];
+    };
+    const fourNodes = ['shanhe-card-101', 'shanhe-card-102', 'shanhe-card-103', 'shanhe-card-104'];
+    const mapCards = integration.locator('section[aria-label="山河图地图节点信息"] p');
+    await mapCards.nth(3).waitFor({ state: 'attached' });
+    assert.deepEqual(await integration.evaluate(readNativeMap), fourNodes);
+    assert.deepEqual(await integration.evaluate(() => [document.compatMode, document.body.getBoundingClientRect().height,
+      typeof shanheFixture.demo.scene.cityView.GetCityItemById(101).cityImg.localToGlobal]), ['CSS1Compat', 0, 'undefined']);
+
+    await integration.evaluate(async pkg => {
+      const { manager } = window[Symbol.for('sgs.ol.toolbox.core')];
+      await manager.uninstall('shanhetu');
+      if (shanheFixture.demo.scene.getChildByName('sgs-shanhetu-labels-v2')) throw Error('山河图卸载后仍有原生标注');
+      await manager.install(pkg);
+    }, mainPackage);
+    await mapCards.nth(3).waitFor({ state: 'attached' });
+    assert.deepEqual(await integration.evaluate(readNativeMap), fourNodes);
+    assert.deepEqual(await integration.evaluate(() => shanheFixture.requests), []);
+
+    await integration.evaluate(pkg => window[Symbol.for('sgs.ol.toolbox.core')].manager.install(pkg), cardsPackage);
+    const cards = integrationHost.locator('.sgs-cards');
+    await cards.waitFor();
+    const firstNode = integrationGroup.locator('[data-key=node-101]');
+    await firstNode.locator('summary').click();
+    await integration.evaluate(() => shanheFixture.switchScene('RogueLikeGameScene'));
+    await cards.waitFor();
+    assert.equal(await integrationGroup.count(), 1);
+    await integrationHost.locator('[data-category=tools]').click();
+    await integration.evaluate(() => shanheFixture.switchScene('RogueSmallMapScene'));
+    assert.equal(await integrationHost.locator('[data-category=tools]').getAttribute('aria-selected'), 'true');
+    await integrationHost.locator('[data-category=game]').click();
+    await mapCards.nth(3).waitFor({ state: 'attached' });
+    assert.deepEqual(await integration.evaluate(readNativeMap), fourNodes);
+    assert.equal(await firstNode.evaluate(node => node.open), true);
+    console.log('通过：标准模式与平面建筑四卡渲染、独立山河图包重装、卡牌共存、战斗返回与工具页保留。');
+    assert.deepEqual(integrationErrors, []);
+  } finally {
+    await integration.close();
+  }
   const cold = await browser.newPage();
   try {
     const coldErrors = [];
@@ -996,6 +1073,16 @@ try {
   await extension.click();
   await host.locator('.shb-panel summary[data-status=progress]').filter({ hasText: '从龙之功' }).waitFor();
   await waitsForClear.getByText('2/3', { exact: true }).waitFor();
+  // Native cards are reused across choices. Remove the old label entirely on a measured zero.
+  await page.evaluate(() => {
+    shanheFixture.manager.AllDatas.seasonData.seasonId = 3;
+    shanheFixture.adventure.showItemList[0].id = 14182;
+  });
+  await page.waitForFunction(() => shanheFixture.adventure.showItemList[0].getChildByName('sgs-shanhe-option-impact')?.text === '声望 −1 · 智谋 +10');
+  await page.evaluate(() => { shanheFixture.adventure.showItemList[0].id = 14181; });
+  await page.waitForFunction(() => !shanheFixture.adventure.showItemList[0].getChildByName('sgs-shanhe-option-impact'));
+  assert.equal(await page.evaluate(() => shanheFixture.adventure.showItemList[0].effectValue.text), '免费');
+  await page.evaluate(() => { shanheFixture.adventure.showItemList[0].id = 126701; });
   await page.evaluate(() => { shanheFixture.manager.AllDatas.seasonData.seasonId = 6; });
   await page.waitForFunction(() => !shanheFixture.adventure.showItemList[0].getChildByName('sgs-shanhe-option-impact'));
   await page.evaluate(() => { shanheFixture.manager.AllDatas.seasonData.seasonId = 5; });

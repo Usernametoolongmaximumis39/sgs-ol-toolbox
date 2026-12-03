@@ -8,7 +8,7 @@ function validInlineImage(value, limit) {
 
 const resource = value => validateHashedResource(value);
 export function validateCardAtlas(value) {
-  if (!value || !Array.isArray(value.pages) || !value.pages.length || value.pages.length > 4
+  if (!value || !Array.isArray(value.pages) || !value.pages.length || value.pages.length > 8
     || typeof value.source !== 'string' || !value.source.trim() || value.source.length > 500) throw new Error('卡图来源或图片清单无效');
   if (value.backImage !== undefined && !validInlineImage(value.backImage, 1024 * 1024)) throw new Error('卡背须为不超过 1 MiB 的内嵌 PNG 或 WebP');
   const pixelRatio = value.pixelRatio ?? 1;

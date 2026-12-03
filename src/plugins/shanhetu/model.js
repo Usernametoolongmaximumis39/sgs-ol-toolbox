@@ -218,8 +218,10 @@ export function nodePreview(config, location, s, showOptionImpact = true) {
     const configuredGain = choice ? reward(config, choice.getitem, choice.getnum) : '';
     const unrevealed = !resolved && Number(choice?.showitem) === 1 && /随机/.test(configuredGain);
     const camp = Number(choice?.type) === 3 && Number(choice?.event1) === 2;
-    const impact = showImpact && !camp ? optionImpact(season, effect)?.changes ?? [] : null;
-    options.push({ id: effect, order:i, camp, impact, label: config.text(adventure['option' + i]) || `选项 ${i}`, battle,
+    const annotate = showImpact && !camp;
+    const observed = annotate ? optionImpact(season, effect) : null;
+    options.push({ id: effect, order:i, camp, impact: observed?.changes ?? null, impactPending: annotate && !observed,
+      label: config.text(adventure['option' + i]) || `选项 ${i}`, battle,
       reveal: unrevealed ? current && !event?.isSelect ? 'pending' : 'on-entry' : '',
       costHint: plain(adventure['effectvalue' + i]) === '免费' ? '免费' : '',
       gainDetail: choice ? rewardDetail(config,choice.getitem,choice.getnum) : null,

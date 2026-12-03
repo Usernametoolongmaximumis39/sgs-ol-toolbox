@@ -45,7 +45,7 @@ test('category exchange costs stay neutral while a confirmed missing candidate c
   assert.equal(rewardCost(c,1000,100),'铜钱 × 100');
   const tokens=optionTokens({...option,gain:'稀有战法三选一'});
   assert.equal(tokens[1].icon,'rogue_event_zhanfa0');
-  assert.equal(tokens.filter(t=>!t.breakBefore).map(t=>t.text).join(''),'① 普通× 1 → 稀有·3选1');
+  assert.equal(tokens.filter(t=>!t.breakBefore).map(t=>t.text).join(''),'① 普通× 1 → 稀有·3选1（属性变化待确认）');
   assert.equal(tokens.find(t=>t.breakBefore).text,'无法选择（无合适扣除对象）');
   assert.equal(tokens.find(t=>t.breakBefore).warning,true);
   s.gameData.itemId.push(999999);
@@ -104,7 +104,7 @@ test('abandon compensation is per explicit reward group, not rarity or sale pric
 });
 test('event choices show ordered costs and outcomes without flavor labels or invented fixed rewards',()=>{
   const files=fixtureConfig(),c=buildConfig(files),options=buildView(c,fixtureData()).nodes[1].options;
-  assert.equal(optionSummary(options[0]),'① 铜钱100 → 随机稀有战法');
+  assert.equal(optionSummary(options[0]),'① 铜钱100 → 随机稀有战法（属性变化待确认）');
   assert.match(optionSummary(options[1]),/^② 战斗：赵云/);
   assert.equal(optionSummary({order:3,label:'人来就好',gain:'铜币 × 140'}),'③ 铜钱140');
   assert.equal(optionSummary({order:1,gain:'特定获取一个普通战法'}),'① 普通战法（名称未下发）');

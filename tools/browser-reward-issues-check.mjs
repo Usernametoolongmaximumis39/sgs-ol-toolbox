@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, mkdir } from 'node:fs/promises';
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createMarketServer } from './market-server.mjs';
 
@@ -303,6 +303,78 @@ try {
   });
   assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.sent),
     ['行牒查询', [1, false, false], [2, false, false], '行牒查询', [2, true, false]]);
+
+  await page.clock.install();
+  await page.reload();
+  await page.waitForFunction(() => window[Symbol.for('sgs.ol.toolbox.core')]?.manager?.list().some(p => p.active));
+  await page.getByRole('button', { name: '准备扩展领奖演练', exact: true }).click();
+  await page.evaluate(async () => {
+    const api = window[Symbol.for('sgs.ol.toolbox.core')], demo = window.__SGS_TOOLBOX_DEMO__;
+    const settings = api.settings.namespace('daily-rewards'), id = 12130101;
+    const classes = window.Laya.ClassUtils, getClass = classes.getClass.bind(classes);
+    const welfare = getClass('WelfareManger'), proxy = demo.scene.proxy;
+    Object.assign(welfare.JbpUserData, { Status: 1, HasTriggerEvent: false, EventId: 0 });
+    welfare.GetCardDataByType = () => null;
+    getClass('GuildManager').LeftFreeDrumTimes = 0;
+    demo.self.TotalYuanBao = 200;
+    demo.configs['ff_jubaopen.sgs'].root.award[0].needMoney = 100;
+    demo.configs['sys_gs_dbs_fs_goodsbaseinfo.sgs'] = { root: { goodslist: { goods: [
+      { ID: id, name: '砍树道具', yuanbao: 100, tongqian: 0 }, { ID: 100016, name: '元宝' },
+    ] } } };
+    let stock = 0, attempts = 0;
+    demo.goods.GetGoodsNumByBaseID = itemId => itemId === id ? stock : 0;
+    const shop = Object.assign(Object.create(Object.getPrototypeOf(demo.mail)), { _events: {}, proxy,
+      GetBuyMsg(itemId, count, discount, type, price) {
+        return { GoodsCount: 1, BuyType: 1, UsingType: 0, IsSelfBuy: true, GoodsList: [
+          { ItemID: itemId, ItemNum: count, Discount: discount, PriceYuanBao: price, PriceTongQian: 0 },
+        ] };
+      },
+    });
+    proxy.G = function (message) {
+      if (this.useNewPB) message = message.OldProtocalToPb();
+      if (this.cacheStarted) return this.addProtocolToCacheList(message, this.CACHE_TYPE_SEND);
+      const item = message.GoodsList[0];
+      if (++attempts === 1) {
+        demo.sent.push(['购买无回执', item.ItemID]);
+        return;
+      }
+      demo.sent.push(['购买回执', item.ItemID, item.PriceYuanBao]);
+      shop.event('SHOP_BUY_ITEM', item.ItemID);
+      setTimeout(() => { stock++; demo.sent.push(['道具到账', item.ItemID]); }, 180);
+    };
+    const collect = welfare.ReqJbpAwd.bind(welfare);
+    welfare.ReqJbpAwd = itemId => { stock--; collect(itemId); };
+    const bless = { FreeBlessItemEnough: true };
+    classes.getClass = name => name === 'GameShopManager' ? shop : name === 'BlessManager' ? bless : getClass(name);
+    demo.sent.length = 0;
+    settings.set('account:41:attempts', { day: '2026-11-13', items: {
+      'welfare:tree:item': { status: 'unconfirmed', treePurchase: `0:1:${id}` },
+    } });
+    settings.set('account:41:options', { schemaVersion: 2, automatic: true, welfare: true, sign: false, mail: false, tasks: false, activities: false, codes: false });
+    await api.manager.reload('daily-rewards');
+  });
+  await page.waitForFunction(() => window.__SGS_TOOLBOX_DEMO__.sent.some(call => call[0] === '购买无回执'));
+  await page.clock.fastForward(8500);
+  await status.filter({ hasText: '发财树本轮未收到确认，下轮会按游戏状态继续' }).waitFor();
+  const firstStatus = await status.innerText();
+  for (const width of [248, 280, 420]) {
+    await host.evaluate((el, value) => { el.style.width = value + 'px'; }, width);
+    for (const offset of [-2, -1, 0, 2]) {
+      await host.evaluate((el, value) => el.style.setProperty('--sgs-font-offset', value + 'px'), offset);
+      assert.ok(await status.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth));
+    }
+  }
+  await host.evaluate(el => el.style.removeProperty('--sgs-font-offset'));
+  await page.clock.fastForward(62000);
+  await status.filter({ hasText: '本轮完成，已确认领取 2 项' }).waitFor();
+  const tree = await page.evaluate(() => {
+    const api = window[Symbol.for('sgs.ol.toolbox.core')], demo = window.__SGS_TOOLBOX_DEMO__;
+    const { items } = api.settings.namespace('daily-rewards').get('account:41:attempts');
+    return { operations: demo.sent, purchase: items['welfare:tree:item'].status, pickup: items['welfare:tree:claim'].status };
+  });
+  assert.deepEqual(tree, { operations: [['购买无回执', 12130101], ['购买回执', 12130101, 100], ['道具到账', 12130101], ['砍树领奖', 12130101]], purchase: 'confirmed', pickup: 'confirmed' });
+  await host.screenshot({ path: 'test-results/reward-issues/tree-purchase.png' });
+  await writeFile('test-results/reward-issues/tree-purchase.json', JSON.stringify({ version: rewardPackage.manifest.version, firstStatus, status: await status.innerText(), ...tree }, null, 2));
   assert.deepEqual(errors, []);
-  console.log('PASS: daily reward issues, Jieyue tier, five-star quest, mail recovery, weekly card renewal, and Shanhe Codex popup scope.');
+  console.log('PASS: daily reward issues, Jieyue tier, five-star quest, mail recovery, weekly card renewal, Shanhe Codex popup scope, and tree purchase recovery.');
 } finally { await browser.close(); await market.close(); }

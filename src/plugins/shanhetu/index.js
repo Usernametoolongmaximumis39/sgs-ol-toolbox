@@ -454,8 +454,8 @@ export function activate(ctx) {
   ctx.scope.add(() => { offManager?.(); offScene?.(); cancelPending(); listeners.clear(); });
   return () => { offPanel(); labels.clear(); };
 }
-export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.73', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
-    releaseNotes: '山河册支持模拟加点和战法搭配、分享及导入方案链接。确认应用后会消耗所需图册，并更新已解锁方案的战法。分享会打开 Toy，链接包含所选方案和已开盲盒的奖励信息。', minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
+export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.76', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
+    releaseNotes: '补充第 3、5、6 赛季的奇遇数值和结局资料。可查看指定章节路线等结局条件，并区分已有记录显示无变化和缺少可靠记录的选项。结局以游戏实际结算为准。', minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
     description: '敌军奇遇预览、战法流派与结局算分' }, initialState, reduce, activate };
 
 

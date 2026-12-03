@@ -1,9 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { bundleCore } from '../tools/distribution-build.mjs';
 import { PluginManager } from '../src/core/plugins.js';
 import { SessionJournal } from '../src/core/session.js';
 import { Settings } from '../src/core/storage.js';
 import { packageDigest, compilePackage } from '../src/core/packages.js';
+import { REPLACED_REWARD_PACKAGES } from '../src/core/version.js';
+
+test('browser lite keeps the browser UI and drops microclient-only runtime code', async () => {
+  const { code } = await bundleCore({ root: resolve(import.meta.dirname, '..'), edition: 'lite', packages: [] });
+  assert(code.includes('.market-update-actions') && code.includes('.feedback-form'));
+  assert(code.includes('tipsRollOut'));
+  assert(!code.includes('data-micro-popover-open') && !code.includes('microclientPluginEnabledV1'));
+  assert(!code.includes('__SGS_TOOLBOX_MICRO_TOOLS__'));
+});
+
+test('lite builds omit bundled-plugin replacement hashes retained in dev', async () => {
+  const root = resolve(import.meta.dirname, '..');
+  const builds = await Promise.all([
+    bundleCore({ root, edition: 'dev', packages: [] }),
+    bundleCore({ root, edition: 'lite', packages: [] }),
+    bundleCore({ root, edition: 'lite', packages: [], microclient: true }),
+  ]);
+  const [dev, browser, microclient] = builds;
+  for (const hash of REPLACED_REWARD_PACKAGES) {
+    assert(dev.code.includes(hash));
+    assert(!browser.code.includes(hash));
+    assert(!microclient.code.includes(hash));
+  }
+});
 
 async function packet(version = '1.0.0', fields = {}) {
   const manifest = { id: 'example', name: '示例', version, apiVersion: 1, categories: [], ...fields };

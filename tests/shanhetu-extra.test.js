@@ -323,16 +323,40 @@ test('ending rules are selected by season and preserve unknown and settlement co
 });
 
 test('bundled impact facts are exact-season and exact-option matches', () => {
-  assert.deepEqual(optionImpact(5, 126701), { changes: ['战功 +5'], samples: 27, consistency: 100 });
-  assert.deepEqual(optionImpact('3', '103810008'), { changes: ['魅力 +1'], samples: 1, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 14201), { changes: ['声望 −1', '智谋 +10'], samples: 2, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 103800001), { changes: ['实测属性无变化'], samples: 286, consistency: 100 });
+  assert.deepEqual(optionImpact(5, 126701), { changes: ['战功 +5'], samples: 35, consistency: 100 });
+  assert.deepEqual(optionImpact('3', '103810008'), { changes: ['魅力 +1'], samples: 2, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 14201), { changes: ['声望 −1', '智谋 +10'], samples: 5, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 103800001), { changes: [], samples: 815, consistency: 100 });
+  assert.deepEqual(optionImpact(6, 197401), { changes: [], samples: 92, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 12141), { changes: ['战功 +5'], samples: 4, consistency: 100 });
+  assert.equal(optionImpact(3, 12121), null, 'another ordinary battle with the same name has no direct observation');
+  assert.deepEqual(optionImpact(6, 106500091), { changes: ['战功 +5'], samples: 41, consistency: 98 });
   assert.equal(optionImpact(3, 126701), null);
   assert.equal(optionImpact(16, 103810008), null);
   assert.equal(optionImpact(5, 103810008), null);
   assert.equal(optionImpact(6, 126701), null);
+  assert.equal(optionImpact(3, 106500091), null);
   assert.equal(optionImpact(5, 999999), null);
   assert.equal(optionImpact(null, 126701), null);
+});
+
+test('Yao leaves a measured zero silent, retains rewards and distinguishes an unobserved namesake', () => {
+  const files = fixtureConfig(), root = files.hd_roguelike.Root, snapshot = fixtureData();
+  snapshot.seasonData.seasonId = 3;
+  for (const [event, a, b, c] of [[1418, 14181, 14182, 14183], [1419, 14191, 14192, 14193]]) {
+    root.Adventure.push({ ID: event, chapname: '强力帮手', effect1: a, effect2: b, effect3: c });
+    root.Choose.push({ effectID: a, type: 1, getitem: 999018, getnum: 1 },
+      { effectID: b, type: 1, getitem: 999118, getnum: 1, lostitem: 1000, lostnum: 400 },
+      { effectID: c, type: 1, getitem: 1000, getnum: 200 });
+  }
+  root.Other.push({ reward: 999018, rewardname: '普通帮手' }, { reward: 999118, rewardname: '精英帮手' });
+  const config = buildConfig(files), get = (event, enabled = true) => nodePreview(config, { location: 102, event }, snapshot, enabled);
+  const hints = node => node.options.map(o => optionTokens(o).find(t => t.impact)?.text ?? null);
+  const observed = get(1418), unknown = get(1419);
+  assert.deepEqual(hints(observed), [null, '（声望 −1 · 智谋 +10）', '（商才 +10）']);
+  assert.deepEqual(hints(unknown), [null, '（属性变化待确认）', '（商才 +10）']);
+  assert.deepEqual(labelLines(observed).map(l => l.text), ['① 普通帮手', '② 铜钱400 → 精英帮手（声望 −1 · 智谋 +10）', '③ 铜钱200（商才 +10）']);
+  assert.deepEqual(hints(get(1419, false)), [null, null, null]);
 });
 
 test('Yao round 16 falls back to the eight official season 3 endings until live rules exist', () => {
@@ -353,6 +377,7 @@ test('Yao round 16 falls back to the eight official season 3 endings until live 
     ['廓清寰宇', 'progress'], ['谋定天下', 'met'], ['明哲保身', 'loss'], ['折戟沉沙', 'loss'],
   ]);
   assert.ok(view().find(row => row.id === 4).conditions.some(condition => condition.status === 'unknown'));
+  assert.equal(view().find(row => row.id === 4).sampleCount, 4);
   assert.ok(view().find(row => row.id === 7).conditions.some(condition => condition.text === '败于首领'));
   Object.assign(data.gameData.attrInfo, { cha: 0, tro: 5 });
   data.gameData.maxDamage++;
@@ -362,6 +387,44 @@ test('Yao round 16 falls back to the eight official season 3 endings until live 
   const live = endingConfig({ Root: { ending: [{ ID: 2, SeasonList: '3', endingName: '官服新规则', special: '1,1' }] } });
   assert.equal(seasonEndingConfig(live, 3), live);
   assert.deepEqual(endingTendency(live, readEndingRun(data)).map(row => row.name), ['官服新规则']);
+});
+
+test('cached ending rules cover all official seasons and preserve current and passed route decisions', () => {
+  const data = fixtureData();
+  const season = id => {
+    data.seasonData.seasonId = id;
+    return endingTendency(seasonEndingConfig(null, id), readEndingRun(data));
+  };
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(id => season(id).length), [6, 6, 8, 22, 6, 27, 8]);
+  const route = (id, chapter, name) => season(id).find(row => row.name === name)
+    .conditions.find(rule => rule.text.startsWith(`第${chapter}章路线`));
+  data.chapterData.chapterId = 2;
+  data.gameData.passChapter = [1];
+  assert.deepEqual(route(6, 3, '桀骜不驯'), { text: '第3章路线 · 小沛', status: 'unknown' });
+  data.chapterData.chapterId = 6;
+  data.gameData.passChapter = [1, 2];
+  assert.equal(route(6, 3, '桀骜不驯').status, 'met');
+  data.chapterData.chapterId = 7;
+  assert.deepEqual(route(6, 3, '桀骜不驯'), { text: '第3章路线 · 小沛', progress: '已选龙虎山', status: 'miss' });
+  data.chapterData.chapterId = 7;
+  data.gameData.passChapter = [1, 4];
+  assert.equal(route(4, 2, '谋定天下').status, 'met');
+  data.gameData.passChapter = [1, 3];
+  assert.equal(route(4, 2, '谋定天下').status, 'miss');
+  data.gameData.passChapter = [1, 0];
+  assert.equal(route(4, 2, '谋定天下').status, 'unknown');
+});
+
+test('S5 observed settlement thresholds include the exact copper and damage boundaries', () => {
+  const data = fixtureData();
+  data.seasonData.seasonId = 5;
+  data.chapterData.record = { money: 4000 };
+  data.gameData.maxDamage = 10;
+  const config = seasonEndingConfig(null, 5);
+  const get = (id, label) => endingTendency(config, readEndingRun(data)).find(row => row.id === id)
+    .conditions.find(row => row.text.startsWith(label));
+  assert.deepEqual(get(504, '累计获得铜钱'), { text: '累计获得铜钱 ≥ 4000', progress: '4000/4000', status: 'met' });
+  assert.deepEqual(get(506, '单次最高伤害'), { text: '单次最高伤害 ≥ 10', progress: '10/10', status: 'met' });
 });
 
 test('each adventure reward keeps the matching attribute changes in the panel and on the map', () => {

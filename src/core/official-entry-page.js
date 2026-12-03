@@ -1,5 +1,7 @@
 // The portal issues fresh entry credentials for these classic OL routes.
 const GAME_PATH = /^\/220\/h5_2\/index(?:_\d+)?\.php$/;
+const CLASSIC_PATH = '/login/air/client/h5/index';
+export const CLASSIC_ENTRY = 'https://web.sanguosha.com' + CLASSIC_PATH + '?v=1';
 
 export function isRemasteredPage(win) {
   return win.location?.hostname === 'web.sanguosha.com' && win.location.pathname?.startsWith('/220/miniGame/');
@@ -7,6 +9,7 @@ export function isRemasteredPage(win) {
 
 export function officialEntryPage(win) {
   if (win.location.hostname !== 'web.sanguosha.com' || win.top !== win.self) return null;
+  if (win.location.pathname === CLASSIC_PATH) return 'classicPortal';
   if (win.location.pathname === '/login/index.html') return 'portal';
   return GAME_PATH.test(win.location.pathname) ? 'game' : null;
 }

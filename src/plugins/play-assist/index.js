@@ -14,11 +14,12 @@ export const OPTIONS = [
   ['quanyuAssist', '权御辅助', ''],
   ['zhuohunAssist', '魔张飞辅助', ''],
   ['peixiuAssist', '裴秀辅助', ''],
+  ['xushaoAssist', '许劭辅助', ''],
   ['rapid', '技能连按', '取消连按间隔'],
 ];
-const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'zhuohunAssist', 'peixiuAssist']);
-export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.54', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "改进裴秀路线与花色提示的位置，窗口较窄时自动收起放不下的提示。调整魔孙权的权御图标。", minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
+const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'zhuohunAssist', 'peixiuAssist', 'xushaoAssist']);
+export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.56', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "新增默认开启的「许劭辅助」。本人操作评鉴字盘时，工具箱会尝试自动连出已识别的战功，手动拖选时暂停。该功能仅经模拟验证。魔孙权的权御效果也能在经典版使用文字标记时显示图标。", minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
   icon: PLAY_ASSIST_ICON, priority: 12000, categories: ['game'] };
 
 export default { manifest, activate(ctx) {

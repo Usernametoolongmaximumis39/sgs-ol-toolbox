@@ -72,7 +72,7 @@ test('first enemies appear once per event label for single and multiple opponent
   Object.assign(c.fights.get('2002'), { startnum: 5, CanStart: '15' });
   const node = () => nodePreview(c, location, s);
   const names = () => labelLines(node()).filter(line => line.kind === 'name').map(line => line.text);
-  assert.deepEqual(names(), ['② 战斗：赵云（先行）']);
+  assert.deepEqual(names(), ['② 战斗：赵云（先行）（属性变化待确认）']);
   c.groups.get('2002').push({ generalID: 10, generalname: '张辽' });
   const lines = labelLines(node());
   assert.deepEqual(names(), ['赵云（先行）', '张辽']);

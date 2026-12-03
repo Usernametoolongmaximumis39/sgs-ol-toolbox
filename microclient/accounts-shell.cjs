@@ -79,15 +79,18 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     #sgs-game-tabs [role=tablist] { display:flex; flex:0 1 auto; gap:4px; min-width:0; align-items:center; overflow-x:auto; scrollbar-width:none; -webkit-app-region:no-drag }
     #sgs-game-tabs [role=tablist]::-webkit-scrollbar { display:none }
     #sgs-game-tabs .sgs-game-tab {
-      flex:0 0 auto; display:flex; min-width:58px; align-items:center; overflow:hidden;
+      flex:0 0 auto; display:flex; width:clamp(148px,19vw,184px); min-width:0; align-items:center; overflow:hidden;
       border:1px solid #4b3c2b; border-radius:7px; background:#211d17;
     }
     #sgs-game-tabs .sgs-game-tab[data-active=true] { border-color:#937246; background:#3b2e1d; box-shadow:inset 0 1px #f8cb7723 }
-    #sgs-game-tabs [role=tab] { min-width:0; justify-content:flex-start; max-width:clamp(65px,24vw,188px); gap:6px }
+    #sgs-game-tabs [role=tab] { flex:1; min-width:0; justify-content:flex-start; gap:6px; padding:0 7px }
     #sgs-game-tabs .sgs-game-tab[data-active=true] [role=tab] { color:#ffe3a5 }
+    #sgs-game-tabs .sgs-game-tab button:focus { outline:1px solid #dcb777; outline-offset:-2px }
     #sgs-game-tabs .sgs-tab-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
     #sgs-game-tabs .sgs-tab-channel { flex:none; color:#cbb58d; font-size:10px }
-    #sgs-game-tabs .sgs-tab-close { padding:0 3px; min-width:22px; color:#c7b69b }
+    #sgs-game-tabs .sgs-tab-close, #sgs-game-tabs .sgs-tab-reload { flex:none; padding:0; width:22px; min-width:22px; color:#c7b69b }
+    #sgs-game-tabs .sgs-tab-reload { color:#e4c995 }
+    #sgs-game-tabs .sgs-tab-reload svg { width:14px }
     #sgs-game-tabs .sgs-tab-close svg { width:12px }
     #sgs-game-tabs > button { flex:none }
     #sgs-game-tabs [data-control=accounts] { margin-left:auto }
@@ -199,6 +202,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     @media(max-width:560px) {
       html[data-sgs-game-tabs] #topDiv #WDVerSion { display:none }
       #sgs-game-tabs { left:33px; gap:3px }
+      #sgs-game-tabs .sgs-game-tab { max-width:calc(100vw - 184px) }
       #sgs-game-tabs [data-control=accounts] span { display:none }
       #sgs-game-tabs [data-panel=accounts], #sgs-game-tabs .sgs-tab-status { position:fixed; right:8px }
       #sgs-window-tools { right:8px }
@@ -206,6 +210,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     @media(max-width:320px) {
       html[data-sgs-game-tabs] #topDiv img[src$="smallicon.png"] { display:none }
       #sgs-game-tabs { left:0; right:68px }
+      #sgs-game-tabs .sgs-game-tab { max-width:calc(100vw - 134px) }
       #sgs-game-tabs [data-panel=create] { left:8px }
       #sgs-game-tabs > [data-control] { width:26px; padding:0 }
       #sgs-window-tools { gap:4px }
@@ -285,6 +290,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     '<span><kbd>Q</kbd>取消全部无懈</span><span><kbd>W + 编号</kbd>使用无懈</span>';
   windowTools.prepend(guide);
   const closeIcon = svg('<path d="m6 6 12 12M18 6 6 18"/>');
+  const reloadIcon = svg('<path d="M20 5v5h-5"/><path d="M19.5 9a8 8 0 1 0 .2 5"/>');
   const editIcon = svg('<path d="m4 16-1 5 5-1L20 8l-4-4ZM14 6l4 4"/>');
   const deleteIcon = svg('<path d="M5 7h14m-9-3h4m-7 3 1 13h8l1-13m-7 3v7m4-7v7"/>');
   create.innerHTML = svg('<path d="M12 5v14M5 12h14"/>');
@@ -492,12 +498,27 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
         const title = document.createElement('span');
         title.className = 'sgs-tab-label';
         select.append(channel, title);
-        node.append(select);
-        const remove = id === 'primary' ? null : button('', () => {
-          void changeTabs('tabs:close', { tabId: id }, true).then(() => items.get(tabs.active)?.select.focus());
-        }, closeIcon);
+        const reload = button('', () => {
+          const view = views.get(id);
+          if (id !== tabs.active || !view || view !== shownView) return;
+          closePanels();
+          try { view.reload(); } catch (_) { notice('标签页尚未就绪，请稍后再刷新。'); }
+        }, reloadIcon);
+        reload.className = 'sgs-tab-reload';
+        node.append(select, reload);
+        const close = () => {
+          const focus = id === tabs.active || node.contains(document.activeElement);
+          void changeTabs('tabs:close', { tabId: id }, focus).then(ok => { if (ok && focus) items.get(tabs.active)?.select.focus(); });
+        };
+        const remove = id === 'primary' ? null : button('', close, closeIcon);
         if (remove) { remove.className = 'sgs-tab-close'; node.append(remove); }
-        item = { node, select, channel, title, remove };
+        select.addEventListener('mousedown', event => { if (event.button === 1) event.preventDefault(); });
+        select.addEventListener('auxclick', event => {
+          if (event.button !== 1) return;
+          event.preventDefault();
+          if (remove) close();
+        });
+        item = { node, select, channel, title, reload, remove };
         items.set(id, item);
         const next = tabs.tabs.slice(tabs.tabs.indexOf(entry) + 1).find(tab => items.has(tab.id));
         tablist.insertBefore(node, next ? items.get(next.id).node : null);
@@ -507,9 +528,11 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
       item.channel.hidden = !label;
       item.channel.textContent = channelName(channelId);
       item.title.textContent = label || channelName(channelId) + '登录';
+      item.reload.setAttribute('aria-label', '刷新 ' + tabTitle(entry));
+      item.reload.title = '刷新 ' + tabTitle(entry) + '（对局中可能需要重连）';
       if (item.remove) {
-        item.remove.title = '关闭 ' + tabTitle(entry);
-        item.remove.setAttribute('aria-label', item.remove.title);
+        item.remove.setAttribute('aria-label', '关闭 ' + tabTitle(entry));
+        item.remove.title = '关闭 ' + tabTitle(entry) + '（也可中键点击标签）';
       }
     }
     showActiveTab(scroll);
@@ -518,6 +541,8 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     for (const [id, item] of items) {
       const active = id === tabs.active;
       item.node.dataset.active = String(active);
+      item.reload.hidden = !active;
+      item.reload.disabled = !views.has(id);
       item.select.tabIndex = active ? 0 : -1;
       item.select.setAttribute('aria-selected', String(active));
     }

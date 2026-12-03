@@ -38,7 +38,7 @@ function createRuntimeUpdater({ bootstrap, sources, download }) {
   }
 
   async function getSource(base, item) {
-    const bytes = await download(base + item.file, item.bytes, 20000);
+    const bytes = await download(base + item.file, item.bytes, 20000, item.sha256);
     const source = bytes.toString('utf8');
     if (bytes.length !== item.bytes || hash(bytes) !== item.sha256 || !bytes.equals(Buffer.from(source))) {
       throw new Error(item.file + ' 长度、摘要或编码校验失败');

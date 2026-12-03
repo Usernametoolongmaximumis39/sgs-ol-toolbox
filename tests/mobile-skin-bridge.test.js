@@ -98,8 +98,10 @@ test('packaged microclient transfers official mobile skin bytes and cancels main
     });
     return req;
   } };
-  vm.runInNewContext(host.toString(), { URL, Buffer, setTimeout, clearTimeout, __dirname: '/payload', require(id) {
-    if (id === 'electron') return { app: { once() {}, on() {} }, ipcMain: {
+  vm.runInNewContext(host.toString(), { URL, Buffer, process: { env: {} }, setTimeout, clearTimeout, __dirname: '/payload', require(id) {
+    if (id === 'os') return { networkInterfaces() { assert.fail('Unrelated downloads must not inspect network adapters'); } };
+    if (id === 'electron') return { net: { request() { assert.fail('Unrelated downloads must not use GitHub acceleration'); } },
+      app: { once() {}, on() {} }, ipcMain: {
       handle(name, fn) { handlers.set(name, fn); }, on(name, fn) { handlers.set(name, fn); },
     } };
     if (id === 'fs') return { readFileSync: () => 'void 0;' };

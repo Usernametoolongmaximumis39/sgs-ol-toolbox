@@ -1,4 +1,4 @@
-import { Decompress } from './vendor/fzstd.js';
+import { Decompress } from '../../shared/vendor/fzstd.js';
 
 const eccPrefix = Uint8Array.of(0x45, 0x43, 0x43, 0x32, 1, 2, 1, 1, 1);
 const keyModule = 'app.secret_file';

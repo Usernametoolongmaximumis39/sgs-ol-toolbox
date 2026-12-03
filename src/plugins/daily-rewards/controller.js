@@ -61,7 +61,7 @@ export function rewardWorkflowGroup(action) {
 
 export function awaitClaim(action, { signal, valid, timeout = 8000, poll = 100 }) {
   return new Promise(resolve => {
-    let ended = false, sendStarted = false, interval, deadline, refreshTimer;
+    let ended = false, sendStarted = false, interval, deadline, refreshTimer, confirmedReply;
     const caller = {}, manager = action.manager, bindings = [];
     const events = ['GET_LOGIN_REWARD', 'GET_LOGIN_REWARD_NEW', 'LOGIN_SIGN_DATA_UPDATE', 'GET_GIFT_SUCCESS', 'READ_MAIL_SUCCESS', 'MAIL_LIST_UPDATE', 'REWARD_REP', 'TASK_HAS_AWARD', 'NEWTTRANKDATA_CHANGE'];
     const finish = result => {
@@ -91,7 +91,13 @@ export function awaitClaim(action, { signal, valid, timeout = 8000, poll = 100 }
         if (signal?.aborted || !valid()) return abort();
         if (safely(() => rule.accept(...args)) === true) {
           const detail = safely(() => typeof rule.text === 'function' ? rule.text(...args) : rule.text);
-          finish({ status, text: typeof detail === 'string' && detail ? detail.slice(0, 160) : text });
+          const result = { status, text: typeof detail === 'string' && detail ? detail.slice(0, 160) : text };
+          if (status === 'confirmed' && action.waitForStateAfterReply) {
+            // The tree shop can acknowledge before the tool appears in the bag.
+            // Keep polling for the pickup step within the existing deadline.
+            confirmedReply = result;
+            check();
+          } else finish(result);
         }
       };
       bindings.push([target, rule.event, handler]);
@@ -99,7 +105,10 @@ export function awaitClaim(action, { signal, valid, timeout = 8000, poll = 100 }
     }
     signal?.addEventListener('abort', abort, { once: true });
     interval = setInterval(check, poll);
-    deadline = setTimeout(() => finish({ status: 'unconfirmed', text: action.unconfirmedText || unconfirmedClaimText }), timeout);
+    deadline = setTimeout(() => {
+      check();
+      if (!ended) finish(confirmedReply || { status: 'unconfirmed', text: action.unconfirmedText || unconfirmedClaimText });
+    }, timeout);
     const requestFailed = () => finish({ status: 'unconfirmed', text: action.unconfirmedText || '请求异常，结果未确认；不会自动重发' });
     try {
       if (!valid() || signal?.aborted) return abort();
@@ -348,7 +357,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
     (async () => {
       const noted = new Set(), skipped = new Set(), treeSentThisRun = new Set();
       let count = 0, unresolved = 0, rejected = 0, lastFailure = '';
-      let dailyFreeGiftCount, giftCheckedAt, treeReady = !adapter.prepare, treeWaiting = false, waitingForTreePurchase = false;
+      let dailyFreeGiftCount, giftCheckedAt, treeReady = !adapter.prepare, treeWaiting = false;
       const newPermanentUnresolved = new Set();
       const previousRecoveries = new Set(Object.entries(ledger.items)
         .filter(([id, entry]) => id.startsWith('mail-legacy:') && entry?.status === 'superseded')
@@ -455,16 +464,10 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
           if (tier) blockedMilitaryBatches.add(`activity:${tier[1]}`);
         }
         unresolved = Object.entries(ledger.items).filter(([id, entry]) => !excludedAttempt(id, entry) && uncertainStatuses.has(entry?.status)).length + newPermanentUnresolved.size;
-        waitingForTreePurchase = false;
         const canClaim = item => {
           if (treeStep(item.key)) {
-            const prior = ledger.items[item.key];
-            // Each check begins with a new native snapshot. Only an unresolved
-            // paid request for this exact tree can hold a second purchase.
-            const purchaseInFlight = item.treePurchase && prior?.treePurchase === item.treePurchase && uncertainStatuses.has(prior.status);
-            if (purchaseInFlight) waitingForTreePurchase = true;
-            return treeReady && !treeWaiting && !treeSentThisRun.has('welfare:tree:claim') &&
-              !treeSentThisRun.has(item.key) && !skipped.has(item.key) && !purchaseInFlight;
+            // Plan each step from the current tree and bag, including after a reload.
+            return treeReady && !treeSentThisRun.has('welfare:tree:claim') && !treeSentThisRun.has(item.key) && !skipped.has(item.key);
           }
           if (blockedByNewCardAttempt(item.key, ledger.items)) return false;
           const group = rewardWorkflowGroup(item);
@@ -492,7 +495,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
         const records = record(action);
         const prior = records[action.key];
         const isDailyGift = action.key === DAILY_FREE_GIFT_KEY, isTree = treeStep(action.key);
-        const attemptData = isDailyGift ? { attempts: giftAttempts(prior) + 1 } : action.treePurchase ? { treePurchase: action.treePurchase } : {};
+        const attemptData = isDailyGift ? { attempts: giftAttempts(prior) + 1 } : {};
         if (!safely(action.eligible)) { skipped.add(action.key); continue; }
         if (safely(action.done) === true) { records[action.key] = { status: 'confirmed' }; continue; }
         if (!isTree && Object.keys(records).length >= (action.permanent ? 5000 : 1000)) { state.status = '领取记录已达上限，请手动领取剩余奖励'; break; }
@@ -550,8 +553,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
         const unconfirmed = uncertainStatuses.has(ledger.items[DAILY_FREE_GIFT_KEY]?.status) ? '' : '（未重发）';
         state.status = unresolved ? `本轮已确认 ${state.confirmed} 项，另有 ${unresolved} 项待核对${unconfirmed}。以游戏内领取记录为准。` : `本轮完成，已确认领取 ${state.confirmed} 项`;
       }
-      if (valid() && waitingForTreePurchase) state.status += ' 等待游戏确认砍树道具购买。';
-      else if (valid() && treeWaiting) state.status += ' 发财树等待游戏更新领取状态。';
+      if (valid() && treeWaiting) state.status = state.status.replace(/。?$/, '。发财树本轮未收到确认，下轮会按游戏状态继续。');
       if (valid() && waitingForJieyue) state.status += ' 等待游戏同步节钺令领取记录。';
       if (valid() && rejected) state.status += `；${rejected} 项失败：${lastFailure}`;
       if (count >= 200) state.status = `本轮已达 200 项上限，已确认 ${state.confirmed} 项`;

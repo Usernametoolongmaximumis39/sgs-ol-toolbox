@@ -21,3 +21,17 @@ export function nativeMethod(object, name, signatures = []) {
 
 // The native purchase transport changed from L to G in client 2026111702.
 export const purchaseSender = proxy => nativeMethod(proxy, null, ['.OldProtocalToPb()', '.addProtocolToCacheList(', '.CACHE_TYPE_SEND']);
+
+export function purchaseReplies(shop, proxy, itemId, current, rejectionText) {
+  const result = event => current() && Number(event?.Protocol?.GoodsBaseID) === itemId ? event.Protocol.Result : undefined;
+  return {
+    confirmations: [
+      { manager: shop, event: 'SHOP_BUY_ITEM', accept: value => current() && Number(Array.isArray(value) ? value[0] : value) === itemId },
+      { manager: proxy, event: 'DbsCBuyShopogoodsRep', accept: event => result(event) === 1 },
+    ],
+    rejections: [{ manager: proxy, event: 'DbsCBuyShopogoodsRep', accept: event => {
+      const code = result(event);
+      return Number.isInteger(code) && code > 1;
+    }, text: rejectionText }],
+  };
+}

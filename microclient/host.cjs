@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, clipboard, ipcMain, screen, session, shell } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, net, screen, session, shell } = require('electron');
 const windowPreferences = typeof MicroclientWindowPreferences === 'undefined' ? null
   : MicroclientWindowPreferences.createWindowPreferences({ app, screen });
 // The official shell creates its main window first. Resize it once only;
@@ -70,7 +70,12 @@ function saveUpdate(value) {
   try { fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600 }); fs.renameSync(temp, file); }
   finally { try { fs.unlinkSync(temp); } catch (_) {} }
 }
+const githubDownloads = typeof MicroclientGithub === 'undefined' ? null :
+  MicroclientGithub.createGithubDownloads({ net, session, enabled: githubAccelerationEnabled });
 function startDownload(url, limit, timeout, label = '更新', resource) {
+  if (!resource?.body && !resource?.headers && githubDownloads?.supports(url)) {
+    return githubDownloads.start(url, limit, { timeoutMs: timeout, label, sha256: resource?.sha256 });
+  }
   let request;
   const promise = new Promise((resolve, reject) => {
     const receive = response => {
@@ -111,8 +116,8 @@ function startDownload(url, limit, timeout, label = '更新', resource) {
   });
   return { promise, cancel() { request?.destroy(new Error(label + '下载已取消')); } };
 }
-function download(url, limit, timeout) {
-  return startDownload(url, limit, timeout).promise;
+function download(url, limit, timeout, sha256) {
+  return startDownload(url, limit, timeout, '更新', { sha256 }).promise;
 }
 const contentCache = typeof MicroclientContentCache === 'undefined' ? null : MicroclientContentCache.createContentCache({
   directory: () => app.getPath('userData'), startDownload, builtInAudio: MICROCLIENT_BUILT_IN_AUDIO,
@@ -131,7 +136,7 @@ async function updateScript(action) {
     saveUpdate({ current: saved.previous }); return { version: saved.previous.version, pending: true, rollback: false };
   }
   const errors = [];
-  const read = (base, file, limit, timeout) => base ? download(base + file, limit, timeout) : localSync.cache('microclient/' + file, limit);
+  const read = (base, file, limit, timeout, sha256) => base ? download(base + file, limit, timeout, sha256) : localSync.cache('microclient/' + file, limit);
   for (const base of [...(localSync ? [null] : []), ...UPDATE_SOURCES]) {
     try {
       const metadata = await read(base, 'update.json', 16384, 10000);
@@ -140,7 +145,7 @@ async function updateScript(action) {
       if (manifest.format !== 'sgs-toolbox-script-v1' || ![1, 2].includes(manifest.hostApi) || !/^\d+\.\d+\.\d+$/.test(manifest.version) || !/^[a-f0-9]{64}$/.test(manifest.sha256) || !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > 12 * 1024 * 1024) throw new Error('脚本更新清单无效或需要新版接入层');
       const newer = compare(manifest.version, current.version) > 0;
       if (action === 'check' || !newer) return { version: manifest.version, current: current.version, newer, rollback: !!(saved && valid(saved.previous)) };
-      const bytes = await read(base, 'toolbox.js', 12 * 1024 * 1024, 20000);
+      const bytes = await read(base, 'toolbox.js', 12 * 1024 * 1024, 20000, manifest.sha256);
       if (!bytes) continue;
       const next = { version: manifest.version, sha256: manifest.sha256, source: bytes.toString('utf8') };
       if (bytes.length !== manifest.bytes || hash(bytes) !== manifest.sha256 || !valid(next) || !next.source.startsWith('// 三国杀OL工具箱 · 微端 LITE · ')) throw new Error('脚本版本或摘要校验失败');
@@ -175,6 +180,9 @@ let coreOperationDone = null, startupSynced = null;
 
 function corePrefsFile() { return path.join(app.getPath('userData'), 'sgs-toolbox-core-prefs.json'); }
 function corePrefsIO() { return runtimeTools || require('./runtime-cache.cjs'); }
+function githubAccelerationEnabled() {
+  return corePrefsIO().readJSON(corePrefsFile(), 4096)?.githubAcceleration !== false;
+}
 function autoUpdateEnabled() {
   try { return corePrefsIO().readJSON(corePrefsFile(), 4096)?.autoUpdate !== false; }
   catch (_) { return true; }
@@ -199,7 +207,8 @@ function coreStatus() {
   const target = scriptIdentity(saved?.current.source || code);
   const script = runningScript || target;
   return {
-    busy, revision, autoUpdate: autoUpdateEnabled(), contentCache: contentCache?.enabled(), lastUpdate,
+    busy, revision, autoUpdate: autoUpdateEnabled(), contentCache: contentCache?.enabled(),
+    githubAcceleration: githubDownloads ? githubAccelerationEnabled() : undefined, lastUpdate,
     script: {
       ...script, pending: script.version !== target.version ? target.version : null,
       rollback: !!saved && valid(saved.previous) && compare(saved.previous.version, versionOf(code) || '0.0.0') >= 0,
@@ -317,7 +326,14 @@ async function handleCore(request) {
   if (action === 'core:status') return coreStatus();
   if (action === 'core:set-auto-update') {
     if (typeof request.enabled !== 'boolean') throw new Error('启动时自动更新开关必须为布尔值');
-    corePrefsIO().writeJSON(corePrefsFile(), { autoUpdate: request.enabled });
+    corePrefsIO().writeJSON(corePrefsFile(), { ...corePrefsIO().readJSON(corePrefsFile(), 4096), autoUpdate: request.enabled });
+    notifyCore();
+    return coreStatus();
+  }
+  if (action === 'core:set-github-acceleration' && githubDownloads) {
+    if (typeof request.enabled !== 'boolean') throw new Error('GitHub 下载加速开关必须为布尔值');
+    corePrefsIO().writeJSON(corePrefsFile(), { ...corePrefsIO().readJSON(corePrefsFile(), 4096), githubAcceleration: request.enabled });
+    if (!request.enabled) githubDownloads.disable();
     notifyCore();
     return coreStatus();
   }
@@ -417,7 +433,7 @@ ipcMain.handle('sgs-toolbox:content-cache:v1', async (event, request) => {
     return bytes ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) : null;
   } finally { contentReads--; }
 });
-const localSync = typeof MicroclientLocalSync === 'undefined' ? null : MicroclientLocalSync.createLocalSync({ app });
+const localSync = typeof MicroclientLocalSync === 'undefined' ? null : MicroclientLocalSync.createLocalSync({ app, githubDownloads });
 if (localSync && app.whenReady) void app.whenReady().then(() => localSync.resume()).catch(error => {
   console.error('[工具箱微端] 同步服务器启动失败', error.message);
 });

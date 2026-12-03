@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { bundleCore } from '../tools/distribution-build.mjs';
-import { buildMicroclient } from '../tools/build-microclient.mjs';
+import { buildMicroclient, packOfficialWindows } from '../tools/build-microclient.mjs';
 import { installMicroAPIs, installMicroCompatibility, legacyMicroCSS } from '../src/core/micro-compatibility.js';
 import { ResourceScope } from '../src/core/resources.js';
 
@@ -17,6 +17,20 @@ const root = resolve(import.meta.dirname, '..'), sha = data => createHash('sha25
 const OFFICIAL_MAIN_TEXT = 'const package = require("./package.json");\r\nglobal.PackageId = package.packageId;\r\n';
 const SHELL_HTML = '<!doctype html>\r\n<html><head><meta charset="utf-8"></head><body><div id="eBottomDiv"></div></body></html>\r\n';
 const FRAME_TEXT = 'const { ipcRenderer, remote } = require("electron");\r\n';
+test('packed official manifest shares identical entries and retains every file hash for both channels', async () => {
+  const source = JSON.parse(await readFile(join(root, 'microclient/official-windows.json'), 'utf8'));
+  const packed = packOfficialWindows(source);
+  assert.equal(packed.format, 'sgs-toolbox-official-windows-v3');
+  assert(packed.sharedFiles.length > 0);
+  const byPath = (a, b) => a.path.localeCompare(b.path);
+  for (const [index, { files, ...variant }] of packed.variants.entries()) {
+    const { files: originalFiles, ...originalVariant } = source.variants[index];
+    assert.deepEqual(variant, originalVariant);
+    const restored = [...packed.sharedFiles, ...files].sort(byPath);
+    assert.deepEqual(restored, originalFiles.toSorted(byPath), variant.version);
+    assert.equal(new Set(restored.map(file => file.path)).size, originalFiles.length);
+  }
+});
 test('BAT launchers execute complete UTF-8 lines and preserve installer failure', { skip: process.platform !== 'win32' }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'sgs bat launcher '));
   try {
@@ -45,6 +59,8 @@ test('microclient excludes dev, browser compatibility implementation and lite pl
   assert(!code.includes('__SGS_TOOLBOX_SCRIPT_UPDATE__'));
   assert(!code.includes('一键补齐官方插件') && !code.includes('提交反馈') && !code.includes('查看核心安装页'));
   assert(!code.includes('sgs-toolbox-microclient-lite.zip'));
+  assert(!code.includes('.market-update-actions') && !code.includes('.feedback-form'));
+  assert(!code.includes('tipsRollOut'), 'touch previews belong in the browser bundle');
 });
 test('old Chromium receives the APIs used by unchanged market packages', () => {
   const dom = new JSDOM('', { runScripts: 'outside-only' }), w = dom.window;
@@ -216,16 +232,20 @@ function asar(files) {
 }
 test('Windows installer blocks residual/modified scripts and supports transactional full/lite/max/restore', { skip: process.platform !== 'win32', timeout: 180000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'sgs-micro-install-')), resources = join(directory, 'SGSOL/resources'), pkg = join(directory, 'package');
-  const archive = asar({ 'main.js': OFFICIAL_MAIN_TEXT, 'package.json': '{"name":"SGSOL","version":"1.1.6"}', 'script/electron_renderer.js': 'OFFICIAL_PRELOAD', 'script/electron_frame.js': FRAME_TEXT, 'index_wd.html': SHELL_HTML });
+  const officialAssets = { 'main.js': OFFICIAL_MAIN_TEXT, 'package.json': '{"name":"SGSOL","version":"1.1.6"}', 'script/electron_renderer.js': 'OFFICIAL_PRELOAD', 'script/electron_frame.js': FRAME_TEXT, 'index_wd.html': SHELL_HTML };
+  const channelAssets = { ...officialAssets, 'package.json': '{"name":"SGSOL","version":"1.1.3"}' };
+  const archive = asar(officialAssets), channelArchive = asar(channelAssets);
+  const officialFiles = assets => Object.entries(assets).map(([path, data]) => ({ path, sha256: sha(data) }));
   try {
     await mkdir(resources, { recursive: true }); await mkdir(join(pkg, 'payload'), { recursive: true });
     await writeFile(join(directory, 'SGSOL/SGSOL.exe'), 'test fixture only'); await writeFile(join(resources, 'app.asar'), archive);
     await writeFile(join(directory, 'user-data-sentinel'), 'plugins/settings/disabled/rollback remain');
     await writeFile(join(pkg, 'installer.ps1'), '\ufeff' + await readFile(join(root, 'microclient/installer.ps1'), 'utf8'));
-    await writeFile(join(pkg, 'official-windows.json'), JSON.stringify({ format: 'sgs-toolbox-official-windows-v2', variants: [
-      { channel: 'official', version: '1.1.6', platform: 'win32', sha256: sha(archive), resources: [], files: Object.entries({ 'main.js': OFFICIAL_MAIN_TEXT, 'package.json': '{"name":"SGSOL","version":"1.1.6"}', 'script/electron_renderer.js': 'OFFICIAL_PRELOAD', 'script/electron_frame.js': FRAME_TEXT, 'index_wd.html': SHELL_HTML }).map(([path, data]) => ({path,sha256:sha(data)})) },
-      { channel: 'other', version: '0.0.0', platform: 'win32', sha256: 'a'.repeat(64), resources: [], files: [] }
-    ] }));
+    const officialManifest = { format: 'sgs-toolbox-official-windows-v2', variants: [
+      { channel: 'official', version: '1.1.6', platform: 'win32', sha256: sha(archive), resources: [], files: officialFiles(officialAssets) },
+      { channel: '4399', version: '1.1.3', platform: 'win32', sha256: sha(channelArchive), resources: [], files: officialFiles(channelAssets) },
+    ] };
+    await writeFile(join(pkg, 'official-windows.json'), JSON.stringify(officialManifest));
     const payload = [];
     for (const name of ['host.cjs', 'preload.cjs']) { const data = await readFile(join(root, 'microclient', name)); await writeFile(join(pkg, 'payload', name), data); payload.push({ path: name, sha256: sha(data) }); }
     await writeFile(join(pkg, 'payload/toolbox.js'), 'void 0;'); payload.push({ path: 'toolbox.js', sha256: sha('void 0;') });
@@ -255,6 +275,8 @@ test('Windows installer blocks residual/modified scripts and supports transactio
     assert.equal(existsSync(join(directory, 'SGSOL/switch-channel.ps1')), false);
     assert.equal(sha(await readFile(join(resources, 'sgs-toolbox-official.asar'))), sha(archive));
     pass('Audit');
+    await writeFile(join(pkg, 'official-windows.json'), JSON.stringify(packOfficialWindows(officialManifest)));
+    pass('Audit');
     const noDefault = join(directory, 'no-default'), isolate = { ...process.env, SGS_TEST_NO_DEFAULT: noDefault, ProgramFiles: noDefault, 'ProgramFiles(x86)': noDefault, LOCALAPPDATA: noDefault, SGS_TOOLBOX_RESOURCES: '' };
     const rootAudit = spawnInstall(['-Resources', join(directory, 'SGSOL'), '-Action', 'Audit']);
     assert.equal(rootAudit.status, 0, rootAudit.stdout + rootAudit.stderr);
@@ -267,6 +289,14 @@ test('Windows installer blocks residual/modified scripts and supports transactio
     await writeFile(join(resources, 'app/forged-script.js'), 'unknown'); forged.files.push({path:'forged-script.js',sha256:sha('unknown')});
     await writeFile(join(resources, 'app/sgs-toolbox-install.json'), JSON.stringify(forged)); fail('Install', '\n');
     await rm(join(resources, 'app/forged-script.js')); await writeFile(join(resources, 'app/sgs-toolbox-install.json'), savedState);
+    const sharedFile = join(resources, 'app/index_wd.html'), modifiedSharedFile = SHELL_HTML + '\n<!-- modified -->';
+    const forgedSharedState = JSON.parse(savedState);
+    forgedSharedState.files.find(file => file.path === 'index_wd.html').sha256 = sha(modifiedSharedFile);
+    await writeFile(sharedFile, modifiedSharedFile);
+    await writeFile(join(resources, 'app/sgs-toolbox-install.json'), JSON.stringify(forgedSharedState));
+    fail('Audit');
+    await writeFile(sharedFile, SHELL_HTML);
+    await writeFile(join(resources, 'app/sgs-toolbox-install.json'), savedState);
     await writeFile(join(resources, 'app/unknown.js'), 'unknown'); fail('Install', '\n'); fail('Restore'); fail('Uninstall'); await rm(join(resources, 'app/unknown.js'));
     const main = await readFile(join(resources, 'app/main.js')); await writeFile(join(resources, 'app/main.js'), 'tampered'); fail('Install', '\n'); await writeFile(join(resources, 'app/main.js'), main);
     const maxFiles = { 'toolbox.js': '// MAX\nvoid 0;', 'content-pack.json': '{"entries":[]}', 'content-pack.bin': 'bundled assets' };
@@ -298,6 +328,9 @@ test('Windows installer blocks residual/modified scripts and supports transactio
     assert.equal(await readFile(join(directory, 'user-data-sentinel'), 'utf8'), 'plugins/settings/disabled/rollback remain');
     await writeFile(join(pkg, 'payload/toolbox.js'), 'tampered payload'); fail('Install', '\n'); await writeFile(join(pkg, 'payload/toolbox.js'), 'void 0;');
     pass('Manage', '2\n'); pass('Uninstall'); assert.equal(sha(await readFile(join(resources, 'app.asar'))), sha(archive)); assert(!((await readdir(resources)).includes('app')));
+    await writeFile(join(resources, 'app.asar'), channelArchive);
+    pass('Install'); pass('Audit'); pass('Restore');
+    assert.equal(sha(await readFile(join(resources, 'app.asar'))), sha(channelArchive));
     await writeFile(join(resources, 'app.asar'), 'modified official'); fail('Install', '\n');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

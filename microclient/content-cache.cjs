@@ -114,9 +114,9 @@ function createContentCache({ directory, startDownload, builtInAudio = [], bundl
     }
     const revision = generation;
     const stillRunning = () => active && generation === revision;
-    async function download(url, limit, timeout) {
+    async function download(url, limit, timeout, sha256) {
       if (!stillRunning()) throw new Error('Content refresh cancelled');
-      const request = startDownload(url, limit, timeout, '素材');
+      const request = startDownload(url, limit, timeout, '素材', { sha256 });
       requests.add(request);
       try { return await request.promise; }
       finally { requests.delete(request); }
@@ -161,7 +161,7 @@ function createContentCache({ directory, startDownload, builtInAudio = [], bundl
             if (!stillRunning()) return;
             const file = path.join(cacheDir(), sha256), temp = file + '.tmp';
             try {
-              const data = await download(url, bytes, 15000);
+              const data = await download(url, bytes, 15000, sha256);
               if (!stillRunning()) return;
               if (data.length !== bytes || hash(data) !== sha256) continue;
               await fs.writeFile(temp, data, { mode: 0o600 });

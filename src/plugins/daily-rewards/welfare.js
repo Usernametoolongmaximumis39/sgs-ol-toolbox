@@ -1,5 +1,5 @@
 import { read } from '../../shared/safe-read.js';
-import { purchaseSender } from './native-method.js';
+import { purchaseReplies, purchaseSender } from './native-method.js';
 
 // Native welfare APIs, audited against the shipped client. No Xiaochao runtime.
 const list = value => Array.isArray(value) ? value.slice(0, 4096) : [];
@@ -131,7 +131,13 @@ export function planWelfare(adapter, selected) {
     const current = read(tree), count = Number(current?.Count), level = Number(current?.Level);
     const award = treeAward(adapter, level), itemId = Number(award?.buyItem);
     const goods = adapter.manager('GameGoodsManager'), bless = adapter.manager('BlessManager'), shop = adapter.manager('GameShopManager');
-    const itemCount = () => Number(read(() => goods.GetGoodsNumByBaseID(itemId)));
+    const itemCount = () => {
+      const total = Number(read(() => goods?.GetGoodsNumByBaseID?.(itemId)));
+      if (total > 0) return total;
+      // The native tree window checks the actual stack when collecting.
+      const stack = read(() => goods?.GetGoodsByBaseID?.(itemId));
+      return stack ? Number(stack.Count ?? 1) : total;
+    };
     const sameTree = status => adapter.manager('WelfareManger') === welfare && tree()?.Status === status && Number(tree()?.Count) === count && Number(tree()?.Level) === level;
     const refreshTree = () => {
       if (valid(adapter) && adapter.manager('WelfareManger') === welfare) welfare.ReqJbpInfo();
@@ -186,22 +192,19 @@ export function planWelfare(adapter, selected) {
         } else {
           const cost = price(), transport = shop?.proxy;
           if (cost !== null && typeof shop?.GetBuyMsg === 'function' && purchaseSender(transport)) {
-            const eligible = () => valid(adapter) && adapter.manager('GameShopManager') === shop && shop.proxy === transport &&
+            const sameShop = () => valid(adapter) && adapter.manager('GameShopManager') === shop && shop.proxy === transport;
+            const eligible = () => sameShop() &&
               sameTree(1) && tree()?.HasTriggerEvent !== true && goods?.SelfBagFinished !== false && itemCount() === 0 && price() === cost;
+            const receiver = typeof transport.on === 'function' && typeof transport.off === 'function' ? transport : adapter.proxy?.();
+            const replies = purchaseReplies(shop, receiver, itemId, sameShop);
             add('tree:item', cost ? `获取砍树道具（${cost}元宝）` : '兑换免费砍树道具', shop,
-              eligible, () => itemCount() > 0,
+              eligible, () => sameShop() && itemCount() > 0,
               () => {
                 const msg = read(() => treeBuyMessage(shop, itemId, cost));
                 const send = msg && eligible() && purchaseSender(transport);
                 if (!send) return false;
                 send(msg);
-              }, [], { rewards: [], skipUnsent: true,
-                ...(cost > 0 ? { treePurchase: `${count}:${level}:${itemId}` } : {}),
-                rejections: [{ manager: transport, event: 'DbsCBuyShopogoodsRep', accept: event => {
-                  const packet = event?.Protocol;
-                  return shop.proxy === transport && Number(packet?.GoodsBaseID) === itemId && Number.isInteger(packet?.Result) && packet.Result > 1;
-                } }],
-              });
+              }, replies.confirmations, { rewards: [], skipUnsent: true, waitForStateAfterReply: true, rejections: replies.rejections });
           } else notes.push('发财树道具、领取资格或费用未就绪，今日暂缓');
         }
       } else if (current.Status === 1) notes.push('砍树等级对应的道具配置未就绪');

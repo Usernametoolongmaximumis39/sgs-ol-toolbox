@@ -21,9 +21,14 @@ const hasLocalArt = await access(new URL(assetVersion + '/manifest.json', localA
 const art = hasLocalArt ? localArt : new URL('../card-art/dafeiyu/', import.meta.url);
 const assetRoot = new URL(assetVersion + '/', art);
 if (hasLocalArt) {
-  const deck = JSON.parse(await readFile(new URL('../assets/dafeiyu/revisions/shanhetu-2026-11-18/prompts.json', import.meta.url), 'utf8'));
-  assert.deepEqual(localCards, deck.cards.map(({ name, label }) => ({ name, label })), 'all 42 agreed cards are registered');
+  const decks = await Promise.all(['shanhetu-2026-11-18', 'modes-2026-12-03'].map(async revision => {
+    return JSON.parse(await readFile(new URL('../assets/dafeiyu/revisions/' + revision + '/prompts.json', import.meta.url), 'utf8'));
+  }));
+  assert.deepEqual(decks.map(deck => deck.cards.length), [42, 37]);
+  assert.deepEqual(localCards, decks.flatMap(deck => deck.cards.map(({ name, label }) => ({ name, label }))),
+    'all 79 expansion cards are registered');
 }
+assert.equal(coverage.length, 131);
 const descriptor = validateCardAtlas(resource), assetBytes = new Map(), dimensions = [];
 for (const spec of [descriptor.index, ...descriptor.pages]) {
   const name = new URL(spec.url).pathname.split('/').at(-1), bytes = await readFile(new URL(name, assetRoot));
@@ -35,9 +40,10 @@ for (const spec of [descriptor.index, ...descriptor.pages]) {
 const index = JSON.parse(assetBytes.get(descriptor.index.url));
 const frames = parseCardFrames(index, dimensions, descriptor);
 assert.equal(descriptor.pixelRatio, 3);
-assert.equal(descriptor.pages.length, 4);
+assert.equal(descriptor.pages.length, 6);
 assert([...frames.values()].every(frame => frame.w === 405 && frame.h === 570));
 assert.deepEqual([...frames.keys()].sort(), coverage.map(card => card.name + '_png.png').sort(), 'all and only registered exact frames');
+for (const card of coverage) assert.equal(frames.get(card.name + '_png.png').label, card.label, card.name + ' retains its full label');
 const artManifest = JSON.parse(await readFile(new URL('manifest.json', assetRoot), 'utf8'));
 assert.deepEqual(artManifest.cards.map(card => card.name).sort(), coverage.map(card => card.name).sort(), 'source manifest coverage');
 const originals = artManifest.cards.filter(card => !card.baseName);
@@ -45,9 +51,11 @@ assert.equal(new Set(originals.map(card => card.sourceSha256)).size, originals.l
 for (const card of artManifest.cards.filter(card => card.baseName)) {
   assert.equal(card.sourceSha256, artManifest.cards.find(base => base.name === card.baseName)?.sourceSha256, card.name + ' shared illustration');
 }
-const previous = JSON.parse(await readFile(new URL('0.3.0/manifest.json', art), 'utf8'));
-for (const card of previous.cards) {
-  assert.equal(artManifest.cards.find(current => current.name === card.name)?.sourceSha256, card.sourceSha256, card.name + ' retains its published illustration');
+for (const version of hasLocalArt ? ['0.3.0', '0.4.2'] : ['0.3.0']) {
+  const previous = JSON.parse(await readFile(new URL(version + '/manifest.json', art), 'utf8'));
+  for (const card of previous.cards) {
+    assert.equal(artManifest.cards.find(current => current.name === card.name)?.sourceSha256, card.sourceSha256, card.name + ' retains its published illustration');
+  }
 }
 if (hasLocalArt) for (const card of artManifest.cards) {
   const bytes = await readFile(new URL('../' + card.sourceFile, import.meta.url));
@@ -68,7 +76,9 @@ const bundle = await build({ stdin: { contents: `
   define: { __SGS_TOOLBOX_DEVELOPMENT__: String(shanheLocal), __SGS_TOOLBOX_EDITION__: JSON.stringify(shanheLocal ? 'dev' : 'lite') } });
 await mkdir('test-results', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
-const page = await browser.newPage({ viewport: { width: 1460, height: 1280 } }), errors = [], requests = [];
+const grid = { columns: 8, rowHeight: 163, top: 65 };
+const viewport = { width: 1460, height: grid.top + Math.ceil((coverage.length + 4) / grid.columns) * grid.rowHeight + 22 };
+const page = await browser.newPage({ viewport }), errors = [], requests = [];
 page.on('pageerror', error => errors.push(error.message));
 let corrupt = false, delayed = false;
 try {
@@ -84,8 +94,8 @@ try {
   await page.goto('http://localhost/');
   await page.addScriptTag({ path: process.env.SGS_LAYA_CORE || 'C:/Users/Admin/AppData/Local/Temp/sgsres/game/laya.core.min.js' });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  await page.evaluate(({ methods, coverage, shanheLocal }) => {
-    Laya.init(1460, 1280); Laya.stage.bgColor = '#253143';
+  await page.evaluate(({ methods, coverage, shanheLocal, grid, viewport }) => {
+    Laya.init(viewport.width, viewport.height); Laya.stage.bgColor = '#253143';
     const { CardStyleRegistry, ResourceScope, Settings, createShell, ThemeRegistry } = DafeiyuCheck;
     const scope = new ResourceScope(), settings = new Settings(localStorage, 'dafeiyu-test:');
     const canvas = document.createElement('canvas'); canvas.width = 93; canvas.height = 130;
@@ -99,7 +109,8 @@ try {
     const Native = new Function('return class Native {' + methods + '}')();
     const cards = [];
     function add(name, label = name, inHand = true) {
-      const position = cards.length, x = 22 + position % 8 * 120, y = 65 + Math.floor(position / 8) * 163;
+      const position = cards.length, x = 22 + position % grid.columns * 120;
+      const y = grid.top + Math.floor(position / grid.columns) * grid.rowHeight;
       const ui = { isNewCardUI: true, theCard: { IsEmpty: false, ResName: name, CardBaseType: 1 }, measure() {}, layout() {},
         SetCardFace: Native.prototype.SetCardFace, getCardFaceBaseTexture: Native.prototype.getCardFaceBaseTexture,
         updateNewCardFace: Native.prototype.updateNewCardFace };
@@ -115,6 +126,10 @@ try {
     title.fontSize = 21; title.color = '#f5e9cd'; title.pos(22, 20); Laya.stage.addChild(title);
     for (const card of coverage) add(card.name, card.label);
     add('GuoZhanSha', '国战专用：保留原图'); add('Limited2026Unknown', '限时未知：保留原图'); add('Activity2026Unknown', '活动未知：保留原图');
+    if (cards.length !== coverage.length + 3 || cards.some(({ fixtureLabel }) =>
+      fixtureLabel.y + fixtureLabel.textHeight > Math.min(Laya.stage.height, window.innerHeight))) {
+      throw Error('card grid does not fit within the stage and viewport');
+    }
     const hand = { cardUis: cards, createNormalCardUi(card) { return add(card.ResName); } }, self = { cardContainer: hand };
     class CardsBookWindow extends Laya.Sprite {
       resName = 'cardsBook';
@@ -161,7 +176,7 @@ try {
       Laya.stage.addChild(detail);
       return { book, detail, listed, missing };
     };
-  }, { methods, coverage, shanheLocal });
+  }, { methods, coverage, shanheLocal, grid, viewport });
   const host = page.locator('[data-sgs-toolbox="core"]');
   await host.locator('[data-category="manage"]').click();
   await host.getByRole('button', { name: '外观', exact: true }).click();
@@ -188,6 +203,10 @@ try {
   assert.equal(await option.getAttribute('aria-pressed'), 'false', 'preview must not select a card face');
   await catalog.getByRole('searchbox').fill('赤血青锋');
   await catalog.getByRole('img', { name: '赤血青锋 · 大肥鱼卡面' }).waitFor();
+  for (const label of ['彩莲 · 武器', '长安大舰 · 进攻坐骑', '传国玉玺']) {
+    await catalog.getByRole('searchbox').fill(label);
+    await catalog.getByRole('img', { name: label + ' · 大肥鱼卡面', exact: true }).waitFor();
+  }
   await catalog.getByRole('searchbox').fill(sample);
   const preview = catalog.getByRole('img', { name: sample + ' · 大肥鱼卡面' });
   await preview.waitFor();
@@ -282,7 +301,7 @@ try {
     return content.scrollWidth <= content.clientWidth && content.scrollTop > 0;
   }), true, 'low-height settings must remain scrollable without horizontal overflow');
   await page.screenshot({ path: 'test-results/dafeiyu-low-height.png' });
-  await page.setViewportSize({ width: 1460, height: 1280 });
+  await page.setViewportSize(viewport);
   await page.evaluate(() => { check.disable(); if (check.cards[0].bmpFace.texture !== check.original) throw Error('disable did not restore native art'); check.enable(); });
   await page.waitForFunction(() => check.registry.atlases.get('card-styles-extra.dafeiyu')?.data);
   await page.evaluate(() => {

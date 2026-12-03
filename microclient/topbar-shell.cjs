@@ -183,6 +183,14 @@ function mountTopbar() {
           <span class="sgs-core-track" aria-hidden="true"></span>
         </span>
       </label>
+      <label class="sgs-core-preference" id="sgs-toolbox-core-github-setting" hidden>
+        <span>GitHub 下载加速<small id="sgs-toolbox-core-github-description">直连慢时尝试备用线路</small></span>
+        <span class="sgs-core-switch">
+          <input id="sgs-toolbox-core-github" type="checkbox" role="switch" aria-label="GitHub 下载加速"
+            aria-describedby="sgs-toolbox-core-github-description" disabled>
+          <span class="sgs-core-track" aria-hidden="true"></span>
+        </span>
+      </label>
       <footer>
         <div class="sgs-core-error" role="alert" hidden></div>
         <div class="sgs-core-actions">
@@ -208,6 +216,7 @@ function mountTopbar() {
   const action = name => panel.querySelector('[data-action="' + name + '"]');
   const autoUpdate = find('#sgs-toolbox-core-auto-update');
   const contentCache = find('#sgs-toolbox-core-content-cache');
+  const github = find('#sgs-toolbox-core-github');
   const toastMessage = toast.querySelector('.sgs-core-toast-message');
   const announcementsKey = 'sgs-toolbox-core-announcements';
   let announced = [];
@@ -321,10 +330,13 @@ function mountTopbar() {
     for (const button of buttons) button.disabled = requesting || !!state?.busy || (!state && button.dataset.action !== 'check');
     autoUpdate.disabled = !state || savingPreference;
     contentCache.disabled = !state || savingPreference;
+    github.disabled = !state || savingPreference;
+    show(find('#sgs-toolbox-core-github-setting'), typeof state?.githubAcceleration === 'boolean');
     show(find('#sgs-toolbox-core-content-setting'), typeof state?.contentCache === 'boolean');
     if (!savingPreference) {
       autoUpdate.checked = state?.autoUpdate ?? true;
       contentCache.checked = state?.contentCache ?? true;
+      github.checked = state?.githubAcceleration ?? true;
     }
     show(restart, pending);
     panel.querySelector('footer [data-action="check"]').textContent = busyText || '检查更新';
@@ -370,6 +382,7 @@ function mountTopbar() {
   }
   autoUpdate.addEventListener('change', () => savePreference('core:set-auto-update', autoUpdate.checked, '启动'));
   contentCache.addEventListener('change', () => savePreference('core:set-content-cache', contentCache.checked, '缓存素材'));
+  github.addEventListener('change', () => savePreference('core:set-github-acceleration', github.checked, 'GitHub 下载加速'));
   toast.querySelector('.sgs-core-toast-close').addEventListener('click', hideToast);
   toast.addEventListener('mouseenter', pauseToastTimer);
   toast.addEventListener('mouseleave', syncToastTimer);

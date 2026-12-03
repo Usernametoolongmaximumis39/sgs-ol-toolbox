@@ -1,10 +1,11 @@
 import { BATTLE_ACCOUNT_ID, CONTRIBUTION_BACKFILL, CONTRIBUTION_BATCH, DEVICE_PROOF,
-  contributionQuarter, openContributionQuarters } from '../../shared/battle-contributions.js';
-import { eligibleMode, retainedScope } from './battle.js';
+  contributionQuarter, normalizeBattleRoster, openContributionQuarters, validBattleSeat } from '../../shared/battle-contributions.js';
+import { eligibleMode, rankedPosition, retainedScope } from './battle.js';
 import { sideOf } from './groups.js';
 
 const settingsKey = account => `account:${account}:contribution-v1`;
 const receiptsKey = account => `account:${account}:contribution-receipts-v1`;
+const rostersKey = account => `account:${account}:contribution-rosters-v1`;
 const choices = ['off', 'stats', 'public'];
 const initial = { choice: 'off', revision: 0 };
 const invitationsByPage = new WeakMap();
@@ -13,13 +14,27 @@ export function contributionRecord(row) {
   if (row.source !== 'official-history' || row.modeEvidence !== 'official-history' || row.syncUnverified
     || !retainedScope(row) || eligibleMode(row.rawMode, row.rawGroup) !== row.mode
     || typeof row.gameId !== 'string' || !/^[1-9]\d{0,19}$/.test(row.gameId) || BigInt(row.gameId) > 0xffffffffffffffffn
-    || !Number.isInteger(row.seat) || row.seat < 0 || row.seat > 7 || ![0, 1, 255].includes(row.result)
+    || !validBattleSeat(row.seat) || ![0, 1, 255].includes(row.result)
     || !Number.isSafeInteger(row.endedAt) || !Array.isArray(row.general) || !row.general.length || row.general.length > 8
     || row.general.some(id => !Number.isInteger(id) || id <= 0 || id > 0x7fffffff)) return null;
   const side = sideOf(row);
   if (side === 'unknown') return null;
   return { gameId: row.gameId, seat: row.seat, endedAt: row.endedAt, rawMode: row.rawMode, rawGroup: row.rawGroup,
     side, result: row.result, generals: [...new Set(row.general)], ...(row.mode === 26 && { position: row.position }) };
+}
+
+function observedRoster(match, players, selections, firstSeat) {
+  const { mode, seat } = match;
+  const seats = players.map(player => player.seat);
+  const rankedFirst = firstSeat ?? (seat + 5 - match.position) % 4;
+  const singleFirst = firstSeat ?? (match.position === 1 ? seat : seats.find(value => value !== seat));
+  const roster = players.map(({ seat: playerSeat, figure, result }) => {
+    let position = null;
+    if (mode === 26) position = rankedPosition(playerSeat, rankedFirst, seats);
+    if (mode === 44) position = playerSeat === singleFirst ? 1 : 2;
+    return { seat: playerSeat, position, side: sideOf({ mode, position, figure }), result, generals: selections.get(playerSeat) };
+  });
+  return normalizeBattleRoster(mode, roster, { ...match, side: sideOf(match), generals: match.general });
 }
 
 export function createContribution(ctx, { now = Date.now, request = ctx.devBattleContribution } = {}) {
@@ -31,6 +46,17 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
   const state = () => account ? ctx.storage.get(settingsKey(account), initial) : initial;
   const save = value => ctx.storage.set(settingsKey(account), value);
   const cancel = () => { job?.abort(); next = 0; };
+  function readRosters(clock) {
+    try {
+      const stored = ctx.storage.get(rostersKey(account), {});
+      const current = Object.fromEntries(Object.entries(stored).filter(([, row]) => row?.endedAt >= clock - CONTRIBUTION_BACKFILL));
+      if (Object.keys(stored).length !== Object.keys(current).length) saveRosters(current);
+      return current;
+    } catch { return {}; }
+  }
+  function saveRosters(rows) {
+    try { ctx.storage.set(rostersKey(account), rows); } catch {} // Existing own uploads still work if optional storage is unavailable.
+  }
 
   async function pump() {
     if (job || !account || ctx.scope.signal.aborted || ctx.native.account().id !== account || now() < next) return;
@@ -53,6 +79,7 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
       }
       if (consent.choice === 'off') return;
       const allReceipts = ctx.storage.get(receiptsKey(account), {}), receipts = {};
+      const rosters = readRosters(clock);
       for (const quarter of open) receipts[quarter] = allReceipts[quarter] || {};
       const batches = new Map();
       for (const match of matches) {
@@ -68,7 +95,8 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
         if (publish ? receipt === publicReceipt : hasMonth) continue;
         const bucket = `${quarter}/${publish}`;
         if (!batches.has(bucket)) batches.set(bucket, { quarter, publish, rows: [] });
-        batches.get(bucket).rows.push({ key, row });
+        const roster = normalizeBattleRoster(match.mode, rosters[row.gameId]?.roster, row);
+        batches.get(bucket).rows.push({ key, row, roster });
       }
       if (Object.keys(allReceipts).some(quarter => !open.has(quarter))) ctx.storage.set(receiptsKey(account), receipts);
       for (const { quarter, publish, rows } of batches.values()) {
@@ -83,14 +111,22 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
           }
           shared = registration.get(key);
         }
-        for (let i = 0; i < rows.length; i += CONTRIBUTION_BATCH) {
+        const limit = rows.some(item => item.roster) ? Math.floor(CONTRIBUTION_BATCH / 2) : CONTRIBUTION_BATCH;
+        for (let i = 0; i < rows.length; i += limit) {
           if (!current()) return;
-          const batch = rows.slice(i, i + CONTRIBUTION_BATCH);
-          await request('contribute', { rows: batch.map(item => item.row), ...(shared && { revision: consent.revision }) },
+          const batch = rows.slice(i, i + limit);
+          // An older collector still accepts the normal row in the same batch.
+          const payload = batch.flatMap(({ row, roster }) => roster ? [row, { gameId: row.gameId, seat: row.seat, roster }] : [row]);
+          await request('contribute', { rows: payload, ...(shared && { revision: consent.revision }) },
             shared ? consent.device : null, stop.signal);
           if (!current()) return;
           for (const item of batch) receipts[quarter][item.key] = publish ? publicReceipt : 'month';
           ctx.storage.set(receiptsKey(account), receipts);
+          if (batch.some(item => item.roster)) {
+            const pending = readRosters(now());
+            for (const { row, roster } of batch) if (roster) delete pending[row.gameId];
+            saveRosters(pending);
+          }
         }
       }
       next = now() + 15000;
@@ -103,6 +139,14 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
   ctx.scope.interval(pump, 2000);
   ctx.scope.add(cancel);
   return {
+    captureRoster(gameId, match, players, selections, firstSeat) {
+      if (!gameId || !account || ctx.native.account().id !== account) return;
+      try {
+        if (state().choice === 'off') return;
+        const roster = observedRoster(match, players, selections, firstSeat);
+        if (roster) saveRosters({ ...readRosters(now()), [gameId]: { endedAt: match.endedAt, roster } });
+      } catch {} // Roster capture must not block the existing local record.
+    },
     update(id, rows) {
       if (id !== account) { cancel(); registration.clear(); account = id; retry = 5000; }
       matches = rows;
@@ -144,6 +188,7 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
           ...(choice === 'public' ? { quarter, publicSince: clock }
             : { pendingClose: consent.choice === 'public' ? revision : consent.pendingClose }) });
       } catch { return false; }
+      if (choice === 'off') saveRosters({});
       offered.add(account);
       cancel(); registration.clear(); void pump();
       return true;

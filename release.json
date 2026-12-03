@@ -1,17 +1,17 @@
 {
-  "version": "0.6.408",
+  "version": "0.6.416",
   "editions": {
     "full": {
-      "bytes": 3845801,
+      "bytes": 1700612,
       "plugins": 20,
-      "sha256": "cd4cff30a891b4be65f6a5603aa1ae3ca9dbede5c597168abc064c263614a72f",
+      "sha256": "41aeff65ec01ff8c3e94be56a4f4fb3766dbb2d0ddb4ad144710d4a576450768",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 760442,
+      "bytes": 526532,
       "plugins": 0,
-      "sha256": "397e00efe1bf8d469bc6b0db11a4307cd83c0bd9843d29591817abb90440da8b",
+      "sha256": "cc36c2bcd4f35174828bee21328818c56bbc26ccf845382be1f6582b718668da",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -29,8 +29,8 @@
     },
     {
       "id": "card-styles-extra",
-      "version": "0.1.3",
-      "sha256": "6c66c4dcc54380d9933ee22b54766fb5a2445b822ba4dd41e1df8143d512fade"
+      "version": "0.1.4",
+      "sha256": "26c96de0d7fe5df840b453bb5da4a8eebe3d32e8bf0fcb3794f56e4e39a146c6"
     },
     {
       "id": "backgrounds",
@@ -39,23 +39,23 @@
     },
     {
       "id": "shanhetu",
-      "version": "0.2.73",
-      "sha256": "326f41f22c93892282e2875ff8d89287527c2d5b592fe1d64558992283a2598f"
+      "version": "0.2.76",
+      "sha256": "ff2d3f4364658951b871fd19e6358f369b53f589d80fdfed53c26704289ca5d1"
     },
     {
       "id": "cards",
-      "version": "0.1.110",
-      "sha256": "dffe5bda4a573d30c072c7fed8da24d176887048f855c8fc72a8ed26cbd8b333"
+      "version": "0.1.112",
+      "sha256": "67ddb0b79d75c4c9dca8e29d01431ad787209a25cbf8994d797d458259ca7b37"
     },
     {
       "id": "play-assist",
-      "version": "0.2.54",
-      "sha256": "a1de67b01c491e7627be7b9390822e4a5f72734a5b7fe8699d6336a926f2bcd2"
+      "version": "0.2.56",
+      "sha256": "188db7d28d16892de41848e86ac403d9f01e1234d9f249533d35f9e16a346259"
     },
     {
       "id": "daily-rewards",
-      "version": "0.7.55",
-      "sha256": "3c02adc767664fed1fc943d94cdd4599e6c7c8f94bcfef978016d9d36bc653c5"
+      "version": "0.7.56",
+      "sha256": "8d1f434fee136bd38854198ccf661c137a706cb63126f1b92b5e584e06ac6ac6"
     },
     {
       "id": "seckill",
@@ -99,8 +99,8 @@
     },
     {
       "id": "appearances",
-      "version": "0.4.52",
-      "sha256": "5b1c28c2776c3a9bf1b8de57bfaf26c0420da5f7ea031c4836b5c4e13c306129"
+      "version": "0.4.53",
+      "sha256": "8e9d0d4a14c34821bf56368fa5b01f63f7714251e91811ce4c12d26b620c0ab1"
     },
     {
       "id": "ledger",
@@ -120,44 +120,60 @@
   ],
   "assets": [
     {
-      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.4.2/card.atlas",
+      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/card.atlas",
       "fallbackUrls": [
-        "https://dl.3gs.xyz/card-art/dafeiyu/0.4.2/card.atlas"
+        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/card.atlas"
       ],
-      "bytes": 19529,
-      "sha256": "41224ff9933c22a719f43c5fefcee10f46afeb2174f6200c0571b920103834cc"
+      "bytes": 27292,
+      "sha256": "f389c4660c8f67092cac139ff97eac49acb465dd6a92d1ca33d11d91d0913cd0"
     },
     {
-      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.4.2/cards.png",
+      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards.png",
       "fallbackUrls": [
-        "https://dl.3gs.xyz/card-art/dafeiyu/0.4.2/cards.png"
+        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards.png"
       ],
-      "bytes": 6628555,
-      "sha256": "05ff6844866771bd465a05dbe8e752fbecc7417ffce9b8ad09800a2f61f34ab8"
+      "bytes": 6616072,
+      "sha256": "13d3049cb60e4725c326a0f0cf3edf6d784d75047cd5c000ac0f9a750ce4d917"
     },
     {
-      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.4.2/cards1.png",
+      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards1.png",
       "fallbackUrls": [
-        "https://dl.3gs.xyz/card-art/dafeiyu/0.4.2/cards1.png"
+        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards1.png"
       ],
-      "bytes": 6612589,
-      "sha256": "b58d28d932e973c307a608879b698dd61d2dd2b8a8b6fa2def33847cc70bedfd"
+      "bytes": 6597188,
+      "sha256": "65afde77bae3c0ab79e40dd9f89bb24e0bae8d03e3e24d6ce464fd3a2d0c7af6"
     },
     {
-      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.4.2/cards2.png",
+      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards2.png",
       "fallbackUrls": [
-        "https://dl.3gs.xyz/card-art/dafeiyu/0.4.2/cards2.png"
+        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards2.png"
       ],
-      "bytes": 7039522,
-      "sha256": "b172ca183617d0daeb00f80ec67c5a02057a56760826c36cfd81ed415806e9f7"
+      "bytes": 7024898,
+      "sha256": "0cdd0e4de2577ad7768f9d7eb1bc01b5bc46eeb9560a67190ddc016fd818038e"
     },
     {
-      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.4.2/cards3.png",
+      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards3.png",
       "fallbackUrls": [
-        "https://dl.3gs.xyz/card-art/dafeiyu/0.4.2/cards3.png"
+        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards3.png"
       ],
-      "bytes": 6435718,
-      "sha256": "a219423abe51480d1028bc8f525dab88c13d2bdf792feafd5ce9ea994d1e430a"
+      "bytes": 7002730,
+      "sha256": "d9730c4bbf4f0ad6b64466742c4bff21106adef220a26d2449fcf89d3a567e79"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards4.png",
+      "fallbackUrls": [
+        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards4.png"
+      ],
+      "bytes": 7362355,
+      "sha256": "8ca5547c117d740a3b77af03f4d70602d01046940cad97ac23c3892561161f61"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards5.png",
+      "fallbackUrls": [
+        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards5.png"
+      ],
+      "bytes": 2817592,
+      "sha256": "b4f0bc8a093f5906e83c2d10a6174a3dceff4c8f606ac9aa868bfdc2935672d2"
     }
   ],
   "audioAssets": [
@@ -893,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 50142102,
-    "sha256": "fe7b01d16f23aac79bdf6d4eba834bc51162e5f56639079cebe63a3a82fcbb2d"
+    "bytes": 60500023,
+    "sha256": "f96b7374ea9af42860286f68b3e9732debc754d511b907173df9782a0727db4e"
   }
 }

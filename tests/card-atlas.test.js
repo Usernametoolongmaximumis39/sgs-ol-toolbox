@@ -40,6 +40,17 @@ test('atlas contract: source, integrity, exact names and untrimmed card frames o
   assert.throws(() => parseCardFrames({...index,meta:{image:'else.png'}},[],descriptor), /清单/);
 });
 
+test('atlas descriptors accept six to eight pages and reject nine', () => {
+  const base = resources.miao;
+  const pages = Array.from({ length: 9 }, (_, i) => ({
+    ...base.pages[0], url: new URL('cards' + i + '.png', base.pages[0].url).href,
+  }));
+  for (const count of [6, 7, 8]) {
+    assert.equal(validateCardAtlas({ ...base, pages: pages.slice(0, count) }).pages.length, count);
+  }
+  assert.throws(() => validateCardAtlas({ ...base, pages }), /图片清单/);
+});
+
 test('inline PNG and WebP retain the same MIME and size restrictions', () => {
   const base = resources.miao;
   for (const image of ['data:image/png;base64,YWJj', 'data:image/webp;base64,YWJj']) {
@@ -177,7 +188,7 @@ test('full art: exact special cards, missing/virtual/native overrides, pooled re
 test('yjcm package is standalone and declares two sourced, pinned face-only styles', async () => {
   const styles=[];registerYjcmCardStyles({cardStyles:{register:s=>styles.push(s)}});
   assert.equal(styles.length,2);assert(styles.every(s=>s.atlas.source.includes('官方资源')&&!s.back));
-  assert.equal(manifest.minCoreVersion, '0.6.185');
+  assert.equal(manifest.minCoreVersion, '0.6.411');
   assert(styles.every(s=>s.atlas.previewImage.startsWith('data:image/webp;base64,')&&!s.atlas.source.includes('小抄')));
   const bundle=await bundlePlugin('card-styles-extra');assert(bundle.inputs.every(p=>p.startsWith('src/plugins/card-styles-extra/')));
   const packet=await makePluginPackage(bundle);await verifyPackage(packet);assert(packet.code.length<256000,'only small previews and the card back are embedded, not full sheets');

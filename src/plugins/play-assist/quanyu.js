@@ -4,6 +4,7 @@ import { mixNativeColors } from '../../ui/native-theme.js';
 
 const QUANYU = 3793;
 const QIANGANG = 3795;
+const FIRST_EFFECT_TAG = 37930;
 const HISTORY_BUTTON = 37937;
 const ALL_EFFECTS = 126;
 const ICON_SIZE = 22;
@@ -21,6 +22,8 @@ const EFFECTS = [
 ];
 const validEffect = id => Number.isInteger(id) && id >= 1 && id <= 6;
 const effectMask = value => Number.isInteger(value) && value >= 0 && (value & ALL_EFFECTS) === value;
+const effectInMask = (id, mask) => validEffect(id) && (mask & (1 << id)) !== 0;
+const taggedEffect = node => node.SeatState?.ID - FIRST_EFFECT_TAG + 1;
 
 function recordEffect(history, current, mask) {
   const ordered = history.filter(id => mask & (1 << id));
@@ -81,12 +84,25 @@ function createRow(ctx, L, parent, seat, dispatcher) {
   const theme = ctx.ui.nativeTheme, root = new L.Sprite();
   root.name = ROW_NAME; root.zOrder = 999; root.mouseThrough = true;
   parent.addChild(root);
-  let button, alpha, mouseEnabled;
-  const restoreButton = () => {
-    if (!button || button.destroyed) return;
-    if (button.alpha === 0) button.alpha = alpha;
-    if (button.mouseEnabled === false) button.mouseEnabled = mouseEnabled;
-  };
+  const concealed = new Map();
+  let button;
+  function syncNativeMarkers(markers) {
+    for (const [node, saved] of concealed) {
+      if (markers.includes(node)) continue;
+      if (!node.destroyed) {
+        if (node.alpha === 0) node.alpha = saved.alpha;
+        if (node.mouseEnabled === false) node.mouseEnabled = saved.mouseEnabled;
+      }
+      concealed.delete(node);
+    }
+    for (const node of markers) {
+      const saved = concealed.get(node) ?? { alpha: node.alpha, mouseEnabled: node.mouseEnabled };
+      if (node.alpha !== 0) saved.alpha = node.alpha;
+      if (node.mouseEnabled !== false) saved.mouseEnabled = node.mouseEnabled;
+      concealed.set(node, saved);
+      node.alpha = 0; node.mouseEnabled = false;
+    }
+  }
   let hit;
   const hideTip = () => {
     if (hit) dispatcher?.event?.('TIPS_OUT_EVENT', { target: hit });
@@ -151,21 +167,13 @@ function createRow(ctx, L, parent, seat, dispatcher) {
   const releaseTheme = theme?.watch(paint, { target: root });
   return {
     parent, seat, anchor: null, mask: 0,
-    update(ordered, current, placement, nextButton, interactive) {
+    update({ ordered, current, placement, button: nextButton, effectTags, choosing, canOperate }) {
       // Native selection can briefly detach and reuse the history button.
-      if (!nextButton && button && !button.parent && !button.destroyed) nextButton = button;
-      if (button !== nextButton) {
-        restoreButton();
-        button = nextButton;
-        alpha = button?.alpha; mouseEnabled = button?.mouseEnabled;
-      }
-      if (button) {
-        if (button.alpha !== 0) alpha = button.alpha;
-        if (button.mouseEnabled !== false) mouseEnabled = button.mouseEnabled;
-        button.alpha = 0; button.mouseEnabled = false;
-      }
+      if (!nextButton && choosing && button && !button.parent && !button.destroyed) nextButton = button;
+      button = nextButton;
+      syncNativeMarkers(placement ? (button ? [...effectTags, button] : effectTags) : []);
       root.visible = Boolean(placement);
-      root.mouseEnabled = Boolean(placement && interactive && button?.visible);
+      root.mouseEnabled = Boolean(placement && canOperate && !choosing);
       if (!root.mouseEnabled) hideTip();
       if (!placement) return;
       if (root.x !== placement.x || root.y !== placement.y) hideTip();
@@ -179,8 +187,7 @@ function createRow(ctx, L, parent, seat, dispatcher) {
       }
     },
     dispose() {
-      hideTip(); releaseTheme?.();
-      restoreButton();
+      hideTip(); releaseTheme?.(); syncNativeMarkers([]);
       if (!root.destroyed) root.destroy(true);
     },
   };
@@ -213,32 +220,40 @@ export function createQuanyuDisplay(ctx) {
         if (row && (row.seat !== seat || row.parent !== parent)) {
           row.dispose(); rows.delete(ui); row = null;
         }
+        // The classic client can show per-effect text tags instead of the history button.
+        // The round side mark (3793) and the separate owner state (37936) stay native.
+        const children = (parent._children ?? []).filter(node => node && !node.destroyed);
+        const button = children.find(node => node.SeatState?.ID === HISTORY_BUTTON && (node.visible || choosing));
+        const effectTags = children.filter(node => node.visible && validEffect(taggedEffect(node)));
+        const singleEffect = effectTags.length === 1 ? taggedEffect(effectTags[0]) : undefined;
         const previous = history.get(seatId);
-        const mask = read(() => seat.GetSkillBuffInfo(QUANYU)[0]) ?? (choosing && previous ? row?.mask : undefined);
+        const knownMask = read(() => seat.GetSkillBuffInfo(QUANYU)[0])
+          ?? (choosing && previous ? row?.mask : undefined);
+        const mask = knownMask ?? (singleEffect && (1 << singleEffect));
         if (!effectMask(mask) || !mask) continue;
-        // 37937 is the on-card button. 3793 is the distinct round side mark.
-        const button = parent._children?.find(node => node && !node.destroyed && node.SeatState?.ID === HISTORY_BUTTON
-          && (node.visible || choosing));
-        const anchor = button ? { x: button.x, y: button.y, height: button.height } : choosing ? row?.anchor : null;
-        if (!anchor) continue;
         let current = read(() => seat.GetSeatState(QUANYU).Value);
-        if (choosing && (!validEffect(current) || !(mask & (1 << current)))) current = previous?.[0];
-        if (!validEffect(current) || !(mask & (1 << current))) continue;
+        if (choosing && !effectInMask(current, mask)) current = previous?.[0];
+        if (!effectInMask(current, mask)) current = singleEffect;
+        if (!effectInMask(current, mask)) continue;
+        const marker = button ?? effectTags.find(node => taggedEffect(node) === current) ?? effectTags[0];
+        const anchor = marker ? { x: marker.x, y: marker.y, height: marker.height } : choosing ? row?.anchor : null;
+        if (!anchor) continue;
         const ordered = recordEffect(previous || [], current, mask);
-        history.set(seatId, ordered);
+        if (knownMask !== undefined) history.set(seatId, ordered);
         const avatar = ui.seatAvatar ?? ui.SeatAvatar;
         markers ??= seats.flatMap(other => {
           const container = other.stateContainer;
           return container?.visible && !container.destroyed ? container._children || [] : [];
         }).filter(node => node?.visible && !node.destroyed && node.alpha !== 0 && node.name !== ROW_NAME);
-        const placement = buttonLayout(L, avatar, parent, anchor, ordered.length, markers.filter(node => node !== button));
+        const placement = buttonLayout(L, avatar, parent, anchor, ordered.length,
+          markers.filter(node => node !== button && !effectTags.includes(node)));
         if (!placement && !choosing) continue;
         if (!row) {
           row = createRow(ctx, L, parent, seat, scene.ged || read(() => ctx.game.getDispatcher()));
           rows.set(ui, row);
         }
-        row.anchor = anchor; row.mask = mask;
-        row.update(ordered, current, placement, button, canOperate && !choosing);
+        row.anchor = anchor; row.mask = knownMask;
+        row.update({ ordered, current, placement, button, effectTags, choosing, canOperate });
         displayed.add(ui);
       }
       for (const [ui, row] of rows) if (!displayed.has(ui)) { row.dispose(); rows.delete(ui); }

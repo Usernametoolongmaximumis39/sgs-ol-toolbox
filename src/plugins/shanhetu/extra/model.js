@@ -1,5 +1,6 @@
 import { attributes } from '../../../shared/shanhe-attributes.js';
-import yao from './endings-season-3.json' with { type: 'json' };
+import endingSnapshot from './ending-snapshot.json' with { type: 'json' };
+import endingSamples from './ending-samples.json' with { type: 'json' };
 
 const numeric = value => (typeof value === 'number' || (typeof value === 'string' && value.trim()))
   && Number.isFinite(Number(value)) ? Number(value) : null;
@@ -54,25 +55,47 @@ export function endingConfig(config) {
   };
 }
 
-const cachedYaoEndings = { ...endingConfig({ Root: { ending: yao.endings } }), cached: true };
+const cachedEndings = { ...endingConfig({ Root: endingSnapshot.tables }), cached: true };
 
 export function seasonEndingConfig(live, season) {
-  if (season === yao.season && !live?.endings.some(row => row.seasons.includes(season))) return cachedYaoEndings;
+  if (!live?.endings.some(row => row.seasons.includes(season))
+    && cachedEndings.endings.some(row => row.seasons.includes(season))) return cachedEndings;
   return live;
 }
 
-function specialCondition(code, args, config, run) {
+function seasonChapter(config, season, id) {
+  return config.chapters.find(row => numeric(row.uniqueID) === id
+    && String(row.seasonID ?? '').split(/[;,]/).map(numeric).includes(season));
+}
+
+function routeCondition(config, run, requiredId) {
+  const required = seasonChapter(config, run.season, requiredId);
+  const number = numeric(required?.chapter);
+  const name = required?.chaptername || required?.cityName || requiredId;
+  const text = number > 0 ? `第${number}章路线 · ${name}` : `指定路线 · ${name}`;
+  const current = seasonChapter(config, run.season, run.chapterId);
+  const actual = number > 0 && numeric(current?.chapter) === number ? current
+    : number > 0 ? seasonChapter(config, run.season, run.passedChapters?.[number - 1]) : null;
+  if (!actual || numeric(actual.chapter) !== number) return { text, status: 'unknown' };
+  return numeric(actual.uniqueID) === requiredId ? { text, status: 'met' }
+    : { text, progress: `已选${actual.chaptername || actual.cityName || actual.uniqueID}`, status: 'miss' };
+}
+
+function specialCondition(code, args, config, run, endingId) {
   const [value] = args;
   switch (code) {
     case 1:
       return { text: value === 1 ? '须通关' : value === 2 ? '须战败' : '结算结果条件',
         kind: value === 1 ? 'clear' : 'settlement', status: 'final' };
     case 4:
-      return compare('累计获得铜钱', run.recordMoney, value, integerRules.get(1));
+      // Recorded S5 settlements for these endings include the exact threshold.
+      return compare('累计获得铜钱', run.recordMoney, value,
+        integerRules.get(run.season === 5 && endingId === 504 && value === 4000 ? 2 : 1));
     case 6:
       return compare('通关用时', run.elapsedTime, value, integerRules.get(4), '秒');
     case 7:
-      return compare('单次最高伤害', run.maxDamage, value, integerRules.get(1));
+      return compare('单次最高伤害', run.maxDamage, value,
+        integerRules.get(run.season === 5 && endingId === 506 && value === 10 ? 2 : 1));
     case 10:
       return { text: value === 1 ? '败于士兵' : value === 2 ? '败于首领' : '战败对象条件',
         kind: 'defeatTarget', status: value === 1 || value === 2 ? 'final' : 'unknown' };
@@ -82,11 +105,8 @@ function specialCondition(code, args, config, run) {
       return { ...compare(difficulty?.sdifname ? `难度 · ${difficulty.sdifname}` : '难度', run.difficulty, value,
         ['=', (a, b) => a === b]), kind: 'difficulty' };
     }
-    case 12: {
-      const chapter = config.chapters.find(row => Number(row.uniqueID) === value
-        && String(row.seasonID ?? '').split(/[;,]/).map(numeric).includes(run.season));
-      return { text: `终章 · ${chapter?.chaptername || chapter?.cityName || value}`, status: 'unknown' };
-    }
+    case 12:
+      return routeCondition(config, run, value);
     case 13:
       return { text: `前置结局 · ${args.map(id => config.names.get(id) || id).join('、')}`, status: 'unknown' };
     default:
@@ -98,7 +118,7 @@ export function endingTendency(config, run) {
   return config.endings.filter(ending => ending.seasons.includes(run.season)).map(ending => {
     const conditions = [
       ...ending.needs.map(([key, expression]) => attributeCondition(key, expression, run.attrs)),
-      ...ending.special.map(([code, ...args]) => specialCondition(code, args, config, run)),
+      ...ending.special.map(([code, ...args]) => specialCondition(code, args, config, run, ending.id)),
     ];
     const defeatEnding = ending.special.some(([code, value]) => code === 1 && value === 2);
     const requirements = conditions.filter(condition => condition.kind !== 'clear');
@@ -108,7 +128,9 @@ export function endingTendency(config, run) {
     const awaitsDefeat = defeatEnding && requirements.every(row => row.status === 'final' || row.status === 'met');
     const status = wrongDifficulty ? 'difficulty' : awaitsDefeat ? 'loss'
       : conditions.length && done === total ? 'met' : conditions.length ? 'progress' : 'unknown';
-    return { id: ending.id, name: ending.name, priority: ending.priority ?? 0, conditions, status, done, total, loss: defeatEnding };
+    const sampleCount = cachedEndings.names.get(ending.id) === ending.name
+      ? endingSamples.counts[run.season]?.[ending.id] : undefined;
+    return { id: ending.id, name: ending.name, priority: ending.priority ?? 0, conditions, status, done, total, loss: defeatEnding, sampleCount };
   }).sort((a, b) => Number(a.name === '折戟沉沙') - Number(b.name === '折戟沉沙') || a.priority - b.priority || a.id - b.id);
 }
 
@@ -120,6 +142,8 @@ export function readEndingRun(data) {
   const attrs = Object.fromEntries(Object.keys(attributes).map(key => [key, numeric(game.attrInfo?.[key])]));
   return {
     season, attrs, difficulty: difficulty > 0 ? difficulty : null,
+    chapterId: numeric(data.chapterData?.chapterId),
+    passedChapters: Array.isArray(game.passChapter) ? game.passChapter.map(numeric) : [],
     recordMoney: numeric(record?.money), elapsedTime: numeric(record?.totalTime),
     maxDamage: numeric(game.maxDamage),
   };

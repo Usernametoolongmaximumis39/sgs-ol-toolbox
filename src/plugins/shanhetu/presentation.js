@@ -28,8 +28,8 @@ export function lossHint(option) {
   return `${option.loss.source === 'server' ? '扣除' : '预计扣除'}：${names}`;
 }
 function impactToken(option) {
-  if (option.camp || !option.impact) return null;
-  const known = option.impact.length > 0;
+  const known = Boolean(option.impact?.length);
+  if (option.camp || (!known && !option.impactPending)) return null;
   const text = `（${known ? option.impact.join(' · ') : '属性变化待确认'}）`;
   return { text, atomic: true, impact: known ? 'known' : 'unknown' };
 }

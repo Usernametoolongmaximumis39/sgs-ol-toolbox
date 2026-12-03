@@ -1,5 +1,4 @@
-import { findNativeListenerOwner } from '../../shared/native-manager.js';
-import { read } from '../../shared/safe-read.js';
+import { shownBattleWindow } from './native-window.js';
 
 // Types and effects from cha_spellextend (NHtrigger / NHeffect), as used by
 // the legacy TianShu guide. The live cards retain their native descriptions.
@@ -11,18 +10,6 @@ const EFFECTS = [
 ];
 const HIGHLIGHT_EFFECTS = new Set([11, 12, 29]);
 const WINDOW = 'TianShuWindow';
-
-function shownWindow(ctx, stage, scene) {
-  const dispatcher = scene.ged || read(() => ctx.game.getDispatcher());
-  const manager = findNativeListenerOwner(dispatcher, ['OPEN_WINDOW'], caller => !!caller?.gamePopUpWindowDict);
-  const windows = manager?.gamePopUpWindowDict;
-  const layer = stage?.getChildByName?.('WindowLayer');
-  const win = windows?.getStringKey?.(WINDOW) || windows?.get?.(WINDOW)
-    || layer?.getChildByName?.(WINDOW) || stage?.getChildByName?.(WINDOW);
-  if (!win?.parent || win.isClosing || win.closeing || win.loading || win.IsLoading) return null;
-  for (let node = win; node; node = node.parent) if (node.destroyed || node.visible === false) return null;
-  return win;
-}
 
 function createGuide(ctx, L, win) {
   const theme = ctx.ui.nativeTheme;
@@ -163,7 +150,7 @@ export function createTianshuDisplay(ctx) {
   function clear() { binding?.dispose(); binding = null; }
   return { clear, update(scene, self, enabled) {
     const L = ctx.window.Laya;
-    const win = enabled && L?.Sprite && L?.Text ? shownWindow(ctx, L.stage, scene) : null;
+    const win = enabled && L?.Sprite && L?.Text ? shownBattleWindow(ctx, L.stage, scene, WINDOW) : null;
     if (binding && (binding.win !== win || binding.self !== self)) clear();
     if (!win || win.seat !== self.seat) return;
     binding ||= attach(win, L, self);

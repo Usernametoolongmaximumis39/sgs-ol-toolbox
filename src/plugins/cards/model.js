@@ -19,12 +19,9 @@ const CONSERVATIVE = new Set(CONSERVATIVE_SKILLS);
 // Other skills also use Params for choices; they are not card observations.
 const ZUIFENG = 4025, OPT_SKILL_FLAG1 = 28;
 const QIANGZHI_PO = 3876, OPT_SEL_CARD_HAND = 3;
-const SIQI = 3543, JIELI = 3483, WENGUA = 780;
+const SIQI = 3543, QIAOZHI = 3544, JIELI = 3483, WENGUA = 780;
 const GUANXING_SKILLS = new Set([35, 869]); // GuanXing and GuanXingPo
 export const YUSHI = 3751;
-const orderedSiqiMove = data => Number(data.SpellID) === SIQI &&
-  (Number(data.ToZone) === 1 && Number(data.ToPosition) === POSITION.bottom && Number(data.CardCount) === 1 ||
-   Number(data.FromZone) === 1 && Number(data.FromPosition) === POSITION.bottom);
 export const CARD_JOURNAL_EVENTS = Object.freeze([
   'toolbox:snapshot', 'toolbox:gap', 'MsgGamePlayCardNtf', 'PubGsCMoveCard',
   'PubGsCUseCard', 'PubGsCUseSpell', 'MsgGameTurnNtf', 'GsCGamephaseNtf',
@@ -211,10 +208,38 @@ function startTurn(state, seatId, turn) {
   state.turn = Number.isFinite(Number(turn)) ? Number(turn) : state.turn + 1;
   state.discardTurn = [];
   state.recentCurrent = null;
+  delete state.pending.siqiWindow;
   for (const key of Object.keys(state.pending)) if (key.startsWith('legacyExchange:') || key.startsWith('legacyCandidates:') || key === 'legacyYingshi') delete state.pending[key];
 }
 
-function removeOrder(source, ids, count, position) {
+const validPileIds = ids => Array.isArray(ids) && ids.length > 0 &&
+  ids.every(id => Number.isInteger(id) && id > 0 && id < 0xffff) && new Set(ids).size === ids.length;
+
+function observePilePrefix(state, pile, side, ids, seq) {
+  for (const id of ids) locate(state, id, pile.key, seq);
+  // Looking does not consume the prefix or shift the positions behind it.
+  pile[side] = [...ids, ...pile[side].slice(ids.length).map(id => ids.includes(id) ? null : id)];
+  pile.count = Math.max(pile.count, ids.length);
+  const other = side === 'top' ? 'bottom' : 'top';
+  pile[other] = pile[other].map((id, i) => {
+    const pos = ids.indexOf(id);
+    return pos < 0 || pile.count - 1 - i === pos ? id : null;
+  });
+}
+
+function trackSiqiWindow(state, from, to, count, actor, entering) {
+  const window = state.pending.siqiWindow;
+  if (window && from === window.zone) {
+    window.count -= count;
+    if (window.count <= 0) delete state.pending.siqiWindow;
+  }
+  if (entering) {
+    const prior = window?.zone === to && window.actor === actor ? window.count : 0;
+    state.pending.siqiWindow = { zone: to, actor, count: prior + count };
+  } else if (window?.zone === to) delete state.pending.siqiWindow;
+}
+
+function removeOrder(source, ids, count, position, namedDeparture) {
   const set = new Set(ids);
   source.order = source.order.filter(id => !set.has(id));
   if (source.kind !== 1) return;
@@ -224,6 +249,15 @@ function removeOrder(source, ids, count, position) {
   } else if (position === POSITION.bottom) {
     source.bottom = source.bottom.slice(count);
     source.top = source.top.slice(0, source.count).filter(id => !set.has(id));
+  } else if (namedDeparture) {
+    // A selected named card can leave from inside the revealed block. Keep
+    // other known cards in place. A masked slot might have held a departed ID.
+    for (const side of ['top', 'bottom']) {
+      let prefix = source[side];
+      const hole = prefix.indexOf(null);
+      if (hole >= 0 && ids.some(id => !prefix.includes(id))) prefix = prefix.slice(0, hole);
+      source[side] = prefix.filter(id => !set.has(id)).slice(0, source.count);
+    }
   } else {
     // An unknown position can invalidate any remembered prefix.
     source.top = [];
@@ -319,16 +353,39 @@ function move(state, data, seq) {
     note(state, 'partial-card-ids', '移牌数量与公开牌号不一致，按未知移动记录', seq);
     supplied = [];
   }
+  const moveType = int(data.MoveType);
+  const side = skill === SIQI ? 'bottom' : skill === QIAOZHI ? 'top' : null;
+  const showFromPile = side && source.kind === 1 && count <= (skill === SIQI ? 3 : 2) &&
+    (target.kind === 8 || target.kind === 3 && (moveType === 6 || moveType === 15 && count > 1));
+  if (side && from === to && source.kind === 1 && (moveType === 6 || moveType === 21)) {
+    if (supplied.length === count && validPileIds(data.CardIDs)) {
+      if (position === POSITION.unknown || position === POSITION[side]) observePilePrefix(state, source, side, supplied, seq);
+      else reveal(state, supplied, from, seq);
+    }
+    return;
+  }
+  if (showFromPile && position === POSITION.unknown) position = POSITION[side];
+  const siqiDeal = skill === SIQI && source.kind === 1 && target.kind === 5 && moveType === 1;
+  if (siqiDeal && position === POSITION.unknown) position = POSITION.top;
+  const siqiDiscard = skill === SIQI && source.kind === 2 && target.kind === 1;
+  if (siqiDiscard && destination === POSITION.unknown) destination = POSITION.bottom;
+  const siqiBatchReturn = skill === SIQI && source.kind !== 1 && target.kind === 1 && destination === POSITION.bottom && count > 1;
   if (source.kind === 1 && position === POSITION.unknown) {
     if (START_TOP_SKILLS.has(skill) || Number(data.MoveType) === 13 && count === 1 || skill === 0x31b && target.kind === 4 && count === 1) position = POSITION.top;
     if (skill === 0xec0 && target.kind === 10 && count === 3 || skill === 0xc1d && target.kind === 5 && count === 1) position = POSITION.bottom;
     if ([0x1b68, 0x1b69].includes(skill) && !state.mode.flags.includes('guozhan') && target.kind === 5 && count === 1) position = POSITION.top;
   }
-  const conservative = CONSERVATIVE.has(skill) && !orderedSiqiMove(data) && !orderedWenguaMove(data);
+  const orderedSiqi = skill === SIQI && (source.kind === 1 && position === POSITION.bottom ||
+    siqiDeal && position === POSITION.top && validSeat(data.SrcSeatID) && int(data.SrcSeatID) === target.seatId ||
+    target.kind === 1 && destination === POSITION.bottom && count === 1 || siqiBatchReturn);
+  const conservative = CONSERVATIVE.has(skill) && !orderedSiqi && !orderedWenguaMove(data);
   if (conservative && !supplied.length && !legacy.ids?.length) {
     note(state, `skill:${skill}`, `技能 ${skill} 的隐藏移牌仅保留可能归属`, seq);
-    source.top = []; source.bottom = [];
-    destination = POSITION.unknown;
+    // A top deal with an unconfirmed recipient still leaves the bottom intact.
+    if (!(siqiDeal && position === POSITION.top)) {
+      source.top = []; source.bottom = [];
+      destination = POSITION.unknown;
+    }
   }
   if (target.kind === 1 && destination === POSITION.top && supplied.some(id => id === 0x1130 || id === 0x1131)) destination = POSITION.unknown;
   if (from === to && !(source.kind === 1 && position !== destination)) {
@@ -360,7 +417,13 @@ function move(state, data, seq) {
   }
   const previousCount = source.count;
   const wholeZone = previousCount === count && (source.kind !== 5 || (source.countExact ?? state.historyComplete));
-  const ids = legacy.hiddenCreation ? [] : supplied.length === count ? supplied : legacy.ids?.length === count ? legacy.ids : inferIds(state, data, source, count, position, wholeZone, conservative);
+  // Knowing the members of an entire zone does not establish the order of
+  // a hidden batch returned to the bottom. Use public IDs or a proven order.
+  const ids = legacy.hiddenCreation ? [] : supplied.length === count ? supplied : legacy.ids?.length === count ? legacy.ids : inferIds(state, data, source, count, position, wholeZone, conservative || siqiBatchReturn);
+  // Even a partially known prefix establishes where its known cards went.
+  // Keep moves.ids empty unless the entire transfer was identified.
+  const lifted = !ids.length && showFromPile && position === POSITION[side] ? source[side].slice(0, count).filter(id => id > 0) : [];
+  const known = lifted.length ? lifted : ids;
   if (previousCount < count && source.kind !== 0 && source.kind !== 12) {
     if (source.kind === 5) source.countExact = false;
     state.historyComplete = false;
@@ -368,9 +431,10 @@ function move(state, data, seq) {
     note(state, 'zone-underflow', '记录开始较晚或有缺失事件，部分牌区不完整', seq);
   }
   source.count = Math.max(0, source.count - count);
-  removeOrder(source, ids, count, position);
+  removeOrder(source, known, count, position, side && position === POSITION.unknown && supplied.length === count);
   if (ids.length !== count) {
     const remainingEdges = source.kind === 1 ? new Set([...source.top, ...source.bottom]) : null;
+    for (const id of lifted) locate(state, id, to, seq, null, false);
     for (const item of Object.values(state.cards)) {
       if (remainingEdges?.has(item.id) || !item.locations.includes(from)) continue;
       const locations = wholeZone ? item.locations.filter(key => key !== from) : item.locations;
@@ -387,7 +451,12 @@ function move(state, data, seq) {
   // placed is the first one drawn from that edge.
   const guanxingReturn = source.kind === 8 && target.kind === 1 && GUANXING_SKILLS.has(skill) &&
     (destination === POSITION.top || destination === POSITION.bottom) && supplied.length === count && count > 1;
-  addOrder(target, guanxingReturn ? ids.slice().reverse() : ids, count, destination);
+  addOrder(target, guanxingReturn ? ids.slice().reverse() : known, count, destination);
+  // With no identifiable card behind an unordered batch, the count suffices.
+  if (siqiBatchReturn && !ids.length && !target.bottom.some(id => id > 0)) target.bottom = [];
+  if (from !== to && (state.pending.siqiWindow || skill === SIQI && showFromPile)) {
+    trackSiqiWindow(state, from, to, count, int(data.SrcSeatID), skill === SIQI && showFromPile && position === POSITION.bottom);
+  }
   // A complete departure also eliminates cards whose identities were only possible here.
   if (source.kind === 5 && wholeZone) reveal(state, [], from, seq, 0, true);
   legacyAfterMove(state, data, seq, ids, legacyHelpers);
@@ -460,12 +529,28 @@ function revealZhitianTop(state, data, seq) {
 function revealSkillPile(state, data, seq) {
   if (int(data.Type) !== OPT_SKILL_FLAG1) return;
   const values = data.Params;
-  const validIds = ids => ids.length > 0 && ids.every(id => Number.isInteger(id) && id > 0 && id < 0xffff) && new Set(ids).size === ids.length;
   let ids, side;
   if (int(data.SpellID) === SIQI) {
-    // SiQi.OutsideCards reads only the revealed bottom cards from Params.
-    if (!Array.isArray(values) || values.length > 3 || !validIds(values)) return;
-    ids = values; side = 'bottom';
+    if (!validPileIds(values) || values.length > 3) return;
+    // OutsideCards can also be a repeated choice among cards already lifted
+    // into the skill window. It is never a second deck movement.
+    const window = state.pending.siqiWindow;
+    if (window) {
+      const actor = int(data.SrcSeatID);
+      if ((actor === null || window.actor === null || actor === window.actor) && values.length <= window.count &&
+          values.every(id => !state.cards[id] || state.cards[id].locations.some(key => key === window.zone || key === '?'))) {
+        reveal(state, values, window.zone, seq);
+      }
+      return;
+    }
+    const pile = zone(state, zoneKey(1));
+    if (values.some((id, i) => {
+      const item = state.cards[id], slot = pile.bottom.indexOf(id);
+      return item && !item.locations.some(key => key === pile.key || key === '?') ||
+        pile.bottom[i] && pile.bottom[i] !== id || slot >= 0 && slot !== i;
+    })) return;
+    observePilePrefix(state, pile, 'bottom', values, seq);
+    return;
   } else if (int(data.SpellID) === JIELI) {
     // GuanXuWindow.SetCardIds: [pileCount, handCount, ...pile, ...hand].
     if (!Array.isArray(values)) return;
@@ -474,7 +559,7 @@ function revealSkillPile(state, data, seq) {
         !Number.isInteger(handCount) || handCount < 0 || handCount > 200 ||
         values.length !== 2 + pileCount + handCount) return;
     ids = values.slice(2, 2 + pileCount); side = 'top';
-    if (!validIds(ids)) return;
+    if (!validPileIds(ids)) return;
   } else return;
   const target = zone(state, zoneKey(1)), other = side === 'top' ? 'bottom' : 'top';
   for (const id of ids) locate(state, id, target.key, seq);

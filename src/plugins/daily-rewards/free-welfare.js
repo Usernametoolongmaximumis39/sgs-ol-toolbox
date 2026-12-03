@@ -1,6 +1,6 @@
 import { read } from '../../shared/safe-read.js';
 import { configuredDailyFreeGift, DAILY_FREE_GIFT_ID, DAILY_FREE_GIFT_LABEL, dailyFreeGiftPriceIsZero, readDailyFreeGiftCount } from './daily-free-gift.js';
-import { purchaseSender } from './native-method.js';
+import { purchaseReplies, purchaseSender } from './native-method.js';
 // Free native welfare rights only. Static evidence: docs/rewards-welfare-evidence.md.
 // No windows/managers are constructed and no paid draw count is used.
 const positive = value => Number.isSafeInteger(Number(value)) && Number(value) > 0;
@@ -179,7 +179,6 @@ export function planFreeWelfare(adapter, selected = {}) {
       (!dailyGift || giftCount.current());
     const eligible = () => sameShop() && (!dailyGift || transport.cacheStarted !== true) &&
       ready(shop, current()) && Number(shop.GetLimitGoodsBuyCount(id)) === before;
-    const response = event => event?.Protocol;
     const proxy = adapter.proxy?.() || transport;
     if (dailyGift && !eligible()) continue;
     actions.push({
@@ -201,14 +200,8 @@ export function planFreeWelfare(adapter, selected = {}) {
         const result = send(message);
         return dailyGift && result === false ? undefined : result;
       },
-      confirmations: [
-        { manager: shop, event: 'SHOP_BUY_ITEM', accept: value => sameShop() && Number(Array.isArray(value) ? value[0] : value) === id },
-        { manager: proxy, event: 'DbsCBuyShopogoodsRep', accept: event => sameShop() && Number(response(event)?.GoodsBaseID) === id && response(event)?.Result === 1 },
-      ],
-      rejections: [{ manager: proxy, event: 'DbsCBuyShopogoodsRep',
-        accept: event => sameShop() && Number(response(event)?.GoodsBaseID) === id && Number.isInteger(response(event)?.Result) && response(event).Result > 1,
-        ...(dailyGift ? { text: event => `游戏回复领取失败（错误码 ${response(event).Result}），将核对今日限购记录。` } : {}),
-      }],
+      ...purchaseReplies(shop, proxy, id, sameShop, dailyGift
+        ? event => `游戏回复领取失败（错误码 ${event.Protocol.Result}），将核对今日限购记录。` : undefined),
     });
   }
   return { actions, notes };

@@ -197,8 +197,16 @@ export function legacyBeforeMove(state, data, seq, h) {
   }
   if (skill === 3543 && from === 2 && to === 1 && !supplied.length) {
     const order = state.zones[fromKey]?.order || [];
-    // Every card must have a known color: otherwise an unseen red card could intervene.
-    if (state.zones[fromKey]?.count === order.length && order.every(id => [1, 2, 3, 4].includes(suit(state, id)))) candidate(order.filter(id => [1, 2].includes(suit(state, id))).reverse().slice(0, count));
+    const last = m.lastDiscard;
+    // A cost such as Qiaozhi's goes straight from the owner's hand/equipment
+    // into discard. If all those cards return immediately, no older discard
+    // or missing suit lookup can change which cards they were.
+    const ownDiscard = last && last.owner === actor && last.moveIndex + 1 === m.moveIndex;
+    const batch = ownDiscard ? last.ids : order;
+    if (ownDiscard && batch.length === count && batch.every(id => ![3, 4].includes(suit(state, id)))) candidate(batch.slice().reverse());
+    else if ((ownDiscard || state.zones[fromKey]?.count === order.length) && batch.every(id => [1, 2, 3, 4].includes(suit(state, id)))) {
+      candidate(batch.filter(id => [1, 2].includes(suit(state, id))).reverse());
+    }
   }
   if ([7016, 7017].includes(skill) && to === 5 && count === 1 && actor === state.selfSeatId) {
     const x = m.yanxi[skill];
@@ -280,6 +288,9 @@ export function legacyAfterMove(state, data, seq, ids, h) {
   const m = memory(state), skill = Number(data.SpellID), from = Number(data.FromZone), to = Number(data.ToZone), count = Number(data.CardCount), move = Number(data.MoveType);
   const fromSeat = Number(data.FromID), toSeat = Number(data.ToID), actor = Number(data.SrcSeatID);
   const complete = ids.length === count;
+  if (to === 2 && [5, 6].includes(from) && seat(fromSeat) && complete) {
+    m.lastDiscard = { owner: fromSeat, ids: ids.slice(), moveIndex: m.moveIndex };
+  } else delete m.lastDiscard;
   if (skill === 3653 && from === 3 && to === 2 && move === 14) {
     const x = m.jianzhi[actor];
     if (x?.cards) {

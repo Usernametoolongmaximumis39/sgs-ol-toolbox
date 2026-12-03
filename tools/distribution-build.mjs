@@ -1,7 +1,11 @@
 import { build, transform } from 'esbuild';
 import { resolve } from 'node:path';
+import zstd from '@bokuweb/zstd-wasm';
 import { fullBundledPackages } from './plugin-packages.mjs';
 import { GITHUB_UPDATE_URL } from '../src/core/distribution.js';
+import { TOOLBOX_ICON } from '../src/ui/plugin-icons.js';
+
+export const toolboxSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#171b1d"/><g fill="none" stroke="#c8ab6a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${TOOLBOX_ICON.paths.map(d => `<path d="${d}"/>`).join('')}</g></svg>`;
 
 export function configuredUpdateMirror(value = process.env.SGS_TOOLBOX_UPDATE_ORIGIN) {
   if (!value) return '';
@@ -12,21 +16,39 @@ export function configuredUpdateMirror(value = process.env.SGS_TOOLBOX_UPDATE_OR
   return url.origin + '/updates';
 }
 
+// Pin the build-side encoder so the result does not depend on the host Node/zlib.
+// Compress together to share repeated code and data across separately verified packages.
+let encoderReady;
+async function bundledPackageSource(packages) {
+  if (!packages.length) return 'export function loadBundledPackages() { return []; }';
+  await (encoderReady ??= zstd.init());
+  const bytes = zstd.compress(Buffer.from(JSON.stringify(packages)), 19);
+  return `import { decompress } from '../shared/vendor/fzstd.js';
+    export function loadBundledPackages() {
+      const binary = atob('${Buffer.from(bytes).toString('base64')}');
+      const packed = new Uint8Array(binary.length);
+      for (let i = 0; i < packed.length; i++) packed[i] = binary.charCodeAt(i);
+      return JSON.parse(new TextDecoder().decode(decompress(packed)));
+    }`;
+}
+
 export async function bundleCore({ root, edition, packages, panelSources = edition === 'dev' ? [] : packages, microclient = false, localAppearanceSyncPackage = null }) {
   if (!['dev', 'full', 'lite'].includes(edition)) throw new Error('Unknown edition');
   if (microclient && edition === 'dev') throw new Error('Microclient builds support full/lite only');
   if (localAppearanceSyncPackage && (!microclient || edition !== 'lite' || localAppearanceSyncPackage.manifest?.id !== 'appearances'))
     throw new Error('Local appearance sync requires a microclient Lite build and the appearances package');
   const injected = edition === 'lite' ? [] : edition === 'full' ? fullBundledPackages(packages) : packages;
-  const fullPluginPanels = panelSources.length
+  const fullPluginPanels = !microclient && panelSources.length
     ? fullBundledPackages(panelSources).flatMap(({ manifest: { id, name, icon, priority, categories } }) =>
       categories.map(category => ({ id: id + ':market-placeholder', category, pluginId: id, pluginName: name, pluginIcon: icon,
         pluginPriority: priority, ...(id === 'play-assist' && { gameView: 'battle' }), ...(id === 'shanhetu' && { gameView: 'shanhe' }) }))) : [];
   const consolidationDigests = Object.fromEntries(packages
     .filter(({ manifest }) => ['shanhetu', 'player-info', 'ledger', 'card-styles-extra'].includes(manifest.id))
     .map(({ manifest, sha256 }) => [manifest.id, sha256]));
+  const packageSource = await bundledPackageSource(injected);
+  const releaseOptions = { minifySyntax: true, minifyWhitespace: true, minifyIdentifiers: edition !== 'dev', charset: 'utf8', legalComments: 'inline' };
   const result = await build({ absWorkingDir: root, entryPoints: [resolve(root, 'src/core/main.js')], bundle: true,
-    format: 'iife', target: microclient ? 'chrome85' : 'es2022', write: false, metafile: true, legalComments: 'inline', minifySyntax: true, minifyWhitespace: !microclient,
+    format: 'iife', target: microclient ? 'chrome85' : 'es2022', write: false, metafile: true, ...releaseOptions,
     define: { __SGS_TOOLBOX_DEVELOPMENT__: String(edition === 'dev'), __SGS_TOOLBOX_EDITION__: JSON.stringify(edition),
       __SGS_TOOLBOX_MICROCLIENT__: String(microclient), __SGS_TOOLBOX_LOCAL_APPEARANCE_SYNC__: String(Boolean(localAppearanceSyncPackage)),
       __SGS_TOOLBOX_UPDATE_MIRROR__: JSON.stringify(edition === 'dev' ? '' : configuredUpdateMirror()) },
@@ -34,27 +56,28 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
       if (microclient) api.onLoad({ filter: /[\\/]compat[\\/]index\.js$/ }, () => ({ contents: 'export function createCompatibility() { throw new Error("Browser compatibility is unavailable in microclient"); }', loader: 'js' }));
       if (microclient) api.onLoad({ filter: /[\\/]core[\\/]refresh-reentry\.js$/ }, () => ({ contents: 'export function installRefreshReentry() { return false; }', loader: 'js' }));
       api.onLoad({ filter: /[\\/]core[\\/]bundled-plugins\.js$/ }, () => ({
-        contents: `export const bundledPackages = ${JSON.stringify(injected)};\nexport const fullPluginPanels = ${JSON.stringify(fullPluginPanels)};\nexport const localAppearanceSyncPackage = ${JSON.stringify(localAppearanceSyncPackage)};\nexport const consolidationDigests = ${JSON.stringify(consolidationDigests)};`, loader: 'js',
+        contents: `${packageSource}\nexport const fullPluginPanels = ${JSON.stringify(fullPluginPanels)};\nexport const localAppearanceSyncPackage = ${JSON.stringify(localAppearanceSyncPackage)};\nexport const consolidationDigests = ${JSON.stringify(consolidationDigests)};`, loader: 'js',
       }));
     } }] });
-  const inputs = Object.keys(result.metafile.inputs);
-  if (edition === 'lite' && inputs.some(file => /(?:^|\/)src\/plugins\//.test(file))) throw new Error('Lite imports a plugin implementation');
+  const inputs = new Set(Object.keys(result.metafile.inputs));
   // A second syntax pass removes platform branches after Chrome 85 lowering.
   // Do not retain unreachable browser-only settings/help in the microclient.
   const pageCode = result.outputFiles[0].text;
   let code;
   if (microclient) {
-    code = (await transform(pageCode, { target: 'chrome85', minifySyntax: true, legalComments: 'inline' })).code;
+    code = (await transform(pageCode, { target: 'chrome85', ...releaseOptions })).code;
   } else {
-    const browserBundle = { absWorkingDir: root, bundle: true, format: 'iife', target: 'es2022', write: false, minifySyntax: true, minifyWhitespace: true };
+    const browserBundle = { absWorkingDir: root, bundle: true, format: 'iife', target: 'es2022', write: false, metafile: true, ...releaseOptions };
     const [loader, notice] = await Promise.all([
       build({ ...browserBundle, entryPoints: ['src/core/userscript.js'], globalName: 'Userscript' }),
       build({ ...browserBundle, entryPoints: ['src/core/poker-classic-notice.js'],
         define: { __SGS_TOOLBOX_POKER_BUNDLED__: String(injected.some(pkg => pkg.manifest.id === 'poker-lobby')) } }),
     ]);
+    for (const part of [loader, notice]) for (const input of Object.keys(part.metafile.inputs)) inputs.add(input);
     code = `(() => {\n${loader.outputFiles[0].text}\nUserscript.runUserscript(function (sgsToolboxMobileSkinPort) {\n${pageCode}\n}, function () {\n${notice.outputFiles[0].text}\n});\n})();\n`;
   }
-  return { code, inputs };
+  if (edition === 'lite' && [...inputs].some(file => /(?:^|\/)src\/plugins\//.test(file))) throw new Error('Lite imports a plugin implementation');
+  return { code, inputs: [...inputs] };
 }
 
 export function userscriptHeader({ edition, version, toolboxSvg }) {

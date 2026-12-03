@@ -41,7 +41,7 @@ const style = `
 @keyframes hud-edge-flow{from{background-position:0 220%}to{background-position:0 -220%}}
 @media(prefers-reduced-motion:reduce){.hud-locator rect{animation:none;stroke-dasharray:none;opacity:.8}:host([data-edge-hidden])::after{animation:none;background:var(--sgs-accent)}}
 
-${MICROCLIENT ? '' : MARKET_STYLES}
+${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? '' : MARKET_STYLES}
 .appearance-page .plugin-heading{margin:0}
 .management-tabs{position:sticky;top:-12px;z-index:8;background:var(--sgs-bg)!important;box-shadow:0 5px 8px var(--sgs-bg)!important}
 .tabs.management-tabs button{flex:1 0 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap}
@@ -139,7 +139,7 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
 :host([data-tight-brand]) .brand [data-update-hint] span,:host([data-tight-brand]) .brand[data-sync-controls] [data-feedback] span{display:none}
 :host([data-tight-brand]) .brand [data-update-hint],:host([data-tight-brand]) .brand [data-collapse],:host([data-tight-brand]) .brand[data-sync-controls] [data-feedback]{width:28px;padding-left:0;padding-right:0}
 :host([data-tight-brand][data-sync-bound]) .brand.has-update .brand-name small{display:none}
-${MICROCLIENT ? '' : FEEDBACK_STYLES}
+${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? '' : FEEDBACK_STYLES}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(max-height:500px){.content{max-height:50vh}}
 `;
 export function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
@@ -187,7 +187,8 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     };
     if (doubleClick) toggle.ondblclick = open;
   }
-  const browserFeedback = MICROCLIENT ? null : (() => {
+  // Keep browser-only UI modules out of the microclient bundle.
+  const browserFeedback = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? null : (() => {
     const feedbackButton = doc.createElement('button');
     feedbackButton.type = 'button'; feedbackButton.dataset.feedback = ''; feedbackButton.title = '前往反馈';
     feedbackButton.setAttribute('aria-label', '反馈');
@@ -335,7 +336,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   }
   const el = (tag, text, cls) => { const n = doc.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
   const button = (text, fn) => { const n = el('button', text); n.addEventListener('click', async () => { n.disabled = true; try { await fn(); } catch (e) { notify(userErrorMessage(e)); } finally { n.disabled = false; } }); return n; };
-  const marketView = MICROCLIENT ? null : createPluginMarket({ doc, content, settings, scope,
+  const marketView = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? null : createPluginMarket({ doc, content, settings, scope,
     getHandlers: () => handlers, render, notify, el, button, svgIcon: name => createIcon(doc, name, 'ui-icon'),
     iconButton: (...args) => iconButton(...args),
   });
@@ -564,23 +565,23 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const actions = el('div', undefined, 'actions'); actions.append(iconButton('重新检测', 'reload', () => { handlers.compat?.scan(); render(); }, 'icon-action'), button('点选隐藏旧面板', () => startPicker())); content.append(actions);
     actions.append(helpTip(doc, '关闭接管时自动检测只在启动时运行，也可点击「重新检测」。隐藏旧界面后，其后台逻辑可能仍在运行。无法退出的脚本需在 Tampermonkey 中停用；已退出的脚本需刷新页面才能恢复。'));
     }
-    if (DEVELOPMENT) {
-    content.append(el('h3', '插件市场目录地址'));
-    const input = el('input', undefined, 'address sgs-input'); input.value = settings.get('marketUrl', LOCAL_MARKET_URL); input.setAttribute('aria-label', '市场地址');
-    const sources = el('div', undefined, 'sgs-segments'); sources.setAttribute('role', 'group'); sources.setAttribute('aria-label', '市场连接方式');
-    const selected = input.value === '' ? '离线' : input.value === LOCAL_MARKET_URL ? '本机' : '自定义';
-    for (const [label, url] of [['离线', ''], ['本机', LOCAL_MARKET_URL], ['自定义', null]]) {
-      const choice = button(label, () => {
-        if (url === null) { input.disabled = false; input.focus(); input.select(); return; }
-        handlers.setMarketUrl(url); render(); notify(url ? '市场地址已选择，手动连接后读取目录' : '已切换为离线，可继续导入插件包');
-      });
-      choice.style.cssText = 'white-space:nowrap;padding:4px 3px';
-      choice.setAttribute('aria-pressed', String(label === selected)); sources.append(choice);
-    }
-    input.disabled = selected === '离线';
-    const saveActions = el('div', undefined, 'actions');
-    saveActions.append(button('保存地址', () => { handlers.setMarketUrl(input.value); render(); notify('市场地址已保存'); }), helpTip(doc, '开发版仅连接本地市场，不自动连接远程来源；可手动保存自定义地址，离线仍可导入插件包。'));
-    content.append(sources, input, saveActions);
+    if (typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__) {
+      content.append(el('h3', '插件市场目录地址'));
+      const input = el('input', undefined, 'address sgs-input'); input.value = settings.get('marketUrl', LOCAL_MARKET_URL); input.setAttribute('aria-label', '市场地址');
+      const sources = el('div', undefined, 'sgs-segments'); sources.setAttribute('role', 'group'); sources.setAttribute('aria-label', '市场连接方式');
+      const selected = input.value === '' ? '离线' : input.value === LOCAL_MARKET_URL ? '本机' : '自定义';
+      for (const [label, url] of [['离线', ''], ['本机', LOCAL_MARKET_URL], ['自定义', null]]) {
+        const choice = button(label, () => {
+          if (url === null) { input.disabled = false; input.focus(); input.select(); return; }
+          handlers.setMarketUrl(url); render(); notify(url ? '市场地址已选择，手动连接后读取目录' : '已切换为离线，可继续导入插件包');
+        });
+        choice.style.cssText = 'white-space:nowrap;padding:4px 3px';
+        choice.setAttribute('aria-pressed', String(label === selected)); sources.append(choice);
+      }
+      input.disabled = selected === '离线';
+      const saveActions = el('div', undefined, 'actions');
+      saveActions.append(button('保存地址', () => { handlers.setMarketUrl(input.value); render(); notify('市场地址已保存'); }), helpTip(doc, '开发版仅连接本地市场，不自动连接远程来源；可手动保存自定义地址，离线仍可导入插件包。'));
+      content.append(sources, input, saveActions);
     }
     const diagnosticHeading = el('h3', '记牌诊断'); diagnosticHeading.append(helpTip(doc, '导出本局最近的卡牌记录与消息类型，用于排查明牌遗漏。文件不含账号、昵称或完整登录数据，只保存到本机。')); content.append(diagnosticHeading, button('导出记牌诊断', exportDiagnostics));
     let group;
@@ -619,7 +620,8 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const version = marketView.currentMarketState().catalog?.core?.version;
     return typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? { version, order: compareVersions(version, CORE_VERSION) } : null;
   }
-  function renderCoreUpgrade() {
+  // The desktop microclient provides its own core update controls.
+  const renderCoreUpgrade = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? null : () => {
     const state = marketView.currentMarketState(), latest = coreUpdateStatus();
     const card = el('section', undefined, 'card plugin-card' + (latest?.order > 0 ? ' has-update' : ''));
     card.dataset.coreUpgrade = '';
@@ -651,7 +653,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       reminder.setAttribute('role', 'status'); card.append(reminder);
     }
     content.append(card);
-  }
+  };
   function renderManagement(cleanups) {
     const tabs = el('div', undefined, 'tabs management-tabs');
     const sections = [['settings', '设置'], ...(!MICROCLIENT ? [['market', '插件市场']] : []), ['appearance', '外观']];
@@ -665,7 +667,9 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
     content.append(tabs);
     if (management === 'settings') renderSettings(cleanups);
-    else if (!MICROCLIENT && management === 'market') { renderCoreUpgrade(); marketView.renderMarket(); }
+    else if (marketView && management === 'market') {
+      renderCoreUpgrade(); marketView.renderMarket();
+    }
     else if (management === 'appearance') renderAppearance(cleanups);
     else if (management === 'sync') {
       const syncSettings = mountSyncSettings(doc, win, managedSync, preferenceSync, {
@@ -699,7 +703,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const failures = failedPlugins.size, storageError = !!handlers.manager?.storageError;
     const upgrades = market?.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter(item => item.status === 'update').length : 0;
     manageButton.querySelector('.nav-alert')?.remove();
-    const coreUpgrade = !MICROCLIENT && coreUpdateStatus()?.order > 0;
+    const coreUpgrade = Boolean(marketView) && coreUpdateStatus()?.order > 0;
     const updateHint = shadow.querySelector('[data-update-hint]');
     if (updateHint) {
       updateHint.hidden = !coreUpgrade && !upgrades;

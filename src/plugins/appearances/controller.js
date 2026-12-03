@@ -4,7 +4,7 @@ import { modeId, ids, capture } from './model.js';
 import { nativeModeEvidence, needsModeReview, reviewModeEvidence } from './mode-evidence.js';
 import { eligibleMode, nativeSide, projectSettlement, rankedPosition, retainedScope } from './battle.js';
 import { sideOf, knownSides } from './groups.js';
-import { RANKED_DETAIL_EVENT, RANKED_HISTORY_TAB, projectHistory, projectRankedDetail, mergeHistory, officialHistoryRow } from './history.js';
+import { RANKED_DETAIL_EVENT, RANKED_HISTORY_TAB, gameId, projectHistory, projectRankedDetail, mergeHistory, officialHistoryRow } from './history.js';
 import { exchangeSyncMatches, mergeSyncMatches } from './match-sync.js';
 import { backfillTarget, firstRecordTime, replayConnection } from './backfill.js';
 import { readAppearanceReplay } from './replay.js';
@@ -24,6 +24,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   let rankedHistory = null;
   const contribution = !recordOnly && typeof ctx.devBattleContribution === 'function' ? createContribution(ctx) : null;
   let contributionSettled = false, contributionLobbyUntil = 0;
+  let rosterSelections = new Map(), rosterOpen = false;
   const transport = recordOnly ? null : ctx.devAppearanceSync;
   const canSyncMatches = typeof transport === 'function' && typeof transport.available === 'function';
   const bindingKey = () => canSyncMatches && transport.available(who.id) ? transport.cacheKey?.(who.id) ?? who.id : null;
@@ -55,7 +56,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     resetMatchSync();
     captureNotice = captureDetail = '';
     historyRequest = rankedHistory = null; historyStatus = ''; historyAccount = ''; historyLastAt = 0;
-    who = next; draft = active = pending = lastSaved = null; tableEvidence = null; inTraining = false; epoch++;
+    who = next; reset(); pending = lastSaved = null; tableEvidence = null; inTraining = false; epoch++;
     joinedSeat = firstSeat = opening = null;
     error = ''; loading = storageBlocked = saveFailed = reviewing = reviewFailed = restoring = false;
     namesReady = false; nameAttempts = 0; nextNamesAt = 0; namesError = '';
@@ -198,7 +199,16 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     const position = gameMode === 26 ? rankedPosition(selfSeat, firstSeat, opening?.seats) : null;
     return position === null ? side : { ...side, position };
   };
-  const reset = () => { draft = active = null; };
+  const reset = () => { draft = active = null; rosterSelections = new Map(); rosterOpen = false; };
+  function observeSelection(infos) {
+    const bySeat = new Map();
+    for (const { seat, id } of infos) {
+      if (validSeat(seat) === null || !Number.isInteger(id) || id <= 0 || id > 0x7fffffff) continue;
+      if (!bySeat.has(seat)) bySeat.set(seat, new Set());
+      bySeat.get(seat).add(id);
+    }
+    for (const [seat, generals] of bySeat) rosterSelections.set(seat, [...generals]);
+  }
   function gap(detail = {}) {
     sync();
     if (['ClientGameRecordInfoRep', RANKED_DETAIL_EVENT].includes(detail?.type)) {
@@ -254,7 +264,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       game.position = rankedPosition(game.selfSeat, firstSeat, opening?.seats ?? game.rankSeats);
       if (unsaved) unsaved = { ...unsaved, position: game.position };
     }
-    const selfSeat = observedSeat(data);
+    const selfSeat = observedSeat(data), selections = rosterSelections, starter = firstSeat;
     reset(); firstSeat = opening = null; lastSaved = null;
     if (!retainedScope(data)) {
       discardProvisionalFrame(game);
@@ -285,6 +295,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       time: savedFrame?.time ?? game.time, endedAt: Date.now(), general: game.selected, seat: game.selfSeat, position:game.position ?? null, figure: own?.figure ?? game.figure ?? null,
       result, duration: data.duration };
     const nextMatches = sideOf(match)==='unknown'||matches.some(m => m.id === match.id) ? matches : [...matches, match];
+    if (nextMatches !== matches && result !== null) contribution?.captureRoster(data.gameId, match, data.players, selections, starter);
     if (save(nextRecords, nextMatches)) {
       if (contribution && nextMatches !== matches && result !== null) contributionSettled = true;
       records = nextRecords; matches = nextMatches; pending = null;
@@ -438,6 +449,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     }
   }
   function accept(type, data) {
+    if (type === 'MsgGameTurnNtf') { rosterOpen = false; return; }
     sync(); if (!who.id) return;
     if (contributionSettled && ['ClientLeavetableRep', 'ClientEnterpageRep'].includes(type)) {
       contributionSettled = false;
@@ -469,6 +481,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       const seats = data.infos.map(row => row.seat);
       const validRoster = !seats.includes(null) && new Set(seats).size === seats.length;
       opening = { seats, seat: validRoster && own.length === 1 ? own[0].seat : null };
+      rosterOpen = opening.seat !== null;
       return;
     }
     if (saveFailed || storageBlocked || restoring) return;
@@ -479,6 +492,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
         if (!inTraining && canObserve(evidence)) {
           const selfSeat = observedSeat(data);
           if (opening && selfSeat === null) return;
+          rosterOpen = true;
           active = { ...evidence, id: `${data.time}-${ctx.window.crypto?.randomUUID?.() || records.length}`, time: data.time, selfSeat,
             selected: null, perSeatCandidates: Boolean(data.candidates) };
           const side = observedSide(data, selfSeat, evidence.mode);
@@ -490,6 +504,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       } else if (data.type === 3 && draft) draft = capture(draft, { type: 'change', general: data.general });
       notify();
     } else if (type === 'SmsgGameSetCharacter') {
+      if (contribution && rosterOpen && !inTraining && canObserve(tableEvidence || data.mode)) observeSelection(data.infos);
       const selfSeat = observedSeat(data);
       if (selfSeat === null) { if (draft) error = '无法确认自己的座位，已舍弃当前出框与战绩。'; reset(); notify(); return; }
       const selected = data.infos.filter(r => r.seat === selfSeat).map(r => r.id); if (!selected.length) return;
@@ -546,7 +561,13 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     SmsgGameSetCharacter: p => { const infos = field(p, 'Infos'); if (!Array.isArray(infos) || infos.length > 32) throw new Error('选将确认格式无效');
       return { ...projectSeat(), infos: infos.map(r => ({ seat: r.SeatID, id: r.CharacterID })), mode: mode(), training: trainingRoom(), time: Date.now(), viewer: viewer() }; },
     MsgEnterGameStageNtf: projectSeat,
-    MsgGameOver: p => { const seat = projectSeat(); return { ...projectSettlement(p, seat.selfSeat), accountSeat: seat.accountSeat, training: trainingRoom(), viewer: viewer() }; },
+    ...(contribution && { MsgGameTurnNtf: () => ({}) }),
+    MsgGameOver: p => {
+      const seat = projectSeat(), protocol = read(() => p.Protocol) ?? p;
+      const id = contribution ? gameId(field(p, 'GameId') ?? field(p, 'game_id')
+        ?? field(protocol, 'game_id') ?? read(() => protocol.Data.ProtoObj.game_id)) : null;
+      return { ...projectSettlement(p, seat.selfSeat), gameId: id, accountSeat: seat.accountSeat, training: trainingRoom(), viewer: viewer() };
+    },
     ClientLeavetableRep: () => ({}), MsgReconnectGame: () => ({}), ClientLoginRep: () => ({}),
   }, accept, gap);
   async function refreshNames() {

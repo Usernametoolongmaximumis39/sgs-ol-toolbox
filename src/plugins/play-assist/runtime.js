@@ -9,6 +9,7 @@ import { createQuanyuDisplay } from './quanyu.js';
 import { createZhuohunDisplay } from './zhuohun.js';
 import { createPeixiuDisplay } from './peixiu/index.js';
 import { isPeixiuSkill } from './peixiu/native.js';
+import { createXushaoAssist } from './xushao.js';
 
 // Static baseline: 小抄 1.6.75 uO/uE. Conditional judgement skills need 洛神 / 界洛神.
 export const SKILL_IDS = Object.freeze([62,769,726,3295,3310,792,3750,3753,295,250,784,445,49,716,101,3269,273,97,3260,102,891,484,3876,...EXTRA_IDS]);
@@ -48,6 +49,8 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
   const tianshu = createTianshuDisplay(ctx), quanyu = createQuanyuDisplay(ctx), zhuohun = createZhuohunDisplay(ctx);
   const peixiu = createPeixiuDisplay(ctx);
   let state = null, disposed = false, proxy = null, proxyCleanup = [], ended = false, currentSeat = null, sourceCard = null, wuxie = null, judgementFlower = null;
+  const xushao = createXushaoAssist(ctx, () => getSettings().xushaoAssist && alive()
+    && state.scene.SelfSeatUi === state.self && state.self.seat === state.seat ? state.scene : null);
   const remembered = new Set(list(ctx.settings.get('rememberedSkillIds', [])).map(Number));
   let locks = new Set(remembered);
   const releases = [], tracked = fn => { const release = ctx.scope.add(fn); releases.push(release); return release; };
@@ -184,7 +187,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
   }
   function clear() {
     quandao.clear();
-    tianshu.clear(); quanyu.clear(); zhuohun.clear(); peixiu.clear();
+    tianshu.clear(); quanyu.clear(); zhuohun.clear(); peixiu.clear(); xushao.clear();
     if (!state) return;
     for (const b of state.bindings.values()) b.dispose();
     state.barClean?.forEach(fn => fn());
@@ -531,6 +534,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       // Pause/temporary operation restrictions suspend execution, not this round's configuration.
       quandao.update(self, Boolean(options.quandaoCount) && live);
       tianshu.update(scene, self, Boolean(options.tianshuAssist) && live);
+      xushao.update(live && options.xushaoAssist ? scene : null);
       peixiu.update(scene, !ended && Boolean(options.peixiuAssist));
       const showQuanyu = options.quanyuAssist && (live || alive(s, scene, false));
       const showZhuohun = options.zhuohunAssist && live;

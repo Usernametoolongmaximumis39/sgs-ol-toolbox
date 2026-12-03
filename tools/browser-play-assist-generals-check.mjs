@@ -400,6 +400,55 @@ try {
   assert.equal(await page.evaluate(()=>row()),null,'the side mark alone cannot mount a replacement outside the choice');
   assert.deepEqual(await page.evaluate(()=>[official.height,official.alpha,officialButton.alpha]),[30,1,1]);
   await page.evaluate(() => {
+    blocker.destroy();
+    function effectTag(ui, id, text, x, y) {
+      const tag = new Laya.Sprite();
+      tag.SeatState = { ID: id };
+      tag.pos(x,y).size(61,18);
+      tag.graphics.drawRect(0,0,61,18,'#3f2a1f','#b89963',1);
+      const label = new Laya.Text();
+      label.text = text; label.color = '#ffefad'; label.pos(5,1);
+      tag.addChild(label); ui.stateContainer.addChild(tag);
+      tag.mouseEnabled = true;
+      return tag;
+    }
+    window.targetEffectTag = effectTag(targetUI,37932,'无视防具',20,25);
+    window.ownEffectTag = effectTag(selfUI,37933,'不可响应',10,143);
+    options.quanyuAssist = false;
+    runtime.tick();
+  });
+  await page.screenshot({ path: resolve(output,'quanyu-classic-native-labels.png') });
+  await page.evaluate(() => { options.quanyuAssist = true; runtime.tick(); });
+  assert.ok(await page.evaluate(()=>Boolean(row())), 'the text tag can mount a row by itself');
+  assert.deepEqual(await page.evaluate(()=>[effectOrder(), targetEffectTag.alpha, ownEffectTag.alpha,
+    ownButton.alpha, official.alpha, officialButton.alpha]), [[3,6,4,1,5,2],0,0,0,1,1],
+    'the native text tag is also replaced when both controls coexist');
+  await page.screenshot({ path: resolve(output,'quanyu-classic-effect-icons.png') });
+  const classicPoint = await page.evaluate(() => effectIcons()[0].localToGlobal(new Laya.Point(8,8)));
+  await page.mouse.move(classicPoint.x,classicPoint.y);
+  await page.waitForFunction(()=>tip.visible && tipText.text.includes('无视防具'));
+  await page.mouse.click(classicPoint.x,classicPoint.y);
+  assert.equal(await page.evaluate(()=>clicks),1,'the unmounted history button is not invoked');
+  await page.mouse.move(640, 170);
+  await page.evaluate(() => { quan.Value = 0; quan.mask = null; runtime.tick(); });
+  assert.deepEqual(await page.evaluate(()=>effectOrder()), [3],
+    'when the buff snapshot is unavailable, only the individually verified native effect is shown');
+  await page.evaluate(() => {
+    quan.Value = 3; quan.mask = 126;
+    targetUI.seatAvatar.scrollRect = new Laya.Rectangle(0,0,75,172);
+    runtime.tick();
+  });
+  assert.deepEqual(await page.evaluate(()=>[row(),targetEffectTag.alpha,targetEffectTag.mouseEnabled]),[null,1,true],
+    'the native text stays visible if the portrait cannot fit the row');
+  await page.evaluate(() => {
+    options.quanyuAssist = false;
+    runtime.tick();
+  });
+  assert.deepEqual(await page.evaluate(()=>[ownEffectTag.alpha,ownEffectTag.mouseEnabled,ownButton.alpha]),[1,true,1],
+    'disabling assistance restores both native controls');
+  await page.evaluate(() => {
+    targetEffectTag.destroy(); ownEffectTag.destroy();
+    options.quanyuAssist = true;
     officialButton.visible = true;
     targetUI.seatAvatar.scrollRect = new Laya.Rectangle(0,0,112,172);
     runtime.tick();
@@ -409,7 +458,6 @@ try {
     && row().x + effectIcons().at(-1).x + 17 <= 112), 'all six shrink together within a clipped portrait');
   await page.evaluate(() => {
     targetUI.seatAvatar.scrollRect = null;
-    blocker.destroy();
     targetUI.layoutStateIcons(); runtime.tick();
   });
   await page.evaluate(() => {
@@ -530,7 +578,18 @@ try {
   await writeFile(resolve(output,'report.json'),JSON.stringify({
     clientSha256: createHash('sha256').update(client).digest('hex'),
     quanyuColors,
-    checks:['Laya native window order and click IDs','effect guides and highlights','six icons on one line in observed order in full and clipped portraits','replaces only the stock card button while keeping side markers','the entire row avoids scaled native skill markers while keeping their clicks','selection keeps the replacement during temporary operation, state and button changes','mouse hover and native history button','high-contrast HP tags follow native own and opponent HP layouts','text size and spacing survive reduced viewport and seat scaling','direct color changes, numeric HP, sync, turn reset and reconnect','hidden native HP, toggle and end-of-game cleanup'], compactTags, errors,
+    checks: [
+      'Laya native window order and click IDs', 'effect guides and highlights',
+      'six icons on one line in observed order in full and clipped portraits',
+      'classic text tags and the history button both anchor the icon row while keeping side markers',
+      'missing buff data shows the verified effect and retains history order when the snapshot returns',
+      'native text returns when the row cannot fit or assistance is disabled',
+      'the entire row avoids scaled native skill markers while keeping their clicks',
+      'selection keeps the replacement during temporary operation, state and button changes',
+      'mouse hover and native history button', 'high-contrast HP tags follow native own and opponent HP layouts',
+      'text size and spacing survive reduced viewport and seat scaling',
+      'direct color changes, numeric HP, sync, turn reset and reconnect', 'hidden native HP, toggle and end-of-game cleanup',
+    ], compactTags, errors,
   },null,2)+'\n');
   console.log('PASS play-assist Laya TianShu, QuanYu and ZhuoHun');
 } finally { await browser.close(); }

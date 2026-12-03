@@ -23,7 +23,7 @@ export function createImpactLabels(ctx) {
     for (const card of cards) {
       if (!mounted(card, stage) || typeof card.addChild !== 'function') continue;
       const impact = optionImpact(season, card.id);
-      if (!impact) continue;
+      if (!impact?.changes.length) continue;
       keep.add(card);
       let label = labels.get(card);
       if (!label || label.destroyed || label.parent !== card) {

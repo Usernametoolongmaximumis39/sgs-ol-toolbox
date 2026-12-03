@@ -44,10 +44,10 @@ try {
   const generalOptions = [
     ['quandaoCount', '权道数量'], ['tianshuAssist', '天书辅助'],
     ['quanyuAssist', '权御辅助'], ['zhuohunAssist', '魔张飞辅助'],
-    ['peixiuAssist', '裴秀辅助'],
+    ['peixiuAssist', '裴秀辅助'], ['xushaoAssist', '许劭辅助'],
   ];
-  assert.equal(await root.getByRole('switch').count(), 12);
-  assert.equal(await root.getByRole('switch', {checked:true}).count(), 6);
+  assert.equal(await root.getByRole('switch').count(), 13);
+  assert.equal(await root.getByRole('switch', {checked:true}).count(), 7);
   assert.deepEqual(await root.getByRole('switch').evaluateAll(switches =>
     switches.slice(6).map(input => [input.getAttribute('aria-label'), input.checked])),
   [...generalOptions.map(([,name]) => [name,true]), ['技能连按',false]]);
@@ -110,6 +110,6 @@ try {
   }
   await page.evaluate(()=>{unmount();disposePlugin();scope.dispose();});
   assert.deepEqual(errors,[]);
-  await writeFile(resolve(output,'report.json'),JSON.stringify({checks:['support list collapsed by default / keyboard expand and collapse','four general options default on without descriptions and keep their order','keyboard','manually disabled options survive reactivation','248/280/420 dark/light and four font sizes','help icons stay aligned','low height keyboard scroll','cleanup'],errors},null,2));
+  await writeFile(resolve(output,'report.json'),JSON.stringify({checks:['support list collapsed by default / keyboard expand and collapse','general options default on without descriptions and keep their order','keyboard','manually disabled options survive reactivation','248/280/420 dark/light and four font sizes','help icons stay aligned','low height keyboard scroll','cleanup'],errors},null,2));
   console.log('PASS play-assist browser UI');
 } finally { await browser.close(); }

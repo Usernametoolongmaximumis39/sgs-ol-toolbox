@@ -3,10 +3,11 @@ import { posix, resolve, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
+import { isDeepStrictEqual } from 'node:util';
 import { build } from 'esbuild';
 import { bundleCore, configuredUpdateMirror } from './distribution-build.mjs';
 import { validateRepositoryPlugins } from './plugin-validation.mjs';
-import { fullBundledPackages, makePluginPackage } from './plugin-packages.mjs';
+import { fullBundledPackages } from './plugin-packages.mjs';
 import { builtInAudioAssets } from './public-audio-assets.mjs';
 import { buildMaxAssets, cardAssetPath, publicCardAssets, readPublicCardFile } from './microclient-max-assets.mjs';
 import { CORE_VERSION } from '../src/core/version.js';
@@ -14,6 +15,23 @@ import { zipFiles } from './microclient-zip.mjs';
 import runtimeCache from '../microclient/runtime-cache.cjs';
 
 export const MICROCLIENT_EDITIONS = ['full', 'lite', 'max'];
+const RETIRED_MAX_ATTRIBUTION = {
+  path: 'card-art/dafeiyu/0.4.2/ATTRIBUTION.txt',
+  sha256: '78cee25924fbb4ae08e091b8b2ffe64f44f0a4bbc0e09f0f523ae45689c56fa6',
+};
+
+export function packOfficialWindows(source) {
+  const filesByVariant = source.variants.map(({ files }) => new Map(files.map(file => [file.path, file])));
+  const sharedFiles = source.variants[0].files.filter(file =>
+    filesByVariant.every(files => isDeepStrictEqual(files.get(file.path), file)));
+  const sharedPaths = new Set(sharedFiles.map(file => file.path));
+  return {
+    ...source,
+    format: 'sgs-toolbox-official-windows-v3',
+    sharedFiles,
+    variants: source.variants.map(variant => ({ ...variant, files: variant.files.filter(file => !sharedPaths.has(file.path)) })),
+  };
+}
 
 async function runtimeVersion(root) {
   const value = JSON.parse(await readFile(resolve(root, 'microclient/runtime-version.json'), 'utf8'));
@@ -59,7 +77,7 @@ export async function buildMicroclientRuntimeHost(root) {
     platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientLocalSync', write: false,
     define: { MICROCLIENT_BUNDLED_SYNC: JSON.stringify(payload) }
   }));
-  const [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, audio, desktopTools, host, { version }] = await Promise.all([
+  const [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, github, audio, desktopTools, host, { version }] = await Promise.all([
     build({ absWorkingDir: root, stdin: {
       contents: `export { toolboxDownloadRequest, mobileSkinPartialLength } from './src/core/mobile-skin-download.js';
         export { privateHttpRequest, PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT } from './src/shared/private-sync-http.js';`, resolveDir: root,
@@ -77,6 +95,8 @@ export async function buildMicroclientRuntimeHost(root) {
     localSyncModule,
     build({ absWorkingDir: root, entryPoints: ['microclient/content-cache.cjs'], bundle: true,
       platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientContentCache', write: false }),
+    build({ absWorkingDir: root, entryPoints: ['microclient/github-download.cjs'], bundle: true,
+      platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientGithub', write: false }),
     builtInAudioAssets(root),
     build({ absWorkingDir: root, entryPoints: ['microclient/tools-shell.js'], bundle: true,
       format: 'iife', target: 'chrome85', write: false,
@@ -85,7 +105,7 @@ export async function buildMicroclientRuntimeHost(root) {
     runtimeVersion(root)
   ]);
   const source = mirror ? host.replace('const UPDATE_SOURCES = [', `const UPDATE_SOURCES = [\n  ${JSON.stringify(mirror + '/microclient/')},`) : host;
-  const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache].map(result => result.outputFiles[0].text).join('\n');
+  const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, github].map(result => result.outputFiles[0].text).join('\n');
   const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\nconst MICROCLIENT_BUILT_IN_AUDIO = ${JSON.stringify(audio)};\n`;
   return Buffer.from(source.replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules + toolsSource));
 }
@@ -138,8 +158,7 @@ export async function buildMicroclientPreload(root) {
 
 export async function buildMicroclient({ root = resolve(import.meta.dirname, '..'), out = resolve(root, 'release/microclient'), editions = MICROCLIENT_EDITIONS } = {}) {
   if (!editions.length || editions.some(edition => !MICROCLIENT_EDITIONS.includes(edition))) throw new Error('Microclient builds support full/lite/max only');
-  const { bundles } = await validateRepositoryPlugins({ root });
-  const packages = await Promise.all(bundles.map(bundle => makePluginPackage(bundle)));
+  const { packages } = await validateRepositoryPlugins({ root });
   const [runtimeHost, runtimePreload, { version, bootstrapApi }, maxAssets] = await Promise.all([
     buildMicroclientRuntimeHost(root), buildMicroclientRuntimePreload(root), runtimeVersion(root),
     editions.includes('max') ? buildMaxAssets(root) : null
@@ -169,6 +188,8 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
   }
   const built = {};
   const approved = JSON.parse(await readFile(resolve(root, 'microclient/approved-payloads.json'), 'utf8'));
+  const officialWindows = JSON.parse(await installerText('official-windows.json'));
+  const packedOfficialWindows = JSON.stringify(packOfficialWindows(officialWindows)) + '\n';
   for (const edition of ['full', 'lite']) {
     built[edition] = await bundleCore({ root, edition, packages, microclient: true });
   }
@@ -208,9 +229,10 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
         await put(`${folder}/ATTRIBUTION.txt`, await readPublicCardFile(root, `${folder}/ATTRIBUTION.txt`));
       }
     }
-    for (const name of ['install.bat', 'uninstall.bat', 'restore.bat', 'installer.ps1', 'official-windows.json']) {
+    for (const name of ['install.bat', 'uninstall.bat', 'restore.bat', 'installer.ps1']) {
       await put(name, await installerText(name));
     }
+    await put('official-windows.json', packedOfficialWindows);
     for (const name of ['switch-channel.bat', 'switch-channel.ps1']) {
       const obsolete = resolve(dir, name);
       const contents = await readFile(obsolete, 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
@@ -224,11 +246,23 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
     // No stale dev files or unlisted payloads may enter a rebuilt installer.
     const expected = new Set(files.map(f => f.path));
     const zipName = `sgs-toolbox-microclient-${edition}.zip`;
-    async function check(dirPath) { for (const entry of await readdir(dirPath, { withFileTypes: true })) {
-      const file = resolve(dirPath, entry.name), rel = relative(dir, file).replaceAll('\\', '/');
-      if (entry.isDirectory()) await check(file); else if (!expected.has(rel) && rel !== zipName) throw new Error('Unexpected installer file: ' + rel);
-    } }
+    let retiredAttribution;
+    async function check(dirPath) {
+      for (const entry of await readdir(dirPath, { withFileTypes: true })) {
+        const file = resolve(dirPath, entry.name), rel = relative(dir, file).replaceAll('\\', '/');
+        if (entry.isDirectory()) {
+          await check(file);
+        } else if (!expected.has(rel) && rel !== zipName) {
+          if (edition !== 'max' || rel !== RETIRED_MAX_ATTRIBUTION.path || !entry.isFile() ||
+              hash(await readFile(file)) !== RETIRED_MAX_ATTRIBUTION.sha256) {
+            throw new Error('Unexpected installer file: ' + rel);
+          }
+          retiredAttribution = file;
+        }
+      }
+    }
     await check(dir);
+    if (retiredAttribution) await unlink(retiredAttribution);
     const zip = zipFiles(files.sort((a, b) => a.path.localeCompare(b.path)));
     await writeFile(resolve(dir, zipName), zip);
     results[edition] = { version: CORE_VERSION, plugins: manifest.plugins, scriptBytes: Buffer.byteLength(source), zipBytes: zip.length, zipSha256: hash(zip),

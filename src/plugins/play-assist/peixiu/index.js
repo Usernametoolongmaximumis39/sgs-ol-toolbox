@@ -14,10 +14,21 @@ const RELEASE_MS = 500;
 const NON_DEAL_PURPOSES = new Set(['discard', 'give', 'keep', 'pindian']);
 const touchAt = (touches, id) => Array.from(touches).find(touch => touch.identifier === id);
 
-function bindBattle(ctx, battle) {
+function createClassicPresentation(ctx, onSuit) {
+  const overlay = createOverlay(ctx, onSuit);
+  return { ...overlay, render({ state, cards, locked, map, bar, confirm, plan, cityCount, routePicks, activeFocus }) {
+    const boxes = map && mapBoxes(ctx.window, map);
+    const obstacles = boxes && cityCount || confirm ? routeObstacles(ctx.window, state, bar, cards) : [];
+    overlay.updateSuits(confirm && suitGeometry(ctx.window, state, confirm), cards, locked, boxes, obstacles);
+    overlay.updateRoutes(boxes, plan, cityCount, obstacles, routePicks, activeFocus);
+    overlay.updateLocks(state.modal ? [] : cards, locked);
+  } };
+}
+
+function bindBattle(ctx, battle, createPresentation) {
   const { document, scope, window } = ctx;
   const locked = new Set();
-  const overlay = createOverlay(ctx, onSuit);
+  const overlay = createPresentation(ctx, onSuit, battle);
   let previousMap, previousConfig, previousState, plan, cityCount = 0;
   let unavailableIds = new Set(), slashLeft = Infinity;
   let focusRefresh = null;
@@ -46,7 +57,6 @@ function bindBattle(ctx, battle) {
       slashLeft = Infinity;
     }
     const map = active && openMap({ ...state, ownTurn });
-    let boxes = null;
     if (map) {
       const info = map.mapState;
       const drawn = Array.isArray(info.drawnCells) ? info.drawnCells : [];
@@ -57,16 +67,13 @@ function bindBattle(ctx, battle) {
         plan = planRoutes(board);
         cityCount = board?.count ?? 0;
       }
-      boxes = mapBoxes(window, map);
     } else previousMap = null;
     const picking = active && caifengContext(state.hand);
-    const bar = boxes || picking ? actionBar(state.self) : null;
+    const bar = map || picking ? actionBar(state.self) : null;
     const confirm = picking && confirmButton(bar);
-    const obstacles = boxes && cityCount || confirm ? routeObstacles(window, state, bar, cards) : [];
-    overlay.updateSuits(confirm && suitGeometry(window, state, confirm), cards, locked, boxes, obstacles);
     let routePicks = null;
     let activeFocus = null;
-    if (boxes?.board && cityCount && plan?.covered === cityCount && plan.paths.length) {
+    if (map && cityCount && plan?.covered === cityCount && plan.paths.length) {
       const seatContext = read(() => state.self?.SelectSeatContext ?? state.self?.selectSeatContext) ?? null;
       const cardSkill = read(() => Number(cardContext?.Skill?.SkillId ?? cardContext?.Skill?.ID));
       const areChoosing = (state.hand?.AreChoosingCard ?? state.hand?.areChoosingCard) === true;
@@ -100,8 +107,7 @@ function bindBattle(ctx, battle) {
         };
       }
     }
-    overlay.updateRoutes(boxes, plan, cityCount, obstacles, routePicks, activeFocus);
-    overlay.updateLocks(active ? cards : [], locked);
+    overlay.render({ state, cards, locked, map, bar, confirm, plan, cityCount, routePicks, activeFocus });
   }
   function currentBattle() {
     const state = read(() => readBattle(ctx));
@@ -139,7 +145,7 @@ function bindBattle(ctx, battle) {
     return true;
   }
   function locate(event, x, y) {
-    const suit = overlay.suitHit(event);
+    const suit = overlay.suitHit(event, x, y);
     if (suit) return suit;
     const canvas = gameCanvas(window);
     if (!canvas || event.target !== canvas) return null;
@@ -233,7 +239,7 @@ function sameBattle(before, next) {
   return !!next && before.scene === next.scene && before.seat === next.seat && before.hand === next.hand;
 }
 
-export function createPeixiuDisplay(ctx) {
+export function createPeixiuDisplay(ctx, createPresentation = createClassicPresentation) {
   let binding = null;
   function clear() {
     binding?.scope.dispose();
@@ -246,7 +252,7 @@ export function createPeixiuDisplay(ctx) {
     if (!state) return;
     if (!binding) {
       const scope = new ResourceScope();
-      try { binding = { state, scope, render: bindBattle({ ...ctx, scope }, state) }; }
+      try { binding = { state, scope, render: bindBattle({ ...ctx, scope }, state, createPresentation) }; }
       catch (error) { scope.dispose(); throw error; }
     }
     binding.render(state);

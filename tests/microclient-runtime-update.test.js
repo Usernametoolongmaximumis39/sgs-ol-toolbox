@@ -59,6 +59,7 @@ function fixture(t, { syncHttp, edition = 'FULL' } = {}) {
         const data = replies.get(new URL(url).pathname.split('/').pop());
         const response = new EventEmitter();
         response.statusCode = data === undefined ? 404 : 200;
+        response.headers = {};
         response.resume = () => {};
         receive(response);
         if (data !== undefined) response.emit('data', Buffer.from(data));
@@ -68,6 +69,15 @@ function fixture(t, { syncHttp, edition = 'FULL' } = {}) {
       return request;
     }
   };
+  const session = { defaultSession: { resolveProxy: async () => 'PROXY fixture:8080' } };
+  const net = { request({ url, session: used, useSessionCookies }) {
+    assert.equal(used, session.defaultSession); assert.equal(useSessionCookies, false);
+    const req = new EventEmitter();
+    req.setHeader = () => {};
+    req.abort = () => req.emit('close');
+    req.end = () => https.get(url, res => req.emit('response', res)).on('error', error => req.emit('error', error));
+    return req;
+  } };
   function start({ ownsLock = true } = {}) {
     let ready;
     const readiness = new Promise(r => { ready = r; });
@@ -94,7 +104,7 @@ function fixture(t, { syncHttp, edition = 'FULL' } = {}) {
     hostScript.runInNewContext({
       __dirname: addon, module, exports: module.exports, process, console, Buffer, URL,
       require(id) {
-        if (id === 'electron') return { app, ipcMain, shell: { openExternal: async url => { opened.push(url); } },
+        if (id === 'electron') return { app, ipcMain, net, session, shell: { openExternal: async url => { opened.push(url); } },
           clipboard: { writeText: text => copied.push(text) } };
         if (id === 'https') return https;
         if (id === 'http' && syncHttp) return syncHttp;
@@ -533,6 +543,19 @@ test('startup update preference defaults on, validates caller and type, and surv
   assert.equal((await restarted.core(newShell, set(true))).autoUpdate, true);
   assert.deepEqual(JSON.parse(fs.readFileSync(f.prefsFile, 'utf8')), { autoUpdate: true });
   assert.equal(f.requests.length, 0);
+});
+
+test('GitHub acceleration is shell-only, persists independently and defaults on', async t => {
+  const f = fixture(t), boot = f.start(), shell = { sender: boot.contents(f.shellURL, 'window'), frameId: 4 };
+  const set = enabled => ({ action: 'core:set-github-acceleration', enabled });
+  assert.equal((await boot.core(shell, 'core:status')).githubAcceleration, true);
+  assert.throws(() => boot.core({ sender: boot.contents(game), frameId: 4 }, set(false)), /仅允许/);
+  await assert.rejects(boot.core(shell, set('false')), /布尔值/);
+  await boot.core(shell, set(false));
+  await boot.core(shell, { action: 'core:set-auto-update', enabled: false });
+  const next = f.start(), again = { sender: next.contents(f.shellURL, 'window'), frameId: 4 };
+  assert.equal((await next.core(again, 'core:status')).githubAcceleration, false);
+  assert.equal((await next.core(again, set(true))).autoUpdate, false);
 });
 
 test('startup sync stages both updates once across repeated shell requests without restarting', async t => {

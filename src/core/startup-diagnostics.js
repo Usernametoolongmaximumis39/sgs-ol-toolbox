@@ -7,12 +7,14 @@ const STEPS = {
   R10: '已请求跳回官方入口',
   R11: '刷新重进未能启动',
   P00: '官方入口已打开，尚未观察到点击进入',
+  P01: '经典版入口已打开，等待官方登录或跳转',
   P10: '等待官方入口满足自动进入条件',
   P11: '官方入口正在显示需要处理的提示',
   P12: '等待官方入口超时',
   P13: '检测到键鼠操作，自动进入已取消',
   P20: '已自动点击进入，等待游戏页',
   P21: '已手动点击进入，等待游戏页',
+  P22: '刷新已到达经典版入口，等待官方登录或跳转',
   G10: '游戏页已打开，尚未观察到 Laya 舞台',
   G20: 'Laya 舞台已出现，尚未接入原生登录消息',
   G30: '原生消息入口已接入，尚未观察到登录回复',
@@ -28,7 +30,7 @@ const SCENES = new Set([
   'ModeScene', 'HallScene', 'GameScene', 'TableScene',
 ]);
 const ENTERED = new Set(['ModeScene', 'HallScene', 'GameScene', 'TableScene']);
-const HANDOFF_STEPS = new Set(['R10', 'P20', 'P21']);
+const HANDOFF_STEPS = new Set(['R10', 'P20', 'P21', 'P22']);
 const ERROR_TYPES = new Set(['Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'URIError', 'EvalError']);
 const DISPATCH_LABELS = { returned: '已返回', threw: '抛出异常' };
 
@@ -59,7 +61,7 @@ export function createStartupDiagnostics(win, scope, version) {
   const navigationType = win.performance?.getEntriesByType?.('navigation')?.[0]?.type;
   const navigation = ['navigate', 'reload', 'back_forward'].includes(navigationType) ? navigationType : 'unknown';
   const now = () => win.performance.now();
-  let step = page === 'portal' ? 'P00' : 'G10', since = now();
+  let step = page === 'portal' ? 'P00' : page === 'classicPortal' ? 'P01' : 'G10', since = now();
   let route = navigation === 'reload' ? '直接刷新' : '未确认';
   let stage = false, proxy = false, reply = '', scene = '';
   let scriptErrors = 0, pageErrors = 0;
@@ -74,6 +76,7 @@ export function createStartupDiagnostics(win, scope, version) {
     if (page === 'portal' && handoff.step === 'R10') route = '刷新重进';
     if (page === 'game' && handoff.step === 'P20') route = '刷新自动进入';
     if (page === 'game' && handoff.step === 'P21') route = '手动进入';
+    if (page === 'game' && handoff.step === 'P22') route = '经典版入口重进';
   }
 
   function setStep(value) {
@@ -85,6 +88,7 @@ export function createStartupDiagnostics(win, scope, version) {
     setStep(value);
     if (value === 'P21') route = '手动进入';
     else if (value === 'P20') route = '刷新自动进入';
+    else if (value === 'P22') route = '经典版入口重进';
     else if (value === 'R11') route = '刷新重进启动失败';
     else route = '刷新重进';
     try {

@@ -1,0 +1,51 @@
+import { loadBundledPackages } from './bundled-plugins.js';
+import { DEVELOPMENT } from './distribution.js';
+import {
+  REPLACED_APPEARANCE_PACKAGES, REPLACED_BACKGROUND_PACKAGES, REPLACED_BAISHENG_PACKAGES,
+  REPLACED_CARD_PACKAGES, REPLACED_EFFECT_PACKAGES, REPLACED_REWARD_PACKAGES,
+  REPLACED_SHANHETU_PACKAGES, REPLACED_SKIN_PACKAGES,
+} from './version.js';
+
+export async function registerBundledPackages(manager, scope, onlyPlugin) {
+  let packages;
+  try {
+    packages = loadBundledPackages();
+    if (!Array.isArray(packages)) throw new Error('插件清单格式无效');
+  } catch (error) {
+    manager.errors.push('无法读取随附插件，请重新安装完整脚本。' + (error?.message || error));
+    return;
+  }
+  const replacements = { cards: REPLACED_CARD_PACKAGES, backgrounds: REPLACED_BACKGROUND_PACKAGES,
+    'daily-rewards': REPLACED_REWARD_PACKAGES, effects: REPLACED_EFFECT_PACKAGES, skins: REPLACED_SKIN_PACKAGES,
+    shanhetu: REPLACED_SHANHETU_PACKAGES,
+    baisheng: REPLACED_BAISHENG_PACKAGES, appearances: REPLACED_APPEARANCE_PACKAGES,
+    ...(DEVELOPMENT && { 'audio-schemes': ['14a5455d7b39fa219e23a37b47fb84160fbf240a70de9d4de25dad656e84cdbf',
+      '8089902eff8bd8e4183cf34db7841decc849f1debb33b2ca2003467787a6e8cd'],
+      social: ['eedafdde424b6459a73f1ace3733ea2be8113980ece70b3b402dc37dcb2335da'],
+      ledger: ['149155e68884c22eb027d41cb5ce46829d3441bd8365567515b9a00d86837542'] }) };
+  if (DEVELOPMENT) replacements['daily-rewards'] = [...REPLACED_REWARD_PACKAGES,
+    '3c02adc767664fed1fc943d94cdd4599e6c7c8f94bcfef978016d9d36bc653c5'];
+  if (DEVELOPMENT) replacements.appearances = [...replacements.appearances,
+    'f58af5e65b29699995e5584d7ccccf6736842e91f16fa808f651a711aaa3c358',
+    'c3134f1d056e594e34f1a497c4225697bff6fa9f9d10f4c4f73d921db177e1de',
+    'c12ce76de32919c4217ce01dd8b9d6fc1ed18ecbffa679de1355d2976cb86919',
+    '4bf68b25872f7cf7b02e9b681d08c14cbd1611ed6202ef0eafee419e6a6e64cd',
+    '772f3e63bbcd1c23bbcd01fbd57679f66aad1802d37250008aa67695a15aa603',
+    '14cc9f729a36ec1168d889feb62be3b22cfebfcd62ff52a8befb72169c3947a9',
+    '55510a34c82f555983cdb2b27956e4262d28efc9f84aacc20178db68f4578bd0'];
+  if (DEVELOPMENT) replacements.backgrounds = [...replacements.backgrounds,
+    '9179358de3c4aedd40c8d165a30d8555288cbf63cd22785614c5da6a5702289c'];
+  if (DEVELOPMENT) replacements.shanhetu = [...replacements.shanhetu,
+    '5d8166ef9f2acaf8c6c788edfbcda43e8d5df456a0e465f86168df7393063748',
+    '326f41f22c93892282e2875ff8d89287527c2d5b592fe1d64558992283a2598f',
+    '49eca039ea1f63c95e898230d92dab8ac3a99b89e2b264853fabb1080be39f08'];
+  if (DEVELOPMENT) replacements.cards = [...replacements.cards,
+    'ff578a1e34c6a4e6ff66c4bac3832ce6735be769e043676f749e4334921aacd0',
+    '1cb8356638ef3b0463d77b166e34d391de0e99c0da1434320c8bbc42b69e1320'];
+  for (const pkg of packages) {
+    const { id } = pkg.manifest;
+    if (onlyPlugin && id !== onlyPlugin && !(onlyPlugin === 'gaizhu' && id === 'baisheng')) continue;
+    await manager.registerBundled(pkg, replacements[id] || []).catch(() => {});
+    if (scope.closed) return;
+  }
+}

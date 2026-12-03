@@ -278,6 +278,11 @@ try {
     if (Test-Path -LiteralPath $rollback) { throw '存在上次安装的回退目录 .sgs-toolbox-rollback，请先恢复或移走后重试。' }
     $officialSet = Read-Json (Join-Path $PackageRoot 'official-windows.json')
     $variants = if ($officialSet -is [array]) { @($officialSet) } elseif ($officialSet.PSObject.Properties['variants']) { @($officialSet.variants) } else { @($officialSet) }
+    $sharedFiles = @()
+    if ($officialSet.PSObject.Properties['format'] -and $officialSet.format -ceq 'sgs-toolbox-official-windows-v3') {
+        if (-not $officialSet.PSObject.Properties['sharedFiles'] -or $officialSet.sharedFiles -isnot [array]) { throw '官方文件校验清单无效。' }
+        $sharedFiles = $officialSet.sharedFiles
+    }
     $owned = Test-Path -LiteralPath $stateFile -PathType Leaf
     if ((Test-Path -LiteralPath $app) -and -not $owned) { throw '发现未知 app 目录（可能含旧小抄）。必须删除旧脚本并恢复官方微端后才能安装。' }
     if ($owned) {
@@ -310,7 +315,7 @@ try {
         if (-not $matches.Count) { throw '已安装工具箱不属于已核实的微端发行包，拒绝用本机清单自行认证未知脚本。' }
         $expectedMain = Add-MainPatch (Read-OfficialText $original 'main.js')
         $expectedPreload = (Read-OfficialText $original 'script/electron_renderer.js') + "`r`n" + [IO.File]::ReadAllText((Within $toolboxRoot 'preload.cjs'), [Text.Encoding]::UTF8)
-        $expectedTree = @($official.files | ForEach-Object {
+        $expectedTree = @(($sharedFiles + @($official.files)) | ForEach-Object {
             $digest = $_.sha256
             if ($_.path -ceq 'main.js') { $digest = Text-Hash $expectedMain }
             if ($_.path -ceq 'script/electron_renderer.js') { $digest = Text-Hash $expectedPreload }

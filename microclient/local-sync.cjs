@@ -220,7 +220,9 @@ function control({ controlPort, secret }, operation, body) {
   });
 }
 
-function createLocalSync({ app, fetch = fetchBytes, runtimePath, launch, startup, extract, bundled = bundledSync,
+function createLocalSync({ app, githubDownloads, fetch = (url, limit, options) => githubDownloads?.supports(url)
+  ? githubDownloads.start(url, limit, { timeoutMs: 180000, ...options }).promise : fetchBytes(url, limit, options),
+  runtimePath, launch, startup, extract, bundled = bundledSync,
   addressOrigins = windowsAddressOrigins, firewallStatus = windowsFirewallStatus } = {}) {
   const root = () => path.join(app.getPath('userData'), 'sgs-toolbox-private-sync');
   const filename = name => path.join(root(), name);
@@ -299,13 +301,13 @@ function createLocalSync({ app, fetch = fetchBytes, runtimePath, launch, startup
         api = { elapsed: Date.now() - started };
       } catch (error) { api = { issue: connectionIssue(error) }; }
       if (bytes) {
-        let url;
-        try { ({ url } = releaseInfo(bytes)); }
+        let url, asset;
+        try { ({ url, asset } = releaseInfo(bytes)); }
         catch (_) { download = { issue: '未找到兼容组件' }; }
         if (url) {
           const downloadStarted = Date.now();
           try {
-            await fetch(url, archiveLimit, { timeoutMs: githubCheckTimeout, probe: true });
+            await fetch(url, archiveLimit, { timeoutMs: githubCheckTimeout, probe: true, assetId: asset.id });
             download = { elapsed: Date.now() - downloadStarted };
           } catch (error) { download = { issue: connectionIssue(error) }; }
         }
@@ -315,9 +317,9 @@ function createLocalSync({ app, fetch = fetchBytes, runtimePath, launch, startup
     try { return githubResult = await githubPending; }
     finally { githubPending = null; }
   }
-  function transfer(phase, url, limit, expected = null) {
+  function transfer(phase, url, limit, expected = null, options) {
     progress = { phase, received: 0, total: expected };
-    return fetch(url, limit, { onProgress(received, total) {
+    return fetch(url, limit, { ...options, onProgress(received, total) {
       progress = { phase, received, total: expected || total };
     } });
   }
@@ -360,7 +362,7 @@ function createLocalSync({ app, fetch = fetchBytes, runtimePath, launch, startup
     const { version, asset, url } = releaseInfo(await fetch(releaseApi, manifestLimit));
     if (validVersion(floor) && compareVersions(version, floor) < 0) throw new Error('微端内的同步组件已是较新版本');
     if (cached(version)) return version;
-    const bytes = await transfer('component', url, archiveLimit, asset.size);
+    const bytes = await transfer('component', url, archiveLimit, asset.size, { assetId: asset.id, sha256: asset.digest.slice(7) });
     progress = { phase: 'extract' };
     if (bytes.length !== asset.size || 'sha256:' + hash(bytes) !== asset.digest) throw new Error('同步组件摘要校验失败');
     return installRelease(version, async (staging, output) => {

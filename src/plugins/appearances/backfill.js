@@ -40,3 +40,4 @@ export function replayConnection(ctx) {
   if (typeof account !== 'string' || !account.trim() || !Number.isSafeInteger(area) || area <= 0) return null;
   return { account, area };
 }
+

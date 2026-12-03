@@ -12,7 +12,7 @@ import { bundlePlugin, makePluginPackage } from '../tools/plugin-packages.mjs';
 import { registerDafeiyuCardStyles } from '../src/plugins/card-styles-extra/dafeiyu/index.js';
 import { manifest } from '../src/plugins/card-styles-extra/index.js';
 import { cards, replaceCards } from '../src/plugins/card-styles-extra/dafeiyu/coverage.js';
-import { localCards } from '../src/plugins/card-styles-extra/dafeiyu/local-resources.js';
+import { localCards, localResource } from '../src/plugins/card-styles-extra/dafeiyu/local-resources.js';
 
 const expectedCards = [...replaceCards, ...localCards.map(card => card.name)];
 
@@ -25,13 +25,15 @@ test('dafeiyu package contains only its pinned external references and exact Lit
   assert.equal(styles[0].id, 'card-styles-extra.dafeiyu');
   const atlas = validateCardAtlas(styles[0].atlas);
   assert.equal(atlas.pixelRatio, 3);
-  assert.equal(atlas.pages.length, 4);
-  assert.equal(manifest.minCoreVersion, '0.6.185');
+  assert.equal(atlas.pages.length, 6);
+  assert.equal(manifest.version, '0.1.4');
+  assert.equal(manifest.minCoreVersion, '0.6.411');
   assert.equal(atlas.preview, 'Sha');
   assert.match(atlas.previewImage, /^data:image\/webp;base64,/);
   assert.match(atlas.backImage, /^data:image\/webp;base64,/);
   assert(atlas.previewImage.length <= 160 * 1024);
-  assert.equal(new Set(atlas.replaceCards).size, 94);
+  assert.equal(localCards.length, 79);
+  assert.equal(new Set(atlas.replaceCards).size, 131);
   assert.deepEqual(atlas.replaceCards, expectedCards);
   assert.deepEqual(Object.fromEntries(['standard', 'maneuver', 'treasure', 'derived'].map(group => [group, cards.filter(card => card.group === group).length])),
     { standard: 32, maneuver: 11, treasure: 1, derived: 8 });
@@ -43,9 +45,19 @@ test('dafeiyu package contains only its pinned external references and exact Lit
   ]);
   assert.deepEqual(cards.filter(card => card.kind === '延时锦囊').map(card => card.name).sort(), ['BingLiangCunDuan', 'LeBuSiShu', 'ShanDian']);
   for (const name of ['Sha', 'HuoSha', 'LeiSha', 'HanBingJian', 'RenWangDun', 'MuNiuLiuMa']) assert(atlas.replaceCards.includes(name));
+  for (const name of ['CaiLian1', 'CaiLian2', 'CaiLian9', 'ChuanGuoYuXi', 'SaDouChengBing', 'CadjJianMa',
+    'CadjJiaMa', 'PiLiChe', 'Zong', 'HuiHun', 'HongHuangZhiLi', 'ZhuGeLianNu3v3']) {
+    assert(atlas.replaceCards.includes(name), name);
+  }
   for (const name of ['ShanShan', 'ZZRuYiBang', 'GuoZhanSha', 'GuoZhanXianQu', 'Activity2026']) assert(!atlas.replaceCards.includes(name));
-  for (const resource of [atlas.index, ...atlas.pages]) {
+  const localAssets = [localResource.index, ...localResource.pages];
+  for (const [i, resource] of [atlas.index, ...atlas.pages].entries()) {
     assert.equal(new URL(resource.url).origin, 'https://raw.githubusercontent.com');
+    assert.match(new URL(resource.url).pathname, /\/card-art\/dafeiyu\/0\.5\.0\//);
+    const file = new URL(resource.url).pathname.split('/').at(-1);
+    assert.deepEqual(resource.fallbackUrls, ['https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/' + file]);
+    assert.equal(localAssets[i].url, 'http://127.0.0.1:17321/card-art/dafeiyu/0.5.0/' + file);
+    assert.equal(localAssets[i].sha256, resource.sha256);
     assert(!new URL(resource.url).pathname.includes('/market/'), 'art is deployed separately from plugin packages');
   }
   const bundle = await bundlePlugin('card-styles-extra');
@@ -88,7 +100,7 @@ test('dafeiyu installs offline and preserves independent selections across the c
   assert.deepEqual(registry.selection, selection);
 });
 
-test('dafeiyu applies all 94 exact names, preserves suit/rank, and restores a reused card outside its scope', t => {
+test('dafeiyu applies all 131 exact names, preserves suit/rank, and restores a reused card outside its scope', t => {
   const scope = new ResourceScope(), values = new Map(), original = {}, rank = {}, suit = {};
   const make = name => ({ theCard: { ResName: name, IsEmpty: false }, isNewCardUI: true,
     bmpFace: { texture: original }, bmpFace2: { visible: true }, bmpName: { visible: true }, bmpDesc: { visible: true },

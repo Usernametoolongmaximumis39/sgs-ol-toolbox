@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createMarketServer } from './market-server.mjs';
+import cardsPlugin from '../src/plugins/cards/index.js';
 const market = await createMarketServer({ port: 0 });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 await mkdir('test-results/skill-pile', { recursive: true });
@@ -11,6 +12,8 @@ try {
   await page.goto(market.url + '/dev/index.html');
   const overlay = page.locator('[data-sgs-cards-overlay]');
   await overlay.locator('.sgs-card-hud-actions').waitFor();
+  const pluginVersion = await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.slots.get('cards').module.manifest.version);
+  assert.equal(pluginVersion, cardsPlugin.manifest.version, 'test the currently built card package');
   // Finish the demo's delayed opening deal before injecting another sequence.
   await page.waitForFunction(() => document.querySelector('#event-log')?.textContent.includes('MsgGamePlayCardNtf'));
   const emit = payload => page.evaluate(payload => window.__SGS_DEMO_EMIT__(payload), payload);
@@ -18,6 +21,16 @@ try {
     const buttons = document.querySelector('[data-sgs-cards-overlay]').shadowRoot.querySelectorAll('.sgs-card-hud-actions button');
     return Number(buttons[side]?.textContent.trim().split(' ').at(-1)) === count;
   }, { side, count });
+  // Start a fresh pile. The demo opening has already dealt cards 1–4 to hand.
+  await page.evaluate(() => {
+    const { scene, cards } = window.__SGS_TOOLBOX_DEMO__;
+    for (const ui of scene.seatContainer.seatUIs) {
+      ui.seat.HandCards = []; ui.seat.HandCardCount = 0; ui.seat.HandShowCardIDs = [];
+      if (ui.cardContainer) ui.cardContainer.cardUis = [];
+    }
+    cards[1] = { ...cards[1], suit: 2 };
+  });
+  await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: [1,2,3,4,5,6,7,8,9] });
   await emit({ ClassName: 'GsCRoleOptTargetNtf', SpellID: 3543, Type: 28, Params: [3,2,1] });
   const bottom = overlay.locator('.sgs-card-hud-actions button').nth(1);
   await page.waitForFunction(() => document.querySelector('[data-sgs-cards-overlay]').shadowRoot.querySelectorAll('.sgs-card-hud-actions button')[1].textContent.includes('3'));
@@ -86,6 +99,56 @@ try {
     assert.deepEqual(await shown(), remaining);
     await page.keyboard.up(shortcut);
   }
+  const steps = [];
+  const recordBottom = async (step, ids) => {
+    await waitForCount(1, ids.length);
+    await page.waitForFunction(() => {
+      const { journal, manager } = window[Symbol.for('sgs.ol.toolbox.core')];
+      const event = journal.events.findLast(e => ['PubGsCMoveCard', 'GsCRoleOptTargetNtf'].includes(e.type));
+      return event && manager.slots.get('cards').state.lastSeq >= event.seq;
+    });
+    const displayed = await shown();
+    assert.deepEqual(displayed, ids, step);
+    assert.equal(await overlay.locator('.sgs-card-hud-caption').textContent(), '牌堆底 · 最底在右');
+    steps.push({ step, shownLeftToRight: displayed });
+  };
+  await page.evaluate(() => {
+    const cards = window.__SGS_TOOLBOX_DEMO__.cards;
+    for (const [id, name, suit, number, type] of [
+      [21,'闪',1,2,1], [22,'桃',1,6,1], [23,'火杀',2,4,1], [24,'无中生有',1,7,2], [25,'闪',2,9,1],
+      [28,'杀',3,8,1], [29,'酒',4,9,1], [30,'决斗',3,1,2], [31,'过河拆桥',4,3,2], [32,'桃',1,8,1],
+    ]) cards[id] = { id, name, suit, number, type };
+  });
+  await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: Array.from({length:12}, (_,i) => i + 21) });
+  const skillMove = (SpellID, FromZone, ToZone, fields = {}) =>
+    transfer({ SpellID, FromZone, ToZone, SrcSeatID: 0, ...fields });
+  await skillMove(0, 1, 5, { FromPosition: 65280, ToID: 0, CardIDs: [21,22,23,24,25], CardCount: 5 });
+  for (const id of [25,24,23,22,21]) await skillMove(3543, 5, 1, { FromID: 0, ToPosition: 0, CardIDs: [id] });
+  await emit({ ClassName: 'decodeGameDealPileTopCardList', IsResume: true, list_card_id: [32,31,30,29,28] });
+  const siqiChoices = Params => emit({ ClassName: 'GsCRoleOptTargetNtf', SpellID: 3543, SrcSeatID: 0, Type: 28, Params });
+  await waitForCount(1, 5);
+  await page.keyboard.down('2');
+  await siqiChoices([21,22,23]);
+  await recordBottom('思泣亮出三张，尚无移牌', [25,24,23,22,21]);
+  await skillMove(3543, 1, 8, { FromPosition: 65282, ToZoneParam: 3543, MoveType: 6, CardCount: 3 });
+  await siqiChoices([22]);
+  await recordBottom('三张进入技能区，再次选牌', [25,24]);
+  await skillMove(3543, 8, 3, { FromZoneParam: 3543, CardIDs: [22], MoveType: 2 });
+  await skillMove(3543, 8, 2, { FromZoneParam: 3543, CardIDs: [21,23], CardCount: 2 });
+  await skillMove(3543, 1, 5, { ToID: 0, MoveType: 1, CardCount: 2 });
+  await recordBottom('思泣结算，从堆顶补摸两张', [25,24]);
+  await page.screenshot({ path: 'test-results/skill-pile/siqi-after-three.png' });
+  await skillMove(3544, 5, 2, { FromID: 0, CardIDs: [32], MoveType: 4 });
+  await skillMove(3543, 2, 1, { ToPosition: 65282 });
+  await skillMove(3544, 1, 8, { FromPosition: 65282, ToZoneParam: 3544, MoveType: 6, CardCount: 2, CardIDs: [30,29] });
+  await skillMove(3544, 8, 5, { FromZoneParam: 3544, ToID: 0, CardIDs: [29] });
+  await skillMove(3544, 8, 2, { FromZoneParam: 3544, CardIDs: [30] });
+  await recordBottom('巧织弃红牌触发思泣，翻堆顶后取一张', [25,24,32]);
+  await page.screenshot({ path: 'test-results/skill-pile/qiaozhi-after-selection.png' });
+  await skillMove(0, 1, 5, { FromPosition: 0, ToID: 1, MoveType: 1 });
+  await recordBottom('后来从堆底摸走刚放回的红牌', [25,24]);
+  await page.keyboard.up('2');
   assert.deepEqual(errors, []);
-  console.log('Siqi, Jieli, Wengua and Guanxing: HUD pile order and draw consumption passed; screenshots in test-results/skill-pile.');
+  await writeFile('test-results/skill-pile/xuelingyun.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps }, null, 2) + '\n');
+  console.log('Siqi, Qiaozhi, Jieli, Wengua and Guanxing HUD pile sequences passed. Evidence in test-results/skill-pile.');
 } finally { await browser.close(); await market.close(); }
