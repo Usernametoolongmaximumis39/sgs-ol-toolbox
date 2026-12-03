@@ -315,5 +315,16 @@ export const pluginQuality = {
     "browser": [
       "tools/browser-themes-flow-check.mjs"
     ]
+  },
+  "invite-bind": {
+    "docs": [
+      "docs/invite-bind.md"
+    ],
+    "tests": [
+      "tests/invite-bind.test.js"
+    ],
+    "browser": [
+      "tools/browser-invite-bind-check.mjs"
+    ]
   }
 };

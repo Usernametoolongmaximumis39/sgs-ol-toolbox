@@ -1,0 +1,13 @@
+{
+  "pluginId": "invite-bind",
+  "authorName": "dafeiyu-6668",
+  "providerConsent": ["bigmodel"],
+  "allowLimitedModeration": false,
+  "riskDisclosure": {
+    "dataRead": "只读用户自己在面板里输入/粘贴的内容（自己的绑定码、别人分享的绑定码）。不读游戏界面、不读账号数据、不读其它文件。",
+    "network": "无。不发起任何网络请求，不发送任何字段。",
+    "automation": "无。不会自动绑定、不会点击游戏、不会替你提交任何内容；只有复制按钮会写本机剪贴板。",
+    "resourceUse": "无。不消耗元宝、欢乐豆、道具或活动次数；绑码仍由玩家在游戏内手动操作。",
+    "license": "代码按仓库 MIT 许可贡献；无第三方素材、无外部数据文件。"
+  }
+}
