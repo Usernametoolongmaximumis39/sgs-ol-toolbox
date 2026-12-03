@@ -44,7 +44,8 @@ try {
       let cleanup;
       let storageWrites = 0;
       plugin.activate({
-        document, window,
+        document, window, native: { account: () => ({ id: "" }) },
+        scope: { interval() {}, signal: new AbortController().signal },
         storage: {
           get: () => state,
           set: (_key, value) => { storageWrites++; Object.assign(state, value); },

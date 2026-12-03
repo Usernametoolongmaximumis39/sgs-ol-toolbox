@@ -1,14 +1,15 @@
+import { createAutoInviteBind } from './automatic.js';
 import { renderNotebook } from './notebook.js';
 
 export const manifest = {
   id: 'invite-bind',
   name: '互绑笔记',
-  version: '0.3.5',
+  version: '0.4.0',
   apiVersion: 1,
   contractVersion: 1,
   minCoreVersion: '0.6.185',
-  description: '周年臻礼本地绑定码笔记，保留每日标记和绑定历史。',
-  releaseNotes: '排除自己的绑定码，保留标记和撤销时的键盘焦点，修复旧版 Chromium 卸载后的监听器清理。',
+  description: '周年臻礼本地绑定码笔记，可自愿加入私有队列，按净贡献优先补绑。',
+  releaseNotes: '新增自愿加入的私有贡献队列，跨日累计已贡献、已收到与待补绑。',
   icon: 'gift',
   priority: 46000,
   categories: ['tools'],
@@ -17,10 +18,21 @@ export const manifest = {
 export default {
   manifest,
   activate(ctx) {
+    const renderQueue = createAutoInviteBind(ctx);
     ctx.ui.registerPanel({
       id: 'main',
       category: 'tools',
-      render: container => renderNotebook(ctx, container),
+      render(container) {
+        const cleanupNotes = renderNotebook(ctx, container);
+        const details = ctx.document.createElement('details');
+        const summary = ctx.document.createElement('summary');
+        summary.textContent = '贡献排队互助';
+        const content = ctx.document.createElement('div');
+        details.append(summary, content);
+        container.append(details);
+        const cleanupQueue = renderQueue(content);
+        return () => { cleanupQueue(); details.remove(); cleanupNotes(); };
+      },
     });
   },
 };
