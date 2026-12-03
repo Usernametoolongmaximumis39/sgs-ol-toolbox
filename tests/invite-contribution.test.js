@@ -127,6 +127,7 @@ test('panel opt-in binds once through the Worker and SQLite, then reconciles an 
   const container=document.querySelector('main');
   let cleanup;
   plugin.activate({document,window:{ Laya:{stage:{_children:[dialog]}},fetch:async (url,opts)=>{
+    assert.equal(url, 'https://queue.example/v4/invite-bind');
     operations.push(JSON.parse(opts.body).op);
     return handler.fetch(new Request(url,opts),env);
   }},native:{account:()=>({id:'fixture'})},game:{},scope:{signal:scope.signal,interval(){}},
@@ -138,6 +139,8 @@ test('panel opt-in binds once through the Worker and SQLite, then reconciles an 
     assert.fail('expected state transition');
   };
   assert.deepEqual(operations,[]);
+  assert.equal(container.querySelector('input[type=url]').value, 'https://sgs-toolbox-contribution-queue.1062078978.workers.dev');
+  assert.equal(container.querySelector('input[type=password]').value, '');
   updatePool(sql,{op:'poll',code:target,generation:1,remaining:3},Date.now());
   container.querySelector('details').open=true;
   container.querySelector('input[type=url]').value='https://queue.example';
