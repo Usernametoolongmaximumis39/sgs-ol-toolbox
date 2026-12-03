@@ -1,5 +1,6 @@
 // One SQLite Durable Object per activity. exchange() runs this in a transaction.
 const LEASE = 75_000;
+const REVIEW_AFTER = 60_000;
 export function initializePool(sql) {
   sql.exec(`
     CREATE TABLE IF NOT EXISTS members (
@@ -27,14 +28,14 @@ export function updatePool(sql, {code, generation, op, pair, result, remaining},
     const row = first("SELECT given, received FROM members WHERE code=?", code);
     return { ...row, owed: Math.max(0, row.given - row.received) };
   };
-  // Reports may arrive after leaving or changing day. The original donor and task are immutable.
+  // The authenticated donor may cancel or report even after leaving the queue.
+  if (op === 'cancel') {
+    run("DELETE FROM tasks WHERE id=? AND donor=? AND generation=? AND result IN ('offer','issued')",
+      pair, code, generation);
+    return {ok:true,state:'cancelled'};
+  }
   if (op === 'report') {
     const task = first("SELECT * FROM tasks WHERE id=? AND donor=? AND generation=?", pair, code, generation);
-    // A client that lost its claim reply knows it never called the game.
-    if (result === 'rejected' && (!task || task.result === 'offer')) {
-      if (task) run("DELETE FROM tasks WHERE id=?",pair);
-      return {ok:true,state:'recorded',...stats()};
-    }
     if (!task || task.result === 'offer') return { error: 'task' };
     if (task.result === 'issued' || task.result === 'unknown') {
       run("UPDATE tasks SET result=? WHERE id=?", result, pair);
@@ -52,7 +53,7 @@ export function updatePool(sql, {code, generation, op, pair, result, remaining},
     const task = first("SELECT recipient FROM tasks WHERE id=? AND donor=? AND generation=? AND result='offer'",pair,code,generation);
     if (!task || !member || member.generation !== generation || member.expires <= now ||
         !first("SELECT code FROM members WHERE code=? AND expires>?",task.recipient,now)) return {ok:true,state:'stale'};
-    run("UPDATE tasks SET result='issued' WHERE id=?",pair);
+    run("UPDATE tasks SET result='issued', issued=? WHERE id=?",now,pair);
     return {ok:true,state:'claimed'};
   }
   const closing = op === 'leave';
@@ -64,14 +65,20 @@ export function updatePool(sql, {code, generation, op, pair, result, remaining},
     expires=excluded.expires,remaining=excluded.remaining`,
     code,generation,Number(closing),closing ? 0 : now+LEASE,closing ? 0 : remaining,now);
   const totals = stats();
-  if (closing || remaining === 0) return {ok:true,state:closing ? 'paused' : 'full',...totals};
+  if (closing) return {ok:true,state:'paused',...totals};
+  const unsettled = first("SELECT id, recipient, generation, result, issued FROM tasks WHERE donor=? AND result IN ('unknown','issued')",code);
+  if (unsettled) {
+    if (unsettled.result === 'issued' && now - unsettled.issued < REVIEW_AFTER) {
+      return {ok:true,state:'waiting',...totals};
+    }
+    return {ok:true,state:'review',task:{
+      pair:unsettled.id, target:unsettled.recipient, generation:unsettled.generation,
+    },...totals};
+  }
+  if (remaining === 0) return {ok:true,state:'full',...totals};
   const dayStart = Math.floor((now + 8*3600_000)/86_400_000)*86_400_000 - 8*3600_000;
   if (first("SELECT COUNT(*) AS used FROM tasks WHERE donor=? AND result='ok' AND issued>=?",code,dayStart).used >= 3) {
     return {ok:true,state:'full',...totals};
-  }
-  // A lost response must not cause another submission of the same task.
-  if (first("SELECT id FROM tasks WHERE donor=? AND result IN ('unknown','issued')",code)) {
-    return {ok:true,state:'review',...totals};
   }
   if (first("SELECT id FROM tasks WHERE donor=? AND result='offer'",code)) {
     return {ok:true,state:'waiting',...totals};

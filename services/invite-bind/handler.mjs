@@ -1,4 +1,4 @@
-const PATH = "/v4/invite-bind";
+const PATH = "/v5/invite-bind";
 const ORIGINS = new Set(["https://web.sanguosha.com", "http://web.sanguosha.com"]);
 const CODE = /^[A-Za-z0-9]{8}$/;
 const TOKEN = /^[a-f0-9]{64}$/;
@@ -51,8 +51,10 @@ export default {
     if (op === "report" && (typeof pair !== "string" || !PAIR.test(pair) || !RESULTS.has(result))) {
       return reply({ error: "report" }, 400);
     }
-    if (op === "claim" && (typeof pair !== "string" || !PAIR.test(pair))) return reply({ error: "task" }, 400);
-    if (!["poll", "claim", "leave", "report"].includes(op)) return reply({ error: "operation" }, 400);
+    if (["claim", "cancel"].includes(op) && (typeof pair !== "string" || !PAIR.test(pair))) {
+      return reply({ error: "task" }, 400);
+    }
+    if (!["poll", "claim", "cancel", "leave", "report"].includes(op)) return reply({ error: "operation" }, 400);
     if (!Number.isSafeInteger(generation) || generation < 1) return reply({ error: "generation" }, 400);
 
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));

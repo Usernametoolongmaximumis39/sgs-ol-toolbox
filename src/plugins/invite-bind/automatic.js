@@ -1,3 +1,5 @@
+import { findBoundTarget } from './bound-records.js';
+
 export function createAutoInviteBind(ctx, defaultPool = "") {
   const codePattern = /^[A-Za-z0-9]{8}$/;
   const pairPattern = /^[a-f0-9-]{36}$/;
@@ -25,12 +27,24 @@ export function createAutoInviteBind(ctx, defaultPool = "") {
   }
 
   const account = () => ctx.native.account().id;
-  const read = (id) => ctx.storage.get(slot + ":" + id, {}) || {};
-  const save = (id, values) => ctx.storage.set(slot + ":" + id, { ...read(id), ...values });
+  const legacy = id => ctx.storage.get(slot + ":" + id, {}) || {};
+  const selected = id => {
+    const act = ctx.storage.get(slot + ":activity:" + id, legacy(id).act);
+    return Number.isSafeInteger(act) && act > 0 ? act : null;
+  };
+  const read = (id, act) => {
+    const stored = ctx.storage.get(slot + ":" + id + ":" + act, null);
+    if (stored) return stored;
+    const previous = legacy(id);
+    // Old pending entries may contain a result for another target. Existing
+    // claims can be recovered from the queue after the player opts in again.
+    return act && act === previous.act ? { ...previous, pending: null, enabled: false } : {};
+  };
+  const save = (id, act, values) => ctx.storage.set(slot + ":" + id + ":" + act, { ...read(id, act), ...values });
   const current = (id) => !ctx.scope.signal.aborted && account() === id;
-  const stillEnabled = (id, generation) => {
-    const saved = read(id);
-    return current(id) && saved.enabled && saved.generation === generation;
+  const stillEnabled = (id, act, generation) => {
+    const saved = read(id, act);
+    return current(id) && selected(id) === act && saved.enabled && saved.generation === generation;
   };
 
   function captureWindow() {
@@ -56,29 +70,38 @@ export function createAutoInviteBind(ctx, defaultPool = "") {
   // Keep the manager after the original binding dialog closes or is recreated.
   let manager;
   let cachedAccount;
-  function nativeState(id, config) {
+  function selectActivity(id) {
     if (cachedAccount !== id) {
       cachedAccount = id;
       manager = undefined;
     }
-    if (!manager || !config.act) {
-      const view = captureWindow();
-      if (view && (!config.act || view.ActId === config.act)) {
-        manager = view.mgr;
-        if (!config.act) save(id, { act: view.ActId });
-        config = read(id);
+    const previous = selected(id);
+    const view = captureWindow();
+    if (!view) return previous;
+    manager = view.mgr;
+    if (previous !== view.ActId) {
+      if (previous) {
+        const old = read(id, previous);
+        save(id, previous, { enabled: false });
+        leave(id, previous, old.generation);
       }
+      ctx.storage.set(slot + ":activity:" + id, view.ActId);
+      nextPoll = nextRefresh = 0;
+      show("已识别活动 " + view.ActId + "。请使用本活动的入队凭据。");
     }
-    if (!manager && config.act) {
-      const type = ctx.game.getClass("Invite2CodeWin");
+    return view.ActId;
+  }
+
+  function nativeState(act) {
+    if (!manager && act) {
+      const type = ctx.game.getClass?.("Invite2CodeWin");
       const getter = type && Object.getOwnPropertyDescriptor(type.prototype, "mgr")?.get;
       if (getter) manager = getter.call(type.prototype);
     }
-    if (!manager || !config.act) {
+    if (!manager || !act) {
       show("请打开一次「活动 → 周年臻礼 → 绑定用户」。");
       return;
     }
-    const act = config.act;
     const gameConfig = manager.GetConfig(act);
     if (!manager.IsBatchConfigLoaded() || !gameConfig) {
       if (Date.now() >= nextRefresh) {
@@ -113,7 +136,7 @@ export function createAutoInviteBind(ctx, defaultPool = "") {
     else signal?.addEventListener("abort", abort, { once: true });
     const timer = setTimeout(() => controller.abort(), 10_000);
     try {
-      const response = await ctx.window.fetch(origin + "/v4/invite-bind", {
+      const response = await ctx.window.fetch(origin + "/v5/invite-bind", {
         method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit",
         referrerPolicy: "no-referrer", redirect: "error", cache: "no-store",
         body: JSON.stringify(payload), signal: controller.signal, keepalive,
@@ -138,29 +161,28 @@ export function createAutoInviteBind(ctx, defaultPool = "") {
     }
   }
 
-  function sendBind(id, act, code) {
+  function waitForBindReply(game, act, code) {
     return new Promise((resolve) => {
-      const game = manager;
       const caller = {};
       let timer;
-      function finish(value) {
+      function finish() {
         clearTimeout(timer);
         game.off("INVITE2_BIND_RESULT", caller, onResult);
         ctx.scope.signal.removeEventListener("abort", stopped);
-        resolve(value);
+        resolve();
       }
-      function stopped() { finish(-1); }
-      function onResult(activity, result) {
-        if (activity === act) finish(current(id) ? result : -1);
+      function stopped() { finish(); }
+      function onResult(activity) {
+        if (activity === act) finish();
       }
       timer = setTimeout(stopped, 17_000);
       game.on("INVITE2_BIND_RESULT", caller, onResult);
       ctx.scope.signal.addEventListener("abort", stopped, { once: true });
       try {
         game.RequestBind(act, code);
-        if (!game.IsBusy(act)) finish(-1);
+        if (!game.IsBusy(act)) finish();
       } catch {
-        finish(-1);
+        finish();
       }
     });
   }
@@ -172,16 +194,32 @@ export function createAutoInviteBind(ctx, defaultPool = "") {
     });
   }
 
-  async function cycle(id) {
+  function cancel(pending, key) {
+    return exchange(pending.origin, {
+      op: "cancel", act: pending.act, code: pending.mine, key,
+      generation: pending.generation, pair: pending.pair,
+    });
+  }
+
+  const totalsFrom = ({given, received, owed}) => ({given, received, owed});
+  const validTask = (target, pair, mine) => typeof target === "string" && codePattern.test(target) &&
+    target.toUpperCase() !== mine.toUpperCase() && typeof pair === "string" && pairPattern.test(pair);
+
+  async function cycle(id, act) {
     if (!current(id)) return;
-    let config = read(id);
+    let config = read(id, act);
     if (config.pending) {
-      const uncertain = !config.pending.result || config.pending.result === "unknown";
-      if (uncertain) save(id, { enabled: false, review: true });
-      const receipt = await report(config.pending, config.key);
-      save(id, { pending: null, unresolved: uncertain ? config.pending : null,
-        totals: { given: receipt.given, received: receipt.received, owed: receipt.owed } });
-      config = read(id);
+      if (config.pending.op === "cancel") {
+        await cancel(config.pending, config.key);
+        save(id, act, { pending: null });
+      } else {
+        const result = config.pending.result || "unknown";
+        const uncertain = result === "unknown";
+        if (uncertain) save(id, act, { enabled: false, review: true });
+        const receipt = await report({ ...config.pending, result }, config.key);
+        save(id, act, { pending: null, unresolved: uncertain ? config.pending : null, totals: totalsFrom(receipt) });
+      }
+      config = read(id, act);
     }
     if (!current(id)) return;
     if (!config.enabled || !Number.isSafeInteger(config.generation) || config.generation < 1) {
@@ -192,98 +230,114 @@ export function createAutoInviteBind(ctx, defaultPool = "") {
       show("回到游戏大厅并保持页面可见后继续。");
       return;
     }
-    const state = nativeState(id, config);
+    const state = nativeState(act);
     if (!state) return;
-    const { act, code, remaining, used } = state;
+    const { code, remaining, used } = state;
+    const game = manager;
     const origin = originOf(config.origin);
     if (!origin) return show("请保存共同使用的 HTTPS 互绑服务地址。");
     const { key, generation } = config;
     const request = new AbortController();
     const abort = () => request.abort();
-    activePoll = { id, generation, abort };
+    activePoll = { id, act, generation, abort };
     ctx.scope.signal.addEventListener("abort", abort, { once: true });
     let match;
     try {
-      save(id, { lease: { origin, act, code, key, generation } });
+      save(id, act, { lease: { origin, act, code, key, generation } });
       match = await exchange(origin, { op: "poll", act, code, key, remaining, generation },
         { signal: request.signal });
     } finally {
       activePoll = undefined;
       ctx.scope.signal.removeEventListener("abort", abort);
     }
-    if (!stillEnabled(id, generation)) return;
-    const latest = read(id);
-    if (!latest.enabled || latest.origin !== origin || latest.act !== act) return;
+    if (!stillEnabled(id, act, generation) || read(id, act).origin !== origin) return;
     if (match.state === "stale") return;
     if (!statuses.has(match.state)) throw new Error("互绑服务返回了未知状态。");
-    const totals = { given: match.given, received: match.received, owed: match.owed };
+    const totals = totalsFrom(match);
     if (!Object.values(totals).every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error("互助次数无效。");
-    save(id, { totals });
+    save(id, act, { totals });
+    if (match.state === "review") {
+      const task = match.task;
+      if (!validTask(task?.target, task?.pair, code) ||
+          !Number.isSafeInteger(task.generation) || task.generation < 1) {
+        throw new Error("服务没有提供待核实任务，请联系组织者。");
+      }
+      save(id, act, { enabled: false, review: true, unresolved: {
+        origin, act, mine: code, target: task.target, pair: task.pair, generation: task.generation,
+      } });
+      leave(id, act, generation);
+      show("已找回待核实任务，请核对游戏绑定记录。");
+      return;
+    }
     if (match.state !== "matched" || remaining === 0) {
-      const status = match.state === "review" ? "有一笔游戏结果待核实，已暂停分配。" :
-        remaining === 0 || match.state === "full" ? "今天的 3 次绑定已用完。" : "等待互助队列分配任务。";
+      const status = remaining === 0 || match.state === "full" ?
+        "今天的 3 次绑定已用完。" : "等待互助队列分配任务。";
       show(`今日已绑 ${used}/3。 ${status}`);
       return;
     }
-    if (typeof match.code !== "string" || !codePattern.test(match.code) ||
-        match.code.toUpperCase() === code.toUpperCase() ||
-        typeof match.pair !== "string" || !pairPattern.test(match.pair)) {
+    if (!validTask(match.code, match.pair, code)) {
       throw new Error("互绑服务返回的对象无效。");
     }
 
-    const ready = () => stillEnabled(id,generation) && !ctx.document.hidden && !ctx.game.isInGame?.() &&
-      !ctx.game.getSnapshot?.()?.inGame && manager.IsOpen(act) && manager.IsInTime(act) &&
-      manager.GetCode(act) === code && !manager.IsBusy(act) && !manager.isArchiveRequestActive() &&
-      manager.GetDailyBindUsed(act) === used;
-    if (!ready()) return;
-    const pending = { origin, act, mine: code, target: match.code, pair: match.pair, result: "", generation };
-    save(id, { pending: { ...pending, result: "rejected" } });
+    const ready = () => stillEnabled(id, act, generation) && !ctx.document.hidden && !ctx.game.isInGame?.() &&
+      !ctx.game.getSnapshot?.()?.inGame && (captureWindow()?.ActId ?? act) === act &&
+      game.IsOpen(act) && game.IsInTime(act) && game.GetCode(act) === code &&
+      !game.IsBusy(act) && !game.isArchiveRequestActive() && game.GetDailyBindUsed(act) === used;
+    const pending = { origin, act, mine: code, target: match.code, pair: match.pair, generation };
+    save(id, act, { pending: { ...pending, op: "cancel" } });
+    const release = async () => {
+      await cancel(pending, key);
+      save(id, act, { pending: null });
+    };
+    if (!ready()) return release();
+    const claimDeadline = Date.now() + 25_000;
     const claim = await exchange(origin, { op: "claim", act, code, key, generation, pair: match.pair });
-    if (claim.state !== "claimed") { save(id, { pending: null }); return; }
-    if (!ready()) {
-      await report({ ...pending, result: "rejected" }, key);
-      save(id, { pending: null });
-      return;
+    if (claim.state !== "claimed" || !ready()) return release();
+    const before = await findBoundTarget(game, act, match.code, ctx.scope.signal);
+    if (!ready() || Date.now() >= claimDeadline) return release();
+    if (before === true) {
+      show("游戏记录里已有该目标，已释放任务。");
+      return release();
     }
-    save(id, { pending, review: true });
-    show("已分配互助任务，等待游戏确认。");
-    const result = await sendBind(id, act, match.code);
-    const outcome = result === 0 ? "ok" : result === -1 ? "unknown" : "rejected";
-    save(id, { pending: { ...pending, result: outcome }, review: outcome === "unknown",
+    save(id, act, { pending, review: true });
+    show("已分配互助任务，等待核对游戏记录。");
+    await waitForBindReply(game, act, match.code);
+    const after = current(id) && before === false ?
+      await findBoundTarget(game, act, match.code, ctx.scope.signal) : null;
+    const outcome = after === true && current(id) ? "ok" : "unknown";
+    save(id, act, { pending: { ...pending, result: outcome }, review: outcome === "unknown",
       ...(outcome === "unknown" ? { enabled: false } : {}) });
-    if (outcome === "unknown") leave(id, generation);
+    if (outcome === "unknown") leave(id, act, generation);
     show(outcome === "ok" ? "游戏已确认贡献，等待队列分配补绑。" :
-      outcome === "unknown" ? "上一笔绑定结果待确认，自动互绑已暂停。" :
-        `游戏拒绝了本次绑定（${result}）。`);
+      "未能核实目标码的绑定结果，自动互绑已暂停。");
     const receipt = await report({ ...pending, result: outcome }, key);
-    save(id, { pending: null, unresolved: outcome === "unknown" ? pending : null,
-      totals: { given: receipt.given, received: receipt.received, owed: receipt.owed } });
+    save(id, act, { pending: null, unresolved: outcome === "unknown" ? pending : null, totals: totalsFrom(receipt) });
   }
 
   function tick() {
     const id = account();
-    if (running || ctx.scope.signal.aborted || Date.now() < nextPoll) return;
+    if (running || ctx.scope.signal.aborted) return;
     if (!id) return show("请先登录三国杀 OL。");
-    if (!read(id).enabled && !read(id).pending) {
-      if (!read(id).review) show("自动互绑已关闭。");
-      return;
-    }
+    const act = selectActivity(id);
+    if (!act || Date.now() < nextPoll) return;
+    const config = read(id, act);
+    if (!config.enabled && !config.pending) return;
     running = true;
-    const { generation } = read(id);
+    const { generation } = config;
     nextPoll = Date.now() + 18_000;
-    const run = () => cycle(id);
+    const run = () => cycle(id, act);
     const locks = ctx.window.navigator?.locks;
     const task = locks ? locks.request("sgs-toolbox-invite-bind:" + id, { ifAvailable: true },
       (lock) => lock && run()) : run();
     Promise.resolve(task).catch(error => {
-      if (stillEnabled(id, generation)) show(error.message || "自动互绑暂时不可用。");
+      if (current(id) && selected(id) === act) show(error.message || "自动互绑暂时不可用。");
     })
       .finally(() => { running = false; });
   }
 
-  function leave(id, generation) {
-    if (activePoll?.id === id && activePoll.generation === generation) activePoll.abort();
-    const last = read(id).lease;
+  function leave(id, act, generation) {
+    if (activePoll?.id === id && activePoll.act === act && activePoll.generation === generation) activePoll.abort();
+    const last = read(id, act).lease;
     if (last?.origin && last.generation === generation) {
       const { origin, act, code, key } = last;
       exchange(origin, { op: "leave", act, code, key, generation }, { keepalive: true }).catch(() => {});
@@ -323,18 +377,19 @@ export function createAutoInviteBind(ctx, defaultPool = "") {
     const confirm = doc.createElement("button");
     const reject = doc.createElement("button");
     confirm.textContent = "已核实游戏绑定成功";
-    reject.textContent = "已核实游戏拒绝绑定";
+    reject.textContent = "已核实该目标未绑定";
     reconcile.append(explanation, confirm, reject);
     let checking = false;
     async function resolveResult(result) {
       const id = account();
-      const config = read(id);
+      const act = selected(id);
+      const config = read(id, act);
       if (!config.unresolved || checking) return;
       checking = true;
       try {
         const receipt = await report({ ...config.unresolved, result }, config.key);
-        save(id, { unresolved: null, review: false,
-          totals: { given: receipt.given, received: receipt.received, owed: receipt.owed } });
+        save(id, act, { unresolved: null, review: false, totals: totalsFrom(receipt) });
+        if (current(id) && selected(id) === act) show("已保存核实结果，可以重新开启互助。");
       } catch (error) { show(error.message); }
       finally { checking = false; refresh(); }
     }
@@ -344,11 +399,14 @@ export function createAutoInviteBind(ctx, defaultPool = "") {
     reject.addEventListener("click", resolvedRejected);
     statusNode = status;
     let shownAccount;
+    let shownActivity;
     function refresh() {
       const id = account();
-      const config = read(id);
-      if (id !== shownAccount) {
+      const act = selected(id);
+      const config = read(id, act);
+      if (id !== shownAccount || act !== shownActivity) {
         shownAccount = id;
+        shownActivity = act;
         input.value = config.origin || defaultPool;
         credential.value = config.key || "";
       }
@@ -357,7 +415,9 @@ export function createAutoInviteBind(ctx, defaultPool = "") {
       credential.disabled = !id || !!config.enabled;
       input.disabled = !id || !!config.enabled;
       reconcile.hidden = !config.unresolved;
-      explanation.textContent = config.unresolved ? "请先核实游戏中对 " + config.unresolved.target + " 的绑定结果。无法核实时请继续等待。" : "";
+      explanation.textContent = config.unresolved ?
+        "请在活动 " + act + " 的「我绑定的」记录里核实本次对 " + config.unresolved.target + " 的绑定。无法核实时请保留待核实。" : "";
+      confirm.disabled = reject.disabled = checking;
       button.disabled = !id || !!config.unresolved;
       button.textContent = config.enabled ? "关闭自动互绑" : "同意共享绑定码并开启";
       const text = id ? message || "自动互绑已关闭。" : "请先登录三国杀 OL。";
@@ -366,10 +426,13 @@ export function createAutoInviteBind(ctx, defaultPool = "") {
     const toggle = () => {
       const id = account();
       if (!id) return;
-      const config = read(id);
+      const act = selectActivity(id);
+      if (!act) return show("请先打开本次活动的「绑定用户」窗口。");
+      if (shownActivity && shownActivity !== act) { refresh(); return; }
+      const config = read(id, act);
       if (config.enabled) {
-        save(id, { enabled: false });
-        leave(id, config.generation);
+        save(id, act, { enabled: false });
+        leave(id, act, config.generation);
         show("自动互绑已关闭。");
       } else {
         const origin = originOf(input.value.trim());
@@ -378,7 +441,7 @@ export function createAutoInviteBind(ctx, defaultPool = "") {
         const key = credential.value.trim();
         if (!/^[a-f0-9]{64}$/.test(key)) return show("请输入组织者单独发给你的入队凭据。");
         if (config.origin && config.origin !== origin && config.key === key) return show("更换服务地址时请使用该服务自己的凭据。");
-        save(id, { enabled: true, origin, key, review: false, totals: config.origin === origin ? config.totals : null,
+        save(id, act, { enabled: true, origin, key, review: false, totals: config.origin === origin ? config.totals : null,
           generation: Math.max(Date.now(), (config.generation ?? 0) + 1) });
         show("正在连接活动和互绑服务。");
         nextPoll = nextRefresh = 0;
