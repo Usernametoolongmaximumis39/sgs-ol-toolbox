@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         三国杀OL工具箱 · 重制版测试
 // @namespace    sgsol-toolbox/remake-test
-// @version      0.1.20
-// @description  在三国杀OL重制版测试牌局辅助、大厅功能、账本、战绩与云同步
+// @version      0.1.23
+// @description  4399、安卓官服和网页重制版共用的三国杀OL工具箱
 // @match        https://*.sanguosha.com/220/miniGame/*
 // @run-at       document-start
 // @grant        none
