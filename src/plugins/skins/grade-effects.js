@@ -102,10 +102,11 @@ export function createLocalGradeEffects(ctx) {
     function playDebut(position, play) {
       const before = debutSprites(ui);
       const previous = ui.lastDebutGradation;
-      // The client may have queued the fourth-grade entrance before the seat
-      // was mounted. Replace it only while the silver effect is still there.
-      const silver = previous === 3 && [...before.values()].includes('yin');
-      if (silver && !context.IsCountryWar) ui.lastDebutGradation = 0;
+      const silverPlayed = previous === FIFTH_GRADE - 1;
+      // Classic keeps the played grade after the silver sprite is destroyed.
+      // Allow the native gold entrance even when the switch is enabled mid-game.
+      const resetDebut = silverPlayed && !context.IsCountryWar;
+      if (resetDebut) ui.lastDebutGradation = 0;
       try {
         if (context.IsCountryWar) {
           return withVisualValues([[revealedGeneral(seat, position), { Gradation: FIFTH_GRADE }]], play);
@@ -122,8 +123,8 @@ export function createLocalGradeEffects(ctx) {
           if (originalDebut?.main !== seat.General || originalDebut?.deputy !== seat.General2) {
             originalDebut = { grade: previous, main: seat.General, deputy: seat.General2 };
           }
-          if (silver) for (const [effect, color] of before) if (color === 'yin') effect.destroy?.();
-        } else if (silver && !context.IsCountryWar && ui.lastDebutGradation === 0) ui.lastDebutGradation = previous;
+          if (silverPlayed) for (const [effect, color] of before) if (color === 'yin') effect.destroy?.();
+        } else if (resetDebut && ui.lastDebutGradation === 0) ui.lastDebutGradation = previous;
       }
     }
 

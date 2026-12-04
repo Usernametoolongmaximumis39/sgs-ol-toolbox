@@ -30,6 +30,7 @@ export function formatPokerStopTime(deadline) {
 }
 
 export function createPokerAutoTrustee(ctx, lobby, now = Date.now) {
+  const minimumBeans = ctx.core?.distribution === 'dev' ? 0 : MIN_BEANS;
   let run;
   const account = () => ctx.native.account().id;
   const proxy = () => ctx.game.getServerProxy();
@@ -43,7 +44,7 @@ export function createPokerAutoTrustee(ctx, lobby, now = Date.now) {
     // The inventory notification can arrive after the result. Keep a ceiling
     // until the native balance reflects the deduction.
     if (current && balance <= current.balanceCeiling) current.balanceCeiling = Infinity;
-    return Math.min(balance, current?.balanceCeiling ?? Infinity) < MIN_BEANS ? LOW_BALANCE : '';
+    return Math.min(balance, current?.balanceCeiling ?? Infinity) < minimumBeans ? LOW_BALANCE : '';
   }
 
   function startIssue() {
@@ -174,7 +175,7 @@ export function createPokerAutoTrustee(ctx, lobby, now = Date.now) {
         || attempt.actions.assignedTable !== match.tableId || match.account !== current.account
         || match.proxy !== current.proxy || match.connection !== current.connection || !sameSession(current)) return null;
       attempt.table = true;
-      attempt.status = '等待选将';
+      attempt.status = '正在进入牌局';
       return {
         status(message) { attempt.status = message; },
         fail(reason) { stop(current, reason); },
@@ -187,7 +188,7 @@ export function createPokerAutoTrustee(ctx, lobby, now = Date.now) {
           if (beans < 0) {
             current.lost -= beans;
             current.balanceCeiling = Math.max(0, Math.min(current.balanceCeiling, attempt.openingBalance) + beans);
-            if (current.balanceCeiling < MIN_BEANS) stop(current, LOW_BALANCE);
+            if (current.balanceCeiling < minimumBeans) stop(current, LOW_BALANCE);
           }
         },
         close() {

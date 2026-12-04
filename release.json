@@ -1,17 +1,17 @@
 {
-  "version": "0.6.416",
+  "version": "0.6.428",
   "editions": {
     "full": {
-      "bytes": 1700612,
+      "bytes": 1705364,
       "plugins": 20,
-      "sha256": "41aeff65ec01ff8c3e94be56a4f4fb3766dbb2d0ddb4ad144710d4a576450768",
+      "sha256": "cabe9040320b9b3b41b701a1787d1e1b1bf82b4f88eacca251b4f29e00dcda54",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 526532,
+      "bytes": 528636,
       "plugins": 0,
-      "sha256": "cc36c2bcd4f35174828bee21328818c56bbc26ccf845382be1f6582b718668da",
+      "sha256": "fce096c4a8622101ac1bb6b3d706b4b086759a14118fe65f353cfb433311bf2f",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -39,23 +39,23 @@
     },
     {
       "id": "shanhetu",
-      "version": "0.2.76",
-      "sha256": "ff2d3f4364658951b871fd19e6358f369b53f589d80fdfed53c26704289ca5d1"
+      "version": "0.2.77",
+      "sha256": "817201eebc1ae7aaa61cc1f6710fe37f7d888311b3c3268ae078490ca34a8a83"
     },
     {
       "id": "cards",
-      "version": "0.1.112",
-      "sha256": "67ddb0b79d75c4c9dca8e29d01431ad787209a25cbf8994d797d458259ca7b37"
+      "version": "0.1.114",
+      "sha256": "5699d8346b42bee290d827620d51daa59dc19d2b895907c99972213b258da25f"
     },
     {
       "id": "play-assist",
-      "version": "0.2.56",
-      "sha256": "188db7d28d16892de41848e86ac403d9f01e1234d9f249533d35f9e16a346259"
+      "version": "0.2.57",
+      "sha256": "c509f2ada606376a925eeaea40d45a6d4ef6a1beb5e9102c91066a94f868ba25"
     },
     {
       "id": "daily-rewards",
-      "version": "0.7.56",
-      "sha256": "8d1f434fee136bd38854198ccf661c137a706cb63126f1b92b5e584e06ac6ac6"
+      "version": "0.7.57",
+      "sha256": "1628a56ce4fdcea8d855b49e0a9fe68cdbebda341cc3720783a1cce7faa65d36"
     },
     {
       "id": "seckill",
@@ -69,18 +69,18 @@
     },
     {
       "id": "effects",
-      "version": "0.5.19",
-      "sha256": "b95bed49483e2e4a1f98ba61cb04e382675092caeb337099a3a663a2aba163d7"
+      "version": "0.5.20",
+      "sha256": "b0b42e33bc10f8a57dd136ae9ebf169a8cc6ff6097b1b937c0713bcfa66baa94"
     },
     {
       "id": "skins",
-      "version": "0.4.124",
-      "sha256": "5346c60025694ff9fce306b507d40b152ef9518a7f55b792b8903e42af3c8d4b"
+      "version": "0.4.125",
+      "sha256": "8dd92fc6a4405289dcfedadb3dda91c7cca3be96a1850ef31e981c15800f0d0c"
     },
     {
       "id": "poker-lobby",
-      "version": "0.3.75",
-      "sha256": "3008e446ff21fc7d1eee276b1c395f238fb2e37f08ea22dbff4753dc968735f1"
+      "version": "0.3.78",
+      "sha256": "15bcb95215d6a84e45b164938da11cd05a2f28ab6461ffb6e97e56fd953c672a"
     },
     {
       "id": "themes-flow",
@@ -99,8 +99,8 @@
     },
     {
       "id": "appearances",
-      "version": "0.4.53",
-      "sha256": "8e9d0d4a14c34821bf56368fa5b01f63f7714251e91811ce4c12d26b620c0ab1"
+      "version": "0.4.54",
+      "sha256": "16b2bb03b01a24378a28f2b658634f91a391394f7691b56079aa3ab14224e0b6"
     },
     {
       "id": "ledger",
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 60500023,
-    "sha256": "f96b7374ea9af42860286f68b3e9732debc754d511b907173df9782a0727db4e"
+    "bytes": 60513469,
+    "sha256": "2a7fd12e259c697443964f408ccd50039371bbfdeef7ef3e1bfb56e32e10bb07"
   }
 }

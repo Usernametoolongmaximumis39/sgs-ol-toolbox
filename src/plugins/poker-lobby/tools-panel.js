@@ -24,6 +24,9 @@ const STYLES = `
 `;
 
 export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode) {
+  const startHint = ctx.core?.distribution === 'dev'
+    ? '留空则于 24:00 停止。'
+    : '欢乐豆满 10 万可开启，留空则于 24:00 停止。';
   ctx.scope.add(ctx.ui.registerPanel({
     id: 'main', title: '三国斗地主', category: 'tools',
     render(container) {
@@ -107,7 +110,7 @@ export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode)
         start.disabled = run.stopping || (!run.busy && !run.canStart);
         time.disabled = run.busy;
         const note = run.deadline ? ` · ${formatPokerStopTime(run.deadline)} 停止` : '';
-        update(runStatus, inputError || (run.status ? run.status + note : '欢乐豆满 10 万可开启，留空则于 24:00 停止。'));
+        update(runStatus, inputError || (run.status ? run.status + note : startHint));
         runStatus.toggleAttribute('data-error', Boolean(inputError));
         update(values[0], count.format(run.lost));
         update(values[1], count.format(run.won));

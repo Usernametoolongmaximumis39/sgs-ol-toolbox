@@ -42,7 +42,7 @@ export function reduceSkillHints(state, data, seq, type) {
     const param = Number(data.Param), opt = Number(data.Type);
     if ([7016, 7017].includes(skill) && Number(data.SrcSeatID) === state.selfSeatId && params?.length === 3 && seat(param)) save('yanxi', params, { target: param });
     if (skill === 945 && param === 0 && opt === 28) save('yanjiao', params || ids);
-    if (skill === 3440 && param === 0 && Number(data.SeatID) === state.selfSeatId) save('yicheng', opt === 28 ? params : null);
+    if (skill === 3440 && Number(data.SeatID ?? data.SrcSeatID) === state.selfSeatId) save('yicheng', opt === 28 ? params : null);
     if (skill === 11003 && param === 0 && Number(data.SrcSeatID) !== state.selfSeatId && opt === 28) save('duanzao', params);
   }
   if (type === 'PubGsCMoveCard') {
@@ -55,8 +55,12 @@ export function reduceSkillHints(state, data, seq, type) {
       save('jiaoyu', [...new Set([...(old?.caster === Number(data.SrcSeatID) ? old.ids : []), ...ids])], { caster: Number(data.SrcSeatID) });
     }
     // Window candidates stop being current as soon as the game moves those cards.
+    const from = Number(data.FromZone), to = Number(data.ToZone);
+    if (skill === 3440 && from !== 1 && to === 1) delete context.windows.yicheng;
     for (const key of ['yanjiao', 'yicheng', 'duanzao', 'chengxiang']) {
       const current = context.windows[key];
+      // The opening transfer can arrive after the option that shows these cards.
+      if (key === 'yicheng' && skill === 3440 && from === 1 && [1, 3, 8, 10].includes(to)) continue;
       if (current && current.seq !== seq && ids?.some(id => current.ids.includes(id))) delete context.windows[key];
     }
   }

@@ -63,6 +63,15 @@ test('Yicheng calculates real exchange candidates with more points and same card
   }
 });
 
+test('Yicheng keeps first-stage hints during the opening lift and clears them when arranging the whole hand', () => {
+  const s = state(), hand = { selfHand: [7,8] };
+  event(s, 'GsCRoleOptTargetNtf', { SpellID: 3440, Type: 28, SrcSeatID: 0, Params: [1,2] });
+  event(s, 'PubGsCMoveCard', { SpellID: 3440, FromZone: 1, ToZone: 3, CardIDs: [1,2], CardCount: 2 }, 2);
+  assert.ok(row(s, 'yicheng', hand)?.exchanges.length);
+  event(s, 'GsCRoleOptTargetNtf', { SpellID: 3440, Type: 29, SeatID: 0, Params: [7,2] }, 3);
+  assert.equal(row(s, 'yicheng', hand), undefined);
+});
+
 test('Jizhan and Hezhong label counts as unseen cards and never claim live pile probability', () => {
   const s = state();
   s.cards[10] = { seen: true }; s.seenHistoryComplete = false;

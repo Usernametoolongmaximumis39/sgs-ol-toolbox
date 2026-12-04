@@ -15,7 +15,7 @@ const HISTORY_MODES = [26, 35, 44];
 const BACKFILL_SCAN_INTERVAL = 10 * 60000;
 const REPLAY_INTERVAL = 5000;
 export function createController(ctx, { onContributionInvite, canOfferContribution = () => true,
-  recordOnly = false, canQueryHistory = () => true } = {}) {
+  recordOnly = false, canQueryHistory = () => true, readRecordedNames } = {}) {
   let who = { id: '' }, records = [], matches = [], startedAt = null, gaps = 0, draft = null, active = null;
   let error = '', names = {}, loading = false, storageBlocked = false, saveFailed = false, reviewing = false, reviewFailed = false, epoch = 0;
   let discardedBaisheng = 0, tableEvidence = null, inTraining = false, restoring = false, pending = null, lastSaved = null;
@@ -540,7 +540,8 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       commit();notify();
     }
   }
-  sync(); names = generalNames(read(() => ctx.game.getConfigData('character')));
+  sync();
+  if (!readRecordedNames) names = generalNames(read(() => ctx.game.getConfigData('character')));
   ctx.native.observe({
     ...(!recordOnly && { ClientGameRecordInfoRep: projectHistory, [RANKED_DETAIL_EVENT]: projectRankedDetail }),
     ClientEnterpageRep: () => ({}), ClientTrainingRep: p => ({ result: field(p, 'Result') }),
@@ -572,6 +573,14 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   }, accept, gap);
   async function refreshNames() {
     sync(); if (!who.id || loading || ctx.scope.signal.aborted) return;
+    if (readRecordedNames) {
+      const next = readRecordedNames(records, matches);
+      if (next !== names) {
+        names = next;
+        notify();
+      }
+      return;
+    }
     const expected = who.id, generation = epoch;
     nameAttempts++; nextNamesAt = Date.now() + 30000; loading = true; notify();
     try {
@@ -606,7 +615,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     if (!who.id || !canQueryHistory(who.id)) historyAccount = '';
     else if (historyAccount !== who.id) { refreshHistory(); if (historyRequest) historyAccount = who.id; }
     if (transport?.backfillReady) pollBackfill(Date.now());
-    if (who.id && !namesReady && !loading && nameAttempts < 3 && Date.now() >= nextNamesAt) void refreshNames();
+    if (who.id && (readRecordedNames || !namesReady && !loading && nameAttempts < 3 && Date.now() >= nextNamesAt)) void refreshNames();
   };
   ctx.scope.timeout(initialize, 0); ctx.scope.interval(initialize, 500);
   if (transport?.localBackup) {

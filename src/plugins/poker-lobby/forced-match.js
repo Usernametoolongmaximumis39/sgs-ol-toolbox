@@ -324,6 +324,9 @@ export function mountPokerForcedMatch(ctx, scope, scene, click, active, log = ()
   return {
     match: act,
     startAutomatic: begin,
+    observeStartedTable(tableId) {
+      if (room.TableId === tableId && room.IsGameStart === true) session.sync({ tableId, gameStart: true });
+    },
     cancelAutomatic: () => session.state.step === 'queued' && enabled(session.state) && session.cancel(),
     prepareAutomatic: () => session.state.step === 'seated' && !session.state.error && enabled(session.state) && session.ready(),
     get canStartAutomatic() {

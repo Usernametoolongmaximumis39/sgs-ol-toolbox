@@ -298,6 +298,35 @@ try {
     popup.ad = ad;
     let recruit = null;
     if (!legacy) {
+      await host.locator('[data-effect=transition]').click();
+      const settlement = await page.evaluate(() => {
+        const { fixture } = window.popupCheck;
+        const win = new fixture.classes.GameMvpWindow();
+        const opened = 'GameMvpWindow:opened-by-manager';
+        const advances = [];
+        win.laterClose = () => advances.push(fixture.trace.includes(opened));
+        win.gameResult = {};
+        window.Laya.stage._children.push(win);
+        win.enterWindow();
+        fixture.trace.push(opened);
+        window.resultCheck = { win, advances };
+        return advances.length;
+      });
+      assert.equal(settlement, 0);
+      for (let scan = 0; scan < 2; scan++) {
+        await host.getByRole('button', { name: '重新检测', exact: true }).click();
+      }
+      popup.settlement = await page.evaluate(() => {
+        const { win, advances } = window.resultCheck;
+        const mountedWhileWaiting = Boolean(win.parent && win.modalBg.visible);
+        win.Close();
+        const children = window.Laya.stage._children;
+        children.splice(children.indexOf(win), 1);
+        return { advances, mountedWhileWaiting, modalRemoved: !win.modalBg.parent };
+      });
+      assert.deepEqual(popup.settlement, { advances: [true], mountedWhileWaiting: true, modalRemoved: true });
+      await host.locator('[data-effect=transition]').click();
+
       const draw = host.locator('[data-effect=draw]');
       await page.evaluate(async () => {
         const { recruitViewFixture } = await import('/dev/effects-window-fixtures.js');

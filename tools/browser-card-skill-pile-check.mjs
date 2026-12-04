@@ -148,7 +148,76 @@ try {
   await skillMove(0, 1, 5, { FromPosition: 0, ToID: 1, MoveType: 1 });
   await recordBottom('后来从堆底摸走刚放回的红牌', [25,24]);
   await page.keyboard.up('2');
+  const yichengSteps = [];
+  const recordTop = async (steps, step, ids) => {
+    await waitForCount(0, ids.length);
+    assert.deepEqual(await shown(), ids, step);
+    assert.equal(await overlay.locator('.sgs-card-hud-caption').textContent(), '牌堆顶 · 最顶在左');
+    steps.push({ step, shownLeftToRight: ids });
+  };
+  for (const exchangeAll of [false, true]) {
+    await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: Array.from({ length: 12 }, (_, i) => i + 21) });
+    await skillMove(0, 1, 5, { FromPosition: 65280, ToID: 0, CardIDs: [21,22,23,24], CardCount: 4 });
+    for (const id of [22,21]) await skillMove(3543, 5, 1, { FromID: 0, ToPosition: 0, CardIDs: [id] });
+    await emit({ ClassName: 'decodeGameDealPileTopCardList', IsResume: true, list_card_id: [31,30,29] });
+    const prompt = (Type, Params) => emit({ ClassName: 'GsCRoleOptTargetNtf', SpellID: 3440, SeatID: 0, SrcSeatID: 0, Type, Params });
+    const order = MData => emit({ ClassName: 'MsgClientOperateInGameNtf', Type: 0, MsgID: 9, SeatID: 0, MData });
+    await prompt(28, [31,30]);
+    await waitForCount(0, 3);
+    await page.keyboard.down('1');
+    await recordTop(yichengSteps, '易城亮牌，保留更深一张', [31,30,29]);
+    await skillMove(3440, 1, 3, { MoveType: 6, CardCount: 2 });
+    await order([31,23]);
+    await skillMove(3440, 3, 5, { ToID: 0, CardIDs: [30] });
+    await skillMove(3440, 5, 3, { FromID: 0, CardIDs: [23] });
+    await prompt(29, [31,23]);
+    await recordTop(yichengSteps, '交换后的展示牌仍在处理区', [29]);
+    if (exchangeAll) {
+      await order([30,24]);
+      await skillMove(3440, 5, 1, { FromID: 0, CardCount: 2 });
+      await skillMove(3440, 3, 5, { ToID: 0, CardCount: 2, CardIDs: [31,23] });
+      await recordTop(yichengSteps, '整手交换，按拖动后的顺序放回', [30,24,29]);
+    } else {
+      await order([]);
+      await skillMove(3440, 3, 1, { CardCount: 2 });
+      await recordTop(yichengSteps, '取消整手交换，放回等量交换后的牌', [31,23,29]);
+    }
+    await waitForCount(1, 2);
+    await page.screenshot({ path: `test-results/skill-pile/yicheng-${exchangeAll ? 'reorder' : 'cancel'}.png` });
+    await skillMove(0, 1, 5, { FromPosition: 65280, ToID: 1, MoveType: 1 });
+    await recordTop(yichengSteps, '摸走堆顶第一张', exchangeAll ? [24,29] : [23,29]);
+    await page.keyboard.up('1');
+  }
+  const zongxuanSteps = [];
+  for (const { skill, discarder, label, screenshot, ToPosition } of [
+    { skill: 452, discarder: 0, label: '虞翻', screenshot: 'standard', ToPosition: 0 },
+    { skill: 3421, discarder: 1, label: '界虞翻（上家弃牌）', screenshot: 'boundary', ToPosition: 65282 },
+  ]) {
+    await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: Array.from({ length: 12 }, (_, i) => i + 21) });
+    await skillMove(0, 1, 5, { FromPosition: 65280, ToID: discarder, CardIDs: [21,22,23,24,25], CardCount: 5 });
+    for (const id of [25,24]) await skillMove(3543, 5, 1, { FromID: discarder, ToPosition: 0, CardIDs: [id] });
+    await skillMove(0, 5, 2, { FromID: discarder, CardIDs: [21,22,23], CardCount: 3, MoveType: 4 });
+    await emit({ ClassName: 'decodeGameDealPileTopCardList', IsResume: true, list_card_id: [31,30] });
+    if (skill === 452) await skillMove(skill, 2, 2, { CardIDs: [21,22,23], CardCount: 3, MoveType: 21 });
+    else await emit({ ClassName: 'GsCRoleOptTargetNtf', SpellID: skill, SeatID: 0, SrcSeatID: 0, Type: 24, Params: [21,22,23] });
+    await waitForCount(0, 2);
+    await page.keyboard.down('1');
+    await recordTop(zongxuanSteps, `${label}选择弃牌，保留原堆顶`, [31,30]);
+    await skillMove(skill, 2, 1, { ToPosition, CardIDs: [23,21], CardCount: 2 });
+    await recordTop(zongxuanSteps, `${label}确认回堆，按摸牌顺序展示`, [21,23,31,30]);
+    await waitForCount(1, 2);
+    await waitForCount(2, 1);
+    await page.screenshot({ path: `test-results/skill-pile/zongxuan-${screenshot}.png` });
+    await skillMove(0, 1, 5, { FromPosition: 65280, ToID: 2, MoveType: 1 });
+    await recordTop(zongxuanSteps, `${label}摸走堆顶第一张`, [23,31,30]);
+    await page.keyboard.up('1');
+    await page.keyboard.down('3');
+    assert.deepEqual(await shown(), [22]);
+    await page.keyboard.up('3');
+  }
   assert.deepEqual(errors, []);
   await writeFile('test-results/skill-pile/xuelingyun.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps }, null, 2) + '\n');
-  console.log('Siqi, Qiaozhi, Jieli, Wengua and Guanxing HUD pile sequences passed. Evidence in test-results/skill-pile.');
+  await writeFile('test-results/skill-pile/yicheng.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: yichengSteps }, null, 2) + '\n');
+  await writeFile('test-results/skill-pile/zongxuan.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: zongxuanSteps }, null, 2) + '\n');
+  console.log('Siqi, Qiaozhi, Jieli, Wengua, Guanxing, Yi Cheng and Zongxuan HUD pile sequences passed. Evidence in test-results/skill-pile.');
 } finally { await browser.close(); await market.close(); }

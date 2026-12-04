@@ -272,6 +272,12 @@ export function mountPokerMatch(ctx, scope, scene, click, mode, active, log = ()
   return {
     match: act,
     startAutomatic: begin,
+    observeStartedTable(tableId) {
+      if (!waitable() || !['starting', 'matching', 'cancelling', 'joining'].includes(phase)
+        || room.IsGameStart !== true || room.TableId !== tableId || table && table !== tableId) return;
+      table = tableId;
+      setPhase('joining');
+    },
     cancelAutomatic() {
       if (!canCancel()) return false;
       send(CANCEL_MATCH);

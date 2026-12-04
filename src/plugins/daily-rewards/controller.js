@@ -1,7 +1,7 @@
 import { isReturnTask } from './return-tasks.js';
 import { planRewards, rows, nativeMethod, taskSkipReason } from './native.js';
 import { planChoiceRewards } from './choice-rewards.js';
-import { syncJieyueLists } from './military-rewards.js';
+import { syncMilitaryLists } from './military-rewards.js';
 import { DEFAULT_CODE_SERVER, codeServerUrl, mergeCodeText } from './code-sources.js';
 import { rewardExclusions } from './exclusions.js';
 import { DAILY_FREE_GIFT_KEY, DAILY_FREE_GIFT_LABEL } from './daily-free-gift.js';
@@ -26,6 +26,8 @@ function savedAttemptText(entry) {
 // Old ledgers have no explicit workflow group. Keep their dependent steps
 // together, while independent task IDs, mails and activity awards can proceed.
 const militaryTier = /^activity:(jd|new-jd|ddz-tll):tier:\d+:\d+:[01]$/;
+const militaryKind = key => /^activity:(jd|new-jd):/.exec(key)?.[1];
+const militaryNames = { jd: '军典', 'new-jd': '节钺令' };
 function blockedByNewCardAttempt(key, items) {
   const card = /^welfare:new-card:(\d+)(?::(\d+))?$/.exec(key);
   if (!card) return false;
@@ -149,8 +151,9 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
       schemaVersion: 2, ...(!owner ? { automatic: false } : {}) };
   }
   state.status = config().automatic ? '自动领取已开启，等待检查' : state.status;
-  const excludedAttempt = (id, entry) => treeStep(id) || /^lamp:/.test(id) || /^(?:task|quest):/.test(id) &&
-    (safely(() => adapter.describeAttempt?.(id)?.excluded) === true || isReturnTask({ baseVo: { name: entry?.label } }));
+  const excludedAttempt = (id, entry) => treeStep(id) || /^lamp:/.test(id) ||
+    (/^(?:task:|quest:|activity:jd:tier:)/.test(id) && safely(() => adapter.describeAttempt?.(id)?.excluded) === true) ||
+    (/^(?:task|quest):/.test(id) && isReturnTask({ baseVo: { name: entry?.label } }));
   const snapshot = () => {
     const owner = account(), date = day(), issues = [], codeHistory = [];
     if (owner) {
@@ -359,6 +362,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
       let count = 0, unresolved = 0, rejected = 0, lastFailure = '';
       let dailyFreeGiftCount, giftCheckedAt, treeReady = !adapter.prepare, treeWaiting = false;
       const newPermanentUnresolved = new Set();
+      const militaryLists = new Map(), waitingForMilitary = new Set();
       const previousRecoveries = new Set(Object.entries(ledger.items)
         .filter(([id, entry]) => id.startsWith('mail-legacy:') && entry?.status === 'superseded')
         .map(([id]) => `mail:${id.slice('mail-legacy:'.length, id.lastIndexOf(':'))}`));
@@ -390,7 +394,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
         }
         for (const [actionKey, entry] of Object.entries(ledger.items)) {
           if (treeStep(actionKey) || !uncertainStatuses.has(entry?.status)) continue;
-          if (safely(() => adapter.confirmedAttempt?.(actionKey, entry)) === true) {
+          if (safely(() => adapter.confirmedAttempt?.(actionKey, entry, militaryLists.get('jd'))) === true) {
             ledger.items[actionKey] = { ...entry, status: 'confirmed', at: now() }; reconciled = true;
           }
         }
@@ -439,15 +443,15 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
       if (valid()) reconcile();
       const codeTotal = inspect(selection()).actions.filter(item => item.category === 'codes').length;
       let codeAttempted = 0;
-      let jieyueManager, jieyueLists = null, waitingForJieyue = false;
-      const isJieyue = key => key.startsWith('activity:new-jd:');
       while (valid() && count < 200) {
         const plan = inspect(selection());
-        if (!jieyueLists && enabled('activities') &&
-            (plan.actions.some(item => isJieyue(item.key)) || Object.entries(ledger.items).some(([key, entry]) => isJieyue(key) && uncertainStatuses.has(entry?.status)))) {
-          jieyueManager = adapter.manager('ActivityManager');
-          jieyueLists = await syncJieyueLists(jieyueManager, { signal, valid: () => valid() && enabled('activities'), timeout: Math.min(timeout, 2500) });
+        const syncKind = enabled('activities') && Object.keys(militaryNames).find(kind => !militaryLists.has(kind) &&
+          (plan.actions.some(item => militaryKind(item.key) === kind) || Object.entries(ledger.items).some(([key, entry]) =>
+            militaryKind(key) === kind && uncertainStatuses.has(entry?.status) && !excludedAttempt(key, entry))));
+        if (syncKind) {
+          const lists = await syncMilitaryLists(adapter, syncKind, { signal, valid: () => valid() && enabled('activities'), timeout: Math.min(timeout, 2500) });
           if (!valid()) break;
+          militaryLists.set(syncKind, lists);
           reconcile();
           continue; // Re-plan with the refreshed lists before selecting a tier.
         }
@@ -479,9 +483,10 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
           // attempt had time to settle, may reopen this once-a-day free gift.
           const canRetryGift = item.key === DAILY_FREE_GIFT_KEY && dailyFreeGiftCount?.count === 0 &&
             canRetryDailyFreeGift(ledger.items[item.key], giftCheckedAt);
-          if (jieyueLists && isJieyue(item.key) && !record(item)[item.key]) {
-            const premium = tier ? item.key.endsWith(':1') : item.manager?.hadBuyNewJD;
-            if (item.manager !== jieyueManager || !jieyueLists.free || (premium && !jieyueLists.premium)) { waitingForJieyue = true; return false; }
+          const kind = militaryKind(item.key), lists = militaryLists.get(kind);
+          if (lists && !record(item)[item.key]) {
+            const premium = tier ? item.key.endsWith(':1') : item.manager?.[kind === 'jd' ? 'hadBuyJD' : 'hadBuyNewJD'];
+            if (item.manager !== lists.manager || !lists.free || (premium && !lists.premium)) { waitingForMilitary.add(kind); return false; }
           }
           return (!record(item)[item.key] || canRecover || canRetryGift) && !skipped.has(item.key) &&
             (!blockedGroups.has(group) || canRecover || canRetryGift) && !blockedMilitaryBatches.has(group) &&
@@ -554,7 +559,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
         state.status = unresolved ? `本轮已确认 ${state.confirmed} 项，另有 ${unresolved} 项待核对${unconfirmed}。以游戏内领取记录为准。` : `本轮完成，已确认领取 ${state.confirmed} 项`;
       }
       if (valid() && treeWaiting) state.status = state.status.replace(/。?$/, '。发财树本轮未收到确认，下轮会按游戏状态继续。');
-      if (valid() && waitingForJieyue) state.status += ' 等待游戏同步节钺令领取记录。';
+      if (valid() && waitingForMilitary.size) state.status += ` 等待游戏同步${[...waitingForMilitary].map(kind => militaryNames[kind]).join('、')}领取记录。`;
       if (valid() && rejected) state.status += `；${rejected} 项失败：${lastFailure}`;
       if (count >= 200) state.status = `本轮已达 200 项上限，已确认 ${state.confirmed} 项`;
       return snapshot();

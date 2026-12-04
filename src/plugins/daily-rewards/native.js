@@ -10,7 +10,7 @@ import { managerSpecs as freeWelfareSpecs, planFreeWelfare, prepareFreeWelfare }
 import { DAILY_FREE_GIFT_KEY, DAILY_FREE_GIFT_LABEL } from './daily-free-gift.js';
 import { planMailClaims, confirmedMailAttempt } from './mail-claims.js';
 import { createMilitaryPopupGuard } from './military-popup.js';
-import { confirmedJieyueAttempt, confirmedShanheAttempt } from './military-rewards.js';
+import { confirmedJieyueAttempt, confirmedJudianAttempt, confirmedShanheAttempt, describeJudianAttempt } from './military-rewards.js';
 import { managerSpecs as exchangeSpecs } from './exchange-native.js';
 import { nativeMethod } from './native-method.js';
 import { findNativeListenerOwner } from '../../shared/native-manager.js';
@@ -97,13 +97,15 @@ export function createNativeAdapter(ctx, ready = () => true) {
   }
   const sendMilitaryQuietly = createMilitaryPopupGuard(ctx, account);
   const adapter = { manager, ready, account, day, config, signRows, sendMilitaryQuietly, shanheState: { snapshot: null },
-    confirmedAttempt: actionKey => {
+    confirmedAttempt: (actionKey, _entry, syncedJudian) => {
       const task = /^task:(\d+)$/.exec(actionKey);
       if (task) return read(() => manager('TaskManager').GetServerTaskDataByTaskID(Number(task[1])).HasAward) === true;
-      return confirmedJieyueAttempt(adapter, actionKey) || confirmedShanheAttempt(adapter, actionKey) || confirmedMailAttempt(adapter, actionKey);
+      return confirmedJudianAttempt(adapter, actionKey, syncedJudian) || confirmedJieyueAttempt(adapter, actionKey) ||
+        confirmedShanheAttempt(adapter, actionKey) || confirmedMailAttempt(adapter, actionKey);
     },
     describeAttempt(actionKey) {
       if (actionKey === DAILY_FREE_GIFT_KEY) return { label: DAILY_FREE_GIFT_LABEL };
+      if (actionKey.startsWith('activity:jd:tier:')) return describeJudianAttempt(adapter, actionKey);
       const match = /^task:(\d+)$/.exec(actionKey);
       if (!match) return null;
       const task = read(() => manager('TaskManager').GetServerTaskDataByTaskID(Number(match[1])));

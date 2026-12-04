@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PACKAGE_FORMAT, packageDigest } from '../src/core/packages.js';
+import pluginStore from '../microclient/plugin-store.cjs';
+
+async function makePackage(id, version = '1.0.0', dependencies = []) {
+  const manifest = { id, name: id, version, apiVersion: 1, categories: [], minCoreVersion: '0.5.62', dependencies };
+  const code = `return { manifest: ${JSON.stringify(manifest)}, activate() {} };`;
+  return { format: PACKAGE_FORMAT, manifest, code, sha256: await packageDigest(manifest, code) };
+}
+
+async function fixture(t, bundled = []) {
+  const directory = await mkdtemp(join(tmpdir(), 'sgs-plugin-store-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const open = () => pluginStore.createPluginStore(() => directory, () => bundled);
+  return { open, store: open() };
+}
+
+test('desktop manages plugin packages before login and both game tabs read the resulting shared state', async t => {
+  const base = await makePackage('base');
+  const addon = await makePackage('addon', '1.0.0', ['base']);
+  const { open, store } = await fixture(t, [base]);
+  const action = (operation, ...args) => store.desktop({ operation, args }, '0.6.419');
+  assert.deepEqual((await action('snapshot')).state.plugins.map(item => item.id), ['base']);
+  await action('install', addon);
+  await assert.rejects(action('enable', 'base', false), /请先停用/);
+  await assert.rejects(action('install', { ...addon, code: 'tampered' }), /摘要/);
+  assert.equal((await action('reload', 'addon')).reloadId, 'addon');
+  await action('enable', 'addon', false);
+  await action('install', await makePackage('addon', '1.1.0', ['base']), true);
+  await assert.rejects(action('install', addon, true), /安装状态已改变/);
+  assert.equal((await action('rollback', 'addon')).state.plugins.find(item => item.id === 'addon').version, '1.0.0');
+  await action('preference', 'marketAutoUpdate', false);
+  const restarted = open();
+  for (const primary of [true, false]) {
+    const { entries, globalEnabled } = await restarted.request({ action: 'list' }, primary);
+    assert.equal(globalEnabled, true);
+    assert.equal(entries.find(item => item.record.id === 'addon').record.enabled, false);
+  }
+  assert.equal((await restarted.desktop({ operation: 'snapshot' })).state.preferences.marketAutoUpdate, false);
+  await action('uninstall', 'base');
+  assert.deepEqual((await action('snapshot')).state.plugins.map(item => item.id), ['addon']);
+  await action('restoreBuiltin', 'base');
+  assert.equal((await action('snapshot')).state.plugins.find(item => item.id === 'base').enabled, true);
+});
+
+test('legacy primary choices migrate once and preserve changes made early from the desktop', async t => {
+  const first = await makePackage('first');
+  const second = await makePackage('second');
+  const { open, store } = await fixture(t);
+  await store.request({ action: 'import', entries: [first, second].map(active => ({
+    record: { id: active.manifest.id, enabled: true, active }
+  })) }, true);
+  await store.desktop({ operation: 'enable', args: ['first', true] });
+  await store.desktop({ operation: 'preference', args: ['marketAutoUpdate', false] });
+  const migration = { action: 'migrate-enabled', enabled: { first: false, second: false }, preferences: { marketAutoUpdate: true } };
+  await store.request(migration, false);
+  assert.equal((await store.desktop({ operation: 'snapshot' })).state.plugins[1].enabled, true);
+  await store.request(migration, true);
+  await open().request({ ...migration, enabled: { second: true } }, true);
+  const { state } = await store.desktop({ operation: 'snapshot' });
+  assert.deepEqual(state.plugins.map(item => [item.id, item.enabled]), [['first', true], ['second', false]]);
+  assert.equal(state.preferences.marketAutoUpdate, false);
+});

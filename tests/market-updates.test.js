@@ -86,6 +86,30 @@ test('market startup updates by default and honors a saved opt-out while manual 
   assert.match(manual.shell.shadow.textContent, /已更新 1 个插件/);
 });
 
+test('startup catalog detection leaves installation actions available until plugin updates begin', async t => {
+  const h = await harness(t);
+  const loadCatalog = h.client.getCatalog;
+  const loadPackage = h.client.getPackage;
+  let releaseCatalog, releasePackage;
+  h.client.getCatalog = () => new Promise(resolve => { releaseCatalog = resolve; });
+  h.client.getPackage = () => new Promise(resolve => { releasePackage = resolve; });
+  const button = label => [...h.shell.shadow.querySelectorAll('button')].find(item => item.textContent === label);
+  const installationActions = ['一键补齐官方插件', '导入插件包'];
+
+  const startup = h.shell.startMarketUpdates();
+  await tick();
+  for (const label of installationActions) assert.equal(button(label).disabled, false, label);
+
+  releaseCatalog(await loadCatalog());
+  await tick();
+  for (const label of installationActions) assert.equal(button(label).disabled, true, label);
+
+  releasePackage(await loadPackage());
+  await startup;
+  for (const label of installationActions) assert.equal(button(label).disabled, false, label);
+  assert.equal(h.manager.list()[0].version, '0.1.10');
+});
+
 test('bulk update follows transitive prerequisites and keeps processing independent plugins after a failure', async () => {
   const make = (id, dependencies = []) => ({ id, name: id, dependencies, version: '1.0.0', enabled: true, active: true });
   const installed = [make('child', ['bridge']), make('broken-child', ['broken']), make('bridge', ['parent']), make('parent'), make('broken'), make('independent')];

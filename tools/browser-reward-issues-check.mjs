@@ -134,6 +134,45 @@ try {
   assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.rewardWindows), ['NewCodexBuyPopWindow', 'OldbackOneClickDrawAwdWin']);
   await page.evaluate(async () => {
     const api = window[Symbol.for('sgs.ol.toolbox.core')], demo = window.__SGS_TOOLBOX_DEMO__;
+    const settings = api.settings.namespace('daily-rewards'), classes = window.Laya.ClassUtils;
+    classes.getClass('TimerManager').ServerDate = new Date(2026, 11, 4);
+    demo.sent.length = 0;
+    demo.goods.GetGoodsNumByBaseID = id => id === 11981101 ? 1840 : 0;
+    Object.assign(demo.configs['ff_task_daily.sgs'].root, {
+      dailytask: [{ id: 54, reward: 147, stime: '20261201T000000', etime: '20261231T235959' }],
+      dailyreward: [
+        { teamid: 147, id: 17, point: 1600, item: '112301,1', ffitem: '200501,1' },
+        { teamid: 147, id: 18, point: 1700, item: '100011,200' },
+        { teamid: 147, id: 19, point: 1800, item: '100401,3', ffitem: '8100201,1' },
+      ],
+    });
+    const serverPremium = [17];
+    Object.assign(classes.getClass('ActivityManager'), { HasNewJDRewardRed: false, HasJDRewardRed: true, hadBuyJD: true,
+      JDHaveRewardList: [], JDHaveRewardList_bp: [],
+      SendGetJDInfoReq() { demo.sent.push('军典查询'); this.JDHaveRewardList = [17, 18, 19]; this.JDHaveRewardList_bp = [...serverPremium]; },
+      SendGetJDRewardReq(id, high, all) { demo.sent.push([id, high, all]); serverPremium.push(id); },
+    });
+    settings.set('account:41:attempts', { day: '2026-12-04', items: {
+      'activity:jd:tier:54:17:1': { status: 'unconfirmed', label: '军典第 17 档豪华奖励' },
+      'activity:jd:tier:54:18:1': { status: 'unconfirmed', label: '军典第 18 档豪华奖励' },
+    } });
+    settings.set('account:41:options', { ...settings.get('account:41:options'), automatic: false });
+    await api.manager.reload('daily-rewards');
+  });
+  await pending.getByText('待核对 · 军典 16 级豪华奖励', { exact: true }).waitFor();
+  assert.equal(await pending.getByText('17 级').count(), 0);
+  await host.locator('[data-reward-option=automatic]').click();
+  await status.filter({ hasText: '本轮完成，已确认领取 1 项' }).waitFor();
+  assert.equal(await pending.isHidden(), true);
+  assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.sent), ['军典查询', [19, true, false], '军典查询']);
+  await host.screenshot({ path: 'test-results/reward-issues/judian-empty-tier.png' });
+  await page.evaluate(() => {
+    const classes = window.Laya.ClassUtils;
+    classes.getClass('TimerManager').ServerDate = new Date(2026, 10, 13);
+    classes.getClass('ActivityManager').HasJDRewardRed = false;
+  });
+  await page.evaluate(async () => {
+    const api = window[Symbol.for('sgs.ol.toolbox.core')], demo = window.__SGS_TOOLBOX_DEMO__;
     const settings = api.settings.namespace('daily-rewards');
     const task = {
       id: 7003, IsNewQusetType: true, HasServerData: true, IsFromServer: true, completeTimes: 163,
@@ -376,5 +415,5 @@ try {
   await host.screenshot({ path: 'test-results/reward-issues/tree-purchase.png' });
   await writeFile('test-results/reward-issues/tree-purchase.json', JSON.stringify({ version: rewardPackage.manifest.version, firstStatus, status: await status.innerText(), ...tree }, null, 2));
   assert.deepEqual(errors, []);
-  console.log('PASS: daily reward issues, Jieyue tier, five-star quest, mail recovery, weekly card renewal, Shanhe Codex popup scope, and tree purchase recovery.');
+  console.log('PASS: daily reward issues, Jieyue tier, Judian empty tier, five-star quest, mail recovery, weekly card renewal, Shanhe Codex popup scope, and tree purchase recovery.');
 } finally { await browser.close(); await market.close(); }

@@ -5,12 +5,22 @@ const { fileURLToPath } = require('url');
 const { randomBytes } = require('crypto');
 const { createStore } = require('./accounts-store.cjs');
 const { loginChannel, ipc, validCredentials } = require('./account-pages.cjs');
+const { isRemasteredPage } = require('../src/core/official-entry-page.js');
+const { switchToClassic } = require('../src/core/classic-version-switch.js');
 const { mountAccounts } = require('./accounts-shell.cjs');
 const { mountLocalSyncPanel, mountGithubQuality } = require('./local-sync-shell.cjs');
 const { MAIN_TAB, accountId, partitionFor, readTabs, createTabs } = require('./tabs-state.cjs');
 const { roomPlay, createRoomPlay } = require('./room-play-host.cjs');
 const { createSchedule, terminal } = require('./seckill-schedule.cjs');
 const { mountSeckillSchedule } = require('./seckill-shell.cjs');
+
+function isRemasteredURL(value) {
+  try {
+    const location = new URL(value);
+    if (!['https:', 'http:'].includes(location.protocol) || location.hostname !== 'web.sanguosha.com') return false;
+    return isRemasteredPage({ location });
+  } catch (_) { return false; }
+}
 
 function register({ app, BrowserWindow, ipcMain, session, channelState, shellFile, isGameURL, topFrameURL, downloadNews }) {
   const shells = new WeakMap();
@@ -76,6 +86,29 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
     guests.set(contents, guest);
     contents.setBackgroundThrottling?.(false);
     applyAudio(state);
+    let openingRemaster = false;
+    function openRemasterInTab(event, url) {
+      event.preventDefault();
+      if (openingRemaster) return;
+      openingRemaster = true;
+      setImmediate(async () => {
+        try {
+          if (!guest.closed && !contents.isDestroyed() && isOpen(guest) && contents.getURL() !== url) {
+            await contents.loadURL(url);
+          }
+        } catch (_) {} finally { openingRemaster = false; }
+      });
+    }
+    // Keep the original game entry in this tab and its account session.
+    // The stock Electron 10 listener would forward the popup to the browser.
+    const emit = contents.emit;
+    contents.emit = function (name, ...args) {
+      if (name === 'new-window' && isRemasteredURL(args[1])) {
+        openRemasterInTab(args[0], args[1]);
+        return true;
+      }
+      return Reflect.apply(emit, this, [name, ...args]);
+    };
     contents.prependListener('new-window', (event, _url, _name, _disposition, options) => {
       if (runner) { event.preventDefault(); return; }
       if (!options) return;
@@ -89,9 +122,12 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
       if (runner?.claimed) runner.reload = true;
       state.roomPlay.clear(guest);
     });
-    contents.on('did-frame-navigate', (_, _url, _code, _text, main, process, id) => {
+    contents.on('did-frame-navigate', (_, url, _code, _text, main, process, id) => {
       if (!main) return;
       guest.frame = { process, id };
+      if (isRemasteredURL(url)) {
+        void contents.executeJavaScript(`(${switchToClassic})(window);`).catch(() => {});
+      }
       notify(shell);
     });
     contents.once('destroyed', () => {

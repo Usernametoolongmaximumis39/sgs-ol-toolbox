@@ -190,10 +190,14 @@ async function initialize(win, api, mobileSkinPort) {
   if (scope.closed) return null;
   if (sharedPackages && !manager.storageError) {
     let refreshTimer;
-    sharedPackages.onChange(() => {
+    let reloadIds = new Set();
+    sharedPackages.onChange(id => {
+      if (id) reloadIds.add(id);
       clearTimeout(refreshTimer);
       refreshTimer = setTimeout(() => {
-        if (!scope.closed) void manager.refreshShared().catch(error => shell.notify('共享插件刷新失败：' + error.message));
+        const requested = reloadIds;
+        reloadIds = new Set();
+        if (!scope.closed) void manager.refreshShared(requested).catch(error => shell.notify('共享插件刷新失败：' + error.message));
       }, 100);
     });
     scope.add(() => clearTimeout(refreshTimer));

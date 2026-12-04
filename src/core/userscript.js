@@ -1,6 +1,7 @@
 import { mobileSkinPartialLength, mobileSkinResponseBytes, toolboxDownloadRequest } from './mobile-skin-download.js';
 import { PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT, privateHttpRequest } from '../shared/private-sync-http.js';
 import { isRemasteredPage } from './official-entry-page.js';
+import { switchToClassic } from './classic-version-switch.js';
 
 function responseHeader(raw, name) {
   if (typeof raw !== 'string') return null;
@@ -155,9 +156,14 @@ export function runUserscript(startPage, startPokerNotice) {
   const { document } = window;
   const page = document.defaultView ?? window;
   if (isRemasteredPage(page)) {
-    if (page.top !== page.self || !startPokerNotice) return;
-    if (!gm) startPokerNotice();
-    else whenDocumentRoot(document, () => injectScript(document, `(${startPokerNotice})();`));
+    if (page.top !== page.self) return;
+    if (!gm) {
+      switchToClassic(page);
+      startPokerNotice?.();
+    } else {
+      const notice = startPokerNotice ? `(${startPokerNotice})();` : '';
+      whenDocumentRoot(document, () => injectScript(document, `(${switchToClassic})(window);${notice}`));
+    }
     return;
   }
   if (!gm) { startPage(); return; }

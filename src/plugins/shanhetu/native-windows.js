@@ -2,6 +2,7 @@ import { read } from '../../shared/safe-read.js';
 import { isNativeNodeMounted } from '../../shared/native-tree.js';
 
 const SHOP_WINDOW = 'RogueJiShiWindow';
+const RESULT_WINDOW = 'RogueLike1v1ZhanJiWindow';
 export const CHOICE_WINDOWS = ['RogueAwardSelectWindow', 'RogueCampSelectWindow'];
 
 export function mounted(node, stage) {
@@ -34,6 +35,51 @@ export function nativeConfirmLayer(dispatcher) {
     if (typeof layer?.HideConfirmWin === 'function') return layer;
   }
   return null;
+}
+
+export function createRogueResultDismiss(ctx) {
+  let bound, release;
+  const caller = {};
+  ctx.scope.add(() => release?.());
+  return () => {
+    const stage = ctx.window.Laya?.stage;
+    const win = stage && nativeWindow(ctx.game, stage, RESULT_WINDOW);
+    if (bound === win) return;
+    release?.();
+    bound = release = undefined;
+    if (!win || typeof win.onClickClose !== 'function') return;
+    const { baseInfoSp, resultSp, modalBg } = win;
+    const textures = baseInfoSp?.textureList;
+    if (!Array.isArray(textures)) return;
+    // The client installs its close target after revealing the footer hint.
+    const closeTarget = textures.find(node => {
+      const handlers = read(() => node._events.click);
+      return (Array.isArray(handlers) ? handlers : [handlers])
+        .some(handler => handler?.caller === win && handler.method === win.onClickClose);
+    });
+    if (!closeTarget) return;
+    const areas = [baseInfoSp, resultSp, modalBg].filter(node => typeof node?.on === 'function' && typeof node.off === 'function');
+    let lastResult, lastClick = 0;
+    const click = event => {
+      const area = event?.currentTarget;
+      if (ctx.scope.closed || event?.target !== area || !areas.includes(area) || !mounted(win, stage)
+        || !win.msgGameOver || win.loading || win.closeing || win.isShare || win.shareMaskSp?.visible
+        || win.shareSp?.visible || baseInfoSp.visible === false || !closeTarget.mouseEnabled || closeTarget.renderVisible === false) return;
+      // A flat button lives in its parent's texture list and can have the same
+      // Laya event target as the background. Let the native hit test decide.
+      if (area === modalBg ? win.closeOnClickModal
+        : typeof area.getTextureByPosition !== 'function' || area.getTextureByPosition(event.stageX, event.stageY)) return;
+      const now = Date.now();
+      if (lastResult === win.msgGameOver && now - lastClick < 1000) return;
+      lastResult = win.msgGameOver;
+      lastClick = now;
+      event.stopPropagation?.();
+      win.onClickClose();
+    };
+    for (const area of areas) area.on('click', caller, click);
+    bound = win;
+    release = () => { for (const area of areas) area.off('click', caller, click); };
+  };
 }
 
 export function createSchoolWindowSync(ctx, sync) {

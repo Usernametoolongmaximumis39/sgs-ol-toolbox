@@ -1,7 +1,7 @@
 {
   "format": "sgs-toolbox-script-v1",
   "hostApi": 2,
-  "version": "0.6.416",
-  "bytes": 478764,
-  "sha256": "3288d521f639e19341ba700e71c84029fd8d41cde993b3e360a46ab1f1c63bca"
+  "version": "0.6.428",
+  "bytes": 479444,
+  "sha256": "58536894ba756064ed5e914b57297702cbd8f5515e2798ae6f0a236b733aec80"
 }

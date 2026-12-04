@@ -15,6 +15,8 @@ const styles = `
 *{box-sizing:border-box}[hidden]{display:none!important}
 button,input{font:inherit;color:inherit}button{border:1px solid var(--sgs-border);border-radius:6px;background:linear-gradient(var(--sgs-raised),var(--sgs-surface));cursor:pointer;padding:4px 8px;white-space:nowrap;min-height:28px}
 button:hover:not(:disabled),button[aria-expanded=true]{border-color:var(--sgs-accent);color:var(--sgs-accent)}button:disabled{cursor:default;opacity:.52}button:focus,input:focus,summary:focus{outline:2px solid var(--sgs-accent);outline-offset:2px}
+.market-install-actions .market-official-action:not(:disabled){color:var(--sgs-accent);border-color:#8b7145}
+.market-install-actions button:disabled{opacity:1;color:var(--sgs-muted);background:var(--sgs-surface);cursor:not-allowed}
 .trigger{display:flex;align-items:center;gap:4px;padding:0 6px;position:relative;min-height:24px;height:24px}.trigger .ui-icon{width:14px;height:14px}.trigger[data-badge]::after{content:'';width:5px;height:5px;background:var(--sgs-accent);border-radius:50%;position:absolute;right:2px;top:2px}.trigger[data-badge=error]::after{background:var(--sgs-danger)}
 :host-context(html[data-sgs-footer-collapse~=labels]) .trigger span{display:none}
 :host-context(html[data-sgs-footer-collapse~=labels]) .trigger{justify-content:center;width:26px;padding:0}
@@ -72,90 +74,108 @@ function mountTools(slot, win, doc, request) {
   const post = (path, data) => call({ action: 'desktop:feedback', path, data });
   const contexts = new Map();
   let page = '', current, refreshing, refreshAgain, noticeTimer;
-  let startupUpdates = Promise.resolve();
+  let marketState, marketRefresh, marketSequence = 0, marketApplied = 0;
   const notify = text => {
     clearTimeout(noticeTimer);
     message.textContent = text; message.hidden = false;
     noticeTimer = setTimeout(() => { message.hidden = true; }, 4500);
   };
 
+  const button = (label, fn) => {
+    const node = el('button', label); node.type = 'button';
+    node.addEventListener('click', async () => {
+      node.disabled = true;
+      try { await fn(); }
+      catch (error) { if (page === 'market') notify(userErrorMessage(error)); }
+      finally { node.disabled = false; }
+    });
+    return node;
+  };
+  const iconButton = (label, icon, fn, cls = '') => {
+    const node = button('', fn); node.className = cls; node.title = label;
+    node.setAttribute('aria-label', label); node.append(svgIcon(icon)); return node;
+  };
+  const marketBody = el('div'), prefsPending = new Map();
+  function setMarketState(next, sequence) {
+    if (sequence < marketApplied) return;
+    marketApplied = sequence;
+    if (JSON.stringify(next) === JSON.stringify(marketState)) return;
+    const first = !marketState?.plugins && next.plugins;
+    marketState = next;
+    render();
+    if (first) { startMarket(); void market.start(); }
+  }
+  async function mutate(operation, ...args) {
+    const sequence = ++marketSequence;
+    const state = await call({ action: 'desktop:plugins', operation, args });
+    setMarketState(state, sequence);
+  }
+  function refreshMarket() {
+    if (marketRefresh) return marketRefresh;
+    const sequence = ++marketSequence;
+    marketRefresh = call({ action: 'desktop:plugins', operation: 'snapshot' })
+      .then(state => setMarketState(state, sequence), error => {
+        setMarketState({ storageError: '无法读取本机插件库。' + userErrorMessage(error) }, sequence);
+      }).finally(() => { marketRefresh = null; });
+    return marketRefresh;
+  }
+  const marketSettings = {
+    get: (key, fallback) => prefsPending.get(key)?.value ?? marketState?.preferences?.[key] ?? fallback,
+    set(key, value) {
+      const pending = { value };
+      prefsPending.set(key, pending);
+      void mutate('preference', key, value).catch(error => {
+        if (page === 'market') notify(userErrorMessage(error));
+      }).finally(() => {
+        if (prefsPending.get(key) === pending) { prefsPending.delete(key); render(); }
+      });
+    },
+  };
+  const manager = {
+    list: () => (marketState?.plugins || []).map(item => ({ ...item, canReload: marketState.running })),
+    get initializing() { return !marketState; },
+    get storageError() { return marketState?.storageError; },
+    get builtins() { return new Set(marketState?.builtins); },
+    install: (pkg, { updateOnly = false } = {}) => mutate('install', pkg, updateOnly),
+  };
+  for (const operation of ['enable', 'reload', 'rollback', 'uninstall', 'restoreBuiltin']) {
+    manager[operation] = (...args) => mutate(operation, ...args);
+  }
+  const handlers = { market: () => client, manager };
+  const market = createPluginMarket({ doc, content: marketBody, settings: marketSettings, scope: new ResourceScope(),
+    getHandlers: () => handlers, render, notify: text => { if (page === 'market') notify(text); },
+    el, button, svgIcon, iconButton, browseWhileLoading: true, waitingMessage: '正在读取本机插件库…',
+    getRuntimePlugin(item) {
+      const runtime = current?.state?.plugins?.find(plugin => plugin.id === item.id && plugin.version === item.version && plugin.enabled === item.enabled);
+      const issue = current?.state?.issues?.find(([id]) => id === item.id)?.[1].message;
+      if (!runtime && !issue) return item;
+      return { ...item, active: runtime?.active, runtimePending: false, error: issue || runtime?.error, maintenance: runtime?.maintenance };
+    }
+  });
+  function renderMarket() {
+    const search = marketBody.querySelector('input[type=search]');
+    const selection = search && search === root.activeElement && [search.selectionStart, search.selectionEnd];
+    const scroll = body.scrollTop;
+    marketBody.textContent = '';
+    market.renderMarket(); market.filterPlugins();
+    body.scrollTop = scroll;
+    if (selection) {
+      const field = marketBody.querySelector('input[type=search]');
+      field?.focus({ preventScroll: true }); field?.setSelectionRange(...selection);
+    }
+  }
+
   function makeContext(tabId, initial) {
     const scope = new ResourceScope();
-    const marketBody = el('div'), feedbackBody = el('div');
-    const prefsPending = new Map(), waitingPreferences = {};
+    const feedbackBody = el('div');
     const { sequence = 0, ...firstState } = initial || {};
     let latest = sequence;
-    const context = { scope, state: initial ? firstState : null, marketBody, feedbackBody };
+    const context = { scope, state: initial ? firstState : null, feedbackBody };
     const redraw = () => { if (current === context) render(); };
     const run = (operation, ...args) => {
       if (scope.closed || !initial?.session) return Promise.reject(new Error('游戏页尚未就绪，请稍后重试。'));
       return call({ action: 'desktop:guest', operation, tabId, session: initial.session, args });
     };
-    const mutate = async (operation, ...args) => {
-      await run(operation, ...args);
-      const snapshot = await call({ action: 'desktop:guest', operation: 'snapshot', tabId });
-      if (snapshot.state?.session !== initial.session) throw new Error('游戏页已切换，请重试。');
-      context.update(snapshot.state);
-    };
-    const button = (label, fn) => {
-      const node = el('button', label); node.type = 'button';
-      node.addEventListener('click', async () => {
-        node.disabled = true;
-        try { await fn(); }
-        catch (error) { if (current === context) notify(userErrorMessage(error)); }
-        finally { node.disabled = false; }
-      });
-      return node;
-    };
-    const iconButton = (label, icon, fn, cls = '') => {
-      const node = button('', fn); node.className = cls; node.title = label;
-      node.setAttribute('aria-label', label); node.append(svgIcon(icon)); return node;
-    };
-    const settings = {
-      get: (key, fallback) => (context.state?.preferences || waitingPreferences)[key] ?? fallback,
-      set(key, value) {
-        const preference = context.state?.preferences || waitingPreferences;
-        const previous = preference[key];
-        preference[key] = value;
-        if (!context.state) return;
-        const write = run('preference', key, value);
-        prefsPending.set(key, write);
-        void write.catch(error => {
-          if (prefsPending.get(key) !== write) return;
-          if (context.state?.preferences[key] === value) context.state.preferences[key] = previous;
-          if (current === context) notify(userErrorMessage(error));
-        }).finally(() => { if (prefsPending.get(key) === write) { prefsPending.delete(key); redraw(); } });
-      },
-    };
-    const manager = {
-      list: () => context.state?.plugins || [],
-      get initializing() { return !context.state; },
-      get storageError() { return context.state?.storageError; },
-      get loadIssues() { return new Map(context.state?.issues); },
-      get bundledInstallIssues() { return new Set(context.state?.bundledIssues); },
-      get builtins() { return new Set(context.state?.builtins); },
-      install: (pkg, { updateOnly = false } = {}) => mutate('install', pkg, updateOnly),
-    };
-    for (const operation of ['enable', 'reload', 'rollback', 'uninstall', 'restoreBuiltin']) {
-      manager[operation] = (...args) => mutate(operation, ...args);
-    }
-    const handlers = { market: () => client, manager };
-    context.market = createPluginMarket({ doc, content: marketBody, settings, scope, getHandlers: () => handlers, render: redraw,
-      notify: text => { if (current === context) notify(text); }, el, button, svgIcon, iconButton, browseWhileLoading: true,
-      waitingMessage: '游戏页就绪后可安装和管理插件。' });
-    context.renderMarket = () => {
-      const search = marketBody.querySelector('input[type=search]');
-      const selection = search && search === root.activeElement && [search.selectionStart, search.selectionEnd];
-      const scroll = body.scrollTop;
-      marketBody.textContent = '';
-      context.market.renderMarket(); context.market.filterPlugins();
-      body.scrollTop = scroll;
-      if (selection) {
-        const field = marketBody.querySelector('input[type=search]');
-        field?.focus({ preventScroll: true }); field?.setSelectionRange(...selection);
-      }
-    };
-
     const getAccount = () => context.state?.account || {};
     const inbox = createFeedbackInbox({ win, scope, getAccount, post,
       storage: { get: (...args) => run('mail-read', ...args), set: (...args) => run('mail-write', ...args) },
@@ -181,7 +201,6 @@ function mountTools(slot, win, doc, request) {
     context.update = ({ sequence: incoming, ...state }) => {
       if (incoming <= latest) return;
       latest = incoming;
-      for (const key of prefsPending.keys()) state.preferences[key] = context.state.preferences[key];
       if (JSON.stringify(context.state) === JSON.stringify(state)) return;
       context.state = state;
       inbox.check(); redraw();
@@ -191,10 +210,10 @@ function mountTools(slot, win, doc, request) {
   }
 
   function updateBadges() {
-    const catalog = current?.market.currentMarketState().catalog;
-    const upgrades = catalog ? findPluginUpdates(current.state?.plugins || [], catalog.plugins).filter(item => item.status === 'update').length : 0;
-    const failed = current?.state && (current.state.storageError || current.state.issues.length || current.state.bundledIssues.length ||
-      current.state.plugins.some(item => !item.maintenance && (item.error || (item.enabled && !item.active))));
+    const catalog = market.currentMarketState().catalog;
+    const upgrades = catalog ? findPluginUpdates(manager.list(), catalog.plugins).filter(item => item.status === 'update').length : 0;
+    const failed = manager.storageError || current?.state?.storageError || current?.state?.issues?.length || current?.state?.bundledIssues?.length ||
+      current?.state?.plugins?.some(item => !item.maintenance && (item.error || (item.enabled && !item.active)));
     const marketLabel = failed ? '插件市场，有插件异常' : upgrades ? `插件市场，${upgrades} 个插件可更新` : '插件市场';
     const feedbackLabel = current?.unread ? '工具箱反馈，有新回复' : '工具箱反馈';
     for (const [trigger, label, badge] of [[marketButton, marketLabel, failed ? 'error' : upgrades], [feedbackButton, feedbackLabel, current?.unread]]) {
@@ -206,9 +225,9 @@ function mountTools(slot, win, doc, request) {
   function render() {
     updateBadges();
     if (!page || !current) return;
-    const node = page === 'market' ? current.marketBody : current.feedbackBody;
+    const node = page === 'market' ? marketBody : current.feedbackBody;
     if (body.firstChild !== node) { body.textContent = ''; body.append(node); }
-    if (page === 'market') current.renderMarket();
+    if (page === 'market') renderMarket();
   }
   const waiting = makeContext(null, null);
   current = waiting;
@@ -224,18 +243,16 @@ function mountTools(slot, win, doc, request) {
         }
         if (state && !next) {
           next = makeContext(tabId, state); contexts.set(tabId, next);
-          const context = next;
-          startMarket();
-          startupUpdates = startupUpdates.catch(() => {}).then(() => { if (!context.scope.closed) return context.market.start(); });
         } else if (state) next.update(state);
         next ||= waiting;
         if (current !== next) {
-          current = next; message.hidden = true; render();
-          if (page === 'market') void current.market.fetchCatalog({ reuse: true });
+          current = next;
+          if (page === 'feedback') message.hidden = true;
+          render();
         }
       } catch (error) {
         if (current !== waiting) { current = waiting; render(); }
-        if (page) notify(userErrorMessage(error));
+        if (page === 'feedback') notify(userErrorMessage(error));
       }
     })().finally(() => {
       refreshing = null;
@@ -261,7 +278,8 @@ function mountTools(slot, win, doc, request) {
       if (page === 'market') {
         startMarket();
         find('header button').focus({ preventScroll: true });
-        void current.market.fetchCatalog({ reuse: true });
+        void refreshMarket();
+        void market.fetchCatalog({ reuse: true });
       } else current.focusFeedback();
       void refresh();
     });
@@ -271,8 +289,8 @@ function mountTools(slot, win, doc, request) {
   doc.addEventListener('click', event => { if (!event.composedPath().includes(host)) close(false); }, true);
   doc.addEventListener('keydown', event => { if (event.key === 'Escape' && page) { event.preventDefault(); close(true); } });
   win.addEventListener('sgs-toolbox-accounts-state', () => void refresh());
-  setInterval(() => { if (!refreshing) void refresh(); }, 1200);
-  render(); void refresh();
+  setInterval(() => { if (!refreshing) void refresh(); void refreshMarket(); }, 1200);
+  render(); void refresh(); void refreshMarket();
 }
 
 const request = window.__SGS_TOOLBOX_CHANNEL__;

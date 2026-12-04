@@ -6,7 +6,7 @@ export const OPTIONS = [
   ['skillLock', '长按技能辅助', '长按开启：山河 0.5 秒／其他 2 秒；右键长按记住；移动端继续按到 3 秒／5 秒记住；点一下取消'],
   ['autoConfirm', '选好后自动确定', ''],
   ['fireAttack', '自动火攻', '展示、弃牌'],
-  ['skipWuxie', '跳过无懈', '仅在山河图中跳过自己回合的首轮无懈询问'],
+  ['skipWuxie', '跳过无懈', '在山河图中跳过自己回合的首轮无懈询问。自己判定区里的延时锦囊（如乐不思蜀）仍可手动响应。'],
   ['skipTao', '跳过他人求桃', ''],
   ['skipAssist', '跳过应变助战', ''],
   ['quandaoCount', '权道数量', ''],
@@ -18,8 +18,8 @@ export const OPTIONS = [
   ['rapid', '技能连按', '取消连按间隔'],
 ];
 const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'zhuohunAssist', 'peixiuAssist', 'xushaoAssist']);
-export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.56', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "新增默认开启的「许劭辅助」。本人操作评鉴字盘时，工具箱会尝试自动连出已识别的战功，手动拖选时暂停。该功能仅经模拟验证。魔孙权的权御效果也能在经典版使用文字标记时显示图标。", minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
+export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.57', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "修复山河图开启「跳过无懈」后，乐不思蜀、兵粮寸断等延时锦囊指向自己时也可能跳过询问的问题。", minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
   icon: PLAY_ASSIST_ICON, priority: 12000, categories: ['game'] };
 
 export default { manifest, activate(ctx) {

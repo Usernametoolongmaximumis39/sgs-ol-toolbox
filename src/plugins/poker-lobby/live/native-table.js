@@ -116,8 +116,7 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
     let scene, transport, view, settlement, renderQueued = false;
     let waitingForResult = false, canLeaveWithoutResult = false, serverEnded = false;
     let surrendered = false, battleReady = false, battlePlayed = false, skinIntent;
-    let autoGeneralSent = false, autoGeneralConfirmed = false, autoTrustSent = false;
-    let autoTrustConfirmed = false, autoFailed = false;
+    let autoTrustReady = false, autoTrustSent = false, autoTrustConfirmed = false, autoFailed = false;
     let started = match.room.IsGameStart === true, closedAt;
     const roomLeft = () => match.room.TableId === 0;
     const waitForClosedResult = () => {
@@ -172,23 +171,16 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
       autoFailed = true;
       managed.fail(reason);
     }
+    function requestAutoTrustee() {
+      if (!autoTrustReady || autoTrustSent || autoTrustConfirmed || autoFailed || serverEnded || !canAct() || !transport) return;
+      autoTrustSent = true;
+      if (!transport.setTrustee(true)) autoTrustSent = false;
+      else if (!autoTrustConfirmed && !autoFailed) managed.status('等待托管确认');
+    }
     if (managed) {
-      scope.interval(() => {
-        if (!canAct() || !transport || serverEnded || autoFailed || autoTrustConfirmed) return;
-        const snapshot = state.view();
-        if (!autoGeneralSent && !autoGeneralConfirmed && snapshot.decision?.kind === 'general') {
-          autoGeneralSent = true;
-          managed.status('正在选择第一个武将');
-          if (!submit('first-general')) autoGeneralSent = false;
-        }
-        if (autoGeneralConfirmed && !autoTrustSent) {
-          autoTrustSent = true;
-          managed.status('等待托管确认');
-          if (!transport.setTrustee(true)) autoTrustSent = false;
-        }
-      }, 100);
+      scope.interval(requestAutoTrustee, 100);
       scope.timeout(() => {
-        if (!autoTrustConfirmed && !autoFailed && !serverEnded) failAuto('选将或托管未获确认，请手动继续本局');
+        if (!autoTrustConfirmed && !autoFailed && !serverEnded) failAuto('托管未获确认，请手动继续本局');
       }, 45_000);
     }
     function leave({ escape = false } = {}) {
@@ -290,11 +282,10 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
       }
       state.receive(type, data);
       if (managed && !autoFailed && !serverEnded) {
-        if (type === 'ack' && data.action === 'general' && autoGeneralSent) {
-          if (data.accepted) autoGeneralConfirmed = true;
-          else failAuto('选将被拒绝，请手动继续本局');
+        if (type === 'start' || type === 'phase' || type === 'general-options') {
+          autoTrustReady = true;
+          requestAutoTrustee();
         }
-        if (type === 'general' && data.seat === match.selfSeat) autoGeneralConfirmed = true;
         if (type === 'trustee' && data.seat === match.selfSeat && !data.pending) {
           if (data.enabled) {
             autoTrustConfirmed = true;

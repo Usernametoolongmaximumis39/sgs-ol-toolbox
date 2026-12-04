@@ -456,23 +456,33 @@ ipcMain.handle('sgs-toolbox:local-sync-enroll:v1', async (event, payload) => {
     { userCode, request, requestId, device, recovery, installation, claim: payload.claim === true }); }
   finally { joiningLocalSync.delete(event.sender); }
 });
-const sharedPlugins = typeof MicroclientPluginStore === 'undefined' ? null : MicroclientPluginStore.createPluginStore(() => app.getPath('userData'));
+const sharedPlugins = typeof MicroclientPluginStore === 'undefined' ? null : MicroclientPluginStore.createPluginStore(
+  () => app.getPath('userData'), () => MicroclientPluginStore.getBundledPlugins(code));
 const pluginClients = new Set();
+function notifyPluginClients(sender, reloadId) {
+  for (const contents of pluginClients) {
+    if (contents === sender || contents.isDestroyed() || !accounts.tabId(contents) || !isGameURL(contents.getURL())) continue;
+    try { contents.send('sgs-toolbox:shared-plugins-changed:v1', reloadId); } catch (_) {}
+  }
+}
 ipcMain.handle('sgs-toolbox:shared-plugins:v1', async (event, request) => {
   const tabId = accounts?.tabId(event.sender);
   if (!sharedPlugins || !tabId || !allowed(event)) throw new Error('共享插件库仅供微端游戏页访问');
   pluginClients.add(event.sender);
   const { changed, ...result } = await sharedPlugins.request(request, tabId === 'primary');
-  if (changed?.length) {
-    for (const contents of pluginClients) {
-      if (contents === event.sender || contents.isDestroyed() || !accounts.tabId(contents) || !isGameURL(contents.getURL())) continue;
-      try { contents.send('sgs-toolbox:shared-plugins-changed:v1'); } catch (_) {}
-    }
-  }
+  if (changed?.length) notifyPluginClients(event.sender);
   return result;
 });
 
 async function handleDesktopTools(shellContents, request) {
+  if (request.action === 'desktop:plugins') {
+    const { operation, args } = request;
+    if (!sharedPlugins || !['snapshot', 'install', 'enable', 'reload', 'rollback', 'uninstall', 'restoreBuiltin', 'preference'].includes(operation) ||
+      (args !== undefined && (!Array.isArray(args) || args.length > 2))) throw new Error('插件管理请求无效');
+    const { state, changed, reloadId } = await sharedPlugins.desktop(request, scriptIdentity(loadUpdate()?.current.source || code).version);
+    if (changed?.length || reloadId) notifyPluginClients(null, reloadId);
+    return { ...state, running: Array.from(pluginClients).some(contents => !contents.isDestroyed() && accounts.tabId(contents) && isGameURL(contents.getURL())) };
+  }
   if (request.action === 'desktop:market') {
     const url = typeof request.url === 'string' && request.url.length <= 512 ? request.url : '';
     const bases = UPDATE_SOURCES.map(base => base.replace(/microclient\/$/, 'plugins/'));

@@ -404,7 +404,11 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       if (!opt.skipWuxie || sceneName !== SHANHE_BATTLE_SCENE) return;
       const mine = Number(self.seat.Index), inquiry = wuxie;
       const ownTurn = currentSeat === null ? read(() => self.seat.InOwnRound2) === true : currentSeat === mine;
-      if (ownTurn && inquiry && [mine, 250, 255].includes(inquiry.recipient) && cancel(s)) {
+      if (!ownTurn || !inquiry || ![mine, 250, 255].includes(inquiry.recipient)) return;
+      const targets = inquiry.delayedTargets;
+      if (targets && (!targets.length || targets.some(target => target === mine ||
+        !Number.isInteger(target) || target < 0 || target >= 250))) return;
+      if (cancel(s)) {
         if (wuxie === inquiry) wuxie = null;
         return true;
       }
@@ -494,8 +498,15 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       const spell = Number(field(packet,'SrcSpellID'));
       // The first parameter is the number of nullifications already played
       // against this trick. Later asks can still name the original trick.
-      wuxie = Number(trigger?.SpellId) === 13 && trigger.Datas?.[0] === 0 && spell !== 13
-        ? {recipient:Number(field(packet,'TriggerSeatId'))} : null;
+      wuxie = null;
+      if (Number(trigger?.SpellId) === 13 && trigger.Datas?.[0] === 0 && spell !== 13) {
+        const delayed = [11, 15, 84].includes(spell) || read(() => {
+          const source = field(packet,'SrcSpell');
+          return source?.IsJinNang === true && source.IsJudgeSkill === true;
+        });
+        // TriggerSeatId is the responder; Targets identifies who will be judged.
+        wuxie = {recipient:Number(field(packet,'TriggerSeatId')), delayedTargets:delayed ? list(trigger.Targets) : null};
+      }
       const triggers=[first,...data].filter(Boolean);
       // A native 龙吟 inquiry proves the resulting card is Sha. Bind that
       // proof to the source caster/skill and known red materials, rather than

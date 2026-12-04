@@ -161,30 +161,32 @@ try {
     const assist = AssistNative.createRuntime({window, document, scope, ui:{}, settings:{get:(_key, fallback)=>fallback},
       game:{getScene:()=>scene, getSnapshot:()=>({inGame:true}), getClass:()=>null, getServerProxy:()=>proxy}}, () => ({skipWuxie:true}));
     const phase = (seat, round) => proxy.event('GsCGamephaseNtf', {Protocol:{SeatID:seat, Round:round}});
-    async function inquiry(count) {
+    async function inquiry(count, source = 8, target = 0) {
       bar.Show();
-      proxy.event('GsCTriggerSpellNew', {Protocol:{TriggerSeatId:255, SrcSpellID:8, SrcSpellCasterSeat:0,
-        TriggerSpellData:[{SpellId:13, SeatId:0, Datas:[count]}]}});
+      proxy.event('GsCTriggerSpellNew', {Protocol:{TriggerSeatId:255, SrcSpellID:source, SrcSpellCasterSeat:1,
+        TriggerSpellData:[{SpellId:13, SeatId:1, Targets:[target], Datas:[count]}]}});
       await new Promise(resolve => setTimeout(resolve, 30));
       return {cancellations, visible:bar.visible};
     }
     try {
       phase(0, 2);
+      const ownDelayed = await inquiry(0, 15);
       const first = await inquiry(0), counter = await inquiry(1);
+      const otherDelayed = await inquiry(0, 15, 1);
       phase(1, 4);
       const opponent = await inquiry(0);
       scene = {SceneName:'GameScene', SelfSeatUi:self};
       assist.tick();
       phase(0, 4);
       const ordinary = await inquiry(0);
-      return {first, counter, opponent, ordinary};
+      return {ownDelayed, first, counter, otherDelayed, opponent, ordinary};
     } finally { scope.dispose(); self.destroy(true); }
   });
   assert.deepEqual(wuxieChecks, {
-    first:{cancellations:1, visible:false}, counter:{cancellations:1, visible:true}, opponent:{cancellations:1, visible:true},
-    ordinary:{cancellations:1, visible:true},
+    ownDelayed:{cancellations:0, visible:true}, first:{cancellations:1, visible:false}, counter:{cancellations:1, visible:true},
+    otherDelayed:{cancellations:2, visible:false}, opponent:{cancellations:2, visible:true}, ordinary:{cancellations:2, visible:true},
   });
   assert.deepEqual(errors,[]);
-  await writeFile(resolve(output,'native-report.json'),JSON.stringify({checks:['long press / release suppression / unlock / native confirmation','58x26 stacked rows / adjacent skills / multiple locks','badge inside button / dark and light themes','resize / skill reuse / setting toggle','badge click passes through / cleanup restores handler','迁附 native long press owns lock / 驭势 absent','山河图 initial Wuxie cancels via Ai; counters, opponent turns and ordinary battles stay manual'],compactBadges,wuxieChecks,errors},null,2));
+  await writeFile(resolve(output,'native-report.json'),JSON.stringify({checks:['long press / release suppression / unlock / native confirmation','58x26 stacked rows / adjacent skills / multiple locks','badge inside button / dark and light themes','resize / skill reuse / setting toggle','badge click passes through / cleanup restores handler','迁附 native long press owns lock / 驭势 absent','山河图 initial Wuxie cancels via Ai; self-targeted delayed tricks, counters, opponent turns and ordinary battles stay manual'],compactBadges,wuxieChecks,errors},null,2));
   console.log('PASS Laya long press / stacked badges / resize / unlock / cleanup / 山河图无懈');
 }finally{await browser.close();}

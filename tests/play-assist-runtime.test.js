@@ -313,10 +313,10 @@ test('山河图 reconnect uses the native seat turn state and the Wuxie option c
   Object.assign(f.self.spellSelector, {visible:true, spell:{SkillId:13},
     btnList:[0, 255].map(sendData => ({_enabled:true, data:{sendData, callBack(){}}})),
     btnClick(btn){choices.push(btn.data.sendData);}});
-  async function ask(count) {
+  async function ask(count, source = 8) {
     f.self.spellSelector.Show();
-    f.proxy.event('GsCTriggerSpellNew', {Protocol:{TriggerSeatId:0, SrcSpellID:8,
-      FirstTriggerParam:{SpellId:13, Datas:[count]}}});
+    f.proxy.event('GsCTriggerSpellNew', {Protocol:{TriggerSeatId:0, SrcSpellID:source,
+      FirstTriggerParam:{SpellId:13, Targets:[0], Datas:[count]}}});
     await flush();
   }
   f.self.seat.InOwnRound2 = false;
@@ -324,6 +324,7 @@ test('山河图 reconnect uses the native seat turn state and the Wuxie option c
   assert.deepEqual(choices, []);
   f.self.seat.InOwnRound2 = true;
   await ask(1);
+  await ask(0, 15);
   assert.deepEqual(choices, []);
   await ask(0);
   assert.deepEqual(choices, [255]);
@@ -331,6 +332,34 @@ test('山河图 reconnect uses the native seat turn state and the Wuxie option c
   await flush();
   assert.deepEqual(choices, [255], 'the same inquiry is not cancelled twice');
   assert.equal(f.calls, 0, 'uses the selector cancel, not the underlying button bar');
+});
+test('山河图 preserves delayed tricks on the player across rounds', async t => {
+  const f = fixture(t, {skipWuxie:true, autoConfirm:true});
+  f.ctx.game.getScene().SceneName = 'RogueLikeGameScene';
+  f.self.seat.Index = 2;
+  f.self.cardContainer.selectCardContext = {SpecifySkillId:13, message:'无懈可击询问中'};
+  f.self.cardContainer.cardUis = [{selected:true}];
+  f.runtime.tick();
+  async function ask(source, targets, nativeSpell) {
+    f.proxy.event('GsCTriggerSpellNew', {Protocol:{TriggerSeatId:255, SrcSpellID:source,
+      SrcSpellCasterSeat:1, SrcSpell:nativeSpell,
+      TriggerSpellData:[{SpellId:13, SeatId:1, Targets:targets, Datas:[0]}]}});
+    f.self.buttonBar.Show();
+    await flush();
+  }
+  for (const source of [15, 84, 11]) {
+    f.proxy.event('MsgGameTurnNtf', {Protocol:{SeatID:2}});
+    await ask(source, [2]);
+    assert.equal(f.calls, 0, `retains delayed trick ${source} from another seat`);
+  }
+  await ask(8001, [2], {IsJinNang:true, IsJudgeSkill:true});
+  await ask(15, []);
+  await ask(11, [255]);
+  assert.equal(f.calls, 0, 'retains native delayed tricks and delayed tricks with unknown targets');
+  await ask(15, [1]);
+  assert.equal(f.calls, 1, 'skips a delayed trick affecting only another seat');
+  await ask(8, [2]);
+  assert.equal(f.calls, 2, 'skips an immediate trick as before');
 });
 test('fire attack conversion selects the legal card and ordinary Wuxie choices stay manual',async t=>{
   const f=fixture(t,{fireAttack:true,skipWuxie:true});const convert = new Native();Object.assign(convert,{Skill:{SkillId:3744},activated:true,Selected:false});

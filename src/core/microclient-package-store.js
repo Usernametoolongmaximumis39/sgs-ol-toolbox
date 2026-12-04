@@ -11,9 +11,10 @@ export class MicroclientPackageStore {
     this.entries = new Map();
     this.enabled = null;
     this.pendingChange = false;
+    this.globalEnabled = false;
     scope.listen(window, 'message', event => {
       if (event.source !== window || event.origin !== window.location.origin || event.data?.type !== 'sgs-toolbox-shared-plugins-changed') return;
-      if (this.listener) this.listener();
+      if (this.listener) this.listener(typeof event.data.reloadId === 'string' ? event.data.reloadId : undefined);
       else this.pendingChange = true;
     });
   }
@@ -36,13 +37,26 @@ export class MicroclientPackageStore {
       }
     }
     snapshot ||= await this.request({ action: 'list' });
+    if (snapshot.globalEnabled && !this.globalEnabled) {
+      snapshot = await this.request({ action: 'migrate-enabled', enabled: this.enabled, preferences: {
+        marketAutoUpdate: this.settings.get('marketAutoUpdate'),
+        marketOnlyUninstalled: this.settings.get('marketOnlyUninstalled')
+      } });
+      this.globalEnabled = true;
+    }
     this.entries = new Map(snapshot.entries.map(entry => [entry.record.id, entry]));
     return snapshot.entries.map(({ record }) => ({
-      ...record, enabled: typeof this.enabled[record.id] === 'boolean' ? this.enabled[record.id] : record.enabled
+      ...record, enabled: !this.globalEnabled && typeof this.enabled[record.id] === 'boolean' ? this.enabled[record.id] : record.enabled
     }));
   }
   put(record) { return this.putMany([record]); }
   async putMany(records) {
+    if (this.globalEnabled) {
+      const entries = records.map(record => ({ revision: this.entries.get(record.id)?.revision || 0, record }));
+      const saved = await this.request({ action: 'put', entries, seed: !this.listener });
+      for (const entry of saved.entries) this.entries.set(entry.record.id, entry);
+      return;
+    }
     const previousEnabled = this.enabled;
     const enabled = { ...previousEnabled };
     let changedEnabled = false;

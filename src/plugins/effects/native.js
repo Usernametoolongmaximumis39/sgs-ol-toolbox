@@ -254,8 +254,10 @@ export function createEffectController(ctx, changed = () => {}) {
   function noticeNodes(manager) {
     return [read(() => manager.marqueeUI), ...items(read(() => manager.marqueeUIList)), ...items(read(() => manager.marqueeUIActList))].filter(alive).slice(0, 128);
   }
-  function noticeManager(target) {
-    if (!alive(target) || typeof read(() => target.ShowMarquee) !== 'function' || typeof read(() => target.HideAllMarquee) !== 'function') return;
+  function noticeManager(target, inspected) {
+    if (!alive(target) || inspected.has(target)) return;
+    inspected.add(target);
+    if (typeof read(() => target.ShowMarquee) !== 'function' || typeof read(() => target.HideAllMarquee) !== 'function') return;
     // Existing Laya listeners can retain the pre-patch intActDataMarquee
     // function. Native creation adds the node to its dictionary before
     // this.addChild(), so this also masks that saved callback's new node in
@@ -265,26 +267,34 @@ export function createEffectController(ctx, changed = () => {}) {
     }
     noticeNodes(target).forEach(node => mask(node, 'notice'));
   }
-  function discovery(scene) {
+  function discovery(scene, hasVisual) {
     const queue = [scene, read(() => ctx.window.Laya.stage), read(() => ctx.game.getServerProxy())].filter(alive), seen = new Set();
+    const noticeDispatchers = new Set(), noticeManagers = new Set();
     let handlerBudget = 512;
     for (let index = 0; index < queue.length && index < 512; index++) {
       const node = queue[index]; if (!alive(node) || seen.has(node)) continue; seen.add(node);
       extended.inspect(node);
+      const dispatchers = [node, read(() => node.ged)];
       if (flags.notice) {
-        noticeManager(node);
-        for (const dispatcher of [node, read(() => node.ged)]) {
+        noticeManager(node, noticeManagers);
+        for (const dispatcher of dispatchers) {
+          if (!dispatcher || noticeDispatchers.has(dispatcher)) continue;
+          noticeDispatchers.add(dispatcher);
+          const events = read(() => dispatcher._events);
+          if (!events) continue;
           for (const event of NOTICE_EVENTS) {
-            const handlers = read(() => dispatcher._events[event]);
-            for (const handler of Array.isArray(handlers) ? handlers.slice(0, 32) : [handlers]) noticeManager(read(() => handler.caller));
+            const handlers = read(() => events[event]);
+            for (const handler of Array.isArray(handlers) ? handlers.slice(0, 32) : [handlers]) {
+              noticeManager(read(() => handler?.caller), noticeManagers);
+            }
           }
         }
       }
-      if (VISUAL_KEYS.some(enabled) && typeof read(() => node.PlayNanManEffect) === 'function') controller(read(() => node.effectCtrl));
+      if (hasVisual && typeof read(() => node.PlayNanManEffect) === 'function') controller(read(() => node.effectCtrl));
       // Managers are retained by native event handlers, outside the display tree.
-      for (const dispatcher of [node, read(() => node.ged)]) {
+      for (const dispatcher of dispatchers) {
         if (handlerBudget <= 0) break;
-        const events = read(() => dispatcher._events);
+        const events = read(() => dispatcher?._events);
         if (!events || typeof events !== 'object') continue;
         let count = 0;
         for (const event in events) {
@@ -294,7 +304,7 @@ export function createEffectController(ctx, changed = () => {}) {
             if (handlerBudget-- <= 0) break;
             const caller = read(() => handler.caller);
             extended.inspect(caller);
-            if (VISUAL_KEYS.some(enabled)) controller(read(() => caller.effectCtrl));
+            if (hasVisual) controller(read(() => caller?.effectCtrl));
           }
         }
       }
@@ -362,7 +372,7 @@ export function createEffectController(ctx, changed = () => {}) {
           if (typeof read(() => manager.PlayHighQulaliityEffectSYS) === 'function') controller(read(() => manager.effectCtrl));
         }
       }
-      discovery(scene);
+      discovery(scene, hasVisual);
       extended.updateNotices();
       changed();
     } catch (error) { warn(error); changed(); }

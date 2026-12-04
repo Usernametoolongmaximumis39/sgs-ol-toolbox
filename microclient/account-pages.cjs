@@ -22,5 +22,4 @@ function validCredentials(value) {
     !/[\u0000-\u001f\u007f]/.test(value.username) && typeof value.password === 'string' &&
     value.password.length > 0 && value.password.length <= 256;
 }
-
 module.exports = { ipc, loginChannel, validCredentials };

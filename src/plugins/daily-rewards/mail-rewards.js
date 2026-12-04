@@ -11,6 +11,10 @@ export function mailRewardItems(adapter, mail) {
     return ids.map((id, index) => ({ ItemID: Number(id), ItemNum: Number(counts[index]) }));
   }
   if (Number(mail.AttachmentType) !== 1 || ids.length !== 1 || !positive(ids[0])) return undefined;
+  return giftRewardItems(adapter, Number(ids[0])) ?? read(() => adapter.mailGiftItems?.(mail));
+}
+
+function giftRewardItems(adapter, id) {
   const config = read(() => adapter.config('gn_dbs_giftbag.sgs'));
   if (!config || typeof config !== 'object') return undefined;
   let index = giftIndexes.get(config);
@@ -28,5 +32,5 @@ export function mailRewardItems(adapter, mail) {
     }
     giftIndexes.set(config, index);
   }
-  return index.get(Number(ids[0]));
+  return index.get(id);
 }

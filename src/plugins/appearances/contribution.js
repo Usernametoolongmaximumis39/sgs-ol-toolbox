@@ -34,7 +34,9 @@ function observedRoster(match, players, selections, firstSeat) {
     if (mode === 44) position = playerSeat === singleFirst ? 1 : 2;
     return { seat: playerSeat, position, side: sideOf({ mode, position, figure }), result, generals: selections.get(playerSeat) };
   });
-  return normalizeBattleRoster(mode, roster, { ...match, side: sideOf(match), generals: match.general });
+  // Landlord games identify the player by role. FixedViewId can still be populated by the client.
+  return normalizeBattleRoster(mode, roster, { seat, result: match.result, side: sideOf(match), generals: match.general,
+    position: mode === 35 ? null : match.position });
 }
 
 export function createContribution(ctx, { now = Date.now, request = ctx.devBattleContribution } = {}) {

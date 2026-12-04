@@ -522,7 +522,7 @@ test('effects: tianshu blocks only type 6 spectator animation and preserves all 
 });
 
 for (const [name, category, method] of [['AdPushWindow', 'ad', 'Close'], ['VersionNoticeWindow', 'version', 'Close'],
-  ['GameMvpWindow', 'result', 'laterClose'], ['RogueLike1v1ZhanJiWindow', 'result', 'onClickClose'],
+  ['RogueLike1v1ZhanJiWindow', 'result', 'onClickClose'],
   ['GeneralOpenResultWindow', 'package', 'Close'], ['RogueChapterStoryWindow', 'rogue', 'Close']]) {
   test(`effects: ${name} uses native close/continuation and disable restores future windows`, async () => {
     const f = setup();
@@ -540,6 +540,52 @@ for (const [name, category, method] of [['AdPushWindow', 'ad', 'Close'], ['Versi
       assert.equal(advances, category === 'ad' ? 1 : 0);
       if (category === 'result') { win.isShare = true; win.enterWindow('shared'); assert.equal(win.closed, 1); }
       f.controller.setEnabled(category, false); win.enterWindow('normal'); assert.equal(win.closed, 1);
+    } finally { f.dispose(); }
+  });
+}
+
+for (const name of ['GameResultWindow', 'GameMvpWindow']) {
+  test(`effects: ${name} waits for native mounting and advances each settlement once`, async () => {
+    const f = setup(), advances = [];
+    class ResultWindow {
+      constructor() { this.name = name; }
+      enterWindow(result) {
+        this.parent = {};
+        this.visible = true;
+        this.gameResult = result;
+      }
+      UpdateWindow(result) { this.enterWindow(result); }
+      laterClose() { advances.push({ result: this.gameResult, registered: this.registered }); }
+    }
+    try {
+      f.classes.set(name, ResultWindow);
+      f.controller.setEnabled('result', true);
+      const win = new ResultWindow(), first = {}, second = {}, third = {};
+      win.enterWindow(first);
+      assert.deepEqual(advances, []);
+      win.registered = true;
+      f.scene._children = [win];
+      win.UpdateWindow(first);
+      f.controller.refresh();
+      await Promise.resolve();
+      f.controller.refresh();
+      win.UpdateWindow(first);
+      await Promise.resolve();
+      assert.deepEqual(advances, [{ result: first, registered: true }]);
+
+      win.UpdateWindow(second);
+      f.controller.setEnabled('result', false);
+      await Promise.resolve();
+      assert.equal(advances.length, 1);
+      f.controller.setEnabled('result', true);
+      await Promise.resolve();
+      assert.equal(advances[1]?.result, second);
+
+      win.isShare = true;
+      win.enterWindow(third);
+      f.controller.refresh();
+      await Promise.resolve();
+      assert.equal(advances.length, 2);
     } finally { f.dispose(); }
   });
 }

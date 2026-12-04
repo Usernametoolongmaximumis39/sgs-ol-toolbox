@@ -132,8 +132,8 @@ var MicroclientRoomPlayPreload = (() => {
       catch (error) { reply.error = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); }
       window.postMessage(reply, window.location.origin);
     });
-    electron.ipcRenderer.on?.('sgs-toolbox:shared-plugins-changed:v1', () => {
-      window.postMessage({ type: 'sgs-toolbox-shared-plugins-changed' }, window.location.origin);
+    electron.ipcRenderer.on?.('sgs-toolbox:shared-plugins-changed:v1', (_, reloadId) => {
+      window.postMessage({ type: 'sgs-toolbox-shared-plugins-changed', reloadId }, window.location.origin);
     });
     const source = electron.ipcRenderer.sendSync('sgs-toolbox:source:v1');
     if (!source) throw new Error('工具箱微端脚本不可用，请重新运行安装包');

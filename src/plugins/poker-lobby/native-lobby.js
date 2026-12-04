@@ -340,9 +340,11 @@ export function createNativeLobby(ctx) {
 
     captureTableOrigin(scene, match) {
       if (sceneName(scene) !== STOCK_SCENE || scene.rc !== match.room || !sameSession(match)) return;
+      const visit = current?.scene === scene ? current : null;
+      // The room can switch scenes before the lobby receives its start reply.
+      visit?.actions?.observeStartedTable?.(match.tableId);
       return { scene, room: match.room, proxy: match.proxy, account: match.account, connection: match.connection,
-        mode: current?.scene === scene ? current.mode : undefined,
-        matchActions: current?.scene === scene ? current.actions : undefined };
+        mode: visit?.mode, matchActions: visit?.actions };
     },
 
     matchSuccessDeadline(visit, tableId) {

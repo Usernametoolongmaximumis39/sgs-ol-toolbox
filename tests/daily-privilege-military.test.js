@@ -23,6 +23,11 @@ function fixture() {
   const activity = Object.assign(new Events(), {
     HasJDRewardRed: true, HasNewJDRewardRed: true, JDHaveRewardList: [], JDHaveRewardList_bp: [], NewJDHaveRewardList: [], NewJDHaveRewardList_bp: [], hadBuyJD: true, hadBuyNewJD: true,
     GetFestivalSignData() {},
+    SendGetJDInfoReq() {
+      this.JDHaveRewardList = [...this.JDHaveRewardList];
+      this.JDHaveRewardList_bp = [...this.JDHaveRewardList_bp];
+      this.emit('JD_INFO_SUC');
+    },
     SendGetNewJDInfoReq() {
       this.NewJDHaveRewardList = [...this.NewJDHaveRewardList];
       this.NewJDHaveRewardList_bp = [...this.NewJDHaveRewardList_bp];
@@ -267,6 +272,69 @@ test('Jieyue delays only unsynchronized tracks and never treats a generic event 
     }
     assert.equal(f.activity._events.NEW_JD_INFO_SUC?.length ?? 0, 0);
   }
+});
+
+test('December military pass skips the empty level 17 premium slot and reconciles the earlier real reward', async t => {
+  const f = fixture(), data = new Map(), scope = new ResourceScope(); t.after(() => scope.dispose());
+  const settings = { get: (key, fallback) => data.get(key) ?? fallback, set: (key, value) => data.set(key, structuredClone(value)) };
+  const ledger = 'account:41:attempts', saved = 'activity:jd:tier:54:17:1', empty = 'activity:jd:tier:54:18:1';
+  f.configs.military.root.dailytask = [{ id: 54, reward: 147, stime: '20261201T000000', etime: '20261231T235959' }];
+  f.configs.military.root.dailyreward = [
+    { a: 147, b: 17, c: 1600, d: '112301,1', e: '200501,1' },
+    { a: 147, b: 18, c: 1700, d: '100011,200' },
+    { a: 147, b: 19, c: 1800, d: '100401,3', e: '8100201,1' },
+  ];
+  f.classes.TimerManager.ServerDate = new Date(2026, 11, 4, 12);
+  f.counts.set(11981101, 1840);
+  f.activity.HasNewJDRewardRed = false;
+  const serverPremium = [17];
+  f.activity.SendGetJDInfoReq = function () {
+    f.sent.push('query');
+    this.JDHaveRewardList = [17, 18, 19]; this.emit('JD_INFO_SUC');
+    this.JDHaveRewardList_bp = [...serverPremium]; this.emit('JD_INFO_SUC');
+  };
+  f.activity.SendGetJDRewardReq = function (id, high, all) {
+    f.sent.push([id, high, all]); serverPremium.push(id); this.emit('JD_REWARD_REP');
+  };
+  settings.set(ledger, { day: f.adapter.day(), items: {
+    [saved]: { status: 'unconfirmed', label: '军典第 17 档豪华奖励' },
+    [empty]: { status: 'unconfirmed', label: '军典第 18 档豪华奖励' },
+  } });
+  const controller = createRewardsController({ adapter: f.adapter, settings, scope, timeout: 80, poll: 2 });
+  controller.options({ automatic: true, activities: true, sign: false, tasks: false, welfare: false, mail: false, codes: false,
+    excludeRecruit: false, excludeCoupon: false, excludeTrial: false });
+  assert.deepEqual(controller.snapshot().issues.map(issue => issue.label), ['军典 16 级豪华奖励']);
+  const labels = [];
+  controller.subscribe(state => labels.push(state.status));
+  await controller.run();
+  assert.deepEqual(f.sent, ['query', [19, true, false], 'query']);
+  assert.ok(labels.includes('正在领取：军典 18 级豪华奖励'));
+  assert.equal(controller.snapshot().confirmed, 1);
+  assert.deepEqual(controller.snapshot().issues, []);
+  assert.equal(settings.get(ledger).items[saved].status, 'confirmed');
+  assert.equal(settings.get(ledger).items[empty].status, 'unconfirmed');
+  await controller.run();
+  assert.equal(f.sent.length, 3);
+});
+
+test('military premium claims and saved issues wait for a fresh premium list', async t => {
+  const f = fixture(), data = new Map(), scope = new ResourceScope(); t.after(() => scope.dispose());
+  const settings = { get: (key, fallback) => data.get(key) ?? fallback, set: (key, value) => data.set(key, structuredClone(value)) };
+  const saved = 'activity:jd:tier:53:2:1';
+  settings.set('account:41:attempts', { day: f.adapter.day(), items: { [saved]: { status: 'unconfirmed' } } });
+  f.configs.military.root.dailyreward.find(row => row.a === 146 && row.b === 2).e = '100011,100';
+  f.activity.HasNewJDRewardRed = false;
+  f.activity.JDHaveRewardList_bp = [2];
+  f.activity.SendGetJDInfoReq = function () {
+    this.JDHaveRewardList = []; this.emit('JD_INFO_SUC');
+  };
+  const controller = createRewardsController({ adapter: f.adapter, settings, scope, timeout: 20, poll: 1 });
+  controller.options({ automatic: true, activities: true, sign: false, tasks: false, welfare: false, mail: false, codes: false });
+  await controller.run();
+  assert.deepEqual(f.sent, [['jd', 1, false]]);
+  assert.deepEqual(controller.snapshot().issues.map(issue => issue.key), [saved]);
+  assert.match(controller.snapshot().status, /等待游戏同步军典领取记录/);
+  assert.equal(f.activity._events.JD_INFO_SUC.length, 0);
 });
 
 test('屯粮令 claims earned bean tiers despite other exclusions; respects ownership and bean exclusion', async () => {

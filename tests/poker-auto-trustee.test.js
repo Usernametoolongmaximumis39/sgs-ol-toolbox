@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPokerAutoTrustee, formatPokerStopTime } from '../src/plugins/poker-lobby/auto-trustee.js';
 
-function fixture(time = '10:00:00', balance = 100_500) {
+function fixture(time = '10:00:00', balance = 100_500, distribution = 'full') {
   const proxy = { ConnId: 3, ConnectedSucess1: true };
   let account = '42', tick;
   let now = Date.parse(`2026-12-02T${time}+08:00`);
@@ -25,7 +25,7 @@ function fixture(time = '10:00:00', balance = 100_500) {
       return true;
     },
   };
-  const ctx = { scope: { interval(callback) { tick = callback; } }, native: { account: () => ({ id: account }) },
+  const ctx = { core: { distribution }, scope: { interval(callback) { tick = callback; } }, native: { account: () => ({ id: account }) },
     game: { getServerProxy: () => proxy } };
   const lobby = { actions: () => actions, happyBeans: () => balance };
   const automation = createPokerAutoTrustee(ctx, lobby, () => now);
@@ -62,6 +62,25 @@ test('automatic trusteeship opens at GMT+8 10:00 and requires 100,000 verified h
   assert.equal(formatPokerStopTime(f.automation.view().deadline), '24:00');
   assert.match(f.automation.start(), /已有托管/);
   assert.deepEqual(f.requests, ['enter']);
+});
+
+test('dev can start below 100,000 and match again after losing more beans', () => {
+  const f = fixture('09:59:59', null, 'dev');
+  assert.match(f.automation.start(), /10:00–24:00/);
+  f.advance(1000);
+  assert.match(f.automation.start(), /无法读取欢乐豆/);
+  f.setBalance(99_999);
+  assert.equal(f.automation.start(), '');
+  f.entryReply();
+  const table = f.automation.takeTable(f.seat(11), f.actions);
+  table.result({ beans: -500, result: 1 });
+  table.close();
+  f.cancelReply();
+  f.setBalance(99_499);
+  f.tick();
+  f.entryReply();
+  assert.equal(f.automation.view().lost, 500);
+  assert.deepEqual(f.requests, ['enter', 'match', 'enter', 'match']);
 });
 
 test('midnight or manual stop during entry prevents a pending entry from launching a match', () => {

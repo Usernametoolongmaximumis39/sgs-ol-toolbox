@@ -43,20 +43,33 @@ function initSeats(Laya, scene, match) {
   container.LayoutSeats();
 }
 
-function useWallpaper(scope, scene, layer) {
+function useWallpaper(win, scope, scene, layer, active) {
   const background = layer.parent?._children?.find(child => child.layerOrder === 1 && child.Bg);
-  if (!background || !scene.SetWallPaperById) return;
+  const dispatcher = scene.ged;
+  if (!background || !dispatcher?.on || !dispatcher.off || !scene.SetWallPaperById || !scene.onWallPaperChange) return;
   const { Bg: image, isWideBg, bgRectMask } = background;
-  const previous = image.skin;
+  const surface = () => ({ skin: image.skin, effect: background.bgEffect, liveEffect: background.bgLiveEffect });
+  const sameSurface = (a, b) => a.skin === b.skin && a.effect === b.effect && a.liveEffect === b.liveEffect;
+  const previous = surface();
   const visible = bgRectMask?.visible;
-  scene.SetWallPaperById(DEFAULT_WALLPAPER);
-  const mounted = image.skin;
-  if (mounted === previous) return;
+  const event = dispatcher.constructor?.BACKGROUND_USEDID_GOT || 'BACKGROUND_USEDID_GOT';
+  let mounted;
+  const apply = (id, url) => {
+    if (!active() || scene.parent !== layer) return;
+    const before = surface();
+    scene.SetWallPaperById(id || DEFAULT_WALLPAPER, url);
+    const after = surface();
+    if (!sameSurface(before, after)) mounted = after;
+  };
+  dispatcher.on(event, scene, apply);
   scope.add(() => {
-    if (image.destroyed || image.skin !== mounted) return;
-    background.tt(previous, false, isWideBg);
+    dispatcher.off(event, scene, apply);
+    if (image.destroyed || !mounted || !sameSurface(surface(), mounted)) return;
+    if (!previous.effect && !previous.liveEffect && (mounted.effect || mounted.liveEffect)) background.RemovebgEffect?.();
+    background.tt(previous.skin, false, isWideBg);
     if (bgRectMask && background.bgRectMask === bgRectMask) bgRectMask.visible = visible;
   });
+  withClassicPokerContext(win, scene, () => scene.onWallPaperChange());
 }
 
 function hideOrigin(origin, layer) {
@@ -183,8 +196,8 @@ export function openClassicPokerScene(ctx, scope, origin, match, active, ready, 
       }
       layer.addChild(scene);
       scene.OnStageResize();
-      useWallpaper(scope, scene, layer);
       restoreOrigin = hideOrigin(origin, layer);
+      useWallpaper(ctx.window, scope, scene, layer, active);
       ready(scene);
       if (!scope.closed) playTableMusic(ctx.window, scope, scene, origin);
     } catch (error) { failed(error); }

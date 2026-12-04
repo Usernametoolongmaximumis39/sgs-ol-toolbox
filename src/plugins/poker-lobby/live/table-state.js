@@ -775,11 +775,6 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
     },
     begin(kind, id) {
       if (!available()) return null;
-      if (kind === 'first-general' && decision?.kind === 'general' && decision.options.length) {
-        choiceOptions.clear();
-        choiceOptions.add(decision.options[0].id);
-        kind = 'confirm';
-      }
       if (kind === 'play' && canPlay()) return readyPlay();
       if (kind === 'pass' && canPass()) pending = { kind, optionKey: turn.optionKey, ids: [] };
       if (kind === 'skill' && !decision && skills.get(id)?.enabled === true) {

@@ -118,7 +118,7 @@ try {
   }
   await page.addScriptTag({ content: `window.capturedDebutEffects={${debutEffects.join(',')}};` });
   const fifthGradeChecks = await page.evaluate(() => {
-    const { ResourceScope, createLocalSkins, prepareSkinContext } = NativeSkinCheck;
+    const { ResourceScope, createLocalSkins, prepareSkinContext, renderSkinPanel } = NativeSkinCheck;
     const scope = new ResourceScope(), values = new Map(), records = [];
     const gameContext = { IsCountryWar: false, IsViewerOrReplay() { return this.IsViewer || this.IsReplay; } };
     const globals = {
@@ -163,6 +163,11 @@ try {
     const settings = { get: (key, fallback) => values.get(key) ?? fallback, set: (key, value) => values.set(key, value) };
     const ctx = prepareSkinContext({ window, document, scope, settings, game });
     const local = createLocalSkins(ctx), setting = 'unlockFifthGradeEffects';
+    const panel = document.createElement('div');
+    document.body.append(panel);
+    const closePanel = renderSkinPanel(ctx, local, local.refresh, panel);
+    const toggle = [...panel.querySelectorAll('input[type="checkbox"]')]
+      .find(input => input.closest('label')?.querySelector('span')?.textContent === '本地解锁五阶特效');
     const gradeChanged = () => seat.event('GENERAL_GRADATION_CHANGED');
     seat.on('GENERAL_GRADATION_CHANGED', ui, capturedGrade.frame);
     const triggerVisuals = () => {
@@ -181,10 +186,19 @@ try {
     try {
       gradeChanged();
       const off = snapshot();
-      settings.set(setting, true); local.refresh(); gradeChanged();
+      toggle.click();
       const on = snapshot();
-      settings.set(setting, false); local.refresh();
+      toggle.click();
       const restored = snapshot();
+      // The silver entrance has gone, while the seat remembers its grade.
+      ui.RePlayDebutEffect();
+      effectSprite.destroyChildren();
+      toggle.click();
+      const onAfterSilverEnded = snapshot();
+      local.refresh();
+      const afterRefresh = snapshot();
+      toggle.click();
+      const restoredAfterSilverEnded = { ...snapshot(), lastDebutGradation: ui.lastDebutGradation };
       settings.set('unlockSkin', true);
       settings.set('localSkin.1001.1', { kind: 'native', id: 101 });
       local.refresh(); ui.RePlayDebutEffect();
@@ -212,8 +226,11 @@ try {
       const replay = snapshot();
       gameContext.IsReplay = false; local.refresh(); scope.dispose();
       const unloaded = snapshot();
-      return { off, on, restored, skinOnly, skinAndGrade, alreadyFive, preservedFive, hidden, deputyRevealed, viewing, replay, unloaded };
+      return { off, on, restored, onAfterSilverEnded, afterRefresh, restoredAfterSilverEnded,
+        skinOnly, skinAndGrade, alreadyFive, preservedFive, hidden, deputyRevealed, viewing, replay, unloaded };
     } finally {
+      closePanel();
+      panel.remove();
       scope.dispose(); effectSprite.destroy(true); card.destroy(true); discard.destroy(true); line.destroy(true);
       for (const key of Object.keys(globals)) {
         if (originalGlobals[key]) Object.defineProperty(window, key, originalGlobals[key]);
@@ -226,6 +243,9 @@ try {
   assert.deepEqual(fifthGradeChecks.off, { frame: 3, border: 'self_general_bg3', debuts: ['yinlongkuang.sk'], trueRank: [3, 3, 3], visuals: defaultVisuals });
   assert.deepEqual(fifthGradeChecks.on, { frame: 4, border: 'self_general_bg4', debuts: ['jinlongkuang.sk'], trueRank: [3, 3, 3], visuals: localVisuals });
   assert.deepEqual(fifthGradeChecks.restored, { ...fifthGradeChecks.off, debuts: [] });
+  assert.deepEqual(fifthGradeChecks.onAfterSilverEnded, fifthGradeChecks.on, 'switch on immediately after the silver entrance ends');
+  assert.deepEqual(fifthGradeChecks.afterRefresh, fifthGradeChecks.onAfterSilverEnded);
+  assert.deepEqual(fifthGradeChecks.restoredAfterSilverEnded, { ...fifthGradeChecks.restored, lastDebutGradation: 3 });
   assert.deepEqual(fifthGradeChecks.skinOnly.debuts, []);
   assert.deepEqual(fifthGradeChecks.skinAndGrade.debuts, ['jinlongkuang.sk']);
   assert.deepEqual(fifthGradeChecks.alreadyFive, fifthGradeChecks.preservedFive);

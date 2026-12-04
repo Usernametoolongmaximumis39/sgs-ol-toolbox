@@ -9,7 +9,7 @@ function recording() {
   send('MsgGamePlayCardNtf', { CardList: [1,2,3,4,5,6,7,8,9] });
   return { send, get state() { return state; }, get pile() { return state.zones[zoneKey(1)]; } };
 }
-const SIQI = 3543, QIAOZHI = 3544;
+const SIQI = 3543, QIAOZHI = 3544, YICHENG = 3440;
 function transfer(r, SpellID, FromZone, ToZone, CardCount, extra = {}) {
   r.send('PubGsCMoveCard', { SpellID, FromZone, ToZone, CardCount, CardIDs: [], SrcSeatID: 0, MoveType: 15, ...extra });
 }
@@ -215,8 +215,170 @@ test('unrelated, outgoing, malformed and masked choices cannot invent pile ident
     { SpellID: 3483, Type: 28, Params: [2,1,1,2] },
     { SpellID: 3483, Type: 28, Params: [2,0,1,0] },
     { SpellID: 3612, Type: 28, Params: [1,0,1] },
+    { SpellID: YICHENG, SeatID: 0, Type: 29, Params: [1,2] },
+    { SpellID: YICHENG, SeatID: 0, Type: 28, Params: [1,0] },
   ]) {
     const r = recording(); r.send('GsCRoleOptTargetNtf', payload);
     assert.deepEqual(r.pile.top, []); assert.deepEqual(r.pile.bottom, []);
+  }
+});
+
+const yichengPrompt = (r, Params, Type = 28) => r.send('GsCRoleOptTargetNtf', {
+  SpellID: YICHENG, SeatID: 0, SrcSeatID: 0, Type, Params,
+});
+const yichengPlacement = (r, MData, extra = {}) => r.send('MsgClientOperateInGameNtf', { Type: 0, MsgID: 9, SeatID: 0, MData, ...extra });
+
+test('Yi Cheng observes the opening deck top and handles a reveal delivered after the cards move', () => {
+  const r = recording();
+  yichengPrompt(r, [9,8,7]);
+  assert.deepEqual(r.pile.top, [9,8,7]);
+  assert.equal(r.state.deckRemaining, 9);
+  transfer(r, YICHENG, 1, 3, 3, { MoveType: 6 });
+  assert.deepEqual(r.state.moves.at(-1).ids, [9,8,7]);
+  assert.deepEqual(r.pile.top, []);
+
+  const late = recording();
+  transfer(late, YICHENG, 1, 3, 3, { MoveType: 6 });
+  yichengPrompt(late, [9,8,7]);
+  assert.deepEqual(late.pile.top, []);
+  assert.equal(late.state.deckRemaining, 6);
+  assert.deepEqual(late.state.cards[8].locations, [zoneKey(3)]);
+  transfer(late, YICHENG, 3, 1, 3);
+  assert.deepEqual(late.pile.top, [9,8,7]);
+  assert.equal(late.state.deckRemaining, 9);
+});
+
+function firstYichengExchange() {
+  const r = stackedPile();
+  transfer(r, 0, 1, 5, 2, { ToID: 0, FromPosition: POSITION.bottom, MoveType: 1, CardIDs: [1,2] });
+  yichengPrompt(r, [9,8]);
+  transfer(r, YICHENG, 1, 3, 2, { MoveType: 6 });
+  yichengPlacement(r, [9,1]);
+  assert.deepEqual(r.pile.top, [7], 'an option or a layout broadcast does not put cards back into the pile');
+  transfer(r, YICHENG, 3, 5, 1, { ToID: 0, CardIDs: [8] });
+  transfer(r, YICHENG, 5, 3, 1, { FromID: 0, CardIDs: [1] });
+  return r;
+}
+
+test('Yi Cheng preserves the exchanged display slots on a normal return or cancellation of the second exchange', () => {
+  for (const secondPrompt of [false, true]) {
+    const r = firstYichengExchange();
+    if (secondPrompt) {
+      yichengPrompt(r, [9,1], 29);
+      yichengPlacement(r, []);
+      assert.deepEqual(r.pile.top, [7]);
+    }
+    transfer(r, YICHENG, 3, 1, 2);
+    assert.deepEqual(r.pile.top, [9,1,7]);
+    assert.deepEqual(r.pile.bottom, [3,4,5]);
+    assert.equal(r.state.deckRemaining, 7);
+    assert.deepEqual(r.state.cards[8].locations, [zoneKey(5,0)]);
+  }
+});
+
+test('Yi Cheng uses the confirmed full-hand placement order ahead of the untouched part of the deck', () => {
+  for (const CardIDs of [[], [2,8]]) {
+    const r = firstYichengExchange();
+    yichengPrompt(r, [9,1], 29);
+    yichengPlacement(r, [8,2]);
+    assert.deepEqual(r.pile.top, [7]);
+    transfer(r, YICHENG, 5, 1, 2, { FromID: 0, CardIDs });
+    transfer(r, YICHENG, 3, 5, 2, { ToID: 0, CardIDs: [9,1] });
+    assert.deepEqual(r.pile.top, [8,2,7]);
+    assert.deepEqual(r.pile.bottom, [3,4,5]);
+    assert.equal(r.state.deckRemaining, 7);
+    transfer(r, 0, 1, 5, 1, { FromPosition: POSITION.top, ToID: 1, MoveType: 1 });
+    assert.deepEqual(r.state.moves.at(-1).ids, [8]);
+    assert.deepEqual(r.pile.top, [2,7]);
+  }
+});
+
+test('Yi Cheng does not invent a hidden order from known hand membership or a foreign or stale notice', () => {
+  for (const endTurn of [false, true]) {
+    const r = firstYichengExchange();
+    yichengPrompt(r, [9,1], 29);
+    yichengPlacement(r, [9,1]); // A late copy of the first display row.
+    yichengPlacement(r, [8,2], { SeatID: 1 });
+    yichengPlacement(r, [8,2], { isSend: true });
+    if (endTurn) {
+      yichengPlacement(r, [8,2]);
+      r.send('MsgGameTurnNtf', { SeatID: 1, TurnCnt: 2 });
+    }
+    transfer(r, YICHENG, 5, 1, 2, { FromID: 0 });
+    assert.deepEqual(r.state.moves.at(-1).ids, []);
+    assert.deepEqual(r.pile.top, [null,null,7]);
+    assert.deepEqual(r.pile.bottom, [3,4,5]);
+  }
+});
+
+const ZONGXUAN = 452, ZONGXUAN_PO = 3421;
+function withZongxuanDiscards(discarder = 0) {
+  const r = stackedPile();
+  transfer(r, 0, 1, 5, 3, { FromPosition: POSITION.bottom, ToID: discarder, CardIDs: [1,2,3], MoveType: 1 });
+  transfer(r, 0, 5, 2, 3, { FromID: discarder, CardIDs: [1,2,3], MoveType: 4 });
+  return r;
+}
+
+function zongxuanCandidates(r, skill, ids) {
+  if (skill === ZONGXUAN) transfer(r, skill, 2, 2, ids.length, { CardIDs: ids, MoveType: 21 });
+  else r.send('GsCRoleOptTargetNtf', { SpellID: skill, SeatID: 0, SrcSeatID: 0, Type: 24, Params: ids });
+}
+
+test('Zongxuan returns discarded cards to the top in draw order for both versions', () => {
+  for (const skill of [ZONGXUAN, ZONGXUAN_PO]) {
+    for (const ToPosition of [undefined, POSITION.bottom, POSITION.top, POSITION.unknown]) {
+      const r = withZongxuanDiscards(skill === ZONGXUAN_PO ? 1 : 0);
+      zongxuanCandidates(r, skill, [1,2,3]);
+      transfer(r, skill, 2, 1, 2, { ToPosition, CardIDs: [3,1], MoveType: 21 });
+      assert.deepEqual(r.pile.top, [9,8,7]);
+      assert.deepEqual(r.state.discardTurn, [1,2,3]);
+      assert.equal(r.state.deckRemaining, 6);
+      transfer(r, skill, 2, 1, 2, { ToPosition, CardIDs: [3,1] });
+      assert.deepEqual(r.pile.top, [1,3,9,8,7]);
+      assert.deepEqual(r.pile.bottom, [4,5]);
+      assert.deepEqual(r.state.discardTurn, [2]);
+      assert.equal(r.state.deckRemaining, 8);
+      transfer(r, 0, 1, 5, 1, { FromPosition: POSITION.top, ToID: 1, MoveType: 1 });
+      assert.deepEqual(r.state.moves.at(-1).ids, [1]);
+      assert.deepEqual(r.pile.top, [3,9,8,7]);
+    }
+  }
+});
+
+test('Zongxuan can restore a masked singleton and keeps masked batch order unknown', () => {
+  const singleton = withZongxuanDiscards();
+  zongxuanCandidates(singleton, ZONGXUAN, [2]);
+  transfer(singleton, ZONGXUAN, 2, 1, 1);
+  assert.deepEqual(singleton.pile.top, [2,9,8,7]);
+  assert.deepEqual(singleton.state.discardTurn, [1,3]);
+
+  const batch = withZongxuanDiscards(1);
+  zongxuanCandidates(batch, ZONGXUAN_PO, [1,3]);
+  transfer(batch, ZONGXUAN_PO, 2, 1, 2);
+  assert.deepEqual(batch.pile.top, [null,null,9,8,7]);
+  assert.deepEqual(batch.pile.bottom, [4,5]);
+  assert.deepEqual(batch.state.discardTurn, [2]);
+  assert.deepEqual(batch.state.cards[3].locations, [zoneKey(1)]);
+
+  const wholeDiscard = withZongxuanDiscards();
+  transfer(wholeDiscard, ZONGXUAN, 2, 1, 3);
+  assert.deepEqual(wholeDiscard.pile.top, [null,null,null,9,8,7]);
+  assert.deepEqual(wholeDiscard.state.discardTurn, []);
+});
+
+test('Zongxuan does not use partial, stale or differently scoped candidates to identify a masked choice', () => {
+  for (const prepare of [
+    r => zongxuanCandidates(r, ZONGXUAN, [1,2]),
+    r => zongxuanCandidates(r, ZONGXUAN_PO, [1]),
+    r => transfer(r, ZONGXUAN, 2, 2, 1, { SrcSeatID: 1, CardIDs: [1], MoveType: 21 }),
+    r => transfer(r, ZONGXUAN, 2, 2, 2, { CardIDs: [1,0], MoveType: 21 }),
+    r => { zongxuanCandidates(r, ZONGXUAN, [1]); transfer(r, 0, 2, 5, 1, { ToID: 1, CardIDs: [2] }); },
+    r => { zongxuanCandidates(r, ZONGXUAN, [1]); r.send('MsgGameTurnNtf', { SeatID: 1, TurnCnt: 2 }); },
+  ]) {
+    const r = withZongxuanDiscards();
+    prepare(r);
+    transfer(r, ZONGXUAN, 2, 1, 1);
+    assert.deepEqual(r.state.moves.at(-1).ids, []);
+    assert.deepEqual(r.pile.top, [null,9,8,7]);
   }
 });

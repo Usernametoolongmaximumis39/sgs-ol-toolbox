@@ -19,13 +19,18 @@ export function configuredUpdateMirror(value = process.env.SGS_TOOLBOX_UPDATE_OR
 // Pin the build-side encoder so the result does not depend on the host Node/zlib.
 // Compress together to share repeated code and data across separately verified packages.
 let encoderReady;
-async function bundledPackageSource(packages) {
-  if (!packages.length) return 'export function loadBundledPackages() { return []; }';
+async function bundledArchive(packages) {
+  if (!packages.length) return '';
   await (encoderReady ??= zstd.init());
   const bytes = zstd.compress(Buffer.from(JSON.stringify(packages)), 19);
+  return Buffer.from(bytes).toString('base64');
+}
+
+function bundledPackageSource(archive, microclient) {
+  if (!archive) return 'export function loadBundledPackages() { return []; }';
   return `import { decompress } from '../shared/vendor/fzstd.js';
     export function loadBundledPackages() {
-      const binary = atob('${Buffer.from(bytes).toString('base64')}');
+      const binary = atob(${microclient ? 'sgsMicroclientBundledPlugins' : JSON.stringify(archive)});
       const packed = new Uint8Array(binary.length);
       for (let i = 0; i < packed.length; i++) packed[i] = binary.charCodeAt(i);
       return JSON.parse(new TextDecoder().decode(decompress(packed)));
@@ -45,7 +50,8 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
   const consolidationDigests = Object.fromEntries(packages
     .filter(({ manifest }) => ['shanhetu', 'player-info', 'ledger', 'card-styles-extra'].includes(manifest.id))
     .map(({ manifest, sha256 }) => [manifest.id, sha256]));
-  const packageSource = await bundledPackageSource(injected);
+  const archive = await bundledArchive(injected);
+  const packageSource = bundledPackageSource(archive, microclient);
   const releaseOptions = { minifySyntax: true, minifyWhitespace: true, minifyIdentifiers: edition !== 'dev', charset: 'utf8', legalComments: 'inline' };
   const result = await build({ absWorkingDir: root, entryPoints: [resolve(root, 'src/core/main.js')], bundle: true,
     format: 'iife', target: microclient ? 'chrome85' : 'es2022', write: false, metafile: true, ...releaseOptions,
@@ -66,6 +72,7 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
   let code;
   if (microclient) {
     code = (await transform(pageCode, { target: 'chrome85', ...releaseOptions })).code;
+    if (archive) code = `;(function (sgsMicroclientBundledPlugins) {\n${code}})(\n// sgs-toolbox-bundled-plugins-v1\n"${archive}"\n);\n`;
   } else {
     const browserBundle = { absWorkingDir: root, bundle: true, format: 'iife', target: 'es2022', write: false, metafile: true, ...releaseOptions };
     const [loader, notice] = await Promise.all([

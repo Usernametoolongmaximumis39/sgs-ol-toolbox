@@ -49,6 +49,7 @@ export function createExtendedEffects(ctx, api) {
   const blockedTree = () => enabled('banner') && [...blessManagers].some(manager => alive(manager) && read(() => manager.FreeBlessItemEnough) === false);
   const openingDepth = new WeakMap();
   const adClosures = new WeakMap();
+  const resultClosures = new WeakMap();
   let rogueTransitions = new WeakMap();
   const hidden = (node, category) => { if (alive(node)) mask(node, category, 'visible', false); };
   function wrap(target, method, categories, handler) {
@@ -97,6 +98,22 @@ export function createExtendedEffects(ctx, api) {
       if (adClosures.get(node) !== request) return;
       if (!isOpen()) { adClosures.delete(node); return; }
       try { closeWindow(node, category); } catch (error) { warn(error); }
+    });
+  }
+  function advanceBattleResult(node) {
+    const result = read(() => node.gameResult);
+    const isOpen = () => enabled('result') && alive(node)
+      && read(() => node.parent && node.visible !== false && !node.loading && !node.isClosing
+        && !node.closeing && !node.isShare && node.gameResult === result);
+    if (!result || resultClosures.get(node) === result || !isOpen()) return;
+    resultClosures.set(node, result);
+    // laterClose dispatches the next step. The window can stay mounted until
+    // that step opens or the server confirms leaving, so discovery must not
+    // dispatch it again or run it during the window manager's open call.
+    queueMicrotask(() => {
+      if (resultClosures.get(node) !== result) return;
+      if (!isOpen()) { resultClosures.delete(node); return; }
+      try { closeWindow(node, 'result', 'laterClose'); } catch (error) { warn(error); }
     });
   }
   function maskRecruitEffect(view) {
@@ -152,7 +169,8 @@ export function createExtendedEffects(ctx, api) {
     const spec = WINDOWS[name]; if (!spec || !enabled(spec[0])) return;
     const [category, method] = spec;
     const defer = category === 'ad' || category === 'version';
-    const close = node => defer ? closeAdAfterOpen(node, category) : closeWindow(node, category, method);
+    const close = category === 'result' && method === 'laterClose' ? advanceBattleResult
+      : defer ? node => closeAdAfterOpen(node, category) : node => closeWindow(node, category, method);
     const eligible = node => !(category === 'result' && node.isShare)
       && !(name === 'SelectSkinWindow' && !(node.selectView?.usingSkinID >= 0));
     // showHandler runs halfway through native enterWindow, before listeners

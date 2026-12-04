@@ -25,8 +25,8 @@ function rewardSceneReady(ctx) {
 }
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.56', apiVersion: 1, contractVersion: 1,
-    releaseNotes: "修复发财树购买砍树道具后，因道具稍晚到账而无法继续领取的问题。之后会按游戏中的树和背包状态继续。开启「自动领取」且满足条件时可能代购砍树道具，每次最多消耗 200 元宝。", minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.57', apiVersion: 1, contractVersion: 1,
+    releaseNotes: "军典和节钺令会先同步游戏的领取记录，再领取符合条件的奖励。军典待核对列表显示对应等级，并跳过空奖励。", minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));

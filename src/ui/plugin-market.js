@@ -17,7 +17,7 @@ label.row[data-market-list-filter][hidden]{display:none}
 .plugin-search{display:block;width:100%;min-width:0;margin-top:9px;padding:8px 10px;background:var(--sgs-surface)}.plugin-search::placeholder{color:var(--sgs-muted);font-size:11px}.plugin-card[hidden],.plugin-search-empty[hidden]{display:none!important}.update-summary.has-update{color:var(--sgs-accent);font-weight:600}
 `;
 
-export function createPluginMarket({ doc, content, settings, scope, getHandlers, render, notify, el, button, svgIcon, iconButton,
+export function createPluginMarket({ doc, content, settings, scope, getHandlers, render, notify, el, button, svgIcon, iconButton, getRuntimePlugin,
   browseWhileLoading = false, waitingMessage = '正在读取已安装插件…' }) {
   let pluginSearch = '', marketPluginId = '';
   let officialBusy = false, officialStatus = '';
@@ -70,15 +70,16 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
       details.append(summary, el('pre', errors.join('\n')));
       content.append(details, el('p', '已保留安装记录。请刷新游戏重试。', 'notice'));
     } else if (!list.length) content.append(el('p', '暂无已安装插件。从下方市场安装，或导入插件包文件。', 'muted'));
-    for (const item of list) {
+    for (const saved of list) {
+      const item = getRuntimePlugin?.(saved) ?? saved;
       const update = updates.get(item.id);
       const maintenance = { updating: '正在更新', waiting: '等待前置更新', restarting: '正在恢复' }[item.maintenance];
-      const failed = !maintenance && (!!item.error || (item.enabled && !item.active));
+      const failed = !maintenance && (!!item.error || (item.enabled && !item.active && !item.runtimePending));
       const card = el('section', undefined, `card plugin-card${update?.status === 'update' ? ' has-update' : ''}${failed ? ' has-error' : ''}`); card.dataset.pluginId = item.id;
       if (maintenance) card.setAttribute('aria-busy', 'true');
       pluginIdentity(card, item, update?.entry?.description);
       const bottom = el('div', undefined, 'plugin-bottom');
-      const status = el('span', maintenance || (failed ? '运行异常' : item.active ? '运行中' : '已停用'), `plugin-status ${maintenance ? '' : failed ? 'is-error' : item.active ? 'is-running' : ''}`);
+      const status = el('span', maintenance || (failed ? '运行异常' : item.active ? '运行中' : item.runtimePending ? '已启用' : '已停用'), `plugin-status ${maintenance ? '' : failed ? 'is-error' : item.active ? 'is-running' : ''}`);
       status.title = `${status.textContent} · ${item.source}`; bottom.append(status);
       if (update && update.status !== 'update' && !failed) {
         const label = update.status === 'current' ? '已是市场最新正式版' : update.status === 'newer' ? `当前版本高于市场正式版 ${update.entry.version}` : '市场暂无此插件的正式版';
@@ -86,7 +87,8 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
         marker.append(svgIcon(update.status === 'current' ? 'check' : 'info'), el('span', label, 'sr-only')); bottom.append(marker);
       }
       const actions = el('div', undefined, 'plugin-tools');
-      actions.append(iconButton(item.enabled ? '停用' : '启用', item.enabled ? 'pause' : 'play', () => getHandlers().manager.enable(item.id, !item.enabled), item.enabled ? '' : 'is-enable'), iconButton('重载', 'reload', () => getHandlers().manager.reload(item.id)));
+      actions.append(iconButton(item.enabled ? '停用' : '启用', item.enabled ? 'pause' : 'play', () => getHandlers().manager.enable(item.id, !item.enabled), item.enabled ? '' : 'is-enable'));
+      if (item.canReload !== false) actions.append(iconButton('重载', 'reload', () => getHandlers().manager.reload(item.id)));
       if (item.hasPrevious) actions.append(iconButton('回退', 'rollback', () => getHandlers().manager.rollback(item.id)));
       actions.append(iconButton('卸载', 'trash', () => getHandlers().manager.uninstall(item.id), 'is-destructive'));
       if (maintenance || bulkBusy) for (const action of actions.children) action.disabled = true;
@@ -181,19 +183,19 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     render();
     return state.loading;
   }
-  async function updateAllPlugins(startup = false) {
+  async function updateAllPlugins(startupCatalog) {
     const manager = getHandlers().manager, state = currentMarketState();
-    if (!state.client || manager.initializing || manager.storageError || bulkBusy || officialBusy || installing.size) return;
+    if (scope.closed || !state.client || manager.initializing || manager.storageError || bulkBusy || officialBusy || installing.size) return;
+    const startup = !!startupCatalog;
     bulkBusy = true; bulkStatus = '正在检测插件更新…'; bulkFailures = []; render();
     const checkCurrent = () => {
       if (scope.closed) throw new Error('插件更新已取消。');
       if (getHandlers().market() !== state.client) throw new Error('市场地址已改变，请重新检测更新。');
     };
     try {
-      const catalog = await fetchCatalog({ reuse: startup });
+      const catalog = startupCatalog || await fetchCatalog();
       checkCurrent();
       if (!catalog) throw new Error(state.error || '未能读取插件市场目录。');
-      if (startup && settings.get(autoUpdateKey, true) !== true) { bulkStatus = ''; return; }
       const result = await updateInstalledPlugins({ manager, client: state.client, catalog: catalog.plugins, checkCurrent,
         onProgress(index, total, name) { bulkStatus = `正在更新 ${index}/${total} · ${name}`; render(); },
       });
@@ -264,7 +266,7 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     const filter = el('label', undefined, 'row');
     filter.dataset.marketListFilter = '';
     const toggle = styleSwitch(el('input')); toggle.type = 'checkbox'; toggle.checked = onlyUninstalled;
-    toggle.addEventListener('change', () => { settings.set('marketOnlyUninstalled', onlyUninstalled); render(); });
+    toggle.addEventListener('change', () => { settings.set('marketOnlyUninstalled', toggle.checked); render(); });
     filter.append(el('span', '只显示未安装'), toggle);
     container.append(filter);
     const count = state.catalog.plugins.filter(entry => !onlyUninstalled || (!installed.has(entry.id) && !loadIssues?.has(entry.id))).length;
@@ -296,7 +298,8 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     officialBusy = true; officialStatus = '正在准备官方插件套装…'; render();
     let completed = 0;
     try {
-      const catalog = await client.getCatalog();
+      const catalog = await fetchCatalog();
+      if (!catalog) throw new Error(currentMarketState().error || '未能读取插件市场目录。');
       const manager = getHandlers().manager, installed = manager.list();
       const saved = [...(manager.loadIssues?.keys() || [])].filter(id => !installed.some(item => item.id === id));
       const { packages: plan, pending } = planOfficialPlugins([...installed, ...saved.map(id => ({ id, name: id, enabled: false, active: false }))], catalog.plugins, catalog.core?.version);
@@ -318,20 +321,27 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
   }
   function renderMarket() {
     const manager = getHandlers().manager;
-    if (manager?.storageError || (manager?.initializing && !browseWhileLoading)) { pluginCards(); return; }
+    const waiting = !!manager?.initializing;
+    if (manager?.storageError || (waiting && !browseWhileLoading)) { pluginCards(); return; }
     const pack = el('section', undefined, 'card');
     pack.append(el('strong', '官方插件套装'), el('div', `一键补齐 ${officialPluginIds.length} 个官方插件；保留已有版本、设置和停用状态。`, 'notice'));
-    const packActions = el('div', undefined, 'actions');
+    if (waiting) {
+      const status = el('div', waitingMessage, 'notice');
+      status.setAttribute('role', 'status'); pack.append(status);
+    }
+    const packActions = el('div', undefined, 'actions market-install-actions');
     const complete = button(officialBusy ? '正在补齐…' : '一键补齐官方插件', completeOfficialPlugins);
-    complete.disabled = !!manager?.initializing || bulkBusy || officialBusy || !!installing.size || !currentMarketState().client;
+    complete.className = 'market-official-action';
+    complete.disabled = waiting || bulkBusy || officialBusy || !!installing.size || !currentMarketState().client;
     packActions.append(complete);
     pack.append(packActions); if (officialStatus) { const status = el('div', officialStatus, 'notice'); status.setAttribute('role', 'status'); pack.append(status); } content.append(pack);
     updateControls();
-    pluginCards(); content.append(el('h3', '插件目录'));
-    const catalog = el('div'); const actions = el('div', undefined, 'actions');
+    if (!waiting) pluginCards();
+    content.append(el('h3', '插件目录'));
+    const catalog = el('div'); const actions = el('div', undefined, 'actions market-install-actions');
     const refresh = button('连接 / 刷新市场', () => fetchCatalog()); refresh.disabled = bulkBusy || !currentMarketState().client || !!currentMarketState().loading;
     const importPackage = button('导入插件包', () => { const file = doc.createElement('input'); file.type = 'file'; file.accept = '.json'; file.onchange = async () => { try { if (!file.files[0]) return; if (bulkBusy) throw new Error('请等待插件更新完成。'); await getHandlers().manager.install(JSON.parse(await file.files[0].text())); notify('插件包已安装'); } catch (e) { notify(userErrorMessage(e)); } }; file.click(); });
-    importPackage.disabled = !!manager?.initializing || bulkBusy;
+    importPackage.disabled = waiting || bulkBusy;
     actions.append(refresh, importPackage);
     if (getHandlers().manager?.builtins?.has('cards') && !getHandlers().manager.list().some(p => p.id === 'cards')) {
       const restore = button('恢复内置卡牌', () => getHandlers().manager.restoreBuiltin('cards')); restore.disabled = bulkBusy; actions.append(restore);
@@ -344,10 +354,14 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
   return { currentMarketState, fetchCatalog, filterPlugins, pluginIdentity, renderMarket,
     selectPlugin(id) { marketPluginId = pluginSearch = id; },
     isSelected(id) { return marketPluginId === id; },
-    start() {
+    async start() {
+      const state = currentMarketState();
+      const catalog = await fetchCatalog({ reuse: true });
       const manager = getHandlers().manager;
-      if (settings.get(autoUpdateKey, true) === true && manager.list().length && !manager.storageError) return updateAllPlugins(true);
-      return fetchCatalog({ reuse: true });
+      if (catalog && state === currentMarketState() && settings.get(autoUpdateKey, true) === true && manager.list().length) {
+        return updateAllPlugins(catalog);
+      }
+      return catalog;
     },
   };
 }

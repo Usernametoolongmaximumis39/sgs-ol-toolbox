@@ -16,7 +16,7 @@ import { createImpactLabels } from './native-impact.js';
 import { schoolMatcher } from './school-progress.js';
 import { createSchoolAlerts } from './school-alerts.js';
 import { createNativeSchoolFollow, paintSchoolFollow } from './native-school-follow.js';
-import { createSchoolWindowSync } from './native-windows.js';
+import { createRogueResultDismiss, createSchoolWindowSync } from './native-windows.js';
 import { createTalentSimulation } from './talent-preview.js';
 
 const CSS = `
@@ -63,6 +63,7 @@ export function activate(ctx) {
   const talentSimulation = createTalentSimulation(ctx, native, () => config?.tables ?? ctx.game.getConfigData?.('hd_roguelike')?.Root);
   const impactLabels = createImpactLabels(ctx);
   const schoolAlerts = createSchoolAlerts(ctx);
+  const refreshResultDismiss = createRogueResultDismiss(ctx);
   const schoolWindowSync = createSchoolWindowSync(ctx, () => tick());
   let config = null, configJob = null, configAttempt = false, error = '', snapshot = {}, view = null, manager = null, offManager = null;
   let active = false, account = native.account(), lastScene = '', identity = '', signature = '', blockedAccount = false;
@@ -145,6 +146,7 @@ export function activate(ctx) {
   }
   function tick(fromEvent = false, fullSync = false) {
     if (ctx.scope.signal.aborted) return;
+    refreshResultDismiss();
     background.refresh();
     generalPreview.refresh();
     talentSimulation.refresh();
@@ -454,8 +456,8 @@ export function activate(ctx) {
   ctx.scope.add(() => { offManager?.(); offScene?.(); cancelPending(); listeners.clear(); });
   return () => { offPanel(); labels.clear(); };
 }
-export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.76', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
-    releaseNotes: '补充第 3、5、6 赛季的奇遇数值和结局资料。可查看指定章节路线等结局条件，并区分已有记录显示无变化和缺少可靠记录的选项。结局以游戏实际结算为准。', minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
+export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.77', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
+    releaseNotes: "山河图 1v1 结算出现关闭提示后，可点结算页空白处关闭。分享、再来一局等按钮仍按游戏原有方式操作。", minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
     description: '敌军奇遇预览、战法流派与结局算分' }, initialState, reduce, activate };
 
 

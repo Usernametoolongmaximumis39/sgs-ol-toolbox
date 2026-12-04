@@ -56,11 +56,12 @@ try {
     assert.equal(await row.textContent(),name);
     assert.equal(await row.getByRole('button').count(),0);
   }
-  await page.locator('main').evaluate(n => { n.style.cssText = 'width:280px;padding:12px;background:#201e1a;--sgs-text:#eee3cc;--sgs-muted:#b7aa8c;--sgs-accent:#dbba70;--sgs-border:#665b42;--sgs-surface:#2c2922;--sgs-font:system-ui'; });
+  await page.locator('main').evaluate(n => { n.style.cssText = 'width:280px;padding:12px;background:#201e1a;--sgs-text:#eee3cc;--sgs-muted:#b7aa8c;--sgs-accent:#dbba70;--sgs-border:#665b42;--sgs-surface:#2c2922;--sgs-raised:#312b24;--sgs-font:system-ui'; });
   await root.screenshot({path:resolve(output,'defaults.png')});
   const wuxieHelp = root.getByRole('button', {name:'跳过无懈说明'});
   await wuxieHelp.focus();
-  assert.equal(await root.getByRole('tooltip').innerText(), '仅在山河图中跳过自己回合的首轮无懈询问');
+  assert.equal(await root.getByRole('tooltip').innerText(), '在山河图中跳过自己回合的首轮无懈询问。自己判定区里的延时锦囊（如乐不思蜀）仍可手动响应。');
+  await page.screenshot({path:resolve(output,'wuxie-help.png')});
   await wuxieHelp.press('Escape');
   for (const [key,name] of generalOptions) {
     await root.getByRole('switch', {name, exact:true}).press('Space');

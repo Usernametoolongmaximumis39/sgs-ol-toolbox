@@ -16,7 +16,7 @@ export function planDependencies(target, installed, catalog) {
     for (const id of item.dependencies || []) {
       const current = existing.get(id);
       if (current) {
-        if (!current.enabled || !current.active || current.error) throw new Error('前置插件「' + current.name + '」已安装但未正常运行，请先在已安装插件中启用或修复。');
+        if (!current.enabled || (!current.active && !current.runtimePending) || current.error) throw new Error('前置插件「' + current.name + '」已安装但未正常运行，请先在已安装插件中启用或修复。');
         continue;
       }
       const dependency = latest.get(id);

@@ -6,6 +6,7 @@ import { JSDOM } from 'jsdom';
 import { plain, buildConfig, buildView, enemyStats, fightPreview, generalList, nodePreview, reward, shopPreview } from '../src/plugins/shanhetu/model.js';
 import { labelLines, optionTokens } from '../src/plugins/shanhetu/presentation.js';
 import { projectSnapshot, createNativeAdapter } from '../src/plugins/shanhetu/native.js';
+import { createRogueResultDismiss } from '../src/plugins/shanhetu/native-windows.js';
 import { activate } from '../src/plugins/shanhetu/index.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { Settings } from '../src/core/storage.js';
@@ -13,6 +14,47 @@ import { createShell } from '../src/ui/shell.js';
 import { gameViewForScene, selectGamePanels } from '../src/core/game-view.js';
 import { fixtureConfig, fixtureData, Emitter } from './fixtures/shanhetu.js';
 const config = () => buildConfig(fixtureConfig());
+
+test('shanhetu settlement dismisses bare backgrounds through the ready native close action', () => {
+  const scope = new ResourceScope(), stage = {};
+  const calls = [];
+  const base = new Emitter(), result = new Emitter(), modal = new Emitter();
+  base.textureList = [];
+  base.getTextureByPosition = result.getTextureByPosition = x => x > 0 ? {} : null;
+  const win = { parent: stage, baseInfoSp: base, resultSp: result, modalBg: modal, msgGameOver: {},
+    onClickClose() { calls.push(this.msgGameOver); } };
+  const dict = new Map([['RogueLike1v1ZhanJiWindow', win]]);
+  const dispatcher = { _events: { OPEN_WINDOW: { caller: { WindowInstanceDict: dict } } } };
+  const refresh = createRogueResultDismiss({ scope, window: { Laya: { stage } }, game: { getDispatcher: () => dispatcher } });
+  const click = (area, stageX = 0, target = area) => area.event('click', { stageX, stageY: 0, currentTarget: area, target });
+  try {
+    refresh();
+    click(result);
+    assert.equal(calls.length, 0, 'native footer is still pending');
+    base.textureList.push({ mouseEnabled: true, _events: { click: { caller: win, method: win.onClickClose } } });
+    refresh(); refresh();
+    click(base, 1);
+    click(result, 0, {});
+    win.shareMaskSp = { visible: true };
+    click(base);
+    assert.equal(calls.length, 0, 'other controls and share keep their clicks');
+    win.shareMaskSp.visible = false;
+    click(result); click(modal);
+    assert.deepEqual(calls, [win.msgGameOver]);
+    win.msgGameOver = {};
+    click(base);
+    assert.equal(calls[1], win.msgGameOver);
+    win.parent = null;
+    refresh();
+    assert.equal(base._events.click.length, 0);
+    win.parent = stage;
+    refresh();
+    assert.equal(base._events.click.length, 1);
+  } finally { scope.dispose(); }
+  assert.equal(base._events.click.length, 0);
+  assert.equal(result._events.click.length, 0);
+  assert.equal(modal._events.click.length, 0);
+});
 
 test('official rich descriptions decode spaces and entities without exposing markup',()=>{
   assert.equal(plain('&nbsp;&nbsp;最近诸侯<br/>诸侯联军再次举州村庄。|&amp;nbsp;义军们都不敢藏军相助。'),'最近诸侯\n诸侯联军再次举州村庄。\n义军们都不敢藏军相助。');

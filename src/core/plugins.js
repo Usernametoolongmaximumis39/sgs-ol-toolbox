@@ -337,17 +337,17 @@ export class PluginManager {
       }
     });
   }
-  refreshShared() {
+  refreshShared(reloadIds = new Set()) {
     return this.serial(async () => {
-      await this.loadInstalled(null, true);
+      await this.loadInstalled(null, reloadIds);
       if (!this.closed) this.onChange();
     });
   }
-  async loadInstalled(reconcileInstalled, refresh = false) {
+  async loadInstalled(reconcileInstalled, reloadIds) {
     let stored;
     try { stored = await this.store.list(); }
     catch (error) {
-      if (refresh) throw error;
+      if (reloadIds) throw error;
       this.storageError = '无法读取插件存储，请刷新游戏重试。' + (error?.message || String(error));
       this.errors.push(this.storageError);
       return;
@@ -360,12 +360,12 @@ export class PluginManager {
       if (this.closed) return;
     }
     let ids = new Set([...this.builtins.keys(), ...records.keys()]);
-    if (refresh) {
+    if (reloadIds) {
       ids = new Set([...ids, ...this.slots.keys(), ...this.loadIssues.keys()].filter(id => {
         const previous = this.loadIssues.get(id)?.record || this.slots.get(id)?.record;
         const next = records.get(id);
         if (!previous) return next && !next.uninstalled;
-        return previous.enabled !== next?.enabled || packageInstallationKey(previous) !== packageInstallationKey(next);
+        return reloadIds.has(id) || previous.enabled !== next?.enabled || packageInstallationKey(previous) !== packageInstallationKey(next);
       }));
       if (!ids.size) return;
       const affected = new Set(ids);

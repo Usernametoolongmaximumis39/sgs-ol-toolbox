@@ -23,33 +23,39 @@ export function confirmedJieyueAttempt(adapter, key) {
   return has(tier[3] === '1' ? activity?.NewJDHaveRewardList_bp : activity?.NewJDHaveRewardList, Number(tier[2]));
 }
 
-// The native task page requests both lists. Each list is replaced (even when
-// empty) only after its last information packet; both publish the same event.
-export async function syncJieyueLists(activity, { signal, valid, timeout = 2500 }) {
-  if (typeof activity?.SendGetNewJDInfoReq !== 'function') return { free: false, premium: false };
-  const free = activity.NewJDHaveRewardList, premium = activity.NewJDHaveRewardList_bp;
+const claimLists = {
+  jd: { request: 'SendGetJDInfoReq', event: 'JD_INFO_SUC', free: 'JDHaveRewardList', premium: 'JDHaveRewardList_bp', owned: 'hadBuyJD' },
+  'new-jd': { request: 'SendGetNewJDInfoReq', event: 'NEW_JD_INFO_SUC', free: 'NewJDHaveRewardList', premium: 'NewJDHaveRewardList_bp', owned: 'hadBuyNewJD' },
+};
+
+// Both native lists are replaced, including empty lists, after their final packets.
+export async function syncMilitaryLists(adapter, kind, { signal, valid, timeout = 2500 }) {
+  const { request, event, free, premium, owned } = claimLists[kind];
+  const manager = adapter.manager('ActivityManager');
+  const season = currentSeason(adapter, kind === 'jd' ? 'dailytask' : 'newbp');
+  if (typeof manager?.[request] !== 'function') return { manager, season, free: false, premium: false };
+  const previousFree = manager[free], previousPremium = manager[premium];
   return new Promise(resolve => {
     const caller = {};
     const fresh = (current, previous) => Array.isArray(current) && current !== previous;
     const result = () => ({
-      free: fresh(activity.NewJDHaveRewardList, free),
-      premium: fresh(activity.NewJDHaveRewardList_bp, premium),
+      manager, season, free: fresh(manager[free], previousFree), premium: fresh(manager[premium], previousPremium),
     });
     const finish = () => {
       clearTimeout(timer);
-      activity.off?.('NEW_JD_INFO_SUC', caller, check);
+      manager.off?.(event, caller, check);
       signal?.removeEventListener('abort', finish);
       resolve(result());
     };
     const check = () => {
       const state = result();
-      if (!valid() || (state.free && (!activity.hadBuyNewJD || state.premium))) finish();
+      if (!valid() || (state.free && (!manager[owned] || state.premium))) finish();
     };
     const timer = setTimeout(finish, timeout);
     signal?.addEventListener('abort', finish, { once: true });
-    activity.on?.('NEW_JD_INFO_SUC', caller, check);
+    manager.on?.(event, caller, check);
     if (signal?.aborted || !valid()) return finish();
-    try { activity.SendGetNewJDInfoReq(); check(); } catch { finish(); }
+    try { manager[request](); check(); } catch { finish(); }
   });
 }
 function rewards(adapter, field, group) {
@@ -72,6 +78,32 @@ function item(value) {
   if (typeof value !== 'string') return null;
   const pair = value.split(',').map(Number);
   return pair.length === 2 && positive(pair[0]) && positive(pair[1]) ? { ItemID: pair[0], ItemNum: pair[1] } : null;
+}
+
+const judianTier = /^activity:jd:tier:(\d+):(\d+):([01])$/;
+function judianLabel(row, premium) {
+  // Match the native reward panel's PointLevel. The claim ID stays unchanged.
+  const level = Number(row.point) / (Number(row.teamid) <= 109 ? 50 : 100);
+  return `军典 ${level} 级${premium ? '豪华' : '免费'}奖励`;
+}
+
+export function describeJudianAttempt(adapter, key) {
+  const tier = judianTier.exec(key);
+  if (!tier) return null;
+  const season = currentSeason(adapter, 'dailytask');
+  if (Number(season?.id) !== Number(tier[1])) return null;
+  const row = rewards(adapter, 'dailyreward', Number(season.reward)).find(row => Number(row.id) === Number(tier[2]));
+  if (!row) return null;
+  const premium = tier[3] === '1', value = row[premium ? 'ffitem' : 'item'];
+  const empty = value == null || typeof value === 'string' && (value.trim() === '' || /^\s*0(?:\s*,\s*\d+)?\s*$/.test(value));
+  return { label: judianLabel(row, premium), excluded: empty };
+}
+
+export function confirmedJudianAttempt(adapter, key, synced) {
+  const tier = judianTier.exec(key);
+  if (!tier || Number(synced?.season?.id) !== Number(tier[1]) || currentSeason(adapter, 'dailytask') !== synced.season) return false;
+  const track = tier[3] === '1' ? 'premium' : 'free';
+  return synced[track] && synced.manager === adapter.manager('ActivityManager') && has(synced.manager[claimLists.jd[track]], Number(tier[2]));
 }
 
 const shanheInfoEvent = 'ROGUE_BP_INFO_SUC';
@@ -169,25 +201,26 @@ export function planMilitaryRewards(adapter, activity) {
     const season = currentSeason(adapter, seasons);
     if (!season) { notes.push({ category: 'activities', text: `${label}当期配置或服务器时间尚未就绪` }); continue; }
     const group = Number(season.reward), seasonId = Number(season.id);
-    const sameSeason = () => { const value = currentSeason(adapter, seasons); return Number(value?.id) === seasonId && Number(value?.reward) === group; };
+    const sameSeason = () => { const value = currentSeason(adapter, seasons); return adapter.manager('ActivityManager') === activity && Number(value?.id) === seasonId && Number(value?.reward) === group; };
+    const request = claimLists[kind]?.request;
     const points = () => Number(read(() => kind === 'ddz-tll' ? activity.DDZBattlePoint : adapter.manager('GameGoodsManager').GetGoodsNumByBaseID(scoreId)));
     for (const row of rewards(adapter, table, group)) for (const high of [false, true]) {
       const id = Number(row.id), field = high ? highList : lowList, rewardField = high ? 'ffitem' : 'item';
-      if (!positive(id) || !item(row[rewardField])) continue;
+      if (!positive(id) || !item(row[rewardField]) || row.point == null || row.point === '') continue;
       const current = () => rewards(adapter, table, group).find(value => Number(value.id) === id);
       const eligible = () => {
         const value = current(), threshold = Number(value?.point), count = points();
-        return sameSeason() && activity[flag] === true && !!item(value?.[rewardField]) && Array.isArray(activity[field]) &&
+        return sameSeason() && activity[flag] === true && !!item(value?.[rewardField]) && value.point != null && value.point !== '' && Array.isArray(activity[field]) &&
           Number.isFinite(count) && Number.isSafeInteger(threshold) && threshold >= 0 && count >= threshold &&
           (!high || activity[owned] === true) && !has(activity[field], id);
       };
       if (!read(eligible)) continue;
       actions.push({ key: `activity:${kind}:tier:${seasonId}:${id}:${Number(high)}`,
-        category: 'activities', label: `${label}第 ${id} 档${high ? '豪华' : '免费'}奖励`, manager: activity,
+        category: 'activities', label: kind === 'jd' ? judianLabel(row, high) : `${label}第 ${id} 档${high ? '豪华' : '免费'}奖励`, manager: activity,
         rewards: () => item(current()?.[rewardField]), eligible,
-        done: () => sameSeason() && has(activity[field], id),
-        ...(kind === 'new-jd' && typeof activity.SendGetNewJDInfoReq === 'function' ? {
-          refreshClaimState: () => { if (sameSeason()) activity.SendGetNewJDInfoReq(); },
+        done: () => sameSeason() && has(activity[field], id), skipUnsent: true,
+        ...(request && typeof activity[request] === 'function' ? {
+          refreshClaimState: () => { if (sameSeason()) activity[request](); },
         } : {}),
         send: () => eligible() ? activity[send](id, high, false) : false,
       });
