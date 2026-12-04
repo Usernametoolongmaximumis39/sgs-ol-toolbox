@@ -1,17 +1,17 @@
 {
-  "version": "0.6.436",
+  "version": "0.6.438",
   "editions": {
     "full": {
       "bytes": 1708198,
       "plugins": 20,
-      "sha256": "dcb4fe8d11adaf928b6a2d8f9961a7fd13af3c7f001faa15b89a7b85449f9845",
+      "sha256": "630b4458874901c9cf5380e3a9deee274aab83f5cbf8e97250def6ad41cab5da",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
       "bytes": 530911,
       "plugins": 0,
-      "sha256": "8cf01af6798716ff83589445e260025a07b6f604b8aa05e2fd98356d46d9a17c",
+      "sha256": "eabb3570550740aff9475a8252bb9d6f5b5f8190bce719ebe29374e8e2bf335d",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 60516002,
-    "sha256": "156908ee368bf7db7a2f2f09ee0772f8a164ba0cd195863c8797d3b3f555dbd6"
+    "bytes": 60517178,
+    "sha256": "b2ff731853c69ec5f894029f02770bc211f266ffc7934df3a398f4fdf7fe33ec"
   }
 }
