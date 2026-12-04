@@ -18,8 +18,8 @@ export const OPTIONS = [
   ['rapid', '技能连按', '取消连按间隔'],
 ];
 const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'zhuohunAssist', 'peixiuAssist', 'xushaoAssist']);
-export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.57', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "修复山河图开启「跳过无懈」后，乐不思蜀、兵粮寸断等延时锦囊指向自己时也可能跳过询问的问题。", minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
+export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.58', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "修复不支持锁定的技能有时吞掉点击的问题，并修复重连或进入下一局后技能辅助未恢复的问题。", minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
   icon: PLAY_ASSIST_ICON, priority: 12000, categories: ['game'] };
 
 export default { manifest, activate(ctx) {

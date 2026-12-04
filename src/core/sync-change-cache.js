@@ -34,7 +34,7 @@ export function applySyncChangePage(history, after, { cursor, records, more }) {
   }
   // Each applied page can be consumed immediately by the ledger plugin. A server
   // ledger commit can span pages, so its original event version is insufficient here.
-  if (events) ledger = { ...ledger, events: [...events.values()], eventVersion: globalThis.crypto.randomUUID() };
+  if (events) ledger = { ...ledger, events: [...events.values()], eventVersion: `changes:${cursor.epoch}:${cursor.seq}` };
   return {
     history: { matches: matches ? [...matches.values()] : history.matches, ledger },
     preferences: cleanPreferences(preferences),

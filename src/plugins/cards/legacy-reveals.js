@@ -121,16 +121,15 @@ export function legacyReveal(state, data, seq, api) {
       let knownHand = params.filter(id => at(id, handKey)), knownPile = params.filter(id => at(id, pileKey));
       if (knownPile.length === 2) knownHand = params.filter(id => !knownPile.includes(id));
       if (knownHand.length === 1) knownPile = params.filter(id => !knownHand.includes(id));
-      const resolved = knownHand.length === 1 && knownPile.length === 2;
       for (const id of params) {
         const previous = state.cards[id];
-        const locations = resolved ? [knownHand.includes(id) ? handKey : pileKey] : [handKey, pileKey];
+        const locations = knownHand.includes(id) ? [handKey] : knownPile.includes(id) ? [pileKey] : [handKey, pileKey];
         state.cards[id] = { ...(previous || { id, tags: [] }), locations, lastSeq: seq, seen: true };
       }
       state.pending ||= {};
       state.pending[`legacyCandidates:${skill}:${data.SrcSeatID}`] = {
         skill, target: data.Param, turn: state.turn, seq, ids: params.slice(),
-        hand: resolved ? knownHand : [], pile: resolved ? knownPile : [],
+        hand: knownHand, pile: knownPile,
       };
       return true;
     }

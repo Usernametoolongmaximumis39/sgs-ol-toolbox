@@ -7,10 +7,11 @@ function fixture() {
   const store = new Map(), sent = [], row = { id: 1001, price: 2500, bought: 0, limit: 7, period: 1, owned: false, unlocked: true, name: '祈福灯' };
   const state = { ready: true, currency: LANDLORD_BEAN, balance: 6000, rows: [row] };
   const settings = { get: (k, d) => structuredClone(store.get(k) ?? d), set: (k, v) => store.set(k, structuredClone(v)) };
-  const adapter = { account: () => owner, day: () => day, snapshot: () => state, invalidate() {}, buy: attempt => sent.push(attempt) };
+  const adapter = { account: () => owner, day: () => day, snapshot: () => state, invalidate() {},
+    buy: (attempt, beforeSend) => { beforeSend(); sent.push(attempt); } };
   const make = () => createExchangeController({ adapter, settings, now: () => clock, enabled: () => enabled });
   const controller = make();
-  return { controller, make, state, row, sent, store, advance(ms = 5000) { clock += ms; controller.tick(); }, account(v) { owner = v; }, day(v) { day = v; }, enable(v) { enabled = v; } };
+  return { adapter, controller, make, state, row, sent, store, advance(ms = 5000) { clock += ms; controller.tick(); }, account(v) { owner = v; }, day(v) { day = v; }, enable(v) { enabled = v; } };
 }
 test('6000 beans buys two, then waits durably for landlord balance changes', () => {
   const f = fixture(); f.controller.toggle(1001, true);
@@ -38,6 +39,26 @@ test('unknown result remains locked across reload; failure waits for balance cha
   const f = fixture(); f.controller.toggle(1001, true); f.advance(); const reload = f.make(); reload.tick(); f.advance(60000); reload.tick();
   assert.equal(f.sent.length, 1); f.controller.reply(1001, 7); f.advance(60000); assert.equal(f.sent.length, 1);
   f.state.balance = 6500; f.controller.tick(); f.advance(); assert.equal(f.sent.length, 2);
+});
+test('preflight failure leaves no intent and a confirmed disappearing item releases the queue', () => {
+  const f = fixture(), send = f.adapter.buy, key = 'account:41:shop-exchange';
+  const next = { ...f.row, id: 1002, price: 500 };
+  f.state.rows.push(next);
+  f.adapter.buy = () => { throw new Error('preflight failed'); };
+  f.controller.toggle(f.row.id, true);
+  f.controller.toggle(next.id, true);
+  f.advance();
+  assert.equal(f.sent.length, 0);
+  assert.deepEqual(f.store.get(key).journal, {});
+  f.adapter.buy = send;
+  f.controller.tick();
+  f.advance();
+  assert.equal(f.sent[0].id, f.row.id);
+  f.state.rows = [next];
+  f.state.balance = 1000;
+  f.controller.reply(f.row.id, 0);
+  f.advance();
+  assert.deepEqual(f.sent.map(attempt => attempt.id), [f.row.id, next.id]);
 });
 test('wrong currency, unknown ownership, unlimited or locked goods never purchase', () => {
   for (const change of [f => f.state.currency = 9020101, f => f.row.owned = undefined, f => f.row.limit = 0, f => f.row.unlocked = false, f => f.state.ready = false]) {

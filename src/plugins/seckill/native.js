@@ -91,7 +91,7 @@ export function createNativeAdapter(ctx) {
     async prepare() { await ctx.game.loadConfigData('sys_gs_dbs_fs_goodsbaseinfo'); },
     refresh() { const m = seckill(); if (!m) return false; m.SendNewSecKillInfoReq(); return true; },
     stock(row) { const m = seckill(); if (typeof m?.SendNewSecKillStockReq === 'function') m.SendNewSecKillStockReq(row.actId); },
-    buy(row) {
+    buy(row, beforeSend = () => {}) {
       if (!account() || awaitingInfo) throw new Error('账号数据尚未同步，等待秒杀列表');
       const m = seckill(), activity = read(() => m.GetDataVoByActId(row.actId)) || read(() => m.CurrentSecKills.find(a => a.ActID === row.actId));
       const goods = read(() => activity.GoodsDataDic.getNumberKey(row.itemId)) || read(() => activity.GoodsDataDic.datum.find(g => g.itemId === row.itemId));
@@ -103,6 +103,7 @@ export function createNativeAdapter(ctx) {
       if (goods.price !== row.price || goods.price_type !== row.currency || goods.count !== row.count
         || goods.StockNow <= 0 || goods.limitSumCount > 0 && goods.LimitSelfCount >= goods.limitSumCount
         || now() < row.startMs || now() >= activity.BuyEndTime * 1000) throw new Error('商品价格、库存或售卖时间已变化，等待列表更新');
+      beforeSend();
       fn(goods, row.actId);
     },
     subscribe(fn) {

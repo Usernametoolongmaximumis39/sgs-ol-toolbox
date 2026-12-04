@@ -545,17 +545,19 @@ for (const [name, category, method] of [['AdPushWindow', 'ad', 'Close'], ['Versi
 }
 
 for (const name of ['GameResultWindow', 'GameMvpWindow']) {
-  test(`effects: ${name} waits for native mounting and advances each settlement once`, async () => {
+  test(`effects: ${name} shares one settlement advance with native callbacks`, async () => {
     const f = setup(), advances = [];
     class ResultWindow {
       constructor() { this.name = name; }
-      enterWindow(result) {
+      enterWindow(result, advanceNatively = false) {
         this.parent = {};
         this.visible = true;
         this.gameResult = result;
+        if (advanceNatively) this.laterClose();
       }
       UpdateWindow(result) { this.enterWindow(result); }
       laterClose() { advances.push({ result: this.gameResult, registered: this.registered }); }
+      Close() { this.gameResult = this.parent = null; }
     }
     try {
       f.classes.set(name, ResultWindow);
@@ -571,6 +573,9 @@ for (const name of ['GameResultWindow', 'GameMvpWindow']) {
       f.controller.refresh();
       win.UpdateWindow(first);
       await Promise.resolve();
+      win.laterClose(); // Native click or a late MVP resource fallback.
+      win.Close();
+      win.laterClose(); // Resource fallback after the window has closed.
       assert.deepEqual(advances, [{ result: first, registered: true }]);
 
       win.UpdateWindow(second);
@@ -581,11 +586,18 @@ for (const name of ['GameResultWindow', 'GameMvpWindow']) {
       await Promise.resolve();
       assert.equal(advances[1]?.result, second);
 
+      win.enterWindow(third, true);
+      await Promise.resolve();
+      assert.deepEqual(advances.map(({ result }) => result), [first, second, third]);
+
       win.isShare = true;
-      win.enterWindow(third);
+      const shared = {};
+      win.enterWindow(shared);
       f.controller.refresh();
       await Promise.resolve();
-      assert.equal(advances.length, 2);
+      assert.equal(advances.length, 3);
+      win.laterClose();
+      assert.equal(advances[3]?.result, shared);
     } finally { f.dispose(); }
   });
 }

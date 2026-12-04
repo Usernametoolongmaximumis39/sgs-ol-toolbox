@@ -1,5 +1,5 @@
 // Kept self-contained for injection into the page realm by both clients.
-export function switchToClassic(win) {
+export function switchToClassic(win, officialEntry, partnerEntry) {
   if (win.top !== win.self || win.location.hostname !== 'web.sanguosha.com' ||
       !win.location.pathname?.startsWith('/220/miniGame/')) return;
   const cooldownKey = 'sgstoolbox:native-classic-cooldown-until';
@@ -15,11 +15,52 @@ export function switchToClassic(win) {
   // Reconnects may enter a live table directly. Wait for a normal lobby and
   // for the native system preferences to finish loading before saving them.
   const lobbyScenes = new Set(['ModeScene', 'HallScene', 'ActivityModeScene', 'MatchServerScene']);
-  let interval, switchTimer, otherSettings;
+  let interval, switchTimer, stopSave, otherSettings;
   function lobby() {
     const layer = win.Laya?.stage?.getChildByName?.('SceneLayer');
     const scene = layer?.numChildren > 0 ? layer.getChildAt(layer.numChildren - 1) : null;
     if (lobbyScenes.has(scene?.SceneName) && scene.visible !== false && scene.initialized !== false) return { layer, scene };
+  }
+  function saveAndEnter(entry, scene, dispatcher) {
+    const { systemSets, constructor: { PC_WEB_CLASSIC_TYPE: classic } } = otherSettings;
+    if (systemSets.PcWebType === classic) {
+      win.location.replace(entry);
+      return true;
+    }
+    const requests = win.Laya.HttpRequest?.prototype;
+    const send = requests?.send;
+    if (typeof send !== 'function') return false;
+    let request, saveTimer;
+    function stop() {
+      win.clearTimeout(saveTimer);
+      request?.removeEventListener('loadend', onSave);
+      stopSave = undefined;
+    }
+    function finish(saved) {
+      stop();
+      if (lobby()?.scene !== scene) return;
+      if (saved) win.location.replace(entry);
+      else dispatcher.ShowTextPrompt('未能保存经典版设置，请重新登录后重试');
+    }
+    function onSave() {
+      finish(request.status >= 200 && request.status < 300);
+    }
+    // The native setting sends this request synchronously, but the response
+    // must finish before leaving the page. Observe only this invocation.
+    requests.send = function (url, data, method) {
+      if (!request && method === 'post' && new win.URL(url, win.location.href).pathname === '/sgs_ccon' &&
+          this.http?.addEventListener) {
+        request = this.http;
+        request.addEventListener('loadend', onSave, { once: true });
+      }
+      return Reflect.apply(send, this, arguments);
+    };
+    try { systemSets.PcWebType = classic; }
+    finally { requests.send = send; }
+    if (!request) return false;
+    stopSave = stop;
+    saveTimer = win.setTimeout(() => finish(false), 6000);
+    return true;
   }
   function check() {
     if (!win.GameContext?.IsLayaMobilePcWeb) return;
@@ -51,7 +92,12 @@ export function switchToClassic(win) {
           if (lobby()?.scene !== ready.scene || !otherSettings.canShowPcWebChange() ||
               win.localStorage.getItem(cooldownKey) !== reservation) return;
           win.localStorage.setItem(cooldownKey, String(Date.now() + cooldown));
-          otherSettings.applyPcWebType(otherSettings.constructor.PC_WEB_CLASSIC_TYPE);
+          const channel = win.ChannelUtils;
+          const entry = channel?.CurPlatformName === 'CHANNEL_YOKA' ? officialEntry
+            : channel?.Is4399WD ? partnerEntry : null;
+          if (!entry || !saveAndEnter(entry, ready.scene, dispatcher)) {
+            otherSettings.applyPcWebType(otherSettings.constructor.PC_WEB_CLASSIC_TYPE);
+          }
         } catch (_) { /* Leave the native page usable if the switch fails. */ }
       }, promptTime);
     } catch (_) { /* Leave the native page usable if the switch is unavailable. */ }
@@ -60,6 +106,7 @@ export function switchToClassic(win) {
   win.addEventListener('pagehide', () => {
     win.clearInterval(interval);
     win.clearTimeout(switchTimer);
+    stopSave?.();
   }, { once: true });
   check();
 }

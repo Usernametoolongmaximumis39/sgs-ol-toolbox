@@ -167,7 +167,7 @@ export function attachNativeCards({ window: win, ui }, scope, scene, names, soun
     drawHistory(log, state, slotOrder, seatNumbers);
     for (const action of actions) {
       if (action.type === 'gain' || action.type === 'stash') {
-        transfers.show(action, slotOrder, { previousHand, previousPlays, area: plays.discardArea(), speed });
+        transfers.show(action, slotOrder, { previousHand, previousPlays, area: plays.discardArea(), palette, speed });
       }
       if (action.type === 'discard' || action.type === 'clear-play') {
         transfers.showDiscard(action, slotOrder, { previousHand, previousPlays, area: plays.discardArea(), palette, speed });

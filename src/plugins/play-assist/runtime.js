@@ -49,6 +49,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
   const tianshu = createTianshuDisplay(ctx), quanyu = createQuanyuDisplay(ctx), zhuohun = createZhuohunDisplay(ctx);
   const peixiu = createPeixiuDisplay(ctx);
   let state = null, disposed = false, proxy = null, proxyCleanup = [], ended = false, currentSeat = null, sourceCard = null, wuxie = null, judgementFlower = null;
+  let endedScene;
   const xushao = createXushaoAssist(ctx, () => getSettings().xushaoAssist && alive()
     && state.scene.SelfSeatUi === state.self && state.self.seat === state.seat ? state.scene : null);
   const remembered = new Set(list(ctx.settings.get('rememberedSkillIds', [])).map(Number));
@@ -116,15 +117,15 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     const cancel = () => { timer?.(); memoryTimer?.(); timer = memoryTimer = null; };
     const down = (event = {}, right = false) => {
       cancel(); suppress = false;
-      if (!alive(s) || !getSettings().skillLock) return;
+      if (!alive(s) || !getSettings().skillLock || !supported(item)) return;
       const mobile = Boolean(event.nativeEvent?.touches || event.touches || ctx.window.Laya?.Browser?.onMobile);
-      if (!right && locks.has(id)) { suppress = true; toggle(id); return; }
+      if (!right && locks.has(id)) { suppress = toggle(id); return; }
       const gc = gameContext();
       const shanhe = Boolean(gc?.IsRoguelike1v1 || gc?.IsRogueLike || /Rogue/.test(String(s.scene.SceneName)));
       const valid = () => alive(s) && Number(item.Skill?.SkillId) === id && getSettings().skillLock;
       const handle = setTimeout(() => {
         if (!valid()) return;
-        if (right) toggle(id, true); else if (!locks.has(id)) toggle(id);
+        if ((!right && locks.has(id)) || !toggle(id, right)) return;
         suppress = true;
         ctx.notify?.(right ? `已记住 ${item.Skill.Name} 技能辅助，左键点一下取消` :
           `已启用 ${item.Skill.Name} 技能辅助` + (mobile ? '，继续按住可记住' : '，点一下取消'));
@@ -133,7 +134,8 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       if (mobile && !right) {
         const memoryHandle = setTimeout(() => {
           if (!valid()) return;
-          toggle(id, true); suppress = true;
+          if (!toggle(id, true)) return;
+          suppress = true;
           ctx.notify?.(`已记住 ${item.Skill.Name} 技能辅助，点一下取消`);
         }, shanhe ? 3000 : 5000);
         memoryTimer = ctx.scope.add(() => clearTimeout(memoryHandle));
@@ -447,12 +449,15 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     quanyu.clear(); zhuohun.clear();
     if (typeof proxy?.on !== 'function' || typeof proxy?.off !== 'function') return;
     const owner = {}, bind = (event,fn) => { proxy.on(event,owner,fn); const p = proxy; proxyCleanup.push(ctx.scope.add(() => p.off(event,owner,fn))); };
-    bind('MsgGameOver',() => { ended = true; resetRound(); clear(); notify(); });
-    bind('MsgGameRoundNtf',packet => { if (field(packet,'isPassed')) { ended = true; resetRound(); clear(); } });
-    bind('ClientLeavetableRep',() => { ended = true; resetRound(); clear(); notify(); });
-    bind('MsgGamePlayCardNtf',() => { if (ended) resetRound(); ended = false; });
-    bind('MsgReconnectGame',() => { quanyu.clear(); zhuohun.clear(); });
+    const finishRound = () => { ended = true; endedScene = state?.scene ?? ctx.game.getScene(); resetRound(); clear(); };
+    const beginRound = () => { if (ended) resetRound(); ended = false; endedScene = undefined; };
+    bind('MsgGameOver',() => { finishRound(); notify(); });
+    bind('MsgGameRoundNtf',packet => { if (field(packet,'isPassed')) finishRound(); });
+    bind('ClientLeavetableRep',() => { finishRound(); notify(); });
+    bind('MsgGamePlayCardNtf',beginRound);
+    bind('MsgReconnectGame',() => { beginRound(); quanyu.clear(); zhuohun.clear(); });
     bind('MsgGameTurnNtf',packet => {
+      if (field(packet,'IsResume')) beginRound();
       const id = Number(field(packet,'SeatID'));
       currentSeat = Number.isInteger(id) && id >= 0 && id < 255 ? id : null;
       if (state) zhuohun.startTurn(seatUIs(state.scene, state.self), currentSeat, field(packet, 'TurnCnt'), !!field(packet, 'IsResume'));
@@ -523,12 +528,13 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       const meta = Array.isArray(ids) && ids.length === 1 ? read(() => ctx.game.getCardMeta(Number(ids[0]))) : null;
       const flower = Number(meta?.suit); judgementFlower = [1,2,3,4].includes(flower) ? flower : null;
     });
-    bind('ClientLoginRep',() => { clear(); resetRound(); locks = new Set(remembered); ended = true; notify(); });
+    bind('ClientLoginRep',() => { finishRound(); locks = new Set(remembered); notify(); });
   }
   function syncState() {
     observe();
     const scene = ctx.game.getScene(), self = scene?.SelfSeatUi;
-    if (state && (state.scene !== scene || state.self !== self || state.seat !== self?.seat)) { clear(); ended = false; resetRound(); }
+    if (ended && scene && scene !== endedScene) { ended = false; endedScene = undefined; }
+    if (state && (state.scene !== scene || state.self !== self || state.seat !== self?.seat)) { clear(); resetRound(); }
     if (isNativePokerTable(scene) || !self?.seat || !self.cardContainer) { clear(); resetRound(); return; }
     if (!state && !ended) bind(scene,self);
     if (state) syncBar(state);
@@ -555,7 +561,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
         zhuohun.update(self, seats, showZhuohun);
       } else { quanyu.hide(); zhuohun.hide(); }
       if (!live || state !== s || ended || disposed || ctx.scope.signal.aborted) return;
-      const current = new Set(list(self.skillItems).filter(item => !item.destroyed && (supported(item) || options.rapid)));
+      const current = new Set(list(self.skillItems).filter(item => item?.Skill && !item.destroyed && (supported(item) || options.rapid)));
       for (const [item,b] of s.bindings) if (!current.has(item) || Number(item.Skill?.SkillId) !== b.id) { b.dispose(); s.bindings.delete(item); }
       for (const item of current) {
         if (!s.bindings.has(item)) s.bindings.set(item,bindSkill(s,item));

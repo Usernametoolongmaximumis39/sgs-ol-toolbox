@@ -1,6 +1,6 @@
 'use strict';
 
-const { loginChannel, ipc, validCredentials } = require('./account-pages.cjs');
+const { loginChannel, ipc, validCredentials, partnerServerEntry } = require('./account-pages.cjs');
 
 function connect() {
   if (window.top !== window) return;
@@ -156,8 +156,8 @@ function connect() {
       const nativeUser = window.UniLogin?.getUid?.() && window.UniLogin?.getUname?.();
       if (nativeUser && String(nativeUser).toLowerCase() !== username.toLowerCase()) return;
       if (nativeUser) {
-        const entry = document.querySelector('#pane2 a.server_link[sid="1"][onclick*="join._play"]');
-        if (entry && entry.textContent.trim() === '三国杀OL' && visible(entry) && typeof window.join?._play === 'function') {
+        const entry = partnerServerEntry(window);
+        if (entry) {
           if (ipcRenderer.sendSync(ipc.authenticated, id)) entry.click();
           return;
         }

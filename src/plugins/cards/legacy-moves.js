@@ -329,7 +329,8 @@ export function legacyAfterMove(state, data, seq, ids, h) {
         // Knowing the returned set does not establish its internal order.
         if (returned.length === 1 && [TOP, BOTTOM].includes(d.destination)) {
           const pile = h.zone(state, d.deck), side = d.destination === TOP ? 'top' : 'bottom';
-          pile[side] = [...returned, ...(pile[side] || []).filter(id => !returned.includes(id))];
+          const order = pile[side];
+          if (order[0] === null) order[0] = returned[0];
         }
       }
     }

@@ -15,9 +15,9 @@ import { cachedNativeWindow, watchNativeWindowEvents } from '../../shared/window
 const BATTLE_EVENTS = new Set(['toolbox:gap', 'MsgGamePlayCardNtf', 'MsgReconnectGame',
   'MsgReconnectGameHand', 'SmsgGameSetCharacter', 'GsCGuoZhanSetCharacter', 'ClientLeavetableRep', 'ClientLoginRep']);
 export const manifest = {
-  id: 'player-info', name: '资料与将池', version: '0.4.39', apiVersion: 1, contractVersion: 1,
+  id: 'player-info', name: '资料与将池', version: '0.4.40', apiVersion: 1, contractVersion: 1,
   journalEvents: ['toolbox:snapshot', ...BATTLE_EVENTS],
-  releaseNotes: '新增「自动禁用体验卡」开关，在支持的身份模式中自动禁用通过体验卡临时获得的武将。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
+  releaseNotes: "修复海外时区下部分武将灯的赛季时间判断。排位配置暂时读取失败时，面板会重试读取。", minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
   icon: PLAYER_INFO_ICON,
   priority: 30200, categories: ['game'],
 };

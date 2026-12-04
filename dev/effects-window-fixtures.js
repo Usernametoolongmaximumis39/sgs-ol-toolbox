@@ -31,14 +31,16 @@ export function windowFixture(paint = () => {}) {
     Close() { this.closedAfterInit = this.adInitialized === true && this.eventsAdded === true; super.Close(); }
   }
   class VersionWindow extends BaseWindow { constructor() { super('VersionNoticeWindow'); } }
-  class ResultWindow extends BaseWindow { constructor() { super('GameMvpWindow'); } }
+  class ResultWindow extends BaseWindow { constructor() { super('GameResultWindow'); } }
+  class MvpWindow extends BaseWindow { constructor() { super('GameMvpWindow'); } }
   class PackageWindow extends BaseWindow { constructor() { super('GeneralOpenResultWindow'); } }
   class StoryWindow extends BaseWindow { constructor() { super('RogueChapterStoryWindow'); } }
   class ProbWindow extends BaseWindow { constructor() { super('GetNewGeneralWindow'); } }
   class ShopWindow extends BaseWindow { constructor() { super('ShopWindow'); } }
   class BagWindow extends BaseWindow { constructor() { super('BagWindow'); } }
   class MailWindow extends BaseWindow { constructor() { super('MailWindow'); } }
-  const classes = { AdPushWindow: AdWindow, VersionNoticeWindow: VersionWindow, GameMvpWindow: ResultWindow,
+  const classes = { AdPushWindow: AdWindow, VersionNoticeWindow: VersionWindow,
+    GameResultWindow: ResultWindow, GameMvpWindow: MvpWindow,
     GeneralOpenResultWindow: PackageWindow, RogueChapterStoryWindow: StoryWindow, GetNewGeneralWindow: ProbWindow,
     ShopWindow, BagWindow, MailWindow };
   return { classes, BaseWindow, opened, trace };

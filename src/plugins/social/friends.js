@@ -1,7 +1,7 @@
 import { field } from '../../shared/info-runtime.js';
 import { DEFAULT_NATIVE_PALETTE } from '../../ui/native-theme.js';
 import { ResourceScope } from '../../core/resources.js';
-import { userId, normalizeRecord, captureFriends, pinnedFirst } from './model.js';
+import { userId, normalizeRecord, normalizeDeletions, applyManualDeletions, captureFriends, pinnedFirst } from './model.js';
 const read = fn => { try { return fn(); } catch { return undefined; } };
 const FRIEND_LIST = 'FsCAddFriendsNtf';
 const FRIEND_UPDATE = 'FsCUpdateUserfriendinfoNtf';
@@ -32,8 +32,8 @@ export function createFriendManagement(ctx, banner = null) {
   const root = new ResourceScope(); ctx.scope.add(() => root.dispose());
   let account = null, record = normalizeRecord(null), manager = null, child = new ResourceScope();
   let storageError = null, storageReadable = true;
-  const deletionListeners = new Set();
-  let deleted = new Set(), listStamp = new Map(), listSince = 0;
+  const deletionListeners = new Set(), pendingDeletions = new Map();
+  let manualDeletions = [], listStamp = new Map(), listSince = 0;
   let rows = new Map(), menus = new Map(), menuHosts=new Map(), requested = new Set(), lastSave = 0, refresh = false;
   let nextPriorityRequest = 0;
   let lastStage, lastScene, nextIdleRefresh = 0, waitingRequests = false;
@@ -41,28 +41,42 @@ export function createFriendManagement(ctx, banner = null) {
   const ctor = () => read(() => ctx.game.getSelf().constructor);
   function dataFor(f) { const u=read(() => f.userData); return userId(read(()=>u.ClientId)) ? u : read(() => ctor().GetNameInstance(f.FriendNickname)); }
   function idFor(f) { return userId(read(() => dataFor(f).ClientId)); }
-  function persist(candidate = record) { if (!account || currentId() !== account || root.signal.aborted || !storageReadable) return false; try { ctx.storage.set('friends:' + account, candidate); storageError=null; return true; } catch(error) { storageError=String(error?.message || error); ctx.reportError?.(error); return false; } }
+  function save(key, value) { if (!account || currentId() !== account || root.signal.aborted || !storageReadable) return false; try { ctx.storage.set(key + account, value); storageError=null; return true; } catch(error) { storageError=String(error?.message || error); ctx.reportError?.(error); return false; } }
+  const persist = candidate => save('friends:', candidate);
   function restoreOrder(){for(const n of socialNodes(ctx.window.Laya?.stage))if(Array.isArray(n.goodFriendsList)&&typeof n.itemResizeHandler==='function'&&typeof manager?.sortFriend==='function'){n.goodFriendsList.sort((a,b)=>manager.sortFriend(a.data,b.data));n.itemResizeHandler();}}
   function reset(next) {
     banner?.clear();
-    deleted.clear(); listStamp.clear(); listSince = 0; nextPriorityRequest = 0;
+    listStamp.clear(); listSince = 0; nextPriorityRequest = 0;
     nextIdleRefresh = 0; waitingRequests = false;
     record.pins=[]; child.dispose(); restoreOrder(); child = new ResourceScope(); rows = new Map(); menus = new Map(); manager = null; requested.clear(); lastSave = 0;
-    menuHosts=new Map();account = next; storageError=null; storageReadable=true; try { record = normalizeRecord(next ? ctx.storage.get('friends:' + next) : null); } catch(error) { record=normalizeRecord(null); storageReadable=false; storageError=String(error?.message || error);ctx.reportError?.(error); } refresh = true;
+    menuHosts = new Map(); account = next; storageError = null; storageReadable = true;
+    record = normalizeRecord(null); manualDeletions = [];
+    try {
+      if (next) {
+        manualDeletions = normalizeDeletions(ctx.storage.get('friend-deletions:' + next));
+        record = applyManualDeletions(normalizeRecord(ctx.storage.get('friends:' + next)), manualDeletions);
+      }
+    } catch (error) { storageReadable = false; storageError = String(error?.message || error); ctx.reportError?.(error); }
+    refresh = true;
   }
-  function forget(id) {
-    deleted.add(id);
-    for (const listener of deletionListeners) listener(id);
-    return flushDeleted();
+  function rememberDeletion(id, name) {
+    const pending = pendingDeletions.get(account) ?? [];
+    if (pending.some(row => id ? row.id === id : row.name === name)) return;
+    pendingDeletions.set(account, [...pending, { id, name, at: Date.now() }]);
+    if (id) for (const listener of deletionListeners) listener(id);
+    flushDeleted();
   }
   function flushDeleted() {
-    if (!deleted.size) return true;
-    const candidate = normalizeRecord(record);
-    for (const id of deleted) delete candidate.friends[id];
-    candidate.pins = candidate.pins.filter(id => !deleted.has(id));
-    candidate.changes = candidate.changes.filter(c => !deleted.has(c.id));
+    const pending = pendingDeletions.get(account);
+    if (!pending) return true;
+    const combined = normalizeDeletions([...manualDeletions.filter(row => !pending.some(entry =>
+      row.id === entry.id && row.name === entry.name && row.at === entry.at)), ...pending]);
+    // Save the local deletion first so a failed snapshot write can be recovered on reload.
+    if (!save('friend-deletions:', combined)) return false;
+    manualDeletions = combined;
+    const candidate = applyManualDeletions(normalizeRecord(record), combined);
     if (!persist(candidate)) return false;
-    record = candidate; deleted.clear(); refresh = true; return true;
+    record = candidate; pendingDeletions.delete(account); refresh = true; return true;
   }
   function togglePin(id) {
     id = userId(id); if (!account || currentId() !== account || !id || !record.friends[id]) return false;
@@ -160,7 +174,7 @@ export function createFriendManagement(ctx, banner = null) {
     const stage = ctx.window.Laya?.stage, scene = read(() => ctx.game.getScene());
     const knownManager = friendManager(ctx, []), now = Date.now();
     if (scheduled && stage === lastStage && scene === lastScene && (!knownManager || knownManager === manager) &&
-        !rows.size && !menus.size && !waitingRequests && !deleted.size && now < nextIdleRefresh) return;
+        !rows.size && !menus.size && !waitingRequests && !pendingDeletions.has(account) && now < nextIdleRefresh) return;
     lastStage = stage; lastScene = scene; nextIdleRefresh = now + IDLE_REFRESH_MS;
     const nodes = socialNodes(stage), live = new Set(nodes), found = knownManager || friendManager(ctx, nodes);
     // The native prompt layer removes itself from stage when empty. Its
@@ -186,10 +200,15 @@ export function createFriendManagement(ctx, banner = null) {
       // Native success callback runs only for this client's successful operations.
       // Capture the stable ID before the native handler removes the friend.
       if (typeof manager.operatorFriendSuccess === 'function') child.patch(manager, 'operatorFriendSuccess', original => function(packet, ...args) {
-        const id = packet?.Type === 2 && packet.GroupID === 1
-          ? idFor(read(() => this.GetFriendByNickName(packet.FriendName))) || Object.keys(record.friends).find(id => record.friends[id].name === packet.FriendName) : null;
+        const name = packet?.FriendName;
+        if (packet?.Type !== 2 || packet.GroupID !== 1 || typeof name !== 'string' || !name || name.length > 128 || currentId() !== account) {
+          return original.call(this, packet, ...args);
+        }
+        const owner = account, friend = read(() => this.GetFriendByNickName(name));
+        const id = idFor(friend) || Object.keys(record.friends).find(id => record.friends[id].name === name) || null;
+        const alreadyDeleted = !friend && !id && manualDeletions.some(row => row.name === name);
         const value = original.call(this, packet, ...args);
-        if (id && currentId() === account && !root.signal.aborted) forget(id);
+        if (!alreadyDeleted && account === owner && currentId() === owner && !root.signal.aborted) rememberDeletion(id, name);
         return value;
       });
       // Use the manager comparator for the exact native GOODFRIENDS constant,
@@ -208,27 +227,37 @@ export function createFriendManagement(ctx, banner = null) {
     waitingRequests = false;
     if(Array.isArray(list)) {
       if (!flushDeleted()) return;
-      const known = [], stamp = new Map(), unresolved = new Set();
+      const namesById = new Map(), stamp = new Map(), unresolved = new Set();
+      let resolved = 0;
       for(const f of list.slice(0,2000)) {
         const id=idFor(f), name=f.FriendNickname;
         const key = (id ?? '') + '\0' + (typeof name === 'string' ? name : '');
         stamp.set(key, (stamp.get(key) || 0) + 1);
-        if(id)known.push({id,name});
+        if (id) {
+          resolved++;
+          // The native list is keyed by nickname and can contain both names for one ID.
+          namesById.set(id, namesById.has(id) && namesById.get(id) !== name ? null : name);
+        }
         else if(typeof name==='string' && name && !requested.has(name)) unresolved.add(name);
       }
-      const ids = new Set(known.map(f => f.id));
-      requestFriendInfo(unresolved, ids, background, now);
+      requestFriendInfo(unresolved, new Set(namesById.keys()), background, now);
       waitingRequests = [...unresolved].some(name => !requested.has(name));
       if (stamp.size !== listStamp.size || [...stamp].some(([key, count]) => listStamp.get(key) !== count)) {
         listStamp = stamp; listSince = now;
       }
       // Friend pages arrive incrementally; never infer absence from unresolved IDs
       // or from the manager's initial empty list before its first response.
-      const complete = manager?.firstPageCome === true && list.length <= 2000 && known.length === list.length && Date.now() - listSince >= 5000;
-      const missing = complete ? Object.entries(record.friends).filter(([id, f]) => !ids.has(id) && !f.missingAt) : [];
-      if((known.length || missing.length) && (missing.length || Date.now()-lastSave>=60000 || known.some(f=>record.friends[f.id]?.name!==f.name || record.friends[f.id]?.missingAt))) {
-        const captured=captureFriends(record,known);
-        for (const [id] of missing) captured.record.friends[id].missingAt = Date.now();
+      const complete = manager?.firstPageCome === true && list.length <= 2000 && resolved === list.length && now - listSince >= 5000;
+      const missing = complete ? Object.entries(record.friends).filter(([id, f]) => !namesById.has(id) && !f.missingAt) : [];
+      const known = [];
+      for (const [id, name] of namesById) {
+        if (typeof name !== 'string' || !name || name.length > 128 || (!complete && record.friends[id]?.missingAt)) continue;
+        known.push({ id, name });
+      }
+      if (missing.length || known.length && (now - lastSave >= 60000 ||
+          known.some(f => record.friends[f.id]?.name !== f.name || record.friends[f.id]?.missingAt))) {
+        const captured = captureFriends(record, known, now);
+        for (const [id] of missing) if (captured.record.friends[id]) captured.record.friends[id].missingAt = now;
         if (persist(captured.record)) {
           record = captured.record; lastSave = now;
           const show = message => banner ? banner.showMessage(message) : ctx.notify?.(message);
@@ -273,7 +302,7 @@ export function createFriendManagement(ctx, banner = null) {
   }, undefined, { scope: root });
   root.interval(() => syncFriends(true, true), 500); tick();
   root.add(() => deletionListeners.clear());
-  return {tick,dispose:()=>root.dispose(),getRecord:()=>structuredClone({...record,accountId:account,savedAt:lastSave,error:storageError}),togglePin,
+  return {tick,dispose:()=>root.dispose(),getRecord:()=>structuredClone({...record,manualDeletions,accountId:account,savedAt:lastSave,error:storageError}),togglePin,
     reload: () => reset(currentId()),
     onDeleted(listener) { deletionListeners.add(listener); return () => deletionListeners.delete(listener); }};
 }

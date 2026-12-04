@@ -48,11 +48,13 @@ export function createController({ adapter, settings, scope, reportError = () =>
     if (!alive()) return;
     try {
       syncAccount();
-      if (!account || !reply || (scheduled ? account !== scheduledAccount : !config.enabled)) return;
+      if (!account || !reply || scheduled && account !== scheduledAccount || !Number.isInteger(reply.result)) return;
       const now = adapter.now(); list = adapter.rows() || [];
-      const candidates = list.filter(row => row.baseId === reply.baseId && records[row.key]?.pending && now - records[row.key].pending.at <= 15000);
-      if (candidates.length !== 1 || !Number.isInteger(reply.result)) return;
-      const row = candidates[0], record = records[row.key];
+      const candidates = Object.entries(records).filter(([key, record]) => Number(key.split('|')[2]) === reply.baseId
+        && record.pending && now >= record.pending.at && now - record.pending.at <= 15000);
+      if (candidates.length !== 1) return;
+      const [key, record] = candidates[0];
+      const row = list.find(item => item.key === key) ?? { key, name: `商品 ${reply.baseId}` };
       if (reply.result === 1) complete(row, record, now);
       else {
         record.pending = null;
@@ -139,11 +141,21 @@ export function createController({ adapter, settings, scope, reportError = () =>
         if (Object.keys(records).length >= 512) { status = '未确认购买记录较多，请先核实'; emit(); return; }
       }
       const r = records[row.key] ||= { attempts: 0, nextAt: 0, done: false, pending: null };
-      if (scheduled) bindings.set(scheduledRows.get(row.key).id, row.key);
-      r.attempts++; r.pending = { bought: row.bought, at: now };
-      // Persist BEFORE sending. Reload/disable must not blindly repeat an unconfirmed debit.
-      save(); adapter.stock(row); adapter.buy(row);
-      status = `正在购买：${row.name}（第 ${r.attempts} / 9 次）`; clearError();
+      try {
+        adapter.stock(row);
+        adapter.buy(row, () => {
+          r.attempts++; r.pending = { bought: row.bought, at: now };
+          // Save only after preflight and still before the native send.
+          try { save(); }
+          catch (error) { r.attempts--; r.pending = null; throw error; }
+          if (scheduled) bindings.set(scheduledRows.get(row.key).id, row.key);
+        });
+      } catch (error) {
+        if (!r.pending) r.nextAt = now + 3000;
+        throw error;
+      }
+      if (r.pending) status = `正在购买：${row.name}（第 ${r.attempts} / 9 次）`;
+      clearError();
       emit();
     } catch (e) { fail(e); emit(); }
   }

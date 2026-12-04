@@ -1,3 +1,5 @@
+import { gzipParts } from './raw-deflate.js';
+
 export const MAX_FILE_BYTES = 12 * 1024 * 1024;
 export const MAX_EVENT_BYTES = 1024 * 1024;
 export const MAX_EVENTS = 20000;
@@ -92,11 +94,17 @@ export function string(message, field) {
   return value instanceof Uint8Array ? decodeText(value) : '';
 }
 
-export async function expand(bytes, format, limit) {
-  let stream;
+export async function expand(bytes, format, limit, checksum) {
+  let stream, parts = [bytes];
   try { stream = new DecompressionStream(format); }
-  catch { throw new Error('当前浏览器不支持这份录像使用的压缩格式'); }
-  const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader();
+  catch {
+    if (format !== 'deflate-raw' || !Number.isInteger(checksum) || typeof DecompressionStream !== 'function') {
+      throw new Error('当前浏览器不支持这份录像使用的压缩格式');
+    }
+    parts = gzipParts(bytes, limit, checksum);
+    stream = new DecompressionStream('gzip');
+  }
+  const reader = new Blob(parts).stream().pipeThrough(stream).getReader();
   const chunks = [];
   let length = 0;
   try {
@@ -161,7 +169,8 @@ export async function unwrap(bytes) {
   const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
   if (start > entry || start + packed > entry) throw new Error('录像压缩包中的文件范围无效');
   const raw = bytes.subarray(start, start + packed);
-  const payload = method === 0 ? raw : method === 8 ? await expand(raw, 'deflate-raw', size) : null;
+  const checksum = view.getUint32(entry + 16, true);
+  const payload = method === 0 ? raw : method === 8 ? await expand(raw, 'deflate-raw', size, checksum) : null;
   if (!payload || payload.length !== size) throw new Error('录像解压后的长度与目录不符');
   return payload;
 }

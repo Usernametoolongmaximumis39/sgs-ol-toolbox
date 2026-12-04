@@ -64,7 +64,7 @@ function configTime(value) {
   const match = String(value).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/);
   if (!match) return NaN;
   const [,y,m,d,h,min,s] = match.map(Number);
-  return new Date(y,m-1,d,h,min,s).getTime();
+  return Date.UTC(y, m - 1, d, h - 8, min, s);
 }
 export function ddzGeneralPool(config, now = Date.now()) {
   const rows = config?.Root?.CycID;

@@ -5,7 +5,6 @@ import { publicUserCode, publicUserName } from '../../src/shared/public-sync-acc
 import { openSyncChanges } from './sync-changes.mjs';
 
 export const VAULT_BYTES = 64 * 1024 * 1024;
-export const STALE_VAULT_MS = 7 * 24 * 60 * 60 * 1000;
 const LOCK_TIME = 30 * 60000;
 const JOIN_LIMIT = 20;
 const recordLimit = 40001 + PREFERENCE_GROUPS.length;
@@ -67,7 +66,7 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
     db.exec('INSERT INTO public_invite_history (digest) SELECT digest FROM public_invitations WHERE digest NOT IN (SELECT digest FROM public_invite_history) ORDER BY rowid');
   });
   const lookup = db.prepare('SELECT * FROM vaults WHERE id = ? AND revoked = 0');
-  const byUserCode = db.prepare(`SELECT id, seed, last_sync_at FROM vaults
+  const byUserCode = db.prepare(`SELECT id, seed FROM vaults
     WHERE user_code = ? AND revoked = 0 ORDER BY bytes DESC, rowid ASC`);
   const countAccounts = db.prepare('SELECT count(DISTINCT COALESCE(user_code, id)) AS count FROM vaults WHERE revoked = 0');
   const activeCount = () => countAccounts.get().count;
@@ -104,11 +103,6 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
     requireValue(equal(row.credential, digest) || joinedCredential.get(vault, digest), 'binding_required', 401);
     return row;
   };
-  function conflictDetails(rows, time) {
-    const { id: vault, seed, last_sync_at: lastSyncAt } = rows[0];
-    const stale = rows.every(row => row.last_sync_at !== null && time - row.last_sync_at >= STALE_VAULT_MS);
-    return { vault, seed, stale, lastSyncAt };
-  }
   function accountProfile(profile) {
     if (profile === undefined) return null;
     const userCode = publicUserCode(profile?.userCode);
@@ -116,13 +110,14 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
     return { userCode, name: publicUserName(profile.name) };
   }
   const writeProfile = db.prepare("UPDATE vaults SET user_code = ?, user_name = COALESCE(NULLIF(?, ''), user_name) WHERE id = ?");
+  function requireAvailableAccount(userCode) {
+    const previous = byUserCode.get(userCode);
+    if (previous) throw new SyncError(409, 'public_passcode_required', { vault: previous.id, seed: previous.seed });
+  }
   function noteProfile(current, profile) {
     if (!profile) return;
     requireValue(!current.user_code || current.user_code === profile.userCode, 'account_mismatch', 403);
-    if (!current.user_code) {
-      const rows = byUserCode.all(profile.userCode);
-      if (rows.length) throw new SyncError(409, 'public_passcode_required', conflictDetails(rows, now()));
-    }
+    if (!current.user_code) requireAvailableAccount(profile.userCode);
     writeProfile.run(profile.userCode, profile.name, current.id);
   }
   const noteSync = db.prepare('UPDATE vaults SET last_sync_at = ?, seed = COALESCE(seed, ?) WHERE id = ?');
@@ -154,6 +149,7 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
     requireValue([vault, credential, verifier].every(isToken), 'invalid_binding');
     requireValue(seed === undefined || isToken(seed), 'invalid_binding');
     requireValue(replaceStale === undefined || enforceLimit && typeof replaceStale === 'boolean', 'invalid_binding');
+    requireValue(replaceStale !== true, 'public_reset_requires_admin', 403);
     const profile = accountProfile(body.profile);
     const current = lookup.get(vault);
     if (current) {
@@ -165,19 +161,9 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
     }
     requireValue(!db.prepare('SELECT id FROM vaults WHERE id = ?').get(vault), 'binding_required', 401);
     requireValue(profile, 'invalid_public_profile');
-    const rows = byUserCode.all(profile.userCode), time = now();
-    const details = rows.length ? conflictDetails(rows, time) : undefined;
-    if (replaceStale) {
-      if (!details?.stale) throw new SyncError(409, 'public_vault_not_stale', details);
-      const revoke = db.prepare(`UPDATE vaults SET revoked = 1, bytes = 0, user_code = NULL, user_name = NULL,
-        seed = NULL, credential = '', verifier = '' WHERE id = ?`);
-      for (const row of rows) {
-        clearVault(row.id);
-        revoke.run(row.id);
-      }
-    } else if (details) {
-      throw new SyncError(409, 'public_passcode_required', details);
-    } else if (enforceLimit) {
+    requireAvailableAccount(profile.userCode);
+    const time = now();
+    if (enforceLimit) {
       requireValue(activeCount() < accountLimit(), 'account_limit', 409);
       if (invitation !== undefined) {
         requireValue(invitationsEnabled(), 'public_invite_disabled', 409);

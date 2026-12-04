@@ -62,13 +62,16 @@ export function createExchangeAdapter(ctx, native) {
       if (requested === token || !native.account() || !native.day() || !manager()) return;
       requested = token; manager().ReqDdzShopListGeneralPoolList();
     },
-    buy(attempt) {
+    buy(attempt, beforeSend = () => {}) {
       const current = snapshot(), row = current.rows.find(item => item.id === attempt.id);
       if (!current.ready || current.currency !== LANDLORD_BEAN || !exchangeEligible(row)
         || row.price !== attempt.price || row.bought !== attempt.bought || row.limit !== attempt.limit
         || current.balance !== attempt.balance || native.day() !== attempt.day
         || attempt.count !== Math.min(row.limit - row.bought, Math.floor(current.balance / row.price))) throw new Error('兑换条件已变化');
-      manager().DdzExchange(attempt.id, attempt.price, attempt.count);
+      const target = manager();
+      if (typeof target?.DdzExchange !== 'function') throw new Error('兑换入口暂不可用');
+      beforeSend();
+      target.DdzExchange(attempt.id, attempt.price, attempt.count);
     },
   };
 }

@@ -12,7 +12,8 @@ function fixture(t, storage = new Map(), reservation) {
   let rows = [product()]; const sent = [], errors = [];
   const settings = { get: (key, fallback) => structuredClone(storage.get(key) || fallback), set: (key, value) => storage.set(key, structuredClone(value)) };
   const adapter = { account: () => id, now: () => now, rows: () => rows, ready: () => true, prepare: async () => {},
-    refresh: () => { sent.push(['list']); return true; }, stock: row => sent.push(['stock', row.key]), buy: row => sent.push(['buy', row.key]), subscribe: fn => { callback = fn; } };
+    refresh: () => { sent.push(['list']); return true; }, stock: row => sent.push(['stock', row.key]),
+    buy: (row, beforeSend) => { beforeSend(); sent.push(['buy', row.key]); }, subscribe: fn => { callback = fn; } };
   const controller = createController({ adapter, settings, scope, reportError: e => errors.push(e), reservation, wallClock: () => now });
   return { controller, adapter, scope, settings, sent, storage, errors, setAccount: s => { id = s; }, setRows: r => { rows = r; }, rows: () => rows,
     advance(ms) { now += ms; controller.tick(); }, response: p => callback(p), async enable(items = { huijuanmaobi: true }) { controller.options({ enabled: true, items }); await flush(); } };
@@ -102,6 +103,20 @@ test('seckill: unknown, expired, zero stock and positive limit full block; zero 
 });
 test('seckill: install, panel-less ticks and selected-but-off never query or buy', async t => {
   const f = fixture(t); f.advance(20000); f.controller.options({ items: { huijuanmaobi: true } }); await flush(); assert.deepEqual(f.sent, []);
+});
+test('seckill retries a failed preflight and processes an in-flight reply after disabling', async t => {
+  const f = fixture(t), key = product().key, send = f.adapter.buy;
+  f.adapter.buy = () => { throw new Error('preflight failed'); };
+  await f.enable();
+  assert.equal(buys(f).length, 0);
+  assert.equal(f.storage.get('account:41').records[key]?.pending ?? null, null);
+  f.adapter.buy = send;
+  f.advance(3000);
+  assert.equal(buys(f).length, 1);
+  assert.ok(f.storage.get('account:41').records[key].pending);
+  f.controller.options({ enabled: false });
+  f.response({ baseId: 11, result: 2 });
+  assert.equal(f.storage.get('account:41').records[key].pending, null);
 });
 test('seckill: future targets wait; available targets beat future ones; exact native row is sent', async t => {
   const f = fixture(t), future = product({ itemId: 1002, startMs: Date.parse('2026-11-14T05:00:00Z') });

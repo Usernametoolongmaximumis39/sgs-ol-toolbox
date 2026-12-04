@@ -7,7 +7,7 @@ import { createStatsView } from './stats-view.js';
 export function createPlayerStats(ctx, lamps = null, refresh) {
   const view = createStatsView(ctx, refresh);
   let generation = 0, identity = '', requests = new Map(), ranks = new Map(), records = new Map(), proxy = null, release = () => {}, nextSend = 0;
-  let config = null, configRequested = false, requestQueued = false;
+  let config = null, configLoading = false, configRetryAt = 0, requestQueued = false;
   const getManager = () => ctx.native.manager('UserInfoManger', 'ClientGameRecordInfoRep', m => typeof m.SendClientGameRecordInfoReq === 'function');
   function clear() { generation++; requests.clear(); ranks.clear(); records.clear(); view.clear(); identity = ''; release(); proxy = null; requestQueued = false; }
   ctx.scope.add(clear);
@@ -67,11 +67,13 @@ export function createPlayerStats(ctx, lamps = null, refresh) {
     if (!snapshot.inGame || snapshot.isReplay || !mode || !who) { if (identity) clear(); return; }
     if (identity !== key || view.scene !== scene) { clear(); identity = key; view.scene = scene; }
     bind();
-    if (mode.kind === 'rank' && !configRequested && typeof ctx.game.loadConfigData === 'function') {
-      configRequested = true;
-      ctx.game.loadConfigData('mod_new_ttrank_config').then(value => { if (!ctx.scope.signal.aborted) config = value; }, () => {});
-    }
     config ||= read(() => ctx.game.getConfigData('mod_new_ttrank_config'));
+    if (mode.kind === 'rank' && !config && !configLoading && Date.now() >= configRetryAt && typeof ctx.game.loadConfigData === 'function') {
+      configLoading = true;
+      void Promise.resolve().then(() => ctx.game.loadConfigData('mod_new_ttrank_config')).then(value => {
+        if (!ctx.scope.signal.aborted && value) { config = value; refresh?.(); }
+      }, () => {}).finally(() => { configLoading = false; configRetryAt = Date.now() + 15000; });
+    }
     const mgr = getManager(), self = read(() => ctx.game.getSelf()), User = self?.constructor;
     const reserveLamps = mode.kind === 'ddz' && lamps?.mayShow();
     const seats = (read(() => ctx.game.getSeatUIs()) || []).slice(0, 8), rows = [];

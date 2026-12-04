@@ -143,8 +143,9 @@ ${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIEN
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(max-height:500px){.content{max-height:50vh}}
 `;
 export function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
+  const saveLayout = (key, value) => settings.set(key, value, true);
   let pendingCoreUpgrade = MICROCLIENT ? '' : settings.get('pendingCoreUpgrade', '');
-  if (pendingCoreUpgrade && compareVersions(CORE_VERSION, pendingCoreUpgrade) >= 0) { pendingCoreUpgrade = ''; settings.set('pendingCoreUpgrade', ''); }
+  if (pendingCoreUpgrade && compareVersions(CORE_VERSION, pendingCoreUpgrade) >= 0) { pendingCoreUpgrade = ''; saveLayout('pendingCoreUpgrade', ''); }
   let gameView = 'battle', renderedKey = '', viewScroll = new Map();
   const host = doc.createElement('div'); host.dataset.sgsToolbox = 'core';
   const shadow = host.attachShadow({ mode: 'open' });
@@ -602,17 +603,27 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const exits = status.exitCalls?.length ?? status.exitCalled?.length ?? status.exits?.length ?? 0;
     return `已隐藏 ${hidden} 个旧界面；退出调用 ${exits} 次。`;
   }
+  let cancelPicker;
   function startPicker() {
+    cancelPicker?.();
     notify('点击需要隐藏的旧脚本面板；Esc 取消。');
-    const finish = () => { doc.removeEventListener('click', pick, true); doc.removeEventListener('keydown', cancel, true); };
+    const finish = () => { cancelPicker?.(); };
     const cancel = e => { if (e.key === 'Escape') finish(); };
     const pick = e => {
       if (e.composedPath().includes(host)) return;
       const target = e.target;
       if (!target || ['HTML', 'BODY', 'CANVAS'].includes(target.tagName) || target.id === 'bgDiv') { notify('请点选旧面板本身，不要选择游戏画布。'); return; }
-      e.preventDefault(); e.stopImmediatePropagation(); finish(); handlers.compat?.hideElement(target); notify('所选元素已隐藏，可关闭兼容模式恢复。');
+      e.preventDefault(); e.stopImmediatePropagation(); finish();
+      if (handlers.compat?.hideElement(target)) notify('所选元素已隐藏，可关闭兼容模式恢复。');
+      else notify(settings.get('compatEnabled', false) ? '所选元素无法隐藏。' : '请先开启「接管旧小抄界面」。');
     };
-    setTimeout(() => { doc.addEventListener('click', pick, true); doc.addEventListener('keydown', cancel, true); }, 0); scope.add(finish);
+    const timer = setTimeout(() => { doc.addEventListener('click', pick, true); doc.addEventListener('keydown', cancel, true); }, 0);
+    cancelPicker = scope.add(() => {
+      clearTimeout(timer);
+      doc.removeEventListener('click', pick, true);
+      doc.removeEventListener('keydown', cancel, true);
+      cancelPicker = undefined;
+    });
   }
   const svgIcon = name => createIcon(doc, name, 'ui-icon');
   const iconButton = (label, icon, fn, cls = '') => { const n = button('', fn); n.title = label; n.setAttribute('aria-label', label); n.className = cls; n.append(svgIcon(icon), el('span', label, 'sr-only')); return n; };
@@ -680,6 +691,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
   }
   function render() {
+    if (scope.closed) return;
     const previousKey = renderedKey;
     const anchors = renderedKey === 'manage:market' ? [...content.querySelectorAll('[data-catalog-key]')]
       .filter(card => !card.hidden && card.getBoundingClientRect().bottom > content.getBoundingClientRect().top)
@@ -794,7 +806,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
     restoreScroll();
   }
-  for (const b of shadow.querySelectorAll('[data-category]')) scope.listen(b, 'click', () => { active = b.dataset.category; settings.set('category', active); render(); });
+  for (const b of shadow.querySelectorAll('[data-category]')) scope.listen(b, 'click', () => { active = b.dataset.category; saveLayout('category', active); render(); });
   scope.listen(shadow.querySelector('.nav'), 'keydown', e => { if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; const buttons = [...shadow.querySelectorAll('[data-category]')]; const i = buttons.indexOf(shadow.activeElement); buttons[(i + (e.key === 'ArrowLeft' ? 4 : 1)) % 5].focus(); e.preventDefault(); });
   if (!MICROCLIENT) scope.listen(shadow.querySelector('[data-open-market]'), 'click', () => { active = 'manage'; management = 'market'; render(); });
   const setCollapsed = value => {
@@ -804,9 +816,9 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       const free = settings.get('hudFloatingPosition', { x: Math.max(0, win.innerWidth - width - 24), y: 72 });
       host.style.left = Math.max(0, Math.min(win.innerWidth - 156, Number(free?.x) || 0)) + 'px';
       host.style.top = Math.max(0, Math.min(win.innerHeight - 45, Number(free?.y) || 0)) + 'px'; host.style.right = 'auto';
-      settings.set('position', { x: parseFloat(host.style.left), y: parseFloat(host.style.top) });
+      saveLayout('position', { x: parseFloat(host.style.left), y: parseFloat(host.style.top) });
     }
-    host.toggleAttribute('data-collapsed', value); settings.set('collapsed', value); if (typeof syncGameViewport === 'function') syncGameViewport(); };
+    host.toggleAttribute('data-collapsed', value); saveLayout('collapsed', value); if (typeof syncGameViewport === 'function') syncGameViewport(); };
   host.toggleAttribute('data-collapsed', settings.get('collapsed', false));
   scope.listen(shadow.querySelector('[data-collapse]'), 'click', () => setCollapsed(true));
   const expandHUD = () => {
@@ -821,7 +833,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   scope.listen(shadow.querySelector('[data-screenshot]'), 'click', () => handlers.screenshot?.());
   // The Windows microclient remains a desktop even on touch-enabled hardware.
   const mobileDevice = () => !MICROCLIENT && (!!win.navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(win.navigator.userAgent || '') || (win.navigator.platform === 'MacIntel' && win.navigator.maxTouchPoints > 1) || !!win.matchMedia?.('(pointer: coarse)').matches);
-  if (MICROCLIENT && settings.get('hudEdgeBehavior', 'fixed') === 'hide') settings.set('hudEdgeBehavior', 'fixed');
+  if (MICROCLIENT && settings.get('hudEdgeBehavior', 'fixed') === 'hide') saveLayout('hudEdgeBehavior', 'fixed');
   // Native title tooltips are unavailable on touch screens. A tap shows the
   // same explanation without swallowing the control's normal action.
   host.toggleAttribute('data-mobile', mobileDevice());
@@ -829,20 +841,22 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   scope.listen(edgeTab, 'click', () => revealEdge());
   const touchTip = doc.createElement('div'); touchTip.setAttribute('popover', 'manual'); touchTip.setAttribute('role', 'tooltip');
   touchTip.style.cssText = 'position:fixed;inset:auto;margin:0;max-width:min(300px,calc(100vw - 24px));padding:9px 12px;border:1px solid var(--sgs-border);border-radius:8px;background:var(--sgs-raised);color:var(--sgs-text);font:12px/1.7 var(--sgs-font);overflow-wrap:anywhere;pointer-events:none;box-shadow:0 6px 24px #0004';
-  shadow.append(touchTip); let touchTipTimer;
-  const closeTouchTip = () => { clearTimeout(touchTipTimer); if (touchTip.matches(':popover-open')) touchTip.hidePopover(); };
-  scope.listen(shadow, 'click', event => {
-    if (!mobileDevice()) return;
-    closeTouchTip();
-    const target = event.target.closest?.('[title]');
-    if (!target?.title || target.hasAttribute('data-help-tip') || !touchTip.showPopover) return;
-    touchTip.textContent = target.title; touchTip.showPopover();
-    const box = target.getBoundingClientRect(), bounds = touchTip.getBoundingClientRect();
-    touchTip.style.left = Math.max(12, Math.min(box.left, win.innerWidth - bounds.width - 12)) + 'px';
-    touchTip.style.top = Math.max(12, box.bottom + bounds.height + 8 < win.innerHeight ? box.bottom + 6 : box.top - bounds.height - 6) + 'px';
-    touchTipTimer = setTimeout(closeTouchTip, 3500);
-  });
-  scope.listen(doc, 'pointerdown', closeTouchTip); scope.listen(content, 'scroll', closeTouchTip); scope.add(closeTouchTip);
+  if (typeof touchTip.showPopover === 'function') {
+    shadow.append(touchTip); let touchTipTimer;
+    const closeTouchTip = () => { clearTimeout(touchTipTimer); if (touchTip.matches(':popover-open')) touchTip.hidePopover(); };
+    scope.listen(shadow, 'click', event => {
+      if (!mobileDevice()) return;
+      closeTouchTip();
+      const target = event.target.closest?.('[title]');
+      if (!target?.title || target.hasAttribute('data-help-tip')) return;
+      touchTip.textContent = target.title; touchTip.showPopover();
+      const box = target.getBoundingClientRect(), bounds = touchTip.getBoundingClientRect();
+      touchTip.style.left = Math.max(12, Math.min(box.left, win.innerWidth - bounds.width - 12)) + 'px';
+      touchTip.style.top = Math.max(12, box.bottom + bounds.height + 8 < win.innerHeight ? box.bottom + 6 : box.top - bounds.height - 6) + 'px';
+      touchTipTimer = setTimeout(closeTouchTip, 3500);
+    });
+    scope.listen(doc, 'pointerdown', closeTouchTip); scope.listen(content, 'scroll', closeTouchTip); scope.add(closeTouchTip);
+  }
   const edgeBehavior = () => { const value = settings.get('hudEdgeBehavior', 'fixed'); return mobileDevice() ? (value === 'none' ? 'none' : 'hide') : MICROCLIENT && value === 'hide' ? 'fixed' : ['none', 'hide', 'fixed'].includes(value) ? value : 'fixed'; };
   const gameViewport = createGameViewport({ window: win, document: doc, scope, canReserve: canReserveGameViewport, sceneWatch });
   const syncGameViewport = () => gameViewport.reserve(host.hasAttribute('data-edge-fixed') ? (host.hasAttribute('data-collapsed') ? 156 : parseFloat(host.style.width) || 280) : 0);
@@ -859,7 +873,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     host.toggleAttribute('data-edge-docked', docked); host.toggleAttribute('data-edge-fixed', docked && behavior === 'fixed'); host.toggleAttribute('data-edge-hidden', docked && behavior === 'hide' && hidden);
     if (docked) { setCollapsed(false); host.tabIndex = 0; host.setAttribute('aria-label', behavior === 'fixed' ? '工具箱固定侧栏' : '工具箱自动隐藏侧栏'); }
     else { host.removeAttribute('tabindex'); host.removeAttribute('aria-label'); }
-    settings.set('edgeDocked', docked); syncGameViewport();
+    saveLayout('edgeDocked', docked); syncGameViewport();
   };
   const edgeResizer = doc.createElement('div'); edgeResizer.className = 'edge-resizer'; edgeResizer.tabIndex = 0;
   const snapHint = doc.createElement('div');
@@ -875,17 +889,32 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     edgeResizer.setAttribute('aria-valuenow', String(width)); syncGameViewport(); return width;
   };
   let edgeResize;
-  const finishEdgeResize = () => { if (!edgeResize) return; edgeResize = undefined; draggingHUD = false; settings.set('width', parseFloat(host.style.width)); if (!host.matches(':hover')) hideEdge(); };
+  const finishEdgeResize = event => {
+    if (!edgeResize || event?.pointerId !== undefined && event.pointerId !== edgeResize.pointerId) return;
+    const { pointerId } = edgeResize;
+    edgeResize = undefined;
+    draggingHUD = false;
+    if (edgeResizer.hasPointerCapture?.(pointerId)) edgeResizer.releasePointerCapture(pointerId);
+    saveLayout('width', parseFloat(host.style.width));
+    if (!host.matches(':hover')) hideEdge();
+  };
   scope.listen(edgeResizer, 'pointerdown', event => {
-    if (event.button !== 0) return; event.preventDefault(); event.stopPropagation(); revealEdge(); draggingHUD = true;
-    edgeResize = { x: event.clientX, width: host.getBoundingClientRect().width };
+    if (event.button !== 0 || draggingHUD) return; event.preventDefault(); event.stopPropagation(); revealEdge(); draggingHUD = true;
+    edgeResize = { pointerId: event.pointerId, x: event.clientX, width: host.getBoundingClientRect().width };
+    try { edgeResizer.setPointerCapture(event.pointerId); } catch { /* No active native pointer for synthetic events. */ }
   });
-  scope.listen(win, 'pointermove', event => { if (edgeResize) { event.preventDefault(); applyEdgeWidth(edgeResize.width + edgeResize.x - event.clientX); } });
+  scope.listen(win, 'pointermove', event => {
+    if (!edgeResize || event.pointerId !== edgeResize.pointerId) return;
+    if (event.buttons === 0) { finishEdgeResize(event); return; }
+    event.preventDefault();
+    applyEdgeWidth(edgeResize.width + edgeResize.x - event.clientX);
+  });
   scope.listen(win, 'pointerup', finishEdgeResize); scope.listen(win, 'pointercancel', finishEdgeResize);
+  scope.listen(win, 'blur', finishEdgeResize); scope.listen(edgeResizer, 'lostpointercapture', finishEdgeResize);
   scope.listen(edgeResizer, 'keydown', event => {
     const current = parseFloat(host.style.width) || 280;
     const next = { ArrowLeft: current + 8, ArrowRight: current - 8, Home: 248, End: 420 }[event.key];
-    if (next === undefined) return; event.preventDefault(); settings.set('width', applyEdgeWidth(next));
+    if (next === undefined) return; event.preventDefault(); saveLayout('width', applyEdgeWidth(next));
   });
   scope.listen(host, 'pointerdown', event => { if (event.pointerType !== 'touch' || !host.hasAttribute('data-edge-hidden')) revealEdge(); });
   installEdgeSwipe({ win, host, scope, mobile: mobileDevice, reveal: revealEdge, hide: () => { shadow.activeElement?.blur(); host.blur(); hideEdge(); } });
@@ -894,22 +923,44 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   scope.listen(host, 'pointerleave', event => { if (event.pointerType !== 'touch' && !mobileDevice()) hideEdge(); });
   scope.listen(host, 'focusin', () => { if (!mobileDevice() || shadow.activeElement !== edgeTab) revealEdge(); });
   scope.listen(host, 'focusout', () => { if (!host.matches(':hover')) hideEdge(); });
-  scope.listen(win, 'resize', () => { host.toggleAttribute('data-mobile', mobileDevice()); if (mobileDevice()) { setEdgeDocked(host.hasAttribute('data-edge-docked'), host.hasAttribute('data-edge-hidden')); if (active === 'manage') render(); } if (host.style.left) host.style.left = Math.max(0, Math.min(win.innerWidth - (host.hasAttribute('data-collapsed') ? 156 : parseFloat(host.style.width) || 280), parseFloat(host.style.left))) + 'px'; });
+  function keepEditorVisible() {
+    const field = shadow.activeElement;
+    if (!mobileDevice() || active !== 'manage' || !field?.matches('input,textarea') || !content.contains(field)) return;
+    const viewport = win.visualViewport;
+    const panel = content.getBoundingClientRect(), editor = field.getBoundingClientRect();
+    const bottom = Math.min(panel.bottom, win.innerHeight, viewport ? viewport.offsetTop + viewport.height : Infinity);
+    if (editor.bottom > bottom - 8) content.scrollTop += editor.bottom - bottom + 8;
+    else if (editor.top < panel.top + 8) content.scrollTop += editor.top - panel.top - 8;
+  }
+  scope.listen(win, 'resize', () => {
+    const mobile = mobileDevice();
+    const changed = host.hasAttribute('data-mobile') !== mobile;
+    host.toggleAttribute('data-mobile', mobile);
+    if (changed) {
+      setEdgeDocked(host.hasAttribute('data-edge-docked'), host.hasAttribute('data-edge-hidden'));
+      if (active === 'manage') render();
+    }
+    const width = host.hasAttribute('data-collapsed') ? 156 : parseFloat(host.style.width) || 280;
+    if (host.style.left) host.style.left = Math.max(0, Math.min(win.innerWidth - width, parseFloat(host.style.left))) + 'px';
+    if (host.style.top) host.style.top = Math.max(0, Math.min(win.innerHeight - 45, parseFloat(host.style.top))) + 'px';
+    keepEditorVisible();
+  });
+  if (win.visualViewport) scope.listen(win.visualViewport, 'resize', keepEditorVisible);
   scope.add(() => clearTimeout(edgeHideTimer));
   setEdgeDocked(settings.get('edgeDocked', false), true);
   const position = settings.get('position', null); if (position) { host.style.left = Math.max(0, Math.min(win.innerWidth - 248, position.x)) + 'px'; host.style.top = Math.max(0, Math.min(win.innerHeight - 50, position.y)) + 'px'; host.style.right = 'auto'; }
   host.style.width = Math.max(248, Math.min(420, settings.get('width', 280))) + 'px'; edgeResizer.setAttribute('aria-valuenow', String(parseFloat(host.style.width))); syncGameViewport();
   if (win.ResizeObserver) {
     let saveWidth;
-    const observer = new win.ResizeObserver(entries => { if (host.hasAttribute('data-collapsed')) return; const width = Math.round(entries[0].borderBoxSize?.[0]?.inlineSize || shadow.querySelector('.shell').getBoundingClientRect().width); host.toggleAttribute('data-tight-brand', width < 300); if (width < 248) return; host.style.width = width + 'px'; edgeResizer.setAttribute('aria-valuenow', String(width)); syncGameViewport(); clearTimeout(saveWidth); saveWidth = setTimeout(() => settings.set('width', width), 200); });
+    const observer = new win.ResizeObserver(entries => { if (host.hasAttribute('data-collapsed')) return; const width = Math.round(entries[0].borderBoxSize?.[0]?.inlineSize || shadow.querySelector('.shell').getBoundingClientRect().width); host.toggleAttribute('data-tight-brand', width < 300); if (width < 248) return; host.style.width = width + 'px'; edgeResizer.setAttribute('aria-valuenow', String(width)); syncGameViewport(); clearTimeout(saveWidth); saveWidth = setTimeout(() => saveLayout('width', width), 200); });
     observer.observe(shadow.querySelector('.shell')); scope.add(() => { observer.disconnect(); clearTimeout(saveWidth); });
   }
   for (const handle of shadow.querySelectorAll('.brand,.compact')) scope.listen(handle, 'pointerdown', e => {
     if (mobileDevice() && e.pointerType === 'touch' && host.hasAttribute('data-edge-docked')) return;
     if (e.button !== 0 || e.target.closest('button') || draggingHUD) return;
     e.preventDefault(); e.stopPropagation();
-    let moved = false, finished = false, snapReady = false;
-    const rect = host.getBoundingClientRect(); if (!host.hasAttribute('data-edge-docked') && rect.right < win.innerWidth - 12) settings.set('hudFloatingPosition', { x: rect.left, y: rect.top }); draggingHUD = true; setEdgeDocked(false); host.style.left = rect.left + 'px'; host.style.right = 'auto'; const dx = e.clientX - rect.left, dy = e.clientY - rect.top;
+    let moved = false, finished = false, snapReady = false, releaseDrag;
+    const rect = host.getBoundingClientRect(); if (!host.hasAttribute('data-edge-docked') && rect.right < win.innerWidth - 12) saveLayout('hudFloatingPosition', { x: rect.left, y: rect.top }); draggingHUD = true; setEdgeDocked(false); host.style.left = rect.left + 'px'; host.style.right = 'auto'; const dx = e.clientX - rect.left, dy = e.clientY - rect.top;
     const cleanup = () => {
       snapHint.hidden = true;
       win.removeEventListener('pointermove', move, true); win.removeEventListener('pointerup', up, true);
@@ -920,9 +971,9 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const up = event => {
       if (finished || event?.pointerId !== undefined && event.pointerId !== e.pointerId) return;
       if (event?.type === 'pointerup') updatePosition(event);
-      finished = true; cleanup(); draggingHUD = false;
+      releaseDrag();
       if (scope.closed) return;
-      settings.set('position', { x: host.offsetLeft, y: host.offsetTop });
+      saveLayout('position', { x: host.offsetLeft, y: host.offsetTop });
       if (moved && event?.type !== 'pointercancel' && edgeBehavior() !== 'none' && snapReady) { setEdgeDocked(true); if (mobileDevice() || !host.matches(':hover')) hideEdge(); }
     };
     const updatePosition = event => {
@@ -941,8 +992,8 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     };
     win.addEventListener('pointermove', move, true); win.addEventListener('pointerup', up, true); win.addEventListener('pointercancel', up, true); win.addEventListener('blur', up);
     handle.addEventListener('lostpointercapture', up);
+    releaseDrag = scope.add(() => { finished = true; cleanup(); draggingHUD = false; });
     try { handle.setPointerCapture(e.pointerId); } catch { /* Synthetic replay events have no active pointer. */ }
-    scope.add(() => { finished = true; cleanup(); draggingHUD = false; });
   });
   const mount = () => {
     if (!doc.documentElement) return;

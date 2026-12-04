@@ -42,7 +42,8 @@ export function createExchangeController({ adapter, settings, now = () => Date.n
     // A sent request blocks all subsequent purchases until both limit and balance settle.
     for (const [id, attempt] of Object.entries(data.journal)) {
       const row = rows.find(item => String(item.id) === id);
-      if (row && row.bought >= attempt.bought + attempt.count && balance !== attempt.balance) {
+      const settled = row ? row.bought >= attempt.bought + attempt.count : attempt.confirmed === true;
+      if (settled && balance !== attempt.balance) {
         delete data.journal[id]; save();
       } else if (attempt.day !== day) {
         // Fresh daily limit data permits a new day, never a same-day blind resend.
@@ -72,13 +73,23 @@ export function createExchangeController({ adapter, settings, now = () => Date.n
     if (seconds) return;
     // Re-read at expiry; adapter.buy also checks identity, currency, price and count.
     const attempt = { ...candidate };
-    countdown = null; data.journal[attempt.id] = attempt; save();
-    try { adapter.buy(attempt); status = '已提交兑换，等待游戏确认'; }
-    catch { status = '兑换未确认，等待商店重新同步'; }
+    countdown = null;
+    try {
+      adapter.buy(attempt, () => {
+        data.journal[attempt.id] = attempt;
+        try { save(); }
+        catch (error) { delete data.journal[attempt.id]; throw error; }
+      });
+      if (data.journal[attempt.id]) status = '已提交兑换，等待游戏确认';
+    } catch {
+      status = data.journal[attempt.id] ? '兑换未确认，等待商店重新同步' : '兑换条件已变化，等待商店重新同步';
+    }
   }
   function reply(id, result) {
     if (!sync() || !Number.isInteger(result) || !data.journal[id]) return;
-    if (result !== 0) {
+    if (result === 0) {
+      data.journal[id].confirmed = true; save();
+    } else {
       const balance = adapter.snapshot()?.balance;
       data.wait[id] = { balance: natural(balance) ? balance : data.journal[id].balance };
       delete data.journal[id]; save(); status = '兑换失败，等待地主豆余额变化';

@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Script } from 'node:vm';
 import { GITHUB_MARKET_URL } from '../../src/core/distribution.js';
@@ -50,7 +50,7 @@ function validateUserscript(meta, script, version) {
 export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 60000, fetchImpl = globalThis.fetch, token, now = Date.now }) {
   const dir = join(dataDir, 'updates'), objects = join(dir, 'objects'), index = join(dir, 'current.json');
   const shutdown = new AbortController();
-  let current, inFlight, timer, etag, lastCheck, error = '';
+  let current, inFlight, timer, etag, lastCheck, error = '', needsRepair = false;
   try {
     const saved = JSON.parse(await readFile(index, 'utf8'));
     if (!commitFormat.test(saved.commit) || !versionFormat.test(saved.version) || !saved.files) {
@@ -71,12 +71,12 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
   async function poll() {
     lastCheck = now();
     const response = await request(refUrl, REF_TIMEOUT, { ...apiHeaders('application/vnd.github+json'),
-      ...(etag && { 'If-None-Match': etag }) });
+      ...(etag && !needsRepair && { 'If-None-Match': etag }) });
     if (response.status === 304 && current) return;
     const commit = JSON.parse(await readBody(response, 16384))?.object?.sha;
     if (!commitFormat.test(commit)) throw new Error('GitHub 分支引用无效');
     const nextEtag = response.headers.get('etag');
-    if (current?.commit === commit) { etag = nextEtag; return; }
+    if (current?.commit === commit && !needsRepair) { etag = nextEtag; return; }
     const root = raw + commit + '/', files = { ...current?.files };
     let useContentsApi = false;
     async function download(path, limit = MAX_SCRIPT, optional = false) {
@@ -93,12 +93,21 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
       catch (cause) { throw new Error(`GitHub 下载 ${path} 失败（${cause.message}）`, { cause }); }
     }
     await mkdir(objects, { recursive: true, mode: 0o700 });
+    async function readVerified(digest) {
+      try {
+        const bytes = await readFile(join(objects, digest));
+        if (hash(bytes) === digest) return bytes;
+      } catch (cause) { if (cause.code !== 'ENOENT') throw cause; }
+    }
     async function save(path, bytes) {
       const digest = hash(bytes);
       if (packagePath.test(path) && files[path] && files[path] !== digest) throw new Error('GitHub 插件同版本文件已改变');
-      try { await writeFile(join(objects, digest), bytes, { flag: 'wx', mode: 0o600 }); }
-      catch (cause) {
-        if (cause.code !== 'EEXIST' || hash(await readFile(join(objects, digest))) !== digest) throw cause;
+      if (!await readVerified(digest)) {
+        const temporary = join(objects, digest + '.' + randomUUID() + '.tmp');
+        try {
+          await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 });
+          await rename(temporary, join(objects, digest));
+        } finally { await unlink(temporary).catch(cause => { if (cause.code !== 'ENOENT') throw cause; }); }
       }
       files[path] = digest;
     }
@@ -118,11 +127,8 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
         entry.packageUrl = packageUrl;
         const path = 'plugins/' + packageUrl;
         const job = (async () => {
-          let bytes;
-          if (files[path]) {
-            bytes = await readFile(join(objects, files[path]));
-            if (hash(bytes) !== files[path]) throw new Error('本地插件缓存校验失败');
-          } else bytes = await download(path, 8 * 1024 * 1024);
+          const cached = files[path] && await readVerified(files[path]);
+          const bytes = cached || await download(path, 8 * 1024 * 1024);
           // The client checks the minimum core version against its own version during installation.
           const pkg = await verifyPackage(JSON.parse(bytes), { checkCompatibility: false });
           if (pkg.manifest.id !== entry.id || pkg.manifest.version !== entry.version || pkg.sha256.toLowerCase() !== entry.sha256.toLowerCase()
@@ -162,6 +168,7 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
     await rename(index + '.tmp', index);
     current = next;
     etag = nextEtag;
+    needsRepair = false;
   }
 
   const check = () => {
@@ -181,8 +188,14 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
       const digest = (fixedPaths.has(path) || packagePath.test(path)) && current?.files[path];
       if (!enabled() || !digest) return response.writeHead(404).end();
       if (request.method !== 'GET' && request.method !== 'HEAD') return response.writeHead(405, { Allow: 'GET, HEAD' }).end();
-      const bytes = await readFile(join(objects, digest));
-      if (hash(bytes) !== digest) return response.writeHead(503).end();
+      const bytes = await readFile(join(objects, digest)).catch(cause => {
+        if (cause.code !== 'ENOENT') throw cause;
+      });
+      if (!bytes || hash(bytes) !== digest) {
+        needsRepair = true;
+        void check();
+        return response.writeHead(503).end();
+      }
       const immutable = packagePath.test(path);
       const tag = '"' + digest + '"';
       const headers = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'public, no-cache',

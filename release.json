@@ -1,17 +1,17 @@
 {
-  "version": "0.6.428",
+  "version": "0.6.436",
   "editions": {
     "full": {
-      "bytes": 1705364,
+      "bytes": 1708198,
       "plugins": 20,
-      "sha256": "cabe9040320b9b3b41b701a1787d1e1b1bf82b4f88eacca251b4f29e00dcda54",
+      "sha256": "dcb4fe8d11adaf928b6a2d8f9961a7fd13af3c7f001faa15b89a7b85449f9845",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 528636,
+      "bytes": 530911,
       "plugins": 0,
-      "sha256": "fce096c4a8622101ac1bb6b3d706b4b086759a14118fe65f353cfb433311bf2f",
+      "sha256": "8cf01af6798716ff83589445e260025a07b6f604b8aa05e2fd98356d46d9a17c",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -19,13 +19,13 @@
   "plugins": [
     {
       "id": "social",
-      "version": "0.1.38",
-      "sha256": "5d25bba4d27c363ffb4505ef596985e7e1e0f7ec247e9c964aadb8d68571279b"
+      "version": "0.1.39",
+      "sha256": "43e1c7660e7693d4cc7642a1a49df9249ab7a07d2bf882d179498eb8b9af1073"
     },
     {
       "id": "player-info",
-      "version": "0.4.39",
-      "sha256": "f1211568de703563b6e7b6ab79087ab6bf0c84b41696bf7a6f7d8cd33b078d19"
+      "version": "0.4.40",
+      "sha256": "5eddf86a27b5fb633add3a20e3366a50da1f3c1566f7784525d19eba17804c00"
     },
     {
       "id": "card-styles-extra",
@@ -39,28 +39,28 @@
     },
     {
       "id": "shanhetu",
-      "version": "0.2.77",
-      "sha256": "817201eebc1ae7aaa61cc1f6710fe37f7d888311b3c3268ae078490ca34a8a83"
+      "version": "0.2.78",
+      "sha256": "60965a711d2442d123acddae05dbfa44ef7d5e87dc6ec66f75c2b08e9cb15681"
     },
     {
       "id": "cards",
-      "version": "0.1.114",
-      "sha256": "5699d8346b42bee290d827620d51daa59dc19d2b895907c99972213b258da25f"
+      "version": "0.1.115",
+      "sha256": "c4ec3f0dbe29e6539b29d60b8fa0359e1adfc305d8eb40fd10280cb794859446"
     },
     {
       "id": "play-assist",
-      "version": "0.2.57",
-      "sha256": "c509f2ada606376a925eeaea40d45a6d4ef6a1beb5e9102c91066a94f868ba25"
+      "version": "0.2.58",
+      "sha256": "b10f1cbf467da6596fa95fe197e58c7f37e13106f908623b02ca477b3f0f8d0f"
     },
     {
       "id": "daily-rewards",
-      "version": "0.7.57",
-      "sha256": "1628a56ce4fdcea8d855b49e0a9fe68cdbebda341cc3720783a1cce7faa65d36"
+      "version": "0.7.58",
+      "sha256": "c30e6fdd0988507857f1abdc0d2e773ef16cc21de6b54a4b34964ecaf7574b5b"
     },
     {
       "id": "seckill",
-      "version": "0.1.8",
-      "sha256": "92611279c00e4353055b5e93291e2634118c9be7b7a9b00cc89606a4f16bc07c"
+      "version": "0.1.9",
+      "sha256": "bb8c4f494267ae5eb91dfb56cdca90dccaca306a88f9fdd9b63a713d0341cff1"
     },
     {
       "id": "gaizhu",
@@ -69,18 +69,18 @@
     },
     {
       "id": "effects",
-      "version": "0.5.20",
-      "sha256": "b0b42e33bc10f8a57dd136ae9ebf169a8cc6ff6097b1b937c0713bcfa66baa94"
+      "version": "0.5.21",
+      "sha256": "15d768ec7048dbead40d2c34edf1b4137b98fa1f6c7f48defe9d2005b06403d3"
     },
     {
       "id": "skins",
-      "version": "0.4.125",
-      "sha256": "8dd92fc6a4405289dcfedadb3dda91c7cca3be96a1850ef31e981c15800f0d0c"
+      "version": "0.4.131",
+      "sha256": "d165f2b0fca608bca1dd99c524b0e0e81a9def52544b838f4390a1bdff75708d"
     },
     {
       "id": "poker-lobby",
-      "version": "0.3.78",
-      "sha256": "15bcb95215d6a84e45b164938da11cd05a2f28ab6461ffb6e97e56fd953c672a"
+      "version": "0.3.79",
+      "sha256": "3d4b3c451d55a7f5be0cdc9f819a33584e2f0f9efd7c8384e9ed535b487ff4ee"
     },
     {
       "id": "themes-flow",
@@ -99,8 +99,8 @@
     },
     {
       "id": "appearances",
-      "version": "0.4.54",
-      "sha256": "16b2bb03b01a24378a28f2b658634f91a391394f7691b56079aa3ab14224e0b6"
+      "version": "0.4.55",
+      "sha256": "ab5e9c5a3e57d9f7367811b920d7e72ec215667d5a6ad9f3440c789111bf6680"
     },
     {
       "id": "ledger",
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 60513469,
-    "sha256": "2a7fd12e259c697443964f408ccd50039371bbfdeef7ef3e1bfb56e32e10bb07"
+    "bytes": 60516002,
+    "sha256": "156908ee368bf7db7a2f2f09ee0772f8a164ba0cd195863c8797d3b3f555dbd6"
   }
 }

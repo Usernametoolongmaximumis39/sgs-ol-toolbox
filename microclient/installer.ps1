@@ -39,6 +39,19 @@ function Files([string]$Root) {
         if ($item.PSIsContainer) { Files $item.FullName } else { $item }
     }
 }
+function Assert-PlainTree([string]$Path) {
+    if (Test-Path -LiteralPath $Path) {
+        if (-not (Test-Path -LiteralPath $Path -PathType Container)) { throw ('预期为目录：' + $Path) }
+        $null = @(Files $Path)
+    }
+}
+function Remove-InstallTree([string]$Root, [string]$Path) {
+    if ($Path -ine (Within $Root ([IO.Path]::GetFileName($Path)))) { throw '清理目录超出微端资源目录。' }
+    if (Test-Path -LiteralPath $Path) {
+        Assert-PlainTree $Path
+        Remove-Item -LiteralPath $Path -Recurse -Force
+    }
+}
 function Verify-Tree([string]$Root, $Entries, [string[]]$Ignore = @()) {
     $expected = @{}
     foreach ($entry in $Entries) {
@@ -273,6 +286,27 @@ try {
     $stage = Within $Resources '.sgs-toolbox-stage'; $rollback = Within $Resources '.sgs-toolbox-rollback'
     $official = $null; $owned = $false; $original = $null; $payload = $null; $manifest = $null; $force = $false; $variants = @()
     Assert-Closed
+    foreach ($file in @($asar, $backup)) {
+        if ((Test-Path -LiteralPath $file) -and ((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw ('不支持链接形式的微端归档：' + $file)
+        }
+    }
+    $payloadIssue = $null
+    if ($Action -eq 'Install') {
+        $payload = Join-Path $PackageRoot 'payload'
+        $manifest = Read-Json (Join-Path $PackageRoot 'payload.json')
+        if ($manifest.format -cne 'sgs-toolbox-microclient-v1' -or $manifest.edition -cnotin @('full', 'lite', 'max')) { throw '安装包清单无效。' }
+        Assert-PlainTree $payload
+        $required = @('host.cjs', 'preload.cjs', 'toolbox.js')
+        if ($manifest.edition -ceq 'max') { $required += @('content-pack.json', 'content-pack.bin') }
+        foreach ($name in $required) {
+            if (-not (Test-Path -LiteralPath (Within $payload $name) -PathType Leaf)) { throw ('安装包缺少必需文件：' + $name) }
+        }
+        try {
+            if ($manifest.edition -ceq 'max' -and ('content-pack.json' -cnotin $manifest.files.path -or 'content-pack.bin' -cnotin $manifest.files.path)) { throw 'Max 安装包缺少随附素材。' }
+            Verify-Tree $payload $manifest.files
+        } catch { $payloadIssue = $_ }
+    }
     try {
     if (Test-Path -LiteralPath $stage) { throw '存在上次安装的暂存目录 .sgs-toolbox-stage，请先检查并移走后重试。' }
     if (Test-Path -LiteralPath $rollback) { throw '存在上次安装的回退目录 .sgs-toolbox-rollback，请先恢复或移走后重试。' }
@@ -353,18 +387,11 @@ try {
             if ($file.Name -match '\.(?:[cm]?js|asar(?:\.bak)?|zip|bat|cmd|ps1|vbs)$' -and -not $allowed.ContainsKey($file.FullName)) { throw ('发现未知脚本或安装包，必须先删除：' + $file.FullName) }
         }
     }
-    if ($Action -eq 'Install') {
-        $payload = Join-Path $PackageRoot 'payload'; $manifest = Read-Json (Join-Path $PackageRoot 'payload.json')
-        if ($manifest.format -cne 'sgs-toolbox-microclient-v1' -or $manifest.edition -cnotin @('full', 'lite', 'max')) { throw '安装包清单无效。' }
-        if ($manifest.edition -ceq 'max' -and ('content-pack.json' -cnotin $manifest.files.path -or 'content-pack.bin' -cnotin $manifest.files.path)) { throw 'Max 安装包缺少随附素材。' }
-        Verify-Tree $payload $manifest.files
-    }
+    if ($payloadIssue) { throw $payloadIssue }
     } catch {
         if ($Action -eq 'Install') {
-            if (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'payload.json') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $PackageRoot 'payload') -PathType Container)) { throw '安装包不完整，无法继续安装，未修改微端。' }
-            $probe = Read-Json (Join-Path $PackageRoot 'payload.json')
-            if ($probe.format -cne 'sgs-toolbox-microclient-v1' -or $probe.edition -cnotin @('full', 'lite', 'max')) { throw '安装包清单无效，无法继续安装，未修改微端。' }
             if (-not (Test-Path -LiteralPath $asar -PathType Leaf) -and -not (Test-Path -LiteralPath $backup -PathType Leaf)) { throw '既没有 app.asar，也没有官方备份，无法继续安装。请先重装官方微端。' }
+            if ($payloadIssue) { Write-Host '安装包的 SHA-256 或文件清单校验未通过，文件可能已修改。可重新下载安装包后再试。' }
             Write-Host '安装检查未通过。你可能以前使用过小抄或其他辅助脚本，安装可能会导致你丢失这些脚本，确认风险后按 y 继续。'
             $answer = Read-Host '按 y 继续（其他输入均取消）'
             if ([string]::IsNullOrWhiteSpace($answer) -or $answer -notmatch '^(?i)y$') { throw '未确认风险，安装已取消，未修改微端。' }
@@ -373,7 +400,7 @@ try {
             if (Test-Path -LiteralPath $stage) { throw '存在上次安装的暂存目录 .sgs-toolbox-stage，请先检查并移走后重试。' }
             if (Test-Path -LiteralPath $rollback) { throw '存在上次安装的回退目录 .sgs-toolbox-rollback，请先检查并移走后重试。' }
             if (-not (Test-Path -LiteralPath $asar -PathType Leaf) -and -not (Test-Path -LiteralPath $backup -PathType Leaf)) { throw '既没有 app.asar，也没有官方备份，无法恢复官方微端。请先重装官方微端。' }
-            if ((Test-Path -LiteralPath $app) -and ((Get-Item -LiteralPath $app).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '不支持链接形式的 app 目录。' }
+            Assert-PlainTree $app
             Write-Host '卸载检查未通过。强制卸载会恢复官方 app.asar，并在成功后删除被替换的 app 目录；其中被修改或未知的脚本会丢失，resources 中 app 以外的未知脚本不会被删除。确认风险后按 y 继续。'
             $answer = Read-Host '按 y 继续（其他输入均取消）'
             if ([string]::IsNullOrWhiteSpace($answer) -or $answer -notmatch '^(?i)y$') { throw '未确认风险，卸载已取消，未修改微端。' }
@@ -397,7 +424,7 @@ try {
                 if ($movedApp -and -not (Test-Path -LiteralPath $app) -and (Test-Path -LiteralPath $rollback)) { Move-Item -LiteralPath $rollback -Destination $app }
                 throw
             }
-            if (Test-Path -LiteralPath $rollback) { Remove-Item -LiteralPath $rollback -Recurse -Force }
+            Remove-InstallTree $Resources $rollback
             if (-not (Test-Path -LiteralPath $asar -PathType Leaf)) { throw '强制卸载后未找到官方 app.asar，请重新安装官方微端。' }
             if ($movedApp) { Write-Host '已强制卸载工具箱并恢复官方微端；被替换的 app 目录已按确认删除。' }
             elseif ($restoredBackup) { Write-Host '未发现工具箱 app 目录；已从官方备份恢复 app.asar。' }
@@ -406,16 +433,16 @@ try {
         }
         Move-Item -LiteralPath $app -Destination $rollback
         try { Move-Item -LiteralPath $backup -Destination $asar } catch { Move-Item -LiteralPath $rollback -Destination $app; throw }
-        Remove-Item -LiteralPath $rollback -Recurse -Force
+        Remove-InstallTree $Resources $rollback
         Write-Host '已卸载工具箱并恢复官方微端。工具箱设置、插件和脚本更新缓存保留在用户数据中，不会被官方微端加载。'; exit 0
     }
     if ($force) {
-        $payload = Join-Path $PackageRoot 'payload'
-        if (-not (Test-Path -LiteralPath $payload -PathType Container) -or -not (Test-Path -LiteralPath (Join-Path $PackageRoot 'payload.json') -PathType Leaf)) { throw '安装包缺少 payload / payload.json，无法强制安装。' }
-        $manifest = Read-Json (Join-Path $PackageRoot 'payload.json')
-        if ($manifest.format -cne 'sgs-toolbox-microclient-v1' -or $manifest.edition -cnotin @('full', 'lite', 'max')) { throw '安装包清单无效，无法强制安装。' }
-        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-        if (Test-Path -LiteralPath $rollback) { Remove-Item -LiteralPath $rollback -Recurse -Force }
+        Assert-PlainTree $app
+        Assert-PlainTree $stage
+        Assert-PlainTree $rollback
+        Assert-PlainTree (Within $Resources 'app.asar.unpacked')
+        Remove-InstallTree $Resources $stage
+        Remove-InstallTree $Resources $rollback
         if (Test-Path -LiteralPath $asar -PathType Leaf) { $original = $asar }
         elseif (Test-Path -LiteralPath $backup -PathType Leaf) { $original = $backup }
         else { throw '既没有 app.asar，也没有官方备份，无法强制安装。请先重装官方微端。' }
@@ -455,9 +482,9 @@ try {
         if ($asideAsar -and -not (Test-Path -LiteralPath $asar) -and (Test-Path -LiteralPath $asideAsar)) { Move-Item -LiteralPath $asideAsar -Destination $asar }
         throw
     } finally {
-        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+        Remove-InstallTree $Resources $stage
     }
-    if ($committed -and (Test-Path -LiteralPath $rollback)) { Remove-Item -LiteralPath $rollback -Recurse -Force }
+    if ($committed) { Remove-InstallTree $Resources $rollback }
     if ($force) { Write-Host '按确认删除了被替换的旧 app 目录。' }
     Write-Host '使用窗口顶部的“+”新建官服或 4399 标签，使用“账号”分组管理两个渠道的已保存账号。'
     Write-Host ('安装成功：' + $manifest.edition.ToUpperInvariant() + ' ' + $versionLabel + '。重新打开微端生效；原设置、已装插件、停用与卸载记录保留。')

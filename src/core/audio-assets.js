@@ -19,7 +19,9 @@ export function createAudioAssets(win) {
       entry.url = win.URL.createObjectURL(new win.Blob([bytes], { type: 'audio/mpeg' }));
       loaded?.();
     }).catch(error => {
-      if (!controller.signal.aborted) failed?.(error);
+      if (controller.signal.aborted) return;
+      if (entries.get(source) === entry && !entry.url) entries.delete(source);
+      failed?.(error);
     });
     return entry.pending;
   }

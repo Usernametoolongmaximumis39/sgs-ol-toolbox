@@ -157,8 +157,7 @@ function visibleWindowRegions(window, game, classNames, bounds = canvasBounds) {
   return clipped ? regions : null;
 }
 
-export function nativeWindowClip(window, game, classNames, left, top) {
-  const regions = visibleWindowRegions(window, game, classNames);
+function clipRegions(regions, left, top) {
   if (!regions) return '';
   if (!regions.length) return 'polygon(0 0, 0 0, 0 0)';
   const point = (x, y) => `${x - left}px ${y - top}px`;
@@ -172,11 +171,13 @@ export function nativeWindowClip(window, game, classNames, left, top) {
   return `polygon(${points.join(', ')})`;
 }
 
+export function nativeWindowClip(window, game, classNames, left, top) {
+  return clipRegions(visibleWindowRegions(window, game, classNames), left, top);
+}
+
 export function revealWindowClip(window, game, bounds) {
   const regions = visibleWindowRegions(window, game, ['CheckSeatCardWindow', 'SelectCardWindow'], bounds);
-  if (!regions) return '';
-  const path = regions.map(r => `M${r.x} ${r.y}H${r.right}V${r.bottom}H${r.x}Z`).join('') || 'M0 0Z';
-  return 'path("' + path + '")';
+  return clipRegions(regions, 0, 0);
 }
 
 export function createSeatReveals({ window, document, game, settings }, overlay) {

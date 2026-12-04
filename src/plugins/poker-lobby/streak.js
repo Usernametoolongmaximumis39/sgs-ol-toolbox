@@ -131,6 +131,7 @@ export function mountPokerStreak(ctx, scene, Laya) {
   bind(activity, AWARD_UPDATE, id => {
     if (!active() || !Number.isInteger(id) || !WINS[id - 1]) return;
     confirmed.add(id);
+    unresolved.delete(id);
     if (pending?.id === id) pending = null;
     draw();
   });
@@ -145,8 +146,9 @@ export function mountPokerStreak(ctx, scene, Laya) {
     if (!active()) return;
     const data = read(() => packet.Protocol);
     const id = data?.rewardId;
-    if (!Number.isInteger(id) || !WINS[id - 1]) return;
+    if (!Number.isInteger(id) || !WINS[id - 1] || !Number.isInteger(data.result)) return;
     if (data.result === 1 || data.result === 3) confirmed.add(id);
+    unresolved.delete(id);
     if (pending?.id === id) pending = null;
     draw();
   });

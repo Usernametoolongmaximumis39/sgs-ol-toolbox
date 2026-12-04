@@ -306,7 +306,7 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
       }
       const tls = publicConfig();
       // A private client can still discover the signed HTTPS address before migrating its history.
-      const discovery = !publicMode() && request.method === 'POST' && request.url === '/v1/proof';
+      const discovery = !publicMode() && (request.method === 'POST' || request.method === 'OPTIONS') && request.url === '/v1/proof';
       if (!current.tls && (publicMode() || tls && !discovery)) return redirectToHttps(request, response, tls);
       const browserOrigin = request.headers.origin;
       const bridgeOrigin = request.headers[SYNC_SOURCE_HEADER.toLowerCase()];
@@ -402,7 +402,7 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
         if (request.url.endsWith('/backup')) {
           requireValue(isToken(body.device));
           vaults.noteBackup(body);
-          const reply = backupReads.download('public:' + body.vault + ':' + body.device, () => vaults.snapshot(body.vault));
+          const reply = backupReads.download('public:' + body.vault + ':' + hash(body.credential), () => vaults.snapshot(body.vault));
           await serialize(() => confirmCandidate(listener, request.socket.remoteAddress));
           return send(response, 200, reply);
         }

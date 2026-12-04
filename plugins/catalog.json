@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.428"
+    "version": "0.6.436"
   },
   "plugins": [
     {
       "id": "social",
       "name": "好友与聊天",
-      "version": "0.1.38",
+      "version": "0.1.39",
       "icon": {
         "paths": [
           "M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -23,14 +23,14 @@
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
       "description": "好友置顶进房、聊天过滤与本地泡泡",
-      "releaseNotes": "修复屏蔽玩家聊天后仍可能听到其技能快捷语音的问题，改进部分表情的显示。",
-      "packageUrl": "packages/social/0.1.38.json",
-      "sha256": "5d25bba4d27c363ffb4505ef596985e7e1e0f7ec247e9c964aadb8d68571279b"
+      "releaseNotes": "修复好友名单里同时出现旧昵称和新昵称时的误报。本机主动删除的好友单独记录，可随好友记录一起导出。",
+      "packageUrl": "packages/social/0.1.39.json",
+      "sha256": "43e1c7660e7693d4cc7642a1a49df9249ab7a07d2bf882d179498eb8b9af1073"
     },
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.39",
+      "version": "0.4.40",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,9 +46,9 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "新增「自动禁用体验卡」开关，在支持的身份模式中自动禁用通过体验卡临时获得的武将。",
-      "packageUrl": "packages/player-info/0.4.39.json",
-      "sha256": "f1211568de703563b6e7b6ab79087ab6bf0c84b41696bf7a6f7d8cd33b078d19"
+      "releaseNotes": "修复海外时区下部分武将灯的赛季时间判断。排位配置暂时读取失败时，面板会重试读取。",
+      "packageUrl": "packages/player-info/0.4.40.json",
+      "sha256": "5eddf86a27b5fb633add3a20e3366a50da1f3c1566f7784525d19eba17804c00"
     },
     {
       "id": "card-styles-extra",
@@ -101,7 +101,7 @@
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.77",
+      "version": "0.2.78",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -117,14 +117,14 @@
       "minCoreVersion": "0.6.121",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "山河图 1v1 结算出现关闭提示后，可点结算页空白处关闭。分享、再来一局等按钮仍按游戏原有方式操作。",
-      "packageUrl": "packages/shanhetu/0.2.77.json",
-      "sha256": "817201eebc1ae7aaa61cc1f6710fe37f7d888311b3c3268ae078490ca34a8a83"
+      "releaseNotes": "修复山河图 1v1 牌局中部分计谋次数显示错误的问题。",
+      "packageUrl": "packages/shanhetu/0.2.78.json",
+      "sha256": "60965a711d2442d123acddae05dbfa44ef7d5e87dc6ec66f75c2b08e9cb15681"
     },
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.114",
+      "version": "0.1.115",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,14 +139,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "改进「易城」换牌提示，并修正「易城」及「纵玄」重排后显示的牌堆顺序。无法确认的牌序保留为未知。",
-      "packageUrl": "packages/cards/0.1.114.json",
-      "sha256": "5699d8346b42bee290d827620d51daa59dc19d2b895907c99972213b258da25f"
+      "releaseNotes": "改进「宴戏」亮牌来源和「易城」回牌后的牌堆记录，保留已确认的牌位。",
+      "packageUrl": "packages/cards/0.1.115.json",
+      "sha256": "c4ec3f0dbe29e6539b29d60b8fa0359e1adfc305d8eb40fd10280cb794859446"
     },
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.57",
+      "version": "0.2.58",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,14 +162,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "修复山河图开启「跳过无懈」后，乐不思蜀、兵粮寸断等延时锦囊指向自己时也可能跳过询问的问题。",
-      "packageUrl": "packages/play-assist/0.2.57.json",
-      "sha256": "c509f2ada606376a925eeaea40d45a6d4ef6a1beb5e9102c91066a94f868ba25"
+      "releaseNotes": "修复不支持锁定的技能有时吞掉点击的问题，并修复重连或进入下一局后技能辅助未恢复的问题。",
+      "packageUrl": "packages/play-assist/0.2.58.json",
+      "sha256": "b10f1cbf467da6596fa95fe197e58c7f37e13106f908623b02ca477b3f0f8d0f"
     },
     {
       "id": "daily-rewards",
       "name": "日常领奖",
-      "version": "0.7.57",
+      "version": "0.7.58",
       "icon": {
         "paths": [
           "M3 8h18v4H3ZM5 12v9h14v-9M12 8v13",
@@ -184,14 +184,14 @@
       "minCoreVersion": "0.6.38",
       "apiVersion": 1,
       "description": "签到、任务、邮件与活动自动领奖",
-      "releaseNotes": "军典和节钺令会先同步游戏的领取记录，再领取符合条件的奖励。军典待核对列表显示对应等级，并跳过空奖励。",
-      "packageUrl": "packages/daily-rewards/0.7.57.json",
-      "sha256": "1628a56ce4fdcea8d855b49e0a9fe68cdbebda341cc3720783a1cce7faa65d36"
+      "releaseNotes": "修复斗地主兑换条件变化时仍显示已提交的问题。兑换已确认但商品从商店下架时，按游戏确认和余额变化更新记录。自动兑换会消耗对应道具。",
+      "packageUrl": "packages/daily-rewards/0.7.58.json",
+      "sha256": "c30e6fdd0988507857f1abdc0d2e773ef16cc21de6b54a4b34964ecaf7574b5b"
     },
     {
       "id": "seckill",
       "name": "自动秒杀",
-      "version": "0.1.8",
+      "version": "0.1.9",
       "icon": {
         "paths": [
           "M5 7h14l2 14H3ZM8 7V5a4 4 0 0 1 8 0v2",
@@ -206,9 +206,9 @@
       "minCoreVersion": "0.6.37",
       "apiVersion": 1,
       "description": "按武将标价、物品与关键词自动抢购秒杀",
-      "releaseNotes": "支持按元宝标价和可选的武将名设置购买条件。配合新版 Windows 微端还可设置秒杀预约。启用自动购买或确认预约后，符合条件的商品可能消耗游戏货币。",
-      "packageUrl": "packages/seckill/0.1.8.json",
-      "sha256": "92611279c00e4353055b5e93291e2634118c9be7b7a9b00cc89606a4f16bc07c"
+      "releaseNotes": "修复商品下架或关闭自动秒杀后，已发出的购买有时无法确认结果的问题。秒杀仍可能消耗游戏货币。",
+      "packageUrl": "packages/seckill/0.1.9.json",
+      "sha256": "bb8c4f494267ae5eb91dfb56cdca90dccaca306a88f9fdd9b63a713d0341cff1"
     },
     {
       "id": "gaizhu",
@@ -239,7 +239,7 @@
     {
       "id": "effects",
       "name": "特效屏蔽",
-      "version": "0.5.20",
+      "version": "0.5.21",
       "icon": {
         "paths": [
           "M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2",
@@ -254,14 +254,14 @@
       "minCoreVersion": "0.6.37",
       "apiVersion": 1,
       "description": "按需屏蔽对局特效与界面提醒",
-      "releaseNotes": "修复部分场景里的跑马灯未被屏蔽，以及开启「过场结算」后有时重复推进同一场结算的问题。",
-      "packageUrl": "packages/effects/0.5.20.json",
-      "sha256": "b0b42e33bc10f8a57dd136ae9ebf169a8cc6ff6097b1b937c0713bcfa66baa94"
+      "releaseNotes": "修复开启「过场结算」后，部分结算页受原生定时器或资源加载回调影响而重复推进的问题。",
+      "packageUrl": "packages/effects/0.5.21.json",
+      "sha256": "15d768ec7048dbead40d2c34edf1b4137b98fa1f6c7f48defe9d2005b06403d3"
     },
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.125",
+      "version": "0.4.131",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,14 +276,14 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "修复经典版对局中银色登场特效已播完后，开启本地五阶效果时金色登场特效未出现的问题。外观只在本机生效。",
-      "packageUrl": "packages/skins/0.4.125.json",
-      "sha256": "8dd92fc6a4405289dcfedadb3dda91c7cca3be96a1850ef31e981c15800f0d0c"
+      "releaseNotes": "修复切换皮肤后技能语音可能一直重复同一句，以及部分本地动效在武将头像变化后错位的问题。皮肤与动效改动仅本机可见。",
+      "packageUrl": "packages/skins/0.4.131.json",
+      "sha256": "d165f2b0fca608bca1dd99c524b0e0e81a9def52544b838f4390a1bdff75708d"
     },
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.78",
+      "version": "0.3.79",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -298,9 +298,9 @@
       "minCoreVersion": "0.6.272",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "修复部分匹配和取消匹配交错时未能自动进桌的问题。经典版斗地主牌桌会跟随游戏背景设置。新版一键托管仍需至少 10 万欢乐豆，匹配和入场可能消耗欢乐豆。",
-      "packageUrl": "packages/poker-lobby/0.3.78.json",
-      "sha256": "15bcb95215d6a84e45b164938da11cd05a2f28ab6461ffb6e97e56fd953c672a"
+      "releaseNotes": "改进连胜奖励回执处理、牌桌展开手牌时的选牌和回放特效。部分只支持 gzip 解压的浏览器也可打开原有的 ZIP 录像。",
+      "packageUrl": "packages/poker-lobby/0.3.79.json",
+      "sha256": "3d4b3c451d55a7f5be0cdc9f819a33584e2f0f9efd7c8384e9ed535b487ff4ee"
     },
     {
       "id": "themes-flow",
@@ -371,7 +371,7 @@
     {
       "id": "appearances",
       "name": "出框与胜率统计",
-      "version": "0.4.54",
+      "version": "0.4.55",
       "icon": {
         "paths": [
           "M3 20h18",
@@ -387,9 +387,9 @@
       "minCoreVersion": "0.6.346",
       "apiVersion": 1,
       "description": "统计排位、斗地主、单骑出框与胜率",
-      "releaseNotes": "修复部分斗地主战绩贡献无法识别已观察到的完整阵容的问题。已参与统计且阵容完整时，会连同本人战绩上传全桌实际出战武将、身份和胜负。参与默认关闭，可在「战绩贡献设置」中随时停止。",
-      "packageUrl": "packages/appearances/0.4.54.json",
-      "sha256": "16b2bb03b01a24378a28f2b658634f91a391394f7691b56079aa3ab14224e0b6"
+      "releaseNotes": "适配更多支持 gzip 解压的浏览器读取 ZIP 录像，改善旧浏览器导入录像的兼容性。",
+      "packageUrl": "packages/appearances/0.4.55.json",
+      "sha256": "ab5e9c5a3e57d9f7367811b920d7e72ec215667d5a6ad9f3440c789111bf6680"
     },
     {
       "id": "ledger",

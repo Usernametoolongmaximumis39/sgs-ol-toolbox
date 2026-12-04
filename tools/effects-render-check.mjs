@@ -301,30 +301,48 @@ try {
       await host.locator('[data-effect=transition]').click();
       const settlement = await page.evaluate(() => {
         const { fixture } = window.popupCheck;
-        const win = new fixture.classes.GameMvpWindow();
-        const opened = 'GameMvpWindow:opened-by-manager';
+        const result = new fixture.classes.GameResultWindow(), mvp = new fixture.classes.GameMvpWindow();
+        const gameResult = { ModeType: 91 };
+        const children = window.Laya.stage._children;
         const advances = [];
-        win.laterClose = () => advances.push(fixture.trace.includes(opened));
-        win.gameResult = {};
-        window.Laya.stage._children.push(win);
-        win.enterWindow();
-        fixture.trace.push(opened);
-        window.resultCheck = { win, advances };
+        const opened = node => fixture.trace.includes(`${node.name}:opened-by-manager`);
+        function mount(node) {
+          node.gameResult = gameResult;
+          children.push(node);
+          node.enterWindow(gameResult);
+          fixture.trace.push(`${node.name}:opened-by-manager`);
+        }
+        result.laterClose = () => {
+          advances.push(['result', opened(result)]);
+          result.Close();
+          result.gameResult = null;
+          mount(mvp);
+          setTimeout(() => { mvp.laterClose(); window.resultCheck.assetCallback = true; }, 0);
+        };
+        mvp.laterClose = () => advances.push(['mvp', opened(mvp)]);
+        mount(result);
+        window.resultCheck = { result, mvp, advances, assetCallback: false };
         return advances.length;
       });
       assert.equal(settlement, 0);
+      await page.waitForFunction(() => window.resultCheck.assetCallback);
       for (let scan = 0; scan < 2; scan++) {
         await host.getByRole('button', { name: '重新检测', exact: true }).click();
       }
       popup.settlement = await page.evaluate(() => {
-        const { win, advances } = window.resultCheck;
-        const mountedWhileWaiting = Boolean(win.parent && win.modalBg.visible);
-        win.Close();
+        const { result, mvp, advances } = window.resultCheck;
+        const mountedWhileWaiting = Boolean(mvp.parent && mvp.modalBg.visible);
+        mvp.laterClose(); // A native click while the transition is still pending.
+        mvp.Close();
+        mvp.gameResult = null;
+        mvp.laterClose(); // A resource callback after leaving the window.
         const children = window.Laya.stage._children;
-        children.splice(children.indexOf(win), 1);
-        return { advances, mountedWhileWaiting, modalRemoved: !win.modalBg.parent };
+        for (const node of [result, mvp]) children.splice(children.indexOf(node), 1);
+        return { advances, mountedWhileWaiting, modalRemoved: !result.modalBg.parent && !mvp.modalBg.parent };
       });
-      assert.deepEqual(popup.settlement, { advances: [true], mountedWhileWaiting: true, modalRemoved: true });
+      assert.deepEqual(popup.settlement, {
+        advances: [['result', true], ['mvp', true]], mountedWhileWaiting: true, modalRemoved: true,
+      });
       await host.locator('[data-effect=transition]').click();
 
       const draw = host.locator('[data-effect=draw]');

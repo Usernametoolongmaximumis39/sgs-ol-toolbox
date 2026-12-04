@@ -70,6 +70,7 @@ export function enhanceSkinWindow(ctx, owner) {
     quality: 0, lastCountry: owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE ? 1 : owner.tabGroup.SelectedValue,
     owned: true, missing: true, craft: 'all', backgroundOnly: false, dynamic: emptyDynamicFilters(), query: '', searchOpen: false };
   let running = false, disposed = false, runtime, controls, lastRuntime, pending = false, sourceKey = null, wasVisible = true;
+  let watchedGoods, releaseGoods;
   let refreshReceipts;
   let backgroundInstalled = ctx.backgrounds?.isInstalled?.() === true;
   let crystalCatalogue = readCrystalCatalogue(null), catalogueSource = null, catalogueAttempted = false;
@@ -259,6 +260,7 @@ export function enhanceSkinWindow(ctx, owner) {
       const config = read(() => ctx.game.getConfigData?.(GOODS_CONFIG));
       if (config && config !== catalogueSource) { catalogueSource = config; crystalCatalogue = readCrystalCatalogue(config); }
       const current = resolveSkinRuntime(ctx.game);
+      bindGoods(current.goodsManager);
       runtime = { ...current, crystalCatalogue, dynamicMaterials: readDynamicMaterials(current) };
       lastRuntime = runtime; statuses.clear();
       if (runtime.ready) {
@@ -325,18 +327,25 @@ export function enhanceSkinWindow(ctx, owner) {
       owner.searchView.on(event, owner, original.onSearchChange);
     }
   });
-  const scheduleRefresh = () => {
+  function scheduleRefresh() {
     if (pending || disposed) return; pending = true;
     ctx.scope.timeout(() => { pending = false; if (!disposed && visible(owner)) refresh(false); }, 80);
-  };
+  }
   const listen = (target, type) => {
     if (!type || typeof target?.on !== 'function') return;
     target.on(type, controls.root, scheduleRefresh);
     releases.push(() => { if (alive(target)) target.off(type, controls.root, scheduleRefresh); });
   };
   for (const key of ['NEW_SKIN_UPDATE_EVENT', 'SKIN_DYNAMIC_SUCCED', 'SKIN_COMPOSE_SUCCED', 'SKIN_DECOMPOSE_SUCCED']) listen(owner.gsm, owner.gsm?.constructor[key]);
-  const gm = resolveSkinRuntime(ctx.game).goodsManager;
-  listen(gm, gm?.constructor.PROP_REFRESH_NUM);
+  function bindGoods(manager) {
+    if (watchedGoods === manager) return;
+    releaseGoods?.();
+    watchedGoods = manager;
+    const event = manager?.constructor.PROP_REFRESH_NUM;
+    if (!event || typeof manager.on !== 'function' || typeof manager.off !== 'function') { releaseGoods = undefined; return; }
+    manager.on(event, controls.root, scheduleRefresh);
+    releaseGoods = () => { if (alive(manager)) manager.off(event, controls.root, scheduleRefresh); };
+  }
   // The new-acquisition section must also be reachable without current releases.
   owner.tabGroup.SetTabVisableByTabValue?.(owner.NEW_TYPE_VALUE, true);
   const attachment = { owner, state, refresh,
@@ -354,6 +363,7 @@ export function enhanceSkinWindow(ctx, owner) {
     },
     dispose() {
       if (disposed) return; disposed = true;
+      releaseGoods?.();
       for (const undo of itemPatches.splice(0)) undo();
       for (const off of releases.splice(0).reverse()) off();
       clearDecorations(); controls.dispose();

@@ -39,6 +39,7 @@ import { openSyncBackupCache } from './sync-backup-cache.js';
 import { createPrivateHttpTransport } from './private-sync-http.js';
 import { BACKUP_RESTORED, PREFERENCES_RESTORED, SYNC_HISTORY_UPDATED } from '../shared/sync-paths.js';
 import { CORE_VERSION } from './version.js';
+import { read } from '../shared/safe-read.js';
 
 export function boot(win = window, mobileSkinPort) {
   if (isRemasteredPage(win)) return Promise.resolve(null);
@@ -64,7 +65,7 @@ async function initialize(win, api, mobileSkinPort) {
   const scheduledMicroclient = MICROCLIENT && Boolean(win.__SGS_TOOLBOX_SECKILL_RESERVATION__);
   const onlyPlugin = DEVELOPMENT && ['daily-rewards', 'effects', 'skins', 'shanhetu', 'themes', 'baisheng', 'appearances', 'seckill', 'gaizhu', 'ledger'].includes(win.__SGS_TOOLBOX_DEMO__?.onlyPlugin)
     && win.location?.hostname === '127.0.0.1' ? win.__SGS_TOOLBOX_DEMO__.onlyPlugin : null;
-  const settings = new Settings(win.localStorage, onlyPlugin ? `sgstoolbox:demo:${onlyPlugin}:` : 'sgstoolbox:'), journal = new SessionJournal();
+  const settings = new Settings(read(() => win.localStorage), onlyPlugin ? `sgstoolbox:demo:${onlyPlugin}:` : 'sgstoolbox:'), journal = new SessionJournal();
   const diagnostics = createCardDiagnostics({ journal, scope, version: CORE_VERSION });
   Object.assign(api, { version: CORE_VERSION, journal, diagnostics });
   let bridge;
@@ -125,7 +126,7 @@ async function initialize(win, api, mobileSkinPort) {
   let compat, mounted = false, legacyWarned = false;
   if (!MICROCLIENT) {
   compat = createCompatibility({ window: win, document: win.document, takeover: settings.get('compatPolicy', 'hide'), onStatus: () => { bridge.check(); } });
-  if (!settings.get('compatPassiveDefaultV1', false)) { settings.set('compatEnabled', false); settings.set('compatPassiveDefaultV1', true); }
+  if (!settings.get('compatPassiveDefaultV1', false)) { settings.set('compatEnabled', false, true); settings.set('compatPassiveDefaultV1', true, true); }
   compat.setEnabled(settings.get('compatEnabled', false)); compat.start(); scope.add(() => compat.stop());
   }
   const marketConnection = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__

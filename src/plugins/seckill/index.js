@@ -4,7 +4,7 @@ import { createController } from './controller.js';
 import { GENERAL_RULE_LIMIT, ITEMS, generalRule, generalRuleKey, normalize, rowLabel } from './model.js';
 
 export default {
-  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.8', apiVersion: 1, contractVersion: 1, releaseNotes: '支持按元宝标价和可选的武将名设置购买条件。配合新版 Windows 微端还可设置秒杀预约。启用自动购买或确认预约后，符合条件的商品可能消耗游戏货币。', minCoreVersion: '0.6.37',
+  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.9', apiVersion: 1, contractVersion: 1, releaseNotes: "修复商品下架或关闭自动秒杀后，已发出的购买有时无法确认结果的问题。秒杀仍可能消耗游戏货币。", minCoreVersion: '0.6.37',
     description: '按武将标价、物品与关键词自动抢购秒杀', icon: SECKILL_ICON, priority: 21000, categories: ['automation'] },
   activate(ctx) {
     const reserved = ctx.core?.platform === 'microclient' && ctx.window.__SGS_TOOLBOX_SECKILL_RESERVATION__;

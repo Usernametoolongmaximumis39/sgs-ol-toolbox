@@ -204,7 +204,7 @@ export function createYjcmEffects(ctx, target, active) {
       if ((useCounts.get(plan) ?? 0) >= plan.maxCount) return false;
     }
     current?.dispose();
-    const run = { kind, after: null, dispose };
+    const run = { kind, after: null, dispose, updatePortrait };
     current = run;
     const ids = new Set(Array.isArray(targetIds) ? targetIds.map(Number) : []);
     const main = plan.clips.map(clip => [clip, getAsset(spec, clip, plan.shared)]);
@@ -219,7 +219,14 @@ export function createYjcmEffects(ctx, target, active) {
     sceneLayer.mouseEnabled = false;
     sceneLayer.zOrder = 100;
     let remaining = 0, mainRemaining = 0, faded = false, disposed = false;
-    let timer;
+    let timer, updateSeat;
+
+    function updatePortrait(next) {
+      if (next === portrait) return;
+      portrait = next;
+      if (faded) portrait.setEffectHidden(true);
+      updateSeat?.();
+    }
 
     function dispose() {
       if (disposed) return;
@@ -255,10 +262,7 @@ export function createYjcmEffects(ctx, target, active) {
         const { index } = armature;
         actor = armature.actor;
         actor.mouseEnabled = false;
-        actor.pos(position.x, position.y);
-        const scaleX = position.scaleX ?? position.scale;
-        actor.scale(position.mirror ? -scaleX : scaleX, position.scale);
-        actor.rotation = position.rotation || 0;
+        place(actor, position);
         if (asset.spine) actor.forceUpdate = true;
         sceneLayer.addChild(actor);
         actors.add(actor);
@@ -276,6 +280,12 @@ export function createYjcmEffects(ctx, target, active) {
       } catch {
         if (actor) destroyActor(actor);
       }
+    }
+    function place(actor, position) {
+      actor.pos(position.x, position.y);
+      const scaleX = position.scaleX ?? position.scale;
+      actor.scale(position.mirror ? -scaleX : scaleX, position.scale);
+      actor.rotation = position.rotation || 0;
     }
     function destroyActor(actor) {
       actors.delete(actor);
@@ -334,14 +344,14 @@ export function createYjcmEffects(ctx, target, active) {
         position = { x: origin.x + x[towardsRight ? 0 : 1] * origin.scale, y: origin.y + y[upper] * origin.scale,
           scale: size.scale * scale[upper], scaleX: (size.scaleX ?? size.scale) * scale[upper], mirror: mirror && towardsRight };
       }
-      if (plan.clipToSeat || plan === spec.transition) {
+      function updateClip() {
+        if (!plan.clipToSeat && plan !== spec.transition) return;
         const clip = portrait.effectClip(scene);
-        if (clip) {
-          // Move the viewport and its scroll offset together to keep all actor coordinates in scene space.
-          sceneLayer.pos(clip.x, clip.y);
-          sceneLayer.scrollRect = clip;
-        }
+        // Move the viewport and scroll offset together to preserve scene coordinates.
+        sceneLayer.pos(clip?.x ?? 0, clip?.y ?? 0);
+        sceneLayer.scrollRect = clip ?? null;
       }
+      updateClip();
       scene.addChild(sceneLayer);
       let backgroundActor, reacted = false;
       const complete = () => { if (remaining === 0 && mainRemaining === 0) finish(); };
@@ -384,10 +394,22 @@ export function createYjcmEffects(ctx, target, active) {
         complete();
       }
       if (background?.asset) backgroundActor = spawn(plan.background, background.asset, seatPosition, true);
+      const seatedActors = [];
       for (const [clip, record] of main) {
-        if (spawn(clip, record?.asset, position, false, react, mainDone)) mainRemaining++;
+        const actor = spawn(clip, record?.asset, position, false, react, mainDone);
+        if (actor) {
+          mainRemaining++;
+          if (plan.placement === 'seat') seatedActors.push(actor);
+        }
       }
       if (!mainRemaining) return finish();
+      if (backgroundActor) seatedActors.push(backgroundActor);
+      updateSeat = () => {
+        updateClip();
+        if (!seatedActors.length) return;
+        const position = portrait.effectAnchor(scene) ?? origin;
+        for (const actor of seatedActors) if (!actor.destroyed) place(actor, position);
+      };
       playSound(plan.sound);
       if (countInRound) useCounts.set(plan, (useCounts.get(plan) ?? 0) + 1);
       faded = Boolean(plan.replace || backgroundActor);
@@ -398,7 +420,7 @@ export function createYjcmEffects(ctx, target, active) {
     return true;
   }
 
-  return { play, warm, refresh() {
+  return { play, warm, updatePortrait(portrait) { current?.updatePortrait(portrait); }, refresh() {
     if (current && !canPlay()) current.dispose();
   }, dispose() {
     controller.abort();

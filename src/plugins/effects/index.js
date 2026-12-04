@@ -1,8 +1,8 @@
 import { EFFECTS_ICON } from '../../ui/plugin-icons.js';
 import { OPTIONS, OTHER_OPTIONS, OPTION_GROUPS, EFFECT_LEVELS, createEffectController } from './native.js';
 
-export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.20', apiVersion: 1, contractVersion: 1,
-    releaseNotes: "修复部分场景里的跑马灯未被屏蔽，以及开启「过场结算」后有时重复推进同一场结算的问题。", minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
+export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.21', apiVersion: 1, contractVersion: 1,
+    releaseNotes: "修复开启「过场结算」后，部分结算页受原生定时器或资源加载回调影响而重复推进的问题。", minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
     description: '按需屏蔽对局特效与界面提醒' };
 export function activate(ctx) {
   const panels = new Set();

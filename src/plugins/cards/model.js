@@ -497,7 +497,10 @@ function move(state, data, seq) {
     } else if (supplied.length && !legacy.suppressReveal) reveal(state, supplied, from, seq);
     if (Number(data.MoveType) === 24 && source.kind === 5 && supplied.length === count) {
       for (const item of Object.values(state.cards)) {
-        if (item.locations.includes(from) && !supplied.includes(item.id)) item.locations = ['?'];
+        if (item.locations.includes(from) && !supplied.includes(item.id)) {
+          item.locations = item.locations.filter(location => location !== from);
+          if (!item.locations.length) item.locations = ['?'];
+        }
       }
       source.count = count;
       source.countExact = true;
@@ -509,11 +512,13 @@ function move(state, data, seq) {
     for (const item of Object.values(state.cards)) {
       if (item.locations.includes(from)) item.locations = [...new Set(item.locations.map(key => key === from ? to : key))];
     }
-    target.count += source.count;
+    target.count += count;
     source.count = 0; source.order = [];
     target.top = []; target.bottom = []; target.order = [];
     state.discardTurn = [];
-    state.pending = {};
+    delete state.pending.zongxuan;
+    delete state.pending.gainedDiscard;
+    delete state.pending.legacyYingshi;
     return;
   }
   const previousCount = source.count;
@@ -736,15 +741,19 @@ export function reduce(previous, event) {
     case 'toolbox:gap': forget(state, String(data.reason || '事件记录存在缺口'), seq); break;
     case 'MsgGamePlayCardNtf': {
       const ids = cardIds(data.CardList);
+      const complete = ids.length > 0 && !data.IsResume;
       const before = state;
       state = { ...initialState(), sessionId: state.sessionId, lastSeq: seq, selfSeatId: state.selfSeatId,
-        mode: state.mode, seats: state.seats, active: true, historyComplete: ids.length > 0, seenHistoryComplete: ids.length > 0,
-        deckIds: ids, deckStartSeq: seq, deckRemaining: ids.length || null, lastEvent: event.type,
-        skillUses: { complete: true, counts: {} } };
-      if (ids.length && !data.IsResume) state.yushiUses = { round: 1, counts: {} };
+        mode: state.mode, seats: state.seats, active: true, historyComplete: complete, seenHistoryComplete: complete,
+        deckIds: ids, deckStartSeq: seq, deckRemaining: complete ? ids.length : null, lastEvent: event.type,
+        skillUses: { complete: !data.IsResume, counts: {} } };
+      if (complete) state.yushiUses = { round: 1, counts: {} };
       if (!ids.length) note(state, 'no-deck', '开局牌表缺失，牌堆总数未知', seq);
-      for (const id of ids) locate(state, id, zoneKey(1), seq, null, false);
-      zone(state, zoneKey(1)).count = ids.length;
+      if (data.IsResume) note(state, 'history-gap', '断线重连：仅记录重新确认的明牌', seq);
+      if (complete) {
+        for (const id of ids) locate(state, id, zoneKey(1), seq, null, false);
+        zone(state, zoneKey(1)).count = ids.length;
+      }
       flags(state);
       if (before.mode.sceneName) state.mode.sceneName = before.mode.sceneName;
       break;

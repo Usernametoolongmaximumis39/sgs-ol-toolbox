@@ -25,8 +25,8 @@ function rewardSceneReady(ctx) {
 }
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.57', apiVersion: 1, contractVersion: 1,
-    releaseNotes: "军典和节钺令会先同步游戏的领取记录，再领取符合条件的奖励。军典待核对列表显示对应等级，并跳过空奖励。", minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.58', apiVersion: 1, contractVersion: 1,
+    releaseNotes: "修复斗地主兑换条件变化时仍显示已提交的问题。兑换已确认但商品从商店下架时，按游戏确认和余额变化更新记录。自动兑换会消耗对应道具。", minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));

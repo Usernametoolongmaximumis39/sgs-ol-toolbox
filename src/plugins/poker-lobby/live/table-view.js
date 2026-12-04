@@ -327,7 +327,7 @@ export function mountPokerTableView(ctx, scope, scene, names, input) {
     drag.end = end;
     const first = Math.min(drag.start, end), final = Math.max(drag.start, end);
     drag.cards.forEach((card, index) => {
-      if (!card.enabled) return;
+      if (!card.enabled || !card.node.visible) return;
       const preview = index >= first && index <= final;
       const rise = card.selected ? CARD_RISE : -CARD_RISE;
       card.node.pos(card.x, preview ? card.y + rise : card.y);
@@ -344,7 +344,7 @@ export function mountPokerTableView(ctx, scope, scene, names, input) {
     }
     if (!gesture?.crossed || scope.closed || scene.destroyed) return;
     const lo = Math.min(gesture.start, gesture.end), hi = Math.max(gesture.start, gesture.end);
-    const ids = gesture.cards.slice(lo, hi + 1).filter(card => card.enabled).map(card => card.id);
+    const ids = gesture.cards.slice(lo, hi + 1).filter(card => card.enabled && card.node.visible).map(card => card.id);
     input.toggleDraggedCards(ids, gesture.isChoice, gesture.snapshot);
   }
   if (Laya.stage?.on && Laya.stage?.off) {
@@ -413,7 +413,7 @@ export function mountPokerTableView(ctx, scope, scene, names, input) {
       node.pos(x, y);
       handLayer.addChild(node);
       const hitWidth = gap < 0 && index < cards.length - 1 ? Math.round(handLeft + (index + 1) * pitch) - x : size.width;
-      const interactive = enabled && !disabled && node.visible !== false;
+      const interactive = enabled && !disabled;
       dragCards.push({ node, id: card.id, x, y, hitWidth, selected: isSelected, enabled: interactive, alpha: node.alpha ?? 1 });
       if (!interactive) return;
       if (hitWidth < size.width && Laya.Rectangle) node.hitArea = new Laya.Rectangle(0, 0, hitWidth, size.height);

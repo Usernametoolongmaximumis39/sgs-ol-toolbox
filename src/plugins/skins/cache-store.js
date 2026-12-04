@@ -2,7 +2,9 @@ export function createSkinCacheStore(win, signal, { name, store, label }) {
   let database;
 
   function open() {
-    database ??= new Promise((resolve, reject) => {
+    if (signal.aborted) return Promise.reject(new Error(`${label}读取已取消`));
+    if (database) return database;
+    const opening = new Promise((resolve, reject) => {
       const request = win.indexedDB.open(name, 1);
       let blocked = false;
       request.onupgradeneeded = () => request.result.createObjectStore(store);
@@ -12,7 +14,9 @@ export function createSkinCacheStore(win, signal, { name, store, label }) {
           db.close();
           reject(new Error(`${label}读取已取消`));
         } else {
-          db.onversionchange = () => db.close();
+          const clear = () => { if (database === opening) database = undefined; };
+          db.onversionchange = () => { clear(); db.close(); };
+          db.onclose = clear;
           resolve(db);
         }
       };
@@ -22,7 +26,9 @@ export function createSkinCacheStore(win, signal, { name, store, label }) {
         reject(new Error(`${label}暂不可用`));
       };
     });
-    return database;
+    database = opening;
+    void opening.catch(() => { if (database === opening) database = undefined; });
+    return opening;
   }
 
   async function transaction(mode, operation) {
@@ -38,6 +44,10 @@ export function createSkinCacheStore(win, signal, { name, store, label }) {
 
   return {
     transaction,
-    close() { void database?.then(db => db.close()).catch(() => {}); },
+    close() {
+      const opening = database;
+      database = undefined;
+      void opening?.then(db => db.close()).catch(() => {});
+    },
   };
 }

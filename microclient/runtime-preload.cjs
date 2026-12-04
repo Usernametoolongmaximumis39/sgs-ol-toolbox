@@ -254,6 +254,7 @@ var MicroclientRoomPlayPreload = (() => {
         1: "https://web.sanguosha.com/login/air/client/h5/index",
         3: "https://my.4399.com/yxsgs/wd-home"
       };
+      var partnerClassicEntry = pages[3] + "#sgs-toolbox-classic-reentry";
       var ipc = {
         save: "sgs-toolbox:accounts-save:v1",
         fill: "sgs-toolbox:accounts-fill:v1",
@@ -272,14 +273,51 @@ var MicroclientRoomPlayPreload = (() => {
       function validCredentials(value) {
         return value && typeof value.username === "string" && value.username.length <= 128 && !!value.username.trim() && !/[\u0000-\u001f\u007f]/.test(value.username) && typeof value.password === "string" && value.password.length > 0 && value.password.length <= 256;
       }
-      module.exports = { ipc, loginChannel, validCredentials };
+      function partnerServerEntry(win) {
+        var _a;
+        const entry = win.document.querySelector('#pane2 a.server_link[sid="1"][onclick*="join._play"]');
+        if ((entry == null ? void 0 : entry.textContent.trim()) === "\u4E09\u56FD\u6740OL" && entry.getClientRects().length && typeof ((_a = win.join) == null ? void 0 : _a._play) === "function") return entry;
+      }
+      function resumePartnerSession(win, url, serverEntry) {
+        if (win.top !== win.self || win.location.href !== url) return;
+        const { document: document2 } = win;
+        let timer;
+        const stop = () => {
+          win.clearInterval(timer);
+          win.removeEventListener("pagehide", stop);
+          document2.removeEventListener("pointerdown", stop, true);
+          document2.removeEventListener("keydown", stop, true);
+        };
+        const deadline = Date.now() + 15e3;
+        function check() {
+          var _a, _b;
+          if (Date.now() >= deadline || win.location.href !== url) {
+            stop();
+            return;
+          }
+          try {
+            const entry = ((_b = (_a = win.UniLogin) == null ? void 0 : _a.getUid) == null ? void 0 : _b.call(_a)) && serverEntry(win);
+            if (!entry) return;
+            stop();
+            entry.click();
+          } catch (_) {
+            stop();
+          }
+        }
+        timer = win.setInterval(check, 250);
+        win.addEventListener("pagehide", stop, { once: true });
+        document2.addEventListener("pointerdown", stop, true);
+        document2.addEventListener("keydown", stop, true);
+        check();
+      }
+      module.exports = { ipc, loginChannel, validCredentials, partnerClassicEntry, partnerServerEntry, resumePartnerSession };
     }
   });
 
   // microclient/accounts-guest.cjs
   var require_accounts_guest = __commonJS({
     "microclient/accounts-guest.cjs"() {
-      var { loginChannel, ipc, validCredentials } = require_account_pages();
+      var { loginChannel, ipc, validCredentials, partnerServerEntry } = require_account_pages();
       function connect() {
         if (window.top !== window) return;
         const channel = loginChannel(location.href);
@@ -433,13 +471,13 @@ var MicroclientRoomPlayPreload = (() => {
           return agreement.checked;
         }
         async function enterPartner(id, username) {
-          var _a, _b, _c, _d, _e;
+          var _a, _b, _c, _d;
           for (let i = 0; i < 120 && loginChannel(location.href) === 3; i++) {
             const nativeUser = ((_b = (_a = window.UniLogin) == null ? void 0 : _a.getUid) == null ? void 0 : _b.call(_a)) && ((_d = (_c = window.UniLogin) == null ? void 0 : _c.getUname) == null ? void 0 : _d.call(_c));
             if (nativeUser && String(nativeUser).toLowerCase() !== username.toLowerCase()) return;
             if (nativeUser) {
-              const entry = document.querySelector('#pane2 a.server_link[sid="1"][onclick*="join._play"]');
-              if (entry && entry.textContent.trim() === "\u4E09\u56FD\u6740OL" && visible(entry) && typeof ((_e = window.join) == null ? void 0 : _e._play) === "function") {
+              const entry = partnerServerEntry(window);
+              if (entry) {
                 if (ipcRenderer.sendSync(ipc.authenticated, id)) entry.click();
                 return;
               }

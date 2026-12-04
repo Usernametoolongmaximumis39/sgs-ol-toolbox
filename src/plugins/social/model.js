@@ -4,6 +4,24 @@ export function userId(value) {
   return Number.isSafeInteger(n) && n > 0 && n <= 4294967295 ? String(n).padStart(10, '0') : null;
 }
 export function emptyRecord() { return { version: 1, pins: [], friends: {}, changes: [] }; }
+export function normalizeDeletions(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(row => typeof row?.name === 'string' && row.name.length > 0 && row.name.length <= 128 &&
+    Number.isSafeInteger(row.at) && row.at > 0)
+    .slice(-200).map(row => ({ id: userId(row.id), name: row.name, at: row.at }));
+}
+
+export function applyManualDeletions(record, deletions) {
+  const deletedAt = new Map(deletions.filter(row => row.id).map(row => [row.id, row.at]));
+  for (const [id, at] of deletedAt) {
+    if (record.friends[id]?.seenAt > at) continue;
+    delete record.friends[id];
+    record.pins = record.pins.filter(pin => pin !== id);
+  }
+  record.changes = record.changes.filter(change => change.at > (deletedAt.get(change.id) ?? -1));
+  return record;
+}
+
 export function normalizeRecord(value) {
   const r = emptyRecord();
   if (value?.version !== 1) return r;

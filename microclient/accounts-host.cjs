@@ -4,8 +4,8 @@ const path = require('path');
 const { fileURLToPath } = require('url');
 const { randomBytes } = require('crypto');
 const { createStore } = require('./accounts-store.cjs');
-const { loginChannel, ipc, validCredentials } = require('./account-pages.cjs');
-const { isRemasteredPage } = require('../src/core/official-entry-page.js');
+const { loginChannel, ipc, validCredentials, partnerClassicEntry, partnerServerEntry, resumePartnerSession } = require('./account-pages.cjs');
+const { CLASSIC_ENTRY, isRemasteredPage } = require('../src/core/official-entry-page.js');
 const { switchToClassic } = require('../src/core/classic-version-switch.js');
 const { mountAccounts } = require('./accounts-shell.cjs');
 const { mountLocalSyncPanel, mountGithubQuality } = require('./local-sync-shell.cjs');
@@ -87,6 +87,7 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
     contents.setBackgroundThrottling?.(false);
     applyAudio(state);
     let openingRemaster = false;
+    let wasRemastered = false;
     function openRemasterInTab(event, url) {
       event.preventDefault();
       if (openingRemaster) return;
@@ -125,9 +126,15 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
     contents.on('did-frame-navigate', (_, url, _code, _text, main, process, id) => {
       if (!main) return;
       guest.frame = { process, id };
-      if (isRemasteredURL(url)) {
-        void contents.executeJavaScript(`(${switchToClassic})(window);`).catch(() => {});
+      const remastered = isRemasteredURL(url);
+      if (remastered) {
+        const official = guest.channelId === 1 ? CLASSIC_ENTRY : null;
+        const partner = guest.channelId === 3 ? partnerClassicEntry : null;
+        void contents.executeJavaScript(`(${switchToClassic})(window,${JSON.stringify(official)},${JSON.stringify(partner)});`).catch(() => {});
+      } else if (wasRemastered && guest.channelId === 3 && url === partnerClassicEntry) {
+        void contents.executeJavaScript(`(${resumePartnerSession})(window,${JSON.stringify(partnerClassicEntry)},${partnerServerEntry});`).catch(() => {});
       }
+      wasRemastered = remastered;
       notify(shell);
     });
     contents.once('destroyed', () => {

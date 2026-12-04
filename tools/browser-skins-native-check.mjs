@@ -33,12 +33,14 @@ const skillAudio = ['GetSoundUrl', 'SoundSkinID', 'getSkillSoundUrl'].map(name =
 const skinEffects = ['useCardAniPlay', 'playGeneralSpEffect', 'aniEventNew'].map(name => nativeMethod('zzt', name));
 const roundEffects = ['playSkinRoundEffect', 'showSkinEffect', 'skinInWindowLoaded', 'clearSkinRoundEffect',
   'changeRoundEffctSkin', 'changeRoundPlayCompelte', 'addRoundEffectList'].map(name => nativeMethod('zzt', name));
-const debutEffects = ['General_GradationChanged', 'RePlayDebutEffect', 'PlayDebutEffect', 'playRoundStart']
+const debutEffects = ['General_GradationChanged', 'RePlayDebutEffect', 'PlayDebutEffect', 'playSingleEffect', 'playRoundStart']
   .map(name => nativeMethod('zzt', name));
 const gradeEffects = {
   frame: nativeMethod('YKi', 'General_GradationChanged'), line: nativeMethod('rzt', 'Show'),
   card: nativeMethod('uls', 'PlaySkillEffect'), cardName: nativeMethod('fKt', 'GetCardAnimationName'),
   hover: nativeMethod('dqt', 'CardUI_RollOver'),
+  seatGrade: nativeMethod('Xas', 'get Gradation').replace(/^get /, ''),
+  faceUpStatus: nativeMethod('Xas', 'FaceUpStatus'), countryDebut: nativeMethod('J7i', 'PlayDebutEffect'),
 };
 const selectorMethods = ['itemClick', 'composeSkinClick', 'closeSelectSure', 'destroy', 'updateContent', 'clearItems'].map(name => nativeMethod('XPt', name));
 const seatSkinEntryMethods = ['OnSomeTextureOver', 'OnSomeTextureOut', 'onSKinClick'].map(name => nativeMethod('Els', name));
@@ -63,6 +65,7 @@ async function auditionFixture(filename) {
 }
 const bundle = await build({ stdin: { contents: `
   export { ResourceScope } from './src/core/resources.js';
+  export { createGameAdapter } from './src/core/game.js';
   export { createMobileSkinDownload } from './src/core/mobile-skin-download.js';
   export { createNativeTheme } from './src/ui/native-theme.js';
   export { mountPluginUI } from './src/ui/plugin-ui.js';
@@ -117,12 +120,18 @@ try {
     await page.addScriptTag({ content: `(window.capturedGrade ??= {})[${JSON.stringify(key)}] = Object.values({${method}})[0];` });
   }
   await page.addScriptTag({ content: `window.capturedDebutEffects={${debutEffects.join(',')}};` });
-  const fifthGradeChecks = await page.evaluate(() => {
-    const { ResourceScope, createLocalSkins, prepareSkinContext, renderSkinPanel } = NativeSkinCheck;
+  const fifthGradeChecks = await page.evaluate(async () => {
+    const { ResourceScope, createGameAdapter, createLocalSkins, prepareSkinContext, renderSkinPanel } = NativeSkinCheck;
     const scope = new ResourceScope(), values = new Map(), records = [];
-    const gameContext = { IsCountryWar: false, IsViewerOrReplay() { return this.IsViewer || this.IsReplay; } };
+    class UserData { constructor(id) { this.ClientId = id; } }
+    UserData.self = new UserData(1001);
+    const gameContext = { CurrentPlayer: UserData.self, IsViewer: false, IsReplay: false, IsCountryWar: false, reconnect: false,
+      GetModeDefaultGeneralGradation() { return this.modeGrade ?? 0; },
+      get IsReconnectLastGame() { return this.reconnect; },
+      IsViewerOrReplay() { return this.IsViewer || this.IsReplay; } };
     const globals = {
-      V2t: gameContext, Xas: { ZHUJIANG_GUO: 0 }, Ps: { I: () => ({ IsStar6Open: false }) },
+      V2t: gameContext, GameContext: gameContext, Xas: { ZHUJIANG_GUO: 0 }, Ps: { I: () => ({ IsStar6Open: gameContext.starSix }) },
+      hZt: { I: () => ({ SystemSets: { IsChrLvEffOnHandCardArea: () => true } }) },
       mNt: { GetRes: name => name }, fO: class { posInteger() {} },
       VJt: { MinCardEffectGradation: 4, MinLineEffectGradation: 4 }, cAt: { gameWidth: 1200 },
       E$t: class extends Laya.Sprite {
@@ -139,10 +148,16 @@ try {
       constructor(index, grade) { super(); this.Index = index; this.General = new General(grade); this.GeneralId = index + 1; }
       get IsSelf() { return this.Index === 0; }
       get IsLegalOperable() { return true; }
-      get Gradation() { return Math.max(this.General.Gradation, this.General2?.Gradation ?? 0); }
+      get general() { return this.General; }
+      get general2() { return this.General2; }
+      get Gradation() { return capturedGrade.seatGrade.call(this); }
+      get faceUpList() { return this.faces ?? [true, false]; }
+      get FaceUpStatus() { return capturedGrade.faceUpStatus.call(this); }
       IsFaceUp(position) { return this.faces?.[position] ?? position === 0; }
     }
     const seat = new Seat(0, 3), other = { Seat: new Seat(1, 3), x: 4, y: 4, ScaledWidth: 20, ScaledHeight: 20 };
+    seat.PlayerInfo = UserData.self;
+    other.Seat.PlayerInfo = new UserData(1002);
     const effectSprite = new Laya.Sprite(), card = new Laya.Sprite(), line = new Laya.Sprite(), discard = new Laya.Sprite();
     const hand = { seat, areChoosingCard: true, cardUis: [card], additionalCardUis: [], virtualCardUis: [],
       virtualGeneralUis: [], pileCardUis: [], invalidateLayoutHandCard() {} };
@@ -152,14 +167,17 @@ try {
       unscaledWidth: 160, unscaledHeight: 220, x: 14, y: 14, ScaledWidth: 160, ScaledHeight: 220,
       General_GradationChanged: capturedGrade.frame, bg: { y: 0 }, generalBg: {}, seatBaseSprite: { addDrawChild() {} }, width: 160,
       otherContainer: {}, otherTopManager: { SetGeneralGrade(value) { this.grade = value; } }, updateDeadSeatBg() {},
+      cardAreaEffects: 0, addCardAreaEff() { this.cardAreaEffects++; },
       playGeneralSkillEffect(_, show) { records.push(['skill', show]); } };
     Object.assign(line, { Show: capturedGrade.line, lines: [], ClearLines() {}, startLineTween() {} });
     const skill = { GetCardAnimationName: capturedGrade.cardName, cardAnimationName: 'sha' };
-    const scene = { SelfSeatUi: ui, directionLineContainer: line, stackCardContainer: {
+    const layer = new Laya.Sprite(); layer.name = 'SceneLayer'; Laya.stage.addChild(layer);
+    const scene = Object.assign(new Laya.Sprite(), { SelfSeatUi: ui, seatContainer: { seatUIs: [ui, other] },
+      directionLineContainer: line, stackCardContainer: {
       AddCard(_card, _position, _time, _text, caster) { capturedGrade.card.call(discard, skill, caster); },
-    } };
-    const game = { getScene: () => scene, getSeatUIs: () => [ui, other], getSelfSeatUI: () => ui, isInGame: () => true,
-      getSelf: () => ({ ClientId: 1001 }), getClass: name => name === 'GameContext' ? gameContext : null };
+    } });
+    layer.addChild(scene);
+    const game = createGameAdapter(window, scope, undefined, { watchScene: false });
     const settings = { get: (key, fallback) => values.get(key) ?? fallback, set: (key, value) => values.set(key, value) };
     const ctx = prepareSkinContext({ window, document, scope, settings, game });
     const local = createLocalSkins(ctx), setting = 'unlockFifthGradeEffects';
@@ -180,16 +198,54 @@ try {
       ui.playGeneralSkillEffect(skill, false, { Skill: skill });
       return records.slice();
     };
-    const snapshot = () => ({ frame: ui.otherTopManager.grade, border: ui.generalBg.texture,
-      debuts: Array.from({ length: effectSprite.numChildren }, (_, i) => effectSprite.getChildAt(i).EffectUrl.split('/').at(-1)),
+    const visibleDebuts = () => Array.from({ length: effectSprite.numChildren }, (_, i) => effectSprite.getChildAt(i))
+      .filter(effect => effect.visible).map(effect => effect.EffectUrl.split('/').at(-1));
+    const snapshot = () => ({ frame: ui.otherTopManager.grade, border: ui.generalBg.texture, debuts: visibleDebuts(),
       trueRank: [seat.Gradation, seat.General.Gradation, other.Seat.Gradation], visuals: triggerVisuals() });
     try {
+      // The PC web entry keeps V2t in the game closure. The adapter can see the
+      // mounted seat, even before a hall UI has exposed the signed-in account.
+      delete window.GameContext;
+      const desktop = { exported: !!game.getClass('GameContext'), account: ctx.native.account().id };
+      gradeChanged();
+      toggle.click(); desktop.on = snapshot();
+      toggle.click(); desktop.off = snapshot();
+      effectSprite.destroyChildren();
+      gameContext.reconnect = true;
+      toggle.click(); desktop.reconnect = snapshot(); local.refresh(); desktop.reconnectAgain = snapshot();
+      toggle.click(); gameContext.reconnect = false;
+      gameContext.IsCountryWar = true;
+      seat.faces = [false, false]; seat.General2 = new General(1); seat.General2Id = 5;
+      ui.PlayDebutEffect = capturedGrade.countryDebut; ui.lastDebutGradation = 0;
+      toggle.click(); desktop.hidden = snapshot();
+      seat.faces[1] = true; local.refresh(); desktop.deputy = snapshot();
+      scene.IsViewer = true; local.refresh(); desktop.viewer = snapshot();
+      scene.IsViewer = false; seat.PlayerInfo = other.Seat.PlayerInfo; local.refresh(); desktop.foreign = snapshot();
+      seat.PlayerInfo = new UserData(1001); scene.replayBar = new Laya.Sprite(); local.refresh(); desktop.replay = snapshot();
+      scene.replayBar.destroy(); scene.replayBar = null;
+      local.refresh(); desktop.recordedPlayer = snapshot();
+      seat.PlayerInfo = UserData.self; local.refresh(); desktop.returned = snapshot();
+      toggle.click(); gameContext.IsCountryWar = false; seat.General2 = null; seat.General2Id = 0; seat.faces = undefined;
+      effectSprite.destroyChildren(); ui.PlayDebutEffect = capturedDebutEffects.PlayDebutEffect; ui.lastDebutGradation = 0;
+      scene.SelfSeatUi = null; local.refresh(); toggle.click();
+      scene.SelfSeatUi = ui; seat.PlayerInfo = null; local.refresh(); desktop.waitingForSeat = snapshot();
+      seat.PlayerInfo = UserData.self; local.refresh(); desktop.preset = snapshot();
+      const firstEntrance = effectSprite.getChildAt(0);
+      scene.topMenu = { moneyMenuUI: { userData: UserData.self } };
+      const deadline = performance.now() + 2500;
+      while (!ctx.native.account().id && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+      desktop.identifiedAccount = ctx.native.account().id;
+      local.refresh(); desktop.keptEntrance = effectSprite.getChildAt(0) === firstEntrance;
+      toggle.click(); ui.lastDebutGradation = 0;
+      window.GameContext = gameContext;
       gradeChanged();
       const off = snapshot();
+      const silver = effectSprite.getChildAt(0);
       toggle.click();
       const on = snapshot();
       toggle.click();
       const restored = snapshot();
+      const resumedSilver = silver?.played && silver.visible && silver.parent === effectSprite;
       // The silver entrance has gone, while the seat remembers its grade.
       ui.RePlayDebutEffect();
       effectSprite.destroyChildren();
@@ -203,9 +259,20 @@ try {
       settings.set('localSkin.1001.1', { kind: 'native', id: 101 });
       local.refresh(); ui.RePlayDebutEffect();
       const skinOnly = snapshot();
+      const nativeGradeMethod = ui.PlayDebutEffect === capturedDebutEffects.PlayDebutEffect;
+      const nativeLayerRender = effectSprite.render === Laya.Sprite.prototype.render;
       settings.set(setting, true); local.refresh();
       const skinAndGrade = snapshot();
-      settings.set(setting, false);
+      settings.set(setting, false); local.refresh();
+      const fourAfterToggle = snapshot();
+      effectSprite.destroyChildren(); ui.RePlayDebutEffect();
+      const fourReplay = snapshot();
+      const endingSilver = effectSprite.getChildAt(0);
+      settings.set(setting, true); local.refresh();
+      endingSilver.destroy(true);
+      settings.set(setting, false); local.refresh();
+      const finishedWhileHidden = visibleDebuts();
+      effectSprite.destroyChildren();
       settings.set('unlockSkin', false);
       local.refresh();
       ui.lastDebutGradation = 0; seat.General.grade = 4; gradeChanged();
@@ -224,14 +291,93 @@ try {
       const viewing = snapshot();
       gameContext.IsViewer = false; gameContext.IsReplay = true; local.refresh();
       const replay = snapshot();
-      gameContext.IsReplay = false; local.refresh(); scope.dispose();
+      gameContext.IsReplay = false; gameContext.IsCountryWar = false; gameContext.reconnect = true;
+      scene.SceneName = 'RogueLikeGameScene';
+      seat.General = new General(3); seat.General2 = null; seat.General2Id = 0; seat.faces = undefined;
+      ui.lastDebutGradation = 0;
+      local.refresh();
+      const reconnected = { ...snapshot(), reconnect: gameContext.IsReconnectLastGame };
+      local.refresh();
+      const reconnectedAgain = snapshot();
+      settings.set(setting, false); local.refresh();
+      const reconnectedDisabled = snapshot();
+      gameContext.reconnect = false;
+      delete window.GameContext;
+      seat.General.grade = 4;
+      settings.set('unlockSkin', true); local.refresh();
+      gradeChanged();
+      const fiveWithSkinOnly = snapshot();
+      const nativeGold = effectSprite.getChildAt(0);
+      settings.set(setting, true); local.refresh();
+      local.refresh();
+      const fiveWithSkinAndGrade = snapshot();
+      settings.set(setting, false); local.refresh(); gradeChanged();
+      const fiveAfterToggle = snapshot();
+      const keptNativeSprite = !!nativeGold?.played && effectSprite.getChildAt(0) === nativeGold;
+      effectSprite.destroyChildren();
+      settings.set(setting, true); local.refresh(); settings.set(setting, false); local.refresh();
+      const afterNaturalEnd = snapshot();
+      ui.lastDebutGradation = 0;
+      seat.General.grade = 1; gameContext.modeGrade = 4;
+      gradeChanged(); local.refresh();
+      const modeGranted = snapshot();
+      effectSprite.destroyChildren(); ui.lastDebutGradation = 0; gameContext.modeGrade = 3;
+      gradeChanged(); local.refresh();
+      const modeSilver = snapshot();
+      gameContext.modeGrade = 0;
+
+      effectSprite.destroyChildren(); ui.lastDebutGradation = 0;
+      gameContext.IsCountryWar = true;
+      seat.General.grade = 3; seat.General2 = new General(4); seat.General2Id = 5; seat.faces = [true, true];
+      settings.set('localSkin.1001.5', { kind: 'native', id: 105 });
+      local.refresh(); ui.PlayDebutEffect(0);
+      const splitSilver = snapshot().debuts;
+      ui.PlayDebutEffect(1); local.refresh();
+      const splitGold = snapshot().debuts;
+
+      effectSprite.destroyChildren(); ui.lastDebutGradation = 0;
+      seat.faces = [true, false]; local.refresh(); ui.PlayDebutEffect(0);
+      settings.set(setting, true); local.refresh();
+      const promoted = effectSprite.getChildAt(1);
+      const splitHistory = ui.lastDebutGradation;
+      seat.faces[1] = true; ui.PlayDebutEffect(1); local.refresh();
+      settings.set(setting, false); local.refresh();
+      const naturalDeputyAfterUpgrade = { debuts: visibleDebuts(), replaced: promoted.destroyed, history: ui.lastDebutGradation };
+
+      gameContext.IsCountryWar = false; seat.General2 = null; seat.General2Id = 0; seat.faces = undefined;
+      effectSprite.destroyChildren(); ui.lastDebutGradation = 0;
+      ui.playSingleEffect = undefined; gradeChanged();
+      settings.set(setting, true); local.refresh();
+      const callbackOnly = { debuts: visibleDebuts(), history: ui.lastDebutGradation };
+      settings.set(setting, false); local.refresh(); ui.playSingleEffect = capturedDebutEffects.playSingleEffect;
+
+      gameContext.starSix = true;
+      function rankSeries(withSkin) {
+        settings.set('unlockSkin', withSkin); local.refresh();
+        return Array.from({ length: 6 }, (_, rank) => {
+          effectSprite.destroyChildren(); ui.lastDebutGradation = 0; ui.cardAreaEffects = 0;
+          seat.General.grade = rank; gradeChanged(); local.refresh();
+          return { rank: seat.Gradation, frame: ui.generalBg.texture, debuts: visibleDebuts(), cardAreaEffects: ui.cardAreaEffects };
+        });
+      }
+      const nativeRanks = rankSeries(false), localSkinRanks = rankSeries(true);
+      gameContext.starSix = false;
+      settings.set('unlockSkin', false); local.refresh(); window.GameContext = gameContext;
+      effectSprite.destroyChildren(); ui.lastDebutGradation = 0;
+      seat.General.grade = 1; seat.General2 = new General(2); seat.General2Id = 5; seat.faces = [false, true];
+      gameContext.IsCountryWar = true;
+      settings.set(setting, true); local.refresh(); scope.dispose();
       const unloaded = snapshot();
-      return { off, on, restored, onAfterSilverEnded, afterRefresh, restoredAfterSilverEnded,
-        skinOnly, skinAndGrade, alreadyFive, preservedFive, hidden, deputyRevealed, viewing, replay, unloaded };
+      return { desktop, off, on, restored, onAfterSilverEnded, afterRefresh, restoredAfterSilverEnded,
+        resumedSilver, skinOnly, nativeGradeMethod, nativeLayerRender, skinAndGrade, fourAfterToggle, fourReplay, finishedWhileHidden,
+        splitHistory, naturalDeputyAfterUpgrade, callbackOnly, nativeRanks, localSkinRanks,
+        alreadyFive, preservedFive, hidden, deputyRevealed, viewing, replay, unloaded, modeSilver,
+        reconnected, reconnectedAgain, reconnectedDisabled, fiveWithSkinOnly, fiveWithSkinAndGrade, fiveAfterToggle,
+        keptNativeSprite, afterNaturalEnd, modeGranted, splitSilver, splitGold };
     } finally {
       closePanel();
       panel.remove();
-      scope.dispose(); effectSprite.destroy(true); card.destroy(true); discard.destroy(true); line.destroy(true);
+      scope.dispose(); layer.destroy(true); effectSprite.destroy(true); card.destroy(true); discard.destroy(true); line.destroy(true);
       for (const key of Object.keys(globals)) {
         if (originalGlobals[key]) Object.defineProperty(window, key, originalGlobals[key]);
         else delete window[key];
@@ -242,18 +388,63 @@ try {
   const localVisuals = [['line', true], ['card', 0, 'sha'], ['line', false], ['hover'], ['skill', true]];
   assert.deepEqual(fifthGradeChecks.off, { frame: 3, border: 'self_general_bg3', debuts: ['yinlongkuang.sk'], trueRank: [3, 3, 3], visuals: defaultVisuals });
   assert.deepEqual(fifthGradeChecks.on, { frame: 4, border: 'self_general_bg4', debuts: ['jinlongkuang.sk'], trueRank: [3, 3, 3], visuals: localVisuals });
-  assert.deepEqual(fifthGradeChecks.restored, { ...fifthGradeChecks.off, debuts: [] });
+  assert.deepEqual(fifthGradeChecks.skinOnly, fifthGradeChecks.off, 'a local skin must preserve all native four-star visuals with the switch off');
+  assert.deepEqual(fifthGradeChecks.restored, fifthGradeChecks.off);
+  assert.equal(fifthGradeChecks.resumedSilver, true, 'turning the switch off reveals the same still-running native silver dragon');
+  const desktop = fifthGradeChecks.desktop;
+  assert.equal(desktop.exported, false);
+  assert.equal(desktop.account, '');
+  assert.deepEqual(desktop.on, fifthGradeChecks.on, 'PC web with a private GameContext must show five-star visuals');
+  assert.deepEqual(desktop.off, fifthGradeChecks.restored);
+  assert.deepEqual(desktop.reconnect, desktop.on);
+  assert.deepEqual(desktop.reconnectAgain, desktop.on);
+  for (const key of ['hidden', 'viewer', 'foreign', 'replay', 'recordedPlayer']) {
+    assert.deepEqual(desktop[key].debuts, [], key);
+    assert.deepEqual(desktop[key].visuals, defaultVisuals, key);
+  }
+  assert.deepEqual(desktop.deputy.debuts, ['jinlongkuang.sk']);
+  assert.deepEqual(desktop.deputy.trueRank, [3, 3, 3]);
+  assert.deepEqual(desktop.returned, desktop.deputy);
+  assert.deepEqual(desktop.waitingForSeat.debuts, []);
+  assert.deepEqual(desktop.waitingForSeat.visuals, defaultVisuals);
+  assert.equal(desktop.identifiedAccount, '1001');
+  assert.deepEqual(desktop.preset, desktop.on, 'a switch enabled before seating applies when the local player arrives');
+  assert.equal(desktop.keptEntrance, true, 'resolving the same signed-in account must not replay the entrance');
   assert.deepEqual(fifthGradeChecks.onAfterSilverEnded, fifthGradeChecks.on, 'switch on immediately after the silver entrance ends');
   assert.deepEqual(fifthGradeChecks.afterRefresh, fifthGradeChecks.onAfterSilverEnded);
-  assert.deepEqual(fifthGradeChecks.restoredAfterSilverEnded, { ...fifthGradeChecks.restored, lastDebutGradation: 3 });
-  assert.deepEqual(fifthGradeChecks.skinOnly.debuts, []);
-  assert.deepEqual(fifthGradeChecks.skinAndGrade.debuts, ['jinlongkuang.sk']);
+  assert.deepEqual(fifthGradeChecks.restoredAfterSilverEnded, { ...fifthGradeChecks.off, debuts: [], lastDebutGradation: 3 });
+  assert.equal(fifthGradeChecks.nativeGradeMethod, true, 'local skin selection alone leaves native grade playback installed');
+  assert.equal(fifthGradeChecks.nativeLayerRender, true, 'local skin selection alone leaves native rank effects rendering untouched');
+  assert.deepEqual(fifthGradeChecks.skinAndGrade, fifthGradeChecks.on);
+  assert.deepEqual(fifthGradeChecks.fourAfterToggle, fifthGradeChecks.off);
+  assert.deepEqual(fifthGradeChecks.fourReplay, fifthGradeChecks.off);
+  assert.deepEqual(fifthGradeChecks.finishedWhileHidden, [], 'closing the switch does not replay an expired silver entrance');
   assert.deepEqual(fifthGradeChecks.alreadyFive, fifthGradeChecks.preservedFive);
   assert.deepEqual(fifthGradeChecks.alreadyFive.debuts, ['jinlongkuang.sk']);
   assert.deepEqual(fifthGradeChecks.hidden.debuts, []);
   assert.deepEqual(fifthGradeChecks.hidden.visuals, defaultVisuals);
   assert.deepEqual(fifthGradeChecks.deputyRevealed.debuts, ['jinlongkuang.sk']);
   assert.deepEqual(fifthGradeChecks.deputyRevealed.trueRank, [2, 1, 3]);
+  assert.deepEqual(fifthGradeChecks.reconnected, { ...fifthGradeChecks.on, reconnect: true });
+  assert.deepEqual(fifthGradeChecks.reconnectedAgain, fifthGradeChecks.on);
+  assert.deepEqual(fifthGradeChecks.reconnectedDisabled, { ...fifthGradeChecks.off, debuts: [] });
+  assert.deepEqual(fifthGradeChecks.fiveWithSkinOnly, fifthGradeChecks.alreadyFive, 'a local skin preserves the native five-star entrance with the grade switch off');
+  assert.deepEqual(fifthGradeChecks.fiveWithSkinAndGrade, fifthGradeChecks.alreadyFive);
+  assert.deepEqual(fifthGradeChecks.fiveAfterToggle, fifthGradeChecks.alreadyFive);
+  assert.equal(fifthGradeChecks.keptNativeSprite, true, 'the original gold sprite survives both switch transitions');
+  assert.deepEqual(fifthGradeChecks.afterNaturalEnd, { ...fifthGradeChecks.alreadyFive, debuts: [] });
+  assert.deepEqual(fifthGradeChecks.modeGranted.debuts, ['jinlongkuang.sk']);
+  assert.deepEqual(fifthGradeChecks.modeGranted.trueRank, [4, 1, 4]);
+  assert.deepEqual(fifthGradeChecks.modeSilver.debuts, ['yinlongkuang.sk']);
+  assert.deepEqual(fifthGradeChecks.modeSilver.trueRank, [3, 1, 3]);
+  assert.deepEqual(fifthGradeChecks.splitSilver, ['yinlongkuang.sk']);
+  assert.deepEqual(fifthGradeChecks.splitGold, ['yinlongkuang.sk', 'jinlongkuang.sk'], 'each revealed general keeps its own native rank entrance');
+  assert.equal(fifthGradeChecks.splitHistory, 3, 'a local gold dragon leaves the native silver playback history intact');
+  assert.deepEqual(fifthGradeChecks.naturalDeputyAfterUpgrade, { debuts: fifthGradeChecks.splitGold, replaced: true, history: 4 });
+  assert.deepEqual(fifthGradeChecks.callbackOnly, { debuts: ['jinlongkuang.sk'], history: 3 });
+  assert.deepEqual(fifthGradeChecks.localSkinRanks, fifthGradeChecks.nativeRanks, 'local skins leave every native rank unchanged');
+  assert.deepEqual(fifthGradeChecks.nativeRanks.map(row => row.debuts), [[], [], [], ['yinlongkuang.sk'], ['jinlongkuang.sk'], []]);
+  assert.deepEqual(fifthGradeChecks.nativeRanks.map(row => row.cardAreaEffects), [0, 0, 0, 0, 0, 1]);
   for (const key of ['viewing', 'replay', 'unloaded']) {
     assert.equal(fifthGradeChecks[key].frame, 2);
     assert.deepEqual(fifthGradeChecks[key].debuts, []);
@@ -1224,13 +1415,21 @@ try {
             }
           } else Laya.stage._loop();
           if (debut) {
-            if (debut.parent || !debut.destroyed) throw Error('本地换肤首帧仍带武将等阶入场特效');
-            if (!lateDebut?.played || lateDebut.parent || !lateDebut.destroyed) throw Error('本地换肤未清理绘制同帧补挂的旧入场特效');
+            const nativeAsset = debut.EffectUrl;
+            for (const effect of [debut, lateDebut]) {
+              if (!effect?.played || !effect.visible || effect.parent !== effectSprite || effect.destroyed || effect.EffectUrl !== nativeAsset) {
+                throw Error('换肤首帧和同帧延迟回调均须保留游戏播放的原生等阶动画');
+              }
+            }
             ui.RePlayDebutEffect();
             seat.event(gradeChanged);
-            if (effectSprite.numChildren !== before + 1) throw Error('本地换肤时武将等阶入场特效仍可重播');
+            const replay = effectSprite.getChildAt(before + 3);
+            if (effectSprite.numChildren !== before + 4 || !replay?.played || !replay.visible || replay.EffectUrl !== nativeAsset) {
+              throw Error('原生重播应只播放一次当前阶数的登场动画');
+            }
             if (!regular?.played || regular.parent !== effectSprite || ui.bottomManager.grade !== debutGrade ||
                 ui.otherTopManager.grade !== debutGrade) throw Error('局内回合提示或武将等阶标记被误清理');
+            for (const effect of [debut, lateDebut, replay]) effect.destroy(true);
             regular.destroy(true);
           }
           if (deferRoundEntrance) Laya.stage._loop();
@@ -4075,7 +4274,7 @@ try {
       'window art loads separately, keeps transparent edges and grows to a 280-unit portrait, fits beside skill text at narrow positions, and preserves the native tip on HTTP failure',
       'click-to-preview in the native seat before apply, cancel and late artwork handling, skill bindings, native skill audio selection and no repeated clip, acquired skills, remembered skins and account isolation',
       'cached portrait replaces the original before first paint with zero portrait network requests; cold start masks the original before the catalogue is ready, loads without voice metadata, and restores native art on failure',
-      'first paint removes native gold or silver rank debuts running before the scene hook or attached by a same-frame callback, blocks their replay, keeps the grade and generic turn effect, and restores native debut after fallback',
+      'local skins preserve native silver and gold rank debuts across first paint, same-frame callbacks and replay while keeping the grade and generic turn effect',
       'a captured skin loader that attaches pifuchuchang2 during Stage.render cannot draw the old gold entrance while the avatar is still unready',
       'matching seat and full artwork download together; recent and older prepared portraits are decoded from IndexedDB after reload without re-downloading; canceling one consumer leaves a shared download running',
       'separate art and voice selection, cross-skin skill and death binding, death audition, and cross-match restore',

@@ -19,6 +19,9 @@ const embeddedReminders = new Map([
   ['primary_unclaimed', 'claim'], ['primary_disconnected', 'reconnect'], ['primary_reconnect_required', 'switch-account'],
 ]);
 const recoveryPrefix = 'SGSR1.';
+function ensureNotAborted(signal) {
+  if (signal?.aborted) throw signal.reason ?? new DOMException('操作已取消', 'AbortError');
+}
 const messages = {
   account_limit: '同步账号名额已满',
   primary_unclaimed: '请先在服务器所在微端的「云同步」认领主账号',
@@ -52,7 +55,7 @@ const messages = {
   public_preview_disabled: '服务器管理员关闭了公共预览',
   public_recovery_required: '此用户码已在该服务器绑定，请用原设备的公共恢复凭据接续同步',
   public_passcode_required: '此账号已有公共同步库，请输入原设备的六位查看码',
-  public_vault_not_stale: '此账号的云端库当前无法重建，请重新检查绑定状态',
+  public_reset_requires_admin: '请使用原设备的查看码或恢复凭据。如需移除旧云端库，请联系服务器管理员。',
   invalid_passcode: '六位查看码错误，或云端绑定已变更',
   join_locked: '此 IP 在 30 分钟内输错 20 次，请在锁定结束后重试',
   public_invite_required: '首次绑定此服务器需要一次性邀请码，请向管理员获取',
@@ -172,8 +175,9 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
         const { status, text } = await privateHttp({ url, body: data, device }, timeout.signal);
         if (path === STARGAZING_SYNC_PATH && new TextEncoder().encode(text).byteLength > STARGAZING_REPORT_LIMIT)
           throw fail('stargazing_unavailable');
-        const payload = JSON.parse(text);
         if (scanning && status === 404) throw fail('scan_upgrade_required');
+        if (status === 404 && path === BACKUP_READ_PATH) throw fail('backup_upgrade_required');
+        const payload = JSON.parse(text);
         if (status < 200 || status >= 300) throw fail(payload?.error);
         return payload;
       }
@@ -182,8 +186,8 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
         headers: { 'Content-Type': 'application/json', ...(device ? { Authorization: 'Bearer ' + device } : {}) },
         body: data, signal: timeout.signal });
       if (scanning && response.status === 404) throw fail('scan_upgrade_required');
-      const payload = path === STARGAZING_SYNC_PATH ? await readStargazingJson(response) : await response.json();
       if (response.status === 404 && (path === BACKUP_READ_PATH || path === '/v2/vault/backup')) throw fail('backup_upgrade_required');
+      const payload = path === STARGAZING_SYNC_PATH ? await readStargazingJson(response) : await response.json();
       if (!response.ok) {
         const error = fail(payload?.error);
         if (payload?.details !== undefined) error.details = payload.details;
@@ -248,7 +252,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     writes.set(id, pending);
     return result.finally(() => { if (writes.get(id) === pending) writes.delete(id); });
   }
-  const save = (entry, expected = null, { clearEmbeddedPause = false, pendingScan } = {}) => writeBinding(entry.id, async () => {
+  const save = (entry, expected = null, { clearEmbeddedPause = false, pendingScan, scanRequest } = {}) => writeBinding(entry.id, async () => {
     const before = bindingIndex.get(entry.id);
     if ((before?.device ?? null) !== expected || before?.revision > entry.revision) throw fail('binding_required');
     if (pendingScan) ensureAccount(entry.id);
@@ -256,6 +260,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       await exchangeStore(['requests', 'bindings'], 'readwrite', tx => {
         if (clearEmbeddedPause) tx.objectStore('requests').delete('embedded-disabled:' + entry.id);
         if (pendingScan) tx.objectStore('requests').delete(pendingScan);
+        if (scanRequest) tx.objectStore('requests').put({ id: scanRequest.id, keys: scanRequest.keys, expires: Number.MAX_SAFE_INTEGER });
         tx.objectStore('bindings').put(entry);
       });
       if (clearEmbeddedPause && pausedEmbeddedAccount === entry.id) pausedEmbeddedAccount = undefined;
@@ -401,7 +406,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     if (mode === 'public') {
       let entry = proposed, reply;
       if (passcode === undefined) {
-        try { reply = await publicTransport.register(entry, publicProfile(id), undefined, false, grant); }
+        try { reply = await publicTransport.register(entry, publicProfile(id), undefined, grant); }
         catch (error) {
           if (error.code === 'public_passcode_required' && tokenFormat.test(error.details?.vault ?? '') && tokenFormat.test(error.details?.seed ?? '')) {
             await put('requests', { ...pending, existingVault: { vault: error.details.vault, seed: error.details.seed } });
@@ -428,7 +433,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       if (!privatePair || !/^[a-f0-9]{64}$/.test(account ?? '')) throw fail('invalid_binding');
       ensureAccount(id);
       await save({ id, account, origin, signer, device, recovery, requestId, scanInstallation, revision: proof.revision,
-        privatePair: true, privateOnly: proof.privateOnly === true }, null, { pendingScan: pendingId });
+        privatePair: true, privateOnly: proof.privateOnly === true }, null, { pendingScan: pendingId, scanRequest: proposed });
       await confirm(proof, device).catch(() => {});
     }
   }
@@ -612,13 +617,13 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       if (bindingIndex.get(account)?.device !== entry.device) throw fail('binding_required');
       const options = { device: entry.device, signal: controller.signal };
       if (path === STARGAZING_SYNC_PATH) {
-        controller.signal.throwIfAborted();
+        ensureNotAborted(controller.signal);
         if (!resolved.stargazing) return null;
         const reply = resolved.public
           ? await post(resolved.origin, path, { vault: resolved.vault, credential: resolved.credential }, { signal: controller.signal })
           : await post(resolved.origin, path, {}, options);
         ensureAccount(account);
-        controller.signal.throwIfAborted();
+        ensureNotAborted(controller.signal);
         if (!Array.isArray(reply?.sections)) throw fail('stargazing_unavailable');
         return reply;
       }
@@ -742,7 +747,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     return { id, origin, signer, public: true, device: random(), vault: random(), credential: random(),
       seed: random(), password: await uniquePassword(gameKey), gameKey };
   }
-  async function bindPublic(target, recovery, { conflict, passcode, replaceStale = false } = {}) {
+  async function bindPublic(target, recovery, { conflict, passcode } = {}) {
     const id = obtainAccount();
     await bindingsReady;
     if (bindingIndex.has(id)) throw fail('already_bound', '请先解除当前账号的同步绑定');
@@ -758,7 +763,17 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
       entry = { ...saved, id, origin: target ? publicBindingTarget(target).origin : saved.origin, public: true, device: random() };
       checkTarget(entry.origin);
       await prove(entry.origin, entry.signer);
-      await publicTransport.check(entry, publicProfile(id));
+      const profile = publicProfile(id);
+      await publicTransport.check(entry, profile);
+      checkTarget(entry.origin);
+      // A recovered browser should have its own authenticated backup quota.
+      // Older or non-primary legacy vaults can still use the verified saved credential.
+      const recoveredDevice = { ...entry, credential: random() };
+      const joined = await publicTransport.join(recoveredDevice, profile).catch(() => null);
+      if (joined) {
+        if (joined.signer !== entry.signer) throw fail('invalid_proof');
+        entry = recoveredDevice;
+      }
     } else {
       const { origin: address, invitation } = publicBindingTarget(target);
       checkTarget(address);
@@ -779,9 +794,9 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
         await put('requests', { id: pendingId, entry });
         checkTarget(address);
         try {
-          ({ signer: entry.signer } = await publicTransport.register(entry, publicProfile(id), invitation, replaceStale));
+          ({ signer: entry.signer } = await publicTransport.register(entry, publicProfile(id), invitation));
         } catch (error) {
-          if (error.code === 'public_passcode_required' || error.code === 'public_vault_not_stale') {
+          if (error.code === 'public_passcode_required') {
             error.publicBinding = error.details && { ...error.details, accountId: id, origin: address };
           }
           throw error;
@@ -853,7 +868,7 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     ready: bindingsReady,
     async readStargazingReport({ signal } = {}) {
       await bindingsReady;
-      signal?.throwIfAborted();
+      ensureNotAborted(signal);
       const id = currentAccount();
       if (!bindingIndex.has(id)) return null;
       try { return await exchange(id, STARGAZING_SYNC_PATH, undefined, undefined, signal); }
@@ -899,7 +914,6 @@ export function createManagedSync(win, scope, getAccount, gameAccountKey, privat
     recover: (code, address) => enroll(() => recover(code, address)), disconnect, detachPrivate: () => enrollPrivate(detachPrivate), update, exchange, previewLink,
     bindPublic: (target, recovery) => enroll(() => bindPublic(target, recovery)),
     joinPublic: (conflict, passcode) => enroll(() => bindPublic(conflict.origin, undefined, { conflict, passcode })),
-    replaceStalePublic: conflict => enroll(() => bindPublic(conflict.origin, undefined, { conflict, replaceStale: true })),
     loadTestEligibility: loadOfficerConfig,
     bindTest: () => enroll(() => bindPublic(TEST_SYNC_ORIGIN)),
     updatePublicProfile: () => enroll(updatePublicProfile),

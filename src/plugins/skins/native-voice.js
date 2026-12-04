@@ -16,6 +16,7 @@ export function normalizeNativeVoices(value) {
 
 export function createNativeVoiceReader(ctx) {
   const cards = new Map();
+  const skillIndices = new Map();
   return function url(binding, form = 1) {
     if (!binding || ctx.scope.signal.aborted) return;
     const { general, skin, skill, multi } = binding;
@@ -38,13 +39,16 @@ export function createNativeVoiceReader(ctx) {
       }
       const native = ctx.game.getClass('Skill').GetInstance(skill);
       if (typeof native?.GetSoundUrl !== 'function') return;
+      const key = `${general}:${skin}:${skill}:${style}`;
       const voice = Object.create(native, {
         SoundGeneralID: { value: () => card.SoundCardID || general },
         SoundSkinID: { value: () => skin },
-        soundIndex: { value: native.soundIndex ?? 0, writable: true },
+        soundIndex: { value: skillIndices.get(key) ?? native.soundIndex ?? 0, writable: true },
       });
       const source = { CardId: general, SoundCardID: card.SoundCardID || general, SkinId: skin };
-      return voice.GetSoundUrl({ GetGeneralBySkillIdOnlyId: () => source, GetSkinStyleByGeneralID: () => style });
+      const sound = voice.GetSoundUrl({ GetGeneralBySkillIdOnlyId: () => source, GetSkinStyleByGeneralID: () => style });
+      skillIndices.set(key, voice.soundIndex);
+      return sound;
     });
   };
 }

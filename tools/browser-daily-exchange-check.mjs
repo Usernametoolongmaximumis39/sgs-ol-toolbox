@@ -17,7 +17,7 @@ try {
   const scope=new ExchangeCheck.ResourceScope(), store=new Map(), sent=[];
   let clock=0; const rows=[{id:1001,name:'祈福灯',price:2500,bought:0,limit:7,period:1,owned:false,unlocked:true},{id:1002,name:'武将体验',price:500,bought:0,limit:1,period:1,owned:false,unlocked:true}];
   const snapshot={ready:true,currency:9030201,balance:6000,rows};
-  const adapter={account:()=> '41',day:()=> '2026-11-17',snapshot:()=>snapshot,invalidate(){},buy:r=>sent.push(r)};
+  const adapter={account:()=> '41',day:()=> '2026-11-17',snapshot:()=>snapshot,invalidate(){},buy(r, beforeSend){beforeSend(); sent.push(r);}};
   const controller=ExchangeCheck.createExchangeController({adapter,settings:{get:(k,d)=>store.get(k)||d,set:(k,v)=>store.set(k,v)},now:()=>clock});
   const windowLayer = Laya.stage.addChild(new Laya.Sprite());
   const shopWindow = windowLayer.addChild(new Laya.Sprite());

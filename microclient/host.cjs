@@ -408,6 +408,7 @@ ipcMain.handle('sgs-toolbox:private-sync-http:v1', async (event, message) => {
           else chunks.push(chunk);
         });
         response.once('error', reject);
+        response.once('aborted', () => reject(new Error('私有同步响应已中断')));
         response.once('end', () => resolve({ status: response.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
       });
       request.once('error', reject);
@@ -616,7 +617,12 @@ app.on('web-contents-created', function (_, contents) {
     releasePreload();
   });
   const cancelSkinJobs = () => { for (const job of mobileSkinJobs.get(contents)?.values() ?? []) job.cancel(); };
-  contents.on('did-start-navigation', (_, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) cancelSkinJobs(); });
+  const cancelPrivateSyncJobs = () => {
+    for (const request of privateSyncJobs.get(contents)?.values() ?? []) request.destroy(new Error('私有同步页面已关闭'));
+  };
+  contents.on('did-start-navigation', (_, _url, inPlace, mainFrame) => {
+    if (mainFrame && !inPlace) { cancelSkinJobs(); cancelPrivateSyncJobs(); }
+  });
   if (shellFile && contents.getType?.() === 'window') {
     contents.on('did-finish-load', () => {
       if (!isShell(contents.getURL())) { shells.delete(contents); return; }
@@ -628,7 +634,7 @@ app.on('web-contents-created', function (_, contents) {
     });
   }
   contents.once('destroyed', function () {
-    cancelSkinJobs(); mainFrames.delete(contents); shells.delete(contents); pluginClients.delete(contents);
+    cancelSkinJobs(); cancelPrivateSyncJobs(); mainFrames.delete(contents); shells.delete(contents); pluginClients.delete(contents);
     releasePreload();
   });
 });

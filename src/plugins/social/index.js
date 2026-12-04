@@ -10,8 +10,8 @@ import { createChatBubbles, renderBubblePanel } from './bubbles.js';
 import { createLocalEmoji, openEmojiGallery } from './emoji.js';
 
 export const manifest = {
-  id: 'social', name: '好友与聊天', version: '0.1.38', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "修复屏蔽玩家聊天后仍可能听到其技能快捷语音的问题，改进部分表情的显示。", minCoreVersion: '0.6.185',
+  id: 'social', name: '好友与聊天', version: '0.1.39', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "修复好友名单里同时出现旧昵称和新昵称时的误报。本机主动删除的好友单独记录，可随好友记录一起导出。", minCoreVersion: '0.6.185',
   description: '好友置顶进房、聊天过滤与本地泡泡',
   journalEvents: ['ClientLoginRep'],
   icon: SOCIAL_ICON,
@@ -145,10 +145,10 @@ export function renderHistory(ctx, container, friends, lamps, chat, localEmoji =
     const id = Number(control.dataset.emojiId);
     emojiAction(() => control.dataset.emojiAction === 'play' ? localEmoji.play(id) : localEmoji.remove(id));
   });
-  const intro = ctx.ui.helpTip('在游戏好友菜单中置顶或取消置顶。登录后依次查询置顶好友的将灯，同一次登录中每位好友间隔至少 1 小时，首次建立基准。每分钟保存好友昵称。新增永久拥有的武将在游戏上部提醒，点击叉关闭。将灯不能判断是否付费。好友记录按账号保存，上传云端备份时一并同步。');
+  const intro = ctx.ui.helpTip('在游戏好友菜单中置顶或取消置顶。登录后依次查询置顶好友的将灯，同一次登录中每位好友间隔至少 1 小时，首次建立基准。每分钟保存好友昵称。新增永久拥有的武将在游戏上部提醒，点击叉关闭。将灯不能判断是否付费。好友名单、置顶、改名和将灯随云端备份同步。');
   const status = doc.createElement('p'); status.dataset.socialStatus = ''; status.setAttribute('role', 'status');
   const button = doc.createElement('button'); button.type = 'button'; button.dataset.socialExport = ''; button.textContent = '导出好友记录';
-  button.title = '下载当前账号好友、改名记录及所有已保存的武将名单；取消置顶不删除武将记录';
+  button.title = '下载当前账号的好友、改名、本机主动删除与武将记录';
   const history = doc.createElement('ol'); history.dataset.socialHistory = ''; history.setAttribute('aria-label', '好友变化记录');
   const empty = doc.createElement('p'); empty.className = 'social-muted';
   const error = doc.createElement('p'); error.style.color = 'var(--sgs-danger)'; error.setAttribute('role', 'alert');
@@ -162,7 +162,7 @@ export function renderHistory(ctx, container, friends, lamps, chat, localEmoji =
     error.hidden = !data.error; error.textContent = data.error || '';
     status.hidden = !!data.accountId; status.textContent = data.accountId ? '' : '等待登录与好友资料';
     empty.textContent = data.changes.length ? '昵称变化仅表示可能改名，用户 ID 保持不变。最多保留最近 200 条变化；导出含已保存好友。' : '尚未发现好友昵称变化。首次记录作为比较基准。';
-    if (Object.values(data.friends).some(f => f.missingAt)) empty.textContent += ' 好友消失无法判断由哪一方删除；本机主动删除成功后会清除该好友的本地记录。';
+    if (Object.values(data.friends).some(f => f.missingAt)) empty.textContent += ' 好友消失无法判断由哪一方删除。';
     history.replaceChildren();
     for (const [id, friend] of Object.entries(data.friends).filter(([, f]) => f.missingAt).sort((a,b) => b[1].missingAt-a[1].missingAt)) {
       const row = doc.createElement('li'), name = doc.createElement('strong'), detail = doc.createElement('small');

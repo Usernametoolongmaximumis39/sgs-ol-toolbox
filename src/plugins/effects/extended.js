@@ -100,19 +100,51 @@ export function createExtendedEffects(ctx, api) {
       try { closeWindow(node, category); } catch (error) { warn(error); }
     });
   }
-  function advanceBattleResult(node) {
+  function battleResultState(node, result) {
+    let state = resultClosures.get(node);
+    if (state?.result !== result) {
+      state = { result, scheduled: false, advanced: false };
+      resultClosures.set(node, state);
+    }
+    return state;
+  }
+  function watchBattleResult(target) {
+    return windowWrap(target, 'laterClose', ['result'], (self, _args, invoke) => {
+      if (!enabled('result') || read(() => self.isShare)) return invoke();
+      const result = read(() => self.gameResult);
+      if (!result) {
+        // A late MVP resource callback can outlive Close(), which clears the
+        // result. Preserve native fallback calls during a new window entry.
+        if (resultClosures.get(self)?.advanced && !openingDepth.has(self) && !read(() => self.parent)) return;
+        return invoke();
+      }
+      const state = battleResultState(self, result);
+      if (state.advanced) return;
+      state.advanced = true;
+      try { return invoke(); }
+      catch (error) { state.advanced = false; throw error; }
+    });
+  }
+  function advanceBattleResult(node, name) {
     const result = read(() => node.gameResult);
+    const scene = read(() => ctx.game.getScene());
     const isOpen = () => enabled('result') && alive(node)
+      && !ctx.scope.signal.aborted && read(() => ctx.game.getScene()) === scene
       && read(() => node.parent && node.visible !== false && !node.loading && !node.isClosing
         && !node.closeing && !node.isShare && node.gameResult === result);
-    if (!result || resultClosures.get(node) === result || !isOpen()) return;
-    resultClosures.set(node, result);
-    // laterClose dispatches the next step. The window can stay mounted until
-    // that step opens or the server confirms leaving, so discovery must not
-    // dispatch it again or run it during the window manager's open call.
+    if (!result || !isOpen()) return;
+    const state = battleResultState(node, result);
+    if (state.scheduled || state.advanced) return;
+    const proto = read(() => ctx.game.getClass(name)?.prototype);
+    const target = !Object.hasOwn(node, 'laterClose') && proto && Object.prototype.isPrototypeOf.call(proto, node)
+      ? proto : node;
+    if (!watchBattleResult(target)) return;
+    state.scheduled = true;
+    // Keep native entry and registration intact. Clicks, timers and resource
+    // callbacks share the same continuation while the window is still open.
     queueMicrotask(() => {
-      if (resultClosures.get(node) !== result) return;
-      if (!isOpen()) { resultClosures.delete(node); return; }
+      if (resultClosures.get(node) !== state || state.advanced) return;
+      if (!isOpen()) { state.scheduled = false; return; }
       try { closeWindow(node, 'result', 'laterClose'); } catch (error) { warn(error); }
     });
   }
@@ -169,7 +201,9 @@ export function createExtendedEffects(ctx, api) {
     const spec = WINDOWS[name]; if (!spec || !enabled(spec[0])) return;
     const [category, method] = spec;
     const defer = category === 'ad' || category === 'version';
-    const close = category === 'result' && method === 'laterClose' ? advanceBattleResult
+    const battleResult = category === 'result' && method === 'laterClose';
+    if (battleResult && !instance) watchBattleResult(target);
+    const close = battleResult ? node => advanceBattleResult(node, name)
       : defer ? node => closeAdAfterOpen(node, category) : node => closeWindow(node, category, method);
     const eligible = node => !(category === 'result' && node.isShare)
       && !(name === 'SelectSkinWindow' && !(node.selectView?.usingSkinID >= 0));

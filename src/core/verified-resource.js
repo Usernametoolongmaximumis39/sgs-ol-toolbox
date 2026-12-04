@@ -42,15 +42,20 @@ export async function verifiedBytes(win, spec, signal, limit, timeoutMs, label =
   for (const url of [spec.url, ...(spec.fallbackUrls || [])]) {
     if (signal.aborted) throw signal.reason || new Error(label + '加载已取消');
     const controller = new AbortController();
-    const cancel = () => controller.abort(signal.reason);
+    const cancelled = () => signal.reason ?? new Error(label + '加载已取消');
+    let interruption;
+    const cancel = () => { interruption = cancelled(); controller.abort(interruption); };
     signal.addEventListener('abort', cancel, { once: true });
     let timer;
     const interrupted = new Promise((_, reject) => {
-      controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
-      timer = setTimeout(() => controller.abort(new Error(label + '下载超时：' + url)), timeoutMs);
+      controller.signal.addEventListener('abort', () => reject(interruption), { once: true });
+      timer = setTimeout(() => {
+        interruption = new Error(label + '下载超时：' + url);
+        controller.abort(interruption);
+      }, timeoutMs);
     });
     try { return await Promise.race([verifiedBytesAt(win, { ...spec, url }, controller.signal, limit, label), interrupted]); }
-    catch (error) { if (signal.aborted) throw signal.reason || error; failures.push(`${url}：${error.message}`); }
+    catch (error) { if (signal.aborted) throw cancelled(); failures.push(`${url}：${error?.message ?? String(error)}`); }
     finally { clearTimeout(timer); signal.removeEventListener('abort', cancel); }
   }
   throw new Error(failures.join('\n'));

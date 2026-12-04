@@ -109,11 +109,11 @@ export function createPublicTransport(crypto, post) {
   }
   return {
     exchange,
-    async register(entry, profile, invitation, replaceStale, scanGrant) {
+    async register(entry, profile, invitation, scanGrant) {
       const { cipher } = await stateFor(entry);
       const path = scanGrant ? PUBLIC_QR_PAIRING_PATH : invitation ? PUBLIC_INVITE_PATH : '/v2/vault/register';
       return post(entry.origin, path, { ...authorize(entry), verifier: cipher.verifier, profile,
-        ...(invitation && { invitation }), ...(replaceStale && { replaceStale }), ...(scanGrant && { grant: scanGrant }) });
+        ...(invitation && { invitation }), ...(scanGrant && { grant: scanGrant }) });
     },
     async join(entry, profile, scanGrant) {
       const { cipher } = await stateFor(entry);

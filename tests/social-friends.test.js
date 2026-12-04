@@ -143,20 +143,60 @@ test('missing friends wait for loaded stable complete IDs, notify once across re
  list=[f.a];run.tick();now+=6000;run.tick();assert.equal(f.messages.length,1);assert.match(f.messages[0],/1000000002.*可能你将其删除了或者被删除/);
  run.tick();assert.equal(f.messages.length,1);run.dispose();
  const reload=createFriendManagement(f.ctx);now+=6000;reload.tick();assert.equal(f.messages.length,1);
- list=[f.a,f.b];reload.tick();assert.equal(reload.getRecord().friends['1000000002'].missingAt,undefined);
+ list=[f.a,f.b];reload.tick();assert.ok(reload.getRecord().friends['1000000002'].missingAt);
+ list=[f.a];reload.tick();now+=6000;reload.tick();assert.equal(f.messages.length,1);
+ list=[f.a,f.b];reload.tick();now+=6000;reload.tick();assert.equal(reload.getRecord().friends['1000000002'].missingAt,undefined);
  list=[];reload.tick();now+=6000;reload.tick();assert.equal(f.messages.length,2);
  assert.match(f.messages[1],/1000000001/);assert.match(f.messages[1],/1000000002/);
 });
-test('successful native local deletion purges friend, pins and rename JSON; failed operations preserve data',t=>{
+test('successful native local deletion records the event quietly and purges the old friend data',t=>{
  const f=fixture();t.after(()=>f.scope.dispose());let list=[f.a,f.b];f.manager.GetGoodFriendsList=()=>list;f.manager.firstPageCome=true;
  f.manager.operatorFriendSuccess=function(p){if(p.Type===2)list=list.filter(x=>x.FriendNickname!==p.FriendName)};
+ f.manager.GetFriendByNickName=name=>list.find(friend=>friend.FriendNickname===name);
  const original=f.manager.operatorFriendSuccess,run=createFriendManagement(f.ctx);run.togglePin('1000000002');f.b.FriendNickname='B2';run.tick();
  let deleted;run.onDeleted(id=>deleted=id);
  // A failed reply never reaches the native success handler.
- run.tick();assert.ok(run.getRecord().friends['1000000002']);
- f.manager.operatorFriendSuccess({Type:2,GroupID:1,FriendName:'B2'});
+ run.tick();assert.ok(run.getRecord().friends['1000000002']);assert.deepEqual(run.getRecord().manualDeletions,[]);
+ const count=f.messages.length, packet={Type:2,GroupID:1,FriendName:'B2'};
+ f.manager.operatorFriendSuccess(packet);
+ f.manager.operatorFriendSuccess(packet);
  const saved=f.storage.get('friends:1000000000');assert.equal(deleted,'1000000002');assert.equal(saved.friends['1000000002'],undefined);assert.deepEqual(saved.pins,[]);assert.deepEqual(saved.changes,[]);
- const count=f.messages.length;run.tick();assert.equal(f.messages.length,count);run.dispose();assert.equal(f.manager.operatorFriendSuccess,original);
+ const deletion=run.getRecord().manualDeletions[0];
+ assert.deepEqual(deletion,{id:'1000000002',name:'B2',at:deletion.at}); assert.ok(deletion.at>0);
+ assert.deepEqual(run.getRecord().manualDeletions,[deletion]);
+ run.tick();assert.equal(f.messages.length,count);run.dispose();assert.equal(f.manager.operatorFriendSuccess,original);
+ const reload=createFriendManagement(f.ctx);
+ assert.deepEqual(reload.getRecord().manualDeletions,[deletion]);
+ f.self.ClientId=1000000009;reload.tick();assert.deepEqual(reload.getRecord().manualDeletions,[]);
+});
+
+test('conflicting names for the same ID do not toggle the saved name or replay its rename notice',t=>{
+ const f=fixture();t.after(()=>f.scope.dispose());
+ const renamed={...f.b,FriendNickname:'B2'};
+ let list=[f.a,f.b];f.manager.GetGoodFriendsList=()=>list;
+ const run=createFriendManagement(f.ctx);
+ list=[f.a,f.b,renamed];run.tick();run.tick();list.reverse();run.tick();
+ assert.equal(run.getRecord().friends['1000000002'].name,'B');assert.deepEqual(f.messages,[]);
+ list=[f.a,renamed];run.tick();run.tick();
+ assert.equal(run.getRecord().changes.length,1);assert.equal(f.messages.length,1);
+ run.dispose();
+ const reload=createFriendManagement(f.ctx);reload.tick();assert.equal(f.messages.length,1);
+ renamed.FriendNickname='B3';reload.tick();assert.equal(f.messages.length,2);
+});
+
+test('a saved deletion suppresses stale friend snapshots even when cleanup needs a retry',t=>{
+ const f=fixture(); let now=100000;const original=Date.now;Date.now=()=>now;t.after(()=>{Date.now=original;f.scope.dispose()});
+ let list=[f.a,f.b];f.manager.GetGoodFriendsList=()=>list;f.manager.firstPageCome=true;
+ f.manager.operatorFriendSuccess=()=>{list=[f.a]};
+ const run=createFriendManagement(f.ctx), save=f.ctx.storage.set;
+ f.ctx.storage.set=(key,value)=>{if(key.startsWith('friends:'))throw Error('disk full');save(key,value)};
+ f.manager.operatorFriendSuccess({Type:2,GroupID:1,FriendName:'B'});
+ assert.equal(run.getRecord().manualDeletions.length,1);assert.match(run.getRecord().error,/disk full/);
+ run.tick();assert.equal(run.getRecord().manualDeletions.length,1);run.dispose();
+ f.ctx.storage.set=save;
+ const reload=createFriendManagement(f.ctx);now+=6000;reload.tick();
+ assert.equal(reload.getRecord().friends['1000000002'],undefined);
+ assert.equal(reload.getRecord().manualDeletions.length,1);assert.deepEqual(f.messages,[]);
 });
 test('missing friend persistence failure retries without consuming notice',t=>{
  const f=fixture();let now=100000;const original=Date.now;Date.now=()=>now;t.after(()=>{Date.now=original;f.scope.dispose()});

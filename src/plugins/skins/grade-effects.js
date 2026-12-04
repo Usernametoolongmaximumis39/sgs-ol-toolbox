@@ -1,9 +1,15 @@
 import { withVisualValues } from './local-presentation.js';
 
 const FIFTH_GRADE = 4; // The classic client stores grades from zero.
+const GOLD_DEBUT = 'res/assets/animate/game/fight/jinlongkuang.sk';
 const GRADE_CHANGED = 'GENERAL_GRADATION_CHANGED';
 const CARD_ROLL_OVER = 'CARD_ROLL_OVER';
 const HAND_LISTS = ['cardUis', 'additionalCardUis', 'virtualCardUis', 'virtualGeneralUis', 'pileCardUis'];
+
+function isCountryWarSeat(context, seat) {
+  // FaceUpStatus is -1 outside country war and 0/1/2 inside it.
+  return context?.IsCountryWar ?? ((seat?.FaceUpStatus ?? -1) >= 0);
+}
 
 function revealedGeneral(seat, position) {
   const general = position === 0 ? seat.General : seat.General2;
@@ -30,29 +36,47 @@ export function createLocalGradeEffects(ctx) {
   const enabled = () => ctx.settings.get('unlockFifthGradeEffects', false) === true;
   let binding;
 
+  function isOwnTable(scene, ui, seat, owner, context) {
+    if (!scene || ui?.destroyed || seat?.IsSelf !== true || seat.destroyed || scene.IsViewer ||
+        context?.IsViewer || context?.IsViewerOrReplay?.() || context?.IsXianXiaShenFen || game.isReplay?.(scene)) return false;
+    // Desktop Classic keeps GameContext private. Live seats use the cached
+    // UserData instance; a replay has a separate player even for the same ID.
+    const player = seat.PlayerInfo;
+    if (player?.ClientId && owner && String(player.ClientId) !== owner) return false;
+    if (context && owner) return true;
+    if (!player) return false;
+    const self = player.constructor?.self ?? game.getSelf?.();
+    return self ? player === self : Boolean(owner && String(player.ClientId) === owner && scene.gameToolbar);
+  }
+
   function prepare(scene, ui, owner) {
-    const context = enabled() && game.getClass?.('GameContext');
+    const on = enabled(), context = on && game.getClass?.('GameContext');
     const seat = ui?.Seat ?? ui?.seat;
-    const active = Boolean(context && owner && seat?.IsSelf === true && !ui.destroyed &&
-      !context.IsViewer && !context.IsViewerOrReplay?.() && !context.IsXianXiaShenFen && !game.isReplay?.(scene));
-    if (binding && (!active || binding.scene !== scene || binding.ui !== ui || binding.seat !== seat || binding.owner !== owner)) {
+    const participant = seat?.PlayerInfo ?? owner;
+    const active = on && isOwnTable(scene, ui, seat, owner, context);
+    if (binding && (!active || binding.scene !== scene || binding.ui !== ui || binding.seat !== seat ||
+        binding.participant !== participant || binding.context !== context)) {
       binding.dispose();
       binding = null;
     }
-    if (active && !binding) binding = bind(scene, ui, seat, owner, context);
+    if (active && !binding) binding = bind(scene, ui, seat, participant, context);
   }
 
-  function bind(scene, ui, seat, owner, context) {
+  function bind(scene, ui, seat, participant, context) {
     const releases = [];
     const cardHooks = new Map();
-    const projectedDebuts = new Set();
+    const hiddenSilvers = new Set();
     const caller = {};
-    let components, lastFrame, attemptedDebut, originalDebut, disposed = false;
+    let components, lastFrame, disposed = false;
+    let nativeDebut, releaseDebut, releaseReplay, projectedGeneral, localGold;
     const sameSeat = () => !ui.destroyed && (ui.Seat ?? ui.seat) === seat;
-    const current = () => !disposed && enabled() && sameSeat() && seat.IsSelf === true &&
-      !context.IsViewer && !context.IsViewerOrReplay?.() && !context.IsXianXiaShenFen &&
-      game.isInGame?.() && game.getScene?.() === scene && game.getSelfSeatUI?.() === ui && !game.isReplay?.(scene) &&
-      ctx.native.account().id === owner;
+    const countryWar = () => isCountryWarSeat(context, seat);
+    function current() {
+      if (disposed || !enabled() || !sameSeat() || !game.isInGame?.() ||
+          game.getScene?.() !== scene || game.getSelfSeatUI?.() !== ui) return false;
+      const owner = ctx.native.account().id;
+      return (seat.PlayerInfo ?? owner) === participant && isOwnTable(scene, ui, seat, owner, context);
+    }
 
     function state() {
       const generals = [revealedGeneral(seat, 0), revealedGeneral(seat, 1)];
@@ -92,39 +116,59 @@ export function createLocalGradeEffects(ctx) {
       lastFrame = key;
     }
 
-    function canUpgradeDebut(position) {
-      if (!current()) return false;
+    function upgradeGeneral(position) {
       const frame = state();
-      return context.IsCountryWar ? frame.raised[position] === true
-        : frame.raised.some(Boolean) && Number.isInteger(frame.grade) && frame.grade < FIFTH_GRADE;
+      if (countryWar()) return frame.raised[position] ? frame.generals[position] : null;
+      return Number.isInteger(frame.grade) && frame.grade < FIFTH_GRADE
+        ? frame.generals.find((_, i) => frame.raised[i]) ?? null : null;
     }
 
-    function playDebut(position, play) {
+    function createGold(position, general) {
+      if (typeof ui.playSingleEffect === 'function') {
+        const effect = ui.playSingleEffect(GOLD_DEBUT, 0, true, true, false);
+        if (effect) {
+          effect.scale(1.2, 1.2);
+          effect.playEffect();
+        }
+        return effect;
+      }
+      // If the seat exposes only its native rank callback, isolate its one-shot
+      // marker for this draw. The game's next real entrance still sees its own history.
       const before = debutSprites(ui);
       const previous = ui.lastDebutGradation;
-      const silverPlayed = previous === FIFTH_GRADE - 1;
-      // Classic keeps the played grade after the silver sprite is destroyed.
-      // Allow the native gold entrance even when the switch is enabled mid-game.
-      const resetDebut = silverPlayed && !context.IsCountryWar;
-      if (resetDebut) ui.lastDebutGradation = 0;
       try {
-        if (context.IsCountryWar) {
-          return withVisualValues([[revealedGeneral(seat, position), { Gradation: FIFTH_GRADE }]], play);
-        }
-        return withVisualValues([[seat, { Gradation: FIFTH_GRADE }]], play);
+        ui.lastDebutGradation = 0;
+        withVisualValues([[countryWar() ? general : seat, { Gradation: FIFTH_GRADE }]], () => nativeDebut.call(ui, position));
       } finally {
-        let played = false;
-        for (const [effect, color] of debutSprites(ui)) {
-          if (color !== 'jin' || before.has(effect)) continue;
-          played = true;
-          projectedDebuts.add(effect);
+        ui.lastDebutGradation = previous;
+      }
+      for (const [effect, color] of debutSprites(ui)) if (color === 'jin' && !before.has(effect)) return effect;
+    }
+
+    function clearLocalDebut() {
+      if (localGold && !localGold.destroyed) localGold.destroy?.();
+      localGold = projectedGeneral = null;
+      for (const silver of hiddenSilvers) if (!silver.destroyed) silver.visible = true;
+      hiddenSilvers.clear();
+    }
+
+    function syncDebut(position, general = upgradeGeneral(position)) {
+      if (projectedGeneral && (ui.lastDebutGradation >= FIFTH_GRADE ||
+          (projectedGeneral !== seat.General && projectedGeneral !== seat.General2))) clearLocalDebut();
+      if (!general || !nativeDebut || !ui.effectSprite || seat.IsLegalOperable !== true || ui.lastDebutGradation >= FIFTH_GRADE) return;
+      if (!projectedGeneral) {
+        localGold = createGold(position, general);
+        if (!localGold) return;
+        projectedGeneral = general;
+      }
+      // Let native silver finish on its own timer. Turning the switch off can
+      // reveal a still-running animation without replaying one that already ended.
+      for (const silver of hiddenSilvers) if (silver.destroyed) hiddenSilvers.delete(silver);
+      for (const [effect, color] of debutSprites(ui)) {
+        if (color === 'yin' && effect.visible) {
+          hiddenSilvers.add(effect);
+          effect.visible = false;
         }
-        if (played) {
-          if (originalDebut?.main !== seat.General || originalDebut?.deputy !== seat.General2) {
-            originalDebut = { grade: previous, main: seat.General, deputy: seat.General2 };
-          }
-          if (silverPlayed) for (const [effect, color] of before) if (color === 'yin') effect.destroy?.();
-        } else if (resetDebut && ui.lastDebutGradation === 0) ui.lastDebutGradation = previous;
       }
     }
 
@@ -137,6 +181,18 @@ export function createLocalGradeEffects(ctx) {
     }
 
     function refreshHooks() {
+      if (!releaseDebut && typeof ui.PlayDebutEffect === 'function') {
+        nativeDebut = ui.PlayDebutEffect;
+        releaseDebut = patch(ui, 'PlayDebutEffect', (play, [position = 0]) => {
+          const result = play();
+          syncDebut(position);
+          return result;
+        });
+      }
+      if (!releaseReplay) releaseReplay = patch(ui, 'RePlayDebutEffect', (play, [position = 0]) => {
+        if (projectedGeneral && upgradeGeneral(position)) clearLocalDebut();
+        return play();
+      });
       const line = scene.directionLineContainer, stack = scene.stackCardContainer, hand = ui.cardContainer;
       if (!components || line !== components.line || stack !== components.stack) {
         for (const release of releases.splice(0)) release?.();
@@ -166,39 +222,29 @@ export function createLocalGradeEffects(ctx) {
     const dispose = scope.add(() => {
       disposed = true;
       if (typeof seat.off === 'function') seat.off(GRADE_CHANGED, caller, onGradeChanged);
+      releaseReplay?.();
+      releaseDebut?.();
       for (const release of releases) release?.();
       for (const release of cardHooks.values()) release();
-      for (const effect of projectedDebuts) if (!effect.destroyed && effect.parent === ui.effectSprite) effect.destroy?.();
-      if (sameSeat() && originalDebut && originalDebut.main === seat.General && originalDebut.deputy === seat.General2 &&
-          ui.lastDebutGradation === FIFTH_GRADE && seat.Gradation < FIFTH_GRADE) {
-        ui.lastDebutGradation = originalDebut.grade;
-      }
+      clearLocalDebut();
       if (lastFrame) paint();
     });
 
-    return { scene, ui, seat, owner, dispose, canUpgradeDebut, playDebut,
-      ownsDebut: effect => projectedDebuts.has(effect),
+    return { scene, ui, seat, participant, context, dispose,
       refresh() {
         if (!current()) return;
         refreshHooks();
         refreshFrame();
-        for (const effect of projectedDebuts) if (effect.destroyed || effect.parent !== ui.effectSprite) projectedDebuts.delete(effect);
         // The first native grade or reveal event may precede the scene hook.
-        if (typeof ui.PlayDebutEffect !== 'function' || seat.IsLegalOperable !== true || ui.lastDebutGradation >= FIFTH_GRADE ||
-            (!context.IsCountryWar && context.IsReconnectLastGame)) return;
-        const position = context.IsCountryWar && !canUpgradeDebut(0) ? 1 : 0;
-        const general = revealedGeneral(seat, position);
-        if (attemptedDebut !== general && canUpgradeDebut(position)) {
-          attemptedDebut = general;
-          ui.PlayDebutEffect(position);
-        }
+        const main = upgradeGeneral(0);
+        if (!main && countryWar()) syncDebut(1);
+        else syncDebut(0, main);
       },
     };
   }
 
   return {
     prepare, active: () => Boolean(binding),
-    forUI: ui => binding?.ui === ui ? binding : null,
     refresh: () => binding?.refresh(),
   };
 }

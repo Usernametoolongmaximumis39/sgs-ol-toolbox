@@ -180,8 +180,10 @@ export async function prepareActivities(adapter, selected = {}) {
   const activity = adapter.manager('ActivityManager');
   if ((method(task, 'SendGetJdCalcQuestRewardReq') || method(activity, 'SendGetJDRewardReq') || method(activity, 'SendGetNewJDRewardReq') || method(activity, 'SendDDZTLLAwardReq') || method(activity, 'ReqRogueBPInfo')) && !adapter.config('ff_task_daily.sgs')) loads.push('ff_task_daily');
   if (positive(latestHistory(ranked)) && !seasonRewards(adapter, ranked, latestHistory(ranked)) && !adapter.config('mod_new_ttrank_config.sgs')) loads.push('mod_new_ttrank_config');
-  await Promise.all([...loads.map(name => adapter.loadConfig?.(name)), tavernRefresh, officerRefresh]);
+  const results = await Promise.allSettled([...loads.map(name => Promise.resolve().then(() => adapter.loadConfig?.(name))), tavernRefresh, officerRefresh]);
   await syncShanheRewards(adapter, activity);
+  const failed = results.find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
 }
 
 export function planActivities(adapter, selected = {}) {

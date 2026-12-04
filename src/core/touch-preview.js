@@ -9,11 +9,14 @@ export function installTouchPreview(win, scope) {
     || (/Mac/i.test(nav?.platform || '') && nav?.maxTouchPoints > 1);
   if (!mobile) return;
   let stage, unbind = () => {}, down, pending, active, hold, expanded;
-  const patched = new WeakSet();
+  let friendPatches = [];
   const close = () => { if (active) read(() => active.hide.call(active.node)); active = null;
     if (expanded) read(() => expanded.outHandler({ stopPropagation() {} })); expanded = null;
   };
-  const cancel = () => { down = null; clearTimeout(hold); clearTimeout(pending); close(); };
+  const cancel = () => {
+    down = null; clearTimeout(hold); clearTimeout(pending); close();
+    for (const release of friendPatches.splice(0).reverse()) release();
+  };
   const point = e => {
     const native = e.nativeEvent?.changedTouches?.[0] || e.nativeEvent;
     return { x: native?.clientX ?? e.stageX, y: native?.clientY ?? e.stageY };
@@ -25,16 +28,15 @@ export function installTouchPreview(win, scope) {
     }
   };
   const guardFriend = row => {
-    for (const node of [row, row.bg, row.overBg]) {
-      if (!node?.event || patched.has(node)) continue;
-      patched.add(node);
-      scope.patch(node, 'event', original => function(type, e, ...args) {
+    for (const node of new Set([row, row.bg, row.overBg])) {
+      if (!node?.event) continue;
+      friendPatches.push(scope.patch(node, 'event', original => function(type, e, ...args) {
         // These exact surfaces own the native menu click. Buttons inside the
         // expanded row keep their own invite/follow handlers.
         if (type === 'click' && (isTouch(e || {}) || down?.row === row)) return;
         if (type === 'mouseout' && expanded === row) return;
         return original.call(this, type, e, ...args);
-      });
+      }));
     }
   };
   const tooltip = (target, e) => {

@@ -33,6 +33,15 @@ test('replay accepts the official single-member ZIP and unwrapped server format'
   await assert.rejects(readReplay(pokerFixture({ zip: false }).slice(0, -3)), /读取完成前结束/);
 });
 
+test('compressed SIP imports when the browser only supports gzip and wrapped deflate', async t => {
+  const NativeDecompressionStream = globalThis.DecompressionStream;
+  t.mock.method(globalThis, 'DecompressionStream', function (format) {
+    if (format === 'deflate-raw') throw new TypeError('unsupported format');
+    return new NativeDecompressionStream(format);
+  });
+  assert.equal((await readReplay(pokerFixture({ compression: 6 }))).duration, 7000);
+});
+
 test('default replay perspective matches one valid client ID from the native seat metadata', async () => {
   const record = await readReplay(pokerFixture({ clientIds: [11, 4294967295, 4294967313n] }));
   assert.deepEqual([...record.seatClientIds], [[0, '11'], [1, '4294967295']]);

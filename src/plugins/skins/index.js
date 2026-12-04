@@ -9,8 +9,8 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.125', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "修复经典版对局中银色登场特效已播完后，开启本地五阶效果时金色登场特效未出现的问题。外观只在本机生效。",
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.131', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "修复切换皮肤后技能语音可能一直重复同一句，以及部分本地动效在武将头像变化后错位的问题。皮肤与动效改动仅本机可见。",
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },
   activate(ctx) {

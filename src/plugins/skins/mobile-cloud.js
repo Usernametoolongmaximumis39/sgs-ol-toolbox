@@ -1,3 +1,6 @@
+import { createSkinCacheStore } from './cache-store.js';
+import { gzipParts } from '../../shared/raw-deflate.js';
+
 const versionUrl = 'https://waym.sanguosha.cn/update/cloud.php';
 const resourceRoot = 'https://mres.sanguosha.cn/update_cloud/public/';
 const versionLimit = 16 * 1024;
@@ -57,12 +60,7 @@ export function crc32(bytes) {
 export async function inflateMobileZipMember(win, payload, { size, checksum }, signal) {
   if (typeof win.DecompressionStream !== 'function') throw new Error('移动版资源 ZIP 解压不可用');
   const invalid = () => new Error('移动版资源 ZIP 文件校验失败');
-  // ZIP method 8 is raw DEFLATE. The gzip wrapper works on engines without deflate-raw.
-  const header = Uint8Array.of(31, 139, 8, 0, 0, 0, 0, 0, 0, 255);
-  const footer = new DataView(new ArrayBuffer(8));
-  footer.setUint32(0, checksum, true);
-  footer.setUint32(4, size, true);
-  const stream = new win.Blob([header, payload, footer.buffer]).stream().pipeThrough(new win.DecompressionStream('gzip'));
+  const stream = new win.Blob(gzipParts(payload, size, checksum)).stream().pipeThrough(new win.DecompressionStream('gzip'));
   const reader = stream.getReader(), result = new Uint8Array(size);
   let length = 0;
   try {
@@ -221,35 +219,12 @@ function waitFor(promise, signal) {
 
 export function createMobileCloud(win, download) {
   const lifetime = new AbortController();
-  const dbKey = 'sgs-toolbox-mobile-cloud-v1';
+  const store = createSkinCacheStore(win, lifetime.signal, {
+    name: 'sgs-toolbox-mobile-cloud-v1', store: 'index', label: '移动版资源缓存',
+  });
   const verified = new WeakSet();
-  let database, warming, pending, current;
-
-  function openDatabase() {
-    database ??= new Promise((resolve, reject) => {
-      const request = win.indexedDB.open(dbKey, 1);
-      let blocked = false;
-      request.onupgradeneeded = () => request.result.createObjectStore('index');
-      request.onsuccess = () => {
-        const db = request.result;
-        if (blocked || lifetime.signal.aborted) { db.close(); reject(cancelled()); }
-        else { db.onversionchange = () => db.close(); resolve(db); }
-      };
-      request.onblocked = () => { blocked = true; reject(new Error('移动版资源缓存暂不可用')); };
-      request.onerror = () => reject(request.error);
-    });
-    return database;
-  }
-  async function cache(mode, operation) {
-    const db = await openDatabase();
-    if (lifetime.signal.aborted) throw cancelled();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('index', mode);
-      const request = operation(tx.objectStore('index'));
-      tx.oncomplete = () => resolve(request.result);
-      tx.onabort = () => reject(tx.error);
-    });
-  }
+  let warming, pending, current;
+  const cache = store.transaction;
   function warm() {
     warming ??= cache('readonly', store => store.get('current')).then(record => {
       if (!lifetime.signal.aborted && versionPattern.test(record?.version) && digestPattern.test(record?.md5) &&
@@ -259,7 +234,7 @@ export function createMobileCloud(win, download) {
         verified.add(record);
         current = record;
       }
-    }).catch(() => {});
+    }).catch(() => { warming = undefined; });
     return warming;
   }
   async function bytes(url, limit, signal = lifetime.signal) {
@@ -326,6 +301,6 @@ export function createMobileCloud(win, download) {
     dispose() {
     lifetime.abort();
     current = null;
-    void database?.then(db => db.close()).catch(() => {});
+    store.close();
   } };
 }

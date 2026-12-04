@@ -3,7 +3,6 @@ import { read } from './native-model.js';
 const DDZ_ATTACK_SKILL = 3073;
 const FORM_TRANSITION_EFFECT = 4;
 const SPINE_EFFECT = 3;
-const DEBUT_ASSET = /(?:^|\/)res\/assets\/animate\/game\/fight\/(jin|yin)longkuang\.sk(?:[?#]|$)/i;
 
 function ownsSkin(target, skin) {
   const id = Number(skin?.skinID);
@@ -207,67 +206,6 @@ export function bindSkinPresentation(scope, ui, seat, getChoices, getPortraits, 
     for (const release of releases.reverse()) release();
     events.clear();
   } };
-}
-
-export function bindSkinDebut(scope, ui, replaced, splitDebut, getGrade) {
-  const sides = new WeakMap();
-  let layer, releaseRender;
-
-  function clear() {
-    if (!layer?.numChildren || typeof layer.getChildAt !== 'function') return;
-    const main = replaced(false), deputy = replaced(true);
-    if (!main && !deputy) return;
-    const split = splitDebut();
-    const seat = ui.Seat ?? ui.seat;
-    const grade = getGrade?.();
-    for (let index = layer.numChildren - 1; index >= 0; index--) {
-      const effect = layer.getChildAt(index);
-      const asset = DEBUT_ASSET.exec(effect?.EffectUrl ?? effect?.effectUrl);
-      if (!asset || grade?.ownsDebut(effect)) continue;
-      let side = sides.get(effect);
-      if (side === undefined && split && main !== deputy) {
-        // Before our hook was installed, a country-war seat may already have
-        // created a debut. The visual identifies the rank that was revealed.
-        const visualGrade = asset[1].toLowerCase() === 'jin' ? 4 : 3;
-        const mainGrade = Number(seat?.General?.Gradation), deputyGrade = Number(seat?.General2?.Gradation);
-        if ((mainGrade === visualGrade) === (deputyGrade === visualGrade)) continue;
-        side = deputyGrade === visualGrade;
-      }
-      if (asset[1].toLowerCase() === 'yin' && grade?.canUpgradeDebut(split && side ? 1 : 0)) continue;
-      if (!split || (main && deputy) || (side ? deputy : main)) effect.destroy?.();
-    }
-  }
-  const releasePlay = scope.patch(ui, 'PlayDebutEffect', original => function (position = 0, ...args) {
-    if (this !== ui) return Reflect.apply(original, this, [position, ...args]);
-    const split = splitDebut(), deputy = position === 1;
-    const grade = getGrade?.();
-    const upgrade = grade?.canUpgradeDebut(position);
-    if (!upgrade && (split ? replaced(deputy) : replaced(false) || replaced(true))) return;
-    const before = split ? layer?.numChildren : undefined;
-    const play = () => Reflect.apply(original, this, [position, ...args]);
-    const result = upgrade ? grade.playDebut(position, play) : play();
-    if (before !== undefined && typeof layer.getChildAt === 'function') {
-      for (let index = before; index < layer.numChildren; index++) {
-        const effect = layer.getChildAt(index);
-        if (effect && DEBUT_ASSET.test(effect.EffectUrl ?? effect.effectUrl)) sides.set(effect, deputy);
-      }
-    }
-    return result;
-  });
-  function refresh() {
-    if (layer !== ui.effectSprite) {
-      releaseRender?.();
-      layer = ui.effectSprite;
-      releaseRender = typeof layer?.render === 'function' ? scope.patch(layer, 'render', original => function (...args) {
-        // Laya runs callLater inside Stage.render. Check the seat layer again
-        // before it can paint any debut queued in that same frame.
-        if (this === layer) clear();
-        return Reflect.apply(original, this, args);
-      }) : null;
-    }
-    clear();
-  }
-  return { refresh, dispose() { releaseRender?.(); releasePlay(); } };
 }
 
 export function bindLegacyKillEffects(scope, ui, getParticipant) {

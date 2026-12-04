@@ -45,7 +45,6 @@ export function mountSyncSettings(document, window, sync, preferences, { initial
     .sync-private-setup{gap:7px;padding:9px 10px;border:1px solid var(--sgs-border);border-radius:8px;background:var(--sgs-surface)}
     .sync-private-setup .sync-actions{min-width:0}
     .sync-public-join{gap:7px;padding:8px 10px;border-left:2px solid var(--sgs-accent);background:var(--sgs-surface);border-radius:6px}
-    .sync-settings .sync-public-rebuild{color:var(--sgs-danger,#f28b82);overflow-wrap:anywhere}
     @media (prefers-reduced-motion:no-preference){
       .sync-public-join:not([hidden]){animation:sync-public-join-in .15s ease-out}
       @keyframes sync-public-join-in{from{opacity:0;transform:translateY(-3px)}}
@@ -278,16 +277,11 @@ export function mountSyncSettings(document, window, sync, preferences, { initial
   function renderPublicJoin() {
     publicJoin.hidden = !pendingPublicBinding;
     if (!pendingPublicBinding) return;
-    const { seed, stale, lastSyncAt } = pendingPublicBinding;
-    const time = Number.isSafeInteger(lastSyncAt) ? new Date(lastSyncAt).toLocaleString() : '';
-    const summary = [
-      time ? '主库最近同步 ' + time + '。' : '暂无主库最近同步时间。',
-      stale ? '此账号的云端库均已超过 7 天未同步。' : '有云端库在 7 天内同步过或同步时间待确认，当前无法重建。',
-    ].join('');
+    const { seed } = pendingPublicBinding;
+    const summary = '此账号已有云端库。可用原设备的查看码或恢复凭据接续记录。';
     if (joinStatus.textContent !== summary) joinStatus.textContent = summary;
     joinHint.hidden = Boolean(seed);
     joinPass.wrapper.hidden = joinButton.hidden = !seed;
-    rebuildButton.hidden = !stale;
   }
   async function finishPublicBinding(work, success) {
     const accountId = sync.status().accountId;
@@ -300,7 +294,7 @@ export function mountSyncSettings(document, window, sync, preferences, { initial
     } catch (error) {
       const status = sync.status();
       if (status.accountId !== accountId || status.connected) return;
-      if (error.code !== 'public_passcode_required' && error.code !== 'public_vault_not_stale') throw error;
+      if (error.code !== 'public_passcode_required') throw error;
       clearPublicJoin();
       pendingPublicBinding = error.publicBinding?.accountId === accountId ? error.publicBinding : undefined;
       renderPublicJoin();
@@ -319,12 +313,7 @@ export function mountSyncSettings(document, window, sync, preferences, { initial
       joinButton.click();
     }
   });
-  const rebuildButton = act('删除旧数据并重建', () => {
-    if (!pendingPublicBinding?.stale || !window.confirm('这会永久删除此账号的旧云端备份，使原设备的同步和分享凭据失效。本机数据会保留。确定重建？')) return;
-    return finishPublicBinding(() => sync.replaceStalePublic(pendingPublicBinding), '已重建公共同步库');
-  });
-  rebuildButton.classList.add('sync-public-rebuild');
-  publicJoin.append(joinStatus, joinHint, joinPass.wrapper, joinButton, rebuildButton);
+  publicJoin.append(joinStatus, joinHint, joinPass.wrapper, joinButton);
   const testPanel = node('section', '', 'sync-stack sync-test');
   const testButton = act('参加云同步灰测', async () => {
     clearPublicJoin();

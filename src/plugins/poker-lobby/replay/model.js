@@ -124,6 +124,15 @@ function applySkillData(state, body, perspective) {
   }
 }
 
+function applySkillPileRow(seat, body, replaceAll) {
+  const skill = number(body, 5);
+  const groups = groupSkillCards(readCards(body, 6), number(body, 7), skill);
+  if (!skill && replaceAll) { seat.skillPiles = groups; return; }
+  const replaced = new Set(groups.map(group => group.skill));
+  if (skill) replaced.add(skill);
+  seat.skillPiles = [...seat.skillPiles.filter(group => !replaced.has(group.skill)), ...groups];
+}
+
 function applyZoneUpdate(state, body, own) {
   const location = messages(body, 1)[0];
   const zone = number(location, 2);
@@ -133,7 +142,7 @@ function applyZoneUpdate(state, body, own) {
   }
   if (zone === OUTSIDE && number(body, 8)) {
     const seat = state.seats.find(candidate => candidate.id === number(location, 1));
-    if (seat) seat.skillPiles = groupSkillCards(readCards(body, 6), number(body, 7), number(body, 5));
+    if (seat) applySkillPileRow(seat, body, true);
     return;
   }
   if (zone !== HAND || number(location, 1) !== own?.id || !own.hand.length || !number(body, 5)) return;
@@ -167,7 +176,7 @@ function applySnapshot(state, body, perspective, audit) {
     }
     const seat = state.seats.find(item => item.id === number(location, 1));
     if (seat && zone === OUTSIDE && number(row, 8)) {
-      seat.skillPiles = groupSkillCards(readCards(row, 6), number(row, 7), number(row, 5));
+      applySkillPileRow(seat, row, false);
     }
     if (!seat || zone !== HAND || !number(row, 8)) continue;
     const count = number(row, 7);

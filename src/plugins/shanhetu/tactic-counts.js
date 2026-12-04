@@ -142,7 +142,7 @@ export function createTacticCounts(ctx) {
     const items = new Set((Array.isArray(self.zhanFaItems) ? self.zhanFaItems : []).slice(0, 128).filter(item => item && !item.destroyed));
     for (const [item, label] of labels) if (!items.has(item)) { if (!label.destroyed) label.destroy(true); labels.delete(item); }
     for (const item of items) {
-      const value = tacticCount(state, id, item.PlotID, ctx.game.getScene?.()?.SceneName === 'RogueLike1v1Scene');
+      const value = tacticCount(state, id, item.PlotID, ctx.game.getScene?.()?.SceneName === 'RogueLike1v1GameScene');
       let label = labels.get(item);
       if (!value) { if (label) label.visible = false; continue; }
       if (!label || label.destroyed) {

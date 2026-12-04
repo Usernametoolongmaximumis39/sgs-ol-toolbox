@@ -14,6 +14,16 @@ function recording(deck = [1, 2, 3, 4, 5, 6]) {
 const transfer = (extra = {}) => ({ FromID: 255, FromZone: 1, FromPosition: POSITION.unknown,
   ToID: 1, ToZone: 5, ToPosition: POSITION.unknown, CardIDs: [1], CardCount: 1, MoveType: 1, SpellID: 0, ...extra });
 
+test('a resume notification keeps the card catalogue without treating it as the current pile', () => {
+  const r = recording([1, 2, 3, 4]);
+  r.send('MsgReconnectGame');
+  r.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3, 4], IsResume: true });
+  assert.deepEqual(r.state.deckIds, [1, 2, 3, 4]);
+  assert.equal(r.state.deckRemaining, null);
+  assert.equal(r.state.historyComplete, false);
+  assert.equal(r.state.cards[1], undefined);
+});
+
 test('hand candidates require observed pile exhaustion and one uncertain hand, including visible teammates', () => {
   const r = recording([1, 2, 3, 4, 5, 6]);
   r.send('toolbox:snapshot', { selfSeatId: 0, seats: [0, 1, 2, 3].map(seatId => ({ seatId, handCount: 0, dead: false })) });

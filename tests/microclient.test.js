@@ -354,9 +354,9 @@ test('installer offers a y-confirmed force path when verification fails and keep
     const pass = (input, action = 'Install') => { const result = run(input, action); assert.equal(result.status, 0, result.stdout + result.stderr); return result; };
     const fail = (input, action = 'Install') => { const result = run(input, action); assert.equal(result.status, 1, result.stdout + result.stderr); return result; };
 
-    // Bogus official/payload hashes and a residual script fail verification; the prompt hides the specific mismatch and without y nothing changes.
+    // Distinguish a damaged package from an incompatible installation before accepting force.
     const cancelled = fail('\n');
-    assert(!cancelled.stdout.includes('SHA-256'));
+    assert.match(cancelled.stdout, /SHA-256/);
     assert.equal(sha(await readFile(join(resources, 'app.asar'))), sha(archive)); assert(!(await readdir(resources)).includes('app'));
     // y accepts the risk and installs through the forced path without any further confirmation.
     const forced = pass('y\n');

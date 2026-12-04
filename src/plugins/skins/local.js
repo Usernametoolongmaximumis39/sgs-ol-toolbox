@@ -2,7 +2,7 @@ import { read } from './native-model.js';
 import { readInventory } from './model.js';
 import { resolveSkinManager, resolveSkinRuntime, SKIN_CONFIG } from './runtime.js';
 import { bindPortraitAvatar, bindAvatarSkinTransition, bindSkinPresentation, bindLegacyKillEffects,
-  bindSkinDebut, clearOriginalRoundEntrance, clearSkinEffects, clearLegacyKillEffects } from './local-presentation.js';
+  clearOriginalRoundEntrance, clearSkinEffects, clearLegacyKillEffects } from './local-presentation.js';
 import { indexFormSkills, indexOfficialFormRules, isRepeatingSkinRule, localSkinForm, skinFormInfo } from './local-forms.js';
 import { createSkinPreviews } from './local-preview.js';
 import { configuredCardSkills, createCrossVoice, isBindableVoice, loadCardSkills, normalizeMobileVoiceOptions,
@@ -77,7 +77,6 @@ export function createLocalSkins(ctx) {
   const selfVoiceHistory = new Map();
   const presentations = new Map();
   const killPresentations = new Map();
-  const debutPresentations = new Map();
   const renderingSkins = new WeakSet();
   const formObservers = new Map();
   const formData = { skills: null, classicRows: null, rules: null, characters: null };
@@ -308,46 +307,27 @@ export function createLocalSkins(ctx) {
   const currentNative = choice => changedNative(choice) && isCurrent(choice.target) &&
     choice.target.avatar.skinItemID === choice.applied.id && sameSkin(currentSkin(choice.target), choice.original);
   const currentPortrait = ({ target }) => isCurrent(target, allowsPortrait(target));
-  function entranceReplacement(ui, deputy) {
+  function replacesRoundEntrance(ui, deputy) {
     const seat = ui.Seat ?? ui.seat;
-    if (!seat || seat.IsFull === false || seat.IsNameless || seat.destroyed) return;
+    if (!seat || seat.IsFull === false || seat.IsNameless || seat.destroyed) return false;
     const general = deputy ? seat.General2 : seat.General;
     const id = Number(deputy ? seat.General2Id : seat.GeneralId);
     if (!general || general.IsShibing || !Number.isSafeInteger(id) || id <= 0 || id === 65535 ||
-        (typeof seat.IsFaceUp === 'function' && !seat.IsFaceUp(Number(deputy)))) return;
+        (typeof seat.IsFaceUp === 'function' && !seat.IsFaceUp(Number(deputy)))) return false;
     const matches = ({ target }) => target.ui === ui && target.seat === seat && target.general === general && target.deputy === deputy;
     const choice = [...choices.values()].find(matches);
-    if (choice?.portrait && currentPortrait(choice)) return 'cross';
-    if (choice && currentNative(choice)) return 'native';
+    if (choice?.portrait && currentPortrait(choice)) return true;
+    if (choice && currentNative(choice)) return false;
     const attempt = [...rememberedAttempts.values()].find(matches);
-    if (attempt) return attempt.cover && allowsPortrait(attempt.target) ? 'cross' : undefined;
-    if (!owner || !(seat.IsSelf === true || ui === ctx.game.getSelfSeatUI?.())) return;
+    if (attempt) return !!attempt.cover && allowsPortrait(attempt.target);
+    if (!owner || !(seat.IsSelf === true || ui === ctx.game.getSelfSeatUI?.())) return false;
     const selection = remembered(id);
-    if (isCrossSkin(selection?.kind) && setting(ctx, 'crossServer') && canRestore(selection.kind)) return 'cross';
-    if (selection?.kind === 'native' && setting(ctx, 'unlockSkin') && selection.id !== currentSkin({ general }).id) return 'pending-native';
+    if (isCrossSkin(selection?.kind)) return setting(ctx, 'crossServer') && canRestore(selection.kind);
+    return selection?.kind === 'native' && setting(ctx, 'unlockSkin') && selection.id !== currentSkin({ general }).id;
   }
   function clearWaitingRoundEntrance(ui) {
-    if (!ui || (!ui.skinRoundEffect && !ui.spSkinRoundEffect && !ui.skinRoundEffectList?.length)) return;
-    clearOriginalRoundEntrance(ui, deputy => {
-      const kind = entranceReplacement(ui, deputy);
-      return kind === 'cross' || kind === 'pending-native';
-    });
-  }
-  function updateDebutPresentation(ui) {
-    const previous = debutPresentations.get(ui);
-    const replaced = deputy => entranceReplacement(ui, deputy);
-    if (!ui.destroyed && (replaced(false) || replaced(true) || localGrade.forUI(ui))) {
-      clearWaitingRoundEntrance(ui);
-      if (!previous && typeof ui.PlayDebutEffect !== 'function') return;
-      const binding = previous ?? bindSkinDebut(ctx.scope, ui, replaced, () =>
-        (ui.Seat ?? ui.seat)?.IsSelf && read(() => ctx.game.getClass('GameContext')?.IsCountryWar) === true,
-      () => localGrade.forUI(ui));
-      debutPresentations.set(ui, binding);
-      binding.refresh();
-    } else if (previous) {
-      previous.dispose();
-      debutPresentations.delete(ui);
-    }
+    if (!ui || ui.destroyed || (!ui.skinRoundEffect && !ui.spSkinRoundEffect && !ui.skinRoundEffectList?.length)) return;
+    clearOriginalRoundEntrance(ui, deputy => replacesRoundEntrance(ui, deputy));
   }
   function killParticipants(index) {
     if (index == null) return [];
@@ -396,7 +376,7 @@ export function createLocalSkins(ctx) {
       ...yjcmBattleEvents(ctx, seat, portraits),
     }));
     updateKillPresentations();
-    updateDebutPresentation(ui);
+    clearWaitingRoundEntrance(ui);
   }
   function usesFor(target) {
     const record = formUses.get(target.general);
@@ -752,15 +732,12 @@ export function createLocalSkins(ctx) {
       syncAnimation(target, original, { ...original, dynamic: true });
     }
     seatPreview?.portrait?.refresh();
-    for (const presentation of presentations.values()) presentation.refreshEvents();
-    updateKillPresentations();
-    for (const ui of new Set([...debutPresentations.keys(), ...presentations.keys(), ...(playing && self ? [self] : [])])) {
-      if (playing && (ui === self || presentations.has(ui))) updateDebutPresentation(ui);
-      else {
-        debutPresentations.get(ui)?.dispose();
-        debutPresentations.delete(ui);
-      }
+    for (const [ui, presentation] of presentations) {
+      presentation.refreshEvents();
+      if (playing && ui !== self) clearWaitingRoundEntrance(ui);
     }
+    updateKillPresentations();
+    clearWaitingRoundEntrance(self);
     localGrade.refresh();
     updatePreviews();
     updateFormButton();
@@ -1205,6 +1182,7 @@ export function createLocalSkins(ctx) {
           if (previousPreview !== previousPortrait) previousPreview?.dispose();
           previousPortrait.dispose();
           portrait.refresh();
+          effects?.updatePortrait(portrait);
           playIdle(latestForm(next - 1), true);
           if (kind === 'cross') choice.playYjcmEffect('transition');
           effects?.warm(effectSpec());
