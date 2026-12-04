@@ -16,7 +16,7 @@ import { createImpactLabels } from './native-impact.js';
 import { schoolMatcher } from './school-progress.js';
 import { createSchoolAlerts } from './school-alerts.js';
 import { createNativeSchoolFollow, paintSchoolFollow } from './native-school-follow.js';
-import { createRogueResultDismiss, createSchoolWindowSync } from './native-windows.js';
+import { createRogueEndingDismiss, createRogueResultDismiss, createSchoolWindowSync } from './native-windows.js';
 import { createTalentSimulation } from './talent-preview.js';
 
 const CSS = `
@@ -64,6 +64,7 @@ export function activate(ctx) {
   const impactLabels = createImpactLabels(ctx);
   const schoolAlerts = createSchoolAlerts(ctx);
   const refreshResultDismiss = createRogueResultDismiss(ctx);
+  const refreshEndingDismiss = createRogueEndingDismiss(ctx);
   const schoolWindowSync = createSchoolWindowSync(ctx, () => tick());
   let config = null, configJob = null, configAttempt = false, error = '', snapshot = {}, view = null, manager = null, offManager = null;
   let active = false, account = native.account(), lastScene = '', identity = '', signature = '', blockedAccount = false;
@@ -147,6 +148,7 @@ export function activate(ctx) {
   function tick(fromEvent = false, fullSync = false) {
     if (ctx.scope.signal.aborted) return;
     refreshResultDismiss();
+    refreshEndingDismiss();
     background.refresh();
     generalPreview.refresh();
     talentSimulation.refresh();
@@ -456,8 +458,8 @@ export function activate(ctx) {
   ctx.scope.add(() => { offManager?.(); offScene?.(); cancelPending(); listeners.clear(); });
   return () => { offPanel(); labels.clear(); };
 }
-export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.78', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
-    releaseNotes: "修复山河图 1v1 牌局中部分计谋次数显示错误的问题。", minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
+export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.79', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
+    releaseNotes: "山河图通关后可点击结局插画的空白处查看战绩。", minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
     description: '敌军奇遇预览、战法流派与结局算分' }, initialState, reduce, activate };
 
 

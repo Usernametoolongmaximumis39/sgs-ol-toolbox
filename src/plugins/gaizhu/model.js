@@ -14,7 +14,11 @@ export function durationOf(hours) {
 // Runtime role, room confirmation and deadline are session state.
 export function cleanOptions(value = {}) {
   return {
-    pick: ['off', 'random', 'order'].includes(value?.pick) ? value.pick : 'off',
+    pick: ['on', 'random', 'order'].includes(value?.pick) ? 'on' : 'off',
+    orderedPoint: value?.pick === 'order' || (value?.pick !== 'random' && value?.orderedPoint === true),
+    shieldCompleted: value?.shieldCompleted === true,
+    preferredGeneral: typeof value?.preferredGeneral === 'string' ? value.preferredGeneral.trim().slice(0, 64) : '',
+    offerOrder: value?.offerOrder === 'wins' ? 'wins' : 'quality',
     wait: value?.wait === true,
     autoMode: AUTO_MODES.includes(value?.autoMode) ? value.autoMode : 'identity',
     stopMode: STOP_MODES.includes(value?.stopMode) ? value.stopMode : 'manual',
@@ -42,6 +46,32 @@ export function definitions(config) {
 
 export function bannedGeneral(id, name) {
   return String(name || '').includes('黄盖');
+}
+
+export function isPreferred(preference, card) {
+  return Boolean(preference && (String(card.id) === preference || (card.officialName || card.name) === preference));
+}
+
+const byWins = (a, b) => Number(b.skillCompleted === true) - Number(a.skillCompleted === true)
+  || count(b.progress) - count(a.progress) || a.id - b.id;
+
+// Offered cards need no ownership check. The native window decides which can be used.
+export function chooseOffer(cards, options, records) {
+  const available = cards.filter(card => card.ui.CanSelect !== false);
+  const preferred = available.find(card => isPreferred(options.preferredGeneral, card));
+  if (preferred) return preferred;
+  const needsProgress = options.shieldCompleted || options.offerOrder === 'wins';
+  if (needsProgress && !records) return null;
+  const byId = new Map(records?.map(row => [row.id, row]));
+  const pool = available.filter(c => !bannedGeneral(c.id, c.officialName || c.name) && !(options.shieldCompleted && byId.get(c.id)?.completed));
+  if (options.offerOrder === 'wins') {
+    const rank = row => row?.completed === false ? 0 : row?.completed === true ? 1 : 2;
+    return pool.sort((a, b) => {
+      const x = byId.get(a.id), y = byId.get(b.id);
+      return rank(x) - rank(y) || (x && y ? byWins(x, y) : b.quality - a.quality);
+    })[0];
+  }
+  return pool.reduce((best, card) => !best || card.quality > best.quality ? card : best, null);
 }
 
 export function evaluate(defs, snapshot, names = {}, owns = () => null) {
@@ -80,6 +110,5 @@ export function chooseGeneral(rows, { pick = 'order', currentId = 0, excludeId =
     const fraction = Number.isFinite(sample) ? Math.min(1 - Number.EPSILON, Math.max(0, sample)) : 0;
     return pool[Math.floor(fraction * pool.length)];
   }
-  return pool.slice().sort((a, b) => Number(b.skillCompleted === true) - Number(a.skillCompleted === true)
-    || count(b.progress) - count(a.progress) || a.id - b.id)[0];
+  return pool.slice().sort(byWins)[0];
 }

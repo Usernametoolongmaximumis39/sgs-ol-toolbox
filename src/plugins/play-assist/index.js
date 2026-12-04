@@ -12,14 +12,15 @@ export const OPTIONS = [
   ['quandaoCount', '权道数量', ''],
   ['tianshuAssist', '天书辅助', ''],
   ['quanyuAssist', '权御辅助', ''],
+  ['jiyuAssist', '济宇辅助', ''],
   ['zhuohunAssist', '魔张飞辅助', ''],
   ['peixiuAssist', '裴秀辅助', ''],
   ['xushaoAssist', '许劭辅助', ''],
   ['rapid', '技能连按', '取消连按间隔'],
 ];
-const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'zhuohunAssist', 'peixiuAssist', 'xushaoAssist']);
-export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.58', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "修复不支持锁定的技能有时吞掉点击的问题，并修复重连或进入下一局后技能辅助未恢复的问题。", minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
+const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'jiyuAssist', 'zhuohunAssist', 'peixiuAssist', 'xushaoAssist']);
+export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.60', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "新增「济宇辅助」，在技能按钮上显示已记录的花色和牌类别。选中可重铸的铁索连环且未选目标时，可用游戏的「确定」按钮重铸。", minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
   icon: PLAY_ASSIST_ICON, priority: 12000, categories: ['game'] };
 
 export default { manifest, activate(ctx) {

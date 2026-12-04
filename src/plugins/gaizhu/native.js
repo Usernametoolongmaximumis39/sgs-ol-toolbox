@@ -144,8 +144,8 @@ export function createNative(ctx) {
       const name = String(info.itemName ?? info.ItemName ?? info.generalName ?? info.GeneralName ?? info.CardName ?? info.name ?? info.Name
         ?? ui.CardName ?? ui.generalName ?? ui.GeneralName ?? ui.itemName ?? names[id] ?? ui.name ?? '').trim();
       if (!(id > 0) && name) id = Number(Object.keys(names).find(key => names[key] === name));
-      const quality = Number(info.quality ?? info.Quality ?? 0);
-      return { ui, id, name, quality: Number.isFinite(quality) ? quality : 0 };
+      const quality = Number(info.quality ?? info.Quality ?? ui.quality ?? ui.Quality ?? 0);
+      return { ui, id, name, officialName: names[id], quality: Number.isFinite(quality) ? quality : 0 };
     }).filter(c => c.id > 0 || c.name);
   }
   function choose(win, card) {

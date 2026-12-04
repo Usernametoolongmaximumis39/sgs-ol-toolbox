@@ -6,6 +6,7 @@ import { EXTRA_IDS, skillKind } from './strategies.js';
 import { createExtended, redShaOwnTurn } from './extended.js';
 import { createTianshuDisplay } from './tianshu.js';
 import { createQuanyuDisplay } from './quanyu.js';
+import { createJiyuDisplay } from './jiyu.js';
 import { createZhuohunDisplay } from './zhuohun.js';
 import { createPeixiuDisplay } from './peixiu/index.js';
 import { isPeixiuSkill } from './peixiu/native.js';
@@ -14,6 +15,7 @@ import { createXushaoAssist } from './xushao.js';
 // Static baseline: 小抄 1.6.75 uO/uE. Conditional judgement skills need 洛神 / 界洛神.
 export const SKILL_IDS = Object.freeze([62,769,726,3295,3310,792,3750,3753,295,250,784,445,49,716,101,3269,273,97,3260,102,891,484,3876,...EXTRA_IDS]);
 const isWuxie = ui => Number(ui?.Card?.FirstSkillId ?? ui?.Card?.FirstSkill?.ID) === 13;
+const IRON_CHAIN = 85;
 const QIANGZHI_IDS = [484,3876];
 const QIANFU_IDS = [3750,3753];
 const SKILL_REPEAT_MS = 510;
@@ -35,6 +37,12 @@ const buttonBar = self => read(() => self.getButtonBar()) ||
 const enabled = node => visible(node) && node._enabled === true && node.disabled !== true;
 const list = value => Array.isArray(value) ? value.slice(0, 128) : [];
 const seatUIs = (scene, self) => [...new Set([...list(scene.seatContainer?.seatUIs), self].filter(Boolean))];
+function selectedIronChain(self) {
+  const hand = self.cardContainer;
+  const selector = (hand?.SelectContext ?? hand?.selectCardContext)?.CardSelector;
+  const card = selector?.FirstSelectedCard;
+  return selector?.SelectedCount === 1 && Number(card?.FirstSkillId ?? card?.FirstSkill?.ID) === IRON_CHAIN ? card : null;
+}
 // Sprite buttons register business handlers on their private dispatcher. The
 // Sprite's own click handler is onMouse, not HandleSkillClick.
 function nativeClick(node, type = 'click') {
@@ -45,7 +53,7 @@ function nativeClick(node, type = 'click') {
 }
 
 export function createRuntime(ctx, getSettings, onChange = () => {}) {
-  const quandao = createQuandaoDisplay();
+  const quandao = createQuandaoDisplay(), jiyu = createJiyuDisplay();
   const tianshu = createTianshuDisplay(ctx), quanyu = createQuanyuDisplay(ctx), zhuohun = createZhuohunDisplay(ctx);
   const peixiu = createPeixiuDisplay(ctx);
   let state = null, disposed = false, proxy = null, proxyCleanup = [], ended = false, currentSeat = null, sourceCard = null, wuxie = null, judgementFlower = null;
@@ -188,7 +196,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     return {id, label, rapid, dispose:ctx.scope.add(() => { cancel(); rapidRestore?.(); clean.reverse().forEach(fn => fn()); })};
   }
   function clear() {
-    quandao.clear();
+    quandao.clear(); jiyu.clear();
     tianshu.clear(); quanyu.clear(); zhuohun.clear(); peixiu.clear(); xushao.clear();
     if (!state) return;
     for (const b of state.bindings.values()) b.dispose();
@@ -211,13 +219,48 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     if (s.barNode === bar) return;
     s.barClean?.forEach(fn => fn());
     s.barNode = bar; s.bar++; s.barClean = [];
+    let recastEnabled = false;
+    const canBindRecast = typeof bar?.Update === 'function' && typeof bar.ApplyButton === 'function';
     for (const key of ['Show','Update']) if (typeof bar?.[key] === 'function') {
       s.barClean.push(ctx.scope.patch(bar,key,original => function(...args) {
-        const result = original.apply(this,args);
+        const result = key === 'Update' && canBindRecast ? updateRecastConfirm(this, original, args) : original.apply(this,args);
         if (key === 'Show') s.bar++;
         schedule(s); return result;
       }));
     }
+    if (!canBindRecast) return;
+    s.barClean.push(ctx.scope.patch(bar, 'ApplyButton', original => function(name, ...args) {
+      if ((name === 'btnOK' || name === 'btnReset') && canConfirmRecast(s, this)) {
+        const other = list(this.btns).find(button => button.name === (name === 'btnOK' ? 'btnReset' : 'btnOK'));
+        if (other && typeof this.SetBtnEnable === 'function') this.SetBtnEnable(other, false);
+        else if (other) other.enabled = false;
+        name = 'btnReset';
+      }
+      return original.call(this, name, ...args);
+    }));
+    s.barClean.push(() => {
+      if (recastEnabled && visible(bar) && bar.buttonEnabledFunc === s.self.ButtonBar_UpdateCallback) bar.Update();
+    });
+    if (canConfirmRecast(s, bar)) bar.Update();
+
+    function updateRecastConfirm(bar, original, args) {
+      recastEnabled = canConfirmRecast(s, bar);
+      if (!recastEnabled) return original.apply(bar, args);
+      const nativeEnabled = bar.buttonEnabledFunc;
+      // Let the native bar show and lay out its own OK button.
+      const allowRecast = function(name) { return name === 'btnOK' || nativeEnabled.call(this, name); };
+      bar.buttonEnabledFunc = allowRecast;
+      try { return original.apply(bar, args); }
+      finally { if (bar.buttonEnabledFunc === allowRecast) bar.buttonEnabledFunc = nativeEnabled; }
+    }
+  }
+  function canConfirmRecast(s, bar) {
+    const self = s.self, skill = selectedIronChain(self)?.FirstSkill;
+    if (skill?.CanRecast !== true || skill.IsRecast !== true || self.SelectedTargetSeatIDs?.length !== 0 ||
+        self.spellSelector?.visible || bar.thisObj !== self || typeof self.PlayCard_Result !== 'function' ||
+        !Array.isArray(bar.resultFuncs) || !bar.resultFuncs.includes(self.PlayCard_Result) || typeof bar.buttonEnabledFunc !== 'function' ||
+        bar.buttonEnabledFunc !== self.ButtonBar_UpdateCallback || !visible(bar) || !alive(s)) return false;
+    return Boolean(bar.buttonEnabledFunc.call(self, 'btnReset'));
   }
   function button(s,name) {
     const bar = buttonBar(s.self), btn = list(bar?.btns).find(b => b.name === name);
@@ -434,7 +477,8 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     if (lockedAction(s,context,message,gc,opt)) return true;
     if (priorityOnly || !opt.autoConfirm || self.spellSelector?.visible || !message || /手气卡|更换手牌|替换现有的手牌|连环|业炎/.test(message)) return;
     const targets = s.scene.seatContainer?.selectContext;
-    if (skill === 85 || Number(targets?.Skill?.SkillId) === 85 || Number(context?.SelectCountMax) > 1) return;
+    if (skill === IRON_CHAIN || Number(targets?.Skill?.SkillId) === IRON_CHAIN || selectedIronChain(self) ||
+        Number(context?.SelectCountMax) > 1) return;
     const cards = list(self.cardContainer?.cardUis), seats = list(s.scene.seatContainer?.seatUIs);
     // This option confirms an explicit completed user selection, never chooses targets or optional prompts.
     const selectedCards = cards.filter(c => c.selected).length, selectedTargets = seats.filter(x => x.seat?.Selected).length;
@@ -548,12 +592,14 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       const { scene, self } = currentState;
       const s = state, live = alive(s, scene);
       const options = getSettings();
+      const canDisplayRecords = (options.jiyuAssist || options.quanyuAssist) && (live || alive(s, scene, false));
       // Pause/temporary operation restrictions suspend execution, not this round's configuration.
       quandao.update(self, Boolean(options.quandaoCount) && live);
+      jiyu.update(self, options.jiyuAssist && canDisplayRecords);
       tianshu.update(scene, self, Boolean(options.tianshuAssist) && live);
       xushao.update(live && options.xushaoAssist ? scene : null);
       peixiu.update(scene, !ended && Boolean(options.peixiuAssist));
-      const showQuanyu = options.quanyuAssist && (live || alive(s, scene, false));
+      const showQuanyu = options.quanyuAssist && canDisplayRecords;
       const showZhuohun = options.zhuohunAssist && live;
       if (showQuanyu || showZhuohun) {
         const seats = seatUIs(scene, self);

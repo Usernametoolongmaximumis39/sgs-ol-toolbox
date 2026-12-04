@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { openSettlementClient } from './shanhetu-settlement-client.mjs';
 
 const output = 'test-results/shanhetu-settlement';
-const cachedClient = process.env.SGS_SHANHETU_SETTLEMENT_CLIENT;
+
 await mkdir(output, { recursive: true });
 const bundle = (await build({
   stdin: {
@@ -24,31 +25,11 @@ const bundle = (await build({
 })).outputFiles[0].text;
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] });
-const entry = 'https://web.sanguosha.com/220/h5_2/index_210000.php';
+
 const report = [];
 try {
   for (const viewport of [{ width: 1632, height: 955 }, { width: 1280, height: 720 }]) {
-    const context = await browser.newContext({ viewport });
-    await context.routeWebSocket('**/*', socket => socket.close());
-    await context.route('**/*', route => {
-      const url = new URL(route.request().url());
-      if (cachedClient && url.pathname === '/220/h5_2/sgsGame_a.sgs') return route.fulfill({ path: cachedClient });
-      return url.protocol === 'https:' && /(?:^|\.)sanguosha\.com$/i.test(url.hostname) && route.request().method() === 'GET'
-        ? route.continue() : route.abort();
-    });
-    const page = await context.newPage();
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    assert.equal((await page.goto(entry, { waitUntil: 'domcontentloaded' })).status(), 200);
-    await page.waitForFunction(() => {
-      if (!window.Laya?.stage || !Laya.ClassUtils.getClass('RogueLike1v1ZhanJiWindow')) return false;
-      const queue = [Laya.stage];
-      for (const node of queue) {
-        if (node.SceneName === 'LoginScene' && node.initialized) { window.login = node; return true; }
-        queue.push(...(node._children || []));
-      }
-      return false;
-    });
+    const { context, page, errors } = await openSettlementClient(browser, viewport, 'RogueLike1v1ZhanJiWindow');
     await page.evaluate(() => {
       const name = 'RogueLike1v1ZhanJiWindow';
       const manager = Object.values(login.ged._events).flat().map(record => record?.caller)

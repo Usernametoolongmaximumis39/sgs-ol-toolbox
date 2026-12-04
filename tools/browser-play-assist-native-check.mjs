@@ -145,6 +145,7 @@ try {
   await page.evaluate(()=>{runtime.dispose();scope.dispose();});
   assert.equal(await page.evaluate(()=>layoutSkills.every(s=>s.getChildByName('sgs-play-assist-lock')===null)),true);
   await page.mouse.click(450,330);assert.equal(await page.evaluate(()=>clicks),3,'original handler restored');
+  await page.evaluate(() => scene.SelfSeatUi.destroy(true));
 
   const wuxieChecks = await page.evaluate(async () => {
     const scope = new AssistNative.ResourceScope(), proxy = new Laya.EventDispatcher();
@@ -186,7 +187,84 @@ try {
     ownDelayed:{cancellations:0, visible:true}, first:{cancellations:1, visible:false}, counter:{cancellations:1, visible:true},
     otherDelayed:{cancellations:2, visible:false}, opponent:{cancellations:2, visible:true}, ordinary:{cancellations:2, visible:true},
   });
+
+  await page.evaluate(() => {
+    const scope = new AssistNative.ResourceScope(), self = new Laya.Sprite(), bar = new Laya.Sprite();
+    Laya.stage.addChild(self); self.addChild(bar);
+    const submissions = [], options = {}, targets = [];
+    let recastAllowed = true;
+    const chain = { FirstSkillId:85, FirstSkill:{ CanRecast:true, get IsRecast() { return targets.length === 0; } } };
+    const selector = { SelectedCount:1, FirstSelectedCard:chain };
+    self.seat = {Index:0, InActiveState:true};
+    Object.defineProperty(self, 'SelectedTargetSeatIDs', {get:() => targets.slice()});
+    self.cardContainer = {cardUis:[{selected:true}], SelectContext:{Message:'出牌阶段，请选择一张卡牌', CardSelector:selector}};
+    self.getButtonBar = () => bar;
+    self.ButtonBar_UpdateCallback = name => selector.SelectedCount === 1 &&
+      (name === 'btnReset' ? recastAllowed : targets.length > 0);
+    self.PlayCard_Result = name => { submissions.push({name, targets:self.SelectedTargetSeatIDs}); };
+    bar.btns = ['btnOK', 'btnReset'].map((name, index) => {
+      const button = new Laya.Sprite(), label = new Laya.Text();
+      button.name = name;
+      Object.defineProperty(button, 'enabled', {get() { return this._enabled; }, set(value) { this._enabled = value; }});
+      button.pos(276 + index * 128, 368); button.size(110, 40);
+      label.text = index === 0 ? '确定' : '重铸'; label.fontSize = 18;
+      label.color = '#f7ead3'; label.pos(36, 10);
+      button.addChild(label); bar.addChild(button);
+      button.on('click', bar, () => bar.Button_Click(button));
+      return button;
+    });
+    bar.Update = function() {
+      for (const button of this.btns) {
+        button.enabled = this.buttonEnabledFunc.call(this.thisObj, button.name);
+        button.graphics.clear();
+        button.graphics.drawRect(0, 0, 110, 40, button._enabled ? '#6d4a2c' : '#39352b', '#887346');
+      }
+    };
+    bar.Show = function() {
+      this.thisObj = self; this.buttonEnabledFunc = self.ButtonBar_UpdateCallback;
+      this.resultFuncs = [self.PlayCard_Result]; this.Update();
+    };
+    bar.ApplyButton = function(name) { this.resultFuncs.forEach(fn => fn.call(this.thisObj, name)); };
+    bar.Button_Click = function(button) {
+      if (!button.enabled) return;
+      button.enabled = false; this.ApplyButton(button.name);
+    };
+    const scene = {SceneName:'GameScene', SelfSeatUi:self};
+    const assist = AssistNative.createRuntime({window, document, scope, ui:{}, settings:{get:(_key, fallback)=>fallback},
+      game:{getScene:()=>scene, getSnapshot:()=>({inGame:true}), getClass:()=>null}}, () => options);
+    bar.Show();
+    window.ironChain = {bar, submissions, options, targets, selector, chain,
+      setRecastAllowed:allowed => { recastAllowed = allowed; }, dispose:() => { assist.dispose(); scope.dispose(); }};
+  });
+  const ironChainOK = () => page.evaluate(() => ironChain.bar.btns[0]._enabled);
+  assert.equal(await ironChainOK(),true,'zero targets enables native OK with default settings');
+  await page.evaluate(() => { ironChain.options.autoConfirm = true; ironChain.bar.Update(); });
+  await page.waitForTimeout(80);
+  assert.deepEqual(await page.evaluate(() => ironChain.submissions),[],'generic auto-confirm leaves zero targets manual');
+  await page.screenshot({path:resolve(output,'native-iron-chain-recast.png')});
+  await page.mouse.click(330,388);
+  await page.mouse.click(458,388);
+  assert.equal(await page.evaluate(() => ironChain.submissions.length),1,'the two recast buttons share the native disabled state after submission');
+  for (const targets of [[1], [1,2]]) {
+    await page.evaluate(targets => { ironChain.targets.splice(0, Infinity, ...targets); ironChain.bar.Update(); },targets);
+    assert.equal(await ironChainOK(),true);
+    await page.mouse.click(330,388);
+  }
+  await page.evaluate(() => { ironChain.targets.length = 0; ironChain.bar.Update(); });
+  assert.equal(await ironChainOK(),true,'deselecting the last target re-enables recast');
+  await page.evaluate(() => { ironChain.setRecastAllowed(false); ironChain.bar.Update(); });
+  assert.equal(await ironChainOK(),false,'native recast restriction also disables OK');
+  await page.mouse.click(330,388);
+  await page.evaluate(() => {
+    ironChain.setRecastAllowed(true);
+    ironChain.selector.FirstSelectedCard = {FirstSkillId:8}; ironChain.bar.Update();
+  });
+  assert.equal(await ironChainOK(),false,'another card keeps the native OK state');
+  await page.evaluate(() => { ironChain.selector.FirstSelectedCard = ironChain.chain; ironChain.bar.Update(); ironChain.dispose(); });
+  assert.equal(await ironChainOK(),false,'disabling the plugin restores the native OK state immediately');
+  const ironChainChecks = await page.evaluate(() => ironChain.submissions);
+  assert.deepEqual(ironChainChecks,[{name:'btnReset',targets:[]},{name:'btnOK',targets:[1]},{name:'btnOK',targets:[1,2]}]);
   assert.deepEqual(errors,[]);
-  await writeFile(resolve(output,'native-report.json'),JSON.stringify({checks:['long press / release suppression / unlock / native confirmation','58x26 stacked rows / adjacent skills / multiple locks','badge inside button / dark and light themes','resize / skill reuse / setting toggle','badge click passes through / cleanup restores handler','迁附 native long press owns lock / 驭势 absent','山河图 initial Wuxie cancels via Ai; self-targeted delayed tricks, counters, opponent turns and ordinary battles stay manual'],compactBadges,wuxieChecks,errors},null,2));
-  console.log('PASS Laya long press / stacked badges / resize / unlock / cleanup / 山河图无懈');
+  await writeFile(resolve(output,'native-report.json'),JSON.stringify({checks:['long press / release suppression / unlock / native confirmation','58x26 stacked rows / adjacent skills / multiple locks','badge inside button / dark and light themes','resize / skill reuse / setting toggle','badge click passes through / cleanup restores handler','迁附 native long press owns lock / 驭势 absent','山河图 initial Wuxie cancels via Ai; self-targeted delayed tricks, counters, opponent turns and ordinary battles stay manual','铁索 zero-target OK dispatches native recast, selected targets dispatch native OK'],compactBadges,wuxieChecks,ironChainChecks,errors},null,2));
+  console.log('PASS Laya long press / stacked badges / resize / unlock / cleanup / 山河图无懈 / 铁索连环');
 }finally{await browser.close();}

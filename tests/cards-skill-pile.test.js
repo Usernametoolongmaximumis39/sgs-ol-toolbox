@@ -312,7 +312,7 @@ test('Yi Cheng does not invent a hidden order from known hand membership or a fo
 });
 
 const ZONGXUAN = 452, ZONGXUAN_PO = 3421;
-function withZongxuanDiscards(discarder = 0) {
+function withThreeDiscards(discarder = 0) {
   const r = stackedPile();
   transfer(r, 0, 1, 5, 3, { FromPosition: POSITION.bottom, ToID: discarder, CardIDs: [1,2,3], MoveType: 1 });
   transfer(r, 0, 5, 2, 3, { FromID: discarder, CardIDs: [1,2,3], MoveType: 4 });
@@ -327,7 +327,7 @@ function zongxuanCandidates(r, skill, ids) {
 test('Zongxuan returns discarded cards to the top in draw order for both versions', () => {
   for (const skill of [ZONGXUAN, ZONGXUAN_PO]) {
     for (const ToPosition of [undefined, POSITION.bottom, POSITION.top, POSITION.unknown]) {
-      const r = withZongxuanDiscards(skill === ZONGXUAN_PO ? 1 : 0);
+      const r = withThreeDiscards(skill === ZONGXUAN_PO ? 1 : 0);
       zongxuanCandidates(r, skill, [1,2,3]);
       transfer(r, skill, 2, 1, 2, { ToPosition, CardIDs: [3,1], MoveType: 21 });
       assert.deepEqual(r.pile.top, [9,8,7]);
@@ -346,13 +346,13 @@ test('Zongxuan returns discarded cards to the top in draw order for both version
 });
 
 test('Zongxuan can restore a masked singleton and keeps masked batch order unknown', () => {
-  const singleton = withZongxuanDiscards();
+  const singleton = withThreeDiscards();
   zongxuanCandidates(singleton, ZONGXUAN, [2]);
   transfer(singleton, ZONGXUAN, 2, 1, 1);
   assert.deepEqual(singleton.pile.top, [2,9,8,7]);
   assert.deepEqual(singleton.state.discardTurn, [1,3]);
 
-  const batch = withZongxuanDiscards(1);
+  const batch = withThreeDiscards(1);
   zongxuanCandidates(batch, ZONGXUAN_PO, [1,3]);
   transfer(batch, ZONGXUAN_PO, 2, 1, 2);
   assert.deepEqual(batch.pile.top, [null,null,9,8,7]);
@@ -360,7 +360,7 @@ test('Zongxuan can restore a masked singleton and keeps masked batch order unkno
   assert.deepEqual(batch.state.discardTurn, [2]);
   assert.deepEqual(batch.state.cards[3].locations, [zoneKey(1)]);
 
-  const wholeDiscard = withZongxuanDiscards();
+  const wholeDiscard = withThreeDiscards();
   transfer(wholeDiscard, ZONGXUAN, 2, 1, 3);
   assert.deepEqual(wholeDiscard.pile.top, [null,null,null,9,8,7]);
   assert.deepEqual(wholeDiscard.state.discardTurn, []);
@@ -375,10 +375,55 @@ test('Zongxuan does not use partial, stale or differently scoped candidates to i
     r => { zongxuanCandidates(r, ZONGXUAN, [1]); transfer(r, 0, 2, 5, 1, { ToID: 1, CardIDs: [2] }); },
     r => { zongxuanCandidates(r, ZONGXUAN, [1]); r.send('MsgGameTurnNtf', { SeatID: 1, TurnCnt: 2 }); },
   ]) {
-    const r = withZongxuanDiscards();
+    const r = withThreeDiscards();
     prepare(r);
     transfer(r, ZONGXUAN, 2, 1, 1);
     assert.deepEqual(r.state.moves.at(-1).ids, []);
     assert.deepEqual(r.pile.top, [null,9,8,7]);
   }
+});
+
+const ZHENHUAN = 7180;
+test('Zhenhuan does not turn an intermediate display list into the next cards to draw', () => {
+  for (const from of [3,8,10]) {
+    const r = withThreeDiscards();
+    transfer(r, ZHENHUAN, 2, from, 3, { CardIDs: [3,1,2] });
+    transfer(r, ZHENHUAN, from, 1, 3, { CardIDs: [3,1,2] });
+    assert.deepEqual(r.pile.top, [null,null,null,9,8,7]);
+  }
+});
+
+test('Zhenhuan keeps batch membership but never treats packet or discard enumeration as draw order', () => {
+  for (const CardIDs of [[3,1,2], [2,3,1], []]) {
+    for (const [ToZone, ToPosition] of [[1,POSITION.top], [1,POSITION.bottom], [1,POSITION.unknown], [9,undefined]]) {
+      const r = withThreeDiscards();
+      transfer(r, ZHENHUAN, 2, ToZone, 3, { CardIDs, ToPosition });
+      assert.deepEqual(r.pile.top, [null,null,null,9,8,7]);
+      assert.deepEqual(r.pile.bottom, [4,5]);
+      assert.equal(r.state.deckRemaining, 9);
+      assert.deepEqual(r.state.discardTurn, []);
+      for (const id of [1,2,3]) assert.deepEqual(r.state.cards[id].locations, [zoneKey(1)]);
+      transfer(r, 0, 1, 5, 1, { FromPosition: POSITION.top, ToID: 1, MoveType: 1 });
+      assert.deepEqual(r.state.moves.at(-1).ids, []);
+      transfer(r, 0, 1, 5, 2, { FromPosition: POSITION.top, ToID: 1, MoveType: 1 });
+      assert.deepEqual(r.pile.top, [9,8,7]);
+      transfer(r, 0, 1, 5, 1, { FromPosition: POSITION.top, ToID: 1, MoveType: 1 });
+      assert.deepEqual(r.state.moves.at(-1).ids, [9]);
+    }
+  }
+});
+
+test('Zhenhuan leaves an entirely unknown top blank until the game confirms cards', () => {
+  const r = recording();
+  transfer(r, 0, 1, 2, 3, { CardIDs: [3,2,1], FromPosition: POSITION.top });
+  transfer(r, ZHENHUAN, 2, 1, 3, { CardIDs: [2,3,1], ToPosition: POSITION.top, MoveType: 21 });
+  assert.equal(r.state.deckRemaining, 6);
+  assert.deepEqual(r.state.discardTurn, [3,2,1]);
+  transfer(r, ZHENHUAN, 2, 1, 2, { CardIDs: [2,3], ToPosition: POSITION.top });
+  assert.deepEqual(r.pile.top, []);
+  assert.deepEqual(r.state.discardTurn, [1]);
+  transfer(r, ZHENHUAN, 2, 1, 1, { CardIDs: [1] });
+  assert.deepEqual(r.pile.top, [1]);
+  r.send('decodeGameDealPileTopCardList', { IsResume: true, list_card_id: [1,3,2] });
+  assert.deepEqual(r.pile.top, [1,3,2]);
 });

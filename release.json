@@ -1,17 +1,17 @@
 {
-  "version": "0.6.438",
+  "version": "0.6.446",
   "editions": {
     "full": {
-      "bytes": 1708198,
+      "bytes": 1723112,
       "plugins": 20,
-      "sha256": "630b4458874901c9cf5380e3a9deee274aab83f5cbf8e97250def6ad41cab5da",
+      "sha256": "2554065595ef3f82b6038ba9503dafb1a820e74ba79f833332ec27d72e909930",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 530911,
+      "bytes": 538822,
       "plugins": 0,
-      "sha256": "eabb3570550740aff9475a8252bb9d6f5b5f8190bce719ebe29374e8e2bf335d",
+      "sha256": "679a11e71e1cbf5dcb1ae3d1393efc33e5b42ceb3c6332cf1860d2b8b01b706d",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -39,18 +39,18 @@
     },
     {
       "id": "shanhetu",
-      "version": "0.2.78",
-      "sha256": "60965a711d2442d123acddae05dbfa44ef7d5e87dc6ec66f75c2b08e9cb15681"
+      "version": "0.2.79",
+      "sha256": "647fea501412c4ae56be3424d6e4d86e0e2ed46635ee592ff15da5854a38917d"
     },
     {
       "id": "cards",
-      "version": "0.1.115",
-      "sha256": "c4ec3f0dbe29e6539b29d60b8fa0359e1adfc305d8eb40fd10280cb794859446"
+      "version": "0.1.116",
+      "sha256": "bc4fa497647e12df82a88c894b754a91a1c5f1f7cb73788b945567a3f1512efe"
     },
     {
       "id": "play-assist",
-      "version": "0.2.58",
-      "sha256": "b10f1cbf467da6596fa95fe197e58c7f37e13106f908623b02ca477b3f0f8d0f"
+      "version": "0.2.60",
+      "sha256": "2a8a62ffc39adb2820a684552413e70f892a1f0eff107fc768c58f44c7cb2983"
     },
     {
       "id": "daily-rewards",
@@ -64,13 +64,13 @@
     },
     {
       "id": "gaizhu",
-      "version": "0.2.16",
-      "sha256": "6431f8ba5b653dac73935e131abc09301c20c7dbfb461d1ed0b0c5d9df6bec27"
+      "version": "0.2.17",
+      "sha256": "efa6c5db216135545afc147a9e28821ce3963f390adfd7cd7b9d3a9512b595aa"
     },
     {
       "id": "effects",
-      "version": "0.5.21",
-      "sha256": "15d768ec7048dbead40d2c34edf1b4137b98fa1f6c7f48defe9d2005b06403d3"
+      "version": "0.5.22",
+      "sha256": "460ae0054f4dfff2c5f8a9dd160e8b959b2b8cdcbc2efb99e0f2f27619406c34"
     },
     {
       "id": "skins",
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 60517178,
-    "sha256": "b2ff731853c69ec5f894029f02770bc211f266ffc7934df3a398f4fdf7fe33ec"
+    "bytes": 60525628,
+    "sha256": "6d3017539cd8a759d5544f79874e04d66450455b0972703b58cab4b42bbe3f47"
   }
 }

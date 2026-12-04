@@ -82,6 +82,49 @@ export function createRogueResultDismiss(ctx) {
   };
 }
 
+// The full-run ending illustration precedes the score sheet. Its native
+// footer calls closeView to reveal that sheet, without leaving the run window.
+export function createRogueEndingDismiss(ctx) {
+  const caller = {};
+  let bound, release;
+  ctx.scope.add(() => release?.());
+  return () => {
+    if (ctx.scope.closed) return;
+    const stage = ctx.window.Laya?.stage;
+    const win = stage && nativeWindow(ctx.game, stage, 'RogueZhanJiWindow');
+    const view = win?.mulEndingView, modal = win?.modalBg;
+    if (bound && bound.view === view && bound.win === win && bound.modal === modal) return;
+    release?.();
+    bound = release = undefined;
+    if (!view?.on || !view.off || !view.globalToLocal || !view.getTextureByPosition) return;
+    const areas = [view];
+    if (modal?.on && modal.off) areas.push(modal);
+    const click = event => {
+      const area = event?.currentTarget, button = view.closeBtn, bg = view.bg;
+      if (ctx.scope.closed || event?.target !== area || !areas.includes(area)
+        || win.mulEndingView !== view || !mounted(view, stage) || !mounted(win, stage)
+        || win.loading || win.closeing || !view.resultData || view.resultData !== win.resultData
+        || typeof view.callback !== 'function' || typeof view.closeView !== 'function'
+        || !button?.enabled || !button.background?.mouseEnabled || !button.background.renderVisible || !bg
+        || (area === modal && (win.modalBg !== modal || win.closeOnClickModal))) return;
+      const handlers = read(() => button._events.click);
+      if (!(Array.isArray(handlers) ? handlers : [handlers])
+        .some(h => h?.caller === view && h.method === view.closeView)) return;
+      // At wide aspect ratios the illustration extends beyond the view's hit
+      // box. Only accept its painted rectangle on this window's own backdrop.
+      const point = view.globalToLocal(new ctx.window.Laya.Point(event.stageX, event.stageY));
+      if (!(point.x >= bg.x && point.y >= bg.y && point.x < bg.x + bg.width && point.y < bg.y + bg.height)) return;
+      const hit = view.getTextureByPosition(event.stageX, event.stageY);
+      if (hit && !(area === modal && hit === button.background)) return;
+      event.stopPropagation?.();
+      view.closeView();
+    };
+    for (const area of areas) area.on('click', caller, click);
+    bound = { win, view, modal };
+    release = () => { for (const area of areas) area.off('click', caller, click); };
+  };
+}
+
 export function createSchoolWindowSync(ctx, sync) {
   const caller = {};
   let dispatcher = null, win = null, refreshButton = null, tabGroup = null;

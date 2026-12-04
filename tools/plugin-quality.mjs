@@ -247,7 +247,8 @@ export const pluginQuality = {
       "tools/browser-shanhetu-live-background-check.mjs",
       "tools/browser-shanhetu-first-move-check.mjs",
       "tools/browser-shanhetu-talent-check.mjs",
-      "tools/browser-shanhetu-settlement-check.mjs"
+      "tools/browser-shanhetu-settlement-check.mjs",
+      "tools/browser-shanhetu-ending-check.mjs"
     ]
   },
   "baisheng": {

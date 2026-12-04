@@ -215,9 +215,28 @@ try {
     assert.deepEqual(await shown(), [22]);
     await page.keyboard.up('3');
   }
+  const zhenhuanSteps = [];
+  await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: [21,22,23,24,25,28,29,30,31,32] });
+  await skillMove(0, 1, 2, { FromPosition: 65280, CardIDs: [21,22,23], CardCount: 3, MoveType: 4 });
+  await emit({ ClassName: 'decodeGameDealPileTopCardList', IsResume: true, list_card_id: [31,30] });
+  await waitForCount(2, 3);
+  await page.keyboard.down('1');
+  await recordTop(zhenhuanSteps, '震寰发动前的已知堆顶', [31,30]);
+  await emit({ ClassName: 'PubGsCUseSpell', SeatID: 0, SpellID: 7180, Params: [25] });
+  await skillMove(7180, 2, 1, { ToPosition: 65280, CardIDs: [23,21,22], CardCount: 3 });
+  await waitForCount(2, 0);
+  await recordTop(zhenhuanSteps, '按组洗回三张，保留下面两张已知牌', [31,30]);
+  const unknowns = overlay.locator('.sgs-card-hud-list .sgs-card-chip.is-possible');
+  assert.deepEqual(await unknowns.allTextContents(), ['？','？','？']);
+  await page.screenshot({ path: 'test-results/skill-pile/zhenhuan-top.png' });
+  await skillMove(0, 1, 5, { FromPosition: 65280, ToID: 1, CardCount: 3, MoveType: 1 });
+  await unknowns.first().waitFor({ state: 'detached' });
+  await recordTop(zhenhuanSteps, '三张摸完后露出原先的两张', [31,30]);
+  await page.keyboard.up('1');
   assert.deepEqual(errors, []);
   await writeFile('test-results/skill-pile/xuelingyun.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps }, null, 2) + '\n');
   await writeFile('test-results/skill-pile/yicheng.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: yichengSteps }, null, 2) + '\n');
   await writeFile('test-results/skill-pile/zongxuan.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: zongxuanSteps }, null, 2) + '\n');
-  console.log('Siqi, Qiaozhi, Jieli, Wengua, Guanxing, Yi Cheng and Zongxuan HUD pile sequences passed. Evidence in test-results/skill-pile.');
+  await writeFile('test-results/skill-pile/zhenhuan.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: zhenhuanSteps }, null, 2) + '\n');
+  console.log('Siqi, Qiaozhi, Jieli, Wengua, Guanxing, Yi Cheng, Zongxuan and Zhenhuan HUD pile sequences passed. Evidence in test-results/skill-pile.');
 } finally { await browser.close(); await market.close(); }

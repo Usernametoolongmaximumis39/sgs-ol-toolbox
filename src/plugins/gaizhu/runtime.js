@@ -1,6 +1,6 @@
 import { read, generalNames, field } from '../../shared/info-runtime.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
-import { cleanOptions, definitions, evaluate, chooseGeneral, bannedGeneral, durationOf } from './model.js';
+import { cleanOptions, definitions, evaluate, chooseGeneral, chooseOffer, isPreferred, bannedGeneral, durationOf } from './model.js';
 import { projectBattleGuard } from './battle-guards.js';
 import { createAssistant, TRAINING_SHOP_IDS } from './assistant.js';
 import { inspectHostRoom, isIdentityPractice, roomMode } from './room-settings.js';
@@ -68,7 +68,7 @@ export function createGaiZhu(ctx) {
     run = null;
     policy.reset();
     settingsRelease?.(); settingsRelease = null; settingsJob = null; roomCheck = null; roomPassword = '';
-    djRelease?.(); djRelease = null; pendingAch = null; startBan = null;
+    djRelease?.(); djRelease = null; pendingAch = null; progress = null; startBan = null;
     solo = false; training = false; assistant = newAssistant(); round = {}; general = null;
     configLoading = false; configSeq++;
   }
@@ -158,8 +158,11 @@ export function createGaiZhu(ctx) {
     lastQuery = now(); pendingAch = { id, seq, at: lastQuery, nickname: who.nickname };
     state('正在查询百胜战功');
   }
+  function generalManager() {
+    return ctx.native.manager('GameGeneralManager', 'ClientGeneralFromRep', m => typeof m.HasGeneral === 'function');
+  }
   function rows() {
-    const gm = ctx.native.manager('GameGeneralManager', 'ClientGeneralFromRep', m => typeof m.HasGeneral === 'function');
+    const gm = generalManager();
     return evaluate(defs, progress, names, id => gm ? read(() => gm.HasGeneral(id)) ?? null : null);
   }
   function tryStartBan(scene) {
@@ -169,7 +172,7 @@ export function createGaiZhu(ctx) {
     const { mode } = startBan;
     startBan = null;
     try {
-      const count = disableCompletedGenerals(ctx, mode, rows());
+      const count = disableCompletedGenerals(ctx, mode, rows().filter(row => !isPreferred(options.preferredGeneral, row)));
       if (count) note(`已请求禁用 ${count} 名已满百胜武将`);
     } catch (error) {
       note(`禁将请求失败，继续速刷：${String(error?.message || error)}`);
@@ -185,7 +188,7 @@ export function createGaiZhu(ctx) {
       guardUntil: phase === 'game' ? now() + 20000 : 0, trusteeAt: -Infinity, trusteeTries: 0, offTries: 0,
       overAt: null, overTries: 0, overClick: -Infinity, waitAt: null, delayDone: false, waitWarned: false,
       achNeeded: role === 'rebel' || solo, achRequested: false, achFailures: 0, played };
-    if (phase === 'room' && (role === 'rebel' || solo)) progress = null;
+    if (phase === 'room' && (role === 'rebel' || solo)) { progress = null; pendingAch = null; }
     run.nation?.reset(phase);
     note(phase === 'room' ? '已进入房间，开始下一轮' : '进入对局，守备期间拒绝手气卡');
   }
@@ -317,27 +320,19 @@ export function createGaiZhu(ctx) {
       card = pool.find(c => c.ui.winRateBg?.visible === true && c.ui.winRateTf?.visible === true)
         || pool.reduce((best, c) => !best || c.quality > best.quality ? c : best, null);
     } else if (options.pick !== 'off') {
-      card = cards.find(c => c.id === general?.id);
-      if (!card && elapsed >= 5000) card = cards.find(c => !bannedGeneral(c.id, c.name || names[c.id]));
+      const available = cards.filter(c => c.ui.CanSelect !== false);
+      card = available.find(c => c.id === general?.id);
+      if (!card && elapsed >= 5000) card = available.find(c => !bannedGeneral(c.id, c.name || names[c.id]));
       if (!card && elapsed >= 20000) { state('选将列表无可用目标，等待游戏处理'); return true; }
-    } else if (solo) {
-      if (!progress || !defs.some(def => def.flags === 2048)) {
+    } else {
+      const needsProgress = options.shieldCompleted || options.offerOrder === 'wins';
+      const records = needsProgress && progress && defs.some(def => def.flags === 2048) ? rows() : null;
+      card = chooseOffer(cards, options, records);
+      if (!card && needsProgress && !records) {
         if (!progress) queryAchievements();
         state('选将框等待百胜数据'); return true;
       }
-      const unfinished = new Set(rows().filter(row => row.completed === false).map(row => row.id));
-      card = cards.filter(c => c.ui.CanSelect !== false && unfinished.has(c.id) && !bannedGeneral(c.id, c.name || names[c.id]))
-        .reduce((best, c) => !best || c.quality > best.quality ? c : best, null);
-      if (!card) { state('选将框没有可确认的未完成百胜武将'); return true; }
-    } else {
-      if (!progress) queryAchievements();
-      if (!progress && elapsed < 3000) { state('选将框等待百胜数据'); return true; }
-      const pool = cards.filter(c => !bannedGeneral(c.id, c.name || names[c.id]));
-      const evaluated = rows().filter(r => pool.some(c => c.id === r.id));
-      // Cards actually offered by the game are available for this selection,
-      // even when ownership manager is absent (off mode spends no point card).
-      const picked = chooseGeneral(evaluated.map(r => ({ ...r, owned: true })), { pick: 'order' });
-      card = pool.find(c => c.id === picked?.id) || pool[Math.floor(Math.random() * pool.length)];
+      if (!card) { state('选将框没有符合设置的可选武将'); return true; }
     }
     if (card && native.choose(win, card)) {
       general = { id: card.id, name: card.name || names[card.id] || '未知武将' }; round.selected = true;
@@ -346,7 +341,7 @@ export function createGaiZhu(ctx) {
     } else state(role === 'host' ? '等待选择黄盖' : '等待可用选将卡片');
     return true;
   }
-  function beginDj(id, slot) {
+  function beginDj(id, slot, keepSlot = false) {
     const context = native.dj();
     if (!context) {
       if (round.djContextAt == null) round.djContextAt = now();
@@ -359,7 +354,10 @@ export function createGaiZhu(ctx) {
     // figure slot is populated here, not whether this account has permission.
     // DJ_TAP_FIGURE_CHANGE opens DianJiangWindow in the client: do not emit it
     // to submit an already selected general.
-    if (!native.writeDj(mgr, id, slot, false)) { finishDj(false, '点将槽写入后校验失败'); return; }
+    if (keepSlot) {
+      if (native.slot(mgr, slot) !== id) return;
+      if (native.djEnabled() === true) { finishDj(true, '沿用本局已提交的反贼点将'); return; }
+    } else if (!native.writeDj(mgr, id, slot, false)) { finishDj(false, '点将槽写入后校验失败'); return; }
     if (typeof mgr.canDianJiang === 'function' && !mgr.canDianJiang()) { finishDj(false, '目标点将槽尚不可提交'); return; }
     if (typeof view.onOpenDJClick !== 'function') { finishDj(false, '点将提交接口未就绪'); return; }
     const job = { mgr, view, id, slot, at: now(), confirmed: false };
@@ -555,19 +553,35 @@ export function createGaiZhu(ctx) {
     if (options.pick !== 'off' && !round.djDone) {
       if (!progress) { queryAchievements(); return false; }
       const source = rows();
-      if (!source.length) { fail('未找到可核对的百胜战功定义'); return false; }
-      if (!source.some(r => r.owned === true)) { state('等待当前账号武将归属数据'); return false; }
-      const currentId = options.pick === 'random' ? native.slot(native.dj()?.mgr, 2) : general?.id;
-      if (options.pick === 'random' && !Number.isFinite(currentId)) {
-        if (round.slotWaitAt == null) round.slotWaitAt = now();
-        if (now() - round.slotWaitAt < 3000) { state('等待读取反贼点将槽，暂不覆盖已有选择'); return false; }
-        note('反贼点将槽等待3秒仍不可读，使用当前未完成候选');
+      if (!source.length) {
+        if (configLoading && now() - round.entered < 6000) state('等待读取百胜战功定义');
+        else fail('未找到可核对的百胜战功定义');
+        return false;
       }
-      const chosen = chooseGeneral(source, { pick: options.pick, currentId });
+      if (!options.orderedPoint) {
+        const currentId = native.slot(native.dj()?.mgr, 2);
+        if (!Number.isFinite(currentId)) {
+          round.slotWaitAt ??= now();
+          if (now() - round.slotWaitAt >= 6000) fail('反贼点将槽不可读，已停止并保留原框');
+          else state('等待读取反贼点将槽，暂不覆盖已有选择');
+          return false;
+        }
+        const current = source.find(row => row.id === currentId);
+        if (currentId > 0 && (current || names[currentId]) && !current?.completed) {
+          const owned = current ? current.owned : read(() => generalManager()?.HasGeneral(currentId));
+          if (owned == null) { state('等待当前账号武将归属数据'); return false; }
+          if (owned) {
+            general = current || { id: currentId, name: names[currentId] };
+            beginDj(currentId, 2, true); return false;
+          }
+        }
+      }
+      if (source.every(row => row.owned == null)) { state('等待当前账号武将归属数据'); return false; }
+      const chosen = chooseGeneral(source, { pick: options.orderedPoint ? 'order' : 'random' });
       if (!chosen) { fail('没有已拥有且百胜未完成的可点武将（已排除黄盖）'); return false; }
       general = chosen; beginDj(chosen.id, 2); return false;
     }
-    if (options.pick === 'off' && !progress) queryAchievements();
+    if (options.pick === 'off' && (options.shieldCompleted || options.offerOrder === 'wins') && !progress) queryAchievements();
     return true;
   }
   function roomSingle(scene) {
@@ -807,7 +821,7 @@ export function createGaiZhu(ctx) {
     if (decision.due && now() - round.overAt >= RESULT_TIMEOUT_MS) stopClean(`${decision.stopStatus} · 已停止，结算窗口待确认`);
   }
   function chooseStartupBan(scene) {
-    if (run.banChecked || options.pick !== 'off' || (role !== 'rebel' && !solo)) return;
+    if (run.banChecked || options.pick !== 'off' || !options.shieldCompleted || (role !== 'rebel' && !solo)) return;
     run.banChecked = true;
     const mode = roomMode(ctx);
     if (isIdentityPractice(mode)) startBan = { scene, mode, until: now() + 8000 };
@@ -949,7 +963,7 @@ export function createGaiZhu(ctx) {
       if (Object.hasOwn(value, 'stopHours') && !durationOf(value.stopHours)) throw new Error('请输入有效的正数小时');
       const next = cleanOptions({ ...options, ...value });
       if (Object.keys(next).some(key => next[key] !== options[key])) {
-        if (role !== 'off' && ['pick', 'autoMode', 'stopMode', 'stopHours'].some(key => next[key] !== options[key])) throw new Error('请先停止再更换运行设置');
+        if (role !== 'off' && Object.keys(next).some(key => key !== 'wait' && next[key] !== options[key])) throw new Error('请先停止再更换运行设置');
         if (who.id) ctx.settings.set(`account:${who.id}:options-v1`, next);
         options = next;
       }

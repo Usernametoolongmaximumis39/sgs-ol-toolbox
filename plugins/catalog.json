@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.438"
+    "version": "0.6.446"
   },
   "plugins": [
     {
@@ -101,7 +101,7 @@
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.78",
+      "version": "0.2.79",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -117,14 +117,14 @@
       "minCoreVersion": "0.6.121",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "修复山河图 1v1 牌局中部分计谋次数显示错误的问题。",
-      "packageUrl": "packages/shanhetu/0.2.78.json",
-      "sha256": "60965a711d2442d123acddae05dbfa44ef7d5e87dc6ec66f75c2b08e9cb15681"
+      "releaseNotes": "山河图通关后可点击结局插画的空白处查看战绩。",
+      "packageUrl": "packages/shanhetu/0.2.79.json",
+      "sha256": "647fea501412c4ae56be3424d6e4d86e0e2ed46635ee592ff15da5854a38917d"
     },
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.115",
+      "version": "0.1.116",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,14 +139,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "改进「宴戏」亮牌来源和「易城」回牌后的牌堆记录，保留已确认的牌位。",
-      "packageUrl": "packages/cards/0.1.115.json",
-      "sha256": "c4ec3f0dbe29e6539b29d60b8fa0359e1adfc305d8eb40fd10280cb794859446"
+      "releaseNotes": "修复魔张角发动「震寰」后的牌堆记录。多张弃牌回到堆顶时显示已知张数，保留已确认的牌位。",
+      "packageUrl": "packages/cards/0.1.116.json",
+      "sha256": "bc4fa497647e12df82a88c894b754a91a1c5f1f7cb73788b945567a3f1512efe"
     },
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.58",
+      "version": "0.2.60",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,9 +162,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "修复不支持锁定的技能有时吞掉点击的问题，并修复重连或进入下一局后技能辅助未恢复的问题。",
-      "packageUrl": "packages/play-assist/0.2.58.json",
-      "sha256": "b10f1cbf467da6596fa95fe197e58c7f37e13106f908623b02ca477b3f0f8d0f"
+      "releaseNotes": "新增「济宇辅助」，在技能按钮上显示已记录的花色和牌类别。选中可重铸的铁索连环且未选目标时，可用游戏的「确定」按钮重铸。",
+      "packageUrl": "packages/play-assist/0.2.60.json",
+      "sha256": "2a8a62ffc39adb2820a684552413e70f892a1f0eff107fc768c58f44c7cb2983"
     },
     {
       "id": "daily-rewards",
@@ -213,7 +213,7 @@
     {
       "id": "gaizhu",
       "name": "盖主速刷",
-      "version": "0.2.16",
+      "version": "0.2.17",
       "icon": {
         "paths": [
           "M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3",
@@ -232,14 +232,14 @@
         "baisheng"
       ],
       "description": "双人盖主速刷，身份国战单骑挂机",
-      "releaseNotes": "改进盖主房首局的座位检查、补位和同伴恢复，调整抚宁、制蛮等牌局操作。点将和部分商店操作可能消耗游戏道具或局内货币。",
-      "packageUrl": "packages/gaizhu/0.2.16.json",
-      "sha256": "6431f8ba5b653dac73935e131abc09301c20c7dbfb461d1ed0b0c5d9df6bec27"
+      "releaseNotes": "细分点将和候选选将设置，可指定优先武将、屏蔽已满百胜武将，并按品质或百胜顺序选择候选。屏蔽已满百胜可写入游戏禁将方案。点将和部分商店操作可能消耗游戏道具或局内货币。",
+      "packageUrl": "packages/gaizhu/0.2.17.json",
+      "sha256": "efa6c5db216135545afc147a9e28821ce3963f390adfd7cd7b9d3a9512b595aa"
     },
     {
       "id": "effects",
       "name": "特效屏蔽",
-      "version": "0.5.21",
+      "version": "0.5.22",
       "icon": {
         "paths": [
           "M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2",
@@ -254,9 +254,9 @@
       "minCoreVersion": "0.6.37",
       "apiVersion": 1,
       "description": "按需屏蔽对局特效与界面提醒",
-      "releaseNotes": "修复开启「过场结算」后，部分结算页受原生定时器或资源加载回调影响而重复推进的问题。",
-      "packageUrl": "packages/effects/0.5.21.json",
-      "sha256": "15d768ec7048dbead40d2c34edf1b4137b98fa1f6c7f48defe9d2005b06403d3"
+      "releaseNotes": "「出货动画」支持跳过新版翻翻和琳琅绘卷的抽取动画，保留游戏原有的抽取结果及奖励结算。",
+      "packageUrl": "packages/effects/0.5.22.json",
+      "sha256": "460ae0054f4dfff2c5f8a9dd160e8b959b2b8cdcbc2efb99e0f2f27619406c34"
     },
     {
       "id": "skins",

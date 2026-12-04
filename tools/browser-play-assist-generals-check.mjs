@@ -16,6 +16,10 @@ function nativeHpLayout(size) {
   assert.ok(init >= 0 && start > init && end > start && end - start < 1000, `native ${size} health-bar layout`);
   return client.slice(start, end + last.length);
 }
+const nativeJiyu = /class \w+ extends \w+\{recordData=\[0,0,0,0,0,0,0\];selectMax=0;.*?(UpdateRoleDataResponse\(.*?)(?=GetResponser\()/s.exec(client)?.[1];
+const nativeSkillSize = /adjustLabelSize\(\)\{[^}]+\}/.exec(client)?.[0];
+const nativeSkillLayout = /changeLayout\(\)\{this\._layoutChanged=!1;let t=this\._labelPadding;[^}]+\}/.exec(client)?.[0];
+assert.ok(nativeJiyu && nativeSkillSize && nativeSkillLayout, 'native JiYuXin update and button label layout');
 function contrast(ink, surface) {
   const luminance = hex => hex.slice(1).match(/../g).map(channel => {
     const level = parseInt(channel, 16) / 255;
@@ -38,6 +42,16 @@ try {
   await page.addScriptTag({ path: process.env.SGS_LAYA_CORE || resolve('../小抄屏蔽服务器/公告语料整理/临时/laya.core.min.js') });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await page.addScriptTag({ content: `window.hpLayouts = [{${nativeHpLayout('s')}},{${nativeHpLayout('b')}}];` });
+  await page.addScriptTag({ content: `
+    window.NativeJiyuSkill = class extends (class { UpdateRoleDataResponse() {} }) {
+      SkillId = 7178; recordData = [0,0,0,0,0,0,0];
+      ${nativeJiyu}
+    };
+    window.nativeSkillLayout = { ${nativeSkillLayout} };
+    window.nativeSkillSizing = openPC => {
+      const jni = { IsOpenPCGenSeat: openPC };
+      return { ${nativeSkillSize.replace(/([\w$]+)\.IsOpenPCGenSeat/, 'jni.IsOpenPCGenSeat')} };
+    };` });
   await page.evaluate(() => {
     Laya.init(960,640);
     Laya.stage.bgColor = '#172322';
@@ -95,7 +109,7 @@ try {
       const ui = sprite(Laya.stage, name, x, 118, 146, 172);
       const avatar = ui.seatAvatar = sprite(ui, 'avatar', 0,0,146,172);
       avatar.graphics.drawRect(0,0,146,172,'#223431','#516760',1);
-      label(avatar,name,12,12);
+      ui.portraitName = label(avatar,name,12,12);
       ui.stateContainer = sprite(ui,'state',0,0,146,172);
       ui.stateContainer.mouseThrough = true;
       ui.seat = {Index:index, IsSelf:mine, Hp:3, MaxHp:3, HasSkill:id=>mine && id===3870};
@@ -567,11 +581,81 @@ try {
   assert.deepEqual(await page.evaluate(()=>tian.selectItems.map(item=>item.selectBg.visible)), [false,false,false]);
   assert.equal(await page.evaluate(()=>Boolean(tian.getChildByName('sgs-play-assist-tianshu'))),false);
   assert.equal(await page.evaluate(()=>tian.layout === tianNativeLayout),true);
+  const jiyuResults = await page.evaluate(() => {
+    tian.visible = false;
+    selfUI.portraitName.text = '魔张角';
+    const skill = new NativeJiyuSkill();
+    const button = new Laya.Sprite();
+    button.Skill = skill;
+    button.textField = button.addChild(new Laya.Text());
+    Object.assign(button.textField, { color: '#ffffff', font: 'SimSun', align: 'center', valign: 'middle' });
+    button.textFieldOffsety = 0;
+    Object.defineProperties(button, {
+      label: { get() { return this.textField.text; }, set(value) { this.textField.text = value; } },
+      labelPadding: { set(value) { this._labelPadding = value.split(','); nativeSkillLayout.changeLayout.call(this); } },
+      labelSize: { get() { return this.textField.fontSize; }, set(value) { this.textField.fontSize = value; } },
+      labelWidth: { get() { return this.textField.textWidth; } },
+    });
+    Laya.stage.addChild(button);
+    button.pos(785, 580);
+    selfUI.skillItems = [button];
+    options.jiyuAssist = true;
+    let nativeClicks = 0;
+    button.on('click', button, () => nativeClicks++);
+    function snapshot() {
+      runtime.tick();
+      return { label: button.label, fit: button.labelWidth <= button.textField.width, padding: button._labelPadding.join(',') };
+    }
+    const results = [];
+    for (const [width, height, originalPadding] of [[58, 26, '0,8,0,23'], [70, 32, '0,10,0,28']]) {
+      button.size(width, height);
+      button.graphics.clear();
+      button.graphics.drawRect(0, 0, width, height, '#392c25', '#987c61', 1);
+      button.label = '济宇';
+      button.labelPadding = originalPadding;
+      button.adjustLabelSize = nativeSkillSizing(width === 70).adjustLabelSize;
+      button.adjustLabelSize();
+      skill.UpdateRoleDataResponse({ IsSpell: true, Datas: [0,0,0,0,0,0,0,0] });
+      const empty = snapshot();
+      skill.UpdateRoleDataResponse({ IsSpell: true, Datas: [0,0,0,0,1,1,1,0] });
+      const types = snapshot();
+      skill.UpdateRoleDataResponse({ IsSpell: false, Datas: [1,1,1,1,0,0,0,0] });
+      const ignored = snapshot();
+      skill.UpdateRoleDataResponse({ IsSpell: true, Datas: [1,1,1,1,0,0,0,0] });
+      const suits = snapshot();
+      skill.UpdateRoleDataResponse({ IsSpell: true, Datas: [1,1,1,1,1,1,1,0] });
+      const all = snapshot();
+      button.event('click');
+      options.jiyuAssist = false;
+      const off = snapshot();
+      options.jiyuAssist = true;
+      const resumed = snapshot();
+      skill.UpdateRoleDataResponse({ IsSpell: true, Datas: [0,0,0,0,0,0,0,0] });
+      const reset = snapshot();
+      results.push({ width, originalPadding, empty, types, ignored, suits, all, off, resumed, reset });
+    }
+    skill.UpdateRoleDataResponse({ IsSpell: true, Datas: [1,0,1,0,0,1,0,0] });
+    window.jiyuButton = button;
+    return { sizes: results, nativeClicks, mixed: snapshot() };
+  });
+  assert.equal(jiyuResults.nativeClicks, 2);
+  assert.equal(jiyuResults.mixed.label, '♥\u2009♠\u2009锦');
+  assert.ok(jiyuResults.mixed.fit);
+  for (const {width, originalPadding, empty, types, ignored, suits, all, off, resumed, reset} of jiyuResults.sizes) {
+    const typeLabel = ['基', '锦', '装'].join('\u2009');
+    const suitLabel = ['♥', '♦', '♠', '♣'].join('\u2009');
+    const fullLabel = `${suitLabel}\u2009${typeLabel}`;
+    assert.deepEqual([types.label, ignored.label, suits.label, all.label, resumed.label], [typeLabel, typeLabel, suitLabel, fullLabel, fullLabel]);
+    assert.ok([types, suits, all].every(state => state.fit), `${width}px native button fits the full label`);
+    for (const state of [empty, off, reset]) assert.deepEqual([state.label, state.padding], ['济宇', originalPadding]);
+  }
+  await page.screenshot({ path: resolve(output,'jiyu.png') });
   await page.evaluate(() => {
     options.quanyuAssist = options.zhuohunAssist = true;
     runtime.tick(); proxy.event('MsgGameOver',{});
   });
   assert.deepEqual(await page.evaluate(()=>[official.alpha,Boolean(row()),Boolean(hpText())]), [1,false,false]);
+  assert.equal(await page.evaluate(()=>jiyuButton.label), '济宇');
   await page.evaluate(()=>disposeAll());
   assert.deepEqual(errors,[]);
   assert.equal(await page.evaluate(()=>window.failure),undefined);
@@ -589,7 +673,8 @@ try {
       'mouse hover and native history button', 'high-contrast HP tags follow native own and opponent HP layouts',
       'text size and spacing survive reduced viewport and seat scaling',
       'direct color changes, numeric HP, sync, turn reset and reconnect', 'hidden native HP, toggle and end-of-game cleanup',
-    ], compactTags, errors,
+      'JiYuXin native updates, compact labels, button widths, preserved clicks, and restoration',
+    ], compactTags, jiyuResults, errors,
   },null,2)+'\n');
-  console.log('PASS play-assist Laya TianShu, QuanYu and ZhuoHun');
+  console.log('PASS play-assist Laya TianShu, QuanYu, ZhuoHun and JiYu');
 } finally { await browser.close(); }

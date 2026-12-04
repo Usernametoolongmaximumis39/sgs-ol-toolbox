@@ -3,8 +3,8 @@ import { durationOf } from './model.js';
 import { createGaiZhu } from './runtime.js';
 
 export const manifest = {
-  id: 'gaizhu', name: '盖主速刷', version: '0.2.16', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "改进盖主房首局的座位检查、补位和同伴恢复，调整抚宁、制蛮等牌局操作。点将和部分商店操作可能消耗游戏道具或局内货币。",
+  id: 'gaizhu', name: '盖主速刷', version: '0.2.17', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "细分点将和候选选将设置，可指定优先武将、屏蔽已满百胜武将，并按品质或百胜顺序选择候选。屏蔽已满百胜可写入游戏禁将方案。点将和部分商店操作可能消耗游戏道具或局内货币。",
   minCoreVersion: '0.6.222', dependencies: ['baisheng'], description: '双人盖主速刷，身份国战单骑挂机',
   icon: GAIZHU_ICON, priority: 21000, categories: ['automation'],
 };
@@ -12,12 +12,7 @@ export const manifest = {
 const MODULES = [['host', '盖主小号'], ['rebel', '反贼大号'], ['auto', '自动挂机']];
 const AUTO_MODES = [['identity', '身份'], ['nation', '国战'], ['training', '单骑']];
 const STOP_MODES = [['manual', '手动停止'], ['tavern', '酒馆三项领齐'], ['timed', '定时']];
-const POINT_MODES = [['off', '不点将'], ['random', '随机点将'], ['order', '按序点将']];
-const POINT_HINTS = {
-  off: '从开局候选选将，单人优先品质高的未满百胜武将',
-  random: '在已拥有、百胜未完成的武将中随机轮换',
-  order: '技能战功已完成优先，再按百胜进度排序',
-};
+const POINT_MODES = [['off', '不点将'], ['on', '点将']];
 
 const PANEL_STYLE = `
   [data-gaizhu]{min-width:0;color:var(--sgs-text);font:12px/1.6 var(--sgs-font,sans-serif)}
@@ -38,6 +33,9 @@ const PANEL_STYLE = `
   [data-gaizhu] .gz-stop>button:last-child{flex:3}
   [data-gaizhu] .gz-hours{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:8px}
   [data-gaizhu] .gz-hours input{width:76px;font-variant-numeric:tabular-nums}
+  [data-gaizhu] .gz-preferred{display:grid;gap:4px;min-width:0;margin-top:8px}
+  [data-gaizhu] .gz-preferred input{width:100%;min-width:0}
+  [data-gaizhu] .gz-preferred small{color:var(--sgs-muted);font-size:10px;font-weight:normal}
   [data-gaizhu] .gz-wait{display:flex;align-items:center;gap:8px;margin-top:10px;padding:8px 0;border-top:1px solid color-mix(in srgb,var(--sgs-border) 40%,transparent)}
   [data-gaizhu] .gz-wait-copy{min-width:0;flex:1}
   [data-gaizhu] .gz-wait-copy>span{display:block}
@@ -73,9 +71,7 @@ function operationHint(role, mode, pick) {
   if (role === 'rebel') return pick === 'off' ? '与盖主小号配合，自动准备、选将和托管。' : '与盖主小号配合，自动准备、选将和托管。' + point;
   if (mode === 'training') return '自动选将和续局。商店按现有规则选购，可能消耗局内货币。';
   if (mode === 'nation') return '自动补小杀、选将、推进对局和续局。';
-  return pick === 'off'
-    ? '启动时尝试把已满百胜的武将写入游戏禁将方案，并为反贼队友优先补高级小杀。'
-    : '按所选方式轮换百胜武将，为反贼队友优先补高级小杀。' + point;
+  return '为反贼队友优先补高级小杀。' + (pick === 'off' ? '' : point);
 }
 
 export function renderPanel(ctx, controller, container) {
@@ -113,7 +109,8 @@ export function renderPanel(ctx, controller, container) {
   }
   function toggle(key, label, description, showState = false) {
     const row = el('label', undefined, 'gz-wait'), copy = el('span', undefined, 'gz-wait-copy');
-    copy.append(el('span', label), el('small', description)); row.append(copy);
+    const help = el('small');
+    copy.append(el('span', label), help); row.append(copy);
     const indicator = el('span', undefined, 'gz-wait-state');
     if (showState) row.append(indicator);
     const input = ctx.ui.styleSwitch(el('input')); input.type = 'checkbox'; input.setAttribute('aria-label', label);
@@ -121,6 +118,7 @@ export function renderPanel(ctx, controller, container) {
     listen(input, 'change', () => controller.setOptions({ [key]: input.checked }));
     return { row, update(checked, disabled) {
       input.checked = checked; input.disabled = disabled;
+      help.textContent = typeof description === 'function' ? description(checked) : description;
       if (showState) indicator.textContent = checked ? '已开启' : '已关闭';
     } };
   }
@@ -134,7 +132,20 @@ export function renderPanel(ctx, controller, container) {
 
   const roles = segments('模块', 'role', MODULES, value => { draftRole = value; redraw(); });
   const modes = segments('挂机方式', 'mode', AUTO_MODES, autoMode => controller.setOptions({ autoMode }));
-  const picks = segments('点将 · 百胜轮换', 'pick', POINT_MODES, pick => controller.setOptions({ pick }), POINT_HINTS);
+  const picks = segments('选将方式', 'pick', POINT_MODES, pick => controller.setOptions({ pick }));
+  const ordered = toggle('orderedPoint', '按完成顺序点将', on => on
+    ? '每局重写反贼框。技能战功已完成的优先，再看百胜进度。'
+    : '沿用反贼框。武将已满百胜、无效或框为空时，随机补选。');
+  const shield = toggle('shieldCompleted', '屏蔽已满百胜武将', '开启后跳过已满百胜的候选，启动时也会写入游戏禁将方案。关闭后不会恢复以前的禁将。');
+  const preferredRow = el('label', undefined, 'gz-preferred');
+  const preferred = el('input', undefined, 'sgs-input');
+  preferred.type = 'text'; preferred.maxLength = 64; preferred.placeholder = '完整武将名或编号，留空不限';
+  preferred.setAttribute('aria-label', '优先武将');
+  preferredRow.append(el('span', '优先武将', 'gz-label'), preferred, el('small', '出框且可选时必选，即使已满百胜。'));
+  listen(preferred, 'change', () => controller.setOptions({ preferredGeneral: preferred.value.trim() }));
+  listen(preferred, 'keydown', event => { if (event.key === 'Enter' && !event.isComposing) preferred.blur(); });
+  const offer = segments('其余候选的选择顺序', 'sort', [['quality', '按品质'], ['wins', '按百胜顺序']], offerOrder => controller.setOptions({ offerOrder }));
+  picks.field.append(ordered.row, shield.row, preferredRow, offer.field);
   const stops = segments('停止条件', 'stop', STOP_MODES, stopMode => controller.setOptions({ stopMode }));
   const hoursRow = el('label', undefined, 'gz-hours');
   const hours = el('input', undefined, 'sgs-input');
@@ -228,6 +239,12 @@ export function renderPanel(ctx, controller, container) {
     stopHint.textContent = stop === 'tavern' ? '三项均已领取后，打完本局即停止。' : '从启动时计时，到点后打完本局即停止。';
     picks.field.hidden = !(draftRole === 'rebel' || (auto && mode === 'identity'));
     picks.update(s.pick, !canConfigure || picks.field.hidden);
+    const pointing = s.pick === 'on', locked = !canConfigure || picks.field.hidden;
+    ordered.row.hidden = !pointing; ordered.update(Boolean(s.orderedPoint), locked || !pointing);
+    shield.row.hidden = pointing; shield.update(Boolean(s.shieldCompleted), locked || pointing);
+    preferredRow.hidden = pointing; preferred.disabled = locked || pointing;
+    if (changedAccount || root.getRootNode().activeElement !== preferred) preferred.value = s.preferredGeneral || '';
+    offer.field.hidden = pointing; offer.update(s.offerOrder || 'quality', locked || pointing);
     wait.row.hidden = draftRole !== 'host' || confirming; wait.update(Boolean(s.wait), !s.account);
     caution.hidden = confirming;
     caution.textContent = operationHint(draftRole, mode, s.pick);

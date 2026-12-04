@@ -27,7 +27,7 @@ export const OTHER_OPTIONS = Object.freeze([
   ['redDot', '任务红点', '任务、活动及更多菜单红点', ['redDot']],
   ['room', '进房特效', '势力口号与玩家进房动画', ['slogan', 'entrance']],
   ['emotion', '动画表情', '其他玩家的动画表情', ['emotion']],
-  ['draw', '出货动画', '开包、祈愿、抽奖等获得展示', ['package', 'prob']],
+  ['draw', '出货动画', '跳过开包、祈愿、新版翻翻和琳琅绘卷等抽取动画', ['package', 'prob']],
   ['transition', '过场结算', '山河过场与局后结算、MVP展示', ['rogue', 'result']],
 ]);
 export const OPTION_GROUPS = Object.freeze([

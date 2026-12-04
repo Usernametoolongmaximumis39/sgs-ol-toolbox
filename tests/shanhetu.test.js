@@ -6,7 +6,7 @@ import { JSDOM } from 'jsdom';
 import { plain, buildConfig, buildView, enemyStats, fightPreview, generalList, nodePreview, reward, shopPreview } from '../src/plugins/shanhetu/model.js';
 import { labelLines, optionTokens } from '../src/plugins/shanhetu/presentation.js';
 import { projectSnapshot, createNativeAdapter } from '../src/plugins/shanhetu/native.js';
-import { createRogueResultDismiss } from '../src/plugins/shanhetu/native-windows.js';
+import { createRogueEndingDismiss, createRogueResultDismiss } from '../src/plugins/shanhetu/native-windows.js';
 import { activate } from '../src/plugins/shanhetu/index.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { Settings } from '../src/core/storage.js';
@@ -53,6 +53,47 @@ test('shanhetu settlement dismisses bare backgrounds through the ready native cl
   } finally { scope.dispose(); }
   assert.equal(base._events.click.length, 0);
   assert.equal(result._events.click.length, 0);
+  assert.equal(modal._events.click.length, 0);
+});
+
+test('full-run ending art advances its own native page once, including the overhanging art', () => {
+  const scope = new ResourceScope(), stage = {}, win = { parent: stage }, modal = new Emitter();
+  class Point { constructor(x, y) { Object.assign(this, { x, y }); } }
+  const dict = new Map([['RogueZhanJiWindow', win]]);
+  const dispatcher = { _events: { OPEN_WINDOW: { caller: { WindowInstanceDict: dict } } } };
+  const refresh = createRogueEndingDismiss({ scope, window: { Laya: { stage, Point } }, game: { getDispatcher: () => dispatcher } });
+  let advances = 0;
+  const view = Object.assign(new Emitter(), {
+    parent: win, bg: { x: -100, y: 0, width: 1200, height: 700 }, visible: true,
+    resultData: { resultId: 3 }, callback: () => advances++,
+    closeView() { this.visible = false; this.callback(); },
+    globalToLocal: ({ x, y }) => new Point(x - 100, y),
+    getTextureByPosition: x => x === 80 ? {} : null,
+    closeBtn: { enabled: true, background: { mouseEnabled: true, renderVisible: true }, _events: {} },
+  });
+  win.modalBg = modal;
+  Object.assign(win, { mulEndingView: view, resultData: view.resultData });
+  const click = (area, x = 600, target = area) => area.event('click', { currentTarget: area, target, stageX: x, stageY: 300 });
+  refresh(); refresh();
+  click(view);
+  view.closeBtn._events.click = { caller: view, method: view.closeView };
+  click(modal, -1); click(modal, 1200); click(view, 80); click(view, 600, {});
+  win.closeOnClickModal = true; click(modal, 1); win.closeOnClickModal = false;
+  win.loading = true; click(view); win.loading = false;
+  win.resultData = {}; click(view); win.resultData = view.resultData;
+  view.closeBtn.enabled = false; click(view); view.closeBtn.enabled = true;
+  assert.equal(advances, 0, 'ignore other data, loading, children, native controls and the area outside the art');
+  click(modal, 1); click(modal, 1); click(view);
+  assert.equal(advances, 1);
+  view.visible = true;
+  win.mulEndingView = null; click(view); refresh();
+  assert.equal(advances, 1, 'stale binding before the next refresh is harmless');
+  assert.equal(modal._events.click.length, 0);
+  win.mulEndingView = view; refresh(); click(view);
+  assert.equal(advances, 2);
+  view.visible = true; scope.dispose(); refresh(); click(view); click(modal);
+  assert.equal(advances, 2);
+  assert.equal(view._events.click.length, 0);
   assert.equal(modal._events.click.length, 0);
 });
 

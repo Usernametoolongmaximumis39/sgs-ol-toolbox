@@ -236,7 +236,8 @@ test('gaizhu: install and preference edits remain off; account preferences isola
   const f = fixture(t); f.advance(); f.controller.setOptions({ pick: 'order', wait: true });
   assert.equal(f.controller.snapshot().role, 'off'); assert.equal(f.scans, 0); assert.deepEqual(f.calls, []);
   f.account('42'); f.advance(); assert.equal(f.controller.snapshot().pick, 'off');
-  f.account('41'); f.advance(); assert.equal(f.controller.snapshot().pick, 'order');
+  f.account('41'); f.advance(); assert.equal(f.controller.snapshot().pick, 'on');
+  assert.equal(f.controller.snapshot().orderedPoint, true);
   const g = fixture(t, f.stored); assert.equal(g.controller.snapshot().role, 'off'); assert.equal(g.controller.snapshot().wait, true);
 });
 test('gaizhu: host writes lord slot0, selects Huang Gai, fills AI then starts', t => {
@@ -323,6 +324,52 @@ test('gaizhu: rebel order waits own full reply then uses slot2; wrong nick ignor
   f.scene(f.room); f.advance(2000); assert.equal(f.calls.filter(x => Array.isArray(x) && x[0] === 'query').length, 2);
   await f.reply(100); for (let i = 0; i < 7; i++) f.advance(500);
   assert.ok(f.calls.some(x => Array.isArray(x) && x[0] === 'point' && x[2] === 3));
+});
+test('gaizhu: paired and identity retain existing slots, target the retained general, and replace it after its hundredth win', async t => {
+  for (const solo of [false, true]) {
+    const f = fixture(t); if (!solo) f.rebel();
+    f.slots.splice(0, 4, 1, 0, 2, 3);
+    f.mgr.figureId = 2;
+    let saves = 0;
+    f.mgr.saveFigureConfiger = () => saves++;
+    f.controller.setOptions({ role: solo ? 'auto' : 'rebel', pick: 'on' });
+    await f.reply(); f.advance(); f.advance();
+    assert.deepEqual(f.slots, [1, 0, 2, 3]);
+    assert.equal(saves, 0); assert.ok(!f.calls.includes('clear-slot'));
+    assert.deepEqual(f.calls.filter(c => c[0] === 'point'), [['point', 2, 2]]);
+    const selected = [];
+    f.game._children = [{ name: 'SelectGeneralWindow', generalUis: [3, 2].map(GeneralID => ({
+      GeneralID, sureBtnClick() { selected.push(GeneralID); }
+    })) }];
+    f.scene(f.game); f.advance(); assert.deepEqual(selected, [2]);
+    f.scene(f.room); f.mgr.HaveDianJiang = false; f.advance(2000);
+    await f.reply(100); f.advance(); f.advance();
+    assert.deepEqual(f.slots, [0, 0, 3, 0]);
+    assert.equal(saves, 1); assert.equal(f.calls.filter(c => c === 'clear-slot').length, 1);
+  }
+});
+test('gaizhu: ordered mode writes the same general every round; an empty unordered slot draws an eligible general', async t => {
+  for (const orderedPoint of [true, false]) {
+    const f = fixture(t); f.rebel(); f.slots[2] = orderedPoint ? 2 : 0;
+    f.controller.setOptions({ role: 'rebel', pick: 'on', orderedPoint });
+    await f.reply(orderedPoint ? 99 : 100); f.advance(); f.advance();
+    assert.equal(f.slots[2], orderedPoint ? 2 : 3);
+    assert.equal(f.calls.filter(c => c === 'clear-slot').length, 1);
+    f.scene(f.game); f.advance(); f.scene(f.room); f.advance(2000);
+    f.mgr.HaveDianJiang = false; await f.reply(orderedPoint ? 99 : 100); f.advance(); f.advance();
+    assert.equal(f.calls.filter(c => c === 'clear-slot').length, orderedPoint ? 2 : 1);
+    assert.equal(f.calls.filter(c => c[0] === 'point').length, 2);
+  }
+});
+test('gaizhu: retained locked slot is not resubmitted and unreadable slot is never overwritten', async t => {
+  for (const locked of [true, false]) {
+    const f = fixture(t); f.rebel(); f.slots[2] = 3; f.mgr.HaveDianJiang = locked;
+    if (!locked) f.mgr.getfigureState = undefined;
+    f.controller.setOptions({ role: 'rebel', pick: 'on' }); await f.reply(); f.advance(); f.advance(7000);
+    assert.equal(f.controller.snapshot().role, locked ? 'rebel' : 'off');
+    assert.equal(f.calls.includes('ready'), locked);
+    assert.ok(!f.calls.includes('clear-slot') && !f.calls.some(c => c[0] === 'point'));
+  }
 });
 test('gaizhu: result is acted on only after gameover and bounded; stop removes pending point listeners', async t => {
   const f = fixture(t); f.scene(f.game); f.game._children.push({ text: '点击空白处继续', onClick() { f.calls.push('continue'); } });
@@ -751,7 +798,7 @@ test('gaizhu: solo without point cards selects the highest quality confirmed unf
   const defs = f.ctx.game.getConfigData('gn_gs_ahievement').AchievementAll.Achievement;
   defs.push({ Id: 40, characterId: 4, flags: 2048, CriteriaEntry: [{ Id: 400, count: 100 }] },
     { Id: 50, characterId: 5, flags: 2048, CriteriaEntry: [{ Id: 500, count: 100 }] });
-  f.controller.setOptions({ role: 'auto' });
+  f.controller.setOptions({ role: 'auto', shieldCompleted: true });
   const picked = [];
   const card = (itemId, quality, CanSelect = true) => ({ generalInfo: { itemId, quality }, CanSelect,
     sureBtnClick() { picked.push(itemId); win.visible = false; } });
@@ -765,7 +812,7 @@ test('gaizhu: solo without point cards selects the highest quality confirmed unf
   assert.deepEqual(picked, [3]);
 });
 
-test('gaizhu: only confirmed unfinished candidates are selected in solo, paired ordering is retained', async t => {
+test('gaizhu: identity auto and paired default to quality without requiring achievements or point cards', async t => {
   for (const solo of [false, true]) {
     const f = fixture(t); if (!solo) f.rebel();
     f.controller.setOptions({ role: solo ? 'auto' : 'rebel' });
@@ -774,7 +821,27 @@ test('gaizhu: only confirmed unfinished candidates are selected in solo, paired 
     const card = (itemId, Quality) => ({ GeneralInfo: { ItemID: itemId, Quality }, sureBtnClick() { picked = itemId; } });
     f.game._children.push({ name: 'SelectGeneralWindow', generalUis: [card(2, 1), card(solo ? 999 : 3, 9)] });
     f.scene(f.game); f.advance(3500);
-    assert.equal(picked, solo ? undefined : 2);
+    assert.equal(picked, solo ? 999 : 3);
+    assert.ok(!f.calls.some(x => Array.isArray(x) && ['point', 'query'].includes(x[0])));
+  }
+});
+
+test('gaizhu: identity and rebel both pick a named or numbered priority immediately and otherwise use the chosen sorting', async t => {
+  for (const solo of [false, true]) for (const offered of [true, false]) {
+    const f = fixture(t); if (!solo) f.rebel();
+    f.controller.setOptions({ role: solo ? 'auto' : 'rebel', shieldCompleted: true, offerOrder: 'wins',
+      preferredGeneral: solo ? '1' : '黄盖' });
+    let selected;
+    const card = (itemId, quality, CanSelect = true) => ({ generalInfo: { itemId, quality }, CanSelect,
+      sureBtnClick() { selected = itemId; } });
+    f.game._children = [{ name: 'SelectGeneralWindow', generalUis: [card(3, 9), card(2, 3), card(1, 0, offered)] }];
+    f.scene(f.game); f.advance();
+    if (offered) assert.equal(selected, 1, 'the preference bypasses progress, quality and the usual Huang Gai exclusion');
+    else {
+      assert.equal(selected, undefined);
+      await f.reply(99); f.advance();
+      assert.equal(selected, 2, 'the higher progress wins despite a lower quality');
+    }
   }
 });
 
@@ -810,10 +877,10 @@ test('gaizhu: identity practice start sends one additive native ban batch, never
       ] });
       await flush();
     };
-    f.controller.setOptions({ role: solo ? 'auto' : 'rebel' }); f.advance(1200);
+    f.controller.setOptions({ role: solo ? 'auto' : 'rebel', shieldCompleted: true, preferredGeneral: solo ? '刘备' : '' }); f.advance(1200);
     assert.ok(f.calls.includes(solo ? 'start' : 'ready'), 'room proceeds before achievement reply');
     await reply(); f.advance(1500);
-    assert.deepEqual(batches, [[22, [3, 4], []]]);
+    assert.deepEqual(batches, [[22, solo ? [4, 5] : [3, 4], []]]);
     assert.equal(f.controller.snapshot().role, solo ? 'auto' : 'rebel');
     assert.equal(f.controller.snapshot().error, '');
     f.scene(f.game); f.advance(); f.scene(f.room); f.advance(1500);
@@ -829,7 +896,7 @@ test('gaizhu: startup ban is discarded on leaving the original room while waitin
     if (name === 'GameShieldGeneralManager') attempts++;
     return name === 'CreateTableWindow' ? RoomSettingsWindow : null;
   };
-  f.controller.setOptions({ role: 'rebel' });
+  f.controller.setOptions({ role: 'rebel', shieldCompleted: true });
   f.scene(f.game); f.advance(500);
   await f.reply(100);
   f.scene(f.room); f.advance(1500); await f.reply(100);

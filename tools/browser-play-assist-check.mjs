@@ -43,11 +43,11 @@ try {
   await support.locator(':scope > summary').press('Enter');
   const generalOptions = [
     ['quandaoCount', '权道数量'], ['tianshuAssist', '天书辅助'],
-    ['quanyuAssist', '权御辅助'], ['zhuohunAssist', '魔张飞辅助'],
+    ['quanyuAssist', '权御辅助'], ['jiyuAssist', '济宇辅助'], ['zhuohunAssist', '魔张飞辅助'],
     ['peixiuAssist', '裴秀辅助'], ['xushaoAssist', '许劭辅助'],
   ];
-  assert.equal(await root.getByRole('switch').count(), 13);
-  assert.equal(await root.getByRole('switch', {checked:true}).count(), 7);
+  assert.equal(await root.getByRole('switch').count(), 14);
+  assert.equal(await root.getByRole('switch', {checked:true}).count(), 8);
   assert.deepEqual(await root.getByRole('switch').evaluateAll(switches =>
     switches.slice(6).map(input => [input.getAttribute('aria-label'), input.checked])),
   [...generalOptions.map(([,name]) => [name,true]), ['技能连按',false]]);

@@ -1,5 +1,7 @@
 // Focused ports of the 1.6.75 reference's visual/popup adapters. No reference
 // runtime, account settings, auto-play, reward requests or global timers.
+import { createDrawEffects, DRAW_REWARD_TYPES } from './draw.js';
+
 const SLOGANS = new Set([
   '中原人杰地灵，天下归心！', '一统中原，天下归心！', '赴此雄途，一统山河！', '对酒当歌，人生几何！',
   '周公吐哺，天下归心。', '雄踞北方，睥睨天下！', '兵锋四向，所向披靡！', '势贯长虹，锐不可当！',
@@ -40,6 +42,7 @@ const HALL_AD_MANAGERS = [
 
 export function createExtendedEffects(ctx, api) {
   const { enabled, mask, patch, read, alive, items, propertyOwner, ready, hit, warn } = api;
+  const draws = createDrawEffects(ctx, api);
   let probStates = new WeakMap(), inspected = new Set();
   const redTrees = new Set(), closing = new WeakSet();
   const getters = new Map(), noticeBars = new Set();
@@ -239,30 +242,51 @@ export function createExtendedEffects(ctx, api) {
       }
     });
   }
+  function runProbTimers(node, matches) {
+    const timer = read(() => ctx.window.Laya.timer);
+    if (typeof timer?.runTimer !== 'function' || !Array.isArray(timer._handlers)) return;
+    const methods = timer._handlers.filter(handler => handler.caller === node && !handler.repeat &&
+      typeof handler.method === 'function' && matches(handler.method)).map(handler => handler.method);
+    for (const method of methods) timer.runTimer(node, method);
+  }
   function probability(target, name, instance) {
     if (!enabled('prob')) return;
-    windowWrap(target, 'enterWindow', ['prob'], (self, args, invoke) => {
+    const open = (self, args, invoke) => {
       // Native -1 denotes a preview/share, not a newly obtained item.
       const preview = name === 'GetNewGeneralWindow' && args[6] === -1 || name === 'SkinNewGetWin' && args[2] === -1;
       probStates.delete(self);
       probNodes.delete(self);
       if (preview) { mask(self, ''); mask(read(() => self.modalBg), ''); }
       if (!preview && enabled('prob') && probNodes.size < 128) {
-        probStates.set(self, { officerReady: !!args[5], name }); probNodes.add(self); hideProb(self);
+        const type = name === 'GetNewGeneralWindow' ? args[6] : args[1];
+        probStates.set(self, { officerReady: !!args[5], name, quick: DRAW_REWARD_TYPES.has(type) });
+        probNodes.add(self); hideProb(self);
       }
       const result = invoke();
       if (probStates.has(self)) {
         hideProb(self);
         if (name === 'SkinNewGetWin' || name === 'GetPropXianDingWindow') finishProb(self);
+        if (name === 'GetNewGeneralWindow' && probStates.get(self).quick) {
+          // Finish the native unlock and officer-point callbacks in order.
+          // The common-general path has its own lamp-and-close callback.
+          for (const pattern of [/this\.delayFunc\(/, /this\.onShowOfficerPoint\(/, /this\.showLampCollect\(/]) {
+            runProbTimers(self, method => pattern.test(Function.prototype.toString.call(method)));
+          }
+          runProbTimers(self, method => method === self.showLampCollect);
+        }
       }
       return result;
-    });
+    };
+    windowWrap(target, 'enterWindow', ['prob'], open);
     windowWrap(target, 'showHandler', ['prob'], (self, _args, invoke) => {
       const result = invoke(); if (probStates.has(self)) hideProb(self); return result;
     });
     // Keep native officer points, general unlocks, lamp collection and item
     // creation. Close only at their native completion stage.
     if (name === 'GetNewGeneralWindow') {
+      windowWrap(target, 'playRanDomSound', ['prob'], (self, _args, invoke) => {
+        if (!probStates.get(self)?.quick) return invoke();
+      });
       for (const method of ['delayFunc', 'onShowOfficerPoint']) windowWrap(target, method, ['prob'], (self, _args, invoke) => {
         const result = invoke(), state = probStates.get(self);
         if (state) {
@@ -272,12 +296,50 @@ export function createExtendedEffects(ctx, api) {
         return result;
       });
     }
-    if (name === 'GetPropSpecialWindow') windowWrap(target, 'showFinalResult', ['prob'], (self, _args, invoke) => {
-      const result = invoke(); if (probStates.has(self)) { hideProb(self); finishProb(self); } return result;
-    });
-    if (name === 'GetPropSpecialWindow') windowWrap(target, 'cantCloseChange', ['prob'], (self, _args, invoke) => {
-      const result = invoke(); if (probStates.has(self)) finishProb(self); return result;
-    });
+    if (name === 'GetPropSpecialWindow') {
+      const timer = () => read(() => ctx.window.Laya.timer);
+      const quick = node => enabled('prob') && probStates.get(node)?.quick && typeof timer()?.runTimer === 'function';
+      function advanceSoon(node, method) {
+        const state = probStates.get(node);
+        queueMicrotask(() => {
+          if (probStates.get(node) === state && quick(node) && alive(node) && node.parent) {
+            try { timer().runTimer(node, node[method]); } catch (error) { warn(error); }
+          }
+        });
+      }
+      windowWrap(target, 'UpdateWindow', ['prob'], open);
+      windowWrap(target, 'startBackground', ['prob'], (self, _args, invoke) => {
+        if (!quick(self) || typeof self.creatItems !== 'function' || typeof self.isAboveWindowShowing !== 'function') return invoke();
+        if (!self.backgroundStarted && !self.isAboveWindowShowing()) {
+          // The native skip path creates items and applies their side effects
+          // with no appearance animation once the background phase is ready.
+          self.backgroundStarted = true;
+          self.creatItems(true);
+          runProbTimers(self, method => /this\.showLampCollect\(/.test(Function.prototype.toString.call(method)));
+        }
+      });
+      for (const [method, continuation] of [['delayShowSecondWindow', 'onShowSpeWin'], ['ContinuePropItemAnim', 'advanceSecondWindows']]) {
+        windowWrap(target, method, ['prob'], (self, _args, invoke) => {
+          const result = invoke();
+          if (quick(self) && typeof self[continuation] === 'function') advanceSoon(self, continuation);
+          return result;
+        });
+      }
+      windowWrap(target, 'showFinalResult', ['prob'], (self, _args, invoke) => {
+        const result = invoke();
+        if (probStates.has(self)) {
+          hideProb(self);
+          if (quick(self) && self.isFinalResultShown && typeof self.cantCloseChange === 'function') {
+            timer().runTimer(self, self.cantCloseChange);
+          }
+          finishProb(self);
+        }
+        return result;
+      });
+      windowWrap(target, 'cantCloseChange', ['prob'], (self, _args, invoke) => {
+        const result = invoke(); if (probStates.has(self)) finishProb(self); return result;
+      });
+    }
     if (instance && !probStates.has(target) && read(() => target.isFinalResultShown) === true) {
       probStates.set(target, { name }); hideProb(target); finishProb(target);
     }
@@ -529,6 +591,17 @@ export function createExtendedEffects(ctx, api) {
       if (Array.isArray(managers)) managers.slice(0, 256).forEach(inspect);
     }
     const proxy = read(() => ctx.game.getServerProxy());
+    draws.refresh(proxy);
+    if (enabled('prob')) {
+      draws.treasure(read(() => ctx.game.getClass('TreasureNewWindow').prototype));
+      const common = read(() => ctx.game.getClass('GetPropCommonWindow').prototype);
+      windowWrap(common, 'enterWindow', ['prob'], (_self, args, invoke) => {
+        return enabled('prob') && DRAW_REWARD_TYPES.has(args[1]) ? invoke([[], args[1]]) : invoke();
+      });
+      windowWrap(common, 'UpdateWindow', ['prob'], (_self, args, invoke) => {
+        if (!enabled('prob') || !DRAW_REWARD_TYPES.has(args[1])) return invoke();
+      });
+    }
     if (enabled('version')) inspectHallAdManagers(proxy);
     for (const managers of [read(() => proxy.constructor.managerList), read(() => scene.ged.constructor.managerList)]) {
       if (Array.isArray(managers)) managers.slice(0, 256).forEach(inspect);
@@ -543,6 +616,7 @@ export function createExtendedEffects(ctx, api) {
     }
   }
   function clear(keepProb = false) {
+    draws.clear(keepProb);
     rogueTransitions = new WeakMap();
     if (!keepProb || !enabled('prob')) { probStates = new WeakMap(); probNodes.clear(); }
     inspected.clear();

@@ -831,6 +831,52 @@ test('effects: special rewards close only when native final stage allows it and 
   } finally { f.dispose(); }
 });
 
+test('effects: draw rewards finish through the native item and close paths before any animation delay', async () => {
+  const f = setup(), run = [];
+  try {
+    f.ctx.window.Laya.timer = { runTimer(window, method) { run.push(method); method.call(window); } };
+    class Special {
+      constructor() { this.parent = {}; this.visible = true; this.modalBg = { visible: true }; }
+      enterWindow(items, kind) {
+        this.items = items;
+        this.backgroundStarted = this.isFinalResultShown = this.cantClose = false;
+        this.startBackground();
+      }
+      isAboveWindowShowing() { return false; }
+      startBackground() { this.backgroundAnimated = true; }
+      creatItems(skip) {
+        assert.equal(skip, true);
+        this.created = this.items.slice();
+        this.showFinalResult();
+      }
+      showFinalResult() { this.isFinalResultShown = this.visible = true; }
+      cantCloseChange() { this.cantClose = this.isFinalResultShown; }
+      Close() { assert.equal(this.cantClose, true); this.parent = null; }
+    }
+    f.classes.set('GetPropSpecialWindow', Special);
+    f.controller.setEnabled('draw', true);
+    for (const type of [2000, 2001, 2005, 2013]) {
+      const win = new Special();
+      win.enterWindow([type], type);
+      assert.deepEqual(win.created, [type]);
+      assert.equal(win.backgroundAnimated, undefined);
+      assert.equal(win.visible, false);
+      assert.equal(win.modalBg.visible, false);
+      await Promise.resolve();
+      assert.equal(win.parent, null);
+    }
+    assert.equal(run.length, 4);
+    const unrelated = new Special();
+    unrelated.enterWindow([1], 1);
+    assert.equal(unrelated.backgroundAnimated, true);
+    f.controller.setEnabled('draw', false);
+    const restored = new Special();
+    restored.enterWindow([2], 2005);
+    assert.equal(restored.backgroundAnimated, true);
+    assert.equal(restored.modalBg.visible, true);
+  } finally { f.dispose(); }
+});
+
 test('effects: later visible wrappers stay installed while unload repaints native draw state', () => {
   const f = setup(), banner = f.scene.adBanner = new NativeDraw();
   f.controller.setEnabled('ads', true);

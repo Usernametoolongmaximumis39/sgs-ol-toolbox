@@ -1,10 +1,11 @@
 import { installRefreshReentry } from './refresh-reentry.js';
 import { isRemasteredPage } from './official-entry-page.js';
 import { installTouchPreview } from './touch-preview.js';
+import { installGameInputPrivacy } from './game-input-privacy.js';
 import { DEVELOPMENT, EDITION, MICROCLIENT } from './distribution.js';
 import { createBattleContribution, createDevBattleContribution } from './dev-battle-contribution.js';
 import { installMicroCompatibility } from './micro-compatibility.js';
-import { installMicroMvpSettlement } from './micro-mvp-settlement.js';
+import { installBattleSettlement } from './battle-settlement.js';
 import { fullPluginPanels, localAppearanceSyncPackage, consolidationDigests } from './bundled-plugins.js';
 import { registerBundledPackages } from './register-bundled.js';
 import { startOwnedRuntime } from './runtime-owner.js';
@@ -59,6 +60,7 @@ async function initialize(win, api, mobileSkinPort) {
   const scope = api.scope;
   const startup = createStartupDiagnostics(win, scope, CORE_VERSION);
   if (!MICROCLIENT && installRefreshReentry(win, startup?.trace, scope)) return api;
+  installGameInputPrivacy(win, scope);
   // Check the build flags directly at platform-only calls so esbuild can drop
   // their dependencies while bundling the other platform.
   if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) installMicroCompatibility(win, scope);
@@ -73,9 +75,7 @@ async function initialize(win, api, mobileSkinPort) {
   const game = createGameAdapter(win, scope, mobileSkinPort, { watchScene: false,
     readLoginAccount: proxy => bridge?.getLoginAccount(proxy) });
   const sceneWatch = createSceneWatch({ game, scope });
-  if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) {
-    installMicroMvpSettlement(game, scope, sceneWatch);
-  }
+  installBattleSettlement(game, scope, sceneWatch, { window: win, autoCloseMvp: MICROCLIENT });
   const getAccount = () => readNativeAccount({ game });
   const syncKey = id => syncGameAccountKey(win, id);
   const managedSync = !scheduledMicroclient && (!win.__SGS_TOOLBOX_DEMO__ || win.__SGS_TOOLBOX_DEMO__.managedSync === true)

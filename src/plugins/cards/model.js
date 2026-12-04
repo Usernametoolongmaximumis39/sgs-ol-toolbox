@@ -23,6 +23,7 @@ const SIQI = 3543, QIAOZHI = 3544, JIELI = 3483, WENGUA = 780, YICHENG = 3440;
 const YICHENG_REORDER = 29, YICHENG_ORDER_NOTICE = 9;
 const ZONGXUAN_PO = 3421, OPT_SEL_ACT = 24;
 const ZONGXUAN_SKILLS = new Set([452, ZONGXUAN_PO]);
+const ZHENHUAN = 7180;
 const GUANXING_SKILLS = new Set([35, 869]); // GuanXing and GuanXingPo
 export const YUSHI = 3751;
 export const CARD_JOURNAL_EVENTS = Object.freeze([
@@ -424,7 +425,8 @@ function move(state, data, seq) {
   const skill = Number(data.SpellID) || 0, moveType = int(data.MoveType);
   const zongxuan = ZONGXUAN_SKILLS.has(skill) && source.kind === 2;
   const zongxuanReturn = zongxuan && target.kind === 1;
-  if (zongxuanReturn && moveType === 21) return; // Mode_Only_Show
+  const zhenhuanReturn = skill === ZHENHUAN && target.kind === 1 && [2, 3, 8, 10].includes(source.kind);
+  if ((zongxuanReturn || zhenhuanReturn) && moveType === 21) return; // Mode_Only_Show
   if (state.deckRemaining !== null && from !== to) {
     if (source.kind === 1) state.deckRemaining = Math.max(0, state.deckRemaining - count);
     if (target.kind === 1) state.deckRemaining += count;
@@ -435,11 +437,11 @@ function move(state, data, seq) {
   const legacy = legacyBeforeMove(state, data, seq, legacyHelpers);
   if (legacy.position !== undefined) position = legacy.position;
   if (legacy.destination !== undefined) destination = legacy.destination;
-  // Both versions put the discarded cards on top. The native decoder can
-  // fill a missing destination position with zero.
-  if (zongxuanReturn) destination = POSITION.top;
+  // Both skills specify the top. The native decoder can default a missing position to zero.
+  if (zongxuanReturn || zhenhuanReturn) destination = POSITION.top;
   if (legacy.hiddenCreation) supplied = [];
   if (zongxuan && !validPileIds(supplied)) supplied = [];
+  if (zhenhuanReturn && !validPileIds(data.CardIDs)) supplied = [];
   if (skill === 0x2c9 && Number(data.MoveType) === 0x15 && Array.isArray(data.CardIDs) && count === data.CardIDs.length - 2) {
     const raw = data.CardIDs.slice(1);
     raw.splice(Number(data.CardIDs[0]), 1);
@@ -508,7 +510,7 @@ function move(state, data, seq) {
     legacyAfterMove(state, data, seq, legacy.suppressReveal ? [] : supplied, legacyHelpers);
     return;
   }
-  if (Number(data.ToZone) === 9 && source.kind === 2) {
+  if (Number(data.ToZone) === 9 && source.kind === 2 && !zhenhuanReturn) {
     for (const item of Object.values(state.cards)) {
       if (item.locations.includes(from)) item.locations = [...new Set(item.locations.map(key => key === from ? to : key))];
     }
@@ -542,6 +544,7 @@ function move(state, data, seq) {
   }
   source.count = Math.max(0, source.count - count);
   removeOrder(source, known, count, position, side && position === POSITION.unknown && supplied.length === count);
+  if (zhenhuanReturn && wholeZone) source.order = [];
   if (ids.length !== count) {
     const remainingEdges = source.kind === 1 ? new Set([...source.top, ...source.bottom]) : null;
     for (const id of lifted) locate(state, id, to, seq, null, false);
@@ -563,7 +566,11 @@ function move(state, data, seq) {
   const reversePlacement = (guanxingReturn || zongxuanReturn) && supplied.length === count && count > 1;
   const placed = reversePlacement ? known.slice().reverse() : known;
   const hiddenZongxuanOrder = zongxuanReturn && supplied.length !== count && count > 1;
-  addOrder(target, placed, count, destination, hiddenZongxuanOrder ? [] : placed);
+  // ZhenHuan's native choice orders suits or types. Neither a list of moved
+  // cards nor enumeration of the entire discard pile proves their draw order.
+  const zhenhuanBatch = zhenhuanReturn && count > 1;
+  addOrder(target, placed, count, destination, hiddenZongxuanOrder || zhenhuanBatch ? [] : placed);
+  if (zhenhuanReturn && !target.top.some(id => id > 0)) target.top = [];
   // With no identifiable card behind an unordered batch, the count suffices.
   if (siqiBatchReturn && !ids.length && !target.bottom.some(id => id > 0)) target.bottom = [];
   if (from !== to && (state.pending.siqiWindow || skill === SIQI && showFromPile)) {
@@ -581,7 +588,7 @@ function move(state, data, seq) {
   if (source.kind === 5 && wholeZone) reveal(state, [], from, seq, 0, true);
   if (source.kind === 2 || target.kind === 2) delete state.pending.zongxuan;
   legacyAfterMove(state, data, seq, ids, legacyHelpers);
-  if (source.kind === 2) state.discardTurn = state.discardTurn.filter(id => !ids.includes(id));
+  if (source.kind === 2) state.discardTurn = zhenhuanReturn && wholeZone ? [] : state.discardTurn.filter(id => !ids.includes(id));
   if (target.kind === 2) state.discardTurn = [...state.discardTurn.filter(id => !ids.includes(id)), ...ids];
   if (Number(data.MoveType) === 2 && [5, 6].includes(source.kind)) recent(state, source.seatId, ids, false);
   state.moves.push({ seq, from, to, count, ids, skill });

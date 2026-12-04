@@ -37,11 +37,18 @@ test('gaizhu UI: complete contract, local role choice never starts work', t => {
   f.button('反贼大号').click();
   assert.deepEqual(f.changes, []);
   assert.equal(f.button('反贼大号').getAttribute('aria-pressed'), 'true');
-  f.button('随机点将').click(); assert.deepEqual(f.changes, [{ pick: 'random' }]);
+  assert.equal(f.button('按品质').getAttribute('aria-pressed'), 'true');
+  const ordered = f.root.querySelector('[aria-label="按完成顺序点将"]');
+  const shield = f.root.querySelector('[aria-label="屏蔽已满百胜武将"]');
+  assert.equal(shield.checked, false);
+  f.button('点将').click(); assert.deepEqual(f.changes, [{ pick: 'on' }]);
+  assert.equal(ordered.checked, false);
+  assert.ok(shield.closest('[hidden]'));
+  ordered.click(); assert.deepEqual(f.changes.at(-1), { orderedPoint: true });
   assert.match(f.root.querySelector('.gz-caution').textContent, /消耗游戏点将卡/);
   f.button('开始速刷').click(); assert.deepEqual(f.changes.at(-1), { role: 'rebel' });
   assert.equal(f.button('盖主小号').disabled, true);
-  assert.equal(f.button('按序点将').disabled, true);
+  assert.equal(ordered.disabled, true);
   f.button('停止速刷').click(); assert.deepEqual(f.changes.at(-1), { role: 'off' });
 });
 
@@ -56,7 +63,7 @@ test('gaizhu UI: account switch resets local role; logged-out controls are disab
 
 test('gaizhu UI: switch keeps explicit state and errors/history retain full text', t => {
   const error = '完整错误详情'.repeat(300), name = '非常长的武将名称'.repeat(20), f = fixture(t, { error, generalName: name, log: ['开局', '等待手气卡结束'] });
-  const input = f.root.querySelector('[role=switch]');
+  const input = f.root.querySelector('[aria-label="等1分钟"]');
   assert.equal(input.classList.contains('sgs-switch'), true); assert.equal(input.checked, false);
   input.click(); assert.deepEqual(f.changes.at(-1), { wait: true });
   assert.equal(f.root.querySelector('.gz-wait-state').textContent, '已开启');
@@ -118,7 +125,7 @@ test('gaizhu UI: auto mode and stop choices are exclusive and fractional hours c
   assert.equal(f.button('手动停止').getAttribute('aria-pressed'), 'true');
   f.button('国战').click();
   assert.deepEqual(f.changes, [{ autoMode: 'nation' }]);
-  assert.ok(f.button('按序点将').closest('[hidden]'));
+  assert.ok(f.button('点将').closest('[hidden]'));
   f.button('酒馆三项领齐').click();
   assert.equal(f.button('定时').getAttribute('aria-pressed'), 'false');
   f.button('定时').click();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanOptions, definitions, evaluate, chooseGeneral, bannedGeneral } from '../src/plugins/gaizhu/model.js';
+import { cleanOptions, definitions, evaluate, chooseGeneral, chooseOffer, bannedGeneral } from '../src/plugins/gaizhu/model.js';
 import { projectAchievementReply } from '../src/core/native-achievements.js';
 
 function projectAchievements(packet) {
@@ -16,15 +16,31 @@ const reply = changes => ({ requestType: 0, NickName: '账号甲', Achs: [], ...
 const candidate = (id, changes = {}) => ({ id, name: `候选${id}`, owned: true, progress: 1, required: 100, completed: false, skillCompleted: false, ...changes });
 
 test('gaizhu model: old preferences keep their values and only valid account options persist', () => {
-  const defaults = { pick: 'off', wait: false, autoMode: 'identity', stopMode: 'manual', stopHours: 1 };
+  const defaults = { pick: 'off', orderedPoint: false, shieldCompleted: false, preferredGeneral: '', offerOrder: 'quality',
+    wait: false, autoMode: 'identity', stopMode: 'manual', stopHours: 1 };
   for (const cancelWuxie of [true, false]) assert.deepEqual(cleanOptions({ cancelWuxie }), defaults);
   assert.deepEqual(cleanOptions(), defaults);
   assert.deepEqual(cleanOptions(null), defaults);
   assert.deepEqual(cleanOptions({ pick: 'order', wait: true, role: 'host', deadline: 999, roomNumber: 333, awaitingConfirmation: true }),
-    { ...defaults, pick: 'order', wait: true });
+    { ...defaults, pick: 'on', orderedPoint: true, wait: true });
   assert.deepEqual(cleanOptions({ pick: 'invalid', wait: 1, autoMode: 'match', stopMode: 'timer', stopHours: -1 }), defaults);
   assert.deepEqual(cleanOptions({ pick: 'random', autoMode: 'training', stopMode: 'timed', stopHours: '0.25' }),
-    { ...defaults, pick: 'random', autoMode: 'training', stopMode: 'timed', stopHours: 0.25 });
+    { ...defaults, pick: 'on', autoMode: 'training', stopMode: 'timed', stopHours: 0.25 });
+});
+
+test('gaizhu offers: preferred, completion filter and chosen ranking apply in that order', () => {
+  const cards = [1, 2, 3, 4, 5].map(id => ({ id, name: '将' + id, quality: id, ui: { CanSelect: id !== 5 } }));
+  cards[0].officialName = '界黄盖';
+  const records = cards.map(({id}) => candidate(id, { completed: id === 1 || id === 4, skillCompleted: id === 2 }));
+  const pick = (settings, rows = records) => chooseOffer(cards, cleanOptions(settings), rows)?.id;
+  assert.equal(pick({}, null), 4);
+  assert.equal(pick({ shieldCompleted: true }), 3);
+  assert.equal(pick({ offerOrder: 'wins' }), 2);
+  assert.equal(pick({ offerOrder: 'wins', shieldCompleted: true, preferredGeneral: '界黄盖' }, null), 1);
+  assert.equal(pick({ shieldCompleted: true, preferredGeneral: '4' }), 4);
+  assert.equal(pick({ shieldCompleted: true, preferredGeneral: '5' }), 3);
+  assert.equal(pick({ shieldCompleted: true, preferredGeneral: '将9' }, null), undefined);
+  assert.equal(pick({ shieldCompleted: true }, records.map(r => ({ ...r, completed: true }))), undefined);
 });
 
 test('gaizhu model: parses official direct/XML attributes and multiple progress criteria', () => {

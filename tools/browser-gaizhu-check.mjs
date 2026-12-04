@@ -91,7 +91,9 @@ try {
         for (const state of states) {
           if (state === 'confirm') await panelButton('确认并开始速刷').waitFor();
           else {
-            await panelButton(roleLabel[state]).click();
+            await panelButton(roleLabel[state] || roleLabel.rebel).click();
+            if (state === 'rebel') await panelButton('不点将').click();
+            if (state === 'rebel-point') await panelButton('点将').click();
             if (state === 'auto') await panelButton('酒馆三项领齐').click();
           }
           for (const width of widths) {
@@ -108,7 +110,9 @@ try {
     for (const [theme, tokens] of Object.entries(themes)) {
       await setTheme(tokens);
       for (const state of states) {
-        if (state !== 'confirm') await panelButton(roleLabel[state]).click();
+        if (state !== 'confirm') await panelButton(roleLabel[state] || roleLabel.rebel).click();
+        if (state === 'rebel') await panelButton('不点将').click();
+        if (state === 'rebel-point') await panelButton('点将').click();
         const action = state === 'confirm' ? panelButton('确认并开始速刷')
           : panelButton(state === 'auto' ? '开始挂机' : '开始速刷');
         await action.scrollIntoViewIfNeeded();
@@ -123,7 +127,15 @@ try {
   assert.deepEqual(await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.list().map(p => p.id)), ['gaizhu', 'baisheng']);
   assert.equal(await requestCount('point'), 0);
   await root.getByRole('button', { name: '反贼大号', exact: true }).focus(); await page.keyboard.press('Enter');
-  await root.getByRole('button', { name: '按序点将', exact: true }).focus(); await page.keyboard.press('Enter');
+  const orderSwitch = root.getByRole('switch', { name: '按完成顺序点将' }), shieldSwitch = root.getByRole('switch', { name: '屏蔽已满百胜武将' });
+  const priorityInput = root.getByRole('textbox', { name: '优先武将' });
+  assert.equal(await shieldSwitch.isChecked(), false);
+  assert.equal(await panelButton('按品质').getAttribute('aria-pressed'), 'true');
+  await priorityInput.fill('界关羽'); await priorityInput.press('Enter');
+  await panelButton('按百胜顺序').click();
+  await panelButton('点将').focus(); await page.keyboard.press('Enter');
+  assert.equal(await orderSwitch.isChecked(), false);
+  await orderSwitch.focus(); await page.keyboard.press('Space');
   assert.equal(await requestCount('point'), 0);
   await root.getByRole('button', { name: '盖主小号', exact: true }).click();
   await root.getByRole('switch', { name: '等1分钟' }).focus(); await page.keyboard.press('Space');
@@ -187,7 +199,7 @@ try {
 
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.room('rebel'));
   await root.getByRole('button', { name: '反贼大号', exact: true }).click();
-  await root.getByRole('button', { name: '按序点将', exact: true }).click();
+  await panelButton('点将').click(); assert.equal(await orderSwitch.isChecked(), true);
   await root.getByRole('button', { name: '开始速刷', exact: true }).click(); await hasRequest('ready');
   assert.ok(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.some(r => r[0] === 'point' && r[1] === 2 && r[2] === 2)), 'ordered pick prioritizes completed skill achievement');
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.selection()); await hasRequest('select', 2);
@@ -239,6 +251,10 @@ try {
   await panelButton('自动挂机').click();
   await panelButton('身份').click();
   await root.getByRole('button', { name: '不点将', exact: true }).click();
+  assert.equal(await priorityInput.inputValue(), '界关羽');
+  assert.equal(await panelButton('按百胜顺序').getAttribute('aria-pressed'), 'true');
+  await priorityInput.fill(''); await priorityInput.press('Enter');
+  await panelButton('按品质').click(); await shieldSwitch.click();
   await root.getByText(/写入游戏禁将方案/).waitFor();
   await host.evaluate(node => { node.style.width = '248px'; });
   const soloFile = resolve(output, 'solo-off-248.png'); await host.screenshot({ path: soloFile }); screenshots.push(soloFile);
@@ -306,7 +322,7 @@ try {
   checks.push('identity skips the dying enemy before its Peach hint and uses the local fallback to rescue a confirmed ally');
   await panelButton('停止挂机').click();
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.finishSoloFixture());
-  await root.getByRole('button', { name: '按序点将', exact: true }).click();
+  await panelButton('点将').click(); assert.equal(await orderSwitch.isChecked(), true);
   checks.push('identity auto without point cards retries missed robot, selects the highest-quality unfinished general, tolerates failed ban and attacks the lord in target-only local fallback');
 
   // Single-rider AI can also start from an existing game.
@@ -617,7 +633,7 @@ try {
   await page.waitForFunction(count => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'cancel').length > count, cancelsBeforeTimeout);
   assert.equal(await requestCount('cancel'), cancelsBeforeTimeout + 1, 'missing AI strategy cancels optional Yingyuan once');
   assert.equal(await requestCount('mulligan-use'), 0);
-  assert.equal(await panelButton('按序点将').count(), 0);
+  assert.equal(await panelButton('点将').count(), 0); assert.equal(await orderSwitch.count(), 0);
   assert.equal(await requestCount('point'), pointBeforeTraining);
   await host.evaluate(node => { node.style.width = '248px'; }, null);
   const trainingFile = resolve(output, 'training-248.png'); await host.screenshot({ path: trainingFile }); screenshots.push(trainingFile);
@@ -816,7 +832,7 @@ try {
   await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.reload('gaizhu'));
   await panelButton('自动挂机').click();
   await panelButton('身份').click();
-  await captureStates(['host', 'rebel', 'auto']);
+  await captureStates(['host', 'rebel', 'rebel-point', 'auto']);
   await panelButton('盖主小号').click();
   assert.equal(await root.getByRole('switch', { name: '等1分钟', exact: true }).evaluate(node => getComputedStyle(node).appearance), 'none');
   const pkg = await makePluginPackage(await bundlePlugin('gaizhu'));
