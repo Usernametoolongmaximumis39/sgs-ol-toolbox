@@ -194,21 +194,24 @@ try {
     const submissions = [], manualSubmissions = [], evaluations = [], options = {}, targets = [];
     let recastAllowed = true;
     let manual = null;
-    const chain = { FirstSkillId:85, FirstSkill:{ CanRecast:true, get IsRecast() { return targets.length === 0; } } };
+    const chain = { CardId:85, IsVirtualCard:false, FirstIndexSkillID:85, FirstSkillId:85,
+      FirstSkill:{ CanRecast:true, get IsRecast() { return targets.length === 0; } } };
     const selector = { SelectedCount:1, FirstSelectedCard:chain };
     self.seat = {Index:0, InActiveState:true};
     Object.defineProperty(self, 'SelectedTargetSeatIDs', {get:() => targets.slice()});
-    self.cardContainer = {cardUis:[{selected:true}], SelectContext:{Message:'出牌阶段，请选择一张卡牌', CardSelector:selector}};
+    self.cardContainer = {cardUis:[{selected:true}], SelectContext:{Purpose:'deal', Message:'出牌阶段，请选择一张卡牌', CardSelector:selector}};
     self.getButtonBar = () => bar;
     self.ButtonBar_UpdateCallback = name => {
       evaluations.push(name);
       if (manual) return name === 'btnOK' && manual.cards.length === manual.required;
+      if (selector.TurnCard) return name === 'btnOK' || (name === 'btnReset' && recastAllowed);
       return selector.SelectedCount === 1 && (name === 'btnReset' ? recastAllowed : targets.length > 0);
     };
     self.PlayCard_Result = name => {
       if (manual) manualSubmissions.push({ name, prompt:manual.prompt, cards:manual.cards.slice() });
       else submissions.push({name, targets:self.SelectedTargetSeatIDs});
     };
+    self.cardContainer.SelectContext.SelectResultCallback = self.PlayCard_Result;
     bar.btns = ['btnOK', 'btnReset'].map((name, index) => {
       const button = new Laya.Sprite(), label = new Laya.Text();
       button.name = name;
@@ -254,9 +257,30 @@ try {
       select(card) { manual.cards.push(card); bar.Update(); },
       restoreChain() {
         manual = null;
+        self.seat.InActiveState = true;
+        self.selectedSkillItem = null;
+        selector.TurnCard = null;
         selector.FirstSelectedCard = chain;
-        self.cardContainer.SelectContext = { Message:'出牌阶段，请选择一张卡牌', CardSelector:selector };
+        self.cardContainer.SelectContext = { Purpose:'deal', Message:'出牌阶段，请选择一张卡牌',
+          CardSelector:selector, SelectResultCallback:self.PlayCard_Result };
         bar.Show();
+      },
+      useAsMaterial(refresh) {
+        selector.TurnCard = { FirstSkillId:3 };
+        if (refresh) bar.Update();
+      },
+      excludeRecast(reason) {
+        const context = self.cardContainer.SelectContext;
+        if (reason === 'specific response') context.SpecifySkillId = 3;
+        if (reason === 'non-idle phase') self.seat.InActiveState = false;
+        if (reason === 'selected skill') self.selectedSkillItem = {};
+        if (reason === 'skill-card selector') context.Skill = { ID:3 };
+        if (reason === 'non-deal selector') context.Purpose = 'discard';
+        if (reason === 'other result callback') context.SelectResultCallback = () => {};
+        if (reason === 'virtual Iron Chain') selector.FirstSelectedCard = { ...chain, IsVirtualCard:true };
+        if (reason === 'converted into Iron Chain') selector.FirstSelectedCard = { ...chain, FirstIndexSkillID:3 };
+        if (reason === 'generated Iron Chain') selector.FirstSelectedCard = { ...chain, CardId:0 };
+        bar.Update();
       },
       setRecastAllowed:allowed => { recastAllowed = allowed; }, dispose:() => { assist.dispose(); scope.dispose(); }};
   });
@@ -291,6 +315,27 @@ try {
   assert.equal(await ironChainOK(),false,'another card keeps the native OK state');
   const ironChainChecks = await page.evaluate(() => ironChain.submissions);
   assert.deepEqual(ironChainChecks,[{name:'btnReset',targets:[]},{name:'btnReset',targets:[]},{name:'btnOK',targets:[1]},{name:'btnOK',targets:[1,2]}]);
+  for (const refresh of [true, false]) {
+    await page.evaluate(refresh => {
+      ironChain.options.autoConfirm = false;
+      ironChain.restoreChain();
+      ironChain.useAsMaterial(refresh);
+    }, refresh);
+    await page.mouse.click(330,388);
+  }
+  const ironChainMaterialChecks = await page.evaluate(() => ironChain.submissions.slice(-2));
+  assert.deepEqual(ironChainMaterialChecks, [{name:'btnOK', targets:[]}, {name:'btnOK', targets:[]}]);
+  await page.evaluate(() => { ironChain.restoreChain(); ironChain.setRecastAllowed(false); });
+  await page.mouse.click(330,388);
+  assert.equal(await ironChainOK(), false, 'an expired alias cannot act as a disabled native OK');
+  assert.equal(await page.evaluate(() => ironChain.submissions.length), ironChainChecks.length + ironChainMaterialChecks.length);
+  await page.evaluate(() => ironChain.setRecastAllowed(true));
+  const recastExclusions = ['specific response', 'non-idle phase', 'selected skill', 'skill-card selector', 'non-deal selector',
+    'other result callback', 'virtual Iron Chain', 'converted into Iron Chain', 'generated Iron Chain'];
+  for (const reason of recastExclusions) {
+    await page.evaluate(reason => { ironChain.restoreChain(); ironChain.excludeRecast(reason); }, reason);
+    assert.equal(await ironChainOK(),false, `${reason} does not acquire the recast alias`);
+  }
   const prompts = [['绮武', [1, 2, 3, 4]], ['装备 +1 马', [5]], ['决斗出杀', [6]]];
   for (const [prompt, cards] of prompts) {
     await page.evaluate(([prompt, count]) => ironChain.startManual(prompt, count), [prompt, cards.length]);
@@ -305,6 +350,6 @@ try {
   await page.evaluate(() => { ironChain.restoreChain(); ironChain.dispose(); });
   assert.equal(await ironChainOK(),false,'disabling the plugin restores the native OK state immediately');
   assert.deepEqual(errors,[]);
-  await writeFile(resolve(output,'native-report.json'),JSON.stringify({checks:['long press / release suppression / unlock / native confirmation','58x26 stacked rows / adjacent skills / multiple locks','badge inside button / dark and light themes','resize / skill reuse / setting toggle','badge click passes through / cleanup restores handler','迁附 native long press owns lock / 驭势 absent','山河图 initial Wuxie cancels via Ai; self-targeted delayed tricks, counters, opponent turns and ordinary battles stay manual','铁索 zero-target OK dispatches native recast, selected targets dispatch native OK'],compactBadges,wuxieChecks,ironChainChecks,manualChecks,errors},null,2));
+  await writeFile(resolve(output,'native-report.json'),JSON.stringify({checks:['long press / release suppression / unlock / native confirmation','58x26 stacked rows / adjacent skills / multiple locks','badge inside button / dark and light themes','resize / skill reuse / setting toggle','badge click passes through / cleanup restores handler','迁附 native long press owns lock / 驭势 absent','山河图 initial Wuxie cancels via Ai; self-targeted delayed tricks, counters, opponent turns and ordinary battles stay manual','铁索 zero-target OK dispatches native recast, selected targets dispatch native OK, converted cards and specific responses keep native behaviour'],compactBadges,wuxieChecks,ironChainChecks,ironChainMaterialChecks,recastExclusions,manualChecks,errors},null,2));
   console.log('PASS Laya long press / stacked badges / resize / unlock / cleanup / 山河图无懈 / 铁索连环 / 绮武 / 装备 / 决斗');
 }finally{await browser.close();}

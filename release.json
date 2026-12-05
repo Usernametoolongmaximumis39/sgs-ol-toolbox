@@ -1,17 +1,17 @@
 {
-  "version": "0.6.448",
+  "version": "0.6.452",
   "editions": {
     "full": {
-      "bytes": 1725236,
+      "bytes": 1725168,
       "plugins": 20,
-      "sha256": "8fd843269e1a259c15e888339c998a9b59dbcfca354bc9584d7ff6f2bbdf15ae",
+      "sha256": "dccd61458bf2d91d7d388a9b51f8cc8b1ad16239f16167284933d428ae941664",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
       "bytes": 538822,
       "plugins": 0,
-      "sha256": "cedf2de4d68eb526cb7b0e869ff587ab79a42ab0f978065fcfd47ecd824d76d9",
+      "sha256": "49b10aa4eedde2ebbe3abff60ea60efd2230447884138b879801a30d2011f78a",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -49,8 +49,8 @@
     },
     {
       "id": "play-assist",
-      "version": "0.2.65",
-      "sha256": "11efc2591c06a42ea3bf6a6559db8540f4ce6212d94654916481d33fd6b50b01"
+      "version": "0.2.69",
+      "sha256": "b752cb0f06b28fd9f376b5887c330c81b7f9fa07d10d84e05eadbe35f7237984"
     },
     {
       "id": "daily-rewards",
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 60527387,
-    "sha256": "05a29957c94db9aaaa17dfcd92939c481e405028101107c9b24c1338cb683d68"
+    "bytes": 60527770,
+    "sha256": "57a94b9c94d3b48fc231ecc00eebf673e5738fa78d6d231b9f31c607dbaae2e6"
   }
 }

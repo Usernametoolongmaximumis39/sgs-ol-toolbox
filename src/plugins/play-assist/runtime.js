@@ -40,12 +40,11 @@ const buttonBar = self => read(() => self.getButtonBar()) ||
 const enabled = node => visible(node) && node._enabled === true && node.disabled !== true;
 const list = value => Array.isArray(value) ? value.slice(0, 128) : [];
 const seatUIs = (scene, self = scene?.SelfSeatUi) => [...new Set([...list(scene?.seatContainer?.seatUIs ?? scene?.seatUIs), self].filter(Boolean))];
-function selectedIronChain(self) {
-  const hand = self.cardContainer;
-  const selector = (hand?.SelectContext ?? hand?.selectCardContext)?.CardSelector;
-  if (selector?.SelectedCount !== 1) return null;
-  const card = selector.FirstSelectedCard;
-  return Number(card?.FirstSkillId ?? card?.FirstSkill?.ID) === IRON_CHAIN ? card : null;
+const cardSelection = self => self.cardContainer?.SelectContext ?? self.cardContainer?.selectCardContext;
+function isPlayCardBar(self, bar) {
+  return bar?.thisObj === self && typeof self.ButtonBar_UpdateCallback === 'function' &&
+    bar.buttonEnabledFunc === self.ButtonBar_UpdateCallback && typeof self.PlayCard_Result === 'function' &&
+    Array.isArray(bar.resultFuncs) && bar.resultFuncs.includes(self.PlayCard_Result);
 }
 // Sprite buttons register business handlers on their private dispatcher. The
 // Sprite's own click handler is onMouse, not HandleSkillClick.
@@ -230,8 +229,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     const bar = buttonBar(s.self);
     if (s.barNode === bar) return;
     s.barClean?.forEach(fn => fn());
-    s.barNode = bar; s.bar++; s.barClean = [];
-    let recast = null;
+    s.barNode = bar; s.bar++; s.barClean = []; s.recast = null;
     const canBindRecast = typeof bar?.Update === 'function' && typeof bar.ApplyButton === 'function';
     for (const key of ['Show','Update']) if (typeof bar?.[key] === 'function') {
       s.barClean.push(ctx.scope.patch(bar,key,original => function(...args) {
@@ -243,48 +241,68 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     }
     if (!canBindRecast) return;
     s.barClean.push(ctx.scope.patch(bar, 'ApplyButton', original => function(name, ...args) {
-      if (recast && (name === 'btnOK' || name === 'btnReset')) {
-        const action = recast;
-        recast = null;
-        if (this.resultFuncs === action.callbacks && (name === 'btnReset' || enabled(action.reset)) &&
-            read(() => recastCard(s, this)) === action.card) {
+      const action = s.recast;
+      if (action && (name === 'btnOK' || name === 'btnReset')) {
+        s.recast = null;
+        const sameRecast = this.resultFuncs === action.callbacks && read(() => cardSelection(s.self) === action.context &&
+          recastCard(s, this, action.context) === action.card);
+        if (sameRecast && (name === 'btnReset' || enabled(action.reset) &&
+            read(() => this.buttonEnabledFunc.call(this.thisObj, 'btnReset')))) {
           action.ok.enabled = false;
           action.reset.enabled = false;
           name = 'btnReset';
+        } else if (name === 'btnOK' && action.added) {
+          // A click on an expired alias needs fresh native OK authorization.
+          if (!visible(this) || !alive(s)) return;
+          this.Update();
+          if (s.recast?.ok === action.ok || !enabled(action.ok)) return;
+          action.ok.enabled = false;
         }
       }
       return original.call(this, name, ...args);
     }));
     s.barClean.push(() => {
-      if (recast?.added && visible(bar) && bar.resultFuncs === recast.callbacks) bar.Update();
+      const action = s.recast;
+      s.recast = null;
+      if (action?.added && visible(bar) && bar.resultFuncs === action.callbacks) bar.Update();
     });
     syncRecastConfirm(bar);
 
     function syncRecastConfirm(bar) {
-      recast = null;
+      if (s.barNode !== bar) return;
+      s.recast = null;
       // The native update has already set visibility and legality for every button.
       const buttons = list(bar.btns);
       const reset = buttons.find(button => button.name === 'btnReset');
       if (!enabled(reset)) return;
       const ok = buttons.find(button => button.name === 'btnOK');
-      const card = read(() => recastCard(s, bar));
+      const context = read(() => cardSelection(s.self));
+      const card = read(() => recastCard(s, bar, context));
       if (!visible(ok) || !card) return;
       const added = !enabled(ok);
       if (added) ok.enabled = true;
-      recast = { card, ok, reset, added, callbacks:bar.resultFuncs };
+      s.recast = { card, context, ok, reset, added, callbacks:bar.resultFuncs };
     }
   }
-  function recastCard(s, bar) {
+  function recastCard(s, bar, context) {
     const self = s.self;
-    if (!visible(bar) || bar.thisObj !== self || self.spellSelector?.visible ||
-        typeof self.ButtonBar_UpdateCallback !== 'function' || bar.buttonEnabledFunc !== self.ButtonBar_UpdateCallback ||
-        typeof self.PlayCard_Result !== 'function' || !bar.resultFuncs?.includes(self.PlayCard_Result)) return null;
-    const card = selectedIronChain(self), skill = card?.FirstSkill;
-    return skill?.CanRecast === true && skill.IsRecast === true && self.SelectedTargetSeatIDs?.length === 0 && alive(s) ? card : null;
+    // Native InActiveState requires the deal phase with no pending attack or ask.
+    if (self.seat?.InActiveState !== true || self.selectedSkillItem || self.spellSelector?.visible ||
+        !visible(bar) || !isPlayCardBar(self, bar) || context?.Purpose !== 'deal' ||
+        context.SelectResultCallback !== self.PlayCard_Result || Number(context.SpecifySkillId ?? 0) !== 0 ||
+        Number(context.Skill?.ID ?? context.Skill?.SkillId ?? 0) !== 0 || self.SelectedTargetSeatIDs?.length !== 0) return null;
+    const selector = context.CardSelector;
+    if (selector?.SelectedCount !== 1 || selector.TurnCard) return null;
+    const card = selector.FirstSelectedCard;
+    if (card?.IsVirtualCard !== false || !(Number(card.CardId) > 0) || Number(card.FirstIndexSkillID) !== IRON_CHAIN ||
+        Number(card.FirstSkillId) !== IRON_CHAIN) return null;
+    const skill = card.FirstSkill;
+    return skill?.CanRecast === true && skill.IsRecast === true && alive(s) ? card : null;
   }
   function button(s,name) {
     const bar = buttonBar(s.self), btn = list(bar?.btns).find(b => b.name === name);
     if (!alive(s) || !visible(bar) || s.submittedBar === s.bar || !enabled(btn)) return false;
+    if (name === 'btnOK' && s.recast?.ok === btn) return false;
     const hasBarHandler = typeof bar.Button_Click === 'function';
     if (!hasBarHandler && !['onMouse','onClick','event'].some(key => typeof btn[key] === 'function')) return false;
     s.submittedBar = s.bar;
@@ -516,7 +534,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     if (priorityOnly || !opt.autoConfirm || self.spellSelector?.visible || !message || /手气卡|更换手牌|替换现有的手牌|连环|业炎/.test(message)) return;
     const targets = s.scene.seatContainer?.selectContext;
     if (skill === IRON_CHAIN || Number(targets?.Skill?.SkillId) === IRON_CHAIN || Number(context?.SelectCountMax) > 1 ||
-        Number(context?.CardSelector?.SelectCountMax) > 1 || read(() => selectedIronChain(self))) return;
+        Number(context?.CardSelector?.SelectCountMax) > 1) return;
     const cards = list(self.cardContainer?.cardUis), seats = list(s.scene.seatContainer?.seatUIs);
     // This option confirms an explicit completed user selection, never chooses targets or optional prompts.
     const selectedCards = cards.filter(c => c.selected).length, selectedTargets = seats.filter(x => x.seat?.Selected).length;
