@@ -52,6 +52,56 @@ function fixture(t, options={}) {
 }
 const flush = () => new Promise(r=>setTimeout(r,15));
 
+test('manual skill, equipment and Duel confirmations use the native bar without recast probes', t => {
+  const { self, runtime } = fixture(t);
+  const ok = { name:'btnOK', visible:true, _enabled:false };
+  const reset = { name:'btnReset', visible:true, _enabled:false };
+  const submissions = [];
+  let selected = [];
+  let required = 1;
+  const callback = name => name === 'btnOK' && selected.length >= required;
+  const submit = name => submissions.push([name, ...selected]);
+  self.ButtonBar_UpdateCallback = callback;
+  self.PlayCard_Result = submit;
+  self.buttonBar = {
+    thisObj:self, btns:[ok, reset], buttonEnabledFunc:callback, resultFuncs:[submit],
+    Update() {
+      assert.equal(this.buttonEnabledFunc, callback);
+      for (const button of this.btns) button._enabled = this.buttonEnabledFunc.call(this.thisObj, button.name);
+    },
+    ApplyButton(name) { this.resultFuncs[0](name); },
+  };
+  runtime.tick();
+
+  for (const [message, cards] of [['绮武', [1, 2, 3, 4]], ['装备 +1 马', [5]], ['决斗出杀', [6]]]) {
+    selected = [];
+    required = cards.length;
+    self.cardContainer.selectCardContext = {
+      Message: message,
+      CardSelector: {
+        get SelectedCount() { return selected.length; },
+        get FirstSelectedCard() { assert.fail('recast code must not inspect the hand when native reset is disabled'); },
+      },
+    };
+    for (const card of cards) {
+      selected.push(card);
+      self.buttonBar.Update();
+      assert.equal(ok._enabled, selected.length === required);
+    }
+    self.buttonBar.ApplyButton('btnOK');
+  }
+  assert.deepEqual(submissions, [['btnOK', 1, 2, 3, 4], ['btnOK', 5], ['btnOK', 6]]);
+});
+
+test('automatic confirmation checks the native selector limit before submitting a multi-card skill', async t => {
+  const f = fixture(t, { autoConfirm:true });
+  f.self.cardContainer.selectCardContext = { Message:'绮武', CardSelector:{SelectCountMax:4, SelectedCount:1} };
+  f.self.cardContainer.cardUis = [{selected:true}];
+  f.self.buttonBar.Show();
+  await flush();
+  assert.equal(f.calls, 0);
+});
+
 test('Pei Xiu prompts stay manual even with generic auto-confirm enabled', async t => {
   const f = fixture(t, { autoConfirm: true, peixiuAssist: true });
   const hand = f.self.cardContainer;
@@ -207,7 +257,7 @@ test('狂骨 draws at one HP or above and recovers below one HP', async t => {
   }
 });
 test('baseline whitelist and conditional judgement support',()=>{
-  assert.equal(SKILL_IDS.length,23+EXTRA_IDS.length); assert.equal(supported({Skill:{SkillId:48},seat:{HasSkill:()=>false}}),false);
+  assert.equal(SKILL_IDS.length,25+EXTRA_IDS.length); assert.equal(supported({Skill:{SkillId:48},seat:{HasSkill:()=>false}}),false);
   assert.equal(supported({Skill:{SkillId:48},seat:{HasSkill:id=>id===45}}),true);
 });
 test('auto confirm requires explicit selections and submits once per Show',async t=>{
@@ -415,8 +465,8 @@ test('native private dispatcher: long press, automatic selection and confirmatio
   assert.equal(dispatcher._events.click.filter(h=>h.method===skillClick).length,1);
 });
 
-test('every unconditional skill reaches its native activation and confirmation path',async t=>{
-  for(const id of SKILL_IDS.filter(id=>![3750,3753,...EXTRA_IDS].includes(id))){
+test('every unconditional skill with an active button reaches its native activation and confirmation path',async t=>{
+  for(const id of SKILL_IDS.filter(id=>![39,870,3750,3753,...EXTRA_IDS].includes(id))){
     const f=fixture(t,{skillLock:true});f.item.Skill={SkillId:id,Name:'技能'+id};f.item.activated=true;
     f.item.on('click',f.item,()=>{f.item.Selected=true;f.self.cardContainer.selectCardContext={message:'是否发动技能'+id};f.self.buttonBar.Show();});
     f.runtime.tick();assert.equal(f.runtime.toggle(id),true);await flush();await flush();
@@ -424,6 +474,83 @@ test('every unconditional skill reaches its native activation and confirmation p
     assert.equal(f.skillCalls,expected,'activation '+id);assert.equal(f.calls,expected,'confirmation '+id);
     f.runtime.dispose();
   }
+});
+
+test('集智 uses each variant’s native draw prompt and only 界 cancels the optional discard', async t => {
+  const f = fixture(t, {skillLock:true});
+  const {self} = f, bar = self.buttonBar, selector = self.spellSelector, submissions = [];
+  const standard = {SkillId:39, Name:'集智'}, boundary = {SkillId:870, Name:'集智'};
+  f.item.Skill = standard;
+  f.item.activated = true;
+  self.skillItems.push({Skill:boundary});
+  self.StartSelectSkillItem = () => {};
+  self.SpellTouch_ConfirmResult = () => {};
+  self.SpellEffect_PlayCardResult = () => {};
+  bar.thisObj = self;
+  bar.Button_Click = button => submissions.push(button.name);
+  f.setScene({...f.ctx.game.getScene()});
+  f.runtime.tick();
+
+  function ask(skill) {
+    self.StartSelectSkillItem(null, skill);
+    bar.resultFuncs = [self.SpellTouch_ConfirmResult];
+    bar.Show();
+  }
+  function followup(skill, max = 0) {
+    self.cardContainer.selectCardContext = {Skill:skill, CardSelector:{SelectCountMax:max, CanCancel:true}};
+    bar.resultFuncs = [self.SpellEffect_PlayCardResult];
+    bar.Show();
+  }
+  ask(standard);
+  await flush();
+  assert.deepEqual(submissions, [], 'requires opt-in for the skill');
+  assert.equal(f.runtime.toggle(39), true);
+  self.StartSelectSkillItem();
+  await flush();
+  assert.deepEqual(submissions, ['btnOK'], 'reads the skill at native Show even if the skill bar later updates');
+  ask(boundary);
+  await flush();
+  assert.equal(submissions.length, 1, 'standard lock does not enable boundary');
+  assert.equal(f.runtime.toggle(870), true);
+  await flush();
+  assert.deepEqual(submissions, ['btnOK', 'btnOK']);
+  f.runtime.tick();
+  await flush();
+  assert.equal(submissions.length, 2, 'non-basic draw has no follow-up');
+  followup(standard);
+  await flush();
+  followup(boundary, 1);
+  await flush();
+  assert.equal(submissions.length, 2, 'other card selections stay manual');
+  bar.btns[1]._enabled = false;
+  followup({ID:870});
+  await flush();
+  assert.equal(submissions.length, 2, 'waits for the native cancel button to be enabled');
+  bar.btns[1]._enabled = true;
+  bar.Update();
+  await flush();
+  bar.Update();
+  await flush();
+  assert.deepEqual(submissions, ['btnOK', 'btnOK', 'btnCancel']);
+  assert.equal(f.skillCalls, 0, 'never clicks the skill icon to start a prompt');
+
+  selector.visible = true;
+  const trigger = {_enabled:true, Data:{callBackParams:[{FirstTriggerParam:{SpellId:870}}]}};
+  selector.btnList = [{_enabled:true, Data:{callBackParams:[{FirstTriggerParam:{SpellId:687}}]}}, trigger];
+  selector.btnClick = selected => {
+    assert.equal(selected, trigger);
+    submissions.push('集智');
+    selector.visible = false;
+    ask(boundary);
+  };
+  selector.Show();
+  await flush();
+  await flush();
+  assert.deepEqual(submissions, ['btnOK', 'btnOK', 'btnCancel', '集智', 'btnOK']);
+  ask(standard);
+  self.seat = {...self.seat};
+  await flush();
+  assert.equal(submissions.length, 5, 'a scheduled prompt cannot submit after the seat changes');
 });
 
 test('closure-local GameContext does not block 苦肉 / 极奢 or native rapid throttle',async t=>{

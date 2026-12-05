@@ -1,5 +1,5 @@
 import { panelFits, panelViewport, reportPanelOverflow } from '../../../shared/panel-viewport.js';
-import { nativeBox } from '../../../shared/card-reveals.js';
+import { canvasTurn, nativeBox } from '../../../shared/card-reveals.js';
 import { cardBox, cardSuit, isSelectable, isSelected } from './native.js';
 import { orderRoutes, playable } from './plays.js';
 import { DIRECTIONS } from './routes.js';
@@ -111,7 +111,7 @@ export function mapBoxes(window, map) {
   } : nativeBox(window, map.boardRoot) ?? nativeBox(window, map.panel);
   const table = nativeBox(window, map, 0, 0, map.getTableViewportWidth?.() ?? map.width, map.height);
   if (!board || !table) return null;
-  return { board, table, city: nativeBox(window, map.cityNameRoot) };
+  return { board, table, city: nativeBox(window, map.cityNameRoot), map };
 }
 
 function rotateBox(box, turn) {
@@ -141,7 +141,9 @@ export function placeSuits({ table, confirm, turn = 0, controls = [] }, viewport
   return null;
 }
 
-function placeRoutes(routes, board, table, viewport, obstacles) {
+const lower = (box, dy) => box && ({ ...box, top: box.top + dy, bottom: box.bottom + dy });
+
+function placeRoutes(routes, board, table, viewport, obstacles, city, movable) {
   const panelWidth = routes.offsetWidth;
   const panelHeight = routes.offsetHeight;
   const left = Math.round((board.left + board.right - panelWidth) / 2);
@@ -150,8 +152,20 @@ function placeRoutes(routes, board, table, viewport, obstacles) {
   // Keep the same board-relative anchor, including when the canvas is letterboxed.
   const area = { left: Math.max(table.left, viewport.left), right: Math.min(table.right, viewport.right),
     top: viewport.top, bottom: Math.min(table.bottom, viewport.bottom) };
-  if (!panelFits(box, area) || obstacles.some(other => overlaps(box, other))) return null;
-  return box;
+  if (city && overlaps(box, city)) return null;
+  if (panelFits(box, area) && !obstacles.some(other => overlaps(box, other))) return { ...box, dy: 0 };
+  if (!movable || left < area.left || box.right > area.right) return null;
+  // Try the first free strip below the portraits. The seal follows the board.
+  let top = Math.max(box.top, Math.ceil(area.top));
+  for (const other of [...obstacles].sort((a, b) => a.top - b.top)) {
+    if (overlaps({ ...box, top, bottom: top + panelHeight }, other)) top = Math.ceil(other.bottom + BUTTON_GAP);
+  }
+  const dy = top - box.top;
+  const moved = lower(board, dy), seal = lower(city, dy);
+  if (dy <= 0 || moved.bottom + POSITION_GAP > area.bottom || (seal && seal.bottom > area.bottom)) return null;
+  const swept = { ...board, bottom: moved.bottom + POSITION_GAP };
+  if (obstacles.some(other => overlaps(swept, other) || (seal && overlaps(seal, other)))) return null;
+  return { ...lower(box, dy), dy };
 }
 
 function setPixel(node, name, value) {
@@ -213,11 +227,22 @@ export function createOverlay(ctx, onSuit) {
   const badges = new Map();
   let routeKey = '';
   let layoutKey = '';
+  let shift = null;
+  function restoreMap() {
+    if (!shift) return;
+    for (const layer of shift.layers) {
+      if (!layer.destroyed && layer.y === shift.target) layer.y = shift.origin;
+    }
+    shift = null;
+    layoutKey = '';
+  }
+  scope.add(restoreMap);
   let list, detailedRows = [];
   let suitAnchorKey = '', lockedSuitFit = null;
 
   function updateRoutes(boxes, plan, count, battleBoxes, routePicks, activeFocus = null) {
     if (!boxes?.board || !count || plan?.covered !== count || !routePicks?.length) {
+      restoreMap();
       routes.hidden = true; layoutKey = ''; reportRoutes(false); return;
     }
     const { picks } = orderRoutes(plan.paths, routePicks);
@@ -276,19 +301,34 @@ export function createOverlay(ctx, onSuit) {
       anyHit ||= isHit;
     }
     list.toggleAttribute('data-has-hit', anyHit);
-    const { board, table, city } = boxes;
-    const obstacles = [city, ...battleBoxes, suits.hidden ? null : suits.getBoundingClientRect()].filter(Boolean);
+    const { map, table } = boxes;
+    const layers = [map?.boardLayer, map?.selfLayer, map?.boardEffectLayer];
+    const scale = map && !canvasTurn(window) ? height(table) / map.height : 0;
+    // Native layout can reset the roots between frames. Never add a second offset.
+    if (shift && (map !== shift.map || layers.some((layer, i) => layer !== shift.layers[i]
+      || layer.destroyed || layer.y !== shift.target))) restoreMap();
+    const applied = shift ? (shift.target - shift.origin) * scale : 0;
+    const board = lower(boxes.board, -applied), city = lower(boxes.city, -applied);
+    const movable = Number.isFinite(scale) && scale > 0 && layers.every(layer => layer && !layer.destroyed
+      && layer.parent === map && Number.isFinite(layer.y) && layer.y === layers[0].y);
+    const obstacles = [...battleBoxes, suits.hidden ? null : suits.getBoundingClientRect()].filter(Boolean);
     const core = document.querySelector('[data-sgs-toolbox="core"]');
     const offset = core?.style.getPropertyValue('--sgs-font-offset') || '0px';
     const viewport = panelViewport(window);
-    const geometry = [viewport, board, table, ...obstacles]
+    const geometry = [viewport, board, table, city, ...obstacles].filter(Boolean)
       .flatMap(({ left, top, right, bottom }) => [left, top, right, bottom].map(value => Math.round(value * 1024)));
-    const layout = [key, offset, ...geometry].join('|');
+    const layout = [key, offset, movable, scale, ...geometry].join('|');
     if (layout === layoutKey) return;
+    restoreMap();
     layoutKey = layout;
     if (host.style.getPropertyValue('--sgs-font-offset') !== offset) host.style.setProperty('--sgs-font-offset', offset);
     routes.hidden = false;
-    const fit = placeRoutes(routes, board, table, viewport, obstacles);
+    const fit = placeRoutes(routes, board, table, viewport, obstacles, city, movable);
+    if (fit?.dy) {
+      const origin = layers[0].y, target = origin + fit.dy / scale;
+      shift = { map, layers, origin, target };
+      for (const layer of layers) layer.y = target;
+    }
     if (fit) position(routes, fit.left, fit.top);
     else routes.hidden = true;
     reportRoutes(!fit);

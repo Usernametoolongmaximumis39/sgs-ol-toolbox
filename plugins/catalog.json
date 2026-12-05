@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.446"
+    "version": "0.6.448"
   },
   "plugins": [
     {
@@ -146,7 +146,7 @@
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.60",
+      "version": "0.2.65",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,9 +162,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "新增「济宇辅助」，在技能按钮上显示已记录的花色和牌类别。选中可重铸的铁索连环且未选目标时，可用游戏的「确定」按钮重铸。",
-      "packageUrl": "packages/play-assist/0.2.60.json",
-      "sha256": "2a8a62ffc39adb2820a684552413e70f892a1f0eff107fc768c58f44c7cb2983"
+      "releaseNotes": "长按技能辅助支持标、界集智。启用后自动确认摸牌，界集智也会保留摸到的基本牌。济宇辅助可在其他角色旁显示其已公开的花色和牌类别。裴秀绘图的推荐路线会避开挡住面板的牌桌元素。",
+      "packageUrl": "packages/play-assist/0.2.65.json",
+      "sha256": "11efc2591c06a42ea3bf6a6559db8540f4ce6212d94654916481d33fd6b50b01"
     },
     {
       "id": "daily-rewards",

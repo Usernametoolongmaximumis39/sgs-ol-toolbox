@@ -13,7 +13,10 @@ import { isPeixiuSkill } from './peixiu/native.js';
 import { createXushaoAssist } from './xushao.js';
 
 // Static baseline: 小抄 1.6.75 uO/uE. Conditional judgement skills need 洛神 / 界洛神.
-export const SKILL_IDS = Object.freeze([62,769,726,3295,3310,792,3750,3753,295,250,784,445,49,716,101,3269,273,97,3260,102,891,484,3876,...EXTRA_IDS]);
+const JIZHI_STANDARD = 39;
+const JIZHI_BOUNDARY = 870;
+const JIZHI_IDS = [JIZHI_STANDARD, JIZHI_BOUNDARY];
+export const SKILL_IDS = Object.freeze([62,769,726,3295,3310,792,3750,3753,295,250,784,445,49,716,101,3269,273,97,3260,102,891,484,3876,...JIZHI_IDS,...EXTRA_IDS]);
 const isWuxie = ui => Number(ui?.Card?.FirstSkillId ?? ui?.Card?.FirstSkill?.ID) === 13;
 const IRON_CHAIN = 85;
 const QIANGZHI_IDS = [484,3876];
@@ -36,12 +39,13 @@ const buttonBar = self => read(() => self.getButtonBar()) ||
   .find(bar => Array.isArray(read(() => bar.btns))) || null;
 const enabled = node => visible(node) && node._enabled === true && node.disabled !== true;
 const list = value => Array.isArray(value) ? value.slice(0, 128) : [];
-const seatUIs = (scene, self) => [...new Set([...list(scene.seatContainer?.seatUIs), self].filter(Boolean))];
+const seatUIs = (scene, self = scene?.SelfSeatUi) => [...new Set([...list(scene?.seatContainer?.seatUIs ?? scene?.seatUIs), self].filter(Boolean))];
 function selectedIronChain(self) {
   const hand = self.cardContainer;
   const selector = (hand?.SelectContext ?? hand?.selectCardContext)?.CardSelector;
-  const card = selector?.FirstSelectedCard;
-  return selector?.SelectedCount === 1 && Number(card?.FirstSkillId ?? card?.FirstSkill?.ID) === IRON_CHAIN ? card : null;
+  if (selector?.SelectedCount !== 1) return null;
+  const card = selector.FirstSelectedCard;
+  return Number(card?.FirstSkillId ?? card?.FirstSkill?.ID) === IRON_CHAIN ? card : null;
 }
 // Sprite buttons register business handlers on their private dispatcher. The
 // Sprite's own click handler is onMouse, not HandleSkillClick.
@@ -53,7 +57,7 @@ function nativeClick(node, type = 'click') {
 }
 
 export function createRuntime(ctx, getSettings, onChange = () => {}) {
-  const quandao = createQuandaoDisplay(), jiyu = createJiyuDisplay();
+  const quandao = createQuandaoDisplay(), jiyu = createJiyuDisplay(ctx.game, seatUIs);
   const tianshu = createTianshuDisplay(ctx), quanyu = createQuanyuDisplay(ctx), zhuohun = createZhuohunDisplay(ctx);
   const peixiu = createPeixiuDisplay(ctx);
   let state = null, disposed = false, proxy = null, proxyCleanup = [], ended = false, currentSeat = null, sourceCard = null, wuxie = null, judgementFlower = null;
@@ -66,9 +70,10 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
   const extended = createExtended(ctx, {button,choice,locked:id=>locks.has(id),hasKind:kind=>EXTRA_IDS.some(id=>locks.has(id) && skillKind(id)===kind)});
   function persist() { ctx.settings.set('rememberedSkillIds', [...remembered]); }
   function gameContext() { return read(() => ctx.game.getClass('GameContext')); }
-  function alive(s = state, scene, requireOperation = true) {
+  function alive(s = state, scene, requireOperation = true, { allowTrusteeship = false, allowDead = false } = {}) {
     if (disposed || ctx.scope.signal.aborted || !s || s !== state || ended || !visible(s.self)
-      || s.self.seat?.IsDead || s.self.seat?.IsAiControl || s.scene.IsViewer === true) return false;
+      || s.scene.SelfSeatUi !== s.self || s.self.seat !== s.seat
+      || (!allowDead && s.self.seat?.IsDead) || (!allowTrusteeship && s.self.seat?.IsAiControl) || s.scene.IsViewer === true) return false;
     if ((scene ?? ctx.game.getScene()) !== s.scene || isNativePokerTable(s.scene)) return false;
     const gc = gameContext();
     const inGame = read(() => ctx.game.isInGame()), replay = read(() => ctx.game.isReplay(s.scene));
@@ -208,6 +213,13 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
   function resetRound() { currentSeat = null; sourceCard = null; wuxie = null; judgementFlower = null; }
   function bind(scene, self) {
     clear(); const s = state = {scene,self,seat:self.seat,bindings:new Map(),clean:[],bar:0,selector:0,submittedBar:-1,submittedSelector:-1,lastSkill:0,pending:false};
+    const ged = scene.ged || read(() => ctx.game.getDispatcher());
+    if (typeof ged?.on === 'function' && typeof ged?.off === 'function') {
+      const event = 'RESUM_KEY_FRAME_STATUS_UPDATE';
+      const restore = frame => jiyu.restoreFrame(scene, frame);
+      ged.on(event, s, restore);
+      s.clean.push(ctx.scope.add(() => ged.off(event, s, restore)));
+    }
     const patch = (target,key,fn) => { if (typeof target?.[key] === 'function') s.clean.push(ctx.scope.patch(target,key,original => function(...args) { const result = original.apply(this,args); fn(...args); schedule(s); return result; })); };
     syncBar(s);
     patch(self.spellSelector,'Show',() => s.selector++); patch(self.spellSelector,'UpdateBtnState',() => {});
@@ -219,48 +231,56 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     if (s.barNode === bar) return;
     s.barClean?.forEach(fn => fn());
     s.barNode = bar; s.bar++; s.barClean = [];
-    let recastEnabled = false;
+    let recast = null;
     const canBindRecast = typeof bar?.Update === 'function' && typeof bar.ApplyButton === 'function';
     for (const key of ['Show','Update']) if (typeof bar?.[key] === 'function') {
       s.barClean.push(ctx.scope.patch(bar,key,original => function(...args) {
-        const result = key === 'Update' && canBindRecast ? updateRecastConfirm(this, original, args) : original.apply(this,args);
-        if (key === 'Show') s.bar++;
+        const result = original.apply(this,args);
+        if (key === 'Update' && canBindRecast) syncRecastConfirm(this);
+        if (key === 'Show') { s.bar++; s.barAskedSkillId = s.askedSkillId; }
         schedule(s); return result;
       }));
     }
     if (!canBindRecast) return;
     s.barClean.push(ctx.scope.patch(bar, 'ApplyButton', original => function(name, ...args) {
-      if ((name === 'btnOK' || name === 'btnReset') && canConfirmRecast(s, this)) {
-        const other = list(this.btns).find(button => button.name === (name === 'btnOK' ? 'btnReset' : 'btnOK'));
-        if (other && typeof this.SetBtnEnable === 'function') this.SetBtnEnable(other, false);
-        else if (other) other.enabled = false;
-        name = 'btnReset';
+      if (recast && (name === 'btnOK' || name === 'btnReset')) {
+        const action = recast;
+        recast = null;
+        if (this.resultFuncs === action.callbacks && (name === 'btnReset' || enabled(action.reset)) &&
+            read(() => recastCard(s, this)) === action.card) {
+          action.ok.enabled = false;
+          action.reset.enabled = false;
+          name = 'btnReset';
+        }
       }
       return original.call(this, name, ...args);
     }));
     s.barClean.push(() => {
-      if (recastEnabled && visible(bar) && bar.buttonEnabledFunc === s.self.ButtonBar_UpdateCallback) bar.Update();
+      if (recast?.added && visible(bar) && bar.resultFuncs === recast.callbacks) bar.Update();
     });
-    if (canConfirmRecast(s, bar)) bar.Update();
+    syncRecastConfirm(bar);
 
-    function updateRecastConfirm(bar, original, args) {
-      recastEnabled = canConfirmRecast(s, bar);
-      if (!recastEnabled) return original.apply(bar, args);
-      const nativeEnabled = bar.buttonEnabledFunc;
-      // Let the native bar show and lay out its own OK button.
-      const allowRecast = function(name) { return name === 'btnOK' || nativeEnabled.call(this, name); };
-      bar.buttonEnabledFunc = allowRecast;
-      try { return original.apply(bar, args); }
-      finally { if (bar.buttonEnabledFunc === allowRecast) bar.buttonEnabledFunc = nativeEnabled; }
+    function syncRecastConfirm(bar) {
+      recast = null;
+      // The native update has already set visibility and legality for every button.
+      const buttons = list(bar.btns);
+      const reset = buttons.find(button => button.name === 'btnReset');
+      if (!enabled(reset)) return;
+      const ok = buttons.find(button => button.name === 'btnOK');
+      const card = read(() => recastCard(s, bar));
+      if (!visible(ok) || !card) return;
+      const added = !enabled(ok);
+      if (added) ok.enabled = true;
+      recast = { card, ok, reset, added, callbacks:bar.resultFuncs };
     }
   }
-  function canConfirmRecast(s, bar) {
-    const self = s.self, skill = selectedIronChain(self)?.FirstSkill;
-    if (skill?.CanRecast !== true || skill.IsRecast !== true || self.SelectedTargetSeatIDs?.length !== 0 ||
-        self.spellSelector?.visible || bar.thisObj !== self || typeof self.PlayCard_Result !== 'function' ||
-        !Array.isArray(bar.resultFuncs) || !bar.resultFuncs.includes(self.PlayCard_Result) || typeof bar.buttonEnabledFunc !== 'function' ||
-        bar.buttonEnabledFunc !== self.ButtonBar_UpdateCallback || !visible(bar) || !alive(s)) return false;
-    return Boolean(bar.buttonEnabledFunc.call(self, 'btnReset'));
+  function recastCard(s, bar) {
+    const self = s.self;
+    if (!visible(bar) || bar.thisObj !== self || self.spellSelector?.visible ||
+        typeof self.ButtonBar_UpdateCallback !== 'function' || bar.buttonEnabledFunc !== self.ButtonBar_UpdateCallback ||
+        typeof self.PlayCard_Result !== 'function' || !bar.resultFuncs?.includes(self.PlayCard_Result)) return null;
+    const card = selectedIronChain(self), skill = card?.FirstSkill;
+    return skill?.CanRecast === true && skill.IsRecast === true && self.SelectedTargetSeatIDs?.length === 0 && alive(s) ? card : null;
   }
   function button(s,name) {
     const bar = buttonBar(s.self), btn = list(bar?.btns).find(b => b.name === name);
@@ -280,6 +300,23 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     s.submittedSelector = s.selector; selector.btnClick(btn); return true;
   }
   function cancel(s) { return s.self.spellSelector?.visible ? choice(s,d => Number(d.sendData) === 255 || Number(d.sendData) === 0 && !d.callBack) : button(s,'btnCancel'); }
+  function jizhiAction(s, context) {
+    const { self, barAskedSkillId } = s;
+    const bar = buttonBar(self);
+    if (visible(self.spellSelector) || !visible(bar) || bar.thisObj !== self || !Array.isArray(bar.resultFuncs)) return false;
+    if (JIZHI_IDS.includes(barAskedSkillId) && locks.has(barAskedSkillId) &&
+        typeof self.SpellTouch_ConfirmResult === 'function' && bar.resultFuncs.includes(self.SpellTouch_ConfirmResult)) {
+      button(s, 'btnOK');
+      return true;
+    }
+    // JiZhiPo presents the optional discard as a separate, zero-card response.
+    if (locks.has(JIZHI_BOUNDARY) && Number(context?.Skill?.SkillId ?? context?.Skill?.ID) === JIZHI_BOUNDARY &&
+        typeof self.SpellEffect_PlayCardResult === 'function' && bar.resultFuncs.includes(self.SpellEffect_PlayCardResult)) {
+      if (context.CardSelector?.SelectCountMax === 0 && context.CardSelector.CanCancel === true) button(s, 'btnCancel');
+      return true;
+    }
+    return false;
+  }
   function chooseCard(s, predicate = () => true, preferWuxie = false) {
     const cards = list(s.self.cardContainer?.cardUis), selected = cards.find(c => c.selected && predicate(c));
     if (selected) return true;
@@ -390,7 +427,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       }
     }
     for (const item of list(self.skillItems).filter(x => supported(x) && locks.has(Number(x.Skill?.SkillId)))) {
-      if (QIANGZHI_IDS.includes(Number(item.Skill.SkillId))) continue;
+      if (QIANGZHI_IDS.includes(Number(item.Skill.SkillId)) || JIZHI_IDS.includes(Number(item.Skill.SkillId))) continue;
       const kind=skillKind(Number(item.Skill.SkillId));
       if (kind==='yingyuan' || kind==='weishu' || kind==='longyin' && !redShaOwnTurn(s,sourceCard,currentSeat)) continue;
       if (Number(item.Skill.SkillId) === 62 && Number(self.seat?.Hp) <= 1) {
@@ -422,6 +459,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     const self = s.self, gc = gameContext();
     const barMessage = buttonBar(self)?.txtOptMsg?._innerHTML;
     const message = String(context?.message || context?.Message || barMessage || '').replace(/<[^>]*>/g,'');
+    if (opt.skillLock && JIZHI_IDS.some(id => locks.has(id)) && jizhiAction(s, context)) return true;
     const specify = Number(context?.SpecifySkillId), skill = Number(context?.Skill?.SkillId), selection = self.spellSelector?.visible ? Number(self.spellSelector.spell?.SkillId) : 0;
     if ([specify, skill, context?.Skill?.ID, selection].some(isPeixiuSkill)) return false;
     // Both native versions share the draw response. Keep target/show-hand
@@ -477,8 +515,8 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     if (lockedAction(s,context,message,gc,opt)) return true;
     if (priorityOnly || !opt.autoConfirm || self.spellSelector?.visible || !message || /手气卡|更换手牌|替换现有的手牌|连环|业炎/.test(message)) return;
     const targets = s.scene.seatContainer?.selectContext;
-    if (skill === IRON_CHAIN || Number(targets?.Skill?.SkillId) === IRON_CHAIN || selectedIronChain(self) ||
-        Number(context?.SelectCountMax) > 1) return;
+    if (skill === IRON_CHAIN || Number(targets?.Skill?.SkillId) === IRON_CHAIN || Number(context?.SelectCountMax) > 1 ||
+        Number(context?.CardSelector?.SelectCountMax) > 1 || read(() => selectedIronChain(self))) return;
     const cards = list(self.cardContainer?.cardUis), seats = list(s.scene.seatContainer?.seatUIs);
     // This option confirms an explicit completed user selection, never chooses targets or optional prompts.
     const selectedCards = cards.filter(c => c.selected).length, selectedTargets = seats.filter(x => x.seat?.Selected).length;
@@ -490,16 +528,16 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     const next = read(() => ctx.game.getServerProxy()); if (next === proxy) return;
     proxyCleanup.forEach(fn => fn()); proxyCleanup = []; proxy = next;
     resetRound();
-    quanyu.clear(); zhuohun.clear();
+    jiyu.reset(); quanyu.clear(); zhuohun.clear();
     if (typeof proxy?.on !== 'function' || typeof proxy?.off !== 'function') return;
     const owner = {}, bind = (event,fn) => { proxy.on(event,owner,fn); const p = proxy; proxyCleanup.push(ctx.scope.add(() => p.off(event,owner,fn))); };
-    const finishRound = () => { ended = true; endedScene = state?.scene ?? ctx.game.getScene(); resetRound(); clear(); };
+    const finishRound = () => { ended = true; endedScene = state?.scene ?? ctx.game.getScene(); resetRound(); jiyu.reset(); clear(); };
     const beginRound = () => { if (ended) resetRound(); ended = false; endedScene = undefined; };
     bind('MsgGameOver',() => { finishRound(); notify(); });
     bind('MsgGameRoundNtf',packet => { if (field(packet,'isPassed')) finishRound(); });
     bind('ClientLeavetableRep',() => { finishRound(); notify(); });
     bind('MsgGamePlayCardNtf',beginRound);
-    bind('MsgReconnectGame',() => { beginRound(); quanyu.clear(); zhuohun.clear(); });
+    bind('MsgReconnectGame',() => { beginRound(); jiyu.reset(); quanyu.clear(); zhuohun.clear(); });
     bind('MsgGameTurnNtf',packet => {
       if (field(packet,'IsResume')) beginRound();
       const id = Number(field(packet,'SeatID'));
@@ -513,7 +551,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       if (state && field(packet, 'Round') === 0) zhuohun.startTurn(seatUIs(state.scene, state.self), seat);
       wuxie = null;
     });
-    bind('GsCUpdateRoleDataExNtf', packet => { if (state) quanyu.observe(packet); });
+    bind('GsCUpdateRoleDataExNtf', packet => { jiyu.observe(packet); if (state) quanyu.observe(packet); });
     bind('GsCUpdateHpNtf', packet => {
       if (state) zhuohun.observe(packet, state.self, seatUIs(state.scene, state.self));
     });
@@ -579,6 +617,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     const scene = ctx.game.getScene(), self = scene?.SelfSeatUi;
     if (ended && scene && scene !== endedScene) { ended = false; endedScene = undefined; }
     if (state && (state.scene !== scene || state.self !== self || state.seat !== self?.seat)) { clear(); resetRound(); }
+    if (!self?.seat) jiyu.reset();
     if (isNativePokerTable(scene) || !self?.seat || !self.cardContainer) { clear(); resetRound(); return; }
     if (!state && !ended) bind(scene,self);
     if (state) syncBar(state);
@@ -592,14 +631,13 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       const { scene, self } = currentState;
       const s = state, live = alive(s, scene);
       const options = getSettings();
-      const canDisplayRecords = (options.jiyuAssist || options.quanyuAssist) && (live || alive(s, scene, false));
       // Pause/temporary operation restrictions suspend execution, not this round's configuration.
       quandao.update(self, Boolean(options.quandaoCount) && live);
-      jiyu.update(self, options.jiyuAssist && canDisplayRecords);
+      jiyu.update(scene, self, options.jiyuAssist && (live || alive(s, scene, false, { allowTrusteeship: true, allowDead: true })));
       tianshu.update(scene, self, Boolean(options.tianshuAssist) && live);
       xushao.update(live && options.xushaoAssist ? scene : null);
       peixiu.update(scene, !ended && Boolean(options.peixiuAssist));
-      const showQuanyu = options.quanyuAssist && canDisplayRecords;
+      const showQuanyu = options.quanyuAssist && (live || alive(s, scene, false));
       const showZhuohun = options.zhuohunAssist && live;
       if (showQuanyu || showZhuohun) {
         const seats = seatUIs(scene, self);
@@ -620,7 +658,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     if (typeof ctx.game.withSceneCycle === 'function') ctx.game.withSceneCycle(refresh);
     else refresh();
   }
-  function dispose() { if (disposed) return; disposed = true; clear(); proxyCleanup.forEach(fn => fn()); releases.splice(0).reverse().forEach(fn => fn()); }
+  function dispose() { if (disposed) return; disposed = true; jiyu.reset(); clear(); proxyCleanup.forEach(fn => fn()); releases.splice(0).reverse().forEach(fn => fn()); }
   tracked(dispose);
   if (ctx.playActions) releases.push(ctx.playActions.registerPriority((scene, self) => {
     syncState();

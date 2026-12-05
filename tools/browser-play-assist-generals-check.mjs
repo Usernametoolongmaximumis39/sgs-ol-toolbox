@@ -20,6 +20,13 @@ const nativeJiyu = /class \w+ extends \w+\{recordData=\[0,0,0,0,0,0,0\];selectMa
 const nativeSkillSize = /adjustLabelSize\(\)\{[^}]+\}/.exec(client)?.[0];
 const nativeSkillLayout = /changeLayout\(\)\{this\._layoutChanged=!1;let t=this\._labelPadding;[^}]+\}/.exec(client)?.[0];
 assert.ok(nativeJiyu && nativeSkillSize && nativeSkillLayout, 'native JiYuXin update and button label layout');
+const nativeOwnSkillRow = /layoutSkillItems\(\)\{let \w+=2,\w+=this\.selfSkillItems\.length,.*?this\.layoutStateIcons\(\),this\.layoutExtraSkillItems\(\)\}/s.exec(client)?.[0];
+const nativeOwnSeatBounds = /get ZhuSeatX\(\)\{return this\.x\+this\.width-this\.unscaledWidth\*\w+\.PCGenSelfSeatScale-10\}get ZhuSeatY\(\)\{[^}]+\}/.exec(client)?.[0];
+assert.ok(nativeOwnSkillRow && nativeOwnSeatBounds, 'classic native portrait anchor and main skill grid');
+const nativeStateUI = /updateSeatState\(t\)\{let i;if\(t\.IsZhanFaState&&this\.rogue1v1ZhanFaContainer.*?(?=delMultiState\(t\)\{)/s.exec(client)?.[0];
+const nativeStateLayout = /layoutStateIcons\(\)\{let t=this\.miconSx.*?(?=stateCardStateSort\()/s.exec(client)?.[0];
+const nativeStateText = /SetSeatState\(t,i\)\{this\.playerSeat=t,this\.seatState=i,this\.textField\.innerHTML=i\.ShowText[^}]+\}/.exec(client)?.[0];
+assert.ok(nativeStateUI && nativeStateLayout && nativeStateText, 'native seat text marker renderer and layout');
 function contrast(ink, surface) {
   const luminance = hex => hex.slice(1).match(/../g).map(channel => {
     const level = parseInt(channel, 16) / 255;
@@ -52,6 +59,40 @@ try {
       const jni = { IsOpenPCGenSeat: openPC };
       return { ${nativeSkillSize.replace(/([\w$]+)\.IsOpenPCGenSeat/, 'jni.IsOpenPCGenSeat')} };
     };` });
+  await page.addScriptTag({ content: `(() => {
+    const SkillItem = { MIN_WIDTH: 58, MIN_HEIGHT: 26 };
+    const gameStage = { get gameWidth() { return Laya.stage.width; }, Game_Scene_right: 0 };
+    const seatView = { COUNTRYWAR_SELF: 1 };
+    const clientSettings = { IsOpenPCGenSeat: false, PCGenSelfSeatScale: 1 };
+    window.layoutOwnSkillRow = ({ ${nativeOwnSkillRow
+      .replace(/\w+\.(MIN_WIDTH|MIN_HEIGHT)\b/g, 'SkillItem.$1')
+      .replace(/\w+\.(gameWidth|Game_Scene_right)\b/g, 'gameStage.$1')
+      .replace(/\w+\.COUNTRYWAR_SELF\b/g, 'seatView.COUNTRYWAR_SELF')} }).layoutSkillItems;
+    window.ownSeatAnchor = Object.getOwnPropertyDescriptors({ ${nativeOwnSeatBounds
+      .replace(/\w+\.(IsOpenPCGenSeat|PCGenSelfSeatScale)\b/g, 'clientSettings.$1')
+      .replace('}get ZhuSeatY', '}, get ZhuSeatY')} });
+  })();` });
+  await page.addScriptTag({ content: `(() => {
+    const rE = class {}, SM = class {}, b4i = class {}, DM = { Right: 1 };
+    class TM extends Laya.Sprite {
+      originWidth = 42;
+      constructor() {
+        super();
+        this.height = 18;
+        this.textField = this.addChild(new Laya.Text());
+        this.textField.fontSize = 12;
+        this.textField.color = '#FFEFAD';
+        this.textField.y = 2;
+        Object.defineProperties(this.textField, {
+          innerHTML: { set(value) { this.text = value; } },
+          contextWidth: { get() { return this.textWidth; } },
+        });
+        this.bg = { set width(value) { this.owner.graphics.clear(); this.owner.graphics.drawRect(0, 0, value, 18, '#423722', '#a58b56'); }, owner: this };
+      }
+      ${nativeStateText}
+    }
+    window.nativeJiyuStateUI = { ${nativeStateUI}, ${nativeStateLayout} };
+  })();` });
   await page.evaluate(() => {
     Laya.init(960,640);
     Laya.stage.bgColor = '#172322';
@@ -585,19 +626,33 @@ try {
     tian.visible = false;
     selfUI.portraitName.text = '魔张角';
     const skill = new NativeJiyuSkill();
-    const button = new Laya.Sprite();
-    button.Skill = skill;
-    button.textField = button.addChild(new Laya.Text());
-    Object.assign(button.textField, { color: '#ffffff', font: 'SimSun', align: 'center', valign: 'middle' });
-    button.textFieldOffsety = 0;
-    Object.defineProperties(button, {
-      label: { get() { return this.textField.text; }, set(value) { this.textField.text = value; } },
-      labelPadding: { set(value) { this._labelPadding = value.split(','); nativeSkillLayout.changeLayout.call(this); } },
-      labelSize: { get() { return this.textField.fontSize; }, set(value) { this.textField.fontSize = value; } },
-      labelWidth: { get() { return this.textField.textWidth; } },
-    });
-    Laya.stage.addChild(button);
-    button.pos(785, 580);
+    const skillPanel = Laya.stage.addChild(new Laya.Sprite());
+    skillPanel.name = 'native-self-skill-panel';
+    function skillButton(name, model) {
+      const item = skillPanel.addChild(new Laya.Sprite());
+      item.Skill = model;
+      item.textField = item.addChild(new Laya.Text());
+      Object.assign(item.textField, { color: '#ffffff', font: 'SimSun', align: 'center', valign: 'middle' });
+      item.textFieldOffsety = 0;
+      Object.defineProperties(item, {
+        label: { get() { return this.textField.text; }, set(value) { this.textField.text = value; } },
+        labelPadding: { set(value) { this._labelPadding = value.split(','); nativeSkillLayout.changeLayout.call(this); } },
+        labelSize: { get() { return this.textField.fontSize; }, set(value) { this.textField.fontSize = value; } },
+        labelWidth: { get() { return this.textField.textWidth; } },
+      });
+      item.SetActualSize = function (width, height) {
+        this.size(width, height);
+        this.graphics.clear();
+        this.graphics.drawRect(0, 0, width, height, '#392c25', '#987c61', 1);
+        nativeSkillLayout.changeLayout.call(this);
+      };
+      item.label = name;
+      item.labelPadding = '0,8,0,23';
+      item.adjustLabelSize = nativeSkillSizing(false).adjustLabelSize;
+      item.adjustLabelSize();
+      return item;
+    }
+    const button = skillButton('济宇', skill);
     selfUI.skillItems = [button];
     options.jiyuAssist = true;
     let nativeClicks = 0;
@@ -608,9 +663,7 @@ try {
     }
     const results = [];
     for (const [width, height, originalPadding] of [[58, 26, '0,8,0,23'], [70, 32, '0,10,0,28']]) {
-      button.size(width, height);
-      button.graphics.clear();
-      button.graphics.drawRect(0, 0, width, height, '#392c25', '#987c61', 1);
+      button.SetActualSize(width, height);
       button.label = '济宇';
       button.labelPadding = originalPadding;
       button.adjustLabelSize = nativeSkillSizing(width === 70).adjustLabelSize;
@@ -636,11 +689,85 @@ try {
     }
     skill.UpdateRoleDataResponse({ IsSpell: true, Datas: [1,0,1,0,0,1,0,0] });
     window.jiyuButton = button;
-    return { sizes: results, nativeClicks, mixed: snapshot() };
+    const mixed = snapshot();
+
+    // The client can have a separate seat-owned skill and rebuild the button on reconnect.
+    const seatSkill = new NativeJiyuSkill();
+    const seat = selfUI.seat;
+    seat.GetGeneralSkill = id => id === 7178 ? seatSkill : undefined;
+    seatSkill.UpdateRoleDataResponse({ IsSpell: true, Datas: [0,0,0,0,1,1,0,0] });
+    button.Skill = new NativeJiyuSkill();
+    button.label = '济宇';
+    const attachedMidGame = snapshot();
+
+    proxy.event('MsgReconnectGame', {});
+    seat.IsAiControl = true;
+    button.Skill = new NativeJiyuSkill();
+    button.label = '济宇';
+    seatSkill.UpdateRoleDataResponse({ IsSpell: true, Datas: [0,0,0,0,0,0,0,0] });
+    const roleData = data => ({ bspell: true, id: 7178, data });
+    scene.ged.event('RESUM_KEY_FRAME_STATUS_UPDATE', { players: [
+      { seat_id: 1, role_spell_data: [roleData([1,1,1,1,0,0,0,0])] },
+      { role_spell_data: [roleData([0,0,0,0,1,1,0,0])] },
+    ] });
+    const reconnected = snapshot();
+    const update = (seatId, data, isSpell = true) => proxy.event('GsCUpdateRoleDataExNtf', {
+      Protocol: { SeatID: seatId, DataID: 7178, IsSpell: isSpell, Datas: data },
+    });
+    update(1, [1,1,1,1,0,0,0,0]);
+    update(0, [1,1,1,1,0,0,0,0], false);
+    update(0, [1,1,1]);
+    const ignored = snapshot();
+    seat.IsAiControl = false;
+    update(0, [0,0,0,0,0,0,0,2]);
+    const cleared = snapshot();
+    update(0, [1,0,1,0,0,1,0,2]);
+    const live = snapshot();
+    selfUI.seat = { ...seat };
+    const otherSeat = snapshot();
+    selfUI.seat = seat;
+    seatSkill.UpdateRoleDataResponse({ IsSpell: true, Datas: [0,0,0,0,1,1,0,0] });
+
+    options.jiyuAssist = false;
+    runtime.tick();
+    button.adjustLabelSize = nativeSkillSizing(false).adjustLabelSize;
+    button.labelPadding = '0,8,0,23';
+    const skills = [button, skillButton('天启', { SkillId: 7179 }), skillButton('震寰', { SkillId: 7180 })];
+    selfUI.skillItems = skills;
+    skillPanel.size(Laya.stage.width, 149);
+    skillPanel.y = Laya.stage.height - skillPanel.height;
+    Object.defineProperties(skillPanel, ownSeatAnchor);
+    Object.assign(skillPanel, {
+      unscaledWidth: selfUI.seatAvatar.width, unscaledHeight: selfUI.seatAvatar.height,
+      seatScale: 1, stateIconWith: 0, showType: 0, vSkillCount: 0, zSkillCount: skills.length, selfSkillItems: skills,
+      GetZhuSeatPos() { return selfUI.seatAvatar.localToGlobal(new Laya.Point()); },
+      otherTopManager: { UpdateSkillY() {} }, layoutStateIcons() {}, layoutExtraSkillItems() {},
+    });
+    selfUI.pos(skillPanel.ZhuSeatX, skillPanel.ZhuSeatY);
+    layoutOwnSkillRow.call(skillPanel);
+    const row = () => skills.map(item => ({ label: item.label, x: item.x, y: item.y + skillPanel.y,
+      width: item.width, height: item.height, inNativePanel: item.parent === skillPanel }));
+    const stockGrid = row();
+    update(0, [0,0,0,0,1,1,0,0]);
+    options.jiyuAssist = true;
+    runtime.tick();
+    const enabledGrid = row();
+    return { sizes: results, nativeClicks, mixed, attachedMidGame, reconnected, ignored, cleared, live, otherSeat, stockGrid, enabledGrid };
   });
   assert.equal(jiyuResults.nativeClicks, 2);
   assert.equal(jiyuResults.mixed.label, '♥\u2009♠\u2009锦');
   assert.ok(jiyuResults.mixed.fit);
+  for (const state of [jiyuResults.attachedMidGame, jiyuResults.reconnected, jiyuResults.ignored]) {
+    assert.deepEqual([state.label, state.fit], ['基\u2009锦', true]);
+  }
+  assert.equal(jiyuResults.cleared.label, '济宇');
+  assert.equal(jiyuResults.live.label, '♥\u2009♠\u2009锦');
+  assert.equal(jiyuResults.otherSeat.label, '济宇');
+  const gridGeometry = grid => grid.map(({ label, ...geometry }) => geometry);
+  assert.deepEqual(gridGeometry(jiyuResults.enabledGrid), gridGeometry(jiyuResults.stockGrid), 'JiYu keeps the native slot and its neighbors in place');
+  assert.ok(jiyuResults.stockGrid.every(item => item.inNativePanel));
+  assert.deepEqual(jiyuResults.stockGrid.map(item => item.label), ['济宇', '天启', '震寰']);
+  assert.deepEqual(jiyuResults.enabledGrid.map(item => item.label), ['基\u2009锦', '天启', '震寰']);
   for (const {width, originalPadding, empty, types, ignored, suits, all, off, resumed, reset} of jiyuResults.sizes) {
     const typeLabel = ['基', '锦', '装'].join('\u2009');
     const suitLabel = ['♥', '♦', '♠', '♣'].join('\u2009');
@@ -649,6 +776,110 @@ try {
     assert.ok([types, suits, all].every(state => state.fit), `${width}px native button fits the full label`);
     for (const state of [empty, off, reset]) assert.deepEqual([state.label, state.padding], ['济宇', originalPadding]);
   }
+  const opponentJiyu = await page.evaluate(() => {
+    const first = targetUI;
+    const second = new Laya.Sprite();
+    second.name = 'second-opponent';
+    second.size(146, 172);
+    second.pos(555, 119);
+    Laya.stage.addChild(second);
+    second.stateContainer = second.addChild(new Laya.Sprite());
+    second.stateContainer.size(146, 172);
+    second.stateContainer.graphics.drawRect(0, 0, 146, 172, '#20312e', '#50655e');
+    const secondName = second.stateContainer.addChild(new Laya.Text());
+    Object.assign(secondName, { text: '魔张角', color: '#ece7d8', fontSize: 14 });
+    secondName.pos(12, 10);
+    second.seat = { Index: 2 };
+    scene.seatContainer.seatUIs.push(second);
+    first.portraitName.text = '魔张角';
+    const firstSkill = new NativeJiyuSkill(), secondSkill = new NativeJiyuSkill();
+    first.seat = { ...first.seat };
+    firstSkill.SkillCard = { CardId: 10 };
+    first.seat.GeneralIsFaceUp = () => true;
+    first.seat.GetGeneralSkill = id => id === 7178 ? firstSkill : undefined;
+    second.seat.GetGeneralSkill = id => id === 7178 ? secondSkill : undefined;
+    for (const ui of [first, second]) {
+      const collection = new Map();
+      Object.assign(ui, nativeJiyuStateUI, {
+        seatScale: 1, miconSx: -32, stateCardState: [], multiStateDict: new Map(),
+        seatStateDict: {
+          get: key => collection.get(key), has: key => collection.has(key),
+          add: (key, value) => collection.set(key, value), del: key => collection.delete(key),
+          forEach: fn => collection.forEach((value, key) => fn(key, value)),
+        },
+      });
+    }
+    // The existing status button participates in the same native layout.
+    first.seatStateDict.add(officialButton.SeatState, officialButton);
+    const firstMarkers = () => first.stateContainer._children.filter(node => node.seatState?.ShowText?.startsWith('济宇 '));
+    const secondMarkers = () => second.stateContainer._children.filter(node => node.seatState?.ShowText?.startsWith('济宇 '));
+    const snapshot = () => {
+      runtime.tick();
+      return [firstMarkers(), secondMarkers()].map(markers => markers.map(node => ({
+        text: node.seatState.ShowText, x: node.x, y: node.y, width: node.width * node.scaleX, clickable: node.mouseEnabled,
+      })));
+    };
+    const data = (seat_id, flags) => ({ seat_id, role_spell_data: [{ bspell: true, id: 7178, data: [...flags, 0] }] });
+    const firstTypes = [0,0,0,0,1,1,0], secondSuits = [1,1,1,1,0,0,0], all = [1,1,1,1,1,1,1];
+    firstSkill.UpdateRoleDataResponse({ IsSpell: true, Datas: [...firstTypes, 0] });
+    const fromNative = snapshot();
+    proxy.event('MsgReconnectGame', {});
+    selfUI.seat.IsAiControl = true;
+    scene.ged.event('RESUM_KEY_FRAME_STATUS_UPDATE', { players: [data(2, secondSuits), data(1, firstTypes)] });
+    const reconnected = snapshot();
+    const firstTag = firstMarkers()[0];
+    const update = (SeatID, flags) => proxy.event('GsCUpdateRoleDataExNtf', {
+      Protocol: { SeatID, DataID: 7178, IsSpell: true, Datas: [...flags, 0] },
+    });
+    update(1, all);
+    const live = snapshot(), reused = firstMarkers()[0] === firstTag;
+    first.seatScale = 0.65;
+    first.stateContainer.width = 95;
+    first.layoutStateIcons();
+    const compact = snapshot();
+    first.seatScale = 1;
+    first.stateContainer.width = 146;
+    first.layoutStateIcons();
+    first.seat.GeneralIsFaceUp = () => false;
+    const hidden = snapshot();
+    first.seat.GeneralIsFaceUp = () => true;
+    update(2, [0,0,0,0,0,0,0]);
+    const cleared = snapshot();
+    selfUI.seat.IsAiControl = false;
+    selfUI.seat.IsDead = true;
+    const afterDeath = snapshot();
+    selfUI.seat.IsDead = false;
+    const currentSeat = first.seat;
+    first.seat = { ...currentSeat, GetGeneralSkill: () => new NativeJiyuSkill() };
+    const replacedSeat = snapshot();
+    first.seat = currentSeat;
+    options.jiyuAssist = false;
+    const disabled = snapshot();
+    options.jiyuAssist = true;
+    update(1, firstTypes);
+    update(2, secondSuits);
+    snapshot();
+    window.countJiyuMarkers = () => firstMarkers().length + secondMarkers().length;
+    return { fromNative, reconnected, live, reused, compact, hidden, cleared, afterDeath, replacedSeat, disabled };
+  });
+  const labels = displays => displays.map(markers => markers.map(marker => marker.text));
+  const types = '济宇 基\u2009锦', suits = '济宇 ♥\u2009♦\u2009♠\u2009♣', all = `${suits}\u2009基\u2009锦\u2009装`;
+  assert.deepEqual(labels(opponentJiyu.fromNative), [[types], []]);
+  assert.deepEqual(labels(opponentJiyu.reconnected), [[types], [suits]]);
+  assert.deepEqual(labels(opponentJiyu.live), [[all], [suits]]);
+  assert.equal(opponentJiyu.reused, true);
+  for (const [index, marker] of opponentJiyu.live.flat().entries()) {
+    assert.deepEqual([marker.clickable, marker.x, marker.y], [false, 20, index === 0 ? 48 : 25]);
+    assert.ok(marker.x + marker.width <= 146);
+  }
+  assert.deepEqual(labels(opponentJiyu.compact), [[all], [suits]]);
+  const narrowMarker = opponentJiyu.compact[0][0];
+  assert.ok(narrowMarker.x + narrowMarker.width <= 95);
+  assert.deepEqual(labels(opponentJiyu.hidden), [[], [suits]]);
+  assert.deepEqual(labels(opponentJiyu.cleared), [[all], []]);
+  assert.deepEqual(labels(opponentJiyu.afterDeath), [[all], []]);
+  assert.deepEqual(labels(opponentJiyu.replacedSeat), [[], []]);
+  assert.deepEqual(labels(opponentJiyu.disabled), [[], []]);
   await page.screenshot({ path: resolve(output,'jiyu.png') });
   await page.evaluate(() => {
     options.quanyuAssist = options.zhuohunAssist = true;
@@ -656,6 +887,7 @@ try {
   });
   assert.deepEqual(await page.evaluate(()=>[official.alpha,Boolean(row()),Boolean(hpText())]), [1,false,false]);
   assert.equal(await page.evaluate(()=>jiyuButton.label), '济宇');
+  assert.equal(await page.evaluate(()=>countJiyuMarkers()), 0);
   await page.evaluate(()=>disposeAll());
   assert.deepEqual(errors,[]);
   assert.equal(await page.evaluate(()=>window.failure),undefined);
@@ -673,8 +905,10 @@ try {
       'mouse hover and native history button', 'high-contrast HP tags follow native own and opponent HP layouts',
       'text size and spacing survive reduced viewport and seat scaling',
       'direct color changes, numeric HP, sync, turn reset and reconnect', 'hidden native HP, toggle and end-of-game cleanup',
-      'JiYuXin native updates, compact labels, button widths, preserved clicks, and restoration',
-    ], compactTags, jiyuResults, errors,
+      'JiYuXin seat-owned records, reconnect keyframe during trusteeship, seat isolation, live resets, and native button layout',
+      'JiYuXin retains its position in the classic client skill grid alongside TianQi and ZhenHuan',
+      'opponent JiYuXin records use native seat text markers independently after restore and live changes, hiding concealed skills',
+    ], compactTags, jiyuResults, opponentJiyu, errors,
   },null,2)+'\n');
   console.log('PASS play-assist Laya TianShu, QuanYu, ZhuoHun and JiYu');
 } finally { await browser.close(); }

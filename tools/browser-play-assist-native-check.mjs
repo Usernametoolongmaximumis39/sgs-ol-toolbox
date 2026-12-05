@@ -7,9 +7,9 @@ import { chromium } from 'playwright';
 const output = resolve('test-results/play-assist'); await mkdir(output, {recursive:true});
 const bundle = await build({stdin:{contents:"export {createRuntime} from './src/plugins/play-assist/runtime.js';export {ResourceScope} from './src/core/resources.js';",resolveDir:process.cwd()},bundle:true,write:false,format:'iife',globalName:'AssistNative'});
 // Replay the shipped SkillItem onMouse method, with real Laya dispatchers.
-const nativeSource = await readFile(resolve('test-results/reference/play-assist-skill-item.js'),'utf8');
-const mouseMethod = nativeSource.slice(nativeSource.indexOf('onMouse(t){'),nativeSource.indexOf('set visible(t){'));
-assert.ok(mouseMethod.startsWith('onMouse(t){') && mouseMethod.includes('eventDispatcher.event'));
+const nativeSource = await readFile(process.env.SGS_CLIENT_SOURCE || resolve('test-results/reference/client-static/sgsGame_a.js'),'utf8');
+const mouseMethod = /onMouse\(\w+\)\{[^}]*this\.NeedHalfShow[\s\S]+?(?=set visible\(\w+\)\{)/.exec(nativeSource)?.[0];
+assert.ok(mouseMethod?.includes('eventDispatcher.event'));
 const browser = await chromium.launch({channel:'chrome',headless:true});
 const page = await browser.newPage({viewport:{width:800,height:500}}), errors=[];
 page.on('pageerror',e=>errors.push(e.message));
@@ -26,7 +26,7 @@ try {
     const name=new Laya.Text();name.text='苦肉';name.fontSize=17;name.color='#eee3cc';name.pos(35,8);item.addChild(name);
     item.Skill={SkillId:62,Name:'苦肉'};item.seat=seat;item.activated=false;item.visible=true;
     item.eventDispatcher=new Laya.EventDispatcher();
-    item.onMouse=new Function('Laya','dO','return ({'+mouseMethod+'}).onMouse')(Laya,{up:0,over:1,down:2});
+    item.onMouse=new Function('Laya','MU','return ({'+mouseMethod+'}).onMouse')(Laya,{up:0,over:1,down:2});
     item.setStateChanged=()=>{};item.enabled=true;item.selectedEnabled=true;
     for(const event of ['click','mousedown','mouseup','mouseout']) item.on(event,item,item.onMouse);
     item.on=(...args)=>item.eventDispatcher.on(...args);
@@ -191,21 +191,32 @@ try {
   await page.evaluate(() => {
     const scope = new AssistNative.ResourceScope(), self = new Laya.Sprite(), bar = new Laya.Sprite();
     Laya.stage.addChild(self); self.addChild(bar);
-    const submissions = [], options = {}, targets = [];
+    const submissions = [], manualSubmissions = [], evaluations = [], options = {}, targets = [];
     let recastAllowed = true;
+    let manual = null;
     const chain = { FirstSkillId:85, FirstSkill:{ CanRecast:true, get IsRecast() { return targets.length === 0; } } };
     const selector = { SelectedCount:1, FirstSelectedCard:chain };
     self.seat = {Index:0, InActiveState:true};
     Object.defineProperty(self, 'SelectedTargetSeatIDs', {get:() => targets.slice()});
     self.cardContainer = {cardUis:[{selected:true}], SelectContext:{Message:'出牌阶段，请选择一张卡牌', CardSelector:selector}};
     self.getButtonBar = () => bar;
-    self.ButtonBar_UpdateCallback = name => selector.SelectedCount === 1 &&
-      (name === 'btnReset' ? recastAllowed : targets.length > 0);
-    self.PlayCard_Result = name => { submissions.push({name, targets:self.SelectedTargetSeatIDs}); };
+    self.ButtonBar_UpdateCallback = name => {
+      evaluations.push(name);
+      if (manual) return name === 'btnOK' && manual.cards.length === manual.required;
+      return selector.SelectedCount === 1 && (name === 'btnReset' ? recastAllowed : targets.length > 0);
+    };
+    self.PlayCard_Result = name => {
+      if (manual) manualSubmissions.push({ name, prompt:manual.prompt, cards:manual.cards.slice() });
+      else submissions.push({name, targets:self.SelectedTargetSeatIDs});
+    };
     bar.btns = ['btnOK', 'btnReset'].map((name, index) => {
       const button = new Laya.Sprite(), label = new Laya.Text();
       button.name = name;
-      Object.defineProperty(button, 'enabled', {get() { return this._enabled; }, set(value) { this._enabled = value; }});
+      Object.defineProperty(button, 'enabled', {get() { return this._enabled; }, set(value) {
+        this._enabled = value;
+        this.graphics.clear();
+        this.graphics.drawRect(0, 0, 110, 40, value ? '#6d4a2c' : '#39352b', '#887346');
+      }});
       button.pos(276 + index * 128, 368); button.size(110, 40);
       label.text = index === 0 ? '确定' : '重铸'; label.fontSize = 18;
       label.color = '#f7ead3'; label.pos(36, 10);
@@ -214,11 +225,7 @@ try {
       return button;
     });
     bar.Update = function() {
-      for (const button of this.btns) {
-        button.enabled = this.buttonEnabledFunc.call(this.thisObj, button.name);
-        button.graphics.clear();
-        button.graphics.drawRect(0, 0, 110, 40, button._enabled ? '#6d4a2c' : '#39352b', '#887346');
-      }
+      for (const button of this.btns) button.enabled = this.buttonEnabledFunc.call(this.thisObj, button.name);
     };
     bar.Show = function() {
       this.thisObj = self; this.buttonEnabledFunc = self.ButtonBar_UpdateCallback;
@@ -233,11 +240,29 @@ try {
     const assist = AssistNative.createRuntime({window, document, scope, ui:{}, settings:{get:(_key, fallback)=>fallback},
       game:{getScene:()=>scene, getSnapshot:()=>({inGame:true}), getClass:()=>null}}, () => options);
     bar.Show();
-    window.ironChain = {bar, submissions, options, targets, selector, chain,
+    window.ironChain = {bar, submissions, manualSubmissions, evaluations, options, targets, selector, chain,
+      startManual(prompt, required) {
+        options.autoConfirm = false;
+        manual = { prompt, required, cards:[] };
+        self.cardContainer.SelectContext = { Message:prompt, CardSelector:{
+          get SelectedCount() { return manual.cards.length; },
+          get FirstSelectedCard() { throw new Error('recast inspected a manual selector'); },
+          SelectCountMax:required,
+        } };
+        bar.Show();
+      },
+      select(card) { manual.cards.push(card); bar.Update(); },
+      restoreChain() {
+        manual = null;
+        selector.FirstSelectedCard = chain;
+        self.cardContainer.SelectContext = { Message:'出牌阶段，请选择一张卡牌', CardSelector:selector };
+        bar.Show();
+      },
       setRecastAllowed:allowed => { recastAllowed = allowed; }, dispose:() => { assist.dispose(); scope.dispose(); }};
   });
   const ironChainOK = () => page.evaluate(() => ironChain.bar.btns[0]._enabled);
   assert.equal(await ironChainOK(),true,'zero targets enables native OK with default settings');
+  assert.deepEqual(await page.evaluate(() => ironChain.evaluations), ['btnOK', 'btnReset'], 'native buttons are evaluated only by the original update');
   await page.evaluate(() => { ironChain.options.autoConfirm = true; ironChain.bar.Update(); });
   await page.waitForTimeout(80);
   assert.deepEqual(await page.evaluate(() => ironChain.submissions),[],'generic auto-confirm leaves zero targets manual');
@@ -245,6 +270,10 @@ try {
   await page.mouse.click(330,388);
   await page.mouse.click(458,388);
   assert.equal(await page.evaluate(() => ironChain.submissions.length),1,'the two recast buttons share the native disabled state after submission');
+  await page.evaluate(() => ironChain.bar.Update());
+  await page.mouse.click(458,388);
+  await page.mouse.click(330,388);
+  assert.equal(await page.evaluate(() => ironChain.submissions.length),2,'clicking native recast also consumes the OK alias');
   for (const targets of [[1], [1,2]]) {
     await page.evaluate(targets => { ironChain.targets.splice(0, Infinity, ...targets); ironChain.bar.Update(); },targets);
     assert.equal(await ironChainOK(),true);
@@ -260,11 +289,22 @@ try {
     ironChain.selector.FirstSelectedCard = {FirstSkillId:8}; ironChain.bar.Update();
   });
   assert.equal(await ironChainOK(),false,'another card keeps the native OK state');
-  await page.evaluate(() => { ironChain.selector.FirstSelectedCard = ironChain.chain; ironChain.bar.Update(); ironChain.dispose(); });
-  assert.equal(await ironChainOK(),false,'disabling the plugin restores the native OK state immediately');
   const ironChainChecks = await page.evaluate(() => ironChain.submissions);
-  assert.deepEqual(ironChainChecks,[{name:'btnReset',targets:[]},{name:'btnOK',targets:[1]},{name:'btnOK',targets:[1,2]}]);
+  assert.deepEqual(ironChainChecks,[{name:'btnReset',targets:[]},{name:'btnReset',targets:[]},{name:'btnOK',targets:[1]},{name:'btnOK',targets:[1,2]}]);
+  const prompts = [['绮武', [1, 2, 3, 4]], ['装备 +1 马', [5]], ['决斗出杀', [6]]];
+  for (const [prompt, cards] of prompts) {
+    await page.evaluate(([prompt, count]) => ironChain.startManual(prompt, count), [prompt, cards.length]);
+    for (const [index, card] of cards.entries()) {
+      await page.evaluate(card => ironChain.select(card), card);
+      assert.equal(await ironChainOK(), index === cards.length - 1, `${prompt} preserves the game's native confirm state`);
+    }
+    await page.mouse.click(330,388);
+  }
+  const manualChecks = await page.evaluate(() => ironChain.manualSubmissions);
+  assert.deepEqual(manualChecks, prompts.map(([prompt, cards]) => ({ name:'btnOK', prompt, cards })));
+  await page.evaluate(() => { ironChain.restoreChain(); ironChain.dispose(); });
+  assert.equal(await ironChainOK(),false,'disabling the plugin restores the native OK state immediately');
   assert.deepEqual(errors,[]);
-  await writeFile(resolve(output,'native-report.json'),JSON.stringify({checks:['long press / release suppression / unlock / native confirmation','58x26 stacked rows / adjacent skills / multiple locks','badge inside button / dark and light themes','resize / skill reuse / setting toggle','badge click passes through / cleanup restores handler','迁附 native long press owns lock / 驭势 absent','山河图 initial Wuxie cancels via Ai; self-targeted delayed tricks, counters, opponent turns and ordinary battles stay manual','铁索 zero-target OK dispatches native recast, selected targets dispatch native OK'],compactBadges,wuxieChecks,ironChainChecks,errors},null,2));
-  console.log('PASS Laya long press / stacked badges / resize / unlock / cleanup / 山河图无懈 / 铁索连环');
+  await writeFile(resolve(output,'native-report.json'),JSON.stringify({checks:['long press / release suppression / unlock / native confirmation','58x26 stacked rows / adjacent skills / multiple locks','badge inside button / dark and light themes','resize / skill reuse / setting toggle','badge click passes through / cleanup restores handler','迁附 native long press owns lock / 驭势 absent','山河图 initial Wuxie cancels via Ai; self-targeted delayed tricks, counters, opponent turns and ordinary battles stay manual','铁索 zero-target OK dispatches native recast, selected targets dispatch native OK'],compactBadges,wuxieChecks,ironChainChecks,manualChecks,errors},null,2));
+  console.log('PASS Laya long press / stacked badges / resize / unlock / cleanup / 山河图无懈 / 铁索连环 / 绮武 / 装备 / 决斗');
 }finally{await browser.close();}

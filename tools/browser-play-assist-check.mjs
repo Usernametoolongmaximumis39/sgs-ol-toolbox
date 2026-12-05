@@ -24,6 +24,7 @@ try {
   const support = root.getByLabel('技能辅助支持列表');
   assert.match(await support.textContent(),/需同时拥有洛神或界洛神/);
   assert.match(await support.textContent(),/迁附 3750 \/ 3753/);
+  assert.match(await support.textContent(),/集智 39 \/ 870/);
   assert.doesNotMatch(await support.textContent(),/驭势 3751/);
   for(const name of ['烈弓','破军','覆载','武圣','武娘','百出','应援','怀远','卫戍','谬焰','合击','伤逝','落英','龙吟']) assert.ok((await support.textContent()).includes(name));
   assert.doesNotMatch(await support.textContent(),/优先|控顶|自动选|弃牌|摸一张牌|失去体力/);
@@ -69,12 +70,14 @@ try {
   }
   assert.equal(await root.getByRole('switch', {name:'跨局记忆',exact:true}).count(),0);
   assert.equal(await root.getByRole('switch', {name:'长按技能辅助',exact:true}).isChecked(), true);
-  await page.evaluate(()=>{window.assistScene={SelfSeatUi:{seat:{Index:0,Hp:3},skillItems:[{Skill:{SkillId:62,Name:'苦肉'}},{Skill:{SkillId:102,Name:'超长技能名称与完整悬停说明演练'}},{Skill:{SkillId:3750,Name:'迁附'}}],buttonBar:{btns:[]},cardContainer:{cardUis:[]}},seatContainer:{seatUIs:[]}};});
+  await page.evaluate(()=>{window.assistScene={SelfSeatUi:{seat:{Index:0,Hp:3},skillItems:[{Skill:{SkillId:62,Name:'苦肉'}},{Skill:{SkillId:102,Name:'超长技能名称与完整悬停说明演练'}},{Skill:{SkillId:3750,Name:'迁附'}},{Skill:{SkillId:870,Name:'集智'}}],buttonBar:{btns:[]},cardContainer:{cardUis:[]}},seatContainer:{seatUIs:[]}};});
   await root.getByRole('button',{name:/苦肉/}).waitFor();
   await root.getByRole('button',{name:/苦肉/}).focus();await page.keyboard.press('Space');
   await page.waitForFunction(()=>document.querySelector('[data-id="62"]').getAttribute('aria-pressed')==='true');
   await root.getByRole('button',{name:/迁附/}).click();
   await page.waitForFunction(()=>document.querySelector('[data-id="3750"]').getAttribute('aria-pressed')==='true');
+  await root.getByRole('button',{name:/集智/}).press('Space');
+  assert.equal(await root.getByRole('button',{name:/集智/}).getAttribute('aria-pressed'),'true');
   for (const theme of ['dark','light']) for (const width of [248,280,420]) {
     await page.evaluate(({theme,width}) => {
       const m=document.querySelector('main'); m.style.cssText=`width:${width}px;padding:12px;box-sizing:border-box;border-radius:9px;--sgs-font:system-ui;--sgs-motion:0ms;`+(theme==='dark'?'--sgs-bg:#171b1d;--sgs-surface:#22282b;--sgs-text:#ece7d8;--sgs-muted:#a6a59d;--sgs-accent:#c8ab6a;--sgs-border:#4e4a3e;':'--sgs-bg:#f8f6f0;--sgs-surface:#ebe7dc;--sgs-text:#302b23;--sgs-muted:#746b5b;--sgs-accent:#876722;--sgs-border:#cec4ad;')+'background:var(--sgs-bg)';

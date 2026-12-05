@@ -1,6 +1,5 @@
 import { PLAY_ASSIST_ICON } from '../../ui/plugin-icons.js';
-import { EXTRA_SKILLS } from './strategies.js';
-import { createRuntime } from './runtime.js';
+import { createRuntime, SKILL_IDS } from './runtime.js';
 
 export const OPTIONS = [
   ['skillLock', '长按技能辅助', '长按开启：山河 0.5 秒／其他 2 秒；右键长按记住；移动端继续按到 3 秒／5 秒记住；点一下取消'],
@@ -19,8 +18,8 @@ export const OPTIONS = [
   ['rapid', '技能连按', '取消连按间隔'],
 ];
 const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'jiyuAssist', 'zhuohunAssist', 'peixiuAssist', 'xushaoAssist']);
-export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.60', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "新增「济宇辅助」，在技能按钮上显示已记录的花色和牌类别。选中可重铸的铁索连环且未选目标时，可用游戏的「确定」按钮重铸。", minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
+export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.65', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '长按技能辅助支持标、界集智。启用后自动确认摸牌，界集智也会保留摸到的基本牌。济宇辅助可在其他角色旁显示其已公开的花色和牌类别。裴秀绘图的推荐路线会避开挡住面板的牌桌元素。', minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
   icon: PLAY_ASSIST_ICON, priority: 12000, categories: ['game'] };
 
 export default { manifest, activate(ctx) {
@@ -60,12 +59,12 @@ export default { manifest, activate(ctx) {
         const support = el('details', null, 'pa-support sgs-fold');
         support.append(el('summary', '支持技能'));
         support.setAttribute('aria-label', '技能辅助支持列表');
-        const regular = el('p'); regular.append(el('strong', '支持：'), ...['苦肉','极奢','忘隙','天辩','迁附','狂骨','良助','清弦','御策','刚烈','连营','双雄','奇制','火计','乱击'].concat(['烈弓','破军','覆载','武圣','武娘','百出','应援','怀远','卫戍','谬焰','合击','伤逝','落英','龙吟','强识']).map((name, i, names) => el('span', name + (i === names.length-1 ? '。' : '、'), 'pa-skill-name')));
+        const regular = el('p'); regular.append(el('strong', '支持：'), ...['苦肉','极奢','忘隙','天辩','迁附','狂骨','良助','清弦','御策','刚烈','连营','双雄','奇制','火计','乱击'].concat(['烈弓','破军','覆载','武圣','武娘','百出','应援','怀远','卫戍','谬焰','合击','伤逝','落英','龙吟','强识','集智']).map((name, i, names) => el('span', name + (i === names.length-1 ? '。' : '、'), 'pa-skill-name')));
         const conditional = el('p'); conditional.append(el('strong', '条件支持：'), doc.createTextNode('鬼才、鬼道（含界版）；需同时拥有洛神或界洛神。'));
-        const versions = el('details', null, 'sgs-fold'); versions.append(el('summary', `版本详情 · ${23 + Object.values(EXTRA_SKILLS).flat().length} + 4`));
+        const versions = el('details', null, 'sgs-fold'); versions.append(el('summary', `版本详情 · ${SKILL_IDS.length} + 4`));
         versions.append(el('p', '苦肉 62；极奢 769；忘隙 726 / 3295 / 3310；天辩 792；迁附 3750 / 3753；狂骨 295；良助 250；清弦 784；御策 445；刚烈 49；连营 716；双雄 101 / 3269；奇制 273；火计 97 / 3260；乱击 102 / 891。'));
         versions.append(el('p', '条件技能：鬼才 48 / 719；鬼道 79 / 883。前置技能：洛神 45 / 875。仅支持所列版本，不按同名技能自动扩展。'));
-        versions.append(el('p', '烈弓 71 / 297 / 3264；破军 414 / 3389；覆载 3824；武圣 33 / 878；武娘 3796；百出 3338；应援 384；怀远 3081；卫戍 3084；谬焰 3274；合击 3586；伤逝 419；落英 401；龙吟 446 / 21003；强识 484 / 3876（仅自动确定摸牌，展示手牌手动）。'));
+        versions.append(el('p', '烈弓 71 / 297 / 3264；破军 414 / 3389；覆载 3824；武圣 33 / 878；武娘 3796；百出 3338；应援 384；怀远 3081；卫戍 3084；谬焰 3274；合击 3586；伤逝 419；落英 401；龙吟 446 / 21003；强识 484 / 3876（仅自动确定摸牌，展示手牌手动）；集智 39 / 870。'));
         support.append(regular, conditional, versions); root.append(support);
       }
     }

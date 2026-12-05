@@ -716,9 +716,20 @@ try {
 
   const qinzhou = await setup({ viewport: { width: 1320, height: 760 } }, false, false, true);
   const qin = qinzhou.page;
-  const originalMap = await qin.evaluate(() => fixture.mapLayerYs());
+  const originalMap = await qin.evaluate(() => Array(3).fill(fixture.boardY));
+  const shifted = await layout(qin);
+  const shiftedYs = await qin.evaluate(() => fixture.mapLayerYs());
+  assert.ok(shiftedYs.every(y => y === shiftedYs[0] && y > originalMap[0]));
+  assert.ok(shifted.board.bottom + 8 <= await qin.evaluate(() => fixture.bounds(fixture.bar.txtOptMsg).top));
+  assert.equal(await qin.evaluate(() => fixture.hiddenPanels.size), 0);
+  await qin.evaluate(() => { fixture.map.layoutLayerRoots(); fixture.map.layoutLayerRoots(); });
+  await qin.waitForFunction(y => fixture.mapLayerYs().every(next => next === y), shiftedYs[0]);
+  assert.deepEqual((await layout(qin)).routes, shifted.routes);
+  await take(qin, 'qinzhou-route-shifted');
+  await qin.evaluate(() => fixture.moveMiddlePortrait(125));
   await qin.waitForFunction(() => fixture.hiddenPanels.size > 0);
   await qin.locator('.routes').waitFor({ state: 'hidden' });
+  assert.deepEqual(await qin.evaluate(() => fixture.mapLayerYs()), originalMap);
   await qin.evaluate(() => {
     fixture.scene.seatContainer.seatUIs.slice(0, 3).forEach(seat => { seat.seatAvatar.visible = false; });
     fixture.startDeal();
@@ -728,14 +739,24 @@ try {
   await qin.evaluate(() => { fixture.map.layoutLayerRoots(); fixture.map.layoutLayerRoots(); });
   assert.deepEqual(await qin.evaluate(() => fixture.mapLayerYs()), originalMap);
   await take(qin, 'qinzhou-deal-original-position');
+  await qin.evaluate(() => {
+    fixture.moveMiddlePortrait(8);
+    fixture.scene.seatContainer.seatUIs.slice(0, 3).forEach(seat => { seat.seatAvatar.visible = true; });
+  });
+  await qin.waitForFunction(() => fixture.mapLayerYs().every(y => y > fixture.boardY));
+  await detailedLayout(qin, 0, { above: true, centered: true, routeCount: 2 });
+  await take(qin, 'qinzhou-deal-shifted');
   await qin.evaluate(() => { fixture.map.isScrollDisappearPlaying = true; });
   await qin.locator('.routes').waitFor({ state: 'hidden' });
+  assert.deepEqual(await qin.evaluate(() => fixture.mapLayerYs()), originalMap);
   assert.equal(await qin.evaluate(() => fixture.hiddenPanels.size), 0);
+  await qin.evaluate(() => { fixture.map.isScrollDisappearPlaying = false; });
+  await qin.waitForFunction(() => fixture.mapLayerYs().every(y => y > fixture.boardY));
   await qin.evaluate(() => fixture.scope.dispose());
   assert.deepEqual(await qin.evaluate(() => fixture.mapLayerYs()), originalMap);
   assert.equal(await qin.locator('[data-sgs-peixiu]').count(), 0);
   await qinzhou.context.close();
-  checks.push('秦州五行棋盘：无空间时隐藏路线，空出固定位置后显示，收卷和停用后清理');
+  checks.push('秦州五行棋盘：同步下移三层避开武将牌，重排不累加，空间不足才隐藏，收卷和停用均复位');
 
   const mobile = await setup({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const touchPage = mobile.page;
