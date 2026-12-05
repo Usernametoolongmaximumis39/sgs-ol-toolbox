@@ -74,5 +74,9 @@ export const pluginReleases = [
   {
     "id": "recharge",
     "compact": true
+  },
+  {
+    "id": "invite-bind",
+    "localOnly": true
   }
 ];
