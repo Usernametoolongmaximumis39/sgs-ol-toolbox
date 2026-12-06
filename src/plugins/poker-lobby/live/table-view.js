@@ -7,7 +7,7 @@ import { attachHistory } from '../replay/native-history.js';
 import { attachNativePlayAudio, attachPokerSceneAudio, nativePokerSoundSettings } from '../replay/native-play-audio.js';
 import { attachPlayAreas } from '../replay/native-plays.js';
 import { attachTransfers } from '../replay/native-transfers.js';
-import { attachSeatPresentation } from '../replay/native-seats.js';
+import { attachSeatPresentation, seatDisplayNumbers, updateSeatDisplay } from '../replay/native-seats.js';
 import { attachNativeSkills, handSkillMarks, markHandCard } from '../replay/native-skills.js';
 import { PUBLIC_GAIN_MARKS } from '../replay/skill-states.js';
 import { attachNativeSkillPile } from '../replay/native-skill-pile.js';
@@ -469,17 +469,13 @@ export function mountPokerTableView(ctx, scope, scene, names, input) {
         : played;
       return { ...seat, general: seat.generalId, skills: seat.skillIds, tableAction };
     }) };
-    const first = slots.indexOf(boardState.seats.find(seat => seat.role === 1)?.id);
-    const seatNumbers = [];
-    for (const [index, ui] of seats.entries()) {
+    const seatNumbers = seatDisplayNumbers(boardState.seats, state.selfSeat);
+    const landlordKnown = boardState.seats.some(seat => seat.role === 1);
+    let reordered = false;
+    for (const ui of seats) {
       const model = ui.Seat;
       const seat = boardState.seats.find(row => row.id === model.Index);
-      const number = first < 0 ? index + 1 : (index - first + seats.length) % seats.length + 1;
-      seatNumbers[number - 1] = seat.id;
-      if (model.FixedViewId !== number) {
-        model.FixedViewId = number;
-        ui.otherTopManager?.SetSeatIndex?.(number);
-      }
+      if (updateSeatDisplay(ui, seat, seatNumbers.indexOf(seat.id) + 1)) reordered = true;
       const roleChanged = model.Figure !== (seat.role ?? 0);
       if (roleChanged) model.SetFigure(seat.role ?? 0);
       const generalChanged = model.GeneralId !== (seat.generalId ?? 0);
@@ -515,10 +511,13 @@ export function mountPokerTableView(ctx, scope, scene, names, input) {
       if (country?.cardNumBg) country.cardNumBg.visible = countKnown;
       if (country?.cardNumTxtMax) country.cardNumTxtMax.visible = false;
     }
+    if (reordered) {
+      profiles.closeMenu();
+      quickProps.close();
+    }
     layoutSeats(boardState, slots);
     showCountdown(countdown?.seat === state.selfSeat && (state.trustee || state.trusteePending) ? null : countdown);
-    info.draw(state.ended ? EMPTY_INFO : state, palette);
-    bids(boardState, slots, phase === 103 && !bidding && first >= 0 ? 'landlord' : null);
+    bids(boardState, slots, phase === 103 && !bidding && landlordKnown ? 'landlord' : null);
     const draft = decision?.kind === 'general';
     opening.show(draft ? {
       key: decision.draftKey, candidates: decision.options.map(option => option.id),
@@ -534,6 +533,7 @@ export function mountPokerTableView(ctx, scope, scene, names, input) {
       ended: state.ended,
     }, palette);
     drawTableCards(state);
+    info.draw(state.ended ? EMPTY_INFO : state, palette);
     const nativeSkills = withClassicPokerContext(win, scene, () => skills.draw(boardState, slots));
     pileWindow.draw(boardState, slots, palette);
     history(state.history, boardState, slots, seatNumbers);

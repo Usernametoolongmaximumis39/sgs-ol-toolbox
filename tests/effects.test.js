@@ -522,25 +522,117 @@ test('effects: tianshu blocks only type 6 spectator animation and preserves all 
 });
 
 for (const [name, category, method] of [['AdPushWindow', 'ad', 'Close'], ['VersionNoticeWindow', 'version', 'Close'],
-  ['RogueLike1v1ZhanJiWindow', 'result', 'onClickClose'],
-  ['GeneralOpenResultWindow', 'package', 'Close'], ['RogueChapterStoryWindow', 'rogue', 'Close']]) {
-  test(`effects: ${name} uses native close/continuation and disable restores future windows`, async () => {
+  ['RogueLike1v1ZhanJiWindow', 'result', 'onClickClose'], ['GeneralOpenResultWindow', 'package', 'Close'],
+  ['SkinOpenResultWindowNew', 'package', 'Close'], ['OldbackOneClickDrawAwdWin', 'package', 'Close'],
+  ['SelectSkinWindow', 'package', 'Close'], ['RogueChapterStoryWindow', 'rogue', 'Close']]) {
+  test(`effects: ${name} defers native close/continuation and disable restores future windows`, async () => {
     const f = setup();
     try {
       let advances = 0;
       class Popup {
-        constructor() { this.closed = 0; this.curViewList = [{ closeClicker() { advances++; } }]; }
+        constructor() {
+          this.closed = 0;
+          this.selectView = { usingSkinID: 0 };
+          this.curViewList = [{ closeClicker() { advances++; } }];
+        }
         enterWindow(...args) { this.args = args; this.parent = {}; return 42; }
         [method]() { this.closed++; if (category === 'ad') advances++; }
       }
       f.classes.set(name, Popup); f.controller.setEnabled(category, true);
-      const win = new Popup(); assert.equal(win.enterWindow('payload', () => {}), 42);
-      if (category === 'ad' || category === 'version') await Promise.resolve();
+      const win = new Popup();
+      assert.equal(win.enterWindow('payload', () => {}), 42);
+      assert.equal(win.closed, 0);
+      assert.equal(advances, 0);
+      await Promise.resolve();
       assert.equal(win.closed, 1);
       assert.equal(advances, category === 'ad' ? 1 : 0);
-      if (category === 'result') { win.isShare = true; win.enterWindow('shared'); assert.equal(win.closed, 1); }
-      f.controller.setEnabled(category, false); win.enterWindow('normal'); assert.equal(win.closed, 1);
+
+      if (category === 'result') {
+        win.enterWindow('shared');
+        win.isShare = true;
+        await Promise.resolve();
+        assert.equal(win.closed, 1);
+      }
+      if (name === 'SelectSkinWindow') {
+        win.enterWindow('no skin');
+        win.selectView.usingSkinID = -1;
+        await Promise.resolve();
+        assert.equal(win.closed, 1);
+      }
+      f.controller.setEnabled(category, false);
+      win.enterWindow('normal');
+      await Promise.resolve();
+      assert.equal(win.closed, 1);
     } finally { f.dispose(); }
+  });
+}
+
+test('effects: RogueChapterStoryWindow closes after Show registers it and can close again after UpdateWindow', async () => {
+  const f = setup();
+  try {
+    const order = [];
+    class Popup {
+      constructor() { this.parent = null; }
+      enterWindow() {
+        this.UpdateWindow();
+        order.push('enterWindow');
+        return 42;
+      }
+      UpdateWindow() { order.push('UpdateWindow'); }
+      Close() {
+        order.push(this.parent ? 'Close registered window' : 'Close before registration');
+        this.parent = null;
+      }
+    }
+    f.classes.set('RogueChapterStoryWindow', Popup);
+    f.controller.setEnabled('rogue', true);
+    const win = new Popup();
+
+    assert.equal(win.enterWindow(), 42);
+    assert.deepEqual(order, ['UpdateWindow', 'enterWindow']);
+    win.parent = {};
+    order.push('Show registered window');
+    await Promise.resolve();
+    assert.deepEqual(order, ['UpdateWindow', 'enterWindow', 'Show registered window', 'Close registered window']);
+
+    win.parent = {};
+    win.UpdateWindow();
+    win.UpdateWindow();
+    assert.equal(order.filter(step => step === 'Close registered window').length, 1);
+    await Promise.resolve();
+    assert.equal(order.filter(step => step === 'Close registered window').length, 2);
+  } finally { f.dispose(); }
+});
+
+for (const [reason, cancel] of [
+  ['disabled', (f) => f.controller.setEnabled('rogue', false)],
+  ['disposed', (f) => f.dispose()],
+  ['detached', (_f, win) => { win.parent = null; }],
+  ['hidden', (_f, win) => { win.visible = false; }],
+  ['closing', (_f, win) => { win.isClosing = true; }],
+  ['closeing', (_f, win) => { win.closeing = true; }],
+]) {
+  test(`effects: pending RogueChapterStoryWindow close is skipped when ${reason}`, async () => {
+    const f = setup();
+    let disposed = false;
+    try {
+      let closes = 0;
+      class Popup {
+        enterWindow() { this.parent = {}; }
+        Close() { closes++; }
+      }
+      f.classes.set('RogueChapterStoryWindow', Popup);
+      f.controller.setEnabled('rogue', true);
+      const win = new Popup();
+      win.enterWindow();
+      assert.equal(closes, 0);
+      cancel(f, win);
+      disposed = reason === 'disposed';
+      await Promise.resolve();
+      assert.equal(closes, 0);
+    } finally {
+      if (!disposed) f.dispose();
+    }
   });
 }
 

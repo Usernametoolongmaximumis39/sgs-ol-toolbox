@@ -8,7 +8,7 @@ export function attachClassicPokerProfiles(ctx, scope, scene, seats, tableId, is
     typeof caller?.ShowUserOptMenu === 'function' && typeof caller.HideUserOptMenu === 'function');
   const Button = scene.topMenu?.backBtn?.constructor;
   if (!host || typeof Button?.prototype?.InitSkin !== 'function') {
-    return { buttons: () => [], menuButtons: () => null };
+    return { buttons: () => [], menuButtons: () => null, closeMenu() {} };
   }
   const click = Laya.Event.CLICK;
   let openProfile;
@@ -61,6 +61,7 @@ export function attachClassicPokerProfiles(ctx, scope, scene, seats, tableId, is
   scope.add(closeMenu);
 
   return {
+    closeMenu,
     buttons() {
       if (openProfile?.hidden()) closeMenu();
       return profiles.filter(({ ui, node, hidden }) => {

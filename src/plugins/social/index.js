@@ -8,11 +8,12 @@ import { installRoomFilter } from './room-filter.js';
 import { PREFERENCES_RESTORED } from '../../shared/sync-paths.js';
 import { createChatBubbles, renderBubblePanel } from './bubbles.js';
 import { createLocalEmoji, openEmojiGallery } from './emoji.js';
+import { renderChatPhrases } from './chat-phrases.js';
 
 export const manifest = {
-  id: 'social', name: '好友与聊天', version: '0.1.39', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "修复好友名单里同时出现旧昵称和新昵称时的误报。本机主动删除的好友单独记录，可随好友记录一起导出。", minCoreVersion: '0.6.185',
-  description: '好友置顶进房、聊天过滤与本地泡泡',
+  id: 'social', name: '好友与聊天', version: '0.1.40', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "新增「快捷台词」。打开游戏聊天输入栏后，点击台词会立即发到当前支持的频道，频道内其他玩家可看到。世界频道可能消耗诏令，需在游戏中手动发送。", minCoreVersion: '0.6.185',
+  description: '好友置顶进房、聊天过滤、快捷台词与本地气泡',
   journalEvents: ['ClientLoginRep'],
   icon: SOCIAL_ICON,
   priority: 30300, categories: ['tools'],
@@ -33,6 +34,9 @@ export function activate(ctx) {
   installRoomFilter(ctx);
   ctx.ui.registerPanel({ id: 'bubbles', category: 'tools', render(container) {
     return renderBubblePanel(ctx, container, bubbles);
+  } });
+  ctx.ui.registerPanel({ id: 'chat-phrases', category: 'tools', render(container) {
+    return renderChatPhrases(ctx, container);
   } });
   ctx.ui.registerPanel({ id: 'history', category: 'tools', render(container) {
     return renderHistory(ctx, container, friends, lamps, chat, emoji);

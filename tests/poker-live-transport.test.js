@@ -48,6 +48,78 @@ function fixture(seats, options) {
   return { deal, events, identity, listeners, proxy, receive, requests, room, scope, timers, transport, turn };
 }
 
+test('seat synchronization parses full and partial updates, including omitted zero indexes', () => {
+  const f = fixture([{ id: 0 }, { id: 1 }, { id: 2 }]);
+  const full = [{ uid: 100, show_seat: 2 }, { uid: 101, seat: 1, show_seat: 1 }, { uid: 102, seat: 2 }];
+  f.receive(201038, { infos: full, spell_id: 41, spell_targets: [2] });
+  assert.deepEqual(f.events, [{ type: 'seat-order', data: {
+    updates: [{ seat: 0, showSeat: 2 }, { seat: 1, showSeat: 1 }, { seat: 2, showSeat: 0 }],
+    skill: 41, seat: 0, targets: [2],
+  } }]);
+  const invalid = [null, { seat: 3, show_seat: 1 }, { seat: 1, show_seat: -1 },
+    { seat: null, show_seat: 2 }, { seat: 2, show_seat: 2.5 }, { seat: '1', show_seat: 0 }];
+  f.receive(201038, { infos: [...invalid, full[0], full[2]], spell_seat: 2, spell_targets: [0] });
+  assert.deepEqual(f.events.at(-1), { type: 'seat-order', data: {
+    updates: [{ seat: 0, showSeat: 2 }, { seat: 2, showSeat: 0 }], skill: 0, seat: 2, targets: [0],
+  } });
+  f.receive(201038, { infos: invalid });
+  assert.equal(f.events.length, 2);
+  f.scope.dispose();
+
+  const two = fixture([{ id: 1 }, { id: 2 }]);
+  two.receive(201038, { infos: [full[0]] });
+  assert.deepEqual(two.events, []);
+  two.scope.dispose();
+});
+
+test('reconnect replays only the latest seat synchronization after a matching snapshot', () => {
+  const seats = [{ id: 0 }, { id: 1 }, { id: 2 }];
+  const f = fixture(seats, { awaitSnapshot: true });
+  const tableId = f.room.TableId;
+  const snap = { base_data: { table_id: tableId, model_id: 175, sec_id: 2, phase: 202 } };
+  const swap = { infos: [{ show_seat: 2 }, { seat: 2 }] };
+  f.receive(201038, { infos: [{ show_seat: 1 }, { seat: 1 }] });
+  f.receive(201038, swap);
+  f.room.TableId++;
+  f.receive(201038, { infos: [{ seat: 1, show_seat: 2 }, { seat: 2, show_seat: 1 }] });
+  f.room.TableId = tableId;
+  f.receive(201035, { base_data: { ...snap.base_data, table_id: tableId + 1 } });
+  assert.equal(f.transport.isSynchronized(), false);
+  assert.deepEqual(f.events, []);
+
+  f.receive(201035, snap);
+  assert.equal(f.transport.isSynchronized(), true);
+  const initial = f.events.filter(event => ['sync', 'seat-order'].includes(event.type));
+  assert.deepEqual(initial.map(({ type }) => type), ['sync', 'seat-order']);
+  assert.deepEqual(initial[1].data.updates, [{ seat: 0, showSeat: 2 }, { seat: 2, showSeat: 0 }]);
+
+  f.receive(201038, { infos: [{}, { seat: 2, show_seat: 2 }] });
+  const state = createPokerTableState({ selfSeat: SELF, seats });
+  const order = () => state.view().seats.map(seat => seat.showSeat);
+  for (const { type, data } of initial) state.receive(type, data);
+  assert.deepEqual(order(), [2, 1, 0]);
+  state.receive(f.events.at(-1).type, f.events.at(-1).data);
+  assert.deepEqual(order(), [0, 1, 2]);
+  f.receive(201038, swap);
+  state.receive(f.events.at(-1).type, f.events.at(-1).data);
+  f.receive(201000, {});
+  state.receive(f.events.at(-1).type, f.events.at(-1).data);
+  assert.deepEqual(order(), [0, 1, 2]);
+  f.receive(201035, snap);
+  assert.equal(f.events.filter(event => event.type === 'seat-order').length, 3);
+  assert.equal(f.events.filter(event => event.type === 'sync').length, 2);
+  f.scope.dispose();
+
+  for (const [id, data] of [[201000, {}], [201022, {}], [108023, { gamemodel: 47, game_results: [{ seat_id: SELF }] }]]) {
+    const interrupted = fixture(seats, { awaitSnapshot: true });
+    interrupted.receive(201038, swap);
+    interrupted.receive(id, data);
+    interrupted.receive(201035, snap);
+    assert.ok(interrupted.events.every(event => event.type !== 'seat-order'));
+    interrupted.scope.dispose();
+  }
+});
+
 test('native poker trustee waits for an own-seat state update and blocks competing actions until then', () => {
   const f = fixture([{ id: 0 }, { id: SELF }, { id: 2 }]);
   f.deal();

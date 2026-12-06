@@ -1,4 +1,5 @@
 import { messages, number, numbers, signed } from './reader.js';
+import { applySeatOrder } from '../seat-order.js';
 import { originalRank, POKER_ZONE, trackRemainingCards } from './remaining.js';
 import { SEAT_MARKS } from './skill-states.js';
 import { groupSkillCards, recoverSkillCards, stashSkillCards } from './skill-piles.js';
@@ -271,7 +272,7 @@ function copyState(state, logLength, remaining) {
 
 export function buildTimeline(record, perspective) {
   const state = {
-    seats: record.seats.map(seat => ({ ...seat, hand: [], count: null, general: null, skin: 0, skills: [], skillUses: {}, skillStates: [], skillPiles: [],
+    seats: record.seats.map(seat => ({ ...seat, showSeat: seat.id, hand: [], count: null, general: null, skin: 0, skills: [], skillUses: {}, skillStates: [], skillPiles: [],
       role: 0, result: null, beans: null, tableAction: null })),
     active: null, bottom: [], lastPlay: null, phase: 0, score: null, rate: null, multiplier: null, ended: false, selection: null, bidding: null,
     playPrompt: null, skillChoice: null,
@@ -325,7 +326,10 @@ export function buildTimeline(record, perspective) {
       case 201000:
         state.score = number(body, 1);
         state.rate = number(body, 2);
-        for (const seat of state.seats) seat.count = 0;
+        for (const seat of state.seats) {
+          seat.count = 0;
+          seat.showSeat = seat.id;
+        }
         break;
       case 201001: {
         const seat = atSeat(number(body, 3));
@@ -501,6 +505,14 @@ export function buildTimeline(record, perspective) {
         if (!seat?.general) break;
         const additions = messages(body, 21).filter(row => number(row, 1) === seat.general).map(row => number(row, 2)).filter(Boolean);
         if (additions.length) seat.skills = [...new Set([...seat.skills, ...additions])];
+        break;
+      }
+      case 201038: {
+        const index = (row, field) => {
+          const raw = row.get(field)?.at(-1) ?? 0n;
+          return typeof raw === 'bigint' && raw <= 2n ? Number(raw) : NaN;
+        };
+        applySeatOrder(state.seats, messages(body, 1).map(row => ({ seat: index(row, 2), showSeat: index(row, 3) })));
         break;
       }
       case 201071: {

@@ -3,6 +3,7 @@ import { originalRank, POKER_ZONE, RANKS, trackRemainingCards } from '../replay/
 import { groupSkillCards, isFaceUpSkillCard, publicSkillPileName, recoverSkillCards, stashSkillCards } from '../replay/skill-piles.js';
 import { bidLabels } from '../replay/native-decisions.js';
 import { TU_XI } from '../replay/skill-states.js';
+import { applySeatOrder } from '../seat-order.js';
 
 function displayCard(card) {
   return cardFace(card.id, card.dynamicSuit || card.suit, card.dynamicNumber || card.number || card.rank,
@@ -22,7 +23,7 @@ const OPENING_LABELS = { 101: GENERAL_SELECTION_PHASE_LABEL, 102: '发牌阶段'
 
 export function createPokerTableState({ selfSeat, seats }, names = {}) {
   const players = new Map(seats.map(({ id, name }) => [id, {
-    id, name, count: null, visibleHand: [], skillIds: [], skillUses: {}, skillStates: [], skillPiles: [],
+    id, name, showSeat: id, count: null, visibleHand: [], skillIds: [], skillUses: {}, skillStates: [], skillPiles: [],
   }]));
   const hand = new Map();
   const played = new Map();
@@ -300,6 +301,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         multiplier = null;
         completeHand = true;
         for (const seat of players.values()) {
+          seat.showSeat = seat.id;
           seat.count = 0;
           seat.result = seat.beans = seat.role = null;
           seat.general = seat.generalId = undefined;
@@ -334,6 +336,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         bidding = null;
         for (const seat of players.values()) {
           const count = data.counts?.[seat.id];
+          seat.showSeat = seat.id;
           seat.count = Number.isSafeInteger(count) && count >= 0 ? count : null;
           seat.skillPiles = [];
           seat.visibleHand = [];
@@ -347,6 +350,9 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         notice = '牌局已同步';
         break;
       }
+      case 'seat-order':
+        applySeatOrder(players.values(), data.updates || []);
+        break;
       case 'hand': {
         hand.clear();
         for (const card of data.cards) if (isCard(card) && !card.virtual) hand.set(card.id, displayCard(card));

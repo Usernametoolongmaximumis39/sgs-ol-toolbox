@@ -8,7 +8,7 @@ const TOOLBAR_WINDOW = 'InteractPropWindow2';
 export function attachPokerQuickProps(ctx, scope, scene, input) {
   const { window: win } = ctx;
   const manager = replayPopupManager(scene);
-  if (!manager || !scene.ged?.on) return { draw() {}, buttons: () => null };
+  if (!manager || !scene.ged?.on) return { draw() {}, buttons: () => null, close() {} };
   const context = run => withClassicPokerContext(win, scene, run);
   const { CLICK, MOUSE_DOWN } = win.Laya.Event;
   let available, panel, popupScope, entries = [];
@@ -103,6 +103,7 @@ export function attachPokerQuickProps(ctx, scope, scene, input) {
   scope.add(() => { scene.ged.off('windowClosed', scope, closed); close(); });
 
   return {
+    close,
     draw(state) {
       available = !state.ended && !state.pending && !state.decision && state.phase >= 201
         && state.turnSeat !== state.selfSeat && input.canUseTableActions();

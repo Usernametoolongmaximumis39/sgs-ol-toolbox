@@ -1,17 +1,17 @@
 {
-  "version": "0.6.455",
+  "version": "0.6.456",
   "editions": {
     "full": {
-      "bytes": 1726722,
+      "bytes": 1733274,
       "plugins": 20,
-      "sha256": "c3f0faed283f21cbec6b723a5484b565133dab4e63f433f4b678b166eb5ea208",
+      "sha256": "fa6937d750e1c0243248fdb3a9cc06f428755b9bc627cd66ee11d9be9535e4ac",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 538848,
+      "bytes": 540032,
       "plugins": 0,
-      "sha256": "53067461ca146dbed1dcb34712d88d28d13e4a29927c9d3f3d67700b381515b9",
+      "sha256": "0c6357723b8504530facd9ae039c7156119971b28fa41d0d7ee56583e1eea03a",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -19,8 +19,8 @@
   "plugins": [
     {
       "id": "social",
-      "version": "0.1.39",
-      "sha256": "43e1c7660e7693d4cc7642a1a49df9249ab7a07d2bf882d179498eb8b9af1073"
+      "version": "0.1.40",
+      "sha256": "9f1b1d79127e73863d3a59a2b2b04d84788d74763cdde0585911399b7ed9e5f6"
     },
     {
       "id": "player-info",
@@ -44,8 +44,8 @@
     },
     {
       "id": "cards",
-      "version": "0.1.116",
-      "sha256": "bc4fa497647e12df82a88c894b754a91a1c5f1f7cb73788b945567a3f1512efe"
+      "version": "0.1.117",
+      "sha256": "8da33dcc6352933bd0680a7f88d291eef509ae5def206b87cbc9456a30c64b42"
     },
     {
       "id": "play-assist",
@@ -69,8 +69,8 @@
     },
     {
       "id": "effects",
-      "version": "0.5.22",
-      "sha256": "460ae0054f4dfff2c5f8a9dd160e8b959b2b8cdcbc2efb99e0f2f27619406c34"
+      "version": "0.5.23",
+      "sha256": "a1fd5fcb7debd3ce192aaee37c2769fa0d15b54edef4d477aa7bddc362720068"
     },
     {
       "id": "skins",
@@ -79,8 +79,8 @@
     },
     {
       "id": "poker-lobby",
-      "version": "0.3.79",
-      "sha256": "3d4b3c451d55a7f5be0cdc9f819a33584e2f0f9efd7c8384e9ed535b487ff4ee"
+      "version": "0.3.80",
+      "sha256": "ecc320835cd0061fcf4665d63fd60c9edb5d9221c5e0c9c264c8b1a51be78b0e"
     },
     {
       "id": "themes-flow",
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 60759301,
-    "sha256": "fca52c41334dd5b359dc2ab50dc0097e8c5a1fdf09ebedbe7e5ea1ed3af9645f"
+    "bytes": 60763776,
+    "sha256": "504ad65380856e3cf33b474fd5c26c0a6671acf8940a268860a3ebfcf5254c7b"
   }
 }

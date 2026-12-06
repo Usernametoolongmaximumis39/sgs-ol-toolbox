@@ -29,6 +29,7 @@ class Node {
   get disabled() { return this.enabled === false; }
   x = 0;
   y = 0;
+  textWidth = 42;
   graphics = { clear() {}, drawRect() {}, drawLine() {} };
   events = new Map();
   addChild(node) { this.children.push(node); node.parent = this; return node; }
@@ -78,17 +79,26 @@ class Seat extends Node {
   DisplayLocation = 'Top';
   SetHpVisible() {}
   General_CardChanged() {}
-  otherTopManager = { optTipsTxt: this.addChild(new Node()) };
+  seatAvatar = this.addChild(new Node().size(this.ScaledWidth, this.ScaledHeight));
+  otherTopManager = { optTipsTxt: this.addChild(new Node()), SetSeatIndex(number) { this.seatIndex = number; } };
+  constructor() {
+    super();
+    this.seatAvatar.localToGlobal = ({ x, y }) => this.localToGlobal({ x, y });
+  }
   UpdateOptTips(_type, _id, text) { this.otherTopManager.optTipsTxt.text = text; }
 }
 
 class NativeClassicTable extends Node {
   ResNames = ['game', 'zgsgame'];
   get SelfSeatUi() { return this.seatContainer?.SelfSeatUi; }
-  OnStageResize() { this.size(920, 650); }
+  OnStageResize() {
+    this.size(920, 650);
+    this.seatContainer?.LayoutSeats();
+  }
   createRightView() {}
   createSeatUIContainer() {
     const container = this.seatContainer = this.addChild(new Node().size(710, 650));
+    Object.assign(container, { paddingTop: 20, paddingBottom: 16, paddingLeft: 12, paddingRight: 16, leftRightTop: 25 });
     container.seatDict = { addNumberKey() {} };
     container.LayoutSeats = () => {};
     const self = container.SelfSeatUi = container.addChild(new Seat().pos(0, 501));
@@ -224,8 +234,9 @@ function fixture({ nativePoker = false, hasGameContext = false, withRouter = tru
   for (const name of [START, RECONNECT, TABLE_INFO]) proxy._events[name] = { caller: room };
   const nativeSwitch = router.SwitchScene;
   const nativeEvent = proxy.event;
-  const { window: dom } = new JSDOM();
+  const { window: dom } = new JSDOM('<canvas id="layaCanvas"></canvas>');
   const { document } = dom;
+  document.getElementById('layaCanvas').getBoundingClientRect = () => ({ left: 0, top: 0, width: 920, height: 650 });
   scope.add(() => dom.close());
   let replay = false;
   const ctx = {
@@ -345,6 +356,123 @@ test('a confirmed poker start creates one scene and manual controls use the curr
   assert.equal(f.node(SCENE), undefined);
   assert.equal(f.origin.visible, true);
   assert.equal(f.listenerCount(), 0);
+});
+
+for (const landlord of [0, 1]) {
+  test(`缔盟 moves the Classic seat and its attached UI from the ${landlord === 0 ? 'landlord' : 'farmer'} view`, async t => {
+    const f = fixture();
+    t.after(() => f.ctx.scope.dispose());
+    f.sit();
+    f.start();
+    const table = f.node(SCENE);
+    const container = table.seatContainer;
+    const mapping = container.seatUIs;
+    const [own, first, second] = mapping;
+    const calls = [];
+    const nativeLayout = () => {
+      calls.push(mapping.map(seat => seat.Seat.Index));
+      mapping[1].pos(container.width - 182, 30);
+      mapping[2].pos(94, 30);
+      for (const seat of mapping.slice(1)) seat.DisplayLocation = 'Top';
+    };
+    container.LayoutSeats = nativeLayout;
+    table.OnStageResize();
+    const swapped = landlord === 0 ? first : second;
+    const other = landlord === 0 ? second : first;
+    const movedId = swapped.Seat.Index;
+    const oldShowSeat = movedId;
+    const swapWith = landlord === 0 ? other.Seat.Index : own.Seat.Index;
+    const getReveal = () => f.ctx.document.querySelector('[data-sgs-poker-cards]').shadowRoot
+      .querySelector(`[data-poker][data-seat-id="${movedId}"]`);
+    const badge = () => f.node(`sgs-poker-skill-seat-${movedId}`);
+    const play = () => f.node(`sgs-poker-play-seat-${movedId}`);
+    const order = () => mapping.map(seat => seat.Seat.FixedViewId);
+    const position = ui => [ui.x, ui.y];
+    f.signal(201000, {});
+    f.signal(201019, { identities: [{ seat_id: landlord, identity_type: 1 }] });
+    f.signal(201013, { notify_generals: [{ seat_id: movedId, generals: [{ id: 1 }] }] });
+    f.signal(201034, { datas: [{ seat_id: movedId, skillDatas: [{ skill: 100022 }] }] });
+    f.signal(201025, { from_zone_info: { seat_id: movedId, zone_type: 201 },
+      visible_hand_cards: [{ card: { card_id: 20300 } }] });
+    f.signal(201004, { seat_id: movedId, cards: [CARD], card_num: 1, put_typ: 1 });
+    f.signal(201021, { phase: 202, cur_seat_id: movedId });
+    await tick();
+    assert.deepEqual(order(), landlord === 0 ? [1, 2, 3] : [3, 1, 2]);
+    assert.equal(swapped.DisplayLocation, landlord === 0 ? 'Top' : 'Left');
+    const before = position(swapped), otherBefore = position(other);
+    const reveal = getReveal();
+    assert.ok(reveal);
+    assert.ok(badge().find('sgs-poker-readonly-skill-state'));
+    const playCard = play().find('played-cards').children[0];
+    assert.equal(playCard.pokerCardId, CARD.card_id);
+    const beforePlay = play().x;
+    assert.equal(parseFloat(reveal.style.top), swapped.y + swapped.ScaledHeight);
+
+    f.signal(201038, { infos: [{ seat: movedId, show_seat: swapWith }, { seat: swapWith, show_seat: movedId }] });
+    await tick();
+    assert.equal(container.seatUIs, mapping);
+    assert.deepEqual(mapping, [own, first, second]);
+    assert.deepEqual(mapping.map(seat => seat.Seat.Index), [0, 1, 2]);
+    assert.deepEqual(order(), landlord === 0 ? [1, 3, 2] : [2, 1, 3]);
+    assert.deepEqual(mapping.map(seat => seat.otherTopManager.seatIndex), order());
+    assert.equal(swapped.Seat.ShowIndex, swapWith);
+    assert.deepEqual(position(other), landlord === 0 ? before : otherBefore);
+    if (landlord === 0) {
+      assert.deepEqual(position(swapped), otherBefore);
+      assert.ok(swapped.x < other.x);
+      assert.deepEqual(calls.at(-1), [0, 2, 1]);
+    } else {
+      assert.equal(swapped.DisplayLocation, 'Right');
+      assert.ok(swapped.x > other.x);
+    }
+    assert.equal(getReveal(), reveal);
+    assert.equal(reveal.children[0].dataset.cardId, '20300');
+    assert.equal(parseFloat(reveal.style.top), swapped.y + swapped.ScaledHeight);
+    assert.ok(Math.abs(parseFloat(reveal.style.left) - swapped.x) <= 20);
+    assert.ok(parseFloat(reveal.style.left) + parseFloat(reveal.style.width) <= f.ctx.window.innerWidth);
+    assert.equal(badge().x, swapped.x + 20);
+    assert.equal(play().find('played-cards').children[0].pokerCardId, CARD.card_id);
+    assert.equal(Math.sign(play().x - beforePlay), Math.sign(swapped.x - before[0]));
+
+    container.width += 32;
+    table.OnStageResize();
+    assert.equal(swapped.DisplayLocation, landlord === 0 ? 'Top' : 'Right');
+    assert.equal(swapped.x < other.x, landlord === 0);
+    assert.equal(parseFloat(reveal.style.top), swapped.y + swapped.ScaledHeight);
+    assert.equal(badge().x, swapped.x + 20);
+    assert.equal(swapped.Seat.ShowIndex, swapWith);
+
+    f.signal(201000, {});
+    await tick();
+    assert.deepEqual(order(), [1, 2, 3]);
+    assert.equal(swapped.Seat.ShowIndex, oldShowSeat);
+    assert.ok(first.x > second.x);
+    assert.ok(mapping.slice(1).every(seat => seat.DisplayLocation === 'Top'));
+    assert.equal(getReveal(), null);
+    assert.deepEqual(calls.at(-1), [0, 1, 2]);
+  });
+}
+
+test('seat order rejects duplicate positions and keeps visible cards, skills, piles and plays with the protocol seat', () => {
+  const state = createPokerTableState({ selfSeat: 0, seats: [{ id: 0 }, { id: 1 }, { id: 2 }] });
+  const card = { id: CARD.card_id };
+  state.receive('visible-hand', { seat: 1, cards: [{ id: 20300 }] });
+  state.receive('skill-pile', { seat: 1, skill: 47, cards: [card], count: 1 });
+  state.receive('skill-details', { seat: 1, skills: [47], uses: {}, marks: [{ id: 47 }] });
+  state.receive('played', { seat: 1, cards: [card], count: 1 });
+  const before = state.view();
+  assert.equal(before.seats[1].visibleHand[0].id, 20300);
+  assert.equal(before.seats[1].skillPiles[0].skill, 47);
+  assert.deepEqual(before.seats[1].skillStates, [{ id: 47 }]);
+  assert.equal(before.played[0].seat, 1);
+  state.receive('seat-order', { updates: [{ seat: 1, showSeat: 2 }] });
+  assert.deepEqual(state.view().seats, before.seats);
+  state.receive('seat-order', { updates: [{ seat: 1, showSeat: 2 }, { seat: 2, showSeat: 1 }] });
+  const after = state.view();
+  assert.deepEqual(after.seats, before.seats.map(seat => ({ ...seat, showSeat: [0, 2, 1][seat.id] })));
+  assert.deepEqual(after.played, before.played);
+  state.receive('sync', {});
+  assert.deepEqual(state.view().seats.map(seat => seat.showSeat), [0, 1, 2]);
 });
 
 async function dragFixture(t) {

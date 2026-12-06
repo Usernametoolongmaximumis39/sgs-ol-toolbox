@@ -3,7 +3,7 @@ import { pokerCardSprite } from './native-card-motion.js';
 import { attachHistory } from './native-history.js';
 import { attachOpening, attachSkillTips } from './native-opening.js';
 import { attachPlayAreas } from './native-plays.js';
-import { attachSeatPresentation } from './native-seats.js';
+import { attachSeatPresentation, seatDisplayNumbers, updateSeatDisplay } from './native-seats.js';
 import { attachNativeSkills, handSkillMarks, markHandCard } from './native-skills.js';
 import { attachTransfers } from './native-transfers.js';
 import { attachNativePlayAudio } from './native-play-audio.js';
@@ -126,8 +126,7 @@ export function attachNativeCards({ window: win, ui }, scope, scene, names, soun
     if (refresh) { transfers.clear(); tips.clear(); stopVoice(); }
     const previousHand = actions.some(action => action.type === 'gain' || action.type === 'stash' || action.type === 'discard') ? transfers.handLocations() : null;
     const previousPlays = actions.some(action => action.type === 'clear-play' || action.origin === 'played') ? plays.locations() : null;
-    const first = Math.max(0, state.seats.findIndex(seat => seat.role === 1));
-    const seatNumbers = [...state.seats.slice(first), ...state.seats.slice(0, first)].map(seat => seat.id);
+    const seatNumbers = seatDisplayNumbers(state.seats, slotOrder[0]);
     for (let i = 0; i < seats.length; i++) {
       const seatUi = seats[i];
       const target = seatUi.Seat;
@@ -143,11 +142,7 @@ export function attachNativeCards({ window: win, ui }, scope, scene, names, soun
         target.DrawGeneralCard(source.general || 0, false, false);
         seatUi.General_CardChanged(null);
       }
-      const number = seatNumbers.indexOf(source.id) + 1;
-      if (target.FixedViewId !== number) {
-        target.FixedViewId = number;
-        seatUi.otherTopManager?.SetSeatIndex?.(number);
-      }
+      updateSeatDisplay(seatUi, source, seatNumbers.indexOf(source.id) + 1);
       target.HandCardCount = source.count ?? 0;
       seatUi.countryUI?.CardNum?.(source.count ?? 0);
     }

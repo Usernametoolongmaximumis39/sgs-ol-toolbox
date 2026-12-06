@@ -258,6 +258,103 @@ test('a later native wrapper remains intact and retained bridge wrappers become 
   assert.equal(journal.events.length, 1);
 });
 
+test('the bridge observes a complete replacement of the native event method', async t => {
+  const target = { event: () => 'initial' };
+  const { bridge, journal, scope } = harness(t, [{ name: 'ServerProxy', target }]);
+  const replacement = () => 'replacement';
+  target.event = replacement;
+  bridge.check();
+  assert.equal(target.event('PubGsCMoveCard', {}), 'replacement');
+  await bridge.flush();
+  assert.equal(journal.events.length, 1);
+  scope.dispose();
+  assert.equal(target.event, replacement);
+});
+
+for (const effectsFirst of [false, true]) {
+  test(`the draw observer keeps one native event entry across 20 refreshes (effects first: ${effectsFirst})`, async t => {
+    const { nativeEventPatchTarget } = await import('../src/shared/native-event-hooks.js?effects');
+    const replyEvent = 'PubGsCMoveCard';
+    let nativeCalls = 0;
+    const native = function (name) {
+      assert.equal(this, proxy);
+      assert.equal(name, replyEvent);
+      nativeCalls++;
+      return 'native';
+    };
+    const proxy = { event: native };
+    const patchTarget = nativeEventPatchTarget(proxy);
+
+    function refresh(manager) {
+      assert.equal(nativeEventPatchTarget(proxy), patchTarget);
+      const descriptor = Object.getOwnPropertyDescriptor(patchTarget, 'event');
+      const original = patchTarget.event;
+      const wrapper = function (...args) {
+        assert.equal(this, proxy);
+        Reflect.apply(original, this, args);
+        if (args[0] === replyEvent) manager.replies.push(args[1]);
+      };
+      if (effectsFirst) Object.defineProperty(patchTarget, 'event', { ...descriptor, value: wrapper });
+      else patchTarget.event = wrapper;
+      return () => {
+        assert.equal(patchTarget.event, wrapper);
+        if (effectsFirst) Object.defineProperty(patchTarget, 'event', descriptor);
+        else patchTarget.event = original;
+      };
+    }
+
+    const firstManager = { replies: [] };
+    let release = effectsFirst ? refresh(firstManager) : null;
+    const { bridge, journal, scope } = harness(t, [{ name: 'ServerProxy', target: proxy }]);
+    const entry = proxy.event;
+    if (!release) release = refresh(firstManager);
+    assert.equal(proxy.event, entry);
+
+    for (let cycle = 0; cycle < 20; cycle++) {
+      release();
+      if (cycle % 2 === 0) bridge.check();
+      const manager = { replies: [] };
+      release = refresh(manager);
+      bridge.check();
+      assert.equal(proxy.event, entry);
+      const reply = {};
+      assert.equal(proxy.event(replyEvent, reply), 'native');
+      assert.deepEqual(manager.replies, [reply]);
+    }
+    await bridge.flush();
+    assert.equal(nativeCalls, 20);
+    assert.equal(journal.events.length, 20);
+    assert.deepEqual(firstManager.replies, []);
+
+    const lastManager = { replies: [] };
+    release();
+    assert.equal(proxy.event, entry);
+    proxy.event(replyEvent, {});
+    await bridge.flush();
+    assert.equal(journal.events.length, 21);
+
+    release = refresh(lastManager);
+    const thirdParty = function (...args) { return Reflect.apply(entry, this, args); };
+    proxy.event = thirdParty;
+    bridge.check();
+    assert.equal(proxy.event(replyEvent, {}), 'native');
+    await bridge.flush();
+    assert.equal(lastManager.replies.length, 1);
+    assert.equal(journal.events.length, 22);
+
+    scope.dispose();
+    assert.equal(proxy.event(replyEvent, {}), 'native');
+    assert.equal(lastManager.replies.length, 2);
+    release();
+    assert.equal(proxy.event, thirdParty);
+    assert.equal(proxy.event(replyEvent, {}), 'native');
+    assert.equal(lastManager.replies.length, 2);
+    await bridge.flush();
+    assert.equal(journal.events.length, 22);
+    assert.equal(nativeCalls, 24);
+  });
+}
+
 test('native errors and an unavailable console do not block game delivery or the other capture route', async t => {
   const target = { event() { throw new Error('native-handler-failure'); } };
   const journal = new SessionJournal(), scope = new ResourceScope(), win = { console: {} };

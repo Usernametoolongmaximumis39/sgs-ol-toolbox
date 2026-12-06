@@ -1,6 +1,7 @@
 import { read } from '../../../shared/safe-read.js';
 import { isPokerReplayActive } from '../../../shared/poker-replay-mode.js';
 import { pokerSkill } from '../poker-skills.js';
+import { seatOrderUpdates } from '../seat-order.js';
 import { cardFace, pokerMultiplier } from '../replay/model.js';
 import { POKER_ZONE } from '../replay/remaining.js';
 import { publicSkillPileName } from '../replay/skill-piles.js';
@@ -52,6 +53,7 @@ const PROTOCOL = {
   snapshot: 201035,
   trust: 201036,
   roleUpdate: 201037,
+  seatSync: 201038,
   hint: 201069,
   hintReply: 201071,
   skin: 21448,
@@ -131,6 +133,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       || !Number.isSafeInteger(tableId) || tableId <= 0 || seatId(selfSeat) !== selfSeat) return null;
 
   let ended = false;
+  let bufferedSeatOrder;
   let prompt = null;
   let countdown = null;
   let pending = null;
@@ -250,11 +253,15 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
   function receive(id, handler) {
     const isResult = id === PROTOCOL.settlement || id === PROTOCOL.settlementPb;
     const surrenderReply = id === PROTOCOL.surrenderReply || id === PROTOCOL.surrenderLegacyReply;
+    const resetsSeatOrder = id === PROTOCOL.start || id === PROTOCOL.over;
     const callback = event => {
       const protocol = event?.Protocol;
-      if (protocol?.Id !== id || awaitSnapshot && id !== PROTOCOL.snapshot && !isResult) return;
+      if (protocol?.Id !== id || awaitSnapshot && id !== PROTOCOL.snapshot && id !== PROTOCOL.seatSync
+          && !resetsSeatOrder && !isResult) return;
       if (!sameTable() && !((isResult || surrenderReply && surrendering)
         && room.TableId === 0 && sameConnection() && acceptsLateResult?.())) return;
+      if (resetsSeatOrder) bufferedSeatOrder = undefined;
+      if (awaitSnapshot && resetsSeatOrder) return;
       const data = protocol.Data?.ProtoObj ?? protocol.ProtoObj;
       if (isResult || surrenderReply || id === PROTOCOL.over || id === PROTOCOL.skin || (data && typeof data === 'object')) {
         read(() => handler(data, protocol));
@@ -758,11 +765,25 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
   receiveWithSkill(PROTOCOL.skillData);
   receiveWithSkill(PROTOCOL.roleUpdate);
   receive(PROTOCOL.playerState, updateTrustees);
+  receive(PROTOCOL.seatSync, data => {
+    if (ended) return;
+    const rows = values(data.infos, 8).filter(row => row && typeof row === 'object' && !Array.isArray(row));
+    const updates = seatOrderUpdates(rows.map(row => ({
+      seat: row.seat === undefined ? 0 : row.seat,
+      showSeat: row.show_seat === undefined ? 0 : row.show_seat,
+    })), match.seats || []);
+    if (!updates.length) return;
+    const order = { updates, skill: integer(data.spell_id), seat: seatId(data.spell_seat), targets: values(data.spell_targets, 8) };
+    if (awaitSnapshot) bufferedSeatOrder = order;
+    else emit('seat-order', order);
+  });
 
   receiveWithSkill(PROTOCOL.snapshot, data => {
     const base = data.base_data;
     if (base?.table_id !== tableId || base.model_id !== 175 || base.sec_id !== 2 || ended) return false;
     awaitSnapshot = false;
+    const seatOrder = bufferedSeatOrder;
+    bufferedSeatOrder = undefined;
     clearPrompt();
     observedTarget = null;
     lastOptions.clear();
@@ -806,6 +827,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       landlord, ...(rate(data.game_data?.rate) !== null && { rate: data.game_data.rate }),
       ...(bottom.length && { bottom }), ...(tableCards.length && { tableCards }),
       ...(discarded.size && { discarded: [...discarded] }), ...(visibleHands.length && { visibleHands }) });
+    if (seatOrder) emit('seat-order', seatOrder);
     projectGenerals(data.general_data, true);
     for (const row of values(data.zone_data, 128)) projectPile(row, true);
     updateTrustees(data.player_state);
@@ -848,6 +870,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     if (result === null) return;
     const beans = integer(legacy ? own.Param1 : own.param1, null);
     ended = true;
+    bufferedSeatOrder = undefined;
     surrendering = null;
     clearPrompt();
     skillActions.reset();

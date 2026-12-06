@@ -1,3 +1,4 @@
+import { nativeEventPatchTarget } from '../../shared/native-event-hooks.js';
 import { findNativeListenerOwner } from '../../shared/native-manager.js';
 
 export const DRAW_REWARD_TYPES = new Set([2000, 2001, 2005, 2013]);
@@ -208,11 +209,13 @@ export function createDrawEffects(ctx, { enabled, patch, read, alive, ready, hit
         }, invoke);
         return invoke();
       });
-      patch(proxy, 'event', null, '', (_self, [event, reply], invoke) => {
-        const result = invoke();
-        if (event === CHESS_REPLY && active()) finishChessCooldown(manager, reply?.Protocol);
-        return result;
-      });
+      if (typeof proxy?.event === 'function') {
+        patch(nativeEventPatchTarget(proxy), 'event', null, '', (_self, [event, reply], invoke) => {
+          const result = invoke();
+          if (event === CHESS_REPLY && active()) finishChessCooldown(manager, reply?.Protocol);
+          return result;
+        });
+      }
       ready('prob');
     }
     const goods = findNativeListenerOwner(proxy, ['DbsCcUserGoodshintNtf'],

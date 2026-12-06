@@ -7,7 +7,8 @@ export const pluginQuality = {
       "tests/social-friends.test.js",
       "tests/social-chat.test.js",
       "tests/social-panel.test.js",
-      "tests/social-lamps.test.js"
+      "tests/social-lamps.test.js",
+      "tests/social-chat-phrases.test.js"
     ],
     "browser": [
       "tools/browser-social-check.mjs",
@@ -15,7 +16,8 @@ export const pluginQuality = {
       "tools/browser-social-lamps-check.mjs",
       "tools/browser-social-missing-check.mjs",
       "tools/browser-social-bubbles-check.mjs",
-      "tools/browser-social-quick-voice-check.mjs"
+      "tools/browser-social-quick-voice-check.mjs",
+      "tools/browser-social-chat-phrases-check.mjs"
     ]
   },
   "player-info": {

@@ -1,3 +1,4 @@
+import { getNativeEventHost } from '../shared/native-event-hooks.js';
 import { isObservedMessage, projectMessage } from './protocol.js';
 import { cardPacketWrappers } from '../shared/card-packet-fields.js';
 const WRAPPERS = new Set(cardPacketWrappers);
@@ -194,11 +195,13 @@ export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
     for (const { name, target } of targets) {
       if (!target || typeof target.event !== 'function' || live.has(target)) continue;
       live.add(target);
-      if (native.get(target)?.wrapper === target.event) continue;
+      const previous = native.get(target);
+      if (previous?.wrapper === target.event) continue;
       try {
-        const descriptor = Object.getOwnPropertyDescriptor(target, 'event'), original = target.event;
-        const entry = { name, wrapper: null, active: true };
-        const wrapper = function (...args) {
+        const host = getNativeEventHost(target, previous?.host);
+        const { original, wrapper } = host;
+        const entry = { name, wrapper, host, active: true };
+        const dispatch = function (...args) {
           if (scope.closed || !entry.active) return Reflect.apply(original, this, args);
           const [eventName, data] = args;
           let packet;
@@ -228,13 +231,12 @@ export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
           if (startup) try { observeStartupDispatch(eventName, 'returned', packet); } catch {}
           return result;
         };
-        if (!descriptor || descriptor.configurable) Object.defineProperty(target, 'event', { value: wrapper, writable: true, configurable: true, enumerable: descriptor?.enumerable ?? true });
-        else if ('value' in descriptor && descriptor.writable) target.event = wrapper;
-        if (target.event !== wrapper) throw new Error('事件入口不可写');
-        entry.wrapper = wrapper; native.get(target)?.release();
+        host.bridge = dispatch;
+        previous?.release();
         const release = () => {
           entry.active = false;
-          if (target.event === wrapper) { if (descriptor) Object.defineProperty(target, 'event', descriptor); else delete target.event; }
+          if (host.bridge === dispatch) host.bridge = null;
+          host.release();
         };
         entry.release = release; native.set(target, entry); restores.push(release);
       } catch (error) { nativeErrors.push(`${name}: ${error.message}`); }

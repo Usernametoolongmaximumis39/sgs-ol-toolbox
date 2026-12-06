@@ -51,7 +51,7 @@ export function createExtendedEffects(ctx, api) {
   const treeBars = new Set(), blessManagers = new Set();
   const blockedTree = () => enabled('banner') && [...blessManagers].some(manager => alive(manager) && read(() => manager.FreeBlessItemEnough) === false);
   const openingDepth = new WeakMap();
-  const adClosures = new WeakMap();
+  const windowClosures = new WeakMap();
   const resultClosures = new WeakMap();
   let rogueTransitions = new WeakMap();
   const hidden = (node, category) => { if (alive(node)) mask(node, category, 'visible', false); };
@@ -88,19 +88,23 @@ export function createExtendedEffects(ctx, api) {
       hit(category);
     } finally { closing.delete(node); }
   }
-  function closeAdAfterOpen(node, category) {
-    const isOpen = () => enabled(category) && alive(node)
-      && read(() => node.parent && node.visible !== false && !node.closeing);
-    if (adClosures.has(node) || !isOpen()) return;
+  function closeAfterOpen(node, category, method, eligible) {
+    if (windowClosures.has(node)) return;
     const request = {};
-    adClosures.set(node, request);
-    // Native Show and resource completion still publish window state after
-    // enterWindow returns. Close outside their stack so it can advance the
-    // login popup queue after the native opening notifications.
+    windowClosures.set(node, request);
+    // Native Show can register the window and its modal layer after entry returns.
     queueMicrotask(() => {
-      if (adClosures.get(node) !== request) return;
-      if (!isOpen()) { adClosures.delete(node); return; }
-      try { closeWindow(node, category); } catch (error) { warn(error); }
+      if (windowClosures.get(node) !== request) return;
+      try {
+        if (ctx.scope.signal.aborted || !enabled(category) || !alive(node) ||
+            !read(() => !node.isClosing && !node.closeing &&
+              (!('parent' in node) || node.parent) && node.visible !== false && eligible(node))) return;
+        closeWindow(node, category, method);
+      } catch (error) {
+        warn(error);
+      } finally {
+        if (windowClosures.get(node) === request) windowClosures.delete(node);
+      }
     });
   }
   function battleResultState(node, result) {
@@ -203,27 +207,29 @@ export function createExtendedEffects(ctx, api) {
     if (PROB_WINDOWS.includes(name)) { probability(target, name, instance); return; }
     const spec = WINDOWS[name]; if (!spec || !enabled(spec[0])) return;
     const [category, method] = spec;
-    const defer = category === 'ad' || category === 'version';
     const battleResult = category === 'result' && method === 'laterClose';
     if (battleResult && !instance) watchBattleResult(target);
-    const close = battleResult ? node => advanceBattleResult(node, name)
-      : defer ? node => closeAdAfterOpen(node, category) : node => closeWindow(node, category, method);
     const eligible = node => !(category === 'result' && node.isShare)
       && !(name === 'SelectSkinWindow' && !(node.selectView?.usingSkinID >= 0));
-    // showHandler runs halfway through native enterWindow, before listeners
-    // and window initialization finish. Close only after the outer entry ends.
+    const close = battleResult ? node => {
+      if (eligible(node)) advanceBattleResult(node, name);
+    } : node => closeAfterOpen(node, category, method, eligible);
+    // showHandler runs before native initialization finishes. Schedule close
+    // only when the outer entry succeeds.
     for (const key of ['enterWindow', 'UpdateWindow']) windowWrap(target, key, [category], (self, _args, invoke) => {
       const depth = openingDepth.get(self) || 0;
-      if (defer && depth === 0 && key === 'enterWindow') adClosures.delete(self);
       openingDepth.set(self, depth + 1);
       let complete = false;
       try { const result = invoke(); complete = true; return result; }
       finally {
         if (depth) openingDepth.set(self, depth); else openingDepth.delete(self);
-        if (complete && depth === 0 && eligible(self)) close(self);
+        if (depth === 0) {
+          if (complete) close(self);
+          else if (!battleResult) windowClosures.delete(self);
+        }
       }
     });
-    if (instance && eligible(target)) close(target);
+    if (instance) close(target);
   }
   function hideProb(node) {
     hidden(node, 'prob'); hidden(read(() => node.modalBg), 'prob');

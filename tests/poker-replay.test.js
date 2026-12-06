@@ -7,6 +7,7 @@ import { fields, messages, number, Reader, readReplay } from '../src/plugins/pok
 import { defaultReplayPerspective } from '../src/plugins/poker-lobby/replay/perspective.js';
 import { buildTimeline, cardDetail, cardFace, isWildCard, playType, pointIndex } from '../src/plugins/poker-lobby/replay/model.js';
 import { paintCard } from '../src/plugins/poker-lobby/replay/board.js';
+import { attachSeatPresentation, seatDisplayNumbers, updateSeatDisplay } from '../src/plugins/poker-lobby/replay/native-seats.js';
 import { resolveNativePalette } from '../src/ui/native-theme.js';
 import { THEMES } from '../src/core/theme-palettes.js';
 import { originalRank, POKER_ZONE, trackRemainingCards } from '../src/plugins/poker-lobby/replay/remaining.js';
@@ -31,6 +32,79 @@ test('replay accepts the official single-member ZIP and unwrapped server format'
   assert.equal(await readReplay(new Uint8Array([0, 0]), null, { passthrough: true }), null);
   await assert.rejects(readReplay(pokerFixture().slice(0, -20)), /官方 .sip/);
   await assert.rejects(readReplay(pokerFixture({ zip: false }).slice(0, -3)), /读取完成前结束/);
+});
+
+test('recorded seat sync restores the earlier or later layout when seeking in either direction', async () => {
+  const bytes = pokerFixture({ zip: false });
+  const reader = new Reader(bytes);
+  reader.string();
+  reader.string();
+  reader.take(12);
+  for (let index = 0; index < 4; index++) reader.string();
+  reader.take(20);
+  reader.string();
+  reader.take(reader.uint32());
+  let resultOffset;
+  while (reader.remaining) {
+    const start = reader.position;
+    const time = reader.uint32();
+    if (time === 7000) { resultOffset = start; break; }
+    reader.take(26);
+    reader.take(reader.uint32());
+  }
+  assert.ok(resultOffset);
+  const frame = (time, body) => {
+    const header = Buffer.alloc(34);
+    [time, 1, 7, 201038, 0, 4100, 1].forEach((value, index) => header.writeUInt32LE(value, index * 4));
+    header.writeUInt32LE(body.length, 30);
+    return Buffer.concat([header, Buffer.from(body)]);
+  };
+  const data = Buffer.concat([bytes.subarray(0, resultOffset),
+    // Swap 0 and 2 with both zero fields omitted, then reject two occupants at showSeat 1.
+    frame(6250, [10, 4, 8, 50, 24, 2, 10, 4, 8, 52, 16, 2]),
+    frame(6500, [10, 4, 16, 2, 24, 1]), bytes.subarray(resultOffset)]);
+  const record = await readReplay(data);
+  assert.deepEqual(record.events.filter(event => event.kind === 201038).map(event => event.time), [6250, 6500]);
+  const timeline = buildTimeline(record, 0);
+  const showSeats = state => state.seats.map(seat => seat.showSeat);
+  assert.deepEqual(showSeats(timeline.initial), [0, 1, 2]);
+  assert.deepEqual(showSeats(at(timeline, 6499)), [2, 1, 0]);
+  assert.deepEqual(showSeats(at(timeline, 6250)), [2, 1, 0]);
+  assert.deepEqual(showSeats(at(timeline, 6249)), [0, 1, 2]);
+  assert.deepEqual(showSeats(at(timeline, 6500)), [2, 1, 0]);
+
+  const slotOrder = [0, 1, 2];
+  const scope = new ResourceScope();
+  const seats = slotOrder.map((id, index) => ({
+    Seat: { Index: id }, x: [0, 450, 60][index], y: [390, 20, 20][index], DisplayLocation: 'Top',
+    pos(x, y) { this.x = x; this.y = y; },
+    otherTopManager: { SetSeatIndex(number) { this.glyph = number; } },
+  }));
+  // Exercise the coordinate fallback when native LayoutSeats leaves both seats where they were.
+  const container = { seatUIs: seats, width: 600, height: 550, LayoutSeats() {} };
+  const arrange = attachSeatPresentation(scope, container, seats);
+  for (const [time, expectedOrder, expectedNumbers, expectedX] of [
+    [6249, [0, 1, 2], [1, 2, 3], [0, 450, 60]],
+    [6500, [0, 2, 1], [1, 3, 2], [0, 60, 450]],
+    [6249, [0, 1, 2], [1, 2, 3], [0, 450, 60]],
+    [6250, [0, 2, 1], [1, 3, 2], [0, 60, 450]],
+  ]) {
+    const state = at(timeline, time);
+    const numbers = seatDisplayNumbers(state.seats, slotOrder[0]);
+    assert.deepEqual(numbers, expectedOrder);
+    seats.forEach((ui, index) => {
+      const source = state.seats[index];
+      ui.Seat.Figure = source.role;
+      updateSeatDisplay(ui, source, numbers.indexOf(source.id) + 1);
+    });
+    arrange(state, slotOrder);
+    assert.deepEqual(seats.map(ui => ui.Seat.Index), slotOrder);
+    assert.deepEqual(seats.map(ui => ui.Seat.FixedViewId), expectedNumbers);
+    assert.deepEqual(seats.map(ui => ui.otherTopManager.glyph), expectedNumbers);
+    assert.deepEqual(seats.map(ui => ui.x), expectedX);
+  }
+  assert.deepEqual(seatDisplayNumbers(timeline.initial.seats, 2), [2, 0, 1]);
+  scope.dispose();
 });
 
 test('compressed SIP imports when the browser only supports gzip and wrapped deflate', async t => {

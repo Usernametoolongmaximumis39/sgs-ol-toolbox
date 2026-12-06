@@ -337,6 +337,17 @@ export class CardStyleRegistry {
   subscribe(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   emit() { for (const fn of [...this.listeners]) { try { fn(); } catch (e) { console.warn('[卡牌样式]',e); } } }
   setStatus(value) { if (this.status !== value) { this.status = value; this.emit(); } }
+  queueSceneCheck() {
+    if (this.closed || this.sceneCheckQueued) return;
+    this.sceneCheckQueued = true;
+    queueMicrotask(() => {
+      this.sceneCheckQueued = false;
+      if (this.closed) return;
+      const { scene, selfHand } = this;
+      this.syncScene();
+      if (this.scene !== scene || this.selfHand !== selfHand) this.refreshNative();
+    });
+  }
   queueRefresh(emit = false) {
     if (this.closed) return;
     this.refreshNeedsEmit ||= emit;
@@ -716,15 +727,29 @@ export class CardStyleRegistry {
       try { local.patch(node, key, wrap); }
       catch { /* Read-only display methods are covered by discovery. */ }
     };
+    const insertionStack = [];
     for (const key of children) patch(key, original => function (child, ...args) {
-      const result = original.call(this, child, ...args);
+      if (insertionStack.some(entry => entry.parent === this && entry.child === child)) {
+        return original.call(this, child, ...args);
+      }
+      insertionStack.push({ parent: this, child });
+      let result;
+      try {
+        result = original.call(this, child, ...args);
+      } finally {
+        insertionStack.pop();
+      }
       if (!child || child === this || child.destroyed) return result;
       try {
-        if (this === registry.win.Laya.stage || this.name === 'SceneLayer' || this.layerOrder === 2 || this === registry.scene) {
-          const { scene, selfHand } = registry;
-          registry.syncScene();
-          if (registry.scene !== scene || registry.selfHand !== selfHand) registry.queueRefresh();
+        if (isCardUI(child)) {
+          registry.captureCard(child);
+          return result;
         }
+        if ((this === registry.win.Laya.stage && this !== registry.scene) || this.name === 'SceneLayer' || this.layerOrder === 2) {
+          registry.queueSceneCheck();
+          return result;
+        }
+        if (this === registry.scene) registry.queueSceneCheck();
         registry.captureBranch(child);
       } catch (error) { registry.setStatus('卡牌外观未应用：' + error.message); }
       return result;
