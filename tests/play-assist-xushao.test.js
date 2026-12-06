@@ -81,3 +81,26 @@ test('评鉴忽略斜线、跨行、混杂技能、残词、已连线及旧库�
   f.tick(); f.advance(3000);
   assert.deepEqual(f.paths, []);
 });
+
+test('评鉴等待上一条被原生字盘确认后才开始下一条的延迟', t => {
+  const f = fixture(t);
+  const first = [0, 1, 2, 3, 4];
+  const second = [6, 7, 8, 9];
+  f.put(XUSHAO_POOL.find(row => row.name === '高贵的名门'), first);
+  f.put(XUSHAO_POOL.find(row => row.name === '虎豹骑首'), second);
+  f.tick();
+  f.advance(1000);
+  assert.deepEqual(f.paths, [first]);
+
+  f.win.matchedIds.push(12, 13, 14);
+  f.tick();
+  f.advance(3000);
+  assert.deepEqual(f.paths, [first], 'unrelated matches do not release the pending submission');
+
+  f.win.matchedIds.push(...first);
+  f.tick();
+  f.advance(999);
+  assert.deepEqual(f.paths, [first]);
+  f.advance(1);
+  assert.deepEqual(f.paths, [first, second]);
+});

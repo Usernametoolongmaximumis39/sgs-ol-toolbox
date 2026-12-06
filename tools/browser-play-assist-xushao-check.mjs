@@ -78,7 +78,7 @@ try {
     self.skillItems = [];
     Laya.stage.addChild(self);
     const scene = { SceneName: 'GameScene', SelfSeatUi: self, ged: dispatcher };
-    let currentScene = scene, replay = false, liveWindow, startTime, randomCalls, timers, gestures, packets;
+    let currentScene = scene, replay = false, liveWindow, startTime, randomCalls, timers, gestures, packets, replies;
     let autoReply = true;
     let issues = [];
     let config = {};
@@ -143,11 +143,12 @@ try {
         // Reply asynchronously through the original UpdateWindow/changeData path.
         setTimeout(() => {
           if (liveWindow !== win || !win.parent) return;
+          replies.push({ name: entry.name, time: Date.now() - startTime });
           win.accepted.push(entry);
           win.UpdateWindow([win.accepted.length, ...win.accepted.flatMap(({ start, end, id, spell }) => [start, end, id, spell]),
             0, win.hideIds.length, ...win.hideIds]);
           dispatcher.event('UPDATE_WINDOW', 'PingJianWindow');
-        }, 220);
+        }, win.replyDelay);
       },
     };
     const getGameContext = { SelfSeatIndex: self.seat.Index, CanOperationInGame: () => true };
@@ -188,7 +189,7 @@ try {
       if (liveWindow?.parent) liveWindow.Close();
       runtime.tick();
       startTime = Date.now();
-      randomCalls = []; timers = []; gestures = []; packets = []; issues = [];
+      randomCalls = []; timers = []; gestures = []; packets = []; replies = []; issues = [];
       Math.random = () => {
         const value = randomSamples[randomCalls.length % randomSamples.length];
         randomCalls.push({ value, time: Date.now() - startTime });
@@ -204,6 +205,7 @@ try {
       win.name = 'PingJianWindow';
       win.mouseEnabled = true;
       win.accepted = [];
+      win.replyDelay = options.replyDelay ?? 220;
       win.size(850, 560);
       win.roleSpEff = { x: 200, y: 190 };
       win.confirm_btn = {};
@@ -254,7 +256,7 @@ try {
       replaceScene() { currentScene = null; runtime.tick(); },
       state() {
         const win = liveWindow;
-        return { randomCalls, timers, gestures, packets, issues, cells: win.items.length,
+        return { randomCalls, timers, gestures, packets, replies, issues, cells: win.items.length,
           matchedIds: win.matchedIds, hiddenIds: win.hideIds, eggTextVisible: win.items[board.eggCell].topTxt.visible,
           selectIds: win.selectIds, isDraging: win.isDraging };
       },
@@ -275,7 +277,7 @@ try {
   assert.equal(initial.eggTextVisible, false, 'the egg hides the native label before the drag');
   await advance(999);
   assert.deepEqual((await state()).gestures, [], 'the first complete achievement waits at least 1 second');
-  await advance(7500);
+  await advance(8900);
   const ordered = await state();
   assert.deepEqual(ordered.issues, []);
   assert.deepEqual(ordered.packets.map(({ seat, skillId, positions, name }) => ({ seat, skillId, positions, name })),
@@ -287,15 +289,16 @@ try {
   }), 'each native drag traverses its complete horizontal or vertical line');
   assert.deepEqual(ordered.randomCalls.map(call => call.value), randomSamples);
   assert.equal(ordered.timers.length, orderedLines.length, 'one random timer per achievement');
+  assert.deepEqual(ordered.replies.map(reply => reply.name), orderedLines.map(line => line.name));
   for (const [index, timer] of ordered.timers.entries()) {
     assert.ok(timer.delay >= 1000 && timer.delay <= 3000, 'the sampled delay stays in the requested range');
-    assert.ok(timer.time >= (ordered.packets[index - 1]?.time ?? 0), 'the next timer starts after the previous native drag');
+    assert.ok(timer.time >= (ordered.replies[index - 1]?.time ?? 0), 'the next timer starts after the previous native reply');
     assert.ok(Math.abs(ordered.packets[index].time - timer.time - timer.delay) <= 1, 'the native drag runs when its own timer expires');
   }
   assert.equal(new Set(ordered.timers.map(timer => timer.delay)).size, orderedLines.length, 'different samples produce different delays');
   assert.deepEqual(new Set(ordered.matchedIds), new Set([...matched.cells, ...orderedLines.flatMap(line => line.cells)]));
   assert.deepEqual(ordered.hiddenIds, [board.eggCell]);
-  checks.ordered = { draws: ordered.randomCalls, timers: ordered.timers, packets: ordered.packets,
+  checks.ordered = { draws: ordered.randomCalls, timers: ordered.timers, packets: ordered.packets, replies: ordered.replies,
     eggHiddenCell: board.eggCell, previouslyMatched: matched.name, outsideVideo: outsideVideo.name };
 
   for (const reason of ['invalidLines', 'foreign', 'view', 'replay', 'unmounted', 'hiddenLayer', 'wrongSkill', 'disabled']) {
@@ -327,10 +330,23 @@ try {
   await open({ noReply: true });
   await advance(11000);
   result = await state();
-  assert.deepEqual(result.packets.map(packet => packet.name), orderedLines.map(line => line.name));
-  assert.deepEqual(result.matchedIds, matched.cells, 'the already attempted paths remain deduplicated without a reply');
+  assert.deepEqual(result.packets.map(packet => packet.name), [horizontal.name]);
+  assert.equal(result.randomCalls.length, 1, 'no other timer is started without a reply');
+  assert.deepEqual(result.matchedIds, matched.cells);
   assert.deepEqual(result.issues, []);
-  checks.noReply = true;
+  checks.noReply = { packets: result.packets, replies: result.replies };
+
+  await open({ replyDelay: 4500 });
+  await advance(5500);
+  result = await state();
+  assert.deepEqual(result.packets.map(packet => packet.name), [horizontal.name]);
+  assert.deepEqual(result.replies, []);
+  await advance(3600);
+  result = await state();
+  assert.deepEqual(result.packets.map(packet => packet.name), [horizontal.name, vertical.name]);
+  assert.ok(result.packets[1].time - result.replies[0].time >= 2800);
+  assert.deepEqual(result.issues, []);
+  checks.slowReply = { timers: result.timers, packets: result.packets, replies: result.replies };
 
   for (const action of ['beginManual', 'disable', 'close', 'replaceScene', 'dispose']) {
     await open();

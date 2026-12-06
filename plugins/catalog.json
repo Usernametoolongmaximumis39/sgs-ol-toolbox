@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.452"
+    "version": "0.6.455"
   },
   "plugins": [
     {
@@ -30,7 +30,7 @@
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.40",
+      "version": "0.4.41",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,9 +46,9 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "修复海外时区下部分武将灯的赛季时间判断。排位配置暂时读取失败时，面板会重试读取。",
-      "packageUrl": "packages/player-info/0.4.40.json",
-      "sha256": "5eddf86a27b5fb633add3a20e3366a50da1f3c1566f7784525d19eba17804c00"
+      "releaseNotes": "开启「暗流涌动」的八人至尊房也支持按等待房公开信息提示自选身份。游戏已揭示的具体身份会优先显示。",
+      "packageUrl": "packages/player-info/0.4.41.json",
+      "sha256": "8a7cea9d988a20777e82919c45b460872b9528c9ac34bf560dc6b9f9a44e6404"
     },
     {
       "id": "card-styles-extra",
@@ -146,7 +146,7 @@
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.69",
+      "version": "0.2.70",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,9 +162,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "修复铁索连环用作技能选牌材料时可能误触发重铸的问题。直接打出铁索连环时，未选目标且可以重铸，仍可点击「确定」重铸。",
-      "packageUrl": "packages/play-assist/0.2.69.json",
-      "sha256": "b752cb0f06b28fd9f376b5887c330c81b7f9fa07d10d84e05eadbe35f7237984"
+      "releaseNotes": "济宇记录统一显示在角色座位旁，自己的技能按钮保留技能名。许劭评鉴自动连线会等待游戏确认当前连线，再尝试下一条。",
+      "packageUrl": "packages/play-assist/0.2.70.json",
+      "sha256": "540c43b8529d29f5bb78a73304155c60ed5cafbfa976afd2c432e58db3b4d640"
     },
     {
       "id": "daily-rewards",
@@ -394,7 +394,7 @@
     {
       "id": "ledger",
       "name": "账本",
-      "version": "0.3.28",
+      "version": "0.3.31",
       "icon": {
         "paths": [
           "M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18",
@@ -409,9 +409,9 @@
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
       "description": "余额收支、祈愿、背包与心愿进度",
-      "releaseNotes": "改进余额变动提醒与云端到账提示，减少打开心愿进度窗口时的卡顿。切换账号或停用插件时会清除附加的进度显示。绑定云同步后，账号资料、余额和流水可同步至所绑定的服务器。",
-      "packageUrl": "packages/ledger/0.3.28.json",
-      "sha256": "343a566cb30cca156d601d6061a19fa4b06a932f329fd3822b991a1437a65a98"
+      "releaseNotes": "在支持的祈愿台显示当前期的如意结出节率，根据现有如意结余额、兑换记录和祈愿次数计算。资料未齐时会提示等待或打开商店，查看出节率无需消耗道具。",
+      "packageUrl": "packages/ledger/0.3.31.json",
+      "sha256": "bf499d18ccb9447c18521c3ea897f9dd2420352273ef3605bb6fbb39dd715669"
     },
     {
       "id": "recharge",

@@ -47,6 +47,19 @@ test('identity refuses other modes, incomplete, duplicate, stale, reconnect and 
     const f = fixture(); change(f); assert.deepEqual(inferIdentities(f), []);
   }
 });
+test('Dark Currents uses the public waiting-seat factions in both supported rooms', () => {
+  for (const modeId of [22, 74]) {
+    const f = fixture();
+    f.modeId = modeId;
+    f.setting = { RandMode: 5, isHiddenCurrents: true };
+    assert.deepEqual(inferIdentities(f).map(row => row.role), [3, 1, 4, 2, 3, 2, 3, 3]);
+    f.setting.RandMode = 1;
+    assert.deepEqual(inferIdentities(f), []);
+  }
+  const f = fixture();
+  assert.deepEqual(inferIdentities({ ...f, modeId: 22 }), []);
+  assert.deepEqual(inferIdentities({ ...f, modeId: 26, setting: { ...f.setting, isHiddenCurrents: true } }), []);
+});
 test('closed-over controller is found via existing native proxy handler and mode via table ID', () => {
   const { rc } = fixture();
   const ctx = { game: { getClass: () => null, getServerProxy: () => ({ _events: { 20508: { caller: rc } } }) } };
@@ -94,6 +107,35 @@ test('native opening refresh restores an unknown icon and preserves an official 
   scope.dispose();
   assert.equal(reset.Figure, 0);
   assert.equal(revealed.Figure, 2);
+});
+test('Dark Currents writes only base roles and preserves existing and later sub-figures', () => {
+  const f = fixture(), scope = new ResourceScope();
+  f.rc.TableId = 602200001;
+  f.setting.isHiddenCurrents = true;
+  for (const { figureManager } of f.seats) {
+    figureManager.SetFigure = function (figure, subFigure = 0) {
+      this.Figure = figure;
+      this.subFigureValue = subFigure;
+    };
+  }
+  f.seats[0].seat.SubFigure = 7;
+  const premarked = f.seats[3].figureManager;
+  premarked.SetFigure(0, 4);
+  const laterReveal = f.seats[4].figureManager;
+  const runtime = createIdentityHints({ scope }), snapshot = { inGame: true };
+  runtime.update(snapshot, false, f.seats, f.rc);
+  assert.equal(f.seats[0].figureManager.Figure, 0);
+  assert.deepEqual([premarked.Figure, premarked.subFigureValue], [0, 4]);
+  assert.deepEqual([laterReveal.Figure, laterReveal.subFigureValue], [3, 0]);
+  laterReveal.SetFigure(0);
+  assert.deepEqual([laterReveal.Figure, laterReveal.subFigureValue], [3, 0]);
+  laterReveal.SetFigure(0, 7);
+  runtime.update(snapshot, false, f.seats, f.rc);
+  assert.deepEqual([laterReveal.Figure, laterReveal.subFigureValue], [0, 7]);
+  runtime.update(snapshot, true, f.seats, f.rc);
+  assert.deepEqual([laterReveal.Figure, laterReveal.subFigureValue], [0, 7]);
+  assert.equal(f.seats[1].figureManager.Figure, 0);
+  scope.dispose();
 });
 test('reconnect and gap block identity until new journal session', () => {
   for (const event of [{ type: 'MsgReconnectGame' }, { type: 'toolbox:gap' }, { type: 'MsgGamePlayCardNtf', payload: { IsResume: true } }]) {

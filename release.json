@@ -1,17 +1,17 @@
 {
-  "version": "0.6.452",
+  "version": "0.6.455",
   "editions": {
     "full": {
-      "bytes": 1725168,
+      "bytes": 1726722,
       "plugins": 20,
-      "sha256": "dccd61458bf2d91d7d388a9b51f8cc8b1ad16239f16167284933d428ae941664",
+      "sha256": "c3f0faed283f21cbec6b723a5484b565133dab4e63f433f4b678b166eb5ea208",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 538822,
+      "bytes": 538848,
       "plugins": 0,
-      "sha256": "49b10aa4eedde2ebbe3abff60ea60efd2230447884138b879801a30d2011f78a",
+      "sha256": "53067461ca146dbed1dcb34712d88d28d13e4a29927c9d3f3d67700b381515b9",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -24,8 +24,8 @@
     },
     {
       "id": "player-info",
-      "version": "0.4.40",
-      "sha256": "5eddf86a27b5fb633add3a20e3366a50da1f3c1566f7784525d19eba17804c00"
+      "version": "0.4.41",
+      "sha256": "8a7cea9d988a20777e82919c45b460872b9528c9ac34bf560dc6b9f9a44e6404"
     },
     {
       "id": "card-styles-extra",
@@ -49,8 +49,8 @@
     },
     {
       "id": "play-assist",
-      "version": "0.2.69",
-      "sha256": "b752cb0f06b28fd9f376b5887c330c81b7f9fa07d10d84e05eadbe35f7237984"
+      "version": "0.2.70",
+      "sha256": "540c43b8529d29f5bb78a73304155c60ed5cafbfa976afd2c432e58db3b4d640"
     },
     {
       "id": "daily-rewards",
@@ -104,8 +104,8 @@
     },
     {
       "id": "ledger",
-      "version": "0.3.28",
-      "sha256": "343a566cb30cca156d601d6061a19fa4b06a932f329fd3822b991a1437a65a98"
+      "version": "0.3.31",
+      "sha256": "bf499d18ccb9447c18521c3ea897f9dd2420352273ef3605bb6fbb39dd715669"
     },
     {
       "id": "recharge",
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 60527770,
-    "sha256": "57a94b9c94d3b48fc231ecc00eebf673e5738fa78d6d231b9f31c607dbaae2e6"
+    "bytes": 60759301,
+    "sha256": "fca52c41334dd5b359dc2ab50dc0097e8c5a1fdf09ebedbe7e5ea1ed3af9645f"
   }
 }

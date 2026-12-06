@@ -8,9 +8,11 @@ const source = await readFile(process.env.SGS_CLIENT_SOURCE || 'test-results/ref
 // Match the native method bodies by stable fields, since bundle symbols change between builds.
 const method = source.match(/SetFigure\((\w+),\w+=0\)\{this\.figureValue=\1,[^{}]+\}(?=get FigurePosGlobal\(\))/)?.[0];
 const contextName = method?.match(/(\w+)\.IsFigureMode/)?.[1];
+const figureSource = source.match(/getFigureSource\(\w+,\w+=0\)\{.{1,1200}?\}(?=showTipHandler\(\))/s)?.[0];
+const rebelSubFigure = Number(source.match(/static JUKOU=(\d+)/)?.[1]);
 const settingsName = method?.match(/(\w+)\.I\(\)\.SystemSets/)?.[1];
 const menuName = method?.match(/(\w+)\.I\(\)\.RemoveUserOptFigure/)?.[1];
-assert.ok(contextName && settingsName && menuName, 'native figure manager method and dependencies');
+assert.ok(contextName && settingsName && menuName && figureSource && rebelSubFigure, 'native figure manager methods and dependencies');
 const updatePlayerName = source.match(/UpdatePlayerName\(\w+\)\{this\.playerNameTxt[^{}]*this\.playerLevelTxt[^{}]*\}(?=layoutDistance\()/)?.[0];
 const nameContext = updatePlayerName?.match(/([\w$]+)\.IsMatchOB/)?.[1];
 const setNameVisible = source.match(/SetPlayNameVisible\(\w+\)\{this\.playerNameVisible=[^{}]+\}/)?.[0];
@@ -45,21 +47,24 @@ try {
   await page.setContent('<body style="margin:0"></body>');
   await page.addScriptTag({ path: process.env.SGS_LAYA_CORE || resolve('../小抄屏蔽服务器/公告语料整理/临时/laya.core.min.js') });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  await page.evaluate(({ method, contextName, settingsName, menuName, addEventListener, protocolName, protocolNames }) => {
+  await page.evaluate(({ method, figureSource, contextName, settingsName, menuName, addEventListener, protocolName, protocolNames, rebelSubFigure }) => {
     Laya.init(1000, 650); Laya.stage.bgColor = '#182321';
     window.scope = new Check.ResourceScope(); window.seats = [];
     window.rc = { TableId: 307300001, IsGameStart: true, TableSetting: { RandMode: 5 }, TabbleSeatInfos: { datum: [] } };
-    const SetFigure = new Function(contextName, settingsName, menuName, 'return ({' + method + '}).SetFigure')(
-      { IsFigureMode: false }, {}, { I: () => ({ RemoveUserOptFigure() {} }) },
+    window.figureContext = { IsFigureMode: false, IsSpecialFigure: false };
+    const { SetFigure, getFigureSource } = new Function(contextName, settingsName, menuName, 'return ({' + method + ',' + figureSource + '})')(
+      figureContext, {}, { I: () => ({ RemoveUserOptFigure() {} }) },
     );
-    const roles = ['未知', '主公', '忠臣', '反贼', '内奸'];
+    const figureResList = ['figure_m_0', 'figure_1', 'figure_2', 'figure_3', 'figure_4'];
+    const roles = new Map(figureResList.map((key, i) => [key, ['未知', '主公', '忠臣', '反贼', '内奸'][i]]));
+    roles.set('figure_special_' + rebelSubFigure, '巨寇');
     for (let i = 0; i < 8; i++) {
       const host = new Laya.Sprite(); host.pos(55 + i % 4 * 240, 80 + Math.floor(i / 4) * 270);
       host.graphics.drawRect(0, 0, 165, 190, '#343b35', '#786947', 1); Laya.stage.addChild(host);
       const text = new Laya.Text(); text.pos(40, 30); text.fontSize = 24; text.color = '#e1bd76'; text.text = '未知'; host.addChild(text);
       const name = new Laya.Text(); name.text = `房间${i + 1}号`; name.fontSize = 17; name.color = '#ddd5c0'; name.pos(35, 135); host.addChild(name);
-      const fm = { figureValue: 0, currentFigure: { visible: true }, get Figure() { return this.figureValue; },
-        getFigureSource(n) { return roles[n]; }, setCurrentFigure(value) { text.text = value; }, layout() {}, SetFigure };
+      const fm = { figureValue: 0, figureResList, currentFigure: { visible: true }, get Figure() { return this.figureValue; },
+        setCurrentFigure(value) { this.currentFigure.texture = value; text.text = roles.get(value); }, layout() {}, SetFigure, getFigureSource };
       seats.push({ seat: { Figure: 0, PlayerInfo: { ClientId: 100 + i } }, figureManager: fm });
       rc.TabbleSeatInfos.datum.unshift({ SeatID: i, ClientId: 100 + i });
     }
@@ -71,11 +76,12 @@ try {
     proxy.AddEventListener(21208, rc, function ServerProxy_StartGame() {});
     const ctx = { scope, game: { getClass: () => null, getServerProxy: () => proxy, getSeatUIs: () => seats.slice(0, window.readySeats) } };
     ctx.native = Check.createPluginNative(ctx);
+    window.identityCtx = ctx;
     window.runtime = Check.createIdentityHints(ctx);
     window.snapshot = { inGame: true, isReplay: false };
     window.readySeats = 4;
     runtime.update(snapshot, false);
-  }, { method, contextName, settingsName, menuName, addEventListener, protocolName, protocolNames });
+  }, { method, figureSource, contextName, settingsName, menuName, addEventListener, protocolName, protocolNames, rebelSubFigure });
   assert.deepEqual(await page.evaluate(() => seats.map(s => s.figureManager.Figure)), [2, 2, 4, 3, 0, 0, 0, 0]);
   await page.evaluate(() => { rc.TabbleSeatInfos.datum.length = 4; readySeats = 8; runtime.update(snapshot, false); });
   assert.deepEqual(await page.evaluate(() => seats.map(s => s.figureManager.Figure)), [2, 2, 4, 3, 3, 3, 3, 1]);
@@ -89,6 +95,25 @@ try {
   await page.evaluate(() => { readySeats = 8; runtime.update(snapshot, false); scope.dispose(); scope.dispose(); });
   assert.deepEqual(await page.evaluate(() => seats.map(s => s.figureManager.Figure)), [4, 0, 0, 0, 0, 0, 0, 0]);
   await page.screenshot({ path: `${out}/identity-native-disposed.png` });
+  await page.evaluate(() => {
+    figureContext.IsSpecialFigure = true;
+    rc.TableId = 602200001;
+    rc.TabbleSeatInfos.datum = Array.from({ length: 8 }, (_, i) => ({ SeatID: 7 - i, ClientId: 107 - i }));
+    for (const { figureManager } of seats) figureManager.SetFigure(0);
+    const specialScope = new Check.ResourceScope();
+    window.specialScope = specialScope;
+    window.specialRuntime = Check.createIdentityHints({ ...identityCtx, scope: specialScope });
+    specialRuntime.update(snapshot, false);
+  });
+  const textures = () => page.evaluate(() => seats.map(s => s.figureManager.currentFigure.texture));
+  assert.deepEqual(await textures(), Array(8).fill('figure_m_0'), 'ordinary Supreme leaves identities unknown');
+  await page.evaluate(() => { rc.TableSetting.isHiddenCurrents = true; specialRuntime.update(snapshot, false); });
+  assert.deepEqual(await textures(), ['figure_2', 'figure_2', 'figure_4', 'figure_3', 'figure_3', 'figure_3', 'figure_3', 'figure_1']);
+  await page.evaluate(id => { seats[3].figureManager.SetFigure(3, id); specialRuntime.update(snapshot, false); }, rebelSubFigure);
+  assert.deepEqual((await textures()).slice(3, 5), [`figure_special_${rebelSubFigure}`, 'figure_3']);
+  await page.screenshot({ path: `${out}/identity-dark-currents.png` });
+  await page.evaluate(() => specialScope.dispose());
+  assert.deepEqual((await textures()).slice(3, 5), [`figure_special_${rebelSubFigure}`, 'figure_m_0']);
   await page.evaluate(({ updatePlayerName, nameContext, setNameVisible }) => {
     Laya.stage.removeChildren();
     const scope = new Check.ResourceScope(), mode = { ModeID: 74, IsHideUserInfo: false };
@@ -325,6 +350,6 @@ try {
     checks: ['incoming native seat statuses', 'original visibility and text', 'settings toggles', 'live state changes',
       'replay and seat cleanup', 'native self and disconnect labels preserved', 'scope disposal'], liveServer: false }, null, 2));
   assert.deepEqual(errors, []);
-  await writeFile(`${out}/identity-native-report.json`, JSON.stringify({ passed: true, errors, source: 'client-static/sgsGame_a.js figure manager SetFigure', checks: ['real Laya renderer', 'native SetFigure replay', 'closed-over controller recovery', 'mode from native table ID', 'shuffled waiting seats and rotated battle seats matched by account', 'seats load incrementally and verified roles persist after waiting roster shrinks', 'unknown icon restored synchronously after opening refresh', 'official update retained', 'gap clears owned UI', 'idempotent disposal'] }, null, 2));
+  await writeFile(`${out}/identity-native-report.json`, JSON.stringify({ passed: true, errors, source: 'client-static/sgsGame_a.js figure manager SetFigure and getFigureSource', checks: ['real Laya renderer', 'native SetFigure replay', 'closed-over controller recovery', 'mode from native table ID', 'shuffled waiting seats and rotated battle seats matched by account', 'seats load incrementally and verified roles persist after waiting roster shrinks', 'unknown icon restored synchronously after opening refresh', 'official update retained', 'gap clears owned UI', 'idempotent disposal', 'Dark Currents in Supreme requires the room flag', 'Dark Currents draws only base roles', 'revealed sub-figure survives updates and disposal'] }, null, 2));
   console.log('Player info Laya checks passed.');
 } finally { await browser.close(); }

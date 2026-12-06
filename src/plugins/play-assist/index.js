@@ -18,8 +18,8 @@ export const OPTIONS = [
   ['rapid', '技能连按', '取消连按间隔'],
 ];
 const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'jiyuAssist', 'zhuohunAssist', 'peixiuAssist', 'xushaoAssist']);
-export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.69', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '修复铁索连环用作技能选牌材料时可能误触发重铸的问题。直接打出铁索连环时，未选目标且可以重铸，仍可点击「确定」重铸。', minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
+export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.70', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '济宇记录统一显示在角色座位旁，自己的技能按钮保留技能名。许劭评鉴自动连线会等待游戏确认当前连线，再尝试下一条。', minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
   icon: PLAY_ASSIST_ICON, priority: 12000, categories: ['game'] };
 
 export default { manifest, activate(ctx) {

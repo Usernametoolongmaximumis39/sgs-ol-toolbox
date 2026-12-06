@@ -345,6 +345,11 @@ export function createController(ctx, options = {}) {
     },
     getAlerts() { return watch?.alerts || noAlerts; },
     syncLedger() { sync(); checkAssets(); syncLedger(true); },
+    knotBalance(round) {
+      if (!who.id || native.account().id !== who.id) return null;
+      const id = Number(qifu?.root?.Common?.find(row => Number(row.Id) === round)?.exgoodsid);
+      return defs.get(id)?.name === '如意结' ? { id, count: native.count(id) } : null;
+    },
     async uploadLedger(account) {
       sync();
       if (!account || who.id !== account) throw new Error('当前账号已变更');

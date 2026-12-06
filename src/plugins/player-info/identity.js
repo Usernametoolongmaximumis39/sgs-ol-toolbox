@@ -13,8 +13,18 @@ const seatAccount = ui => {
   const user = read(() => seat.PlayerInfo) ?? read(() => seat.playerInfo);
   return read(() => seat.IsFull) === false ? null : playerId(read(() => user.ClientId) ?? read(() => user.clientId));
 };
-const seatFigure = ui => read(() => nativeSeat(ui).Figure) ?? read(() => nativeSeat(ui).figure);
+function hasNativeFigure(ui) {
+  const seat = nativeSeat(ui);
+  const figure = read(() => seat.Figure) ?? read(() => seat.figure);
+  const subFigure = read(() => seat.SubFigure) ?? read(() => seat.subFigure);
+  return Number(figure) > 0 || Number(subFigure) > 0;
+}
+const hasShownSubFigure = manager => Number(read(() => manager.subFigureValue)) > 0;
 const chooseFigure = setting => read(() => setting.IsChooseFigure) ?? [5, 6, 7].includes(read(() => setting.RandMode));
+function supportsIdentityHints(modeId, setting) {
+  // Dark Currents is also available in the eight-player Supreme room (22).
+  return modeId === 73 || modeId === 74 || modeId === 22 && read(() => setting.isHiddenCurrents) === true;
+}
 export function roomMode(tableId) {
   // Native TableSimpleId subtracts 100000 * (1000 * group + mode).
   const n = Number(tableId);
@@ -52,13 +62,13 @@ function missingFigures(seats, seatIds, roles, owned) {
     const role = roles.get(seatIds[i]);
     if (!role) return [];
     const target = figureManager(ui), shown = read(() => target.Figure);
-    if (Number(seatFigure(ui)) > 0 || !owned.has(target) && Number(shown) > 0) return [];
+    if (hasNativeFigure(ui) || hasShownSubFigure(target) || !owned.has(target) && Number(shown) > 0) return [];
     return [{ ui, role, id: seatIds[i] }];
   });
 }
 
 export function inferIdentities({ modeId, setting, roster, seats, blocked = false, owned = new Set() }) {
-  if (blocked || ![73, 74].includes(modeId) || !Array.isArray(seats) || seats.length !== 8) return [];
+  if (blocked || !supportsIdentityHints(modeId, setting) || !Array.isArray(seats) || seats.length !== 8) return [];
   const roles = waitingRoles(setting, roster);
   const seatIds = seats.map(seatAccount);
   if (!roles || new Set(seatIds).size !== 8 || seatIds.some(id => !roles.has(id))) return [];
@@ -67,10 +77,11 @@ export function inferIdentities({ modeId, setting, roster, seats, blocked = fals
 export function createIdentityHints(ctx) {
   const entries = new Map();
   let matchRoles, tableId;
+  const stillApplied = e => e.owned && e.manager.Figure === e.applied && !hasShownSubFigure(e.manager);
   function remove(ui) {
     const e = entries.get(ui); if (!e) return;
     entries.delete(ui);
-    if (e.owned && !e.manager.destroyed && e.manager.Figure === e.applied) {
+    if (!e.manager.destroyed && stillApplied(e)) {
       e.writing = true;
       try { e.manager.SetFigure(e.before); } finally { e.writing = false; e.release(); }
     } else e.release();
@@ -85,7 +96,7 @@ export function createIdentityHints(ctx) {
     const nextTable = playerId(read(() => rc.TableId));
     const modeId = snapshot.modeId ?? roomMode(nextTable ?? tableId);
     if (!snapshot.inGame || snapshot.isReplay || blocked || read(() => rc.isReconnected) === true || read(() => rc.IsGameStart) === false
-      || ![73, 74].includes(modeId) || setting && !chooseFigure(setting)) { clear(); return; }
+      || !supportsIdentityHints(modeId, setting) || setting && !chooseFigure(setting)) { clear(); return; }
     if (nextTable !== null && tableId !== nextTable) { clear(); tableId = nextTable; }
     const seatIds = seats.map(seatAccount);
     const occupied = seatIds.filter(id => id !== null);
@@ -102,7 +113,7 @@ export function createIdentityHints(ctx) {
       if (roles && (occupied.length === 8 || occupied.length > 0 && read(() => rc.IsGameStart) === true)
         && occupied.every(id => roles.has(id))) matchRoles = roles;
     }
-    const owned = new Set([...entries.values()].filter(e => e.owned && e.manager.Figure === e.applied).map(e => e.manager));
+    const owned = new Set([...entries.values()].filter(stillApplied).map(e => e.manager));
     const rows = matchRoles ? missingFigures(seats, seatIds, matchRoles, owned) : [];
     const active = new Set();
     for (const { ui, role, id } of rows) {
@@ -117,14 +128,14 @@ export function createIdentityHints(ctx) {
         if (!e.writing) {
           // A native zero refresh during this verified match keeps the public
           // room role steady. Explicit native reveals always take precedence.
-          if (e.owned && this === target && args[0] === 0 && !args[1]
-            && read(() => rc.IsGameStart) !== false && seatAccount(ui) === id && !(Number(seatFigure(ui)) > 0)) args[0] = role;
+          if (e.owned && this === target && args[0] === 0 && !args[1] && !hasShownSubFigure(target)
+            && read(() => rc.IsGameStart) !== false && seatAccount(ui) === id && !hasNativeFigure(ui)) args[0] = role;
           else e.owned = false;
         }
         return original.apply(this, args);
       });
       entries.set(ui, e); e.writing = true;
-      try { target.SetFigure(role); } finally { e.writing = false; }
+      try { target.SetFigure(role, 0); } finally { e.writing = false; }
     }
     for (const ui of [...entries.keys()]) if (!active.has(ui)) remove(ui);
   } };

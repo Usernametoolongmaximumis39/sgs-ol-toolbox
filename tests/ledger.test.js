@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 import { ResourceScope } from '../src/core/resources.js';
 import { createNative } from '../src/plugins/ledger/native.js';
 import { createController } from '../src/plugins/ledger/controller.js';
+import { knotRate } from '../src/plugins/ledger/knot-rate.js';
 import { renderAlerts } from '../src/plugins/ledger/ui.js';
 import { mountPluginUI } from '../src/ui/plugin-ui.js';
 import { totals, filterRecords, createReconciler, importantItems, goodsDefinitions } from '../src/plugins/ledger/model.js';
@@ -30,6 +31,24 @@ function fixture(t, savedSettings = new Map()) {
   const emit = async (type, data) => { for (const r of [...(events.get(type)||[])]) r.f.call(r.c, { Protocol: data }); await flush(); };
   return { controller, emit, scope, self, gm, events, db, ctx, store };
 }
+test('如意结按当期余额加已兑换成本，零次和未就绪不显示虚假比例', t => {
+  const { controller, gm, self } = fixture(t);
+  gm.GetGoodsNumByBaseID = id => id === 13411801 ? 999 : 41;
+  const shop = { id: 880, itemid: 13411901, goods: [
+    { Id: 1, counts: 3, exchangecount1: 300 }, { Id: 20, exchangecount1: 1 },
+  ] };
+  const manager = { GetExchangeTimes: (shopId, id) => shopId === 880 ? id === 1 ? 1 : 20 : 999 };
+  const balance = controller.knotBalance(2);
+  assert.equal(knotRate(balance, 1803, shop, manager), '20.02%');
+  assert.equal(knotRate(controller.knotBalance(1), 1803, shop, manager), '—');
+  assert.equal(knotRate(balance, 0, shop, manager), '—');
+  assert.equal(knotRate(balance, 1803, shop, null), '—');
+  assert.equal(knotRate({ ...balance, count: 0 }, 100, shop, manager), '320.00%');
+  gm.selfBagFinished = false;
+  assert.equal(knotRate(controller.knotBalance(2), 1803, shop, manager), '—');
+  self.ClientId++;
+  assert.equal(controller.knotBalance(2), null);
+});
 test('gross income and consumption survive net zero, duplicate same-name IDs and exact filtering', () => {
   const records = [{at:10,kind:'goods',session:'x',items:[{id:1,name:'如意结',delta:100},{id:2,name:'如意结',delta:5}]}, {at:20,kind:'goods',session:'x',items:[{id:1,name:'如意结',delta:-100}]}];
   assert.deepEqual(totals(records).get(1),{income:100,expense:100}); assert.equal(totals(records).get(2).income,5);

@@ -291,6 +291,7 @@ export const pluginQuality = {
     "browser": [
       "tools/browser-ledger-check.mjs",
       "tools/browser-ledger-bag-check.mjs",
+      "tools/browser-ledger-knot-check.mjs",
       "tools/browser-wish-progress-check.mjs",
       "tools/browser-ledger-sync-check.mjs",
       "tools/microclient-ledger-alert-check.mjs"

@@ -9,7 +9,8 @@ import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { bundleCore } from '../tools/distribution-build.mjs';
-import { buildMicroclient, packOfficialWindows } from '../tools/build-microclient.mjs';
+import { buildMicroclient, buildMicroclientInstaller, packOfficialWindows } from '../tools/build-microclient.mjs';
+import { zipFiles } from '../tools/microclient-zip.mjs';
 import { installMicroAPIs, installMicroCompatibility, legacyMicroCSS } from '../src/core/micro-compatibility.js';
 import { ResourceScope } from '../src/core/resources.js';
 
@@ -46,6 +47,68 @@ test('BAT launchers execute complete UTF-8 lines and preserve installer failure'
       assert(result.stdout.includes('C:\\fixture resources'));
       if (action === 'Manage') assert(result.stdout.includes('Residual scripts block installation.'));
     }
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+test('single-file installer reads its own payload and retains a compact maintenance EXE with both shortcuts', { skip: process.platform !== 'win32', timeout: 30000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'sgs 独立安装包 '));
+  try {
+    const shared = ['installer.ps1', 'approved-payloads.json', 'official-windows.json'].map(path => ({ path, data: Buffer.from(path) }));
+    const install = ['payload.json', 'payload/toolbox.js', 'payload/host.cjs', 'payload/preload.cjs', 'payload/content-pack.json', 'payload/content-pack.bin']
+      .map(path => ({ path, data: Buffer.from(path) }));
+    const shell = await buildMicroclientInstaller(root, { archive: zipFiles(shared) });
+    const executable = join(directory, 'install.exe');
+    await writeFile(executable, await buildMicroclientInstaller(root, { archive: zipFiles([...shared, ...install]), maintenance: shell }));
+    const probe = join(directory, 'probe.ps1');
+    await writeFile(probe, '\ufeff' + `
+param([string]$Installer)
+$ErrorActionPreference = 'Stop'
+$assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($Installer))
+$type = $assembly.GetType('InstallerPackage', $true)
+$flags = [Reflection.BindingFlags]'Instance, NonPublic'
+$bundle = $type.GetConstructor($flags, $null, @([bool]), $null).Invoke(@($true))
+try {
+  $folder = Split-Path ($type.GetProperty('Script', $flags).GetValue($bundle))
+  if ([IO.File]::ReadAllText((Join-Path $folder 'payload/content-pack.bin')) -cne 'payload/content-pack.bin') { throw 'missing embedded file' }
+} finally { $bundle.Dispose() }
+if (Test-Path -LiteralPath $folder) { throw 'temporary files not cleaned up' }
+$target = Join-Path $PSScriptRoot '微端 SGSOL/resources'
+$null = [IO.Directory]::CreateDirectory($target)
+$launcher = $assembly.GetType('Installer', $true).GetMethod('AdministratorStartInfo', [Reflection.BindingFlags]'Static, NonPublic')
+$start = $launcher.Invoke($null, [object[]]@([string]$Installer, [string]($target + [char]92)))
+if (!$start.UseShellExecute -or $start.Verb -cne 'runas' -or $start.FileName -ine $Installer -or $start.WorkingDirectory -ine $PSScriptRoot) { throw 'administrator relaunch points to the wrong executable' }
+if ($start.Arguments -cne ('"' + $target + [string]::new([char]92, 2) + '"')) { throw 'administrator relaunch loses the selected path' }
+$start = $launcher.Invoke($null, [object[]]@([string]$Installer, ''))
+if ($start.Arguments) { throw 'administrator relaunch should leave an empty path blank' }
+$data = Join-Path $PSScriptRoot 'data'
+$desktop = Join-Path $PSScriptRoot 'desktop'
+$programs = Join-Path $PSScriptRoot 'start menu'
+$method = $type.GetMethod('SaveMaintenance', [Reflection.BindingFlags]'Static, NonPublic')
+$arguments = [object[]]@([string]$target, [string]$data, [string]$desktop, [string]$programs)
+$null = $method.Invoke($null, $arguments)
+$null = $method.Invoke($null, $arguments)
+$saved = Join-Path $data 'SGSOLToolbox/Maintenance/SGSOLToolboxMaintenance.exe'
+$shellType = ([Reflection.Assembly]::Load([IO.File]::ReadAllBytes($saved))).GetType('InstallerPackage', $true)
+if (!$shellType.GetProperty('IsMaintenance', [Reflection.BindingFlags]'Static, NonPublic').GetValue($null)) { throw 'standalone mode was not selected' }
+$bundle = $shellType.GetConstructor($flags, $null, @([bool]), $null).Invoke(@($false))
+try {
+  $folder = Split-Path ($shellType.GetProperty('Script', $flags).GetValue($bundle))
+  if (!(Test-Path -LiteralPath (Join-Path $folder 'installer.ps1')) -or (Test-Path -LiteralPath (Join-Path $folder 'payload'))) { throw 'wrong maintenance contents' }
+} finally { $bundle.Dispose() }
+$wsh = New-Object -ComObject WScript.Shell
+$links = foreach ($location in @($desktop, $programs)) {
+  $link = $wsh.CreateShortcut((Join-Path $location '三国杀OL工具箱维护.lnk'))
+  if ($link.TargetPath -ine $saved -or $link.Arguments -cne ('"' + $target + '"')) { throw 'shortcut does not preserve the target' }
+  $link.FullName
+}
+if (@($links).Count -ne 2) { throw 'both shortcuts are required' }
+'VERIFIED'
+`);
+    const result = spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', probe, executable], { windowsHide: true, timeout: 20000, encoding: 'utf8' });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /VERIFIED/);
+    assert.deepEqual(await readFile(join(directory, 'data/SGSOLToolbox/Maintenance/SGSOLToolboxMaintenance.exe')), shell);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 test('microclient excludes dev, browser compatibility implementation and lite plugin implementations', async () => {
@@ -231,7 +294,7 @@ function asar(files) {
   return Buffer.concat([prefix, json, Buffer.alloc(padded - 4 - json.length), ...blobs]);
 }
 test('Windows installer blocks residual/modified scripts and supports transactional full/lite/max/restore', { skip: process.platform !== 'win32', timeout: 180000 }, async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'sgs-micro-install-')), resources = join(directory, 'SGSOL/resources'), pkg = join(directory, 'package');
+  const directory = await mkdtemp(join(tmpdir(), 'sgs 微端安装 ')), resources = join(directory, 'SGSOL/resources'), pkg = join(directory, '安装包');
   const officialAssets = { 'main.js': OFFICIAL_MAIN_TEXT, 'package.json': '{"name":"SGSOL","version":"1.1.6"}', 'script/electron_renderer.js': 'OFFICIAL_PRELOAD', 'script/electron_frame.js': FRAME_TEXT, 'index_wd.html': SHELL_HTML };
   const channelAssets = { ...officialAssets, 'package.json': '{"name":"SGSOL","version":"1.1.3"}' };
   const archive = asar(officialAssets), channelArchive = asar(channelAssets);
@@ -253,19 +316,62 @@ test('Windows installer blocks residual/modified scripts and supports transactio
     await writeFile(join(pkg, 'approved-payloads.json'), JSON.stringify(approvals));
     const manifest = (edition, files = payload) => writeFile(join(pkg, 'payload.json'), JSON.stringify({ format: 'sgs-toolbox-microclient-v1', edition, version: '1.0.0', files }));
     await manifest('full');
+    const sharedNames = ['installer.ps1', 'official-windows.json', 'approved-payloads.json'];
+    const installerFiles = names => Promise.all(names.map(async path => ({ path, data: await readFile(join(pkg, path)) })));
+    const common = await installerFiles(sharedNames);
+    const maintenance = await buildMicroclientInstaller(root, { archive: zipFiles(common) });
+    const executable = await buildMicroclientInstaller(root, {
+      archive: zipFiles([...common, ...await installerFiles(['payload.json', ...payload.map(file => 'payload/' + file.path)])]), maintenance,
+    });
+    const optionalHeader = executable.readUInt32LE(0x3c) + 24;
+    assert.equal(executable.readUInt16LE(optionalHeader + 68), 2, 'installer uses the Windows GUI subsystem');
+    await writeFile(join(directory, 'install.exe'), executable);
+    await writeFile(join(directory, 'maintenance.exe'), maintenance);
+    const invokeEmbedded = join(directory, 'invoke-embedded.ps1');
+    await writeFile(invokeEmbedded, `
+param([string]$Exe, [string]$Action)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$type = ([Reflection.Assembly]::Load([IO.File]::ReadAllBytes($Exe))).GetType('InstallerPackage', $true)
+$flags = [Reflection.BindingFlags]'Instance, NonPublic'
+$bundle = $type.GetConstructor($flags, $null, @([bool]), $null).Invoke(@($Action -eq 'Install'))
+try {
+  $script = $type.GetProperty('Script', $flags).GetValue($bundle)
+  & "$PSHOME/powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script -Action $Action -Gui
+  exit $LASTEXITCODE
+} finally { $bundle.Dispose() }
+`);
+    const embedded = (name, action) => {
+      const result = spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', invokeEmbedded, join(directory, name), action],
+        { cwd: directory, env: { ...process.env, SGS_TOOLBOX_RESOURCES: resources }, input: '', encoding: 'utf8', timeout: 45000, windowsHide: true });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      return result.stdout;
+    };
     const run = (action, input = '') => spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(pkg, 'installer.ps1'), '-Resources', resources, '-Action', action], { input, encoding: 'utf8', timeout: 45000, windowsHide: true });
     // Windows PowerShell restores ProgramFiles at startup. Apply the fixture's
     // default-directory isolation inside that process before invoking the installer.
-    await writeFile(join(pkg, 'isolated-installer.ps1'), "$env:ProgramFiles = $env:SGS_TEST_NO_DEFAULT\n${env:ProgramFiles(x86)} = $env:SGS_TEST_NO_DEFAULT\n$env:LOCALAPPDATA = $env:SGS_TEST_NO_DEFAULT\n& (Join-Path $PSScriptRoot 'installer.ps1') @args\nexit $LASTEXITCODE\n");
+    await writeFile(join(pkg, 'isolated-installer.ps1'), "[Console]::InputEncoding = [Text.Encoding]::UTF8\n$env:ProgramFiles = $env:SGS_TEST_NO_DEFAULT\n${env:ProgramFiles(x86)} = $env:SGS_TEST_NO_DEFAULT\n$env:LOCALAPPDATA = $env:SGS_TEST_NO_DEFAULT\n& (Join-Path $PSScriptRoot 'installer.ps1') @args\nexit $LASTEXITCODE\n");
     const spawnInstall = (args, options = {}) => spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(pkg, options.env ? 'isolated-installer.ps1' : 'installer.ps1'), ...args], { input: '', encoding: 'utf8', timeout: 45000, windowsHide: true, ...options });
     const pass = (action, input) => { const result = run(action, input); assert.equal(result.status, 0, result.stdout + result.stderr); return result; };
     const fail = (action, input) => { const result = run(action, input); assert.equal(result.status, 1, result.stdout + result.stderr); return result; };
-    pass('Audit'); pass('Uninstall'); pass('Manage', '0\n'); fail('Manage', 'invalid\n');
+    const runGui = (action, status, target = join(directory, 'SGSOL')) => {
+      const result = spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(pkg, 'installer.ps1'), '-Action', action, '-Gui'],
+        { cwd: directory, env: { ...process.env, SGS_TOOLBOX_RESOURCES: target }, input: '', encoding: 'utf8', timeout: 45000, windowsHide: true });
+      assert.ifError(result.error);
+      assert.equal(result.status, status, result.stdout + result.stderr);
+      return result.stdout;
+    };
+    pass('Audit'); pass('Uninstall');
+    pass('Manage', '0\n'); fail('Manage', 'invalid\n');
+    assert.match(runGui('Install', 1, join(directory, '不存在')), /SGS_TOOLBOX_GUI_ERROR\t指定的微端目录无效/);
     for (const name of ['app/main.js', 'xc-ext/xc-ext.js', 'nested/unknown.js', 'app.asar.bak', 'app.zip']) {
       const file = join(resources, name); await mkdir(resolve(file, '..'), { recursive: true }); await writeFile(file, 'unknown'); fail('Install', '\n');
       await rm(name.includes('/') ? resolve(file, '..') : file, { recursive: true, force: true });
     }
-    pass('Install', '');
+    assert.match(embedded('install.exe', 'Install'), /SGS_TOOLBOX_GUI_TARGET\t[^\r\n]*微端安装[^\r\n]*\r?\n[\s\S]*安装成功/);
     assert.equal(JSON.parse(await readFile(join(resources, 'app/sgs-toolbox-install.json'), 'utf8')).edition, 'full');
     assert.match(await readFile(join(resources, 'app/main.js'), 'utf8'), /host\.cjs/);
     assert.match(await readFile(join(resources, 'app/main.js'), 'utf8'), /channelPackageId\(global\.PackageId\)/);
@@ -327,14 +433,15 @@ test('Windows installer blocks residual/modified scripts and supports transactio
     assert.equal(JSON.parse(await readFile(join(resources, 'app/sgs-toolbox-install.json'), 'utf8')).edition, 'lite');
     assert.equal(await readFile(join(directory, 'user-data-sentinel'), 'utf8'), 'plugins/settings/disabled/rollback remain');
     await writeFile(join(pkg, 'payload/toolbox.js'), 'tampered payload'); fail('Install', '\n'); await writeFile(join(pkg, 'payload/toolbox.js'), 'void 0;');
-    pass('Manage', '2\n'); pass('Uninstall'); assert.equal(sha(await readFile(join(resources, 'app.asar'))), sha(archive)); assert(!((await readdir(resources)).includes('app')));
+    assert.match(embedded('maintenance.exe', 'Uninstall'), /已卸载工具箱并恢复官方微端/);
+    pass('Uninstall'); assert.equal(sha(await readFile(join(resources, 'app.asar'))), sha(archive)); assert(!((await readdir(resources)).includes('app')));
     await writeFile(join(resources, 'app.asar'), channelArchive);
     pass('Install'); pass('Audit'); pass('Restore');
     assert.equal(sha(await readFile(join(resources, 'app.asar'))), sha(channelArchive));
     await writeFile(join(resources, 'app.asar'), 'modified official'); fail('Install', '\n');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
-test('installer offers a y-confirmed force path when verification fails and keeps the verified flow', { skip: process.platform !== 'win32', timeout: 180000 }, async () => {
+test('installer requires explicit GUI confirmation when verification fails and keeps the verified flow', { skip: process.platform !== 'win32', timeout: 180000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'sgs-micro-force-')), resources = join(directory, 'SGSOL/resources'), pkg = join(directory, 'package');
   const archive = asar({ 'main.js': OFFICIAL_MAIN_TEXT, 'package.json': '{"name":"SGSOL","version":"1.1.6"}', 'script/electron_renderer.js': 'OFFICIAL_PRELOAD', 'script/electron_frame.js': FRAME_TEXT, 'index_wd.html': SHELL_HTML });
   const files = Object.entries({ 'main.js': OFFICIAL_MAIN_TEXT, 'package.json': '{"name":"SGSOL","version":"1.1.6"}', 'script/electron_renderer.js': 'OFFICIAL_PRELOAD', 'script/electron_frame.js': FRAME_TEXT, 'index_wd.html': SHELL_HTML }).map(([path, data]) => ({ path, sha256: sha(data) }));
@@ -350,16 +457,25 @@ test('installer offers a y-confirmed force path when verification fails and keep
     await writeFile(join(pkg, 'approved-payloads.json'), JSON.stringify([{ toolboxSha256: sha('void 0;'), hostSha256: payload.find(f => f.path === 'host.cjs').sha256, preloadSha256: payload.find(f => f.path === 'preload.cjs').sha256 }]));
     const writeManifest = (bogus) => writeFile(join(pkg, 'payload.json'), JSON.stringify({ format: 'sgs-toolbox-microclient-v1', edition: 'lite', version: '0.0.0-test', files: bogus ? [{ path: 'toolbox.js', sha256: 'f'.repeat(64) }] : payload }));
     await writeManifest(true);
-    const run = (input, action = 'Install') => spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(pkg, 'installer.ps1'), '-Resources', resources, '-Action', action], { input, encoding: 'utf8', timeout: 60000, windowsHide: true });
+    const run = (input, action = 'Install', gui = false) => spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+      ['-NoProfile', ...(gui ? ['-NonInteractive'] : []), '-ExecutionPolicy', 'Bypass', '-File', join(pkg, 'installer.ps1'), '-Resources', resources, '-Action', action, ...(gui ? ['-Gui'] : [])],
+      { input, encoding: 'utf8', timeout: 60000, windowsHide: true });
     const pass = (input, action = 'Install') => { const result = run(input, action); assert.equal(result.status, 0, result.stdout + result.stderr); return result; };
     const fail = (input, action = 'Install') => { const result = run(input, action); assert.equal(result.status, 1, result.stdout + result.stderr); return result; };
 
     // Distinguish a damaged package from an incompatible installation before accepting force.
     const cancelled = fail('\n');
     assert.match(cancelled.stdout, /SHA-256/);
+    const guiCancelled = run('cancel\n', 'Install', true);
+    assert.equal(guiCancelled.status, 1, guiCancelled.stdout + guiCancelled.stderr);
+    assert.match(guiCancelled.stdout, /SGS_TOOLBOX_GUI_CONFIRM\t你可能以前使用过小抄/);
+    assert.match(guiCancelled.stdout, /SGS_TOOLBOX_GUI_ERROR\t未确认风险/);
+    assert.doesNotMatch(guiCancelled.stdout, /SGS_TOOLBOX_GUI_APPLY/);
+    assert.equal(run('y\n', 'Install', true).status, 1, 'the legacy terminal response cannot confirm a GUI operation');
     assert.equal(sha(await readFile(join(resources, 'app.asar'))), sha(archive)); assert(!(await readdir(resources)).includes('app'));
-    // y accepts the risk and installs through the forced path without any further confirmation.
-    const forced = pass('y\n');
+    const forced = run('proceed\n', 'Install', true);
+    assert.equal(forced.status, 0, forced.stdout + forced.stderr);
+    assert.match(forced.stdout, /已确认强制安装/);
     assert(!forced.stdout.includes('CLEAN'));
     assert.equal(JSON.parse(await readFile(join(resources, 'app/sgs-toolbox-install.json'), 'utf8')).forced, true);
     assert.match(await readFile(join(resources, 'app/main.js'), 'utf8'), /host\.cjs/);
@@ -378,7 +494,7 @@ test('installer offers a y-confirmed force path when verification fails and keep
     assert(!('forced' in JSON.parse(await readFile(join(resources, 'app/sgs-toolbox-install.json'), 'utf8'))));
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
-test('installer offers a y-confirmed force uninstall/restore when verification fails', { skip: process.platform !== 'win32', timeout: 180000 }, async () => {
+test('installer requires confirmation before force uninstall and legacy restore', { skip: process.platform !== 'win32', timeout: 180000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'sgs-micro-force-uninstall-')), resources = join(directory, 'SGSOL/resources'), pkg = join(directory, 'package');
   const archive = asar({ 'main.js': OFFICIAL_MAIN_TEXT, 'package.json': '{"name":"SGSOL","version":"1.1.6"}', 'script/electron_renderer.js': 'OFFICIAL_PRELOAD', 'script/electron_frame.js': FRAME_TEXT, 'index_wd.html': SHELL_HTML });
   const files = Object.entries({ 'main.js': OFFICIAL_MAIN_TEXT, 'package.json': '{"name":"SGSOL","version":"1.1.6"}', 'script/electron_renderer.js': 'OFFICIAL_PRELOAD', 'script/electron_frame.js': FRAME_TEXT, 'index_wd.html': SHELL_HTML }).map(([path, data]) => ({ path, sha256: sha(data) }));
@@ -393,20 +509,27 @@ test('installer offers a y-confirmed force uninstall/restore when verification f
     await writeFile(join(pkg, 'payload/toolbox.js'), 'void 0;'); payload.push({ path: 'toolbox.js', sha256: sha('void 0;') });
     await writeFile(join(pkg, 'approved-payloads.json'), JSON.stringify([{ toolboxSha256: sha('void 0;'), hostSha256: payload.find(f => f.path === 'host.cjs').sha256, preloadSha256: payload.find(f => f.path === 'preload.cjs').sha256 }]));
     await writeFile(join(pkg, 'payload.json'), JSON.stringify({ format: 'sgs-toolbox-microclient-v1', edition: 'lite', version: '0.0.0-test', files: payload }));
-    const run = (action, input = '') => spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(pkg, 'installer.ps1'), '-Resources', resources, '-Action', action], { input, encoding: 'utf8', timeout: 60000, windowsHide: true });
+    const run = (action, input = '', gui = false) => spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+      ['-NoProfile', ...(gui ? ['-NonInteractive'] : []), '-ExecutionPolicy', 'Bypass', '-File', join(pkg, 'installer.ps1'), '-Resources', resources, '-Action', action, ...(gui ? ['-Gui'] : [])],
+      { input, encoding: 'utf8', timeout: 60000, windowsHide: true });
     const pass = (action, input) => { const result = run(action, input); assert.equal(result.status, 0, result.stdout + result.stderr); return result; };
     const fail = (action, input) => { const result = run(action, input); assert.equal(result.status, 1, result.stdout + result.stderr); return result; };
 
     pass('Install');
     assert.equal(existsSync(join(resources, 'app')), true);
-    // A modified install and a residual script fail verification; without y nothing changes.
+    // Cancel keeps the modified install and its original backup in place.
     await writeFile(join(resources, 'app/main.js'), 'tampered');
     await mkdir(join(resources, 'xc-ext')); await writeFile(join(resources, 'xc-ext/xc-ext.js'), 'residual old script');
-    fail('Uninstall', '\n');
+    const cancelled = run('Uninstall', 'cancel\n', true);
+    assert.equal(cancelled.status, 1, cancelled.stdout + cancelled.stderr);
+    assert.match(cancelled.stdout, /SGS_TOOLBOX_GUI_CONFIRM\t继续恢复/);
+    assert.doesNotMatch(cancelled.stdout, /SGS_TOOLBOX_GUI_APPLY/);
     assert.equal(existsSync(join(resources, 'app')), true);
     assert.equal(existsSync(join(resources, 'app.asar')), false);
-    // y restores the official archive, removes the replaced app directory and keeps scripts outside app.
-    pass('Uninstall', 'y\n');
+    // The affirmative GUI response restores the archive and retains scripts outside app.
+    const restored = run('Uninstall', 'proceed\n', true);
+    assert.equal(restored.status, 0, restored.stdout + restored.stderr);
+    assert.match(restored.stdout, /SGS_TOOLBOX_GUI_APPLY/);
     assert.equal(sha(await readFile(join(resources, 'app.asar'))), sha(archive));
     assert(!(await readdir(resources)).includes('app'));
     assert(!(await readdir(resources)).includes('sgs-toolbox-official.asar'));

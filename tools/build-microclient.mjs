@@ -1,9 +1,11 @@
-import { mkdir, readFile, writeFile, readdir, unlink } from 'node:fs/promises';
-import { posix, resolve, relative } from 'node:path';
+import { mkdir, readFile, writeFile, readdir, unlink, mkdtemp, rm, rmdir } from 'node:fs/promises';
+import { posix, resolve, relative, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { build } from 'esbuild';
 import { bundleCore, configuredUpdateMirror } from './distribution-build.mjs';
 import { validateRepositoryPlugins } from './plugin-validation.mjs';
@@ -156,6 +158,41 @@ export async function buildMicroclientPreload(root) {
   return wrapPreload(root, await buildMicroclientRuntimePreload(root));
 }
 
+export async function buildMicroclientInstaller(root, { archive, maintenance } = {}) {
+  if (process.platform !== 'win32') throw new Error('Building the microclient installer requires Windows');
+  const framework = join(process.env.SystemRoot || 'C:\\Windows', 'Microsoft.NET', 'Framework', 'v4.0.30319');
+  const compiler = join(framework, 'csc.exe');
+  const directory = await mkdtemp(join(tmpdir(), 'sgs-microclient-installer-'));
+  const executable = join(directory, 'install.exe');
+  const packageFile = join(directory, 'package.zip');
+  const maintenanceFile = join(directory, 'maintenance.exe');
+  try {
+    const embedded = [];
+    if (archive) {
+      await writeFile(packageFile, archive);
+      embedded.push(`/resource:${packageFile},InstallerPackage.zip`);
+    }
+    if (maintenance) {
+      await writeFile(maintenanceFile, maintenance);
+      embedded.push(`/resource:${maintenanceFile},InstallerMaintenance.exe`);
+    }
+    await promisify(execFile)(compiler, [
+      '/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', '/codepage:65001', '/utf8output',
+      ...['WindowsBase', 'PresentationCore', 'PresentationFramework'].map(name => `/reference:${join(framework, 'WPF', name + '.dll')}`),
+      `/reference:${join(framework, 'System.Xaml.dll')}`,
+      `/reference:${join(framework, 'System.IO.Compression.dll')}`,
+      `/resource:${resolve(root, 'microclient/install.xaml')},InstallerWindow.xaml`,
+      ...embedded, `/out:${executable}`, resolve(root, 'microclient/install.cs'), resolve(root, 'microclient/install-package.cs'),
+    ], { windowsHide: true });
+    return await readFile(executable);
+  } catch (error) {
+    throw new Error(`Cannot build install.exe with the Windows .NET Framework compiler: ${error.stdout || error.message}`, { cause: error });
+  } finally {
+    await Promise.all([executable, packageFile, maintenanceFile].map(file => rm(file, { force: true })));
+    await rmdir(directory);
+  }
+}
+
 export async function buildMicroclient({ root = resolve(import.meta.dirname, '..'), out = resolve(root, 'release/microclient'), editions = MICROCLIENT_EDITIONS } = {}) {
   if (!editions.length || editions.some(edition => !MICROCLIENT_EDITIONS.includes(edition))) throw new Error('Microclient builds support full/lite/max only');
   const { packages } = await validateRepositoryPlugins({ root });
@@ -212,13 +249,19 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
   await writeFile(resolve(out, runtimeManifest.host.file), runtimeHost);
   await writeFile(resolve(out, runtimeManifest.preload.file), runtimePreload);
   await writeFile(resolve(out, 'runtime-update.json'), JSON.stringify(runtimeManifest, null, 2) + '\n');
+  const sharedInstallerFiles = [
+    { path: 'installer.ps1', data: Buffer.from(await installerText('installer.ps1')) },
+    { path: 'approved-payloads.json', data: Buffer.from(JSON.stringify(approved, null, 2) + '\n') },
+    { path: 'official-windows.json', data: Buffer.from(packedOfficialWindows) },
+    { path: 'LICENSE', data: await readFile(resolve(root, 'LICENSE')) },
+  ];
+  const maintenance = await buildMicroclientInstaller(root, { archive: zipFiles(sharedInstallerFiles) });
   for (const edition of editions) {
     const dir = resolve(out, edition), { source, inputs } = built[edition];
     if (inputs.some(file => /compat\/(?:profiles|index)\.js/.test(file) && !file.endsWith('compat/index.js'))) throw new Error('Microclient includes browser compatibility runtime');
     const files = [];
     const put = async (path, data) => { data = Buffer.isBuffer(data) ? data : Buffer.from(data); files.push({ path, data }); await mkdir(resolve(dir, path, '..'), { recursive: true }); await writeFile(resolve(dir, path), data); };
     await put('payload/toolbox.js', source);
-    await put('approved-payloads.json', JSON.stringify(approved, null, 2) + '\n');
     await put('payload/host.cjs', host);
     await put('payload/preload.cjs', preload);
     if (edition === 'max') {
@@ -229,20 +272,20 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
         await put(`${folder}/ATTRIBUTION.txt`, await readPublicCardFile(root, `${folder}/ATTRIBUTION.txt`));
       }
     }
-    for (const name of ['install.bat', 'uninstall.bat', 'restore.bat', 'installer.ps1']) {
-      await put(name, await installerText(name));
-    }
-    await put('official-windows.json', packedOfficialWindows);
-    for (const name of ['switch-channel.bat', 'switch-channel.ps1']) {
+    for (const { path, data } of sharedInstallerFiles) await put(path, data);
+    for (const name of ['install.bat', 'uninstall.bat', 'restore.bat', 'switch-channel.bat', 'switch-channel.ps1']) {
       const obsolete = resolve(dir, name);
       const contents = await readFile(obsolete, 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
       if (contents === await installerText(name)) await unlink(obsolete);
     }
     await put('安装说明.txt', `三国杀OL工具箱 微端 ${edition.toUpperCase()} ${CORE_VERSION}\r\n\r\n` + readme);
-    await put('LICENSE', await readFile(resolve(root, 'LICENSE')));
     const manifest = { format: 'sgs-toolbox-microclient-v1', version: CORE_VERSION, edition, plugins: edition === 'lite' ? 0 : fullBundledPackages(packages).length,
       files: files.filter(f => f.path.startsWith('payload/')).map(f => ({ path: f.path.slice(8), sha256: createHash('sha256').update(f.data).digest('hex') })) };
     await put('payload.json', JSON.stringify(manifest, null, 2) + '\n');
+    const installer = await buildMicroclientInstaller(root, {
+      archive: zipFiles(files.toSorted((a, b) => a.path.localeCompare(b.path))), maintenance,
+    });
+    await put('install.exe', installer);
     // No stale dev files or unlisted payloads may enter a rebuilt installer.
     const expected = new Set(files.map(f => f.path));
     const zipName = `sgs-toolbox-microclient-${edition}.zip`;
@@ -263,9 +306,10 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
     }
     await check(dir);
     if (retiredAttribution) await unlink(retiredAttribution);
-    const zip = zipFiles(files.sort((a, b) => a.path.localeCompare(b.path)));
+    const zip = zipFiles([{ path: 'install.exe', data: installer }]);
     await writeFile(resolve(dir, zipName), zip);
-    results[edition] = { version: CORE_VERSION, plugins: manifest.plugins, scriptBytes: Buffer.byteLength(source), zipBytes: zip.length, zipSha256: hash(zip),
+    results[edition] = { version: CORE_VERSION, plugins: manifest.plugins, scriptBytes: Buffer.byteLength(source),
+      exeBytes: installer.length, exeSha256: hash(installer), zipBytes: zip.length, zipSha256: hash(zip),
       ...(edition === 'max' && { assetCount: maxAssets.count, assetBytes: maxAssets.data.length }), inputs };
   }
   await writeFile(resolve(out, 'distributions.json'), JSON.stringify(results, null, 2) + '\n');

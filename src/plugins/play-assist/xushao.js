@@ -44,7 +44,7 @@ function nextLine(win, attempted) {
 
 export function createXushaoAssist(ctx, activeScene) {
   // The native window allocates a new WordsStr for every board, even on reuse.
-  const attemptsByBoard = new WeakMap();
+  const submissionsByBoard = new WeakMap();
   let pending = null;
   function clear() {
     if (pending) clearTimeout(pending.timer);
@@ -56,18 +56,27 @@ export function createXushaoAssist(ctx, activeScene) {
     const words = win.WordsStr;
     if (pending?.win === win && pending.words === words) return;
     clear();
-    let attempted = attemptsByBoard.get(words);
-    if (!attempted) { attempted = new Set(); attemptsByBoard.set(words, attempted); }
-    if (!nextLine(win, attempted)) return;
+    let board = submissionsByBoard.get(words);
+    if (!board) {
+      board = { attempted: new Set(), awaiting: null };
+      submissionsByBoard.set(words, board);
+    }
+    // The game updates matchedIds when it confirms a completed line.
+    if (board.awaiting) {
+      if (!board.awaiting.every(index => win.matchedIds.includes(index))) return;
+      board.awaiting = null;
+    }
+    if (!nextLine(win, board.attempted)) return;
     const timer = setTimeout(() => {
       pending = null;
       try {
         if (ownBoard(ctx, activeScene()) !== win || win.WordsStr !== words) return;
-        const line = nextLine(win, attempted);
+        const line = nextLine(win, board.attempted);
         if (!line) return;
         // The native match handler clears the drag on the final letter. Let
         // mouse-up finish its normal cleanup, including the progress display.
-        attempted.add(line.key);
+        board.attempted.add(line.key);
+        board.awaiting = line.cells;
         win.onItemDragStart(line.cells[0]);
         for (const index of line.cells.slice(1)) win.onItemMouseIn(index);
         if (!win.destroyed) win.onItemDragEnd(line.cells[line.cells.length - 1]);

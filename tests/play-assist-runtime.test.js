@@ -102,6 +102,41 @@ test('automatic confirmation checks the native selector limit before submitting 
   assert.equal(f.calls, 0);
 });
 
+test('single-card skill confirmation can use an Iron Chain as material', async t => {
+  const f = fixture(t, { autoConfirm:true });
+  const card = { FirstSkillId:85 };
+  f.self.cardContainer.selectCardContext = { Purpose:'general', Message:'请选择一张牌弃置',
+    SelectCountMin:1, SelectCountMax:1, CardSelector:{ SelectedCount:1, FirstSelectedCard:card } };
+  f.self.cardContainer.cardUis = [{ Card:card, selected:true }];
+  f.self.buttonBar.Show();
+  await flush();
+  assert.equal(f.calls, 1);
+});
+
+test('a virtual card played using Iron Chain as material keeps the native confirmation', t => {
+  const { self, runtime } = fixture(t);
+  const ironChain = { CardId:85, IsVirtualCard:false, FirstIndexSkillID:85, FirstSkillId:85,
+    FirstSkill:{CanRecast:true, IsRecast:true} };
+  const resolved = { FirstSkillId:3 };
+  const context = { Purpose:'deal', CardSelector:{ SelectedCount:1, FirstSelectedCard:ironChain, TurnCard:resolved } };
+  self.cardContainer.selectCardContext = context;
+  self.seat.InActiveState = true;
+  self.SelectedTargetSeatIDs = [];
+  const ok = { name:'btnOK', visible:true, _enabled:true };
+  const reset = { name:'btnReset', visible:true, _enabled:true };
+  const submissions = [];
+  self.ButtonBar_UpdateCallback = () => true;
+  self.PlayCard_Result = name => submissions.push(name);
+  context.SelectResultCallback = self.PlayCard_Result;
+  self.buttonBar = { thisObj:self, btns:[ok, reset], buttonEnabledFunc:self.ButtonBar_UpdateCallback,
+    resultFuncs:[self.PlayCard_Result], Update() {}, ApplyButton(name) { this.resultFuncs[0](name); } };
+  runtime.tick();
+  self.buttonBar.Update();
+  self.buttonBar.ApplyButton('btnOK');
+  assert.deepEqual(submissions, ['btnOK']);
+  assert.equal(reset._enabled, true);
+});
+
 test('Pei Xiu prompts stay manual even with generic auto-confirm enabled', async t => {
   const f = fixture(t, { autoConfirm: true, peixiuAssist: true });
   const hand = f.self.cardContainer;

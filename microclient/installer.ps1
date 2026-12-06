@@ -1,12 +1,27 @@
 param(
     [ValidateSet('Manage', 'Install', 'Uninstall', 'Restore', 'Audit')][string]$Action = 'Install',
     [string]$Resources = $env:SGS_TOOLBOX_RESOURCES,
-    [string]$PackageRoot = $PSScriptRoot
+    [string]$PackageRoot = $PSScriptRoot,
+    [switch]$Gui
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 $utf8 = New-Object Text.UTF8Encoding($false)
-if ($Action -ne 'Audit') { Write-Host '请右键点击 BAT，选择“以管理员身份运行”；若使用终端，请先以管理员身份打开终端。' }
+if ($Gui) {
+    [Console]::InputEncoding = $utf8
+    [Console]::OutputEncoding = $utf8
+} elseif ($Action -ne 'Audit') {
+    Write-Host '请右键点击安装程序，选择“以管理员身份运行”；若使用终端，请先以管理员身份打开终端。'
+}
+
+function Confirm-Force([string]$Warning) {
+    if ($Gui) {
+        [Console]::WriteLine("SGS_TOOLBOX_GUI_CONFIRM`t" + $Warning)
+        return ([Console]::ReadLine() -ceq 'proceed')
+    }
+    Write-Host ($Warning + '确认风险后按 y 继续。')
+    return ((Read-Host '按 y 继续（其他输入均取消）') -ceq 'y')
+}
 
 function Read-Json([string]$File) { return ([IO.File]::ReadAllText($File, [Text.Encoding]::UTF8) | ConvertFrom-Json) }
 function Hash([string]$File) {
@@ -109,6 +124,7 @@ function Resolve-Resources {
         $resolved = Test-ResourcesDirectory $candidate
         if ($resolved) { return $resolved }
     }
+    if ($Gui) { throw '无法自动确定微端目录。请在安装窗口中选择 SGSOL.exe 或输入微端路径。' }
     return Read-InstallDirectory
 }
 function Test-Resources($Variant) {
@@ -278,6 +294,7 @@ try {
     }
     $PackageRoot = (Resolve-Path -LiteralPath $PackageRoot).Path.TrimEnd('\')
     $Resources = Resolve-Resources
+    if ($Gui) { [Console]::WriteLine("SGS_TOOLBOX_GUI_TARGET`t" + $Resources) }
     if ((Get-Item -LiteralPath $Resources).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '不支持链接形式的 resources 目录。' }
     if ([IO.Path]::GetFileName($Resources) -ine 'resources' -or -not (Test-Path -LiteralPath (Join-Path (Split-Path $Resources) 'SGSOL.exe') -PathType Leaf)) { throw '请选择官方 SGSOL.exe 旁边的 resources 目录。' }
     # Verify the resolved target before any recursive cleanup or directory move.
@@ -392,18 +409,14 @@ try {
         if ($Action -eq 'Install') {
             if (-not (Test-Path -LiteralPath $asar -PathType Leaf) -and -not (Test-Path -LiteralPath $backup -PathType Leaf)) { throw '既没有 app.asar，也没有官方备份，无法继续安装。请先重装官方微端。' }
             if ($payloadIssue) { Write-Host '安装包的 SHA-256 或文件清单校验未通过，文件可能已修改。可重新下载安装包后再试。' }
-            Write-Host '安装检查未通过。你可能以前使用过小抄或其他辅助脚本，安装可能会导致你丢失这些脚本，确认风险后按 y 继续。'
-            $answer = Read-Host '按 y 继续（其他输入均取消）'
-            if ([string]::IsNullOrWhiteSpace($answer) -or $answer -notmatch '^(?i)y$') { throw '未确认风险，安装已取消，未修改微端。' }
+            if (-not (Confirm-Force '你可能以前使用过小抄或其他辅助脚本。继续安装可能导致被替换的脚本丢失。')) { throw '未确认风险，安装已取消，未修改微端。' }
             $force = $true
         } elseif ($Action -in @('Restore', 'Uninstall')) {
             if (Test-Path -LiteralPath $stage) { throw '存在上次安装的暂存目录 .sgs-toolbox-stage，请先检查并移走后重试。' }
             if (Test-Path -LiteralPath $rollback) { throw '存在上次安装的回退目录 .sgs-toolbox-rollback，请先检查并移走后重试。' }
             if (-not (Test-Path -LiteralPath $asar -PathType Leaf) -and -not (Test-Path -LiteralPath $backup -PathType Leaf)) { throw '既没有 app.asar，也没有官方备份，无法恢复官方微端。请先重装官方微端。' }
             Assert-PlainTree $app
-            Write-Host '卸载检查未通过。强制卸载会恢复官方 app.asar，并在成功后删除被替换的 app 目录；其中被修改或未知的脚本会丢失，resources 中 app 以外的未知脚本不会被删除。确认风险后按 y 继续。'
-            $answer = Read-Host '按 y 继续（其他输入均取消）'
-            if ([string]::IsNullOrWhiteSpace($answer) -or $answer -notmatch '^(?i)y$') { throw '未确认风险，卸载已取消，未修改微端。' }
+            if (-not (Confirm-Force '继续恢复会在成功后删除被替换的 app 目录，其中被修改或额外添加的脚本会丢失。app 目录之外的脚本会保留。')) { throw '未确认风险，卸载已取消，未修改微端。' }
             $force = $true
         } else { throw }
     }
@@ -411,6 +424,7 @@ try {
     if ($Action -in @('Restore', 'Uninstall')) {
         if (-not $owned -and -not $force) { Write-Host '当前已是通过校验的官方微端，无需卸载。'; exit 0 }
         Assert-Closed
+        if ($Gui) { [Console]::WriteLine('SGS_TOOLBOX_GUI_APPLY') }
         if ($force) {
             $asideAsar = $null; $movedApp = $false; $restoredBackup = $false
             try {
@@ -452,6 +466,7 @@ try {
     }
     $versionLabel = if ($manifest.PSObject.Properties['version']) { [string]$manifest.version } else { 'unknown' }
     $movedOriginal = $false; $movedApp = $false; $committed = $false; $asideAsar = $null
+    if ($Gui) { [Console]::WriteLine('SGS_TOOLBOX_GUI_APPLY') }
     try {
         # Expand directly from the exact official archive. No third-party app is copied.
         Expand-Official $original $stage
@@ -489,4 +504,8 @@ try {
     Write-Host '使用窗口顶部的“+”新建官服或 4399 标签，使用“账号”分组管理两个渠道的已保存账号。'
     Write-Host ('安装成功：' + $manifest.edition.ToUpperInvariant() + ' ' + $versionLabel + '。重新打开微端生效；原设置、已装插件、停用与卸载记录保留。')
     exit 0
-} catch { Write-Host ('操作未完成，不能视为安装或卸载成功：' + ($_ | Out-String)); exit 1 }
+} catch {
+    if ($Gui) { [Console]::WriteLine("SGS_TOOLBOX_GUI_ERROR`t" + $_.Exception.Message.Replace("`r", ' ').Replace("`n", ' ')) }
+    Write-Host ('操作未完成，不能视为安装或卸载成功：' + ($_ | Out-String))
+    exit 1
+}
