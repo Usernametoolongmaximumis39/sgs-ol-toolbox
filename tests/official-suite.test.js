@@ -29,6 +29,7 @@ test('merged official plugins use their receiving identities and Full bundles al
   assert.ok(!bundled.includes('shanhetu-beta'));
   assert.ok(bundled.includes('poker-lobby'));
   assert.ok(bundled.includes('themes-flow'));
+  assert.ok(bundled.includes('chat-memes'));
 });
 
 test('Full browser and microclient both include all official plugins and enforce explicit prerequisites', () => {
@@ -75,4 +76,12 @@ test('an older market can complete its original suite while the new listing is p
   assert.equal(packages.length, officialPluginIds.length - 1);
   assert.throws(() => planOfficialPlugins([], older, '0.6.371'), /市场缺少官方插件：audio-schemes/);
   assert.throws(() => planOfficialPlugins([], older.filter(entry => entry.id !== 'cards'), '0.6.370'), /市场缺少官方插件：cards/);
+});
+
+test('existing catalogs can complete the suite while the chat-memes listing is pending', () => {
+  const older = catalog().filter(entry => entry.id !== 'chat-memes');
+  const { packages, pending } = planOfficialPlugins([], older, '0.6.455');
+  assert.deepEqual(pending, ['chat-memes']);
+  assert.equal(packages.length, officialPluginIds.length - 1);
+  assert.throws(() => planOfficialPlugins([], older, '0.6.456'), /市场缺少官方插件：chat-memes/);
 });

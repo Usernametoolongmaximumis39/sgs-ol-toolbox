@@ -308,6 +308,11 @@ export const pluginQuality = {
       "tools/browser-recharge-check.mjs"
     ]
   },
+  "chat-memes": {
+    "docs": ["docs/chat-memes.md"],
+    "tests": ["tests/chat-memes.test.js"],
+    "browser": ["tools/browser-chat-memes-check.mjs"]
+  },
   "themes-flow": {
     "docs": [
       "docs/themes.md"

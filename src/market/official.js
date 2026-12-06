@@ -2,9 +2,9 @@ import { compareVersions } from './updates.js';
 import { planDependencies } from './dependencies.js';
 
 // Maintainer-owned identities; catalog claims cannot add official plugins.
-export const officialPluginIds = Object.freeze(['social', 'player-info', 'card-styles-extra', 'backgrounds', 'audio-schemes', 'shanhetu', 'cards', 'play-assist', 'daily-rewards', 'seckill', 'gaizhu', 'effects', 'skins', 'poker-lobby', 'themes-flow', 'stargazing', 'baisheng', 'appearances', 'ledger', 'recharge']);
+export const officialPluginIds = Object.freeze(['social', 'chat-memes', 'player-info', 'card-styles-extra', 'backgrounds', 'audio-schemes', 'shanhetu', 'cards', 'play-assist', 'daily-rewards', 'seckill', 'gaizhu', 'effects', 'skins', 'poker-lobby', 'themes-flow', 'stargazing', 'baisheng', 'appearances', 'ledger', 'recharge']);
 
-const marketIntroductions = Object.freeze({ 'audio-schemes': '0.6.371' });
+const marketIntroductions = Object.freeze({ 'audio-schemes': '0.6.371', 'chat-memes': '0.6.456' });
 const stableVersion = /^\d+\.\d+\.\d+$/;
 
 export function planOfficialPlugins(installed, catalog, catalogVersion) {

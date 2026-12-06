@@ -10,7 +10,7 @@
 
 | 版本 | 内容 | 浏览器安装 |
 | --- | --- | --- |
-| Full | 完整核心，随附下表中的 20 个官方插件 | [安装 Full](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/full/toolbox.user.js) |
+| Full | 完整核心，随附下表中的 21 个官方插件 | [安装 Full](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/full/toolbox.user.js) |
 | Lite | 完整核心，可从市场按需安装插件 | [安装 Lite](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/lite/toolbox.user.js) |
 
 换装另一个版本会替换原脚本，已保存的插件和配置会保留。篡改猴自动更新会保持当前版本类型。通过「管理 → 插件市场」的「工具箱核心」卡片手动更新会安装 Lite，原有 Full 插件仍可使用。插件可在同一页面单独更新。[发行版说明](docs/distributions.md)
@@ -26,6 +26,7 @@
 | 插件说明 | 能做什么 |
 | --- | --- |
 | [好友与聊天](docs/social.md) | 从公屏进房、关注好友变化、设置本地气泡和表情 |
+| [聊天热梗](docs/chat-memes.md) | 一键发送三国梗文字到当前聊天频道 |
 | [资料与将池](docs/player-info.md) | 查看玩家和将灯资料，保存、查找或载入禁将方案 |
 | [卡面卡背拓展](docs/card-styles.md) | 分别挑选牌的正面和背面 |
 | [自定义背景](docs/backgrounds.md) | 用皮肤、游戏壁纸或本地图片、视频换背景 |
