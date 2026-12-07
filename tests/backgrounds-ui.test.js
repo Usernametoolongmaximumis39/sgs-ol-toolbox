@@ -68,7 +68,7 @@ test('background package requires enabled skins and preserves static preference 
     assert.equal(attack().checked, false);
     assert.equal(attack().disabled, true);
     assert.equal(backgrounds.providers.size, 1); assert.equal(backgrounds.listeners.size, 1);
-    assert.equal(dom.window.document.querySelectorAll('.bg-skin-action').length, 1);
+    assert.equal(dom.window.document.querySelectorAll('button[name="sgs-skin-detail-background"]').length, 1);
   };
   check();
   for (let i = 0; i < 3; i++) { await manager.reload('backgrounds'); check(); }

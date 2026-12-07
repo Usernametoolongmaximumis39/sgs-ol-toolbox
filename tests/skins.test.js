@@ -10,6 +10,7 @@ import { ResourceScope } from '../src/core/resources.js';
 import { isNativeNodeMounted, isNativeNodeVisibleOnStage } from '../src/shared/native-tree.js';
 import { createNativeSkins, openNativeSkinWindow } from '../src/plugins/skins/native.js';
 import { createSkinDownload } from '../src/plugins/skins/download.js';
+import { addSkinDetailControls } from './fixtures/skin-detail-action.js';
 import { createLocalSkins } from '../src/plugins/skins/local.js';
 import { fitMobileSeat, mobileClipOffset, mobileSeatCandidates } from '../src/plugins/skins/mobile-seat-framing.js';
 import { staticMobilePlacement } from '../src/plugins/skins/mobile-portrait-layout.js';
@@ -218,23 +219,25 @@ test('skin download discovers cached native detail without scanning the stage an
   };
   const detail = { parent: null, showMaxSkinWindow() {}, updateSkinInfo() {}, Close() {},
     skinData: { skinBaseVo: { SkinBigUrl: () => 'res/skin.png' } }, skinImg: { localToGlobal: () => ({ x: 12, y: 12 }) } };
+  const action = addSkinDetailControls(detail);
   createSkinDownload({ window, document, scope, settings: { get: (_key, fallback) => fallback },
     game: { getDispatcher: () => dispatcher }, ui: { nativeTheme: { watch() {} } } });
-  const button = document.querySelector('[data-sgs-skin-download]');
-  assert.equal(button.hidden, true);
+  assert.equal(action('download'), undefined);
   entries.set('SkinInfoWindow', detail);
   listeners.get('OPEN_WINDOW')({ WindowName: 'SkinInfoWindow' });
   await Promise.resolve();
-  assert.equal(button.hidden, true);
+  assert.equal(action('download'), undefined);
   detail.parent = stage;
   listeners.get('OPENED_WINDOW')('SkinInfoWindow');
   await Promise.resolve();
-  assert.equal(button.hidden, false);
+  const button = action('download');
+  assert.equal(button.visible, true);
   detail.Close();
-  assert.equal(button.hidden, true);
+  assert.equal(button.visible, false);
   scope.dispose();
   assert.equal(listeners.size, 0);
-  assert.equal(button.isConnected, false);
+  assert.equal(button.destroyed, true);
+  assert.equal(document.querySelector('button[name="sgs-skin-detail-download"]'), null);
 });
 
 function nativeSkinWindowFixture(t, hasCache = true) {

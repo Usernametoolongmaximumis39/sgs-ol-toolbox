@@ -458,8 +458,8 @@ export function activate(ctx) {
   ctx.scope.add(() => { offManager?.(); offScene?.(); cancelPending(); listeners.clear(); });
   return () => { offPanel(); labels.clear(); };
 }
-export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.79', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
-    releaseNotes: "山河图通关后可点击结局插画的空白处查看战绩。", minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
+export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.80', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
+    releaseNotes: '修复部分奇遇选项把习得技能、招募队友或物品奖励显示错的问题。', minCoreVersion: '0.6.121', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
     description: '敌军奇遇预览、战法流派与结局算分' }, initialState, reduce, activate };
 
 

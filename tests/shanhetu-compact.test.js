@@ -91,6 +91,38 @@ test('native icons use cached atlas subtextures and fall back when absent',()=>{
 });
 
 
+test('demon capture distinguishes the skill, recruit and currency even when their IDs overlap other tables', () => {
+  const files = fixtureConfig(), root = files.hd_roguelike.Root;
+  files.cha_spell.GameSpells.spell.push({ a: 218, c: '豹变' });
+  root.Spell.push({ id: 3004, spellid: 218, level: 4 });
+  root.General.push({ a: 3004, b: 2, c: '夏侯惇' }, { a: 9038136, b: 4452, c: '飞断' });
+  root.RewardGroup.push({ reward: 3004, rewarditem: '干扰奖励', abandonmoney: 50 },
+    { reward: 213, rewarditem: '随机获取一个史诗技能' });
+  root.Adventure.push({ ID: 10380265, chapname: '战后所得', effect1: 103800122, effect2: 103800225, effect3: 103800194 });
+  root.Choose.push({ effectID: 103800122, gettype: '1', getitem: '3004', getnum: '1', showitem: 1 },
+    { effectID: 103800225, gettype: '3', getitem: '9038136', getnum: '1' },
+    { effectID: 103800194, gettype: '1', getitem: '1000', getnum: '420' });
+  const config = buildConfig(files), raw = fixtureData();
+  const city = raw.chapterData.locations[1];
+  city.event = 10380265;
+  const options = () => buildView(config, projectSnapshot(raw), false).nodes[1].options;
+  const summaries = () => options().map((option, index) => optionSummary(option, index));
+  assert.deepEqual(summaries(), ['① 习得豹变', '② 招募飞断', '③ 铜钱420']);
+  assert.equal(options()[0].gainDetail.abandonMoney, null);
+
+  // A different adventure can draw a skill from a pool on entry.
+  Object.assign(config.choices.get('103800122'), { gettype: '2', getitem: '213' });
+  assert.match(summaries()[0], /史诗技能（待揭示）/);
+  raw.chapterData.curLocation = city.location;
+  raw.chapterData.curEventData = { eventId: city.event, eventType: 2,
+    EventData: [{ id: 2, subData: [{ type: 0, num: 420 }] }, { subData: [{ type: 3, id: 3004, num: 1 }] }] };
+  assert.deepEqual(summaries(), ['① 习得豹变', '② 招募飞断', '③ 铜钱420']);
+  raw.chapterData.curEventData.eventId++;
+  assert.match(summaries()[0], /史诗技能（名称未下发）/);
+  config.choices.get('103800225').getitem = '2100'; // A tactic with this ID exists, a recruit does not.
+  assert.equal(options()[1].gain, '未知队友 #2100');
+});
+
 test('abandon compensation is per explicit reward group, not rarity or sale price',()=>{
   const files=fixtureConfig(), r=files.hd_roguelike.Root;
   r.RewardGroup.push({reward:111,rewarditem:'普通技能三选一',abandonmoney:50},{reward:112,rewarditem:'稀有技能三选一',abandonmoney:0},{reward:113,rewarditem:'史诗技能三选一',abandonmoney:-1});

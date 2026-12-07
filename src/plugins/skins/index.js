@@ -9,8 +9,8 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.131', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "修复切换皮肤后技能语音可能一直重复同一句，以及部分本地动效在武将头像变化后错位的问题。皮肤与动效改动仅本机可见。",
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.132', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '「下载皮肤原图」已移入游戏的皮肤详情窗口，会随窗口一起移动和关闭。下载需要联网，文件保存到本机。',
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },
   activate(ctx) {

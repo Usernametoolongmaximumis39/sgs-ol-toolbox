@@ -15,9 +15,9 @@ import { cachedNativeWindow, watchNativeWindowEvents } from '../../shared/window
 const BATTLE_EVENTS = new Set(['toolbox:gap', 'MsgGamePlayCardNtf', 'MsgReconnectGame',
   'MsgReconnectGameHand', 'SmsgGameSetCharacter', 'GsCGuoZhanSetCharacter', 'ClientLeavetableRep', 'ClientLoginRep']);
 export const manifest = {
-  id: 'player-info', name: '资料与将池', version: '0.4.41', apiVersion: 1, contractVersion: 1,
+  id: 'player-info', name: '资料与将池', version: '0.4.42', apiVersion: 1, contractVersion: 1,
   journalEvents: ['toolbox:snapshot', ...BATTLE_EVENTS],
-  releaseNotes: '开启「暗流涌动」的八人至尊房也支持按等待房公开信息提示自选身份。游戏已揭示的具体身份会优先显示。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
+  releaseNotes: '自选身份提示仅在身份演武的自选身份房显示。换桌、重连或无法确认房间设置时会清除提示。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
   icon: PLAYER_INFO_ICON,
   priority: 30200, categories: ['game'],
 };

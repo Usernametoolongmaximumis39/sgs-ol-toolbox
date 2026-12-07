@@ -21,9 +21,11 @@ function hasNativeFigure(ui) {
 }
 const hasShownSubFigure = manager => Number(read(() => manager.subFigureValue)) > 0;
 const chooseFigure = setting => read(() => setting.IsChooseFigure) ?? [5, 6, 7].includes(read(() => setting.RandMode));
+const roomSetting = rc => read(() => rc.TableSetting) ?? read(() => rc.tableSetting);
+const isActiveRoom = rc => read(() => rc.isReconnected) !== true && read(() => rc.IsGameStart) !== false;
 function supportsIdentityHints(modeId, setting) {
-  // Dark Currents is also available in the eight-player Supreme room (22).
-  return modeId === 73 || modeId === 74 || modeId === 22 && read(() => setting.isHiddenCurrents) === true;
+  // Native MODEL_YANWU_FIGURE and MODEL_YANWU_JUNZHENG.
+  return (modeId === 73 || modeId === 74) && chooseFigure(setting) === true;
 }
 export function roomMode(tableId) {
   // Native TableSimpleId subtracts 100000 * (1000 * group + mode).
@@ -41,7 +43,7 @@ export function roomController(ctx) {
   return null;
 }
 function waitingRoles(setting, roster) {
-  if (chooseFigure(setting) !== true || !Array.isArray(roster) || roster.length !== 8) return null;
+  if (!Array.isArray(roster) || roster.length !== 8) return null;
   // The waiting room draws role icons by waiting-seat ID, even if the battle reorders players.
   const positions = Array.from(roster, row => read(() => row.SeatID));
   const hasPositions = positions.some(position => position != null);
@@ -92,12 +94,13 @@ export function createIdentityHints(ctx) {
   }
   ctx.scope.add(clear);
   return { clear, update(snapshot, blocked, seats = read(() => ctx.game.getSeatUIs()) || [], rc = roomController(ctx)) {
-    const setting = read(() => rc.TableSetting) ?? read(() => rc.tableSetting);
+    const setting = roomSetting(rc);
     const nextTable = playerId(read(() => rc.TableId));
-    const modeId = snapshot.modeId ?? roomMode(nextTable ?? tableId);
-    if (!snapshot.inGame || snapshot.isReplay || blocked || read(() => rc.isReconnected) === true || read(() => rc.IsGameStart) === false
-      || !supportsIdentityHints(modeId, setting) || setting && !chooseFigure(setting)) { clear(); return; }
-    if (nextTable !== null && tableId !== nextTable) { clear(); tableId = nextTable; }
+    const tableMode = roomMode(nextTable);
+    const modeId = snapshot.modeId ?? tableMode;
+    if (!snapshot.inGame || snapshot.isReplay || blocked || !isActiveRoom(rc)
+      || (tableMode !== null && tableMode !== modeId) || !supportsIdentityHints(modeId, setting)) { clear(); return; }
+    if (tableId !== nextTable) { clear(); tableId = nextTable; }
     const seatIds = seats.map(seatAccount);
     const occupied = seatIds.filter(id => id !== null);
     const unique = new Set(occupied);
@@ -129,7 +132,8 @@ export function createIdentityHints(ctx) {
           // A native zero refresh during this verified match keeps the public
           // room role steady. Explicit native reveals always take precedence.
           if (e.owned && this === target && args[0] === 0 && !args[1] && !hasShownSubFigure(target)
-            && read(() => rc.IsGameStart) !== false && seatAccount(ui) === id && !hasNativeFigure(ui)) args[0] = role;
+            && playerId(read(() => rc.TableId)) === nextTable && isActiveRoom(rc) && chooseFigure(roomSetting(rc)) === true
+            && seatAccount(ui) === id && !hasNativeFigure(ui)) args[0] = role;
           else e.owned = false;
         }
         return original.apply(this, args);

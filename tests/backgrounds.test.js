@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
+import { addSkinDetailControls } from './fixtures/skin-detail-action.js';
 import { BackgroundRegistry, backgroundSpec, containBackground } from '../src/core/backgrounds.js';
 import { readLocalBackgroundFile } from '../src/core/background-local.js';
 import { createBackgroundMotion } from '../src/core/background-motion.js';
@@ -148,29 +149,29 @@ test('the skin background shortcut checks the switch and native popup cache befo
   activateBackgrounds({ window, document: window.document, scope, game, settings: { get: (key, fallback) => fallback },
     backgrounds: { register() {}, skinShortcutEnabled: () => enabled },
     ui: { nativeTheme: { watch() {} }, registerPanel() {} } });
-  const floating = window.document.querySelector('.bg-skin-action');
+  const action = addSkinDetailControls(detail);
   visits = 0;
   refresh();
   assert.equal(visits, 0);
-  assert.equal(floating.hidden, true);
+  assert.equal(action('background'), undefined);
   enabled = true;
   cache = { getStringKey: () => null };
   refresh();
   assert.equal(visits, 0);
-  assert.equal(floating.hidden, true);
+  assert.equal(action('background'), undefined);
   cache = { getStringKey: () => detail };
   refresh();
   assert.equal(visits, 0);
-  assert.equal(floating.hidden, false);
+  assert.equal(action('background').visible, true);
   detail.visible = false;
   refresh();
-  assert.equal(floating.hidden, true);
+  assert.equal(action('background'), undefined);
   assert.equal(visits, 0);
   detail.visible = true;
   cache = undefined;
   refresh();
   assert.equal(visits, 1);
-  assert.equal(floating.hidden, false);
+  assert.equal(action('background').visible, true);
 });
 
 function fixture() {

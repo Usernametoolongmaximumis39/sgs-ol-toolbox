@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.456"
+    "version": "0.6.459"
   },
   "plugins": [
     {
@@ -30,7 +30,7 @@
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.41",
+      "version": "0.4.42",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,9 +46,9 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "开启「暗流涌动」的八人至尊房也支持按等待房公开信息提示自选身份。游戏已揭示的具体身份会优先显示。",
-      "packageUrl": "packages/player-info/0.4.41.json",
-      "sha256": "8a7cea9d988a20777e82919c45b460872b9528c9ac34bf560dc6b9f9a44e6404"
+      "releaseNotes": "自选身份提示仅在身份演武的自选身份房显示。换桌、重连或无法确认房间设置时会清除提示。",
+      "packageUrl": "packages/player-info/0.4.42.json",
+      "sha256": "60860323e533a10350490b5ebb6f48a35ad7fdf0eb0003ea47204ed8d7728be8"
     },
     {
       "id": "card-styles-extra",
@@ -75,7 +75,7 @@
     {
       "id": "backgrounds",
       "name": "自定义背景",
-      "version": "0.2.22",
+      "version": "0.2.23",
       "icon": {
         "paths": [
           "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -94,14 +94,14 @@
         "skins"
       ],
       "description": "用本地图片、视频或皮肤换背景",
-      "releaseNotes": "支持导入本地视频作为背景。动态模式静音循环，静态模式显示首帧，使用历史可重新选用。导入的文件只保存在本机。",
-      "packageUrl": "packages/backgrounds/0.2.22.json",
-      "sha256": "c4f95a4c99a9511f863527d647c190815abdff3e9985af7aa40e692fdf4a6508"
+      "releaseNotes": "「作为牌局背景」已移入游戏的皮肤详情窗口，会随窗口一起移动和关闭。选用的背景仅本机可见。",
+      "packageUrl": "packages/backgrounds/0.2.23.json",
+      "sha256": "fd7cd6ab2ec48ced60acbf5b736734d82a50b0bd1c274b01df9aa33b764fb1fb"
     },
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.79",
+      "version": "0.2.80",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -117,9 +117,9 @@
       "minCoreVersion": "0.6.121",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "山河图通关后可点击结局插画的空白处查看战绩。",
-      "packageUrl": "packages/shanhetu/0.2.79.json",
-      "sha256": "647fea501412c4ae56be3424d6e4d86e0e2ed46635ee592ff15da5854a38917d"
+      "releaseNotes": "修复部分奇遇选项把习得技能、招募队友或物品奖励显示错的问题。",
+      "packageUrl": "packages/shanhetu/0.2.80.json",
+      "sha256": "ba3c47bc195c3c3203b500e7ba120abe9c9fc7527ace187366f26cad716b30c1"
     },
     {
       "id": "cards",
@@ -261,7 +261,7 @@
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.131",
+      "version": "0.4.132",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,9 +276,9 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "修复切换皮肤后技能语音可能一直重复同一句，以及部分本地动效在武将头像变化后错位的问题。皮肤与动效改动仅本机可见。",
-      "packageUrl": "packages/skins/0.4.131.json",
-      "sha256": "d165f2b0fca608bca1dd99c524b0e0e81a9def52544b838f4390a1bdff75708d"
+      "releaseNotes": "「下载皮肤原图」已移入游戏的皮肤详情窗口，会随窗口一起移动和关闭。下载需要联网，文件保存到本机。",
+      "packageUrl": "packages/skins/0.4.132.json",
+      "sha256": "cd8e447920b0bd40c156441ef70e2b4aaf553ee0b7621b025b9beefdd8d2b8c4"
     },
     {
       "id": "poker-lobby",

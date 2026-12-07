@@ -1,17 +1,17 @@
 {
-  "version": "0.6.456",
+  "version": "0.6.459",
   "editions": {
     "full": {
-      "bytes": 1733274,
+      "bytes": 1734702,
       "plugins": 20,
-      "sha256": "fa6937d750e1c0243248fdb3a9cc06f428755b9bc627cd66ee11d9be9535e4ac",
+      "sha256": "53e16a1504cee3b506e30a900c2dff8fd9d9a5f3d34116d5c4ad3849f5af9201",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
       "bytes": 540032,
       "plugins": 0,
-      "sha256": "0c6357723b8504530facd9ae039c7156119971b28fa41d0d7ee56583e1eea03a",
+      "sha256": "14cd5f63f9da16347c035622de55cfefa1fd210804c1ea0c98338618bc76e7c9",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -24,8 +24,8 @@
     },
     {
       "id": "player-info",
-      "version": "0.4.41",
-      "sha256": "8a7cea9d988a20777e82919c45b460872b9528c9ac34bf560dc6b9f9a44e6404"
+      "version": "0.4.42",
+      "sha256": "60860323e533a10350490b5ebb6f48a35ad7fdf0eb0003ea47204ed8d7728be8"
     },
     {
       "id": "card-styles-extra",
@@ -34,13 +34,13 @@
     },
     {
       "id": "backgrounds",
-      "version": "0.2.22",
-      "sha256": "c4f95a4c99a9511f863527d647c190815abdff3e9985af7aa40e692fdf4a6508"
+      "version": "0.2.23",
+      "sha256": "fd7cd6ab2ec48ced60acbf5b736734d82a50b0bd1c274b01df9aa33b764fb1fb"
     },
     {
       "id": "shanhetu",
-      "version": "0.2.79",
-      "sha256": "647fea501412c4ae56be3424d6e4d86e0e2ed46635ee592ff15da5854a38917d"
+      "version": "0.2.80",
+      "sha256": "ba3c47bc195c3c3203b500e7ba120abe9c9fc7527ace187366f26cad716b30c1"
     },
     {
       "id": "cards",
@@ -74,8 +74,8 @@
     },
     {
       "id": "skins",
-      "version": "0.4.131",
-      "sha256": "d165f2b0fca608bca1dd99c524b0e0e81a9def52544b838f4390a1bdff75708d"
+      "version": "0.4.132",
+      "sha256": "cd8e447920b0bd40c156441ef70e2b4aaf553ee0b7621b025b9beefdd8d2b8c4"
     },
     {
       "id": "poker-lobby",
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 60763776,
-    "sha256": "504ad65380856e3cf33b474fd5c26c0a6671acf8940a268860a3ebfcf5254c7b"
+    "bytes": 60765205,
+    "sha256": "62436db5c9d7789f5b69e0c6bef42946e8d2ca9f0e63371459851da870823ebc"
   }
 }

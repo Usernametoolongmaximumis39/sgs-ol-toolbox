@@ -108,10 +108,15 @@ try {
   const textures = () => page.evaluate(() => seats.map(s => s.figureManager.currentFigure.texture));
   assert.deepEqual(await textures(), Array(8).fill('figure_m_0'), 'ordinary Supreme leaves identities unknown');
   await page.evaluate(() => { rc.TableSetting.isHiddenCurrents = true; specialRuntime.update(snapshot, false); });
+  assert.deepEqual(await textures(), Array(8).fill('figure_m_0'), 'Dark Currents in Supreme leaves identities unknown');
+  await page.screenshot({ path: `${out}/identity-supreme-unmarked.png` });
+  await page.evaluate(() => { rc.TableId = 307400001; specialRuntime.update(snapshot, false); });
   assert.deepEqual(await textures(), ['figure_2', 'figure_2', 'figure_4', 'figure_3', 'figure_3', 'figure_3', 'figure_3', 'figure_1']);
   await page.evaluate(id => { seats[3].figureManager.SetFigure(3, id); specialRuntime.update(snapshot, false); }, rebelSubFigure);
   assert.deepEqual((await textures()).slice(3, 5), [`figure_special_${rebelSubFigure}`, 'figure_3']);
   await page.screenshot({ path: `${out}/identity-dark-currents.png` });
+  await page.evaluate(() => { rc.TableSetting.RandMode = 1; specialRuntime.update(snapshot, false); });
+  assert.deepEqual(await textures(), Array.from({ length: 8 }, (_, i) => i === 3 ? `figure_special_${rebelSubFigure}` : 'figure_m_0'));
   await page.evaluate(() => specialScope.dispose());
   assert.deepEqual((await textures()).slice(3, 5), [`figure_special_${rebelSubFigure}`, 'figure_m_0']);
   await page.evaluate(({ updatePlayerName, nameContext, setNameVisible }) => {
@@ -350,6 +355,6 @@ try {
     checks: ['incoming native seat statuses', 'original visibility and text', 'settings toggles', 'live state changes',
       'replay and seat cleanup', 'native self and disconnect labels preserved', 'scope disposal'], liveServer: false }, null, 2));
   assert.deepEqual(errors, []);
-  await writeFile(`${out}/identity-native-report.json`, JSON.stringify({ passed: true, errors, source: 'client-static/sgsGame_a.js figure manager SetFigure and getFigureSource', checks: ['real Laya renderer', 'native SetFigure replay', 'closed-over controller recovery', 'mode from native table ID', 'shuffled waiting seats and rotated battle seats matched by account', 'seats load incrementally and verified roles persist after waiting roster shrinks', 'unknown icon restored synchronously after opening refresh', 'official update retained', 'gap clears owned UI', 'idempotent disposal', 'Dark Currents in Supreme requires the room flag', 'Dark Currents draws only base roles', 'revealed sub-figure survives updates and disposal'] }, null, 2));
+  await writeFile(`${out}/identity-native-report.json`, JSON.stringify({ passed: true, errors, source: 'client-static/sgsGame_a.js figure manager SetFigure and getFigureSource', checks: ['real Laya renderer', 'native SetFigure replay', 'closed-over controller recovery', 'mode from native table ID', 'shuffled waiting seats and rotated battle seats matched by account', 'seats load incrementally and verified roles persist after waiting roster shrinks', 'unknown icon restored synchronously after opening refresh', 'official update retained', 'gap clears owned UI', 'idempotent disposal', 'Supreme never gets hints, with or without Dark Currents', 'custom Identity Practice draws only base roles', 'random Identity Practice clears hints and preserves revealed sub-figures'] }, null, 2));
   console.log('Player info Laya checks passed.');
 } finally { await browser.close(); }

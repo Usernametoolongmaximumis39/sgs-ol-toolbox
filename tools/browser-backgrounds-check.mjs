@@ -44,6 +44,7 @@ try {
   const mount = async () => {
   await page.goto('https://backgrounds.fixture/');
   await page.addScriptTag({ path: 'C:/Users/Admin/AppData/Local/Temp/sgsres/game/laya.core.min.js' });
+  await page.addScriptTag({ path: 'C:/Users/Admin/AppData/Local/Temp/sgsres/game/laya.ui.min.js' });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await page.evaluate(currentClient => {
     Laya.init(1200, 850); Laya.stage.bgColor = '#151915';
@@ -171,12 +172,27 @@ try {
     detail.skinData={skinBaseVo:{skinname:'山水之间 · 演练皮肤',skinID:123,SkinBigUrl:()=> 'res/skin.png'}};
     detail.isHor=true; detail.skinImg=new Laya.Sprite(); detail.skinImg.skin="res/skin.png"; Object.defineProperty(detail.skinImg,"texture",{value:{width:1600,height:900},writable:true}); detail.skinImg.size(650,280); detail.skinImg.pos(90,65); detail.skinImg.graphics.drawRect(0,0,650,280,'#36483d'); detail.addChild(detail.skinImg); Laya.stage.addChild(detail);
     const label=new Laya.Text();label.text='皮肤详情 · Laya 原生坐标演练';label.color='#e6d5a5';label.fontSize=24;label.pos(120,150);detail.addChild(label);
-    let panelCleanup, themeWatch;
+    detail.contentSprite = new Laya.Sprite();
+    detail.addChild(detail.contentSprite);
+    detail.contentSprite.addChild(detail.skinImg);
+    detail.contentSprite.addChild(label);
+    class DetailButton extends Laya.Button {
+      InitSkin() {
+        this.label = ' ';
+        this.text.bgColor = '#352d24';
+        this.text.borderColor = '#977b52';
+      }
+      get enabled() { return !this.disabled; }
+      set enabled(value) { this.disabled = !value; }
+    }
+    detail.closeBtn = new DetailButton();
+    detail.contentSprite.addChild(detail.closeBtn);
+    let panelCleanup;
     const panelHost=document.querySelector('#panel'); const shadow=panelHost.attachShadow({mode:'open'}); const panelContent=document.createElement('div');shadow.append(panelContent);
     const settings = baseSettings.namespace('backgrounds');
     const skinSettings = baseSettings.namespace('skins');
     const ctx={window,document,scope:pluginScope,settings,notify:()=>{},skinWindows:{open:(...args)=>fixture.skinWindows.open(...args)},backgrounds:{register:()=>pluginScope.add(registry.register('backgrounds')),select:spec=>registry.select('backgrounds',spec),selectLocal:file=>registry.selectLocal('backgrounds',file),subscribe:fn=>registry.subscribe(fn),get current(){return registry.current;},get status(){return registry.status;}},
-      ui:{nativeTheme:{watch(fn){themeWatch=fn;fn({text:'#eee3cc',muted:'#b7aa8c',accent:'#dbba70',border:'#665b42',surface:'#2c2922'});}},registerPanel(spec){panelCleanup=spec.render(panelContent);}}};
+      ui:{nativeTheme:{watch(fn){fn({text:'#eee3cc',muted:'#b7aa8c',accent:'#dbba70',border:'#665b42',surface:'#2c2922'});}},registerPanel(spec){panelCleanup=spec.render(panelContent);}}};
     Object.assign(ctx.ui, Check.mountPluginUI(ctx, () => ctx));
     ctx.ui.mountStyles(shadow);
     ctx.backgrounds.skinShortcutEnabled = () => Check.advancedSkinOption(skinSettings, 'backgroundShortcut');
@@ -201,7 +217,8 @@ try {
       nativeById(24);
       return [beforeReset, native.bg.skin];
     };
-    window.fixture={scope,pluginScope,registry,native,get scene(){return scene;},nextBattle,seat,special,detail,settings,skinSettings,resize,getClicks:()=>clicks,themeWatch,dispose:()=>{panelCleanup();pluginScope.dispose();scope.dispose();}};
+    const skinAction = kind => detail.contentSprite.getChildByName('sgs-skin-detail-' + kind);
+    window.fixture={scope,pluginScope,registry,native,get scene(){return scene;},nextBattle,seat,special,detail,skinAction,settings,skinSettings,resize,getClicks:()=>clicks,dispose:()=>{panelCleanup();pluginScope.dispose();scope.dispose();}};
     document.querySelector('#panel').style.cssText+=';--sgs-text:#eee3cc;--sgs-muted:#b7aa8c;--sgs-accent:#dbba70;--sgs-border:#665b42;--sgs-surface:#2c2922';
   });
   };
@@ -314,6 +331,45 @@ try {
   assert.equal(await page.getByRole('button',{name:'下载皮肤原图',exact:true}).isVisible(),true);
   await page.screenshot({path:path.join(out,'skin-actions.png')});
   const download = page.getByRole('button', { name: '下载皮肤原图', exact: true });
+  async function clickSkinAction(kind) {
+    const { x, y } = await page.evaluate(kind => {
+      const button = fixture.skinAction(kind);
+      return button.localToGlobal(new Laya.Point(button.width / 2, button.height / 2));
+    }, kind);
+    await page.mouse.click(x, y);
+  }
+  // Open a sibling window above the still-mounted detail, just like a painting
+  // reached through the acquisition link. Both native controls must survive.
+  await button.focus();
+  await page.evaluate(() => {
+    const cover = new Laya.Sprite();
+    cover.size(800, 390);
+    cover.graphics.drawRect(0, 0, 800, 390, '#373044');
+    const title = new Laya.Text();
+    Object.assign(title, { text: '绘卷 · 覆盖皮肤详情', fontSize: 24, color: '#f0e0ba', x: 120, y: 150 });
+    cover.addChild(title);
+    cover.mouseEnabled = true;
+    fixture.coverClicks = 0;
+    cover.on('click', cover, () => { fixture.coverClicks++; });
+    fixture.cover = Laya.stage.addChild(cover);
+    fixture.originalActions = ['background', 'download'].map(fixture.skinAction);
+    fixture.originalDetail = fixture.detail.skinData;
+  });
+  await page.keyboard.press('Enter');
+  await clickSkinAction('background');
+  await clickSkinAction('download');
+  assert.equal(await page.evaluate(() => fixture.coverClicks), 2);
+  assert.equal(await page.evaluate(() => fixture.registry.current), null);
+  await button.waitFor({ state: 'hidden' });
+  await download.waitFor({ state: 'hidden' });
+  await page.screenshot({ path: path.join(out, 'skin-actions-covered.png') });
+  assert.equal(await page.evaluate(() => fixture.originalActions.every(node =>
+    node.visible && node.parent === fixture.detail.contentSprite)), true);
+  await page.evaluate(() => fixture.cover.destroy(true));
+  await button.waitFor(); await download.waitFor();
+  assert.equal(await page.evaluate(() => fixture.originalDetail === fixture.detail.skinData &&
+    fixture.originalActions.every(node => node === fixture.detail.contentSprite.getChildByName(node.name))), true);
+  await page.screenshot({ path: path.join(out, 'skin-actions-restored.png') });
   await page.evaluate(() => fixture.skinSettings.set('quickDownload', false));
   await download.waitFor({ state: 'hidden' });
   assert.equal(await button.isVisible(), true);
@@ -325,7 +381,7 @@ try {
   await button.waitFor({ state: 'hidden' });
   await page.evaluate(() => fixture.skinSettings.set('advanced', true));
   await button.waitFor(); await download.waitFor();
-  assert.equal(await page.evaluate(()=>{fixture.detail.Close();return document.querySelector('[data-sgs-backgrounds].bg-skin-action').hidden && document.querySelector('[data-sgs-skin-download]').hidden;}),true);
+  assert.equal(await page.evaluate(()=>{fixture.detail.Close();return !fixture.skinAction('background').visible && !fixture.skinAction('download').visible;}),true);
   await page.waitForTimeout(250); assert.equal(await button.isVisible(),false);
   await page.evaluate(()=>fixture.detail.enterWindow()); await page.waitForTimeout(250);
   await page.evaluate(()=>{fixture.detail.isHor=false;});await page.waitForTimeout(250);
@@ -333,7 +389,7 @@ try {
   await page.screenshot({path:path.join(out,'portrait-download.png')});
   await page.route('https://official.fixture/skin.png',route=>route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGAAAAABJRU5ErkJggg==','base64'),headers:{'access-control-allow-origin':'*'}}));
   await page.evaluate(()=>{fixture.detail.skinData.skinBaseVo.SkinBigUrl=()=> 'https://official.fixture/skin.png';});
-  const saved=page.waitForEvent('download');await page.getByRole('button',{name:'下载皮肤原图',exact:true}).click();assert.match((await saved).suggestedFilename(),/123_1.png$/);
+  const saved=page.waitForEvent('download');await clickSkinAction('download');assert.match((await saved).suggestedFilename(),/123_1.png$/);
   await page.evaluate(()=>{fixture.detail.isHor=true;fixture.detail.skinData.skinBaseVo.SkinBigUrl=()=> 'res/skin.png';});await page.waitForTimeout(250);
   await button.focus(); await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(()=>fixture.native.bg.skin),'res/skin.png');
@@ -485,7 +541,7 @@ try {
     // Select again instead of reusing the video's saved resource form.
     fixture.registry.select('backgrounds',null);
   });
-  await page.getByRole('button',{name:'作为牌局背景',exact:true}).click();
+  await button.waitFor(); await clickSkinAction('background');
   await page.getByRole('button',{name:'动态',exact:true}).click();
   await page.waitForFunction(()=>fixture.registry.status==='动态牌局背景已启用');
   assert.equal(await page.evaluate(()=>fixture.native.getChildByName('sgs-background-motion').numChildren),2);
@@ -496,7 +552,6 @@ try {
     assert.equal(await page.evaluate(()=>{const p=document.querySelector('#panel');return p.scrollWidth<=p.clientWidth;}),true);
   }
   await page.evaluate(()=>{
-    fixture.themeWatch({text:'#30291e',muted:'#615747',accent:'#805714',border:'#b9ab90',surface:'#f7f3e8'});
     document.querySelector('#panel').style.cssText+=';background:#f7f3e8;--sgs-text:#30291e;--sgs-muted:#615747;--sgs-accent:#805714;--sgs-border:#b9ab90;--sgs-surface:#f7f3e8;width:248px;max-height:160px;overflow:auto';
     fixture.registry.select('backgrounds',{name:'很长的皮肤名称'.repeat(18),url:'res/skin.png'});
   });
@@ -1124,7 +1179,8 @@ try {
   }
 
   await page.evaluate(()=>fixture.dispose());
-  assert.equal(await page.locator('.bg-skin-action').count(),0);
+  assert.equal(await page.locator('button[name^="sgs-skin-detail-"]').count(),0);
+  assert.equal(await page.evaluate(() => fixture.skinAction('background') || fixture.skinAction('download')), null);
   assert.equal(await page.evaluate(()=>fixture.native.getChildByName('sgs-background-edge-fill')),null);
   assert.deepEqual(errors,[]); console.log('背景浏览器演练通过：本地 MP4 导入与播放、尺寸校验、首帧回退、历史恢复、技能让行、皮肤画质及动静切换。');
 } finally { await browser.close(); }

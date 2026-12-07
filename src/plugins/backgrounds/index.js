@@ -1,5 +1,6 @@
 import { BACKGROUNDS_ICON } from '../../ui/plugin-icons.js';
 import { findSkinDetail, isSkinDetail, supportsSkinBackgroundAttack, watchSkinDetail } from '../../shared/skin-detail.js';
+import { createSkinDetailAction } from '../../shared/skin-detail-action.js';
 import { ResourceScope } from '../../core/resources.js';
 import { scopedStyles } from '../../shared/scoped-styles.js';
 import { isTyping, matchesShortcut, shortcutLabel } from '../../shared/keyboard-shortcut.js';
@@ -12,8 +13,8 @@ import { createWallpaperPreview } from './wallpaper-preview.js';
 const nativeSkinShortcut = { code: 'KeyK', ctrl: true, alt: true };
 
 export const manifest = {
-  id: 'backgrounds', name: '自定义背景', version: '0.2.22', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "支持导入本地视频作为背景。动态模式静音循环，静态模式显示首帧，使用历史可重新选用。导入的文件只保存在本机。", minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
+  id: 'backgrounds', name: '自定义背景', version: '0.2.23', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '「作为牌局背景」已移入游戏的皮肤详情窗口，会随窗口一起移动和关闭。选用的背景仅本机可见。', minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
   icon: BACKGROUNDS_ICON,
   description: '用本地图片、视频或皮肤换背景',
 };
@@ -46,8 +47,6 @@ const STYLES = `
 [data-sgs-backgrounds] .sgs-segments{min-width:0}
 [data-sgs-backgrounds] .sgs-segments>button{border:0;border-radius:5px;background:transparent;padding:6px;color:var(--sgs-muted);white-space:nowrap}
 [data-sgs-backgrounds] .sgs-segments>button[aria-pressed=true]{color:var(--sgs-accent);background:linear-gradient(color-mix(in srgb,var(--sgs-accent) 18%,transparent),color-mix(in srgb,var(--sgs-accent) 7%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-accent) 14%,transparent),0 1px 3px #0003}
-[data-sgs-backgrounds].bg-skin-action{position:fixed;z-index:2147483000;filter:drop-shadow(0 3px 8px #0008)}
-[data-sgs-backgrounds].bg-skin-action button{box-sizing:border-box;min-width:178px;min-height:52px;padding:12px 20px;font-size:18px;font-weight:600;line-height:1.4;white-space:nowrap;border-radius:10px}
 `;
 
 export const findSkinDetails = findSkinDetail;
@@ -111,54 +110,32 @@ export function activate(ctx) {
   createWallpaperPreview(ctx);
   const element = (tag, text, cls) => { const node = doc.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
   const mountStyle = scopedStyles(doc, ctx.scope, STYLES);
-  mountStyle(doc);
-  const floating = element('div', '', 'bg-skin-action'); floating.dataset.sgsBackgrounds = '';
-  const use = element('button', '作为牌局背景'); use.type = 'button'; floating.append(use); floating.hidden = true;
-  (doc.body || doc.documentElement).append(floating); ctx.scope.add(() => floating.remove());
-  ctx.ui.nativeTheme.watch(p => {
-    for (const key of ['text', 'muted', 'accent', 'border', 'surface']) floating.style.setProperty('--sgs-' + key, p[key]);
-  });
+  const action = createSkinDetailAction(ctx, 'background', chooseBackground);
   let owner = null, observed = null;
   let importing = false, importError = '', updatePanel;
   ctx.scope.add(() => observed?.dispose());
-  const hideShortcut = () => { if (!floating.hidden) floating.hidden = true; };
   function refreshButton() {
     try { refreshReadyButton(); }
-    catch (error) {
-      hideShortcut();
+    catch {
       // Skin models and canvas may disappear while the client changes scene.
       // Keep the plugin active; the scoped discovery timer retries next tick.
-      floating.title = String(error?.stack || error);
+      action.hide();
     }
   }
   function refreshReadyButton() {
-    if (ctx.backgrounds.skinShortcutEnabled?.() === false) { hideShortcut(); return; }
+    if (ctx.backgrounds.skinShortcutEnabled?.() === false) { action.hide(); return; }
     const laya = ctx.window.Laya ?? ctx.window.laya;
     const stage = laya?.stage, cached = stage ? cachedNativeWindow(ctx.game?.getDispatcher?.(), 'SkinInfoWindow') : null;
     let next = cached;
     if (cached === undefined) next = findSkinDetails(stage);
     else if (!isSkinDetail(cached) || !isNativeNodeMounted(cached, stage, 64, true)) next = null;
-    if (next !== owner) { observed?.dispose(); owner = next; observed = owner ? watchSkinDetail(ctx.scope, owner, hideShortcut) : null; }
-    if (observed?.closing || !canUseSkinBackground(owner, laya)) { hideShortcut(); return; }
-    const vo = owner.skinData.skinBaseVo, img = owner.skinImg;
-    const canvas = laya?.Render?.canvas || doc.querySelector('#layaCanvas') || doc.querySelector('canvas');
-    if (!img?.localToGlobal || !canvas || !laya.Point) { hideShortcut(); return; }
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !stage.width) { hideShortcut(); return; }
-    // Same stage coordinates as the native image, mapped into CSS pixels.
-    const point = img.localToGlobal(new laya.Point(12, 12), true);
-    const left = `${rect.left + point.x * rect.width / stage.width}px`;
-    const top = `${rect.top + point.y * rect.height / stage.height}px`;
-    if (floating.style.left !== left) floating.style.left = left;
-    if (floating.style.top !== top) floating.style.top = top;
-    if (floating.hidden) floating.hidden = false;
+    if (next !== owner) { observed?.dispose(); action.release(); owner = next; observed = owner ? watchSkinDetail(ctx.scope, owner, action.hide) : null; }
+    if (observed?.closing || !canUseSkinBackground(owner, laya)) { action.hide(); return; }
+    const vo = owner.skinData.skinBaseVo;
     const selected = ctx.backgrounds.current?.url === vo.SkinBigUrl(owner.juexingState || 1);
     const label = selected ? '已设为牌局背景' : '作为牌局背景';
-    if (use.textContent !== label) use.textContent = label;
     const spec = skinBackgroundSpec(owner, animated(), attackEffects());
-    const pressed = String(selected), title = `${vo.skinname || '当前皮肤'} · ${spec.dynamic && spec.animated ? '动态背景' : '静态原画'}`;
-    if (use.getAttribute('aria-pressed') !== pressed) use.setAttribute('aria-pressed', pressed);
-    if (use.title !== title) use.title = title;
+    action.show(owner, label, `${vo.skinname || '当前皮肤'} · ${spec.dynamic && spec.animated ? '动态背景' : '静态原画'}`, { selected });
     // Refresh capability only for the exact saved skin resource.
     if (selected && spec.dynamic) {
       const saved = ctx.backgrounds.current.dynamic;
@@ -166,14 +143,14 @@ export function activate(ctx) {
       if (!saved || (sameResource && spec.dynamic.attack !== undefined && saved.attack !== spec.dynamic.attack)) ctx.backgrounds.select(spec);
     }
   }
-  ctx.scope.listen(use, 'click', () => {
-    refreshButton(); if (floating.hidden) return;
+  function chooseBackground(detail) {
+    refreshButton(); if (!action.visible || detail !== owner) return;
     try {
       ctx.backgrounds.select(skinBackgroundSpec(owner, animated(), attackEffects()));
       importError = ''; updatePanel?.();
       ctx.notify('已保存牌局背景；技能背景保持优先。'); refreshButton();
     } catch (error) { ctx.notify(error.message); }
-  });
+  }
   ctx.scope.interval(refreshButton, 200); refreshButton();
   ctx.ui.registerPanel({ id: 'main', category: 'appearance', render(container) {
     const root = element('div'); root.dataset.sgsBackgrounds = '';

@@ -43,7 +43,8 @@ export async function registerBundledPackages(manager, scope, onlyPlugin) {
   if (DEVELOPMENT) replacements.shanhetu = [...replacements.shanhetu,
     '5d8166ef9f2acaf8c6c788edfbcda43e8d5df456a0e465f86168df7393063748',
     '326f41f22c93892282e2875ff8d89287527c2d5b592fe1d64558992283a2598f',
-    '49eca039ea1f63c95e898230d92dab8ac3a99b89e2b264853fabb1080be39f08'];
+    '49eca039ea1f63c95e898230d92dab8ac3a99b89e2b264853fabb1080be39f08',
+    '647fea501412c4ae56be3424d6e4d86e0e2ed46635ee592ff15da5854a38917d'];
   if (DEVELOPMENT) replacements.cards = [...replacements.cards,
     'ff578a1e34c6a4e6ff66c4bac3832ce6735be769e043676f749e4334921aacd0',
     '1cb8356638ef3b0463d77b166e34d391de0e99c0da1434320c8bbc42b69e1320'];

@@ -47,18 +47,18 @@ test('identity refuses other modes, incomplete, duplicate, stale, reconnect and 
     const f = fixture(); change(f); assert.deepEqual(inferIdentities(f), []);
   }
 });
-test('Dark Currents uses the public waiting-seat factions in both supported rooms', () => {
-  for (const modeId of [22, 74]) {
-    const f = fixture();
-    f.modeId = modeId;
-    f.setting = { RandMode: 5, isHiddenCurrents: true };
-    assert.deepEqual(inferIdentities(f).map(row => row.role), [3, 1, 4, 2, 3, 2, 3, 3]);
-    f.setting.RandMode = 1;
-    assert.deepEqual(inferIdentities(f), []);
-  }
+test('identity requires an Identity Practice mode and an explicit custom-identity rule', () => {
   const f = fixture();
-  assert.deepEqual(inferIdentities({ ...f, modeId: 22 }), []);
-  assert.deepEqual(inferIdentities({ ...f, modeId: 26, setting: { ...f.setting, isHiddenCurrents: true } }), []);
+  const setting = { RandMode: 5, isHiddenCurrents: true };
+  for (const modeId of [73, 74]) {
+    assert.deepEqual(inferIdentities({ ...f, modeId, setting }).map(row => row.role), [3, 1, 4, 2, 3, 2, 3, 3]);
+    for (const inactive of [undefined, {}, { RandMode: 1 }, { ...setting, IsChooseFigure: false }]) {
+      assert.deepEqual(inferIdentities({ ...f, modeId, setting: inactive }), []);
+    }
+  }
+  for (const modeId of [22, 26, 85, undefined]) {
+    assert.deepEqual(inferIdentities({ ...f, modeId, setting }), []);
+  }
 });
 test('closed-over controller is found via existing native proxy handler and mode via table ID', () => {
   const { rc } = fixture();
@@ -108,9 +108,9 @@ test('native opening refresh restores an unknown icon and preserves an official 
   assert.equal(reset.Figure, 0);
   assert.equal(revealed.Figure, 2);
 });
-test('Dark Currents writes only base roles and preserves existing and later sub-figures', () => {
+test('custom Identity Practice writes only base roles and preserves existing and later sub-figures', () => {
   const f = fixture(), scope = new ResourceScope();
-  f.rc.TableId = 602200001;
+  f.rc.TableId = 307400001;
   f.setting.isHiddenCurrents = true;
   for (const { figureManager } of f.seats) {
     figureManager.SetFigure = function (figure, subFigure = 0) {
@@ -136,6 +136,37 @@ test('Dark Currents writes only base roles and preserves existing and later sub-
   assert.deepEqual([laterReveal.Figure, laterReveal.subFigureValue], [0, 7]);
   assert.equal(f.seats[1].figureManager.Figure, 0);
   scope.dispose();
+});
+test('native hints clear when the table, mode or custom-identity rule can no longer be confirmed', () => {
+  for (const leaveEligibility of [
+    (rc, snapshot) => { rc.TableId = 602200001; snapshot.modeId = 74; },
+    (rc, snapshot) => { snapshot.modeId = 22; },
+    rc => { rc.TableSetting = undefined; },
+    rc => { rc.TableSetting = { RandMode: 1 }; },
+    rc => { rc.TableId = 0; },
+  ]) {
+    const f = fixture(), scope = new ResourceScope();
+    const { rc, seats } = f;
+    rc.TableId = 307400001;
+    rc.TableSetting.isHiddenCurrents = true;
+    const runtime = createIdentityHints({ scope }), snapshot = { inGame: true };
+    const refresh = seats[0].figureManager, revealed = seats[1].figureManager;
+    const original = refresh.SetFigure;
+    runtime.update(snapshot, false, seats, rc);
+    assert.equal(refresh.Figure, 3);
+    revealed.SetFigure(2);
+    leaveEligibility(rc, snapshot);
+    // Snapshot changes arrive via update. Native table and rule changes can
+    // also arrive before the next update, while the original hook is installed.
+    if (snapshot.modeId !== 22) {
+      refresh.SetFigure(0);
+      assert.equal(refresh.Figure, 0);
+    }
+    runtime.update(snapshot, false, seats, rc);
+    assert.deepEqual(seats.map(ui => ui.figureManager.Figure), [0, 2, 0, 0, 0, 0, 0, 0]);
+    assert.equal(refresh.SetFigure, original);
+    scope.dispose();
+  }
 });
 test('reconnect and gap block identity until new journal session', () => {
   for (const event of [{ type: 'MsgReconnectGame' }, { type: 'toolbox:gap' }, { type: 'MsgGamePlayCardNtf', payload: { IsResume: true } }]) {
