@@ -1,17 +1,17 @@
 {
-  "version": "0.6.459",
+  "version": "0.6.462",
   "editions": {
     "full": {
-      "bytes": 1734702,
+      "bytes": 1739145,
       "plugins": 20,
-      "sha256": "53e16a1504cee3b506e30a900c2dff8fd9d9a5f3d34116d5c4ad3849f5af9201",
+      "sha256": "9df931b39002897712af29464d1f40384dacb6b6cd5bd0e87e54b6c7e5d83c94",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 540032,
+      "bytes": 542636,
       "plugins": 0,
-      "sha256": "14cd5f63f9da16347c035622de55cfefa1fd210804c1ea0c98338618bc76e7c9",
+      "sha256": "c2c8344022db065b29bb45d3342fe3917b92726bb58c8cae0c380a3ca0ee7be4",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -19,8 +19,8 @@
   "plugins": [
     {
       "id": "social",
-      "version": "0.1.40",
-      "sha256": "9f1b1d79127e73863d3a59a2b2b04d84788d74763cdde0585911399b7ed9e5f6"
+      "version": "0.1.41",
+      "sha256": "2f8386ac01a559515c4cd559bbae3ba63900fa5497fee875c5de616797eaabee"
     },
     {
       "id": "player-info",
@@ -39,13 +39,13 @@
     },
     {
       "id": "shanhetu",
-      "version": "0.2.80",
-      "sha256": "ba3c47bc195c3c3203b500e7ba120abe9c9fc7527ace187366f26cad716b30c1"
+      "version": "0.2.82",
+      "sha256": "5aad372410225cd9403d1db37896ae2914c78b327382fc43382487e68b517f1c"
     },
     {
       "id": "cards",
-      "version": "0.1.117",
-      "sha256": "8da33dcc6352933bd0680a7f88d291eef509ae5def206b87cbc9456a30c64b42"
+      "version": "0.1.118",
+      "sha256": "d04018c9e99fdc86034506ab1145392eb56236a6c2af00729b28ced4caa2cd30"
     },
     {
       "id": "play-assist",
@@ -69,18 +69,18 @@
     },
     {
       "id": "effects",
-      "version": "0.5.23",
-      "sha256": "a1fd5fcb7debd3ce192aaee37c2769fa0d15b54edef4d477aa7bddc362720068"
+      "version": "0.5.24",
+      "sha256": "ac6b9bd41bdc291974a15c767086f9ebb0f2998b6efcfc33fbd4f3fd04a0b42d"
     },
     {
       "id": "skins",
-      "version": "0.4.132",
-      "sha256": "cd8e447920b0bd40c156441ef70e2b4aaf553ee0b7621b025b9beefdd8d2b8c4"
+      "version": "0.4.133",
+      "sha256": "a2c8506bc9504279bc53fbd967aebc37ae354974cd04c557be116f92950b49d6"
     },
     {
       "id": "poker-lobby",
-      "version": "0.3.80",
-      "sha256": "ecc320835cd0061fcf4665d63fd60c9edb5d9221c5e0c9c264c8b1a51be78b0e"
+      "version": "0.3.81",
+      "sha256": "ddc3d727af38af5c4c6545ec69f9a1cd44e50839c50a9674bcf4b775d502018a"
     },
     {
       "id": "themes-flow",
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 60765205,
-    "sha256": "62436db5c9d7789f5b69e0c6bef42946e8d2ca9f0e63371459851da870823ebc"
+    "bytes": 60770896,
+    "sha256": "5bbe804923be944deaee11da981c963e8fd4b37531b608fa0b35f0f42f1dd8ff"
   }
 }

@@ -569,7 +569,9 @@ export class CardStyleRegistry {
       const local = new ResourceScope(), binding = { original: ui.bmpFace.texture, applied: null, layers: new Map() };
       const flush = node => { if (node?.render && typeof node.update === 'function') node.update(); };
       binding.restoreLayers = () => {
-        for (const [node, visible] of binding.layers) if (!node.destroyed && node.visible === false) { node.visible = visible; flush(node); }
+        for (const [node, visible] of binding.layers) read(() => {
+          if (!node.destroyed && node.visible === false) { node.visible = visible; flush(node); }
+        });
         binding.layers.clear();
       };
       binding.apply = force => {
@@ -593,7 +595,14 @@ export class CardStyleRegistry {
           } else if (style.atlas && !card.IsEmpty) texture = this.atlasTexture(style, ui, size);
           else texture = this.texture(style, Boolean(card.IsEmpty), force);
         }
-        binding.reason = !style ? '跟随游戏' : !eligible ? '范围或原生显示限制' : binding.special ? '原生指定特殊卡图'
+        // fO.texture resizes auto-sized flat bitmaps. Those same dimensions
+        // define the mouse rectangle in gO.getTextureByPosition.
+        const face = ui.bmpFace, native = binding.original;
+        const changesHitBox = ui.isFlat && texture && native &&
+          ((face.isSetWidth === false && native.width > 0 && texture.width !== native.width) ||
+           (face.isSetHeight === false && native.height > 0 && texture.height !== native.height));
+        if (changesHitBox) texture = null;
+        binding.reason = changesHitBox ? '保留原手牌点击区域' : !style ? '跟随游戏' : !eligible ? '范围或原生显示限制' : binding.special ? '原生指定特殊卡图'
           : texture ? '' : ui.isNewCardUI !== true && ui.IsYiCard ? '异牌专用卡图'
           : style.atlas?.replaceCards && !style.atlas.replaceCards.includes(card?.ResName)
             && this.atlases.get(style.id)?.data?.frames.has(cardFrameName(card?.ResName)) ? '与默认卡面相同，保留原生'
@@ -635,11 +644,13 @@ export class CardStyleRegistry {
       }
       local.patch(ui, 'SetCardFace', original => function (...args) {
         binding.restoreLayers(); binding.special = false;
-        let result; binding.inNative = true;
+        let result;
+        const previous = binding.inNative;
+        binding.inNative = true;
         try {
-          if (this.bmpFace.texture === binding.applied) this.bmpFace.texture = binding.original;
+          read(() => { if (this.bmpFace.texture === binding.applied) this.bmpFace.texture = binding.original; });
           result = original.apply(this, args);
-        } finally { binding.inNative = false; }
+        } finally { binding.inNative = previous; }
         binding.original = this.bmpFace.texture; binding.applied = null;
         registry.applySafely(binding, true); return result;
       });
@@ -654,7 +665,7 @@ export class CardStyleRegistry {
       });
       for (const key of ['UpdateCardFaceRes','UpdateCardFaceOrBackRes','UpdatePokerCardFace','Clear']) if (typeof ui[key] === 'function') local.patch(ui, key, original => function (...args) {
         binding.restoreLayers(); binding.special = true;
-        if (this.bmpFace.texture === binding.applied) this.bmpFace.texture = binding.original;
+        read(() => { if (this.bmpFace.texture === binding.applied) this.bmpFace.texture = binding.original; });
         binding.applied = null; const result = original.apply(this, args);
         binding.original = this.bmpFace.texture; return result;
       });
@@ -688,7 +699,9 @@ export class CardStyleRegistry {
       return registry.captureCard(original.apply(this, args));
     });
     if (typeof pool.returnObject === 'function') local.patch(pool, 'returnObject', original => function (card, ...args) {
-      registry.bindings.get(card)?.release(); registry.bindings.delete(card);
+      try { registry.bindings.get(card)?.release(); }
+      catch (error) { registry.setStatus('卡牌外观清理失败：' + error.message); }
+      registry.bindings.delete(card);
       registry.bookFaces.delete(card);
       return original.call(this, card, ...args);
     });
@@ -714,7 +727,8 @@ export class CardStyleRegistry {
     }
   }
   captureBranch(root) {
-    this.scanCards([root], ui => this.captureCard(ui));
+    try { this.scanCards([root], ui => this.captureCard(ui)); }
+    catch (error) { this.setStatus('卡牌外观未应用：' + error.message); }
   }
   watchInsertions(node) {
     if (this.insertions.has(node) || !Object.isExtensible(node)) return;
@@ -756,11 +770,13 @@ export class CardStyleRegistry {
     });
     const mouseDown = this.win.Laya.Event?.MOUSE_DOWN || 'mousedown';
     for (const key of draws) patch(key, original => function (child, ...args) {
-      const ui = flatCardForBitmap(child, mouseDown);
-      if (ui) {
-        if (this === registry.selfHand) registry.rememberSelf(ui.theCard);
-        registry.captureCard(ui);
-      }
+      try {
+        const ui = flatCardForBitmap(child, mouseDown);
+        if (ui) {
+          if (this === registry.selfHand) registry.rememberSelf(ui.theCard);
+          registry.captureCard(ui);
+        }
+      } catch (error) { registry.setStatus('卡牌外观未应用：' + error.message); }
       return original.call(this, child, ...args);
     });
   }

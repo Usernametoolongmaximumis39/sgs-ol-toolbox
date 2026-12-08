@@ -17,7 +17,7 @@ for (const token of ['GetEmptyTextrue', 'GetRes', 'NORMAL_SIZE']) nativeSymbols.
 const playcards = { abbreviation: [{ Short: 'a', Long: 'id' }, { Short: 'b', Long: 'name' }, { Short: 'p', Long: 'res' }],
   GamePlayCards: { card: [{ a: 1, b: '杀', p: 'Sha' }, { a: 2, b: '杀', p: 'HuoSha' }, { a: 3, b: '闪', p: 'Shan' }] } };
 const configArchive = [...zipSync({ 'sys_playcard.sgs': gzipSync(Buffer.from(JSON.stringify(playcards))) })];
-const bundle = await build({stdin:{contents:`export { CardStyleRegistry } from './src/core/card-styles.js'; export { createGameAdapter } from './src/core/game.js'; export { ResourceScope } from './src/core/resources.js'; export { Settings } from './src/core/storage.js'; export { createShell } from './src/ui/shell.js'; export { ThemeRegistry, BLACK_GOLD } from './src/core/themes.js'; export { registerGoldCardStyles } from './src/plugins/card-styles-extra/gold/index.js';`,resolveDir:process.cwd()},bundle:true,write:false,format:'iife',globalName:'CardCheck',define:{__SGS_TOOLBOX_DEVELOPMENT__:'true',__SGS_TOOLBOX_EDITION__:'"dev"'}});
+const bundle = await build({stdin:{contents:`export { revealWindowClip, SEAT_REVEAL_STYLES } from './src/shared/card-reveals.js'; export { CardStyleRegistry } from './src/core/card-styles.js'; export { createGameAdapter } from './src/core/game.js'; export { ResourceScope } from './src/core/resources.js'; export { Settings } from './src/core/storage.js'; export { createShell } from './src/ui/shell.js'; export { ThemeRegistry, BLACK_GOLD } from './src/core/themes.js'; export { registerGoldCardStyles } from './src/plugins/card-styles-extra/gold/index.js';`,resolveDir:process.cwd()},bundle:true,write:false,format:'iife',globalName:'CardCheck',define:{__SGS_TOOLBOX_DEVELOPMENT__:'true',__SGS_TOOLBOX_EDITION__:'"dev"'}});
 await mkdir('test-results',{recursive:true});
 const browser = await chromium.launch({channel:'chrome',headless:true});
 const page = await browser.newPage({viewport:{width:1000,height:780},hasTouch:true}), errors=[];
@@ -191,6 +191,28 @@ try {
   if (await workshop.getAttribute('aria-expanded') === 'false') await workshop.click();
   }
   await mount();
+  const revealHits = await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none';
+    document.body.append(host);
+    try {
+      const style = document.createElement('style');
+      style.textContent = CardCheck.SEAT_REVEAL_STYLES;
+      const hand = document.createElement('canvas');
+      hand.style.cssText = 'position:absolute;top:60px;left:20px;width:90px;height:120px;pointer-events:auto';
+      const layer = document.createElement('div'), reveal = document.createElement('div');
+      layer.className = 'sgs-card-seat-layer';
+      reveal.className = 'sgs-card-seat-reveal';
+      reveal.style.cssText = 'left:20px;top:15px;width:90px;height:130px';
+      host.append(style, hand, layer);
+      layer.append(reveal);
+      const hit = (y, node) => document.elementFromPoint(40, y) === node;
+      const overlapBefore = hit(70, reveal);
+      layer.style.clipPath = CardCheck.revealWindowClip(window, null, undefined, hand.getBoundingClientRect());
+      return [overlapBefore, hit(70, hand), hit(35, reveal)];
+    } finally { host.remove(); }
+  });
+  assert.deepEqual(revealHits, [true, true, true], 'the native hand receives overlapping clicks and the visible reveal stays interactive');
   for (const side of ['face','back']) await host.locator('[data-card-style="card-styles-extra.gold"][data-card-side="'+side+'"]').click();
   const result=await page.evaluate(()=>{
     const c=check,r=c.registry,id='card-styles-extra.gold',assert=(yes,msg)=>{if(!yes)throw Error(msg);};

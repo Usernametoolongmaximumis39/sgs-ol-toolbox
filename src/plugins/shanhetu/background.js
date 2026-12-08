@@ -1,4 +1,5 @@
 import { ResourceScope } from '../../core/resources.js';
+import { isShanheBattle, isShanheBattlePending } from '../../shared/shanhe-scenes.js';
 
 // Replay the native SELECT_WALLPAPER handler. The official setter skips the current ID.
 export function createBackgroundPreference(ctx) {
@@ -6,7 +7,6 @@ export function createBackgroundPreference(ctx) {
   const listeners = new Set();
   const scene = () => ctx.game.getScene?.();
   const account = () => ctx.game.getSelf?.()?.ClientId ?? null;
-  const name = current => current && (current.SceneName || current.sceneName || current.name);
   function publishError(value = '') { if (error !== value) { error = value; for (const fn of listeners) fn(); } }
   function cancelJob(current) { current.job?.dispose(); current.job = null; }
   function clearEntry() { if (entry) { entry.scope.dispose(); entry = null; } publishError(); }
@@ -20,7 +20,9 @@ export function createBackgroundPreference(ctx) {
     const entries = current.dispatcher._events?.[event];
     return (Array.isArray(entries) ? entries : [entries]).find(value => value?.caller === current.scene && typeof value.method === 'function');
   }
-  function ready(current) { return handler(current, 'BACKGROUND_USEDID_GOT') && handler(current, 'SELECT_WALLPAPER'); }
+  function ready(current) {
+    return !isShanheBattlePending(current.scene) && handler(current, 'BACKGROUND_USEDID_GOT') && handler(current, 'SELECT_WALLPAPER');
+  }
   function apply(current) {
     if (!valid(current) || !current.needed) return;
     if (weather(current)) return;
@@ -80,7 +82,7 @@ export function createBackgroundPreference(ctx) {
   function refresh() {
     if (ctx.scope.signal.aborted) return;
     const current = scene();
-    if (name(current) !== 'RogueLikeGameScene' || current.destroyed) {
+    if (!isShanheBattle(current) || current.destroyed) {
       clearEntry(); return;
     }
     const dispatcher = ctx.game.getDispatcher?.();

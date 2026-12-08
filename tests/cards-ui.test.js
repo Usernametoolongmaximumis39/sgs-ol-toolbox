@@ -477,6 +477,21 @@ test('revealed miniature cards follow model seat identity through reordered nati
   } finally { env.close(); }
 });
 
+test('scrollable opponent reveals exclude the local hand rectangle on ordinary tables', () => {
+  const env = setup();
+  try {
+    const hand = env.self.cardContainer;
+    Object.assign(hand, { HandCardRect: { x: 0, y: 0, width: 180, height: 120 },
+      localToGlobal: p => ({ x: 80 + p.x, y: 350 + p.y }) });
+    env.activate();
+    assert.ok(env.overlay.querySelector('.sgs-card-seat-reveal'));
+    const clip = env.overlay.querySelector('.sgs-card-seat-layer').style.clipPath;
+    assert.match(clip, /^polygon\(/);
+    assert.match(clip, /80px 350px/);
+    assert.match(clip, /260px 470px/);
+  } finally { env.close(); }
+});
+
 test('detached native seat controllers anchor through the rendered scaled avatar, including resize', () => {
   const env = setup();
   try {

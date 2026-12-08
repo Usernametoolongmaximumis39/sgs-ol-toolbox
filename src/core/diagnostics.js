@@ -1,5 +1,5 @@
-// This collector receives journal events AFTER protocol projection. It never
-// inspects a native packet, enumerates unknown fields, or sends data anywhere.
+// Journal events and optional local input samples are already projected. The
+// report does not read native packets or transmit data.
 const EVENT_NAME = /^(?:Msg|PubGs|Smsg|GsC|CGs|decode|Client)[A-Za-z0-9_]{0,90}$/;
 const SOURCES = new Set(['console', 'native:ServerProxy', 'native:ActivityManager']);
 const SKIP = new Set(['ClientLoginRep']);
@@ -65,7 +65,7 @@ function packet(payload) {
 /**
  * observeType accepts names only, never a raw payload. Call it before filtering
  * an inbound event if unsupported event names are useful for troubleshooting.
- * snapshot/serialize optionally take {bridge: bridge.getStatus()}.
+ * snapshot/serialize optionally accept bridge status and projected selection diagnostics.
  */
 export function createCardDiagnostics({ journal, scope, version = '', maxEvents = 160, maxTypes = 96, now = Date.now } = {}) {
   const eventLimit = limit(maxEvents, 160, 160), typeLimit = limit(maxTypes, 96, 96);
@@ -123,7 +123,7 @@ export function createCardDiagnostics({ journal, scope, version = '', maxEvents 
     entry.supported ||= supported === true;
     entry.count++; entry.sources[sourceName] = (entry.sources[sourceName] || 0) + 1;
   }
-  function snapshot({ bridge } = {}) {
+  function snapshot({ bridge, selection } = {}) {
     const status = {};
     for (const key of BRIDGE_NUMBERS) { const value = number(own(bridge, key)); if (value !== undefined) status[key] = value; }
     const lastType = own(bridge, 'lastType'); if (validType(lastType) && !SKIP.has(lastType)) status.lastType = lastType;
@@ -135,7 +135,9 @@ export function createCardDiagnostics({ journal, scope, version = '', maxEvents 
       sessionId, firstAt, limits: { events: eventLimit, types: typeLimit, cardArray: 256 },
       omittedEvents, omittedTypeObservations: omittedTypes, bridge: status,
       observedTypes: [...observedTypes.values()], recordedTypes: Object.fromEntries(recordedTypes), events, seatSnapshot,
-      scope: '已投影卡牌事件与消息类型；不含账号、昵称、完整登录数据或原始协议对象；未上传' }));
+      ...(selection && { selection }),
+      scope: selection ? '已投影卡牌事件、消息类型及本人选牌状态；不含账号、昵称、完整登录数据或原始协议对象；未上传'
+        : '已投影卡牌事件与消息类型；不含账号、昵称、完整登录数据或原始协议对象；未上传' }));
   }
   const off = typeof journal?.subscribe === 'function' ? journal.subscribe(record) : () => {};
   function dispose() { if (disposed) return; disposed = true; off(); }

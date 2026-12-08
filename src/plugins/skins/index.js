@@ -9,8 +9,8 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.132', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '「下载皮肤原图」已移入游戏的皮肤详情窗口，会随窗口一起移动和关闭。下载需要联网，文件保存到本机。',
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.133', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '修复山河图战斗加载时，本地皮肤和五阶特效可能提前出现、闪烁或盖住原有武将图的问题。更换的皮肤和特效仅本机可见。',
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },
   activate(ctx) {

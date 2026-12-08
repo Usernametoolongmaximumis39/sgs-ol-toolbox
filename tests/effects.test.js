@@ -1231,6 +1231,12 @@ test('effects: map transitions release their modal and drain the native queue wi
       assert.equal(other.visible, true); assert.equal(other.modalBg.visible, true);
       await nextTurn(); assert.equal(other.finishes, 0);
     }
+    const changed = new RogueComChangeWindow();
+    changed.enterWindow({ msg: 'map' });
+    changed.isFight = true;
+    await nextTurn();
+    assert.equal(changed.finishes, 0);
+    assert.equal(changed.timer, true);
     const normal = new RogueComChangeWindow();
     normal.enterWindow({ showtip: true, msg: '过场提示' });
     f.controller.setEnabled('transition', false);

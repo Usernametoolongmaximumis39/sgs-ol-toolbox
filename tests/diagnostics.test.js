@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCardDiagnostics } from '../src/core/diagnostics.js';
+import { createSelectionDiagnostics } from '../src/core/selection-diagnostics.js';
 import { SessionJournal } from '../src/core/session.js';
 import { ResourceScope } from '../src/core/resources.js';
 
@@ -71,4 +72,101 @@ test('gap reporting does not retain arbitrary reason strings; clearing removes a
   diagnostic.observeType('PubGsCMoveCard', 'console', true);
   assert.deepEqual(diagnostic.snapshot().events, [{ type: 'toolbox:gap', seq: 2, gap: true }]);
   diagnostic.clear(); assert.equal(diagnostic.snapshot().events.length, 0); assert.equal(diagnostic.snapshot().observedTypes.length, 0);
+});
+
+function selectionFixture() {
+  const canvas = { getBoundingClientRect: () => ({ left: 50, top: 25, width: 200, height: 100 }) };
+  const window = { Laya: { stage: { width: 400, height: 200 }, Render: { canvas: { source: canvas } } } };
+  const journal = new SessionJournal(), timers = [];
+  let onPointerUp;
+  const scope = {
+    listen(target, type, listener, options) {
+      assert.equal(target, window);
+      assert.equal(type, 'pointerup');
+      assert.deepEqual(options, { capture: true, passive: true });
+      onPointerUp = listener;
+    },
+    timeout(fn) { timers.push(fn); },
+  };
+  const render = { localToGlobal: point => point };
+  const model = { CardId: 31, FirstIndexSkillID: 6006, FirstSkillId: 15, Selected: false, privateField: 'private' };
+  const ui = { Card: model, Activated: true, width: 90, height: 120, render, renderX: 30, renderY: 100 };
+  const sort = { width: 100, height: 22, visible: false,
+    localToGlobal: point => ({ x: point.x + 30, y: point.y + 100 }) };
+  const selector = { SelectCountMin: 1, SelectCountMax: 3, SelectedCount: 0 };
+  const hand = { cardUis: [ui], areChoosingCard: true, getChildByName: () => sort,
+    SelectContext: { Skill: { ID: 3994 }, CardSelector: selector } };
+  const ok = { name: 'btnOK', _enabled: false };
+  const self = { seat: { IsSelf: true }, cardContainer: hand, buttonBar: { btns: [ok] } };
+  const scene = { SelfSeatUi: self, seatContainer: {} };
+  const game = { getScene: () => scene, getSelfSeatUI: () => self, isReplay: () => Boolean(scene.replay) };
+  const selection = createSelectionDiagnostics({ window, game, journal, scope, now: () => 7 });
+  const click = (options = {}) => onPointerUp({ isTrusted: true, button: 0, clientX: 80, clientY: 80, target: canvas, ...options });
+  const flush = () => { for (const fn of timers.splice(0)) fn(); };
+  return { journal, model, selector, sort, ok, scene, hand, selection, click, flush };
+}
+
+test('selection diagnostics capture native limits and card state on each side of a pointer release', () => {
+  const f = selectionFixture();
+  f.click();
+  f.model.Selected = true;
+  f.selector.SelectedCount = 1;
+  f.ok._enabled = true;
+  f.flush();
+
+  const diagnostic = createCardDiagnostics({ journal: f.journal });
+  const report = diagnostic.snapshot({ selection: f.selection() });
+  const [input] = report.selection.inputs;
+  assert.equal(report.selection.platform, 'microclient');
+  assert.deepEqual(input.before, { choosing: true, skillId: 3994, min: 1, max: 3, selected: 0, canConfirm: false });
+  assert.deepEqual(input.after, { ...input.before, selected: 1, canConfirm: true });
+  assert.equal(input.onCanvas, true);
+  assert.equal(input.contextChanged, false);
+  assert.deepEqual(input.cards, [{ zone: 'hand', id: 31, baseSkillId: 6006, skillId: 15,
+    before: { active: true, selected: false }, after: { active: true, selected: true } }]);
+  assert.doesNotMatch(JSON.stringify(report), /private/);
+
+  f.sort.visible = true;
+  f.click({ target: { secret: 'overlay' } });
+  f.flush();
+  const [blocked] = f.selection().inputs.slice(-1);
+  assert.equal(blocked.onCanvas, false);
+  assert.equal(blocked.overSortControls, true);
+  assert.deepEqual(blocked.before, blocked.after);
+  assert.doesNotMatch(JSON.stringify(blocked), /secret|overlay/);
+});
+
+test('diagnostics project flat face hits, effect input and stale drag ownership', () => {
+  const f = selectionFixture(), ui = f.hand.cardUis[0];
+  Object.assign(ui, { isFlat: true, Gray: true, renderX: 900, overEffect: { visible: true, mouseEnabled: true, mouseChildren: true },
+    bmpFace: { render: ui.render, renderX: 30, renderY: 100, renderWidth: 90, renderHeight: 120, renderVisible: true, mouseEnabled: true } });
+  f.hand.dragIng = true;
+  f.hand.dragCardUi = { Card: { CardId: 17 } };
+  f.click({ composedPath: () => [{ classList: { contains: key => key === 'sgs-card-seat-reveal' } }] });
+  const [input] = f.selection().inputs;
+  assert.equal(input.before.dragCardId, 17);
+  assert.equal(input.before.dragOutsideHand, true);
+  assert.equal(input.before.dragging, true);
+  assert.equal(input.overSeatReveal, true);
+  assert.deepEqual(input.cards[0].before, { active: true, selected: false, gray: true, flat: true, faceMouse: true,
+    faceVisible: true, overVisible: true, overMouse: true, overMouseChildren: true });
+});
+
+test('selection diagnostics ignore other clicks and keep a bounded current-match history', () => {
+  const f = selectionFixture();
+  f.click({ isTrusted: false });
+  f.click({ clientY: 16 });
+  f.scene.replay = true;
+  f.click();
+  assert.deepEqual(f.selection().inputs, []);
+
+  f.scene.replay = false;
+  for (let i = 0; i < 34; i++) { f.click(); f.flush(); }
+  assert.equal(f.selection().inputs.length, 32);
+  assert.equal(f.selection().omitted, 2);
+  f.click();
+  f.journal.push('MsgGamePlayCardNtf', { CardList: [1, 2] });
+  f.flush();
+  assert.deepEqual(f.selection().inputs, []);
+  assert.equal(f.selection().omitted, 0);
 });

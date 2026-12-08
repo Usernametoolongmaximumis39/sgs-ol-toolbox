@@ -324,11 +324,15 @@ test('ending rules are selected by season and preserve unknown and settlement co
 
 test('bundled impact facts are exact-season and exact-option matches', () => {
   assert.deepEqual(optionImpact(5, 126701), { changes: ['战功 +5'], samples: 35, consistency: 100 });
-  assert.deepEqual(optionImpact('3', '103810008'), { changes: ['魅力 +1'], samples: 2, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 14201), { changes: ['声望 −1', '智谋 +10'], samples: 5, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 103800001), { changes: [], samples: 815, consistency: 100 });
+  assert.deepEqual(optionImpact('3', '103810008'), { changes: ['魅力 +1'], samples: 6, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 14201), { changes: ['声望 −1', '智谋 +10'], samples: 29, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 103800001), { changes: [], samples: 3917, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 103800005), { changes: [], samples: 12, consistency: 100 });
   assert.deepEqual(optionImpact(6, 197401), { changes: [], samples: 92, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 12141), { changes: ['战功 +5'], samples: 4, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 12141), { changes: ['战功 +5'], samples: 28, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 12241), { changes: ['战功 +5'], samples: 4, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 14202), { changes: ['智谋 +10'], samples: 2, consistency: 100 });
+  assert.equal(optionImpact(3, 13341), null, 'the latest observations disagree about the effect');
   assert.equal(optionImpact(3, 12121), null, 'another ordinary battle with the same name has no direct observation');
   assert.deepEqual(optionImpact(6, 106500091), { changes: ['战功 +5'], samples: 41, consistency: 98 });
   assert.equal(optionImpact(3, 126701), null);

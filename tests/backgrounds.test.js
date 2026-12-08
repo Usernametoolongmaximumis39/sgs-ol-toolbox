@@ -174,6 +174,31 @@ test('the skin background shortcut checks the switch and native popup cache befo
   assert.equal(action('background').visible, true);
 });
 
+test('leaving the battle cancels unstarted skin motion and disposes a late actor without attaching it', async () => {
+  const { createSkinBackgroundMotion } = await import('../src/core/background-motion.js');
+  for (const timing of ['before-load', 'loading', 'during-pause']) {
+    const scope = new ResourceScope(), events = [];
+    let resolve;
+    class Sprite {
+      destroy() { events.push('destroy-root'); }
+      addChild() { events.push('attach'); }
+    }
+    const motion = { actor: {}, dispose() { events.push('dispose-motion'); },
+      setPlaying() { if (timing === 'during-pause') scope.dispose(); } };
+    createSkinBackgroundMotion({ window: { Laya: { Sprite } }, layer: { bgSprite: {}, getChildIndex: () => 0, addChildAt() {} },
+      scope, ready: () => events.push('ready'), fail: () => events.push('fail'),
+      load() { events.push('load'); return new Promise(done => { resolve = done; }); } });
+    if (timing === 'before-load') scope.dispose();
+    await Promise.resolve();
+    if (timing === 'loading') scope.dispose();
+    resolve?.(motion);
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual(events, timing === 'before-load' ? ['destroy-root'] : timing === 'loading'
+      ? ['load', 'destroy-root', 'dispose-motion'] : ['load', 'dispose-motion', 'destroy-root']);
+    scope.dispose();
+  }
+});
+
 function fixture() {
   const scope = new ResourceScope(), data = new Map(), pending = [];
   class Seat {
@@ -272,6 +297,101 @@ function globalFixture() {
   scene('LobbyScene');
   return { ...f, battle, writes, fills, skin, original, scene, enable: value => f.registry.setGlobalBackground('backgrounds', value) };
 }
+
+test('Shanhe keeps native chapter writes through the map handoff, startup and a reused battle', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.enable(true);
+  f.select();
+  f.finish();
+  const scene = f.battle;
+  const native = scene.SetWallPaperById;
+  scene.SceneName = 'RogueLikeGameScene';
+  scene.gameManager = { GameStartPlay: false };
+  scene.SelfSeatUi.seat.General = {};
+  f.changeScene({ SceneName: scene.SceneName, initialized: true });
+  f.layer.tt('res/chapter.png');
+  assert.equal(f.skin.skin, 'res/chapter.png');
+  f.changeScene(scene);
+  f.registry.refresh();
+  assert.equal(scene.SetWallPaperById, native);
+  assert.equal(f.registry.binding, null);
+  scene.gameManager.GameStartPlay = true;
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/skin.png');
+  scene.gameManager.GameStartPlay = false;
+  scene.SetWallPaperById(26);
+  assert.equal(f.skin.skin, 'res/battle-26.png');
+  f.registry.refresh();
+  assert.equal(scene.SetWallPaperById, native);
+  assert.equal(f.skin.skin, 'res/battle-26.png');
+});
+
+test('a stale battle wallpaper callback passes through the incoming chapter write before the poll', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.changeScene(f.battle);
+  f.select(); f.finish();
+  f.changeScene({ SceneName: 'RogueLikeGameScene', gameManager: null });
+  f.battle.SetWallPaperById(24);
+  assert.equal(f.skin.skin, 'res/battle-24.png');
+  const getScene = f.registry.game.getScene;
+  f.registry.game.getScene = () => { throw Error('seat layer tearing down'); };
+  f.battle.SetWallPaperById(25);
+  assert.equal(f.skin.skin, 'res/battle-25.png');
+  f.registry.game.getScene = getScene;
+  f.registry.refresh();
+  assert.equal(f.registry.binding, null);
+});
+
+test('a failed custom background cannot abort the remaining native fight listeners', t => {
+  const f = fixture();
+  t.after(() => f.scope.dispose());
+  const native = f.handler.method;
+  f.select();
+  f.finish();
+  f.scene.SetWallPaperByUrl = () => { throw new Error('custom image failed'); };
+  let avatars = false;
+  for (const fn of [f.handler.method, () => { avatars = true; }]) fn.call(f.scene, 24);
+  assert.equal(avatars, true);
+  assert.equal(f.scene.image, 'personal-24');
+  assert.equal(f.handler.method, native);
+  assert.match(f.registry.status, /custom image failed/);
+});
+
+test('a failed background overlay layout still lets the game finish the native image callback', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.changeScene(f.battle);
+  f.select();
+  f.finish(undefined, { width: 1600, height: 900 });
+  f.skin.posInteger = () => { throw new Error('layout failed'); };
+  f.layer.updateBgSize();
+  assert.equal(f.registry.binding, null);
+  assert.match(f.registry.status, /layout failed/);
+});
+
+test('a local texture missing from the Laya cache cannot recursively re-enter loading', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const url = 'blob:null/fallback#://';
+  f.registry.window.URL = { revokeObjectURL() {} };
+  f.registry.settings.set('battleBackground', { name: '本地', owner: 'backgrounds', localImageId: 7 });
+  f.registry.localImage = { id: 7, url, objectUrl: url };
+  f.changeScene(f.battle);
+  let loads = 0;
+  const loader = f.registry.window.Laya.loader;
+  loader.getRes = () => null;
+  loader.load = (url, done) => { if (++loads < 5) done({ width: 1200, height: 800 }); };
+  f.registry.refresh();
+  assert.equal(loads, 1);
+  assert.equal(f.registry.binding, null);
+  assert.ok(f.registry.retryAt > Date.now());
+  loader.getRes = () => ({});
+  f.registry.retryAt = 0;
+  f.registry.refresh();
+  assert.equal(f.skin.skin, url);
+});
 
 test('a saved official wallpaper recovers from a late native reset in the next battle', t => {
   const f = globalFixture();
@@ -641,6 +761,8 @@ test('native self-seat card use triggers only background attack clips and restor
     f.finish(undefined, { width: 1600, height: 900 });
     const seat = f.scene.SelfSeatUi.seat;
     seat.event('USE_CARD', 1, 1);
+    f.cards.set(99, { get firstSkillId() { throw Error('retired metadata'); } });
+    assert.doesNotThrow(() => seat.event('USE_CARD', 99, 1));
     assert.equal(f.effects.length, 3, 'waits for the idle animation to load');
     const idle = f.effects.slice();
     for (const effect of idle) effect.load();

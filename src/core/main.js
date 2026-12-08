@@ -26,6 +26,8 @@ import { createMarketConnection } from './market-connection.js';
 import { connectMicroclientTools } from './microclient-tools.js';
 import { attachSessionSnapshots } from './snapshots.js';
 import { createCardDiagnostics } from './diagnostics.js';
+import { watchHandDrag } from './hand-drag.js';
+import { createSelectionDiagnostics } from './selection-diagnostics.js';
 import { createStartupDiagnostics } from './startup-diagnostics.js';
 import { reconcilePokerPackages } from './dev-poker-packages.js';
 import { reconcilePeixiuPackage } from './dev-peixiu-package.js';
@@ -74,7 +76,10 @@ async function initialize(win, api, mobileSkinPort) {
   let bridge;
   const game = createGameAdapter(win, scope, mobileSkinPort, { watchScene: false,
     readLoginAccount: proxy => bridge?.getLoginAccount(proxy) });
+  const selectionDiagnostics = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ && !scheduledMicroclient
+    ? createSelectionDiagnostics({ window: win, game, journal, scope }) : null;
   const sceneWatch = createSceneWatch({ game, scope });
+  watchHandDrag(game, scope, sceneWatch);
   installBattleSettlement(game, scope, sceneWatch, { window: win, autoCloseMvp: MICROCLIENT });
   const getAccount = () => readNativeAccount({ game });
   const syncKey = id => syncGameAccountKey(win, id);
@@ -159,7 +164,10 @@ async function initialize(win, api, mobileSkinPort) {
   shell.setHandlers({ manager, themes, cardStyles, compat, market: marketConnection?.get, setMarketUrl: marketConnection?.set,
     fullPluginPanels: onlyPlugin ? [] : fullPluginPanels,
     screenshot: screenshot.capture,
-    exportDiagnostics: async () => { await bridge.flush(); return diagnostics.serialize({ bridge: bridge.getStatus() }); },
+    exportDiagnostics: async () => {
+      await bridge.flush();
+      return diagnostics.serialize({ bridge: bridge.getStatus(), selection: selectionDiagnostics?.() });
+    },
   }, { deferStartupMarket: true });
   shell.setStatusVisible(false);
   scope.add(journal.subscribe(event => {

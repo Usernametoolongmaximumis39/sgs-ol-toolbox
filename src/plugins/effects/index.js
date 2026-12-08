@@ -1,8 +1,8 @@
 import { EFFECTS_ICON } from '../../ui/plugin-icons.js';
 import { OPTIONS, OTHER_OPTIONS, OPTION_GROUPS, EFFECT_LEVELS, createEffectController } from './native.js';
 
-export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.23', apiVersion: 1, contractVersion: 1,
-    releaseNotes: "修复部分弹窗跳过后可能留下遮罩的问题，并改善跳过琳琅绘卷动画后按钮的恢复。抽取与奖励结算仍由游戏处理。", minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
+export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.24', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '修复开启「过场结算」屏蔽时，可能误关已切换到战斗或入侵提示的山河图窗口。', minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
     description: '按需屏蔽对局特效与界面提醒' };
 export function activate(ctx) {
   const panels = new Set();

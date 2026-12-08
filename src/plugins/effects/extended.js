@@ -169,6 +169,10 @@ export function createExtendedEffects(ctx, api) {
     // modal. The native queue checks window.visible to reuse it via UpdateWindow.
     queueMicrotask(() => {
       if (ctx.scope.signal.aborted || rogueTransitions.get(node) !== transition) return;
+      if (read(() => node.isFight || node.showRuqin || node.visible === false)) {
+        rogueTransitions.delete(node);
+        return;
+      }
       try { closeWindow(node, 'rogue', 'ShowNext'); } catch (error) { ctx.reportError?.(error); }
     });
   }

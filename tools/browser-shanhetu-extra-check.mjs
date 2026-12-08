@@ -1079,7 +1079,9 @@ try {
     shanheFixture.adventure.showItemList[0].id = 14182;
   });
   await page.waitForFunction(() => shanheFixture.adventure.showItemList[0].getChildByName('sgs-shanhe-option-impact')?.text === '声望 −1 · 智谋 +10');
-  await page.evaluate(() => { shanheFixture.adventure.showItemList[0].id = 14181; });
+  await page.evaluate(() => { shanheFixture.adventure.showItemList[0].id = 14202; });
+  await page.waitForFunction(() => shanheFixture.adventure.showItemList[0].getChildByName('sgs-shanhe-option-impact')?.text === '智谋 +10');
+  await page.evaluate(() => { shanheFixture.adventure.showItemList[0].id = 103800005; });
   await page.waitForFunction(() => !shanheFixture.adventure.showItemList[0].getChildByName('sgs-shanhe-option-impact'));
   assert.equal(await page.evaluate(() => shanheFixture.adventure.showItemList[0].effectValue.text), '免费');
   await page.evaluate(() => { shanheFixture.adventure.showItemList[0].id = 126701; });

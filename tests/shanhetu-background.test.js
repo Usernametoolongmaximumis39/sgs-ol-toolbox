@@ -61,6 +61,28 @@ test('same selected ID is reapplied even though the official setter would skip i
   assert.equal(f.calls, 1); assert.equal(f.image, 100001);
 });
 
+test('chapter completion and the delayed reselect both defer to native battle startup and re-entry', t => {
+  const f = fixture(t);
+  f.battle.gameManager = { GameStartPlay: false };
+  f.advance(500);
+  f.complete();
+  f.dispatcher.event('UPDATE_ROGUE_INFO', { fight_id: 1 });
+  f.advance(5000);
+  assert.equal(f.calls, 0);
+  f.battle.gameManager.GameStartPlay = true;
+  f.adapter.refresh();
+  f.advance(200);
+  assert.equal(f.calls, 1);
+  f.battle.onWallPaperChange(26);
+  f.battle.gameManager.GameStartPlay = false;
+  f.advance(5000);
+  assert.equal(f.image, 26);
+  f.battle.gameManager.GameStartPlay = true;
+  f.adapter.refresh();
+  f.advance(200);
+  assert.equal(f.calls, 2);
+});
+
 test('late official listener registration waits and then reselects', t => {
   const f = fixture(t, { ready: false });
   f.advance(5000); assert.equal(f.calls, 0);

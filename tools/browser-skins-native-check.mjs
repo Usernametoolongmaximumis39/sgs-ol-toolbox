@@ -38,7 +38,7 @@ const debutEffects = ['General_GradationChanged', 'RePlayDebutEffect', 'PlayDebu
 const gradeEffects = {
   frame: nativeMethod('YKi', 'General_GradationChanged'), line: nativeMethod('rzt', 'Show'),
   card: nativeMethod('uls', 'PlaySkillEffect'), cardName: nativeMethod('fKt', 'GetCardAnimationName'),
-  hover: nativeMethod('dqt', 'CardUI_RollOver'),
+  hover: nativeMethod('dqt', 'CardUI_RollOver'), hoverEffect: nativeMethod('qqi', 'PlayOverEffect'),
   seatGrade: nativeMethod('Xas', 'get Gradation').replace(/^get /, ''),
   faceUpStatus: nativeMethod('Xas', 'FaceUpStatus'), countryDebut: nativeMethod('J7i', 'PlayDebutEffect'),
 };
@@ -209,6 +209,30 @@ try {
       const desktop = { exported: !!game.getClass('GameContext'), account: ctx.native.account().id };
       gradeChanged();
       toggle.click(); desktop.on = snapshot();
+      // The flat card and the effect are separate children of one renderer.
+      // Give the effect a real hit box and verify Laya's own hit traversal.
+      const renderer = new Laya.Sprite();
+      renderer.size(100, 130);
+      renderer.mouseEnabled = true;
+      const hitCard = new Laya.EventDispatcher();
+      Object.assign(hitCard, { isFlat: true, width: 100, height: 130, x: 0, y: 0, Activated: true,
+        PlayOverEffect: capturedGrade.hoverEffect,
+        addChild(effect) { effect.mouseEnabled = true; effect.size(40, 40); renderer.addChild(effect); } });
+      hand.cardUis.push(hitCard);
+      hitCard.on('CARD_ROLL_OVER', hand, capturedGrade.hover);
+      local.refresh();
+      hitCard.event('CARD_ROLL_OVER', { CardUi: hitCard });
+      const hit = () => {
+        let target;
+        Laya.MouseManager.instance.check(renderer, 55, 70, sprite => { target = sprite; });
+        return target;
+      };
+      desktop.flatHit = hit() === renderer;
+      hitCard.overEffect.mouseEnabled = true;
+      desktop.interactiveEffectHit = hit() === hitCard.overEffect;
+      hand.cardUis.pop();
+      local.refresh();
+      renderer.destroy(true);
       toggle.click(); desktop.off = snapshot();
       effectSprite.destroyChildren();
       gameContext.reconnect = true;
@@ -394,6 +418,8 @@ try {
   const desktop = fifthGradeChecks.desktop;
   assert.equal(desktop.exported, false);
   assert.equal(desktop.account, '');
+  assert.equal(desktop.flatHit, true);
+  assert.equal(desktop.interactiveEffectHit, true);
   assert.deepEqual(desktop.on, fifthGradeChecks.on, 'PC web with a private GameContext must show five-star visuals');
   assert.deepEqual(desktop.off, fifthGradeChecks.restored);
   assert.deepEqual(desktop.reconnect, desktop.on);

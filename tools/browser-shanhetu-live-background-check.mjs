@@ -65,13 +65,18 @@ try {
     window.Battle = class { ${['onWallPaperChange', 'OnNormalWallPaperChange', 'SetWallPaperById', 'SetWallPaperByUrl'].map(name => nativeMethod('Dqt', name)).join('\n')}
       OnWeatherWallPaperChange() { _qt.I().wt('weather', 'play'); }
     };
-    window.Rogue = class extends Battle { ${nativeMethod('_8t', 'onWallPaperChange')} };` });
+    window.Rogue = class extends Battle {
+      ${nativeMethod('_8t', 'onWallPaperChange')}
+      ${nativeMethod('_8t', 'UpdateBaseInfo')}
+      UpdateSeedUI() {}
+    };` });
   await page.evaluate(() => {
     const manager = Mm.I(), live = { ID: 100001, Name: '秉钧持衡*魔孙权', IsSamePower: true, IsCanUse: true, IsInPlatform: true, ActiveSource: 'beijingmosunquan', ActiveAniURL: 'fixture/beijingmosunquan' };
     manager.saveObj = [{ modeId: 'default', wallId: '100001', time: '1' }]; manager.UsedId = 100001;
     const rows = new Map([7, 24].map(id => [id, { ID: id, IsSamePower: true, IsCanUse: true, IsInPlatform: true, ActiveSource: `${id}.jpg`, ActiveBgURL: id === 7 ? 'selected-static' : chapterUrl }]));
     Object.defineProperties(manager, { Confs: { value: rows }, ModeConfs: { value: { getNumberKey: () => 24 } }, BattleBgPreviewConfs: { value: [] }, LiveBgConfs: { value: [live] } });
     const scene = new Rogue(); scene.SceneName = 'RogueLikeGameScene'; const dispatcher = ue.I(), configs = Harness.fixtureConfig();
+    scene.gameManager = { GameStartPlay: false };
     dispatcher.on(ue.BACKGROUND_USEDID_GOT, scene, scene.SetWallPaperById);
     dispatcher.on('SELECT_WALLPAPER', scene, scene.OnNormalWallPaperChange);
     const rawRogue = scene.onWallPaperChange, rawById = scene.SetWallPaperById;
@@ -94,6 +99,9 @@ try {
   assert.equal(await page.evaluate(() => Boolean(h.native.bgLiveEffect)), false, 'actual native setter skips the same selected ID');
   assert.equal(await page.evaluate(() => mNt.pending.some(job => job.url === chapterUrl)), true, 'native chapter image is allowed to load');
   await page.evaluate(() => mNt.complete(chapterUrl));
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => players.length), 0, 'chapter completion alone cannot start a saved wallpaper during fight initialization');
+  await page.evaluate(() => { h.scene.gameManager.GameStartPlay = true; });
   await page.waitForFunction(() => h.native.liveEffectPath === 'fixture/beijingmosunquan', null, { timeout: 5000 });
   assert.equal(await page.evaluate(() => players.length), 1);
   assert.equal(await page.evaluate(() => h.scene.onWallPaperChange === h.rawRogue && h.scene.SetWallPaperById === h.rawById), true, 'native scene methods remain untouched');
@@ -141,6 +149,31 @@ try {
   await page.evaluate(() => mNt.complete('res/fixture-custom.png'));
   assert.equal(await page.evaluate(() => players.length), beforeCustom, 'custom plugin background must not trigger native live recovery');
   assert.equal(await page.evaluate(() => h.native.bg.skin), 'res/fixture-custom.png');
+  // The scene receives UPDATE_ROGUE_INFO before some of the seat listeners.
+  // Exercise the actual nested chapter event with a failing custom write.
+  const recovered = await page.evaluate(() => {
+    const dispatcher = ue.I(), layer = h.native;
+    const setImage = layer.O;
+    layer.O = function (url, ...args) {
+      if (url === 'res/fixture-custom.png') throw new Error('fixture custom texture unavailable');
+      return setImage.call(this, url, ...args);
+    };
+    const seats = [{}, {}, {}];
+    const receive = function (data) { this.fight = data.fight_id; };
+    dispatcher.on('UPDATE_ROGUE_INFO', h.scene, h.scene.UpdateBaseInfo);
+    for (const seat of seats) dispatcher.on('UPDATE_ROGUE_INFO', seat, receive);
+    try {
+      h.scene.waitFightId = true;
+      dispatcher.event('UPDATE_ROGUE_INFO', { round_id: 1, fight_id: 3 });
+      return [seats.map(seat => seat.fight), layer.bg.skin, h.scene.SetWallPaperById === h.rawById];
+    } finally {
+      delete layer.O;
+      dispatcher.off('UPDATE_ROGUE_INFO', h.scene, h.scene.UpdateBaseInfo);
+      for (const seat of seats) dispatcher.off('UPDATE_ROGUE_INFO', seat, receive);
+    }
+  });
+  assert.deepEqual(recovered, [[3, 3, 3], await page.evaluate(() => chapterUrl), true]);
+  await page.evaluate(() => { h.registry.retryAt = 0; h.registry.refresh(); mNt.complete('res/fixture-custom.png'); });
   await page.evaluate(() => { h.releaseCustom(); h.customScope.dispose(); mNt.complete(chapterUrl); });
   await page.waitForFunction(() => h.native.bgLiveEffect);
   await page.evaluate(() => h.native.bgLiveEffect.start());

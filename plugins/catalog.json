@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.459"
+    "version": "0.6.462"
   },
   "plugins": [
     {
       "id": "social",
       "name": "好友与聊天",
-      "version": "0.1.40",
+      "version": "0.1.41",
       "icon": {
         "paths": [
           "M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -23,9 +23,9 @@
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
       "description": "好友置顶进房、聊天过滤、快捷台词与本地气泡",
-      "releaseNotes": "新增「快捷台词」。打开游戏聊天输入栏后，点击台词会立即发到当前支持的频道，频道内其他玩家可看到。世界频道可能消耗诏令，需在游戏中手动发送。",
-      "packageUrl": "packages/social/0.1.40.json",
-      "sha256": "9f1b1d79127e73863d3a59a2b2b04d84788d74763cdde0585911399b7ed9e5f6"
+      "releaseNotes": "修复切换到山河图后，部分已开启的聊天过滤可能对原有消息和滚动公告失效的问题。退出山河图时也会重新应用当前设置。",
+      "packageUrl": "packages/social/0.1.41.json",
+      "sha256": "2f8386ac01a559515c4cd559bbae3ba63900fa5497fee875c5de616797eaabee"
     },
     {
       "id": "player-info",
@@ -101,7 +101,7 @@
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.80",
+      "version": "0.2.82",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -117,14 +117,14 @@
       "minCoreVersion": "0.6.121",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "修复部分奇遇选项把习得技能、招募队友或物品奖励显示错的问题。",
-      "packageUrl": "packages/shanhetu/0.2.80.json",
-      "sha256": "ba3c47bc195c3c3203b500e7ba120abe9c9fc7527ace187366f26cad716b30c1"
+      "releaseNotes": "山河战斗会在牌局准备好后重新应用所选背景，减少地图切入战斗时的背景闪烁。更新第三赛季奇遇属性变化的参考数据。",
+      "packageUrl": "packages/shanhetu/0.2.82.json",
+      "sha256": "5aad372410225cd9403d1db37896ae2914c78b327382fc43382487e68b517f1c"
     },
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.117",
+      "version": "0.1.118",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,9 +139,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "修复手牌分组遇到异常布局时可能卡住牌局的问题。",
-      "packageUrl": "packages/cards/0.1.117.json",
-      "sha256": "8da33dcc6352933bd0680a7f88d291eef509ae5def206b87cbc9456a30c64b42"
+      "releaseNotes": "调整座位旁的明牌显示，避免盖住自己的手牌区。",
+      "packageUrl": "packages/cards/0.1.118.json",
+      "sha256": "d04018c9e99fdc86034506ab1145392eb56236a6c2af00729b28ced4caa2cd30"
     },
     {
       "id": "play-assist",
@@ -239,7 +239,7 @@
     {
       "id": "effects",
       "name": "特效屏蔽",
-      "version": "0.5.23",
+      "version": "0.5.24",
       "icon": {
         "paths": [
           "M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2",
@@ -254,14 +254,14 @@
       "minCoreVersion": "0.6.37",
       "apiVersion": 1,
       "description": "按需屏蔽对局特效与界面提醒",
-      "releaseNotes": "修复部分弹窗跳过后可能留下遮罩的问题，并改善跳过琳琅绘卷动画后按钮的恢复。抽取与奖励结算仍由游戏处理。",
-      "packageUrl": "packages/effects/0.5.23.json",
-      "sha256": "a1fd5fcb7debd3ce192aaee37c2769fa0d15b54edef4d477aa7bddc362720068"
+      "releaseNotes": "修复开启「过场结算」屏蔽时，可能误关已切换到战斗或入侵提示的山河图窗口。",
+      "packageUrl": "packages/effects/0.5.24.json",
+      "sha256": "ac6b9bd41bdc291974a15c767086f9ebb0f2998b6efcfc33fbd4f3fd04a0b42d"
     },
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.132",
+      "version": "0.4.133",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,14 +276,14 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "「下载皮肤原图」已移入游戏的皮肤详情窗口，会随窗口一起移动和关闭。下载需要联网，文件保存到本机。",
-      "packageUrl": "packages/skins/0.4.132.json",
-      "sha256": "cd8e447920b0bd40c156441ef70e2b4aaf553ee0b7621b025b9beefdd8d2b8c4"
+      "releaseNotes": "修复山河图战斗加载时，本地皮肤和五阶特效可能提前出现、闪烁或盖住原有武将图的问题。更换的皮肤和特效仅本机可见。",
+      "packageUrl": "packages/skins/0.4.133.json",
+      "sha256": "a2c8506bc9504279bc53fbd967aebc37ae354974cd04c557be116f92950b49d6"
     },
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.80",
+      "version": "0.3.81",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -298,9 +298,9 @@
       "minCoreVersion": "0.6.272",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "修复换座后牌桌和录像中角色位置、明牌、技能与出牌显示错位的问题。拖动录像进度时会恢复对应时点的座位顺序。",
-      "packageUrl": "packages/poker-lobby/0.3.80.json",
-      "sha256": "ecc320835cd0061fcf4665d63fd60c9edb5d9221c5e0c9c264c8b1a51be78b0e"
+      "releaseNotes": "调整实战中座位旁的明牌显示，避免盖住自己的手牌区。",
+      "packageUrl": "packages/poker-lobby/0.3.81.json",
+      "sha256": "ddc3d727af38af5c4c6545ec69f9a1cd44e50839c50a9674bcf4b775d502018a"
     },
     {
       "id": "themes-flow",

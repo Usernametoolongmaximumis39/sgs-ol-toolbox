@@ -14,6 +14,8 @@ const BOX_DROP_TYPES = new Set([1025, 1031]);
 const SYSTEM_CHAT_CHANNEL = 1;
 const RANK_WAIT_MS = 10000;
 const DISCOVERY_INTERVAL = 1600;
+const BINDING_CODES = 1;
+const DROP_NOTICES = 2;
 const isPublicChatChannel = channel => channel === 0 || channel === SYSTEM_CHAT_CHANNEL;
 const escapeAttr = value => String(value).replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const decodeHTML = value => String(value).replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
@@ -41,53 +43,101 @@ function isDropNotice(data) {
   return matches(data.chatMsg) || matches(read(() => data.MessageHtml));
 }
 
-function refreshChat(view) {
-  view.onChatUpdateMsg(view.GetCurrentShowChanel());
+function blockedChatFilters(data, channel, enabled) {
+  let blocked = 0;
+  if ((enabled & BINDING_CODES) && isPublicChatChannel(channel) &&
+      isPublicChatChannel(data?.ChannelNum) && isBindingCodeMessage(data)) blocked |= BINDING_CODES;
+  if ((enabled & DROP_NOTICES) && isDropNotice(data)) blocked |= DROP_NOTICES;
+  return blocked;
+}
+
+function chatChannel(view) {
+  if (view.destroyed || !view.msgContainer || view.msgContainer.destroyed || typeof view.onChatUpdateMsg !== 'function') return;
+  const channel = read(() => view.GetCurrentShowChanel());
+  return Number.isInteger(channel) ? channel : undefined;
+}
+
+function chatRows(container) {
+  if (!container || container.destroyed) return [];
+  // Laya.Panel's display children include its internal content sprite. The
+  // public child API returns its message rows, including scrolled-out history.
+  const count = container.numChildren;
+  const children = typeof container.getChildAt === 'function' && Number.isInteger(count)
+    ? Array.from({ length: count }, (_, index) => container.getChildAt(index))
+    : Array.isArray(container._children) ? container._children : [];
+  return children.filter(row => row?.chatData && !row.destroyed);
+}
+
+function watchChatMethod(scope, target, key, wrap) {
+  let binding;
+  function release() { binding?.release(); binding = undefined; }
+  function sync() {
+    if (binding?.method === target[key]) return;
+    release();
+    if (typeof target[key] !== 'function') return;
+    let method;
+    const off = scope.patch(target, key, original => {
+      const replacement = wrap(original);
+      return function (...args) {
+        const ownsMethod = this === target && binding?.method === method && target[key] === method;
+        return Reflect.apply(ownsMethod ? replacement : original, this, args);
+      };
+    });
+    method = target[key];
+    binding = { method, release: off };
+  }
+  return { sync, release };
 }
 
 function installDecreeFilter(ctx, view, shouldFilter, removeEnhancement, enhance) {
-  let banner, releaseUpdate, filtering = false;
+  let banner, update;
   const hiddenRows = new Set();
   function restoreRows() {
     for (const row of hiddenRows) if (!row.destroyed) row.visible = true;
     hiddenRows.clear();
   }
-  function hideMatchingRow(row) {
-    if (!row || row.destroyed || !isBindingCodeMessage(row.chatData)) return false;
-    removeEnhancement(row);
-    if (row.visible) { hiddenRows.add(row); row.visible = false; }
-    return true;
+  function syncRows() {
+    const rows = banner?.itemUIs;
+    if (!Array.isArray(rows) || !shouldFilter()) { restoreRows(); return; }
+    const matching = new Set(rows.filter(row => row && !row.destroyed && isBindingCodeMessage(row.chatData)));
+    for (const row of hiddenRows) {
+      if (matching.has(row)) continue;
+      hiddenRows.delete(row);
+      if (!row.destroyed) row.visible = true;
+    }
+    for (const row of matching) {
+      removeEnhancement(row);
+      if (row.visible) { hiddenRows.add(row); row.visible = false; }
+    }
   }
-  function sync() {
-    const current = view.superZhaolingUI, next = current?.destroyed ? null : current;
-    const enabled = shouldFilter();
-    if (next === banner && enabled === filtering) return;
+  function syncBanner() {
+    const current = view.superZhaolingUI;
+    const next = current && !current.destroyed ? current : null;
     if (next !== banner) {
-      releaseUpdate?.();
+      update?.release();
       restoreRows();
       banner = next;
-      releaseUpdate = typeof next?.updateData === 'function' && Array.isArray(next.itemUIs)
-        ? ctx.scope.patch(next, 'updateData', original => function (...args) {
-          const count = this.itemUIs.length;
-          const result = original.apply(this, args);
-          if (this.itemUIs.length > count) {
-            const row = this.itemUIs[count];
-            if (!filtering || !hideMatchingRow(row)) enhance(row);
-          }
-          return result;
-        }) : null;
+      update = banner && watchChatMethod(ctx.scope, banner, 'updateData', original => function (...args) {
+        const count = this.itemUIs?.length ?? 0;
+        const result = original.apply(this, args);
+        syncRows();
+        if (Array.isArray(this.itemUIs)) for (const row of this.itemUIs.slice(count)) enhance(row);
+        return result;
+      });
     }
-    filtering = enabled;
-    if (filtering && Array.isArray(banner?.itemUIs)) banner.itemUIs.forEach(hideMatchingRow);
-    else restoreRows();
+    update?.sync();
+    syncRows();
   }
   // Native arrival creates the banner and lays it out before inserting the row.
-  const releaseLayout = ctx.scope.patch(view, 'layoutSuperZhao', original => function (...args) {
+  const layout = watchChatMethod(ctx.scope, view, 'layoutSuperZhao', original => function (...args) {
     const result = original.apply(this, args);
-    sync();
+    syncBanner();
     return result;
   });
-  return { sync, release() { releaseLayout(); releaseUpdate?.(); restoreRows(); } };
+  return {
+    sync() { layout.sync(); syncBanner(); },
+    release() { layout.release(); update?.release(); restoreRows(); },
+  };
 }
 
 function linkName(raw, html='', offset=0) {
@@ -192,16 +242,27 @@ function roomController(ctx) {
   }
   return null;
 }
-function displayedNodes(stage) {
-  const queue = stage ? [stage] : [], seen = new Set(), result = [];
-  for (let i = 0; i < queue.length && i < 1600; i++) {
-    const node = queue[i]; if (!node || node.destroyed || seen.has(node)) continue;
-    seen.add(node); result.push(node);
-    for(const key of ['_children','contains'])if (Array.isArray(node[key])) queue.push(...node[key].slice(0, Math.max(0, 1600 - queue.length)));
+function* displayedNodes(stage) {
+  if (!stage) return;
+  const queue = [stage], seen = new Set(queue);
+  for (const node of queue) {
+    if (node.destroyed) continue;
+    yield node;
+    // The row's HTML and images cannot contain any other native chat views.
+    if (node.chatData && node.htmlTxt) continue;
+    for (const key of ['_children', 'contains']) {
+      const children = node[key];
+      if (!Array.isArray(children)) continue;
+      for (const child of children) {
+        if (!child || seen.has(child)) continue;
+        seen.add(child);
+        queue.push(child);
+      }
+    }
   }
-  return result;
 }
 function visibleChatItem(item, stage, Laya, held) {
+  if (item.displayedInStage === false) return false;
   const point = (node, x, y) => read(() => node.localToGlobal(Laya?.Point ? new Laya.Point(x, y) : { x, y }));
   const rect = (node, x, y, w, h) => {
     const a = point(node, x, y), b = point(node, x+w, y+h);
@@ -240,22 +301,21 @@ export function createChatEnhancements(ctx) {
   let stopped = false, who = '', config = null, configRequested = false, pending = null, submitUntil = 0;
   let configAttempts = 0, configRetryAt = 0, robotColor = '', robotIcon = '';
   let robotGeneration = 0;
-  let filterBindingCodes = chatFilterEnabled(ctx, BINDING_CODE_FILTER);
-  let filterDropNotices = chatFilterEnabled(ctx, DROP_NOTICE_FILTER);
-  let filteredViews = new WeakMap();
+  const readFilterFlags = () => (chatFilterEnabled(ctx, BINDING_CODE_FILTER) ? BINDING_CODES : 0)
+    | (chatFilterEnabled(ctx, DROP_NOTICE_FILTER) ? DROP_NOTICES : 0);
+  let filterFlags = readFilterFlags();
   let rankWaits = new WeakMap(), rankWakeAt = Infinity, clearRankWake;
   const views = new Map(), items = new Map(), requested = new Set(), robotAssets = new Set();
   const rankAssets = new Map(); let nativeOfficer = null, rowsSeen;
   let priorStage, priorScene, discoveryAt = -Infinity, discoveryQueued = false;
   let discoveredViews = [], discoveredRows = [];
+  const discoveryCaller = {};
+  let discoveryDispatcher, releaseSceneEvent, stopScene, poll;
   const bindWindows = watchNativeWindowEvents(ctx.scope, null, queueDiscovery);
   const quickVoiceMute = watchQuickVoiceMute(ctx);
   const now = () => typeof ctx.now === 'function' ? ctx.now() : Date.now();
   const active = () => !stopped && !ctx.scope.signal.aborted;
-  const bindingCodeFilterActive = () => active() && filterBindingCodes;
-  const shouldHideChat = (data, channel) =>
-    (filterBindingCodes && isPublicChatChannel(channel) && isPublicChatChannel(data?.ChannelNum) && isBindingCodeMessage(data))
-    || (filterDropNotices && isDropNotice(data));
+  const bindingCodeFilterActive = () => active() && Boolean(filterFlags & BINDING_CODES);
   const self = () => read(() => ctx.game.getSelf());
   const lookup = name => {
     const user = self();
@@ -418,16 +478,18 @@ export function createChatEnhancements(ctx) {
       item.Size?.(item.width, item.contextHeight);
     }
   }
-  function clear() {
+  function clear(restore = false) {
     rowsSeen = undefined; nativeOfficer = null;
+    priorStage = priorScene = undefined;
     discoveryAt = -Infinity; discoveredViews = []; discoveredRows = [];
     clearRankWake?.(); rankWaits = new WeakMap();
     clearAttempt();passwordJob=null;
     pending = null; requested.clear(); submitUntil = 0;
     for (const item of [...items.keys()]) removeItem(item);
-    for(const view of views.keys())relayout(view);
-    for (const view of views.values()) view.release(); views.clear();
-    filteredViews = new WeakMap();
+    for (const view of views.keys()) {
+      relayout(view);
+      releaseChatView(view, restore);
+    }
   }
   function enhance(item, lookupProfile = lookup, getRankIcon = rankIcon) {
     if (!item || item.destroyed) return false;
@@ -484,13 +546,26 @@ export function createChatEnhancements(ctx) {
   function enhanceNewRow(item) {
     if (active() && ctx.native.account().id === who) enhance(item);
   }
-  function relayout(view) {
-    const rows = read(() => view.msgContainer._children); if (!Array.isArray(rows)) return;
-    const bar=view.msgContainer.vScrollBar,atBottom=bar&&Number.isFinite(bar.max)&&Number.isFinite(bar.value)&&bar.value>=bar.max-2;
+  function relayout(view, rows = chatRows(view.msgContainer)) {
+    if (view.destroyed || !rows.length) return;
+    const container = view.msgContainer, bar = container.vScrollBar;
+    const atBottom = bar && Number.isFinite(bar.max) && Number.isFinite(bar.value) && bar.value >= bar.max - 2;
     let y = 0;
-    for (const row of rows) { if (!row?.chatData) continue; row.y = y; y += Number(row.height) || 0; }
-    view.msgContainer.refresh?.(); view.msgContainer.UpdateDrawContent?.();
-    if(atBottom)view.refreshMsgSize?.(true);
+    for (const row of rows) { row.y = y; y += Number(row.height) || 0; }
+    container.refresh?.(); container.UpdateDrawContent?.();
+    if (atBottom) view.refreshMsgSize?.(true);
+  }
+  function bindDiscoveryEvents(dispatcher) {
+    bindWindows(dispatcher);
+    if (dispatcher === discoveryDispatcher) return;
+    releaseSceneEvent?.();
+    releaseSceneEvent = undefined;
+    discoveryDispatcher = dispatcher;
+    if (typeof dispatcher?.on !== 'function' || typeof dispatcher.off !== 'function') return;
+    read(() => {
+      dispatcher.on('EXECUTE_SWITCH_SCENE', discoveryCaller, queueDiscovery);
+      releaseSceneEvent = ctx.scope.add(() => read(() => dispatcher.off('EXECUTE_SWITCH_SCENE', discoveryCaller, queueDiscovery)));
+    });
   }
   function queueDiscovery() {
     if (discoveryQueued || !active()) return;
@@ -498,25 +573,88 @@ export function createChatEnhancements(ctx) {
     ctx.scope.timeout(() => { discoveryQueued = false; tick(); }, 0);
   }
   function discover(stage, scene, force) {
-    const sceneView = read(() => scene.chatViewUI);
     if (force || stage !== priorStage || scene !== priorScene || now() - discoveryAt >= DISCOVERY_INTERVAL) {
       priorStage = stage; priorScene = scene; discoveryAt = now();
-      const nodes = displayedNodes(stage);
-      discoveredViews = nodes.filter(node => typeof node.getHtmlBase === 'function' && node.msgContainer);
-      discoveredRows = nodes.filter(node => node.chatData && node.htmlTxt && typeof node.linkHandler === 'function')
-        .map(node => ({ node, hadParent: !!node.parent }));
-      if (sceneView && !nodes.includes(sceneView)) nodes.push(sceneView);
-      return nodes;
+      discoveredViews = []; discoveredRows = [];
+      for (const node of displayedNodes(stage)) {
+        if (views.has(node) || typeof node.getHtmlBase === 'function' && node.msgContainer) discoveredViews.push(node);
+        if (node.chatData && node.htmlTxt && typeof node.linkHandler === 'function') {
+          discoveredRows.push({ node, hadParent: !!node.parent });
+        }
+      }
     }
-    const nodes = new Set();
-    for (const view of new Set([sceneView, ...discoveredViews])) for (const node of displayedNodes(view)) nodes.add(node);
-    for (const { node, hadParent } of discoveredRows) if (!node.destroyed && (!hadParent || node.parent)) nodes.add(node);
-    return nodes;
+    // displayedInStage tracks attachment. A hidden chat can still receive messages.
+    discoveredViews = discoveredViews.filter(view => !view.destroyed && view.displayedInStage !== false);
+    discoveredRows = discoveredRows.filter(({ node, hadParent }) =>
+      !node.destroyed && (!hadParent || node.parent) && node.displayedInStage !== false);
+    return new Set([read(() => scene.chatViewUI), read(() => scene.roomListView.chatViewUI), ...discoveredViews]);
+  }
+  function watchChatView(view) {
+    const omitted = new Map();
+    const factory = watchChatMethod(ctx.scope, view, 'getHtmlBase', original => function (data, ...args) {
+      const channel = filterFlags && active() ? chatChannel(view) : undefined;
+      const blocked = channel === undefined ? 0 : blockedChatFilters(data, channel, filterFlags);
+      if (blocked) {
+        omitted.set(channel, (omitted.get(channel) ?? 0) | blocked);
+        return null;
+      }
+      const row = original.call(this, data, ...args);
+      enhanceNewRow(row);
+      return row;
+    });
+    const decrees = installDecreeFilter(ctx, view, bindingCodeFilterActive, removeItem, enhanceNewRow);
+    const state = { omitted, factory, decrees, lastRebuild: null };
+    views.set(view, state);
+    return state;
+  }
+  function refreshChat(view, channel) {
+    try { view.onChatUpdateMsg(channel); return true; }
+    catch (error) { ctx.reportError?.(error); return false; }
+  }
+  function releaseChatView(view, restore) {
+    const { omitted, factory, decrees } = views.get(view);
+    views.delete(view);
+    factory.release();
+    decrees.release();
+    if (!restore) return;
+    const channel = chatChannel(view);
+    // A cached view must be usable even when it next mounts with the plugin off.
+    if (omitted.has(channel)) refreshChat(view, channel);
+  }
+  function reconcileHistory(view, state, rows, filteredRows) {
+    const channel = chatChannel(view);
+    if (channel === undefined) return false;
+    const container = view.msgContainer;
+    const cached = Array.isArray(container.contains) ? container.contains : [];
+    const blocked = new Map();
+    if (filterFlags) {
+      for (const row of [...rows, ...cached]) {
+        if (row?.destroyed || !blockedChatFilters(row?.chatData, channel, filterFlags)) continue;
+        blocked.set(row, row.chatData);
+        filteredRows.set(row, row.chatData);
+        removeItem(row);
+      }
+    }
+    const omitted = state.omitted.get(channel) ?? 0;
+    if (!blocked.size && !(omitted & ~filterFlags)) { state.lastRebuild = null; return false; }
+    const previous = state.lastRebuild;
+    // A view that has not finished native initialization can ignore a refresh.
+    // Avoid clearing or trying to redraw the same unchanged projection on every tick.
+    if (previous?.container === container && previous.channel === channel && previous.scene === priorScene &&
+        previous.flags === filterFlags && previous.factory === view.getHtmlBase && previous.refresh === view.onChatUpdateMsg &&
+        previous.count === blocked.size && [...blocked].every(([row, data]) => previous.rows.get(row) === data)) return false;
+    state.lastRebuild = { container, channel, scene: priorScene, flags: filterFlags, factory: view.getHtmlBase,
+      refresh: view.onChatUpdateMsg, count: blocked.size, rows: new WeakMap(blocked) };
+    state.omitted.delete(channel);
+    if (refreshChat(view, channel)) return true;
+    if (omitted) state.omitted.set(channel, (state.omitted.get(channel) ?? 0) | omitted);
+    return false;
   }
   function tick(forceDiscovery = true) {
     if (!active()) return;
     quickVoiceMute.refresh();
-    const accountId = ctx.native.account().id; if (accountId !== who) { clear(); who = accountId; }
+    const accountId = ctx.native.account().id;
+    if (accountId !== who) { clear(!accountId); who = accountId; }
     if (!who) return;
     nativeOfficer=null;
     for(const event of ['ClientOfficerInfoRep','ClientOfficerUpgradeRep','ClientOfficerSimpleInfoRep']){
@@ -544,9 +682,9 @@ export function createChatEnhancements(ctx) {
       }
     }
     const stage = ctx.window.Laya?.stage, scene = read(() => ctx.game.getScene());
-    bindWindows(stage ? read(() => ctx.game.getDispatcher?.()) ?? null : null);
-    const nodes = discover(stage, scene, forceDiscovery);
-    const liveViews = new Set(), liveItems = new Set(), changedItems = new Set();
+    bindDiscoveryEvents(stage ? read(() => ctx.game.getDispatcher?.()) ?? null : null);
+    const candidates = discover(stage, scene, forceDiscovery);
+    const liveViews = new Map(), liveItems = new Set(), changedItems = new Set(), filteredRows = new Map();
     const profiles = new Map(), rankIcons = new Map();
     const lookupProfile = name => {
       if (!profiles.has(name)) profiles.set(name, lookup(name));
@@ -556,65 +694,34 @@ export function createChatEnhancements(ctx) {
       if (!rankIcons.has(level)) rankIcons.set(level, rankIcon(level));
       return rankIcons.get(level);
     };
-    const filteredRows = new Map();
-    const bindingEnabled = chatFilterEnabled(ctx, BINDING_CODE_FILTER);
-    const dropsEnabled = chatFilterEnabled(ctx, DROP_NOTICE_FILTER);
-    const filterChanged = bindingEnabled !== filterBindingCodes || dropsEnabled !== filterDropNotices;
-    filterBindingCodes = bindingEnabled;
-    filterDropNotices = dropsEnabled;
-    for (const view of nodes) {
-      if (view.destroyed || typeof view.getHtmlBase !== 'function' || !view.msgContainer) continue;
-      liveViews.add(view);
-      // This native chat view skips null rows in both live updates and history rebuilds.
-      const canFilter = typeof view.onChatUpdateMsg === 'function' && typeof view.GetCurrentShowChanel === 'function';
-      const firstSeen = !views.has(view);
-      if (firstSeen) {
-        const releaseRows = ctx.scope.patch(view, 'getHtmlBase', original => function (data, ...args) {
-          if (this === view && canFilter && active()) {
-            const channel = view.GetCurrentShowChanel();
-            if (shouldHideChat(data, channel)) {
-              filteredViews.set(view, channel);
-              return null;
-            }
-          }
-          const result = original.call(this, data, ...args); enhanceNewRow(result); return result;
-        });
-        // The decree banner stays visible above every native chat tab.
-        const decrees = canFilter && typeof view.layoutSuperZhao === 'function'
-          ? installDecreeFilter(ctx, view, bindingCodeFilterActive, removeItem, enhanceNewRow) : null;
-        views.set(view, { decrees, release() { decrees?.release(); releaseRows(); } });
+    filterFlags = readFilterFlags();
+    for (const view of candidates) {
+      if (!view || view.destroyed) continue;
+      let state = views.get(view);
+      if (!state) {
+        if (typeof view.getHtmlBase !== 'function' || !view.msgContainer) continue;
+        state = watchChatView(view);
       }
-      views.get(view).decrees?.sync();
-      if (canFilter && (firstSeen || filterChanged)) {
-        const channel = view.GetCurrentShowChanel();
-        const container = view.msgContainer;
-        const blocked = bindingEnabled || dropsEnabled ? [container._children, container.contains].filter(Array.isArray).flat()
-          .filter(row => shouldHideChat(row?.chatData, channel)) : [];
-        const needsRefresh = blocked.length > 0 || filteredViews.has(view) && filteredViews.get(view) === channel;
-        if (needsRefresh) {
-          // The stage snapshot may still contain the old rows after native rebuild.
-          for (const row of blocked) { filteredRows.set(row, row.chatData); removeItem(row); }
-          filteredViews.delete(view);
-          refreshChat(view);
-        }
-      }
+      state.factory.sync();
+      state.decrees.sync();
+      let rows = chatRows(view.msgContainer);
+      if (reconcileHistory(view, state, rows, filteredRows)) rows = chatRows(view.msgContainer);
+      liveViews.set(view, rows);
     }
-    for (const item of nodes) if (item?.chatData && filteredRows.get(item) !== item.chatData && item.htmlTxt && typeof item.linkHandler === 'function') {
-      liveItems.add(item); if (enhance(item, lookupProfile, getRankIcon)) changedItems.add(item);
+    for (const view of views.keys()) if (!liveViews.has(view)) releaseChatView(view, true);
+
+    function syncItem(item) {
+      if (!item?.chatData || item.destroyed || filteredRows.get(item) === item.chatData || liveItems.has(item)) return;
+      liveItems.add(item);
+      if (enhance(item, lookupProfile, getRankIcon)) changedItems.add(item);
     }
-    for (const view of liveViews) {
-      let changed = false;
-      for (const item of (view.msgContainer._children || []).slice(0, 256)) {
-        if (!item?.chatData || filteredRows.get(item) === item.chatData) continue;
-        if (!liveItems.has(item)) {
-          liveItems.add(item);
-          if (enhance(item, lookupProfile, getRankIcon)) changedItems.add(item);
-        }
-        changed = changedItems.has(item) || changed;
-      }
-      if (changed) relayout(view);
+    for (const { node } of discoveredRows) syncItem(node);
+    for (const [view, rows] of liveViews) {
+      for (const row of rows.slice(0, 256)) syncItem(row);
+      const decreeRows = view.superZhaolingUI?.itemUIs;
+      if (Array.isArray(decreeRows)) for (const row of decreeRows) syncItem(row);
+      if (rows.some(row => changedItems.has(row))) relayout(view, rows);
     }
-    for (const view of [...views.keys()]) if (!liveViews.has(view) || view.destroyed) { views.get(view).release(); views.delete(view); }
     for (const item of [...items.keys()]) if (!liveItems.has(item)) removeItem(item);
     rowsSeen = liveItems.size;
     releaseUnusedAssets();
@@ -659,14 +766,17 @@ export function createChatEnhancements(ctx) {
   function dispose() {
     if (stopped) return;
     stopped = true;
+    clearInterval(poll);
+    stopScene?.();
+    bindDiscoveryEvents(null);
     quickVoiceMute.dispose();
-    const restoreViews = who && ctx.native.account().id === who
-      ? [...views.keys()].filter(view => filteredViews.has(view) && !view.destroyed && filteredViews.get(view) === view.GetCurrentShowChanel()) : [];
-    clear(); robotGeneration++; robotIcon = '';
+    clear(!!who && ctx.native.account().id === who);
+    robotGeneration++; robotIcon = '';
     for (const asset of [...robotAssets]) releaseAsset(asset);
-    for (const view of restoreViews) refreshChat(view);
   }
-  if (ctx.game.onSceneChange) ctx.scope.add(ctx.game.onSceneChange(queueDiscovery));
-  ctx.scope.add(dispose); ctx.scope.interval(() => tick(false), 400); tick();
+  stopScene = ctx.game.onSceneChange && ctx.scope.add(ctx.game.onSceneChange(queueDiscovery));
+  ctx.scope.add(dispose);
+  poll = ctx.scope.interval(() => tick(false), 400);
+  tick();
   return { tick, dispose, requestEnterRoom, getDiagnostics };
 }

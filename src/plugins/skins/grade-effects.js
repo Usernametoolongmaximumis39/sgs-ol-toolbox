@@ -1,4 +1,6 @@
 import { withVisualValues } from './local-presentation.js';
+import { read } from '../../shared/safe-read.js';
+import { isShanheBattlePending } from '../../shared/shanhe-scenes.js';
 
 const FIFTH_GRADE = 4; // The classic client stores grades from zero.
 const GOLD_DEBUT = 'res/assets/animate/game/fight/jinlongkuang.sk';
@@ -67,13 +69,13 @@ export function createLocalGradeEffects(ctx) {
     const cardHooks = new Map();
     const hiddenSilvers = new Set();
     const caller = {};
-    let components, lastFrame, disposed = false;
+    let components, lastFrame, disposed = false, painting = false;
     let nativeDebut, releaseDebut, releaseReplay, projectedGeneral, localGold;
     const sameSeat = () => !ui.destroyed && (ui.Seat ?? ui.seat) === seat;
     const countryWar = () => isCountryWarSeat(context, seat);
     function current() {
       if (disposed || !enabled() || !sameSeat() || !game.isInGame?.() ||
-          game.getScene?.() !== scene || game.getSelfSeatUI?.() !== ui) return false;
+          game.getScene?.() !== scene || isShanheBattlePending(scene) || game.getSelfSeatUI?.() !== ui) return false;
       const owner = ctx.native.account().id;
       return (seat.PlayerInfo ?? owner) === participant && isOwnTable(scene, ui, seat, owner, context);
     }
@@ -85,13 +87,13 @@ export function createLocalGradeEffects(ctx) {
       return { generals, grades, raised, grade: seat.Gradation };
     }
 
-    function showSeatGrade(play, grade = state()) {
-      return grade.raised.some(Boolean) && Number.isInteger(grade.grade) && grade.grade < FIFTH_GRADE
+    function showSeatGrade(play, grade = read(state)) {
+      return grade?.raised.some(Boolean) && Number.isInteger(grade.grade) && grade.grade < FIFTH_GRADE
         ? withVisualValues([[seat, { Gradation: FIFTH_GRADE }]], play) : play();
     }
 
     function paint(frame) {
-      if (!sameSeat() || typeof ui.General_GradationChanged !== 'function') return;
+      if (!sameSeat() || isShanheBattlePending(scene) || typeof ui.General_GradationChanged !== 'function') return false;
       const values = [[ui, { PlayDebutEffect() {} }]];
       if (frame?.raised.some(Boolean)) {
         for (const [i, general] of frame.generals.entries()) {
@@ -99,12 +101,20 @@ export function createLocalGradeEffects(ctx) {
         }
       }
       const repaint = () => withVisualValues(values, () => ui.General_GradationChanged());
-      if (frame) showSeatGrade(repaint, frame);
-      else repaint();
+      painting = true;
+      try {
+        if (frame) showSeatGrade(repaint, frame);
+        else repaint();
+        return true;
+      } catch {
+        // This is an extra local draw inside a native event. Retry on the next
+        // refresh without interrupting the remaining seat listeners.
+        return false;
+      } finally { painting = false; }
     }
 
     function refreshFrame(force = false) {
-      if (!current()) return;
+      if (painting || !current()) return;
       const frame = state();
       if (!frame.raised.some(Boolean)) {
         if (lastFrame) paint();
@@ -112,8 +122,7 @@ export function createLocalGradeEffects(ctx) {
         return;
       }
       const key = [...frame.generals, ...frame.grades, frame.grade, seat.IsDead];
-      if (force || !lastFrame?.every((value, i) => value === key[i])) paint(frame);
-      lastFrame = key;
+      if (force || !lastFrame?.every((value, i) => value === key[i])) lastFrame = paint(frame) ? key : null;
     }
 
     function upgradeGeneral(position) {
@@ -126,11 +135,15 @@ export function createLocalGradeEffects(ctx) {
     function createGold(position, general) {
       if (typeof ui.playSingleEffect === 'function') {
         const effect = ui.playSingleEffect(GOLD_DEBUT, 0, true, true, false);
-        if (effect) {
+        if (!effect) return;
+        try {
           effect.scale(1.2, 1.2);
           effect.playEffect();
+          return effect;
+        } catch {
+          effect.destroy?.();
         }
-        return effect;
+        return;
       }
       // If the seat exposes only its native rank callback, isolate its one-shot
       // marker for this draw. The game's next real entrance still sees its own history.
@@ -176,7 +189,7 @@ export function createLocalGradeEffects(ctx) {
       if (typeof owner?.[key] !== 'function') return null;
       return scope.patch(owner, key, native => function (...args) {
         const play = (next = args) => Reflect.apply(native, this, next);
-        return this === owner && current() ? handle(play, args) : play();
+        return this === owner && read(current) ? handle(play, args) : play();
       });
     }
 
@@ -185,12 +198,12 @@ export function createLocalGradeEffects(ctx) {
         nativeDebut = ui.PlayDebutEffect;
         releaseDebut = patch(ui, 'PlayDebutEffect', (play, [position = 0]) => {
           const result = play();
-          syncDebut(position);
+          read(() => syncDebut(position));
           return result;
         });
       }
       if (!releaseReplay) releaseReplay = patch(ui, 'RePlayDebutEffect', (play, [position = 0]) => {
-        if (projectedGeneral && upgradeGeneral(position)) clearLocalDebut();
+        if (projectedGeneral && read(() => upgradeGeneral(position))) read(clearLocalDebut);
         return play();
       });
       const line = scene.directionLineContainer, stack = scene.stackCardContainer, hand = ui.cardContainer;
@@ -200,24 +213,52 @@ export function createLocalGradeEffects(ctx) {
           ? showSeatGrade(play) : play()));
         releases.push(patch(stack, 'AddCard', (play, args) => args[4] === seat ? showSeatGrade(play) : play()));
         releases.push(patch(ui, 'playGeneralSkillEffect', (play, args) => args[1] === false && args[2]?.Skill === args[0] &&
-          state().raised.some(Boolean) ? play([args[0], true, ...args.slice(2)]) : play()));
+          read(() => state().raised.some(Boolean)) ? play([args[0], true, ...args.slice(2)]) : play()));
         components = { line, stack };
       }
       const cards = new Set(HAND_LISTS.flatMap(key => Array.isArray(hand?.[key]) ? hand[key] : []));
-      for (const [card, release] of cardHooks) {
-        if (cards.has(card) && !card.destroyed) continue;
+      for (const [card, { owner, release }] of cardHooks) {
+        if (owner === hand && cards.has(card) && !card.destroyed) continue;
         release();
         cardHooks.delete(card);
       }
       for (const card of cards) {
         if (!card || card.destroyed || cardHooks.has(card)) continue;
-        const release = patch(card, 'event', (play, [type, event]) => hand.seat === seat && ui.cardContainer === hand &&
-          type === CARD_ROLL_OVER && event?.CardUi === card ? showSeatGrade(play) : play());
-        if (release) cardHooks.set(card, release);
+        if (typeof card.on !== 'function' || typeof card.off !== 'function') continue;
+        // Let the native listener finish rollover and layout at the real grade.
+        const playHover = model => read(() => {
+          if (card.Card !== model || !current() || hand.seat !== seat || ui.cardContainer !== hand ||
+              !hand.areChoosingCard || hand.dragIng || !card.Activated || !card.RollOvered ||
+              !HAND_LISTS.some(key => hand[key]?.includes(card))) return;
+          const frame = state();
+          if (!frame.raised.some(Boolean) || !Number.isInteger(frame.grade) || frame.grade >= FIFTH_GRADE) return;
+          try { card.PlayOverEffect?.(); }
+          catch {
+            const failed = card.overEffect;
+            if (failed) {
+              card.overEffect = null;
+              read(() => failed.destroy());
+            }
+          } finally {
+            // Flat cards mount this sprite directly on the shared hand renderer.
+            const effect = card.overEffect;
+            if (effect && !effect.destroyed) effect.mouseEnabled = effect.mouseChildren = false;
+          }
+        });
+        const hover = event => read(() => {
+          if (event?.CardUi !== card) return;
+          const model = card.Card;
+          // After a pool reuse our listener may precede the newly added native
+          // listener. Observe its completed rollover for this same model.
+          if (card.RollOvered) playHover(model);
+          else queueMicrotask(() => playHover(model));
+        });
+        card.on(CARD_ROLL_OVER, caller, hover);
+        cardHooks.set(card, { owner: hand, release: () => card.off(CARD_ROLL_OVER, caller, hover) });
       }
     }
 
-    const onGradeChanged = () => refreshFrame(true);
+    const onGradeChanged = () => read(() => refreshFrame(true));
     if (typeof seat.on === 'function' && typeof seat.off === 'function') seat.on(GRADE_CHANGED, caller, onGradeChanged);
     const dispose = scope.add(() => {
       disposed = true;
@@ -225,9 +266,9 @@ export function createLocalGradeEffects(ctx) {
       releaseReplay?.();
       releaseDebut?.();
       for (const release of releases) release?.();
-      for (const release of cardHooks.values()) release();
+      for (const { release } of cardHooks.values()) release();
       clearLocalDebut();
-      if (lastFrame) paint();
+      if (lastFrame && game.getScene?.() === scene && game.getSelfSeatUI?.() === ui) paint();
     });
 
     return { scene, ui, seat, participant, context, dispose,
@@ -245,6 +286,6 @@ export function createLocalGradeEffects(ctx) {
 
   return {
     prepare, active: () => Boolean(binding),
-    refresh: () => binding?.refresh(),
+    refresh: () => read(() => binding?.refresh()),
   };
 }

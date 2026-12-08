@@ -25,13 +25,24 @@ export function withVisualValues(entries, play) {
       for (const [key, value] of Object.entries(values)) {
         const descriptor = Object.getOwnPropertyDescriptor(owner, key);
         if (descriptor ? !descriptor.configurable : !Object.isExtensible(owner)) continue;
+        let source = descriptor;
+        for (let proto = Object.getPrototypeOf(owner); !source && proto; proto = Object.getPrototypeOf(proto)) {
+          source = Object.getOwnPropertyDescriptor(proto, key);
+        }
         const get = () => value;
-        Object.defineProperty(owner, key, { configurable: true, enumerable: descriptor?.enumerable, get });
-        restore.push(() => {
+        const reset = () => {
           if (Object.getOwnPropertyDescriptor(owner, key)?.get !== get) return;
           if (descriptor) Object.defineProperty(owner, key, descriptor);
           else delete owner[key];
-        });
+        };
+        // A synchronous native model write ends the visual projection. The
+        // original setter must see the real prior value, even when nested.
+        const set = !source || source.writable || source.set ? function (next) {
+          reset();
+          if (!Reflect.set(owner, key, next, this)) throw new TypeError('Cannot set ' + key);
+        } : undefined;
+        Object.defineProperty(owner, key, { configurable: true, enumerable: descriptor?.enumerable, get, set });
+        restore.push(reset);
       }
     }
     return play();
@@ -108,10 +119,20 @@ export function bindSkinPresentation(scope, ui, seat, getChoices, getPortraits, 
     if ((round || special) && !present(() => special
       ? allowSpecialRoundArt(effect.EffectUrl ?? effect.effectUrl) : allowRoundArt(ui.skinTexture?.url))) {
       effect.visible = false;
-      queueMicrotask(() => {
-        if (ui.skinRoundEffect === effect || ui.spSkinRoundEffect === effect) ui.clearSkinRoundEffect?.();
-        else if (!effect.destroyed) effect.destroy?.();
-      });
+      const texture = ui.skinTexture;
+      queueMicrotask(() => read(() => {
+        if (disposed || effect.destroyed || effect.parent || (ui.Seat ?? ui.seat) !== seat) return;
+        // Native clearSkinRoundEffect also destroys the other slot and the
+        // entire queue, which may now belong to a newer entrance.
+        if (ui.changeRoundEffctSkin) effect.off?.('start', ui, ui.changeRoundEffctSkin);
+        if (ui.changeRoundPlayCompelte) effect.off?.('stopped', ui, ui.changeRoundPlayCompelte);
+        if (ui.skinRoundEffect === effect) {
+          ui.skinRoundEffect = null;
+          if (ui.skinTexture === texture) ui.skinTexture = null;
+        }
+        if (ui.spSkinRoundEffect === effect) ui.spSkinRoundEffect = null;
+        effect.destroy?.();
+      }));
       return;
     }
     return play();
@@ -245,7 +266,7 @@ export function bindAvatarSkinTransition(scope, avatar, isActive, refresh) {
   let state = avatarTransitions.get(avatar);
   if (!state) {
     const users = new Map();
-    const active = () => [...users.keys()].some(check => check());
+    const active = () => [...users.keys()].some(check => read(check));
     const releases = [];
     releases.push(scope.patch(avatar, 'SetSkin', native => function (...args) {
       if (this !== avatar || !active()) return Reflect.apply(native, this, args);
@@ -253,7 +274,7 @@ export function bindAvatarSkinTransition(scope, avatar, isActive, refresh) {
       // selection owns the portrait. The idle animation is rendered directly.
       args[5] = args[6] = false;
       const result = Reflect.apply(native, this, args);
-      for (const [check, repaint] of users) if (repaint && check()) repaint();
+      for (const [check, repaint] of users) if (repaint && read(check)) read(repaint);
       return result;
     }));
     if (typeof avatar.loadSkinComplete === 'function' && 'needShowChangeAni' in avatar) {
@@ -277,11 +298,11 @@ export function bindAvatarSkinTransition(scope, avatar, isActive, refresh) {
     avatarTransitions.set(avatar, state);
   }
   state.users.set(isActive, refresh);
-  if (avatar.changSkinEffect || avatar.tempStaticSkin) {
+  if (avatar.changSkinEffect || avatar.tempStaticSkin) read(() => {
     avatar.clearMaskTween?.();
     avatar.clearTempStaticSkin?.();
     avatar.clearEffect?.();
-  }
+  });
   return scope.add(() => {
     state.users.delete(isActive);
     if (state.users.size) return;
@@ -293,14 +314,17 @@ export function bindAvatarSkinTransition(scope, avatar, isActive, refresh) {
 export function bindPortraitAvatar(scope, { avatar, x }, original, isActive, refresh) {
   const releaseSkeleton = typeof avatar.ShowSkeleton === 'function' ? scope.patch(avatar, 'ShowSkeleton', native => function (...args) {
     const result = Reflect.apply(native, this, args);
-    if (this === avatar && isActive()) refresh();
+    if (this === avatar && read(isActive)) read(refresh);
     return result;
   }) : null;
   const releaseChange = bindAvatarSkinTransition(scope, avatar, isActive, refresh);
-  const spine = avatar.skinBigSps;
-  const role = spine?.SpineRole;
-  if (role && (role.getCrtNameOrIndex?.() === 'ChuChang' ||
-      (spine.JuexingState > 0 && spine.JuexingState !== original.form))) {
+  const resetEntrance = read(() => {
+    const spine = avatar.skinBigSps;
+    const role = spine?.SpineRole;
+    return role && (role.getCrtNameOrIndex?.() === 'ChuChang' ||
+      (spine.JuexingState > 0 && spine.JuexingState !== original.form));
+  });
+  if (resetEntrance) {
     // Replacing the native spine also removes pending entry labels and the
     // listener that waits for a form transition to finish.
     read(() => avatar.SetSkin(original.id, x ?? avatar.x, '', 0, original.form, false, false));

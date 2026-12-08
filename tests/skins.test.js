@@ -829,6 +829,200 @@ test('skin tools panel has independent persisted switches and does not read inve
   } finally { h.close(); }
 });
 
+test('visual reads preserve native writes through nested projections and exceptions', async () => {
+  const { withVisualValues } = await import('../src/plugins/skins/local-presentation.js');
+  const calls = [];
+  const proto = { get grade() { return this.actual; }, set grade(value) { calls.push(this.grade); this.actual = value; }, other: 1 };
+  const owner = Object.assign(Object.create(proto), { actual: 1, own: 3 });
+  const draw = play => withVisualValues([[owner, { grade: 4, other: 4, own: 4 }]], play);
+  assert.throws(() => draw(() => draw(() => {
+    assert.equal(owner.grade, 4);
+    owner.grade = 2; owner.other = 6; owner.own = 7;
+    throw Error('renderer');
+  })), /renderer/);
+  assert.deepEqual(calls, [1]);
+  assert.equal(Object.hasOwn(owner, 'grade'), false);
+  assert.equal(owner.grade, 2);
+  assert.equal(owner.other, 6);
+  assert.equal(owner.own, 7);
+  assert.equal(proto.other, 1);
+});
+
+test('a suppressed skin loader completion retires only its own effect after a same-seat handoff', async t => {
+  const { bindSkinPresentation } = await import('../src/plugins/skins/local-presentation.js');
+  const scope = new ResourceScope();
+  t.after(() => scope.dispose());
+  const seat = { SkinID: 1, MaxSkinVO: { skinID: 1 } };
+  const effect = { visible: true, destroy() { this.destroyed = true; } };
+  const ui = { seat, skinRoundEffect: effect, skinTexture: {}, addGameSceneEffect() { assert.fail('suppressed entrance'); },
+    clearSkinRoundEffect() { this.spSkinRoundEffect.destroy(); this.skinRoundEffect = null; } };
+  bindSkinPresentation(scope, ui, seat, () => [], () => [{ target: { seat, general: {} } }], {});
+  ui.addGameSceneEffect(effect);
+  const next = { destroy() { this.destroyed = true; } };
+  ui.spSkinRoundEffect = next;
+  const newTexture = ui.skinTexture = {};
+  await Promise.resolve();
+  assert.equal(effect.destroyed, true);
+  assert.equal(ui.skinRoundEffect, null);
+  assert.equal(next.destroyed, undefined);
+  assert.equal(ui.skinTexture, newTexture);
+});
+
+function shanheSeat(t) {
+  const h = harness();
+  t.after(() => h.close());
+  const general = { SkinId: 10101, Gradation: 1 };
+  const listeners = new Map();
+  const seat = { Index: 0, General: general, GeneralId: 101, IsSelf: true, IsFull: true, PlayerInfo: h.source.self,
+    Gradation: 1, IsLegalOperable: true,
+    on(type, caller, fn) { listeners.set(type, fn); },
+    off(type) { listeners.delete(type); } };
+  const avatar = { generalCard: general, skinTex: { visible: true }, width: 146, height: 172,
+    skinItemID: general.SkinId, SetSkin(id) { this.skinItemID = id; } };
+  const ui = { seat, seatAvatar: avatar, cardContainer: { cardUis: [{}] }, PlayDebutEffect() { return 'native'; } };
+  const scene = { SceneName: 'RogueLikeGameScene', initialized: true, gameManager: { GameStartPlay: false }, SelfSeatUi: ui };
+  Object.assign(h.game, { getSeatUIs: () => [ui], getSelfSeatUI: () => ui, getScene: () => scene, isInGame: () => true });
+  h.source.skin.GetOnlineSKinList = () => [{ skinID: 10102, skinname: '本地皮肤' }];
+  return { ...h, scene, ui, avatar, seat, listeners };
+}
+
+test('Shanhe waits for game start even when the hand and seat exist before the first render', t => {
+  const h = shanheSeat(t);
+  h.settings.set('unlockSkin', true);
+  h.settings.set('unlockFifthGradeEffects', true);
+  h.settings.set('localSkin.1001.101', { kind: 'native', id: 10102 });
+  const seenDuringPaint = [];
+  const stage = { render() { seenDuringPaint.push(h.avatar.skinItemID); return 'painted'; } };
+  h.ctx.window.Laya = { stage };
+  const local = createLocalSkins(h.ctx);
+  assert.equal(stage.render(), 'painted');
+  assert.equal(h.avatar.skinItemID, 10101);
+  assert.equal(h.listeners.size, 0);
+  h.scene.gameManager.GameStartPlay = true;
+  stage.render();
+  assert.equal(h.avatar.skinItemID, 10102);
+  assert.deepEqual(seenDuringPaint, [10101, 10101]);
+  assert.ok(h.listeners.has('GENERAL_GRADATION_CHANGED'));
+  h.scene.gameManager.GameStartPlay = false;
+  local.refresh();
+  assert.equal(h.listeners.size, 0);
+});
+
+test('remembered skin waits for chapter data, avatar and manager on a reused Shanhe scene', t => {
+  const h = shanheSeat(t);
+  Object.assign(h.scene, { gameManager: null, waitFightId: true });
+  h.settings.set('unlockSkin', true);
+  h.settings.set('localSkin.1001.101', { kind: 'native', id: 10102 });
+  const local = createLocalSkins(h.ctx);
+  h.scene.gameManager = { GameStartPlay: true };
+  local.refresh();
+  assert.equal(h.avatar.skinItemID, 10101);
+  h.scene.waitFightId = false;
+  h.ui.seatAvatar = null;
+  local.refresh();
+  h.ui.seatAvatar = h.avatar;
+  h.scene.gameManager = null;
+  local.refresh();
+  assert.equal(h.avatar.skinItemID, 10101);
+  h.scene.gameManager = { GameStartPlay: true };
+  local.refresh();
+  assert.equal(h.avatar.skinItemID, 10102);
+});
+
+test('a dead idle layer cannot trigger a new SetSkin every refresh, and a later live layer is tracked', t => {
+  const h = shanheSeat(t);
+  h.scene.gameManager.GameStartPlay = true;
+  h.settings.set('unlockSkin', true);
+  h.settings.set('unlockDynamic', true);
+  h.source.skin.GetOnlineSKinList = () => [{ skinID: 10102, skinname: 'test', SeatAnimateUrl: 'seat.sk' }];
+  const local = createLocalSkins(h.ctx);
+  const [target] = local.refresh();
+  let draws = 0;
+  h.avatar.SetSkin = function (id) {
+    this.skinItemID = id;
+    this.skeleton = { destroyed: true };
+    draws++;
+  };
+  local.select(target, 10102);
+  local.refresh(); local.refresh();
+  assert.equal(draws, 1);
+  h.avatar.skeleton = { destroyed: false };
+  local.refresh();
+  h.avatar.skeleton.destroyed = true;
+  local.refresh(); local.refresh();
+  assert.equal(draws, 2);
+});
+
+test('nested SetSkin refresh preserves a native avatar rebind', t => {
+  const h = shanheSeat(t);
+  h.settings.set('unlockSkin', true);
+  h.settings.set('localSkin.1001.101', { kind: 'native', id: 10102 });
+  const local = createLocalSkins(h.ctx), replacement = { SkinId: 303, Gradation: 0 };
+  const draws = [];
+  h.avatar.SetSkin = function (id) {
+    draws.push(id);
+    this.skinItemID = id;
+    this.generalCard = h.seat.General = replacement;
+    h.seat.GeneralId = 303;
+    local.refresh();
+  };
+  h.scene.gameManager.GameStartPlay = true;
+  local.refresh();
+  assert.deepEqual(draws, [10102]);
+  assert.equal(h.avatar.generalCard, replacement);
+  assert.equal(h.seat.General, replacement);
+});
+
+test('Shanhe keeps native art and avatar methods while the remembered cross-server catalogue is pending', t => {
+  const h = shanheSeat(t);
+  h.scene.gameManager.GameStartPlay = true;
+  h.settings.set('crossServer', true);
+  h.settings.set('localSkin.1001.101', { kind: 'cross', id: 101801, general: '界夏侯惇' });
+  h.game.loadConfigData = () => new Promise(() => {});
+  const native = h.avatar.SetSkin;
+  const local = createLocalSkins(h.ctx);
+  local.refresh();
+  assert.equal(h.avatar.skinTex.visible, true);
+  assert.equal(h.avatar.SetSkin, native);
+});
+
+test('a retired deputy grade getter cannot interrupt a native stack animation or skill event', t => {
+  const h = shanheSeat(t);
+  h.scene.gameManager.GameStartPlay = true;
+  h.settings.set('unlockFifthGradeEffects', true);
+  const seen = [];
+  h.scene.stackCardContainer = { AddCard(...args) { seen.push(args[4]); return 11; } };
+  h.ui.playGeneralSkillEffect = (skill, show) => { seen.push(show); return 12; };
+  createLocalSkins(h.ctx);
+  Object.defineProperty(h.seat, 'General2', { get() { throw Error('retired deputy'); } });
+  const skill = {};
+  assert.equal(h.scene.stackCardContainer.AddCard(0, 0, 0, 0, h.seat), 11);
+  assert.equal(h.ui.playGeneralSkillEffect(skill, false, { Skill: skill }), 12);
+  assert.deepEqual(seen, [h.seat, false]);
+});
+
+test('a local grade redraw or gold animation failure cannot interrupt native seat notifications', t => {
+  const h = shanheSeat(t);
+  h.scene.gameManager.GameStartPlay = true;
+  h.settings.set('unlockFifthGradeEffects', true);
+  let paints = 0;
+  h.ui.General_GradationChanged = () => { paints++; };
+  const local = createLocalSkins(h.ctx);
+  assert.equal(paints, 1);
+  h.ui.General_GradationChanged = () => { throw new Error('missing grade layer'); };
+  h.listeners.get('GENERAL_GRADATION_CHANGED')();
+  assert.equal(h.seat.Gradation, 1);
+  assert.equal(h.seat.General.Gradation, 1);
+  h.ui.General_GradationChanged = () => { paints++; };
+  local.refresh();
+  assert.equal(paints, 2);
+  h.ui.effectSprite = {};
+  let destroyed = 0;
+  h.ui.playSingleEffect = () => ({ destroy() { destroyed++; } });
+  assert.equal(h.ui.PlayDebutEffect(), 'native');
+  assert.equal(destroyed, 1);
+});
+
 test('local skin selection and automatic animation are independent and preserve the native seat model', () => {
   const h = harness(), calls = [];
   function seatUI(index, isSelf) {

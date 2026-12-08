@@ -205,15 +205,15 @@ try{
   const history=['来打牌吧','周年活动','ABCDE','CDEFG','BCDEF','ABCD','下局见'].map(text=>chatData(text));
   history.push(chatData('系统周年公告',1),chatData('系统维护通知',1),chatData('公会好友',2),chatData('私聊 ABCDE',4));
   const view=window.bindingChat=new Laya.Sprite();view.pos(30,490);Laya.stage.addChild(view);
-  view.msgContainer=view.addChild(new Laya.Sprite());view.msgContainer.size(320,220);view.msgContainer.refresh=()=>{};
+  view.msgContainer=view.addChild(new Laya.Panel());view.msgContainer.size(320,220);
   function createRow(data){
    const row=new Laya.Sprite();row.chatData=data;
    row.htmlTxt=row.addChild(new Laya.HTMLDivElement());row.htmlTxt.width=300;row.htmlTxt.innerHTML=data.MessageHtml;
    row.size(300,row.htmlTxt.contextHeight+8);return row;
   }
-  view.getHtmlBase=createRow;
+  view.getHtmlBase=window.nativeBindingRowFactory=createRow;
   view.currentShowChanel=0;view.GetCurrentShowChanel=()=>view.currentShowChanel;
-  view.ClearChatItem=()=>{for(const row of [...view.msgContainer._children])row.destroy(true)};
+  view.ClearChatItem=()=>{while(view.msgContainer.numChildren)view.msgContainer.removeChildAt(0).destroy(true)};
   view.isCurrentPersonalData=()=>true;view.refreshMsgSize=()=>{};
   view.onChatUpdateMsg=new Function('G$t','Laya','return ({'+nativeChatRefresh+'}).onChatUpdateMsg')({I:()=>({GetChatMessageDataByChannel:channel=>channel===0?history:history.filter(data=>data.ChannelNum===channel)})},Laya);
   const insertDecree=new Function('Laya','return ({'+nativeInsertDecree+'}).updateData')(Laya);
@@ -227,8 +227,9 @@ try{
   view.hideSuperZhaoLing=function(){this.superZhaolingUI.destroy(true);this.superZhaolingUI=null;};
   const showDecree=new Function('yQt','Laya','VJt','vi','return ({'+nativeShowDecree+'}).showSuperZhaoLing')(DecreeBanner,Laya,{getValById:()=>10000},{SUPERZHAOLING:1});
   view.onChatUpdateMsg(0);chatRuntime.tick();
-  window.readBindingRows=()=>view.msgContainer._children.map(row=>row.chatData.chatMsg);
-  window.bindingRowsAreContiguous=()=>view.msgContainer._children.every((row,i,rows)=>row.y===(i?rows[i-1].y+rows[i-1].height:0));
+  const messageRows=()=>Array.from({length:view.msgContainer.numChildren},(_,i)=>view.msgContainer.getChildAt(i));
+  window.readBindingRows=()=>messageRows().map(row=>row.chatData.chatMsg);
+  window.bindingRowsAreContiguous=()=>messageRows().every((row,i,rows)=>row.y===(i?rows[i-1].y+rows[i-1].height:0));
   window.showBindingDecree=text=>showDecree.call(view,chatData(text));
   window.readBindingDecrees=()=>view.superZhaolingUI.itemUIs.map(row=>row.visible);
   window.showBindingChannel=channel=>{view.currentShowChanel=channel;view.onChatUpdateMsg(channel);if(view.superZhaolingUI)view.layoutSuperZhao();};
@@ -281,6 +282,45 @@ try{
  await dropFilter.click();
  assert.deepEqual(await page.evaluate(()=>readBindingRows()),['系统维护通知']);
  checks.push('default-on drop notice filter hides the native counted-draw template in combined and system history; each switch acts independently');
+
+ await page.evaluate(()=>{
+  window.hallBeforeShanhe=window.scene;
+  window.chatSceneDispatcher=new Laya.EventDispatcher();
+  ctx.game.getDispatcher=()=>chatSceneDispatcher;
+  chatRuntime.tick();
+  bindingChat.removeSelf();
+  window.scene={SceneName:'RogueLikeBigMapScene'};
+  chatSceneDispatcher.event('EXECUTE_SWITCH_SCENE',scene.SceneName);
+ });
+ await page.waitForFunction(()=>bindingChat.getHtmlBase===nativeBindingRowFactory);
+ assert.deepEqual(await page.evaluate(()=>readBindingRows()),['系统周年公告','系统维护通知','主公甲,10,123,1,0,4']);
+ await page.evaluate(()=>{
+  window.scene={SceneName:'RogueLikeGameScene'};
+  chatSceneDispatcher.event('EXECUTE_SWITCH_SCENE',scene.SceneName);
+  showBindingDecree('回大厅互绑 ABCDE');
+  const dense=window.denseShanheLayer=Laya.stage.addChild(new Laya.Sprite());
+  for(let i=0;i<1700;i++)dense.addChild(new Laya.Sprite());
+  dense.addChild(new Laya.Sprite()).addChild(bindingChat);
+  window.scene={SceneName:'ModeScene'};
+  chatSceneDispatcher.event('EXECUTE_SWITCH_SCENE',scene.SceneName);
+ });
+ await page.waitForFunction(()=>readBindingRows().join()==='系统维护通知'&&readBindingDecrees().at(-1)===false);
+ assert.deepEqual(await page.evaluate(()=>[
+  bindingChat.currentShowChanel,
+  bindingChat.getHtmlBase({ChannelNum:1,chatMsg:'回大厅绑定 ABCDE',MessageHtml:'回大厅绑定 ABCDE'})===null,
+  bindingChat.getHtmlBase({ChannelNum:1,MsgType:1031,chatMsg:'123,1,0,0',MessageHtml:'出货消息'})===null,
+  bindingRowsAreContiguous(),
+ ]),[1,true,true,true]);
+ assert.equal(await filter.isChecked(),true);
+ assert.equal(await dropFilter.isChecked(),true);
+ await page.screenshot({path:resolve(out,'native-chat-shanhe-return.png')});
+ await page.evaluate(()=>{
+  Laya.stage.addChild(bindingChat);
+  denseShanheLayer.destroy(true);
+  window.scene=hallBeforeShanhe;
+  chatSceneDispatcher.event('EXECUTE_SWITCH_SCENE',scene.SceneName);
+ });
+ checks.push('Laya Panel history, live filters and decrees survive a dense Shanhe scene round trip without selecting a tab or touching either switch');
  for(const width of [248,280,420])for(const light of [false,true]){
   await page.evaluate(({width,light})=>{const host=document.querySelector('#social-panel');host.style.width=width+'px';const t=light?{bg:'#f1eee7',text:'#302b22',muted:'#756e5e',accent:'#896b25',border:'#c6bba3',raised:'#fffdf6'}:{bg:'#23231b',text:'#e8dec7',muted:'#a59a80',accent:'#d4b268',border:'#665b40',raised:'#343125'};for(const[k,v]of Object.entries(t))host.style.setProperty('--sgs-'+k,v)},{width,light});
   for(const offset of [-2,-1,0,2]){
@@ -531,6 +571,6 @@ try{
  assert.equal(await page.evaluate(url=>Laya.Loader.getRes(url)==null,robotURL),true,'owned robot texture released from Laya loader');
  await page.screenshot({path:resolve(out,'native-disposed.png')});
  assert.deepEqual(errors,[]);
- await writeFile(resolve(out,'browser-report.json'),JSON.stringify({passed:true,errors,checks,inlineRobotLightPixels:visible,limitations:['Synthetic account, friend/chat data, backgrounds and officer art. Real Laya rendering and captured native methods; no official-server result.']},null,2));
+ await writeFile(resolve(out,'browser-report.json'),JSON.stringify({passed:true,errors,checks,inlineRobotLightPixels:visible,limitations:['Synthetic account, friend/chat data, scene transitions, backgrounds and officer art. Real Laya rendering and captured native methods; no official-server result.']},null,2));
  console.log('Social native/browser checks passed.');
 }finally{await browser.close()}

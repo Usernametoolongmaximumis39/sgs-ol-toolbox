@@ -21,6 +21,22 @@ test('native texture discovery preserves exact versioned aliases and can see a l
   assert.equal(findNativeCardTexture(laya, 'cardFace_10'), texture);
 });
 
+test('style discovery and cleanup exceptions preserve native selection and pool returns', t => {
+  const scope = new ResourceScope();
+  t.after(() => scope.dispose());
+  const registry = new CardStyleRegistry({ window: {}, document: {}, game: {}, settings: {}, scope });
+  registry.scanCards = () => { throw Error('retired renderer'); };
+  let updates = 0;
+  const owner = { createNormalCardUi() {}, PrivateUpdateCardUis() { return ++updates; } };
+  registry.hookFactory(owner);
+  assert.equal(owner.PrivateUpdateCardUis(), 1);
+  const card = {}, pool = { BorrowObject() {}, returnObject(value) { assert.equal(value, card); return 7; } };
+  registry.bindings.set(card, { release() { throw Error('retired texture'); } });
+  registry.hookPool(pool);
+  assert.equal(pool.returnObject(card), 7);
+  assert.equal(registry.bindings.has(card), false);
+});
+
 test('card discovery visits known own display fields without invoking getters or inherited containers', t => {
   const scope = new ResourceScope();
   t.after(() => scope.dispose());
@@ -62,6 +78,21 @@ test('new native cards are styled synchronously at creation and pool checkout, w
   // Resource discovery just failed. Creation must bypass that negative-cache delay.
   cache['atlas/cardFace_10.png']=face;cache['atlas/cardBack_5.png']=back;
   const first=hand.createNormalCardUi({IsEmpty:false});assert.equal(first.bmpFace.texture,face,'first card must be styled before factory return');hand.cardUis.push(first);
+  const stale = { visible: false, render: {}, update() { throw Error('retired face layer'); } };
+  registry.bindings.get(first).layers.set(stale, true);
+  assert.doesNotThrow(() => first.SetCardFace());
+  assert.equal(stale.visible, true);
+  assert.equal(first.bmpFace.texture, face);
+  first.isFlat = true;
+  Object.assign(first.bmpFace, { isSetWidth: false, isSetHeight: true });
+  const customWidth = face.width;
+  face.width = original.width * 2;
+  first.SetCardFace();
+  assert.equal(first.bmpFace.texture, original, 'an auto-sized flat face keeps its native hit width');
+  first.bmpFace.isSetWidth = true;
+  first.SetCardFace();
+  assert.equal(first.bmpFace.texture, face, 'explicit native geometry can still use the same texture');
+  face.width = customWidth;
   const borrowed=pool.BorrowObject();borrowed.theCard={IsEmpty:true};borrowed.SetCardFace();assert.equal(borrowed.bmpFace.texture,back,'direct pool checkout must be hooked before assigning Card');
   pool.returnObject(borrowed);assert.equal(borrowed.bmpFace.texture,original);assert.equal(registry.bindings.has(borrowed),false);
   const reused=pool.BorrowObject();assert.equal(reused,borrowed);reused.theCard={IsEmpty:false};reused.SetCardFace();assert.equal(reused.bmpFace.texture,face);

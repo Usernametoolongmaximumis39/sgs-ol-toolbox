@@ -11,8 +11,8 @@ import { createLocalEmoji, openEmojiGallery } from './emoji.js';
 import { renderChatPhrases } from './chat-phrases.js';
 
 export const manifest = {
-  id: 'social', name: '好友与聊天', version: '0.1.40', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "新增「快捷台词」。打开游戏聊天输入栏后，点击台词会立即发到当前支持的频道，频道内其他玩家可看到。世界频道可能消耗诏令，需在游戏中手动发送。", minCoreVersion: '0.6.185',
+  id: 'social', name: '好友与聊天', version: '0.1.41', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '修复切换到山河图后，部分已开启的聊天过滤可能对原有消息和滚动公告失效的问题。退出山河图时也会重新应用当前设置。', minCoreVersion: '0.6.185',
   description: '好友置顶进房、聊天过滤、快捷台词与本地气泡',
   journalEvents: ['ClientLoginRep'],
   icon: SOCIAL_ICON,

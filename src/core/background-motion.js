@@ -62,15 +62,17 @@ export function createSkinBackgroundMotion({ window, layer, scope, load, ready, 
   }).catch(() => { /* The opaque base still covers the viewport. */ });
   const timer = setTimeout(() => fail('待机动画加载超时'), 20000);
   const cancelTimeout = scope.add(() => clearTimeout(timer));
-  void Promise.resolve().then(() => load(scope.signal)).then(loaded => {
+  void Promise.resolve().then(() => scope.closed ? null : load(scope.signal)).then(loaded => {
     cancelTimeout();
     if (scope.closed) { loaded?.dispose(); return; }
     if (!loaded) throw new Error('这款皮肤的待机动画暂不可用');
     motion = loaded;
     motion.setPlaying(false);
+    if (scope.closed) return;
     root.addChild(motion.actor);
+    if (scope.closed) return;
     positionMotion();
-    ready();
+    if (!scope.closed) ready();
   }).catch(error => { if (!scope.closed) fail(error?.message || String(error)); });
   return {
     get loaded() { return Boolean(motion && canFit); },

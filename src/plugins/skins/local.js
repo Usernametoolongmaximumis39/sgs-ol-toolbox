@@ -1,4 +1,5 @@
 import { read } from './native-model.js';
+import { isShanheBattle, isShanheBattlePending } from '../../shared/shanhe-scenes.js';
 import { readInventory } from './model.js';
 import { resolveSkinManager, resolveSkinRuntime, SKIN_CONFIG } from './runtime.js';
 import { bindPortraitAvatar, bindAvatarSkinTransition, bindSkinPresentation, bindLegacyKillEffects,
@@ -59,7 +60,7 @@ function sameSkin(left, right) {
 }
 
 function animationLayer(avatar) {
-  return avatar.skinBigSps || avatar.spineSkeleon || avatar.skeleton;
+  return [avatar.skinBigSps, avatar.spineSkeleon, avatar.skeleton].find(layer => layer && !layer.destroyed);
 }
 
 export function createLocalSkins(ctx) {
@@ -77,7 +78,7 @@ export function createLocalSkins(ctx) {
   const selfVoiceHistory = new Map();
   const presentations = new Map();
   const killPresentations = new Map();
-  const renderingSkins = new WeakSet();
+  const renderingSkins = new Set();
   const formObservers = new Map();
   const formData = { skills: null, classicRows: null, rules: null, characters: null };
   const formSources = new Map(), requestedFormSources = new Map();
@@ -112,8 +113,8 @@ export function createLocalSkins(ctx) {
       if (choice.previewRequest === controller) choice.previewRequest = null;
     }
   }
-  function targets() {
-    if (!ctx.game.isInGame?.()) return [];
+  function targets(ready = ctx.game.isInGame?.() && !isShanheBattlePending(ctx.game.getScene?.())) {
+    if (!ready) return [];
     const self = ctx.game.getSelfSeatUI?.();
     return (ctx.game.getSeatUIs?.() || []).flatMap((ui, index) => {
       const seat = ui.Seat ?? ui.seat;
@@ -298,6 +299,7 @@ export function createLocalSkins(ctx) {
   function isCurrent(target, enabled = allows(target)) {
     const { ui, seat, avatar, general, deputy, id } = target;
     return !ctx.scope.signal.aborted && enabled && scene === ctx.game.getScene?.() && ctx.game.isInGame?.() &&
+      !isShanheBattlePending(scene) &&
       !ui.destroyed && !seat.destroyed && (ui.Seat ?? ui.seat) === seat &&
       !avatar.destroyed && seatAvatar(ui, deputy) === avatar && avatar.generalCard === general &&
       (deputy ? seat.General2 : seat.General) === general && Number(deputy ? seat.General2Id : seat.GeneralId) === id &&
@@ -320,7 +322,7 @@ export function createLocalSkins(ctx) {
     if (choice && currentNative(choice)) return false;
     const attempt = [...rememberedAttempts.values()].find(matches);
     if (attempt) return !!attempt.cover && allowsPortrait(attempt.target);
-    if (!owner || !(seat.IsSelf === true || ui === ctx.game.getSelfSeatUI?.())) return false;
+    if (isShanheBattle(scene) || !owner || !(seat.IsSelf === true || ui === ctx.game.getSelfSeatUI?.())) return false;
     const selection = remembered(id);
     if (isCrossSkin(selection?.kind)) return setting(ctx, 'crossServer') && canRestore(selection.kind);
     return selection?.kind === 'native' && setting(ctx, 'unlockSkin') && selection.id !== currentSkin({ general }).id;
@@ -519,16 +521,24 @@ export function createLocalSkins(ctx) {
     const { avatar, general, x } = target;
     // This avatar method reads and writes the awakening form on generalCard.
     // Give only the renderer a temporary view, never change the seat's model.
-    avatar.generalCard = Object.create(general, {
+    if (avatar.generalCard !== general || renderingSkins.has(avatar)) throw new Error('头像正在切换。');
+    const view = Object.create(general, {
       IsDynamic: { value: skin.dynamic },
       JueXingState: { value: skin.form, writable: true },
     });
+    avatar.generalCard = view;
     renderingSkins.add(avatar);
     try { avatar.SetSkin(skin.id, x ?? avatar.x, '', 0, skin.form, false, false); }
-    finally { renderingSkins.delete(avatar); avatar.generalCard = general; }
+    finally {
+      renderingSkins.delete(avatar);
+      if (avatar.generalCard === view) avatar.generalCard = general;
+    }
+    if (avatar.generalCard !== general) throw new Error('座位武将已变化。');
   }
   function animationChanged(target, choice) {
-    return choice.animation && (animationLayer(target.avatar) !== choice.animation || choice.animation.destroyed);
+    const layer = animationLayer(target.avatar);
+    if (!choice.animation && choice.applied.dynamic) choice.animation = layer;
+    return Boolean(choice.animation && layer !== choice.animation);
   }
   function applySkin(target, original, applied, option = null, choice = {}) {
     const previous = choices.get(target.key);
@@ -541,6 +551,10 @@ export function createLocalSkins(ctx) {
       drawSkin(target, applied);
       if (target.avatar.skinItemID !== applied.id) throw new Error('当前模式未应用这款本地皮肤。');
     } catch (error) {
+      if (target.avatar.generalCard !== target.general || renderingSkins.has(target.avatar)) {
+        releaseTransition?.();
+        throw error;
+      }
       if (previous && !previous.portrait) {
         read(() => drawSkin(target, previous.applied));
         previous.animation = previous.applied.dynamic ? animationLayer(target.avatar) : null;
@@ -626,10 +640,18 @@ export function createLocalSkins(ctx) {
       if (choice.formControl) updateFormButton();
     }
   }
+  let refreshing = false;
   function refresh() {
+    if (refreshing || renderingSkins.size) return [];
+    refreshing = true;
+    try { return refreshSeats(); }
+    finally { refreshing = false; }
+  }
+  function refreshSeats() {
     const nextScene = ctx.game.getScene?.();
     const playing = Boolean(ctx.game.isInGame?.());
-    const current = targets();
+    const ready = playing && !isShanheBattlePending(nextScene);
+    const current = targets(ready);
     const byKey = new Map(current.map(target => [target.key, target]));
     const sameScene = scene === nextScene && playing === inGame;
     const nextOwner = ctx.native.account().id;
@@ -642,7 +664,7 @@ export function createLocalSkins(ctx) {
     owner = nextOwner;
     scene = nextScene;
     inGame = playing;
-    const self = playing ? ctx.game.getSelfSeatUI?.() : null;
+    const self = ready ? ctx.game.getSelfSeatUI?.() : null;
     localGrade.prepare(nextScene, self, nextOwner);
     if (seatPreview && (!sameScene || !sameOwner || !matchesTarget(seatPreview.target, byKey.get(seatPreview.target.key)) ||
         !isCurrent(seatPreview.target, allowsPortrait(seatPreview.target)))) seatPreview.release();
@@ -741,7 +763,7 @@ export function createLocalSkins(ctx) {
     localGrade.refresh();
     updatePreviews();
     updateFormButton();
-    updateBattleChrome(playing ? nextScene : null);
+    updateBattleChrome(ready ? nextScene : null);
     return current;
   }
   function updateBattleChrome(active) {
@@ -756,7 +778,8 @@ export function createLocalSkins(ctx) {
     updateChatRow(active?.chatViewUI, active, automaticCollapse);
   }
   function refreshBattleChrome() {
-    updateBattleChrome(ctx.game.isInGame?.() ? ctx.game.getScene?.() : null);
+    const active = ctx.game.isInGame?.() ? ctx.game.getScene?.() : null;
+    updateBattleChrome(isShanheBattlePending(active) ? null : active);
   }
   function watchEntry() {
     const { window: win, scope } = ctx;
@@ -774,6 +797,11 @@ export function createLocalSkins(ctx) {
     }
     let activeWatch = true;
     function beforePaint(active = ctx.game.getScene?.()) {
+      if (refreshing || renderingSkins.size) return;
+      if (isShanheBattlePending(active)) {
+        lastEntry = null;
+        return;
+      }
       const ui = active?.SelfSeatUi ?? active?.selfSeatUI;
       const seat = ui?.Seat ?? ui?.seat;
       const state = [active, seat, owner || ctx.native.account().id, seat?.General, seat?.General2, ui?.effectSprite,
@@ -789,6 +817,7 @@ export function createLocalSkins(ctx) {
       } else clearWaitingRoundEntrance(ui);
     }
     const unpatch = scope.patch(stage, 'render', original => function (...args) {
+      let afterStage;
       if (activeWatch && this === stage && (!entryLayer?.parent || entryLayer.destroyed)) {
         read(() => {
           const active = ctx.game.getScene?.();
@@ -799,13 +828,22 @@ export function createLocalSkins(ctx) {
             entryLayer = layer;
             releaseEntryLayer = scope.patch(layer, 'render', paint => function (...drawArgs) {
               // CallLater runs inside Stage.render, before the scene layer draws.
-              if (activeWatch && this === layer) read(beforePaint);
-              return Reflect.apply(paint, this, drawArgs);
+              const active = activeWatch && this === layer && read(() => ctx.game.getScene?.());
+              if (!isShanheBattle(active)) {
+                if (active) read(() => beforePaint(active));
+                return Reflect.apply(paint, this, drawArgs);
+              }
+              const result = Reflect.apply(paint, this, drawArgs);
+              if (activeWatch && active === read(() => ctx.game.getScene?.())) read(() => beforePaint(active));
+              return result;
             });
-          } else beforePaint(active);
+          } else if (isShanheBattle(active)) afterStage = active;
+          else beforePaint(active);
         });
       }
-      return Reflect.apply(original, this, args);
+      const result = Reflect.apply(original, this, args);
+      if (activeWatch && afterStage && afterStage === read(() => ctx.game.getScene?.())) read(() => beforePaint(afterStage));
+      return result;
     });
     releaseEntry = () => {
       activeWatch = false;
@@ -821,15 +859,6 @@ export function createLocalSkins(ctx) {
     const source = catalogueFor(selection.kind);
     let catalogue = source.current ?? source.cached;
     const findEntry = () => catalogue?.findSkin(selection.id, selection.general);
-    const entry = findEntry();
-    if (selection.kind !== 'mobile' && (!entry || !artworkCache.get(entry))) {
-      attempt.cover = hidePortraitLayers(target.avatar);
-      const active = () => attempt.cover && isCurrent(target, allowsPortrait(target));
-      attempt.releaseAvatar = bindPortraitAvatar(ctx.scope, target, currentSkin(target), active, attempt.cover.refresh);
-      attempt.cover.refresh();
-      updatePresentation(target);
-      clearPresentationEffects(target);
-    }
     const timer = ctx.window.setTimeout(() => {
       cancelTimeout();
       if (controller.signal.aborted) return;
@@ -840,6 +869,17 @@ export function createLocalSkins(ctx) {
     }, selection.kind === 'mobile' ? 60000 : 8000);
     const cancelTimeout = ctx.scope.add(() => ctx.window.clearTimeout(timer));
     async function apply() {
+      const entry = findEntry();
+      // Rogue can still replace the portrait from fight data. Retain the native
+      // art until installPortrait has a decoded replacement and a valid frame.
+      if (!isShanheBattle(scene) && selection.kind !== 'mobile' && (!entry || !artworkCache.get(entry))) {
+        attempt.cover = hidePortraitLayers(target.avatar);
+        const active = () => attempt.cover && isCurrent(target, allowsPortrait(target));
+        attempt.releaseAvatar = bindPortraitAvatar(ctx.scope, target, currentSkin(target), active, attempt.cover.refresh);
+        attempt.cover.refresh();
+        updatePresentation(target);
+        clearPresentationEffects(target);
+      }
       if (selection.kind === 'mobile') {
         const available = entry ?? await source.resolveSkin(selection.id, selection.general);
         if (!available || controller.signal.aborted) return;
@@ -869,7 +909,7 @@ export function createLocalSkins(ctx) {
       await applyYjcm(target, available, selection.bindings ?? {}, controller.signal, config, attempt, catalogue);
     }
     void apply().catch(error => {
-      if (!controller.signal.aborted) ctx.notify?.(error.message.split('\n', 1)[0]);
+      if (!controller.signal.aborted) ctx.notify?.(String(error?.message ?? error).split('\n', 1)[0]);
     }).finally(() => { cancelTimeout(); releaseCover(attempt); attempt.controller = null; });
   }
   function liveTarget(target) {
@@ -1535,7 +1575,8 @@ function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop
     art.dispose();
   }
   function refresh() {
-    sprite.visible = draw() && !effectHidden && !hiddenPortraitLayers.has(sprite);
+    const drawable = draw();
+    sprite.visible = drawable && !effectHidden && !hiddenPortraitLayers.has(sprite);
     if (!sprite.visible) motion?.stopEffect?.();
     if (overhang) {
       // Mobile character artwork sits behind the chat controls.
@@ -1550,7 +1591,8 @@ function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop
         overhangAnchor = anchor;
       }
     }
-    layers.refresh();
+    if (drawable) layers.refresh();
+    else layers.dispose();
   }
   try {
     sprite = new laya.Sprite();
