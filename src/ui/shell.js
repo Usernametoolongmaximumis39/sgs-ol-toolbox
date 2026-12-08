@@ -586,7 +586,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
     const diagnosticHeading = el('h3', '记牌诊断');
     const diagnosticContent = MICROCLIENT ? '导出本局最近的卡牌记录与选牌状态，用于排查记牌和选牌异常。' : '导出本局最近的卡牌记录与消息类型，用于排查明牌遗漏。';
-    diagnosticHeading.append(helpTip(doc, diagnosticContent + '文件不含账号、昵称或完整登录数据，只保存到本机。'));
+    diagnosticHeading.append(helpTip(doc, diagnosticContent + '对局中也会记录本人武将的等阶和边框。文件不含账号、昵称或完整登录数据，只保存到本机。'));
     content.append(diagnosticHeading, button('导出记牌诊断', exportDiagnostics));
     let group;
     for (const node of [...content.children].slice(first)) {

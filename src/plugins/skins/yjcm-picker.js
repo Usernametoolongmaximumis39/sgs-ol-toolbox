@@ -131,7 +131,7 @@ export function createYjcmPicker(ctx, local, openForms) {
     const canApply = Boolean(target || (general && accountId));
     const sameContext = () => ctx.native.account().id === accountId && (!target || matchScene === ctx.game.getScene?.());
     const binding = local.portraitBinding(recipient, kind);
-    const draftPrefix = accountId && Number.isSafeInteger(recipient?.id) && recipient.id > 0
+    const draftPrefix = recipient?.isSelf !== false && accountId && Number.isSafeInteger(recipient?.id) && recipient.id > 0
       ? `skinPickerDraft.${accountId}.${recipient.isSelf === false ? 'other' : 'self'}.${recipient.id}.${kind}` : null;
     const resumeKey = draftPrefix && draftPrefix + '.last';
     const resume = resumeKey ? ctx.settings.get(resumeKey, null) : null;
@@ -207,7 +207,7 @@ export function createYjcmPicker(ctx, local, openForms) {
         </section>
         <details class="load-error" hidden><summary>加载失败详情</summary><p></p></details>
       </div>
-      <footer class="footer"><p role="status"></p><button type="button" disabled>使用皮肤</button></footer>`;
+      <footer class="footer"><p role="status"></p><button class="restore" type="button" hidden>恢复原皮肤</button><button class="apply" type="button" disabled>使用皮肤</button></footer>`;
     shadow.append(style, dialog);
     const body = dialog.querySelector('.body');
     const input = dialog.querySelector('input'), results = dialog.querySelector('.results'), count = dialog.querySelector('.count');
@@ -218,7 +218,9 @@ export function createYjcmPicker(ctx, local, openForms) {
     const [pickArt, pickVoice] = purpose.querySelectorAll('button');
     purpose.hidden = !canApply;
     const details = dialog.querySelector('.load-error'), error = details.querySelector('p'), errorTitle = details.querySelector('summary');
-    const note = dialog.querySelector('.footer p'), apply = dialog.querySelector('.footer button'), close = dialog.querySelector('.close');
+    const note = dialog.querySelector('.footer p'), apply = dialog.querySelector('.apply'), close = dialog.querySelector('.close');
+    const restore = dialog.querySelector('.restore');
+    restore.hidden = !(chooseSource && target?.isSelf === false && local.has(target));
     const selection = dialog.querySelector('.selection'), art = dialog.querySelector('.art'), artStatus = dialog.querySelector('.art-status');
     const background = selection.querySelector('.skin-background'), backgroundButton = background.querySelector('button');
     const backgroundStatus = background.querySelector('p');
@@ -251,8 +253,9 @@ export function createYjcmPicker(ctx, local, openForms) {
       const draft = skinDraft(entry);
       const saved = mobile ? null : bindingFor(entry);
       const forms = catalogue.skinForms(entry);
-      return draft.rule !== undefined ? draft.rule :
-        local.formRule?.(recipient?.id, kind, saved?.id ?? forms[0].id, forms.length, catalogue.skinTransitions?.(entry));
+      if (draft.rule !== undefined) return draft.rule;
+      const args = [kind, saved?.id ?? forms[0].id, forms.length, catalogue.skinTransitions?.(entry)];
+      return target && local.targetFormRule ? local.targetFormRule(target, ...args) : local.formRule?.(recipient?.id, ...args);
     };
     let draftError = false;
     function setDraftSetting(key, value) {
@@ -1141,6 +1144,11 @@ export function createYjcmPicker(ctx, local, openForms) {
           effectPicker?.setBusy(false);
         }
       }
+    });
+    listen(restore, 'click', () => {
+      if (request || !sameContext()) return;
+      try { local.reset(target); release(); }
+      catch (error) { note.textContent = error.message; }
     });
     listen(close, 'click', release);
     listen(dialog, 'close', release);

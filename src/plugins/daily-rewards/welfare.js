@@ -1,4 +1,5 @@
 import { read } from '../../shared/safe-read.js';
+import { treeEventReward } from './exclusions.js';
 import { purchaseReplies, purchaseSender } from './native-method.js';
 
 // Native welfare APIs, audited against the shipped client. No Xiaochao runtime.
@@ -43,20 +44,27 @@ function refresh(adapter, manager, method, event) {
   });
 }
 
-function treeAward(adapter, level) {
-  return list(read(() => adapter.config('ff_jubaopen.sgs').root.award)).find(row => Number(row.grade) === level);
+function treeAwards(adapter) {
+  return list(read(() => adapter.config('ff_jubaopen.sgs').root.award));
+}
+
+function treeItemCount(goods, id) {
+  const total = Number(read(() => goods?.GetGoodsNumByBaseID?.(id)));
+  if (Number.isSafeInteger(total) && total > 0) return total;
+  const stack = read(() => goods?.GetGoodsByBaseID?.(id));
+  const count = Number(stack?.Count ?? (stack ? 1 : NaN));
+  if (Number.isSafeInteger(count) && count >= 0) return count;
+  return total === 0 || stack === null ? 0 : undefined;
 }
 
 function treeRewards(tree) {
   const preview = tree?.PeachList;
-  if (Array.isArray(preview)) return list(preview).flatMap(peach => list(peach?.info))
-    .map(item => ({ ItemID: item.goodId, ItemNum: item.goodCnt }));
-  // The native window collects pending yuanbao on reopening even without the
-  // peach animation data. Keep the actual item list when the server supplies it.
-  if (preview == null && tree?.Status === 1 && tree.HasTriggerEvent === false && tree.EventId === 0) {
-    return [{ ItemID: TREE_YUANBAO_ID }];
-  }
-  return null;
+  const item = value => ({ ItemID: value?.goodId, ItemNum: value?.goodCnt });
+  const base = Array.isArray(preview) ? list(preview).flatMap(peach => list(peach?.info)).map(item)
+    : preview == null && tree?.Status === 1 ? [{ ItemID: TREE_YUANBAO_ID }] : null;
+  // PeachList can be omitted when reopening a pending tree. Encounter items
+  // still travel in the same claim and must be checked with the base rewards.
+  return base && [...base, ...list(tree.EventRewards).map(value => Object.defineProperty(item(value), treeEventReward, { value: true }))];
 }
 
 export async function prepareWelfare(adapter, selected) {
@@ -83,10 +91,6 @@ function rawGoods(adapter, id) {
   const allGoods = root?.goodslist?.goods;
   const row = (Array.isArray(allGoods) ? allGoods.slice(0, 200000) : []).find(item => Number(field(item, 'ID')) === id);
   return row && { ID: Number(field(row, 'ID')), yuanbao: field(row, 'yuanbao'), tongqian: field(row, 'tongqian') };
-}
-function zeroPrice(adapter, id) {
-  const row = rawGoods(adapter, id);
-  return row && row.yuanbao !== undefined && row.tongqian !== undefined && Number(row.yuanbao) === 0 && Number(row.tongqian) === 0;
 }
 function treeBuyMessage(shop, id, price = 0) {
   // Native GetBuyMsg accepts an explicit price. Never use BuySingleItem/U,
@@ -129,85 +133,100 @@ export function planWelfare(adapter, selected) {
   if (welfare) {
     const tree = () => welfare.JbpUserData;
     const current = read(tree), count = Number(current?.Count), level = Number(current?.Level);
-    const award = treeAward(adapter, level), itemId = Number(award?.buyItem);
+    const awards = treeAwards(adapter), award = awards.find(row => Number(row.grade) === level), itemId = Number(award?.buyItem);
     const goods = adapter.manager('GameGoodsManager'), bless = adapter.manager('BlessManager'), shop = adapter.manager('GameShopManager');
-    const itemCount = () => {
-      const total = Number(read(() => goods?.GetGoodsNumByBaseID?.(itemId)));
-      if (total > 0) return total;
-      // The native tree window checks the actual stack when collecting.
-      const stack = read(() => goods?.GetGoodsByBaseID?.(itemId));
-      return stack ? Number(stack.Count ?? 1) : total;
+    const nativeTool = () => {
+      const id = Number(read(() => welfare.GetKanShuPropID()));
+      return Number.isSafeInteger(id) && id >= 0 ? id : undefined;
     };
-    const sameTree = status => adapter.manager('WelfareManger') === welfare && tree()?.Status === status && Number(tree()?.Count) === count && Number(tree()?.Level) === level;
+    const itemCount = id => {
+      const stock = treeItemCount(goods, id);
+      if (stock > 0) return stock;
+      const nativeId = nativeTool();
+      return nativeId === id ? 1 : nativeId === 0 ? 0 : stock;
+    };
+    const ownedTool = () => {
+      if (positive(itemId) && treeItemCount(goods, itemId) > 0) return itemId;
+      return nativeTool() || awards.map(row => Number(row.buyItem)).find(id => positive(id) && treeItemCount(goods, id) > 0);
+    };
+    const sameManager = () => valid(adapter) && adapter.manager('WelfareManger') === welfare;
+    const sameBag = () => adapter.manager('GameGoodsManager') === goods;
+    const sameTree = status => sameManager() && tree()?.Status === status && Number(tree()?.Count) === count && Number(tree()?.Level) === level;
     const refreshTree = () => {
-      if (valid(adapter) && adapter.manager('WelfareManger') === welfare) welfare.ReqJbpInfo();
+      if (sameManager()) welfare.ReqJbpInfo();
     };
-    const balanceReady = () => zeroPrice(adapter, itemId) || Number(read(() => adapter.self?.().TotalYuanBao)) >= 200;
-    const enabledTree = () => bless?.FreeBlessItemEnough === true &&
-      ((tree()?.Status === 1 && itemCount() >= 1) || balanceReady());
+    const unlocked = () => adapter.manager('BlessManager') === bless && bless?.FreeBlessItemEnough === true;
+    const price = () => {
+      if (!positive(itemId) || !unlocked()) return null;
+      const row = rawGoods(adapter, itemId);
+      const configured = treeAwards(adapter).find(row => Number(row.grade) === level);
+      if (!/^\d+$/.test(String(row?.yuanbao)) || !/^0+$/.test(String(row?.tongqian)) ||
+          !/^\d+$/.test(String(configured?.needMoney)) || Number(configured.buyItem) !== itemId) return null;
+      const value = Number(row.yuanbao);
+      return Number.isSafeInteger(value) && value >= 0 && value <= 200 && value === Number(configured.needMoney) &&
+        (value === 0 || Number(read(() => adapter.self?.().TotalYuanBao)) >= value) ? value : null;
+    };
     const failure = (event, field) => {
       const packet = event?.Protocol?.Data?.ProtoObj;
       return Number.isInteger(packet?.[field]) && packet[field] > 0;
     };
     const reject = (event, field) => adapter.proxy?.() ? [{ manager: adapter.proxy(), event, accept: message => failure(message, field) }] : [];
-    const price = () => {
-        const goods = rawGoods(adapter, itemId);
-        if (bless?.FreeBlessItemEnough !== true || !goods || Number(goods.tongqian) !== 0 || goods.tongqian === undefined) return null;
-        if (zeroPrice(adapter, itemId)) return 0;
-        const value = Number(goods.yuanbao), configured = Number(treeAward(adapter, level)?.needMoney);
-        return Number.isSafeInteger(value) && value > 0 && value <= 200 && value === configured &&
-          balanceReady() ? value : null;
-    };
+    const rewards = () => treeRewards(tree());
     if (!current) notes.push('砍树信息尚未返回');
-    else if (Number.isSafeInteger(count) && count >= 0 && positive(level)) {
-      if (!enabledTree()) notes.push('发财树已跳过：需首充解锁且启动前至少200元宝');
+    else if (Number.isSafeInteger(count) && count >= 0 && positive(level) && [0, 1].includes(current.Status)) {
+      const tool = ownedTool();
+      const cost = tool ? null : price();
+      if (!unlocked()) notes.push('发财树已跳过：需首充解锁');
+      else if (!tool && cost === null) notes.push('发财树已跳过：余额不足或道具价格未确认');
       else if (current.Status === 0 && typeof welfare.ReqJbpTreeUsing === 'function') {
-        add('tree:start', '砍发财树', welfare, () => sameTree(0) && enabledTree(),
-          () => tree()?.Status === 1 || tree()?.Status === 2 || Number(tree()?.Count) > count,
+        add('tree:start', '砍发财树', welfare, () => sameTree(0) && unlocked() && (ownedTool() || price() !== null),
+          () => sameManager() && (tree()?.Status === 1 || tree()?.Status === 2 || Number(tree()?.Count) > count),
           () => welfare.ReqJbpTreeUsing(), [], { rewards: [], refreshClaimState: refreshTree, rejections: reject('decodeClientChopTreeUsingRep', 'err') });
-      } else if (current.Status === 1 && positive(itemId)) {
-        if (tree()?.HasTriggerEvent === true) notes.push('发财树触发事件，请在游戏内处理事件后领取');
-        else if (itemCount() >= 1 && typeof welfare.ReqJbpAwd === 'function') {
-          const before = itemCount();
-          let awardReplySeen = false;
-          let redUpdated = false;
-          add('tree:claim', '捡起发财树元宝', welfare, () => sameTree(1) && enabledTree() && tree()?.HasTriggerEvent !== true && itemCount() >= 1,
+      } else if (current.Status === 1 && tool && typeof welfare.ReqJbpAwd === 'function') {
+        let before, refreshed = false, redUpdated = false;
+        const refreshOnce = () => {
+          if (refreshed) return;
+          refreshed = true;
+          refreshTree();
+        };
+        add('tree:claim', '领取发财树奖励', welfare, () => sameTree(1) && sameBag() && unlocked() && itemCount(tool) >= 1,
+          () => {
+            if (!sameManager() || !sameBag() || !(itemCount(tool) < before)) return false;
+            const status = tree()?.Status;
+            const completed = status === 0 || status === 2 || (status === 1 && Number(tree()?.Count) > count);
+            if (completed && !redUpdated) {
+              redUpdated = true;
+              // Match the native daily-visit bookkeeping after consumption.
+              read(refreshOnce);
+              if (sameManager()) read(() => welfare.SaveKanShuPhpData());
+              if (sameManager()) read(() => welfare.event('KANSHU_DALIY_TIME_UPDATE'));
+            }
+            return completed && sameManager();
+          },
+          () => { before = itemCount(tool); return welfare.ReqJbpAwd(tool); },
+          [{ event: 'KANSHU_GET_AWARD', accept: () => {
+            refreshOnce();
+            return false; // Anonymous success alone does not confirm this claim.
+          } }], { refreshClaimState: refreshOnce, rejections: reject('decodeClientChopTreeRewardRep', 'error'), rewards });
+      } else if (current.Status === 1 && !tool) {
+        const transport = shop?.proxy;
+        if (typeof shop?.GetBuyMsg === 'function' && purchaseSender(transport)) {
+          const sameShop = () => valid(adapter) && adapter.manager('GameShopManager') === shop && shop.proxy === transport;
+          const eligible = () => sameShop() && sameTree(1) && sameBag() &&
+            goods?.SelfBagFinished !== false && treeItemCount(goods, itemId) === 0 && !ownedTool() && price() === cost;
+          const receiver = typeof transport.on === 'function' && typeof transport.off === 'function' ? transport : adapter.proxy?.();
+          const replies = purchaseReplies(shop, receiver, itemId, sameShop);
+          add('tree:item', cost ? `获取砍树道具（${cost}元宝）` : '兑换免费砍树道具', shop,
+            eligible, () => sameTree(1) && sameBag() && Boolean(ownedTool()),
             () => {
-              const remaining = itemCount(), status = tree()?.Status;
-              const completed = Number.isSafeInteger(remaining) && remaining >= 0 && remaining < before &&
-                (status === 0 || status === 2 || (status === 1 && Number(tree()?.Count) > count));
-              if (completed && !redUpdated && valid(adapter)) {
-                redUpdated = true;
-                // Match the native window's daily-visit bookkeeping, then let
-                // the hall recompute its node (remaining awards stay visible).
-                read(() => welfare.SaveKanShuPhpData());
-                if (valid(adapter)) read(() => welfare.event('KANSHU_DALIY_TIME_UPDATE'));
-              }
-              return completed;
-            },
-            () => welfare.ReqJbpAwd(itemId), [{ event: 'KANSHU_GET_AWARD', accept: () => {
-              if (!awardReplySeen) { awardReplySeen = true; refreshTree(); }
-              return false; // Anonymous success cannot identify the requested item.
-            } }], { refreshClaimState: () => { if (!awardReplySeen) refreshTree(); }, rejections: reject('decodeClientChopTreeRewardRep', 'error'), rewards: () => treeRewards(tree()) });
-        } else {
-          const cost = price(), transport = shop?.proxy;
-          if (cost !== null && typeof shop?.GetBuyMsg === 'function' && purchaseSender(transport)) {
-            const sameShop = () => valid(adapter) && adapter.manager('GameShopManager') === shop && shop.proxy === transport;
-            const eligible = () => sameShop() &&
-              sameTree(1) && tree()?.HasTriggerEvent !== true && goods?.SelfBagFinished !== false && itemCount() === 0 && price() === cost;
-            const receiver = typeof transport.on === 'function' && typeof transport.off === 'function' ? transport : adapter.proxy?.();
-            const replies = purchaseReplies(shop, receiver, itemId, sameShop);
-            add('tree:item', cost ? `获取砍树道具（${cost}元宝）` : '兑换免费砍树道具', shop,
-              eligible, () => sameShop() && itemCount() > 0,
-              () => {
-                const msg = read(() => treeBuyMessage(shop, itemId, cost));
-                const send = msg && eligible() && purchaseSender(transport);
-                if (!send) return false;
-                send(msg);
-              }, replies.confirmations, { rewards: [], skipUnsent: true, waitForStateAfterReply: true, rejections: replies.rejections });
-          } else notes.push('发财树道具、领取资格或费用未就绪，今日暂缓');
-        }
-      } else if (current.Status === 1) notes.push('砍树等级对应的道具配置未就绪');
+              const msg = read(() => treeBuyMessage(shop, itemId, cost));
+              const send = msg && eligible() && purchaseSender(transport);
+              if (!send) return false;
+              send(msg);
+            }, replies.confirmations, { rewards, skipUnsent: true, waitForStateAfterReply: true, rejections: replies.rejections,
+              stateConfirmedText: '背包中的砍树道具已可使用' });
+        } else notes.push('发财树道具商店未就绪，稍后再检查');
+      }
     }
     for (const type of [2, 3]) {
       const card = () => read(() => welfare.GetCardDataByType(type));

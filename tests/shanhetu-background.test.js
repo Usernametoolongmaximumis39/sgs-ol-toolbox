@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ResourceScope } from '../src/core/resources.js';
 import { createBackgroundPreference } from '../src/plugins/shanhetu/background.js';
 
-function fixture(t, { ready = true } = {}) {
+function fixture(t, { ready = true, backgrounds } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const dispatcher = { _events: {},
     on(type, caller, method) { (this._events[type] ||= []).push({ caller, method }); },
@@ -24,7 +24,7 @@ function fixture(t, { ready = true } = {}) {
   if (ready) { attach(); battle.onWallPaperChange(); }
   const original = { event: dispatcher.event, rogue: Rogue.prototype.onWallPaperChange, normal: battle.OnNormalWallPaperChange, byId: battle.SetWallPaperById };
   const scope = new ResourceScope();
-  const ctx = { scope, settings: { get: () => false }, game: {
+  const ctx = { scope, backgrounds, settings: { get: () => false }, game: {
     getScene: () => current, getDispatcher: () => available ? dispatcher : null, getSelf: () => ({ ClientId: client }),
     getClass() { throw new Error('official reselect must not require a registered scene class'); },
   } };
@@ -90,11 +90,72 @@ test('late official listener registration waits and then reselects', t => {
   assert.equal(f.calls, 1); assert.equal(f.image, 100001);
 });
 
+test('the chapter restores the selected wallpaper before the first turn, even without a seat avatar', t => {
+  const f = fixture(t);
+  f.battle.gameManager = { GameStartPlay: false };
+  f.battle.SelfSeatUi = { seatAvatar: null };
+  f.battle.waitFightId = true;
+  f.complete(); f.advance(1000);
+  assert.equal(f.calls, 0);
+  f.battle.waitFightId = false;
+  f.battle.onWallPaperChange(26);
+  assert.equal(f.image, 26, 'native chapter dispatch finishes first');
+  f.complete(); f.advance(1);
+  assert.equal(f.image, 100001);
+  assert.equal(f.calls, 1);
+  f.battle.gameManager.GameStartPlay = true;
+  f.adapter.refresh(); f.advance(1000);
+  assert.equal(f.calls, 1);
+});
+
 test('a later native chapter takeover is allowed, then covered by official reselect', t => {
   const f = fixture(t); f.advance(5000); assert.equal(f.calls, 1);
   f.battle.onWallPaperChange(26); assert.equal(f.image, 26);
   f.complete(); f.advance(1000); assert.equal(f.image, 100001); assert.equal(f.calls, 2);
   f.advance(10000); assert.equal(f.calls, 2);
+});
+
+test('pending custom restore skips the official selection and gives it back once when the provider fails', async t => {
+  let available = true, notify, attempts = 0;
+  const f = fixture(t, { backgrounds: {
+    current: { owner: 'backgrounds' },
+    restoreBattleSelection() { attempts++; return available; },
+    subscribe(fn) { notify = fn; return () => { notify = null; }; },
+  } });
+  await Promise.resolve();
+  assert.equal(attempts, 1);
+  f.complete(); f.advance(2000);
+  assert.equal(f.calls, 0);
+  available = false; notify();
+  await Promise.resolve();
+  assert.equal(f.image, 100001);
+  notify(); f.adapter.refresh(); f.advance(2000);
+  assert.equal(f.calls, 1);
+  f.scope.dispose(); assert.equal(notify, null);
+});
+
+test('a manual selection and a scene exit each cancel a queued custom restore before paint', async t => {
+  let calls = 0;
+  const f = fixture(t, { backgrounds: {
+    current: { owner: 'backgrounds' }, restoreBattleSelection() { calls++; return true; },
+  } });
+  f.manual(7);
+  await Promise.resolve(); assert.equal(calls, 0); assert.equal(f.image, 7);
+  f.battle.onWallPaperChange(26);
+  f.scene = { SceneName: 'RogueSmallMapScene' };
+  await Promise.resolve(); assert.equal(calls, 0);
+});
+
+test('entering during plugin startup waits for the enabled background provider before choosing a wallpaper', async t => {
+  let result = 'starting', attempts = 0;
+  const f = fixture(t, { backgrounds: { current: { owner: 'backgrounds' },
+    restoreBattleSelection() { attempts++; return result; },
+  } });
+  await Promise.resolve();
+  assert.equal(f.calls, 0);
+  result = true; f.adapter.refresh();
+  await Promise.resolve();
+  assert.equal(attempts, 2); assert.equal(f.calls, 0);
 });
 
 test('a legitimately selected default image never causes a reselect loop', t => {

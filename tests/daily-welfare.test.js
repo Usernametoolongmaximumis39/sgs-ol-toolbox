@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planWelfare, prepareWelfare, managerSpecs } from '../src/plugins/daily-rewards/welfare.js';
 import { awaitClaim, createRewardsController } from '../src/plugins/daily-rewards/controller.js';
-import { createNativeAdapter } from '../src/plugins/daily-rewards/native.js';
+import { createNativeAdapter, planRewards } from '../src/plugins/daily-rewards/native.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { Settings } from '../src/core/storage.js';
 
@@ -52,7 +52,7 @@ export function createWelfareFixture(transportName = 'L') {
     SendNewPrivilegeCardDataReq() { this.emit('UPDATE_NEW_PRIVILEGE_CARD_DATA'); },
     SendNewPrivilegeCardDailyRewardReq(id) { calls.push(['new-card', id]); this.emit('UPDATE_NEW_PRIVILEGE_CARD_DAILY_REWARD', id, []); },
   });
-  configs['ff_jubaopen.sgs'] = { root: { award: [{ grade: 1, buyItem: 12130101 }] } };
+  configs['ff_jubaopen.sgs'] = { root: { award: [{ grade: 1, buyItem: 12130101, needMoney: 0 }] } };
   configs['sys_gs_dbs_fs_goodsbaseinfo.sgs'] = { root: { abbreviation: { field: [{ Short: 'a', Long: 'ID' }, { Short: 'yb', Long: 'yuanbao' }, { Short: 'tq', Long: 'tongqian' }] }, goodslist: { goods: [{ a: 12130101, yb: 0, tq: 0 }] } } };
   configs['ff_dbs_pay_gift.sgs'] = { root: { new_card: { new_card_content: [{ ID: 51, type: 1, open: 1, reward_e: '1,1' }] } } };
   const adapter = { manager: name => managers[name], config: name => configs[name], proxy: () => proxy, account: () => 'fixture-account', day: () => '2026-11-13', loadConfig: async name => { calls.push(['config', name]); return configs[name]; } };
@@ -61,6 +61,17 @@ export function createWelfareFixture(transportName = 'L') {
 const plan = fixture => planWelfare(fixture.adapter, { welfare: true });
 const action = (fixture, key) => plan(fixture).actions.find(item => item.key === `welfare:${key}`);
 const claim = (item, extra = {}) => awaitClaim(item, { valid: () => true, timeout: 50, poll: 2, ...extra });
+
+const treeOperations = f => f.calls.filter(call => call === 'tree-start' || ['tree-buy', 'tree-claim'].includes(call[0]))
+  .map(call => Array.isArray(call) ? call[0] : call);
+function treeController(t, f, scope = new ResourceScope()) {
+  t.after(() => scope.dispose());
+  const store = new Map();
+  const settings = { get: (key, fallback) => store.get(key) ?? fallback, set: (key, value) => store.set(key, structuredClone(value)) };
+  const controller = createRewardsController({ adapter: f.adapter, settings, scope, timeout: 50, poll: 2 });
+  controller.options({ automatic: true, welfare: true, sign: false, mail: false, tasks: false, activities: false, codes: false, excludeBeans: true });
+  return controller;
+}
 
 test('tree daily red refresh runs once only after the requested reward is confirmed', async () => {
   const f = createWelfareFixture();
@@ -116,7 +127,7 @@ test('tree checks free qualification and both configured prices again before sen
   }
 });
 test('tree never sends a changed native message or alternate payment', () => {
-  for (const mutate of [m => { m.BuyType = 2; }, m => { m.GoodsList[0].PriceYuanBao = 1; }, m => { m.GoodsList[0].Bless = 1; }, m => { m.GoodsList[0].PriceGlory = 1; }, m => { m.GoodsList[0].ItemNum = 2; }, m => { m.UsingType = 25; }, m => { delete m.GoodsList[0].PriceTongQian; }]) {
+  for (const mutate of [m => { m.BuyType = 2; }, m => { m.GoodsList[0].PriceYuanBao = 1; }, m => { m.GoodsList[0].Bless = 1; }, m => { m.GoodsList[0].PriceGlory = 1; }, m => { m.GoodsList[0].ItemID++; }, m => { m.GoodsList[0].ItemNum = 2; }, m => { m.UsingType = 25; }, m => { delete m.GoodsList[0].PriceTongQian; }]) {
     const f = createWelfareFixture(); f.welfare.JbpUserData.Status = 1;
     const original = f.managers.GameShopManager.GetBuyMsg;
     f.managers.GameShopManager.GetBuyMsg = function (...args) { const msg = original.apply(this, args); mutate(msg); return msg; };
@@ -174,19 +185,62 @@ test('tree claim refreshes the native state when the award event is missing', as
   assert.equal((await claim(action(f, 'tree:claim'), { timeout: 80 })).status, 'confirmed');
   assert.deepEqual(f.calls, [['tree-claim', 12130101], 'tree-info']);
 });
-test('tree claims ordinary yuanbao when the native pending state omits the peach preview', async t => {
-  for (const reward of ['ordinary', 'special-event', 'incomplete-event', 'excluded-item']) {
-    const f = createWelfareFixture(), scope = new ResourceScope(); t.after(() => scope.dispose());
-    f.welfare.JbpUserData = { Status: 1, Count: 0, Level: 1, HasTriggerEvent: reward === 'special-event', EventId: reward.endsWith('-event') ? 1 : 0 };
+test('tree buys a tool and claims the encounter with or without a peach preview', async t => {
+  for (const preview of [undefined, [{ info: [{ goodId: 100016, goodCnt: 280 }] }]]) {
+    const f = createWelfareFixture('G'), controller = treeController(t, f);
+    Object.assign(f.welfare.JbpUserData, {
+      HasTriggerEvent: true, EventId: 1, PeachList: preview,
+      EventRewards: [{ goodId: 21277001, goodCnt: 3 }],
+    });
+    const original = f.welfare.ReqJbpTreeUsing;
+    let seenRewards;
+    f.welfare.ReqJbpTreeUsing = function () {
+      original.call(this);
+      seenRewards = action(f, 'tree:item')?.rewards();
+    };
+    await controller.run();
+    assert.deepEqual(seenRewards, [preview ? { ItemID: 100016, ItemNum: 280 } : { ItemID: 100016 }, { ItemID: 21277001, ItemNum: 3 }]);
+    assert.deepEqual(treeOperations(f), ['tree-start', 'tree-buy', 'tree-claim']);
+    assert.equal(f.welfare.JbpUserData.Status, 2);
+    assert.equal(f.calls.filter(call => call === 'tree-info').length, 1);
+  }
+});
+
+test('pending trees with omitted peach data still collect yuanbao, including an event ID without a reward list', async t => {
+  for (const EventId of [0, 1]) {
+    const f = createWelfareFixture(), controller = treeController(t, f);
+    Object.assign(f.welfare.JbpUserData, { Status: 1, EventId, HasTriggerEvent: false });
     f.managers.GameGoodsManager.count = 1;
-    if (reward === 'excluded-item') f.welfare.JbpUserData.PeachList = [{ info: [{ goodId: 123, goodCnt: 1 }] }];
-    f.adapter.goods = id => id === 100016 ? { name: '元宝' } : id === 123 ? { name: '抵价券' } : null;
-    const map = new Map(), settings = { get: (key, fallback) => map.get(key) ?? fallback, set: (key, value) => map.set(key, structuredClone(value)) };
-    const controller = createRewardsController({ adapter: f.adapter, settings, scope, timeout: 50, poll: 2 });
-    controller.options({ automatic: true, sign: false, tasks: false, mail: false, activities: false, codes: false, welfare: true, excludeCoupon: true });
     await controller.run();
     await controller.run();
-    assert.deepEqual(f.calls.filter(call => call[0] === 'tree-claim'), reward === 'ordinary' ? [['tree-claim', 12130101]] : [], reward);
+    assert.deepEqual(f.calls.filter(call => call[0] === 'tree-claim'), [['tree-claim', 12130101]]);
+  }
+});
+
+test('known exclusions in either tree reward list prevent a purchase or claim', () => {
+  for (const [key, id, goods, reason] of [
+    ['excludeRecruit', 123, { name: '免费招募令' }, '免费招募令'],
+    ['excludeCoupon', 124, { name: '抵价券' }, '抵价券'],
+    ['excludeTrial', 125, { TypeID: 149 }, '体验卡'],
+    ['excludeBeans', 9020101, null, '欢乐豆'],
+  ]) for (const inBag of [0, 1]) for (const encounter of [false, true]) {
+    const f = createWelfareFixture(), tree = f.welfare.JbpUserData;
+    f.managers.GameGoodsManager.count = inBag;
+    f.adapter.goods = itemId => itemId === id ? goods : null;
+    Object.assign(tree, { Status: 1, HasTriggerEvent: true, EventId: 1,
+      EventRewards: [{ goodId: 21277001, goodCnt: 2 }] });
+    const step = inBag ? 'claim' : 'item';
+    const selected = { welfare: true, [key]: true };
+    const pending = planRewards(f.adapter, selected).actions.find(item => item.key === `welfare:tree:${step}`);
+    assert.ok(pending);
+    if (encounter) tree.EventRewards.push({ goodId: id, goodCnt: 1 });
+    else tree.PeachList = [{ info: [{ goodId: id, goodCnt: 1 }] }];
+    assert.equal(pending.eligible(), false);
+    assert.equal(pending.send(), false);
+    const planned = planRewards(f.adapter, selected);
+    assert.equal(planned.actions.some(item => item.key === `welfare:tree:${step}`), false);
+    assert.ok(planned.notes.some(note => note.text.includes(`已跳过（${reason}）`)));
+    assert.deepEqual(treeOperations(f), []);
   }
 });
 test('free drum requires native CanDrum and remaining times; no paid method', async () => {
@@ -232,25 +286,39 @@ test('prepare checks cancellation after config load and sends no read request', 
   f.adapter.loadConfig = async () => { aborter.abort(); };
   await prepareWelfare(f.adapter, { welfare: true }); assert.deepEqual(f.calls, []);
 });
-test('tree checks the native state again after a claim and a reload on the same day', async t => {
+test('tree continues cutting in the same check when the refreshed tree allows it, then respects the daily limit on reload', async t => {
   const f = createWelfareFixture(), store = new Map();
   const settings = new Settings({ getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) }, 'welfare-integration:');
-  f.welfare.JbpUserData.Status = 1; f.managers.GameGoodsManager.count = 1;
-  f.welfare.ReqJbpAwd = function (id) { f.calls.push(['tree-claim', id]); f.managers.GameGoodsManager.count--; this.JbpUserData.Status = 0; this.emit('KANSHU_GET_AWARD'); };
   const makeController = () => {
     const scope = new ResourceScope(); t.after(() => scope.dispose());
     return createRewardsController({ adapter: f.adapter, settings, scope, timeout: 50, poll: 2 });
   };
-  const controller = makeController();
-  controller.options({ excludeRecruit: false, excludeCoupon: false, excludeTrial: false, automatic: true, welfare: true, sign: false, mail: false, tasks: false, activities: false, codes: false });
-  await controller.run();
-  assert.equal(f.calls.filter(call => Array.isArray(call) && call[0] === 'tree-claim').length, 1);
-  assert.equal(f.calls.includes('tree-start'), false);
   f.welfare.JbpUserData.Status = 1;
   f.managers.GameGoodsManager.count = 1;
+  let claimed = false;
+  const refresh = f.welfare.ReqJbpInfo;
+  f.welfare.ReqJbpInfo = function () {
+    if (claimed) {
+      this.JbpUserData.Count++;
+      this.JbpUserData.Status = this.JbpUserData.Count === 1 ? 0 : 2;
+      claimed = false;
+    }
+    refresh.call(this);
+  };
+  f.welfare.ReqJbpAwd = function (id) {
+    f.calls.push(['tree-claim', id]);
+    f.managers.GameGoodsManager.count--;
+    claimed = true;
+    this.emit('KANSHU_GET_AWARD');
+  };
+  const controller = makeController();
+  controller.options({ automatic: true, welfare: true, sign: false, mail: false, tasks: false, activities: false, codes: false });
+  await controller.run();
+  const expected = ['tree-claim', 'tree-start', 'tree-buy', 'tree-claim'];
+  assert.deepEqual(treeOperations(f), expected);
+  assert.equal(f.welfare.JbpUserData.Status, 2);
   await makeController().run();
-  assert.equal(f.calls.filter(call => Array.isArray(call) && call[0] === 'tree-claim').length, 2);
-  assert.equal(f.calls.includes('tree-start'), false);
+  assert.deepEqual(treeOperations(f), expected);
 });
 
 test('tree paid tool is always included, capped at 200, matches current tree price and rejects changed messages', () => {
@@ -270,7 +338,7 @@ test('tree paid tool is always included, capped at 200, matches current tree pri
     f => { f.configs['ff_jubaopen.sgs'].root.award[0].needMoney = 100; },
     f => { f.adapter.self = () => ({ TotalYuanBao: 199 }); },
     f => { f.managers.BlessManager.FreeBlessItemEnough = false; },
-    f => { f.welfare.JbpUserData.HasTriggerEvent = true; },
+    f => { f.configs['ff_jubaopen.sgs'].root.award[0].buyItem++; },
   ]) {
     const f = setup(), item = paid(f); mutate(f); assert.equal(item.send(), false);
     assert.equal(f.calls.some(x => x[0] === 'tree-buy'), false);
@@ -312,7 +380,7 @@ test('a shop reply followed by a delayed inventory update still buys and claims 
   assert.equal(f.calls.filter(x => x[0] === 'tree-claim').length, 1);
 });
 
-test('tree skips locked or sub-200 accounts before cutting; pickup continues after its tool used the balance', () => {
+test('tree checks the configured balance before cutting; pickup continues after its tool used the balance', () => {
   const f = createWelfareFixture();
   f.configs['ff_jubaopen.sgs'].root.award[0].needMoney = 200;
   f.configs['sys_gs_dbs_fs_goodsbaseinfo.sgs'].root.goodslist.goods[0].yb = 200;
@@ -323,6 +391,10 @@ test('tree skips locked or sub-200 accounts before cutting; pickup continues aft
   f.managers.BlessManager.FreeBlessItemEnough = false;
   assert.equal(plan().actions.some(x => x.key.startsWith('welfare:tree:')), false);
   f.managers.BlessManager.FreeBlessItemEnough = true;
+  f.configs['ff_jubaopen.sgs'].root.award[0].needMoney = 100;
+  f.configs['sys_gs_dbs_fs_goodsbaseinfo.sgs'].root.goodslist.goods[0].yb = 100;
+  balance = 100;
+  assert.ok(plan().actions.find(x => x.key === 'welfare:tree:start'));
   f.welfare.JbpUserData.Status = 1; f.managers.GameGoodsManager.count = 1; balance = 0;
   assert.ok(plan().actions.find(x => x.key === 'welfare:tree:claim'));
 });
@@ -473,4 +545,70 @@ test('tree pickup sees the same tool stack as the native window when the aggrega
   const pickup = action(f, 'tree:claim');
   assert.ok(pickup);
   assert.equal((await claim(pickup)).status, 'confirmed');
+});
+
+test('tree picks the current tool before other levels, and accepts native or configured fallback tools with no balance', async t => {
+  for (const [currentStock, nativeId, oldConfigured, expectedId] of [
+    [1, 12130102, true, 12130101],
+    [0, 12130102, false, 12130102],
+    [0, 0, true, 12130102],
+  ]) {
+    const f = createWelfareFixture(), controller = treeController(t, f);
+    const goods = f.managers.GameGoodsManager, stock = new Map([[12130101, currentStock], [12130102, 2]]);
+    if (oldConfigured) f.configs['ff_jubaopen.sgs'].root.award.push({ grade: 2, buyItem: 12130102, needMoney: 200 });
+    f.welfare.GetKanShuPropID = () => stock.get(nativeId) > 0 ? nativeId : 0;
+    goods.GetGoodsNumByBaseID = id => oldConfigured && id === 12130102 ? 0 : stock.get(id) || 0;
+    goods.GetGoodsByBaseID = id => stock.get(id) > 0 ? { BaseID: id, Count: stock.get(id) } : null;
+    f.configs['ff_jubaopen.sgs'].root.award[0].needMoney = 200;
+    f.configs['sys_gs_dbs_fs_goodsbaseinfo.sgs'].root.goodslist.goods[0].yb = 200;
+    f.adapter.self = () => ({ TotalYuanBao: 0 });
+    f.welfare.ReqJbpAwd = function (id) {
+      f.calls.push(['tree-claim', id]);
+      stock.set(id, stock.get(id) - 1);
+      this.JbpUserData.Status = 2;
+      this.emit('KANSHU_GET_AWARD');
+    };
+    await controller.run();
+    assert.deepEqual(treeOperations(f), ['tree-start', 'tree-claim']);
+    assert.deepEqual(f.calls.find(call => call[0] === 'tree-claim'), ['tree-claim', expectedId]);
+    assert.equal(stock.get(expectedId), expectedId === 12130101 ? 0 : 1);
+  }
+});
+
+test('tree continues without waiting for another check when stock arrives after a limit reply or without a reply', async t => {
+  for (const rejected of [false, true]) {
+    const f = createWelfareFixture(), controller = treeController(t, f);
+    f.welfare.JbpUserData.Status = 1;
+    const shop = f.managers.GameShopManager;
+    shop.proxy.send = msg => {
+      f.calls.push(['tree-buy', msg]);
+      if (rejected) f.proxy.emit('DbsCBuyShopogoodsRep', { Protocol: { GoodsBaseID: 12130101, Result: 2 } });
+      setTimeout(() => { f.managers.GameGoodsManager.count = 1; }, 8);
+    };
+    const run = controller.run();
+    assert.equal(controller.run(), run);
+    const result = await run;
+    assert.deepEqual(treeOperations(f), ['tree-buy', 'tree-claim']);
+    assert.doesNotMatch(result.status, /失败|未收到确认/);
+    assert.equal(shop.listenerCount + f.proxy.listenerCount, 0);
+  }
+});
+
+test('tree purchase is not sent if the account, day or scope changes while building the quote', async t => {
+  for (const change of ['account', 'day', 'scope']) {
+    const f = createWelfareFixture(), scope = new ResourceScope(), controller = treeController(t, f, scope);
+    f.welfare.JbpUserData.Status = 1;
+    const shop = f.managers.GameShopManager, build = shop.GetBuyMsg;
+    shop.GetBuyMsg = function (...args) {
+      const message = build.apply(this, args);
+      if (change === 'account') f.adapter.account = () => 'a different account';
+      if (change === 'day') f.adapter.day = () => '2026-11-14';
+      if (change === 'scope') scope.dispose();
+      return message;
+    };
+    await controller.run();
+    assert.ok(f.calls.some(call => call[0] === 'build'));
+    assert.deepEqual(treeOperations(f), []);
+    assert.equal(shop.listenerCount + f.proxy.listenerCount, 0);
+  }
 });

@@ -25,8 +25,8 @@ function rewardSceneReady(ctx) {
 }
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.58', apiVersion: 1, contractVersion: 1,
-    releaseNotes: "修复斗地主兑换条件变化时仍显示已提交的问题。兑换已确认但商品从商店下架时，按游戏确认和余额变化更新记录。自动兑换会消耗对应道具。", minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.59', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '修复发财树已有砍树道具却跳过领取、领奖后未继续检查下一次机会，以及部分奇遇奖励无法识别的问题。自动领取会使用砍树道具。道具不足时，自动购买每次最多消耗 200 元宝，仍按奖励排除项跳过相应奖励。', minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));

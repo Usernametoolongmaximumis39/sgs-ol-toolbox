@@ -352,7 +352,10 @@ try {
     const settings = api.settings.namespace('daily-rewards'), id = 12130101;
     const classes = window.Laya.ClassUtils, getClass = classes.getClass.bind(classes);
     const welfare = getClass('WelfareManger'), proxy = demo.scene.proxy;
-    Object.assign(welfare.JbpUserData, { Status: 1, HasTriggerEvent: false, EventId: 0 });
+    Object.assign(welfare.JbpUserData, {
+      Status: 1, HasTriggerEvent: true, EventId: 1, PeachList: undefined,
+      EventRewards: [{ goodId: 21277001, goodCnt: 3 }],
+    });
     welfare.GetCardDataByType = () => null;
     getClass('GuildManager').LeftFreeDrumTimes = 0;
     demo.self.TotalYuanBao = 200;
@@ -382,7 +385,11 @@ try {
       setTimeout(() => { stock++; demo.sent.push(['道具到账', item.ItemID]); }, 180);
     };
     const collect = welfare.ReqJbpAwd.bind(welfare);
-    welfare.ReqJbpAwd = itemId => { stock--; collect(itemId); };
+    welfare.ReqJbpAwd = itemId => {
+      stock--;
+      demo.treeEncounterGranted = welfare.JbpUserData.EventRewards.map(({ goodId, goodCnt }) => [goodId, goodCnt]);
+      collect(itemId);
+    };
     const bless = { FreeBlessItemEnough: true };
     classes.getClass = name => name === 'GameShopManager' ? shop : name === 'BlessManager' ? bless : getClass(name);
     demo.sent.length = 0;
@@ -409,11 +416,12 @@ try {
   const tree = await page.evaluate(() => {
     const api = window[Symbol.for('sgs.ol.toolbox.core')], demo = window.__SGS_TOOLBOX_DEMO__;
     const { items } = api.settings.namespace('daily-rewards').get('account:41:attempts');
-    return { operations: demo.sent, purchase: items['welfare:tree:item'].status, pickup: items['welfare:tree:claim'].status };
+    return { operations: demo.sent, purchase: items['welfare:tree:item'].status,
+      pickup: items['welfare:tree:claim'].status, encounterGranted: demo.treeEncounterGranted };
   });
-  assert.deepEqual(tree, { operations: [['购买无回执', 12130101], ['购买回执', 12130101, 100], ['道具到账', 12130101], ['砍树领奖', 12130101]], purchase: 'confirmed', pickup: 'confirmed' });
+  assert.deepEqual(tree, { operations: [['购买无回执', 12130101], ['购买回执', 12130101, 100], ['道具到账', 12130101], ['砍树领奖', 12130101]], purchase: 'confirmed', pickup: 'confirmed', encounterGranted: [[21277001, 3]] });
   await host.screenshot({ path: 'test-results/reward-issues/tree-purchase.png' });
   await writeFile('test-results/reward-issues/tree-purchase.json', JSON.stringify({ version: rewardPackage.manifest.version, firstStatus, status: await status.innerText(), ...tree }, null, 2));
   assert.deepEqual(errors, []);
-  console.log('PASS: daily reward issues, Jieyue tier, Judian empty tier, five-star quest, mail recovery, weekly card renewal, Shanhe Codex popup scope, and tree purchase recovery.');
+  console.log('PASS: daily reward issues, Jieyue tier, Judian empty tier, five-star quest, mail recovery, weekly card renewal, Shanhe Codex popup scope, tree purchase recovery, and automatic tree encounters.');
 } finally { await browser.close(); await market.close(); }

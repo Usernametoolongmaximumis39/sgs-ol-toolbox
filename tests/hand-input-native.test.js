@@ -147,11 +147,13 @@ test('classic flat-card hover finishes layout, isolates loader exceptions, and l
   const beforeError = hand.layouts;
   cards[0].event('CARD_ROLL_OVER', { CardUi: cards[0] });
   assert.equal(hand.layouts, beforeError + 1);
+  await Promise.resolve(); // Local cosmetics run after all native rollover listeners.
   assert.equal(cards[0].overEffect, null);
   fail = false;
   for (const card of cards) {
     assert.equal(card.event, Dispatcher.prototype.event);
     card.event('CARD_ROLL_OVER', { CardUi: card });
+    await Promise.resolve();
     assert.equal(card.overEffect.mouseEnabled, false);
     assert.equal(card.overEffect.mouseChildren, false);
     assert.equal(hit(), renderer);
@@ -166,6 +168,7 @@ test('classic flat-card hover finishes layout, isolates loader exceptions, and l
   fail = true;
   cards[0].event('CARD_ROLL_OVER', { CardUi: cards[0] });
   assert.equal(hand.layouts, layoutsBeforeFailure + 1);
+  await Promise.resolve();
   assert.equal(destroyed, 2);
   assert.equal(cards[0].overEffect, null);
   assert.deepEqual(grades, [1, 1, 1, 1]);
@@ -177,6 +180,7 @@ test('classic flat-card hover finishes layout, isolates loader exceptions, and l
   assert.deepEqual(cards.map(card => [card.Activated, card.Gray]), [[true, false], [true, false]]);
   hand.cardUis = [];
   cards[0].event('CARD_ROLL_OVER', { CardUi: cards[0] });
+  await Promise.resolve();
   assert.equal(destroyed, 2);
   // Reusing the same card before the poll can reverse native/listener order.
   fail = false;

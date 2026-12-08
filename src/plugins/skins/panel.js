@@ -11,6 +11,7 @@ const options = [
 ];
 
 const styles = `
+[data-sgs-skin-settings] [hidden]{display:none!important}
 [data-sgs-skin-settings]{display:grid;gap:.42em;min-width:0;font:inherit;line-height:1.4}
 [data-sgs-skin-settings] .skin-option{display:flex;align-items:center;justify-content:space-between;gap:.6em;min-height:27px;cursor:pointer}
 [data-sgs-skin-settings] .skin-option.is-disabled{color:var(--sgs-muted);cursor:default}
@@ -23,12 +24,11 @@ const styles = `
 [data-sgs-skin-settings] select{width:100%;font-size:inherit}
 [data-sgs-skin-settings] .skin-actions{display:flex;flex-wrap:wrap;gap:.45em}
 [data-sgs-skin-settings] button{min-height:30px;white-space:nowrap;font-size:inherit}
-[data-sgs-skin-settings] .skin-use{color:var(--sgs-accent);border-color:var(--sgs-accent)}
 [data-sgs-skin-settings] .skin-catalogues{display:flex;gap:.45em;min-width:0;margin-top:.3em}
 [data-sgs-skin-settings] .skin-catalogues button{min-width:0;max-width:100%;padding-left:.55em;padding-right:.55em}
 `;
 
-export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, openForms, openMobile) {
+export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _openForms, openMobile) {
   const { root, el, listen, button: panelButton, dispose } = ctx.ui.panel(container);
   root.dataset.sgsSkinSettings = '';
   const style = el('style', '', styles);
@@ -41,6 +41,10 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, op
     input.checked = ctx.settings.get(key, fallback) === true;
     if (key === 'yjcmDynamicOptimization') {
       label.title = '为本方出框立绘自动收起武将名条和聊天输入行。';
+      input.setAttribute('aria-description', label.title);
+    }
+    if (key === 'otherPlayers') {
+      label.title = '悬停他人已亮出的武将框，点击换肤按钮。仅本机可见。';
       input.setAttribute('aria-description', label.title);
     }
     if (key === 'unlockFifthGradeEffects') {
@@ -56,7 +60,7 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, op
       ctx.settings.set(key, input.checked);
       reconfigure();
       setMessage('');
-      update(true);
+      update();
     });
   }
   const missingBackground = el('p', '', '需要启用「自定义背景」。');
@@ -80,23 +84,22 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, op
   }
   localOptions.append(unlockHint, catalogues);
   const picker = el('div', 'skin-local-picker');
-  const waiting = el('p'), seat = el('select', 'sgs-select'), skin = el('select', 'sgs-select');
+  const waiting = el('p'), seat = el('select', 'sgs-select');
   function field(label, input) {
     const node = el('label', 'skin-field'); node.append(el('span', '', label), input); return node;
   }
-  const seatField = field('选择武将', seat), skinField = field('选择皮肤', skin);
+  const seatField = field('选择武将', seat);
   const actions = el('div', 'skin-actions');
-  const use = el('button', 'skin-use', '本地使用'), reset = el('button', '', '恢复原皮肤');
+  const reset = el('button', '', '恢复原皮肤');
   const importButton = el('button', '', '导入外服图片');
   const file = el('input'); file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp'; file.hidden = true;
   const message = el('p'); message.setAttribute('role', 'status');
-  for (const button of [use, importButton, reset]) button.type = 'button';
-  actions.append(use, importButton, reset);
-  picker.append(waiting, seatField, skinField, actions, message, file);
-  root.append(children, localOptions, picker, style);
-  let selected, entries = [], seatSignature, skinSignature, importing = false, disposed = false, closeCatalogue, closeRules;
+  for (const button of [importButton, reset]) button.type = 'button';
+  actions.append(importButton, reset);
+  picker.append(waiting, seatField, actions, message, file);
+  root.append(children, localOptions, style);
+  let selected, seatSignature, importing = false, disposed = false, closeCatalogue;
   const cross = target => toggles.get('crossServer').checked && (target.isSelf || toggles.get('otherPlayers').checked);
-  const chooseOther = target => !target.isSelf && local.allows(target);
   function setMessage(text, error = false) {
     message.textContent = text; message.classList.toggle('skin-error', error); message.hidden = !text;
   }
@@ -106,7 +109,7 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, op
     select.replaceChildren(...nodes);
     if (items.some(([value]) => value === last)) select.value = last;
   }
-  function update(force = false) {
+  function update() {
     const advanced = toggles.get('advanced').checked;
     for (const [key, , , prerequisite] of options) {
       if (!prerequisite) continue;
@@ -118,49 +121,25 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, op
     const hint = toggles.get('unlockDynamic').checked ? '本局仅你可见。有动态版本的自用皮肤会自动播放。' : '本局生效，仅你可见。';
     if (localHint.textContent !== hint) localHint.textContent = hint;
     unlockHint.hidden = !toggles.get('unlockSkin').checked;
-    picker.hidden = !['otherPlayers', 'crossServer'].some(key => toggles.get(key).checked);
-    if (picker.hidden) return;
-    const targets = local.refresh().filter(target => chooseOther(target) || cross(target));
+    if (!toggles.get('crossServer').checked) { picker.remove(); selected = undefined; return; }
+    if (!picker.parentElement) root.insertBefore(picker, style);
+    const targets = local.refresh().filter(target => cross(target) && (local.allowsPortrait?.(target) ?? true));
     const seats = targets.map(target => [target.key, target.label]);
     const visibleSeats = JSON.stringify(seats);
     if (visibleSeats !== seatSignature) { setSelect(seat, seats); seatSignature = visibleSeats; }
     const next = targets.find(target => target.key === seat.value);
     const changed = selected?.general !== next?.general || selected?.seat !== next?.seat;
     selected = next;
-    const allows = selected && chooseOther(selected);
-    if (force || changed || (allows && entries.length <= 1)) entries = allows ? local.options(selected) : [];
-    const choices = entries.map(entry => [String(entry.id), entry.name]);
-    const visibleSkins = JSON.stringify(choices);
-    if (skinSignature !== visibleSkins) { setSelect(skin, choices); skinSignature = visibleSkins; }
     seatField.hidden = !selected;
-    skinField.hidden = !allows;
-    use.hidden = !allows;
-    use.disabled = !entries.length || importing;
     importButton.hidden = !selected || !cross(selected);
     importButton.disabled = importing;
     reset.hidden = !selected;
     reset.disabled = !selected || !local.has(selected) || importing;
-    waiting.hidden = Boolean(selected && (!allows || entries.length));
-    waiting.textContent = selected ? '暂无符合当前选项的皮肤。' : '进入牌局后可选择已亮出的武将。';
+    waiting.hidden = Boolean(selected);
+    waiting.textContent = '进入牌局后可为已亮出的武将导入图片。';
     if (changed) setMessage('');
   }
-  listen(seat, 'change', () => update(true));
-  listen(use, 'click', () => {
-    if (!selected || !skin.value) return;
-    const target = selected, option = entries.find(entry => entry.id === Number(skin.value));
-    if (option?.forms?.count === 2 && openForms) {
-      closeRules = openForms({ generalId: target.id, name: option.name, official: option.forms.text, trigger: use,
-        value: local.formRule(target.id, 'native', option.id), onApply(config) {
-          local.select(target, option.id, config);
-          update();
-          setMessage('已应用本地皮肤。');
-        } });
-      return;
-    }
-    try { local.select(selected, Number(skin.value)); setMessage('已应用本地皮肤。'); }
-    catch (error) { setMessage(error.message, true); }
-    update();
-  });
+  listen(seat, 'change', () => update());
   listen(reset, 'click', () => {
     try { if (selected) local.reset(selected); setMessage('已恢复原皮肤。'); }
     catch (error) { setMessage(error.message, true); }
@@ -176,6 +155,6 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, op
   });
   const timer = ctx.window.setInterval(update, 750);
   const stop = ctx.scope.add(() => ctx.window.clearInterval(timer));
-  setMessage(''); update(true);
-  return () => { disposed = true; closeRules?.(); closeCatalogue?.(); stop(); dispose(); };
+  setMessage(''); update();
+  return () => { disposed = true; closeCatalogue?.(); stop(); dispose(); };
 }

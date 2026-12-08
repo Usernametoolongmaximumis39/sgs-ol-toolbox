@@ -36,13 +36,15 @@ const roundEffects = ['playSkinRoundEffect', 'showSkinEffect', 'skinInWindowLoad
 const debutEffects = ['General_GradationChanged', 'RePlayDebutEffect', 'PlayDebutEffect', 'playSingleEffect', 'playRoundStart']
   .map(name => nativeMethod('zzt', name));
 const gradeEffects = {
+  request: nativeMethod('Xas', 'ReqGeneralGradation'), reply: nativeMethod('Jqt', 'generalStarInfoRep'),
+  applyGrade: nativeMethod('Xas', 'SetGeneralGradation'), useSkill: nativeMethod('zzt', 'onUseSkill'),
   frame: nativeMethod('YKi', 'General_GradationChanged'), line: nativeMethod('rzt', 'Show'),
   card: nativeMethod('uls', 'PlaySkillEffect'), cardName: nativeMethod('fKt', 'GetCardAnimationName'),
-  hover: nativeMethod('dqt', 'CardUI_RollOver'), hoverEffect: nativeMethod('qqi', 'PlayOverEffect'),
+  click: nativeMethod('dqt', 'CardUI_Click'), hover: nativeMethod('dqt', 'CardUI_RollOver'), hoverEffect: nativeMethod('qqi', 'PlayOverEffect'),
   seatGrade: nativeMethod('Xas', 'get Gradation').replace(/^get /, ''),
   faceUpStatus: nativeMethod('Xas', 'FaceUpStatus'), countryDebut: nativeMethod('J7i', 'PlayDebutEffect'),
 };
-const selectorMethods = ['itemClick', 'composeSkinClick', 'closeSelectSure', 'destroy', 'updateContent', 'clearItems'].map(name => nativeMethod('XPt', name));
+const selectorMethods = ['itemClick', 'composeSkinClick', 'closeSelectSure', 'destroy', 'updateContent', 'clearItems', 'UpdateInfo', 'initUsingSKinID', 'initSkinListData', 'initSelectListData', 'sortList', 'initDefultItem'].map(name => nativeMethod('XPt', name));
 const seatSkinEntryMethods = ['OnSomeTextureOver', 'OnSomeTextureOut', 'onSKinClick'].map(name => nativeMethod('Els', name));
 const selectGeneralClose = nativeMethod('r_s', 'Close');
 const changeSkinEnter = nativeMethod('F6i', 'enterWindow');
@@ -128,8 +130,13 @@ try {
     const gameContext = { CurrentPlayer: UserData.self, IsViewer: false, IsReplay: false, IsCountryWar: false, reconnect: false,
       GetModeDefaultGeneralGradation() { return this.modeGrade ?? 0; },
       get IsReconnectLastGame() { return this.reconnect; },
-      IsViewerOrReplay() { return this.IsViewer || this.IsReplay; } };
+      CanOperationInGame() { return true; }, IsViewerOrReplay() { return this.IsViewer || this.IsReplay; } };
     const globals = {
+      PN: class {}, HJt: { I: () => ({ IsReplaying: gameContext.IsReplay }) }, CKi: class {}, Xmt: {}, iZt: class {},
+      qk: class { static GENERAL_GRADATION_CHANGED = 'GENERAL_GRADATION_CHANGED'; },
+      ve: { I: () => ({ L: msg => requests.push(msg.seatIndex) }) },
+      qqi: class extends Laya.EventDispatcher {}, Qqi: class {},
+      LKi: { I: () => ({ UpdateCardUseGuideYingBianClickCardUI() {}, UpdateCardUseGuideNewbieClickCardUI() {} }) },
       V2t: gameContext, GameContext: gameContext, Xas: { ZHUJIANG_GUO: 0 }, Ps: { I: () => ({ IsStar6Open: gameContext.starSix }) },
       hZt: { I: () => ({ SystemSets: { IsChrLvEffOnHandCardArea: () => true } }) },
       mNt: { GetRes: name => name }, fO: class { posInteger() {} },
@@ -143,12 +150,17 @@ try {
     };
     const originalGlobals = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(window, key)]));
     Object.assign(window, globals);
-    class General { constructor(grade) { this.grade = grade; } get Gradation() { return this.grade; } }
+    const requests = [];
+    class General { constructor(grade) { this.grade = grade; } get Gradation() { return this.grade; } set Gradation(rank) { this.grade = rank; } }
     class Seat extends Laya.EventDispatcher {
       constructor(index, grade) { super(); this.Index = index; this.General = new General(grade); this.GeneralId = index + 1; }
       get IsSelf() { return this.Index === 0; }
       get IsLegalOperable() { return true; }
       get general() { return this.General; }
+      get index() { return this.Index; }
+      get PlayerInfo() { return this.playerInfo; }
+      set PlayerInfo(player) { this.playerInfo = player; }
+      set Grade(rank) { this.grade = rank; }
       get general2() { return this.General2; }
       get Gradation() { return capturedGrade.seatGrade.call(this); }
       get faceUpList() { return this.faces ?? [true, false]; }
@@ -159,6 +171,7 @@ try {
     seat.PlayerInfo = UserData.self;
     other.Seat.PlayerInfo = new UserData(1002);
     const effectSprite = new Laya.Sprite(), card = new Laya.Sprite(), line = new Laya.Sprite(), discard = new Laya.Sprite();
+    discard.PlaySkillEffect = capturedGrade.card;
     const hand = { seat, areChoosingCard: true, cardUis: [card], additionalCardUis: [], virtualCardUis: [],
       virtualGeneralUis: [], pileCardUis: [], invalidateLayoutHandCard() {} };
     Object.assign(card, { Activated: true, PlayOverEffect() { records.push(['hover']); } });
@@ -174,7 +187,8 @@ try {
     const layer = new Laya.Sprite(); layer.name = 'SceneLayer'; Laya.stage.addChild(layer);
     const scene = Object.assign(new Laya.Sprite(), { SelfSeatUi: ui, seatContainer: { seatUIs: [ui, other] },
       directionLineContainer: line, stackCardContainer: {
-      AddCard(_card, _position, _time, _text, caster) { capturedGrade.card.call(discard, skill, caster); },
+      getNewCardUi() { return discard; },
+      AddCard(_card, _position, _time, _text, caster) { this.getNewCardUi().PlaySkillEffect(skill, caster); },
     } });
     layer.addChild(scene);
     const game = createGameAdapter(window, scope, undefined, { watchScene: false });
@@ -188,33 +202,64 @@ try {
       .find(input => input.closest('label')?.querySelector('span')?.textContent === '本地解锁五阶特效');
     const gradeChanged = () => seat.event('GENERAL_GRADATION_CHANGED');
     seat.on('GENERAL_GRADATION_CHANGED', ui, capturedGrade.frame);
-    const triggerVisuals = () => {
+    const triggerVisuals = async () => {
       records.length = 0;
       for (const player of [ui, other]) {
         line.Show(player, [player === ui ? other : ui]); line.lines.length = 0;
         scene.stackCardContainer.AddCard(null, null, 0, '', player.Seat);
       }
       card.event('CARD_ROLL_OVER', { CardUi: card });
+      await Promise.resolve();
       ui.playGeneralSkillEffect(skill, false, { Skill: skill });
       return records.slice();
     };
     const visibleDebuts = () => Array.from({ length: effectSprite.numChildren }, (_, i) => effectSprite.getChildAt(i))
       .filter(effect => effect.visible).map(effect => effect.EffectUrl.split('/').at(-1));
-    const snapshot = () => ({ frame: ui.otherTopManager.grade, border: ui.generalBg.texture, debuts: visibleDebuts(),
-      trueRank: [seat.Gradation, seat.General.Gradation, other.Seat.Gradation], visuals: triggerVisuals() });
+    const snapshot = async () => ({ frame: ui.otherTopManager.grade, border: ui.generalBg.texture, debuts: visibleDebuts(),
+      trueRank: [seat.Gradation, seat.General.Gradation, other.Seat.Gradation], visuals: await triggerVisuals() });
     try {
       // The PC web entry keeps V2t in the game closure. The adapter can see the
       // mounted seat, even before a hall UI has exposed the signed-in account.
       delete window.GameContext;
       const desktop = { exported: !!game.getClass('GameContext'), account: ctx.native.account().id };
+      seat.ReqGeneralGradation = capturedGrade.request;
+      seat.SetGeneralGradation = capturedGrade.applyGrade;
+      seat.General.CardId = seat.GeneralId;
+      gameContext.GetSeat = index => index === seat.Index && seat;
+      desktop.nativeGrades = [];
+      for (const rank of [3, 4]) {
+        effectSprite.destroyChildren(); ui.lastDebutGradation = 0;
+        seat.Grade = -2; seat.General.grade = 0; seat.PlayerInfo = null;
+        const start = requests.length;
+        seat.ReqGeneralGradation(seat.GeneralId);
+        gradeChanged();
+        const skillEvent = { Skill: Object.assign(new iZt(), { ID: 101, PlayExtraEffect() {} }) };
+        const nativeSkill = () => {
+          records.length = 0; capturedGrade.useSkill.call(ui, skillEvent); return records.slice();
+        };
+        const stalled = { marker: seat.grade, sent: requests.length - start, frame: ui.otherTopManager.grade, skill: nativeSkill() };
+        local.refresh();
+        seat.PlayerInfo = UserData.self;
+        // Classic itself retries on reconnect but returns immediately at -1.
+        seat.ReqGeneralGradation(seat.GeneralId);
+        const nativeRetried = requests.length - start;
+        const limit = performance.now() + 1800;
+        while (requests.length === start && performance.now() < limit) await new Promise(r => setTimeout(r, 40));
+        const requestCount = requests.length - start, beforeReply = seat.General.Gradation;
+        if (requestCount) capturedGrade.reply({ Protocol: { SeatIndex: seat.Index, Star: rank } });
+        local.refresh(); local.refresh();
+        desktop.nativeGrades.push({ rank, stalled, nativeRetried, requestCount, beforeReply, setting: settings.get(setting, false),
+          after: await snapshot(), skill: nativeSkill(), extra: requests.length - start - requestCount });
+      }
+      effectSprite.destroyChildren(); ui.lastDebutGradation = 0; seat.Grade = 3; seat.General.grade = 3;
       gradeChanged();
-      toggle.click(); desktop.on = snapshot();
+      toggle.click(); desktop.on = await snapshot();
       // The flat card and the effect are separate children of one renderer.
       // Give the effect a real hit box and verify Laya's own hit traversal.
       const renderer = new Laya.Sprite();
       renderer.size(100, 130);
       renderer.mouseEnabled = true;
-      const hitCard = new Laya.EventDispatcher();
+      const hitCard = new qqi();
       Object.assign(hitCard, { isFlat: true, width: 100, height: 130, x: 0, y: 0, Activated: true,
         PlayOverEffect: capturedGrade.hoverEffect,
         addChild(effect) { effect.mouseEnabled = true; effect.size(40, 40); renderer.addChild(effect); } });
@@ -222,38 +267,45 @@ try {
       hitCard.on('CARD_ROLL_OVER', hand, capturedGrade.hover);
       local.refresh();
       hitCard.event('CARD_ROLL_OVER', { CardUi: hitCard });
+      await Promise.resolve();
       const hit = () => {
         let target;
         Laya.MouseManager.instance.check(renderer, 55, 70, sprite => { target = sprite; });
         return target;
       };
       desktop.flatHit = hit() === renderer;
+      const localFlash = hitCard.overEffect;
+      hitCard.Card = { Selected: false, G(value) { this.Selected = value; } };
+      hand.selectCardContext = {};
+      const choose = () => { if (hit() === renderer) capturedGrade.click.call(hand, { CardUi: hitCard }); return hitCard.Card.Selected; };
+      desktop.selectedThenCancelled = [choose(), choose()];
       hitCard.overEffect.mouseEnabled = true;
       desktop.interactiveEffectHit = hit() === hitCard.overEffect;
       hand.cardUis.pop();
       local.refresh();
+      desktop.removedFlash = localFlash.destroyed && !hitCard.overEffect;
       renderer.destroy(true);
-      toggle.click(); desktop.off = snapshot();
+      toggle.click(); desktop.off = await snapshot();
       effectSprite.destroyChildren();
       gameContext.reconnect = true;
-      toggle.click(); desktop.reconnect = snapshot(); local.refresh(); desktop.reconnectAgain = snapshot();
+      toggle.click(); desktop.reconnect = await snapshot(); local.refresh(); desktop.reconnectAgain = await snapshot();
       toggle.click(); gameContext.reconnect = false;
       gameContext.IsCountryWar = true;
       seat.faces = [false, false]; seat.General2 = new General(1); seat.General2Id = 5;
       ui.PlayDebutEffect = capturedGrade.countryDebut; ui.lastDebutGradation = 0;
-      toggle.click(); desktop.hidden = snapshot();
-      seat.faces[1] = true; local.refresh(); desktop.deputy = snapshot();
-      scene.IsViewer = true; local.refresh(); desktop.viewer = snapshot();
-      scene.IsViewer = false; seat.PlayerInfo = other.Seat.PlayerInfo; local.refresh(); desktop.foreign = snapshot();
-      seat.PlayerInfo = new UserData(1001); scene.replayBar = new Laya.Sprite(); local.refresh(); desktop.replay = snapshot();
+      toggle.click(); desktop.hidden = await snapshot();
+      seat.faces[1] = true; local.refresh(); desktop.deputy = await snapshot();
+      scene.IsViewer = true; local.refresh(); desktop.viewer = await snapshot();
+      scene.IsViewer = false; seat.PlayerInfo = other.Seat.PlayerInfo; local.refresh(); desktop.foreign = await snapshot();
+      seat.PlayerInfo = new UserData(1001); scene.replayBar = new Laya.Sprite(); local.refresh(); desktop.replay = await snapshot();
       scene.replayBar.destroy(); scene.replayBar = null;
-      local.refresh(); desktop.recordedPlayer = snapshot();
-      seat.PlayerInfo = UserData.self; local.refresh(); desktop.returned = snapshot();
+      local.refresh(); desktop.recordedPlayer = await snapshot();
+      seat.PlayerInfo = UserData.self; local.refresh(); desktop.returned = await snapshot();
       toggle.click(); gameContext.IsCountryWar = false; seat.General2 = null; seat.General2Id = 0; seat.faces = undefined;
       effectSprite.destroyChildren(); ui.PlayDebutEffect = capturedDebutEffects.PlayDebutEffect; ui.lastDebutGradation = 0;
       scene.SelfSeatUi = null; local.refresh(); toggle.click();
-      scene.SelfSeatUi = ui; seat.PlayerInfo = null; local.refresh(); desktop.waitingForSeat = snapshot();
-      seat.PlayerInfo = UserData.self; local.refresh(); desktop.preset = snapshot();
+      scene.SelfSeatUi = ui; seat.PlayerInfo = null; local.refresh(); desktop.waitingForSeat = await snapshot();
+      seat.PlayerInfo = UserData.self; local.refresh(); desktop.preset = await snapshot();
       const firstEntrance = effectSprite.getChildAt(0);
       scene.topMenu = { moneyMenuUI: { userData: UserData.self } };
       const deadline = performance.now() + 2500;
@@ -263,34 +315,34 @@ try {
       toggle.click(); ui.lastDebutGradation = 0;
       window.GameContext = gameContext;
       gradeChanged();
-      const off = snapshot();
+      const off = await snapshot();
       const silver = effectSprite.getChildAt(0);
       toggle.click();
-      const on = snapshot();
+      const on = await snapshot();
       toggle.click();
-      const restored = snapshot();
+      const restored = await snapshot();
       const resumedSilver = silver?.played && silver.visible && silver.parent === effectSprite;
       // The silver entrance has gone, while the seat remembers its grade.
       ui.RePlayDebutEffect();
       effectSprite.destroyChildren();
       toggle.click();
-      const onAfterSilverEnded = snapshot();
+      const onAfterSilverEnded = await snapshot();
       local.refresh();
-      const afterRefresh = snapshot();
+      const afterRefresh = await snapshot();
       toggle.click();
-      const restoredAfterSilverEnded = { ...snapshot(), lastDebutGradation: ui.lastDebutGradation };
+      const restoredAfterSilverEnded = { ...await snapshot(), lastDebutGradation: ui.lastDebutGradation };
       settings.set('unlockSkin', true);
       settings.set('localSkin.1001.1', { kind: 'native', id: 101 });
       local.refresh(); ui.RePlayDebutEffect();
-      const skinOnly = snapshot();
+      const skinOnly = await snapshot();
       const nativeGradeMethod = ui.PlayDebutEffect === capturedDebutEffects.PlayDebutEffect;
       const nativeLayerRender = effectSprite.render === Laya.Sprite.prototype.render;
       settings.set(setting, true); local.refresh();
-      const skinAndGrade = snapshot();
+      const skinAndGrade = await snapshot();
       settings.set(setting, false); local.refresh();
-      const fourAfterToggle = snapshot();
+      const fourAfterToggle = await snapshot();
       effectSprite.destroyChildren(); ui.RePlayDebutEffect();
-      const fourReplay = snapshot();
+      const fourReplay = await snapshot();
       const endingSilver = effectSprite.getChildAt(0);
       settings.set(setting, true); local.refresh();
       endingSilver.destroy(true);
@@ -301,53 +353,53 @@ try {
       local.refresh();
       ui.lastDebutGradation = 0; seat.General.grade = 4; gradeChanged();
       settings.set(setting, true); local.refresh();
-      const alreadyFive = snapshot();
+      const alreadyFive = await snapshot();
       settings.set(setting, false); local.refresh();
-      const preservedFive = snapshot();
+      const preservedFive = await snapshot();
       effectSprite.destroyChildren(); ui.lastDebutGradation = 0;
       seat.General.grade = 1; seat.General2 = new General(2); seat.General2Id = 5; seat.faces = [false, false];
       gameContext.IsCountryWar = true;
       settings.set(setting, true); local.refresh();
-      const hidden = snapshot();
+      const hidden = await snapshot();
       seat.faces[1] = true; local.refresh();
-      const deputyRevealed = snapshot();
+      const deputyRevealed = await snapshot();
       gameContext.IsViewer = true; local.refresh();
-      const viewing = snapshot();
+      const viewing = await snapshot();
       gameContext.IsViewer = false; gameContext.IsReplay = true; local.refresh();
-      const replay = snapshot();
+      const replay = await snapshot();
       gameContext.IsReplay = false; gameContext.IsCountryWar = false; gameContext.reconnect = true;
       scene.SceneName = 'RogueLikeGameScene';
       seat.General = new General(3); seat.General2 = null; seat.General2Id = 0; seat.faces = undefined;
       ui.lastDebutGradation = 0;
       local.refresh();
-      const reconnected = { ...snapshot(), reconnect: gameContext.IsReconnectLastGame };
+      const reconnected = { ...await snapshot(), reconnect: gameContext.IsReconnectLastGame };
       local.refresh();
-      const reconnectedAgain = snapshot();
+      const reconnectedAgain = await snapshot();
       settings.set(setting, false); local.refresh();
-      const reconnectedDisabled = snapshot();
+      const reconnectedDisabled = await snapshot();
       gameContext.reconnect = false;
       delete window.GameContext;
       seat.General.grade = 4;
       settings.set('unlockSkin', true); local.refresh();
       gradeChanged();
-      const fiveWithSkinOnly = snapshot();
+      const fiveWithSkinOnly = await snapshot();
       const nativeGold = effectSprite.getChildAt(0);
       settings.set(setting, true); local.refresh();
       local.refresh();
-      const fiveWithSkinAndGrade = snapshot();
+      const fiveWithSkinAndGrade = await snapshot();
       settings.set(setting, false); local.refresh(); gradeChanged();
-      const fiveAfterToggle = snapshot();
+      const fiveAfterToggle = await snapshot();
       const keptNativeSprite = !!nativeGold?.played && effectSprite.getChildAt(0) === nativeGold;
       effectSprite.destroyChildren();
       settings.set(setting, true); local.refresh(); settings.set(setting, false); local.refresh();
-      const afterNaturalEnd = snapshot();
+      const afterNaturalEnd = await snapshot();
       ui.lastDebutGradation = 0;
       seat.General.grade = 1; gameContext.modeGrade = 4;
       gradeChanged(); local.refresh();
-      const modeGranted = snapshot();
+      const modeGranted = await snapshot();
       effectSprite.destroyChildren(); ui.lastDebutGradation = 0; gameContext.modeGrade = 3;
       gradeChanged(); local.refresh();
-      const modeSilver = snapshot();
+      const modeSilver = await snapshot();
       gameContext.modeGrade = 0;
 
       effectSprite.destroyChildren(); ui.lastDebutGradation = 0;
@@ -355,9 +407,9 @@ try {
       seat.General.grade = 3; seat.General2 = new General(4); seat.General2Id = 5; seat.faces = [true, true];
       settings.set('localSkin.1001.5', { kind: 'native', id: 105 });
       local.refresh(); ui.PlayDebutEffect(0);
-      const splitSilver = snapshot().debuts;
+      const splitSilver = (await snapshot()).debuts;
       ui.PlayDebutEffect(1); local.refresh();
-      const splitGold = snapshot().debuts;
+      const splitGold = (await snapshot()).debuts;
 
       effectSprite.destroyChildren(); ui.lastDebutGradation = 0;
       seat.faces = [true, false]; local.refresh(); ui.PlayDebutEffect(0);
@@ -391,7 +443,7 @@ try {
       seat.General.grade = 1; seat.General2 = new General(2); seat.General2Id = 5; seat.faces = [false, true];
       gameContext.IsCountryWar = true;
       settings.set(setting, true); local.refresh(); scope.dispose();
-      const unloaded = snapshot();
+      const unloaded = await snapshot();
       return { desktop, off, on, restored, onAfterSilverEnded, afterRefresh, restoredAfterSilverEnded,
         resumedSilver, skinOnly, nativeGradeMethod, nativeLayerRender, skinAndGrade, fourAfterToggle, fourReplay, finishedWhileHidden,
         splitHistory, naturalDeputyAfterUpgrade, callbackOnly, nativeRanks, localSkinRanks,
@@ -416,10 +468,18 @@ try {
   assert.deepEqual(fifthGradeChecks.restored, fifthGradeChecks.off);
   assert.equal(fifthGradeChecks.resumedSilver, true, 'turning the switch off reveals the same still-running native silver dragon');
   const desktop = fifthGradeChecks.desktop;
+  for (const row of desktop.nativeGrades) {
+    assert.deepEqual(row.stalled, { marker: -1, sent: 0, frame: 0, skill: [['skill', false]] });
+    assert.deepEqual([row.nativeRetried, row.requestCount, row.beforeReply, row.extra, row.setting], [0, 1, 0, 0, false]);
+    assert.deepEqual(row.after, row.rank === 3 ? fifthGradeChecks.off : fifthGradeChecks.alreadyFive);
+    assert.deepEqual(row.skill, [['skill', true]]);
+  }
   assert.equal(desktop.exported, false);
   assert.equal(desktop.account, '');
   assert.equal(desktop.flatHit, true);
   assert.equal(desktop.interactiveEffectHit, true);
+  assert.deepEqual(desktop.selectedThenCancelled, [true, false]);
+  assert.equal(desktop.removedFlash, true);
   assert.deepEqual(desktop.on, fifthGradeChecks.on, 'PC web with a private GameContext must show five-star visuals');
   assert.deepEqual(desktop.off, fifthGradeChecks.restored);
   assert.deepEqual(desktop.reconnect, desktop.on);
@@ -801,7 +861,7 @@ try {
       roundLoads.push({ url, finish: texture => callback.call(caller, texture, url, quality) });
     } };
     const seat = Object.assign(new Laya.EventDispatcher(), capturedSeatAudio, capturedSeatForms, {
-      General: general, GeneralId: 101, IsSelf: true,
+      General: general, GeneralId: 101, IsSelf: true, Gradation: 1,
       GetGeneralBySkillIdOnlyId: () => general, GetSkillFromWhichGeneral: () => general,
       GetSeatState: () => null, oriSkinSkillCountCacheDict: { getNumberKey: () => 0, addNumberKey() {} },
     });
@@ -3860,6 +3920,304 @@ try {
   await embeddedPicker.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => matchSelectorFixture.calls.length), originalCalls);
 
+
+  // Keep the original F6i and XPt entry/selection paths and use the real Laya
+  // stage for input. The fixture supplies seat data, chrome and inventory.
+  await page.evaluate(() => {
+    const f = matchSelectorFixture, { game, scope, settings, ui } = f;
+    const savedGlobals = Object.fromEntries(['V2t', 'HJt', 'BNt', 'JJt', 'EO', 'KPt', 'qjt', 'mNt', 'zf', 'gNt']
+      .map(name => [name, window[name]]));
+    const previous = { getClass: game.getClass, getSeatUIs: game.getSeatUIs, getConfigData: game.getConfigData,
+      open: game.getDispatcher()._ };
+    const sends = [], requests = [];
+    const manager = {
+      ...JJt.I(),
+      GetOnlineSKinList(id) {
+        if (id === 101) return [
+          { skinID: 10101, skinname: '已拥有皮肤' },
+          { skinID: 10102, skinname: '未拥有皮肤' },
+        ].map(vo => ({ ...vo, skinlevel1: () => 1 }));
+        if (id === 202) return [{ skinID: 20201, skinname: '同名演练皮肤', generalID: 202, skinlevel1: () => 1 }];
+        return [];
+      },
+      HaveOnlineByGeneralId(id) { return Boolean(this.GetOnlineSKinList(id).length); },
+      GetSkinListBySkinID(id) { return id === 10101 ? [{ IsUseStatic: 0, IsUpgrade: 0 }] : []; },
+      SendClientGeneralSkinReq(...args) { sends.push(['skin', ...args]); },
+      SendReqShareItem(...args) { sends.push(['share', ...args]); },
+    };
+    window.V2t = { ...V2t, CurrentPlayer: { ClientId: 1001 }, IsCountryWar: true, IsViewer: false };
+    window.HJt = { I: () => ({ IsReplaying: false }) };
+    window.BNt = { I: () => ({ GetGeneralInfo: id => ({ ItemID: id, GeneralSeatImg: 'fixture' }) }) };
+    window.JJt = { I: () => manager };
+    window.zf ??= { DATA_XINMO: 1 };
+    window.gNt = { ...window.gNt, SELECTSKIN_JINDIAN: '经典形象' };
+    window.EO = { SGSFLATCONTAINER_OVER: 'mouseover', SGSFLATCONTAINER_OUT: 'mouseout', SGSFLATCONTAINER_CLICK: 'click' };
+    window.mNt = { ...mNt, GetRes: () => null };
+    window.qjt = class extends Laya.Sprite {
+      InitSkin(...skins) {
+        this.skins = skins;
+        this.size(31, 25); this.mouseEnabled = true;
+        this.graphics.drawRect(0, 0, 31, 25, '#3b2f22', '#c6a368');
+        this.graphics.fillText('换肤', 15.5, 5, '12px Microsoft YaHei', '#f4d591', 'center');
+      }
+    };
+    window.KPt = class extends Laya.Sprite {
+      static COMPSE_SKIN_CLICK = 'compose';
+      InitData(vo) { this.InitBaseData(vo.skinname, 'fixture', 0, vo.skinID === 10101, false, vo.skinID); }
+      InitBaseData(name, image, quality, owned, using, id) {
+        this.size(154, 182); this.mouseEnabled = true;
+        Object.assign(this, { SkinID: id, HasSkin: owned, IsUsing: using, DynamicState: 0 });
+        this.graphics.drawRect(0, 0, 154, 182, '#394652', '#a88755');
+        const title = this.addChild(new Laya.Text()); title.text = name; title.color = '#ffe8b1'; title.pos(15, 30);
+        this.composeBg = this.addChild(new Laya.Sprite()); this.composeBg.size(154, 24); this.composeBg.y = 154;
+        this.composeBg.mouseEnabled = true;
+        this.composeBg.on('click', this, this.composeBgClick);
+      }
+      composeBgClick() { sends.push(['compose']); }
+      clear() { this.destroy(true); }
+    };
+    const { OnSomeTextureOver, OnSomeTextureOut, onSKinClick } = capturedSeatSkinEntry;
+    const layer = Laya.stage.addChild(new Laya.Sprite()).pos(50, 120).size(158, 172);
+    layer.mouseEnabled = true;
+    const seat = { Index: 4, FixedViewId: 5, IsSelf: false, IsFull: true, GeneralId: 101, General2Id: 102,
+      General: { CardId: 101, CardName: '曹操', SkinId: 10101 }, General2: { CardId: 102, CardName: '界赵云', SkinId: 0 },
+      GetStateValue: () => 0, IsFaceUp: deputy => deputy === 0 || layer.revealDeputy };
+    function avatarFor(general, x, color) {
+      const avatar = layer.addChild(new Laya.Sprite()).pos(x, 0).size(79, 170);
+      avatar.generalCard = general;
+      avatar.skinTex = avatar.addChild(new Laya.Sprite()).size(79, 170);
+      avatar.skinTex.graphics.drawRect(0, 0, 79, 170, color, '#9c8a62');
+      const label = avatar.addChild(new Laya.Text());
+      label.text = general.CardName; label.color = '#ffe8b1'; label.pos(8, 60);
+      avatar.SetSkin = id => { avatar.skinItemID = id; };
+      avatar.SetSkin(general.SkinId);
+      return avatar;
+    }
+    const top = { seat, render: layer, width: 158, height: 170, visible: true, canChangeSkin: true, isZhu: true,
+      OnSomeTextureOver, OnSomeTextureOut, onSKinClick,
+      get Activated() { return this.activated; }, set Activated(value) { this.activated = value; },
+      addDrawChild: node => layer.addChild(node), removeDrawChild: node => node.destroy(true) };
+    const other = { seat, otherTopManager: top, seatAvatar: avatarFor(seat.General, 0, '#3e5148'),
+      seatAvatarFu: avatarFor(seat.General2, 79, '#374858') };
+    top.infoBtn = layer.addChild(new Laya.Sprite()).pos(117, 45).size(30, 22);
+    Object.assign(top.infoBtn, { renderX: 117, renderY: 45, mouseEnabled: true });
+    top.infoBtn.graphics.drawRect(0, 0, 30, 22, '#867344');
+    top.infoBtn.on('click', layer, () => { layer.infoClicks = (layer.infoClicks ?? 0) + 1; });
+    layer.on(Laya.Event.ROLL_OVER, layer, () => top.OnSomeTextureOver());
+    layer.on(Laya.Event.ROLL_OUT, layer, () => top.OnSomeTextureOut());
+    layer.on(Laya.Event.CLICK, layer, () => { if (top.Activated) layer.targetClicks = (layer.targetClicks ?? 0) + 1; });
+    const dispatcher = game.getDispatcher();
+    class NativeChangeSkin {}
+    Object.setPrototypeOf(capturedChangeSkin, { enterWindow() { Laya.stage.addChild(this); } });
+    const enterBefore = capturedChangeSkin.enterWindow;
+    Object.assign(NativeChangeSkin.prototype, capturedChangeSkin);
+    dispatcher._ = (name, ...args) => {
+      requests.push(name);
+      const owner = new Laya.Sprite();
+      owner._className_ = name;
+      owner.pos(290, 210); owner.size(550, 360);
+      owner.graphics.drawRect(0, 0, 550, 360, '#25221f', '#937b53', 2);
+      const title = owner.addChild(new Laya.Text());
+      title.pos(221, 16); title.fontSize = 20; title.color = '#ffe4a7';
+      Object.defineProperty(owner, 'Title', { set: value => { title.text = value; } });
+      owner.updateSkinNum = () => { title.text = '选择皮肤'; };
+      owner.calculateSize = () => {};
+      const panel = owner.addChild(new Laya.Panel());
+      panel.pos(20, 50); panel.size(510, 264); panel.refresh = () => {};
+      const content = panel.addChild(new Laya.Sprite());
+      content.addDrawChild = content.addChild; content.setDrawChildIndex = () => {};
+      const view = owner.selectView = Object.assign(new Laya.EventDispatcher(), capturedSelector, {
+        pannel: panel, pannelContent: content, itemList: [], itemCtn: 3, clickCheck: false,
+        selectTex: {}, selectItem() {}, selectOut() {}, calculateSize() {}, isShareSkin: true,
+      });
+      owner.Close = () => { view.destroy(); owner.removeSelf(); };
+      view.on(XPt.CLOSE_SKIN_WINDOW, owner, owner.Close);
+      f.owner = owner;
+      NativeChangeSkin.prototype.enterWindow.call(owner, ...args);
+    };
+    game.getSeatUIs = () => [...previous.getSeatUIs(), other];
+    game.getClass = name => name === 'ChangeSkinWindow' ? NativeChangeSkin :
+      name === 'SgsTabButtonGroup' ? testSkinGroup : name === 'GeneralSkinManager' ? manager :
+      name === 'GameContext' ? V2t : previous.getClass(name);
+    game.getConfigData = name => {
+      const data = previous.getConfigData(name);
+      return name === 'character' ? { GameCharacters: { character: [
+        ...data.GameCharacters.character.filter(row => row.a !== 101), { a: 101, b: '曹操', j: 31 }, { a: 202, b: '曹操', ai: '界' },
+      ] } } : data;
+    };
+    const previousFocus = Laya.stage.focus;
+    Laya.stage.focus = null;
+    const panelRoot = document.createElement('div'); panelRoot.id = 'other-seat-skin-panel';
+    panelRoot.style.cssText = 'position:absolute;right:16px;top:14px;box-sizing:border-box;padding:8px;overflow:auto;max-height:315px';
+    document.body.append(panelRoot);
+    const panelContext = NativeSkinCheck.prepareSkinContext({ ...skinFixture.ctx, scope, game, settings });
+    settings.set('otherPlayers', true);
+    const offPanel = NativeSkinCheck.renderSkinPanel(panelContext, f.local, f.check, panelRoot, f.openYjcm, f.openForms,
+      options => f.openYjcm(options, 'mobile'));
+    const memory = settings.get('localSkin.1001.101');
+    const selfSkin = f.avatar.skinItemID;
+    function buttonPoint(node) {
+      return node && Laya.Utils.getTransformRelativeToWindow(node, node.width / 2, node.height / 2);
+    }
+    window.otherSkinFixture = {
+      f, layer, top, other, sends, requests, memory, selfSkin,
+      point(deputy) { return buttonPoint(layer.getChildByName(deputy ? 'sgs-other-deputy-skin' : 'sgs-other-main-skin')) ?? null; },
+      action(name) {
+        return buttonPoint(f.owner.getChildByName(name) ?? f.owner.selectView.pannelContent.getChildByName(name));
+      },
+      cleanup() {
+        if (f.owner?.parent) f.owner.Close();
+        settings.set('otherPlayers', false);
+        f.check(); f.local.refresh();
+        offPanel(); panelRoot.remove(); layer.destroy(true);
+        Object.assign(window, savedGlobals);
+        const { open, ...gameMethods } = previous;
+        Object.assign(game, gameMethods); dispatcher._ = open;
+        Laya.stage.focus = previousFocus;
+        return NativeChangeSkin.prototype.enterWindow === enterBefore && top.OnSomeTextureOver === OnSomeTextureOver;
+      },
+    };
+    settings.set('unlockSkin', false);
+    f.check();
+  });
+  await page.mouse.move(35, 105);
+  await page.waitForTimeout(25);
+  await page.mouse.move(60, 140);
+  await page.waitForFunction(() => otherSkinFixture.point(false));
+  assert.equal(await page.evaluate(() => otherSkinFixture.point(true)), null);
+  const otherPoint = await page.evaluate(() => otherSkinFixture.point(false));
+  await page.mouse.click(otherPoint.x, otherPoint.y);
+  const checkLocalOther = async (id, expected) => {
+    const point = await page.evaluate(id => otherSkinFixture.action('sgs-local-skin-' + id), id);
+    await page.mouse.click(point.x, point.y);
+    if (id === 20201) {
+      await voicePicker.getByRole('button', { name: '使用皮肤' }).click();
+      await voicePicker.waitFor({ state: 'detached' });
+    }
+    assert.deepEqual(await page.evaluate(() => {
+      const { f, other, selfSkin, memory, sends } = otherSkinFixture;
+      return [other.seatAvatar.skinItemID, other.seat.General.SkinId, f.avatar.skinItemID === selfSkin,
+        f.settings.get('localSkin.1001.101') === memory, sends];
+    }), [expected, 10101, true, true, []]);
+  };
+  await page.screenshot({ path: path.join(output, 'other-seat-ol-selector.png') });
+  await checkLocalOther(10101, 10101);
+  async function openOther(deputy = false) {
+    const point = await page.evaluate(deputy => {
+      otherSkinFixture.top.OnSomeTextureOver();
+      return otherSkinFixture.point(deputy);
+    }, deputy);
+    await page.mouse.click(point.x, point.y);
+  }
+  await openOther();
+  await checkLocalOther(10102, 10102);
+  await openOther();
+  await checkLocalOther(0, 0);
+  await openOther();
+  await checkLocalOther(20201, 20201);
+  await openOther();
+  assert.deepEqual(await page.evaluate(() => {
+    const { f, sends } = otherSkinFixture, view = f.owner.selectView;
+    view.closeSelectSure();
+    view.composeSkinClick(view.itemList[1]);
+    const card = view.itemList[1];
+    card.composeBg.event('click');
+    return [card.composeBg.visible, card.composeBg.mouseEnabled, sends];
+  }), [false, false, []]);
+  const resetOther = await page.evaluate(() => otherSkinFixture.action('sgs-other-skin-reset'));
+  await page.screenshot({ path: path.join(output, 'other-seat-ol-reset.png') });
+  await page.mouse.click(resetOther.x, resetOther.y);
+  assert.equal(await page.evaluate(() => otherSkinFixture.other.seatAvatar.skinItemID), 10101);
+
+  await page.evaluate(() => {
+    const { f, layer, top } = otherSkinFixture;
+    f.settings.set('crossServer', true);
+    layer.revealDeputy = true;
+    f.check();
+    top.OnSomeTextureOver();
+    Laya.stage.focus = null;
+  });
+  const otherButtons = await page.evaluate(() => [otherSkinFixture.point(false), otherSkinFixture.point(true)]);
+  assert.ok(otherButtons[0].x + 31 < otherButtons[1].x);
+  await page.screenshot({ path: path.join(output, 'other-seat-country-war-buttons.png') });
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => Laya.stage.focus?.name), 'sgs-other-deputy-skin');
+  await page.keyboard.press('Space');
+  await sourceTabs.waitFor();
+  assert.equal(await query.inputValue(), '界赵云');
+  await page.keyboard.press('Escape');
+  await picker.waitFor({ state: 'detached' });
+
+  await openOther();
+  await clickTab('cross');
+  await query.fill('刘备');
+  const embeddedCrossRow = crossResults.getByRole('button', { name: /青梅煮酒.*200102/ });
+  await embeddedCrossRow.scrollIntoViewIfNeeded();
+  const embeddedThumb = embeddedCrossRow.locator('img:not([hidden])');
+  await embeddedThumb.waitFor();
+  await embeddedThumb.evaluate(img => img.decode());
+  assert.equal(await embeddedCrossRow.evaluate(node => {
+    const label = node.querySelector('.name'), info = node.querySelector('small'), img = node.querySelector('img');
+    const l = label.getBoundingClientRect(), i = info.getBoundingClientRect(), t = img.getBoundingClientRect();
+    return getComputedStyle(label).whiteSpace === 'nowrap' && i.top < l.bottom && i.bottom > l.top && t.left >= l.right && t.width > 0;
+  }), true);
+  await embeddedCrossRow.click();
+  await page.waitForFunction(() => otherSkinFixture.other.seatAvatar.getChildByName('sgs-local-skin-seat-preview')?.visible);
+  await apply.click();
+  await picker.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => Boolean(otherSkinFixture.other.seatAvatar.getChildByName('sgs-local-skin-portrait'))), true);
+  await openOther();
+  await clickTab('mobile');
+  await mobileQuery.fill('登锋陷阵');
+  await mobileRow.click();
+  await page.screenshot({ path: path.join(output, 'other-seat-mobile-preview.png') });
+  await mobilePicker.getByRole('button', { name: '使用皮肤' }).click();
+  await mobilePicker.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => {
+    const { f, other, selfSkin, memory, sends } = otherSkinFixture;
+    return [Boolean(other.seatAvatar.getChildByName('sgs-local-skin-portrait')), f.avatar.skinItemID === selfSkin,
+      f.settings.get('localSkin.1001.101') === memory, sends];
+  }), [true, true, true, []]);
+
+  await page.evaluate(() => { otherSkinFixture.top.Activated = true; otherSkinFixture.top.OnSomeTextureOver(); });
+  assert.equal(await page.evaluate(() => otherSkinFixture.point(false)), null);
+  await page.mouse.click(otherPoint.x, otherPoint.y);
+  assert.equal(await page.evaluate(() => otherSkinFixture.layer.targetClicks), 1);
+  await page.evaluate(() => { otherSkinFixture.top.Activated = false; });
+  const settingsHost = page.locator('#other-seat-skin-panel');
+  const crossSwitch = settingsHost.getByRole('switch', { name: '更换其他服务器皮肤' });
+  // The panel was mounted before the external setting changes above.
+  if (await crossSwitch.isChecked()) await crossSwitch.click();
+  assert.equal(await settingsHost.locator('select').count(), 0);
+  for (const theme of ['dark', 'light']) {
+    for (const width of [420, 280, 248]) for (const size of [11, 12, 13, 15]) {
+      assert.equal(await settingsHost.evaluate((host, { width, size, theme }) => {
+        const light = theme === 'light';
+        Object.assign(host.style, { width: width + 'px', color: light ? '#2d2622' : '#eee3cc',
+          backgroundColor: light ? '#f7eddc' : '#252119', fontSize: size + 'px' });
+        for (const [key, value] of Object.entries({ scheme: theme, text: light ? '#2d2622' : '#eee3cc',
+          surface: light ? '#fff8ec' : '#302923', border: light ? '#c3b08e' : '#746141' })) {
+          host.style.setProperty('--sgs-' + key, value);
+        }
+        const box = host.getBoundingClientRect(), panel = host.querySelector('[data-sgs-skin-settings]');
+        const row = [...panel.querySelectorAll('.skin-option')].find(row => row.textContent === '切换他人皮肤');
+        const [label, control] = row.children;
+        const a = label.getBoundingClientRect(), b = control.getBoundingClientRect();
+        return Math.abs(box.width - width) < 1 && panel.getBoundingClientRect().right <= box.right &&
+          panel.scrollWidth <= panel.clientWidth + 1 && a.right <= b.left && a.height <= size * 1.5 &&
+          b.width >= 26 && b.top < a.bottom && a.top < b.bottom && !panel.querySelector('.skin-local-picker');
+      }, { width, size, theme }), true, 'other switch fits ' + theme + '/' + width + '/' + size);
+    }
+    await settingsHost.screenshot({ path: path.join(output, 'other-seat-panel-' + theme + '.png') });
+  }
+  await crossSwitch.click();
+  await settingsHost.getByRole('button', { name: '导入外服图片' }).waitFor();
+  assert.equal(await settingsHost.locator('select').count(), 1);
+  assert.equal(await page.evaluate(() => otherSkinFixture.cleanup()), true);
+  await page.evaluate(() => { matchSelectorFixture.settings.set('crossServer', true); matchSelectorFixture.check(); });
+
+
   await page.evaluate(() => {
     matchSelectorFixture.settings.set('unlockSkin', true);
     matchSelectorFixture.open('ChangeSkinWindow');
@@ -4167,7 +4525,7 @@ try {
       get renderX() { return node.x; }, get renderY() { return node.y; },
       get renderWidth() { return node.width; }, get renderHeight() { return node.height; } });
     const country = { render: plate, textSprite: plate, countryBg: drawPart(bar), countryName: drawPart(glyph), generalNameTxt: name };
-    const ui = scene.SelfSeatUi = { countryUI: country, otherTopManager: { selfCover: frame } };
+    const ui = scene.SelfSeatUi = { seat: { Gradation: 1 }, countryUI: country, otherTopManager: { selfCover: frame } };
     const chat = scene.chatViewUI = scene.addChild(new Laya.Sprite());
     chat.pos(99, 6); chat.size(310, 66);
     const feed = chat.msgContainer = chat.addChild(new Laya.Text());
@@ -4259,6 +4617,15 @@ try {
   assert.equal(battle.movedRight, true);
   assert.equal(battle.rightInset, 2);
   await page.screenshot({ path: path.join(output, 'battle-chrome-collapsed.png'), clip: chromeRegion });
+  // The query can complete while the name is folded. Both native rank
+  // borders must regain their original opacity without unfolding the name.
+  for (const grade of [3, 4]) {
+    await page.evaluate(g => { battleCollapseFixture.scene.SelfSeatUi.seat.Gradation = g; }, grade);
+    await page.waitForFunction(() => battleCollapseFixture.frame.alpha === .8 && battleCollapseFixture.name.alpha === 0);
+    await page.screenshot({ path: path.join(output, 'native-grade-' + (grade + 1) + '-name-folded.png'), clip: chromeRegion });
+    await page.evaluate(() => { battleCollapseFixture.scene.SelfSeatUi.seat.Gradation = 1; });
+    await page.waitForFunction(() => battleCollapseFixture.frame.alpha === 0);
+  }
   await clickBattleControl('former-name');
   assert.equal((await battleChrome()).nameAlpha, 0, 'the old name bar area releases its hit target');
   await clickBattleControl('emoji');

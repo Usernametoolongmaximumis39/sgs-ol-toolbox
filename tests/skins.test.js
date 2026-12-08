@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createNativeGradeRecovery } from '../src/shared/native-grade.js';
 import assert from 'node:assert/strict';
 import { createPluginNative } from '../src/core/plugin-native.js';
 import { JSDOM } from 'jsdom';
@@ -12,6 +13,7 @@ import { createNativeSkins, openNativeSkinWindow } from '../src/plugins/skins/na
 import { createSkinDownload } from '../src/plugins/skins/download.js';
 import { addSkinDetailControls } from './fixtures/skin-detail-action.js';
 import { createLocalSkins } from '../src/plugins/skins/local.js';
+import { createMatchSkinSelector } from '../src/plugins/skins/match-selector.js';
 import { fitMobileSeat, mobileClipOffset, mobileSeatCandidates } from '../src/plugins/skins/mobile-seat-framing.js';
 import { staticMobilePlacement } from '../src/plugins/skins/mobile-portrait-layout.js';
 import { seatAtlasScales } from '../src/plugins/skins/motion-atlas.js';
@@ -803,7 +805,18 @@ test('skin tools panel has independent persisted switches and does not read inve
     const switches = () => [...h.dom.window.document.querySelectorAll('[role=switch]')];
     h.render();
     assert.deepEqual(switches().map(input => input.checked), [true, true, true, false, false, false, false, false, true]);
-    const [crossServer, optimize] = switches().slice(-2);
+    const [otherPlayers, crossServer, optimize] = switches().slice(-3);
+    otherPlayers.click();
+    assert.match(otherPlayers.getAttribute('aria-description'), /武将框/);
+    assert.equal(h.dom.window.document.querySelector('.skin-local-picker'), null);
+    assert.equal(h.dom.window.document.querySelector('select'), null);
+    crossServer.click();
+    assert.equal(h.dom.window.document.querySelectorAll('.skin-local-picker select').length, 1);
+    assert.match(h.dom.window.document.querySelector('.skin-local-picker').textContent, /导入外服图片.*恢复原皮肤/);
+    assert.doesNotMatch(h.dom.window.document.querySelector('.skin-local-picker').textContent, /选择皮肤|本地使用/);
+    crossServer.click();
+    assert.equal(h.dom.window.document.querySelector('.skin-local-picker'), null);
+    otherPlayers.click();
     const fifthGrade = switches().find(input => input.labels[0].textContent === '本地解锁五阶特效');
     fifthGrade.click();
     assert.equal(h.settings.get('unlockFifthGradeEffects'), true);
@@ -999,6 +1012,97 @@ test('a retired deputy grade getter cannot interrupt a native stack animation or
   assert.equal(h.scene.stackCardContainer.AddCard(0, 0, 0, 0, h.seat), 11);
   assert.equal(h.ui.playGeneralSkillEffect(skill, false, { Skill: skill }), 12);
   assert.deepEqual(seen, [h.seat, false]);
+});
+
+test('five-star frames, lines and stack effects can render from immutable grades without exposing them to nested game logic', t => {
+  const h = shanheSeat(t), { seat, ui, scene } = h;
+  scene.gameManager.GameStartPlay = true;
+  Object.defineProperty(seat, 'Gradation', { value: 1, writable: false, configurable: false });
+  Object.freeze(seat.General);
+  h.settings.set('unlockFifthGradeEffects', true);
+  const seen = [], real = () => [ui.seat === seat, ui.seat.Gradation, seat.General.Gradation];
+  ui.General_GradationChanged = function () {
+    seen.push(['frame', this.seat.Gradation, this.seat.General.Gradation, ...real()]);
+    this.frameTexture = this.seat.Gradation;
+  };
+  scene.directionLineContainer = { Show(caster) { seen.push(['line', caster.Seat.Gradation, ...real()]); } };
+  const discard = { PlaySkillEffect(_skill, caster) { seen.push(['card', caster.Gradation, ...real()]); } };
+  const originalEffect = discard.PlaySkillEffect, nativeError = Error('native error');
+  const stack = scene.stackCardContainer = {
+    getNewCardUi: () => discard,
+    AddCard(_card, _pos, _time, _label, caster) {
+      const borrowed = this.getNewCardUi();
+      seen.push(['judge', caster === seat, caster.Gradation]);
+      borrowed.PlaySkillEffect(null, caster);
+      throw nativeError;
+    },
+  };
+  const originalBorrow = stack.getNewCardUi, local = createLocalSkins(h.ctx);
+  scene.directionLineContainer.Show({ Seat: seat });
+  assert.throws(() => stack.AddCard(null, null, 0, '', seat), e => e === nativeError);
+  assert.equal(stack.getNewCardUi, originalBorrow);
+  assert.equal(discard.PlaySkillEffect, originalEffect);
+  assert.equal(ui.frameTexture, 4);
+  assert.deepEqual(seen, [
+    ['frame', 4, 4, true, 1, 1], ['line', 4, true, 1, 1], ['judge', true, 1], ['card', 4, true, 1, 1],
+  ]);
+  h.settings.set('unlockFifthGradeEffects', false);
+  local.refresh();
+  assert.equal(ui.frameTexture, 1);
+});
+
+test('a queued hand flash cannot follow a reused card model, a closed switch or an invalid native rollover', async t => {
+  const h = shanheSeat(t), { seat, ui } = h;
+  h.scene.gameManager.GameStartPlay = true;
+  h.settings.set('unlockFifthGradeEffects', true);
+  let notify, plays = 0;
+  const card = { Activated: true, RollOvered: true, Card: {}, on(_, __, fn) { notify = fn; }, off() {},
+    PlayOverEffect() { plays++; } };
+  Object.assign(ui.cardContainer, { seat, areChoosingCard: true, cardUis: [card] });
+  const local = createLocalSkins(h.ctx), hover = () => notify({ CardUi: card });
+  hover(); card.Card = {}; await Promise.resolve();
+  hover(); card.RollOvered = false; await Promise.resolve();
+  card.RollOvered = true; hover(); ui.cardContainer.dragIng = true; await Promise.resolve();
+  ui.cardContainer.dragIng = false; hover(); hover(); await Promise.resolve();
+  assert.equal(plays, 1);
+  hover(); h.settings.set('unlockFifthGradeEffects', false); local.refresh(); await Promise.resolve();
+  assert.equal(plays, 1);
+});
+
+test('native rank recovery preserves a real reply, waits for an outstanding query, and retries only once per seat', () => {
+  let time = 0, sends = 0;
+  const self = { ClientId: 1001 }, ctx = { game: { getSelf: () => self, getClass: () => ({}) } };
+  const check = createNativeGradeRecovery(ctx, () => time);
+  const scene = {}, seat = { grade: -1, set Grade(rank) { this.grade = rank; }, IsSelf: true, IsLegalOperable: true,
+    General: {}, GeneralId: 9, PlayerInfo: self, ReqGeneralGradation(id) {
+      assert.equal(id, 9); assert.equal(this.grade, -2); this.grade = -1; sends++;
+    } };
+  const ui = { seat }, tick = () => check(scene, ui);
+  for (const received of [0, 3, 4, 5]) {
+    seat.grade = -1; tick(); time += 4999; tick();
+    seat.grade = received; time += 10; tick();
+    assert.equal(seat.grade, received);
+  }
+  assert.equal(sends, 0);
+  seat.grade = -1; tick(); time += 5000; tick(); assert.equal(sends, 1);
+  check(scene, null); time += 30000; tick(); tick(); assert.equal(sends, 1);
+  seat.grade = 3; tick(); seat.grade = -1; seat.PlayerInfo = null; tick();
+  seat.PlayerInfo = self; tick(); assert.equal(sends, 2);
+  seat.grade = 4; tick(); assert.equal(sends, 2);
+});
+
+test('unresolved native grades on a viewer, replay, foreign player, hidden general or custom challenge do not cause a request', () => {
+  let time = 0, replay = false;
+  const self = { ClientId: 9 }, context = {}, other = { ClientId: 9 };
+  const check = createNativeGradeRecovery({ game: { getClass: () => context, getSelf: () => self, isReplay: () => replay } }, () => time);
+  const scene = {}, seat = { grade: -1, set Grade(_) { assert.fail('query must not be rearmed'); },
+    IsSelf: true, IsLegalOperable: true, General: {}, GeneralId: 10, PlayerInfo: self,
+    IsFaceUp() { return this.face; }, face: true, ReqGeneralGradation() { assert.fail('request'); } };
+  for (const patch of [{ viewer: true }, { replay: true }, { owner: other }, { face: false }, { personal: true }, { own: false }]) {
+    scene.IsViewer = !!patch.viewer; replay = !!patch.replay; context.IsPersonalChallenge = !!patch.personal;
+    seat.face = patch.face ?? true; seat.PlayerInfo = patch.owner ?? self; seat.IsSelf = patch.own ?? true;
+    check(scene, { seat }); time += 6000; check(scene, { seat });
+  }
 });
 
 test('a local grade redraw or gold animation failure cannot interrupt native seat notifications', t => {
@@ -1512,4 +1616,187 @@ test('dual forms follow confirmed Yin and Yang transitions of the card’s deriv
   } finally { h.close(); }
   assert.equal(listeners.has('UPDATE_SWITCH_SKILL'), false);
   assert.equal(listeners.has('SKILL_CHANGE'), false);
+});
+
+
+test('other seat windows bind the exact revealed general and suppress native submission throughout their lifetime', () => {
+  const h = harness(), sent = [], opened = [];
+  class Sprite {
+    constructor() { this.visible = true; this._children = []; this.events = []; }
+    addChild(node) { node.parent = this; this._children.push(node); return node; }
+    size(width, height) { Object.assign(this, { width, height }); }
+    pos(x, y) { Object.assign(this, { x, y }); }
+    on(type, context, fn) { this.events.push({ type, context, fn }); }
+    off(type, context, fn) { this.events = this.events.filter(entry => entry.type !== type || entry.context !== context || entry.fn !== fn); }
+    event(type, value) { for (const entry of this.events.slice()) if (entry.type === type) entry.fn.call(entry.context, value); }
+    removeSelf() {
+      const parent = this.parent;
+      if (parent) parent._children = parent._children.filter(node => node !== this);
+      this.parent = null;
+    }
+    destroy() { this.removeSelf(); this.destroyed = true; }
+  }
+  const stage = new Sprite();
+  h.dom.window.Laya = { stage, Sprite, Text: Sprite };
+  h.ctx.ui.nativeTheme.surface = () => {};
+  const stockOver = function () {
+    if (!this.seat.IsSelf || this.activated || !h.source.skin.HaveOnlineByGeneralId(101)) return;
+    this.skinBtn ??= Object.assign(new Sprite(), { width: 28, height: 22 });
+    this.skinBtn.on('click', this, this.onSKinClick);
+    this.addDrawChild(this.skinBtn);
+  };
+  function makeUI(index, self) {
+    const seat = { Index: index, GeneralId: 101, IsSelf: self, IsFull: true,
+      General: { SkinId: 10101, CardName: '曹操' }, IsFaceUp: () => true, GetStateValue: () => 0 };
+    const avatar = general => ({ generalCard: general, skinItemID: general.SkinId, SetSkin(id) { this.skinItemID = id; } });
+    const draw = new Sprite();
+    const top = { seat, visible: true, width: 154, height: 154, isZhu: true,
+      get Activated() { return this.activated; }, set Activated(value) { this.activated = value; },
+      OnSomeTextureOver: stockOver, OnSomeTextureOut() {}, onSKinClick() { sent.push('seat native'); },
+      addDrawChild(node) { draw.addChild(node); }, removeDrawChild(node) { node.destroy(); } };
+    return { seat, top, draw, otherTopManager: top, seatAvatar: avatar(seat.General), avatar };
+  }
+  const mine = makeUI(0, true), other = makeUI(2, false), same = makeUI(3, false);
+  other.seat.General2 = { SkinId: 0, CardName: '曹操' };
+  other.seat.General2Id = 101;
+  other.seatAvatarFu = other.avatar(other.seat.General2);
+  let revealDeputy = false, scene = {};
+  other.seat.IsFaceUp = deputy => deputy === 0 || revealDeputy;
+  h.game.getScene = () => scene;
+  h.game.getSeatUIs = () => [mine, other, same];
+  h.game.getSelfSeatUI = () => mine;
+  h.game.isInGame = () => true;
+  const catalogue = [{ skinID: 10101, skinname: '已有' }, { skinID: 10102, skinname: '未有' }];
+  const character = { GameCharacters: { character: [{ a: 101, b: '曹操' }, { a: 202, b: '曹操', ai: '界' }] } };
+  h.game.getConfigData = name => name === 'character' ? character : null;
+  h.source.skin.GetOnlineSKinList = id => id === 101 ? catalogue :
+    [{ skinID: 20201, generalID: 202, skinname: '同名皮肤' }];
+  h.source.skin.HaveOnlineByGeneralId = () => false;
+  class NativeWindow extends Sprite {
+    constructor() {
+      super();
+      this._className_ = 'ChangeSkinWindow';
+      this.size(550, 360);
+      const view = this.selectView = new Sprite();
+      view.pannelContent = this.addChild(new Sprite());
+      view.pannel = { x: 20, y: 55, width: 510, height: 270 };
+      view.itemList = [];
+      view.list = [];
+      view.closeSelectSure = () => sent.push('server skin');
+      view.itemClick = () => { view.clickCheck = true; this.Close(); };
+      view.composeSkinClick = () => sent.push('server compose');
+      view.updateContent = () => {
+        view.itemList = [{ skinID: 0 }, ...view.list].map((entry, index) => {
+          const card = Object.assign(new Sprite(), { SkinID: entry.skinID, HasSkin: index < 2, width: 154, height: 182, x: index * 154, y: 0 });
+          card.composeBg = new Sprite();
+          card.composeBgClick = () => sent.push('server compose footer');
+          card.composeBg.on('click', card, card.composeBgClick);
+          card.on('click', view, view.itemClick);
+          return card;
+        });
+      };
+    }
+    enterWindow(id) {
+      this.generalID = this.selectView.realGeneralID = Number(id);
+      this.selectView.list = catalogue;
+      stage.addChild(this);
+      this.selectView.updateContent();
+    }
+    Close() {
+      if (this.selectView.clickCheck) this.selectView.closeSelectSure();
+      this.removeSelf();
+    }
+  }
+  let next;
+  const dispatcher = new Sprite();
+  let cached;
+  dispatcher._events = { OPEN_WINDOW: { caller: { WindowInstanceDict: { getStringKey: () => cached } } } };
+  dispatcher._ = (name, ...args) => {
+    opened.push(name);
+    const owner = cached = new NativeWindow();
+    owner.args = args; owner.isShowWait = true;
+    next = () => {
+      if (owner.isShowWait) { owner.isShowWait = false; owner.enterWindow(...owner.args); }
+      return owner;
+    };
+  };
+  function open(...args) {
+    const win = new NativeWindow();
+    win.enterWindow(...args);
+    return win;
+  }
+  h.game.getClass = name => name === 'ChangeSkinWindow' ? NativeWindow : null;
+  h.game.getDispatcher = () => dispatcher;
+  h.settings.set('localSkin.1001.101', { kind: 'native', id: 10102 });
+  try {
+    const local = createLocalSkins(h.ctx);
+    local.nativeVoiceURL = null;
+    const check = createMatchSkinSelector(h.ctx, local);
+    assert.equal(h.settings.get('otherPlayers', false), false);
+    other.top.OnSomeTextureOver();
+    assert.equal(other.draw._children.length, 0);
+    h.settings.set('otherPlayers', true);
+    check();
+    other.top.OnSomeTextureOver();
+    assert.equal(other.draw._children.length, 1);
+    revealDeputy = true;
+    other.top.OnSomeTextureOver();
+    assert.equal(other.draw._children.length, 2);
+    const [main, deputy] = other.draw._children;
+    assert.ok(main.x + main.width < deputy.x);
+    assert.equal(other.top.seat, other.seat);
+    assert.equal(other.top.skinBtn, undefined);
+    deputy.event('click');
+    const own = open(101); // Same general, but the genuine window has no seat token.
+    own.selectView.itemList[1].event('click', { currentTarget: own.selectView.itemList[1] });
+    assert.deepEqual(sent.splice(0), ['server skin']);
+    const win = next();
+    const view = win.selectView;
+    view.closeSelectSure();
+    view.composeSkinClick(view.itemList[2]);
+    view.itemList[2].composeBg.event('click');
+    assert.equal(view.itemList[2].composeBg.visible, false);
+    const borrowed = view.itemList.find(card => card.SkinID === 20201);
+    borrowed.event('click', { currentTarget: borrowed });
+    assert.equal(other.seatAvatarFu.skinItemID, 20201);
+    assert.equal(other.seat.General2.SkinId, 0);
+    assert.equal(other.seatAvatar.skinItemID, 10101);
+    assert.equal(same.seatAvatar.skinItemID, 10101);
+    assert.equal(mine.seatAvatar.skinItemID, 10101);
+    assert.deepEqual(h.settings.get('localSkin.1001.101'), { kind: 'native', id: 10102 });
+    assert.deepEqual(sent, []);
+
+    main.event('click');
+    const classic = next();
+    const card = classic.selectView.itemList.find(item => item.SkinID === 0);
+    card.event('click', { currentTarget: card });
+    assert.equal(other.seatAvatar.skinItemID, 0);
+    assert.equal(other.seatAvatarFu.skinItemID, 20201);
+    other.top.Activated = true;
+    other.top.OnSomeTextureOver();
+    assert.equal(other.draw._children.length, 0);
+    other.top.Activated = false;
+    other.top.OnSomeTextureOver();
+    other.draw._children[0].event('click');
+    const pending = next;
+    h.settings.set('otherPlayers', false);
+    check(); local.refresh();
+    assert.equal(pending().parent, undefined);
+    assert.equal(other.top.OnSomeTextureOver, stockOver);
+    assert.deepEqual([other.seatAvatar.skinItemID, other.seatAvatarFu.skinItemID], [10101, 0]);
+    assert.deepEqual(sent, []);
+
+    h.settings.set('otherPlayers', true);
+    check();
+    other.top.OnSomeTextureOver();
+    other.draw._children[0].event('click');
+    const disabled = next();
+    disabled.selectView.clickCheck = true;
+    assert.deepEqual(h.scope.dispose(), []);
+    assert.equal(disabled.parent, null);
+    assert.equal(other.top.OnSomeTextureOver, stockOver);
+    assert.equal(other.draw._children.length, 0);
+    assert.deepEqual(sent, []);
+    assert.equal(opened.length, 4);
+  } finally { h.close(); }
 });

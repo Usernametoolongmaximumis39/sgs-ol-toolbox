@@ -1,5 +1,13 @@
 import { ResourceScope } from '../../core/resources.js';
-import { isShanheBattle, isShanheBattlePending } from '../../shared/shanhe-scenes.js';
+import { findBackgroundLayer } from '../../shared/background-layer.js';
+import { read } from '../../shared/safe-read.js';
+import { isShanheBattle } from '../../shared/shanhe-scenes.js';
+import { isShanheWallpaperPending, shanheWallpaperSelection } from '../../shared/shanhe-wallpaper.js';
+
+function chapterCoveredAnimation(pending) {
+  return pending && pending.layer.bg === pending.bg && pending.bg.skin === pending.url &&
+    pending.bg.texture?.url === pending.url && !pending.layer.bgLiveEffect && !pending.layer.bgEffect;
+}
 
 // Replay the native SELECT_WALLPAPER handler. The official setter skips the current ID.
 export function createBackgroundPreference(ctx) {
@@ -16,12 +24,9 @@ export function createBackgroundPreference(ctx) {
       && ctx.game.getDispatcher?.() === current.dispatcher;
   }
   const weather = current => current.scene.currentWeatherWallPaper > 0;
-  function handler(current, event) {
-    const entries = current.dispatcher._events?.[event];
-    return (Array.isArray(entries) ? entries : [entries]).find(value => value?.caller === current.scene && typeof value.method === 'function');
-  }
   function ready(current) {
-    return !isShanheBattlePending(current.scene) && handler(current, 'BACKGROUND_USEDID_GOT') && handler(current, 'SELECT_WALLPAPER');
+    const selection = shanheWallpaperSelection(current.scene, current.dispatcher);
+    return isShanheWallpaperPending(current.scene, selection) ? null : selection;
   }
   function apply(current) {
     if (!valid(current) || !current.needed) return;
@@ -33,26 +38,45 @@ export function createBackgroundPreference(ctx) {
     // Do not call the Rogue scene's wallpaper hook, which forces the chapter ID.
     current.needed = false; current.applying = true;
     try {
+      current.loadingChapter = null;
+      const restored = ctx.backgrounds?.restoreBattleSelection?.(current.scene);
+      if (restored === 'starting') { current.needed = true; return; }
+      current.custom = restored === true;
+      if (current.custom) { publishError(); return; }
+      const layer = read(() => findBackgroundLayer(ctx.window?.Laya?.stage));
+      const bg = layer?.bg;
+      const pendingUrl = bg?.skin && bg.texture?.url !== bg.skin ? bg.skin : null;
       Reflect.apply(official.method, official.caller, []);
+      // The native still's COMPLETE destroys live/effect players. Remember
+      // only the image already loading when the selection left a player active.
+      if (pendingUrl && bg.skin === pendingUrl && (layer.bgLiveEffect || layer.bgEffect)) {
+        current.loadingChapter = { layer, bg, url: pendingUrl };
+      }
       if (valid(current)) publishError();
     } catch (error) {
       if (valid(current)) publishError(error?.stack || String(error));
     } finally { current.applying = false; }
   }
-  function schedule(current, delay = 200) {
-    if (!valid(current) || !current.needed) return;
+  function schedule(current, delay = 200, completedChapter = null) {
+    if (!valid(current) || (!current.needed && !completedChapter)) return;
     cancelJob(current);
     if (weather(current) || !ready(current)) return;
     const job = new ResourceScope(); current.job = job;
-    job.timeout(() => {
+    const run = () => {
       if (current.job !== job) return;
-      current.job = null; job.dispose(); apply(current);
-    }, delay);
+      current.job = null; job.dispose();
+      if (chapterCoveredAnimation(completedChapter)) current.needed = true;
+      apply(current);
+    };
+    // Let the native chapter dispatch finish, then bind a saved custom
+    // selection before the next paint, including a texture prepared on the map.
+    if (ctx.backgrounds?.current && !completedChapter) queueMicrotask(run);
+    else job.timeout(run, delay);
   }
   function attach(currentScene, dispatcher) {
     const local = new ResourceScope();
     const current = { scene: currentScene, dispatcher, account: account(), scope: local, job: null,
-      needed: true, applying: false, fight: null };
+      needed: true, applying: false, custom: false, fight: null, loadingChapter: null };
     entry = current;
     local.add(() => cancelJob(current));
     const listen = (event, fn) => {
@@ -60,7 +84,11 @@ export function createBackgroundPreference(ctx) {
       local.add(() => dispatcher.off(event, current, fn));
     };
     listen('BACKGROUND_LOAD_COMPLETE', () => {
-      if (!current.applying && valid(current) && current.needed) schedule(current, 0);
+      if (current.applying || !valid(current)) return;
+      const pending = current.loadingChapter;
+      current.loadingChapter = null;
+      if (current.needed) schedule(current, 0);
+      else if (chapterCoveredAnimation(pending)) schedule(current, 0, pending);
     });
     listen('BACKGROUND_USEDID_GOT', (...args) => {
       // Chapter IDs arrive as scalars, while the saved background sends [id, ""].
@@ -75,7 +103,7 @@ export function createBackgroundPreference(ctx) {
     });
     listen('SELECT_WALLPAPER', () => {
       if (!valid(current)) return;
-      current.needed = false; cancelJob(current); publishError();
+      current.needed = false; current.loadingChapter = null; cancelJob(current); publishError();
     });
     return current;
   }
@@ -92,6 +120,10 @@ export function createBackgroundPreference(ctx) {
     }
     if (entry.needed && !entry.job) schedule(entry);
   }
+  ctx.scope.add(ctx.backgrounds?.subscribe?.(() => {
+    if (!entry?.custom || entry.applying || !valid(entry)) return;
+    entry.needed = true; schedule(entry, 0);
+  }));
   ctx.scope.add(() => { listeners.clear(); clearEntry(); });
   refresh();
   return { refresh, get error() { return error; }, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };

@@ -344,6 +344,33 @@ test('a stale battle wallpaper callback passes through the incoming chapter writ
   assert.equal(f.registry.binding, null);
 });
 
+test('custom Shanhe wallpaper starts during the mulligan only with this chapter and both scene listeners', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const scene = f.battle, events = f.registry.game.getDispatcher()._events;
+  Object.assign(scene, { SceneName: 'RogueLikeGameScene', gameManager: { GameStartPlay: false }, waitFightId: true });
+  events.BACKGROUND_USEDID_GOT = { caller: scene, method: scene.SetWallPaperById };
+  const select = { caller: scene, method: scene.OnNormalWallPaperChange };
+  events.SELECT_WALLPAPER = select;
+  f.changeScene(scene); f.select();
+  assert.equal(f.pending.length, 0);
+  scene.waitFightId = false;
+  events.SELECT_WALLPAPER = { ...select, caller: {} };
+  f.registry.refresh();
+  assert.equal(f.pending.length, 0);
+  events.SELECT_WALLPAPER = select;
+  f.registry.refresh();
+  assert.equal(f.pending.length, 1);
+  f.finish();
+  assert.equal(f.skin.skin, 'res/skin.png');
+  assert.equal(scene.gameManager.GameStartPlay, false);
+  scene.waitFightId = true;
+  scene.SetWallPaperById(26);
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/battle-26.png');
+  assert.equal(f.registry.binding, null);
+});
+
 test('a failed custom background cannot abort the remaining native fight listeners', t => {
   const f = fixture();
   t.after(() => f.scope.dispose());
@@ -357,6 +384,27 @@ test('a failed custom background cannot abort the remaining native fight listene
   assert.equal(f.scene.image, 'personal-24');
   assert.equal(f.handler.method, native);
   assert.match(f.registry.status, /custom image failed/);
+});
+
+test('the Shanhe map preloads the saved image without painting it and the next chapter uses it directly', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.scene('RogueSmallMapScene'); f.select();
+  assert.equal(f.pending.length, 1);
+  f.finish();
+  assert.deepEqual(f.writes, []);
+  const scene = Object.assign(f.battle, { SceneName: 'RogueLikeGameScene', waitFightId: false, gameManager: { GameStartPlay: false } });
+  const events = f.registry.game.getDispatcher()._events;
+  events.BACKGROUND_USEDID_GOT = { caller: scene, method: scene.SetWallPaperById };
+  events.SELECT_WALLPAPER = { caller: scene, method: scene.OnNormalWallPaperChange };
+  f.changeScene(scene);
+  assert.equal(f.registry.restoreBattleSelection(scene), true);
+  assert.equal(f.pending.length, 1);
+  assert.deepEqual(f.writes, [['res/skin.png']]);
+  f.registry.restoreBattleSelection(scene);
+  assert.equal(f.writes.length, 1);
+  f.release();
+  assert.equal(f.registry.restoreBattleSelection(scene), false);
 });
 
 test('a failed background overlay layout still lets the game finish the native image callback', t => {

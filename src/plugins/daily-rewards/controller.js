@@ -63,7 +63,7 @@ export function rewardWorkflowGroup(action) {
 
 export function awaitClaim(action, { signal, valid, timeout = 8000, poll = 100 }) {
   return new Promise(resolve => {
-    let ended = false, sendStarted = false, interval, deadline, refreshTimer, confirmedReply;
+    let ended = false, sendStarted = false, interval, deadline, refreshTimer, deferredReply;
     const caller = {}, manager = action.manager, bindings = [];
     const events = ['GET_LOGIN_REWARD', 'GET_LOGIN_REWARD_NEW', 'LOGIN_SIGN_DATA_UPDATE', 'GET_GIFT_SUCCESS', 'READ_MAIL_SUCCESS', 'MAIL_LIST_UPDATE', 'REWARD_REP', 'TASK_HAS_AWARD', 'NEWTTRANKDATA_CHANGE'];
     const finish = result => {
@@ -79,7 +79,7 @@ export function awaitClaim(action, { signal, valid, timeout = 8000, poll = 100 }
       finish({ status: 'interrupted', text: '已停止等待；已发出的请求需在游戏内核对' });
     const check = () => {
       if (signal?.aborted || !valid()) return abort();
-      if (safely(action.done) === true) finish({ status: 'confirmed', text: '游戏状态已确认领取' });
+      if (safely(action.done) === true) finish({ status: 'confirmed', text: action.stateConfirmedText || '游戏状态已确认领取' });
     };
     if (signal?.aborted || !valid()) return abort();
     if (typeof manager?.on === 'function' && typeof manager?.off === 'function') for (const event of events) safely(() => manager.on(event, caller, check));
@@ -94,10 +94,10 @@ export function awaitClaim(action, { signal, valid, timeout = 8000, poll = 100 }
         if (safely(() => rule.accept(...args)) === true) {
           const detail = safely(() => typeof rule.text === 'function' ? rule.text(...args) : rule.text);
           const result = { status, text: typeof detail === 'string' && detail ? detail.slice(0, 160) : text };
-          if (status === 'confirmed' && action.waitForStateAfterReply) {
-            // The tree shop can acknowledge before the tool appears in the bag.
-            // Keep polling for the pickup step within the existing deadline.
-            confirmedReply = result;
+          if (action.waitForStateAfterReply) {
+            // A success or a limit rejection can arrive before the bag update.
+            // Keep waiting for the actionable game state within this deadline.
+            if (deferredReply?.status !== 'confirmed') deferredReply = result;
             check();
           } else finish(result);
         }
@@ -109,7 +109,7 @@ export function awaitClaim(action, { signal, valid, timeout = 8000, poll = 100 }
     interval = setInterval(check, poll);
     deadline = setTimeout(() => {
       check();
-      if (!ended) finish(confirmedReply || { status: 'unconfirmed', text: action.unconfirmedText || unconfirmedClaimText });
+      if (!ended) finish(deferredReply || { status: 'unconfirmed', text: action.unconfirmedText || unconfirmedClaimText });
     }, timeout);
     const requestFailed = () => finish({ status: 'unconfirmed', text: action.unconfirmedText || '请求异常，结果未确认；不会自动重发' });
     try {
@@ -280,9 +280,9 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
       if (sourceAborter === control) { sourceAborter = null; state.sourceLoading = false; emit(); }
     }
   }
-  function inspect(selected = config()) {
+  function inspect(selected = config(), context) {
     let plan;
-    try { plan = adapter.ready?.() === false ? { actions: [], notes: [] } : planRewards(adapter, selected); }
+    try { plan = adapter.ready?.() === false ? { actions: [], notes: [] } : planRewards(adapter, selected, context); }
     catch { return { actions: [], notes: [{ category: 'system', text: '读取游戏数据失败，请稍后重试' }] }; }
     state.pending = plan.actions.length;
     state.capabilities = plan.notes;
@@ -345,6 +345,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
     const valid = () => !scope.signal.aborted && !signal.aborted && account() === owner && day() === date;
     const ordinaryRewards = () => source !== 'clipboard' && config().automatic;
     const enabled = category => config()[category] && (category === 'codes' || ordinaryRewards());
+    const planContext = { welfareValid: () => valid() && enabled('welfare') };
     const storageKey = key(owner) + 'attempts';
     const previous = settings.get(storageKey, {});
     const ledger = previous?.day === date && previous?.items && typeof previous.items === 'object' ? { day: date, items: { ...previous.items } } : { day: date, items: {} };
@@ -441,10 +442,10 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
       }
       catch { log('system', '部分奖励配置加载失败，仍检查已就绪的领取项目'); }
       if (valid()) reconcile();
-      const codeTotal = inspect(selection()).actions.filter(item => item.category === 'codes').length;
+      const codeTotal = inspect(selection(), planContext).actions.filter(item => item.category === 'codes').length;
       let codeAttempted = 0;
       while (valid() && count < 200) {
-        const plan = inspect(selection());
+        const plan = inspect(selection(), planContext);
         const syncKind = enabled('activities') && Object.keys(militaryNames).find(kind => !militaryLists.has(kind) &&
           (plan.actions.some(item => militaryKind(item.key) === kind) || Object.entries(ledger.items).some(([key, entry]) =>
             militaryKind(key) === kind && uncertainStatuses.has(entry?.status) && !excludedAttempt(key, entry))));
@@ -529,7 +530,11 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
           continue;
         }
         if (isTree) {
-          treeSentThisRun.add(action.key);
+          if (action.key === 'welfare:tree:claim' && result.status === 'confirmed') {
+            // The refreshed tree may expose another cut or another pending reward.
+            treeSentThisRun.clear();
+            for (const key of skipped) if (treeStep(key)) skipped.delete(key);
+          } else treeSentThisRun.add(action.key);
           treeWaiting = uncertainStatuses.has(result.status);
         }
         records[action.key] = { status: result.status, at: now(), label: action.label, text: result.text, workflowGroup: rewardWorkflowGroup(action), ...attemptData, ...(action.flowVersion ? { flowVersion: action.flowVersion } : {}) };

@@ -27,6 +27,8 @@ import { connectMicroclientTools } from './microclient-tools.js';
 import { attachSessionSnapshots } from './snapshots.js';
 import { createCardDiagnostics } from './diagnostics.js';
 import { watchHandDrag } from './hand-drag.js';
+import { installNativeGradeRecovery } from './grade-recovery.js';
+import { readNativeGradeDisplay } from './grade-diagnostics.js';
 import { createSelectionDiagnostics } from './selection-diagnostics.js';
 import { createStartupDiagnostics } from './startup-diagnostics.js';
 import { reconcilePokerPackages } from './dev-poker-packages.js';
@@ -157,6 +159,7 @@ async function initialize(win, api, mobileSkinPort) {
         devLedgerSync: createDevLedgerSync(win, managedSync, preferenceSync) }),
       notify: shell.notify }, onChange: () => shell.render(), onReplayGap: () => snapshots?.refreshForReplay() });
   scope.add(() => manager.dispose());
+  installNativeGradeRecovery(game, getAccount, manager, sceneWatch, scope);
   if ((typeof __SGS_TOOLBOX_EDITION__ === 'undefined' || __SGS_TOOLBOX_EDITION__ !== 'lite') && !scheduledMicroclient) {
     await registerBundledPackages(manager, scope, onlyPlugin);
     if (scope.closed) return null;
@@ -166,7 +169,9 @@ async function initialize(win, api, mobileSkinPort) {
     screenshot: screenshot.capture,
     exportDiagnostics: async () => {
       await bridge.flush();
-      return diagnostics.serialize({ bridge: bridge.getStatus(), selection: selectionDiagnostics?.() });
+      const seatGrade = read(() => readNativeGradeDisplay(game));
+      if (seatGrade) seatGrade.activePlugins = manager.list().filter(plugin => plugin.active).length;
+      return diagnostics.serialize({ bridge: bridge.getStatus(), selection: selectionDiagnostics?.(), seatGrade });
     },
   }, { deferStartupMarket: true });
   shell.setStatusVisible(false);

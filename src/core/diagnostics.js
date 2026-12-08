@@ -9,7 +9,7 @@ const FIELDS = [
   'MoveType', 'SpellID', 'SrcSeatID', 'TargetSeatID', 'TargetID', 'TargetID1', 'TargetID2',
   'DestSeatIDs', 'EffectIndex', 'Type', 'Param', 'Params', 'Option', 'Opt', 'Count', 'TurnCnt',
   'Round', 'useType', 'isPassed', 'isSend', 'IsResume', 'list_card_id', 'error_id',
-  'Infos', 'GeneralData', 'Datas', 'IsSpell', 'DataID', 'MsgID', 'MData', 'MurSeatID',
+  'Infos', 'GeneralData', 'Datas', 'IsSpell', 'DataID', 'MsgID', 'MData', 'MurSeatID', 'Star',
 ];
 const ARRAYS = new Set(['CardList', 'CardIDs', 'DestSeatIDs', 'list_card_id', 'Params', 'Infos', 'GeneralData', 'Datas', 'MData']);
 const REQUIRED = {
@@ -19,6 +19,7 @@ const REQUIRED = {
   PubGsCUseSpell: [['SeatID'], ['SpellID']],
   decodeClientGetCardInfoResp: [['SeatID'], ['CardIDs', 'CardList']],
   ClientHappyGetFriendHandcardRep: [['SeatID'], ['CardIDs', 'CardList']],
+  ClientRoleGeneralStarRep: [['SeatIndex'], ['Star']],
   GsCRoleOptTargetNtf: [['SpellID'], ['Type']],
 };
 const BRIDGE_NUMBERS = ['received', 'console', 'native', 'lastAt', 'dropped', 'rejected', 'pending'];
@@ -72,13 +73,20 @@ export function createCardDiagnostics({ journal, scope, version = '', maxEvents 
   const events = [], observedTypes = new Map(), recordedTypes = new Map();
   let sessionId = null, firstAt = null, omittedEvents = 0, omittedTypes = 0, disposed = false;
   let seatSnapshot = null;
+  const gradeReplies = new Map();
   const coreVersion = typeof version === 'string' && /^[A-Za-z0-9._-]{1,32}$/.test(version) ? version : '';
-  function resetSession(next) { events.length = 0; recordedTypes.clear(); omittedEvents = 0; firstAt = null; sessionId = next; seatSnapshot = null; }
+  function resetSession(next) { events.length = 0; recordedTypes.clear(); gradeReplies.clear(); omittedEvents = 0; firstAt = null; sessionId = next; seatSnapshot = null; }
   function record(event) {
     if (disposed) return;
     const nextSession = number(own(event, 'sessionId'));
     if (nextSession !== undefined && nextSession !== sessionId) resetSession(nextSession);
     const type = own(event, 'type');
+    if (type === 'ClientLeavetableRep' || type === 'ClientLoginRep' || type === 'MsgReconnectGame') gradeReplies.clear();
+    if (type === 'ClientRoleGeneralStarRep') {
+      const data = own(event, 'payload'), seat = own(data, 'SeatIndex'), star = own(data, 'Star');
+      if (Number.isInteger(seat) && seat >= 0 && seat < 255 && Number.isInteger(star) && star >= 0 && star <= 5)
+        gradeReplies.set(seat, { star, seq: number(own(event, 'seq')) });
+    }
     if (type === 'toolbox:snapshot') {
       const payload = own(event, 'payload'), seats = own(payload, 'seats');
       const projected = {};
@@ -123,7 +131,7 @@ export function createCardDiagnostics({ journal, scope, version = '', maxEvents 
     entry.supported ||= supported === true;
     entry.count++; entry.sources[sourceName] = (entry.sources[sourceName] || 0) + 1;
   }
-  function snapshot({ bridge, selection } = {}) {
+  function snapshot({ bridge, selection, seatGrade } = {}) {
     const status = {};
     for (const key of BRIDGE_NUMBERS) { const value = number(own(bridge, key)); if (value !== undefined) status[key] = value; }
     const lastType = own(bridge, 'lastType'); if (validType(lastType) && !SKIP.has(lastType)) status.lastType = lastType;
@@ -136,8 +144,9 @@ export function createCardDiagnostics({ journal, scope, version = '', maxEvents 
       omittedEvents, omittedTypeObservations: omittedTypes, bridge: status,
       observedTypes: [...observedTypes.values()], recordedTypes: Object.fromEntries(recordedTypes), events, seatSnapshot,
       ...(selection && { selection }),
-      scope: selection ? '已投影卡牌事件、消息类型及本人选牌状态；不含账号、昵称、完整登录数据或原始协议对象；未上传'
-        : '已投影卡牌事件与消息类型；不含账号、昵称、完整登录数据或原始协议对象；未上传' }));
+      ...(seatGrade && { seatGrade: { ...seatGrade, observedReply: gradeReplies.get(seatGrade.seatIndex) ?? null } }),
+      scope: '仅含已投影的卡牌事件和消息类型' + (selection ? '、本人选牌状态' : '') + (seatGrade ? '、本人座位等阶及显示状态' : '') +
+        '。不含账号、昵称、完整登录数据或原始协议对象。文件未上传。' }));
   }
   const off = typeof journal?.subscribe === 'function' ? journal.subscribe(record) : () => {};
   function dispose() { if (disposed) return; disposed = true; off(); }

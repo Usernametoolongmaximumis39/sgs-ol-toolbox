@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.462"
+    "version": "0.6.469"
   },
   "plugins": [
     {
@@ -101,7 +101,7 @@
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.82",
+      "version": "0.2.84",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -114,12 +114,12 @@
         "game"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.121",
+      "minCoreVersion": "0.6.469",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "山河战斗会在牌局准备好后重新应用所选背景，减少地图切入战斗时的背景闪烁。更新第三赛季奇遇属性变化的参考数据。",
-      "packageUrl": "packages/shanhetu/0.2.82.json",
-      "sha256": "5aad372410225cd9403d1db37896ae2914c78b327382fc43382487e68b517f1c"
+      "releaseNotes": "修复山河战斗切入时背景闪回原图或覆盖临时背景的问题。进入牌局后会应用当前选中的背景，天气与技能的临时背景优先显示。动态背景可能需要联网加载。",
+      "packageUrl": "packages/shanhetu/0.2.84.json",
+      "sha256": "2fd686657925abb69f575d1de6887180936a6bc70e1d2e1b986546d907bac722"
     },
     {
       "id": "cards",
@@ -169,7 +169,7 @@
     {
       "id": "daily-rewards",
       "name": "日常领奖",
-      "version": "0.7.58",
+      "version": "0.7.59",
       "icon": {
         "paths": [
           "M3 8h18v4H3ZM5 12v9h14v-9M12 8v13",
@@ -184,9 +184,9 @@
       "minCoreVersion": "0.6.38",
       "apiVersion": 1,
       "description": "签到、任务、邮件与活动自动领奖",
-      "releaseNotes": "修复斗地主兑换条件变化时仍显示已提交的问题。兑换已确认但商品从商店下架时，按游戏确认和余额变化更新记录。自动兑换会消耗对应道具。",
-      "packageUrl": "packages/daily-rewards/0.7.58.json",
-      "sha256": "c30e6fdd0988507857f1abdc0d2e773ef16cc21de6b54a4b34964ecaf7574b5b"
+      "releaseNotes": "修复发财树已有砍树道具却跳过领取、领奖后未继续检查下一次机会，以及部分奇遇奖励无法识别的问题。自动领取会使用砍树道具。道具不足时，自动购买每次最多消耗 200 元宝，仍按奖励排除项跳过相应奖励。",
+      "packageUrl": "packages/daily-rewards/0.7.59.json",
+      "sha256": "34425e06ef853c19df98d62ccc79d4fa0cedeaf32c69abf639a2f28f3ae218c4"
     },
     {
       "id": "seckill",
@@ -261,7 +261,7 @@
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.133",
+      "version": "0.4.137",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,9 +276,9 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "修复山河图战斗加载时，本地皮肤和五阶特效可能提前出现、闪烁或盖住原有武将图的问题。更换的皮肤和特效仅本机可见。",
-      "packageUrl": "packages/skins/0.4.133.json",
-      "sha256": "a2c8506bc9504279bc53fbd967aebc37ae354974cd04c557be116f92950b49d6"
+      "releaseNotes": "开启「切换他人皮肤」后，悬停其他玩家已亮出的武将框，可用游戏的换肤按钮更换皮肤或恢复原皮肤。开启外服皮肤后也可选一将成名和移动版皮肤。换肤和配音仅在本机、本局生效。修复收起武将名条后原生等阶边框可能一并消失的问题。",
+      "packageUrl": "packages/skins/0.4.137.json",
+      "sha256": "f78d6ca9223f823d7eebbf1e910dd161d77a4af7cc63f2f71830259d5cd3c2c2"
     },
     {
       "id": "poker-lobby",

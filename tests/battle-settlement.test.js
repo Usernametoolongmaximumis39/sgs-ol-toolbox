@@ -287,3 +287,134 @@ test('the prebound single-rider footer can close a residual result after the cor
   assert.equal(popup.closes, 1);
   assert.deepEqual(popup.results, []);
 });
+
+function shanheHarness(t) {
+  const f = resultHarness(t);
+  const opened = [], advanced = [];
+  class Battle {
+    SceneName = 'RogueLikeGameScene';
+    gameManager = { GameOverData: null };
+    showGameResultWindow(result) { opened.push(result); }
+    ReInit() { this.gameManager.GameOverData = null; }
+    removeEventListener() {}
+  }
+  class Result extends f.classes.GameResultWindow {
+    laterClose() { advanced.push(this.gameResult); }
+  }
+  class Ending {
+    Show(data) { return data; }
+  }
+  Object.assign(f.classes, { RogueLikeGameScene: Battle, RogueZhanJiWindow: Ending, GameResultWindow: Result });
+  const first = new Battle(), second = new Battle(), popup = new Result();
+  f.existing.set('GameResultWindow', popup);
+  f.setScene(first);
+  f.install();
+  const finish = scene => (scene.gameManager.GameOverData = { IsPveRoguelike: true });
+  return { ...f, first, second, popup, finish, ending: new Ending(), opened, advanced };
+}
+
+test('a delayed Shanhe victory or asset load cannot open over the map or the next battle', t => {
+  const f = shanheHarness(t), old = f.finish(f.first);
+  f.first.showGameResultWindow(old); // The window still has resources to load.
+  f.setScene({ SceneName: 'RogueSmallMapScene' });
+  f.first.showGameResultWindow(old); // Native surrender/timeout timer.
+  assert.deepEqual(f.opened, [old]);
+  f.setScene(f.second);
+  f.popup.enterWindow(old); // Resource callback from the old request.
+  assert.ok(!f.popup.parent);
+  assert.ok(!f.popup.gameResult);
+  const next = f.finish(f.second);
+  f.second.showGameResultWindow(next);
+  f.popup.enterWindow(next);
+  f.popup.enterWindow(old); // Must not close or overwrite the new result.
+  assert.equal(f.popup.gameResult, next);
+  f.popup.laterClose();
+  assert.deepEqual(f.advanced, [next]);
+});
+
+test('Shanhe run summary takes precedence over delayed battle results and permits the next fight on a reused scene', t => {
+  const f = shanheHarness(t), old = f.finish(f.first);
+  const data = {};
+  assert.equal(f.ending.Show(data, null, {}), data);
+  f.first.showGameResultWindow(old);
+  assert.deepEqual(f.opened, []);
+  f.first.ReInit();
+  f.first.showGameResultWindow(old);
+  const next = f.finish(f.first);
+  f.first.showGameResultWindow(next);
+  f.popup.enterWindow(next);
+  f.popup.laterClose();
+  f.popup.Close();
+  f.popup.laterClose(); // A saved callback would emit a null result into the next scene.
+  assert.deepEqual(f.opened, [next]);
+  assert.deepEqual(f.advanced, [next]);
+});
+
+test('live Shanhe results advance once and replay keeps the original settlement sequence', t => {
+  const f = shanheHarness(t), result = f.finish(f.first);
+  f.first.showGameResultWindow(result);
+  f.popup.enterWindow(result);
+  f.popup.laterClose();
+  f.popup.laterClose();
+  f.first.showGameResultWindow(result);
+  assert.deepEqual(f.opened, [result]);
+  assert.deepEqual(f.advanced, [result]);
+  f.context.IsViewerOrReplay = () => true;
+  const replay = result; // Playing the same result again is valid in a replay.
+  f.second.gameManager.GameOverData = replay;
+  f.setScene(f.second);
+  f.ending.Show({});
+  f.second.showGameResultWindow(replay);
+  f.popup.enterWindow(replay);
+  f.popup.laterClose();
+  assert.deepEqual(f.advanced, [result, replay]);
+});
+
+test('a mounted Shanhe result is reclaimed on departure without sending a completion to the new battle', t => {
+  const f = shanheHarness(t), result = f.finish(f.first);
+  f.first.showGameResultWindow(result);
+  f.popup.enterWindow(result);
+  f.setScene(f.second);
+  f.refresh();
+  assert.equal(f.popup.closes, 1);
+  assert.equal(f.popup.modalBg.parent, null);
+  f.popup.laterClose();
+  assert.deepEqual(f.advanced, []);
+});
+
+test('an untracked pending native result on the Shanhe map only reclaims its own window', t => {
+  const f = shanheHarness(t);
+  f.setScene({ SceneName: 'RogueLikeBigMapScene' });
+  const late = { IsPveRoguelike: true };
+  const replaced = new f.classes.GameResultWindow();
+  replaced.enterWindow(late);
+  assert.equal(replaced.closes, 0);
+  assert.ok(!replaced.parent);
+  f.popup.enterWindow(late);
+  assert.equal(f.popup.closes, 1);
+  assert.ok(!f.popup.parent);
+});
+
+test('an outgoing Shanhe kill animation cannot clear the run summary or the next board', t => {
+  const f = shanheHarness(t);
+  const effect = { parent: f.first, AddPlayEndEvent(fn) { this.playEndEvent = fn; }, OnPlayEndEvent() { this.playEndEvent?.(); } };
+  let cleared = 0;
+  f.first.killEffect = effect;
+  f.first.isNormalOver = true;
+  const enqueue = () => effect.AddPlayEndEvent(() => cleared++);
+  enqueue();
+  f.ending.Show({}, null);
+  effect.OnPlayEndEvent();
+  enqueue();
+  f.first.ReInit();
+  effect.OnPlayEndEvent();
+  enqueue();
+  f.first.removeEventListener();
+  effect.OnPlayEndEvent();
+  assert.equal(cleared, 0);
+  f.context.IsViewerOrReplay = () => true;
+  enqueue();
+  f.first.removeEventListener();
+  effect.OnPlayEndEvent();
+  assert.equal(cleared, 1);
+});

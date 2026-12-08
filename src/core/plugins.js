@@ -267,6 +267,13 @@ export class PluginManager {
         },
       },
       backgrounds: {
+        ...(id === 'shanhetu' && { restoreBattleSelection: scene => {
+          const registry = context.backgrounds;
+          if (scope.closed || !registry) return false;
+          const owner = registry.current?.owner;
+          if (this.initializing && this.slots.get(owner)?.record.enabled && !registry.isActive(owner)) return 'starting';
+          return registry.restoreBattleSelection(scene);
+        } }),
         isInstalled: () => !scope.closed && this.slots.has('backgrounds'),
         skinShortcutEnabled,
         canSelectSkinImage,
@@ -299,8 +306,8 @@ export class PluginManager {
         },
         get historyError() { return id === 'backgrounds' && !scope.closed ? context.backgrounds.history.error : ''; },
         get currentHistoryId() { return id === 'backgrounds' && !scope.closed ? context.backgrounds.currentHistoryId : null; },
-        subscribe: fn => scope.closed ? () => {} : scope.add(this.context.backgrounds.subscribe(fn)),
-        get current() { return thisContext.backgrounds.current; },
+        subscribe: fn => scope.closed || !context.backgrounds ? () => {} : scope.add(context.backgrounds.subscribe(fn)),
+        get current() { return context.backgrounds?.current ?? null; },
         get status() { return thisContext.backgrounds.status; },
       },
       cardStyles: {

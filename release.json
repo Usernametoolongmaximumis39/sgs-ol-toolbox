@@ -1,17 +1,17 @@
 {
-  "version": "0.6.462",
+  "version": "0.6.469",
   "editions": {
     "full": {
-      "bytes": 1739145,
+      "bytes": 1752080,
       "plugins": 20,
-      "sha256": "9df931b39002897712af29464d1f40384dacb6b6cd5bd0e87e54b6c7e5d83c94",
+      "sha256": "37431c319b8c90922878d84606fe57962f4feeb9dade736a96f4b6772b24d081",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 542636,
+      "bytes": 549423,
       "plugins": 0,
-      "sha256": "c2c8344022db065b29bb45d3342fe3917b92726bb58c8cae0c380a3ca0ee7be4",
+      "sha256": "d721124a3b87abb9d4fe5813dd1c7fd425b1772bfaa971218b32df1d5a14e772",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -39,8 +39,8 @@
     },
     {
       "id": "shanhetu",
-      "version": "0.2.82",
-      "sha256": "5aad372410225cd9403d1db37896ae2914c78b327382fc43382487e68b517f1c"
+      "version": "0.2.84",
+      "sha256": "2fd686657925abb69f575d1de6887180936a6bc70e1d2e1b986546d907bac722"
     },
     {
       "id": "cards",
@@ -54,8 +54,8 @@
     },
     {
       "id": "daily-rewards",
-      "version": "0.7.58",
-      "sha256": "c30e6fdd0988507857f1abdc0d2e773ef16cc21de6b54a4b34964ecaf7574b5b"
+      "version": "0.7.59",
+      "sha256": "34425e06ef853c19df98d62ccc79d4fa0cedeaf32c69abf639a2f28f3ae218c4"
     },
     {
       "id": "seckill",
@@ -74,8 +74,8 @@
     },
     {
       "id": "skins",
-      "version": "0.4.133",
-      "sha256": "a2c8506bc9504279bc53fbd967aebc37ae354974cd04c557be116f92950b49d6"
+      "version": "0.4.137",
+      "sha256": "f78d6ca9223f823d7eebbf1e910dd161d77a4af7cc63f2f71830259d5cd3c2c2"
     },
     {
       "id": "poker-lobby",
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 60770896,
-    "sha256": "5bbe804923be944deaee11da981c963e8fd4b37531b608fa0b35f0f42f1dd8ff"
+    "bytes": 60777875,
+    "sha256": "d708d6fae19d5bb8f5e14c2457b9ee0fbc037438086c7778c75020257a99af25"
   }
 }

@@ -1,5 +1,6 @@
 import { read } from './native-model.js';
 import { isShanheBattle, isShanheBattlePending } from '../../shared/shanhe-scenes.js';
+import { isNativePokerTable } from '../../shared/poker-table-mode.js';
 import { readInventory } from './model.js';
 import { resolveSkinManager, resolveSkinRuntime, SKIN_CONFIG } from './runtime.js';
 import { bindPortraitAvatar, bindAvatarSkinTransition, bindSkinPresentation, bindLegacyKillEffects,
@@ -23,6 +24,7 @@ import { createSeatFormButton } from './seat-form-button.js';
 import { createSeatNameToggle } from './seat-name.js';
 import { createChatRowToggle } from './chat-row.js';
 import { createLocalGradeEffects } from './grade-effects.js';
+import { createNativeGradeRecovery } from '../../shared/native-grade.js';
 import { createNativeVoiceReader, normalizeNativeVoices } from './native-voice.js';
 import { CARD_SKILL_DETAILS, createFormProgress, defaultCrossFormRules, nativeConversionUpdate, normalizeFormRule } from './form-rules.js';
 
@@ -74,6 +76,7 @@ export function createLocalSkins(ctx) {
   const updateSeatName = createSeatNameToggle(ctx);
   const updateChatRow = createChatRowToggle(ctx);
   const localGrade = createLocalGradeEffects(ctx);
+  const recoverNativeGrade = ctx.game.recoverNativeGrade ?? createNativeGradeRecovery(ctx);
   const nativeVoiceURL = createNativeVoiceReader(ctx);
   const selfVoiceHistory = new Map();
   const presentations = new Map();
@@ -115,6 +118,7 @@ export function createLocalSkins(ctx) {
   }
   function targets(ready = ctx.game.isInGame?.() && !isShanheBattlePending(ctx.game.getScene?.())) {
     if (!ready) return [];
+    const activeScene = ctx.game.getScene?.();
     const self = ctx.game.getSelfSeatUI?.();
     return (ctx.game.getSeatUIs?.() || []).flatMap((ui, index) => {
       const seat = ui.Seat ?? ui.seat;
@@ -132,17 +136,23 @@ export function createLocalSkins(ctx) {
         const key = (seat.Index ?? index) + ':' + Number(deputy);
         const name = general.CardName || general.Name || general.GeneralName || general.generalName || `武将 ${id}`;
         const label = `${isSelf ? '自己' : `${seat.FixedViewId || index + 1} 号位`} · ${deputy ? '副将 · ' : ''}${name}`;
-        results.push({ key, ui, seat, general, id, name, label, isSelf, deputy, avatar, x: ui.seatX });
+        results.push({ key, scene: activeScene, ui, seat, general, id, name, label, isSelf, deputy, avatar, x: ui.seatX });
       }
       return results;
     });
   }
 
+  function allowsOthers(active = ctx.game.getScene?.()) {
+    if (!setting(ctx, 'otherPlayers') || isNativePokerTable(active) || ctx.game.isReplay?.(active) ||
+        read(() => active.IsViewer) === true) return false;
+    const mode = read(() => ctx.game.getClass('GameContext'));
+    return !read(() => mode.IsViewerOrReplay()) && !read(() => mode.IsViewer);
+  }
   function allows(target) {
-    return setting(ctx, target.isSelf ? 'unlockSkin' : 'otherPlayers');
+    return target.isSelf ? setting(ctx, 'unlockSkin') : allowsOthers();
   }
   function allowsPortrait(target) {
-    return setting(ctx, 'crossServer') && (target.isSelf || setting(ctx, 'otherPlayers'));
+    return setting(ctx, 'crossServer') && (target.isSelf || allowsOthers());
   }
   const memoryKey = (id, accountId = owner) => 'localSkin.' + accountId + '.' + id;
   const remembered = id => owner && ctx.settings.get(memoryKey(id), null);
@@ -158,7 +168,18 @@ export function createLocalSkins(ctx) {
     if (key && (config || ctx.settings.get(key, null))) ctx.settings.set(key, config);
   }
   const nativeVoiceKey = (general, skin, accountId = ctx.native.account().id) => accountId && `nativeVoice.${accountId}.${general}.${skin}`;
-  function nativeVoiceBindings(general, skin) {
+  function targetFormRule(target, kind, skin, count, transitions) {
+    if (target.isSelf) return formRule(target.id, kind, skin, count, transitions);
+    const choice = choices.get(target.key);
+    if (matchesTarget(choice?.target, target) && (kind === 'native' ? choice.option?.id === skin :
+        choice.kind === kind && choice.ruleSkin === skin)) return choice.rule ?? null;
+    return null;
+  }
+  function nativeVoiceBindings(general, skin, target) {
+    if (target?.isSelf === false) {
+      const choice = choices.get(target.key);
+      return matchesTarget(choice?.target, target) && choice.option?.id === skin ? choice.nativeBindings ?? {} : {};
+    }
     const key = nativeVoiceKey(general, skin);
     return key ? normalizeNativeVoices(ctx.settings.get(key, null)) : {};
   }
@@ -171,6 +192,11 @@ export function createLocalSkins(ctx) {
     if (suffix) return `effectBindings.${accountId}.${general}.${suffix}`;
   }
   function effectBindings(recipient, entry) {
+    if (recipient?.isSelf === false) {
+      const choice = choices.get(recipient.key);
+      return entry && matchesTarget(choice?.target, recipient) && choice.kind === crossSkinKind(entry) &&
+        choice.selection?.id === entry.id && choice.selection.general === entry.general ? choice.effectRules ?? {} : {};
+    }
     const key = effectBindingKey(recipient?.id, entry);
     if (!key) return {};
     const forms = entry.source === 'mobile' ? mobile.current?.skinForms(entry) : undefined;
@@ -293,16 +319,19 @@ export function createLocalSkins(ctx) {
     return [...results.values()];
   }
   function matchesTarget(left, right) {
-    return left && right && left.ui === right.ui && left.seat === right.seat && left.general === right.general &&
+    return left && right && left.key === right.key && left.scene === right.scene && left.deputy === right.deputy &&
+      left.ui === right.ui && left.seat === right.seat && left.general === right.general &&
       left.id === right.id && left.isSelf === right.isSelf && left.avatar === right.avatar;
   }
-  function isCurrent(target, enabled = allows(target)) {
-    const { ui, seat, avatar, general, deputy, id } = target;
-    return !ctx.scope.signal.aborted && enabled && scene === ctx.game.getScene?.() && ctx.game.isInGame?.() &&
-      !isShanheBattlePending(scene) &&
-      !ui.destroyed && !seat.destroyed && (ui.Seat ?? ui.seat) === seat &&
+  function sameOccupant({ ui, seat, avatar, general, deputy, id }) {
+    return !ui.destroyed && !seat.destroyed && (ui.Seat ?? ui.seat) === seat &&
       !avatar.destroyed && seatAvatar(ui, deputy) === avatar && avatar.generalCard === general &&
-      (deputy ? seat.General2 : seat.General) === general && Number(deputy ? seat.General2Id : seat.GeneralId) === id &&
+      (deputy ? seat.General2 : seat.General) === general && Number(deputy ? seat.General2Id : seat.GeneralId) === id;
+  }
+  function isCurrent(target, enabled = allows(target)) {
+    const { seat, deputy } = target;
+    return !ctx.scope.signal.aborted && enabled && scene === ctx.game.getScene?.() && ctx.game.isInGame?.() &&
+      !isShanheBattlePending(scene) && target.scene === scene && sameOccupant(target) &&
       (typeof seat.IsFaceUp !== 'function' || seat.IsFaceUp(Number(deputy)) === true);
   }
   const changedNative = choice => choice.option && !sameSkin(choice.original, choice.applied);
@@ -624,6 +653,7 @@ export function createLocalSkins(ctx) {
     imports.delete(key);
     const choice = choices.get(key);
     if (!choice) return;
+    if (!activeTarget && !choice.target.isSelf && sameOccupant(choice.target)) activeTarget = choice.target;
     choices.delete(key);
     try {
       updatePreviews();
@@ -665,6 +695,7 @@ export function createLocalSkins(ctx) {
     scene = nextScene;
     inGame = playing;
     const self = ready ? ctx.game.getSelfSeatUI?.() : null;
+    read(() => recoverNativeGrade(nextScene, self));
     localGrade.prepare(nextScene, self, nextOwner);
     if (seatPreview && (!sameScene || !sameOwner || !matchesTarget(seatPreview.target, byKey.get(seatPreview.target.key)) ||
         !isCurrent(seatPreview.target, allowsPortrait(seatPreview.target)))) seatPreview.release();
@@ -779,6 +810,7 @@ export function createLocalSkins(ctx) {
   }
   function refreshBattleChrome() {
     const active = ctx.game.isInGame?.() ? ctx.game.getScene?.() : null;
+    read(() => recoverNativeGrade(active, active && ctx.game.getSelfSeatUI?.()));
     updateBattleChrome(isShanheBattlePending(active) ? null : active);
   }
   function watchEntry() {
@@ -924,7 +956,7 @@ export function createLocalSkins(ctx) {
     chooseNative(target, option, config);
     return option;
   }
-  function applyNativeChoice(target, original, option, config, bindings = option.sourceId ? nativeVoiceBindings(target.id, option.id) : {}) {
+  function applyNativeChoice(target, original, option, config, bindings = option.sourceId ? nativeVoiceBindings(target.id, option.id, target) : {}) {
     let progress;
     if (option.forms?.count === 2) {
       const official = previous => localSkinForm(option, currentSkin(target), target, usesFor(target), formData, previous);
@@ -933,7 +965,7 @@ export function createLocalSkins(ctx) {
       progress = formProgress(target, config, { form, official });
     }
     const applied = selectedSkin(target, original, option, setting(ctx, 'unlockDynamic'), 1, progress, { initial: true });
-    const choice = { progress };
+    const choice = { progress, rule: config, nativeBindings: bindings };
     if (option.sourceId && Object.keys(bindings).length) {
       choice.voice = { replaces: skill => Boolean(bindings[skill]), next(skill) {
         const voice = bindings[skill];
@@ -953,12 +985,12 @@ export function createLocalSkins(ctx) {
     }
     updateFormButton();
   }
-  function chooseNative(target, option, config = formRule(target.id, 'native', option.id), voice) {
+  function chooseNative(target, option, config = targetFormRule(target, 'native', option.id), voice) {
     cancelRemembered(target);
     const original = currentSkin(target);
     config = option.forms?.count === 2 ? normalizeFormRule(config) : null;
     applyNativeChoice(target, original, option, config, voice);
-    if (option.forms?.count === 2) saveFormRule(target.id, 'native', option.id, config);
+    if (target.isSelf && option.forms?.count === 2) saveFormRule(target.id, 'native', option.id, config);
     if (target.isSelf) save(target.id, option.owned === false || option.forms?.count === 2 ? { kind: 'native', id: option.id } : null);
   }
   function selectNative(generalId, option, waitForSeat, config, bindings) {
@@ -995,6 +1027,20 @@ export function createLocalSkins(ctx) {
   function ownPortraitTarget(generalId, deputy) {
     return targets().find(target => target.isSelf && target.id === generalId &&
       (deputy === undefined || target.deputy === deputy) && allowsPortrait(target));
+  }
+  function otherTargets() {
+    return allowsOthers() ? targets().filter(target => !target.isSelf) : [];
+  }
+  function otherTarget(target) {
+    return otherTargets().find(entry => matchesTarget(entry, target));
+  }
+  function selectOtherNative(target, id, config, bindings) {
+    target = liveTarget(target);
+    if (target.isSelf || !allows(target)) throw new Error('当前座位的他人换肤未启用。');
+    const own = options(target);
+    const option = own.find(entry => entry.id === id) ?? sameNameSkins(target.id, own.map(item => ({ skinID: item.id }))).get(id);
+    if (!option) throw new Error('当前皮肤选项不可用。');
+    chooseNative(target, option, config, bindings === undefined ? undefined : normalizeNativeVoices(bindings));
   }
   async function previewMobileCard(entry, signal) {
     const artwork = artworkCache.get(entry) ?? await artworkCache.load(entry, signal);
@@ -1078,7 +1124,7 @@ export function createLocalSkins(ctx) {
     const customTransitions = kind === 'mobile';
     const rulesAvailable = count > 1;
     const rule = !rulesAvailable ? null : config === undefined ?
-      formRule(target.id, kind, primary.id, count, transitions) : normalizeFormRule(config, count, transitions, { customTransitions });
+      targetFormRule(target, kind, primary.id, count, transitions) : normalizeFormRule(config, count, transitions, { customTransitions });
     const useDefaultRules = count === 2 && !rule;
     const audio = kind === 'mobile' ? normalizeMobileVoiceOptions(voiceOptions) : {};
     const formVoiceBindings = forms.map((form, index) => voiceBindingsForForm(bindings, form, index + 1));
@@ -1243,8 +1289,9 @@ export function createLocalSkins(ctx) {
       syncPortraitForm(choice, { initial: true });
       updateFormButton();
     }
-    if (!attempt && rulesAvailable) saveFormRule(target.id, kind, primary.id, rule);
-    if (!attempt && effectConfig !== undefined) saveEffectBindings(target.id, entry, effectRules, accountId);
+    Object.assign(choice, { rule, ruleSkin: primary.id, effectRules });
+    if (!attempt && target.isSelf && rulesAvailable) saveFormRule(target.id, kind, primary.id, rule);
+    if (!attempt && target.isSelf && effectConfig !== undefined) saveEffectBindings(target.id, entry, effectRules, accountId);
     if (!attempt && target.isSelf) save(target.id, choice.selection);
     if (needsVoiceSkills && target.isSelf) selfVoiceHistory.set(target.id, playback);
     if (needsSkillNames && !skills) void loadCardSkills(ctx, target.id, skillOptions).then(result => {
@@ -1367,7 +1414,9 @@ export function createLocalSkins(ctx) {
     const base = selected && catalogue.skinForms(selected)[0];
     if (base && base.id === entry.id && base.general === entry.general) return selection;
   }
-  return { yjcm, mobile, refresh, allows, options, select, selectNative, clearNative, sameNameSkins, hasOwnGeneral, ownNativeTarget, ownPortraitTarget, importPortrait, previewMobileCard, previewYjcm, applyYjcm, rememberYjcm, has, formRule, officialForms, effectBindings, nativeVoiceBindings, nativeVoiceURL,
+  return { yjcm, mobile, refresh, allows, options, select, selectNative, selectOtherNative, clearNative, sameNameSkins,
+    hasOwnGeneral, ownNativeTarget, ownPortraitTarget, otherTargets, otherTarget, allowsOthers, allowsPortrait,
+    importPortrait, previewMobileCard, previewYjcm, applyYjcm, rememberYjcm, has, formRule, targetFormRule, officialForms, effectBindings, nativeVoiceBindings, nativeVoiceURL,
     portraitBinding,
     bindings: (target, entry) => portraitBinding(target, crossSkinKind(entry), entry)?.bindings,
     voiceOptions: (target, entry) => entry.source === 'mobile' ?

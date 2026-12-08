@@ -1,5 +1,6 @@
 import { findNativeListenerOwner } from '../shared/native-manager.js';
 import { read } from '../shared/safe-read.js';
+import { isShanheBattle, SHANHE_BATTLE_SCENE, SHANHE_MAP_SCENES } from '../shared/shanhe-scenes.js';
 import { ResourceScope } from './resources.js';
 
 const RESULT_COMPLETE = 'SHOW_GAME_RESULT_COMPLETE';
@@ -39,11 +40,88 @@ function backgroundClick(event, area) {
 export function installBattleSettlement(game, scope, sceneWatch, { window: win, autoCloseMvp = false, now = () => performance.now() } = {}) {
   const bindings = new Map(), entries = new WeakMap(), origins = new WeakMap(), clicks = new WeakMap();
   const nativeInGame = () => read(() => game.getClass('GameContext').IsInGame);
+  const isViewer = (scene, context = game.getClass('GameContext')) => game.isReplay(scene) || read(() => context.IsViewerOrReplay()) === true;
+  const shanheSources = new WeakMap(), finishedResults = new WeakSet(), runSummaries = new WeakSet();
+  const shanhePrototypes = new WeakSet();
+
+  function shanheFightDeparted(result, scene) {
+    if (scene.destroyed) return true;
+    const current = game.getScene();
+    if (current && current !== scene) return true;
+    // ServerProxy_GameOver stores the exact packet before notifying the scene.
+    const owned = read(() => scene.gameManager.GameOverData);
+    return owned !== undefined && owned !== result;
+  }
+
+  function shanheResultExpired(result, scene) {
+    return finishedResults.has(result) || runSummaries.has(scene) || shanheFightDeparted(result, scene);
+  }
+
+  function windowManager() {
+    return findNativeListenerOwner(game.getDispatcher?.(), ['OPEN_WINDOW', 'HIDE_WINDOW'], owner =>
+      typeof owner?.GetWindowData === 'function' || typeof owner?.GetInstanceWindow === 'function');
+  }
+
+  function registeredWindow(manager, name) {
+    return read(() => manager.GetWindowData(name)) || read(() => manager.GetInstanceWindow(name));
+  }
+
+  function retireShanheAnimation(scene) {
+    // gameOverHandler queues itself here during the final kill animation. If
+    // replayed it clears all windows before it even asks for the result popup.
+    const effect = scene.killEffect;
+    if (scene.isNormalOver && effect?.parent === scene && typeof effect.AddPlayEndEvent === 'function' &&
+        typeof effect.OnPlayEndEvent === 'function' && typeof effect.playEndEvent === 'function') effect.playEndEvent = null;
+  }
+
+  function bindShanheScenes() {
+    const battle = game.getClass(SHANHE_BATTLE_SCENE)?.prototype;
+    if (battle && !shanhePrototypes.has(battle) && typeof battle.showGameResultWindow === 'function') {
+      shanhePrototypes.add(battle);
+      scope.patch(battle, 'showGameResultWindow', original => function (result, ...args) {
+        if (result && typeof result === 'object') {
+          if (isViewer(this)) shanheSources.delete(result);
+          else {
+            if (shanheResultExpired(result, this)) return;
+            shanheSources.set(result, this);
+          }
+        }
+        return Reflect.apply(original, this, [result, ...args]);
+      });
+      for (const method of ['ReInit', 'removeEventListener']) {
+        if (typeof battle[method] !== 'function') continue;
+        scope.patch(battle, method, original => function (...args) {
+          if (!isViewer(this)) {
+            const prior = read(() => this.gameManager.GameOverData);
+            if (prior && typeof prior === 'object') finishedResults.add(prior);
+            retireShanheAnimation(this);
+          }
+          if (method === 'ReInit') runSummaries.delete(this);
+          return Reflect.apply(original, this, args);
+        });
+      }
+    }
+    const ending = game.getClass('RogueZhanJiWindow')?.prototype;
+    if (ending && !shanhePrototypes.has(ending) && typeof ending.Show === 'function') {
+      shanhePrototypes.add(ending);
+      scope.patch(ending, 'Show', original => function (...args) {
+        const scene = game.getScene();
+        const liveSummary = args[0] && !args[1] && isShanheBattle(scene) && !isViewer(scene);
+        const shown = Reflect.apply(original, this, args);
+        // The live run summary supersedes the battle result even while its art loads.
+        if (liveSummary) {
+          runSummaries.add(scene);
+          retireShanheAnimation(scene);
+        }
+        return shown;
+      });
+    }
+  }
 
   function capture(spec) {
     const scene = game.getScene();
     const context = game.getClass('GameContext');
-    const viewer = game.isReplay(scene) || read(() => context.IsViewerOrReplay()) === true;
+    const viewer = isViewer(scene, context);
     const dispatcher = read(() => scene.fed);
     const listening = nativeListener(dispatcher, spec.event, scene);
     const nativeActive = read(() => context.IsInGame) === true;
@@ -74,7 +152,7 @@ export function installBattleSettlement(game, scope, sceneWatch, { window: win, 
     const current = capture(spec);
     const previous = result && origins.get(result);
     // The same result object is passed through the regular, MVP and history windows.
-    const origin = current.battle && sceneDeparted(previous) ? previous : current;
+    const origin = !current.viewer && current.battle && sceneDeparted(previous) ? previous : current;
     const entry = { result, origin, opening: false, abandoned: false };
     entries.set(popup, entry);
     return entry;
@@ -200,6 +278,21 @@ export function installBattleSettlement(game, scope, sceneWatch, { window: win, 
     bindings.set(name, binding);
     hooks.add(() => releaseInput(binding));
     hooks.patch(prototype, 'enterWindow', original => function (result, ...args) {
+      if (name === 'GameResultWindow' && (shanheSources.has(result) || read(() => result.IsPveRoguelike) === true)) {
+        let source = shanheSources.get(result);
+        const scene = game.getScene();
+        const live = !isViewer(scene);
+        if (!source && live && isShanheBattle(scene)) {
+          source = scene;
+          shanheSources.set(result, source);
+        }
+        if (source ? shanheResultExpired(result, source) : live && SHANHE_MAP_SCENES.has(scene?.SceneName)) {
+          // A slow native Show may call enterWindow after another fight starts.
+          // Only reclaim the pending instance; a newer visible result owns its UI.
+          if (!this.parent && !this.destroyed && registeredWindow(windowManager(), name) === this) this.Close();
+          return;
+        }
+      }
       clicks.delete(this);
       const entry = remember(this, binding, spec.field === 'msgGameOver' ? args[0] : result);
       entry.opening = true;
@@ -222,11 +315,19 @@ export function installBattleSettlement(game, scope, sceneWatch, { window: win, 
       if (typeof prototype[method] !== 'function') continue;
       binding.advances.push(prototype[method]);
       hooks.patch(prototype, method, original => function (...args) {
+        const result = this.gameResult ?? entries.get(this)?.result;
+        const source = name === 'GameResultWindow' && shanheSources.get(result);
+        if (source && (this.gameResult !== result || shanheResultExpired(result, source))) return;
         const entry = entryFor(this, binding);
         if (entry?.abandoned) return;
         if (entry?.result && !spec.standalone?.(this) && !this.isShare && obsolete(entry, spec)) {
           if (name === 'GameMvpWindow' && autoCloseMvp && sceneDeparted(entry.origin)) dismiss(this, binding, entry);
           return;
+        }
+        if (source) {
+          finishedResults.add(result);
+          try { return Reflect.apply(original, this, args); }
+          catch (error) { finishedResults.delete(result); throw error; }
         }
         return Reflect.apply(original, this, args);
       });
@@ -255,18 +356,20 @@ export function installBattleSettlement(game, scope, sceneWatch, { window: win, 
   }
 
   function refresh() {
+    bindShanheScenes();
     for (const [name, spec] of Object.entries(WINDOWS)) bind(name, spec);
-    const manager = findNativeListenerOwner(game.getDispatcher?.(), ['OPEN_WINDOW', 'HIDE_WINDOW'], owner =>
-      typeof owner?.GetWindowData === 'function' || typeof owner?.GetInstanceWindow === 'function');
+    const manager = windowManager();
     for (const binding of bindings.values()) {
       const { name } = binding;
-      const existing = read(() => manager.GetWindowData(name)) || read(() => manager.GetInstanceWindow(name));
+      const existing = registeredWindow(manager, name);
       if (existing && Object.prototype.isPrototypeOf.call(binding.prototype, existing) && existing.parent) observe(existing, binding);
       const popup = binding.popup;
       if (!popup) continue;
       observeAreas(popup, binding);
       if (!popup.parent || popup.destroyed) { releaseInput(binding); binding.popup = undefined; continue; }
       const entry = entryFor(popup, binding);
+      const source = name === 'GameResultWindow' && shanheSources.get(entry?.result);
+      if (source && existing === popup && shanheFightDeparted(entry.result, source)) dismiss(popup, binding, entry);
       if (entry && name === 'GameMvpWindow' && autoCloseMvp && sceneDeparted(entry.origin)) dismiss(popup, binding, entry);
     }
   }

@@ -176,7 +176,7 @@ export function taskSkipReason(task, { allowSelection = false, allowRepeat = fal
   return '';
 }
 
-export function planRewards(adapter, selected = {}) {
+export function planRewards(adapter, selected = {}, { welfareValid } = {}) {
   const actions = [], notes = [], cycle = adapter.day();
   const note = (category, text) => notes.push({ category, text });
   if (selected.sign) {
@@ -258,7 +258,13 @@ export function planRewards(adapter, selected = {}) {
     }
   }
   for (const [category, plan] of [['welfare', planWelfare], ['welfare', planFreeWelfare], ['activities', planActivities], ['activities', planFreeFlip], ['codes', planCodes]]) {
-    try { const extra = plan(adapter, selected); actions.push(...extra.actions); notes.push(...extra.notes); }
+    try {
+      const scopedAdapter = plan === planWelfare && welfareValid
+        ? { ...adapter, valid: () => welfareValid() && adapter.valid?.() !== false }
+        : adapter;
+      const extra = plan(scopedAdapter, selected);
+      actions.push(...extra.actions); notes.push(...extra.notes);
+    }
     catch { note(category, '数据读取异常，请稍后重新检查'); }
   }
   const quests = planActivityQuests(adapter, selected, { rows, nativeMethod, taskSkipReason, reservedIds: currentTavernTaskIds(adapter) });

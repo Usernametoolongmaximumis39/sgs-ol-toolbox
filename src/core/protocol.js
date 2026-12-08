@@ -26,6 +26,7 @@ const schemas = {
   GsCUpdateRoleDataExNtf: ['SeatID', 'IsSpell', 'DataID', 'Datas'],
   MsgClientOperateInGameNtf: ['SeatID', 'Type', 'MsgID', 'MData'],
   MsgGameOver: ['Players', 'IsResume'], ClientLeavetableRep: [], ClientLoginRep: ['userID'],
+  ClientRoleGeneralStarRep: ['SeatIndex', 'Star'],
   ClientSitdownRep: ['Result', 'RealModel'], CsClientReconnectinfoNtf: ['TypeID'],
 };
 const lists = new Set(['CardList', 'CardIDs', 'DestSeatIDs', 'list_card_id', 'Infos', 'GeneralData', 'Params', 'Datas', 'ItemParams', 'MData', 'Players']);
@@ -52,6 +53,15 @@ function smallList(value, key) {
 }
 export function projectMessage(type, payload) {
   if (!isObservedMessage(type)) return null;
+  if (type === 'ClientRoleGeneralStarRep') {
+    // Both native decoders populate these two scalars on the decoded reply.
+    // Do not touch Data (its getter can allocate/serialize) or the wire buffer.
+    const reply = get(payload, 'Protocol') ?? payload;
+    const seat = get(reply, 'SeatIndex'), star = get(reply, 'Star');
+    return { ...(Number.isInteger(seat) && seat >= 0 && seat < 255 && { SeatIndex: seat }),
+      ...(Number.isInteger(star) && star >= 0 && star <= 5 && { Star: star }),
+      ...((get(reply, 'isSend') || get(payload, 'isSend')) && { isSend: true }) };
+  }
   if (type === 'ClientLoginRep') {
     // The native dispatcher wraps the reply in an object with a Protocol getter.
     const userID = scalar(loginUserId(payload) ?? loginUserId(get(payload, 'Protocol')));

@@ -1,6 +1,7 @@
 import { DEFAULT_NATIVE_PALETTE } from '../../ui/native-theme.js';
 import { createBattleCollapse } from './battle-collapse.js';
 import { isNativeNodeVisibleOnStage as visibleOnStage } from '../../shared/native-tree.js';
+import { read } from '../../shared/safe-read.js';
 
 function attach(ctx, laya, host, bar, ui) {
   const { stage } = laya;
@@ -72,7 +73,16 @@ function attach(ctx, laya, host, bar, ui) {
     button.visible = Boolean(body && compact && bar.visible !== false && bar.generalNameTxt?.visible !== false &&
       body.right - body.left > body.bottom - body.top && visibleOnStage(host, stage));
     const frame = ui.otherTopManager?.selfCover ?? ui.topManager?.selfCover;
-    setHiddenParts(button.visible && collapsed ? [bar.countryBg, bar.generalNameTxt, frame] : []);
+    const hide = [];
+    if (button.visible && collapsed) {
+      hide.push(bar.countryBg, bar.generalNameTxt);
+      // SetGeneralGrade draws the ordinary frame and the rank border on the
+      // same native node. Folding the name must leave a rank border visible.
+      const rank = read(() => (ui.Seat ?? ui.seat)?.Gradation);
+      if (frame && Number.isInteger(rank) && rank >= 0 && rank < 3 &&
+          !ctx.settings.get('unlockFifthGradeEffects', false)) hide.push(frame);
+    }
+    setHiddenParts(hide);
     if (!button.visible) {
       if (stage.focus === button) stage.focus = null;
       if (focused) paintFocus();

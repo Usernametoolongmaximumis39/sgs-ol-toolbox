@@ -4,9 +4,11 @@ export const rewardExclusions = [
   ['excludeRecruit', '免费招募令'], ['excludeCoupon', '抵价券'],
   ['excludeTrial', '体验卡'], ['excludeBeans', '欢乐豆'],
 ];
-// Native VJt.JunDianScoreId / NewJunDianScoreId are pass points. They
-// need not have a goods-base row; do not treat them as an unknown item bundle.
-const pointNames = new Map([[11981101, '军典积分'], [11987201, '节钺积分']]);
+// Native currencies and pass points need not have a goods-base row.
+const nativeRewardNames = new Map([[100016, '元宝'], [11981101, '军典积分'], [11987201, '节钺积分']]);
+// Tree encounters list individual grants, including event items absent from
+// the local goods table. Known items still use the normal exclusions.
+export const treeEventReward = Symbol('treeEventReward');
 export function rewardItems(value) {
   if (value == null) return [];
   if (typeof value === 'string') return value.split(/[;|]/).filter(Boolean).map(item => ({ ItemID: Number(item.split(',')[0]), ItemNum: Number(item.split(',')[1] || 1) }));
@@ -21,10 +23,11 @@ export function excludedReward(adapter, selected, rewards) {
   for (const item of rewardItems(rewards)) {
     const id = Number(item.ItemID ?? item.itemID ?? item.itemId ?? item.ID ?? item.id ?? item.goodsId ?? item.GoodsID ?? item.BaseID);
     const goods = read(() => adapter.goods?.(id));
-    const name = String(goods?.name ?? goods?.Name ?? goods?.baseInfo?.name ?? item.ItemName ?? item.itemName ?? item.name ?? item.Name ?? pointNames.get(id) ?? '');
+    const name = String(goods?.name ?? goods?.Name ?? goods?.baseInfo?.name ?? item.ItemName ?? item.itemName ?? item.name ?? item.Name ?? nativeRewardNames.get(id) ?? '');
     const type = Number(goods?.TypeID ?? goods?.type ?? item.TypeID);
     const period = Number(goods?.period ?? item.period);
-    if (!goods && !name && ![9020101, 9030101].includes(id)) return '奖励明细未就绪';
+    const hasEventItemId = item[treeEventReward] === true && Number.isSafeInteger(id) && id > 0;
+    if (!goods && !name && ![9020101, 9030101].includes(id) && !hasEventItemId) return '奖励明细未就绪';
     if (selected.excludeRecruit && /免费招募令/.test(name)) return '免费招募令';
     if (selected.excludeCoupon && /抵价券/.test(name)) return '抵价券';
     if (selected.excludeBeans && ([9020101, 9030101].includes(id) || /欢乐豆/.test(name))) return '欢乐豆';
