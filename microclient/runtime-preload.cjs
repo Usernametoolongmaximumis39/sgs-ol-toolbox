@@ -139,6 +139,14 @@ var MicroclientRoomPlayPreload = (() => {
     if (!source) throw new Error('工具箱微端脚本不可用，请重新运行安装包');
     window.addEventListener?.('message', async event => {
       const message = event.data;
+      if (event.source !== window || event.origin !== window.location.origin ||
+          message?.type !== 'sgs-toolbox-watermark-status' || !/^[a-f0-9]{32}$/.test(message.id ?? '')) return;
+      let result;
+      try { result = await electron.ipcRenderer.invoke('sgs-toolbox:watermark-status:v1'); } catch (_) {}
+      window.postMessage({ type: 'sgs-toolbox-watermark-status-result', id: message.id, result }, window.location.origin);
+    });
+    window.addEventListener?.('message', async event => {
+      const message = event.data;
       if (event.source !== window || event.origin !== window.location.origin || message?.type !== 'sgs-toolbox-content-cache' ||
           typeof message.id !== 'string' || !/^[a-f0-9]{32}$/.test(message.id) ||
           typeof message.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(message.sha256) ||

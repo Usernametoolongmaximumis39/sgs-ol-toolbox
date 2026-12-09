@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.469"
+    "version": "0.6.476"
   },
   "plugins": [
     {
@@ -261,7 +261,7 @@
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.137",
+      "version": "0.4.140",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,9 +276,9 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "开启「切换他人皮肤」后，悬停其他玩家已亮出的武将框，可用游戏的换肤按钮更换皮肤或恢复原皮肤。开启外服皮肤后也可选一将成名和移动版皮肤。换肤和配音仅在本机、本局生效。修复收起武将名条后原生等阶边框可能一并消失的问题。",
-      "packageUrl": "packages/skins/0.4.137.json",
-      "sha256": "f78d6ca9223f823d7eebbf1e910dd161d77a4af7cc63f2f71830259d5cd3c2c2"
+      "releaseNotes": "改善「切换他人皮肤」按钮的出现时机和位置，修复部分牌局点击按钮后无法打开换肤窗口的问题。在山河图确认武将后，已保存的外服皮肤可在开局换牌阶段提前显示。换肤仅本机可见，外服皮肤可能需要联网加载。",
+      "packageUrl": "packages/skins/0.4.140.json",
+      "sha256": "6aa31bd96dea7011ed7ca61f559cd2308f777d3af85126a6342292bc7e621946"
     },
     {
       "id": "poker-lobby",

@@ -36,6 +36,17 @@ const setting = (ctx, key) => ctx.settings.get(key, false) === true;
 const seatAvatar = (ui, deputy) => deputy ? ui.seatAvatarFu ?? ui.fuSeatUI?.seatAvatar : ui.seatAvatar;
 const isCrossSkin = kind => kind === 'cross' || kind === 'mobile';
 const crossSkinKind = entry => entry.source === 'mobile' ? 'mobile' : 'cross';
+
+function shanheMulliganReady(scene) {
+  return isShanheBattle(scene) && read(() => {
+    if (scene.destroyed || scene.initialized === false || scene.waitFightId === true) return false;
+    const manager = scene.gameManager;
+    // The native item prompt marks general selection complete before the first turn.
+    return (manager?.GameStartPlay ?? manager?.gameStartPlay) === false &&
+      (manager.ChooseGeneralComplete ?? manager.chooseGeneralComplete) === true;
+  });
+}
+
 async function loadCrossWindow(win, entry, signal) {
   if (entry.source !== 'mobile') return loadYjcmWindow(win, entry, signal);
   const image = await loadMobilePreview(win, entry, signal);
@@ -107,7 +118,7 @@ export function createLocalSkins(ctx) {
     const { target } = choice;
     try {
       const image = await loadPreview(signal);
-      if (!image || signal.aborted || choices.get(target.key) !== choice || !isCurrent(target, allowsPortrait(target))) return;
+      if (!image || signal.aborted || choices.get(target.key) !== choice || !isCurrentPortrait(target)) return;
       choice.preview = createImageTexture(laya, image);
       updatePreviews();
     } catch {
@@ -328,16 +339,20 @@ export function createLocalSkins(ctx) {
       !avatar.destroyed && seatAvatar(ui, deputy) === avatar && avatar.generalCard === general &&
       (deputy ? seat.General2 : seat.General) === general && Number(deputy ? seat.General2Id : seat.GeneralId) === id;
   }
-  function isCurrent(target, enabled = allows(target)) {
+  function isCurrent(target, enabled = allows(target), allowDuringMulligan = false) {
     const { seat, deputy } = target;
     return !ctx.scope.signal.aborted && enabled && scene === ctx.game.getScene?.() && ctx.game.isInGame?.() &&
-      !isShanheBattlePending(scene) && target.scene === scene && sameOccupant(target) &&
+      (!isShanheBattlePending(scene) || (allowDuringMulligan && shanheMulliganReady(scene))) &&
+      target.scene === scene && sameOccupant(target) &&
       (typeof seat.IsFaceUp !== 'function' || seat.IsFaceUp(Number(deputy)) === true);
+  }
+  function isCurrentPortrait(target) {
+    return isCurrent(target, allowsPortrait(target), target.isSelf);
   }
   const changedNative = choice => choice.option && !sameSkin(choice.original, choice.applied);
   const currentNative = choice => changedNative(choice) && isCurrent(choice.target) &&
     choice.target.avatar.skinItemID === choice.applied.id && sameSkin(currentSkin(choice.target), choice.original);
-  const currentPortrait = ({ target }) => isCurrent(target, allowsPortrait(target));
+  const currentPortrait = ({ target }) => isCurrentPortrait(target);
   function replacesRoundEntrance(ui, deputy) {
     const seat = ui.Seat ?? ui.seat;
     if (!seat || seat.IsFull === false || seat.IsNameless || seat.destroyed) return false;
@@ -682,7 +697,9 @@ export function createLocalSkins(ctx) {
     const playing = Boolean(ctx.game.isInGame?.());
     const ready = playing && !isShanheBattlePending(nextScene);
     const current = targets(ready);
-    const byKey = new Map(current.map(target => [target.key, target]));
+    const earlyPortraits = !ready && playing && setting(ctx, 'crossServer') && shanheMulliganReady(nextScene);
+    const restoreTargets = earlyPortraits ? targets(true).filter(target => target.isSelf) : current;
+    const byKey = new Map(restoreTargets.map(target => [target.key, target]));
     const sameScene = scene === nextScene && playing === inGame;
     const nextOwner = ctx.native.account().id;
     const sameOwner = owner === nextOwner;
@@ -702,7 +719,8 @@ export function createLocalSkins(ctx) {
     watchEntry();
     for (const [key, attempt] of rememberedAttempts) {
       const enabled = attempt.kind === 'cross' ? allowsPortrait(attempt.target) : allows(attempt.target);
-      if (sameScene && sameOwner && matchesTarget(attempt.target, byKey.get(key)) && (attempt.manual || enabled)) {
+      if ((ready || attempt.kind === 'cross') && sameScene && sameOwner &&
+          matchesTarget(attempt.target, byKey.get(key)) && (attempt.manual || enabled)) {
         attempt.cover?.refresh();
         continue;
       }
@@ -723,7 +741,7 @@ export function createLocalSkins(ctx) {
     if (autoDynamic !== lastAutoDynamic || !sameScene) failedAnimations = new WeakMap();
     lastAutoDynamic = autoDynamic;
     for (const [key, choice] of choices) {
-      const target = sameScene ? byKey.get(key) : null;
+      const target = sameScene && (ready || choice.portrait) ? byKey.get(key) : null;
       if (!sameOwner || !matchesTarget(choice.target, target)) {
         restore(key, target);
         continue;
@@ -748,10 +766,10 @@ export function createLocalSkins(ctx) {
       }
       if (animationChanged(target, choice)) choices.delete(key);
     }
-    for (const target of current) {
+    for (const target of restoreTargets) {
       if (!target.isSelf || choices.has(target.key)) continue;
       const original = currentSkin(target);
-      const option = pending.get(target.id);
+      const option = ready && pending.get(target.id);
       if (option) {
         if (target.avatar.skinItemID !== original.id) continue;
         pending.delete(target.id);
@@ -766,6 +784,7 @@ export function createLocalSkins(ctx) {
         restoreCrossPortrait(target, previous);
         continue;
       }
+      if (!ready) continue;
       if (target.avatar.skinItemID !== original.id) continue;
       if (imports.has(target.key) || rememberedAttempts.get(target.key)?.controller) continue;
       if (previous && !rememberedAttempts.has(target.key)) {
@@ -830,13 +849,16 @@ export function createLocalSkins(ctx) {
     let activeWatch = true;
     function beforePaint(active = ctx.game.getScene?.()) {
       if (refreshing || renderingSkins.size) return;
-      if (isShanheBattlePending(active)) {
+      const pendingBattle = isShanheBattlePending(active);
+      if (pendingBattle && (!setting(ctx, 'crossServer') || !shanheMulliganReady(active))) {
+        const wasReady = lastEntry !== null;
         lastEntry = null;
+        if (wasReady) refresh();
         return;
       }
       const ui = active?.SelfSeatUi ?? active?.selfSeatUI;
       const seat = ui?.Seat ?? ui?.seat;
-      const state = [active, seat, owner || ctx.native.account().id, seat?.General, seat?.General2, ui?.effectSprite,
+      const state = [active, pendingBattle, seat, owner || ctx.native.account().id, seat?.General, seat?.General2, ui?.effectSprite,
         seat?.IsFaceUp?.(0), seat?.IsFaceUp?.(1), seat?.SkinID, seat?.Skin2ID];
       if (setting(ctx, 'unlockFifthGradeEffects')) state.push(seat?.General?.Gradation, seat?.General2?.Gradation, seat?.IsLegalOperable);
       for (const deputy of [false, true]) {
@@ -897,13 +919,12 @@ export function createLocalSkins(ctx) {
       controller.abort();
       releaseCover(attempt);
       attempt.controller = null;
-      if (isCurrent(target, allowsPortrait(target))) ctx.notify?.('外服皮肤加载超时，已恢复原皮肤。');
+      if (isCurrentPortrait(target)) ctx.notify?.('外服皮肤加载超时，已恢复原皮肤。');
     }, selection.kind === 'mobile' ? 60000 : 8000);
     const cancelTimeout = ctx.scope.add(() => ctx.window.clearTimeout(timer));
     async function apply() {
       const entry = findEntry();
-      // Rogue can still replace the portrait from fight data. Retain the native
-      // art until installPortrait has a decoded replacement and a valid frame.
+      // Keep Rogue's native art visible until the replacement has decoded.
       if (!isShanheBattle(scene) && selection.kind !== 'mobile' && (!entry || !artworkCache.get(entry))) {
         attempt.cover = hidePortraitLayers(target.avatar);
         const active = () => attempt.cover && isCurrent(target, allowsPortrait(target));
@@ -1108,7 +1129,7 @@ export function createLocalSkins(ctx) {
       artwork = artworkCache.get(initialForm) ?? await artworkCache.load(initialForm, signal);
       if ((attempt ? rememberedAttempts.get(target.key) !== attempt : imports.get(target.key) !== request) ||
           !artwork || signal.aborted || startScene !== ctx.game.getScene?.() ||
-          !isCurrent(target, allowsPortrait(target)) || ctx.native.account().id !== accountId) return;
+          !isCurrentPortrait(target) || ctx.native.account().id !== accountId) return;
     } finally { if (imports.get(target.key) === request) imports.delete(target.key); }
     let updatedForms;
     function latestForm(index) {
@@ -1162,7 +1183,7 @@ export function createLocalSkins(ctx) {
     if (attempt) choice.selection.id = attempt.selectedId;
     if (audio.victory) refreshMvpVoice();
     const active = () => choices.get(target.key) === choice && ctx.native.account().id === accountId &&
-      isCurrent(target, allowsPortrait(target));
+      isCurrentPortrait(target);
     if (entry.download && needsVoiceSkills) {
       const win = ctx.window;
       const controller = new win.AbortController();
@@ -1325,7 +1346,7 @@ export function createLocalSkins(ctx) {
       portrait.refresh();
       choices.set(target.key, choice);
       choice.releaseAvatar = bindPortraitAvatar(ctx.scope, target, currentSkin(target),
-        () => choices.get(target.key) === choice && isCurrent(target, allowsPortrait(target)), () => choice.portrait.refresh());
+        () => choices.get(target.key) === choice && isCurrentPortrait(target), () => choice.portrait.refresh());
       updatePresentation(target);
       clearPresentationEffects(target);
     } catch (error) {

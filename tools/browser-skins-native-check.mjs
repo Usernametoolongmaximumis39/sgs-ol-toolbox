@@ -1440,6 +1440,37 @@ try {
       },
       confirmSkill(id) { seat.OnChangeOriSkinBySkill(101, id); },
       reveal() { draft = false; local.refresh(); },
+      openMulligan(SceneName) {
+        draft = true;
+        local.refresh();
+        const gameManager = { ChooseGeneralComplete: false, GameStartPlay: false };
+        scene = { SceneName, initialized: true, SelfSeatUi: ui, parent: sceneLayer, gameManager };
+        if (SceneName === 'RogueLikeGameScene') {
+          draft = false;
+          scene.waitFightId = true;
+          Laya.stage._loop();
+          if (!avatar.skinTex.visible) throw Error('旧战斗数据未清理时应保留原生头像');
+          scene.waitFightId = false;
+          Laya.stage._loop();
+          if (!avatar.skinTex.visible) throw Error('选将未完成时应保留原生头像');
+        }
+        const popup = document.createElement('dialog');
+        popup.textContent = '手气卡（演练）';
+        document.body.append(popup);
+        gameManager.ChooseGeneralComplete = true;
+        draft = false;
+        popup.show();
+        Laya.stage._loop();
+        this.finishMulligan = () => {
+          const portrait = avatar.getChildByName('sgs-local-skin-portrait');
+          const shown = popup.open && !gameManager.GameStartPlay && portrait?.visible && !avatar.skinTex.visible;
+          popup.close(); popup.remove();
+          gameManager.GameStartPlay = true;
+          avatar.SetSkin(avatar.generalCard.SkinId, avatar.x, '', 0, 1, false, false);
+          Laya.stage._loop();
+          return shown && portrait === avatar.getChildByName('sgs-local-skin-portrait') && !avatar.skinTex.visible;
+        };
+      },
       nextMatch(id = accountId, beforeFirstPaint = false, deferVoice = false, debutGrade = 0, deferRoundEntrance = false) {
         draft = true;
         local.refresh();
@@ -2641,6 +2672,14 @@ try {
   const beforeWarm = fullPictures().length;
   assert.deepEqual(await page.evaluate(() => matchSelectorFixture.nextMatch(undefined, true, false, 4)), [false, true]);
   assert.equal(fullPictures().length, beforeWarm, 'a warm remembered skin is ready at first paint without a portrait request');
+  const duringMulligan = () => page.waitForFunction(() => document.querySelector('dialog[open]') &&
+    matchSelectorFixture.avatar.getChildByName('sgs-local-skin-portrait')?.visible && !matchSelectorFixture.avatar.skinTex.visible);
+  for (const [mode, scene] of [['shanhe', 'RogueLikeGameScene'], ['identity', 'TableGameScene']]) {
+    await page.evaluate(scene => matchSelectorFixture.openMulligan(scene), scene);
+    await duringMulligan();
+    await page.screenshot({ path: path.join(output, `${mode}-mulligan-yjcm.png`) });
+    assert.equal(await page.evaluate(() => matchSelectorFixture.finishMulligan()), true, `${mode} retains the portrait through round start`);
+  }
   assert.equal(await page.evaluate(() => {
     matchSelectorFixture.useSkill(33);
     return matchSelectorFixture.played.at(-1);
@@ -2920,7 +2959,10 @@ try {
   await page.screenshot({ path: path.join(output, 'mobile-seat-form-3.png'), clip: { x: 972, y: 616, width: 200, height: 190 } });
   const nextMatch = () => page.evaluate(() => matchSelectorFixture.nextMatch());
   const confirmMobileSkill = id => page.evaluate(skill => matchSelectorFixture.confirmSkill(skill), id);
-  await nextMatch();
+  await page.evaluate(() => matchSelectorFixture.openMulligan('RogueLikeGameScene'));
+  await duringMulligan();
+  await page.screenshot({ path: path.join(output, 'shanhe-mulligan-mobile.png') });
+  assert.equal(await page.evaluate(() => matchSelectorFixture.finishMulligan()), true, 'the saved mobile portrait survives native round start');
   await waitForSeatForm('3/3');
   await confirmMobileSkill(31);
   await confirmMobileSkill(32);
@@ -3930,14 +3972,16 @@ try {
     const previous = { getClass: game.getClass, getSeatUIs: game.getSeatUIs, getConfigData: game.getConfigData,
       open: game.getDispatcher()._ };
     const sends = [], requests = [];
+    const nativeSkins = [
+      { skinID: 10101, skinname: '已拥有皮肤', skinlevel1: () => 1 },
+      { skinID: 10102, skinname: '未拥有皮肤', skinlevel1: () => 1 },
+    ];
+    const sameNameSkin = { skinID: 20201, skinname: '同名演练皮肤', generalID: 202, skinlevel1: () => 1 };
     const manager = {
       ...JJt.I(),
       GetOnlineSKinList(id) {
-        if (id === 101) return [
-          { skinID: 10101, skinname: '已拥有皮肤' },
-          { skinID: 10102, skinname: '未拥有皮肤' },
-        ].map(vo => ({ ...vo, skinlevel1: () => 1 }));
-        if (id === 202) return [{ skinID: 20201, skinname: '同名演练皮肤', generalID: 202, skinlevel1: () => 1 }];
+        if (id === 101) return nativeSkins.slice();
+        if (id === 202) return [sameNameSkin];
         return [];
       },
       HaveOnlineByGeneralId(id) { return Boolean(this.GetOnlineSKinList(id).length); },
@@ -4003,8 +4047,15 @@ try {
     Object.assign(top.infoBtn, { renderX: 117, renderY: 45, mouseEnabled: true });
     top.infoBtn.graphics.drawRect(0, 0, 30, 22, '#867344');
     top.infoBtn.on('click', layer, () => { layer.infoClicks = (layer.infoClicks ?? 0) + 1; });
-    layer.on(Laya.Event.ROLL_OVER, layer, () => top.OnSomeTextureOver());
-    layer.on(Laya.Event.ROLL_OUT, layer, () => top.OnSomeTextureOut());
+    const hoverMask = { parentContainer: top };
+    layer.on(Laya.Event.ROLL_OVER, layer, () => {
+      top.OnSomeTextureOver();
+      layer.lastRolloverTexute = hoverMask;
+    });
+    layer.on(Laya.Event.ROLL_OUT, layer, () => {
+      top.OnSomeTextureOut();
+      layer.lastRolloverTexute = null;
+    });
     layer.on(Laya.Event.CLICK, layer, () => { if (top.Activated) layer.targetClicks = (layer.targetClicks ?? 0) + 1; });
     const dispatcher = game.getDispatcher();
     class NativeChangeSkin {}
@@ -4051,7 +4102,7 @@ try {
     panelRoot.style.cssText = 'position:absolute;right:16px;top:14px;box-sizing:border-box;padding:8px;overflow:auto;max-height:315px';
     document.body.append(panelRoot);
     const panelContext = NativeSkinCheck.prepareSkinContext({ ...skinFixture.ctx, scope, game, settings });
-    settings.set('otherPlayers', true);
+    settings.set('otherPlayers', false);
     const offPanel = NativeSkinCheck.renderSkinPanel(panelContext, f.local, f.check, panelRoot, f.openYjcm, f.openForms,
       options => f.openYjcm(options, 'mobile'));
     const memory = settings.get('localSkin.1001.101');
@@ -4061,6 +4112,7 @@ try {
     }
     window.otherSkinFixture = {
       f, layer, top, other, sends, requests, memory, selfSkin,
+      enable() { settings.set('otherPlayers', true); f.check(); },
       point(deputy) { return buttonPoint(layer.getChildByName(deputy ? 'sgs-other-deputy-skin' : 'sgs-other-main-skin')) ?? null; },
       action(name) {
         return buttonPoint(f.owner.getChildByName(name) ?? f.owner.selectView.pannelContent.getChildByName(name));
@@ -4083,15 +4135,22 @@ try {
   await page.mouse.move(35, 105);
   await page.waitForTimeout(25);
   await page.mouse.move(60, 140);
+  await page.waitForFunction(() => otherSkinFixture.layer.lastRolloverTexute);
+  assert.equal(await page.evaluate(() => otherSkinFixture.point(false)), null);
+  await page.evaluate(() => otherSkinFixture.enable());
   await page.waitForFunction(() => otherSkinFixture.point(false));
   assert.equal(await page.evaluate(() => otherSkinFixture.point(true)), null);
   const otherPoint = await page.evaluate(() => otherSkinFixture.point(false));
+  await page.screenshot({ path: path.join(output, 'other-seat-skin-button.png') });
   await page.mouse.click(otherPoint.x, otherPoint.y);
   const checkLocalOther = async (id, expected) => {
     const point = await page.evaluate(id => otherSkinFixture.action('sgs-local-skin-' + id), id);
     await page.mouse.click(point.x, point.y);
     if (id === 20201) {
-      await voicePicker.getByRole('button', { name: '使用皮肤' }).click();
+      const apply = voicePicker.getByRole('button', { name: '使用皮肤' });
+      await apply.waitFor();
+      await page.evaluate(() => otherSkinFixture.f.check());
+      await apply.click();
       await voicePicker.waitFor({ state: 'detached' });
     }
     assert.deepEqual(await page.evaluate(() => {
@@ -4667,6 +4726,7 @@ try {
       'window art loads separately, keeps transparent edges and grows to a 280-unit portrait, fits beside skill text at narrow positions, and preserves the native tip on HTTP failure',
       'click-to-preview in the native seat before apply, cancel and late artwork handling, skill bindings, native skill audio selection and no repeated clip, acquired skills, remembered skins and account isolation',
       'cached portrait replaces the original before first paint with zero portrait network requests; cold start masks the original before the catalogue is ready, loads without voice metadata, and restores native art on failure',
+      'a saved Yjcm portrait is visible during the Shanhe and identity mulligan; the saved mobile starting form is visible during the Shanhe mulligan; the same portrait survives the first native skin update',
       'local skins preserve native silver and gold rank debuts across first paint, same-frame callbacks and replay while keeping the grade and generic turn effect',
       'a captured skin loader that attaches pifuchuchang2 during Stage.render cannot draw the old gold entrance while the avatar is still unready',
       'matching seat and full artwork download together; recent and older prepared portraits are decoded from IndexedDB after reload without re-downloading; canceling one consumer leaves a shared download running',

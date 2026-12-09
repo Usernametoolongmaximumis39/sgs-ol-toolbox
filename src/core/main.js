@@ -35,6 +35,7 @@ import { reconcilePokerPackages } from './dev-poker-packages.js';
 import { reconcilePeixiuPackage } from './dev-peixiu-package.js';
 import { createShell } from '../ui/shell.js';
 import { createScreenshotController } from './screenshot.js';
+import { createMicroclientWatermark } from './microclient-watermark.js';
 import { gameViewForScene } from './game-view.js';
 import { readNativeAccount } from './plugin-native.js';
 import { createDevAppearanceSync, createDevLedgerSync, installLocalAppearanceSyncPackage, syncGameAccountKey } from './dev-appearance-sync.js';
@@ -120,7 +121,9 @@ async function initialize(win, api, mobileSkinPort) {
   const audioSchemes = createAudioSchemes({ window: win, game, settings, scope, sceneWatch, notify: shell.notify, journal });
   scope.add(game.onSceneChange(scene => shell.setGameView(gameViewForScene(scene))));
   shell.setGameView(gameViewForScene(game.getScene()));
-  const screenshot = createScreenshotController({ window: win, game, settings, scope, notify: shell.notify });
+  const stampScreenshot = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ && !scheduledMicroclient
+    ? createMicroclientWatermark({ window: win, scope, getAccount, coreVersion: CORE_VERSION, edition: EDITION }) : null;
+  const screenshot = createScreenshotController({ window: win, game, settings, scope, notify: shell.notify, stampScreenshot });
   bridge = installMessageBridge(win, journal, scope, message => shell.setStatus(message), {
     getTargets: game.getMessageTargets, sceneWatch,
     observeStartupDispatch: startup?.observeDispatch,

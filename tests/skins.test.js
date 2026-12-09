@@ -986,17 +986,39 @@ test('nested SetSkin refresh preserves a native avatar rebind', t => {
   assert.equal(h.seat.General, replacement);
 });
 
-test('Shanhe keeps native art and avatar methods while the remembered cross-server catalogue is pending', t => {
+test('Shanhe starts loading a saved cross-server portrait during the mulligan once the fight and avatar are ready', async t => {
   const h = shanheSeat(t);
-  h.scene.gameManager.GameStartPlay = true;
+  h.scene.waitFightId = true;
   h.settings.set('crossServer', true);
   h.settings.set('localSkin.1001.101', { kind: 'cross', id: 101801, general: '界夏侯惇' });
-  h.game.loadConfigData = () => new Promise(() => {});
+  let loads = 0;
+  h.game.loadConfigData = name => {
+    if (name !== 'yjcm-skins') return Promise.resolve(null);
+    loads++;
+    return new Promise(() => {});
+  };
   const native = h.avatar.SetSkin;
   const local = createLocalSkins(h.ctx);
-  local.refresh();
+  async function tick() {
+    assert.deepEqual(local.refresh(), [], 'the pre-turn portrait does not activate the battle controls');
+    await new Promise(setImmediate);
+  }
+  await tick();
+  h.scene.gameManager.ChooseGeneralComplete = true;
+  await tick();
+  assert.equal(loads, 0, 'a retained seat must still wait for the current fight');
+  h.scene.waitFightId = false;
+  h.avatar.generalCard = {};
+  await tick();
+  assert.equal(loads, 0, 'the avatar must belong to the confirmed general');
+  h.avatar.generalCard = h.seat.General;
+  await tick();
+  await tick();
+  assert.equal(loads, 1, 'load the saved art once before GameStartPlay');
+  assert.equal(h.scene.gameManager.GameStartPlay, false);
   assert.equal(h.avatar.skinTex.visible, true);
   assert.equal(h.avatar.SetSkin, native);
+  assert.equal(h.listeners.size, 0);
 });
 
 test('a retired deputy grade getter cannot interrupt a native stack animation or skill event', t => {
@@ -1639,6 +1661,7 @@ test('other seat windows bind the exact revealed general and suppress native sub
   const stage = new Sprite();
   h.dom.window.Laya = { stage, Sprite, Text: Sprite };
   h.ctx.ui.nativeTheme.surface = () => {};
+  h.ctx.ui.nativeTheme.palette = { text: '#fff', accent: '#fc0' };
   const stockOver = function () {
     if (!this.seat.IsSelf || this.activated || !h.source.skin.HaveOnlineByGeneralId(101)) return;
     this.skinBtn ??= Object.assign(new Sprite(), { width: 28, height: 22 });
@@ -1650,10 +1673,11 @@ test('other seat windows bind the exact revealed general and suppress native sub
       General: { SkinId: 10101, CardName: '曹操' }, IsFaceUp: () => true, GetStateValue: () => 0 };
     const avatar = general => ({ generalCard: general, skinItemID: general.SkinId, SetSkin(id) { this.skinItemID = id; } });
     const draw = new Sprite();
-    const top = { seat, visible: true, width: 154, height: 154, isZhu: true,
+    const top = { seat, render: draw, visible: true, width: 154, height: 154, isZhu: true,
       get Activated() { return this.activated; }, set Activated(value) { this.activated = value; },
       OnSomeTextureOver: stockOver, OnSomeTextureOut() {}, onSKinClick() { sent.push('seat native'); },
       addDrawChild(node) { draw.addChild(node); }, removeDrawChild(node) { node.destroy(); } };
+    top.overMask = { parentContainer: top };
     return { seat, top, draw, otherTopManager: top, seatAvatar: avatar(seat.General), avatar };
   }
   const mine = makeUI(0, true), other = makeUI(2, false), same = makeUI(3, false);
@@ -1733,11 +1757,11 @@ test('other seat windows bind the exact revealed general and suppress native sub
     local.nativeVoiceURL = null;
     const check = createMatchSkinSelector(h.ctx, local);
     assert.equal(h.settings.get('otherPlayers', false), false);
+    other.draw.lastRolloverTexute = other.top.overMask;
     other.top.OnSomeTextureOver();
     assert.equal(other.draw._children.length, 0);
     h.settings.set('otherPlayers', true);
     check();
-    other.top.OnSomeTextureOver();
     assert.equal(other.draw._children.length, 1);
     revealDeputy = true;
     other.top.OnSomeTextureOver();
@@ -1772,11 +1796,13 @@ test('other seat windows bind the exact revealed general and suppress native sub
     card.event('click', { currentTarget: card });
     assert.equal(other.seatAvatar.skinItemID, 0);
     assert.equal(other.seatAvatarFu.skinItemID, 20201);
+    other.draw.lastRolloverTexute = main;
     other.top.Activated = true;
-    other.top.OnSomeTextureOver();
     assert.equal(other.draw._children.length, 0);
+    assert.equal(other.draw.lastRolloverTexute, other.top.overMask);
     other.top.Activated = false;
-    other.top.OnSomeTextureOver();
+    check();
+    assert.equal(other.draw._children.length, 2);
     other.draw._children[0].event('click');
     const pending = next;
     h.settings.set('otherPlayers', false);
@@ -1798,5 +1824,137 @@ test('other seat windows bind the exact revealed general and suppress native sub
     assert.equal(other.draw._children.length, 0);
     assert.deepEqual(sent, []);
     assert.equal(opened.length, 4);
+  } finally { h.close(); }
+});
+
+test('other seat skin button opens via ShowWindowAfterCloseOther or OPEN_WINDOW and avoids infoBtn on OnTextSpriteOver', () => {
+  const h = harness();
+  const sent = [], calls = [];
+  class Sprite {
+    constructor() { this._children = []; this.events = []; this.visible = true; this.x = 0; this.y = 0; }
+    size(w, h) { this.width = w; this.height = h; return this; }
+    pos(x, y) { this.x = x; this.y = y; return this; }
+    addChild(child) { child.parent = this; this._children.push(child); return child; }
+    removeSelf() {
+      const i = this.parent?._children.indexOf(this) ?? -1;
+      if (i >= 0) this.parent._children.splice(i, 1);
+      this.parent = null;
+    }
+    destroy() { this.destroyed = true; this.removeSelf(); this.events = []; }
+    on(type, caller, fn) { this.events.push({ type, caller, fn }); }
+    off(type, caller, fn) { this.events = this.events.filter(entry => entry.type !== type || entry.caller !== caller || entry.fn !== fn); }
+    event(type, data) { for (const entry of this.events.slice()) if (entry.type === type) entry.fn.call(entry.caller, data); }
+  }
+  const stage = new Sprite();
+  h.dom.window.Laya = { stage, Sprite, Text: Sprite };
+  h.ctx.ui.nativeTheme.surface = () => {};
+  h.ctx.ui.nativeTheme.palette = { text: '#fff', accent: '#fc0' };
+  const stockOver = function () {
+    if (!this.seat.IsSelf || this.activated || !h.source.skin.HaveOnlineByGeneralId(101)) return;
+    this.skinBtn ??= Object.assign(new Sprite(), { width: 28, height: 22, x: 90, y: 27 });
+    this.skinBtn.on('click', this, this.onSKinClick);
+    this.addDrawChild(this.skinBtn);
+  };
+  const seat = { Index: 2, GeneralId: 101, IsSelf: false, IsFull: true,
+    General: { SkinId: 10101, CardName: '曹操' }, IsFaceUp: () => true, GetStateValue: () => 0 };
+  const avatar = { generalCard: seat.General, skinItemID: 10101, SetSkin(id) { this.skinItemID = id; } };
+  const draw = new Sprite();
+  const infoBtn = Object.assign(new Sprite(), { visible: false, renderX: 90, renderY: 27, width: 30, height: 24 });
+  const top = { seat, render: draw, visible: true, width: 146, height: 172, isZhu: true, infoBtn,
+    get Activated() { return this.activated; }, set Activated(value) { this.activated = value; },
+    OnSomeTextureOver: stockOver, OnSomeTextureOut() {}, OnTextSpriteOver() { infoBtn.visible = true; },
+    onSKinClick() { sent.push('seat native'); },
+    addDrawChild(node) { draw.addChild(node); }, removeDrawChild(node) { node.destroy(); } };
+  top.overMask = { parentContainer: top, width: 146, height: 172 };
+  const other = { seat, top, draw, otherTopManager: top, seatAvatar: avatar };
+  const scene = {};
+  h.game.getScene = () => scene;
+  h.game.getSeatUIs = () => [other];
+  h.game.getSelfSeatUI = () => null;
+  h.game.isInGame = () => true;
+  const catalogue = [{ skinID: 10101, skinname: '已有' }, { skinID: 10102, skinname: '未有' }];
+  h.source.skin.GetOnlineSKinList = id => id === 101 ? catalogue : [];
+  h.source.skin.HaveOnlineByGeneralId = () => false;
+  class NativeWindow extends Sprite {
+    constructor() {
+      super();
+      this._className_ = 'ChangeSkinWindow';
+      this.size(550, 360);
+      const view = this.selectView = new Sprite();
+      view.pannelContent = this.addChild(new Sprite());
+      view.pannel = { x: 20, y: 55, width: 510, height: 270 };
+      view.itemList = [];
+      view.list = [];
+      view.closeSelectSure = () => sent.push('server skin');
+      view.itemClick = () => { view.clickCheck = true; this.Close(); };
+      view.composeSkinClick = () => sent.push('server compose');
+      view.updateContent = () => {
+        view.itemList = [{ skinID: 0 }, ...view.list].map((entry, index) => {
+          const card = Object.assign(new Sprite(), { SkinID: entry.skinID, HasSkin: index < 2, width: 154, height: 182, x: index * 154, y: 0 });
+          card.composeBg = new Sprite();
+          card.on('click', view, view.itemClick);
+          return card;
+        });
+      };
+    }
+    enterWindow(id) {
+      this.generalID = this.selectView.realGeneralID = Number(id);
+      this.selectView.list = catalogue;
+      stage.addChild(this);
+      this.selectView.updateContent();
+    }
+    Close() {
+      if (this.selectView.clickCheck) this.selectView.closeSelectSure();
+      this.removeSelf();
+    }
+  }
+  const openWin = (name, args) => {
+    const win = new NativeWindow();
+    win.enterWindow(...args);
+    return win;
+  };
+  const dispatcher = new Sprite();
+  dispatcher._events = { OPEN_WINDOW: { caller: {} } };
+  // No minified dispatcher._ method: simulates updated client bundles where _ is renamed.
+  dispatcher.ShowWindowAfterCloseOther = (name, after, ...args) => {
+    calls.push(['ShowWindowAfterCloseOther', name, after]);
+    openWin(name, args);
+  };
+  h.game.getClass = name => name === 'ChangeSkinWindow' ? NativeWindow : null;
+  h.game.getDispatcher = () => dispatcher;
+  try {
+    h.settings.set('otherPlayers', true);
+    const local = createLocalSkins(h.ctx);
+    local.nativeVoiceURL = null;
+    createMatchSkinSelector(h.ctx, local);
+    top.OnSomeTextureOver();
+    assert.equal(draw._children.length, 1);
+    const button = draw._children[0];
+    assert.deepEqual([button.x, button.y], [90, 27]);
+    // Native seatOverHandler shows infoBtn right after OnSomeTextureOver.
+    top.OnTextSpriteOver();
+    assert.ok(button.x + button.width <= infoBtn.renderX || button.x >= infoBtn.renderX + infoBtn.width ||
+      button.y + button.height <= infoBtn.renderY || button.y >= infoBtn.renderY + infoBtn.height);
+    button.event('click');
+    assert.deepEqual(calls, [['ShowWindowAfterCloseOther', 'ChangeSkinWindow', null]]);
+    const win = stage._children.at(-1);
+    const targetCard = win.selectView.itemList.find(card => card.SkinID === 10102);
+    targetCard.event('click', { currentTarget: targetCard });
+    assert.equal(avatar.skinItemID, 10102);
+    assert.deepEqual(sent, []);
+
+    // Fallback to OPEN_WINDOW event when neither ShowWindowAfterCloseOther nor _ is present.
+    delete dispatcher.ShowWindowAfterCloseOther;
+    dispatcher.on('OPEN_WINDOW', dispatcher, payload => {
+      calls.push(['OPEN_WINDOW', payload.WindowName]);
+      openWin(payload.WindowName, payload.Data);
+    });
+    button.event('click');
+    assert.equal(calls.at(-1)[0], 'OPEN_WINDOW');
+    const fallbackWin = stage._children.at(-1);
+    const classicCard = fallbackWin.selectView.itemList.find(card => card.SkinID === 0);
+    classicCard.event('click', { currentTarget: classicCard });
+    assert.equal(avatar.skinItemID, 0);
+    assert.deepEqual(sent, []);
   } finally { h.close(); }
 });

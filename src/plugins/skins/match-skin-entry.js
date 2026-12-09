@@ -4,6 +4,21 @@ import { attachOtherSeatSkin, canUseOtherSeatSkin, otherSeatSkinOwner } from './
 import { read } from '../../shared/safe-read.js';
 import { resolveSkinManager } from './runtime.js';
 
+function resolveWindowOpener(dispatcher) {
+  if (typeof dispatcher?.ShowWindowAfterCloseOther === 'function') {
+    return (name, ...args) => dispatcher.ShowWindowAfterCloseOther(name, null, ...args);
+  }
+  if (typeof dispatcher?.ShowWindow === 'function') {
+    return (name, ...args) => dispatcher.ShowWindow(name, ...args);
+  }
+  if (typeof dispatcher?._ === 'function') {
+    return (name, ...args) => dispatcher._(name, ...args);
+  }
+  if (typeof dispatcher?.event === 'function' && read(() => dispatcher._events.OPEN_WINDOW)) {
+    return (name, ...args) => dispatcher.event('OPEN_WINDOW', { WindowName: name, Data: args });
+  }
+}
+
 export function createMatchSkinEntry(ctx, local, open, enterOther) {
   const { game, scope, settings, window: win } = ctx;
   const entries = new Map(), others = new Map();
@@ -48,7 +63,8 @@ export function createMatchSkinEntry(ctx, local, open, enterOther) {
     const stock = read(() => manager.GetOnlineSKinList(target.id)) ?? [];
     const hasOL = stock.length || local.sameNameSkins(target.id, stock).size;
     if (hasOL) {
-      if (offEnter && typeof dispatcher?._ === 'function') return { target, native: true, dispatcher };
+      const openWindow = resolveWindowOpener(dispatcher);
+      if (offEnter && openWindow) return { target, native: true, dispatcher, openWindow };
     } else if (crossEnabled() && local.allowsPortrait(target)) return { target, native: false };
   }
   function openOther(owner, target) {
@@ -62,7 +78,7 @@ export function createMatchSkinEntry(ctx, local, open, enterOther) {
     if (entry.native) {
       const request = otherRequest = { ...entry, valid };
       tokens.add(request);
-      entry.dispatcher._('ChangeSkinWindow', target.id, request);
+      entry.openWindow('ChangeSkinWindow', target.id, request);
       scope.timeout(() => { if (otherRequest === request) invalidateOther(); }, 8000);
     } else {
       picker = { valid: () => valid() && crossEnabled(),

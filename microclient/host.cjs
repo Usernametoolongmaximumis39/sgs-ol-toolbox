@@ -48,6 +48,7 @@ function channelState() {
 }
 if (typeof module !== 'undefined') module.exports = { channelPackageId };
 const mainFrames = new WeakMap();
+const scriptObservations = new WeakMap();
 const crypto = require('crypto');
 const https = require('https');
 const UPDATE_SOURCES = [
@@ -583,6 +584,11 @@ const waitForGamePreload = '(' + function (channel) {
 // redirect. In that case the new preload must wait for the committed IDs.
 app.on('web-contents-created', function (_, contents) {
   let committedFrame, finishRedirect;
+  const observation = contents.getType?.() === 'webview' && typeof MicroclientScriptObservation !== 'undefined'
+    ? MicroclientScriptObservation.createScriptObservation(contents, {
+      isGameURL, preloadFile: path.join(__dirname, '..', 'script', 'electron_renderer.js'),
+    }) : null;
+  if (observation) scriptObservations.set(contents, observation);
   function releasePreload() {
     finishRedirect?.();
     finishRedirect = null;
@@ -598,16 +604,23 @@ app.on('web-contents-created', function (_, contents) {
   const needsGamePreload = url => !!boot?.activePreloadSource && contents.getType?.() === 'webview' && isGameURL(url);
   contents.on('did-start-navigation', (_, url, inPlace, mainFrame, processId, routingId) => {
     if (!mainFrame) return;
+    if (!inPlace) observation?.navigate(url);
     const wait = !inPlace && needsGamePreload(url) && committedFrame && new URL(committedFrame.url).origin !== new URL(url).origin;
     remember(url, processId, routingId, wait);
   });
   const redirect = (_, url, _inPlace, mainFrame, processId, routingId) => {
-    if (mainFrame) remember(url, processId, routingId, needsGamePreload(url));
+    if (mainFrame) {
+      observation?.redirect(url);
+      remember(url, processId, routingId, needsGamePreload(url));
+    }
   };
   contents.on('will-redirect', redirect);
   contents.on('did-redirect-navigation', redirect);
   contents.on('did-frame-navigate', (_, url, _status, _text, mainFrame, processId, routingId) => {
-    if (mainFrame) committedFrame = remember(url, processId, routingId);
+    if (mainFrame) {
+      committedFrame = remember(url, processId, routingId);
+      observation?.commit(url);
+    }
   });
   contents.on('did-fail-provisional-load', (_, _code, _description, url, mainFrame) => {
     const frame = mainFrames.get(contents);
@@ -635,8 +648,17 @@ app.on('web-contents-created', function (_, contents) {
   }
   contents.once('destroyed', function () {
     cancelSkinJobs(); cancelPrivateSyncJobs(); mainFrames.delete(contents); shells.delete(contents); pluginClients.delete(contents);
+    observation?.dispose();
     releasePreload();
   });
+});
+ipcMain.handle('sgs-toolbox:watermark-status:v1', event => {
+  if (!allowed(event)) return null;
+  return {
+    runtimeVersion: boot?.activeRuntimeVersion,
+    edition: maxInstalled ? 'max' : undefined,
+    scriptStatus: scriptObservations.get(event.sender)?.status() ?? 'incomplete',
+  };
 });
 function isGameURL(value) {
   try {

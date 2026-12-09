@@ -18,7 +18,46 @@ internal sealed class InstallerPackage : IDisposable
 
     internal static bool IsMaintenance
     {
-        get { return InstallerAssembly.GetManifestResourceInfo(MaintenanceResource) == null; }
+        get { using (var archive = OpenArchive()) return archive.GetEntry("payload.json") == null; }
+    }
+
+    private static string BrowserEntryName(string edition)
+    {
+        if (string.Equals(edition, "full", StringComparison.OrdinalIgnoreCase)) return "browser/full.user.js";
+        if (string.Equals(edition, "lite", StringComparison.OrdinalIgnoreCase)) return "browser/lite.user.js";
+        throw new ArgumentException("浏览器脚本只提供 Full 和 Lite 版本。", "edition");
+    }
+
+    internal static bool HasBrowserScript(string edition)
+    {
+        using (var archive = OpenArchive()) return archive.GetEntry(BrowserEntryName(edition)) != null;
+    }
+
+    internal static byte[] ReadBrowserScript(string edition)
+    {
+        using (var archive = OpenArchive())
+        {
+            var entry = archive.GetEntry(BrowserEntryName(edition));
+            if (entry == null) throw new FileNotFoundException("安装器未内置所选版本的浏览器脚本。");
+            if (entry.Length < 1 || entry.Length > 32 * 1024 * 1024) throw new InvalidDataException("内置脚本大小异常。");
+            using (var input = entry.Open())
+            using (var output = new MemoryStream((int)entry.Length))
+            {
+                input.CopyTo(output);
+                return output.ToArray();
+            }
+        }
+    }
+
+    internal static string BundleLabel()
+    {
+        using (var archive = OpenArchive())
+        using (var reader = new StreamReader(archive.GetEntry("payload.json").Open()))
+        {
+            var manifest = new System.Web.Script.Serialization.JavaScriptSerializer()
+                .Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+            return manifest["edition"].ToString().ToUpperInvariant() + "  " + manifest["version"];
+        }
     }
 
     internal static bool IsAdministrator
@@ -147,12 +186,13 @@ internal sealed class InstallerPackage : IDisposable
                 files.Add(shortcut);
         }
 
+        var pending = new List<MaintenanceFile> { executable };
         object shell = null;
         try
         {
-            using (Stream resource = InstallerAssembly.GetManifestResourceStream(MaintenanceResource))
+            using (Stream resource = InstallerAssembly.GetManifestResourceStream(MaintenanceResource)
+                ?? File.OpenRead(InstallerAssembly.Location))
             {
-                if (resource == null) throw new InvalidDataException("安装程序缺少内置维护程序。");
                 using (var output = new FileStream(executable.Staged, FileMode.CreateNew, FileAccess.Write)) resource.CopyTo(output);
             }
             shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
@@ -160,10 +200,12 @@ internal sealed class InstallerPackage : IDisposable
             {
                 if (file == executable) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(file.Destination));
-                if (File.Exists(file.Destination)) VerifyShortcut(shell, file.Destination, executable.Destination);
+                if (File.Exists(file.Destination) && ShortcutMatches(shell, file.Destination, executable.Destination, target))
+                    continue;
                 CreateShortcut(shell, file.Staged, executable.Destination, target);
+                pending.Add(file);
             }
-            foreach (MaintenanceFile file in files) file.Commit();
+            foreach (MaintenanceFile file in pending) file.Commit();
         }
         catch (Exception saveError)
         {
@@ -183,13 +225,16 @@ internal sealed class InstallerPackage : IDisposable
         }
     }
 
-    private static void VerifyShortcut(dynamic shell, string link, string executable)
+    private static bool ShortcutMatches(dynamic shell, string link, string executable, string target)
     {
         object shortcut = shell.CreateShortcut(link);
         try
         {
             if (!string.Equals((string)((dynamic)shortcut).TargetPath, executable, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("发现同名快捷方式，请先将它改名后重试：" + link);
+            dynamic entry = shortcut;
+            return string.Equals((string)entry.Arguments, "\"" + target + "\"", StringComparison.Ordinal) &&
+                string.Equals((string)entry.WorkingDirectory, Path.GetDirectoryName(executable), StringComparison.OrdinalIgnoreCase);
         }
         finally { Marshal.FinalReleaseComObject(shortcut); }
     }
@@ -233,9 +278,22 @@ internal sealed class InstallerPackage : IDisposable
 
         internal void Commit()
         {
-            if (File.Exists(Destination)) File.Replace(Staged, Destination, backup);
+            if (File.Exists(Destination))
+            {
+                // Saving the same installer twice should not rewrite an executable already in use.
+                using (var oldFile = File.OpenRead(Destination))
+                using (var newFile = File.OpenRead(Staged))
+                    if (oldFile.Length == newFile.Length && EqualBytes(oldFile, newFile)) return;
+                File.Replace(Staged, Destination, backup);
+            }
             else File.Move(Staged, Destination);
             committed = true;
+        }
+
+        private static bool EqualBytes(FileStream oldFile, FileStream newFile)
+        {
+            using (var hash = System.Security.Cryptography.SHA256.Create())
+                return Convert.ToBase64String(hash.ComputeHash(oldFile)) == Convert.ToBase64String(hash.ComputeHash(newFile));
         }
 
         internal void Rollback()

@@ -66,8 +66,9 @@ export function captureNative(win, canvas, hide) {
   } finally { try { rendered?.destroy?.(); } finally { restore(); } }
 }
 
-export async function captureGameImage(win, game, { hideUI = true } = {}) {
+export async function captureGameImage(win, game, { hideUI = true, stampScreenshot } = {}) {
   const { canvas, rect } = gameCanvas(win), inGame = game.isInGame();
+  const stamp = stampScreenshot?.();
   const output = captureNative(win, canvas, hideUI && inGame), ctx = output.getContext('2d');
   // DOM overlays are omitted from the copy, never removed from the live game.
   const layerOrder = host => Math.max(Number(win.getComputedStyle(host).zIndex) || 0,
@@ -88,10 +89,11 @@ export async function captureGameImage(win, game, { hideUI = true } = {}) {
     ctx.drawImage(layer, (x - rect.left) * output.width / rect.width, (y - rect.top) * output.height / rect.height,
       width * output.width / rect.width, height * output.height / rect.height);
   }
+  stamp?.(output, ctx);
   return new Promise((resolve, reject) => output.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG 截图生成失败')), 'image/png'));
 }
 
-export function createScreenshotController({ window: win, game, settings, scope, notify }) {
+export function createScreenshotController({ window: win, game, settings, scope, notify, stampScreenshot }) {
   let busy = false;
   async function capture() {
     if (busy || scope.closed) return;
@@ -99,7 +101,7 @@ export function createScreenshotController({ window: win, game, settings, scope,
     try {
       if (!win.ClipboardItem || !win.navigator.clipboard?.write) throw new Error('浏览器不支持图片剪贴板，请使用 HTTPS 页面和新版 Chrome / Edge');
       // Start clipboard write within the click/key gesture, before rendering awaits.
-      const image = captureGameImage(win, game, { hideUI: settings.get('screenshotHideUI', true) });
+      const image = captureGameImage(win, game, { hideUI: settings.get('screenshotHideUI', true), stampScreenshot });
       image.catch(() => {});
       // Chromium 85 accepts Blob values only; promise-valued ClipboardItem
       // entries were added in later Chromium versions.

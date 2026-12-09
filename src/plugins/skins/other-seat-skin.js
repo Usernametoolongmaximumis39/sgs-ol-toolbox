@@ -53,16 +53,17 @@ function createNativeButton(ctx, owner, target, nativeHover) {
     button = owner.skinBtn;
     return button;
   } finally {
-    if (!button && owner.skinBtn && owner.skinBtn !== skinBtn) removeButton(owner, owner.skinBtn);
+    const abandoned = !button && owner.skinBtn !== skinBtn && owner.skinBtn;
     owner.seat = seat;
     owner.isZhu = isZhu;
     if (hadSkinBtn) owner.skinBtn = skinBtn;
     else delete owner.skinBtn;
     off();
+    if (abandoned) removeButton(owner, abandoned);
   }
 }
 
-function position(owner, target, button, Point) {
+function position(owner, target, { button, nativeX, nativeY }, Point) {
   const shared = owner === target.ui.otherTopManager &&
     target.ui.seatAvatarFu && !target.ui.fuSeatUI?.topManager;
   const width = Number(owner.overMask?.width || owner.width || 154);
@@ -90,8 +91,8 @@ function position(owner, target, button, Point) {
   const originX = owner.renderX || 0, originY = owner.renderY || 0;
   const xs = shared && !target.deputy
     ? [right - w - 5, left + 5]
-    : [Math.max(left + 5, Math.min(86, right - w - 5)), right - w - 5, left + 5];
-  for (const y of [27, height - h - 5, 5]) {
+    : [Math.max(left + 5, Math.min(nativeX, right - w - 5)), right - w - 5, left + 5];
+  for (const y of [nativeY, height - h - 5, 5]) {
     if (y < 0 || y + h > height) continue;
     for (const x of xs) {
       if (x < left || x + w > right) continue;
@@ -110,13 +111,20 @@ export function attachOtherSeatSkin(ctx, owner, laya, seats, open) {
   const click = laya.Event?.CLICK ?? 'click', stage = laya.stage;
   const nativeHover = originalHover(owner);
   const actions = new Map();
-  let stock, hovered = false;
+  // The native draw layer already tracks the hovered texture when the switch is enabled.
+  let stock, hovered = owner.render?.lastRolloverTexute?.parentContainer === owner;
   function release(deputy) {
     const action = actions.get(deputy);
     if (!action) return;
     actions.delete(deputy);
     const { button, choose } = action;
     if (stage.focus === button) stage.focus = null;
+    const { render, overMask } = owner;
+    if (render?.lastRolloverTexute === button) {
+      // Keep the native exit event attached to the portrait after removing the hovered button.
+      render.lastRolloverTexute = overMask?.parentContainer === owner ? overMask : null;
+      if (!render.lastRolloverTexute) hovered = false;
+    }
     button.off(click, owner, choose);
     button.visible = false;
     removeButton(owner, button);
@@ -146,13 +154,13 @@ export function attachOtherSeatSkin(ctx, owner, laya, seats, open) {
           if (open(owner, target)) event?.stopPropagation?.();
         };
         button.on(click, owner, choose);
-        action = { button, target, choose, stage, paint: focused => {
+        action = { button, target, choose, stage, nativeX: button.x ?? 90, nativeY: button.y ?? 27, paint: focused => {
           if (focused) button.onBtnRollOver?.();
           else button.onBtnRollOut?.();
         } };
         actions.set(target.deputy, action);
       }
-      action.button.visible = position(owner, target, action.button, laya.Point);
+      action.button.visible = position(owner, target, action, laya.Point);
       if (!action.button.visible && stage.focus === action.button) stage.focus = null;
     }
     if (stock && ![...actions.values()].some(action => action.button.visible)) {
@@ -173,6 +181,13 @@ export function attachOtherSeatSkin(ctx, owner, laya, seats, open) {
     if (this === owner) { hovered = false; hide(); }
     return Reflect.apply(original, this, args);
   });
+  const offTextOver = typeof owner.OnTextSpriteOver === 'function'
+    ? ctx.scope.patch(owner, 'OnTextSpriteOver', original => function (...args) {
+        const result = Reflect.apply(original, this, args);
+        if (this === owner && hovered) update();
+        return result;
+      })
+    : () => {};
   // The stock seat setter runs synchronously when a card starts selecting targets.
   const activated = Object.getOwnPropertyDescriptor(owner, 'Activated');
   let inherited = activated;
@@ -183,12 +198,12 @@ export function attachOtherSeatSkin(ctx, owner, laya, seats, open) {
   if (inherited?.set && (!activated || activated.configurable)) {
     setActivated = function (value) {
       inherited.set.call(this, value);
-      if (this === owner && value) { hovered = false; hide(false); }
+      if (this === owner && value) hide(false);
     };
     Object.defineProperty(owner, 'Activated', { ...inherited, configurable: true, set: setActivated });
   }
   return { stage, actions, update, dispose() {
-    hide(); offOut(); offOver();
+    hide(); offTextOver(); offOut(); offOver();
     if (setActivated && Object.getOwnPropertyDescriptor(owner, 'Activated')?.set === setActivated) {
       if (activated) Object.defineProperty(owner, 'Activated', activated);
       else delete owner.Activated;

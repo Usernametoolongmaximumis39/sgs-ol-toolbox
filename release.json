@@ -1,17 +1,17 @@
 {
-  "version": "0.6.469",
+  "version": "0.6.476",
   "editions": {
     "full": {
-      "bytes": 1752080,
+      "bytes": 1752646,
       "plugins": 20,
-      "sha256": "37431c319b8c90922878d84606fe57962f4feeb9dade736a96f4b6772b24d081",
+      "sha256": "df231cd12bd37cfeea9f1cdc4ab9adf5626c75df6dad1ba07d18ea41f3204ee1",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 549423,
+      "bytes": 549883,
       "plugins": 0,
-      "sha256": "d721124a3b87abb9d4fe5813dd1c7fd425b1772bfaa971218b32df1d5a14e772",
+      "sha256": "6d8b2ebc98b4d634d5f0de227d9d3c962402338cd717a4c5cfb7f17204cb6110",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -74,8 +74,8 @@
     },
     {
       "id": "skins",
-      "version": "0.4.137",
-      "sha256": "f78d6ca9223f823d7eebbf1e910dd161d77a4af7cc63f2f71830259d5cd3c2c2"
+      "version": "0.4.140",
+      "sha256": "6aa31bd96dea7011ed7ca61f559cd2308f777d3af85126a6342292bc7e621946"
     },
     {
       "id": "poker-lobby",
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 60777875,
-    "sha256": "d708d6fae19d5bb8f5e14c2457b9ee0fbc037438086c7778c75020257a99af25"
+    "bytes": 65039529,
+    "sha256": "bf51d7268f79ae187eaadf9f55ffedebae3083da9b8614d873359623b84ac800"
   }
 }

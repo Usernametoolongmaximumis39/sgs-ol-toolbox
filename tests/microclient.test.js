@@ -5,7 +5,9 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createServer } from 'node:http';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { bundleCore } from '../tools/distribution-build.mjs';
@@ -548,3 +550,472 @@ test('installer requires confirmation before force uninstall and legacy restore'
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('unified maintenance retains the offline payload and checks disabled scripts without executing backups', { skip: process.platform !== 'win32', timeout: 30000 }, async () => {
+  const directory = await mkdtemp(join(root, '.sgs-maintenance-'));
+  try {
+    const files = ['installer.ps1', 'approved-payloads.json', 'official-windows.json', 'payload.json',
+      'payload/toolbox.js', 'payload/host.cjs', 'payload/preload.cjs'].map(path => ({ path, data: Buffer.from(path) }));
+    const executable = join(directory, 'install.exe');
+    await writeFile(executable, await buildMicroclientInstaller(root, { archive: zipFiles(files) }));
+    await writeFile(join(directory, 'backup.zip'), zipFiles([{ path: '../legacy.user.js', data: Buffer.from(
+      '// ==UserScript==\n// @name 小抄\n// @version 1.2\n// ==/UserScript==\nthrow new Error("not metadata")') }]));
+    const probe = join(directory, 'check.ps1');
+    await writeFile(probe, '\ufeff' + `
+$ErrorActionPreference = 'Stop'
+$a = [Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'install.exe'))
+$flags = [Reflection.BindingFlags]'Static,NonPublic'
+$pkg = $a.GetType('InstallerPackage')
+if ($pkg.GetProperty('IsMaintenance', $flags).GetValue($null)) { throw 'installer payload unavailable' }
+$pkg.GetMethod('SaveMaintenance', $flags).Invoke($null, [object[]]@($PSScriptRoot, "$PSScriptRoot/data", "$PSScriptRoot/desktop", "$PSScriptRoot/menu"))
+$scripts = $a.GetType('MaintenanceScripts')
+$rows = [System.Collections.Generic.Dictionary[string,string]]::new()
+$rows.Add('!extdb.@meta#a', '{"value":{"name":"小抄","enabled":false,"version":"1.7"}}')
+$rows.Add('!extdb.@meta#b', '{"value":{"name":"三国杀OL工具箱","namespace":"sgs-ol-toolbox","version":"1.2.3","enabled":true}}')
+$rows.Add('!extdb.@source#a', 'private source')
+$rows.Add('!extdb.@meta#c', '{"value":{"name":"unrelated"}}')
+$result = $scripts.GetMethod('Summarize', $flags).Invoke($null, @($rows))
+if ($result -notmatch '小抄.*已停用' -or $result -notmatch '1.2.3.*已启用' -or $result -match 'private|unrelated') { throw $result }
+$backup = $scripts.GetMethod('FromBackup', $flags).Invoke($null, @("$PSScriptRoot/backup.zip"))
+if ($backup -notmatch '疑似小抄' -or $backup -match 'not metadata') { throw $backup }
+$browser = $a.GetType('MaintenanceBrowser')
+foreach ($allowed in 'true','false') {
+  [IO.File]::WriteAllText("$PSScriptRoot/Secure Preferences", '{"extensions":{"settings":{"fixture":{"user_scripts_enabled":' + $allowed + '}}}}')
+  $state = $browser.GetMethod('ReadChromiumProfile', $flags).Invoke($null, @($PSScriptRoot, [string[]]@('fixture')))
+  if (($allowed -eq 'true' -and $state -ne 'UserScriptsAllowed') -or ($allowed -eq 'false' -and $state -ne 'UserScriptsDisabled')) { throw "wrong permission $state" }
+}
+`);
+    const run = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', probe], { windowsHide: true, encoding: 'utf8' });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(await readFile(join(directory, 'data/SGSOLToolbox/Maintenance/SGSOLToolboxMaintenance.exe')), await readFile(executable));
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('microclient diagnosis verifies clean files, identifies legacy names and content and reports uncertainty', {
+  skip: process.platform !== 'win32', timeout: 90000,
+}, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'sgs-script-diagnosis-'));
+  try {
+    const resources = join(directory, 'SGSOL/resources'), original = 'official-archive-fixture';
+    const trustedHtml = '<!-- official file mentions xc-ext -->';
+    await mkdir(resources, { recursive: true });
+    await writeFile(join(directory, 'SGSOL/SGSOL.exe'), 'fixture');
+    await writeFile(join(resources, 'app.asar'), original);
+    await writeFile(join(resources, 'known.html'), trustedHtml);
+    const manifest = { format: 'sgs-toolbox-official-windows-v3', sharedFiles: [], variants: [{
+      version: '1.0.0', sha256: sha(original), files: [], resources: [{ path: 'known.html', sha256: sha(trustedHtml) }],
+    }] };
+    const script = (await readFile(join(root, 'microclient/installer.ps1'), 'utf8')).replace(/^\ufeff/, '');
+    await writeFile(join(directory, 'install.exe'), await buildMicroclientInstaller(root, { archive: zipFiles([
+      { path: 'installer.ps1', data: Buffer.from('\ufeff' + script) },
+      { path: 'official-windows.json', data: Buffer.from(JSON.stringify(manifest)) },
+      { path: 'approved-payloads.json', data: Buffer.from('[]') },
+    ]) }));
+    const probe = join(directory, 'diagnose.ps1');
+    await writeFile(probe, '\ufeff' + `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$executable = Join-Path $PSScriptRoot 'install.exe'
+$assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($executable))
+$diagnose = $assembly.GetType('MaintenanceCheck').GetMethod('Diagnose', [Reflection.BindingFlags]'Static,NonPublic')
+$resources = Join-Path $PSScriptRoot 'SGSOL/resources'
+function Check([string]$target, [string]$expected) {
+    $report = $diagnose.Invoke($null, @($target))
+    $lines = @($report.Split([char]10) | Where-Object { $_.StartsWith('微端脚本结论：') })
+    if ($lines.Count -ne 1 -or !$lines[0].StartsWith('微端脚本结论：' + $expected)) { throw $report }
+}
+Check $resources '未发现未知脚本（已通过完整性校验）'
+$extra = Join-Path $resources 'extra'
+$null = [IO.Directory]::CreateDirectory($extra)
+Check $resources '检测到未知脚本，需核对'
+$loose = Join-Path $extra 'index.htm'
+[IO.File]::WriteAllText($loose, ('x' * 8190) + 'xiaochao.org')
+Check $resources '检测到明确的小抄脚本'
+[IO.File]::Delete($loose)
+[IO.Directory]::Delete($extra)
+$appScripts = [IO.Directory]::CreateDirectory((Join-Path $resources 'app/scripts'))
+[IO.File]::WriteAllText((Join-Path $appScripts.FullName 'loader.js'), '// ordinary unknown script')
+Check $resources '检测到未知脚本，需核对'
+[IO.File]::WriteAllText((Join-Path $appScripts.FullName 'loader.js'), '// s.xiaochao')
+Check $resources '检测到明确的小抄脚本'
+[IO.File]::Delete((Join-Path $appScripts.FullName 'loader.js'))
+[IO.Directory]::Delete($appScripts.FullName)
+[IO.Directory]::Delete((Join-Path $resources 'app'))
+$legacy = [IO.Directory]::CreateDirectory((Join-Path $resources 'xc-ext'))
+Check $resources '检测到明确的小抄脚本'
+[IO.Directory]::Delete($legacy.FullName)
+$known = Join-Path $resources 'known.html'
+$verified = [IO.File]::ReadAllBytes($known)
+[IO.File]::WriteAllText($known, '// s.xiaochao')
+Check $resources '检测到明确的小抄脚本'
+[IO.File]::WriteAllBytes($known, $verified)
+$stage = [IO.Directory]::CreateDirectory((Join-Path $resources '.sgs-toolbox-stage'))
+Check $resources '结论不确定'
+[IO.Directory]::Delete($stage.FullName)
+[IO.File]::WriteAllText((Join-Path $resources 'app.asar'), 'unsupported version')
+Check $resources '结论不确定'
+Check (Join-Path $PSScriptRoot 'unidentified') '结论不确定'
+`);
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', probe],
+      { windowsHide: true, encoding: 'utf8', timeout: 75000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('WPF installer selects the packaged landing page, source, confirmation and diagnostic colours', {
+  skip: process.platform !== 'win32', timeout: 60000,
+}, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'sgs-wpf-diagnostics-'));
+  const script = Buffer.from('// ==UserScript==\n// @name 三国杀OL工具箱\n// @namespace sgs-ol-toolbox\n// ==/UserScript==\nvoid 0;');
+  try {
+    const empty = [{ path: 'approved-payloads.json', data: Buffer.from('[]') }];
+    const payload = { path: 'payload.json', data: Buffer.from('{"edition":"lite","version":"1.2.3"}') };
+    for (const [name, files] of [['detector', empty], ['lite', [...empty, payload, { path: 'browser/lite.user.js', data: script }]]]) {
+      await writeFile(join(directory, name + '.exe'), await buildMicroclientInstaller(root, { archive: zipFiles(files) }));
+    }
+    const probe = join(directory, 'inspect-ui.ps1');
+    await writeFile(probe, '\ufeff' + `
+param([string]$Mode)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
+$a = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$PSScriptRoot/$Mode.exe"))
+$flags = [Reflection.BindingFlags]'Instance,NonPublic'
+$stat = [Reflection.BindingFlags]'Static,NonPublic'
+$installer = $a.GetType('Installer')
+$package = $a.GetType('InstallerPackage')
+$layout = $a.GetManifestResourceStream('InstallerWindow.xaml')
+try { $w = [Windows.Markup.XamlReader]::Load($layout) } finally { $layout.Dispose() }
+$v = $installer.GetConstructors($flags)[0].Invoke(@($w, ''))
+function C($name) { $w.FindName($name) }
+function Check($value, $why) { if (!$value) { throw $why } }
+function Render($name) {
+    if (!$env:SGS_TEST_RENDER_DIR) { return }
+    $null = [IO.Directory]::CreateDirectory($env:SGS_TEST_RENDER_DIR)
+    $view = $w.Content
+    $view.Measure([Windows.Size]::new(850,730))
+    $view.Arrange([Windows.Rect]::new(0,0,850,730))
+    $view.UpdateLayout()
+    $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new(850,730,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap.Render($view)
+    $png = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+    $file = [IO.File]::Create((Join-Path $env:SGS_TEST_RENDER_DIR ($Mode + '-' + $name + '.png')))
+    try { $png.Save($file) } finally { $file.Dispose() }
+}
+$detector = $Mode -eq 'detector'
+Check ($package.GetProperty('IsMaintenance',$stat).GetValue($null) -eq $detector) 'IsMaintenance'
+Check ((C NavDiagnose).IsChecked -eq $detector -and (C NavClient).IsChecked -ne $detector) 'selected navigation'
+Check (((C PageClient).Visibility -eq 'Visible') -ne $detector) 'landing page'
+Check (((C Install).Visibility -eq 'Collapsed') -eq $detector) 'microclient install action'
+Check (((C DetectorHint).Visibility -eq 'Visible') -eq $detector) 'maintenance guidance'
+if ($detector) { Check ((C EditionBadgeText).Text -eq '检测与维护') 'maintenance badge' }
+Render 'landing'
+Check (!(C RiskAnswer)) 'risk confirmation still has an input'
+Check (!( $package.GetMethod('HasBrowserScript',$stat).Invoke($null,@('full')) )) 'unexpected embedded full'
+Check (( $package.GetMethod('HasBrowserScript',$stat).Invoke($null,@('Lite')) ) -ne $detector) 'wrong embedded edition'
+(C NavBrowser).IsChecked = $true
+if (!$detector) {
+    $bytes = $package.GetMethod('ReadBrowserScript',$stat).Invoke($null,@('lite'))
+    Check ([Text.Encoding]::UTF8.GetString($bytes).EndsWith('void 0;')) 'embedded bytes changed'
+    Check ((C EditionLite).IsChecked -and (C SourceBundled).IsChecked) 'Lite offline default'
+    (C SourceOnline).IsChecked = $true
+    Check ((C SourceOnline).IsChecked -and (C EditionLite).IsChecked) 'independent radio groups'
+    Render 'sources'
+    (C EditionFull).IsChecked = $true
+}
+Check ((C BrowserSourceOptions).Visibility -eq 'Collapsed' -and (C SourceOnline).IsChecked) 'online only for missing edition'
+foreach ($action in 'Install','Uninstall') {
+    $pending = $installer.GetMethod('AskForConfirmation',$flags).Invoke($v,@($action,'继续操作可能导致已安装的辅助脚本丢失。'))
+    $proceed = C RiskProceed
+    Check ($proceed.IsEnabled -and (C RiskCancel).IsDefault) 'danger action must be available, cancel default'
+    $expected = if ($action -eq 'Install') {'我已了解风险，仍要安装'} else {'我已了解风险，仍要恢复'}
+    Check ($proceed.Content -eq $expected -and (C RiskPanel).Visibility -eq 'Visible') 'risk label'
+    if ($action -eq 'Install') {
+        Render 'risk'
+        $hwnd = [Windows.Interop.HwndSource]::new([Windows.Interop.HwndSourceParameters]::new('risk-test'))
+        try {
+            $key = [Windows.Input.KeyEventArgs]::new([Windows.Input.Keyboard]::PrimaryDevice,$hwnd,0,[Windows.Input.Key]::Escape)
+            $key.RoutedEvent = [Windows.Input.Keyboard]::PreviewKeyDownEvent
+            $w.RaiseEvent($key)
+            Check $key.Handled 'Esc was not handled'
+        } finally { $hwnd.Dispose() }
+    } else {
+        $proceed.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    }
+    # WPF posts the continuation back to this STA dispatcher.
+    $null = $w.Dispatcher.Invoke([action]{}, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    Check ($pending.IsCompleted -and $pending.Result -eq ($action -eq 'Uninstall')) 'confirmation result'
+}
+$client = $installer.GetMethod('BuildClientDiagnosticCard',$flags)
+foreach ($row in @(
+    @('检测到明确的小抄脚本（xc-ext）','error'), @('检测到未知脚本，需核对（other.js）','warn'),
+    @('结论不确定（校验超时）','warn'), @('未发现未知脚本（已通过完整性校验）','ok')
+)) {
+    $arguments = [object[]]@(('微端脚本结论：' + $row[0]), $null)
+    $null = $client.Invoke($v,$arguments)
+    Check ($arguments[1] -eq $row[1]) ('microclient colour ' + $row[0])
+}
+$arguments = [object[]]@('无法完成检查',$null)
+$null = $client.Invoke($v,$arguments)
+Check ($arguments[1] -eq 'warn') 'missing conclusion should be yellow'
+$browser = $installer.GetMethod('BuildBrowserDiagnosticCards',$flags)
+$backup = $installer.GetMethod('BuildBackupCard',$flags)
+foreach ($row in @(
+    @('疑似小抄 · 小抄  1.0  已启用','error'), @('同站脚本待核对 · B  1.0  已启用','error'),
+    @('疑似小抄 · 名称已启用  1.0  已停用','warn'), @('同站脚本待核对 · B  1.0  已停用','warn'),
+    @('疑似小抄 · 小抄  1.0  启用状态未知','warn'), @('未知脚本：部分脚本缺少适用网站信息。','warn'),
+    @('部分记录格式未知，清单可能不完整。','warn'), @('未读到可识别的脚本清单。','warn'),
+    @('工具箱 · 三国杀OL工具箱  1.0  已停用','warn'), @('工具箱 · 三国杀OL工具箱  1.0  已启用','ok')
+)) {
+    $report = "Google Chrome" + [char]10 + '  Default · 篡改猴的「允许用户脚本」已开启' + [char]10 + '    ' + $row[0]
+    $arguments = [object[]]@($report,$null,0,0,0)
+    $null = $browser.Invoke($v,$arguments)
+    Check ($arguments[1] -eq $row[1]) ('browser colour ' + $row[0])
+    Check (($arguments[2] + $arguments[3] + $arguments[4]) -eq 1) 'profile count'
+    $arguments = [object[]]@($row[0],$null)
+    $null = $backup.Invoke($v,$arguments)
+    Check ($arguments[1] -eq $row[1]) ('backup colour ' + $row[0])
+}
+$w.Close()
+`);
+    for (const mode of ['detector', 'lite']) {
+      const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', probe, mode],
+        { windowsHide: true, encoding: 'utf8', timeout: 20000 });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    }
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('installer downloads race validated scripts, recover from broken ranges and host exact bytes on loopback', {
+  skip: process.platform !== 'win32', timeout: 45000
+}, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'sgs-download-check-'));
+  const header = '// ==UserScript==\n// @name 三国杀OL工具箱\n// @namespace sgs-ol-toolbox\n// ==/UserScript==\n';
+  const script = Buffer.concat([Buffer.from(header), Buffer.alloc(700017, 32)]);
+  const seen = [], spans = [], fragments = [];
+  let slowClosed = false, fallbackReads = 0, brokenRanges = 0;
+  const server = createServer((req, res) => {
+    if (req.url === '/cancelled') {
+      const started = Date.now();
+      function check() {
+        if (slowClosed || Date.now() - started > 2000) return res.end(slowClosed ? 'yes' : 'no');
+        setTimeout(check, 15);
+      }
+      return check();
+    }
+    seen.push({ path: req.url, headers: req.headers });
+    if (req.url === '/slow') { res.on('close', () => { slowClosed = true; }); return; }
+    if (req.url === '/invalid') return res.end('<html>' + header);
+    if (req.url === '/tampered') return res.end(header + '// wrong bytes');
+    const headers = { 'Accept-Ranges': 'bytes', ETag: '"fixture"' };
+    if (!req.headers.range) {
+      if (req.url === '/fallback') fallbackReads++;
+      res.writeHead(200, { ...headers, 'Content-Length': script.length }); return res.end(script);
+    }
+    if (req.url === '/fallback') { brokenRanges++; res.writeHead(200); return res.end('range ignored'); }
+    const match = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range);
+    if (!match) { res.writeHead(416); return res.end(); }
+    const start = Number(match[1]), end = Number(match[2]);
+    spans.push([start, end]);
+    fragments.push(() => {
+      res.writeHead(206, { ...headers, 'Content-Range': 'bytes ' + start + '-' + end + '/' + script.length });
+      res.end(script.subarray(start, end + 1));
+    });
+    // A serial downloader cannot finish the first fragment. Complete them out of order.
+    if (fragments.length === 4) for (const send of fragments.reverse()) send();
+  });
+  try {
+    const executable = join(directory, 'install.exe');
+    await writeFile(executable, await buildMicroclientInstaller(root));
+    const probe = join(directory, 'download.ps1');
+    await writeFile(probe, '\ufeff' + String.raw`
+param([string]$base,[string]$digest)
+$ErrorActionPreference = 'Stop'
+$assembly = [Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'install.exe'))
+$download = $assembly.GetType('MaintenanceDownload', $true)
+$flags = [Reflection.BindingFlags]'Static,NonPublic'
+$from = $download.GetMethod('DownloadFrom',$flags)
+$client = New-Object Net.WebClient
+$client.Proxy = $null
+try {
+  $routes = [string[]]@("$base/invalid", "$base/tampered", "$base/slow", "$base/range")
+  $bytes = $from.Invoke($null, @($routes,$digest))
+  if ($client.DownloadString("$base/cancelled") -ne 'yes') { throw 'losing HTTP request remained open after the race' }
+  $fallback = $from.Invoke($null, @([string[]]@("$base/fallback"),$digest))
+  foreach ($invalid in 'invalid','tampered') {
+    $failed = $false
+    try { $from.Invoke($null,@([string[]]@("$base/$invalid"),$digest)) } catch { $failed = $true }
+    if (!$failed) { throw "accepted invalid route $invalid" }
+  }
+  $metadata = [Text.Encoding]::UTF8.GetString($bytes)
+  foreach ($wrong in @('<html>' + $metadata), @($metadata.Replace('sgs-ol-toolbox','other-project')),
+      @($metadata.Replace('三国杀OL工具箱','仿冒脚本')), @($metadata.Replace('// ==/UserScript==',''))) {
+    $failed = $false
+    try { $download.GetMethod('ValidateScript',$flags).Invoke($null, (,([Text.Encoding]::UTF8.GetBytes([string]$wrong)))) }
+    catch { $failed = $true }
+    if (!$failed) { throw 'accepted an unrelated or malformed userscript' }
+  }
+  $select = $assembly.GetType('MaintenanceBrowser',$true).GetMethod('ChooseScript',$flags)
+  $valid = [Func[byte[]]]{ return ,$bytes }
+  $invalidBytes = [Func[byte[]]]{ return ,([Text.Encoding]::UTF8.GetBytes('<html>')) }
+  foreach ($preferOnline in @($true,$false)) {
+    if ($preferOnline) { $arguments = [object[]]@($true,$valid,$invalidBytes,'') }
+    else { $arguments = [object[]]@($false,$invalidBytes,$valid,'') }
+    $chosen = $select.Invoke($null,$arguments)
+    if ($chosen.Length -ne $bytes.Length -or $arguments[3] -notmatch '改') { throw 'script source fallback failed' }
+  }
+  $hostMethod = $download.GetMethod('HostScript',$flags)
+  $full = $hostMethod.Invoke($null,@('full',$bytes))
+  $lite = $hostMethod.Invoke($null,@('lite',$fallback))
+  $hasher = [Security.Cryptography.SHA256]::Create()
+  try {
+    foreach ($url in @($full,$lite)) {
+      if ($url -notmatch '^http://127\.0\.0\.1:\d+/[0-9a-f]{32}/sgs-toolbox-(full|lite)\.user\.js$') { throw "unexpected URL $url" }
+      $served = $client.DownloadData($url)
+      if ($client.ResponseHeaders['Content-Type'] -ne 'application/javascript; charset=utf-8' -or
+          [BitConverter]::ToString($hasher.ComputeHash($served)).Replace('-','').ToLowerInvariant() -ne $digest) { throw 'GET mismatch' }
+      $head = [Net.HttpWebRequest]::Create($url)
+      $head.Proxy = $null; $head.Method = 'HEAD'
+      $response = $head.GetResponse()
+      try { if ($response.ContentLength -ne $bytes.Length -or $response.GetResponseStream().ReadByte() -ne -1) { throw 'HEAD mismatch' } }
+      finally { $response.Close() }
+    }
+    $missing = $false
+    try { $client.DownloadData(($full -replace '/[0-9a-f]{32}/','/incorrect-token/')) }
+    catch [Net.WebException] { $missing = $_.Exception.Response.StatusCode -eq 404 }
+    if (!$missing) { throw 'token check failed' }
+  } finally { $hasher.Dispose() }
+} finally { $download.GetMethod('CloseHostedScripts',$flags).Invoke($null,@()); $client.Dispose() }
+$stopped = $false
+$check = [Net.HttpWebRequest]::Create($full); $check.Proxy = $null; $check.Timeout = 1500
+try { $check.GetResponse().Close() } catch [Net.WebException] { $stopped = $true }
+if (!$stopped) { throw 'listener still open' }
+'VERIFIED'
+`);
+    await new Promise((yes, no) => { server.once('error', no); server.listen(0, '127.0.0.1', yes); });
+    const result = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', probe, 'http://127.0.0.1:' + server.address().port, sha(script)], { windowsHide: true, timeout: 26000 });
+    assert.match(result.stdout, /VERIFIED/);
+    assert.equal(fallbackReads, 2); assert(brokenRanges > 0);
+    assert(seen.some(entry => entry.path === '/slow') && slowClosed);
+    assert.equal(spans.length, 4); spans.sort((a, b) => a[0] - b[0]);
+    assert.equal(spans[0][0], 0); assert.equal(spans.at(-1)[1], script.length - 1);
+    for (let i = 1; i < spans.length; i++) assert.equal(spans[i][0], spans[i - 1][1] + 1);
+    for (const { headers } of seen) {
+      assert.equal(headers['user-agent'], 'SGS-Toolbox-Installer');
+      assert.equal(headers.origin, undefined); assert(!Object.keys(headers).some(key => key.startsWith('sec-fetch-')));
+      if (headers.range) assert.equal(headers['if-range'], '"fixture"');
+    }
+  } finally {
+    if (server.listening) {
+      const closed = new Promise(resolve => server.close(resolve));
+      server.closeAllConnections(); await closed;
+    }
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('three packaged installers contain the matching browser userscripts and the detector contains no payload', {
+  skip: process.platform !== 'win32', timeout: 240000,
+}, async () => {
+  const out = await mkdtemp(join(tmpdir(), 'sgs-packaged-userscripts-'));
+  try {
+    const { userscriptHeader, toolboxSvg } = await import('../tools/distribution-build.mjs');
+    const { validateRepositoryPlugins } = await import('../tools/plugin-validation.mjs');
+    const { CORE_VERSION } = await import('../src/core/version.js');
+    await buildMicroclient({ root, out });
+    const { packages } = await validateRepositoryPlugins({ root });
+    const hashes = {};
+    for (const edition of ['full', 'lite']) {
+      const { code } = await bundleCore({ root, edition, packages });
+      const header = userscriptHeader({ edition, version: CORE_VERSION, toolboxSvg });
+      assert.match(header, /^\/\/ ==UserScript==\r?\n/);
+      assert.match(header, /^\/\/ @name\s+三国杀OL工具箱\r?$/m);
+      assert.match(header, /^\/\/ @namespace\s+sgs-ol-toolbox\r?$/m);
+      assert.equal(/^\/\/ @version\s+(\S+)/m.exec(header)[1], CORE_VERSION);
+      hashes[edition] = sha(header + code);
+    }
+    await writeFile(join(out, 'expected-hashes.json'), JSON.stringify(hashes));
+    const dists = JSON.parse(await readFile(join(out, 'distributions.json'), 'utf8'));
+    assert.deepEqual(Object.keys(dists).sort(), ['full', 'lite', 'max']);
+    for (const [edition, info] of Object.entries(dists)) {
+      assert.equal(info.version, CORE_VERSION);
+      assert(Array.isArray(info.inputs) && info.inputs.length > 0);
+      assert.equal(info.plugins === 0, edition === 'lite');
+      assert.equal(info.scriptBytes, (await readFile(join(out, edition, 'payload/toolbox.js'))).length);
+      if (edition === 'max') assert(info.assetCount > 0 && info.assetBytes > 0);
+      for (const [type, file] of [['exe', 'install.exe'], ['zip', `sgs-toolbox-microclient-${edition}.zip`]]) {
+        const bytes = await readFile(join(out, edition, file));
+        assert.equal(info[type + 'Bytes'], bytes.length);
+        assert.equal(info[type + 'Sha256'], sha(bytes));
+      }
+    }
+    const probe = join(out, 'inspect-packages.ps1');
+    await writeFile(probe, '\ufeff' + `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$flags = [Reflection.BindingFlags]'Static,NonPublic'
+$distribution = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'distributions.json') | ConvertFrom-Json
+$expected = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'expected-hashes.json') | ConvertFrom-Json
+function Hash-Stream($stream) {
+    $digest=[Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($digest.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+    finally { $digest.Dispose(); $stream.Dispose() }
+}
+foreach ($edition in 'lite','full','max','detector') {
+    $dir = Join-Path $PSScriptRoot $edition
+    $detector = $edition -eq 'detector'
+    if ($detector) {
+        $exeBytes = [IO.File]::ReadAllBytes((Join-Path $dir 'install.exe'))
+    } else {
+        $outer = [IO.Compression.ZipFile]::OpenRead((Join-Path $dir ('sgs-toolbox-microclient-' + $edition + '.zip')))
+        try {
+            if ($outer.Entries.Count -ne 1 -or $outer.Entries[0].FullName -cne 'install.exe') { throw "$edition wrong ZIP entries" }
+            $entry = $outer.GetEntry('install.exe')
+            if ((Hash-Stream $entry.Open()) -cne $distribution.$edition.exeSha256) { throw "$edition ZIP contains the wrong EXE" }
+            $stream = $entry.Open()
+            $buffer = [IO.MemoryStream]::new()
+            try { $stream.CopyTo($buffer); $exeBytes = $buffer.ToArray() }
+            finally { $buffer.Dispose(); $stream.Dispose() }
+        } finally { $outer.Dispose() }
+    }
+    $assembly = [Reflection.Assembly]::Load($exeBytes)
+    $pkg = $assembly.GetType('InstallerPackage')
+    if ($pkg.GetProperty('IsMaintenance', $flags).GetValue($null) -ne $detector) { throw "$edition packaged mode" }
+    $zip = [IO.Compression.ZipArchive]::new($assembly.GetManifestResourceStream('InstallerPackage.zip'))
+    try {
+        foreach ($browser in 'lite','full') {
+            $present = !$detector -and ($browser -eq 'lite' -or $edition -ne 'lite')
+            if ($pkg.GetMethod('HasBrowserScript', $flags).Invoke($null, @($browser)) -ne $present) { throw "$edition browser lookup $browser" }
+            if (($null -ne $zip.GetEntry('browser/' + $browser + '.user.js')) -ne $present) { throw "$edition browser entry $browser" }
+            if ($present) {
+                [byte[]]$bytes = $pkg.GetMethod('ReadBrowserScript', $flags).Invoke($null, @($browser))
+                if ((Hash-Stream ([IO.MemoryStream]::new($bytes))) -cne $expected.$browser) { throw "$edition differs from canonical $browser script" }
+            }
+        }
+        $files = @($zip.Entries | Where-Object { $_.FullName.StartsWith('payload/') })
+        if ($detector) {
+            if ($files.Count -ne 0 -or $null -ne $zip.GetEntry('payload.json')) { throw 'detector contains a payload' }
+            continue
+        }
+        $reader = [IO.StreamReader]::new($zip.GetEntry('payload.json').Open())
+        try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+        $required = @('host.cjs','preload.cjs','toolbox.js')
+        if ($edition -eq 'max') { $required += @('content-pack.bin','content-pack.json') }
+        if ($manifest.edition -cne $edition -or $manifest.version -cne $distribution.$edition.version -or
+            $files.Count -ne $required.Count -or @(Compare-Object $required $manifest.files.path).Count) { throw "$edition wrong payload manifest" }
+        foreach ($row in $manifest.files) {
+            $entry = $zip.GetEntry('payload/' + $row.path)
+            if ($null -eq $entry -or (Hash-Stream $entry.Open()) -cne $row.sha256) { throw "$edition wrong embedded payload digest for $($row.path)" }
+        }
+    } finally { $zip.Dispose() }
+}
+`);
+    const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', probe],
+      { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  } finally { await rm(out, { recursive: true, force: true }); }
+});
