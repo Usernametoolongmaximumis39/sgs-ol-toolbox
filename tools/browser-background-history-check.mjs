@@ -48,6 +48,7 @@ try {
   const mount = async () => {
     await page.goto('https://background-history.fixture/');
     await page.addScriptTag({ path: 'C:/Users/Admin/AppData/Local/Temp/sgsres/game/laya.core.min.js' });
+    await page.addScriptTag({ path: 'C:/Users/Admin/AppData/Local/Temp/sgsres/game/laya.ui.min.js' });
     await page.addScriptTag({ content: source.outputFiles[0].text });
     await page.evaluate(() => {
       Laya.init(innerWidth, innerHeight);
@@ -74,7 +75,24 @@ try {
         posInteger(x, y) { this.pos(x, y); }
         paint() { this.graphics.clear(); this.graphics.drawRect(0, 0, this.width, this.height, '#211e1b', '#776746', 1); }
       };
-      window.Fgs = class extends z_ { constructor() { super(); this.size(15, 15); } };
+      window.Fgs = class extends z_ {
+        constructor() {
+          super();
+          this.size(15, 15);
+          this.addClick();
+          this.on(Laya.Event.CLICK, this, event => {
+            this.selected = !this.selected;
+            this.event(Laya.Event.CHANGE);
+            event.stopPropagation();
+          });
+        }
+        set selected(value) {
+          this.checked = value;
+          this.paint();
+          if (value) this.graphics.drawLines(2, 2, [0, 5, 4, 9, 11, 0], '#ddcc9f', 2);
+        }
+        get selected() { return this.checked; }
+      };
       window.fkt = { Create: (parent, value, size, color, width, height) => txt(parent, value, width, height, color, size) };
       window.Gkt = { SIMSUN: 'SimSun' };
       window.$_ = { Create: (size, color, _font, _x, _y, _wrap, _stroke, _c, _align, _valign, parent) =>
@@ -130,7 +148,15 @@ try {
       window.L8t = { getFourId: id => id };
       window.z1i = { ShowTextPrompt: () => nativeSelections.push('locked') };
       window.wallpaperData = { config: { WallPapers: { WallPaper: [...data, season] } }, nativeSelections,
-        showSeason: () => ids.push(season.ID) };
+        showSeason: () => ids.push(season.ID), allModes: () => wallpaper.allmodeSelect,
+        showManyThemes() {
+          for (let ID = ids.length + 1; ID <= 36; ID++) {
+            const entry = { Group: 1, IsOutside: true, ID, Name: '游戏背景 ' + ID, Source: `full${ID}.png`, PowerId: 0 };
+            ids.push(ID);
+            data[ID - 1] = entry;
+            this.config.WallPapers.WallPaper.push(entry);
+          }
+        } };
       window.Kii = class extends j_ {
         constructor(id) { super(); this.Id = this.id = id; this.size(97, 65); this.initUI();
           this.bindSelection(Laya.Event.MOUSE_DOWN); }
@@ -165,12 +191,23 @@ try {
       };
       window.Yii = class extends Xii {};
       window.JM = class extends j_ { UpdateDrawContent() {} };
+      const pkt = { Create: (parent, value, size, color, width, height) =>
+        txt(parent, value, Math.max(width, size * value.length), height, color, size) };
+      Object.assign(window, { Qii: Kii, qii: Xii, Zii: Yii, ZM: JM, Wgs: Fgs, pkt, Okt: Gkt,
+        $F: jF, Gbt: {}, ghi: chi, Ahi: Chi, gK: fK, O8t: y8t, FOt: POt, jOt: qOt,
+        zOt: ZOt, W9t: F9t, N8t: L8t, i2i: z1i, jni: {}, M8t: {} });
+      window.oei = class extends TabButton {};
+      window.oei.prototype.posInteger = j_.prototype.posInteger;
+      window.qii.SELECTED_CLICK = window.Zii.SELECTED_CLICK = 'selected';
+      window.FOt.WALLPAPER_USE = 'VIP X';
+      window.JM.prototype.vScrollBar = { value: 0 };
     });
     await page.addScriptTag({ content: `
       window.lk = (${nativeClass('lk')});
       window.ak = (${nativeClass('ak')});
-      Object.assign(Kii.prototype, { ${nativeMethod('Kii', 'onSelectedClicked')}, ${nativeMethod('Kii', 'useWall')} });
-      Object.assign(Yii.prototype, { ${nativeMethod('Yii', 'onSelectedClicked')}, ${nativeMethod('Yii', 'useWall')} });
+      Object.assign(Qii.prototype, { ${nativeMethod('Qii', 'onSelectedClicked')}, ${nativeMethod('Qii', 'useWall')} });
+      Object.assign(qii.prototype, { ${nativeMethod('qii', 'onSelectedClicked')}, ${nativeMethod('qii', 'useWall')} });
+      Object.assign(Zii.prototype, { ${nativeMethod('Zii', 'onSelectedClicked')}, ${nativeMethod('Zii', 'useWall')} });
       window.toolbarMethods = { ${nativeMethod('hk', 'onClickSkin')}, ${nativeMethod('hk', 'stageclickHandler')} };
     ` });
     await page.evaluate(async () => {
@@ -230,7 +267,7 @@ try {
   const point = (control, value) => page.evaluate(({ control, value }) => {
     const owner = fixture.toolbar.wallPaperUI;
     const target = control === 'toolbar' ? fixture.entry : control === 'theme' ? owner.wallPaperItems[value - 1].selectedBtn
-      : control === 'more' ? owner.loadMoreBg
+      : control === 'more' ? owner.loadMoreBg : control === 'all-modes' ? owner.allmodeSelectBox
       : control === 'live' ? owner.wallPaperLiveItems[0].selectedBtn : owner.tabGroup.GetButtonByValue(value);
     const center = target.localToGlobal(new Laya.Point(target.width / 2, target.height / 2));
     const canvas = document.getElementById('layaCanvas').getBoundingClientRect();
@@ -540,6 +577,102 @@ try {
     { kind: 'bone', url: 'res/wallpaper/ani/beijing_beifengqiliang.sk' }, [],
   ]);
 
+  await page.setViewportSize({ width: 720, height: 260 });
+  await mount();
+  await page.evaluate(() => wallpaperData.showSeason());
+  await openMenu();
+  assert.ok(await page.evaluate(() => {
+    const menu = fixture.toolbar.wallPaperUI;
+    const tabs = menu.tabGroup;
+    return tabs.localToGlobal(new Laya.Point(0, tabs.height)).y <= Laya.stage.height
+      && menu.allmodeSelectBox.y + menu.allmodeSelectBox.height <= menu.height
+      && !menu.wallPaperItems[11].visible;
+  }), 'the footer and tabs fit even before scrolling');
+  const scrollAt = await point('theme', 1);
+  const themeBeforeSwipe = await page.evaluate(() => fixture.registry.currentHistoryId);
+  await page.mouse.move(scrollAt.x, scrollAt.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(scrollAt.x, scrollAt.y - 40, { steps: 12 });
+  await page.waitForFunction(() => !fixture.toolbar.wallPaperUI.wallPaperItems[0].visible);
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => fixture.registry.currentHistoryId), themeBeforeSwipe);
+  assert.deepEqual(await page.evaluate(() => wallpaperData.nativeSelections), []);
+  await page.mouse.move(scrollAt.x, scrollAt.y);
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 120);
+  await page.waitForFunction(() => fixture.toolbar.wallPaperUI.loadMoreBg.visible);
+  await clickCanvas('all-modes');
+  assert.equal(await page.evaluate(() => wallpaperData.allModes()), true);
+  await page.evaluate(() => {
+    const more = fixture.toolbar.wallPaperUI.loadMoreBg;
+    more.on(Laya.Event.CLICK, more, event => event.stopPropagation());
+  });
+  await clickCanvas('more');
+  assert.ok(await page.evaluate(() => !fixture.toolbar.wallPaperUI.loadMoreBg.visible), 'clicking more expands the short list');
+  await page.mouse.move(scrollAt.x + 5, scrollAt.y + 5, { steps: 6 });
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 120);
+  await page.waitForFunction(() => fixture.toolbar.wallPaperUI.wallPaperItems.at(-1).visible);
+  assert.ok(await page.evaluate(() => {
+    const menu = fixture.toolbar.wallPaperUI;
+    return menu.wallPaperItems.filter(tile => tile.visible).every(tile => tile.y + tile.height < menu.allmodeSelectBox.y)
+      && menu.allmodeSelectBox.selected && menu.tabGroup.GetButtonByValue(3).visible;
+  }), 'the last row fits above the footer when the expanded list is scrolled to the end');
+  await page.screenshot({ path: resolve(out, 'native-theme-list-bottom.png') });
+  await clickCanvas('theme', 13);
+  await page.waitForFunction(() => fixture.registry.current?.name === '北风其凉');
+  await page.evaluate(() => {
+    if (!fixture.toolbar.wallPaperUI.visible) fixture.toolbar.onClickSkin();
+  });
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await page.evaluate(() => fixture.layout());
+  await page.waitForFunction(() => {
+    const menu = fixture.toolbar.wallPaperUI;
+    return menu.visible && menu.wallPaperItems[0].visible && menu.wallPaperItems[11].visible;
+  });
+  await page.setViewportSize({ width: 720, height: 260 });
+  await page.evaluate(() => fixture.layout());
+  await page.waitForFunction(() => !fixture.toolbar.wallPaperUI.wallPaperItems[11].visible);
+  await page.evaluate(() => fixture.backgrounds.scope.dispose());
+  assert.ok(await page.evaluate(() => {
+    const menu = fixture.toolbar.wallPaperUI;
+    return menu.wallPaperItems[11].visible && menu.allmodeSelectBox.selected && menu.tabGroup.BtnList.length === 3;
+  }), 'disabling the plugin restores the native dimensions, row visibility and tabs');
+
+  await page.setViewportSize({ width: 960, height: 877 });
+  await mount();
+  await page.evaluate(() => {
+    fixture.layout(425);
+    wallpaperData.showManyThemes();
+  });
+  await openMenu();
+  const footerBounds = () => page.evaluate(() => {
+    const menu = fixture.toolbar.wallPaperUI;
+    const canvas = document.getElementById('layaCanvas').getBoundingClientRect();
+    const clientY = point => canvas.top + point.y * canvas.height / Laya.stage.height;
+    const bottom = node => clientY(menu.localToGlobal(new Laya.Point(node.x, node.y + node.height), true));
+    return { checkbox: bottom(menu.allmodeSelectBox), label: bottom(menu.modeSelectTxt), tabs: bottom(menu.tabGroup),
+      canvas: canvas.bottom, viewport: innerHeight };
+  });
+  await page.evaluate(() => {
+    fixture.toolbar.wallPaperUI.tabGroup.SelectedValue = 1;
+    document.getElementById('layaCanvas').style.setProperty('height', '1050px', 'important');
+  });
+  const skinFooter = await footerBounds();
+  assert.ok(skinFooter.canvas > skinFooter.viewport && skinFooter.tabs < skinFooter.viewport, JSON.stringify(skinFooter));
+  await page.evaluate(() => { fixture.toolbar.wallPaperUI.tabGroup.SelectedValue = 0; });
+  const themeFooter = await footerBounds();
+  assert.ok(themeFooter.tabs <= skinFooter.tabs + 1 && themeFooter.checkbox < themeFooter.viewport
+    && themeFooter.label < themeFooter.viewport, JSON.stringify({ themeFooter, skinFooter }));
+  await page.screenshot({ path: resolve(out, 'native-theme-footer-after-tab-switch.png') });
+  await page.evaluate(() => {
+    document.getElementById('layaCanvas').style.setProperty('height', '1400px', 'important');
+  });
+  await page.waitForFunction(() => fixture.toolbar.wallPaperUI.height < 400);
+  const clippedFooter = await footerBounds();
+  assert.ok(clippedFooter.tabs < clippedFooter.viewport && clippedFooter.checkbox < clippedFooter.viewport
+    && clippedFooter.label < clippedFooter.viewport, JSON.stringify(clippedFooter));
+  await page.screenshot({ path: resolve(out, 'native-theme-footer-clipped-canvas.png') });
+
+  await page.setViewportSize({ width: 1024, height: 640 });
   await mount();
   await mountWardrobe();
   const waitForLabel = label => page.waitForFunction(label => {
@@ -602,5 +735,5 @@ try {
     return [preview.botBtn.label, preview.botBtn._events[Laya.Event.CLICK].method === preview.clickBotBtn];
   }), ['开通 VIP 9', true]);
   assert.deepEqual(errors, []);
-  console.log('原生背景界面演练通过：WebM 导入、缩略图与历史恢复、个人装扮预览本地设用、原生切换和停用清理。');
+  console.log('原生背景界面演练通过：主题列表低窗口滚动、末行选择、尺寸恢复与停用清理，自定义背景导入与历史，个人装扮预览。');
 } finally { await browser.close(); }

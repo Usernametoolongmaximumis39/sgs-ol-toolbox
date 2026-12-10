@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectMessage } from '../src/core/protocol.js';
-import { initialState, reduce, zoneKey, POSITION } from '../src/plugins/cards/model.js';
+import { initialState, reduce, zoneKey, POSITION, wasSeen, yichengDisplayCards } from '../src/plugins/cards/model.js';
 
 function recording() {
   let state = initialState(), seq = 0;
@@ -21,6 +21,30 @@ function stackedPile() {
   return r;
 }
 const choices = (r, Params) => r.send('GsCRoleOptTargetNtf', { SpellID: SIQI, SrcSeatID: 0, Type: 28, Params });
+
+test('Qieyi records the displayed top two and follows their later movement', () => {
+  const r = stackedPile();
+  const show = ids => transfer(r, 3652, 1, 1, ids.length, { FromPosition: 0, CardIDs: ids, MoveType: 21 });
+  show([6,8]);
+  assert.deepEqual(r.pile.top, [6,8,7]);
+  for (const ids of [[0,0], [9,0xffff], [9,9], [9,8,7]]) show(ids);
+  r.send('GsCRoleOptTargetNtf', { SpellID: 3652, Type: 28, SrcSeatID: 0, Params: [3,4] });
+  assert.deepEqual(r.pile.top, [6,8,7]);
+  assert.deepEqual(r.pile.bottom, [1,2,3,4,5]);
+  assert.equal(r.state.deckRemaining, 9);
+
+  transfer(r, 3652, 1, 5, 1, { ToID: 0 });
+  assert.deepEqual(r.state.cards[6].locations, [zoneKey(5,0)]);
+  assert.deepEqual(r.pile.top, [8,7]);
+  transfer(r, 3652, 1, 3, 1, { CardIDs: [8], MoveType: 21 });
+  assert.deepEqual(r.state.cards[8].locations, [zoneKey(1)]);
+  assert.equal(r.state.deckRemaining, 8);
+  transfer(r, 3652, 5, 1, 1, { FromID: 0, CardIDs: [6], ToPosition: 0 });
+  assert.deepEqual(r.pile.top, [6,8,7]);
+  transfer(r, 0, 1, 5, 1, { FromPosition: POSITION.top, ToID: 1, MoveType: 1 });
+  assert.deepEqual(r.pile.top, [8,7]);
+  assert.equal(r.state.deckRemaining, 8);
+});
 
 test('Siqi preview and repeated choices preserve the unshown part of the bottom', () => {
   const r = stackedPile();
@@ -228,6 +252,21 @@ const yichengPrompt = (r, Params, Type = 28) => r.send('GsCRoleOptTargetNtf', {
 });
 const yichengPlacement = (r, MData, extra = {}) => r.send('MsgClientOperateInGameNtf', { Type: 0, MsgID: 9, SeatID: 0, MData, ...extra });
 
+test('Yi Cheng only-show packets leave the revealed cards available for a draw from the pile', () => {
+  for (const ToZone of [1,3,8,10]) {
+    const r = recording();
+    transfer(r, YICHENG, 1, ToZone, 2, { FromPosition: POSITION.bottom, MoveType: 21, CardIDs: [9,8] });
+    assert.deepEqual(r.pile.top, [9,8]);
+    assert.equal(r.pile.count, 9);
+    assert.equal(r.state.deckRemaining, 9);
+    assert.deepEqual(yichengDisplayCards(r.state), []);
+    assert.deepEqual(r.state.cards[9].locations, [zoneKey(1)]);
+    transfer(r, 0, 1, 5, 1, { FromPosition: POSITION.top, ToID: 1, MoveType: 1 });
+    assert.deepEqual(r.state.moves.at(-1).ids, [9]);
+    assert.deepEqual(r.pile.top, [8]);
+  }
+});
+
 test('Yi Cheng observes the opening deck top and handles a reveal delivered after the cards move', () => {
   const r = recording();
   yichengPrompt(r, [9,8,7]);
@@ -236,16 +275,36 @@ test('Yi Cheng observes the opening deck top and handles a reveal delivered afte
   transfer(r, YICHENG, 1, 3, 3, { MoveType: 6 });
   assert.deepEqual(r.state.moves.at(-1).ids, [9,8,7]);
   assert.deepEqual(r.pile.top, []);
+  assert.deepEqual(yichengDisplayCards(r.state), [9,8,7]);
 
   const late = recording();
-  transfer(late, YICHENG, 1, 3, 3, { MoveType: 6 });
+  transfer(late, YICHENG, 1, 3, 3, { MoveType: 6, CardIDs: [0xffff,0xffff,0xffff] });
+  assert.deepEqual(yichengDisplayCards(late.state), []);
+  assert.equal(wasSeen(late.state, 9), false);
   yichengPrompt(late, [9,8,7]);
+  assert.deepEqual(yichengDisplayCards(late.state), [9,8,7]);
   assert.deepEqual(late.pile.top, []);
+  assert.equal(wasSeen(late.state, 9), true);
   assert.equal(late.state.deckRemaining, 6);
   assert.deepEqual(late.state.cards[8].locations, [zoneKey(3)]);
   transfer(late, YICHENG, 3, 1, 3);
+  assert.equal(late.state.pending.yicheng, undefined);
+  assert.deepEqual(yichengDisplayCards(late.state), []);
   assert.deepEqual(late.pile.top, [9,8,7]);
   assert.equal(late.state.deckRemaining, 9);
+});
+
+test('Yi Cheng shows observed cards from a public transfer before any prompt and clears them at the next turn', () => {
+  const r = recording();
+  transfer(r, YICHENG, 1, 8, 1, { ToZoneParam: YICHENG, MoveType: 6, CardIDs: [0xffff] });
+  transfer(r, YICHENG, 1, 8, 1, { ToZoneParam: YICHENG, MoveType: 6, CardIDs: [8] });
+  assert.deepEqual(yichengDisplayCards(r.state), [8]);
+  assert.equal(wasSeen(r.state, 8), true);
+  assert.equal(wasSeen(r.state, 0xffff), false);
+  assert.deepEqual(r.pile.top, []);
+  r.send('MsgGameTurnNtf', { SeatID: 1, TurnCnt: 2 });
+  assert.deepEqual(yichengDisplayCards(r.state), []);
+  assert.equal(wasSeen(r.state, 8), true);
 });
 
 function firstYichengExchange() {
@@ -255,8 +314,11 @@ function firstYichengExchange() {
   transfer(r, YICHENG, 1, 3, 2, { MoveType: 6 });
   yichengPlacement(r, [9,1]);
   assert.deepEqual(r.pile.top, [7], 'an option or a layout broadcast does not put cards back into the pile');
+  assert.deepEqual(yichengDisplayCards(r.state), [9,8]);
   transfer(r, YICHENG, 3, 5, 1, { ToID: 0, CardIDs: [8] });
+  assert.deepEqual(yichengDisplayCards(r.state), [9]);
   transfer(r, YICHENG, 5, 3, 1, { FromID: 0, CardIDs: [1] });
+  assert.deepEqual(yichengDisplayCards(r.state), [9,1]);
   return r;
 }
 
@@ -270,6 +332,7 @@ test('Yi Cheng preserves the exchanged display slots on a normal return or cance
     }
     transfer(r, YICHENG, 3, 1, 2);
     assert.deepEqual(r.pile.top, [9,1,7]);
+    assert.deepEqual(yichengDisplayCards(r.state), []);
     assert.deepEqual(r.pile.bottom, [3,4,5]);
     assert.equal(r.state.deckRemaining, 7);
     assert.deepEqual(r.state.cards[8].locations, [zoneKey(5,0)]);
@@ -283,6 +346,7 @@ test('Yi Cheng uses the confirmed full-hand placement order ahead of the untouch
     yichengPlacement(r, [8,2]);
     assert.deepEqual(r.pile.top, [7]);
     transfer(r, YICHENG, 5, 1, 2, { FromID: 0, CardIDs });
+    assert.deepEqual(yichengDisplayCards(r.state), []);
     transfer(r, YICHENG, 3, 5, 2, { ToID: 0, CardIDs: [9,1] });
     assert.deepEqual(r.pile.top, [8,2,7]);
     assert.deepEqual(r.pile.bottom, [3,4,5]);
@@ -309,6 +373,42 @@ test('Yi Cheng does not invent a hidden order from known hand membership or a fo
     assert.deepEqual(r.pile.top, [null,null,7]);
     assert.deepEqual(r.pile.bottom, [3,4,5]);
   }
+});
+
+test('Yi Cheng handles proto-zero positions, LIFO return packets and notice-free single-card swaps', () => {
+  for (const ToPosition of [undefined, POSITION.bottom, POSITION.unknown, POSITION.top]) {
+    const r = stackedPile();
+    transfer(r, 0, 1, 5, 2, { ToID: 0, FromPosition: POSITION.bottom, MoveType: 1, CardIDs: [1, 2] });
+    // Lift without prior prompt (opponent/observer) and proto3 zero FromPosition.
+    transfer(r, YICHENG, 1, 3, 2, { FromPosition: POSITION.bottom, MoveType: 6, CardIDs: [9, 8] });
+    assert.deepEqual(r.pile.top, [7]);
+    assert.deepEqual(r.pile.bottom, [3, 4, 5]);
+    // Single-card swap without MsgClientOperateInGameNtf updates the replaced slot.
+    transfer(r, YICHENG, 3, 5, 1, { ToID: 0, CardIDs: [8] });
+    transfer(r, YICHENG, 5, 3, 1, { FromID: 0, CardIDs: [1] });
+    transfer(r, YICHENG, 3, 1, 2, { ToPosition });
+    assert.deepEqual(r.pile.top, [9, 1, 7]);
+    assert.deepEqual(r.pile.bottom, [3, 4, 5]);
+  }
+
+  // Full-hand return with supplied LIFO CardIDs and no MsgClientOperateInGameNtf reverses to draw order.
+  const lifo = firstYichengExchange();
+  yichengPrompt(lifo, [9, 1], 29);
+  transfer(lifo, YICHENG, 5, 1, 2, { FromID: 0, ToPosition: POSITION.bottom, CardIDs: [2, 8] });
+  assert.deepEqual(lifo.pile.top, [8, 2, 7]);
+  assert.deepEqual(lifo.pile.bottom, [3, 4, 5]);
+  transfer(lifo, 0, 1, 5, 1, { FromPosition: POSITION.top, ToID: 1, MoveType: 1 });
+  assert.deepEqual(lifo.state.moves.at(-1).ids, [8]);
+  assert.deepEqual(lifo.pile.top, [2, 7]);
+
+  // Multi-card swap without notice or prompt 29 never guesses slot permutation.
+  const multi = stackedPile();
+  transfer(multi, 0, 1, 5, 2, { ToID: 0, FromPosition: POSITION.bottom, MoveType: 1, CardIDs: [1, 2] });
+  transfer(multi, YICHENG, 1, 3, 2, { MoveType: 6, CardIDs: [9, 8] });
+  transfer(multi, YICHENG, 3, 5, 2, { ToID: 0, CardIDs: [9, 8] });
+  transfer(multi, YICHENG, 5, 3, 2, { FromID: 0, CardIDs: [1, 2] });
+  transfer(multi, YICHENG, 3, 1, 2, { ToPosition: POSITION.bottom });
+  assert.deepEqual(multi.pile.top, [null, null, 7]);
 });
 
 const ZONGXUAN = 452, ZONGXUAN_PO = 3421;

@@ -21,6 +21,7 @@ import { configuredCardSkills, normalizeMobileVoiceOptions, updateVoiceBindingsF
 import { indexFormSkills, indexOfficialFormRules, localSkinForm, skinFormInfo } from '../src/plugins/skins/local-forms.js';
 import { CARD_SKILL_DETAILS, createFormProgress, defaultCrossFormRules, normalizeFormRule } from '../src/plugins/skins/form-rules.js';
 import { createYjcmIndex } from '../src/plugins/skins/yjcm.js';
+import { createYjcmCatalogue } from '../src/plugins/skins/yjcm-catalogue.js';
 import { buildYjcmData } from '../src/plugins/skins/yjcm-data.js';
 import { isYjcmSkillEffect, listYjcmEffects, normalizeYjcmEffectBindings, resolveYjcmEffect, yjcmBattleEvents,
   yjcmSkinAction } from '../src/plugins/skins/yjcm-effects.js';
@@ -637,6 +638,38 @@ test('Yjcm catalogue exposes verified unlisted skill and death clips for newer g
   }
 });
 
+test('Yjcm exposes verified 冥赵云 and 费祎 clips with none of their audio listed in the manifest', () => {
+  const cases = [
+    { skin: 1256101, owner: 2561, name: '冥赵云', title: '经典形象', folder: 'mingzhaoyun01',
+      skill: 2883, label: '惩魄', clip: 'MingZhaoYun_ChengPo', death: 'MingZhaoYun_Dead' },
+    { skin: 6256101, owner: 2561, name: '冥赵云', title: '镇狱冥王', folder: 'mingzhaoyun02',
+      skill: 2883, label: '惩魄', clip: 'MingZhaoYun_ChengPo', death: 'MingZhaoYun_Dead' },
+    { skin: 1153401, owner: 1534, name: '费祎', title: '经典形象', folder: 'feiyi01',
+      skill: 3922, label: '谦素', clip: 'FeiYi_QianSu', death: 'FeiYi_Dead' },
+  ];
+  const source = {
+    versions: {}, resources: { resources: [] }, textures: {},
+    GameGeneralConfig: { GeneralConf: [{ GeneralID: 2561, GeneralName: '赵云', NamePrefix: ['冥'] },
+      { GeneralID: 1534, GeneralName: '费祎' }] },
+    GameItemConfig: { ItemConf: [] },
+    GeneralCards: { Character: [{ CharacterId: 2561, Spell: [2883] }, { CharacterId: 1534, Spell: [3922] }] },
+    Skills: { SpellDesc: [{ SpellId: 2883, Name: '惩魄' }, { SpellId: 3922, Name: '谦素' }] },
+    GeneralSkinInfoConfig: { ClientAwakeSkin: [],
+      SkinConf: cases.map(({ skin, owner, title }) => ({ SkinID: skin, Resource: skin, ItemName: title, RelationGeneralID: [owner] })),
+      DialogConf: cases.flatMap(({ skin, owner, skill, folder, clip, death }) => [
+        { SkinID: skin, GeneralID: [owner], SkillID: skill, SkillPath: folder, Effect1: [`${clip}_01`], Effect2: [`${clip}_02`] },
+        { SkinID: skin, GeneralID: [owner], SkillID: -1, SkillPath: folder, Effect1: [death] },
+      ]) },
+  };
+  const index = createYjcmIndex(buildYjcmData(source));
+  for (const { skin, name, label, folder } of cases) {
+    const entry = index.searchSkins(name).categories.get(name).find(row => row.id === skin);
+    const voices = index.skinVoices(entry);
+    assert.deepEqual(voices.map(({ name, urls }) => [name, urls.length]), [[label, 2], ['阵亡', 1]]);
+    assert.ok(voices.every(({ urls }) => urls.every(url => url.includes(`/${folder}/`))));
+  }
+});
+
 test('Yjcm alternate portraits preserve the skin ID and separate same-skill and death clips by form', () => {
   for (const [id, first, second, baseVoice, alternateVoice] of [
     [1163801, '1163801', '1163802', 'mouluxun01', 'mouluxun02'],
@@ -660,6 +693,47 @@ test('Yjcm alternate portraits preserve the skin ID and separate same-skill and 
   const single = findYjcmSkin(523101, '武陆逊');
   assert.deepEqual(yjcmSkinForms(single), [single]);
   assert.deepEqual(yjcmSkinVoices(single, 2), yjcmSkinVoices(single));
+});
+
+test('Yjcm confirms catalogue omissions and retries missing audio when the official version stays the same', async t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const scope = new ResourceScope();
+  t.after(() => scope.dispose());
+  const source = structuredClone(yjcmSource);
+  source.version = 'fixture-release';
+  const dialog = source.GeneralSkinInfoConfig.DialogConf.find(row => row.SkinID === 1134101 && row.SkillPath === 'yuecaozhi01');
+  const additions = ['Fixture_New_Line', 'Fixture_Delayed_Line', 'Fixture_Fake_Line'];
+  dialog.Effect1.push(...additions, '../invalid');
+  const requests = [], knownVersions = [];
+  let delayed = false;
+  const win = { AbortController, setTimeout, clearTimeout, fetch: async (url, options) => {
+    assert.match(url, /^https:\/\/web\.sanguosha\.com\/x\/pc\/res\/assets\/runtime\/voice\/skin\/[\w-]+\/[\w-]+\.mp3$/);
+    assert.equal(options.method, 'HEAD');
+    assert.equal(options.credentials, 'omit');
+    const clip = url.split('/').at(-1);
+    requests.push(clip);
+    if (clip === 'Fixture_New_Line.mp3' || (delayed && clip === 'Fixture_Delayed_Line.mp3')) {
+      return new Response(null, { headers: { 'content-type': 'audio/mpeg' } });
+    }
+    return new Response(null, clip === 'Fixture_Fake_Line.mp3' ? { headers: { 'content-type': 'text/html' } } : { status: 404 });
+  } };
+  const catalogue = createYjcmCatalogue({ window: win, scope, game: { async loadConfigData(_name, { knownVersion }) {
+    knownVersions.push(knownVersion);
+    return knownVersion === source.version ? { version: source.version, unchanged: true } : source;
+  } } });
+  const added = index => index.skinVoices(index.findSkin(1134101, '乐曹植')).flatMap(voice => voice.urls)
+    .filter(url => url.includes('/Fixture_')).map(url => url.split('/').at(-1));
+  const first = await catalogue.load();
+  assert.deepEqual(added(first), ['Fixture_New_Line.mp3']);
+  assert.equal(await catalogue.load(), first);
+  assert.deepEqual(knownVersions, [undefined]);
+
+  t.mock.timers.tick(16 * 60 * 1000);
+  delayed = true;
+  assert.deepEqual(added(await catalogue.load()), ['Fixture_New_Line.mp3', 'Fixture_Delayed_Line.mp3']);
+  assert.deepEqual(knownVersions, [undefined, source.version]);
+  assert.equal(requests.filter(name => name === 'Fixture_New_Line.mp3').length, 1);
+  assert.equal(requests.filter(name => name === 'Fixture_Delayed_Line.mp3').length, 2);
 });
 
 function harness() {
@@ -812,7 +886,7 @@ test('skin tools panel has independent persisted switches and does not read inve
     assert.equal(h.dom.window.document.querySelector('select'), null);
     crossServer.click();
     assert.equal(h.dom.window.document.querySelectorAll('.skin-local-picker select').length, 1);
-    assert.match(h.dom.window.document.querySelector('.skin-local-picker').textContent, /导入外服图片.*恢复原皮肤/);
+    assert.match(h.dom.window.document.querySelector('.skin-local-picker').textContent, /导入自定义图片.*恢复原皮肤/);
     assert.doesNotMatch(h.dom.window.document.querySelector('.skin-local-picker').textContent, /选择皮肤|本地使用/);
     crossServer.click();
     assert.equal(h.dom.window.document.querySelector('.skin-local-picker'), null);

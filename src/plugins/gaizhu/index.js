@@ -3,8 +3,8 @@ import { durationOf } from './model.js';
 import { createGaiZhu } from './runtime.js';
 
 export const manifest = {
-  id: 'gaizhu', name: '盖主速刷', version: '0.2.17', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "细分点将和候选选将设置，可指定优先武将、屏蔽已满百胜武将，并按品质或百胜顺序选择候选。屏蔽已满百胜可写入游戏禁将方案。点将和部分商店操作可能消耗游戏道具或局内货币。",
+  id: 'gaizhu', name: '盖主速刷', version: '0.2.19', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '反贼大号会在换牌阶段结束后再尝试托管，并改进可取消询问的处理。自动挂机调整了点将候选和续局处理。点将和部分商店操作可能消耗游戏道具或局内货币。',
   minCoreVersion: '0.6.222', dependencies: ['baisheng'], description: '双人盖主速刷，身份国战单骑挂机',
   icon: GAIZHU_ICON, priority: 21000, categories: ['automation'],
 };

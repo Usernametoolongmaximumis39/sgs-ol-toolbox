@@ -1,10 +1,17 @@
 'use strict';
 
-function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSchedule) {
+function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSchedule, pageTab) {
   const request = window.__SGS_TOOLBOX_CHANNEL__;
   const primary = document.getElementById('wb');
   if (typeof request !== 'function' || !primary || document.getElementById('sgs-game-tabs')) return;
   primary.dataset.sgsGameTab = 'primary';
+  const viewTemplate = primary.cloneNode(false);
+  for (const attribute of ['id', 'src', 'partition']) viewTemplate.removeAttribute(attribute);
+  const viewAnchor = document.createComment('游戏标签页');
+  primary.before(viewAnchor);
+  const managedWindow = pageTab !== undefined;
+  const keepPrimary = !managedWindow || pageTab === 'primary';
+  if (!keepPrimary) primary.remove();
   for (const suffix of ['', '-menu', '-toast', '-style', '-script']) {
     document.getElementById('sgs-toolbox-channel' + suffix)?.remove();
   }
@@ -80,8 +87,15 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     #sgs-game-tabs [role=tablist]::-webkit-scrollbar { display:none }
     #sgs-game-tabs .sgs-game-tab {
       flex:0 0 auto; display:flex; width:clamp(148px,19vw,184px); min-width:0; align-items:center; overflow:hidden;
-      border:1px solid #4b3c2b; border-radius:7px; background:#211d17;
+      position:relative; border:1px solid #4b3c2b; border-radius:7px; background:#211d17; user-select:none;
     }
+    #sgs-game-tabs .sgs-game-tab[data-dragging] { opacity:.55 }
+    #sgs-game-tabs .sgs-game-tab[data-drop]::after, #sgs-game-tabs .sgs-game-tab[data-dock-side]::after {
+      content:""; position:absolute; top:3px; bottom:3px; width:2px; border-radius:2px; background:#ebc982; pointer-events:none;
+    }
+    #sgs-game-tabs .sgs-game-tab[data-drop=before]::after, #sgs-game-tabs .sgs-game-tab[data-dock-side=before]::after { left:1px }
+    #sgs-game-tabs .sgs-game-tab[data-drop=after]::after, #sgs-game-tabs .sgs-game-tab[data-dock-side=after]::after { right:1px }
+    #sgs-game-tabs[data-dock-empty] [data-control=create] { border-color:#ebc982; background:#47351f }
     #sgs-game-tabs .sgs-game-tab[data-active=true] { border-color:#937246; background:#3b2e1d; box-shadow:inset 0 1px #f8cb7723 }
     #sgs-game-tabs [role=tab] { flex:1; min-width:0; justify-content:flex-start; gap:6px; padding:0 7px }
     #sgs-game-tabs .sgs-game-tab[data-active=true] [role=tab] { color:#ffe3a5 }
@@ -94,6 +108,17 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     #sgs-game-tabs .sgs-tab-close svg { width:12px }
     #sgs-game-tabs > button { flex:none }
     #sgs-game-tabs [data-control=accounts] { margin-left:auto }
+    #sgs-game-tabs [data-control=merge] { color:#f3d79e; border-color:#665033; background:#30251a }
+    #sgs-game-tabs[data-drag-window] .sgs-game-tab[data-dragging] { border-color:#ebc982; opacity:.85 }
+    .sgs-tab-drag-surface { position:fixed; z-index:100010; top:30px; right:0; bottom:0; left:0; cursor:grabbing; -webkit-app-region:no-drag }
+    .sgs-game-blank {
+      position:absolute; top:30px; right:0; bottom:50px; left:0;
+      display:grid; place-content:center; justify-items:center; gap:10px;
+      background:radial-gradient(ellipse at center,#2b241c,#1a1713 66%); user-select:none;
+    }
+    .sgs-game-blank[hidden] { display:none }
+    .sgs-game-blank strong { font-size:15px; font-weight:600 }
+    .sgs-game-blank button { min-height:30px; border-color:#846842; background:#3c2e1e; color:#ffe2a6 }
     #sgs-window-core { display:flex; align-items:center; gap:4px }
     #sgs-window-tools #sgs-window-core:empty { display:none }
     #sgs-window-tools[data-settings-open] #sgs-toolbox-core-toast { visibility:hidden }
@@ -172,8 +197,9 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     #sgs-window-tools [data-panel=settings] *::-webkit-scrollbar-thumb { border-radius:4px; background:#6b5333 }
     #sgs-window-tools [data-panel=settings]::-webkit-scrollbar-thumb:hover,
     #sgs-window-tools [data-panel=settings] *::-webkit-scrollbar-thumb:hover { background:#947241 }
-    #sgs-window-tools .sgs-setting-sections { display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+    #sgs-window-tools .sgs-setting-sections { display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
       padding:2px; gap:2px; border:1px solid #50402b; border-radius:7px; background:#1a1611; margin-bottom:9px }
+    #sgs-window-tools .sgs-setting-sections button { padding:0 3px }
     #sgs-window-tools .sgs-setting-sections button[aria-pressed=true] { color:#ffe1a0; background:#49351e; font-weight:600 }
     #sgs-window-tools [data-panel=seckill] { display:grid; gap:7px; min-width:0 }
     #sgs-window-tools [data-panel=seckill] small { color:#c6b597; overflow-wrap:anywhere }
@@ -214,6 +240,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
       #sgs-game-tabs [data-panel=create] { left:8px }
       #sgs-game-tabs > [data-control] { width:26px; padding:0 }
       #sgs-window-tools { gap:4px }
+      #sgs-window-tools .sgs-setting-sections { grid-template-columns:repeat(2,minmax(0,1fr)) }
     }
   `;
   document.head.append(style);
@@ -225,6 +252,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
   bar.innerHTML = `
     <div role="tablist" aria-label="已打开的游戏标签"></div>
     <button type="button" data-control="create" aria-controls="sgs-game-tab-create" aria-expanded="false" aria-label="新建游戏标签" title="新建游戏标签"></button>
+    <button type="button" data-control="merge" aria-label="合并回主窗口" title="合并回主窗口" hidden></button>
     <button type="button" data-control="accounts" aria-controls="sgs-game-tab-accounts" aria-expanded="false" aria-label="管理已保存的账号" title="管理已保存的账号"></button>
     <section id="sgs-game-tab-create" class="sgs-tab-panel" data-panel="create" aria-label="新建或重新打开游戏标签" hidden>
       <strong class="sgs-tab-heading">新建游戏标签</strong><div class="sgs-tab-choices"></div><div class="sgs-tab-closed" hidden></div>
@@ -247,6 +275,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
         <button type="button" data-control="seckill" aria-controls="sgs-game-window-seckill" aria-pressed="true">定时秒杀</button>
         <button type="button" data-control="sound" aria-controls="sgs-game-window-sound" aria-pressed="false">声音</button>
         <button type="button" data-control="resolution" aria-controls="sgs-game-window-resolution" aria-pressed="false">分辨率</button>
+        <button type="button" data-control="startup" aria-controls="sgs-game-window-startup" aria-pressed="false">启动</button>
       </div>
       <section id="sgs-game-window-seckill" data-panel="seckill" aria-label="定时秒杀"></section>
       <section id="sgs-game-window-sound" data-panel="sound" aria-label="声音设置" hidden>
@@ -258,14 +287,21 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
         <div class="sgs-startup-options" data-startup-presets role="group" aria-label="分辨率预设" hidden></div>
         <span data-startup-status role="status"></span>
       </section>
+      <section id="sgs-game-window-startup" data-panel="startup" aria-label="启动方式" hidden>
+        <div class="sgs-startup-options" role="group" aria-label="打开微端时">
+          <button type="button" data-session-mode="blank" aria-pressed="false" disabled>空白页</button>
+          <button type="button" data-session-mode="restore" aria-pressed="false" disabled>恢复上次会话</button>
+        </div>
+        <span data-startup-status role="status"></span>
+      </section>
     </section>
     <section id="sgs-microclient-sync" class="sgs-tab-panel" data-panel="sync" aria-label="私有同步服务器" hidden></section>
   `;
   document.body.append(bar, windowTools);
-  const [tablist, create, accounts, createPanel, accountsPanel, status] = bar.children;
+  const [tablist, create, merge, accounts, createPanel, accountsPanel, status] = bar.children;
   const [settings, syncControl, coreMount, settingsPanel, syncPanel] = windowTools.children;
-  const [sectionBar, seckillPanel, soundPanel, resolutionPanel] = settingsPanel.children;
-  const [seckillControl, sound, resolution] = sectionBar.children;
+  const [sectionBar, seckillPanel, soundPanel, resolutionPanel, startupPanel] = settingsPanel.children;
+  const [seckillControl, sound, resolution, startup] = sectionBar.children;
   const refreshSchedule = mountSeckillSchedule?.(seckillPanel, request);
   let selectedSection = seckillControl;
   const coreBar = document.getElementById('sgs-toolbox-core-bar');
@@ -278,6 +314,9 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
   const startupSpecial = resolutionPanel.querySelector('[data-startup-special]');
   const startupPresets = resolutionPanel.querySelector('[data-startup-presets]');
   const startupStatus = resolutionPanel.querySelector('[data-startup-status]');
+  const sessionOptions = [...startupPanel.querySelectorAll('button')];
+  const sessionStatus = startupPanel.querySelector('[data-startup-status]');
+  let startupMode, startupBusy;
   const sync = mountLocalSyncPanel?.(syncPanel, request, syncControl);
   syncControl.hidden = !sync;
   mountGithubQuality?.(windowTools, request);
@@ -294,6 +333,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
   const editIcon = svg('<path d="m4 16-1 5 5-1L20 8l-4-4ZM14 6l4 4"/>');
   const deleteIcon = svg('<path d="M5 7h14m-9-3h4m-7 3 1 13h8l1-13m-7 3v7m4-7v7"/>');
   create.innerHTML = svg('<path d="M12 5v14M5 12h14"/>');
+  merge.innerHTML = svg('<path d="M12 4h8v13h-8M14 11H4m4-4-4 4 4 4"/>');
   accounts.innerHTML = svg('<circle cx="12" cy="8" r="3.25"/><path d="M5.5 19v-.8c0-2.6 2.5-4.7 6.5-4.7s6.5 2.1 6.5 4.7v.8"/>') + '<span>账号</span>';
   settings.innerHTML = svg('<path d="M4 7h16M4 12h16M4 17h16"/><path d="M8 5v4m8 1v4m-6 1v4" stroke-width="2.4"/>');
   const soundLabels = new Map([
@@ -318,23 +358,42 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     '<g data-sync-icon="off"><path d="M4 4l16 16M7 18h8m4.7-2.8a4 4 0 0 0-2.2-4.6 5 5 0 0 0-7.3-3.5M6.7 10.2A4 4 0 0 0 7 18"/></g>' +
     '<g data-sync-icon="unbound">' + cloud + '<path d="M18.5 12.5v4m0 3v.1"/></g>' +
     '<g data-sync-icon="active">' + cloud + '<path d="m15 16.5 2.3 2.3 4-4.8"/></g>');
-  const views = new Map([['primary', primary]]);
+  const views = new Map(keepPrimary ? [['primary', primary]] : []);
   const items = new Map();
   const tabs = { active: 'primary', tabs: [], channels: [] };
   let generation = 0, roomSwitchGeneration = 0;
-  let shownView = primary, switchAnimation, outgoingView;
+  let shownView, switchAnimation, outgoingView;
+  const placeholder = document.createElement('section');
+  placeholder.className = 'sgs-game-blank sgs-microclient-controls';
+  placeholder.hidden = true;
+  placeholder.innerHTML = '<strong>没有打开的游戏标签</strong>';
+  const startGame = button('新建游戏标签', () => { create.focus(); if (createPanel.hidden) create.click(); });
+  placeholder.append(startGame);
+  viewAnchor.after(placeholder);
   let accountGeneration = 0;
   let resolutionGeneration = 0;
   let toastTimer;
   let editTarget;
   let saved;
   const top = document.getElementById('topDiv');
+  const nativeBottom = document.getElementById('topBottmDiv');
+  const maximize = document.getElementById('max');
   if (top) {
     const syncFullscreen = () => document.documentElement.toggleAttribute('data-sgs-game-fullscreen', top.style.visibility === 'hidden');
     new MutationObserver(syncFullscreen).observe(top, { attributes: true, attributeFilter: ['style'] });
     syncFullscreen();
   }
+  if (managedWindow) {
+    top?.addEventListener('click', event => {
+      const control = event.target.closest('#min,#max,#close')?.id;
+      if (!control) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void request({ action: 'tabs:window-control', control }).catch(error => notice(error.message));
+    }, true);
+  }
   const nativeFooter = document.getElementById('eBottomDiv');
+  const recharge = nativeFooter?.querySelector('#eChagre');
   const roomRoster = document.createElement('div');
   roomRoster.id = 'sgs-room-roster';
   roomRoster.className = 'sgs-microclient-controls';
@@ -454,44 +513,46 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
   }
   function renderTabs(scroll) {
     const runners = tabs.runners || [];
+    const entries = [...tabs.tabs, ...runners];
+    const open = new Set(entries.filter(tab => tab.open).map(tab => tab.id));
+    const ownView = entry => !managedWindow || entry.id === pageTab || Boolean(entry.partition);
+    const retiring = new Set(tabs.retiring);
     for (const [id, view] of views) {
-      if (!view.hasAttribute('data-sgs-reservation')) continue;
-      if (!runners.some(entry => entry.id === id)) { view.remove(); views.delete(id); }
+      if (!open.has(id) || retiring.has(id)) { view.remove(); views.delete(id); }
     }
-    for (const entry of [...tabs.tabs, ...runners]) {
+    for (const [id, item] of items) {
+      if (!open.has(id)) { item.node.remove(); items.delete(id); }
+    }
+    const focused = tablist.contains(document.activeElement) ? document.activeElement : null;
+    let nextNode = tablist.firstElementChild;
+    for (const entry of entries) {
       const { id, open, label, channelId } = entry;
-      if (!open) {
-        items.get(id)?.node.remove();
-        items.delete(id);
-        views.get(id)?.remove();
-        views.delete(id);
-        continue;
-      }
-      if (tabs.primaryReady && !views.has(id)) {
-        const view = primary.cloneNode(false);
-        view.removeAttribute('id');
-        view.removeAttribute('src');
-        view.dataset.sgsGameTab = id;
-        view.setAttribute('aria-hidden', 'true');
-        view.setAttribute('partition', entry.partition || 'persist:sgs-toolbox-game-' + id);
-        if (entry.partition) view.setAttribute('data-sgs-reservation', '');
+      if (!open) continue;
+      if (ownView(entry) && !views.has(id) && !retiring.has(id)) {
         const login = new URL(tabs.channels.find(channel => channel.id === channelId).url);
         login.searchParams.set('t', Date.now());
+        const view = viewTemplate.cloneNode(false);
+        view.dataset.sgsGameTab = id;
+        view.setAttribute('aria-hidden', 'true');
+        if (id !== 'primary') view.setAttribute('partition', entry.partition || 'persist:sgs-toolbox-game-' + id);
         view.setAttribute('src', login.href);
         const version = window.WDVerSion;
         if (typeof version === 'string') view.addEventListener('dom-ready', () => {
           view.executeJavaScript('window.WDVerSion = ' + JSON.stringify(version)).catch(() => {});
         });
         views.set(id, view);
-        primary.before(view);
+        viewAnchor.after(view);
       }
       if (entry.partition) continue;
       let item = items.get(id);
       if (!item) {
         const node = document.createElement('div');
         node.className = 'sgs-game-tab';
+        node.dataset.tabId = id;
         node.setAttribute('role', 'presentation');
         const select = button('', () => switchTab(id));
+        select.draggable = !managedWindow;
+        if (managedWindow) select.setAttribute('aria-keyshortcuts', 'Alt+Shift+Enter');
         select.setAttribute('role', 'tab');
         const channel = document.createElement('span');
         channel.className = 'sgs-tab-channel';
@@ -508,33 +569,49 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
         node.append(select, reload);
         const close = () => {
           const focus = id === tabs.active || node.contains(document.activeElement);
-          void changeTabs('tabs:close', { tabId: id }, focus).then(ok => { if (ok && focus) items.get(tabs.active)?.select.focus(); });
+          void changeTabs('tabs:close', { tabId: id }, focus).then(ok => {
+            if (ok && focus) (items.get(tabs.active)?.select || startGame).focus();
+          });
         };
-        const remove = id === 'primary' ? null : button('', close, closeIcon);
-        if (remove) { remove.className = 'sgs-tab-close'; node.append(remove); }
+        const remove = button('', close, closeIcon);
+        remove.className = 'sgs-tab-close';
+        node.append(remove);
         select.addEventListener('mousedown', event => { if (event.button === 1) event.preventDefault(); });
         select.addEventListener('auxclick', event => {
           if (event.button !== 1) return;
           event.preventDefault();
-          if (remove) close();
+          close();
         });
         item = { node, select, channel, title, reload, remove };
         items.set(id, item);
-        const next = tabs.tabs.slice(tabs.tabs.indexOf(entry) + 1).find(tab => items.has(tab.id));
-        tablist.insertBefore(node, next ? items.get(next.id).node : null);
       }
+      if (item.node !== nextNode) tablist.insertBefore(item.node, nextNode);
+      nextNode = item.node.nextElementSibling;
       item.select.setAttribute('aria-label', tabTitle(entry));
-      item.select.title = tabTitle(entry);
+      item.select.title = tabTitle(entry) + (managedWindow ? tabs.floating ? '（拖回主窗口标题栏可合并）' : '（拖动可排序或移到独立窗口）' : '（可拖动排序）');
       item.channel.hidden = !label;
       item.channel.textContent = channelName(channelId);
       item.title.textContent = label || channelName(channelId) + '登录';
       item.reload.setAttribute('aria-label', '刷新 ' + tabTitle(entry));
       item.reload.title = '刷新 ' + tabTitle(entry) + '（对局中可能需要重连）';
-      if (item.remove) {
-        item.remove.setAttribute('aria-label', '关闭 ' + tabTitle(entry));
-        item.remove.title = '关闭 ' + tabTitle(entry) + '（也可中键点击标签）';
+      item.remove.setAttribute('aria-label', '关闭 ' + tabTitle(entry));
+      item.remove.title = '关闭 ' + tabTitle(entry) + '（也可中键点击标签）';
+    }
+    merge.hidden = !tabs.floating;
+    create.hidden = !!tabs.floating;
+    if (managedWindow) {
+      const visibility = tabs.fullscreen ? 'hidden' : 'visible';
+      if (top) top.style.visibility = visibility;
+      if (nativeBottom) nativeBottom.style.visibility = visibility;
+      if (maximize) {
+        const flag = tabs.maximized ? 'max' : 'min';
+        if (maximize.getAttribute('name') !== flag) {
+          maximize.setAttribute('name', flag);
+          maximize.setAttribute('src', tabs.maximized ? 'res/button_05.png' : 'res/button_01.png');
+        }
       }
     }
+    if (focused?.isConnected && document.activeElement === document.body) focused.focus({ preventScroll: true });
     showActiveTab(scroll);
   }
   function showActiveTab(scroll) {
@@ -547,20 +624,22 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
       item.select.setAttribute('aria-selected', String(active));
     }
     // Stock fullscreen and recharge controls resolve the current page by this ID.
-    const visible = views.has(tabs.active) ? tabs.active : 'primary';
-    const nextView = views.get(visible);
+    const nextView = views.get(managedWindow ? pageTab : tabs.active);
     const previousView = shownView;
     for (const [id, view] of views) {
-      const active = id === visible;
+      const active = view === nextView;
       view.tabIndex = active ? 0 : -1;
       view.setAttribute('aria-hidden', String(!active));
       if (!active && view.id === 'wb') view.removeAttribute('id');
     }
-    nextView.id = 'wb';
+    placeholder.id = nextView ? '' : 'wb';
+    placeholder.hidden = tabs.active !== null;
+    if (nextView) nextView.id = 'wb';
+    if (recharge) recharge.disabled = !nextView;
     shownView = nextView;
     if (previousView !== nextView) {
       // Align active-only audio with the page actually shown by the shell.
-      void request({ action: 'tabs:shown', tabId: visible }).catch(() => {});
+      if (!managedWindow) void request({ action: 'tabs:shown', tabId: nextView ? tabs.active : null }).catch(() => {});
       animateSwitch(previousView, nextView);
     }
     if (scroll) items.get(tabs.active)?.node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -569,7 +648,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     switchAnimation?.cancel();
     outgoingView?.removeAttribute('data-sgs-transition-source');
     outgoingView = switchAnimation = null;
-    if (!previous?.isConnected || window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof next.animate !== 'function') return;
+    if (!previous?.isConnected || window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof next?.animate !== 'function') return;
     previous.setAttribute('data-sgs-transition-source', '');
     outgoingView = previous;
     const animation = next.animate([{ opacity: 0.48 }, { opacity: 1 }], { duration: 110, easing: 'ease-out' });
@@ -631,15 +710,18 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     container.textContent = '';
     container.append(label);
   }
+  function loginNotice(status) {
+    const messages = {
+      agreement: '请在原登录页确认协议后继续', 'signed-in': '请先退出当前账号，或新建同渠道标签',
+      'different-account': '当前标签已有账号，请切到另一个标签或新建标签。', form: '请在账号密码登录页重试'
+    };
+    notice(messages[status] || '');
+  }
   async function accountAction(action, channelId, id, fields = {}) {
     try {
       const result = await request({ action: 'accounts:' + action, channelId, id, ...fields });
       if (action === 'login') {
-        const messages = {
-          agreement: '请在原登录页确认协议后继续', 'signed-in': '请先退出当前账号，或新建同渠道标签',
-          'different-account': '当前标签已有账号，请切到另一个标签或新建标签。', form: '请在账号密码登录页重试'
-        };
-        notice(messages[result] || '');
+        loginNotice(result);
       } else {
         editTarget = null;
         void changeTabs();
@@ -794,12 +876,34 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
       if (!soundPanel.hidden && soundPanel.contains(focus) && document.activeElement === document.body) focus.focus();
     }
   }
+  async function updateStartup(mode) {
+    if (startupBusy || (mode && mode === startupMode)) return;
+    startupBusy = true;
+    const focus = document.activeElement;
+    for (const node of sessionOptions) node.disabled = true;
+    sessionStatus.removeAttribute('data-error');
+    sessionStatus.textContent = mode ? '正在保存…' : '正在读取启动设置…';
+    try {
+      startupMode = await request(mode ? { action: 'tabs:set-startup', mode } : { action: 'tabs:startup' });
+      for (const node of sessionOptions) node.setAttribute('aria-pressed', String(node.dataset.sessionMode === startupMode));
+      sessionStatus.textContent = '下次启动生效';
+    } catch (_) {
+      sessionStatus.setAttribute('data-error', '');
+      sessionStatus.textContent = mode ? '保存失败，请重试。' : '读取失败，请重新打开启动设置。';
+    } finally {
+      startupBusy = false;
+      for (const node of sessionOptions) node.disabled = !startupMode;
+      if (!startupPanel.hidden && !settingsPanel.hidden && sessionOptions.includes(focus) && document.activeElement === document.body) focus.focus();
+    }
+  }
+  for (const node of sessionOptions) node.addEventListener('click', () => void updateStartup(node.dataset.sessionMode));
   create.addEventListener('click', () => {
     const open = createPanel.hidden;
     closePanels();
     notice('');
     if (open) { renderCreate(); panelOpen(createPanel, create, true); }
   });
+  merge.addEventListener('click', () => { closePanels(); void changeTabs('tabs:toggle-window', { tabId: pageTab }, true); });
   accounts.addEventListener('click', () => {
     const open = accountsPanel.hidden;
     closePanels();
@@ -815,7 +919,8 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     }
     if (control === seckillControl) void refreshSchedule?.();
     if (control === resolution) void showStartupSizes();
-    if (control === sound && !soundMode) void updateSound();
+    if (control === sound) void updateSound();
+    if (control === startup) void updateStartup();
   }
   for (const control of sectionBar.children) control.addEventListener('click', () => showSection(control));
   settings.addEventListener('click', () => {
@@ -867,14 +972,156 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     else if (!createPanel.hidden) { closePanels(); create.focus(); }
   });
   tablist.addEventListener('keydown', event => {
+    if (managedWindow && event.altKey && event.shiftKey && event.key === 'Enter' && event.target.matches('[role=tab]')) {
+      event.preventDefault();
+      void changeTabs('tabs:toggle-window', { tabId: event.target.closest('.sgs-game-tab').dataset.tabId }, true);
+      return;
+    }
     const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
     if (!keys.includes(event.key) || event.target.getAttribute('role') !== 'tab') return;
     const ids = tabs.tabs.filter(tab => tab.open).map(tab => tab.id);
     const index = ids.indexOf(tabs.active);
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      const before = event.key === 'ArrowLeft';
+      const targetId = ids[index + (before ? -1 : 1)];
+      if (targetId) void changeTabs('tabs:move', { tabId: ids[index], targetId, side: before ? 'before' : 'after' }, true);
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey || index < 0) return;
     const next = { ArrowLeft: (index + ids.length - 1) % ids.length, ArrowRight: (index + 1) % ids.length, Home: 0, End: ids.length - 1 };
     event.preventDefault();
     switchTab(ids[next[event.key]]);
   });
+  let draggedTab, dropTarget;
+  function markDrop(node, side) {
+    dropTarget?.removeAttribute('data-drop');
+    dropTarget = node;
+    if (node) node.dataset.drop = side;
+  }
+  function endDrag() {
+    draggedTab?.removeAttribute('data-dragging');
+    draggedTab = null;
+    markDrop(null);
+  }
+  tablist.addEventListener('dragstart', event => {
+    if (!event.target.matches('[role=tab]')) return;
+    draggedTab = event.target.closest('.sgs-game-tab');
+    draggedTab.setAttribute('data-dragging', '');
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-sgs-game-tab', draggedTab.dataset.tabId);
+  });
+  tablist.addEventListener('dragover', event => {
+    if (!draggedTab?.isConnected) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const { left, right } = tablist.getBoundingClientRect();
+    if (event.clientX < left + 22) tablist.scrollLeft -= 12;
+    if (event.clientX > right - 22) tablist.scrollLeft += 12;
+    const node = document.elementFromPoint(event.clientX, event.clientY)?.closest('.sgs-game-tab');
+    if (!node || node === draggedTab) return markDrop(null);
+    const box = node.getBoundingClientRect();
+    markDrop(node, event.clientX < box.left + box.width / 2 ? 'before' : 'after');
+  });
+  tablist.addEventListener('dragleave', event => { if (!tablist.contains(event.relatedTarget)) markDrop(null); });
+  tablist.addEventListener('drop', event => {
+    if (!draggedTab) return;
+    event.preventDefault();
+    if (dropTarget && draggedTab.isConnected) {
+      void changeTabs('tabs:move', { tabId: draggedTab.dataset.tabId, targetId: dropTarget.dataset.tabId, side: dropTarget.dataset.drop });
+    }
+    endDrag();
+  });
+  document.addEventListener('dragend', endDrag);
+  if (managedWindow) {
+    function atPoint(x, y) {
+      const target = document.elementFromPoint(x, y)?.closest('.sgs-game-tab');
+      if (!target) return null;
+      const box = target.getBoundingClientRect();
+      return { node: target, side: x < box.left + box.width / 2 ? 'before' : 'after' };
+    }
+    window.__SGS_TAB_DROP_TARGET__ = (x, y) => {
+      const target = atPoint(x, y);
+      if (target) return { id: target.node.dataset.tabId, side: target.side };
+      const last = tablist.lastElementChild;
+      if (last && x > tablist.getBoundingClientRect().right) return { id: last.dataset.tabId, side: 'after' };
+      return null;
+    };
+    let dockedAt;
+    window.__SGS_TAB_DOCK_PREVIEW__ = (x, y) => {
+      dockedAt?.removeAttribute('data-dock-side');
+      const hovering = x !== undefined;
+      const target = hovering ? window.__SGS_TAB_DROP_TARGET__(x, y) : null;
+      dockedAt = target ? items.get(target.id)?.node : null;
+      if (dockedAt) dockedAt.dataset.dockSide = target.side;
+      bar.toggleAttribute('data-dock-empty', hovering && !dockedAt);
+    };
+    const dragSurface = document.createElement('div');
+    dragSurface.className = 'sgs-tab-drag-surface';
+    dragSurface.setAttribute('aria-hidden', 'true');
+    let pointer, suppressClick;
+    function outside(event) {
+      const { clientX: x, clientY: y } = event;
+      return tabs.floating ? x < 0 || x >= innerWidth || y < 0 || y >= innerHeight
+        : x < -8 || x > innerWidth + 8 || y < -8 || y > 54;
+    }
+    tablist.addEventListener('pointerdown', event => {
+      const select = event.target.closest('[role=tab]');
+      if (!select || event.button !== 0 || pointer) return;
+      event.preventDefault();
+      pointer = { select, id: event.pointerId, x: event.clientX, y: event.clientY };
+      select.setPointerCapture(event.pointerId);
+      document.body.append(dragSurface);
+    });
+    window.addEventListener('pointermove', event => {
+      if (pointer?.id !== event.pointerId) return;
+      if (!(event.buttons & 1)) { finishPointer({ pointerId: event.pointerId }); return; }
+      if (!pointer.select.hasPointerCapture(event.pointerId)) pointer.select.setPointerCapture(event.pointerId);
+      if (!draggedTab) {
+        if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < 7) return;
+        draggedTab = pointer.select.closest('.sgs-game-tab');
+        draggedTab.setAttribute('data-dragging', '');
+        void request({ action: 'tabs:preview-start', tabId: draggedTab.dataset.tabId,
+          title: pointer.select.getAttribute('aria-label') }).catch(() => {});
+      }
+      const leaving = outside(event);
+      bar.toggleAttribute('data-drag-window', leaving);
+      const { left, right } = tablist.getBoundingClientRect();
+      if (!leaving && event.clientX < left + 22) tablist.scrollLeft -= 12;
+      if (!leaving && event.clientX > right - 22) tablist.scrollLeft += 12;
+      const target = !leaving && atPoint(event.clientX, event.clientY);
+      markDrop(target && target.node !== draggedTab ? target.node : null, target?.side);
+    });
+    function finishPointer(event) {
+      if (pointer?.id !== event.pointerId) return;
+      pointer = null;
+      dragSurface.remove();
+      if (!draggedTab) return;
+      const tabId = draggedTab.dataset.tabId;
+      void request({ action: 'tabs:preview-stop', tabId }).catch(() => {});
+      if (event.type === 'pointerup') {
+        if (outside(event)) void changeTabs('tabs:drop-window', { tabId }, true);
+        else if (dropTarget) void changeTabs('tabs:move', { tabId, targetId: dropTarget.dataset.tabId, side: dropTarget.dataset.drop });
+      }
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+      endDrag();
+      bar.removeAttribute('data-drag-window');
+    }
+    tablist.addEventListener('click', event => {
+      if (suppressClick) { event.preventDefault(); event.stopImmediatePropagation(); }
+    }, true);
+    window.addEventListener('pointerup', finishPointer);
+    window.addEventListener('pointercancel', finishPointer);
+    window.addEventListener('blur', () => { if (pointer) finishPointer({ pointerId: pointer.id }); });
+    window.addEventListener('keydown', event => {
+      if (!pointer || event.key !== 'Escape') return;
+      const { id, select } = pointer;
+      finishPointer({ pointerId: id });
+      if (select.hasPointerCapture(id)) select.releasePointerCapture(id);
+    });
+  }
   for (const region of [tablist, nativeFooter]) region?.addEventListener('wheel', event => {
     if (event.deltaX || !event.deltaY || region.scrollWidth <= region.clientWidth) return;
     const before = region.scrollLeft;
@@ -904,6 +1151,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     if (detail?.tabId !== tabs.active) return;
     if (detail.type === 'saved' && accountsPanel.hidden) notice(detail.updated ? '密码已更新' : '密码已保存', detail);
     if (detail.type === 'error') notice('保存账号失败，请重试');
+    if (detail.type === 'login') loginNotice(detail.status);
   });
   void changeTabs('tabs:list', {}, true);
   void updateSound();

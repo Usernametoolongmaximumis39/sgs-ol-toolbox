@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { webcrypto } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import vm from 'node:vm';
@@ -11,7 +11,7 @@ import { buildMicroclientRuntimeHost } from '../tools/build-microclient.mjs';
 import { createGameAssetDownloads, createMobileSkinDownload, mobileSkinRequest } from '../src/core/mobile-skin-download.js';
 import { STARGAZING_REPORT } from '../src/shared/stargazing-source.js';
 
-const base = 'https://download.sanguosha.cn/pcgame/81002/4.6.1/';
+const base = 'https://download.sanguosha.cn/pcgame/81002/4.6.2/';
 const archive = base + 'game_10100001_110001.zip';
 const configZip = 'https://mres.sanguosha.cn//config/clients_4.6.1_formal_202611191750_i7dt/config2.zip';
 const configSelector = 'https://waym.sanguosha.cn/config/?' + new URLSearchParams({
@@ -105,7 +105,7 @@ test('packaged microclient transfers official mobile skin bytes and cancels main
       handle(name, fn) { handlers.set(name, fn); }, on(name, fn) { handlers.set(name, fn); },
     } };
     if (id === 'fs') return { readFileSync: () => 'void 0;' };
-    if (id === 'path') return { resolve, join: (...parts) => parts.join('/') };
+    if (id === 'path') return { dirname, resolve, join: (...parts) => parts.join('/') };
     if (id === 'url') return { fileURLToPath };
     if (id === 'vm') return vm;
     if (id === 'zlib') return { gunzipSync };

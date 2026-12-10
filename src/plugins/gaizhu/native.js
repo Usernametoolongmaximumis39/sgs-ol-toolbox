@@ -216,8 +216,10 @@ export function createNative(ctx) {
     if (!win) {
       const self = read(() => scene.SelfSeatUi) || read(() => scene.selfSeatUI);
       const bar = selfButtonBar(self);
-      const text = String(read(() => self.cardContainer.selectCardContext.message) || label(read(() => bar.txtOptMsg)));
-      if (shown(bar) && keyword.test(text)) win = bar;
+      const selector = read(() => self.spellSelector);
+      // The hand-card context can outlive its prompt when a skill selector opens.
+      const text = label(read(() => bar.txtOptMsg)) || read(() => self.cardContainer.selectCardContext.message);
+      if (!(selector?.visible && shown(selector)) && shown(bar) && keyword.test(text ?? '')) win = bar;
     }
     if (!win) win = nodes.find(node => mounted(node) && shown(node) && read(() => node.confirmData)
       && keyword.test(String(node.confirmData.content ?? node.confirmData.message ?? node.confirmData.text ?? node.confirmData.msg ?? '')));

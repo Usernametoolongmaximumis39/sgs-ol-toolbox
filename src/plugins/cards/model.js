@@ -11,15 +11,18 @@ export const POSITION = Object.freeze({ bottom: 0, top: 0xff00, unknown: 0xff02 
 export const ZONE_NAMES = Object.freeze({ 0: '游戏外', 1: '牌堆', 2: '弃牌', 3: '处理区', 4: '武将标记', 5: '手牌', 6: '装备', 7: '判定', 8: '技能弹窗', 9: '洗牌', 10: '交换临时区', 11: '弃牌临时区', 12: '回收区' });
 const GLOBAL_ZONES = new Set([0, 1, 2, 3, 8, 9, 12]);
 const START_TOP_SKILLS = new Set([0xc88, 0x1b63, 0x3db, 0x3dc, 0xf3f]);
+const QIEYI = 3652;
 // Their packets require correlated, multi-step interpretation in the reference.
 // Explicit identities remain usable; hidden identities must never be invented.
-export const CONSERVATIVE_SKILLS = Object.freeze([0xe44, 0xe45, 0xe92, 0xe93, 0xd9b, 0xda0, 0xdd7, 0x30c, 0x1b68, 0x1b69, 0xe4b]);
+export const CONSERVATIVE_SKILLS = Object.freeze([QIEYI, 0xe45, 0xe92, 0xe93, 0xd9b, 0xda0, 0xdd7, 0x30c, 0x1b68, 0x1b69, 0xe4b]);
 const CONSERVATIVE = new Set(CONSERVATIVE_SKILLS);
 // Official client SkillId.ZUIFENG / OPT_SKILL_FLAG1. See docs/醉锋明牌协议核查.md.
 // Other skills also use Params for choices; they are not card observations.
 const ZUIFENG = 4025, OPT_SKILL_FLAG1 = 28;
 const QIANGZHI_PO = 3876, OPT_SEL_CARD_HAND = 3;
 const SIQI = 3543, QIAOZHI = 3544, JIELI = 3483, WENGUA = 780, YICHENG = 3440;
+const TIANHOU = 3245, TIANHOU2025 = 3903, GUANXU = 987, YASHI = 988, QUANBIAN = 7011;
+const MOVE_ONLY_SHOW = 21;
 const YICHENG_REORDER = 29, YICHENG_ORDER_NOTICE = 9;
 const ZONGXUAN_PO = 3421, OPT_SEL_ACT = 24;
 const ZONGXUAN_SKILLS = new Set([452, ZONGXUAN_PO]);
@@ -252,6 +255,15 @@ function canLocate(state, id, key) {
   return !locations || locations.includes(key) || locations.includes('?');
 }
 
+export function yichengDisplayCards(state) {
+  const window = state.pending.yicheng;
+  if (!window?.zone) return [];
+  return (window.shown ?? []).filter(id => {
+    const locations = state.cards[id]?.locations;
+    return locations?.length === 1 && locations[0] === window.zone && wasSeen(state, id);
+  });
+}
+
 function recordYichengPrompt(state, data, seq) {
   const actor = int(data.SrcSeatID) ?? int(data.SeatID), type = int(data.Type);
   if (!validSeat(actor) || ![OPT_SKILL_FLAG1, YICHENG_REORDER].includes(type)) return;
@@ -427,6 +439,29 @@ function move(state, data, seq) {
   const zongxuanReturn = zongxuan && target.kind === 1;
   const zhenhuanReturn = skill === ZHENHUAN && target.kind === 1 && [2, 3, 8, 10].includes(source.kind);
   if ((zongxuanReturn || zhenhuanReturn) && moveType === 21) return; // Mode_Only_Show
+  const qieyi = skill === QIEYI;
+  // Qieyi uses the native display-only move to show the top two, then one at a
+  // time. The packet can use zero as the position even though the skill says top.
+  if (qieyi && source.kind === 1 && (moveType === 21 || from === to && moveType === 6)) {
+    const ids = data.CardIDs;
+    if (count <= 2 && validPileIds(ids) && ids.length === count) observePilePrefix(state, source, 'top', ids, seq);
+    return;
+  }
+  const qieyiTopTake = qieyi && source.kind === 1 && count === 1 && (target.kind === 3 ||
+    target.kind === 5 && target.seatId === int(data.SrcSeatID) && [8, 15, 18].includes(moveType));
+  const qieyiTopReturn = qieyi && [5, 6].includes(source.kind) && source.seatId === int(data.SrcSeatID) &&
+    target.kind === 1 && count === 1;
+  const exchangePileShow = source.kind === 1 && (moveType === MOVE_ONLY_SHOW && [YICHENG, GUANXU].includes(skill) ||
+    skill === YICHENG && from === to && moveType === 6);
+  if (exchangePileShow) {
+    // The native client keeps the pile size for Mode_Only_Show even when ToZone names a display area.
+    const ids = data.CardIDs;
+    if (count <= 200 && validPileIds(ids) && ids.length === count && ids.every(id => canLocate(state, id, from))) {
+      if (skill === YICHENG) observePilePrefix(state, source, 'top', ids, seq);
+      else reveal(state, ids, from, seq); // GuanXu's ordered row comes from the selection prompt.
+    }
+    return;
+  }
   if (state.deckRemaining !== null && from !== to) {
     if (source.kind === 1) state.deckRemaining = Math.max(0, state.deckRemaining - count);
     if (target.kind === 1) state.deckRemaining += count;
@@ -442,6 +477,11 @@ function move(state, data, seq) {
   if (legacy.hiddenCreation) supplied = [];
   if (zongxuan && !validPileIds(supplied)) supplied = [];
   if (zhenhuanReturn && !validPileIds(data.CardIDs)) supplied = [];
+  if (qieyiTopTake || qieyiTopReturn) {
+    if (!validPileIds(data.CardIDs)) supplied = [];
+    if (qieyiTopTake) position = POSITION.top;
+    else destination = POSITION.top;
+  }
   if (skill === 0x2c9 && Number(data.MoveType) === 0x15 && Array.isArray(data.CardIDs) && count === data.CardIDs.length - 2) {
     const raw = data.CardIDs.slice(1);
     raw.splice(Number(data.CardIDs[0]), 1);
@@ -451,25 +491,27 @@ function move(state, data, seq) {
     note(state, 'partial-card-ids', '移牌数量与公开牌号不一致，按未知移动记录', seq);
     supplied = [];
   }
-  const side = skill === SIQI ? 'bottom' : skill === QIAOZHI || skill === YICHENG ? 'top' : null;
+  const side = skill === SIQI ? 'bottom' : skill === QIAOZHI || skill === YICHENG || skill === TIANHOU ? 'top' : null;
   const yichengLift = skill === YICHENG && source.kind === 1 && yichengDisplayZone(target.kind) && count <= 200;
+  if (yichengLift && !yichengIds(data.CardIDs)) supplied = [];
   const showFromPile = yichengLift || side && source.kind === 1 && count <= (skill === SIQI ? 3 : 2) &&
     (target.kind === 8 || target.kind === 3 && (moveType === 6 || moveType === 15 && count > 1));
-  if (side && from === to && source.kind === 1 && (moveType === 6 || moveType === 21)) {
+  if (side && from === to && source.kind === 1 && (moveType === 6 || moveType === 21 || skill === TIANHOU && count === 1)) {
     if (supplied.length === count && validPileIds(data.CardIDs)) {
-      if (position === POSITION.unknown || position === POSITION[side]) observePilePrefix(state, source, side, supplied, seq);
+      if (position === POSITION.unknown || position === POSITION[side] || skill === TIANHOU) observePilePrefix(state, source, side, supplied, seq);
       else reveal(state, supplied, from, seq);
     }
     return;
   }
-  if (showFromPile && position === POSITION.unknown) position = POSITION[side];
+  if (yichengLift) position = POSITION.top;
+  else if (showFromPile && position === POSITION.unknown) position = POSITION[side];
   const siqiDeal = skill === SIQI && source.kind === 1 && target.kind === 5 && moveType === 1;
   if (siqiDeal && position === POSITION.unknown) position = POSITION.top;
   const siqiDiscard = skill === SIQI && source.kind === 2 && target.kind === 1;
   if (siqiDiscard && destination === POSITION.unknown) destination = POSITION.bottom;
   const siqiBatchReturn = skill === SIQI && source.kind !== 1 && target.kind === 1 && destination === POSITION.bottom && count > 1;
   const yichengReturn = skill === YICHENG && target.kind === 1 && (source.kind === 5 || yichengDisplayZone(source.kind));
-  if (yichengReturn && destination === POSITION.unknown) destination = POSITION.top;
+  if (yichengReturn) destination = POSITION.top;
   if (source.kind === 1 && position === POSITION.unknown) {
     if (START_TOP_SKILLS.has(skill) || Number(data.MoveType) === 13 && count === 1 || skill === 0x31b && target.kind === 4 && count === 1) position = POSITION.top;
     if (skill === 0xec0 && target.kind === 10 && count === 3 || skill === 0xc1d && target.kind === 5 && count === 1) position = POSITION.bottom;
@@ -478,7 +520,11 @@ function move(state, data, seq) {
   const orderedSiqi = skill === SIQI && (source.kind === 1 && position === POSITION.bottom ||
     siqiDeal && position === POSITION.top && validSeat(data.SrcSeatID) && int(data.SrcSeatID) === target.seatId ||
     target.kind === 1 && destination === POSITION.bottom && count === 1 || siqiBatchReturn);
-  const conservative = CONSERVATIVE.has(skill) && !orderedSiqi && !orderedWenguaMove(data);
+  const orderedJieliMove = skill === JIELI && (
+    source.kind === 1 && target.kind === 10 && position === POSITION.top ||
+    source.kind === 10 && target.kind === 1 && destination === POSITION.top
+  );
+  const conservative = CONSERVATIVE.has(skill) && !orderedSiqi && !orderedWenguaMove(data) && !orderedJieliMove && !qieyiTopTake && !qieyiTopReturn;
   if (conservative && !supplied.length && !legacy.ids?.length) {
     note(state, `skill:${skill}`, `技能 ${skill} 的隐藏移牌仅保留可能归属`, seq);
     // A top deal with an unconfirmed recipient still leaves the bottom intact.
@@ -563,14 +609,22 @@ function move(state, data, seq) {
   // The confirmed placement list is last-in-first-out at the deck edge.
   const guanxingReturn = source.kind === 8 && target.kind === 1 && GUANXING_SKILLS.has(skill) &&
     (destination === POSITION.top || destination === POSITION.bottom);
-  const reversePlacement = (guanxingReturn || zongxuanReturn) && supplied.length === count && count > 1;
+  const lifoTopReturn = target.kind === 1 && destination === POSITION.top && (
+    zongxuanReturn ||
+    yichengTopReturn && !returnOrder.length ||
+    [JIELI, TIANHOU2025, GUANXU, YASHI, QUANBIAN].includes(skill) && [8, 10].includes(source.kind)
+  );
+  const reversePlacement = (guanxingReturn || lifoTopReturn) && supplied.length === count && count > 1;
   const placed = reversePlacement ? known.slice().reverse() : known;
   const hiddenZongxuanOrder = zongxuanReturn && supplied.length !== count && count > 1;
   // ZhenHuan's native choice orders suits or types. Neither a list of moved
   // cards nor enumeration of the entire discard pile proves their draw order.
   const zhenhuanBatch = zhenhuanReturn && count > 1;
   addOrder(target, placed, count, destination, hiddenZongxuanOrder || zhenhuanBatch ? [] : placed);
-  if (zhenhuanReturn && !target.top.some(id => id > 0)) target.top = [];
+  const collapseEmptyTop = zhenhuanReturn ||
+    yichengTopReturn && !ids.length ||
+    [JIELI, TIANHOU2025].includes(skill) && source.kind === 10 && target.kind === 1 && !ids.length && count > 1;
+  if (collapseEmptyTop && !target.top.some(id => id > 0)) target.top = [];
   // With no identifiable card behind an unordered batch, the count suffices.
   if (siqiBatchReturn && !ids.length && !target.bottom.some(id => id > 0)) target.bottom = [];
   if (from !== to && (state.pending.siqiWindow || skill === SIQI && showFromPile)) {
@@ -579,10 +633,29 @@ function move(state, data, seq) {
   const yicheng = state.pending.yicheng;
   if (yichengLift && position === POSITION.top && validSeat(actor)) {
     const sameWindow = yicheng?.actor === actor && yicheng.type === OPT_SKILL_FLAG1 && (!yicheng.zone || yicheng.zone === to);
+    const prevShown = sameWindow && yicheng.shown?.length ? yicheng.shown : [];
+    const totalCount = (sameWindow ? yicheng.count ?? 0 : 0) + count;
+    const shown = prevShown.length === totalCount ? prevShown :
+      [...new Set([...prevShown, ...known])];
     state.pending.yicheng = { ...(sameWindow ? yicheng : {}), actor, type: OPT_SKILL_FLAG1, zone: to,
-      count: (sameWindow ? yicheng.count ?? 0 : 0) + count };
-  } else if (yichengReturn && yicheng?.actor === actor && (source.key === yicheng.zone || source.kind === 5)) {
+      count: totalCount, ...(shown.length ? { shown } : {}) };
+  } else if (yichengReturn && yicheng?.actor === actor && (source.key === yicheng.zone || source.kind === 5 && source.seatId === actor)) {
     delete state.pending.yicheng;
+  } else if (skill === YICHENG && yicheng?.actor === actor && yicheng.type === OPT_SKILL_FLAG1 && yicheng.zone) {
+    if (source.key === yicheng.zone && target.kind === 5 && target.seatId === actor) {
+      yicheng.swapOut = ids.length === count ? [...(yicheng.swapOut || []), ...ids] : null;
+    } else if (source.kind === 5 && source.seatId === actor && target.key === yicheng.zone) {
+      yicheng.swapIn = ids.length === count ? [...(yicheng.swapIn || []), ...ids] : null;
+    }
+    if (yicheng.swapOut?.length === 1 && yicheng.swapIn?.length === 1 && yicheng.shown?.length) {
+      const slot = yicheng.shown.indexOf(yicheng.swapOut[0]);
+      if (slot >= 0 && !yicheng.shown.includes(yicheng.swapIn[0])) {
+        yicheng.shown = yicheng.shown.slice();
+        yicheng.shown[slot] = yicheng.swapIn[0];
+      }
+      delete yicheng.swapOut;
+      delete yicheng.swapIn;
+    }
   }
   // A complete departure also eliminates cards whose identities were only possible here.
   if (source.kind === 5 && wholeZone) reveal(state, [], from, seq, 0, true);
@@ -688,12 +761,14 @@ function revealSkillPile(state, data, seq) {
         values.length !== 2 + pileCount + handCount) return;
     ids = values.slice(2, 2 + pileCount); side = 'top';
     if (!validPileIds(ids)) return;
+    const actor = int(data.SrcSeatID);
+    if (validSeat(actor) && !state.pending[`legacyExchange:${JIELI}:${actor}`]) {
+      state.pending[`legacyExchange:${JIELI}:${actor}`] = {
+        skill: JIELI, turn: state.turn, target: int(data.TargetSeatID), pile: ids.slice(), topPile: ids.slice(), hand: [], seq,
+      };
+    }
   } else return;
-  const target = zone(state, zoneKey(1)), other = side === 'top' ? 'bottom' : 'top';
-  for (const id of ids) locate(state, id, target.key, seq);
-  target[side] = ids.slice();
-  target[other] = target[other].filter(id => !ids.includes(id));
-  target.count = Math.max(target.count, ids.length);
+  observePilePrefix(state, zone(state, zoneKey(1)), side, ids, seq);
 }
 
 // The native protocol classes use getters over Protocol/ProtoObj while forks

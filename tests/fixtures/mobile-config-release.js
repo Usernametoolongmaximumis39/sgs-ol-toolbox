@@ -3,12 +3,11 @@ import { strToU8, zipSync } from 'fflate';
 import { mobileBootstrapFixture } from './mobile-config-bootstrap.js';
 
 const hash = bytes => createHash('md5').update(bytes).digest('hex');
-const testKey = strToU8(mobileBootstrapFixture.keyText);
 const delta = 0x9e3779b9;
 
 // Synthesize the publisher's config wrapper with a test-only key. This fixture
 // does not use a production bundle, network, or encrypted key material.
-function configArchive(files) {
+function configArchive(files, testKey) {
   const zip = zipSync(Object.fromEntries(Object.entries(files).map(([name, text]) => [name, strToU8(text)])),
     { mtime: new Date(2026, 10, 20) });
   const paddedLength = Math.ceil(zip.length / 4) * 4;
@@ -52,7 +51,8 @@ const types = [
   [1506, '星魂', 8], [1507, '天涛', 8], [1508, '神霈', 8], [1509, '回天', 8],
 ];
 
-export function makeMobileConfigRelease({ title = '神姜维', date = '202611200900', generals = [] } = {}) {
+export function makeMobileConfigRelease({ title = '神姜维', date = '202611200900', generals = [], installerVersion = '4.6.2',
+  keyText = mobileBootstrapFixture.keyText } = {}) {
   const voiceData = [
     sound(8, 30011, [[801, 'SKILL_30011_juedou_1']]),
     sound(33, '30011#1', [[3301, 'SKILL_30011#1_wusheng_1']]),
@@ -94,8 +94,8 @@ export function makeMobileConfigRelease({ title = '神姜维', date = '202611200
   const files = { 'config_list.zip': { config_list: JSON.stringify({ config_hash }) }, ...shards };
   const descriptors = [], archives = new Map();
   for (const [name, members] of Object.entries(files)) {
-    const url = `https://mres.sanguosha.cn//config/clients_4.6.1_formal_${date}_fixture/${name}`;
-    const archive = configArchive(members), md5 = hash(archive);
+    const url = `https://mres.sanguosha.cn//config/clients_${installerVersion}_formal_${date}_fixture/${name}`;
+    const archive = configArchive(members, strToU8(keyText)), md5 = hash(archive);
     archives.set(url, archive);
     descriptors.push({ name, url, md5, filemd5: md5 });
   }

@@ -7,7 +7,7 @@ import { CARD_MINIATURE_STYLES, CARD_SUITS, colorCardRank, createCardMiniature }
 import { CARD_OVERLAY_STYLES, SEAT_REVEAL_STYLES, nativeWindowClip } from '../../shared/card-reveals.js';
 import { panelFits, panelViewport, reportPanelOverflow } from '../../shared/panel-viewport.js';
 import { CARDS_ICON } from '../../ui/plugin-icons.js';
-import { initialState, reduce, CARD_JOURNAL_EVENTS, indexHandCards, observedHandCandidates, handCandidates, zoneKey, metadata, sortCards, queryCardNames, queryCardPreview, deckComposition, wasSeen, ZONE_NAMES, seatLabel } from './model.js';
+import { initialState, reduce, CARD_JOURNAL_EVENTS, indexHandCards, observedHandCandidates, handCandidates, zoneKey, metadata, sortCards, queryCardNames, queryCardPreview, deckComposition, wasSeen, yichengDisplayCards, ZONE_NAMES, seatLabel } from './model.js';
 import { battleSettingsVisible, createNativeEnhancements, REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS, revealColumns, revealOpacity, roundInfoBounds } from './native.js';
 import { skillHints, SKILL_HINT_GROUPS } from './skill-hints.js';
 
@@ -92,7 +92,8 @@ ${CARD_OVERLAY_STYLES}
 .sgs-card-hud-list .sgs-card-suit,.sgs-card-hud-list .sgs-card-name{font-size:12px}
 .sgs-card-hud-list .sgs-card-controls{margin-bottom:5px}
 .sgs-card-hud-list .sgs-segments>button{flex:1;min-width:0;padding:3px 1px;font-size:10px}
-.sgs-card-hud-caption{font-size:10px;color:var(--sgs-muted,#b7aa8c);margin:0 0 4px}
+.sgs-card-hud-caption,.sgs-card-hud-pile-caption{font-size:10px;color:var(--sgs-muted,#b7aa8c);margin:0 0 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sgs-card-hud-pile-caption{margin-top:4px}
 ${SEAT_REVEAL_STYLES}
 .sgs-card-possible-count,.sgs-card-overflow{font-size:10px;color:var(--sgs-muted,#b7aa8c);padding:2px}
 .sgs-card-source-label{position:absolute;background:var(--sgs-bg,#201e1a);border:1px solid var(--sgs-border,#665b42);border-radius:3px;padding:1px 4px;font-size:10px;max-width:90px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -352,6 +353,7 @@ export function activate(ctx) {
     if (disposed) return;
     if (!state.active) { positionHud(state, view); return; }
     const recent = setting('recent'), deck = setting('deck'), discard = setting('discard'), fourColors = setting('fourColors', false);
+    const displayed = deck ? yichengDisplayCards(state) : [];
     hud.classList.toggle('has-recent', recent);
     hud.classList.toggle('has-piles', deck || discard);
     if (recentButton.hidden !== !recent) recentButton.hidden = !recent;
@@ -369,12 +371,13 @@ export function activate(ctx) {
       const button = hudButtons[key], hidden = key === 'discard' ? !discard : !deck;
       if (button.hidden !== hidden) button.hidden = hidden;
       if (hidden) continue;
+      const includesDisplay = key === 'top' && displayed.length > 0;
       const count = listIds(state, key).filter(id => id > 0).length;
-      const text = `${label} ${count}`;
-      if (button.textContent !== text) {
-        button.textContent = text;
-        button.title = `${key === 'discard' ? '本回合公开弃牌' : `已知牌堆${label}`} ${count} 张；悬停查看，点击固定查看`;
-      }
+      const text = includesDisplay ? `展 ${displayed.length}` : `${label} ${count}`;
+      const description = key === 'discard' ? '本回合公开弃牌' : `已知牌堆${label}`;
+      const tooltip = `${includesDisplay ? `易城展示 ${displayed.length} 张；` : ''}${description} ${count} 张；悬停查看，点击固定查看`;
+      if (button.textContent !== text) button.textContent = text;
+      if (button.title !== tooltip) button.title = tooltip;
     }
     if (activeHudList === 'discard' ? !discard : activeHudList && !deck) activeHudList = null;
     if (hoverHudList === 'discard' ? !discard : hoverHudList && !deck) hoverHudList = null;
@@ -387,7 +390,9 @@ export function activate(ctx) {
     const listChanged = lastHudList !== shownList;
     if (listChanged) { lastHudList = shownList; hudLimit = HUD_PAGE_SIZE; hudScroll.scrollTop = 0; }
     if (shownList) {
-      const caption = { top: '牌堆顶 · 最顶在左', bottom: '牌堆底 · 最底在右', discard: `本回合弃牌 · ${discardMode === 'time' ? '新的在右' : { suit: '花色顺序', type: '类型顺序', number: '点数顺序' }[discardMode]}` }[shownList];
+      const topCaption = '牌堆顶 · 最顶在左';
+      const isYicheng = shownList === 'top' && displayed.length > 0;
+      const caption = { top: isYicheng ? '易城展示 · 待结算' : topCaption, bottom: '牌堆底 · 最底在右', discard: `本回合弃牌 · ${discardMode === 'time' ? '新的在右' : { suit: '花色顺序', type: '类型顺序', number: '点数顺序' }[discardMode]}` }[shownList];
       const isDiscard = shownList === 'discard';
       if (hudSort.hidden === isDiscard) hudSort.hidden = !isDiscard;
       if (isDiscard) for (const [mode, button] of hudSortButtons) {
@@ -403,13 +408,26 @@ export function activate(ctx) {
       };
       if (isDiscard) ids = sortCards(ids, discardMode, readMeta);
       else if (shownList === 'bottom') ids = ids.slice().reverse();
-      const cards = ids.slice(0, hudLimit).map(id => cardDetails(id, state, false, readMeta));
-      const key = JSON.stringify([fourColors, cards]);
+      if (isYicheng) ids = [...displayed, ...ids];
+      const displayCount = isYicheng ? Math.min(displayed.length, hudLimit) : 0;
+      const visibleIds = ids.slice(0, hudLimit);
+      const cards = visibleIds.map(id => cardDetails(id, state, false, readMeta));
+      const key = JSON.stringify([fourColors, displayCount, cards]);
       if (key !== lastHudListKey) {
         lastHudListKey = key;
-        const content = element('div', cards.length ? 'sgs-card-grid' : 'sgs-card-empty', cards.length ? undefined : '暂无已知记录');
-        for (const card of cards) content.append(drawCard(card, false, false, true));
-        hudCards.replaceChildren(content);
+        const drawCards = group => {
+          const grid = element('div', 'sgs-card-grid');
+          for (const card of group) grid.append(drawCard(card, false, false, true));
+          return grid;
+        };
+        const content = [];
+        if (displayCount) content.push(drawCards(cards.slice(0, displayCount)));
+        if (cards.length > displayCount) {
+          if (displayCount) content.push(element('p', 'sgs-card-hud-pile-caption', topCaption));
+          content.push(drawCards(cards.slice(displayCount)));
+        }
+        if (!content.length) content.push(element('div', 'sgs-card-empty', '暂无已知记录'));
+        hudCards.replaceChildren(...content);
       }
       const more = ids.length - cards.length;
       if (hudMore.hidden !== !more) hudMore.hidden = !more;
@@ -1046,8 +1064,8 @@ export function activate(ctx) {
 }
 
 export default {
-  manifest: { id: 'cards', name: '卡牌', version: '0.1.118', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
-    releaseNotes: '调整座位旁的明牌显示，避免盖住自己的手牌区。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
+  manifest: { id: 'cards', name: '卡牌', version: '0.1.121', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
+    releaseNotes: '支持查看「易城」展示的牌和交换方案，并更新「易城」「纵玄」放回牌后的已知顺序。修正部分技能结算时公开牌移动和弃牌的记录。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
     description: '记牌、明牌、牌堆查询与理牌读秒' },
   initialState, reduce, activate,
 };

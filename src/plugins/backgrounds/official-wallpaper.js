@@ -50,7 +50,7 @@ export function wrapWallpaperClick(scope, button, type, owner, original, wrapped
 
 // Flat theme tiles retain their ID and thumbnail. The public config supplies
 // the exact full-size filename, which can differ from the thumbnail filename.
-export function bindOfficialWallpaper(ctx, laya, owner, scope, visible) {
+export function bindOfficialWallpaper(ctx, laya, owner, scope, visible, { deferThemeClick, allowThemeClick }) {
   const bound = new Map();
   let click = 0;
   const { backgrounds, game } = ctx;
@@ -103,7 +103,15 @@ export function bindOfficialWallpaper(ctx, laya, owner, scope, visible) {
         if (!scope.closed) ctx.notify('本地背景切换失败：' + (error?.message || error));
       });
     };
-    if (wrapWallpaperClick(tile.scope, item.selectedBtn, type, item, original, wrapped)) tile.button = item.selectedBtn;
+    const button = item.selectedBtn;
+    const onPress = tab === 0 ? (...args) => { if (!deferThemeClick()) wrapped(...args); } : wrapped;
+    if (!wrapWallpaperClick(tile.scope, button, type, item, original, onPress)) return;
+    tile.button = button;
+    if (tab === 0) {
+      const onClick = (...args) => { if (allowThemeClick()) wrapped(...args); };
+      button.on(laya.Event.CLICK, item, onClick);
+      tile.scope.add(() => button.off(laya.Event.CLICK, item, onClick));
+    }
   }
 
   scope.add(() => { for (const tile of bound.values()) tile.scope.dispose(); bound.clear(); });

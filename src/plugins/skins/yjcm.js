@@ -1,4 +1,5 @@
 import { DEATH_VOICE } from './cross-voice.js';
+import { yjcmVoiceRoot } from './yjcm-voice-discovery.js';
 
 const runtime = 'https://web.sanguosha.com/x/pc/res/assets/runtime/';
 const base = runtime + 'general/';
@@ -22,7 +23,8 @@ function generalFilterRank(general, alias) {
 
 export const yjcmVoiceReference = (entry, id, form) => entry.id + (form ? '#' + form : '') + ':' + id + ':' + entry.general;
 
-export function createYjcmIndex({ skins, generals, alternateSkinAssets, voiceFiles, voiceNames, voiceSkins, dynamicSkins = {}, motion = {}, effects = {} }) {
+export function createYjcmIndex({ skins, generals, alternateSkinAssets, voiceFiles, voiceNames, voiceSkins, voiceCandidates,
+  dynamicSkins = {}, motion = {}, effects = {} }) {
   if (!skins?.length || !generals?.length || !voiceFiles?.length || !voiceNames?.length || !voiceSkins || !alternateSkinAssets) {
     throw new Error('皮肤索引数据不完整');
   }
@@ -32,6 +34,7 @@ export function createYjcmIndex({ skins, generals, alternateSkinAssets, voiceFil
   const generalsByName = new Map(generals.map(row => [row[0], row]));
   const listedEntries = new Map();
   const formsByEntry = new WeakMap();
+  const unverified = new Set(voiceCandidates);
   let catalogue;
 
   function jieVariant(general) {
@@ -103,7 +106,12 @@ export function createYjcmIndex({ skins, generals, alternateSkinAssets, voiceFil
     const groups = voiceSkins[skin] ?? [];
     const standard = standardGeneral(entry.general);
     const variant = jieVariant(standard)?.[0];
-    return [standard, variant].flatMap(name => groups.filter(([owner]) => owner === name).flatMap(([, rows]) => rows));
+    const rows = [standard, variant].flatMap(name => groups.filter(([owner]) => owner === name).flatMap(([, rows]) => rows));
+    if (!unverified.size) return rows;
+    return rows.flatMap(([id, name, ...forms]) => {
+      const available = forms.map(clips => clips.filter(clip => !unverified.has(clip)));
+      return available.some(clips => clips.length) ? [[id, name, ...available]] : [];
+    });
   }
 
   function yjcmSkinVoices(entry, form, skin = entry.id) {
@@ -117,7 +125,7 @@ export function createYjcmIndex({ skins, generals, alternateSkinAssets, voiceFil
       const clips = alternateClips === undefined ? baseClips :
         form === 1 ? baseClips : form === 2 ? alternateClips : [...baseClips, ...alternateClips];
       for (const clip of clips) {
-        const url = runtime + 'voice/skin/' + voiceFiles[clip];
+        const url = yjcmVoiceRoot + voiceFiles[clip];
         if (!voice.urls.includes(url)) voice.urls.push(url);
       }
     }

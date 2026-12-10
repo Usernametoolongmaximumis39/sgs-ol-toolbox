@@ -2,8 +2,13 @@ import { crc32, inflateMobileZipMember } from './mobile-cloud.js';
 import { matchesAscii, readMobileConfigKey } from './mobile-config-key.js';
 
 const channel = '81002';
-const clientVersion = '4.6.1.5';
-const installerRoot = `https://download.sanguosha.cn/pcgame/${channel}/4.6.1/`;
+export const MOBILE_CONFIG_DEFAULT_INSTALLER = '4.6.2';
+const installerVersionPattern = /^[1-9]\d?\.\d{1,2}\.\d{1,2}$/;
+
+export function mobileInstallerVersion(clientVersion) {
+  const match = /^(.*)\.\d{1,3}$/.exec(clientVersion ?? '');
+  if (match && installerVersionPattern.test(match[1])) return match[1];
+}
 const name = 'res/hotfix2/game.lib';
 const metadataLimit = 16 * 1024;
 const tailLimit = 65557;
@@ -58,7 +63,9 @@ function libraryHeader(header, member) {
   return view.getUint16(28, true);
 }
 
-export async function loadMobileConfigBootstrap(win, download, signal) {
+export async function loadMobileConfigBootstrap(win, download, signal, installerVersion = MOBILE_CONFIG_DEFAULT_INSTALLER) {
+  if (!installerVersionPattern.test(installerVersion)) throw new Error('移动版官方安装包版本无效');
+  const installerRoot = `https://download.sanguosha.cn/pcgame/${channel}/${installerVersion}/`;
   function checkActive() {
     if (signal?.aborted) throw new Error('移动版引导已取消');
   }
@@ -108,5 +115,6 @@ export async function loadMobileConfigBootstrap(win, download, signal) {
   checkActive();
   // The manifest's MD5 identifies the archive revision. These Range reads only verify the member's ZIP CRC.
   const key = await readMobileConfigKey(win, library, checkActive);
-  return { ...key, archiveMd5, channel, clientVersion };
+  // The Windows distribution uses revision 5 of the three-part installer version for configuration requests.
+  return { ...key, archiveMd5, channel, clientVersion: installerVersion + '.5' };
 }

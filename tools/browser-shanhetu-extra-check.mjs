@@ -412,6 +412,36 @@ try {
     console.log('通过：洛阳首领月直接开打、先从奇遇拿钱、先打保留关卡及中途接入的加成判定。');
 
     await cold.evaluate(() => {
+      const { manager } = shanheFixture;
+      const { seasonData, gameData, chapterData } = manager.AllDatas;
+      Object.assign(seasonData, { seasonId: 3, roundId: 16 });
+      Object.assign(gameData, { attrInfo: { cha: 0, tro: 0 }, dyingCnt: 0, maxDamage: 20 });
+      chapterData.record.money = 5799;
+      shanheFixture.switchScene('RogueSmallMapScene');
+      manager.event('CLIENT_ROGUE_ALL_DATA_REP');
+    });
+    const yaoEndings = coldGroup.locator('.shb-panel');
+    const heavenRow = yaoEndings.locator('[data-ending="4"]');
+    const heaven = heavenRow.locator('summary');
+    await heaven.getByText('等待通关', { exact: true }).waitFor();
+    await heaven.click();
+    await heavenRow.getByText('累计获得铜钱 < 5800', { exact: true }).waitFor();
+    await heaven.scrollIntoViewIfNeeded();
+    await cold.screenshot({ path: resolve(out, 'ending-yao-5799.png') });
+    await cold.evaluate(() => {
+      const { manager } = shanheFixture;
+      manager.AllDatas.chapterData.record.money = 5800;
+      manager.event('CLIENT_ROGUE_ALL_DATA_REP');
+    });
+    const merchant = yaoEndings.locator('[data-ending="3"] summary');
+    await merchant.getByText('等待通关', { exact: true }).waitFor();
+    assert.equal(await heaven.getByText('等待通关', { exact: true }).count(), 0);
+    await merchant.click();
+    await yaoEndings.getByText('累计获得铜钱 ≥ 5800', { exact: true }).waitFor();
+    await merchant.scrollIntoViewIfNeeded();
+    await cold.screenshot({ path: resolve(out, 'ending-yao-5800.png') });
+
+    await cold.evaluate(() => {
       shanheFixture.switchScene('RogueLikeGameScene');
       shanheFixture.demo.self = { ClientId: 42 };
     });

@@ -1,6 +1,7 @@
 import { read } from './native-model.js';
 import { isShanheBattle, isShanheBattlePending } from '../../shared/shanhe-scenes.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
+import { localImageTransaction } from '../../shared/local-images.js';
 import { readInventory } from './model.js';
 import { resolveSkinManager, resolveSkinRuntime, SKIN_CONFIG } from './runtime.js';
 import { bindPortraitAvatar, bindAvatarSkinTransition, bindSkinPresentation, bindLegacyKillEffects,
@@ -35,6 +36,7 @@ const hiddenPortraitLayers = new WeakMap();
 const setting = (ctx, key) => ctx.settings.get(key, false) === true;
 const seatAvatar = (ui, deputy) => deputy ? ui.seatAvatarFu ?? ui.fuSeatUI?.seatAvatar : ui.seatAvatar;
 const isCrossSkin = kind => kind === 'cross' || kind === 'mobile';
+const isImportedSkin = selection => selection?.kind === 'image' && Number.isSafeInteger(selection.id) && selection.id > 0;
 const crossSkinKind = entry => entry.source === 'mobile' ? 'mobile' : 'cross';
 
 function shanheMulliganReady(scene) {
@@ -167,6 +169,8 @@ export function createLocalSkins(ctx) {
   }
   const memoryKey = (id, accountId = owner) => 'localSkin.' + accountId + '.' + id;
   const remembered = id => owner && ctx.settings.get(memoryKey(id), null);
+  const importedImages = (mode, operation) => localImageTransaction(ctx.window, 'sgs-toolbox-skin-imports', mode, operation);
+  const discardImage = id => importedImages('readwrite', store => store.delete(id)).catch(() => {});
   function ruleKey(general, kind, skin, accountId = ctx.native.account().id) {
     return accountId && `formRule.${accountId}.${general}.${kind}.${skin}`;
   }
@@ -229,7 +233,10 @@ export function createLocalSkins(ctx) {
   function save(id, selection, accountId = owner) {
     if (!accountId) return;
     const key = memoryKey(id, accountId);
-    if (ctx.settings.get(key, null) !== selection) ctx.settings.set(key, selection);
+    const previous = ctx.settings.get(key, null);
+    if (previous === selection) return;
+    ctx.settings.set(key, selection);
+    if (isImportedSkin(previous) && (!isImportedSkin(selection) || previous.id !== selection.id)) void discardImage(previous.id);
   }
   function portraitSelection(kind, entry, bindings, startingForm, voiceOptions) {
     return { kind, id: entry.id, general: entry.general, bindings, ...(startingForm !== undefined && { form: startingForm }),
@@ -718,8 +725,9 @@ export function createLocalSkins(ctx) {
         !isCurrent(seatPreview.target, allowsPortrait(seatPreview.target)))) seatPreview.release();
     watchEntry();
     for (const [key, attempt] of rememberedAttempts) {
-      const enabled = attempt.kind === 'cross' ? allowsPortrait(attempt.target) : allows(attempt.target);
-      if ((ready || attempt.kind === 'cross') && sameScene && sameOwner &&
+      const portrait = attempt.kind === 'cross' || attempt.kind === 'image';
+      const enabled = portrait ? allowsPortrait(attempt.target) : allows(attempt.target);
+      if ((ready || portrait) && sameScene && sameOwner &&
           matchesTarget(attempt.target, byKey.get(key)) && (attempt.manual || enabled)) {
         attempt.cover?.refresh();
         continue;
@@ -767,7 +775,11 @@ export function createLocalSkins(ctx) {
       if (animationChanged(target, choice)) choices.delete(key);
     }
     for (const target of restoreTargets) {
-      if (!target.isSelf || choices.has(target.key)) continue;
+      if (!target.isSelf) continue;
+      const previous = remembered(target.id);
+      const imported = isImportedSkin(previous);
+      const choice = choices.get(target.key);
+      if (choice && (!imported || choice.option || choice.portrait)) continue;
       const original = currentSkin(target);
       const option = ready && pending.get(target.id);
       if (option) {
@@ -777,14 +789,18 @@ export function createLocalSkins(ctx) {
         catch (error) { ctx.notify?.(error.message); }
         continue;
       }
-      const previous = remembered(target.id);
-      if (isCrossSkin(previous?.kind) && allowsPortrait(target) && !rememberedAttempts.has(target.key) && !imports.has(target.key) &&
-          target.avatar.skinTex && target.avatar.width > 0 && target.avatar.height > 0 &&
-          canRestore(previous.kind)) {
-        restoreCrossPortrait(target, previous);
-        continue;
+      if (allowsPortrait(target) && !rememberedAttempts.has(target.key) && !imports.has(target.key) &&
+          target.avatar.skinTex && target.avatar.width > 0 && target.avatar.height > 0) {
+        if (imported) {
+          restoreImportedPortrait(target, previous);
+          continue;
+        }
+        if (isCrossSkin(previous?.kind) && canRestore(previous.kind)) {
+          restoreCrossPortrait(target, previous);
+          continue;
+        }
       }
-      if (!ready) continue;
+      if (!ready || choice) continue;
       if (target.avatar.skinItemID !== original.id) continue;
       if (imports.has(target.key) || rememberedAttempts.get(target.key)?.controller) continue;
       if (previous && !rememberedAttempts.has(target.key)) {
@@ -964,6 +980,27 @@ export function createLocalSkins(ctx) {
     void apply().catch(error => {
       if (!controller.signal.aborted) ctx.notify?.(String(error?.message ?? error).split('\n', 1)[0]);
     }).finally(() => { cancelTimeout(); releaseCover(attempt); attempt.controller = null; });
+  }
+  function restoreImportedPortrait(target, selection) {
+    const accountId = owner;
+    const controller = new ctx.window.AbortController();
+    const attempt = { target, kind: 'image', controller };
+    rememberedAttempts.set(target.key, attempt);
+    const active = () => {
+      const selected = remembered(target.id);
+      return !controller.signal.aborted && isCurrentPortrait(target) && ctx.native.account().id === accountId &&
+        isImportedSkin(selected) && selected.id === selection.id;
+    };
+    async function apply() {
+      const record = await importedImages('readonly', store => store.get(selection.id));
+      if (!active()) return;
+      if (!record?.file || record.key !== memoryKey(target.id, accountId)) throw new Error('找不到已保存的图片，请重新导入。');
+      const image = await decodeImportedImage(record.file, controller.signal);
+      if (active()) installPortrait(target, image);
+    }
+    void apply().catch(error => {
+      if (active()) ctx.notify?.(`无法恢复自定义皮肤：${error?.message || '读取本机图片失败。'}`);
+    }).finally(() => { attempt.controller = null; });
   }
   function liveTarget(target) {
     const current = refresh().find(entry => matchesTarget(entry, target));
@@ -1359,17 +1396,10 @@ export function createLocalSkins(ctx) {
     if (loadPreview) void loadPortraitPreview(choice, ctx.window.Laya ?? ctx.window.laya, loadPreview);
     return choice;
   }
-  async function importPortrait(target, file, { signal: cancelSignal } = {}) {
-    if (ctx.scope.signal.aborted || cancelSignal?.aborted) return;
-    target = liveTarget(target);
-    cancelRemembered(target);
-    if (!allowsPortrait(target)) throw new Error('当前座位的外服换肤未启用。');
-    if (!imageTypes.has(file?.type) || !file.size || file.size > 12 * 1024 * 1024) throw new Error('请选择 12 MB 以内的 PNG、JPEG 或 WebP 图片。');
+  async function decodeImportedImage(file, cancelSignal) {
     const { window: win, scope } = ctx;
     const url = win.URL.createObjectURL(file), image = new win.Image();
     const release = scope.add(() => win.URL.revokeObjectURL(url));
-    const request = { scene, owner };
-    imports.set(target.key, request);
     try {
       await new Promise((resolve, reject) => {
         const abort = () => finish(reject, new Error('已取消图片载入。'));
@@ -1379,22 +1409,48 @@ export function createLocalSkins(ctx) {
           image.onload = image.onerror = null;
           done(value);
         }
+        if (scope.signal.aborted || cancelSignal?.aborted) return abort();
         scope.signal.addEventListener('abort', abort, { once: true });
         cancelSignal?.addEventListener('abort', abort, { once: true });
         image.onload = () => finish(resolve);
         image.onerror = () => finish(reject, new Error('无法打开这张图片。'));
         image.src = url;
       });
-      if (scope.signal.aborted || cancelSignal?.aborted || imports.get(target.key) !== request) return;
-      target = liveTarget(target);
-      if (imports.get(target.key) !== request || scene !== request.scene || owner !== request.owner) return;
-      if (!allowsPortrait(target)) return;
       if (Math.max(image.naturalWidth, image.naturalHeight) > 4096) throw new Error('图片长边不能超过 4096 像素。');
+      return image;
+    } finally { release(); }
+  }
+  async function importPortrait(target, file, { signal } = {}) {
+    if (ctx.scope.signal.aborted || signal?.aborted) return;
+    target = liveTarget(target);
+    if (!allowsPortrait(target)) throw new Error('当前座位的外服换肤未启用。');
+    if (!imageTypes.has(file?.type) || !file.size || file.size > 12 * 1024 * 1024) throw new Error('请选择 12 MB 以内的 PNG、JPEG 或 WebP 图片。');
+    cancelRemembered(target);
+    const manual = rememberedAttempts.get(target.key);
+    const accountId = owner, request = {};
+    const active = () => !signal?.aborted && imports.get(target.key) === request &&
+      isCurrentPortrait(target) && ctx.native.account().id === accountId;
+    imports.set(target.key, request);
+    let imageId;
+    try {
+      const image = await decodeImportedImage(file, signal);
+      if (!active()) return;
+      if (target.isSelf && accountId) {
+        try { imageId = await importedImages('readwrite', store => store.add({ key: memoryKey(target.id, accountId), file })); }
+        catch (error) { throw new Error(`无法保存自定义皮肤：${error?.message || '本机存储写入失败。'}`); }
+        if (!active()) return;
+      }
       installPortrait(target, image);
+      if (imageId !== undefined) {
+        try { save(target.id, { kind: 'image', id: imageId }, accountId); }
+        catch (error) { restore(target.key, target); throw error; }
+        imageId = undefined;
+      }
       return true;
     } finally {
       if (imports.get(target.key) === request) imports.delete(target.key);
-      release();
+      if (rememberedAttempts.get(target.key) === manual) rememberedAttempts.delete(target.key);
+      if (imageId !== undefined) await discardImage(imageId);
     }
   }
   const tick = () => {
@@ -1442,6 +1498,7 @@ export function createLocalSkins(ctx) {
     bindings: (target, entry) => portraitBinding(target, crossSkinKind(entry), entry)?.bindings,
     voiceOptions: (target, entry) => entry.source === 'mobile' ?
       normalizeMobileVoiceOptions(portraitBinding(target, 'mobile', entry)?.voiceOptions) : { card: false, victory: false },
+    canReset: target => has(target) || (target.isSelf && isImportedSkin(remembered(target.id))),
     reset(target) {
       target = liveTarget(target);
       cancelRemembered(target);

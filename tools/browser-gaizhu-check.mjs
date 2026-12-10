@@ -203,12 +203,63 @@ try {
   await root.getByRole('button', { name: '开始速刷', exact: true }).click(); await hasRequest('ready');
   assert.ok(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.some(r => r[0] === 'point' && r[1] === 2 && r[2] === 2)), 'ordered pick prioritizes completed skill achievement');
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.selection()); await hasRequest('select', 2);
-  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.mulligan());
-  await page.waitForTimeout(400); assert.equal(await requestCount('mulligan-use'), 0);
+  await page.evaluate(() => {
+    const demo = window.__SGS_TOOLBOX_DEMO__;
+    const win = demo.mulligan(), close = win.CloseWin;
+    const self = demo.scene.SelfSeatUi, toggle = self.onTrusteeshipClick;
+    win.CloseWin = () => demo.requests.push(['rebel-mulligan-decline']);
+    self.onTrusteeshipClick = function () {
+      if (win.parent || !this.buttonBar.visible) throw new Error('托管时机错误');
+      toggle.call(this);
+      this.buttonBar.visible = false;
+    };
+    demo.finishRebelMulligan = () => {
+      close.call(win);
+      self.buttonBar.btns = [{ visible: true, label: '确定', onClick() { throw new Error('不应确认开局技能'); } }];
+      self.buttonBar.visible = true;
+    };
+  });
+  await hasRequest('rebel-mulligan-decline');
+  assert.equal(await requestCount('mulligan-use'), 0);
   assert.equal(await requestCount('trustee'), 0);
-  await page.clock.fastForward(21000); await hasRequest('trustee', true);
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.finishRebelMulligan());
+  await page.clock.runFor(250); await hasRequest('trustee', true);
+  assert.equal(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.scene.SelfSeatUi.buttonBar.visible), false);
+  await page.clock.fastForward(3000);
+  assert.equal(await requestCount('trustee'), 1);
+  await page.evaluate(() => {
+    const demo = window.__SGS_TOOLBOX_DEMO__, self = demo.scene.SelfSeatUi;
+    const staleBar = self.buttonBar;
+    staleBar.visible = true;
+    staleBar.btns = [{ name: 'btnCancel', label: '取消', onClick() { throw new Error('误点了旧询问'); } }];
+    self.cardContainer = { selectCardContext: { message: '是否使用手气卡更换手牌？' } };
+    const skill = { cancel(choice) {
+      if (this !== skill || choice !== 0) throw new Error('彩莲取消回调参数错误');
+      demo.requests.push(['cailian-cancel']);
+      self.spellSelector.visible = false;
+      staleBar.visible = false;
+    } };
+    self.spellSelector = {
+      visible: true,
+      btnList: [
+        { Data: { label: '置入彩莲', sendData: 0, callBack() { throw new Error('误点置入彩莲'); } } },
+        { disabled: true, Data: { label: '修改彩莲', sendData: 0, callBack() { throw new Error('误点修改彩莲'); } } },
+        { Data: { label: '取消', sendData: 0, callBack: skill.cancel, thisObject: skill, callBackParams: [0] } },
+      ],
+      btnClick(button) { button.Data.callBack.apply(button.Data.thisObject, button.Data.callBackParams); },
+    };
+  });
+  await hasRequest('cailian-cancel');
+  const closeCount = await requestCount('mulligan-close');
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.mulligan());
+  await waitCount('mulligan-close', closeCount);
+  await page.evaluate(() => { window.__SGS_TOOLBOX_DEMO__.scene.SelfSeatUi.seat.IsAiControl = false; });
+  await page.clock.fastForward(5000);
+  assert.equal(await requestCount('cailian-cancel'), 1);
+  assert.equal(await requestCount('trustee'), 1);
   assert.equal(await requestCount('open-dianjiang'), 0, 'rebel slot submission also leaves point-card selection closed');
-  checks.push('rebel slot 2 ordered unfinished achievement selection; ready once; no trustee during opening guard; no mulligan resource use');
+  checks.push('rebel slot 2 ordered achievement selection; ready once; no mulligan use or trusteeship while the window is open; one native trusteeship click clears the opening prompt as soon as the mulligan closes');
+  checks.push('rebel uses the native Cai Lian cancel callback while entrusted despite stale mulligan text; a late mulligan and a later loss of trusteeship do not toggle it again');
 
   await root.getByRole('button', { name: '停止速刷', exact: true }).click();
   await page.evaluate(() => {

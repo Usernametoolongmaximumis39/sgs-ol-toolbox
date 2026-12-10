@@ -1,7 +1,9 @@
 import { ResourceScope } from '../../core/resources.js';
 import { isNativeNodeMounted } from '../../shared/native-tree.js';
+import { panelViewport } from '../../shared/panel-viewport.js';
 import { createBackgroundPane } from './native-pane.js';
 import { bindOfficialWallpaper } from './official-wallpaper.js';
+import { fitNativeThemeList } from './native-wallpaper-layout.js';
 
 const customTab = 3;
 
@@ -49,11 +51,37 @@ function clientProjection(laya, doc) {
     else if (rotation === 180) [u, v] = [1 - u, 1 - v];
     return { x: rect.left + u * rect.width, y: rect.top + v * rect.height };
   };
-  return (node, x, y, w, h) => {
+  function project(node, x, y, w, h) {
     const a = point(node, x, y), b = point(node, x + w, y), c = point(node, x, y + h);
     return { left: a.x, top: a.y, width: Math.hypot(b.x - a.x, b.y - a.y),
       height: Math.hypot(c.x - a.x, c.y - a.y), rotation: Math.atan2(b.y - a.y, b.x - a.x) };
-  };
+  }
+  return { point, project, rect };
+}
+
+function distanceToViewportEdge(start, end, step, min, max) {
+  if (step > 1e-6) return (max - Math.max(start, end)) / step;
+  if (step < -1e-6) return (Math.min(start, end) - min) / -step;
+  return Infinity;
+}
+
+function wallpaperHeightLimit(laya, owner, win, projection) {
+  const top = owner.localToGlobal(new laya.Point(0, 0), true).y;
+  const scale = owner.localToGlobal(new laya.Point(0, 1), true).y - top;
+  const stageHeight = scale > 0 ? (laya.stage.height - top) / scale : Infinity;
+  let visibleHeight = stageHeight;
+  if (projection) {
+    const { point, rect } = projection;
+    const view = panelViewport(win);
+    const left = point(owner, 0, 0), right = point(owner, owner.width, 0), down = point(owner, 0, 1);
+    // The Laya canvas can be taller than the visible WebView. On a rotated
+    // canvas the popup's local height instead runs along the viewport width.
+    visibleHeight = Math.min(visibleHeight,
+      distanceToViewportEdge(left.x, right.x, down.x - left.x, Math.max(rect.left, view.left), Math.min(rect.right, view.right)),
+      distanceToViewportEdge(left.y, right.y, down.y - left.y, Math.max(rect.top, view.top), Math.min(rect.bottom, view.bottom)));
+  }
+  const tabHeight = Math.max(4, owner.tabGroup?.height ?? 0);
+  return Math.floor(Math.min((owner.panelHeight ?? Infinity) + 30, visibleHeight - tabHeight));
 }
 
 function attachHistory(ctx, laya, owner, options) {
@@ -94,13 +122,12 @@ function attachHistory(ctx, laya, owner, options) {
     layout();
   };
   function layout() {
-    const project = visible() && clientProjection(laya, ctx.document);
-    if (!project) { pane.layout(null, null); return; }
+    const projection = visible() && clientProjection(laya, ctx.document);
+    if (!projection) { pane.layout(null, null); return; }
+    const { project } = projection;
     const tabRect = () => project(tab, 0, 0, tab.width, tab.height);
     if (!current()) { pane.layout(tabRect(), null); return; }
-    const top = owner.localToGlobal(new laya.Point(0, 0), true).y;
-    const scale = owner.localToGlobal(new laya.Point(0, 1), true).y - top;
-    const height = Math.floor(Math.min(owner.panelHeight + 30, (stage.height - top) / (scale || 1) - tabs.height - 4));
+    const height = wallpaperHeightLimit(laya, owner, ctx.window, projection);
     if (height > 0 && height !== owner.height) {
       owner.height = owner.bg.height = height;
       owner.onResetTabPos();
@@ -146,7 +173,10 @@ function attach(ctx, laya, owner, options) {
   const visible = () => isNativeNodeMounted(owner, stage, 64, true);
   let history;
   try {
-    const refresh = bindOfficialWallpaper(ctx, laya, owner, scope, visible);
+    let fit;
+    const refresh = bindOfficialWallpaper(ctx, laya, owner, scope, visible, {
+      deferThemeClick: () => fit?.deferThemeClick(), allowThemeClick: () => fit?.allowThemeClick(),
+    });
     const refreshAfter = original => function (...args) {
       const result = Reflect.apply(original, this, args);
       refresh();
@@ -159,7 +189,9 @@ function attach(ctx, laya, owner, options) {
     try { history = attachHistory(ctx, laya, owner, options); }
     catch (error) { ctx.notify('背景历史菜单接入失败：' + (error?.message || error)); }
     scope.add(() => history?.dispose());
-    return { owner, stage, visible, layout: () => history?.layout(), dispose: () => scope.dispose() };
+    fit = fitNativeThemeList(laya, owner, scope, visible,
+      () => wallpaperHeightLimit(laya, owner, ctx.window, clientProjection(laya, ctx.document)));
+    return { owner, stage, visible, layout() { fit.layout(); history?.layout(); }, dispose: () => scope.dispose() };
   } catch (error) {
     scope.dispose();
     throw error;

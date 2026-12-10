@@ -1,7 +1,7 @@
 const ascii = value => new TextEncoder().encode(value);
 
 export const mobileBootstrapFixture = Object.freeze({
-  installerRoot: 'https://download.sanguosha.cn/pcgame/81002/4.6.1/',
+  installerRoot: 'https://download.sanguosha.cn/pcgame/81002/4.6.2/',
   filename: 'game_10100001_110001.zip',
   member: 'res/hotfix2/game.lib',
   digest: 'a'.repeat(32),

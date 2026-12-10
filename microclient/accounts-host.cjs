@@ -13,6 +13,7 @@ const { MAIN_TAB, accountId, partitionFor, readTabs, createTabs } = require('./t
 const { roomPlay, createRoomPlay } = require('./room-play-host.cjs');
 const { createSchedule, terminal } = require('./seckill-schedule.cjs');
 const { mountSeckillSchedule } = require('./seckill-shell.cjs');
+const { createTabWindows } = require('./tab-windows.cjs');
 
 function isRemasteredURL(value) {
   try {
@@ -22,9 +23,13 @@ function isRemasteredURL(value) {
   } catch (_) { return false; }
 }
 
-function register({ app, BrowserWindow, ipcMain, session, channelState, shellFile, isGameURL, topFrameURL, downloadNews }) {
-  const shells = new WeakMap();
+function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, screen, ipcMain, session, channelState, shellFile, isGameURL, topFrameURL, downloadNews }) {
+  const gamePreload = path.join(path.dirname(shellFile), 'script', 'electron_renderer.js').toLowerCase();
+  const shells = new Set();
+  const frames = new WeakMap();
   const guests = new WeakMap();
+  const freshTabs = new Set();
+  const pendingLogins = new Map();
   const store = createStore(() => app.getPath('userData'));
   const reservationChannel = 'sgs-toolbox:seckill-reservation:v1';
   const reservationResult = 'sgs-toolbox:seckill-reservation-result:v1';
@@ -37,9 +42,59 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
     }
     return profiles;
   };
+  const tabWindows = BrowserView && screen ? createTabWindows({ BrowserView, BrowserWindow, screen, session, shellFile,
+    preload: path.join(path.dirname(shellFile), 'script', 'electron_frame.js'), changed: () => notifyAll(),
+    focusChanged: () => queueMicrotask(() => { applyAudio(state); state.roomPlay.refresh(); }),
+    closed: id => {
+      try { closeTab(id); syncTabs(); notifyAll(); }
+      catch (error) { console.error('[工具箱微端] 关闭标签失败', error.message); }
+    }
+  }) : null;
+  let legacyWindow;
+  const state = { guests: new Map(), runners: new Map(), shownTab: null,
+    get window() { return tabWindows ? tabWindows.focused() : legacyWindow; } };
+  function visibleTab(shell) {
+    return tabWindows ? tabWindows.activeFor(shell) : tabs().current().active;
+  }
+  function focusedTab() {
+    return tabWindows ? tabWindows.activeTab(state.window ?? tabWindows.main()) : tabs().current().active;
+  }
+  function selectTab(id) {
+    if (!tabWindows?.isFloating(id)) tabs().select(id);
+    tabWindows?.sync(tabs().current());
+    tabWindows?.focus(id);
+    applyAudio(state);
+  }
+  function closeTab(id) {
+    tabs().close(id);
+    pendingLogins.delete(id);
+    const guest = state.guests.get(id);
+    if (guest) guest.closed = true;
+  }
+  function syncTabs() {
+    tabWindows?.sync(tabs().current());
+    applyAudio(state);
+    state.roomPlay.refresh();
+  }
+  state.roomPlay = createRoomPlay({ state,
+    current: () => ({ ...tabs().current(), active: focusedTab() }), select: selectTab,
+    ready: guest => !guest.closed && !guest.contents.isDestroyed() && isGameURL(guest.contents.getURL()),
+    roster: rows => notifyAll({ type: 'room-roster', rows }),
+    notify: tabId => {
+      const guest = state.guests.get(tabId);
+      if (!guest) return;
+      void notify(guest.shell, { type: 'room-switch', tabId })?.then(() => {
+        if (focusedTab() === tabId && state.window?.isFocused() && !guest.closed && !guest.contents.isDestroyed()) guest.contents.focus?.();
+      }).catch(() => {});
+    },
+  });
 
   function isShell(value) {
     try { return path.resolve(fileURLToPath(value)).toLowerCase() === shellFile.toLowerCase(); }
+    catch (_) { return false; }
+  }
+  function hasGamePreload(value) {
+    try { return path.resolve(fileURLToPath(value)).toLowerCase() === gamePreload; }
     catch (_) { return false; }
   }
   function fromTop(event, frame) {
@@ -52,7 +107,7 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
       isOpen(guest);
   }
   function isOpen(guest) {
-    return guest.runner ? shells.get(guest.shell)?.runners.get(guest.tabId) === guest.runner
+    return guest.runner ? state.runners.get(guest.tabId) === guest.runner
       : tabs().current().tabs.some(tab => tab.id === guest.tabId && tab.open);
   }
   function availableTabs(state) {
@@ -64,18 +119,23 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
       return shell.executeJavaScript(script).catch(() => {});
     }
   }
+  function notifyAll(detail = null) {
+    for (const shell of shells) if (!tabWindows || tabWindows.isVisible(shell)) notify(shell, detail);
+  }
   function applyAudio(state) {
     const { audioMode, tabs: entries } = tabs().current();
-    const activeId = audioMode === 'active' && state.window?.isFocused() &&
-      state.window.isVisible() && !state.window.isMinimized() ? state.shownTab : null;
+    const window = state.window;
+    const visibleTabId = tabWindows ? focusedTab() : state.shownTab;
+    const activeId = audioMode === 'active' && window?.isFocused() && window.isVisible() && !window.isMinimized() ? visibleTabId : null;
     const open = new Set(entries.filter(tab => tab.open).map(tab => tab.id));
-    for (const { tabId, contents } of state.guests.values()) {
-      const audible = open.has(tabId) && (audioMode === 'all' || (audioMode === 'first' && tabId === MAIN_TAB) || tabId === activeId);
+    const firstId = open.values().next().value;
+    for (const { tabId, contents, closed } of state.guests.values()) {
+      const audible = !closed && open.has(tabId) && (audioMode === 'all' || (audioMode === 'first' && tabId === firstId) || tabId === activeId);
       const muted = !audible;
       if (!contents.isDestroyed() && contents.isAudioMuted() !== muted) contents.setAudioMuted(muted);
     }
   }
-  function attach(shell, state, contents) {
+  function attach(shell, contents) {
     if (!isShell(shell.getURL())) return;
     const tab = availableTabs(state).find(entry => contents.session === session.fromPartition(entry.partition || partitionFor(entry.id)));
     if (!tab || state.guests.has(tab.id)) return;
@@ -126,6 +186,10 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
     contents.on('did-frame-navigate', (_, url, _code, _text, main, process, id) => {
       if (!main) return;
       guest.frame = { process, id };
+      if (isGameURL(url)) {
+        if (!guest.accountSave) freshTabs.delete(tab.id);
+        pendingLogins.delete(tab.id);
+      }
       const remastered = isRemasteredURL(url);
       if (remastered) {
         const official = guest.channelId === 1 ? CLASSIC_ENTRY : null;
@@ -135,41 +199,55 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
         void contents.executeJavaScript(`(${resumePartnerSession})(window,${JSON.stringify(partnerClassicEntry)},${partnerServerEntry});`).catch(() => {});
       }
       wasRemastered = remastered;
-      notify(shell);
+      notifyAll();
     });
+    contents.on('did-stop-loading', () => { void loginReusedTab(guest); });
     contents.once('destroyed', () => {
       guest.closed = true;
       if (guest.login) guest.login.finish('form');
       if (state.guests.get(tab.id) === guest) state.guests.delete(tab.id);
       state.roomPlay.clear(guest);
-      notify(shell);
+      notifyAll();
     });
-    notify(shell);
+    notifyAll();
   }
   app.on('web-contents-created', (_, contents) => {
-    if (contents.getType() !== 'window') return;
-    const state = { guests: new Map(), runners: new Map(), frame: null, preload: null, window: null, shownTab: null };
-    state.roomPlay = createRoomPlay({ state, current: () => tabs().current(),
-      select: id => { tabs().select(id); applyAudio(state); },
-      ready: guest => !guest.closed && !guest.contents.isDestroyed() && isGameURL(guest.contents.getURL()),
-      roster: rows => notify(contents, { type: 'room-roster', rows }),
-      notify: tabId => {
-        void notify(contents, { type: 'room-switch', tabId })?.then(() => {
-          const guest = state.guests.get(tabId);
-          if (tabs().current().active === tabId && state.window?.isFocused() && guest && !guest.closed && !guest.contents.isDestroyed()) {
-            guest.contents.focus?.();
-          }
-        }).catch(() => {});
-      },
-    });
-    shells.set(contents, state);
+    if (!['window', 'browserView'].includes(contents.getType())) return;
+    const bindWindow = () => {
+      if (contents.getType() !== 'window') return;
+      if (tabWindows) {
+        tabWindows.start(BrowserWindow.fromWebContents(contents));
+        return;
+      }
+      if (legacyWindow) return;
+      legacyWindow = BrowserWindow?.fromWebContents(contents);
+      contents.setBackgroundThrottling?.(false);
+      for (const name of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore']) {
+        legacyWindow?.on(name, () => { applyAudio(state); state.roomPlay.refresh(); });
+      }
+    };
+    contents.once('destroyed', () => shells.delete(contents));
     contents.on('did-frame-navigate', (_, _url, _code, _text, main, process, id) => {
-      if (main) state.frame = { process, id };
+      if (main) frames.set(contents, { process, id });
     });
     contents.on('did-finish-load', () => {
       if (isShell(contents.getURL())) {
-        mainShell = contents;
-        contents.executeJavaScript(`(${mountAccounts.toString()})(${mountLocalSyncPanel.toString()}, ${mountGithubQuality.toString()}, ${mountSeckillSchedule.toString()});`).catch(() => {});
+        bindWindow();
+        const page = tabWindows?.page(contents);
+        if (tabWindows && !page && !tabWindows.windowFor(contents)) return;
+        shells.add(contents);
+        if (!page) mainShell = contents;
+        if (page) page.ready = true;
+        const pageArgument = tabWindows ? JSON.stringify(page?.id ?? null) : 'undefined';
+        contents.executeJavaScript(`(${mountAccounts.toString()})(${mountLocalSyncPanel.toString()}, ${mountGithubQuality.toString()}, ${mountSeckillSchedule.toString()}, ${pageArgument});`).catch(() => {});
+        if (!page && tabWindows) {
+          globalShortcut?.unregister('F11');
+          globalShortcut?.register('F11', () => {
+            const window = tabWindows.focused();
+            if (window) window.setFullScreen(!window.isFullScreen());
+          });
+          syncTabs();
+        }
         if (downloadNews && !scheduleTimer) {
           scheduleTimer = setInterval(() => {
             try { getSchedule().tick(); } catch (error) { console.error('[微端预约秒杀]', error.message); }
@@ -180,35 +258,34 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
     });
     contents.on('will-attach-webview', (event, preferences, params) => {
       if (!isShell(contents.getURL())) return;
+      bindWindow();
       const partition = params.partition || '';
       const tab = availableTabs(state).find(entry => (entry.partition || partitionFor(entry.id)) === partition);
-      if (!tab || state.guests.has(tab.id) || (tab.id !== MAIN_TAB &&
-        (!state.preload || preferences.preloadURL !== state.preload || loginChannel(params.src) !== tab.channelId))) {
+      const allowedHost = !tabWindows || (tab?.partition ? contents === mainShell : tab?.id === tabWindows.page(contents)?.id);
+      if (!tab || !allowedHost || state.guests.has(tab.id) || !hasGamePreload(preferences.preloadURL) || loginChannel(params.src) !== tab.channelId) {
         event.preventDefault();
         return;
       }
-      if (tab.id === MAIN_TAB) state.preload = preferences.preloadURL;
-      if (!state.window) {
-        state.window = BrowserWindow.fromWebContents(contents);
-        contents.setBackgroundThrottling?.(false);
-        for (const name of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore']) {
-          state.window?.on(name, () => { applyAudio(state); state.roomPlay.refresh(); });
-        }
-      }
       preferences.backgroundThrottling = false;
     });
-    contents.on('did-attach-webview', (_, guest) => attach(contents, state, guest));
+    contents.on('did-attach-webview', (_, guest) => attach(contents, guest));
   });
-  app.on('before-quit', () => clearInterval(scheduleTimer));
+  app.on('before-quit', () => { clearInterval(scheduleTimer); tabWindows?.dispose(); });
   ipcMain.on(ipc.save, (event, value) => {
     const guest = guests.get(event.sender);
-    if (!fromLogin(event, guest) || guest.runner || !validCredentials(value)) return;
+    if (!fromLogin(event, guest) || guest.runner || guest.accountSave || !validCredentials(value)) return;
     const id = guest.channelId;
     const credentials = { username: id === 3 ? value.username.trim() : value.username, password: value.password };
-    store.save(id, credentials).then(saved => {
+    guest.accountSave = store.save(id, credentials).then(saved => {
+      if (guest.closed || !isOpen(guest) || reuseAccountTab(guest, saved.id)) return;
       tabs().link(guest.tabId, saved.id);
-      notify(guest.shell, saved.changed ? { type: 'saved', tabId: guest.tabId, channelId: id, id: saved.id, updated: saved.updated } : null);
-    }).catch(() => notify(guest.shell, { type: 'error', tabId: guest.tabId }));
+      freshTabs.delete(guest.tabId);
+      notifyAll(saved.changed ? { type: 'saved', tabId: guest.tabId, channelId: id, id: saved.id, updated: saved.updated } : null);
+    }).catch(() => { notify(guest.shell, { type: 'error', tabId: guest.tabId }); })
+      .finally(() => {
+        guest.accountSave = null;
+        if (!guest.closed && isGameURL(guest.contents.getURL())) freshTabs.delete(guest.tabId);
+      });
   });
   ipcMain.handle(ipc.take, (event, id) => {
     const guest = guests.get(event.sender);
@@ -264,7 +341,7 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
         !isGameURL(event.sender.getURL()) || !tabs().current().tabs.some(tab => tab.id === guest.tabId && tab.open) ||
         typeof documentId !== 'string' || !/^[0-9a-f]{32}$/.test(documentId) ||
         (method !== 'update' && guest.document !== documentId)) return;
-      shells.get(guest.shell)?.roomPlay[method](guest, value, documentId);
+      state.roomPlay[method](guest, value, documentId);
     });
   }
   async function savedAccounts() {
@@ -290,6 +367,41 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
     });
   }
 
+  async function loginReusedTab(guest) {
+    const { tabId, channelId, contents } = guest;
+    const savedId = pendingLogins.get(tabId);
+    const isLogin = () => !guest.closed && !contents.isDestroyed() && isOpen(guest) &&
+      loginChannel(contents.getURL()) === channelId && !contents.isLoadingMainFrame();
+    if (!savedId || !isLogin()) return;
+    pendingLogins.delete(tabId);
+    if (guest.login) return;
+    const credentials = await store.get(channelId, savedId).catch(() => null);
+    if (!isLogin() || guest.login || !credentials) return;
+    const status = await beginLogin(guest, credentials);
+    if (status !== 'submitted' && !guest.closed) notifyAll({ type: 'login', tabId, status });
+  }
+
+  function reuseAccountTab(guest, savedId) {
+    const layout = tabs();
+    const { tabId, channelId, shell } = guest;
+    if (layout.current().tabs.find(tab => tab.id === tabId)?.accountId) return false;
+    const target = layout.forAccount(channelId, savedId);
+    if (!target || target.id === tabId) return false;
+    const focus = visibleTab(shell) === tabId;
+    layout.reuse(tabId, target.id, {
+      activate: focus && !tabWindows?.isFloating(target.id), discard: freshTabs.has(tabId),
+    });
+    freshTabs.delete(tabId);
+    guest.closed = true;
+    const existing = state.guests.get(target.id);
+    if (!existing || existing.closed || !isGameURL(existing.contents.getURL())) pendingLogins.set(target.id, savedId);
+    syncTabs();
+    if (focus) tabWindows?.focus(target.id, true);
+    notifyAll();
+    if (existing && !existing.closed) void loginReusedTab(existing);
+    return true;
+  }
+
   async function runReservations(group, { loginBy, buyBy, record }) {
     const { channelId, accountId } = group[0];
     const results = {};
@@ -298,9 +410,8 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
       return results;
     }
     const shell = mainShell;
-    const state = shells.get(shell);
     const channel = channelState().channels.find(item => item.id === channelId);
-    if (!state || shell.isDestroyed() || !channel) return finish('login-failed', '微端游戏窗口或账号渠道不可用');
+    if (!shell || shell.isDestroyed() || !channel) return finish('login-failed', '微端游戏窗口或账号渠道不可用');
     const credentials = await store.get(channelId, accountId).catch(() => null);
     if (!credentials) return finish('login-failed', '保存的账号已删除或无法读取');
     const id = randomBytes(16).toString('hex');
@@ -335,17 +446,71 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
 
   function getSchedule() {
     if (!schedule) schedule = createSchedule({ directory: app.getPath('userData'), download: downloadNews, run: runReservations,
-      accountList: savedAccounts, notify: () => mainShell && notify(mainShell, { type: 'seckill-schedule' }) });
+      accountList: savedAccounts, notify: () => notifyAll({ type: 'seckill-schedule' }) });
     return schedule;
   }
+  function canManage(shell, id) {
+    if (!tabWindows) return true;
+    const source = tabWindows.page(shell);
+    return source?.floating ? id === source.id : !tabWindows.isFloating(id);
+  }
+  async function moveWindow(shell, id, action) {
+    if (!tabWindows || !canManage(shell, id) || !tabs().current().tabs.some(tab => tab.open && tab.id === id)) {
+      throw new Error('标签页不可移动');
+    }
+    tabWindows.stopPreview(shell, id);
+    if (!tabWindows.isFloating(id)) {
+      if (!tabWindows.detach(id)) throw new Error('标签页尚未就绪');
+      return;
+    }
+    const point = action === 'tabs:drop-window' ? tabWindows.mergePoint() : null;
+    if (!point && action === 'tabs:drop-window') return;
+    const target = point && await tabWindows.visible()?.executeJavaScript(`window.__SGS_TAB_DROP_TARGET__?.(${point.x}, ${point.y})`).catch(() => null);
+    if (!tabWindows.isFloating(id) || !tabs().current().tabs.some(tab => tab.open && tab.id === id)) return;
+    if (target?.id && canManage(mainShell, target.id) && tabs().current().tabs.some(tab => tab.id === target.id && tab.open) &&
+        ['before', 'after'].includes(target.side)) tabs().move(id, target.id, target.side);
+    tabs().select(id);
+    tabWindows.merge(id);
+  }
   async function handle(event, request) {
-    const state = shells.get(event.sender);
-    if (!state || !fromTop(event, state.frame) || !isShell(event.sender.getURL()) ||
+    const shell = event.sender;
+    if (!shells.has(shell) || !fromTop(event, frames.get(shell)) || !isShell(shell.getURL()) ||
       (event.senderFrame && !isShell(event.senderFrame.url))) throw new Error('仅允许微端外壳管理游戏标签和账号');
     if (['seckill:list', 'seckill:add', 'seckill:refresh', 'seckill:cancel'].includes(request.action) && downloadNews) return getSchedule().handle(request);
     if (request.action === 'tabs:room-switch') return state.roomPlay.cycle();
     if (request.action === 'tabs:room-mulligan') return state.roomPlay.refreshOtherHand();
     const layout = tabs();
+    if (request.action === 'tabs:preview-start' && tabWindows) {
+      const id = request.tabId;
+      if (!canManage(shell, id)) return;
+      const title = typeof request.title === 'string' ? request.title.slice(0, 96) : '';
+      tabWindows.startPreview(shell, id, title, () => {
+        const guest = state.guests.get(id);
+        return guest && !guest.closed ? guest.contents : null;
+      });
+      return;
+    }
+    if (request.action === 'tabs:preview-stop' && tabWindows) {
+      tabWindows.stopPreview(shell, request.tabId);
+      return;
+    }
+    if (request.action === 'tabs:window-control' && tabWindows) {
+      const window = tabWindows.windowFor(shell);
+      if (!window || window.isDestroyed()) return false;
+      if (request.control === 'min') window.minimize();
+      if (request.control === 'max') window.isMaximized() ? window.unmaximize() : window.maximize();
+      if (request.control === 'close') {
+        if (window === tabWindows.main() && dialog) {
+          const { response } = await dialog.showMessageBox(window, {
+            type: 'warning', title: '提示', message: '是否确定退出游戏', buttons: ['ok', 'cancel'], cancelId: 1
+          });
+          if (response !== 0 || window.isDestroyed()) return false;
+        }
+        window.close();
+      }
+      if (request.control === 'fullscreen') window.setFullScreen(!window.isFullScreen());
+      return true;
+    }
     if (request.action === 'tabs:shown') {
       if (request.tabId !== layout.current().active) return false;
       state.shownTab = request.tabId;
@@ -353,29 +518,54 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
       return true;
     }
     if (request.action === 'tabs:audio') return layout.current().audioMode;
+    if (request.action === 'tabs:startup') return layout.current().startupMode;
+    if (request.action === 'tabs:set-startup') {
+      layout.setStartupMode(request.mode);
+      return layout.current().startupMode;
+    }
     if (request.action === 'tabs:set-audio') {
       layout.setAudioMode(request.mode);
       applyAudio(state);
       return layout.current().audioMode;
     }
-    if (request.action === 'tabs:create') layout.create(request.channelId);
-    if (request.action === 'tabs:select') layout.select(request.tabId);
-    if (request.action === 'tabs:close') layout.close(request.tabId);
-    const { active, tabs: entries } = layout.current();
-    if (['tabs:list', 'tabs:create', 'tabs:select', 'tabs:close'].includes(request.action)) {
-      if (request.action !== 'tabs:list') { applyAudio(state); state.roomPlay.refresh(); }
+    const changes = ['tabs:create', 'tabs:select', 'tabs:close', 'tabs:move', 'tabs:toggle-window', 'tabs:drop-window'];
+    if (changes.includes(request.action) && request.action !== 'tabs:create' && !canManage(shell, request.tabId)) throw new Error('标签页已移到其他窗口');
+    if (request.action === 'tabs:create') {
+      freshTabs.add(layout.create(request.channelId).active);
+      if (tabWindows?.page(shell)?.floating) tabWindows.main().show();
+    }
+    if (request.action === 'tabs:select') {
+      if (!tabWindows?.isFloating(request.tabId)) layout.select(request.tabId);
+    }
+    if (request.action === 'tabs:close') closeTab(request.tabId);
+    if (request.action === 'tabs:move') {
+      if (!canManage(shell, request.targetId)) throw new Error('排序位置已改变');
+      layout.move(request.tabId, request.targetId, request.side);
+    }
+    if (request.action === 'tabs:toggle-window' || request.action === 'tabs:drop-window') await moveWindow(shell, request.tabId, request.action);
+    if (request.action === 'tabs:list' || changes.includes(request.action)) {
+      if (request.action !== 'tabs:list') {
+        syncTabs();
+        if (request.action === 'tabs:select') tabWindows?.focus(request.tabId, true);
+        if (tabWindows) notifyAll();
+      }
       const { channels } = channelState();
       const rows = new Map(await Promise.all(channels.map(async ({ id }) => [id, await store.list(id).catch(() => [])])));
-      return { active, channels, primaryReady: state.guests.has(MAIN_TAB), roomRoster: state.roomPlay.roster(),
-        runners: [...state.runners.values()].map(({ id, channelId, partition }) => ({ id, channelId, partition, open: true })),
-        tabs: entries.map(({ id, channelId, open, accountId: savedId }) => {
+      const page = tabWindows?.page(shell);
+      return { active: visibleTab(shell), channels, roomRoster: state.roomPlay.roster(),
+        floating: page?.floating === true, fullscreen: tabWindows?.windowFor(shell)?.isFullScreen() === true,
+        maximized: tabWindows?.windowFor(shell)?.isMaximized() === true,
+        retiring: [...state.guests.values()].filter(guest => guest.closed).map(guest => guest.tabId),
+        runners: tabWindows && shell !== mainShell ? [] : [...state.runners.values()].map(({ id, channelId, partition }) => ({ id, channelId, partition, open: true })),
+        tabs: layout.current().tabs.filter(tab => !tab.open || canManage(shell, tab.id)).map(({ id, channelId, open, accountId: savedId }) => {
         const account = rows.get(channelId)?.find(entry => entry.id === savedId);
         return { id, channelId, open, label: account?.name || account?.username || '' };
       }) };
     }
-    const tab = entries.find(entry => entry.id === active && entry.open);
+    const active = visibleTab(shell);
+    const tab = layout.current().tabs.find(entry => entry.id === active && entry.open);
     const guest = state.guests.get(active);
-    const login = () => tab && guest && !guest.closed && layout.current().active === active && loginChannel(guest.contents.getURL()) === tab.channelId;
+    const login = () => tab && guest && !guest.closed && visibleTab(shell) === active && loginChannel(guest.contents.getURL()) === tab.channelId;
     const { channels } = channelState();
     if (request.action === 'accounts:list') {
       const groups = await Promise.all(channels.map(async ({ id, name }) => {
@@ -395,21 +585,24 @@ function register({ app, BrowserWindow, ipcMain, session, channelState, shellFil
     if (request.action === 'accounts:rename') return store.rename(channelId, savedId, request.name);
     if (request.action !== 'accounts:login') throw new Error('未知的账号操作');
     if (request.tabId !== active || tab?.channelId !== channelId) throw new Error('请先切换到同渠道的账号标签');
-    if (!login() || guest.login) return 'form';
+    if (!login() || guest.login || guest.accountSave) return 'form';
     if (tab.accountId && tab.accountId !== savedId) return 'different-account';
     const credentials = await store.get(channelId, savedId);
-    if (!credentials || !login() || guest.login) return 'form';
+    if (!credentials || !login() || guest.login || guest.accountSave) return 'form';
+    if (reuseAccountTab(guest, savedId)) return 'reused';
     const status = await beginLogin(guest, { username: credentials.username, password: credentials.password });
-    if (status === 'submitted') {
+    if (status === 'submitted' && !guest.closed) {
       try { layout.link(tab.id, savedId); } catch (_) { return 'form'; }
-      notify(guest.shell);
+      freshTabs.delete(tab.id);
+      notifyAll();
     }
     return status;
   }
-  return { handle, toolsGuest(shell, tabId) {
+  return { handle, pendingAccountSave: contents => guests.get(contents)?.accountSave,
+    windowFor: shell => tabWindows?.windowFor(shell), toolsGuest(shell, tabId) {
     const layout = tabs().current();
-    const id = tabId ?? layout.active;
-    const guest = shells.get(shell)?.guests.get(id);
+    const id = tabId ?? visibleTab(shell);
+    const guest = shells.has(shell) && canManage(shell, id) ? state.guests.get(id) : null;
     const contents = guest?.contents;
     return { id, contents: contents && !guest.closed && !contents.isDestroyed() &&
       layout.tabs.some(tab => tab.id === id && tab.open) && isGameURL(contents.getURL()) ? contents : null };

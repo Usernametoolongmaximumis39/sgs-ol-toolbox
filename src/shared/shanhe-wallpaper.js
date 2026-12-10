@@ -11,11 +11,11 @@ export function shanheWallpaperSelection(scene, dispatcher) {
 
 export function isShanheWallpaperPending(scene, selection) {
   try {
-    // Rogue clears waitFightId when it resolves the chapter wallpaper. Its two
-    // scene listeners can already restore the saved selection during the mulligan.
-    if (selection && scene.waitFightId === false && scene.gameManager) {
-      return Boolean(scene.destroyed || scene.initialized === false);
-    }
+    if (scene.destroyed || scene.initialized === false) return true;
+    // The native manager marks selection complete before opening the mulligan.
+    // The chapter wallpaper's fight ID can arrive independently of that prompt.
+    const manager = scene.gameManager;
+    if (selection && manager && (scene.waitFightId === false || manager.chooseGeneralComplete === true)) return false;
     return isShanheBattlePending(scene);
   } catch {
     return true;

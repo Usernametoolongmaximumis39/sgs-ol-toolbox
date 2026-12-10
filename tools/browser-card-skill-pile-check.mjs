@@ -149,29 +149,60 @@ try {
   await recordBottom('后来从堆底摸走刚放回的红牌', [25,24]);
   await page.keyboard.up('2');
   const yichengSteps = [];
-  const recordTop = async (steps, step, ids) => {
-    await waitForCount(0, ids.length);
+  const recordTop = async (steps, step, ids, displayCount = 0) => {
+    const caption = displayCount ? '易城展示 · 待结算' : '牌堆顶 · 最顶在左';
+    const buttonText = displayCount ? `展 ${displayCount}` : `顶 ${ids.length}`;
+    await page.waitForFunction(({ caption, ids, buttonText }) => {
+      const root = document.querySelector('[data-sgs-cards-overlay]').shadowRoot;
+      const shown = Array.from(root.querySelectorAll('.sgs-card-hud-list [data-card-id]'), el => Number(el.dataset.cardId));
+      return root.querySelector('.sgs-card-hud-actions button').textContent === buttonText &&
+        root.querySelector('.sgs-card-hud-caption').textContent === caption &&
+        shown.length === ids.length && shown.every((id, i) => id === ids[i]);
+    }, { caption, ids, buttonText });
     assert.deepEqual(await shown(), ids, step);
-    assert.equal(await overlay.locator('.sgs-card-hud-caption').textContent(), '牌堆顶 · 最顶在左');
-    steps.push({ step, shownLeftToRight: ids });
+    assert.equal(await overlay.locator('.sgs-card-hud-caption').textContent(), caption);
+    if (displayCount && ids.length > displayCount) {
+      assert.equal(await overlay.locator('.sgs-card-hud-pile-caption').textContent(), '牌堆顶 · 最顶在左');
+    }
+    steps.push({ step, buttonText, caption, shownLeftToRight: ids });
   };
+  const prompt = (Type, Params) => emit({ ClassName: 'GsCRoleOptTargetNtf', SpellID: 3440, SeatID: 0, SrcSeatID: 0, Type, Params });
+  const order = MData => emit({ ClassName: 'MsgClientOperateInGameNtf', Type: 0, MsgID: 9, SeatID: 0, MData });
+  await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: Array.from({ length: 12 }, (_, i) => i + 21) });
+  await page.keyboard.down('1');
+  await skillMove(3440, 1, 3, { MoveType: 21, FromPosition: 0, CardCount: 2, CardIDs: [31,30] });
+  await recordTop(yichengSteps, '仅展示的牌仍在堆顶', [31,30]);
+  await page.screenshot({ path: 'test-results/skill-pile/yicheng-only-show.png' });
+  await page.keyboard.up('1');
+  for (const CardIDs of [[31,30], []]) {
+    await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: Array.from({ length: 12 }, (_, i) => i + 21) });
+    await page.keyboard.down('1');
+    await skillMove(3440, 1, 3, { MoveType: 6, CardCount: 2, CardIDs });
+    if (!CardIDs.length) {
+      await recordTop(yichengSteps, '未知移牌尚未亮出牌面', []);
+      await prompt(28, [31,30]);
+    }
+    await recordTop(yichengSteps, CardIDs.length ? '移到处理区即亮牌' : '选择窗口亮牌，尚未操作', [31,30], 2);
+    await page.screenshot({ path: `test-results/skill-pile/yicheng-${CardIDs.length ? 'visible-transfer' : 'opening-prompt'}.png` });
+    await page.keyboard.up('1');
+  }
   for (const exchangeAll of [false, true]) {
     await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: Array.from({ length: 12 }, (_, i) => i + 21) });
     await skillMove(0, 1, 5, { FromPosition: 65280, ToID: 0, CardIDs: [21,22,23,24], CardCount: 4 });
     for (const id of [22,21]) await skillMove(3543, 5, 1, { FromID: 0, ToPosition: 0, CardIDs: [id] });
     await emit({ ClassName: 'decodeGameDealPileTopCardList', IsResume: true, list_card_id: [31,30,29] });
-    const prompt = (Type, Params) => emit({ ClassName: 'GsCRoleOptTargetNtf', SpellID: 3440, SeatID: 0, SrcSeatID: 0, Type, Params });
-    const order = MData => emit({ ClassName: 'MsgClientOperateInGameNtf', Type: 0, MsgID: 9, SeatID: 0, MData });
     await prompt(28, [31,30]);
     await waitForCount(0, 3);
     await page.keyboard.down('1');
     await recordTop(yichengSteps, '易城亮牌，保留更深一张', [31,30,29]);
     await skillMove(3440, 1, 3, { MoveType: 6, CardCount: 2 });
+    await recordTop(yichengSteps, '亮牌移至处理区，仍可查看明牌和堆顶', [31,30,29], 2);
+    if (!exchangeAll) await page.screenshot({ path: 'test-results/skill-pile/yicheng-pending.png' });
     await order([31,23]);
     await skillMove(3440, 3, 5, { ToID: 0, CardIDs: [30] });
     await skillMove(3440, 5, 3, { FromID: 0, CardIDs: [23] });
     await prompt(29, [31,23]);
-    await recordTop(yichengSteps, '交换后的展示牌仍在处理区', [29]);
+    await recordTop(yichengSteps, '交换后的展示牌仍在处理区', [31,23,29], 2);
     if (exchangeAll) {
       await order([30,24]);
       await skillMove(3440, 5, 1, { FromID: 0, CardCount: 2 });
@@ -233,10 +264,43 @@ try {
   await unknowns.first().waitFor({ state: 'detached' });
   await recordTop(zhenhuanSteps, '三张摸完后露出原先的两张', [31,30]);
   await page.keyboard.up('1');
+  const tianhouSteps = [];
+  await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: [21,22,23,24,25,28,29,30,31,32] });
+  await skillMove(0, 1, 5, { FromPosition: 65280, ToID: 0, CardIDs: [21,22], CardCount: 2 });
+  await emit({ ClassName: 'decodeGameDealPileTopCardList', IsResume: true, list_card_id: [31,30,29,28] });
+  await waitForCount(0, 4);
+  await page.keyboard.down('1');
+  await emit({ ClassName: 'GsCRoleOptTargetNtf', SpellID: 3903, SeatID: 0, SrcSeatID: 0, TargetSeatID: 255, Type: 28, Param: 0, Params: [3,2,31,30,29,21,22] });
+  await recordTop(tianhouSteps, '天候2025查看堆顶三张，保留更深一张', [31,30,29,28]);
+  await skillMove(3903, 1, 10, { FromPosition: 65282, ToID: 0, CardIDs: [29,30,31], CardCount: 3 });
+  await skillMove(3903, 5, 10, { FromID: 0, ToID: 0, CardIDs: [21], CardCount: 1 });
+  await skillMove(3903, 10, 1, { FromID: 0, ToID: 255, FromPosition: 65282, ToPosition: 0, CardCount: 3 });
+  await skillMove(3903, 10, 5, { FromID: 0, ToID: 0, CardIDs: [30], CardCount: 1 });
+  await recordTop(tianhouSteps, '天候2025交换单张后按原槽位回顶', [31,21,29,28]);
+  await emit({ ClassName: 'GsCRoleOptTargetNtf', SpellID: 3903, SeatID: 0, SrcSeatID: 0, Type: 29, Params: [0,31,21,29] });
+  await recordTop(tianhouSteps, '天候2025二段选牌通知保持更深堆顶', [31,21,29,28]);
+  await page.screenshot({ path: 'test-results/skill-pile/tianhou2025-top.png' });
+  await skillMove(0, 1, 5, { FromPosition: 65280, ToID: 1, MoveType: 1 });
+  await recordTop(tianhouSteps, '摸走天候2025堆顶第一张', [21,29,28]);
+  await page.keyboard.up('1');
+  const qieyiSteps = [];
+  await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: Array.from({ length: 12 }, (_, i) => i + 21) });
+  await skillMove(3652, 1, 1, { FromPosition: 0, CardIDs: [31,30], CardCount: 2, MoveType: 21 });
+  await waitForCount(0, 2);
+  await page.keyboard.down('1');
+  await recordTop(qieyiSteps, '切议展示的两张牌按顺序记入牌堆顶', [31,30]);
+  await page.screenshot({ path: 'test-results/skill-pile/qieyi-top.png' });
+  await skillMove(3652, 1, 5, { ToID: 0 });
+  await recordTop(qieyiSteps, '切议获得第一张后，堆顶剩下第二张', [30]);
+  await skillMove(0, 1, 5, { FromPosition: 65280, ToID: 1, MoveType: 1 });
+  await recordTop(qieyiSteps, '第二张被摸走后，清空已知堆顶', []);
+  await page.keyboard.up('1');
   assert.deepEqual(errors, []);
   await writeFile('test-results/skill-pile/xuelingyun.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps }, null, 2) + '\n');
   await writeFile('test-results/skill-pile/yicheng.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: yichengSteps }, null, 2) + '\n');
   await writeFile('test-results/skill-pile/zongxuan.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: zongxuanSteps }, null, 2) + '\n');
   await writeFile('test-results/skill-pile/zhenhuan.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: zhenhuanSteps }, null, 2) + '\n');
-  console.log('Siqi, Qiaozhi, Jieli, Wengua, Guanxing, Yi Cheng, Zongxuan and Zhenhuan HUD pile sequences passed. Evidence in test-results/skill-pile.');
+  await writeFile('test-results/skill-pile/tianhou2025.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: tianhouSteps }, null, 2) + '\n');
+  await writeFile('test-results/skill-pile/qieyi.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: qieyiSteps }, null, 2) + '\n');
+  console.log('Siqi, Qiaozhi, Jieli, Wengua, Guanxing, Yi Cheng, Zongxuan, Zhenhuan, TianHou2025 and Qieyi HUD pile sequences passed. Evidence in test-results/skill-pile.');
 } finally { await browser.close(); await market.close(); }

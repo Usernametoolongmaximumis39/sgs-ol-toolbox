@@ -37,7 +37,7 @@ const fields = Object.freeze({
 export const TOOLBOX_SYNC_KEYS = Object.freeze(Object.keys(fields));
 
 const watchFields = {
-  watchVersion: oneOf(2), cards: boolean, lamps: boolean, scheme: oneOf('default', 'custom'),
+  watchVersion: oneOf(2, 3), cards: boolean, lamps: boolean, scheme: oneOf('default', 'custom'),
   landlord: listOf(text(48), 10), farmer: listOf(text(48), 10),
   ...Object.fromEntries(['landlordIds', 'farmerIds', 'defaultLandlordIds', 'defaultFarmerIds']
     .map(key => [key, listOf(value => value === null || positiveId(value), 10)])),

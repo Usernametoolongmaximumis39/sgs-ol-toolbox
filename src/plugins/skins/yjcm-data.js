@@ -9,7 +9,7 @@ const component = /^[A-Za-z0-9_-]+$/;
 const fullName = general => (general.NamePrefix ?? []).join('') + general.GeneralName;
 const dynamicGrades = new Map([[7, 5], [8, 6], [10, 9]]);
 export const YJCM_MOTION_SCHEMA = 1;
-export const YJCM_VOICE_SCHEMA = 1;
+export const YJCM_VOICE_SCHEMA = 3;
 
 function relatedSkins(skins, itemRows) {
   const byId = new Map(skins.map(skin => [skin.SkinID, skin]));
@@ -112,10 +112,13 @@ function buildVoices(dialogs, characters, spellRows, displayNames, eligibleSkins
   }
   const extensions = ['mp3', 'wav', 'ogg'];
   const paths = new Map();
+  const unlisted = new Set();
   function clipPath(stem) {
     if (!paths.has(stem)) {
       const ext = extensions.find(ext => listed.has(voiceRoot + stem + '.' + ext) || (ext === 'mp3' && verified.has(stem)));
-      paths.set(stem, ext ? stem + '.' + ext : null);
+      const path = stem + '.' + (ext ?? 'mp3');
+      if (!ext) unlisted.add(path);
+      paths.set(stem, path);
     }
     return paths.get(stem);
   }
@@ -125,7 +128,7 @@ function buildVoices(dialogs, characters, spellRows, displayNames, eligibleSkins
     if (!eligibleSkins.has(skin) || (skill !== DEATH_VOICE && !spells.has(skill)) || !component.test(folder ?? '')) continue;
     if (awake && awake !== awakeTypes.get(skin)) continue;
     const files = [...(row.Effect1 ?? []), ...(row.Effect2 ?? [])].filter(file => component.test(file))
-      .map(file => clipPath(folder + '/' + file)).filter(Boolean);
+      .map(file => clipPath(folder + '/' + file));
     if (!files.length) continue;
     for (const id of GeneralID ?? []) {
       const card = cards.get(id);
@@ -158,7 +161,8 @@ function buildVoices(dialogs, characters, spellRows, displayNames, eligibleSkins
       return [displayNames.get(id) ?? card.name, rows];
     });
   }
-  return { voiceNames: [...namesUsed.keys()], voiceFiles: [...filesUsed.keys()], voiceSkins };
+  const voiceCandidates = [...filesUsed].reverse().flatMap(([path, id]) => unlisted.has(path) ? [id] : []);
+  return { voiceNames: [...namesUsed.keys()], voiceFiles: [...filesUsed.keys()], voiceSkins, voiceCandidates };
 }
 
 export function buildYjcmData(source) {

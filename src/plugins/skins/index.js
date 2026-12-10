@@ -9,8 +9,8 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.140', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '改善「切换他人皮肤」按钮的出现时机和位置，修复部分牌局点击按钮后无法打开换肤窗口的问题。在山河图确认武将后，已保存的外服皮肤可在开局换牌阶段提前显示。换肤仅本机可见，外服皮肤可能需要联网加载。',
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.143', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '可导入自定义图片用于本局，也可保存供该武将下次上场时使用。补充部分一将成名皮肤及配音，改进移动版皮肤配置刷新。自定义图片保存在本机，外服素材可能需要联网加载，换肤和配音仅自己可见或听见。',
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },
   activate(ctx) {

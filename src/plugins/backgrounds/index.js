@@ -13,8 +13,8 @@ import { createWallpaperPreview } from './wallpaper-preview.js';
 const nativeSkinShortcut = { code: 'KeyK', ctrl: true, alt: true };
 
 export const manifest = {
-  id: 'backgrounds', name: '自定义背景', version: '0.2.23', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '「作为牌局背景」已移入游戏的皮肤详情窗口，会随窗口一起移动和关闭。选用的背景仅本机可见。', minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
+  id: 'backgrounds', name: '自定义背景', version: '0.2.25', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '「作为牌局背景」随游戏的皮肤详情窗口一起移动和关闭。改进游戏官方壁纸的加载和应用，天气和技能的临时背景优先显示。壁纸可能需要联网加载，替换仅本机可见。', minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
   icon: BACKGROUNDS_ICON,
   description: '用本地图片、视频或皮肤换背景',
 };

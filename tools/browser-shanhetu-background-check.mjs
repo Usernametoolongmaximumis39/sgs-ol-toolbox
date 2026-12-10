@@ -71,6 +71,9 @@ try {
   const toggle = page.getByRole('switch', { name: '地图标注' });
   assert.equal(await toggle.isChecked(), true);
   await toggle.focus();
+  await page.waitForTimeout(260);
+  assert.equal(await page.evaluate(() => painter.background), 'native', 'the plugin does not replay the native selection');
+  await page.evaluate(() => ue.I().event('SELECT_WALLPAPER'));
   await page.waitForFunction(() => painter.background === 'selected');
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.key), 'labels');
   for (const width of [248, 280, 420]) {
@@ -93,12 +96,12 @@ try {
   // Activation can happen before the native background receiver exists.
   await page.evaluate(() => { h.detach(); h.mount(); });
   assert.equal(await page.evaluate(() => painter.background), 'native');
-  await page.evaluate(() => h.attach());
+  await page.evaluate(() => { h.attach(); ue.I().event('SELECT_WALLPAPER'); });
   await page.waitForFunction(() => painter.background === 'selected');
   await page.getByText('显示设置', { exact: true }).click();
   assert.equal(await toggle.isChecked(), true); assert.equal(await page.evaluate(() => painter.background), 'selected');
-  // Returning to a reused scene must restore again without a manual selection.
-  await page.evaluate(() => { h.enter({ SceneName: 'HallScene' }); painter.O('native'); h.enter(h.scene); });
+  // The game restores its own selection on a reused scene as well.
+  await page.evaluate(() => { h.enter({ SceneName: 'HallScene' }); painter.O('native'); h.enter(h.scene); ue.I().event('SELECT_WALLPAPER'); });
   await page.waitForFunction(() => painter.background === 'selected');
   await page.evaluate(() => { h.scene.currentWeatherWallPaper = 9; h.scene.OnWeatherWallPaperChange(); });
   assert.equal(await page.evaluate(() => painter.background), 'weather');
@@ -112,5 +115,5 @@ try {
   await page.waitForTimeout(260);
   assert.equal(await page.evaluate(() => painter.background), 'native');
   await page.evaluate(() => h.stop()); assert.deepEqual(errors, []);
-  console.log('PASS: automatic native background reselect, legacy saved-off state, removed switch, late registration, reused entry, weather, keyboard/focus, 248/280/420px, themes and cleanup.');
+  console.log('PASS: native ownership, legacy saved-off state, removed switch, late registration, reused entry, weather, keyboard/focus, 248/280/420px, themes and cleanup.');
 } finally { await browser.close(); }

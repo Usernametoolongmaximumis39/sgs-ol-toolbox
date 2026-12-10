@@ -215,7 +215,8 @@ internal static class MaintenanceCheck
         private readonly HashSet<string> directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly Regex LegacyName = new Regex(@"xc-ext|xiaochao|小抄|桌游助手|95chong",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        private static readonly Regex LegacyContent = new Regex(@"s\.xiaochao|xiaochao\.org|xc-ext|三国杀小抄|95chong|桌游助手",
+        // The stargazing report links to gx.95chong.cn. Match the script fork host instead.
+        private static readonly Regex LegacyContent = new Regex(@"s\.xiaochao|xiaochao\.org|xc-ext|三国杀小抄|\bxc\.95chong\.cn\b|桌游助手",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex TextScript = new Regex(@"\.(?:[cm]?js|html?|xhtml)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

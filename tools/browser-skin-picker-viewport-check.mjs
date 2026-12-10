@@ -89,7 +89,7 @@ const bundle = await build({
       const read = () => {
         const { top, bottom, left, right, height } = dialog.getBoundingClientRect();
         const bodyRect = body.getBoundingClientRect();
-        const apply = dialog.querySelector('.footer button').getBoundingClientRect();
+        const apply = dialog.querySelector('.apply').getBoundingClientRect();
         const select = dialog.querySelector('.effect-preview-choice');
         const preview = select.getBoundingClientRect();
         const background = dialog.querySelector('.skin-background button');
@@ -140,7 +140,7 @@ const bundle = await build({
         },
         chooseOtherSkin() { dialog.querySelectorAll('.result')[1].click(); },
         async applySkin() {
-          dialog.querySelector('.footer button').click();
+          dialog.querySelector('.apply').click();
           await Promise.resolve();
           return applied;
         },

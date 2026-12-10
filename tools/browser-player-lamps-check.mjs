@@ -118,9 +118,12 @@ try {
  assert.deepEqual(await page.evaluate(()=>reader.rows(seats[0].seat.PlayerInfo,1).filter(g=>['谋诸葛亮','谋周瑜'].includes(g.name)).map(g=>[g.id,g.name]).sort((a,b)=>a[0]-b[0])),[[717,'谋诸葛亮'],[770,'谋周瑜']]);
  assert.ok(readback.statuses.every(rows=>rows.length===10&&!rows.includes('unknown')),JSON.stringify(readback));
  await page.waitForTimeout(200);await page.screenshot({path:`${out}/native-query-readback.png`});
- await page.evaluate(()=>lampProxy.event('MsgGameDealCharacter',{Protocol:{Type:1,Datas:[1]}}));await page.waitForTimeout(30);
- assert.equal(await page.evaluate(()=>reader.rows(seats[0].seat.PlayerInfo,1).find(g=>g.id===1).status),'blocked');
- await page.evaluate(()=>lampProxy.event('MsgGameDealCharacter',{Protocol:{Type:3,Datas:[3]}}));await page.waitForTimeout(30);
+ const landlordLamps = page.getByRole('group', { name: '对手0的将灯' });
+ await page.evaluate(()=>lampProxy.event('MsgGameDealCharacter',{Protocol:{Type:1,Datas:[6,1]}}));
+ await landlordLamps.getByRole('button', { name: '裴秀 你框里有同名武将', exact: true }).waitFor();
+ await page.evaluate(()=>lampProxy.event('MsgGameDealCharacter',{Protocol:{Type:3,Param:1,Datas:[3]}}));
+ await landlordLamps.getByRole('button', { name: '魔孙权 你框里有同名武将', exact: true }).waitFor();
+ await landlordLamps.getByRole('button', { name: '裴秀 已开通', exact: true }).waitFor();
  assert.deepEqual(await page.evaluate(()=>{const rows=reader.rows(seats[0].seat.PlayerInfo,1);return [rows.find(g=>g.id===1).status,rows.find(g=>g.id===3).status,lampRequests.length];}),['owned','blocked',2]);
  await page.screenshot({path:`${out}/two-rows-frame-swap.png`});
 

@@ -1,5 +1,5 @@
 // Appended to the original official game preload. No remote script loader.
-;(function () {
+;(async function () {
   try {
     if (window.top !== window.self || window.__SGS_TOOLBOX_MICRO_PRELOAD__) return;
     if (!/^https?:\/\/web\.sanguosha\.com\/220\/h5_2\/index(?:_\d+)?\.php(?:[?#]|$)/.test(window.location.href)) return;
@@ -83,7 +83,11 @@
     electron.ipcRenderer.on?.('sgs-toolbox:shared-plugins-changed:v1', (_, reloadId) => {
       window.postMessage({ type: 'sgs-toolbox-shared-plugins-changed', reloadId }, window.location.origin);
     });
-    const source = electron.ipcRenderer.sendSync('sgs-toolbox:source:v1');
+    let source = electron.ipcRenderer.sendSync('sgs-toolbox:source:v1');
+    if (source === false) {
+      source = await electron.ipcRenderer.invoke('sgs-toolbox:source-after-account:v1');
+      if (!source) return;
+    }
     if (!source) throw new Error('工具箱微端脚本不可用，请重新运行安装包');
     window.addEventListener?.('message', async event => {
       const message = event.data;

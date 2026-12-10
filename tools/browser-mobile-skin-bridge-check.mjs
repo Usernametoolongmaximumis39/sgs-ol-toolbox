@@ -28,7 +28,7 @@ const media = 'https://mres.sanguosha.cn/update_cloud/public/';
 const portrait = media + 'ui/face/skin/' + 'a'.repeat(32) + '.png';
 const clip = media + 'audio/skill/' + 'b'.repeat(32) + '.mp3';
 const dynamic = media + 'ui/face/skin/dynamicSkin/' + 'c'.repeat(32) + '.zip';
-const installer = 'https://download.sanguosha.cn/pcgame/81002/4.6.1/game_10100001_110001.zip';
+const installer = 'https://download.sanguosha.cn/pcgame/81002/4.6.2/game_10100001_110001.zip';
 const configZip = 'https://mres.sanguosha.cn//config/clients_4.6.1_formal_202611191750_i7dt/config2.zip';
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {

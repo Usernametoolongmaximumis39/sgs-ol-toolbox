@@ -185,7 +185,7 @@ export function createGaiZhu(ctx) {
     round = { phase, serial: ++phaseSeq, entered: now(), dj: null, djDone: false, djContextAt: null,
       aiTries: 0, aiAt: -Infinity, aiConfirm: false, startTries: 0, startAt: -Infinity,
       ready: false, skillAt: -Infinity, skillCount: 0, cancelCount: 0, selectWindow: null, selectAt: 0, selected: false,
-      guardUntil: phase === 'game' ? now() + 20000 : 0, trusteeAt: -Infinity, trusteeTries: 0, offTries: 0,
+      guardUntil: phase === 'game' ? now() + 20000 : 0, trusteeAt: -Infinity, offTries: 0,
       overAt: null, overTries: 0, overClick: -Infinity, waitAt: null, delayDone: false, waitWarned: false,
       achNeeded: role === 'rebel' || solo, achRequested: false, achFailures: 0, played };
     if (phase === 'room' && (role === 'rebel' || solo)) { progress = null; pendingAch = null; }
@@ -253,19 +253,28 @@ export function createGaiZhu(ctx) {
     if (!declined) { state('未识别手气卡拒绝按钮 · 暂缓托管'); return true; }
     note('已拒绝手气卡'); state('拒绝手气卡'); return true;
   }
-  function cancelPrompt(self) {
-    if (cancelBar(self)) return true;
-    const selector = read(() => self.spellSelector);
-    if (selector?.visible && usable(selector)) {
-      const choice = (Array.isArray(selector.btnList) ? selector.btnList : []).find(b => {
-        const data = b.data || b.Data || {};
-        return usable(b) && (Number(data.sendData) === 255 || Number(data.sendData) === 0 && !data.callBack);
-      });
-      if (choice && typeof selector.btnClick === 'function') {
-        selector.btnClick(choice); state('已取消当前询问'); return true;
-      }
+  function cancelSelector(selector) {
+    if (!selector?.visible || !usable(selector) || typeof selector.btnClick !== 'function') return false;
+    const choices = (Array.isArray(selector.btnList) ? selector.btnList : []).filter(usable);
+    const choice = (role === 'rebel' && choices.find(b => {
+      const data = b.Data || b.data;
+      return /^(取消|不发动)$/.test(label(data) || label(b));
+    })) || choices.find(b => {
+      const data = b.Data || b.data || {};
+      return Number(data.sendData) === 255 || Number(data.sendData) === 0 && !data.callBack;
+    });
+    if (!choice) return false;
+    if (role === 'rebel') {
+      const current = choice.Data || choice.data || choice;
+      if (round.cancelledChoice === current) return false;
+      round.cancelledChoice = current;
     }
-    return false;
+    selector.btnClick(choice);
+    state('已请求取消当前询问');
+    return true;
+  }
+  function cancelPrompt(self) {
+    return cancelBar(self) || cancelSelector(read(() => self.spellSelector));
   }
   function cancelBar(self) {
     const bar = selfButtonBar(self); if (!usable(bar)) return false;
@@ -628,31 +637,66 @@ export function createGaiZhu(ctx) {
     if (usable(ready) && press(ready)) { round.ready = true; note('已点击准备'); state('已请求准备，等待房主开始'); }
     else state('等待准备按钮');
   }
+  function waitingForMulligan() {
+    return now() < round.guardUntil && (role !== 'rebel' || !round.mlWindow);
+  }
+  function rebelTrustee(self, on, mulligan) {
+    const canToggle = typeof read(() => self.onTrusteeshipClick) === 'function';
+    if (mulligan) {
+      if (!round.rebelTrustee && !round.offTries && on === true && canToggle) {
+        round.offTries++;
+        self.onTrusteeshipClick();
+        note('手气卡守备：已请求关闭托管');
+      }
+      return;
+    }
+    if (on === true) {
+      if (round.rebelTrustee || !waitingForMulligan()) round.rebelTrustee = 'confirmed';
+      state('托管中，等待结算');
+      return;
+    }
+    // The native click is a toggle, and the seat update can arrive late. Once
+    // handed off, leave this switch alone and keep handling explicit cancels.
+    if (round.rebelTrustee) {
+      state(round.rebelTrustee === 'confirmed' ? '托管已结束 · 等待结算' : '已请求开启托管 · 等待确认');
+      return;
+    }
+    if (waitingForMulligan()) { state('手气卡守备中 · 暂缓托管'); return; }
+    if (on !== false || !canToggle) { state('托管接口未就绪，继续等待'); return; }
+    round.rebelTrustee = 'requested';
+    self.onTrusteeshipClick();
+    note('已请求开启托管');
+    state('已请求开启托管 · 等待确认');
+  }
   function guardTrustee(self, mulligan = false) {
     const seat = read(() => self.seat) || read(() => self.Seat) || read(() => self.cardContainer.seat);
     const on = read(() => seat.IsAiControl);
-    const guarded = (mulligan || !training) && now() < (round.guardUntil || 0);
+    if (role === 'rebel') { rebelTrustee(self, on, mulligan); return; }
+    const guarded = mulligan || (!training && waitingForMulligan());
     // Keep auto play in charge of each individual response. Native trusteeship
     // can answer the next rescue or damage-replacement inquiry on its own.
     if (guarded || role === 'auto') {
       if (on === true && round.offTries < 3 && now() - round.trusteeAt >= 1200 && typeof read(() => self.onTrusteeshipClick) === 'function') {
         round.offTries++; round.trusteeAt = now(); self.onTrusteeshipClick(); note('手气卡守备：已请求关闭托管');
       }
-      return;
     }
-    if (role !== 'rebel' || on === true || round.trusteeTries >= 5) return;
-    if (typeof read(() => self.onTrusteeshipClick) !== 'function') { state('托管接口未就绪，继续等待'); return; }
-    if (now() - round.trusteeAt >= 3000) { round.trusteeAt = now(); round.trusteeTries++; self.onTrusteeshipClick(); state('已请求开启托管'); }
   }
   function gameStep(frame) {
+    if (role === 'rebel') {
+      const selector = read(() => frame.self.spellSelector);
+      if (selector?.visible && usable(selector)) {
+        if (!cancelSelector(selector)) guardTrustee(frame.self);
+      } else {
+        round.cancelledChoice = null;
+        guardTrustee(frame.self);
+        cancelBar(frame.self);
+      }
+      return;
+    }
     guardTrustee(frame.self);
     if (solo || training) {
       const acted = assistant.run(frame, now(), { identity: solo, training });
       state(assistant.reason() || (assistant.mode() === 'local' ? '正在处理本方出牌或询问' : acted ? '正在执行小杀助手提示' : '等待小杀助手提示')); return;
-    }
-    if (role === 'rebel') {
-      if (cancelPrompt(frame.self)) return;
-      if (now() < (round.guardUntil || 0)) state('手气卡守备中 · 暂缓托管'); else if (!read(() => frame.self.seat.IsAiControl)) state('等待托管确认'); else state('托管中，等待结算'); return;
     }
     if (cancelPrompt(frame.self)) return;
     const items = read(() => frame.self.skillItems);

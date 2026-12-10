@@ -354,7 +354,9 @@ export function createMobileCatalogue({ window: win, scope, game }) {
   scope.add(() => cloud.dispose());
   let current, pending, activeIndex, activeConfig;
   function load() {
-    pending ??= Promise.all([cloud.getIndex({ signal: scope.signal }), config?.load() ?? {}]).then(([index, configuration]) => {
+    if (pending) return pending;
+    const resources = cloud.getIndex({ signal: scope.signal });
+    pending = Promise.all([resources, config?.load(resources) ?? {}]).then(([index, configuration]) => {
       if (activeIndex !== index || activeConfig !== configuration.data || current?.configStatus !== configuration.status) {
         current = createCloudCatalogue(index, (path, options) => cloud.downloadResource(path, { ...options, index }), legacy, configuration);
         activeIndex = index;

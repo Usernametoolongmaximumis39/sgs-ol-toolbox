@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.476"
+    "version": "0.6.489"
   },
   "plugins": [
     {
@@ -30,7 +30,7 @@
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.42",
+      "version": "0.4.44",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,9 +46,9 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "自选身份提示仅在身份演武的自选身份房显示。换桌、重连或无法确认房间设置时会清除提示。",
-      "packageUrl": "packages/player-info/0.4.42.json",
-      "sha256": "60860323e533a10350490b5ebb6f48a35ad7fdf0eb0003ea47204ed8d7728be8"
+      "releaseNotes": "斗地主默认将灯关注名单中，地主与农民各有一个位置更新为许劭，已保存的自定义名单继续生效。选将结束后收起候选将灯提示。",
+      "packageUrl": "packages/player-info/0.4.44.json",
+      "sha256": "03635550ae2a9ea9ecbc768e5186ae8da251a1cee55d91a3641b2536c8a77c7e"
     },
     {
       "id": "card-styles-extra",
@@ -75,7 +75,7 @@
     {
       "id": "backgrounds",
       "name": "自定义背景",
-      "version": "0.2.23",
+      "version": "0.2.25",
       "icon": {
         "paths": [
           "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -94,14 +94,14 @@
         "skins"
       ],
       "description": "用本地图片、视频或皮肤换背景",
-      "releaseNotes": "「作为牌局背景」已移入游戏的皮肤详情窗口，会随窗口一起移动和关闭。选用的背景仅本机可见。",
-      "packageUrl": "packages/backgrounds/0.2.23.json",
-      "sha256": "fd7cd6ab2ec48ced60acbf5b736734d82a50b0bd1c274b01df9aa33b764fb1fb"
+      "releaseNotes": "「作为牌局背景」随游戏的皮肤详情窗口一起移动和关闭。改进游戏官方壁纸的加载和应用，天气和技能的临时背景优先显示。壁纸可能需要联网加载，替换仅本机可见。",
+      "packageUrl": "packages/backgrounds/0.2.25.json",
+      "sha256": "9adac1839f06f25b9da100c3246bb80c54dd065797743bc59a5047bc5e0193b4"
     },
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.84",
+      "version": "0.2.86",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -117,14 +117,14 @@
       "minCoreVersion": "0.6.469",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "修复山河战斗切入时背景闪回原图或覆盖临时背景的问题。进入牌局后会应用当前选中的背景，天气与技能的临时背景优先显示。动态背景可能需要联网加载。",
-      "packageUrl": "packages/shanhetu/0.2.84.json",
-      "sha256": "2fd686657925abb69f575d1de6887180936a6bc70e1d2e1b986546d907bac722"
+      "releaseNotes": "进入山河战斗时保留自选背景，天气和技能的临时背景优先显示。动态背景可能需要联网加载。结局倾向补充队友、战斗奇遇、铜钱、濒死和单次伤害等条件的提示，最终结局以游戏结算为准。",
+      "packageUrl": "packages/shanhetu/0.2.86.json",
+      "sha256": "25e968ae1ded791a42f8fb8b99058348d8b70ebeff3deb821faf2a3645a3fa5e"
     },
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.118",
+      "version": "0.1.121",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,9 +139,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "调整座位旁的明牌显示，避免盖住自己的手牌区。",
-      "packageUrl": "packages/cards/0.1.118.json",
-      "sha256": "d04018c9e99fdc86034506ab1145392eb56236a6c2af00729b28ced4caa2cd30"
+      "releaseNotes": "支持查看「易城」展示的牌和交换方案，并更新「易城」「纵玄」放回牌后的已知顺序。修正部分技能结算时公开牌移动和弃牌的记录。",
+      "packageUrl": "packages/cards/0.1.121.json",
+      "sha256": "1d4f01cb080852e0fa6fe88a9f63839d96318b4b8056e14c1366d505cbf9c08e"
     },
     {
       "id": "play-assist",
@@ -213,7 +213,7 @@
     {
       "id": "gaizhu",
       "name": "盖主速刷",
-      "version": "0.2.17",
+      "version": "0.2.19",
       "icon": {
         "paths": [
           "M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3",
@@ -232,9 +232,9 @@
         "baisheng"
       ],
       "description": "双人盖主速刷，身份国战单骑挂机",
-      "releaseNotes": "细分点将和候选选将设置，可指定优先武将、屏蔽已满百胜武将，并按品质或百胜顺序选择候选。屏蔽已满百胜可写入游戏禁将方案。点将和部分商店操作可能消耗游戏道具或局内货币。",
-      "packageUrl": "packages/gaizhu/0.2.17.json",
-      "sha256": "efa6c5db216135545afc147a9e28821ce3963f390adfd7cd7b9d3a9512b595aa"
+      "releaseNotes": "反贼大号会在换牌阶段结束后再尝试托管，并改进可取消询问的处理。自动挂机调整了点将候选和续局处理。点将和部分商店操作可能消耗游戏道具或局内货币。",
+      "packageUrl": "packages/gaizhu/0.2.19.json",
+      "sha256": "2401498b8ad06899bb0b437199ac4dbd5820f571c7743a8ed56a674cbfc0bb6f"
     },
     {
       "id": "effects",
@@ -261,7 +261,7 @@
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.140",
+      "version": "0.4.143",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,9 +276,9 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "改善「切换他人皮肤」按钮的出现时机和位置，修复部分牌局点击按钮后无法打开换肤窗口的问题。在山河图确认武将后，已保存的外服皮肤可在开局换牌阶段提前显示。换肤仅本机可见，外服皮肤可能需要联网加载。",
-      "packageUrl": "packages/skins/0.4.140.json",
-      "sha256": "6aa31bd96dea7011ed7ca61f559cd2308f777d3af85126a6342292bc7e621946"
+      "releaseNotes": "可导入自定义图片用于本局，也可保存供该武将下次上场时使用。补充部分一将成名皮肤及配音，改进移动版皮肤配置刷新。自定义图片保存在本机，外服素材可能需要联网加载，换肤和配音仅自己可见或听见。",
+      "packageUrl": "packages/skins/0.4.143.json",
+      "sha256": "4efe7968d9948d43cd76f404da0d8420f54a95fbfc71e2989194378e191010a5"
     },
     {
       "id": "poker-lobby",

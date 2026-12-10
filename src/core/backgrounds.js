@@ -2,6 +2,7 @@ import { ResourceScope } from './resources.js';
 import { createBackgroundMotion, createSkinBackgroundMotion, createWallpaperMotion } from './background-motion.js';
 import { backgroundImageBlob, localBackgroundImage, readLocalBackground, readLocalBackgroundFile } from './background-local.js';
 import { BackgroundHistory, backgroundHistoryId } from './background-history.js';
+import { followOfficialBackground } from './background-official.js';
 import { findBackgroundLayer } from '../shared/background-layer.js';
 import { read } from '../shared/safe-read.js';
 import { nativeSeat } from './seat.js';
@@ -132,7 +133,7 @@ export class BackgroundRegistry {
     else scope.interval(refresh, 500);
     scope.add(() => {
       this.cancelImport(); this.ticket++; this.listeners.clear();
-      try { this.detach(true); } finally { this.dropLocalImage(); }
+      try { this.detachOfficial(!this.officialInBattle()); this.detach(true); } finally { this.dropLocalImage(); }
     });
     if (window.addEventListener && settings.prefix) scope.listen(window, 'storage', event => {
       if (event.storageArea !== settings.storage) return;
@@ -367,13 +368,46 @@ export class BackgroundRegistry {
     this.retryAt = Date.now() + Math.min(30000, 2000 * 2 ** (this.loadAttempts - 1));
     this.state(message + '；稍后自动重试');
   }
+  detachOfficial(restore) {
+    const binding = this.officialBinding;
+    this.officialBinding = null;
+    binding?.dispose(restore);
+  }
+  officialInBattle() {
+    return this.game.isInGame() || read(() => this.window.GameContext.IsInGame) === true;
+  }
+  refreshOfficial() {
+    const eligible = () => !this.current && this.globalBackground && this.providers.has('backgrounds') &&
+      !this.officialInBattle() && canUseGlobalBackground(this.game.getScene());
+    if (!eligible()) { this.detachOfficial(!this.officialInBattle()); return; }
+    const stage = this.window.Laya?.stage;
+    const dispatcher = this.game.getDispatcher?.();
+    const previous = this.officialBinding;
+    if (previous && previous.stage === stage && previous.dispatcher === dispatcher &&
+        !previous.layer.destroyed && previous.layer.displayedInStage !== false) return true;
+    const layer = findBackgroundLayer(stage);
+    this.detachOfficial(previous?.layer === layer);
+    if (!layer) return;
+    const binding = followOfficialBackground({ game: this.game, layer, dispatcher, eligible,
+      onApplied: () => this.state('官方背景已延用至全局') });
+    if (!binding) return;
+    binding.stage = stage;
+    this.officialBinding = binding;
+    this.state('等待官方背景就绪');
+    try { binding.request(); }
+    catch (error) { this.detachOfficial(true); throw error; }
+    return true;
+  }
   refreshReady(restoreShanhe) {
     let choice = this.current;
     if (!choice || !this.providers.has(choice.owner)) {
       this.ticket++; this.ready = this.loading = null;
       try { this.detach(true); } finally { this.nativeBackground = null; this.dropLocalImage(); }
+      if (!choice && this.refreshOfficial()) return;
+      this.detachOfficial(!this.officialInBattle());
       this.state(choice ? '背景插件已停用，跟随游戏背景' : '跟随游戏背景'); return;
     }
+    this.detachOfficial(!this.officialInBattle());
     const localId = choice.localImageId;
     try {
       if (localId === undefined) backgroundSpec(choice);
@@ -381,13 +415,14 @@ export class BackgroundRegistry {
     }
     catch (error) { this.detach(true); this.state('背景配置无效：' + error.message); return; }
     const scene = this.game.getScene();
-    const inGame = this.game.isInGame();
-    if (waitingForShanheWallpaper(scene, this.game) || !inGame && isShanheBattle(scene)) {
+    const shanhe = isShanheBattle(scene);
+    if (shanhe && waitingForShanheWallpaper(scene, this.game)) {
       this.detach(false);
       this.yieldedScene = null;
-      this.state('已保存，等待山河图开战');
+      this.state('已保存，等待山河图背景就绪');
       return true;
     }
+    const inGame = shanhe || this.game.isInGame();
     const battle = inGame && battleWallpaperMethods.every(k => typeof scene?.[k] === 'function');
     const global = !inGame && this.globalBackground && canUseGlobalBackground(scene);
     const preloadOnMap = !global && !inGame && SHANHE_MAP_SCENES.has(scene?.SceneName || scene?.sceneName || scene?.name);

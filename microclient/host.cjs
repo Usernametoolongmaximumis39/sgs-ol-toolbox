@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, clipboard, ipcMain, net, screen, session, shell } = require('electron');
+const { app, BrowserView, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, net, screen, session, shell } = require('electron');
 const windowPreferences = typeof MicroclientWindowPreferences === 'undefined' ? null
   : MicroclientWindowPreferences.createWindowPreferences({ app, screen });
 // The official shell creates its main window first. Resize it once only;
@@ -32,7 +32,7 @@ function channelList() {
 function channelPackageId(fallback) {
   const channels = channelList();
   if (typeof MicroclientAccounts !== 'undefined') {
-    const primary = MicroclientAccounts.readTabs(path.dirname(channelFile()), channels)?.tabs[0];
+    const primary = MicroclientAccounts.readTabs(path.dirname(channelFile()), channels)?.tabs.find(tab => tab.id === 'primary');
     if (primary) return primary.channelId;
   }
   const saved = readChannel();
@@ -423,7 +423,8 @@ ipcMain.on('sgs-toolbox:private-sync-http-cancel:v1', (event, id) => {
   if (allowed(event)) privateSyncJobs.get(event.sender)?.get(id)?.destroy(new Error('私有同步请求已取消'));
 });
 const accounts = typeof MicroclientAccounts === 'undefined' ? null : MicroclientAccounts.register({
-  app, BrowserWindow, ipcMain, session, channelState, shellFile: path.resolve(__dirname, '..', 'index_wd.html'), isGameURL, topFrameURL,
+  app, BrowserView, BrowserWindow, dialog, globalShortcut, screen, ipcMain, session, channelState,
+  shellFile: path.resolve(__dirname, '..', 'index_wd.html'), isGameURL, topFrameURL,
   downloadNews: url => startDownload(url, 2 * 1024 * 1024, 10_000, '官网资讯').promise.then(bytes => bytes.toString('utf8'))
 });
 let contentReads = 0;
@@ -549,7 +550,7 @@ ipcMain.handle('sgs-toolbox:channel-shell:v1', (event, request) => {
     }
     if (request.action.startsWith('desktop:')) return handleDesktopTools(event.sender, request);
     if (request.action.startsWith('window:')) {
-      if (!windowPreferences?.owns(event.sender)) throw new Error('仅允许微端主窗口更改启动尺寸');
+      if (!windowPreferences || (!windowPreferences.owns(event.sender) && !accounts?.windowFor(event.sender))) throw new Error('仅允许微端窗口更改启动尺寸');
       return windowPreferences.handle(request);
     }
     if (request.action.startsWith('sync:')) {
@@ -636,9 +637,12 @@ app.on('web-contents-created', function (_, contents) {
   contents.on('did-start-navigation', (_, _url, inPlace, mainFrame) => {
     if (mainFrame && !inPlace) { cancelSkinJobs(); cancelPrivateSyncJobs(); }
   });
-  if (shellFile && contents.getType?.() === 'window') {
+  if (shellFile && ['window', 'browserView'].includes(contents.getType?.())) {
     contents.on('did-finish-load', () => {
-      if (!isShell(contents.getURL())) { shells.delete(contents); return; }
+      if (!isShell(contents.getURL()) || (contents.getType() === 'browserView' && !accounts?.windowFor(contents))) {
+        shells.delete(contents);
+        return;
+      }
       shells.add(contents);
       if (typeof MicroclientTopbar !== 'undefined') {
         contents.executeJavaScript('(' + MicroclientTopbar.mountTopbar.toString() + ')();').catch(() => {});
@@ -667,14 +671,24 @@ function isGameURL(value) {
       && /^\/220\/h5_2\/index(?:_\d+)?\.php$/.test(url.pathname);
   } catch (_) { return false; }
 }
-ipcMain.on('sgs-toolbox:source:v1', event => {
-  if (!allowed(event)) { event.returnValue = ''; return; }
+function gameScript() {
   const source = loadUpdate()?.current.source || code;
-  event.returnValue = source;
   const identity = scriptIdentity(source);
   const changed = runningScript?.version !== identity.version || runningScript?.source !== identity.source;
   runningScript = identity;
   if (changed) notifyCore();
+  return source;
+}
+ipcMain.on('sgs-toolbox:source:v1', event => {
+  if (!allowed(event)) { event.returnValue = ''; return; }
+  // A successful native login may reach the game while its saved account is being matched.
+  event.returnValue = accounts?.pendingAccountSave(event.sender) ? false : gameScript();
+});
+ipcMain.handle('sgs-toolbox:source-after-account:v1', async event => {
+  if (!allowed(event)) return '';
+  const { sender } = event;
+  await accounts?.pendingAccountSave(sender);
+  return !sender.isDestroyed() && allowed(event) && accounts?.tabId(sender) ? gameScript() : '';
 });
 ipcMain.on('sgs-toolbox:preload:v1', event => {
   if (boot?.activePreloadSource && mainFrames.get(event.sender)?.waitForCommit && !event.senderFrame?.parent) {

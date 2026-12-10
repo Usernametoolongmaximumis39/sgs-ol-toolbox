@@ -67,6 +67,7 @@ async function auditionFixture(filename) {
 }
 const bundle = await build({ stdin: { contents: `
   export { ResourceScope } from './src/core/resources.js';
+  export { Settings } from './src/core/storage.js';
   export { createGameAdapter } from './src/core/game.js';
   export { createMobileSkinDownload } from './src/core/mobile-skin-download.js';
   export { createNativeTheme } from './src/ui/native-theme.js';
@@ -103,7 +104,81 @@ function assertButtonPair([yjcm, mobile], surface) {
     `${surface}: both buttons stay in one row with equal height`);
   assert.ok(yjcm.textFits && mobile.textFits, `${surface}: both labels fit`);
 }
+async function checkImportedPortrait() {
+  const testPage = await browser.newPage({ viewport: { width: 550, height: 490 } });
+  try {
+    await testPage.route('https://skins-fixture.test/imports', route => route.fulfill({
+      contentType: 'text/html', body: '<html><body style="margin:0;background:#151513;color:#e5d3a6"></body></html>',
+    }));
+    await testPage.goto('https://skins-fixture.test/imports');
+    async function prepare() {
+      await testPage.addScriptTag({ path: engine });
+      await testPage.addScriptTag({ content: bundle.outputFiles[0].text });
+      await testPage.evaluate(() => {
+        const { Settings, ResourceScope, createLocalSkins, prepareSkinContext, renderSkinPanel } = NativeSkinCheck;
+        const scope = new ResourceScope(), settings = new Settings(localStorage, 'portrait-check:');
+        settings.set('crossServer', true);
+        Laya.init(550, 490);
+        const fixture = window.importFixture = { account: 1001 };
+        const game = { getScene: () => fixture.scene, getSelfSeatUI: () => fixture.ui, getSeatUIs: () => [fixture.ui],
+          isInGame: () => true, getClass: () => null, getSelf: () => ({ ClientId: fixture.account }) };
+        fixture.nextBattle = (id = 101) => {
+          fixture.scene?.destroy(true);
+          const scene = fixture.scene = Laya.stage.addChild(new Laya.Sprite());
+          const avatar = scene.addChild(new Laya.Sprite()); avatar.pos(325, 64); avatar.size(130, 180);
+          const general = avatar.generalCard = { SkinId: 0, Name: '演练武将 ' + id };
+          avatar.SetSkin = () => {}; avatar.skinItemID = 0;
+          avatar.skinTex = avatar.addChild(new Laya.Sprite());
+          avatar.skinTex.graphics.drawRect(0, 0, 130, 180, '#514434');
+          fixture.ui = { Seat: { IsSelf: true, General: general, GeneralId: id }, seatAvatar: avatar };
+          fixture.local?.refresh();
+        };
+        fixture.nextBattle();
+        const ctx = prepareSkinContext({ window, document, scope, game, settings });
+        fixture.local = createLocalSkins(ctx);
+        fixture.active = () => Boolean(fixture.ui.seatAvatar.getChildByName('sgs-local-skin-portrait')?.visible);
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;z-index:5;width:248px;left:14px;top:14px;padding:10px;background:#252119;font:15px/1.4 sans-serif';
+        document.body.append(host);
+        renderSkinPanel(ctx, fixture.local, fixture.local.refresh, host);
+      });
+    }
+    await prepare();
+    const png = await testPage.evaluate(() => {
+      const canvas = document.createElement('canvas'); canvas.width = 80; canvas.height = 120;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#31675c'; context.fillRect(0, 0, 80, 120);
+      context.fillStyle = '#b9d2ad'; context.fillRect(10, 25, 60, 70);
+      return canvas.toDataURL().split(',')[1];
+    });
+    await testPage.locator('.skin-local-picker input').setInputFiles({ name: 'portrait.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await testPage.getByRole('status').filter({ hasText: '图片已保存在本机，下次使用该武将时自动换肤。' }).waitFor();
+    await testPage.waitForFunction(() => importFixture.active());
+    await testPage.screenshot({ path: path.join(output, 'custom-portrait.png') });
+    await testPage.evaluate(() => importFixture.nextBattle());
+    await testPage.waitForFunction(() => importFixture.active());
+    await testPage.reload();
+    await prepare();
+    await testPage.waitForFunction(() => importFixture.active());
+    await testPage.evaluate(() => { importFixture.account = 1002; importFixture.local.refresh(); });
+    assert.equal(await testPage.evaluate(() => importFixture.active()), false, 'the uploaded portrait is scoped to the account');
+    await testPage.evaluate(() => { importFixture.account = 1001; importFixture.nextBattle(102); });
+    assert.equal(await testPage.evaluate(() => importFixture.active()), false, 'the uploaded portrait is scoped to the general');
+    await testPage.getByRole('option', { name: '自己 · 演练武将 102' }).waitFor({ state: 'attached' });
+    await testPage.evaluate(() => importFixture.nextBattle());
+    await testPage.waitForFunction(() => importFixture.active());
+    await testPage.getByRole('option', { name: '自己 · 演练武将 101' }).waitFor({ state: 'attached' });
+    await testPage.getByRole('button', { name: '恢复原皮肤' }).click();
+    await testPage.getByRole('status').filter({ hasText: '已恢复原皮肤。' }).waitFor();
+    await testPage.evaluate(() => importFixture.nextBattle());
+    assert.deepEqual(await testPage.evaluate(() => [importFixture.active(), localStorage.getItem('portrait-check:localSkin.1001.101')]),
+      [false, 'null'], 'reset clears the saved portrait');
+    await writeFile(path.join(output, 'custom-portrait.json'), JSON.stringify({ passed: true,
+      checks: ['import through the settings panel', 'next battle', 'page reload', 'account and general isolation', 'restore original'] }, null, 2));
+  } finally { await testPage.close(); }
+}
 try {
+  await checkImportedPortrait();
   await page.route('https://skins-fixture.test/', route => route.fulfill({
     contentType: 'text/html', body: '<html><body style="margin:0;background:#151513"></body></html>',
   }));
@@ -4271,7 +4346,7 @@ try {
     await settingsHost.screenshot({ path: path.join(output, 'other-seat-panel-' + theme + '.png') });
   }
   await crossSwitch.click();
-  await settingsHost.getByRole('button', { name: '导入外服图片' }).waitFor();
+  await settingsHost.getByRole('button', { name: '导入自定义图片' }).waitFor();
   assert.equal(await settingsHost.locator('select').count(), 1);
   assert.equal(await page.evaluate(() => otherSkinFixture.cleanup()), true);
   await page.evaluate(() => { matchSelectorFixture.settings.set('crossServer', true); matchSelectorFixture.check(); });

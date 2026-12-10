@@ -1,17 +1,17 @@
 {
-  "version": "0.6.476",
+  "version": "0.6.489",
   "editions": {
     "full": {
-      "bytes": 1752646,
+      "bytes": 1762936,
       "plugins": 20,
-      "sha256": "df231cd12bd37cfeea9f1cdc4ab9adf5626c75df6dad1ba07d18ea41f3204ee1",
+      "sha256": "10812295739a392574dc9ad4fd37ac0ced5fa58aa868a707aa14cf450e9672c3",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 549883,
+      "bytes": 552434,
       "plugins": 0,
-      "sha256": "6d8b2ebc98b4d634d5f0de227d9d3c962402338cd717a4c5cfb7f17204cb6110",
+      "sha256": "412d729ddcfce1d0c6d85d3d97735d18ad8e135a81ec7db02b124376dac94a8a",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -24,8 +24,8 @@
     },
     {
       "id": "player-info",
-      "version": "0.4.42",
-      "sha256": "60860323e533a10350490b5ebb6f48a35ad7fdf0eb0003ea47204ed8d7728be8"
+      "version": "0.4.44",
+      "sha256": "03635550ae2a9ea9ecbc768e5186ae8da251a1cee55d91a3641b2536c8a77c7e"
     },
     {
       "id": "card-styles-extra",
@@ -34,18 +34,18 @@
     },
     {
       "id": "backgrounds",
-      "version": "0.2.23",
-      "sha256": "fd7cd6ab2ec48ced60acbf5b736734d82a50b0bd1c274b01df9aa33b764fb1fb"
+      "version": "0.2.25",
+      "sha256": "9adac1839f06f25b9da100c3246bb80c54dd065797743bc59a5047bc5e0193b4"
     },
     {
       "id": "shanhetu",
-      "version": "0.2.84",
-      "sha256": "2fd686657925abb69f575d1de6887180936a6bc70e1d2e1b986546d907bac722"
+      "version": "0.2.86",
+      "sha256": "25e968ae1ded791a42f8fb8b99058348d8b70ebeff3deb821faf2a3645a3fa5e"
     },
     {
       "id": "cards",
-      "version": "0.1.118",
-      "sha256": "d04018c9e99fdc86034506ab1145392eb56236a6c2af00729b28ced4caa2cd30"
+      "version": "0.1.121",
+      "sha256": "1d4f01cb080852e0fa6fe88a9f63839d96318b4b8056e14c1366d505cbf9c08e"
     },
     {
       "id": "play-assist",
@@ -64,8 +64,8 @@
     },
     {
       "id": "gaizhu",
-      "version": "0.2.17",
-      "sha256": "efa6c5db216135545afc147a9e28821ce3963f390adfd7cd7b9d3a9512b595aa"
+      "version": "0.2.19",
+      "sha256": "2401498b8ad06899bb0b437199ac4dbd5820f571c7743a8ed56a674cbfc0bb6f"
     },
     {
       "id": "effects",
@@ -74,8 +74,8 @@
     },
     {
       "id": "skins",
-      "version": "0.4.140",
-      "sha256": "6aa31bd96dea7011ed7ca61f559cd2308f777d3af85126a6342292bc7e621946"
+      "version": "0.4.143",
+      "sha256": "4efe7968d9948d43cd76f404da0d8420f54a95fbfc71e2989194378e191010a5"
     },
     {
       "id": "poker-lobby",
@@ -909,7 +909,7 @@
     }
   ],
   "microclientMax": {
-    "bytes": 65039529,
-    "sha256": "bf51d7268f79ae187eaadf9f55ffedebae3083da9b8614d873359623b84ac800"
+    "bytes": 65090777,
+    "sha256": "a531ea90f068ca9ffa8d9635b10a1760bf99f7268e85f8c4110d09c08b27a676"
   }
 }

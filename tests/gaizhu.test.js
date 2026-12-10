@@ -296,16 +296,74 @@ test('gaizhu: paired rebel asks to switch modules when the account is host or en
   assert.match(training.controller.snapshot().status, /单骑.*自动挂机.*单骑/);
   assert.deepEqual(training.calls, []);
 });
-test('gaizhu: anonymous mulligan bar extends guard and explicit rebel cancel remains available', t => {
+test('gaizhu: rebel starts native trusteeship as soon as the mulligan ends and keeps explicit cancel available', t => {
   const f = fixture(t); f.rebel(); f.scene(f.game); f.controller.setOptions({ role: 'rebel' });
-  f.advance(19999); const bar = f.game.SelfSeatUi.buttonBar;
+  const self = f.game.SelfSeatUi, bar = self.buttonBar;
+  const clickTrustee = self.onTrusteeshipClick;
+  self.onTrusteeshipClick = function () {
+    assert.equal(bar.txtOptMsg._innerHTML, '是否发动开局技能？');
+    clickTrustee.call(this);
+    bar.visible = false;
+  };
   bar.visible = true; bar.txtOptMsg = { _innerHTML: '是否使用手气卡更换手牌？' };
-  bar.btns = [{ label: '使用', onClick() { f.calls.push('SPEND'); } }, { label: '不使用', onClick() { f.calls.push('anonymous-decline'); bar.visible = false; bar.txtOptMsg = null; } }];
-  f.advance(1); assert.ok(f.calls.includes('anonymous-decline')); f.advance(19999);
+  bar.btns = [{ label: '使用', onClick() { f.calls.push('SPEND'); } }, { label: '不使用', onClick() { f.calls.push('anonymous-decline'); } }];
+  f.advance();
+  assert.ok(f.calls.includes('anonymous-decline'));
   assert.equal(f.calls.includes('trustee'), false); assert.equal(f.calls.includes('SPEND'), false);
-  f.advance(1); assert.ok(f.calls.includes('trustee'));
+  bar.txtOptMsg = { _innerHTML: '是否发动开局技能？' };
+  bar.btns = [{ name: 'btnOK', label: '确定', onClick() { assert.fail('must not confirm the opening skill'); } }];
+  f.advance();
+  assert.equal(bar.visible, false, 'native trusteeship clears the opening prompt');
+  f.advance(3000);
+  assert.equal(f.calls.filter(x => x === 'trustee').length, 1);
   bar.visible = true; bar.btns = [{ name: 'btnCancel', label: '取消', onClick() { f.calls.push('response-cancel'); bar.visible = false; } }];
   f.advance(); assert.ok(f.calls.includes('response-cancel'));
+});
+test('gaizhu: rebel sends one enable request despite delayed acknowledgement, a late hand prompt and trusteeship ending', t => {
+  const f = fixture(t); f.rebel(); f.scene(f.game);
+  const self = f.game.SelfSeatUi;
+  f.game._children = [{ name: 'ShouQiKaAskWindow', visible: true, CloseWin() { this.visible = false; } }];
+  self.onTrusteeshipClick = () => f.calls.push(self.seat.IsAiControl ? 'trustee-off' : 'trustee-on');
+  f.controller.setOptions({ role: 'rebel' });
+  f.advance();
+  assert.deepEqual(f.calls, ['trustee-on']);
+  f.advance(3500);
+  assert.deepEqual(f.calls, ['trustee-on'], 'a late acknowledgement must not trigger another toggle');
+  self.seat.IsAiControl = true;
+  f.advance();
+  const late = { name: 'ShouQiKaAskWindow', visible: true, CloseWin() { this.visible = false; f.calls.push('late-mulligan-close'); } };
+  f.game._children.push(late);
+  f.advance();
+  assert.deepEqual(f.calls, ['trustee-on', 'late-mulligan-close']);
+  self.seat.IsAiControl = false;
+  f.advance(4000);
+  assert.deepEqual(f.calls, ['trustee-on', 'late-mulligan-close']);
+  assert.match(f.controller.snapshot().status, /托管已结束/);
+  f.scene(f.room); f.advance();
+  f.scene(f.game); f.advance(); f.advance(20000);
+  assert.equal(f.calls.filter(x => x === 'trustee-on').length, 2, 'the next round can request trusteeship again');
+});
+test('gaizhu: rebel cancels the active Cai Lian callback while entrusted, even with stale mulligan text', t => {
+  const f = fixture(t); f.rebel(); f.scene(f.game);
+  const self = f.game.SelfSeatUi, bar = self.buttonBar;
+  self.seat.IsAiControl = true;
+  self.cardContainer = { selectCardContext: { message: '是否使用手气卡更换手牌？' } };
+  bar.visible = true;
+  bar.btns = [{ name: 'btnCancel', label: '取消', onClick() { assert.fail('the stale card bar is behind the current skill selector'); } }];
+  self.spellSelector = {
+    visible: true,
+    btnList: [
+      { Data: { label: '置入彩莲', sendData: 0, callBack() { assert.fail('must not activate the skill'); } } },
+      { Data: { label: '修改彩莲', sendData: 0, callBack() { assert.fail('must not modify Cai Lian'); } } },
+      { Data: { label: '取消', sendData: 0, callBack(arg) { assert.equal(this, self); assert.equal(arg, 0); f.calls.push('cailian-cancel'); },
+        thisObject: self, callBackParams: [0] } },
+    ],
+    btnClick(button) { button.Data.callBack.apply(button.Data.thisObject, button.Data.callBackParams); },
+  };
+  f.controller.setOptions({ role: 'rebel' });
+  f.advance(); f.advance(20000);
+  assert.deepEqual(f.calls, ['cailian-cancel'], 'the still-visible selector must not resend its callback or toggle trusteeship');
+  assert.equal(self.seat.IsAiControl, true);
 });
 test('gaizhu: anonymous mulligan confirmation callbacks keep their native owner', t => {
   const f = fixture(t); f.scene(f.game);

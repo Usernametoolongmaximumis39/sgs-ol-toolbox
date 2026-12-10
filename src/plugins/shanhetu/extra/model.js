@@ -114,9 +114,51 @@ function specialCondition(code, args, config, run, endingId) {
   }
 }
 
+function yaoConditions(endings, run) {
+  if (run.season !== 3 || (run.round !== 16 && run.round !== null) || endings.length !== 8 ||
+      endings.some(row => row.id < 1 || row.id > 8 || cachedEndings.names.get(row.id) !== row.name)) return null;
+
+  // The season 3 table can still contain the pre-patch price. The pinned
+  // correction to BV1fqCrzgEHz raises every branch's boundary to 5800.
+  const threshold = (id, code) => endings.find(row => row.id === id)?.special.find(rule => rule[0] === code)?.[1];
+  const oldMoney = threshold(3, 4);
+  const money = !oldMoney || oldMoney === 3000 ? 5800 : oldMoney;
+  const damage = threshold(6, 7) ?? 20;
+  const flag = (text, passed) => ({ text, status: passed == null ? 'unknown' : passed ? 'met' : 'miss' });
+  // These counters back the two official need_Cha and need_Tro conditions.
+  const companion = run.attrs.cha === null ? null : run.attrs.cha >= 1;
+  const encounter = run.attrs.tro === null ? null : run.attrs.tro >= 5;
+  const dying = run.dyingCount === null ? null : run.dyingCount > 0;
+  const hasCompanion = flag('招募和光同尘队友', companion);
+  const noCompanion = flag('未招募和光同尘队友', companion === null ? null : !companion);
+  const hasEncounter = flag('打过战斗奇遇（和光同尘不计）', encounter);
+  const noEncounter = flag('未打过战斗奇遇（和光同尘不计）', encounter === null ? null : !encounter);
+  const hasMoney = compare('累计获得铜钱', run.recordMoney, money, integerRules.get(2));
+  const lessMoney = compare('累计获得铜钱', run.recordMoney, money, integerRules.get(4));
+  const neverDying = flag('全程未进入濒死（重开不计）', dying === null ? null : !dying);
+  const wasDying = flag('征程中进入过濒死（重开不计）', dying);
+  const highDamage = compare('单次最高伤害', run.maxDamage, damage, integerRules.get(2));
+  const lowDamage = compare('单次最高伤害', run.maxDamage, damage, integerRules.get(4));
+  const clear = { text: '须通关', kind: 'clear', status: 'final' };
+  const loss = { text: '须战败', kind: 'settlement', status: 'final' };
+  const otherBranches = [noCompanion, noEncounter, lessMoney, wasDying];
+  return new Map([
+    [1, [clear, hasCompanion]],
+    [2, [clear, noCompanion, hasEncounter]],
+    [3, [clear, noCompanion, noEncounter, hasMoney]],
+    [4, [clear, noCompanion, noEncounter, lessMoney, neverDying]],
+    [6, [clear, ...otherBranches, highDamage]],
+    [5, [clear, ...otherBranches, lowDamage]],
+    [7, [loss, { text: '败于首领', kind: 'defeatTarget', status: 'final' }]],
+    [8, [loss, { text: '败于非首领关', kind: 'defeatTarget', status: 'final' }]],
+  ]);
+}
+
 export function endingTendency(config, run) {
-  return config.endings.filter(ending => ending.seasons.includes(run.season)).map(ending => {
-    const conditions = [
+  const seasonEndings = config.endings.filter(ending => ending.seasons.includes(run.season));
+  const yao = yaoConditions(seasonEndings, run);
+  return seasonEndings.map(ending => {
+    const conditions = yao?.get(ending.id) ?? [
       ...ending.needs.map(([key, expression]) => attributeCondition(key, expression, run.attrs)),
       ...ending.special.map(([code, ...args]) => specialCondition(code, args, config, run, ending.id)),
     ];
@@ -131,7 +173,7 @@ export function endingTendency(config, run) {
     const sampleCount = cachedEndings.names.get(ending.id) === ending.name
       ? endingSamples.counts[run.season]?.[ending.id] : undefined;
     return { id: ending.id, name: ending.name, priority: ending.priority ?? 0, conditions, status, done, total, loss: defeatEnding, sampleCount };
-  }).sort((a, b) => Number(a.name === '折戟沉沙') - Number(b.name === '折戟沉沙') || a.priority - b.priority || a.id - b.id);
+  }).sort((a, b) => (yao ? 0 : Number(a.name === '折戟沉沙') - Number(b.name === '折戟沉沙')) || a.priority - b.priority || a.id - b.id);
 }
 
 export function readEndingRun(data) {
@@ -141,10 +183,11 @@ export function readEndingRun(data) {
   const difficulty = numeric(data.seasonData.difficulty);
   const attrs = Object.fromEntries(Object.keys(attributes).map(key => [key, numeric(game.attrInfo?.[key])]));
   return {
-    season, attrs, difficulty: difficulty > 0 ? difficulty : null,
+    season, round: numeric(data.seasonData.roundId), attrs, difficulty: difficulty > 0 ? difficulty : null,
     chapterId: numeric(data.chapterData?.chapterId),
     passedChapters: Array.isArray(game.passChapter) ? game.passChapter.map(numeric) : [],
     recordMoney: numeric(record?.money), elapsedTime: numeric(record?.totalTime),
     maxDamage: numeric(game.maxDamage),
+    dyingCount: numeric(game.dyingCnt ?? 0),
   };
 }

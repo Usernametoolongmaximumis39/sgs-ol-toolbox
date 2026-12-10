@@ -207,19 +207,35 @@ test('unreadable or timed-out lamps neither display a strip nor prefetch portrai
   assert.equal(battle.rows(user,1).find(g=>g.id===2).status,'owned');assert.ok(artLookups>0);
 });
 
-test('frame replacement releases the old block and applies the new block on the next event without a query',async t=>{
+test('swap reply refreshes the specified slot while keeping the rest of the frame and cached ownership',async t=>{
   const f=fixture(t),user=new f.User(1000000002,'好友');
-  f.ctx.game.getConfigData=()=>({GameCharacters:{character:[{id:1,name:'诸葛亮',SpecifyName:'谋'},{id:2,name:'裴秀'},{id:3,name:'诸葛亮',SpecifyName:'界'},{id:4,name:'裴秀',SpecifyName:'界'}]}});
+  const characters = [
+    { id: 1, name: '诸葛亮', SpecifyName: '谋' }, { id: 2, name: '裴秀' },
+    { id: 3, name: '诸葛亮', SpecifyName: '界' }, { id: 4, name: '裴秀', SpecifyName: '界' },
+    { id: 5, name: '周瑜', SpecifyName: '谋' }, { id: 6, name: '周瑜', SpecifyName: '界' },
+  ];
+  f.ctx.game.getConfigData=()=>({GameCharacters:{character:characters}});
   f.ctx.game.getSeatUIs=()=>[{seat:{PlayerInfo:user,Figure:1}}];
   const snapshot={inGame:true,modeId:148};f.ctx.game.getSnapshot=()=>snapshot;f.ctx.getState=()=>({sessionId:1});
-  let paints=0;const battle=createBattleLamps(f.ctx,()=>lampSettings({lamps:true}),()=>paints++);battle.update(snapshot,1);
-  f.lamps([1,2],true,'好友');await wait();
-  f.connection.emit('MsgGameDealCharacter',{Protocol:{Type:1,Datas:[3,0,0]}});await wait();
-  assert.equal(battle.rows(user,1).find(g=>g.id===1).status,'blocked');
-  const before=paints,queries=f.requests.length;
-  f.connection.emit('MsgGameDealCharacter',{Protocol:{Type:3,Datas:[4,0,0]}});await wait();
-  const rows=battle.rows(user,1);assert.equal(rows.find(g=>g.id===1).status,'owned');assert.equal(rows.find(g=>g.id===2).status,'blocked');
-  assert.ok(paints>before);assert.equal(f.requests.length,queries);
+  const paints = [];
+  const battle = createBattleLamps(f.ctx, () => lampSettings({ lamps: true }), () => {
+    const rows = battle.rows(user, 1);
+    if (rows) paints.push([1, 2, 5].map(id => rows.find(row => row.id === id).status));
+  });
+  battle.update(snapshot);
+  f.lamps([1, 2, 5], true, '好友'); await wait();
+  f.connection.emit('MsgGameDealCharacter', { Protocol: { Type: 1, Datas: [6, 3, 0] } }); await wait();
+  assert.deepEqual(paints.at(-1), ['blocked', 'owned', 'blocked']);
+  const queries = f.requests.length;
+
+  f.connection.emit('MsgGameDealCharacter', { Protocol: { Type: 3, Param: 1, Datas: [4] } }); await wait();
+  assert.deepEqual(paints.at(-1), ['owned', 'blocked', 'blocked']);
+  f.connection.emit('MsgGameDealCharacter', { Protocol: { Type: 3, Param: 9, Datas: [3] } }); await wait();
+  f.connection.emit('MsgGameDealCharacter', { Protocol: { Type: 3, Param: 1, Datas: [0, 3] } }); await wait();
+  assert.deepEqual(paints.at(-1), ['owned', 'blocked', 'blocked']);
+  f.connection.emit('MsgGameDealCharacter', { Protocol: { Type: 3, Datas: [0, 3, 0] } }); await wait();
+  assert.deepEqual(paints.at(-1), ['blocked', 'owned', 'blocked']);
+  assert.equal(f.requests.length, queries);
 });
 
 test('own selection confirmation hides lamps and cancels automatic retries; next match resets',async t=>{

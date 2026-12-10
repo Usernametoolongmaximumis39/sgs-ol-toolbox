@@ -244,7 +244,7 @@ export function createYjcmPicker(ctx, local, openForms) {
     let request, previewRequest, seatPreviewError, matches = [], selected, searchResult, chosenCategory;
     let backgroundRequest, backgroundProbe, backgroundBlob, backgroundKey;
     let remainingDraft, autoLocate = true;
-    let catalogue = mobile ? undefined : sourceCatalogue.current;
+    let catalogue;
     let voices = [], artVoices = [], skills, source, voiceConfig = {}, bindings = {};
     let artwork, activeArtwork, shownEntry, shownGroup, artForm = 0, shownForm = 0, voiceOnly = false, closeRules;
     const drafts = new Map(), voicePositions = new Map();
@@ -1169,8 +1169,7 @@ export function createYjcmPicker(ctx, local, openForms) {
       dialog.show();
     } else dialog.showModal();
     if (focusSource) sources?.querySelector('[aria-pressed="true"]')?.focus();
-    if (catalogue && !mobile) showCatalogue();
-    else void loadCatalogue();
+    void loadCatalogue();
   }
   return (options = {}, kind = 'cross') => {
     const session = {};

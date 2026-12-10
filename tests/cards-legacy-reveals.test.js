@@ -64,18 +64,35 @@ test('SanWen extracts only the counted card prefix; GuanGu extracts IDs rather t
 });
 
 test('exchange windows validate exact two group sizes and record pile/hand separately', () => {
-  for (const [SpellID, Type, Param] of [[987,29,1],[988,29,1],[3483,28,1],[3903,28,0]]) {
+  for (const [SpellID, Type, Param, TargetSeatID, expectedOwner] of [
+    [987, 29, 1, 2, 2],
+    [988, 29, 1, 2, 2],
+    [3483, 28, 1, 2, 2],
+    [3903, 28, 0, 255, 0],
+    [3903, 28, 0, 2, 2],
+  ]) {
     const r = recording();
-    assert.equal(r.send({ SpellID, Type, Param, SrcSeatID: 0, TargetSeatID: 2, Params: [2,1,17,18,19] }), true);
-    // GuanXu/YaShi/TianHou windows list the block bottom-to-top; Jieli does not.
-    assert.deepEqual(r.state.zones['1:255'].top, [987, 988, 3903].includes(SpellID) ? [18,17] : [17,18]);
-    assert.deepEqual(r.hand(2), [19]);
+    r.state.zones['1:255'] = { key: '1:255', count: 5, order: [17, 18, 21], top: [17, 18, 21], bottom: [] };
+    assert.equal(r.send({ SpellID, Type, Param, SrcSeatID: 0, TargetSeatID, Params: [2,1,17,18,19] }), true);
+    // GuanXu/YaShi windows list the block bottom-to-top; Jieli and TianHou2025 keep top-first.
+    assert.deepEqual(r.state.zones['1:255'].top, [987, 988].includes(SpellID) ? [18,17,21] : [17,18,21]);
+    assert.deepEqual(r.hand(expectedOwner), [19]);
     assert.equal(r.state.cards[2], undefined);
     assert.deepEqual(r.state.pending[`legacyExchange:${SpellID}:0`].hand, [19]);
     const bad = recording();
-    assert.equal(bad.send({ SpellID, Type, Param, SrcSeatID: 0, TargetSeatID: 2, Params: [2,2,17,18,19] }), false);
+    assert.equal(bad.send({ SpellID, Type, Param, SrcSeatID: 0, TargetSeatID, Params: [2,2,17,18,19] }), false);
     assert.deepEqual(bad.state.cards, {});
   }
+});
+
+test('TianHou2025 OPT_SKILL_FLAG2 and classic TianHou record deck-top prefix without wiping deeper cards', () => {
+  const r = recording();
+  r.state.zones['1:255'] = { key: '1:255', count: 5, order: [10, 11, 12, 13], top: [10, 11, 12, 13], bottom: [] };
+  assert.equal(r.send({ SpellID: 3903, Type: 29, SrcSeatID: 0, Params: [0, 14, 15, 16] }), true);
+  assert.deepEqual(r.state.zones['1:255'].top, [14, 15, 16, 13]);
+  assert.equal(r.send({ SpellID: 3903, Type: 29, SrcSeatID: 0, Params: [255, 14, 15, 16] }), false);
+  assert.equal(r.send({ SpellID: 3245, Type: 28, SrcSeatID: 0, Params: [20] }), true);
+  assert.deepEqual(r.state.zones['1:255'].top, [20, 15, 16, 13]);
 });
 
 test('YanXi candidates remain possible until one hand or two pile identities distinguish ownership', () => {

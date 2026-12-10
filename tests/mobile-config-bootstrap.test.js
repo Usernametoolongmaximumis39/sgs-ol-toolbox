@@ -36,7 +36,7 @@ test('Windows bootstrap reads game.lib by range and extracts only the packaged L
   assert.equal(result.keyVersion, fixtureVersion);
   assert.equal(result.archiveMd5, digest);
   assert.equal(result.channel, '81002');
-  assert.equal(result.clientVersion, '4.6.1.5');
+  assert.equal(result.clientVersion, '4.6.2.5');
   assert.equal(calls.length, 5);
   assert.deepEqual(calls[1].range, { suffix: 65557 });
   assert.equal(calls[3].range.end - calls[3].range.start + 1, 30);

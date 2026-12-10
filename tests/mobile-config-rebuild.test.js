@@ -11,10 +11,11 @@ const usedArchives = [manifest, 'config1.zip', 'config2.zip', 'config5.zip', 'co
 const encoder = new TextEncoder();
 
 function harness(t) {
-  const state = { release: makeMobileConfigRelease(), metadataOffline: false };
+  const state = { release: makeMobileConfigRelease(), metadataOffline: false, requiredKeyVersion: undefined,
+    targetInstaller: '4.6.2', targetKey: mobileBootstrapFixture.keyText, targetKeyVersion: mobileBootstrapFixture.keyVersion };
   const requests = [], writes = [], cache = new Map(), controller = new AbortController();
   t.after(() => controller.abort());
-  let bootstraps = 0;
+  const installerRequests = [];
 
   async function reply(url, { signal }) {
     if (signal.aborted) throw new Error('fixture request was cancelled');
@@ -22,6 +23,9 @@ function harness(t) {
     requests.push(parsed);
     if (parsed.origin + parsed.pathname === metadataUrl) {
       if (state.metadataOffline) throw new Error('fixture metadata was unavailable');
+      if (state.requiredKeyVersion && parsed.searchParams.get('key_v') !== state.requiredKeyVersion) {
+        return encoder.encode('{}').buffer;
+      }
       return encoder.encode(JSON.stringify(state.release.metadata)).buffer;
     }
     const wrapped = state.release.archives.get(url);
@@ -36,17 +40,18 @@ function harness(t) {
         writes.push(key);
         cache.set(key, structuredClone(value));
       },
-      bootstrap: async () => {
-        bootstraps++;
+      bootstrap: async (_win, _download, _signal, version = '4.6.2') => {
+        installerRequests.push(version);
+        assert.equal(version, state.targetInstaller);
         return {
-          channel: '81002', clientVersion: '4.6.1.5', keyVersion: mobileBootstrapFixture.keyVersion,
-          archiveMd5: mobileBootstrapFixture.digest, secretKey: encoder.encode(mobileBootstrapFixture.keyText),
+          channel: '81002', clientVersion: version + '.5', keyVersion: state.targetKeyVersion,
+          archiveMd5: mobileBootstrapFixture.digest, secretKey: encoder.encode(state.targetKey),
         };
       },
     });
   }
   return {
-    create, state, writes, cache, requests, get bootstraps() { return bootstraps; },
+    create, state, writes, cache, requests, installerRequests, get bootstraps() { return installerRequests.length; },
     takeArchives() {
       return requests.splice(0).filter(url => url.origin === 'https://mres.sanguosha.cn')
         .map(url => url.pathname.split('/').at(-1)).sort();
@@ -107,6 +112,60 @@ test('an older mobile config projection stays available offline and rebuilds wit
   assert.equal(refreshed.status, 'official');
   assert.ok(fixture.cache.get('config-data-v1').projectionVersion > 0);
   assert.deepEqual(fixture.takeArchives(), usedArchives.slice().sort());
+});
+
+test('the official directory selects the new installer while the previous catalogue stays usable offline', async t => {
+  const fixture = harness(t);
+  const first = await fixture.create().load();
+  assert.equal(first.status, 'official');
+  fixture.takeArchives();
+
+  const next = fixture.create();
+  fixture.state.metadataOffline = true;
+  assert.deepEqual(await next.load(), { status: 'cached', data: first.data });
+  assert.equal(fixture.bootstraps, 1);
+  assert.equal(fixture.cache.get('config-bootstrap-v1').clientVersion, '4.6.2.5');
+
+  fixture.state.metadataOffline = false;
+  fixture.state.targetInstaller = '4.7.0';
+  fixture.state.targetKey = 'fixture-key-5678';
+  fixture.state.targetKeyVersion = '20000102000';
+  fixture.state.release = makeMobileConfigRelease({ installerVersion: '4.7.0', keyText: fixture.state.targetKey,
+    generals: [[929, '魔曹植']] });
+  const updated = await next.load();
+  assert.equal(updated.status, 'official');
+  assert.equal(updated.data.generals.get(929), '魔曹植');
+  assert.equal(fixture.cache.get('config-bootstrap-v1').clientVersion, '4.7.0.5');
+  assert.deepEqual(fixture.installerRequests, ['4.6.2', '4.7.0']);
+  assert.equal((await fixture.create().load()).status, 'official');
+  assert.deepEqual(fixture.installerRequests, ['4.6.2', '4.7.0']);
+});
+
+test('a rotated key with the same installer version is refreshed when the verified wrapper will not decode', async t => {
+  const fixture = harness(t), config = fixture.create();
+  assert.equal((await config.load()).status, 'official');
+  fixture.state.targetKey = 'fixture-key-5678';
+  fixture.state.targetKeyVersion = '20000102000';
+  fixture.state.release = makeMobileConfigRelease({ keyText: fixture.state.targetKey, title: '更换引导后可读' });
+  const updated = await config.load();
+  assert.equal(updated.status, 'official');
+  assert.equal(updated.data.skins.get('87001').title, '更换引导后可读');
+  assert.deepEqual(fixture.installerRequests, ['4.6.2', '4.6.2']);
+  assert.equal(fixture.cache.get('config-bootstrap-v1').keyVersion, '20000102000');
+});
+
+test('the official cloud revision supplies a version hint when old config metadata omits the directory', async t => {
+  const fixture = harness(t), config = fixture.create();
+  assert.equal((await config.load()).status, 'official');
+  fixture.state.targetInstaller = '4.6.3';
+  fixture.state.targetKey = 'fixture-key-5678';
+  fixture.state.targetKeyVersion = '20000102000';
+  fixture.state.requiredKeyVersion = fixture.state.targetKeyVersion;
+  fixture.state.release = makeMobileConfigRelease({ installerVersion: '4.6.3', keyText: fixture.state.targetKey, title: '新版官方索引' });
+  const updated = await config.load(Promise.resolve({ version: '463008' }));
+  assert.equal(updated.status, 'official');
+  assert.equal(updated.data.skins.get('87001').title, '新版官方索引');
+  assert.deepEqual(fixture.installerRequests, ['4.6.2', '4.6.3']);
 });
 
 test('corrupt changed shards cannot replace the validated cache and a later instance can recover', async t => {

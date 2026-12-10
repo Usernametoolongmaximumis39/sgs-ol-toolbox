@@ -128,7 +128,8 @@ try {
     window.wallpaperMethods = {
       ${nativeMethod(client.scene, 'SetWallPaperById')},
       ${nativeMethod(client.scene, 'SetWallPaperByUrl')},
-      ${nativeMethod(client.scene, 'onWallPaperChange')}
+      ${nativeMethod(client.scene, 'onWallPaperChange')},
+      ${nativeMethod(client.scene, 'OnNormalWallPaperChange')}
     };` });
   await page.evaluate(async () => {
     const wallpaper = document.createElement('canvas'); wallpaper.width = 2024; wallpaper.height = 960;
@@ -147,11 +148,24 @@ try {
   await page.evaluate(() => {
     const scope = new Check.ResourceScope(), pluginScope = new Check.ResourceScope();
     const baseSettings = new Check.Settings(localStorage, 'backgrounds-check:');
+    const dispatcher = new Laya.EventDispatcher();
+    ue.I = () => dispatcher;
     const native = new NativeBackground();
     NativeBackground.instance = native;
     const defaultWallpaper = { IsInPlatform: true, IsSamePower: true, ActiveSource: 'personal.png', ActiveBgURL: 'res/personal.png' };
-    const wallpaperModel = { GetDataById: () => defaultWallpaper, IsLiveBgId: () => false };
+    const wallpapers = new Map([
+      [24, defaultWallpaper],
+      [25, { ...defaultWallpaper, ActiveBgURL: 'res/wallpaper/bg/official-global.png' }],
+      [26, { ...defaultWallpaper, ActiveSource: 'official-global.sk', ActiveAniURL: 'res/wallpaper/ani/official-global.sk' }],
+      [100001, { ...defaultWallpaper, ActiveSource: 'live', ActiveAniURL: 'res/wallpaper/ani/official-global.json' }],
+    ]);
+    let usedWallpaper = 24;
+    const wallpaperModel = { GetDataById: id => wallpapers.get(id), IsLiveBgId: id => id === 100001,
+      GetModeForceBgId: () => 0, GetModeUseId: () => dispatcher.event('BACKGROUND_USEDID_GOT', [usedWallpaper, '']) };
     window.Mm = window._g = { I: () => wallpaperModel };
+    class TableGameScene {}
+    Object.assign(TableGameScene.prototype, window.wallpaperMethods);
+    Laya.ClassUtils.regClass('TableGameScene', TableGameScene);
     const special = new Laya.Sprite(); special.name = '裴秀地图交互'; special.size(130,70); special.pos(500,260); special.graphics.drawRect(0,0,130,70,'#947b48'); special.mouseEnabled=true; let clicks=0; special.on('click',special,()=>clicks++); native.addChild(special);
     const makeScene = () => ({ currentWeatherWallPaper: 0,
       ...window.wallpaperMethods,
@@ -166,7 +180,8 @@ try {
         else handler.runWith(url.includes('/wallpaper/bg/') ? wallpaperTexture : edgeTexture);
       },
       getRes: url => Laya.loader.getRes(url), clearRes: url => Laya.loader.clearRes(url),
-    } } }, scope, settings: baseSettings, game: { getScene:()=>scene,isInGame:()=>Boolean(scene),
+    } } }, scope, settings: baseSettings, game: { getScene:()=>scene,isInGame:()=>typeof scene?.SetWallPaperById === 'function',
+      getClass: name => Laya.ClassUtils.getClass(name), getDispatcher: () => dispatcher,
       getSelfSeatUI: () => ({ seat }), getCardMeta: () => ({ firstSkillId: 1 }) } });
     const detail = new Laya.Sprite(); detail.showMaxSkinWindow=()=>{}; detail.updateSkinInfo=()=>{}; detail.Close=function(){this.startAnimateOut();};detail.startAnimateOut=()=>{};detail.enterWindow=function(){this.visible=true;};
     detail.skinData={skinBaseVo:{skinname:'山水之间 · 演练皮肤',skinID:123,SkinBigUrl:()=> 'res/skin.png'}};
@@ -199,7 +214,11 @@ try {
     ctx.backgrounds.setAttackEffects = enabled => registry.setAttackEffects('backgrounds', enabled);
     ctx.backgrounds.setAnimated = enabled => registry.setAnimated('backgrounds', enabled);
     ctx.backgrounds.setSkinQuality = quality => registry.setSkinQuality('backgrounds', quality);
-    Object.defineProperty(ctx.backgrounds, 'skinQualityAvailable', { get: () => registry.skinQualityAvailable });
+    ctx.backgrounds.setGlobalBackground = value => registry.setGlobalBackground('backgrounds', value);
+    Object.defineProperties(ctx.backgrounds, {
+      skinQualityAvailable: { get: () => registry.skinQualityAvailable },
+      globalBackground: { get: () => registry.globalBackground },
+    });
     Check.activate(ctx); Check.createSkinDownload({ ...ctx, settings: skinSettings });
     const resize = (width, height, stageWidth, stageHeight) => {
       Object.assign(cAt, { gameWidth: width, gameHeight: height });
@@ -219,6 +238,9 @@ try {
     };
     const skinAction = kind => detail.contentSprite.getChildByName('sgs-skin-detail-' + kind);
     window.fixture={scope,pluginScope,registry,native,get scene(){return scene;},nextBattle,seat,special,detail,skinAction,settings,skinSettings,resize,getClicks:()=>clicks,dispose:()=>{panelCleanup();pluginScope.dispose();scope.dispose();}};
+    fixture.setScene = name => { scene = name ? { SceneName: name } : makeScene(); registry.refresh(); };
+    fixture.writeNativeBackground = url => (native.tt ?? native.O).call(native, url);
+    fixture.useOfficialWallpaper = id => { usedWallpaper = id; dispatcher.event('SELECT_WALLPAPER', id); };
     document.querySelector('#panel').style.cssText+=';--sgs-text:#eee3cc;--sgs-muted:#b7aa8c;--sgs-accent:#dbba70;--sgs-border:#665b42;--sgs-surface:#2c2922';
   });
   };
@@ -278,7 +300,35 @@ try {
     assert.deepEqual(await page.evaluate(layout), { wide: false, width: 1600, height: 960, scale: 850 / 960, x: -108, y: 0 });
   }
 
-  await page.evaluate(() => fixture.native.SetBgLiveEffect('res/wallpaper/ani/native.json'));
+  await page.evaluate(() => {
+    fixture.setScene('ModeScene');
+    fixture.writeNativeBackground('res/hall.png');
+    fixture.useOfficialWallpaper(25);
+  });
+  const globalToggle = page.getByText('全局背景', { exact: true });
+  await globalToggle.click();
+  await page.waitForFunction(() => fixture.registry.globalBackground && fixture.native.bg.skin === 'res/wallpaper/bg/official-global.png');
+  assert.equal(await page.evaluate(() => fixture.registry.current), null);
+  await page.evaluate(() => {
+    fixture.setScene('RoomScene');
+    fixture.writeNativeBackground('res/room.png');
+    // The synthetic image setter does not dispatch COMPLETE for fixture art.
+    fixture.native.bgLoadComplete();
+  });
+  assert.equal(await page.evaluate(() => fixture.native.bg.skin), 'res/wallpaper/bg/official-global.png');
+  await page.screenshot({ path: path.join(out, 'official-global-room.png') });
+  await page.evaluate(() => fixture.useOfficialWallpaper(26));
+  await page.waitForFunction(() => fixture.native.bgEffect?.url === 'res/wallpaper/ani/official-global.sk' && fixture.native.bgEffect.running && fixture.native.bg.skin === null);
+  await page.evaluate(() => fixture.useOfficialWallpaper(100001));
+  await page.waitForFunction(() => fixture.native.bgLiveEffect?.url === 'res/wallpaper/ani/official-global.json' && fixture.native.bgLiveEffect.running && !fixture.native.bgEffect);
+  await page.screenshot({ path: path.join(out, 'official-global-motion.png') });
+  await globalToggle.click();
+  assert.equal(await page.evaluate(() => fixture.native.bg.skin), 'res/room.png');
+  await page.evaluate(() => {
+    fixture.useOfficialWallpaper(24);
+    fixture.setScene(null);
+    fixture.native.SetBgLiveEffect('res/wallpaper/ani/native.json');
+  });
   await page.waitForFunction(() => fixture.native.bgLiveEffect?.running && fixture.native.bg?.skin === null);
   await page.evaluate(() => fixture.registry.select('backgrounds', { name: '官方动态演练',
     url: 'res/wallpaper/small/live.png', officialWallpaper: true,
@@ -763,8 +813,9 @@ try {
       all: !query || entry.general.includes(query) ? [entry] : [], categories: new Map(),
     }),
       skinForms: () => [entry, ...variants], skinVoices: () => [] });
+    const crossCatalogue = catalogue(cross, { ...cross, assets: [[1, 'shortcut-second']], motion: { files: [] } });
     const local = { portraitBinding() {},
-      yjcm: { current: catalogue(cross, { ...cross, assets: [[1, 'shortcut-second']], motion: { files: [] } }) },
+      yjcm: { current: crossCatalogue, load: async () => crossCatalogue },
       mobile: { load: async () => catalogue(mobile, { ...mobile, id: 'cloud-1#2', number: '1#2', art: 'preview.jpg',
         backgroundArt: undefined, mobileMotion: 'placeholder.zip' },
       { ...mobile, id: 'cloud-1#3', number: '1#3', backgroundArt: undefined }) } };

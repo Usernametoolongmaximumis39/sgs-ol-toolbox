@@ -34,7 +34,9 @@ export async function registerBundledPackages(manager, scope, onlyPlugin) {
     '14cc9f729a36ec1168d889feb62be3b22cfebfcd62ff52a8befb72169c3947a9',
     '55510a34c82f555983cdb2b27956e4262d28efc9f84aacc20178db68f4578bd0'];
   if (DEVELOPMENT) replacements.backgrounds = [...replacements.backgrounds,
-    '9179358de3c4aedd40c8d165a30d8555288cbf63cd22785614c5da6a5702289c'];
+    '9179358de3c4aedd40c8d165a30d8555288cbf63cd22785614c5da6a5702289c',
+    '841fe43ae1fa9f08538a6422c4b1affce14885471f8a83ac3ee273492235aad9',
+    'e2f3718f5147aaca38751d90a0418c0d30b9eec0328867ad84235ad945cda404'];
   if (DEVELOPMENT) replacements.skins = [...replacements.skins,
     '4ef5c209cb642ac57caaeec1d8a3b254749c37cb6eb06751b1082d61447ea7e9',
     '25427f7e9ef28da6a562c90fad9c7acb59a78e62cab236c3f89ecafc2e60d435',

@@ -1,9 +1,11 @@
 import { LAMP_PACKET_LIMIT, ownedLampIds, validLampRows } from '../../shared/lamp-packet.js';
 
 export const DEFAULT_GENERALS = Object.freeze({
-  landlord: ['裴秀', '谋诸葛亮', '魔孙权', '谋周瑜', '魔吕布', '张曼成', '曹婴', '吕伯奢', '南华老仙', '曹金玉'],
-  farmer: ['卧龙凤雏', '魔貂蝉', '谋张让', '魔孙权', '族荀彧', '魔吕布', '裴秀', '鲍信', '戏志才', '族陈群'],
+  landlord: ['裴秀', '谋诸葛亮', '魔孙权', '谋周瑜', '魔吕布', '张曼成', '许劭', '吕伯奢', '南华老仙', '曹金玉'],
+  farmer: ['卧龙凤雏', '魔貂蝉', '谋张让', '魔孙权', '族荀彧', '魔吕布', '裴秀', '鲍信', '许劭', '族陈群'],
 });
+const WATCH_VERSION = 3;
+
 export function lampSettings(value = {}) {
   const lists = {};
   for (const role of ['landlord', 'farmer']) {
@@ -15,7 +17,12 @@ export function lampSettings(value = {}) {
   for(const key of ['landlordIds','farmerIds','defaultLandlordIds','defaultFarmerIds']){
     ids[key]=Array.from({length:10},(_,i)=>Number.isSafeInteger(value[key]?.[i])&&value[key][i]>0?value[key][i]:null);
   }
-  return { watchVersion:2, ...ids, cards: value.cards !== false, lamps: value.lamps !== false,
+  if (value.watchVersion !== WATCH_VERSION) {
+    // These two default slots used to store Cao Ying and Xi Zhicai.
+    ids.defaultLandlordIds[6] = null;
+    ids.defaultFarmerIds[8] = null;
+  }
+  return { watchVersion: WATCH_VERSION, ...ids, cards: value.cards !== false, lamps: value.lamps !== false,
     showTrusteeship: value.showTrusteeship !== false, scheme: value.scheme === 'custom' ? 'custom' : 'default', ...lists };
 }
 // Names are a display/migration aid. Once an ID exists, never re-resolve it by name.

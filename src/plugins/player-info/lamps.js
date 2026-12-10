@@ -100,7 +100,8 @@ export function createBattleLamps(ctx, settings, refresh = () => {}) {
     MsgGameDealCharacter(packet) {
       const p = packet?.Protocol ?? packet;
       return [1,3,19].includes(p?.Type) && Array.isArray(p.Datas) && p.Datas.length <= 64
-        && p.Datas.every(n => Number.isInteger(n) && n >= 0) ? { type: p.Type, ids: p.Datas.slice() } : null;
+        && p.Datas.every(n => Number.isInteger(n) && n >= 0)
+        ? { type: p.Type, ids: p.Datas.slice(), slot: p.Param } : null;
     },
     MsgGameShowFigure(packet) {
       const p = packet?.Protocol ?? packet;
@@ -124,9 +125,15 @@ export function createBattleLamps(ctx, settings, refresh = () => {}) {
     const selfSeat=nativeSeatId(selfUi);
     if(type==='SmsgGameSelectCharacterResult'&&selfSeat!=null&&p.seatId===selfSeat||type==='SmsgGameSetCharacter'&&selfSeat!=null&&p.ids.includes(selfSeat)){endSelection();refresh();return;}
     if (type === 'MsgGameDealCharacter') {
-      // Change packets replace slots, including zero placeholders.
-      if (p.type === 3) p.ids.forEach((id, i) => { if (id) frame[i] = id; });
-      else frame = p.ids.filter(Boolean);
+      if (p.type !== 3) frame = p.ids.filter(Boolean);
+      // The native selection window replaces Param with Datas[0].
+      else if (p.slot != null) {
+        if (!Number.isInteger(p.slot) || !frame[p.slot] || !p.ids[0]) return;
+        frame[p.slot] = p.ids[0];
+      } else {
+        // Older positional packets use zero placeholders for unchanged slots.
+        p.ids.forEach((id, i) => { if (id) frame[i] = id; });
+      }
     } else if (type === 'MsgGameShowFigure') confirmed = true;
     refresh();
   }, () => { bindProxy(); refresh(); });

@@ -363,30 +363,41 @@ test('Yao leaves a measured zero silent, retains rewards and distinguishes an un
   assert.deepEqual(hints(get(1419, false)), [null, null, null]);
 });
 
-test('Yao round 16 falls back to the eight official season 3 endings until live rules exist', () => {
+test('Yao round 16 applies the corrected thresholds and exclusive ending order', () => {
   const data = fixtureData();
   Object.assign(data.seasonData, { seasonId: 3, roundId: 16 });
   data.gameData.attrInfo = { cha: 1, tro: 4 };
   data.gameData.maxDamage = 20;
-  data.chapterData.record = { money: 3000 };
+  data.chapterData.record = { money: 5799 };
   const other = endingConfig({ Root: { ending: [{ ID: 99, SeasonList: '5', endingName: '旧剧本' }] } });
   const cached = seasonEndingConfig(other, 3);
   assert.equal(seasonEndingConfig(null, 3), cached);
   assert.equal(seasonEndingConfig(other, 5), other);
   assert.equal(seasonEndingConfig(null, 16), null);
   assert.equal(cached.cached, true);
-  const view = () => endingTendency(cached, readEndingRun(data));
+  const view = (config = cached) => endingTendency(config, readEndingRun(data));
+  const met = (config = cached) => view(config).filter(row => row.status === 'met').map(row => row.id);
   assert.deepEqual(view().map(row => [row.name, row.status]), [
     ['照夜同行', 'met'], ['天下第一', 'progress'], ['商贾之魁', 'progress'], ['天眷之人', 'progress'],
-    ['廓清寰宇', 'progress'], ['谋定天下', 'met'], ['明哲保身', 'loss'], ['折戟沉沙', 'loss'],
+    ['廓清寰宇', 'progress'], ['谋定天下', 'progress'], ['折戟沉沙', 'loss'], ['明哲保身', 'loss'],
   ]);
-  assert.ok(view().find(row => row.id === 4).conditions.some(condition => condition.status === 'unknown'));
   assert.equal(view().find(row => row.id === 4).sampleCount, 4);
   assert.ok(view().find(row => row.id === 7).conditions.some(condition => condition.text === '败于首领'));
+  assert.ok(view().find(row => row.id === 8).conditions.some(condition => condition.text === '败于非首领关'));
   Object.assign(data.gameData.attrInfo, { cha: 0, tro: 5 });
-  data.gameData.maxDamage++;
+  assert.deepEqual(met(), [2]);
+  data.gameData.attrInfo.tro = 4;
+  assert.deepEqual(met(), [4]);
+  data.gameData.dyingCnt = 1;
+  assert.deepEqual(met(), [6]);
+  data.gameData.maxDamage--;
+  assert.deepEqual(met(), [5]);
   data.chapterData.record.money++;
-  assert.deepEqual(view().filter(row => row.status === 'met').map(row => row.id), [2, 3, 6, 5]);
+  assert.deepEqual(met(), [3]);
+  assert.ok(view().find(row => row.id === 3).conditions.some(condition => condition.text === '累计获得铜钱 ≥ 5800'));
+  assert.deepEqual(met({ ...cached, cached: false }), [3], 'the older live table needs the same correction');
+  delete data.chapterData.record.money;
+  assert.deepEqual(met(), [], 'unknown copper cannot pass or exclude an earlier ending');
 
   const live = endingConfig({ Root: { ending: [{ ID: 2, SeasonList: '3', endingName: '官服新规则', special: '1,1' }] } });
   assert.equal(seasonEndingConfig(live, 3), live);

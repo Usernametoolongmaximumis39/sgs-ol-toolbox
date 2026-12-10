@@ -18,6 +18,26 @@ test('defaults enable player cards and lamps, preserve explicit choices and inde
   a.landlord[0]='别的武将';assert.notEqual(a.landlord[0],b.landlord[0]);
   assert.deepEqual(lampSettings({farmer:['重复','重复']}).farmer,DEFAULT_GENERALS.farmer);
 });
+test('updated default slots resolve to Xu Shao while saved custom slots keep their IDs', () => {
+  const catalogue = generalCatalogue({ GameCharacters: { character: [
+    ...config.GameCharacters.character, { id: 7, name: '戏志才' }, { id: 8, name: '许劭' },
+  ] } });
+  for (const [role, defaultKey, slot, previous] of [
+    ['landlord', 'defaultLandlordIds', 6, { id: 5, name: '曹婴' }],
+    ['farmer', 'defaultFarmerIds', 8, { id: 7, name: '戏志才' }],
+  ]) {
+    const names = [...DEFAULT_GENERALS[role]];
+    const ids = Array(10).fill(null);
+    names[slot] = previous.name;
+    ids[slot] = previous.id;
+    const saved = { watchVersion: 2, [role]: names, [role + 'Ids']: ids, [defaultKey]: ids };
+    const resolved = resolveWatchSettings(saved, catalogue);
+    const watched = watchedGenerals(resolved, role);
+    assert.equal(watched.length, 10);
+    assert.deepEqual(watched[slot], { id: 8, name: '许劭' });
+    assert.deepEqual(watchedGenerals({ ...resolved, scheme: 'custom' }, role)[slot], previous);
+  }
+});
 test('ownership precedes blocking; gods coexist, linked ownership, stable groups and full names', () => {
   const catalogue=generalCatalogue(config), names=['曹婴','魔吕布','裴秀','神吕布','谋诸葛亮'];
   const rows=classifyLamps(names,catalogue,new Set([1,3,4,10]),[2]);

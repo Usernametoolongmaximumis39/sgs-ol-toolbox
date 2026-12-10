@@ -344,11 +344,12 @@ test('a stale battle wallpaper callback passes through the incoming chapter writ
   assert.equal(f.registry.binding, null);
 });
 
-test('custom Shanhe wallpaper starts during the mulligan only with this chapter and both scene listeners', t => {
+test('custom Shanhe wallpaper uses battle readiness before the generic game scene is ready', t => {
   const f = globalFixture();
   t.after(() => f.scope.dispose());
   const scene = f.battle, events = f.registry.game.getDispatcher()._events;
   Object.assign(scene, { SceneName: 'RogueLikeGameScene', gameManager: { GameStartPlay: false }, waitFightId: true });
+  f.registry.game.isInGame = () => false;
   events.BACKGROUND_USEDID_GOT = { caller: scene, method: scene.SetWallPaperById };
   const select = { caller: scene, method: scene.OnNormalWallPaperChange };
   events.SELECT_WALLPAPER = select;
@@ -369,6 +370,26 @@ test('custom Shanhe wallpaper starts during the mulligan only with this chapter 
   f.registry.refresh();
   assert.equal(f.skin.skin, 'res/battle-26.png');
   assert.equal(f.registry.binding, null);
+});
+
+test('custom Shanhe wallpaper also starts when mulligan opens before the chapter data', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const scene = f.battle, events = f.registry.game.getDispatcher()._events;
+  Object.assign(scene, { SceneName: 'RogueLikeGameScene', waitFightId: true,
+    gameManager: { GameStartPlay: false, chooseGeneralComplete: false } });
+  events.BACKGROUND_USEDID_GOT = { caller: scene, method: scene.SetWallPaperById };
+  events.SELECT_WALLPAPER = { caller: scene, method: scene.OnNormalWallPaperChange };
+  f.changeScene(scene); f.select();
+  assert.equal(f.pending.length, 0);
+
+  scene.gameManager.chooseGeneralComplete = true;
+  assert.equal(f.registry.restoreBattleSelection(scene), true);
+  assert.equal(f.pending.length, 1);
+  f.finish();
+  assert.equal(f.skin.skin, 'res/skin.png');
+  assert.equal(scene.gameManager.GameStartPlay, false);
+  assert.equal(scene.waitFightId, true);
 });
 
 test('a failed custom background cannot abort the remaining native fight listeners', t => {
@@ -480,6 +501,68 @@ test('a saved official wallpaper recovers from a late native reset in the next b
   f.registry.select('backgrounds', null);
   f.registry.refresh();
   assert.equal(f.skin.skin, 'res/battle-7.png');
+});
+
+test('global mode follows the official preference without saving a toolbox selection', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const listeners = new Map();
+  const dispatcher = { on: (event, _, handler) => listeners.set(event, handler), off: event => listeners.delete(event) };
+  let queries = 0;
+  class TableGameScene {
+    OnNormalWallPaperChange() { queries++; }
+    SetWallPaperById(id) { f.layer.tt(`res/official-${id}.png`, false, true); }
+  }
+  f.registry.game.getClass = name => name === 'TableGameScene' ? TableGameScene : null;
+  f.registry.game.getDispatcher = () => dispatcher;
+  f.scene('LoginScene');
+  f.enable(true);
+  assert.equal(queries, 0);
+  f.scene('LobbyScene');
+  f.registry.refresh();
+  assert.equal(queries, 1);
+  assert.equal(f.skin.skin, 'res/hall.png');
+  const used = listeners.get('BACKGROUND_USEDID_GOT');
+  used(11, 'res/skill.png');
+  assert.equal(f.skin.skin, 'res/hall.png');
+  used(11, '');
+  f.scene('RoomScene');
+  f.layer.tt('res/room.png', true, false);
+  f.registry.refresh();
+  assert.equal(queries, 1);
+  assert.deepEqual(f.writes.at(-1), ['res/official-11.png', false, true]);
+  assert.equal(f.registry.current, null);
+
+  listeners.get('SELECT_WALLPAPER')(12);
+  assert.equal(f.skin.skin, 'res/official-12.png');
+  f.enable(false);
+  used(13);
+  assert.deepEqual(f.writes.at(-1), ['res/room.png', true, false]);
+  assert.equal(f.layer.tt, f.original);
+  assert.equal(listeners.size, 0);
+
+  f.enable(true);
+  listeners.get('BACKGROUND_USEDID_GOT')();
+  assert.equal(f.skin.skin, 'res/official-24.png');
+  f.changeScene(f.battle);
+  f.battle.SetWallPaperByUrl('res/skill.png');
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/skill.png');
+  assert.equal(f.layer.tt, f.original);
+  f.scene('LobbyScene');
+  f.layer.tt('res/new-hall.png');
+  f.registry.refresh();
+  listeners.get('BACKGROUND_USEDID_GOT')(12);
+  f.select();
+  assert.equal(f.skin.skin, 'res/new-hall.png');
+  f.finish();
+  assert.equal(f.skin.skin, 'res/skin.png');
+  f.registry.select('backgrounds', null);
+  listeners.get('BACKGROUND_USEDID_GOT')(12);
+  assert.equal(f.skin.skin, 'res/official-12.png');
+  f.release();
+  assert.equal(f.skin.skin, 'res/new-hall.png');
+  assert.equal(listeners.size, 0);
 });
 
 test('global mode is opt-in, preserves the latest native tt arguments and restores them on every exit path', t => {

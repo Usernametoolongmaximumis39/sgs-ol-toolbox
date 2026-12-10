@@ -91,7 +91,7 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _o
   const seatField = field('选择武将', seat);
   const actions = el('div', 'skin-actions');
   const reset = el('button', '', '恢复原皮肤');
-  const importButton = el('button', '', '导入外服图片');
+  const importButton = el('button', '', '导入自定义图片');
   const file = el('input'); file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp'; file.hidden = true;
   const message = el('p'); message.setAttribute('role', 'status');
   for (const button of [importButton, reset]) button.type = 'button';
@@ -118,7 +118,7 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _o
       input.parentElement.classList.toggle('is-disabled', input.disabled);
     }
     missingBackground.hidden = !advanced || ctx.backgrounds?.isInstalled?.() === true;
-    const hint = toggles.get('unlockDynamic').checked ? '本局仅你可见。有动态版本的自用皮肤会自动播放。' : '本局生效，仅你可见。';
+    const hint = toggles.get('unlockDynamic').checked ? '换肤仅你可见。自用皮肤的动态效果会自动播放。' : '换肤仅你可见。';
     if (localHint.textContent !== hint) localHint.textContent = hint;
     unlockHint.hidden = !toggles.get('unlockSkin').checked;
     if (!toggles.get('crossServer').checked) { picker.remove(); selected = undefined; return; }
@@ -134,7 +134,7 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _o
     importButton.hidden = !selected || !cross(selected);
     importButton.disabled = importing;
     reset.hidden = !selected;
-    reset.disabled = !selected || !local.has(selected) || importing;
+    reset.disabled = !selected || !local.canReset(selected) || importing;
     waiting.hidden = Boolean(selected);
     waiting.textContent = '进入牌局后可为已亮出的武将导入图片。';
     if (changed) setMessage('');
@@ -149,7 +149,12 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _o
   listen(file, 'change', async () => {
     if (!selected || !file.files?.[0] || importing) return;
     const target = selected, image = file.files[0]; importing = true; file.value = ''; update();
-    try { if (await local.importPortrait(target, image) && !disposed) setMessage('已应用外服图片。'); }
+    const keep = target.isSelf && ctx.native.account().id;
+    try {
+      if (await local.importPortrait(target, image) && !disposed) {
+        setMessage(keep ? '图片已保存在本机，下次使用该武将时自动换肤。' : '图片已用于本局，仅你可见。');
+      }
+    }
     catch (error) { if (!disposed) setMessage(error.message, true); }
     finally { importing = false; if (!disposed) update(); }
   });

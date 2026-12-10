@@ -629,6 +629,10 @@ $extra = Join-Path $resources 'extra'
 $null = [IO.Directory]::CreateDirectory($extra)
 Check $resources '检测到未知脚本，需核对'
 $loose = Join-Path $extra 'index.htm'
+[IO.File]::WriteAllText($loose, '// @connect gx.95chong.cn' + [Environment]::NewLine + '<a href="https://gx.95chong.cn/">gx.95chong.cn</a>')
+Check $resources '检测到未知脚本，需核对'
+[IO.File]::AppendAllText($loose, [Environment]::NewLine + 'https://xc.95chong.cn/downloads')
+Check $resources '检测到明确的小抄脚本（extra/index.htm 含 xc.95chong.cn）'
 [IO.File]::WriteAllText($loose, ('x' * 8190) + 'xiaochao.org')
 Check $resources '检测到明确的小抄脚本'
 [IO.File]::Delete($loose)
