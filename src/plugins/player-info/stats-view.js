@@ -3,10 +3,11 @@ import { nativeBox } from '../../shared/card-reveals.js';
 import { singleRiderShopVisible } from '../../shared/native-shop.js';
 import { read } from '../../shared/info-runtime.js';
 import { panelFits, panelViewport, reportPanelOverflow } from '../../shared/panel-viewport.js';
-import { overlaps, placeDdzStats, placeStats, placeStatsMarker, statsToggleOffset, STATS_CARD_WIDTHS } from './stats-model.js';
-import { officerColor } from './officer-style.js';
+import { overlaps, placeDdzStats, placeShanheReport, placeStats, placeStatsMarker, statsToggleOffset, STATS_CARD_WIDTHS } from './stats-model.js';
+import { isLightSurface, officerColor } from './officer-style.js';
 import { createLampStrip } from './lamps-view.js';
 import { createStatsToggle, STATS_TOGGLE_SIZE } from './stats-toggle.js';
+import { createReportButton, createWarningStrip, warningStrip, REPORT_HEIGHT, REPORT_WIDTH } from './report-view.js';
 import { drawRobotIcon } from './robot-icon.js';
 
 export function displayRect(host, L) {
@@ -117,13 +118,75 @@ function sceneTransform(scene, L) {
   return [a.x, a.y, sx, sy].every(Number.isFinite) && sx > 0 && sy > 0 ? { x: a.x, y: a.y, sx, sy } : null;
 }
 
+// Share the table coordinate system and report control, without creating
+// stats cards, collapse dots, lamp strips or an extra profile lookup.
+export function createShanheReportView(ctx) {
+  let layer, button, block, paintStrip, markedName, restoreName, unwatch;
+  function clear() {
+    restoreName?.(); markedName = restoreName = null;
+    unwatch?.(); unwatch = null;
+    button?.remove(); button = null;
+    block?.remove(); block = paintStrip = null;
+    if (layer && !layer.destroyed) layer.destroy(true);
+    layer = null;
+  }
+  ctx.scope.add(clear);
+  function update(row, scene, seats) {
+    if (!row || ctx.scope.signal.aborted) { clear(); return; }
+    const L = ctx.window.Laya ?? ctx.window.laya;
+    const transform = L?.stage && L.Point && sceneTransform(scene, L);
+    const avatar = transform && portraitRect(row.ui, L);
+    if (!avatar || !L.Sprite || !L.Text || !L.Rectangle) { clear(); return; }
+    const table = tableBounds(scene, 'shanhe', L), viewport = panelViewport(ctx.window);
+    const obstacles = seats.flatMap(ui => [portraitRect(ui, L), displayRect(ui.otherTopManager?.handCardSpr, L),
+      displayRect(ui.otherTopManager?.proptip, L), displayRect(ui.otherTopManager?.playerNameBg, L)]).filter(Boolean);
+    const strip = warningStrip(row.warning);
+    const width = strip ? 184 : REPORT_WIDTH, height = strip ? strip.height + REPORT_HEIGHT + 5 : REPORT_HEIGHT;
+    const fits = rect => {
+      const box = nativeBox(ctx.window, L.stage, rect.x, rect.y, rect.width, rect.height);
+      return !box || panelFits(box, viewport);
+    };
+    const placement = placeShanheReport(avatar, obstacles, table, width, height, fits);
+    const position = placement || (strip && placeShanheReport(avatar, obstacles, table, REPORT_WIDTH, REPORT_HEIGHT, fits));
+    if (!layer || layer.destroyed || layer.parent !== scene) {
+      clear();
+      layer = new L.Sprite();
+      layer.name = 'sgs-shanhe-report';
+      layer.mouseEnabled = layer.mouseThrough = true;
+      scene.addChild(layer);
+      paintStrip = createWarningStrip(L, layer);
+      button = createReportButton(ctx, L, layer);
+      unwatch = ctx.ui.nativeTheme.watch(() => { button.paint(); block?.paint(); });
+    }
+    const name = row.report.red && row.ui.otherTopManager?.playerNameTxt;
+    if (name !== markedName) {
+      restoreName?.();
+      markedName = name;
+      restoreName = name && !name.destroyed ? ctx.ui.nativeTheme.bind(name, { color: 'danger' }) : null;
+    }
+    layer.scale(transform.sx, transform.sy);
+    layer.pos(transform.x + (position?.x ?? 0) * transform.sx, transform.y + (position?.y ?? 0) * transform.sy);
+    paintStrip(placement && strip, 0, width);
+    if (placement && strip) {
+      button.update(row, 5, strip.height);
+      block ??= createReportButton(ctx, L, layer, true);
+      block.update(row, width - 5 - REPORT_WIDTH, strip.height);
+    } else {
+      block?.hide();
+      if (position) button.update(row, 0, 0);
+      else button.hide();
+    }
+  }
+  return { update, clear };
+}
+
 export function createStatsView(ctx, requestUpdate) {
   const entries = new Map(), cardPositions = new Map(), collapsed = new Set(), theme = ctx.ui.nativeTheme;
   const reportOverflow = reportPanelOverflow(ctx);
   const beforeLandlord = new Map();
   let palette = theme.palette, refresh = null, layer = null;
   let landlordSeen = false, landlordLayoutFixed = false, layoutRetryQueued = false;
-  function disposeEntry(e) { e.toggle.remove(); e.lamps.remove(); e.root.destroy(true); for (const part of e.parts) part.mask.destroy(true); }
+  function disposeEntry(e) { e.toggle.remove(); e.report?.remove(); e.block?.remove(); e.lamps.remove(); e.root.destroy(true); for (const part of e.parts) part.mask.destroy(true); }
   function removeEntries() {
     for (const e of entries.values()) disposeEntry(e);
     entries.clear();
@@ -213,10 +276,20 @@ export function createStatsView(ctx, requestUpdate) {
     const mapped = rows.flatMap(row => {
       const rect = portraitRect(row.ui, L);
       if (!rect) return [];
-      const height = (row.roles ? 110 : 86) + (row.lamps ? 94 : 0);
-      return [{ ...row, id: row.id ?? row.ui, rect, height, layoutHeight: row.reserveLamps && !row.lamps ? height + 94 : height }];
+      const strip = warningStrip(row.warning);
+      // Tighten only the vertical gaps when three lines of reasons share the
+      // top DDZ seats with both role win rates and the hand strip below.
+      const base = row.roles ? (strip?.lines.length >= 3 ? 96 : 110) : 86;
+      const height = base + (strip?.height ?? 0) + (row.lamps ? 94 : 0);
+      return [{ ...row, id: row.id ?? row.ui, rect, height, base, strip, layoutHeight: row.reserveLamps && !row.lamps ? height + 94 : height }];
     });
     if (mode === 'ddz' && !settleLandlordLayout(mapped, seats)) return;
+    // Opening replies can arrive after the first layout. Re-place the table
+    // once on a change in warning height, keeping each player's fold state.
+    if (mapped.some(row => {
+      const fixed = cardPositions.get(row.id);
+      return fixed && (fixed.warningHeight !== (row.strip?.height ?? 0) || row.strip && row.height > fixed.height);
+    })) cardPositions.clear();
     const portraits = seats.map(ui => ({ ui, rect: portraitRect(ui, L) })).filter(row => row.rect);
     const obstacles = portraits.flatMap(({ rect: r }) => [r,
       // Reserve the entire strip below each portrait for teammate/public hands.
@@ -254,17 +327,18 @@ export function createStatsView(ctx, requestUpdate) {
       const placementObstacles = marker ? cardObstacles.filter(rect => rect !== marker) : cardObstacles;
       let card;
       if (mode === 'ddz') {
-        card = placeDdzStats(row.rect, placementObstacles, table, row.layoutHeight);
-        if (!card && row.layoutHeight > row.height) card = placeDdzStats(row.rect, placementObstacles, table, row.height);
+        card = placeDdzStats(row.rect, placementObstacles, table, row.layoutHeight, Boolean(row.strip));
+        if (!card && row.layoutHeight > row.height) card = placeDdzStats(row.rect, placementObstacles, table, row.height, Boolean(row.strip));
       } else {
         for (const width of STATS_CARD_WIDTHS) {
-          card = placeStats(row.rect, placementObstacles, table, width, row.height);
+          card = placeStats(row.rect, placementObstacles, table, width, row.height, Boolean(row.strip));
           if (card) break;
         }
       }
       if (!card) continue;
       // Remember the original side through small portrait motion and zoom.
       card.side = card.x >= row.rect.x + row.rect.width ? 'right' : card.x + card.width <= row.rect.x ? 'left' : 'above';
+      card.warningHeight = row.strip?.height ?? 0;
       cardPositions.set(row.id, card);
       cards.set(row.id, card);
       cardObstacles.push(card);
@@ -289,6 +363,8 @@ export function createStatsView(ctx, requestUpdate) {
           active.add(row.ui);
           entry.root.visible = false;
           entry.toggle.hide();
+          entry.report?.hide();
+          entry.block?.hide();
           entry.lamps.remove();
         }
         continue;
@@ -308,10 +384,14 @@ export function createStatsView(ctx, requestUpdate) {
           const t = new L.Text(); t.font = 'Microsoft YaHei'; t.fontSize = 12; t.height = 23;
           t.pos(12, [9, 35, 61, 85][i]); root.addChild(t); return t;
         });
+        const blacklist = new L.Text();
+        blacklist.name = 'sgs-player-blacklisted'; blacklist.font = 'Microsoft YaHei';
+        blacklist.fontSize = 12; blacklist.bold = true; blacklist.wordWrap = false; blacklist.mouseEnabled = false;
+        root.addChild(blacklist);
         const badge = new L.Sprite(); root.addChild(badge);
         const badgeText = new L.Text(); badgeText.width = 85; badgeText.height = 18; badge.addChild(badgeText);
         const mask = new L.Sprite(); wrapper.addChild(root);
-        return { root, background, lines, badge, badgeText, mask };
+        return { root, background, lines, blacklist, badge, badgeText, mask, paintStrip: createWarningStrip(L, root) };
         };
         entry = { id, root: wrapper, parts: [makePart(1), makePart(.5)], lamps: createLampStrip(ctx),
           toggle: createStatsToggle(ctx, L, wrapper, () => {
@@ -322,37 +402,75 @@ export function createStatsView(ctx, requestUpdate) {
       }
       entry.root.visible = true;
       entry.root.pos(position.x, position.y); entry.root.size(position.width, position.height);
+      const blacklistText = row.blocked ? '游戏黑名单 · ' + row.blocked : '';
+      const title = blacklistText ? row.name + '（' + blacklistText + '）' : row.name;
       entry.toggle.update(toggle,
-        { name: row.name, compact, visible: compact || Boolean(canCollapse), canExpand: Boolean(card && (!compact || fitsViewport(card))),
-          tipRight: position.x >= row.rect.x + row.rect.width, colors: palette });
+        { name: title, blocked: Boolean(row.blocked), compact, visible: compact || Boolean(canCollapse), canExpand: Boolean(card && (!compact || fitsViewport(card))),
+          tipRight: position.x >= row.rect.x + row.rect.width, colors: palette, strip: row.strip });
       entry.parts[0].root.visible = !compact;
       if (compact) {
         entry.parts[1].root.visible = false;
+        entry.report?.hide();
+        entry.block?.hide();
         entry.lamps.remove();
         continue;
       }
+      const reportX = position.width - REPORT_WIDTH - 9, reportY = row.base - REPORT_HEIGHT - 5;
+      const unobstructed = y => !occluders.some(rect => overlaps(rect, {
+        x: position.x + reportX, y: position.y + y, width: REPORT_WIDTH, height: REPORT_HEIGHT,
+      }));
+      const showReport = row.report && unobstructed(reportY);
+      if (row.warning?.block && unobstructed(row.base + 3)) {
+        entry.block ??= createReportButton(ctx, L, entry.root, true);
+        entry.block.update(row, reportX, row.base + 3);
+      } else if (!row.warning?.block && entry.block) {
+        entry.block.remove();
+        entry.block = null;
+      } else entry.block?.hide();
+      if (showReport) {
+        entry.report ??= createReportButton(ctx, L, entry.root);
+        entry.report.update(row, reportX, reportY);
+      } else if (!row.report && entry.report) {
+        entry.report.remove();
+        entry.report = null;
+      } else entry.report?.hide();
       entry.lamps.update(row.lamps, { ...position, height, label: row.name }, L, entry.root);
       maskOverlap(entry, position, occluders, L);
       const leading = toggle.x < size ? size : 0;
       const badgeX = position.width - size - 91 + leading;
+      // Fit the private mark under the name without moving cards, public
+      // warnings, report hit areas or the lamp strip when membership changes.
+      const lineY = row.blocked
+        ? (row.base === 96 ? [6, 38, 53, 74] : row.roles ? [6, 42, 61, 85] : [6, 40, 62, 85])
+        : (row.base === 96 ? [8, 30, 51, 71] : [9, 35, 61, 85]);
       for (const e of entry.parts) {
-      const { root, lines, badge } = e, p = palette;
+      const { root, lines, badge, blacklist } = e, p = palette;
+      e.paintStrip(row.strip, row.base, position.width);
       root.size(position.width, height);
       e.background.size(position.width, height); theme.surface(e.background, { kind: 'panel' });
       lines[0].text = row.name; lines[0].bold = true; lines[0].color = p.text;
       lines[1].text = row.second; lines[2].text = row.roles || row.third; lines[3].text = row.roles ? row.third : ''; lines[3].visible = Boolean(row.roles);
-      for (const line of lines) { line.width = position.width - 24; line.fontSize = 12; line.wordWrap = false; line.overflow = 'hidden'; }
+      for (const [i, line] of lines.entries()) {
+        line.y = lineY[i];
+        line.width = position.width - 24; line.fontSize = 12; line.wordWrap = false; line.overflow = 'hidden';
+      }
+      if (showReport) lines[row.roles ? 3 : 2].width = reportX - 16;
       lines[0].fontSize = 14; lines[1].fontSize = row.second.length > 22 ? 12 : 14;
       lines[1].bold = true;
       if (row.roles) while (lines[2].textWidth > lines[2].width && lines[2].fontSize > 10) lines[2].fontSize--;
       lines[0].x = 12 + leading;
       lines[0].width = badgeX - lines[0].x - 8;
       while (lines[0].textWidth > lines[0].width && lines[0].text.length > 2) lines[0].text = lines[0].text.replace(/…$/, '').slice(0, -1) + '…';
-      root.ToolTip = row.name;
+      root.ToolTip = title;
+      blacklist.visible = Boolean(row.blocked);
+      blacklist.text = blacklistText;
+      blacklist.color = isLightSurface(p.surface) ? '#9b2825' : p.danger;
+      blacklist.pos(lines[0].x, 24);
+      blacklist.width = position.width - 24 - size;
       lines[1].color = p.text; lines[2].color = row.roles ? p.text : row.streakState === 'win' ? p.accent : row.streakState === 'loss' ? p.danger : p.muted;
       lines[3].color = row.streakState === 'win' ? p.accent : row.streakState === 'loss' ? p.danger : p.muted;
       badge.graphics.clear();
-      badge.pos(badgeX, 10); e.badgeText.visible = !row.robot;
+      badge.pos(badgeX, row.blocked ? 4 : 10); e.badgeText.visible = !row.robot;
       if (row.robot) {
         drawRobotIcon(badge.graphics, p.accent);
       } else {

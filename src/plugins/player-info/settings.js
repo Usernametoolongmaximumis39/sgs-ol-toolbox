@@ -41,6 +41,7 @@ export function renderPlayerSettings(ctx, container, options, lamps, pools, tria
     const group = el('div', 'pi-toggle'), heading = el('span', 'pi-toggle-title'), title = el('label', '', text);
     input.id = 'pi-setting-' + (input === cards ? 'cards' : 'lamps'); title.htmlFor = input.id;
     heading.append(title); group.append(heading, input); root.append(group);
+    if (input === cards) heading.append(ctx.ui.helpTip('排位、斗地主和单骑无双开局时，向工具箱举报服务发送同桌其他玩家用户码的摘要。橙色或红色警告显示近 30 天的举报理由，仅自己可见，供参考。山河图只查征程中遇到的扮演者，擂台除外。近 30 天至少 2 个不同账号举报且累计扣分达标才标红。举报时附上能读取的扮演者战法，仅战法交智谱 AI 评分。防御战法较多时多扣，没带时少扣。举报时可选「加入游戏黑名单」，每次默认关闭。红标玩家也可「一键拉黑」。拉黑会解除好友关系，游戏确认后资料卡标出黑名单和用户码。关闭资料卡可停止自动查询，仍可手动举报扮演者。', '玩家资料卡说明'));
     if (input === check) heading.append(ctx.ui.helpTip('将灯检查需开启玩家资料卡。仅斗地主生效：进场自动查询，地主确认后自动显示，无需输入用户 ID。将向游戏服务器查询在场玩家的将灯，并加载官方原画；未开通仍可能使用体验卡或限免。', '将灯检查说明'));
   }
   const trusteeRow = el('label', 'pi-toggle');

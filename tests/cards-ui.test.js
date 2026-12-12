@@ -272,6 +272,154 @@ test('revealed cards default to seven per row and retain the chosen size across 
   } finally { env.close(); }
 });
 
+function openRevealGuide(env) {
+  env.document.querySelector('button.sgs-card-guide-open').click();
+  const dialog = env.overlay.querySelector('dialog.sgs-card-guide');
+  assert.ok(dialog, 'the guide opens in the card overlay');
+  const choose = (key, text) => {
+    const options = dialog.querySelectorAll(`[data-guide-field="${key}"] button`);
+    const option = [...options].find(button => button.textContent.trim() === text);
+    assert.ok(option, `${key} offers ${text}`);
+    option.click();
+  };
+  return { dialog, choose };
+}
+
+test('reveal guide previews sample hands independently and applies only the display settings', () => {
+  const env = setup();
+  try {
+    const ids = Array.from({ length: 10 }, (_, i) => i + 4);
+    env.send('toolbox:snapshot', { seats: [{ seatId: 1, knownHandCardIds: ids, handCount: ids.length }] });
+    env.activate();
+    const state = env.state, live = env.overlay.querySelector('.sgs-card-seat-layer');
+    const columns = layer => layer.querySelector('.sgs-card-seat-reveal').style.getPropertyValue('--sgs-reveal-columns');
+    const { dialog, choose } = openRevealGuide(env);
+    const sample = () => dialog.querySelector('.sgs-card-seat-reveal[data-seat-id="4"]');
+    const count = dialog.querySelector('input[data-guide-field="count"]');
+    choose('revealColumns', '4');
+    choose('revealOpacity', '60%');
+    dialog.querySelector('input[data-guide-field="fourColors"]').click();
+    for (const value of [1, 24]) {
+      count.value = String(value);
+      count.dispatchEvent(new env.window.Event('input', { bubbles: true }));
+      assert.equal(sample().querySelectorAll('.sgs-card-mini').length, value);
+    }
+    assert.equal(sample().style.getPropertyValue('--sgs-reveal-columns'), '4');
+    assert.equal(sample().closest('.sgs-card-seat-layer').style.opacity, '0.6');
+    assert.equal(columns(live), '7');
+    assert.equal(live.style.opacity, '0.8');
+    assert.equal(live.querySelectorAll('.sgs-card-mini').length, ids.length);
+    for (const key of ['revealColumns', 'revealOpacity', 'fourColors', 'count']) assert.equal(env.settings.get(key), undefined);
+
+    dialog.querySelector('[data-guide-action="apply"]').click();
+    assert.equal(dialog.isConnected, false);
+    assert.equal(env.state, state);
+    assert.equal(env.settings.get('revealColumns'), 4);
+    assert.equal(env.settings.get('revealOpacity'), 60);
+    assert.equal(env.settings.get('fourColors'), true);
+    assert.equal(env.settings.get('count'), undefined);
+    assert.equal(columns(live), '4');
+    assert.equal(live.style.opacity, '0.6');
+    assert.equal(live.querySelectorAll('.sgs-card-mini').length, ids.length);
+    assert.equal(env.document.querySelector('[aria-label="明牌大小"] [aria-pressed="true"]').textContent, '4');
+    assert.equal(env.document.querySelector('[aria-label="明牌不透明度"] [aria-pressed="true"]').textContent, '60%');
+    assert.equal(env.document.querySelector('[data-setting="fourColors"]').checked, true);
+  } finally { env.close(); }
+});
+
+test('reveal guide sizes the sample for two rows, bounds uncertain cards and keeps reset local', () => {
+  const env = setup();
+  try {
+    env.settings.set('revealColumns', 5);
+    env.settings.set('revealOpacity', 60);
+    env.settings.set('fourColors', true);
+    env.activate();
+    const { dialog, choose } = openRevealGuide(env);
+    const adjust = (key, n) => {
+      const slider = dialog.querySelector(`[data-guide-field="${key}"]`);
+      slider.value = String(n);
+      slider.dispatchEvent(new env.window.Event('input', { bubbles: true }));
+    };
+    const action = key => dialog.querySelector(`[data-guide-action="${key}"]`);
+    const selected = key => dialog.querySelector(`[data-guide-field="${key}"] [aria-pressed=true]`).textContent;
+    const sample = dialog.querySelector('.sgs-card-seat-reveal[data-seat-id="4"]');
+    adjust('possible', 10);
+    assert.equal(sample.querySelectorAll('.is-possible').length, 10);
+    adjust('count', 1);
+    assert.equal(sample.querySelectorAll('.is-possible').length, 1);
+    assert.equal(dialog.querySelector('[data-guide-field="possible"]').value, '1');
+    adjust('possible', 0);
+    assert.equal(sample.querySelectorAll('.is-possible').length, 0);
+    for (const [n, expected] of [[1, 4], [8, 4], [9, 5], [12, 6], [13, 7], [16, 8], [17, 8], [24, 8]]) {
+      adjust('count', n);
+      choose('revealColumns', expected === 4 ? '8' : '4');
+      action('suggest').click();
+      assert.equal(selected('revealColumns'), String(expected));
+      assert.equal(action('suggest').disabled, true);
+      assert.equal(dialog.querySelector('.rg-summary').textContent.includes('滚动'), n > 16);
+    }
+    action('reset').click();
+    assert.equal(selected('revealColumns'), '7');
+    assert.equal(selected('revealOpacity'), '80%');
+    assert.equal(dialog.querySelector('[data-guide-field="fourColors"]').checked, false);
+    assert.equal(sample.children.length, 24);
+    action('compare').click();
+    assert.equal(selected('revealColumns'), '5');
+    assert.equal(action('apply').disabled, true);
+    action('compare').click();
+    assert.equal(selected('revealColumns'), '7');
+    action('close').click();
+    assert.equal(env.settings.get('revealColumns'), 5);
+    assert.equal(env.settings.get('revealOpacity'), 60);
+    assert.equal(env.settings.get('fourColors'), true);
+    assert.equal(env.settings.get('possible'), undefined);
+  } finally { env.close(); }
+});
+
+test('cancel, Escape and deactivation discard the reveal guide draft and remove its preview', () => {
+  const env = setup();
+  try {
+    env.settings.set('revealColumns', 5);
+    env.settings.set('revealOpacity', 100);
+    env.activate();
+    for (const close of [
+      dialog => dialog.querySelector('[data-guide-action="cancel"]').click(),
+      dialog => dialog.dispatchEvent(new env.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, composed: true })),
+      () => env.stop(),
+    ]) {
+      const { dialog, choose } = openRevealGuide(env);
+      assert.equal(dialog.querySelector('[data-guide-field="revealColumns"] [aria-pressed="true"]').textContent, '5');
+      assert.equal(dialog.querySelector('[data-guide-field="revealOpacity"] [aria-pressed="true"]').textContent, '100%');
+      choose('revealColumns', '8');
+      choose('revealOpacity', '60%');
+      close(dialog);
+      assert.equal(dialog.isConnected, false);
+      assert.equal(env.settings.get('revealColumns'), 5);
+      assert.equal(env.settings.get('revealOpacity'), 100);
+    }
+    assert.equal(env.overlay, undefined);
+    assert.equal(env.listeners, 0);
+  } finally { env.close(); }
+});
+
+test('reveal guide can save preferences while other players’ revealed hands remain disabled', () => {
+  const env = setup();
+  try {
+    env.settings.set('reveals', false);
+    env.activate();
+    const { dialog, choose } = openRevealGuide(env);
+    assert.ok(dialog.querySelector('.sgs-card-seat-reveal .sgs-card-mini'));
+    choose('revealColumns', '6');
+    choose('revealOpacity', '100%');
+    dialog.querySelector('[data-guide-action="apply"]').click();
+    assert.equal(env.settings.get('reveals'), false);
+    assert.equal(env.settings.get('revealColumns'), 6);
+    assert.equal(env.settings.get('revealOpacity'), 100);
+    assert.equal(env.document.querySelector('[data-setting="reveals"]').checked, false);
+    assert.equal(env.overlay.querySelector('.sgs-card-seat-reveal'), null);
+  } finally { env.close(); }
+});
+
 test('skill hints appear for native skills, react to settings and release on disposal', () => {
   const env = setup();
   try {

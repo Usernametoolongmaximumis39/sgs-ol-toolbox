@@ -81,21 +81,41 @@ export function placeStatsMarker(avatar, obstacles, stage, size, side, inView = 
   return null;
 }
 
-export function placeStats(avatar, obstacles, stage, width = 230, height = 70) {
+export function placeStats(avatar, obstacles, stage, width = 230, height = 70, allowLift = false) {
   const side = inwardSide(avatar, stage) === 'right' ? ['right', 'left'] : ['left', 'right'];
   const candidates = [];
   for (const direction of side) {
     for (const gap of sideGaps(avatar, obstacles, direction, 240)) candidates.push({ direction, gap });
   }
   candidates.sort((a, b) => a.gap - b.gap || side.indexOf(a.direction) - side.indexOf(b.direction));
-  for (const { direction, gap } of candidates) for (const dy of [SIDE_TOP, 38, 70]) {
+  const offsets = [SIDE_TOP, 38, 70];
+  if (allowLift && height + SIDE_TOP + 6 > avatar.height)
+    offsets.unshift(Math.max((stage.top ?? 0) + 6 - avatar.y, avatar.height - height - 6));
+  for (const { direction, gap } of candidates) for (const dy of offsets) {
     const r = { x: sideX(avatar, direction, gap, width), y: avatar.y + dy, width, height };
     if (fits(r, obstacles, stage)) return r;
   }
   return null;
 }
 
-export function placeDdzStats(avatar, obstacles, table, height) {
+export function placeShanheReport(avatar, obstacles, stage, width, height, inView) {
+  const x = Math.max((stage.left ?? 0) + 6, Math.min((stage.right ?? stage.width) - width - 6, avatar.x + (avatar.width - width) / 2));
+  const side = inwardSide(avatar, stage);
+  const positions = [[x, avatar.y - height - 12]];
+  for (const direction of [side, side === 'left' ? 'right' : 'left']) {
+    for (const dy of [38, 70, SIDE_TOP]) positions.push([sideX(avatar, direction, SIDE_GAP, width), avatar.y + dy]);
+  }
+  // A full row of portraits may leave no lateral gap. Stay with the actor
+  // rather than moving to the far side of a neighbouring player's portrait.
+  for (const dy of [12, 42, 72]) positions.push([x, avatar.y + avatar.height + dy]);
+  for (const [x, y] of positions) {
+    const rect = { x: Math.round(x), y: Math.round(y), width, height };
+    if (fits(rect, obstacles, stage) && inView(rect)) return rect;
+  }
+  return null;
+}
+
+export function placeDdzStats(avatar, obstacles, table, height, allowLift = false) {
   const direction = inwardSide(avatar, table);
   const gaps = sideGaps(avatar, obstacles, direction, 96);
   // Leave a little space below the card for the hand strip at the bottom of the portrait.
@@ -113,7 +133,7 @@ export function placeDdzStats(avatar, obstacles, table, height) {
     if (fits(r, obstacles, table)) return r;
   }
   for (const width of STATS_CARD_WIDTHS) {
-    const r = placeStats(avatar, obstacles, table, width, height);
+    const r = placeStats(avatar, obstacles, table, width, height, allowLift);
     if (r) return r;
   }
   return null;

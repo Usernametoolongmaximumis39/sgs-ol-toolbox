@@ -81,7 +81,8 @@ export function createBattleLamps(ctx, settings, refresh = () => {}) {
   function sync(snapshot) {
     const self = reconcileAccount();
     const opts = settings(), mode = snapshot.modeId ?? roomMode(read(() => roomController(ctx).TableId));
-    if (!opts.cards || !opts.lamps || !snapshot.inGame || snapshot.isReplay || ![148,149].includes(mode) || !self) { clear(); return false; }
+    if (!opts.cards || !opts.lamps || !snapshot.inGame || snapshot.isReplay || read(() => ctx.game.isReplay?.())
+      || ![148,149].includes(mode) || !self) { clear(); return false; }
     bindProxy();
     ready = roundStarted = true;
     load(); return true;

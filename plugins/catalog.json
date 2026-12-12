@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.510"
+    "version": "0.6.518"
   },
   "plugins": [
     {
@@ -30,7 +30,7 @@
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.47",
+      "version": "0.4.54",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,9 +46,9 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "武将列表自动刷新时保留已完成的搜索和当前页。调整相邻座位的战绩展开按钮和将灯提示位置，减少遮挡。",
-      "packageUrl": "packages/player-info/0.4.47.json",
-      "sha256": "a328475ea352ba86088712d9bf9fd0b54cf33436e93500a823929522d77970c6"
+      "releaseNotes": "新增玩家举报和提醒。默认开启的「玩家资料卡」在排位、斗地主、单骑无双开局和山河图征程遇到扮演者时，会向工具箱举报服务发送相关玩家的用户码摘要查询提醒。关闭资料卡可停止自动查询。\n排位、斗地主和单骑无双可在对局或录像中举报。确认提交会发送双方用户码、官阶、场次、座位、身份和理由，并上传整局录像。山河图扮演举报只发送双方用户码和可读取的扮演者战法，仅战法交智谱 AI 评分。\n提醒仅自己可见，供参考。举报时可另选加入游戏黑名单，默认不选。红标玩家也可一键拉黑，拉黑会解除好友关系。",
+      "packageUrl": "packages/player-info/0.4.54.json",
+      "sha256": "4ca6626eae88ede4f20cbd0048ee75a252ac605b437fc5e57a0ece8b5b603fa2"
     },
     {
       "id": "card-styles-extra",
@@ -124,7 +124,7 @@
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.128",
+      "version": "0.1.129",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,9 +139,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "补充「巧织」「思泣」的公开牌记录，修正「罪论」换序后接「濯名」摸牌的牌堆记录。修复部分明牌被遮挡、排序栏误拖动及按住手牌时锁定排序干扰操作的问题。",
-      "packageUrl": "packages/cards/0.1.128.json",
-      "sha256": "5138ea692c3fa4e2073a9bdb55f0d6a4279ceac328d8c040937edeccaee1dbfa"
+      "releaseNotes": "新增「明牌设置向导」。用示例牌桌预览每行张数、不透明度和四色花色，切换近看或全桌视角，与原设置对比。点「应用设置」才保存，不会自动打开「他人明牌」。",
+      "packageUrl": "packages/cards/0.1.129.json",
+      "sha256": "70a915d2e284cf96ea72a361e72fc40f04f6c76346ba93da8257272759f3b7f1"
     },
     {
       "id": "play-assist",

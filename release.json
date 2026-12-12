@@ -1,17 +1,17 @@
 {
-  "version": "0.6.510",
+  "version": "0.6.518",
   "editions": {
     "full": {
-      "bytes": 1815122,
+      "bytes": 1961006,
       "plugins": 20,
-      "sha256": "ee0dbb354b3d2bded777e7ec3524e7af64ea981f96a9be14cd8d04ea194a028f",
+      "sha256": "c898888becaa58278b37e975286cf9d9db19a41d4480c9a769b857ec8ff416ee",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
       "bytes": 592706,
       "plugins": 0,
-      "sha256": "0c91a601088f8420e2a3f4a8a4f5035f7daf7ac4a5ba9707af28cada06cf5e3c",
+      "sha256": "0d5a3b88f57e942c4da1638eb22dce631fec540d6d997d6a0f3d47eb9f3b225e",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -24,8 +24,8 @@
     },
     {
       "id": "player-info",
-      "version": "0.4.47",
-      "sha256": "a328475ea352ba86088712d9bf9fd0b54cf33436e93500a823929522d77970c6"
+      "version": "0.4.54",
+      "sha256": "4ca6626eae88ede4f20cbd0048ee75a252ac605b437fc5e57a0ece8b5b603fa2"
     },
     {
       "id": "card-styles-extra",
@@ -44,8 +44,8 @@
     },
     {
       "id": "cards",
-      "version": "0.1.128",
-      "sha256": "5138ea692c3fa4e2073a9bdb55f0d6a4279ceac328d8c040937edeccaee1dbfa"
+      "version": "0.1.129",
+      "sha256": "70a915d2e284cf96ea72a361e72fc40f04f6c76346ba93da8257272759f3b7f1"
     },
     {
       "id": "play-assist",
@@ -896,24 +896,24 @@
   ],
   "microclientMax": {
     "file": "sgs-toolbox-microclient-max.exe",
-    "bytes": 65516032,
-    "sha256": "1a918aac60b7a4cf7fc365478c9e7f082226bf5a4cc41f02d29db2fea84a2d05"
+    "bytes": 65954816,
+    "sha256": "eb0d3911135a9b06a34dca513f68d2637bf1f2947f69002117d52a4d3ba05832"
   },
   "microclients": {
     "full": {
       "file": "sgs-toolbox-microclient-full.exe",
-      "bytes": 3331584,
-      "sha256": "7e1532eb5c8a458f91216b2f386110c6427dba2f1b9d7aead9166cbab2de6434"
+      "bytes": 3551232,
+      "sha256": "1fa6697fae9431c55d25039a55ba627e5f617e53a17408bd57a8ac0c1f1f57ad"
     },
     "lite": {
       "file": "sgs-toolbox-microclient-lite.exe",
       "bytes": 1275392,
-      "sha256": "de77b02f8ad3410ae1808616ff85c4fe1f1e42f7434ee3754f43d791dfd4f291"
+      "sha256": "31d1d11ab0fb04f83a6974f4eeced3ef60e4dbf4806fcb33ccae64122ba5b333"
     },
     "max": {
       "file": "sgs-toolbox-microclient-max.exe",
-      "bytes": 65516032,
-      "sha256": "1a918aac60b7a4cf7fc365478c9e7f082226bf5a4cc41f02d29db2fea84a2d05"
+      "bytes": 65954816,
+      "sha256": "eb0d3911135a9b06a34dca513f68d2637bf1f2947f69002117d52a4d3ba05832"
     }
   }
 }

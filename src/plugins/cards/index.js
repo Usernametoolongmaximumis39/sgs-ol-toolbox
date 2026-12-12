@@ -10,6 +10,7 @@ import { CARDS_ICON } from '../../ui/plugin-icons.js';
 import { initialState, reduce, CARD_JOURNAL_EVENTS, indexHandCards, observedHandCandidates, handCandidates, zoneKey, metadata, sortCards, queryCardNames, queryCardPreview, deckComposition, wasSeen, yichengDisplayCards, ZONE_NAMES, seatLabel } from './model.js';
 import { battleSettingsVisible, createNativeEnhancements, REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS, revealColumns, revealOpacity, roundInfoBounds } from './native.js';
 import { skillHints, SKILL_HINT_GROUPS } from './skill-hints.js';
+import { openRevealGuide } from './reveal-guide.js';
 
 export { initialState, reduce } from './model.js';
 
@@ -95,12 +96,14 @@ ${CARD_OVERLAY_STYLES}
 .sgs-card-hud-caption,.sgs-card-hud-pile-caption{font-size:10px;color:var(--sgs-muted,#b7aa8c);margin:0 0 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sgs-card-hud-pile-caption{margin-top:4px}
 ${SEAT_REVEAL_STYLES}
+.sgs-card-seat-reveal .sgs-card-mini.is-possible .sgs-card-suit,.sgs-card-seat-reveal .sgs-card-mini.is-possible .sgs-card-name{font-size:calc(14px * var(--sgs-reveal-scale))}
 .sgs-card-possible-count,.sgs-card-overflow{font-size:10px;color:var(--sgs-muted,#b7aa8c);padding:2px}
 .sgs-card-source-label{position:absolute;background:var(--sgs-bg,#201e1a);border:1px solid var(--sgs-border,#665b42);border-radius:3px;padding:1px 4px;font-size:10px;max-width:90px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sgs-card-skill-hint{padding:7px 0;border-bottom:1px solid color-mix(in srgb,var(--sgs-border) 30%,transparent);overflow-wrap:anywhere}.sgs-card-skill-hint:last-child{border-bottom:0}.sgs-card-skill-hint strong{display:block;color:var(--sgs-accent);font-size:12px;margin-bottom:3px}.sgs-card-skill-hint p{margin:0;color:var(--sgs-text);font-size:12px;line-height:1.65}
 
 .sgs-card-setting-grid{grid-template-columns:1fr;gap:0;margin:4px 0 0}.sgs-card-setting{justify-content:space-between;gap:12px;min-height:37px;padding:7px 2px;border-bottom:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 35%,transparent);font-size:12px;cursor:pointer}.sgs-card-setting:last-child{border:0}.sgs-card-setting span{min-width:0;color:var(--sgs-text,#eee3cc)}.sgs-card-settings{padding:0 clamp(4px,calc(50% - 100px),10px);margin-top:10px;border-radius:9px;background:linear-gradient(140deg,color-mix(in srgb,var(--sgs-accent,#dbba70) 5%,transparent),#00000018);border:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 40%,transparent)}.sgs-cards .sgs-fold>summary{padding:10px 0}.sgs-cards .sgs-segments{flex-wrap:nowrap;gap:2px}.sgs-cards .sgs-segments>button{border:0;background:transparent;font-size:11px;border-radius:5px;padding:4px 6px;color:var(--sgs-muted,#b7aa8c)}.sgs-cards .sgs-segments>button.is-active,.sgs-cards .sgs-segments>button[aria-pressed=true]{background:linear-gradient(color-mix(in srgb,var(--sgs-accent,#dbba70) 18%,transparent),color-mix(in srgb,var(--sgs-accent,#dbba70) 7%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-accent,#dbba70) 14%,transparent);color:var(--sgs-accent,#dbba70)}.sgs-cards select.sgs-select{padding:5px 27px 5px 9px;background-color:var(--sgs-bg,#201e1a);border-color:color-mix(in srgb,var(--sgs-border,#665b42) 60%,transparent);font-size:11px}.sgs-card-section{border-bottom-color:color-mix(in srgb,var(--sgs-border,#665b42) 45%,transparent)}.sgs-card-hud .sgs-card-hud-recent{background:linear-gradient(140deg,color-mix(in srgb,var(--sgs-raised,#383327) 93%,transparent),color-mix(in srgb,var(--sgs-bg,#201e1a) 93%,transparent));border-color:color-mix(in srgb,var(--sgs-border,#665b42) 75%,transparent);border-radius:8px;box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text,#eee3cc) 8%,transparent),0 3px 9px #0003}.sgs-card-hud-actions{gap:3px;padding:2px;border:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 60%,transparent);border-radius:7px;background:linear-gradient(color-mix(in srgb,var(--sgs-surface,#2c2922) 93%,transparent),color-mix(in srgb,var(--sgs-bg,#201e1a) 93%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text,#eee3cc) 8%,transparent),0 3px 9px #0003}.sgs-card-hud-actions>button{border:0;background:transparent;padding:0 3px;font-size:14px;color:var(--sgs-muted,#b7aa8c)}.sgs-card-hud-actions>button[aria-expanded=true]{color:var(--sgs-accent,#dbba70);background:color-mix(in srgb,var(--sgs-accent,#dbba70) 10%,transparent);box-shadow:inset 0 -1px color-mix(in srgb,var(--sgs-accent,#dbba70) 50%,transparent)}.sgs-card-hud-list{border-color:color-mix(in srgb,var(--sgs-border,#665b42) 75%,transparent);border-radius:8px;box-shadow:0 8px 24px #0004}
 .sgs-card-setting-grid{grid-template-columns:minmax(0,1fr)}.sgs-card-reveal-setting{cursor:default;gap:4px 6px;flex-wrap:wrap;white-space:nowrap}.sgs-card-reveal-setting .sgs-segments{flex:none;margin-left:auto}.sgs-card-reveal-setting .sgs-segments>button{flex:0 1 auto;padding:4px 5px;min-height:24px;font-variant-numeric:tabular-nums}.sgs-card-reveal-size .sgs-segments{gap:1px;padding:2px}.sgs-card-reveal-size .sgs-segments>button{min-width:24px;min-height:24px;padding:4px 3px}
+.sgs-cards .sgs-card-guide-open{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:32px;margin:6px 0;white-space:nowrap;font-size:calc(12px + var(--sgs-font-offset,0px));color:var(--sgs-accent);background:var(--sgs-raised);background:color-mix(in srgb,var(--sgs-accent) 8%,var(--sgs-surface))}
 @media(prefers-reduced-motion:no-preference){.sgs-cards button{transition:background 140ms,border-color 140ms}}
 `;
 
@@ -218,10 +221,9 @@ export function activate(ctx) {
     const description = `${name} ${rank} · #${id}${possible ? ' · 可能有（非确定）' : ''}${locations.length ? ' · ' + locations.join(' / ') : ''}${record?.tags?.length ? ' · ' + record.tags.join(' / ') : ''}`;
     return { id, name, suit, rank, description, tag: record?.tags?.at(-1) };
   }
-  function drawCard(card, possible = false, compact = false, miniature = false) {
+  function drawCard(card, possible = false, compact = false, miniature = false, fourColors = setting('fourColors', false)) {
     if (!card) return element('span', 'sgs-card-chip is-possible', '？');
     const { id, name, suit, rank, description, tag } = card;
-    const fourColors = setting('fourColors', false);
     const chip = miniature ? createCardMiniature(document, { id, suit, rank, name: miniatureName(name), description, possible, compact, fourColors })
       : element('span', `sgs-card-chip${possible ? ' is-possible' : ''}${compact ? ' is-compact' : ''}${suit === 1 || suit === 2 ? ' is-red' : ''}`);
     if (!miniature) {
@@ -500,6 +502,7 @@ export function activate(ctx) {
     hoverHudList = null; if (changed) updateHud();
   });
 
+  let closeGuide;
   function renderPanel(container) {
     const root = element('section', 'sgs-cards');
     mountStyle(container);
@@ -536,6 +539,16 @@ export function activate(ctx) {
     const opacity = revealSetting('revealOpacity', '不透明度', '明牌不透明度', REVEAL_OPACITY_LEVELS, value => `${value}%`);
     const size = revealSetting('revealColumns', '明牌每行', '明牌大小', REVEAL_COLUMN_LEVELS, String, value => `每行 ${value} 张`);
     size.row.classList.add('sgs-card-reveal-size');
+    const guide = element('button', 'sgs-card-guide-open', '明牌设置向导');
+    guide.prepend(ctx.ui.icon('cards'));
+    guide.type = 'button';
+    guide.setAttribute('aria-haspopup', 'dialog');
+    const stopGuide = scope.listen(guide, 'click', () => {
+      closeGuide ??= openRevealGuide(ctx, shadow, guide, element, drawCard, () => {
+        refresh();
+        refreshDeck();
+      }, () => { closeGuide = undefined; });
+    });
     const inputs = [];
     for (const [key, title, fallback] of SETTINGS) {
       const label = element('label', 'sgs-card-setting');
@@ -545,7 +558,7 @@ export function activate(ctx) {
         if (key === 'deck' || key === 'fourColors') refreshDeck();
       });
       label.append(element('span', '', title), input); settingsGrid.append(label); inputs.push([key, fallback, input]);
-      if (key === 'reveals') settingsGrid.append(opacity.row, size.row);
+      if (key === 'reveals') settingsGrid.append(opacity.row, size.row, guide);
     }
     settingsBox.append(settingsGrid);
     function section(title, summary) {
@@ -1001,6 +1014,7 @@ export function activate(ctx) {
     deckPanels.add(deckPanel); panelRefreshers.add(update);
     update(); updateDeck(currentState()); native?.update();
     return () => {
+      stopGuide();
       resetGestures();
       visibilityObserver.disconnect(); deckPanels.delete(deckPanel); panelRefreshers.delete(update);
       hintRefreshers.delete(updateHints); root.remove();
@@ -1058,14 +1072,14 @@ export function activate(ctx) {
   refresh();
   return () => {
     if (disposed) return;
-    disposed = true; reportHudOverflow(false); cancelDeckRefresh(); unsubscribe?.(); releaseTheme?.(); unregister?.(); native?.dispose();
+    disposed = true; closeGuide?.(); reportHudOverflow(false); cancelDeckRefresh(); unsubscribe?.(); releaseTheme?.(); unregister?.(); native?.dispose();
     deckPanels.clear(); panelRefreshers.clear(); hintRefreshers.clear(); overlayHost.remove();
   };
 }
 
 export default {
-  manifest: { id: 'cards', name: '卡牌', version: '0.1.128', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
-    releaseNotes: '补充「巧织」「思泣」的公开牌记录，修正「罪论」换序后接「濯名」摸牌的牌堆记录。修复部分明牌被遮挡、排序栏误拖动及按住手牌时锁定排序干扰操作的问题。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
+  manifest: { id: 'cards', name: '卡牌', version: '0.1.129', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
+    releaseNotes: '新增「明牌设置向导」。用示例牌桌预览每行张数、不透明度和四色花色，切换近看或全桌视角，与原设置对比。点「应用设置」才保存，不会自动打开「他人明牌」。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
     description: '记牌、明牌、牌堆查询与理牌读秒' },
   initialState, reduce, activate,
 };

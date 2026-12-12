@@ -113,6 +113,10 @@ test('battle prefetch, complete packets, role gate, frame updates, mode and acco
   let refreshes=0;const lamps=createBattleLamps(ctx,()=>opts,()=>refreshes++);
   const update=()=>lamps.update({inGame:true,modeId:mode},session);
   const send=async(e,p)=>{for(const h of listeners.get(e)||[])h.f.call(h.c,{Protocol:p});await new Promise(r=>setTimeout(r,5));};
+  lamps.update({inGame:true,modeId:mode,isReplay:true},session);
+  ctx.game.isReplay=()=>true;update();
+  assert.deepEqual(calls,[], 'a replay snapshot or a replay scene blocks lamp queries even when the other signal lags');
+  ctx.game.isReplay=()=>false;
   update();assert.deepEqual(calls,['甲','乙']);assert.equal(lamps.rows(seats[1].seat.PlayerInfo,1),null);
   await send('MsgGameDealCharacter',{Type:1,Datas:[2]});
   await send('ClientSelfbuygeneralRep',{Type:1,Nickname:'甲',IsEnd:0,GeneralIDList:[{ID:1,EndTime:0,GoodsID:1}]});

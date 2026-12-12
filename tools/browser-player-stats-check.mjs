@@ -94,7 +94,9 @@ try {
   window.lampRows = null; window.lampsExpected = false;
   window.runtime = Check.createPlayerStats(ctx,
     { mayShow: () => lampsExpected, rows: user => user.ClientId === 123456782 ? lampRows : null },
-    () => tick());
+    () => tick(), { warningFor: ui => window.marked && (ui === seats[2]
+      ? { level: 'red', reasons: ['挂机', '烧条', '故意坑队友', '素质差'], block: { status: '' } }
+      : { level: 'orange', reasons: ['烧条', '武将框黑一片', '故意坑队友', '素质差', '挂机', '菜比', '选垃圾武将'] }) });
   window.tick = () => runtime.update({ inGame: true, modeId }, session); tick();
   window.layout = name => {
     const positions = name === 'single' ? [[1140,615],[480,18]]
@@ -308,6 +310,13 @@ try {
  assert.ok(panels.some(p => p.text[2] === '地主胜率 72% · 农民胜率 56%'));
  assert.ok(panels.some(p => p.text[3] === '3连胜'), 'redacted hundred records recover streak when recent cache is empty');
  await page.screenshot({ path: `${out}/ddz.png` });
+ await page.evaluate(() => { window.marked = true; tick(); });
+ const markedCards = await values();
+ assert.equal(markedCards.length, 2, 'top DDZ seats retain both warning cards');
+ assert.ok(markedCards.every(card => card.height > 160));
+ await page.waitForTimeout(160);
+ await page.screenshot({ path: `${out}/ddz-warnings.png` });
+ await page.evaluate(() => { marked = false; tick(); });
  const landlordToggle = await togglePoint();
  await page.mouse.click(landlordToggle.x, landlordToggle.y, { delay: 80 });
  await page.mouse.move(1, 1);
@@ -394,6 +403,16 @@ try {
  assert.deepEqual(geometry(withLamps), geometry(beforeLamps), 'late lamps fill the reserved space without moving the card');
  assert.ok(withLamps.y + withLamps.height <= 512, 'the full card clears the hand strip below the portrait');
  await page.screenshot({ path: `${out}/ddz-inward-with-sidebar.png` });
+ await page.evaluate(() => { marked = true; tick(); });
+ const markedLamps = await farmerCard();
+ assert.ok(markedLamps.height > 260 && markedLamps.y + markedLamps.height <= 512);
+ assert.ok(await page.evaluate(() => statCards().some(card => {
+  const lamps = card.getChildByName('sgs-player-lamps'), band = card.getChildAt(0).getChildByName('sgs-report-warning');
+  return card.visible && lamps && band.visible && lamps.y > band.y + band.height;
+ })));
+ await page.waitForTimeout(160);
+ await page.screenshot({ path: `${out}/ddz-warnings-lamps.png` });
+ await page.evaluate(() => { marked = false; tick(); });
  await page.evaluate(() => { scene.rightView.destroy(true); delete scene.rightView; lampRows = null; lampsExpected = false; });
  await page.evaluate(() => {
   seats.forEach(ui => { ui.seat.Figure = 0; ui.DisplayLocation = 'Top'; });

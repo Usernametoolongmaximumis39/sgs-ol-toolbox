@@ -7,6 +7,8 @@ import { BLACK_GOLD } from '../../core/themes.js';
 import { createIdentityHints, roomController, roomMode } from './identity.js';
 import { createSeatLabels, legacyRobot } from './seat-labels.js';
 import { createPlayerStats } from './stats.js';
+import { createShanheReportView } from './stats-view.js';
+import { createPlayerReports } from './reports.js';
 import { createBattleLamps } from './lamps.js';
 import { createPlayerSettings, renderPlayerSettings } from './settings.js';
 import { createTrusteeshipLabels } from './trusteeship.js';
@@ -16,9 +18,9 @@ import { cachedNativeWindow, watchNativeWindowEvents } from '../../shared/window
 const BATTLE_EVENTS = new Set(['toolbox:gap', 'MsgGamePlayCardNtf', 'MsgReconnectGame',
   'MsgReconnectGameHand', 'SmsgGameSetCharacter', 'GsCGuoZhanSetCharacter', 'ClientLeavetableRep', 'ClientLoginRep']);
 export const manifest = {
-  id: 'player-info', name: '资料与将池', version: '0.4.47', apiVersion: 1, contractVersion: 1,
+  id: 'player-info', name: '资料与将池', version: '0.4.54', apiVersion: 1, contractVersion: 1,
   journalEvents: ['toolbox:snapshot', ...BATTLE_EVENTS],
-  releaseNotes: '武将列表自动刷新时保留已完成的搜索和当前页。调整相邻座位的战绩展开按钮和将灯提示位置，减少遮挡。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
+  releaseNotes: '新增玩家举报和提醒。默认开启的「玩家资料卡」在排位、斗地主、单骑无双开局和山河图征程遇到扮演者时，会向工具箱举报服务发送相关玩家的用户码摘要查询提醒。关闭资料卡可停止自动查询。\n排位、斗地主和单骑无双可在对局或录像中举报。确认提交会发送双方用户码、官阶、场次、座位、身份和理由，并上传整局录像。山河图扮演举报只发送双方用户码和可读取的扮演者战法，仅战法交智谱 AI 评分。\n提醒仅自己可见，供参考。举报时可另选加入游戏黑名单，默认不选。红标玩家也可一键拉黑，拉黑会解除好友关系。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
   icon: PLAYER_INFO_ICON,
   priority: 30200, categories: ['game'],
 };
@@ -67,7 +69,9 @@ export function activate(ctx) {
   const settings = createPlayerSettings(ctx, queueBattle);
   const trusteeship = createTrusteeshipLabels(ctx, () => settings.get().showTrusteeship, queueBattle);
   const lamps = createBattleLamps(ctx, settings.get, queueBattle);
-  const stats = createPlayerStats(ctx, lamps, queueBattle);
+  const reports = createPlayerReports(ctx, queueBattle);
+  const shanheReport = createShanheReportView(ctx);
+  const stats = createPlayerStats(ctx, lamps, queueBattle, reports);
   let poolsScope;
   const poolsEnabled = () => ctx.settings?.get('generalPools', true) !== false;
   function updateGeneralPools() {
@@ -120,13 +124,15 @@ export function activate(ctx) {
     banner.style.top = Math.max(8, r.top + 12) + 'px';
   }
   function clearBattle() {
+    reports.update(null);
+    shanheReport.clear();
     identities.clear(); seatLabels.clear(); lamps.clear(); stats.clear(); trusteeship.clear();
     battle = null; announced = false;
   }
   function reconcileAccount() {
     const nextAccount = read(() => ctx.game.getSelf()?.ClientId);
     if (account === nextAccount) return false;
-    clear(); profiles.clear(); identities.clear(); seatLabels.clear(); stats.clear(); trusteeship.clear();
+    clear(); profiles.clear(); identities.clear(); seatLabels.clear(); stats.clear(); shanheReport.clear(); trusteeship.clear();
     syncGeneralLists(null);
     announced = false; account = nextAccount;
     return true;
@@ -160,11 +166,14 @@ export function activate(ctx) {
     const seats = read(() => ctx.game.getSeatUIs()) || [];
     const rc = roomController(ctx);
     const modeId = snapshot.modeId ?? roomMode(read(() => rc.TableId));
+    const cardsEnabled = settings.get().cards;
+    const actor = reports.update(cardsEnabled || !snapshot.isReplay ? snapshot : null, cardsEnabled);
     identities.update(snapshot, state?.identityBlocked === true, seats, rc);
     seatLabels.update(snapshot, modeId, seats, scene);
+    shanheReport.update(actor, scene, seats);
     lamps.update(snapshot);
     trusteeship.update(snapshot);
-    if (settings.get().cards) stats.update(snapshot, key); else stats.clear();
+    if (cardsEnabled) stats.update(snapshot, key); else stats.clear();
     if (!announced && !doc.hidden) {
       if (seats.slice(0, 8).some(ui => {
         const seat = nativeSeat(ui);

@@ -31,13 +31,18 @@ export const pluginQuality = {
       "tests/player-stats.test.js",
       "tests/player-lamps.test.js",
       "tests/player-manual-lamps.test.js",
-      "tests/general-pools.test.js"
+      "tests/general-pools.test.js",
+      "tests/player-report-evidence.test.js",
+      "tests/player-reports.test.js",
+      "tests/player-report-integrity.test.js",
+      "tests/player-report-warnings.test.js"
     ],
     "browser": [
       "tools/browser-player-info-check.mjs",
       "tools/browser-player-info-native-check.mjs",
       "tools/browser-player-general-list-check.mjs",
       "tools/browser-player-stats-check.mjs",
+      "tools/browser-player-report-check.mjs",
       "tools/browser-player-lamps-check.mjs",
       "tools/browser-player-settings-check.mjs",
       "tools/browser-general-pools-check.mjs"
@@ -92,6 +97,7 @@ export const pluginQuality = {
     "browser": [
       "tools/browser-card-native-check.mjs",
       "tools/browser-card-seat-check.mjs",
+      "tools/browser-card-guide-check.mjs",
       "tools/browser-hand-sort-order-check.mjs",
       "tools/browser-card-skill-pile-check.mjs",
       "tools/browser-hand-groups-check.mjs",
