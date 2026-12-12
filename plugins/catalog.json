@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.489"
+    "version": "0.6.510"
   },
   "plugins": [
     {
       "id": "social",
       "name": "好友与聊天",
-      "version": "0.1.41",
+      "version": "0.1.42",
       "icon": {
         "paths": [
           "M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -23,14 +23,14 @@
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
       "description": "好友置顶进房、聊天过滤、快捷台词与本地气泡",
-      "releaseNotes": "修复切换到山河图后，部分已开启的聊天过滤可能对原有消息和滚动公告失效的问题。退出山河图时也会重新应用当前设置。",
-      "packageUrl": "packages/social/0.1.41.json",
-      "sha256": "2f8386ac01a559515c4cd559bbae3ba63900fa5497fee875c5de616797eaabee"
+      "releaseNotes": "好友置顶、改名和删除记录不再因超过原有条数上限而被截断。导出好友记录时会包含已保存的全部改名记录。",
+      "packageUrl": "packages/social/0.1.42.json",
+      "sha256": "90b2c8dbe20c0f4a3c20b5bb96e7111b24d2cdff345c50f9c22242c5b659a896"
     },
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.44",
+      "version": "0.4.47",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,14 +46,14 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "斗地主默认将灯关注名单中，地主与农民各有一个位置更新为许劭，已保存的自定义名单继续生效。选将结束后收起候选将灯提示。",
-      "packageUrl": "packages/player-info/0.4.44.json",
-      "sha256": "03635550ae2a9ea9ecbc768e5186ae8da251a1cee55d91a3641b2536c8a77c7e"
+      "releaseNotes": "武将列表自动刷新时保留已完成的搜索和当前页。调整相邻座位的战绩展开按钮和将灯提示位置，减少遮挡。",
+      "packageUrl": "packages/player-info/0.4.47.json",
+      "sha256": "a328475ea352ba86088712d9bf9fd0b54cf33436e93500a823929522d77970c6"
     },
     {
       "id": "card-styles-extra",
       "name": "卡面卡背拓展",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "icon": {
         "paths": [
           "M10.5 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4",
@@ -68,9 +68,9 @@
       "minCoreVersion": "0.6.411",
       "apiVersion": 1,
       "description": "金色、一将及大肥鱼卡面卡背",
-      "releaseNotes": "大肥鱼卡面新增 37 张模式与活动牌，合计覆盖 131 张。缺少的素材会联网加载，微端 Max 可直接使用随包素材。换装仅自己可见。",
-      "packageUrl": "packages/card-styles-extra/0.1.4.json",
-      "sha256": "26c96de0d7fe5df840b453bb5da4a8eebe3d32e8bf0fcb3794f56e4e39a146c6"
+      "releaseNotes": "大肥鱼卡面移除了已停用的备用下载地址。缺少素材时会联网加载，微端 Max 可使用随包素材。换装仅自己可见。",
+      "packageUrl": "packages/card-styles-extra/0.1.5.json",
+      "sha256": "dac7ac2a1e9d2e63c517a08a645b895e01abfa20e331dd7b5f97381b73d0af42"
     },
     {
       "id": "backgrounds",
@@ -101,7 +101,7 @@
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.86",
+      "version": "0.2.87",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -117,14 +117,14 @@
       "minCoreVersion": "0.6.469",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "进入山河战斗时保留自选背景，天气和技能的临时背景优先显示。动态背景可能需要联网加载。结局倾向补充队友、战斗奇遇、铜钱、濒死和单次伤害等条件的提示，最终结局以游戏结算为准。",
-      "packageUrl": "packages/shanhetu/0.2.86.json",
-      "sha256": "25e968ae1ded791a42f8fb8b99058348d8b70ebeff3deb821faf2a3645a3fa5e"
+      "releaseNotes": "补充山河图「妖」赛季部分奇遇选项的战功、智谋等属性提示。同名奇遇按各自选项显示，观察结果有分歧时标为待确认。",
+      "packageUrl": "packages/shanhetu/0.2.87.json",
+      "sha256": "7800a14951460882b153870c37c7c1b6bafcd54db626b70b8a6d11bed5b82cb6"
     },
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.121",
+      "version": "0.1.128",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,14 +139,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "支持查看「易城」展示的牌和交换方案，并更新「易城」「纵玄」放回牌后的已知顺序。修正部分技能结算时公开牌移动和弃牌的记录。",
-      "packageUrl": "packages/cards/0.1.121.json",
-      "sha256": "1d4f01cb080852e0fa6fe88a9f63839d96318b4b8056e14c1366d505cbf9c08e"
+      "releaseNotes": "补充「巧织」「思泣」的公开牌记录，修正「罪论」换序后接「濯名」摸牌的牌堆记录。修复部分明牌被遮挡、排序栏误拖动及按住手牌时锁定排序干扰操作的问题。",
+      "packageUrl": "packages/cards/0.1.128.json",
+      "sha256": "5138ea692c3fa4e2073a9bdb55f0d6a4279ceac328d8c040937edeccaee1dbfa"
     },
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.70",
+      "version": "0.2.75",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,9 +162,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "济宇记录统一显示在角色座位旁，自己的技能按钮保留技能名。许劭评鉴自动连线会等待游戏确认当前连线，再尝试下一条。",
-      "packageUrl": "packages/play-assist/0.2.70.json",
-      "sha256": "540c43b8529d29f5bb78a73304155c60ed5cafbfa976afd2c432e58db3b4d640"
+      "releaseNotes": "裴秀的锦囊提示会检查可用目标。许劭「评鉴」换盘时清除上盘提示，手动连线时不再抢选。选牌或目标尚未确定时保留手动确认，改善山河图进出战斗时的辅助提示。",
+      "packageUrl": "packages/play-assist/0.2.75.json",
+      "sha256": "23ec1fab22f767dd917095e05fdb232878c5630eda54b829086fd0e8e5bc96ab"
     },
     {
       "id": "daily-rewards",
@@ -191,7 +191,7 @@
     {
       "id": "seckill",
       "name": "自动秒杀",
-      "version": "0.1.9",
+      "version": "0.1.10",
       "icon": {
         "paths": [
           "M5 7h14l2 14H3ZM8 7V5a4 4 0 0 1 8 0v2",
@@ -206,9 +206,9 @@
       "minCoreVersion": "0.6.37",
       "apiVersion": 1,
       "description": "按武将标价、物品与关键词自动抢购秒杀",
-      "releaseNotes": "修复商品下架或关闭自动秒杀后，已发出的购买有时无法确认结果的问题。秒杀仍可能消耗游戏货币。",
-      "packageUrl": "packages/seckill/0.1.9.json",
-      "sha256": "bb8c4f494267ae5eb91dfb56cdca90dccaca306a88f9fdd9b63a713d0341cff1"
+      "releaseNotes": "没有可显示的秒杀商品时收起购买条件，可点「设置购买条件」修改。区分列表同步中、暂无商品和本场已结束等状态。开启自动购买后，符合条件的商品会自动购买并扣除游戏货币。",
+      "packageUrl": "packages/seckill/0.1.10.json",
+      "sha256": "b875bc4a3557848a7042d6e0902fb3c34006f182d54feb53a417b28d64a2c436"
     },
     {
       "id": "gaizhu",
@@ -283,7 +283,7 @@
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.81",
+      "version": "0.3.82",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -298,9 +298,9 @@
       "minCoreVersion": "0.6.272",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "调整实战中座位旁的明牌显示，避免盖住自己的手牌区。",
-      "packageUrl": "packages/poker-lobby/0.3.81.json",
-      "sha256": "ddc3d727af38af5c4c6545ec69f9a1cd44e50839c50a9674bcf4b775d502018a"
+      "releaseNotes": "修复三国斗地主实战和回放换局时可能残留上局武将头像的问题。调整窄面板大字号下定时停止输入框的位置。",
+      "packageUrl": "packages/poker-lobby/0.3.82.json",
+      "sha256": "d34b27805fa5b3bdd46d5fc9191c318abf48880732ba0f111b056d56462d5c8d"
     },
     {
       "id": "themes-flow",
@@ -371,7 +371,7 @@
     {
       "id": "appearances",
       "name": "出框与胜率统计",
-      "version": "0.4.55",
+      "version": "0.4.58",
       "icon": {
         "paths": [
           "M3 20h18",
@@ -387,14 +387,14 @@
       "minCoreVersion": "0.6.346",
       "apiVersion": 1,
       "description": "统计排位、斗地主、单骑出框与胜率",
-      "releaseNotes": "适配更多支持 gzip 解压的浏览器读取 ZIP 录像，改善旧浏览器导入录像的兼容性。",
-      "packageUrl": "packages/appearances/0.4.55.json",
-      "sha256": "ab5e9c5a3e57d9f7367811b920d7e72ec215667d5a6ad9f3440c789111bf6680"
+      "releaseNotes": "改进本机出框与战绩的保存和读取，保留更多历史对局并显示保存状态。与已绑定服务器同步时分批传输新增记录。开启战绩贡献后，上传未完成时会提示并自动重试。",
+      "packageUrl": "packages/appearances/0.4.58.json",
+      "sha256": "ce82cd07333424a027734caea86c6f07397fd1f45b104838c544893182fadef8"
     },
     {
       "id": "ledger",
       "name": "账本",
-      "version": "0.3.31",
+      "version": "0.3.32",
       "icon": {
         "paths": [
           "M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18",
@@ -409,9 +409,9 @@
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
       "description": "余额收支、祈愿、背包与心愿进度",
-      "releaseNotes": "在支持的祈愿台显示当前期的如意结出节率，根据现有如意结余额、兑换记录和祈愿次数计算。资料未齐时会提示等待或打开商店，查看出节率无需消耗道具。",
-      "packageUrl": "packages/ledger/0.3.31.json",
-      "sha256": "bf499d18ccb9447c18521c3ea897f9dd2420352273ef3605bb6fbb39dd715669"
+      "releaseNotes": "改善离线登录时已同步账本记录的读取，减少与绑定服务器重复传输相同的历史记录。当前账号和日志读取完成后才能导出筛选结果。",
+      "packageUrl": "packages/ledger/0.3.32.json",
+      "sha256": "87bad8fa0078cbe3d1ec5e68906dc602c1c0eb55edff2dc28554f0b27c980ccb"
     },
     {
       "id": "recharge",

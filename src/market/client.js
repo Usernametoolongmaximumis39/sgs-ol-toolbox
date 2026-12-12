@@ -117,7 +117,10 @@ export class MarketClient {
   }
 
   async getCatalog() {
-    const catalog = await this.requestJson(`${this.baseUrl}/catalog.json`);
+    return this.validateCatalog(await this.requestJson(this.baseUrl + '/catalog.json'));
+  }
+
+  validateCatalog(catalog) {
     if (!isObject(catalog) || catalog.schemaVersion !== 1 || !Array.isArray(catalog.plugins)) {
       throw new MarketError('BAD_SCHEMA', '插件目录格式不兼容。');
     }
@@ -134,7 +137,11 @@ export class MarketClient {
 
   async getPackage(entry) {
     if (!validEntry(entry)) throw new MarketError('BAD_SCHEMA', '插件目录条目无效。');
-    const pkg = await this.requestJson(this.resolvePackageUrl(entry.packageUrl));
+    return this.validatePackage(entry, await this.requestJson(this.resolvePackageUrl(entry.packageUrl)));
+  }
+
+  validatePackage(entry, pkg) {
+    if (!validEntry(entry)) throw new MarketError('BAD_SCHEMA', '插件目录条目无效。');
     if (!isObject(pkg) || pkg.format !== PACKAGE_FORMAT || !validIdentity(pkg.manifest)
       || typeof pkg.manifest.name !== 'string' || !pkg.manifest.name.trim()
       || !validReleaseNotes(pkg.manifest.releaseNotes)

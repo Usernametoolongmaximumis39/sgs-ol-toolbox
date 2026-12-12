@@ -26,7 +26,8 @@ function createRuntimeUpdater({ bootstrap, sources, download }) {
     };
   }
 
-  function readManifest(value) {
+  function readManifest(bytes) {
+    const value = JSON.parse(bytes.toString('utf8'));
     if (value?.format !== FORMAT || !validVersion(value.version) ||
         !Number.isSafeInteger(value.bootstrapApi) || value.bootstrapApi < bootstrapApi ||
         !Object.entries(files).every(([name, { file, limit }]) => {
@@ -38,7 +39,7 @@ function createRuntimeUpdater({ bootstrap, sources, download }) {
   }
 
   async function getSource(base, item) {
-    const bytes = await download(base + item.file, item.bytes, 20000, item.sha256);
+    const bytes = await download(base + item.file, item.bytes, 20000, { sha256: item.sha256 });
     const source = bytes.toString('utf8');
     if (bytes.length !== item.bytes || hash(bytes) !== item.sha256 || !bytes.equals(Buffer.from(source))) {
       throw new Error(item.file + ' 长度、摘要或编码校验失败');
@@ -62,14 +63,14 @@ function createRuntimeUpdater({ bootstrap, sources, download }) {
       for (const base of sources) {
         try {
           let data;
-          try { data = await download(base + 'runtime-update.json', 16384, 10000); }
+          try { data = await download(base + 'runtime-update.json', 16384, 10000, { validate: readManifest }); }
           catch (failure) {
             if (failure.statusCode !== 404) throw failure;
             missing = true;
             continue;
           }
           found = true;
-          const manifest = readManifest(JSON.parse(data.toString('utf8')));
+          const manifest = readManifest(data);
           const result = { version: manifest.version, unsupportedBootstrap: manifest.bootstrapApi > bootstrapApi };
           if (action === 'check' || result.unsupportedBootstrap || compareVersions(manifest.version, target) <= 0) {
             check = result;

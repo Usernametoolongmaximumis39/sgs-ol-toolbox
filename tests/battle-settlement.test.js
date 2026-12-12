@@ -3,6 +3,160 @@ import test from 'node:test';
 import { installBattleSettlement } from '../src/core/battle-settlement.js';
 import { ResourceScope } from '../src/core/resources.js';
 
+function parallelEffects(t, { replay = false, shanhe = false } = {}) {
+  const scope = new ResourceScope(), shown = [], queued = [];
+  t.after(() => scope.dispose());
+  let scene, change, refresh;
+  const listeners = new Map();
+  const manager = {
+    on(type, owner, handler) { assert.equal(type, 'GAME_OVER_EVENT'); listeners.set(owner, handler); },
+    off(type, owner, handler) { if (listeners.get(owner) === handler) listeners.delete(owner); },
+  };
+  class Battle {
+    SceneName = shanhe ? 'RogueLikeGameScene' : 'GameScene';
+    gameManager = manager;
+    gameOverHandler(result) {
+      this.isNormalOver = true;
+      if (this.killEffect.IsPlaying()) this.killEffect.AddPlayEndEvent(() => this.gameOverHandler(result));
+      else this.showGameResultWindow(result);
+    }
+    showGameResultWindow(result) { shown.push(result); }
+    ReInit() { manager.GameOverData = null; }
+  }
+  scene = new Battle();
+  const game = {
+    getClass: name => name === 'RogueLikeGameScene' && shanhe ? Battle : null,
+    getScene: () => scene, isReplay: () => replay, isInGame: () => true,
+    onSceneChange(fn) { change = fn; return () => { change = undefined; }; },
+  };
+  installBattleSettlement(game, scope, { watch(fn) { refresh = fn; return () => {}; } });
+
+  // The client can create the effect manager on the final hit, between polls.
+  const effect = scene.killEffect = {
+    parent: scene, killEffectDict: { count: 0 }, playQueue: [],
+    IsPlaying() { return this.killEffectDict.count > 0 || this.playQueue.length > 0; },
+    AddPlayEndEvent(fn) { this.playEndEvent ||= fn; },
+    OnPlayEndEvent() {
+      if (this.playQueue.length) { queued.push(this.playQueue.shift()); this.killEffectDict.count++; return; }
+      // A new callback cannot enter this slot until the current callback returns.
+      this.playEndEvent?.();
+      this.playEndEvent = null;
+    },
+    finish() { this.killEffectDict.count--; this.OnPlayEndEvent(); },
+    destroy() { this.killEffectDict.count = 0; this.OnPlayEndEvent(); this.parent = null; },
+  };
+  const original = effect.OnPlayEndEvent, destroy = effect.destroy;
+  function over(count = 2) {
+    effect.killEffectDict.count = count;
+    const result = manager.GameOverData = {};
+    scene.gameOverHandler(result);
+    for (const listener of listeners.values()) listener(result);
+    return result;
+  }
+  return { effect, original, destroy, scope, scene, shown, queued, listeners, over, refresh,
+    unmount() { scene = null; change?.(scene); },
+    leave() { scene = { SceneName: 'HallScene' }; change?.(scene); } };
+}
+
+test('simultaneous last-hit animations retain exactly one native result until the last one ends', t => {
+  const f = parallelEffects(t), result = f.over();
+  const pending = f.effect.playEndEvent;
+  f.effect.finish();
+  assert.deepEqual(f.shown, []);
+  assert.equal(f.effect.playEndEvent, pending);
+  f.effect.finish();
+  assert.deepEqual(f.shown, [result]);
+  assert.equal(f.effect.OnPlayEndEvent, f.original);
+  assert.equal(f.effect.destroy, f.destroy);
+});
+
+test('a single effect, queued effects, ordinary callbacks and replay retain native behavior', t => {
+  const f = parallelEffects(t);
+  let ordinary = 0;
+  f.effect.AddPlayEndEvent(() => ordinary++);
+  f.effect.killEffectDict.count = 2;
+  f.refresh();
+  f.effect.finish();
+  assert.equal(ordinary, 1);
+  const first = f.over(1);
+  f.effect.finish();
+  assert.deepEqual(f.shown, [first]);
+  f.effect.playQueue.push('next');
+  const next = f.over(1);
+  f.effect.finish();
+  assert.deepEqual(f.queued, ['next']);
+  assert.deepEqual(f.shown, [first]);
+  f.effect.finish();
+  assert.deepEqual(f.shown, [first, next]);
+  const r = parallelEffects(t, { replay: true });
+  r.over();
+  r.refresh();
+  assert.equal(r.effect.OnPlayEndEvent, r.original);
+});
+
+test('a deferred result cannot resume over another scene, a destroyed effect or a new Shanhe fight', t => {
+  for (const reason of ['scene', 'destroy', 'shanhe']) {
+    const f = parallelEffects(t, { shanhe: reason === 'shanhe' });
+    f.over();
+    f.effect.finish();
+    if (reason === 'scene') { f.leave(); assert.equal(f.listeners.size, 0); }
+    if (reason === 'destroy') f.effect.destroy();
+    if (reason === 'shanhe') { f.scene.ReInit(); f.refresh(); }
+    assert.equal(f.effect.OnPlayEndEvent, f.original);
+    assert.equal(f.effect.destroy, f.destroy);
+    if (reason !== 'destroy') f.effect.finish();
+    assert.deepEqual(f.shown, []);
+  }
+});
+
+test('a poll can recover an already pending result and disposal leaves the active callback native', t => {
+  const f = parallelEffects(t);
+  f.effect.killEffectDict.count = 2;
+  const result = f.scene.gameManager.GameOverData = {};
+  f.scene.gameOverHandler(result);
+  f.refresh();
+  f.effect.finish();
+  f.scope.dispose();
+  assert.equal(f.effect.OnPlayEndEvent, f.original);
+  assert.equal(f.listeners.size, 0);
+  f.effect.finish();
+  assert.deepEqual(f.shown, [result]);
+});
+
+test('an empty scene layer between frames neither loses the result nor revives it in the lobby', t => {
+  const same = parallelEffects(t), result = same.over();
+  same.unmount();
+  same.effect.finish();
+  same.effect.finish();
+  assert.deepEqual(same.shown, [result]);
+  const switched = parallelEffects(t);
+  switched.over();
+  switched.effect.finish();
+  switched.unmount();
+  switched.leave();
+  switched.effect.finish();
+  assert.deepEqual(switched.shown, []);
+});
+
+test('replacement callbacks remain owned by the client and a reused scene can settle again', t => {
+  const f = parallelEffects(t);
+  f.over();
+  f.effect.finish();
+  let calls = 0;
+  f.effect.playEndEvent = () => calls++;
+  f.effect.finish();
+  assert.equal(calls, 1);
+  assert.deepEqual(f.shown, []);
+  const next = f.over(3);
+  f.effect.finish();
+  f.refresh();
+  f.effect.finish();
+  assert.deepEqual(f.shown, []);
+  f.effect.finish();
+  assert.equal(f.shown.length, 1);
+  assert.equal(f.shown[0], next);
+});
+
 function setup(t) {
   class MvpWindow {
     parent = {};

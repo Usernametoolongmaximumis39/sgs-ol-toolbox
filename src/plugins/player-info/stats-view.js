@@ -3,7 +3,7 @@ import { nativeBox } from '../../shared/card-reveals.js';
 import { singleRiderShopVisible } from '../../shared/native-shop.js';
 import { read } from '../../shared/info-runtime.js';
 import { panelFits, panelViewport, reportPanelOverflow } from '../../shared/panel-viewport.js';
-import { overlaps, placeDdzStats, placeStats, placeStatsMarker, STATS_CARD_WIDTHS } from './stats-model.js';
+import { overlaps, placeDdzStats, placeStats, placeStatsMarker, statsToggleOffset, STATS_CARD_WIDTHS } from './stats-model.js';
 import { officerColor } from './officer-style.js';
 import { createLampStrip } from './lamps-view.js';
 import { createStatsToggle, STATS_TOGGLE_SIZE } from './stats-toggle.js';
@@ -89,22 +89,47 @@ export function portraitRect(ui, L) {
   return { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y };
 }
 
-function ddzTable(stage, scene, L) {
-  const sidebar = scene?.rightView;
-  if (!sidebar?.parent || sidebar.visible === false || sidebar.destroyed || sidebar.displayedInStage === false
-      || typeof sidebar.localToGlobal !== 'function') return stage;
-  const edge = sidebar.localToGlobal(new L.Point(0, 0)).x;
-  return edge > 0 && edge < stage.width ? { width: edge, height: stage.height } : stage;
+function tableBounds(scene, mode, L) {
+  const bounds = { left: 0, top: 0, right: L.stage.width, bottom: L.stage.height };
+  const host = scene.parent, clip = host.scrollRect;
+  if (clip?.width > 0 && clip.height > 0) {
+    const a = host.localToGlobal(new L.Point(clip.x, clip.y));
+    const b = host.localToGlobal(new L.Point(clip.x + clip.width, clip.y + clip.height));
+    bounds.left = Math.max(0, a.x); bounds.top = Math.max(0, a.y);
+    bounds.right = Math.min(bounds.right, b.x); bounds.bottom = Math.min(bounds.bottom, b.y);
+  }
+  const sidebar = mode === 'ddz' && scene.rightView;
+  if (sidebar?.parent && sidebar.visible !== false && !sidebar.destroyed && sidebar.displayedInStage !== false && sidebar.localToGlobal) {
+    const edge = sidebar.localToGlobal(new L.Point(0, 0)).x;
+    if (edge > bounds.left) bounds.right = Math.min(bounds.right, edge);
+  }
+  return bounds;
+}
+
+// The client inserts/removes layers at fixed stage indices. A sibling of
+// SceneLayer can end up above a newly opened window, even at zOrder zero.
+// Keep stage-space layout and hit areas inside the current table scene.
+function sceneTransform(scene, L) {
+  if (!scene?.parent || scene.destroyed || scene.displayedInStage === false || !scene.globalToLocal) return null;
+  const { width, height } = L.stage;
+  const a = scene.globalToLocal(new L.Point(0, 0)), b = scene.globalToLocal(new L.Point(width, height));
+  const sx = (b.x - a.x) / width, sy = (b.y - a.y) / height;
+  return [a.x, a.y, sx, sy].every(Number.isFinite) && sx > 0 && sy > 0 ? { x: a.x, y: a.y, sx, sy } : null;
 }
 
 export function createStatsView(ctx, requestUpdate) {
   const entries = new Map(), cardPositions = new Map(), collapsed = new Set(), theme = ctx.ui.nativeTheme;
   const reportOverflow = reportPanelOverflow(ctx);
   const beforeLandlord = new Map();
-  let palette = theme.palette, refresh = null;
+  let palette = theme.palette, refresh = null, layer = null;
   let landlordSeen = false, landlordLayoutFixed = false, layoutRetryQueued = false;
   function disposeEntry(e) { e.toggle.remove(); e.lamps.remove(); e.root.destroy(true); for (const part of e.parts) part.mask.destroy(true); }
-  function removeEntries() { for (const e of entries.values()) disposeEntry(e); entries.clear(); }
+  function removeEntries() {
+    for (const e of entries.values()) disposeEntry(e);
+    entries.clear();
+    if (layer && !layer.destroyed) layer.destroy(true);
+    layer = null;
+  }
   function clear() {
     removeEntries(); cardPositions.clear(); collapsed.clear(); beforeLandlord.clear();
     landlordSeen = landlordLayoutFixed = false; refresh = null;
@@ -159,11 +184,31 @@ export function createStatsView(ctx, requestUpdate) {
   } };
   function render(rows, seats, mode) {
     const L = ctx.window?.Laya ?? ctx.window?.laya, stage = L?.stage;
-    if (!stage || !L.Sprite || !L.Text || !L.Point || !L.Rectangle || singleRiderShopVisible(ctx.window, ctx.game)) {
+    const scene = view.scene;
+    const transform = stage && L.Point && sceneTransform(scene, L);
+    if (!transform || !L.Sprite || !L.Text || !L.Rectangle || !rows.length || singleRiderShopVisible(ctx.window, ctx.game)) {
       removeEntries(); reportOverflow(false); return;
     }
-    const table = mode === 'ddz' ? ddzTable(stage, view.scene, L) : stage;
-    const selection = mode === 'rank' ? rankedSelection(ctx, L, view.scene) : null;
+    const table = tableBounds(scene, mode, L);
+    const selection = mode === 'rank' ? rankedSelection(ctx, L, scene) : null;
+    if (!layer || layer.destroyed || layer.parent !== scene) {
+      removeEntries();
+      layer = new L.Sprite();
+      layer.name = 'sgs-player-stats-layer';
+      layer.mouseEnabled = layer.mouseThrough = true;
+      scene.addChild(layer);
+    } else if (Math.abs(layer.scaleX - transform.sx) > 1e-6 || Math.abs(layer.scaleY - transform.sy) > 1e-6) {
+      // A native zoom moves every seat. Ordinary popups and viewport clipping
+      // leave this transform unchanged and must not disturb pinned cards.
+      cardPositions.clear();
+    }
+    layer.pos(transform.x, transform.y);
+    layer.scale(transform.sx, transform.sy);
+    // In-scene BP has an opaque table background. Retain its partial masks
+    // without ever lifting the cards into the separate native window layer.
+    if (selection?.parent === scene && scene.getChildIndex(selection) > scene.getChildIndex(layer)) {
+      scene.setChildIndex(layer, scene.getChildIndex(selection));
+    }
     const occluders = selectionRects(selection, L);
     const mapped = rows.flatMap(row => {
       const rect = portraitRect(row.ui, L);
@@ -185,16 +230,22 @@ export function createStatsView(ctx, requestUpdate) {
       const fixed = cardPositions.get(row.id);
       if (fixed) cards.set(row.id, { ...fixed, height: Math.max(row.height, Math.min(row.layoutHeight, fixed.height)) });
     }
+    const viewport = panelViewport(ctx.window);
+    const fitsViewport = position => {
+      if (!panelFits({ left: position.x, top: position.y, right: position.x + position.width, bottom: position.y + position.height }, table)) return false;
+      const box = nativeBox(ctx.window, stage, position.x, position.y, position.width, position.height);
+      return !box || panelFits(box, viewport);
+    };
     const size = STATS_TOGGLE_SIZE, markers = new Map(), markerObstacles = [...obstacles, ...occluders];
     function findMarker(row) {
-      const otherCards = [...cards].filter(([id]) => id !== row.id && !collapsed.has(id)).map(([, card]) => card);
-      return placeStatsMarker(row.rect, [...markerObstacles, ...otherCards], table, size);
+      const otherCards = [...cards].filter(([id]) => id !== row.id).map(([, card]) => card);
+      return placeStatsMarker(row.rect, [...markerObstacles, ...otherCards, ...markers.values()], table, size, cards.get(row.id)?.side, fitsViewport);
     }
     // Pin the dots to their own seats before larger cards claim free space.
     for (const row of mapped) {
       if (!collapsed.has(row.id)) continue;
       const marker = findMarker(row);
-      if (marker) { markers.set(row.id, marker); markerObstacles.push(marker); }
+      if (marker) markers.set(row.id, marker);
     }
     const cardObstacles = [...obstacles, ...cards.values(), ...markers.values()];
     for (const row of mapped) {
@@ -207,23 +258,25 @@ export function createStatsView(ctx, requestUpdate) {
         if (!card && row.layoutHeight > row.height) card = placeDdzStats(row.rect, placementObstacles, table, row.height);
       } else {
         for (const width of STATS_CARD_WIDTHS) {
-          card = placeStats(row.rect, placementObstacles, stage, width, row.height);
+          card = placeStats(row.rect, placementObstacles, table, width, row.height);
           if (card) break;
         }
       }
       if (!card) continue;
+      // Remember the original side through small portrait motion and zoom.
+      card.side = card.x >= row.rect.x + row.rect.width ? 'right' : card.x + card.width <= row.rect.x ? 'left' : 'above';
       cardPositions.set(row.id, card);
       cards.set(row.id, card);
       cardObstacles.push(card);
+      if (marker) {
+        // A reseated player may already be collapsed before the new side is known.
+        markers.delete(row.id);
+        const aligned = findMarker(row) || marker;
+        markers.set(row.id, aligned);
+        cardObstacles[cardObstacles.indexOf(marker)] = aligned;
+      }
     }
     const active = new Set();
-    const viewport = panelViewport(ctx.window);
-    const fitsViewport = position => {
-      if (!panelFits({ left: position.x, top: position.y, right: position.x + position.width, bottom: position.y + position.height },
-        { left: 0, top: 0, right: table.width, bottom: table.height })) return false;
-      const box = nativeBox(ctx.window, stage, position.x, position.y, position.width, position.height);
-      return !box || panelFits(box, viewport);
-    };
     let overflow = false;
     for (const row of mapped) {
       const { id, height } = row, compact = collapsed.has(id);
@@ -241,13 +294,12 @@ export function createStatsView(ctx, requestUpdate) {
         continue;
       }
       active.add(row.ui);
-      const toggle = compact ? { x: 0, y: 0 } : { x: card.width - size - 2, y: 2 };
+      const toggle = compact ? { x: 0, y: 0 } : statsToggleOffset(card, size);
       const corner = { x: position.x + toggle.x, y: position.y + toggle.y, width: size, height: size };
-      const marker = !compact && !occluders.some(r => overlaps(corner, r)) && findMarker(row);
-      const canCollapse = marker && fitsViewport(marker);
+      const canCollapse = !compact && !occluders.some(r => overlaps(corner, r)) && findMarker(row);
       if (!entry || entry.root.destroyed || entry.id !== id) {
         if (entry) disposeEntry(entry);
-        const wrapper = new L.Sprite(); wrapper.name = 'sgs-player-stats'; wrapper.mouseEnabled = true; wrapper.mouseThrough = true; wrapper.zOrder = 90;
+        const wrapper = new L.Sprite(); wrapper.name = 'sgs-player-stats'; wrapper.mouseEnabled = true; wrapper.mouseThrough = true;
         const makePart = alpha => {
         const root = new L.Sprite(); root.name = 'sgs-player-stats-content'; root.mouseEnabled = false; root.alpha = alpha;
         const background = new L.Sprite(); background.name = 'sgs-player-stats-background'; background.alpha = .76;
@@ -266,12 +318,13 @@ export function createStatsView(ctx, requestUpdate) {
             if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
             refresh?.();
           }) };
-        stage.addChild(wrapper); entries.set(row.ui, entry);
+        layer.addChild(wrapper); entries.set(row.ui, entry);
       }
       entry.root.visible = true;
       entry.root.pos(position.x, position.y); entry.root.size(position.width, position.height);
       entry.toggle.update(toggle,
-        { name: row.name, compact, visible: compact || Boolean(canCollapse), canExpand: Boolean(card && (!compact || fitsViewport(card))), colors: palette });
+        { name: row.name, compact, visible: compact || Boolean(canCollapse), canExpand: Boolean(card && (!compact || fitsViewport(card))),
+          tipRight: position.x >= row.rect.x + row.rect.width, colors: palette });
       entry.parts[0].root.visible = !compact;
       if (compact) {
         entry.parts[1].root.visible = false;
@@ -280,7 +333,8 @@ export function createStatsView(ctx, requestUpdate) {
       }
       entry.lamps.update(row.lamps, { ...position, height, label: row.name }, L, entry.root);
       maskOverlap(entry, position, occluders, L);
-      const badgeX = position.width - size - 91;
+      const leading = toggle.x < size ? size : 0;
+      const badgeX = position.width - size - 91 + leading;
       for (const e of entry.parts) {
       const { root, lines, badge } = e, p = palette;
       root.size(position.width, height);
@@ -291,7 +345,8 @@ export function createStatsView(ctx, requestUpdate) {
       lines[0].fontSize = 14; lines[1].fontSize = row.second.length > 22 ? 12 : 14;
       lines[1].bold = true;
       if (row.roles) while (lines[2].textWidth > lines[2].width && lines[2].fontSize > 10) lines[2].fontSize--;
-      lines[0].width = badgeX - 20;
+      lines[0].x = 12 + leading;
+      lines[0].width = badgeX - lines[0].x - 8;
       while (lines[0].textWidth > lines[0].width && lines[0].text.length > 2) lines[0].text = lines[0].text.replace(/…$/, '').slice(0, -1) + '…';
       root.ToolTip = row.name;
       lines[1].color = p.text; lines[2].color = row.roles ? p.text : row.streakState === 'win' ? p.accent : row.streakState === 'loss' ? p.danger : p.muted;

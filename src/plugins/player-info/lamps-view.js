@@ -2,18 +2,14 @@ import { ResourceScope } from '../../core/resources.js';
 // Native sprites share the card's stage order: game windows naturally occlude them.
 export function createLampStrip(ctx) {
   let artScope=new ResourceScope();ctx.scope.add(()=>artScope.dispose());
-  let root = null, stamp = '', tooltip = null, masks = [], accessible = null, currentPosition;
-  function hideTip() { tooltip?.remove(); tooltip = null; }
+  let root = null, stamp = '', tooltip = null, tipLabel = null, masks = [], accessible = null, currentPosition;
+  function hideTip() {
+    if (tooltip && !tooltip.destroyed) tooltip.destroy(true);
+    tooltip = null;
+    tipLabel?.remove(); tipLabel = null;
+  }
   function clearMasks() { for (const mask of masks) if (!mask.destroyed) mask.destroy(true); masks = []; }
   function remove() { artScope.dispose(); hideTip(); root?.destroy(true); clearMasks(); accessible?.remove(); accessible=null; root = null; stamp = ''; }
-  function showTip(text, x, y) {
-    hideTip(); const doc = ctx.document, win = ctx.window;
-    tooltip = doc.createElement('div'); tooltip.setAttribute('role','tooltip'); tooltip.textContent = text;
-    tooltip.style.cssText = 'position:fixed;z-index:2147483600;max-width:260px;padding:7px 10px;border:1px solid var(--sgs-border,#746342);border-radius:7px;background:var(--sgs-surface,#242722);color:var(--sgs-text,#f0e4cb);font:12px/1.7 sans-serif;pointer-events:none;box-shadow:0 4px 14px #0005';
-    doc.body.append(tooltip);
-    tooltip.style.left = Math.max(8,Math.min(x,win.innerWidth-tooltip.offsetWidth-8))+'px';
-    tooltip.style.top = Math.max(8,Math.min(y+12,win.innerHeight-tooltip.offsetHeight-8))+'px';
-  }
   return { remove, update(rows, position, L, parent) {
     if (!rows?.length || !L.Sprite?.prototype?.loadImage) { remove(); return; }
     currentPosition=position;
@@ -24,6 +20,23 @@ export function createLampStrip(ctx) {
       ctx.document.body.append(accessible);
     }
     accessible.setAttribute('aria-label',`${position.label || '玩家'}的将灯`);
+    // Keep even a touch/keyboard tip underneath subsequently opened windows.
+    function showTip(text, x, y) {
+      hideTip();
+      if (!accessible || parent.destroyed) return;
+      const p = ctx.ui.nativeTheme.palette;
+      tooltip = new L.Text(); tooltip.name = 'sgs-player-lamp-tip'; tooltip.mouseEnabled = false;
+      tooltip.font = 'Microsoft YaHei'; tooltip.fontSize = 12; tooltip.padding = [6, 9, 6, 9];
+      tooltip.color = p.text; tooltip.bgColor = p.surface; tooltip.borderColor = p.border;
+      tooltip.text = text;
+      if (tooltip.width > 260) { tooltip.width = 260; tooltip.wordWrap = true; }
+      const left = Math.max(8, Math.min(x, L.stage.width - tooltip.width - 8));
+      const top = Math.max(8, Math.min(y + 12, L.stage.height - tooltip.height - 8));
+      tooltip.pos(left - currentPosition.x, top - currentPosition.y);
+      parent.addChild(tooltip);
+      tipLabel = ctx.document.createElement('span'); tipLabel.setAttribute('role', 'tooltip');
+      tipLabel.textContent = text; accessible.append(tipLabel);
+    }
     root.pos(10,position.height-94);
     const next = JSON.stringify([rows,position.width]); if (next === stamp) return;
     stamp = next; artScope.dispose();artScope=new ResourceScope();hideTip(); root.destroyChildren(); clearMasks(); accessible.replaceChildren();
@@ -61,13 +74,14 @@ export function createLampStrip(ctx) {
         const cross = new L.Sprite(); cross.mouseEnabled=false; item.addChild(cross);
         cross.graphics.drawLine(4,4,size-5,size-5,'#ff5353',2); cross.graphics.drawLine(size-4,4,4,size-4,'#ff5353',2);
       } else if(row.status==='unknown') { const text=new L.Text();text.text='?';text.color='#ead9ae';text.bold=true;text.fontSize=size;text.size(size,size);text.align='center';item.addChild(text); }
-      item.on(L.Event.MOUSE_OVER,item,() => { const rect=ctx.document.querySelector('canvas')?.getBoundingClientRect(); if(rect) showTip(row.tip,rect.left+L.stage.mouseX*rect.width/L.stage.width,rect.top+L.stage.mouseY*rect.height/L.stage.height); });
+      const showAtPointer = () => showTip(row.tip, L.stage.mouseX, L.stage.mouseY);
+      item.on(L.Event.MOUSE_OVER,item,showAtPointer);
       item.on(L.Event.MOUSE_OUT,item,hideTip);
       const keyboard=ctx.document.createElement('button');keyboard.type='button';keyboard.textContent=row.tip;
-      keyboard.onfocus=()=>{const r=ctx.document.querySelector('canvas')?.getBoundingClientRect(),p=currentPosition;if(r)showTip(row.tip,r.left+(p.x+10+item.x)*r.width/L.stage.width,r.top+(p.y+p.height-94+item.y)*r.height/L.stage.height);};
+      keyboard.onfocus=()=>showTip(row.tip,currentPosition.x+root.x+item.x,currentPosition.y+root.y+item.y+size);
       keyboard.onblur=hideTip;keyboard.onkeydown=e=>{if(e.key==='Escape')hideTip();};accessible.append(keyboard);
       // Clicking/tapping also reveals the explanation on touch devices.
-      item.on(L.Event.CLICK,item,() => { const rect=ctx.document.querySelector('canvas')?.getBoundingClientRect(); if(rect) showTip(row.tip,rect.left+L.stage.mouseX*rect.width/L.stage.width,rect.top+L.stage.mouseY*rect.height/L.stage.height); });
+      item.on(L.Event.CLICK,item,showAtPointer);
     }
   } };
 }

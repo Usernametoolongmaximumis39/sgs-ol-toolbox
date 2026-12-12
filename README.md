@@ -17,7 +17,7 @@
 
 ### Windows 微端
 
-从 GitHub 下载 Lite、Full 或 Max 安装包。Lite 可按需加装插件，Full 预装下表的插件，Max 另预装工具箱分发的卡面、卡背、音乐与配音。安装后从微端右下角的「核心」和「插件市场」分别更新核心、微端底层和插件。微端还支持官服与 4399 多账号标签、启动分辨率和本机私有同步。[下载微端](https://github.com/Usernametoolongmaximumis39/sgs-ol-toolbox/releases/latest) · [安装、更新与恢复](docs/microclient.md)
+从 GitHub 下载 Lite、Full 或 Max 的 EXE 安装程序。Lite 可按需加装插件，Full 预装下表的插件，Max 另预装工具箱分发的卡面、卡背、音乐与配音。安装后从微端右下角的「核心」和「插件市场」分别更新核心、微端底层和插件。微端还支持官服与 4399 多账号标签、启动分辨率和本机私有同步。[下载微端](https://github.com/Usernametoolongmaximumis39/sgs-ol-toolbox/releases/latest) · [安装、更新与恢复](docs/microclient.md)
 
 ## 插件功能导航
 

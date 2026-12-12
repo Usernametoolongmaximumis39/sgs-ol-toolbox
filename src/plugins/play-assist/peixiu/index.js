@@ -8,6 +8,7 @@ import {
 import { createOverlay, mapBoxes } from './overlay.js';
 import { isSlashCard, planRoutePicks, readCard } from './plays.js';
 import { planRoutes, readBoard } from './routes.js';
+import { hasTrickTarget, targetSeats } from './targets.js';
 
 const HOLD_MS = 500;
 const RELEASE_MS = 500;
@@ -30,7 +31,8 @@ function bindBattle(ctx, battle, createPresentation) {
   const locked = new Set();
   const overlay = createPresentation(ctx, onSuit, battle);
   let previousMap, previousConfig, previousState, plan, cityCount = 0;
-  let unavailableIds = new Set(), slashLeft = Infinity;
+  const unavailableIds = new Set();
+  let slashLeft = Infinity;
   let focusRefresh = null;
   let press, releaseTail, heldControl;
 
@@ -84,23 +86,32 @@ function bindBattle(ctx, battle, createPresentation) {
       const handCards = cards.filter(({ inHand }) => inHand);
       // Skill prompts and transitions can temporarily change hand selectability.
       // Use the last play window's restrictions with the cards still in hand.
-      if (liveDeal) unavailableIds = new Set(handCards.filter(({ ui }) => !available(ui)).map(({ id }) => id));
+      const seats = liveDeal && read(() => targetSeats(state));
+      if (liveDeal) unavailableIds.clear();
       const rawSlash = read(() => ctx.game?.getRemainingSlash?.());
       if (typeof rawSlash === 'number' && !Number.isNaN(rawSlash)) slashLeft = Math.max(0, rawSlash);
       else if (liveDeal) slashLeft = Infinity;
-      const hand = handCards.filter(({ id }) => !unavailableIds.has(id)).map(({ ui, card, id }) => {
+      const hand = [];
+      for (const { ui, card, id } of handCards) {
+        if (liveDeal && !available(ui)) unavailableIds.add(id);
+        if (unavailableIds.has(id)) continue;
         const info = readCard(card);
         const { name, number } = info.name && info.number ? info
           : readCard(info, read(() => ctx.game?.getCardMeta?.(id)));
+        if (seats && read(() => hasTrickTarget(card, name, seats, state.seat)) === false) {
+          unavailableIds.add(id);
+          continue;
+        }
         const equip = read(() => isEquipCard(ui)) === true || card?.IsEquipCard === true
           || Number(read(() => card?.CardBaseType)) === 8;
-        return { id, suit: cardSuit(ui), name, number, equip, slash: isSlashCard(card, name) };
-      });
+        hand.push({ id, suit: cardSuit(ui), name, number, equip, slash: isSlashCard(card, name) });
+      }
       routePicks = planRoutePicks(plan.paths, hand, { slashLeft });
       if (!otherSelection) {
         const selected = handCards.filter(({ ui }) => isSelected(ui));
-        const focused = selected.length ? selected : handCards.filter(({ ui }) => available(ui)
-          && (ui.RollOvered === true || ui.rollOvered === true || ui.OverState === true || ui.overState === true));
+        const hovered = ({ ui }) => available(ui)
+          && (ui.RollOvered === true || ui.rollOvered === true || ui.OverState === true || ui.overState === true);
+        const focused = (selected.length ? selected : handCards.filter(hovered)).filter(({ id }) => !unavailableIds.has(id));
         if (focused.length) activeFocus = {
           ids: new Set(focused.map(({ id }) => id)),
           suits: new Set(focused.map(({ ui }) => cardSuit(ui)).filter(suit => suit >= 1 && suit <= 4)),

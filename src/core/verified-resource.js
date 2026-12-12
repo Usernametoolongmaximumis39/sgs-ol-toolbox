@@ -1,17 +1,28 @@
-import { MICROCLIENT } from './distribution.js';
+import { MICROCLIENT, GITHUB_UPDATE_URL } from './distribution.js';
+import { Settings } from './storage.js';
+import routes from '../shared/github-routes.cjs';
+import { downloadGithubFile, matchesGithubDigest } from '../shared/github-fetch.js';
 
 const HASH = /^[a-f0-9]{64}$/;
+const repository = routes.rawFile(GITHUB_UPDATE_URL + '/release.json').repository;
 
-export function validateHashedResource(value, label = '卡图') {
+function resourceUrls(value, label) {
   if (value?.fallbackUrls !== undefined && (!Array.isArray(value.fallbackUrls) || value.fallbackUrls.length > 3)) throw new Error(label + '备用地址最多 3 个');
-  const urls = [value?.url, ...(value?.fallbackUrls || [])].map(address => {
+  const seen = new Set(), active = new Set();
+  for (const address of [value?.url, ...(value?.fallbackUrls || [])]) {
     const url = new URL(address);
     const loopback = url.protocol === 'http:' && url.hostname === '127.0.0.1';
     if ((!loopback && url.protocol !== 'https:') || url.username || url.password || url.hash || !HASH.test(value?.sha256)) throw new Error(label + '资源须为 HTTPS 或本机 127.0.0.1 地址并声明 SHA-256');
-    return url.href;
-  });
-  if (new Set(urls).size !== urls.length) throw new Error(label + '备用地址不能重复');
-  return Object.freeze({ url: urls[0], sha256: value.sha256, fallbackUrls: Object.freeze(urls.slice(1)) });
+    if (seen.has(url.href)) throw new Error(label + '备用地址不能重复');
+    seen.add(url.href);
+    active.add(routes.assetAddress(url));
+  }
+  return [...active];
+}
+
+export function validateHashedResource(value, label = '卡图') {
+  const active = resourceUrls(value, label);
+  return Object.freeze({ url: active[0], sha256: value.sha256, fallbackUrls: Object.freeze(active.slice(1)) });
 }
 
 async function verifiedBytesAt(win, spec, signal, limit, label) {
@@ -23,24 +34,39 @@ async function verifiedBytesAt(win, spec, signal, limit, label) {
     while (true) { const { value, done } = await reader.read(); if (done) break; length += value.length; if (length > limit) throw new Error(label + '资源超过大小限制'); chunks.push(value); }
   } finally { await reader.cancel(); }
   const bytes = new Uint8Array(length); let at = 0; for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.length; }
-  if (!await matchesDigest(win, bytes, spec.sha256)) throw new Error(label + '资源 SHA-256 不匹配：' + spec.url);
+  if (!await matchesGithubDigest(bytes, spec.sha256, win.crypto)) throw new Error(label + '资源 SHA-256 不匹配：' + spec.url);
   return bytes;
-}
-async function matchesDigest(win, bytes, expected) {
-  const hash = [...new Uint8Array(await win.crypto.subtle.digest('SHA-256', bytes))].map(n => n.toString(16).padStart(2, '0')).join('');
-  return hash === expected;
 }
 export async function verifiedBytes(win, spec, signal, limit, timeoutMs, label = '卡图') {
   if (MICROCLIENT && typeof win.__SGS_TOOLBOX_CONTENT_CACHE__ === 'function') {
     try {
       const cached = await win.__SGS_TOOLBOX_CONTENT_CACHE__(spec.sha256, limit, signal);
       if (cached instanceof win.ArrayBuffer && cached.byteLength > 0 && cached.byteLength <= limit &&
-          await matchesDigest(win, cached, spec.sha256) && !signal.aborted) return new Uint8Array(cached);
+          await matchesGithubDigest(cached, spec.sha256, win.crypto) && !signal.aborted) return new Uint8Array(cached);
     } catch (_) {}
   }
   const failures = [];
-  for (const url of [spec.url, ...(spec.fallbackUrls || [])]) {
+  // Descriptors restored from older caches can bypass registration.
+  for (const url of resourceUrls(spec, label)) {
     if (signal.aborted) throw signal.reason || new Error(label + '加载已取消');
+    const file = routes.rawFile(url);
+    if (file) {
+      try {
+        if (MICROCLIENT && win.__SGS_TOOLBOX_GITHUB_ASSET__ && file.repository === repository) {
+          const bytes = await win.__SGS_TOOLBOX_GITHUB_ASSET__({ url, limit, sha256: spec.sha256 }, signal);
+          if (!bytes || !bytes.byteLength || bytes.byteLength > limit || !await matchesGithubDigest(bytes, spec.sha256, win.crypto)) throw Error('素材 SHA-256 校验失败');
+          return new Uint8Array(bytes);
+        }
+        let publicNodes = false;
+        try { publicNodes = !MICROCLIENT && new Settings(win.localStorage).get('githubDirectNodes', false) === true; } catch {}
+        return await downloadGithubFile(win.fetch.bind(win), url, { sha256: spec.sha256, crypto: win.crypto, limit,
+          timeout: timeoutMs, signal, publicNodes });
+      } catch (error) {
+        if (signal.aborted) throw signal.reason || error;
+        failures.push(url + '：' + error.message);
+        continue;
+      }
+    }
     const controller = new AbortController();
     const cancelled = () => signal.reason ?? new Error(label + '加载已取消');
     let interruption;

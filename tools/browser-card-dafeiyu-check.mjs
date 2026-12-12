@@ -180,8 +180,8 @@ try {
   const host = page.locator('[data-sgs-toolbox="core"]');
   await host.locator('[data-category="manage"]').click();
   await host.getByRole('button', { name: '外观', exact: true }).click();
-  await host.locator('.card-style-workshop').waitFor();
-  await host.locator('.card-style-workshop .plugin-toggle').click();
+  await host.locator('[aria-controls="core-card-style-workshop"]').waitFor();
+  await host.locator('[aria-controls="core-card-style-workshop"]').click();
   assert.equal(requests.length, 0, 'installing and opening settings do not download images');
   const option = host.locator('[data-card-side="face"][data-card-style="card-styles-extra.dafeiyu"]');
   assert.equal(await option.getAttribute('aria-pressed'), 'false');
@@ -217,7 +217,7 @@ try {
     const fontToggle = host.locator('[aria-controls="core-font-settings"]');
     if ((await fontToggle.getAttribute('aria-expanded')) === 'false') await fontToggle.click();
     await host.locator(`[data-font-size="${size}"]`).click();
-    const workshopToggle = host.locator('.card-style-workshop .plugin-toggle');
+    const workshopToggle = host.locator('[aria-controls="core-card-style-workshop"]');
     if ((await workshopToggle.getAttribute('aria-expanded')) === 'false') await workshopToggle.click();
     if ((await catalog.getAttribute('open')) === null) await catalog.locator('summary').click();
     await catalog.getByRole('searchbox').waitFor();
@@ -267,10 +267,13 @@ try {
     registry.captureCard(opponent); if (opponent.bmpFace.texture !== original) throw Error('opponent replaced in self scope');
     const book = check.openBook();
     const detailFace = book.detail.cardFace.cardUi;
-    if (book.listed.bmpFace.texture === original || detailFace.bmpFace.texture === original) throw Error('native card book could not preview the selected style in self scope');
+    check.pendingBook = { listed: book.listed, detailFace };
     if (book.missing.bmpFace.texture !== original) throw Error('unsupported book card did not keep original art');
     check.book = book;
   }, coverage.length);
+  // Top-level windows are discovered on the normal scene refresh after being added.
+  await page.waitForFunction(() => [check.pendingBook.listed, check.pendingBook.detailFace].every(
+    face => face.bmpFace.texture !== check.original), undefined, { timeout: 2500 });
   await page.screenshot({ path: 'test-results/dafeiyu-native-card-book.png' });
   await page.evaluate(() => {
     const { book, registry, original } = check;

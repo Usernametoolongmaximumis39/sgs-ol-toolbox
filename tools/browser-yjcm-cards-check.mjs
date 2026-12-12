@@ -51,15 +51,17 @@ try {
     add('Sha',35);add('Shan',145);add('Tao',255);add('GuoZhanXianQu',365);add('Limited2026Unknown',475);add('Activity2026Unknown',585);
     const hand={cardUis:cards,virtualCardUis:[],createNormalCardUi(card){return add(card.ResName,35,380);},
       StartSelectCard(){const ui=this.createNormalCardUi({ResName:'HuoGong'});ui.theCard.IsVirtualCard=true;cards.splice(cards.indexOf(ui),1);this.virtualCardUis.push(ui);}},self={cardContainer:hand};
-    const registry=new CardStyleRegistry({window,document,game:{getSelfSeatUI:()=>self},settings,scope});
+    const scene = new Laya.Sprite();
+    Laya.stage.addChild(scene);
+    const registry=new CardStyleRegistry({window,document,game:{getScene:()=>scene,getSelfSeatUI:()=>self},settings,scope});
     let releases=[];const enable=()=>YjcmCheck.registerYjcmCardStyles({cardStyles:{register:s=>releases.push(registry.register(s,'card-styles-extra'))}});
     enable();const disable=()=>{for(const release of releases)release();releases=[];};
     const shell=createShell({window,document,scope,settings});const themes=new ThemeRegistry(settings,t=>shell.applyTheme(t));
     shell.setHandlers({cardStyles:registry,themes,manager:{list:()=>[]},market:()=>null});
-    window.check={registry,original,cards,hand,scope,shell,enable,disable,Native};
+    window.check={registry,original,cards,hand,scope,shell,enable,disable,Native,scene};
   },{ methods, nativeSymbols });
   const host=page.locator('[data-sgs-toolbox="core"]');
-  await host.locator('[data-category="manage"]').click();await host.getByRole('button',{name:'外观',exact:true}).click();await host.locator('.card-style-workshop .plugin-toggle').click();
+  await host.locator('[data-category="manage"]').click();await host.getByRole('button',{name:'外观',exact:true}).click();await host.locator('[aria-controls="core-card-style-workshop"]').click();
   assert.equal(requests.length,0,'install/open must not download');
   await page.waitForFunction(()=>[...check.shell.host.shadowRoot.querySelectorAll(':is([data-card-style="card-styles-extra.miao"],[data-card-style="card-styles-extra.zhuzhuxia"]) img')].filter(img=>img.complete&&img.naturalWidth===135&&img.naturalHeight===190).length===2);
   assert.equal(requests.length,0,'both previews must be available before any atlas download');
@@ -115,7 +117,7 @@ try {
       SetCardFace:Native.prototype.SetCardFace,getCardFaceBaseTexture:Native.prototype.getCardFaceBaseTexture,updateNewCardFace:Native.prototype.updateNewCardFace};
     for(const key of ['bmpFace','bmpFace2','bmpName','bmpNameBg','bmpNormalName','bmpCardType','bmpSmallDesc','bmpFlower','bmpNumber'])ui[key]=new Laya.Sprite();
     ui.SetCardFace(null);const shop=new Laya.Sprite();shop.cardUi=ui;shop.pos(480,380);shop.addChild(ui.bmpFace);
-    Laya.stage.addChild(shop);
+    check.scene.addChild(shop);
     if(ui.bmpFace.texture===check.original)throw Error('new shop card flashed native before addChild returned');
     for(let i=0;i<3;i++){check.registry.refreshNative();if(!check.registry.bindings.has(ui)||!check.registry.bindings.has(virtual))throw Error('shop or virtual cards lost hooks on discovery');}
     check.shop=shop;

@@ -3,10 +3,23 @@ import assert from 'node:assert/strict';
 import { PluginManager } from '../src/core/plugins.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { createShanheAutoPlay } from '../src/plugins/cards/shanhe-auto-play.js';
-import { manifest as assistManifest } from '../src/plugins/play-assist/index.js';
+import { gameViewForScene, selectGamePanels } from '../src/core/game-view.js';
+import playAssist, { manifest as assistManifest } from '../src/plugins/play-assist/index.js';
 import { EXTRA_IDS, pojunCards, miuyanCard, longyinCard } from '../src/plugins/play-assist/strategies.js';
 import { createRuntime, SKILL_IDS, supported } from '../src/plugins/play-assist/runtime.js';
 import { quandaoCounts } from '../src/plugins/play-assist/quandao.js';
+
+test('play assist stays available on both Shanhe maps, in combat and on return', t => {
+  const scope = new ResourceScope(), panels = [{ id: 'shanhetu', gameView: 'shanhe' }];
+  t.after(() => scope.dispose());
+  const stop = playAssist.activate({ scope, window: {}, settings: { get: (_, fallback) => fallback },
+    game: { getScene: () => null }, ui: { registerPanel: panel => panels.push(panel) } });
+  t.after(stop);
+  for (const SceneName of ['GameScene', 'RogueLikeBigMapScene', 'RogueSmallMapScene', 'RogueLikeGameScene', 'RogueSmallMapScene', 'HallScene']) {
+    const visible = selectGamePanels(panels, gameViewForScene({ SceneName }));
+    assert.equal(visible.filter(p => p.category === 'game' && p.id === 'main').length, 1, SceneName);
+  }
+});
 
 test('权道 counts native Sha including elemental variants and excludes delayed tricks', () => {
   const sha = name => ({FirstSkillId:1, FirstSkill:{Name:name}});
@@ -51,6 +64,47 @@ function fixture(t, options={}) {
     get calls(){return calls;},get skillCalls(){return skillCalls;},setScene:s=>scene=s};
 }
 const flush = () => new Promise(r=>setTimeout(r,15));
+
+test('opening HP updates reach the game through incomplete skill lists and observer failures', async t => {
+  const f = fixture(t), errors = [];
+  f.ctx.reportError = error => errors.push(error);
+  f.runtime.tick();
+  let count = 0;
+  f.proxy.on('GsCUpdateHpNtf', {}, () => count++);
+  f.self.skillItems = [null, f.item];
+  f.proxy.event('MsgGameTurnNtf', { SeatID: 0 });
+  f.proxy.event('GsCUpdateHpNtf', { SeatID: 0, HP: 3 });
+  assert.equal(count, 1);
+  const failure = new Error('seat layer not mounted');
+  const container = f.ctx.game.getScene().seatContainer;
+  Object.defineProperty(container, 'seatUIs', { configurable: true, get() { throw failure; } });
+  f.proxy.event('GsCUpdateHpNtf', { SeatID: 0, HP: 2 });
+  assert.equal(count, 2);
+  assert.equal(errors.length, 0);
+  delete container.seatUIs;
+  await Promise.resolve();
+  assert.deepEqual(errors, [failure]);
+  f.proxy.on('GsCUpdateHpNtf', {}, () => { throw new Error('game failure'); });
+  assert.throws(() => f.proxy.event('GsCUpdateHpNtf', {}), /game failure/);
+});
+
+test('Shanhe waits for a matching avatar before patching the native button bar', t => {
+  const f = fixture(t);
+  f.ctx.game.getScene().SceneName = 'RogueLikeGameScene';
+  f.self.seat.General = null;
+  f.self.seatAvatar = {};
+  f.runtime.tick();
+  assert.equal(f.self.buttonBar.Show, f.nativeShow);
+  f.self.seat.General = {};
+  f.runtime.tick();
+  assert.equal(f.self.buttonBar.Show, f.nativeShow);
+  f.self.seatAvatar.generalCard = f.self.seat.General;
+  f.runtime.tick();
+  assert.notEqual(f.self.buttonBar.Show, f.nativeShow);
+  f.self.seat.General = null;
+  f.runtime.tick();
+  assert.equal(f.self.buttonBar.Show, f.nativeShow);
+});
 
 test('manual skill, equipment and Duel confirmations use the native bar without recast probes', t => {
   const { self, runtime } = fixture(t);
@@ -100,6 +154,68 @@ test('automatic confirmation checks the native selector limit before submitting 
   f.self.buttonBar.Show();
   await flush();
   assert.equal(f.calls, 0);
+});
+
+test('auto-confirm leaves ambiguous, changing and unfinished hand selections manual', async t => {
+  const f = fixture(t, { autoConfirm:true });
+  const hand = f.self.cardContainer;
+  hand.cardUis = [{selected:true}, {selected:false}, {selected:false}];
+  for (const [label, fields] of [
+    ['unknown limit', {}],
+    ['zero limit', { SelectCountMax:0 }],
+    ['negative limit', { SelectCountMax:-1 }],
+    ['unlimited cards', { SelectCountMax:Infinity }],
+    ['two cards despite an enabled OK', { SelectCountMin:1, SelectCountMax:2 }],
+    ['selector permits more than the context', { SelectCountMax:1, CardSelector:{SelectCountMax:3} }],
+    ['context permits more than the selector', { SelectCountMax:2, CardSelector:{SelectCountMax:1} }],
+    ['minimum not reached', { SelectCountMax:1, CardSelector:{SelectCountMin:2} }],
+    ['old UI selection', { SelectCountMax:1, CardSelector:{SelectedCount:0} }],
+    ['another selected card outside the hand', { SelectCountMax:1, CardSelector:{SelectedCount:2} }],
+    ['native selector still updating', { CardSelector:{SelectCountMax:1, SelectComplete:false} }],
+    ['recycled selector', { SelectCountMax:1, CardSelector:{get SelectComplete() { throw Error('released'); }} }],
+  ]) {
+    hand.selectCardContext = { Message:'请选择要弃置的牌', Skill:{SkillId:872}, ...fields };
+    f.self.buttonBar.Show();
+    await flush();
+    assert.equal(f.calls, 0, label);
+  }
+  hand.selectCardContext = { Message:'请选择一张牌', SelectCountMax:1 };
+  hand.SelectContext = { Message:'请选择两张牌', SelectCountMax:2 };
+  f.self.buttonBar.Show();
+  await flush();
+  assert.equal(f.calls, 0, 'a stale single-card context cannot submit a new multi-card prompt');
+  hand.SelectContext = hand.selectCardContext = { Message:'请打出闪', CardSelector:{
+    SelectCountMax:1, SelectCountMin:1, SelectedCount:1, SelectComplete:true,
+  } };
+  f.self.buttonBar.Update();
+  await flush();
+  assert.equal(f.calls, 1, 'a completed single response still submits via the original bar');
+});
+
+test('auto-confirm checks the target limit and selection count independently from the card', async t => {
+  const f = fixture(t, { autoConfirm:true });
+  const seats = f.ctx.game.getScene().seatContainer;
+  f.self.cardContainer.selectCardContext = { Message:'请选择目标', SelectCountMax:1 };
+  f.self.cardContainer.cardUis = [{selected:true}];
+  seats.seatUIs = [{seat:{Selected:true}}, {seat:{Selected:false}}];
+  for (const target of [
+    {}, { SelectCountMax:3 }, { SelectCountMax:1, TargetSelector:{SelectCountMax:2} },
+    { SelectCountMax:1, TargetSelector:{SelectedSeatCount:0} }, { SelectCountMax:1, SelectComplete:false },
+  ]) {
+    seats.selectContext = target;
+    f.self.buttonBar.Show();
+    await flush();
+    assert.equal(f.calls, 0);
+  }
+  seats.selectContext = { SelectCountMax:1, TargetSelector:{SelectedSeatCount:1, SelectComplete:true} };
+  f.self.buttonBar.Update();
+  await flush();
+  assert.equal(f.calls, 1);
+  f.self.cardContainer.cardUis = [];
+  f.self.cardContainer.selectCardContext = { Message:'请选择一名角色', SelectCountMax:0 };
+  f.self.buttonBar.Show();
+  await flush();
+  assert.equal(f.calls, 2, 'a target-only prompt does not require a selected card');
 });
 
 test('single-card skill confirmation can use an Iron Chain as material', async t => {

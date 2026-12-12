@@ -211,8 +211,32 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     });
     notifyAll();
   }
+  // Electron 10 watches the embedder only after a successful attachment.
+  // A shell can close between createGuest and attachGuest, even on relaunch.
+  const pendingGuests = new WeakMap();
   app.on('web-contents-created', (_, contents) => {
-    if (!['window', 'browserView'].includes(contents.getType())) return;
+    const type = contents.getType();
+    if (type === 'webview') {
+      const shell = contents.hostWebContents;
+      const pending = pendingGuests.get(shell);
+      if (!pending || shell.isDestroyed() || !isShell(shell.getURL())) return;
+      pending.add(contents);
+      const forget = () => {
+        pending.delete(contents);
+        contents.removeListener('destroyed', forget);
+        contents.removeListener('did-attach', forget);
+      };
+      contents.once('did-attach', forget);
+      contents.once('destroyed', forget);
+      return;
+    }
+    if (!['window', 'browserView'].includes(type)) return;
+    const pending = new Set();
+    pendingGuests.set(contents, pending);
+    contents.once('will-destroy', () => {
+      for (const guest of pending) if (!guest.isDestroyed()) guest.destroy();
+      pendingGuests.delete(contents);
+    });
     const bindWindow = () => {
       if (contents.getType() !== 'window') return;
       if (tabWindows) {

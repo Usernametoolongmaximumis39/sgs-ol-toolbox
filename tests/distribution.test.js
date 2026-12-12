@@ -1,12 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import { bundleCore } from '../tools/distribution-build.mjs';
+import { JSDOM } from 'jsdom';
+import { bundleCore, configuredUpdateMirror } from '../tools/distribution-build.mjs';
 import { PluginManager } from '../src/core/plugins.js';
 import { SessionJournal } from '../src/core/session.js';
 import { Settings } from '../src/core/storage.js';
-import { packageDigest, compilePackage } from '../src/core/packages.js';
+import { packageDigest, compilePackage, canonical } from '../src/core/packages.js';
 import { REPLACED_REWARD_PACKAGES } from '../src/core/version.js';
+
+test('the retired download host cannot be reintroduced as a configured update mirror', () => {
+  for (const host of ['dl.3gs.xyz', 'DL.3GS.XYZ.', 'dl.3gs.xyz:9443']) {
+    assert.equal(configuredUpdateMirror('https://' + host), '');
+  }
+  assert.equal(configuredUpdateMirror('https://sync.example.org'), 'https://sync.example.org/updates');
+});
 
 test('browser lite keeps the browser UI and drops microclient-only runtime code', async () => {
   const { code } = await bundleCore({ root: resolve(import.meta.dirname, '..'), edition: 'lite', packages: [] });
@@ -43,6 +52,17 @@ function fixtures(rows = []) {
   const create = () => new PluginManager({ journal: new SessionJournal(), store, settings, context: { ui: {}, themes: {} } });
   return { records, settings, store, create };
 }
+
+test('package verification in an insecure frame hashes the canonical manifest and exact UTF-8 source', async () => {
+  const { manifest, code, sha256 } = await packet('1.2.3', { name: '测试 🎴' });
+  const expected = createHash('sha256').update(canonical(manifest) + '\n' + code).digest('hex');
+  assert.equal(sha256, expected);
+  assert.equal(await packageDigest(manifest, code, {}), expected);
+  assert.notEqual(await packageDigest(manifest, code + ' ', {}), expected);
+  assert.notEqual(await packageDigest({ ...manifest, name: '另一个' }, code, {}), expected);
+  const failure = new Error('native failure');
+  await assert.rejects(packageDigest(manifest, code, { subtle: { digest() { throw failure; } } }), failure);
+});
 
 test('full persists its bundled plugins and lite starts the same installation without a builtin', async () => {
   const f = fixtures(), pkg = await packet(), full = f.create();
@@ -138,4 +158,41 @@ test('a failed storage read never writes over a saved installation', async () =>
   await assert.rejects(install, /temporary failure/);
   assert.deepEqual(f.records.get('example'), row);
   manager.dispose();
+});
+
+test('denied IndexedDB access leaves the core running without activating unverified installations', async t => {
+  const pkg = await packet();
+  const { code } = await bundleCore({ root: resolve(import.meta.dirname, '..'), edition: 'dev', packages: [pkg] });
+  for (const stage of ['getter', 'open', 'request']) await t.test(stage, async () => {
+    const { window: win } = new JSDOM('', {
+      runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://web.sanguosha.com/partner-test',
+    });
+    const owner = Symbol.for('sgs.ol.toolbox.core');
+    try {
+      Object.assign(win, { TextDecoder, TextEncoder, structuredClone, fetch: async () => { throw new Error('offline'); } });
+      Object.defineProperty(win.crypto, 'subtle', { value: crypto.subtle });
+      Object.defineProperty(win, 'indexedDB', { get() {
+        const error = new win.DOMException('denied', stage === 'request' ? 'NotAllowedError' : 'SecurityError');
+        if (stage === 'getter') throw error;
+        return { open() {
+          if (stage === 'open') throw error;
+          const request = { error };
+          queueMicrotask(() => request.onerror());
+          return request;
+        } };
+      } });
+      win.eval(code);
+      const api = await win[owner].ready;
+      assert.equal(api, win[owner]);
+      assert.match(api.manager.storageError, /站点数据权限/);
+      assert.match(api.shell.host.shadowRoot.querySelector('.toast').textContent, /站点数据权限/);
+      assert.ok(api.manager.builtins.has('example'));
+      assert.equal(api.manager.list().length, 0);
+      await assert.rejects(api.manager.install(pkg), /无法读取插件存储/);
+      assert.equal(win.localStorage.getItem('sgstoolbox:example:starts'), null);
+    } finally {
+      win[owner]?.dispose();
+      win.close();
+    }
+  });
 });

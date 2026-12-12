@@ -41,7 +41,12 @@ function observedRoster(match, players, selections, firstSeat) {
 
 export function createContribution(ctx, { now = Date.now, request = ctx.devBattleContribution } = {}) {
   let account = '', matches = [], job = null, next = 0, retry = 5000;
-  const registration = new Map();
+  const registration = new Set();
+  // Unscoped receipts may have come from a standalone local collector. Replay
+  // only rows covered by the current consent. Server-side seat keys deduplicate.
+  const monthlyReceipt = request?.receiptOrigin ? `month/${request.receiptOrigin}` : 'month';
+  const received = receipt => typeof receipt === 'string'
+    && (receipt === monthlyReceipt || receipt.startsWith(monthlyReceipt + '/'));
   const page = ctx.document ?? ctx.window;
   if (!invitationsByPage.has(page)) invitationsByPage.set(page, new Set());
   const offered = invitationsByPage.get(page);
@@ -67,8 +72,7 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
     const clock = now(), periods = openContributionQuarters(clock);
     const open = new Set(periods.map(value => value.key));
     const syncPublic = consent.choice === 'public' && consent.quarter === periods[0].key;
-    // Replay eligible records once to attach their month to previously counted reports.
-    const publicReceipt = `month/${consent.revision}`;
+    const publicReceipt = `${monthlyReceipt}/${consent.revision}`;
     const expected = account, stop = new AbortController();
     job = stop;
     const current = () => !stop.signal.aborted && !ctx.scope.signal.aborted
@@ -82,7 +86,7 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
       if (consent.choice === 'off') return;
       const allReceipts = ctx.storage.get(receiptsKey(account), {}), receipts = {};
       const rosters = readRosters(clock);
-      for (const quarter of open) receipts[quarter] = allReceipts[quarter] || {};
+      for (const quarter of open) receipts[quarter] = { ...allReceipts[quarter] };
       const batches = new Map();
       for (const match of matches) {
         if (match.endedAt < consent.since - CONTRIBUTION_BACKFILL || match.endedAt > clock + 90000) continue;
@@ -93,14 +97,14 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
         const publish = syncPublic && row.endedAt >= consent.publicSince - CONTRIBUTION_BACKFILL;
         const key = `${row.gameId}/${row.seat}`;
         const receipt = receipts[quarter][key];
-        const hasMonth = typeof receipt === 'string' && (receipt === 'month' || receipt.startsWith('month/'));
-        if (publish ? receipt === publicReceipt : hasMonth) continue;
+        if (publish ? receipt === publicReceipt : received(receipt)) continue;
         const bucket = `${quarter}/${publish}`;
         if (!batches.has(bucket)) batches.set(bucket, { quarter, publish, rows: [] });
         const roster = normalizeBattleRoster(match.mode, rosters[row.gameId]?.roster, row);
         batches.get(bucket).rows.push({ key, row, roster });
       }
       if (Object.keys(allReceipts).some(quarter => !open.has(quarter))) ctx.storage.set(receiptsKey(account), receipts);
+      let blocked = false, rejected = false;
       for (const { quarter, publish, rows } of batches.values()) {
         if (!current()) return;
         let shared = false;
@@ -109,21 +113,31 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
           if (!registration.has(key)) {
             const allowed = await request('share', { id: account, quarter, revision: consent.revision }, consent.device, stop.signal);
             if (!current()) return;
-            registration.set(key, allowed);
+            if (allowed) registration.add(key);
+            else blocked = true;
           }
-          shared = registration.get(key);
+          shared = registration.has(key);
         }
         const limit = rows.some(item => item.roster) ? Math.floor(CONTRIBUTION_BATCH / 2) : CONTRIBUTION_BATCH;
         for (let i = 0; i < rows.length; i += limit) {
           if (!current()) return;
-          const batch = rows.slice(i, i + limit);
+          const batch = rows.slice(i, i + limit).filter(item => shared || !received(receipts[quarter][item.key]));
+          if (!batch.length) continue;
           // An older collector still accepts the normal row in the same batch.
           const payload = batch.flatMap(({ row, roster }) => roster ? [row, { gameId: row.gameId, seat: row.seat, roster }] : [row]);
-          await request('contribute', { rows: payload, ...(shared && { revision: consent.revision }) },
-            shared ? consent.device : null, stop.signal);
+          try {
+            await request('contribute', { rows: payload, ...(shared && { revision: consent.revision }) },
+              shared ? consent.device : null, stop.signal);
+          } catch (error) {
+            if (error?.message !== 'contribution_rejected') throw error;
+            rejected = true;
+            continue; // Don't block subsequent batches on a conflicting record.
+          }
           if (!current()) return;
-          for (const item of batch) receipts[quarter][item.key] = publish ? publicReceipt : 'month';
+          for (const item of batch) receipts[quarter][item.key] = shared ? publicReceipt : monthlyReceipt;
           ctx.storage.set(receiptsKey(account), receipts);
+          await ctx.storage.whenSaved?.(receiptsKey(account));
+          if (!current()) return;
           if (batch.some(item => item.roster)) {
             const pending = readRosters(now());
             for (const { row, roster } of batch) if (roster) delete pending[row.gameId];
@@ -131,10 +145,18 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
           }
         }
       }
+      if (!current()) return;
+      if (blocked || rejected) throw new Error(blocked ? 'share_blocked' : 'contribution_rejected');
       next = now() + 15000;
       retry = 5000;
-    } catch {
-      if (current()) { next = now() + retry; retry = Math.min(retry * 2, 300000); }
+    } catch (error) {
+      if (current()) {
+        registration.clear();
+        next = now() + retry;
+        if (retry === 20000) ctx.notify?.(error?.message === 'share_blocked' ? '个人战绩公开授权未通过，将自动重试'
+          : consent.pendingClose ? '撤回公开尚未确认，将自动重试' : '战绩贡献未完成，将自动重试');
+        retry = Math.min(retry * 2, 300000);
+      }
     } finally { job = null; }
   }
 
@@ -192,7 +214,7 @@ export function createContribution(ctx, { now = Date.now, request = ctx.devBattl
       } catch { return false; }
       if (choice === 'off') saveRosters({});
       offered.add(account);
-      cancel(); registration.clear(); void pump();
+      cancel(); registration.clear(); retry = 5000; void pump();
       return true;
     },
   };

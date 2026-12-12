@@ -187,7 +187,7 @@ try {
     window.check={hand,scope,settings,registry,cards,originals,officialFixtures,gallery,shell,themes,enable,disable:()=>{releases.forEach(f=>f());releases=[];},addCard,configLoads,Native};
   },{ method, nativeSymbols, playcards, configArchive });
   await host.locator('[data-category="manage"]').click();await host.getByRole('button',{name:'外观',exact:true}).click();
-  const workshop = host.locator('.card-style-workshop .plugin-toggle');
+  const workshop = host.locator('[aria-controls="core-card-style-workshop"]');
   if (await workshop.getAttribute('aria-expanded') === 'false') await workshop.click();
   }
   await mount();
@@ -409,20 +409,25 @@ try {
     assert(await page.evaluate(()=>{const s=check.shell.host.shadowRoot,c=s.querySelector('.content').getBoundingClientRect(),t=s.querySelector('.management-tabs').getBoundingClientRect();return t.top>=c.top-1&&t.bottom<c.bottom;}),'management tabs not sticky');
   }
   await host.locator('.management-tabs').getByRole('button',{name:'插件市场',exact:true}).click();await host.locator('.management-tabs').getByRole('button',{name:'外观',exact:true}).click();
-  assert.equal(await host.locator('.card-style-workshop .plugin-toggle').getAttribute('aria-expanded'),'true');
+  assert.equal(await host.locator('[aria-controls="core-card-style-workshop"]').getAttribute('aria-expanded'),'true');
   const themeToggle = host.locator('[aria-controls="core-theme-workshop"]');
   assert.equal(await themeToggle.getAttribute('aria-expanded'), 'false', 'opening the card workshop collapses the theme workshop');
   await host.locator('.content').evaluate(node => { node.scrollTop = 0; });
   await page.screenshot({path:'test-results/card-style-heading-expanded.png'});
-  await host.locator('.card-style-workshop .plugin-toggle').focus();await page.keyboard.press('Enter');await page.waitForTimeout(50);assert.equal(await host.locator('.card-style-workshop .plugin-toggle').getAttribute('aria-expanded'),'false');
+  await host.locator('[aria-controls="core-card-style-workshop"]').focus();await page.keyboard.press('Enter');await page.waitForTimeout(50);assert.equal(await host.locator('[aria-controls="core-card-style-workshop"]').getAttribute('aria-expanded'),'false');
   assert.equal(await themeToggle.getAttribute('aria-expanded'), 'false', 'closing the card workshop leaves the theme workshop collapsed');
   const appearanceHeadings = host.locator('[aria-controls="core-theme-workshop"], [aria-controls="core-card-style-workshop"]');
   for (const width of [248,280,420]) {
     await host.evaluate((node,width)=>{node.style.width=width+'px';},width);
-    const rows=await appearanceHeadings.evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height};}));
-    assert(rows.every(row=>row.height===36)); assert.equal(rows[1].top-rows[0].bottom,21,JSON.stringify(rows));
+    const rows=await appearanceHeadings.evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));
+    assert.equal(rows.length,2);
+    assert(rows.every(row=>row.height===36));
+    if (width === 420) {
+      assert.equal(rows[0].top, rows[1].top);
+      assert.equal(rows[1].left - rows[0].right, 4);
+    } else assert.equal(rows[1].top-rows[0].bottom,4,JSON.stringify(rows));
     const metrics=await appearanceHeadings.evaluateAll(nodes=>nodes.map(n=>{const s=getComputedStyle(n);return [s.minHeight,s.padding,s.gap];}));
-    assert(metrics.every(m=>JSON.stringify(m)===JSON.stringify(['36px','6px 3px','9px'])));
+    assert(metrics.every(m=>JSON.stringify(m)===JSON.stringify(['36px','6px 3px 6px 4px','3px'])));
     await page.screenshot({path:'test-results/appearance-spacing-'+width+'.png'});
   }
   await page.screenshot({path:'test-results/card-style-heading-collapsed.png'});
@@ -695,10 +700,12 @@ try {
     }
   }
   for (const viewport of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }, { width: 507, height: 768 }]) {
-    const beforeResize = await editor.elementHandle();
+    // A resize between devices of the same class keeps the current editor.
+    // Wait for layout, then exercise the actual selector and its hit area.
+    const laidOut = page.evaluate(() => new Promise(done => window.addEventListener('resize',
+      () => requestAnimationFrame(() => requestAnimationFrame(() => done(true))), { once: true })));
     await page.setViewportSize(viewport);
-    await page.waitForFunction(node => !node.isConnected, beforeResize, { timeout: 2000 });
-    await beforeResize.dispose();
+    await laidOut;
     await cardSelect.selectOption('Sha');
     await cardSelect.scrollIntoViewIfNeeded();
     const box = await cardSelect.boundingBox();

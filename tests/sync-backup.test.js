@@ -69,7 +69,7 @@ test('public backup merges local collections, acknowledges cloud values and uplo
   for (const group of Object.keys(keys)) assert.deepEqual(final[group], merged[group]);
 });
 
-test('public preference uploads cap pools and keep the newest 200 unique rename records', () => {
+test('public preference uploads cap pools and retain all unique rename records past 200', () => {
   const oldPools = Array.from({ length: GENERAL_POOL_LIMIT }, (_, id) => ({ id: String(id), name: '旧方案', ids: [1] }));
   const oldFriends = { version: 1, friends: {}, pins: [],
     changes: Array.from({ length: 200 }, (_, at) => ({ id: '0000000041', from: '旧名', to: '新名', at })) };
@@ -78,7 +78,7 @@ test('public preference uploads cap pools and keep the newest 200 unique rename 
   const merged = mergePreferenceUpload({ generalPools: oldPools, friends: oldFriends }, values, { unionCollections: true });
   assert.equal(merged.generalPools.length, GENERAL_POOL_LIMIT);
   assert.deepEqual(merged.generalPools.slice(0, 2), values.generalPools);
-  assert.deepEqual(merged.friends.changes.map(row => row.at), Array.from({ length: 200 }, (_, index) => 200 - index));
+  assert.deepEqual(merged.friends.changes.map(row => row.at), Array.from({ length: 201 }, (_, index) => 200 - index));
 });
 
 test('complete backups run on binding and login, respect quota and upload changes on save or the minute check', async t => {

@@ -64,7 +64,7 @@ function mountTools(slot, win, doc, request) {
     const text = await call({ action: 'desktop:market', url, probe: probing });
     if (options.signal.aborted) throw new Error('插件市场请求已超时');
     return new win.Response(text);
-  }, { mirror: UPDATE_MIRROR && UPDATE_MIRROR + '/plugins' });
+  }, { nativeTransport: true, mirror: UPDATE_MIRROR && UPDATE_MIRROR + '/plugins' });
   let probing = false, marketStarted = false;
   function startMarket() {
     if (marketStarted) return;

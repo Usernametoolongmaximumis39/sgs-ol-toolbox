@@ -75,7 +75,7 @@ export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode)
       time.maxLength = 5;
       time.autocomplete = 'off';
       scope.listen(time, 'input', () => { inputError = ''; refresh(); });
-      schedule.append(el('span', '', '定时停止（GMT+8）'), time);
+      schedule.append(el('span', '', '定时停止 GMT+8'), time);
       const runStatus = el('p', 'poker-auto-status');
       runStatus.setAttribute('aria-live', 'polite');
       const metrics = el('dl', 'poker-auto-stats');

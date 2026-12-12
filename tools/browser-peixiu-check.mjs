@@ -566,6 +566,34 @@ try {
   assert.deepEqual(darkDeal[0].labels.map(slot => slot.title),
     ['红桃9火杀', '方片A酒', '黑桃4过河拆桥', '方片J顺手牵羊', '黑桃10雷电杀']);
   await take(page, 'desktop-deal-dark');
+  await page.evaluate(() => {
+    const other = { Index: 1, HandCardCount: 0, UnSelectReason: 7 };
+    fixture.scene.gameManager = { Seats: [fixture.self.seat, other] };
+    for (const ui of fixture.hand.cardUis.filter(ui => [13, 31].includes(ui.Card.CardId))) {
+      ui.Card.FirstSkill = { TargetCountMin: 1, TargetSelector: {
+        IsAllowSeat(seat) {
+          if (seat !== other) return false;
+          seat.UnSelectReason = 0;
+          return seat.HandCardCount > 0;
+        },
+      } };
+      ui.RollOvered = ui.Card.CardId === 13;
+    }
+  });
+  await page.locator('.routes ol:not([data-has-playable])').waitFor();
+  const noTargets = await detailedLayout(page);
+  assert.deepEqual(noTargets.map(row => row.status), ['缺2', '缺2', '缺3']);
+  assert.ok(noTargets.every(row => row.labels.every(slot => !/过拆|顺手/u.test(slot.label))));
+  assert.equal(await page.locator('.routes [data-hit]').count(), 0);
+  assert.equal(await page.evaluate(() => fixture.scene.gameManager.Seats[1].UnSelectReason), 7);
+  await take(page, 'desktop-deal-no-targets');
+  await page.evaluate(() => {
+    fixture.hand.cardUis.find(ui => ui.Card.CardId === 13).RollOvered = false;
+    fixture.scene.gameManager.Seats[1].HandCardCount = 1;
+  });
+  await page.locator('.routes ol[data-has-playable]').waitFor();
+  assert.deepEqual(await detailedLayout(page), darkDeal, 'a new legal target restores both tricks');
+  checks.push('拆顺亮起但无目标时显示缺牌，悬停不误亮同花色路线，对方获得手牌后恢复推荐');
   const detailedList = await page.locator('.routes ol').elementHandle();
   const fireSlash = await clickFireSlash(page);
   await take(page, 'desktop-deal-hit-dark');

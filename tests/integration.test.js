@@ -7,6 +7,41 @@ import { createMarketConnection } from '../src/core/market-connection.js';
 import { initialState, reduce } from '../src/plugins/cards/model.js';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+test('opening deck metadata can arrive late without delaying the deal, refetching or crossing tables', async t => {
+  const scope = new ResourceScope(), journal = new SessionJournal();
+  t.after(() => scope.dispose());
+  const loads = [], collects = [];
+  let ready = false;
+  attachSessionSnapshots({ journal, scope, game: {
+    getSnapshot(ids) {
+      collects.push(ids);
+      return { inGame: true, selfSeatId: 0, seats: [{ seatId: 0 }],
+        cardMeta: ready ? { 101: { suit: 3, number: 1, type: 1 } } : {} };
+    },
+    loadConfigData(name) { return new Promise(resolve => loads.push({ name, resolve })); },
+    onSceneChange: () => () => {},
+  } });
+  journal.push('MsgGamePlayCardNtf', { CardList: [101, 102] });
+  await tick();
+  assert.deepEqual(journal.events.at(-1).payload.cardMeta, {});
+  assert.equal(loads[0].name, 'sys_playcard');
+  journal.push('SmsgGameSetCharacter', { Infos: [] });
+  await tick();
+  ready = true;
+  loads[0].resolve();
+  await tick();
+  assert.equal(journal.events.at(-1).payload.cardMeta[101].suit, 3);
+  assert.equal(loads.length, 1);
+  ready = false;
+  journal.push('MsgGamePlayCardNtf', { CardList: [201] });
+  await tick();
+  journal.push('ClientLeavetableRep', {});
+  const before = collects.length;
+  loads[1].resolve();
+  await tick();
+  assert.equal(collects.length, before);
+});
+
 test('a rejected settlement does not block the next snapshot request', async t => {
   const journal = new SessionJournal(), scope = new ResourceScope(); t.after(() => scope.dispose());
   let attempts = 0;

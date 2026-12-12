@@ -6,7 +6,19 @@ const RESYNC = new Set(['MsgGamePlayCardNtf', 'MsgReconnectGame', 'MsgReconnectG
 // Read native state after the current dispatch completes, then retry boundedly.
 export function attachSessionSnapshots({ journal, game, scope, settled = () => Promise.resolve() }) {
   let generation = 0, lastSignature = '', pending = false;
-  let deckIds = [];
+  let deckIds = [], requestedDefinitions;
+  async function fillMissingDefinitions(data) {
+    // Some clients keep their parsed table private. Share the public config
+    // loader with Shanhe instead of constructing cards or delaying the deal.
+    if (!data.inGame || data.pokerTable || data.isReplay || !deckIds.length || requestedDefinitions === deckIds
+      || !game.loadConfigData || !data.cardMeta || !deckIds.some(id => !data.cardMeta[id])) return;
+    const deck = requestedDefinitions = deckIds;
+    try {
+      if (game.getConfigData?.('sys_playcard')) return;
+      await game.loadConfigData('sys_playcard');
+    } catch { return; } // Keep known cards when the public table is unavailable.
+    if (!scope.closed && deck === deckIds) request();
+  }
   const timers = new Set();
   function cancel() { for (const timer of timers) clearTimeout(timer); timers.clear(); }
   function request() {
@@ -42,6 +54,7 @@ export function attachSessionSnapshots({ journal, game, scope, settled = () => P
         }
         const signature = JSON.stringify([journal.sessionId, data]);
         if (signature !== lastSignature) { lastSignature = signature; journal.push('toolbox:snapshot', data); }
+        void fillMissingDefinitions(data);
         const ready = Number.isInteger(data.selfSeatId) && Array.isArray(data.seats) && data.seats.length > 0;
         const delays = [50, 250, 1000, 2000];
         if (data.inGame !== false && !ready && attempt < delays.length) {

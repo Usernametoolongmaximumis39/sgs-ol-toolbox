@@ -116,10 +116,10 @@ function cleanGeneralPools(value) {
 }
 
 function cleanFriends(value) {
-  if (value?.version !== 1 || !isObject(value.friends) || !listOf(userId, 2000)(value.pins) ||
-      !Array.isArray(value.changes) || value.changes.length > 200) throw new Error('好友记录格式无效');
+  if (value?.version !== 1 || !isObject(value.friends) || !Array.isArray(value.pins) || !value.pins.every(userId) ||
+      !Array.isArray(value.changes)) throw new Error('好友记录格式无效');
   const entries = Object.entries(value.friends);
-  if (entries.length > 2000 || !entries.every(([id, row]) => userId(id) && text(128)(row?.name) &&
+  if (!entries.every(([id, row]) => userId(id) && text(128)(row?.name) &&
       timestamp(row.seenAt) && (row.missingAt === undefined || timestamp(row.missingAt)))) throw new Error('好友列表格式无效');
   const changes = value.changes.map(row => {
     if (!userId(row?.id) || !text(128)(row.from) || !text(128)(row.to) || !timestamp(row.at)) throw new Error('好友改名记录格式无效');
@@ -132,9 +132,8 @@ function cleanFriends(value) {
 function cleanFriendLamps(value) {
   if (value?.version !== 1 || !isObject(value.friends)) throw new Error('好友水表格式无效');
   const entries = Object.entries(value.friends);
-  if (entries.length > 2000) throw new Error('好友水表数量超出上限');
   return { version: 1, friends: Object.fromEntries(entries.map(([id, row]) => {
-    if (!userId(id) || !text(128)(row?.name) || !timestamp(row.at) || !listOf(positiveId, 10000)(row.ids) ||
+    if (!userId(id) || !text(128)(row?.name) || !timestamp(row.at) || !Array.isArray(row.ids) || !row.ids.every(positiveId) ||
         (row.names !== undefined && !isObject(row.names))) throw new Error('好友水表格式无效');
     const ids = [...new Set(row.ids)].sort((a, b) => a - b);
     const names = Object.fromEntries(ids.filter(key => row.names && has(row.names, key) && text(128)(row.names[key]))
@@ -175,7 +174,7 @@ export function mergePreferenceCollections(preferred, other) {
       version: 1,
       pins: [...new Set([...a.pins, ...b.pins])],
       friends: mergeRows(a.friends, b.friends, (first, second) => second.seenAt > first.seenAt ? second : first),
-      changes: [...changes.values()].sort((a, b) => b.at - a.at).slice(0, 200),
+      changes: [...changes.values()].sort((a, b) => b.at - a.at),
     };
   }
   if (preferred.friendLamps && other.friendLamps) {

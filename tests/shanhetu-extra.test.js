@@ -324,12 +324,12 @@ test('ending rules are selected by season and preserve unknown and settlement co
 
 test('bundled impact facts are exact-season and exact-option matches', () => {
   assert.deepEqual(optionImpact(5, 126701), { changes: ['战功 +5'], samples: 35, consistency: 100 });
-  assert.deepEqual(optionImpact('3', '103810008'), { changes: ['魅力 +1'], samples: 6, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 14201), { changes: ['声望 −1', '智谋 +10'], samples: 29, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 103800001), { changes: [], samples: 3917, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 103800005), { changes: [], samples: 12, consistency: 100 });
+  assert.deepEqual(optionImpact('3', '103810008'), { changes: ['魅力 +1'], samples: 8, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 14201), { changes: ['声望 −1', '智谋 +10'], samples: 33, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 103800001), { changes: [], samples: 4913, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 103800005), { changes: [], samples: 23, consistency: 100 });
   assert.deepEqual(optionImpact(6, 197401), { changes: [], samples: 92, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 12141), { changes: ['战功 +5'], samples: 28, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 12141), { changes: ['战功 +5'], samples: 29, consistency: 100 });
   assert.deepEqual(optionImpact(3, 12241), { changes: ['战功 +5'], samples: 4, consistency: 100 });
   assert.deepEqual(optionImpact(3, 14202), { changes: ['智谋 +10'], samples: 2, consistency: 100 });
   assert.equal(optionImpact(3, 13341), null, 'the latest observations disagree about the effect');
@@ -344,10 +344,21 @@ test('bundled impact facts are exact-season and exact-option matches', () => {
   assert.equal(optionImpact(null, 126701), null);
 });
 
-test('Yao leaves a measured zero silent, retains rewards and distinguishes an unobserved namesake', () => {
+test('Yao adds directly observed effects and withdraws newly disputed changes even at rounded 100%', () => {
+  assert.deepEqual(optionImpact(3, 12211), { changes: ['战功 +5'], samples: 1, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 14192), { changes: ['智谋 +10'], samples: 1, consistency: 100 });
+  for (const [id, samples] of [[103800049, 1], [103800114, 2], [103800149, 2], [103800213, 2]])
+    assert.deepEqual(optionImpact(3, id), { changes: [], samples, consistency: 100 });
+  for (const id of [12413, 12463, 17471]) assert.equal(optionImpact(3, id), null);
+  assert.equal(optionImpact(3, 12201), null);
+  assert.equal(optionImpact(5, 12211), null);
+  assert.equal(optionImpact(6, 14192), null);
+});
+
+test('Yao leaves a measured zero silent, retains rewards and distinguishes three same-name events', () => {
   const files = fixtureConfig(), root = files.hd_roguelike.Root, snapshot = fixtureData();
   snapshot.seasonData.seasonId = 3;
-  for (const [event, a, b, c] of [[1418, 14181, 14182, 14183], [1419, 14191, 14192, 14193]]) {
+  for (const [event, a, b, c] of [[1418, 14181, 14182, 14183], [1419, 14191, 14192, 14193], [1425, 14251, 14252, 14253]]) {
     root.Adventure.push({ ID: event, chapname: '强力帮手', effect1: a, effect2: b, effect3: c });
     root.Choose.push({ effectID: a, type: 1, getitem: 999018, getnum: 1 },
       { effectID: b, type: 1, getitem: 999118, getnum: 1, lostitem: 1000, lostnum: 400 },
@@ -356,9 +367,11 @@ test('Yao leaves a measured zero silent, retains rewards and distinguishes an un
   root.Other.push({ reward: 999018, rewardname: '普通帮手' }, { reward: 999118, rewardname: '精英帮手' });
   const config = buildConfig(files), get = (event, enabled = true) => nodePreview(config, { location: 102, event }, snapshot, enabled);
   const hints = node => node.options.map(o => optionTokens(o).find(t => t.impact)?.text ?? null);
-  const observed = get(1418), unknown = get(1419);
+  const observed = get(1418), newlyObserved = get(1419), unknown = get(1425);
   assert.deepEqual(hints(observed), [null, '（声望 −1 · 智谋 +10）', '（商才 +10）']);
-  assert.deepEqual(hints(unknown), [null, '（属性变化待确认）', '（商才 +10）']);
+  assert.deepEqual(hints(newlyObserved), [null, '（智谋 +10）', '（商才 +10）']);
+  assert.deepEqual(hints(unknown), Array(3).fill('（属性变化待确认）'));
+  assert.equal(labelLines(newlyObserved)[1].text, '② 铜钱400 → 精英帮手（智谋 +10）');
   assert.deepEqual(labelLines(observed).map(l => l.text), ['① 普通帮手', '② 铜钱400 → 精英帮手（声望 −1 · 智谋 +10）', '③ 铜钱200（商才 +10）']);
   assert.deepEqual(hints(get(1419, false)), [null, null, null]);
 });

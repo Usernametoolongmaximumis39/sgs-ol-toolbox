@@ -92,7 +92,7 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
       if (save && root?.visible && !root.destroyed) {
         const base = sortControlsOrigin(container);
         offset = { x: root.x - base.x, y: root.y - base.y };
-        settings.set('nativeSortOffset', offset);
+        settings.set('nativeSortOffset', offset, true);
       }
     }
     dragging = null;
@@ -108,6 +108,13 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
   }
   function moveDrag(event) {
     if (!dragging || touchId(event) !== dragging.touchId) return;
+    // A release in the parent page never reaches this stage. Keep the last
+    // held position, not the next hover. A real mouseup still commits its end point.
+    const native = event?.nativeEvent;
+    if (dragging.touchId === null && native?.isTrusted && native.type === 'mousemove' && native.buttons === 0) {
+      clearPress(true);
+      return;
+    }
     const point = readPoint(); if (!point) { clearPress(); return; }
     const dx = point.x - dragging.point.x, dy = point.y - dragging.point.y;
     if (!dragging.position) {
@@ -215,7 +222,7 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
       const previous = lastSortClick;
       lastSortClick = null;
       if (mode === 'spacing') {
-        settings.set('handGroupSpacing', settings.get('handGroupSpacing', true) === false);
+        settings.set('handGroupSpacing', settings.get('handGroupSpacing', true) === false, true);
         container?.invalidateLayoutHandCard?.();
       } else if (mode === 'auto-play') autoMode = toggleAutoPlay(false);
       else {
@@ -269,7 +276,13 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
       const startOffset = { x: root.x - base.x, y: root.y - base.y };
       dragging = { point, startOffset, touchId: id, target: event?.target, client: clientPoint(event, id), pressedAt: event?.nativeEvent?.timeStamp };
     });
-    root.on('mouseup', root, event => { event?.stopPropagation?.(); finishDrag(event); });
+    root.on('mouseup', root, event => {
+      // A card press can end here. Let that release reach the native stage
+      // so the hand clears its pending drag before the next hover.
+      if (!dragging || touchId(event) !== dragging.touchId) return;
+      event?.stopPropagation?.();
+      finishDrag(event);
+    });
     const stopClick = event => event?.stopPropagation?.();
     root.on('click', root, stopClick); root.on('doubleclick', root, stopClick);
     const stage = laya.stage;

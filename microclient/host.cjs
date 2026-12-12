@@ -52,8 +52,7 @@ const scriptObservations = new WeakMap();
 const crypto = require('crypto');
 const https = require('https');
 const UPDATE_SOURCES = [
-  'https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/microclient/',
-  'https://dl.3gs.xyz/microclient/'
+  '__SGS_GITHUB_ROOT__microclient/'
 ];
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const versionOf = source => { const match = /^\/\/ 三国杀OL工具箱 · 微端 (?:LITE|FULL|MAX) · (\d+\.\d+\.\d+)\r?\n/.exec(source); return match && match[1]; };
@@ -74,8 +73,10 @@ function saveUpdate(value) {
 const githubDownloads = typeof MicroclientGithub === 'undefined' ? null :
   MicroclientGithub.createGithubDownloads({ net, session, enabled: githubAccelerationEnabled });
 function startDownload(url, limit, timeout, label = '更新', resource) {
+  // A retired URL is never an ordinary HTTPS fallback, even with acceleration disabled.
+  if (githubDownloads && MicroclientGithub.isRetiredDownload(new URL(url))) throw new Error('旧下载服务已关闭');
   if (!resource?.body && !resource?.headers && githubDownloads?.supports(url)) {
-    return githubDownloads.start(url, limit, { timeoutMs: timeout, label, sha256: resource?.sha256 });
+    return githubDownloads.start(url, limit, { timeoutMs: timeout, label, sha256: resource?.sha256, validate: resource?.validate });
   }
   let request;
   const promise = new Promise((resolve, reject) => {
@@ -117,8 +118,18 @@ function startDownload(url, limit, timeout, label = '更新', resource) {
   });
   return { promise, cancel() { request?.destroy(new Error(label + '下载已取消')); } };
 }
-function download(url, limit, timeout, sha256) {
-  return startDownload(url, limit, timeout, '更新', { sha256 }).promise;
+function download(url, limit, timeout, options) {
+  return startDownload(url, limit, timeout, '更新', options).promise;
+}
+function scriptManifest(bytes) {
+  const manifest = JSON.parse(bytes.toString('utf8'));
+  if (manifest?.format !== 'sgs-toolbox-script-v1' || ![1, 2].includes(manifest.hostApi) ||
+      typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.version) ||
+      typeof manifest.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.sha256) ||
+      !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > 12 * 1024 * 1024) {
+    throw new Error('脚本更新清单无效或需要新版接入层');
+  }
+  return manifest;
 }
 const contentCache = typeof MicroclientContentCache === 'undefined' ? null : MicroclientContentCache.createContentCache({
   directory: () => app.getPath('userData'), startDownload, builtInAudio: MICROCLIENT_BUILT_IN_AUDIO,
@@ -137,16 +148,15 @@ async function updateScript(action) {
     saveUpdate({ current: saved.previous }); return { version: saved.previous.version, pending: true, rollback: false };
   }
   const errors = [];
-  const read = (base, file, limit, timeout, sha256) => base ? download(base + file, limit, timeout, sha256) : localSync.cache('microclient/' + file, limit);
+  const read = (base, file, limit, timeout, options) => base ? download(base + file, limit, timeout, options) : localSync.cache('microclient/' + file, limit);
   for (const base of [...(localSync ? [null] : []), ...UPDATE_SOURCES]) {
     try {
-      const metadata = await read(base, 'update.json', 16384, 10000);
+      const metadata = await read(base, 'update.json', 16384, 10000, { validate: scriptManifest });
       if (!metadata) continue;
-      const manifest = JSON.parse(metadata.toString('utf8'));
-      if (manifest.format !== 'sgs-toolbox-script-v1' || ![1, 2].includes(manifest.hostApi) || !/^\d+\.\d+\.\d+$/.test(manifest.version) || !/^[a-f0-9]{64}$/.test(manifest.sha256) || !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > 12 * 1024 * 1024) throw new Error('脚本更新清单无效或需要新版接入层');
+      const manifest = scriptManifest(metadata);
       const newer = compare(manifest.version, current.version) > 0;
       if (action === 'check' || !newer) return { version: manifest.version, current: current.version, newer, rollback: !!(saved && valid(saved.previous)) };
-      const bytes = await read(base, 'toolbox.js', 12 * 1024 * 1024, 20000, manifest.sha256);
+      const bytes = await read(base, 'toolbox.js', 12 * 1024 * 1024, 20000, { sha256: manifest.sha256 });
       if (!bytes) continue;
       const next = { version: manifest.version, sha256: manifest.sha256, source: bytes.toString('utf8') };
       if (bytes.length !== manifest.bytes || hash(bytes) !== manifest.sha256 || !valid(next) || !next.source.startsWith('// 三国杀OL工具箱 · 微端 LITE · ')) throw new Error('脚本版本或摘要校验失败');
@@ -372,7 +382,12 @@ ipcMain.handle('sgs-toolbox:mobile-skin:v1', async (event, message) => {
   const { id, url, limit, range } = message ?? {};
   if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) throw new Error('无效的移动版皮肤下载请求');
   // This validator is bundled before host.cjs by build-microclient.mjs.
-  const request = MobileSkinSecurity.toolboxDownloadRequest(url, limit, range);
+  const asset = message.sha256 !== undefined;
+  if (asset && (typeof url !== 'string' || !githubDownloads?.supports(url) || !/\.(?:atlas|png|webp|mp3)$/.test(url) ||
+      range !== undefined || !Number.isSafeInteger(limit) || limit < 1 || limit > 8 * 1024 * 1024 ||
+      typeof message.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(message.sha256))) throw new Error('素材下载参数无效');
+  const request = asset ? { url, limit, sha256: message.sha256, timeout: 20000, label: '素材' }
+    : MobileSkinSecurity.toolboxDownloadRequest(url, limit, range);
   const label = request.label || '移动版皮肤资源';
   let jobs = mobileSkinJobs.get(event.sender);
   if (!jobs) mobileSkinJobs.set(event.sender, jobs = new Map());
@@ -671,7 +686,8 @@ function isGameURL(value) {
       && /^\/220\/h5_2\/index(?:_\d+)?\.php$/.test(url.pathname);
   } catch (_) { return false; }
 }
-function gameScript() {
+function gameScript(sender) {
+  if (githubDownloads && sender?.getType?.() === 'webview') MicroclientGithub.protectGameSession(sender.session);
   const source = loadUpdate()?.current.source || code;
   const identity = scriptIdentity(source);
   const changed = runningScript?.version !== identity.version || runningScript?.source !== identity.source;
@@ -682,13 +698,13 @@ function gameScript() {
 ipcMain.on('sgs-toolbox:source:v1', event => {
   if (!allowed(event)) { event.returnValue = ''; return; }
   // A successful native login may reach the game while its saved account is being matched.
-  event.returnValue = accounts?.pendingAccountSave(event.sender) ? false : gameScript();
+  event.returnValue = accounts?.pendingAccountSave(event.sender) ? false : gameScript(event.sender);
 });
 ipcMain.handle('sgs-toolbox:source-after-account:v1', async event => {
   if (!allowed(event)) return '';
   const { sender } = event;
   await accounts?.pendingAccountSave(sender);
-  return !sender.isDestroyed() && allowed(event) && accounts?.tabId(sender) ? gameScript() : '';
+  return !sender.isDestroyed() && allowed(event) && accounts?.tabId(sender) ? gameScript(sender) : '';
 });
 ipcMain.on('sgs-toolbox:preload:v1', event => {
   if (boot?.activePreloadSource && mainFrames.get(event.sender)?.waitForCommit && !event.senderFrame?.parent) {

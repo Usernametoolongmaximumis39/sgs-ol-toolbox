@@ -286,7 +286,10 @@ export function createSeatReveals({ window, document, game, settings }, overlay)
       });
       if (revealWrites.length) {
         const hand = self?.cardContainer, rect = hand?.HandCardRect ?? hand?.handCardRect;
-        const box = hand?.cardUis?.length && rect && nativeBox(window, hand, rect.x, rect.y, rect.width, rect.height);
+        // During layout a partial rectangle must not inherit the size of
+        // the whole container from nativeBox's default arguments.
+        const box = hand?.cardUis?.length && rect && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)
+          && nativeBox(window, hand, rect.x, rect.y, rect.width, rect.height);
         revealClip = revealWindowClip(window, game, bounds, box);
       }
     }

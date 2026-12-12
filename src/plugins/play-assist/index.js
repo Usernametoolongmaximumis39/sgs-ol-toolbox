@@ -18,8 +18,8 @@ export const OPTIONS = [
   ['rapid', '技能连按', '取消连按间隔'],
 ];
 const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'jiyuAssist', 'zhuohunAssist', 'peixiuAssist', 'xushaoAssist']);
-export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.70', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '济宇记录统一显示在角色座位旁，自己的技能按钮保留技能名。许劭评鉴自动连线会等待游戏确认当前连线，再尝试下一条。', minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
+export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.75', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '裴秀的锦囊提示会检查可用目标。许劭「评鉴」换盘时清除上盘提示，手动连线时不再抢选。选牌或目标尚未确定时保留手动确认，改善山河图进出战斗时的辅助提示。', minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
   icon: PLAY_ASSIST_ICON, priority: 12000, categories: ['game'] };
 
 export default { manifest, activate(ctx) {
@@ -27,7 +27,7 @@ export default { manifest, activate(ctx) {
   const settings = () => Object.fromEntries(OPTIONS.map(([key]) => [key, ctx.settings.get(key, DEFAULT_ON.has(key)) === true]));
   const emit = options => listeners.forEach(fn => fn(options));
   const runtime = createRuntime(ctx, settings, emit);
-  ctx.ui.registerPanel({ id: 'main', category: 'game', gameView: 'battle', render(container) {
+  ctx.ui.registerPanel({ id: 'main', category: 'game', render(container) {
     const doc = ctx.document, cleanups = [];
     const el = (tag, text, cls) => { const n = doc.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const root = el('section'); root.dataset.playAssist = '';

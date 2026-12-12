@@ -1,4 +1,4 @@
-import { officialEntryPage } from './official-entry-page.js';
+import { isEmbeddedClassicGamePage, officialEntryPage } from './official-entry-page.js';
 import { read } from '../shared/safe-read.js';
 
 const HANDOFF = 'sgstoolbox:dev:startup-handoff:v1';
@@ -56,27 +56,30 @@ function errorSource(win, event) {
 }
 
 export function createStartupDiagnostics(win, scope, version) {
-  const page = officialEntryPage(win);
+  const embedded = isEmbeddedClassicGamePage(win);
+  const page = embedded ? 'game' : officialEntryPage(win);
   if (!page) return null;
   const navigationType = win.performance?.getEntriesByType?.('navigation')?.[0]?.type;
   const navigation = ['navigate', 'reload', 'back_forward'].includes(navigationType) ? navigationType : 'unknown';
   const now = () => win.performance.now();
   let step = page === 'portal' ? 'P00' : page === 'classicPortal' ? 'P01' : 'G10', since = now();
-  let route = navigation === 'reload' ? '直接刷新' : '未确认';
+  let route = embedded ? '嵌入游戏页' : navigation === 'reload' ? '直接刷新' : '未确认';
   let stage = false, proxy = false, reply = '', scene = '';
   let scriptErrors = 0, pageErrors = 0;
   let loginDispatch, profileDispatch, loginResult, firstError, loginError;
-  let handoff;
-  try {
-    handoff = JSON.parse(win.sessionStorage.getItem(HANDOFF) || 'null');
-    win.sessionStorage.removeItem(HANDOFF);
-  } catch {}
-  const age = Date.now() - handoff?.at;
-  if (navigation === 'navigate' && age >= 0 && age < MAX_HANDOFF_AGE) {
-    if (page === 'portal' && handoff.step === 'R10') route = '刷新重进';
-    if (page === 'game' && handoff.step === 'P20') route = '刷新自动进入';
-    if (page === 'game' && handoff.step === 'P21') route = '手动进入';
-    if (page === 'game' && handoff.step === 'P22') route = '经典版入口重进';
+  if (!embedded) {
+    let handoff;
+    try {
+      handoff = JSON.parse(win.sessionStorage.getItem(HANDOFF) || 'null');
+      win.sessionStorage.removeItem(HANDOFF);
+    } catch {}
+    const age = Date.now() - handoff?.at;
+    if (navigation === 'navigate' && age >= 0 && age < MAX_HANDOFF_AGE) {
+      if (page === 'portal' && handoff.step === 'R10') route = '刷新重进';
+      if (page === 'game' && handoff.step === 'P20') route = '刷新自动进入';
+      if (page === 'game' && handoff.step === 'P21') route = '手动进入';
+      if (page === 'game' && handoff.step === 'P22') route = '经典版入口重进';
+    }
   }
 
   function setStep(value) {
@@ -85,6 +88,7 @@ export function createStartupDiagnostics(win, scope, version) {
     since = now();
   }
   function trace(value) {
+    if (embedded) return;
     setStep(value);
     if (value === 'P21') route = '手动进入';
     else if (value === 'P20') route = '刷新自动进入';
@@ -158,6 +162,7 @@ export function createStartupDiagnostics(win, scope, version) {
     const summary = `${step} · ${STEPS[step]}`;
     const duration = step === 'G50' ? `进场耗时 ${Math.floor(since / 1000)}s` : `本阶段 ${Math.floor((now() - since) / 1000)}s`;
     const signals = page === 'game' ? [
+      ...(typeof read(() => win.crypto?.subtle?.digest) === 'function' ? [] : ['原生摘要不可用']),
       `场景 ${scene || '未观察到'}`, `舞台 ${stage ? '已观察到' : '未观察到'}`,
       `原生消息入口 ${proxy ? '已接入' : '未接入'}`, `登录回复 ${reply || '未观察到'}`,
       ...(loginDispatch ? [`登录处理 ${DISPATCH_LABELS[loginDispatch.outcome]}${loginDispatch.error ? `（${loginDispatch.error}）` : ''}`] : []),

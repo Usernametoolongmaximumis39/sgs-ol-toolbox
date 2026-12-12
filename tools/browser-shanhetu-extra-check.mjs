@@ -148,13 +148,19 @@ try {
     await coldGroup.getByText('魏延', { exact: false }).first().waitFor();
     await cold.evaluate(pkg => window[Symbol.for('sgs.ol.toolbox.core')].manager.install(pkg), assistPackage);
     const assist = cold.locator('[data-plugin-group=play-assist]');
+    const assistToggle = cold.locator('[data-plugin-toggle=play-assist]');
+    const checkAssist = async () => {
+      assert.equal(await assist.count(), 1);
+      assert.equal(await assistToggle.isVisible(), true);
+      assert.equal(await assist.locator('[data-play-assist]').count(), 1);
+    };
     const extension = coldGroup.getByRole('button', { name: '拓展', exact: true });
     const score = coldGroup.locator('.shb-score');
     const rebirthDeduction = score.locator('dt:has-text("重生扣分") + dd');
     const ending = coldGroup.locator('.shb-panel details').filter({ hasText: '从龙之功' });
     await extension.press('Enter');
     await score.getByText('约 7,280', { exact: true }).waitFor();
-    assert.equal(await assist.count(), 0);
+    await checkAssist();
     await score.locator('summary').press('Enter');
     assert.equal(await rebirthDeduction.textContent(), '0');
     await coldGroup.getByText('结局倾向', { exact: true }).press('Enter');
@@ -163,6 +169,7 @@ try {
 
     await cold.evaluate(() => shanheFixture.switchScene('RogueLikeGameScene'));
     await assist.waitFor();
+    await checkAssist();
     assert.equal(await extension.getAttribute('aria-pressed'), 'true');
     await ending.getByText('1/2', { exact: true }).waitFor();
     await score.getByText('约 9,094', { exact: true }).waitFor();
@@ -198,7 +205,7 @@ try {
     await cold.evaluate(() => shanheFixture.switchScene('RogueSmallMapScene'));
     await score.getByText('约 9,520', { exact: true }).waitFor();
     await ending.getByText('3/2', { exact: true }).waitFor();
-    assert.equal(await assist.count(), 0);
+    await checkAssist();
     await cold.evaluate(() => {
       shanheFixture.manager.AllDatas.chapterData.curEventData = { eventType: 3, eventId: 2001 };
       shanheFixture.switchScene('RogueLikeGameScene');
@@ -450,6 +457,21 @@ try {
     await cold.evaluate(() => shanheFixture.switchScene('GameScene'));
     assert.equal(await extension.count(), 0);
     await assist.waitFor();
+    await checkAssist();
+    await cold.evaluate(() => shanheFixture.switchScene('RogueLikeBigMapScene'));
+    await checkAssist();
+    await assistToggle.press('Enter');
+    const skipWuxie = assist.getByRole('switch', { name: '跳过无懈', exact: true });
+    assert.equal(await skipWuxie.isChecked(), false);
+    await skipWuxie.press('Space');
+    for (const scene of ['RogueSmallMapScene', 'RogueLikeGameScene', 'RogueSmallMapScene']) {
+      await cold.evaluate(name => shanheFixture.switchScene(name), scene);
+      await checkAssist();
+      assert.equal(await skipWuxie.isChecked(), true, scene);
+    }
+    assert.equal(await assistToggle.getAttribute('aria-current'), 'true');
+    await cold.locator('[data-sgs-toolbox=core]').screenshot({ path: resolve(out, 'play-assist-map.png'), animations: 'disabled' });
+    console.log('通过：出牌辅助在普通牌局、山河大地图、小地图、战斗和返回地图时都能打开并保留开关。');
     assert.deepEqual(await cold.evaluate(() => shanheFixture.requests), []);
     assert.deepEqual(coldErrors, []);
     console.log('通过：Laya 延迟初始化、进战预计胜分、第 5 轮更新、失败／等待回执保留、重开回执／次数确认撤回、重新进战恢复、正常结算接管及换号清空。');
@@ -1111,6 +1133,20 @@ try {
   await page.waitForFunction(() => shanheFixture.adventure.showItemList[0].getChildByName('sgs-shanhe-option-impact')?.text === '声望 −1 · 智谋 +10');
   await page.evaluate(() => { shanheFixture.adventure.showItemList[0].id = 14202; });
   await page.waitForFunction(() => shanheFixture.adventure.showItemList[0].getChildByName('sgs-shanhe-option-impact')?.text === '智谋 +10');
+  const reuseOption = async (id, expected) => {
+    await page.evaluate(value => { shanheFixture.adventure.showItemList[0].id = value; }, id);
+    await page.waitForFunction(value =>
+      (shanheFixture.adventure.showItemList[0].getChildByName('sgs-shanhe-option-impact')?.text ?? null) === value, expected);
+    assert.deepEqual(await labels(), [expected, null]);
+  };
+  await reuseOption(12211, '战功 +5');
+  await reuseOption(12413, null); // conflicting samples
+  await reuseOption(14192, '智谋 +10');
+  await page.screenshot({ path: resolve(out, 'yao-14192.png') });
+  await reuseOption(103800213, null); // observed zero
+  await reuseOption(14182, '声望 −1 · 智谋 +10');
+  await reuseOption(14252, null); // same name, no observations
+  await reuseOption(14202, '智谋 +10');
   await page.evaluate(() => { shanheFixture.adventure.showItemList[0].id = 103800005; });
   await page.waitForFunction(() => !shanheFixture.adventure.showItemList[0].getChildByName('sgs-shanhe-option-impact'));
   assert.equal(await page.evaluate(() => shanheFixture.adventure.showItemList[0].effectValue.text), '免费');

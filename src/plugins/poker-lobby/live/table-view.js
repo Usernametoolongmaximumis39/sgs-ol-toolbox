@@ -7,7 +7,7 @@ import { attachHistory } from '../replay/native-history.js';
 import { attachNativePlayAudio, attachPokerSceneAudio, nativePokerSoundSettings } from '../replay/native-play-audio.js';
 import { attachPlayAreas } from '../replay/native-plays.js';
 import { attachTransfers } from '../replay/native-transfers.js';
-import { attachSeatPresentation, seatDisplayNumbers, updateSeatDisplay } from '../replay/native-seats.js';
+import { attachSeatPresentation, seatDisplayNumbers, updateSeatDisplay, updateSeatGeneral } from '../replay/native-seats.js';
 import { attachNativeSkills, handSkillMarks, markHandCard } from '../replay/native-skills.js';
 import { PUBLIC_GAIN_MARKS } from '../replay/skill-states.js';
 import { attachNativeSkillPile } from '../replay/native-skill-pile.js';
@@ -480,8 +480,7 @@ export function mountPokerTableView(ctx, scope, scene, names, input) {
       if (roleChanged) model.SetFigure(seat.role ?? 0);
       const generalChanged = model.GeneralId !== (seat.generalId ?? 0);
       if (generalChanged) withClassicPokerContext(win, scene, () => {
-        model.DrawGeneralCard(seat.generalId ?? 0, false, false);
-        ui.General_CardChanged(null);
+        updateSeatGeneral(ui, seat.generalId);
         ui.SetHpVisible(false);
       });
       const skin = seat.skin == null && seat.id === state.selfSeat && seat.generalId

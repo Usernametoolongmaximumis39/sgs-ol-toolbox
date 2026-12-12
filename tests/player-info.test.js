@@ -4,6 +4,43 @@ import { legacyRobot, profileViews, reduce, initialState } from '../src/plugins/
 import { inferIdentities, createIdentityHints, roomController, roomMode } from '../src/plugins/player-info/identity.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { createPluginNative } from '../src/core/plugin-native.js';
+import { createSeatLabels } from '../src/plugins/player-info/seat-labels.js';
+
+test('Shanhe robot labels wait for the native seat and cannot interrupt its layout', async t => {
+  const scope = new ResourceScope(), errors = [];
+  t.after(() => scope.dispose());
+  let layouts = 0;
+  const top = {
+    textSprite: { addChild() { throw new Error('detached layer'); } },
+    createPlayerNameBg() { this.playerNameBg = { width: 40, height: 16 }; },
+    createPlayerName() { this.playerNameTxt = {}; },
+    UpdatePlayerName() {},
+    layout() { return ++layouts; },
+  };
+  const native = top.layout;
+  const labels = createSeatLabels({ scope, window: { Laya: { Sprite: class { destroy() {} } } },
+    game: {}, reportError: error => errors.push(error.message) });
+  const seat = { General: null, PlayerInfo: { IsRobot: true } };
+  const ui = { seat, seatAvatar: {}, otherTopManager: top };
+  const scene = { SceneName: 'RogueLikeGameScene' };
+  const refresh = () => labels.update({ inGame: true }, 1, [ui], scene);
+  refresh();
+  assert.equal(top.layout, native);
+  seat.General = {};
+  refresh();
+  assert.equal(top.layout, native);
+  ui.seatAvatar.generalCard = seat.General;
+  refresh();
+  assert.notEqual(top.layout, native);
+  assert.equal(top.layout(), 2);
+  await Promise.resolve();
+  assert.ok(errors.includes('detached layer'));
+  top.textSprite.destroyed = true;
+  assert.equal(top.layout(), 3);
+  labels.clear();
+  assert.equal(top.layout, native);
+});
+
 test('legacy strict ID boundary and unknown values', () => {
   for (const id of [4000000001, '4294967295']) assert.equal(legacyRobot(id), true);
   for (const id of [1, 3999999999, 4000000000]) assert.equal(legacyRobot(id), false);

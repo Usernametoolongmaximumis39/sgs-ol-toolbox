@@ -2,23 +2,21 @@ import { ResourceScope } from './resources.js';
 import { attachNativeAudioSchemes } from './native-audio-schemes.js';
 import { attachBattleAudio, battleAudioKey } from './battle-audio.js';
 import { validateHashedResource } from './verified-resource.js';
-import { DEVELOPMENT } from './distribution.js';
-import { withOfficialAudioMirror } from './official-audio-mirror.js';
+import routes from '../shared/github-routes.cjs';
 
 const ASSET_KEY = /^[\w.-]{1,64}$/;
 const CARD_AUDIO_KEY = /^\d{1,8}(?:\.\d{1,8}){0,3}$/;
 const MP3 = /^data:audio\/mpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
 
-function audioSource(src, useOfficialMirror) {
+function audioSource(src) {
   if (src && typeof src === 'object') {
-    const source = validateHashedResource(src, '音频');
-    return useOfficialMirror ? withOfficialAudioMirror(source) : source;
+    return validateHashedResource(src, '音频');
   }
   // Existing installed and rollback packages still use string sources.
   if (typeof src === 'string' && src.length <= 8 * 1024 * 1024 && MP3.test(src)) return src;
   const url = new URL(src);
   if (url.protocol !== 'https:' || url.username || url.password) throw new TypeError('音频需要 HTTPS 地址或内嵌 MP3');
-  return url.href;
+  return routes.assetAddress(url);
 }
 
 export function createAudioSchemes({ window, game, settings, sceneWatch, scope, notify, journal }) {
@@ -38,16 +36,15 @@ export function createAudioSchemes({ window, game, settings, sceneWatch, scope, 
       || typeof spec.name !== 'string' || !spec.name.trim() || /[,，\r\n]/.test(spec.name) || spec.name.length > 40
       || entries.has(spec.id)) throw new TypeError('音频方案的 ID 或名称无效');
     const scheme = { id: spec.id, name: spec.name.trim() };
-    const useOfficialMirror = !DEVELOPMENT && owner === 'audio-schemes';
     if (kind === 'music') {
-      scheme.src = audioSource(spec.src, useOfficialMirror);
+      scheme.src = audioSource(spec.src);
       scheme.cue = 'sgs-toolbox-' + spec.id;
     } else {
       // Aliases share a resource identity so an asset is verified only once.
       const sources = new Map();
       const clipMap = (clips, validKey, label) => new Map(Object.entries(clips ?? {}).map(([key, src]) => {
         if (!validKey(key)) throw new TypeError(label + '音频标识无效');
-        if (!sources.has(src)) sources.set(src, audioSource(src, useOfficialMirror));
+        if (!sources.has(src)) sources.set(src, audioSource(src));
         return [key, sources.get(src)];
       }));
       scheme.clips = clipMap(spec.clips, key => ASSET_KEY.test(key), '快捷短语');

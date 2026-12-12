@@ -1,3 +1,4 @@
+import githubRoutes from '../src/shared/github-routes.cjs';
 import { mkdir, readFile, writeFile, readdir, unlink, mkdtemp, rm, rmdir } from 'node:fs/promises';
 import { posix, resolve, relative, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -49,7 +50,7 @@ export async function microclientSyncFiles(root) {
     bundle: true, platform: 'node', format: 'esm', target: 'node22.13', write: false, metafile: true
   });
   const sources = Object.keys(metafile.inputs);
-  const allowed = /^(?:src\/[a-z0-9._/-]+\.js|tools\/(?:appearance-sync\.mjs|ledger-sync-store\.mjs|general-catalogue\.mjs|sync-admin\/[a-z0-9-]+\.mjs)|node_modules\/(?:@hpke\/(?:core|common)\/esm\/[a-z0-9._/-]+\.js|qrcode-generator\/dist\/qrcode\.mjs))$/i;
+  const allowed = /^(?:src\/shared\/github-(?:routes\.cjs|policy\.json)|src\/[a-z0-9._/-]+\.js|tools\/(?:appearance-sync\.mjs|ledger-sync-store\.mjs|general-catalogue\.mjs|sync-admin\/[a-z0-9-]+\.mjs)|node_modules\/(?:@hpke\/(?:core|common)\/esm\/[a-z0-9._/-]+\.js|qrcode-generator\/dist\/qrcode\.mjs))$/i;
   const unexpected = sources.find(file => !allowed.test(file));
   if (unexpected) throw new Error('Unexpected bundled sync server source: ' + unexpected);
 
@@ -111,7 +112,7 @@ export async function buildMicroclientRuntimeHost(root) {
   const source = mirror ? host.replace('const UPDATE_SOURCES = [', `const UPDATE_SOURCES = [\n  ${JSON.stringify(mirror + '/microclient/')},`) : host;
   const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, github, scriptObservation].map(result => result.outputFiles[0].text).join('\n');
   const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\nconst MICROCLIENT_BUILT_IN_AUDIO = ${JSON.stringify(audio)};\n`;
-  return Buffer.from(source.replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules + toolsSource));
+  return Buffer.from(source.replace('__SGS_GITHUB_ROOT__', githubRoutes.policy.root).replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules + toolsSource));
 }
 
 export async function buildMicroclientRuntimePreload(root) {
@@ -185,6 +186,7 @@ export async function buildMicroclientInstaller(root, { archive, maintenance } =
       `/reference:${join(framework, 'System.IO.Compression.dll')}`,
       '/reference:System.Web.Extensions.dll',
       `/resource:${resolve(root, 'microclient/install.xaml')},InstallerWindow.xaml`,
+      `/resource:${resolve(root, 'src/shared/github-policy.json')},GithubPolicy.json`,
       ...embedded, `/out:${executable}`, resolve(root, 'microclient/install.cs'), resolve(root, 'microclient/install-package.cs'),
       ...['browser', 'check', 'scripts', 'leveldb', 'download'].map(name => resolve(root, 'microclient/maintenance-' + name + '.cs')),
     ], { windowsHide: true });
@@ -314,14 +316,13 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
     await put('install.exe', installer);
     // No stale dev files or unlisted payloads may enter a rebuilt installer.
     const expected = new Set(files.map(f => f.path));
-    const zipName = `sgs-toolbox-microclient-${edition}.zip`;
     let retiredAttribution;
     async function check(dirPath) {
       for (const entry of await readdir(dirPath, { withFileTypes: true })) {
         const file = resolve(dirPath, entry.name), rel = relative(dir, file).replaceAll('\\', '/');
         if (entry.isDirectory()) {
           await check(file);
-        } else if (!expected.has(rel) && rel !== zipName) {
+        } else if (!expected.has(rel)) {
           if (edition !== 'max' || rel !== RETIRED_MAX_ATTRIBUTION.path || !entry.isFile() ||
               hash(await readFile(file)) !== RETIRED_MAX_ATTRIBUTION.sha256) {
             throw new Error('Unexpected installer file: ' + rel);
@@ -332,10 +333,8 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
     }
     await check(dir);
     if (retiredAttribution) await unlink(retiredAttribution);
-    const zip = zipFiles([{ path: 'install.exe', data: installer }]);
-    await writeFile(resolve(dir, zipName), zip);
     results[edition] = { version: CORE_VERSION, plugins: manifest.plugins, scriptBytes: Buffer.byteLength(source),
-      exeBytes: installer.length, exeSha256: hash(installer), zipBytes: zip.length, zipSha256: hash(zip),
+      exeBytes: installer.length, exeSha256: hash(installer),
       ...(edition === 'max' && { assetCount: maxAssets.count, assetBytes: maxAssets.data.length }), inputs };
   }
   await writeFile(resolve(out, 'distributions.json'), JSON.stringify(results, null, 2) + '\n');

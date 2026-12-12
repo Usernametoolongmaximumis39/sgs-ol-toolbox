@@ -41,7 +41,32 @@ export function createFriendManagement(ctx, banner = null) {
   const ctor = () => read(() => ctx.game.getSelf().constructor);
   function dataFor(f) { const u=read(() => f.userData); return userId(read(()=>u.ClientId)) ? u : read(() => ctor().GetNameInstance(f.FriendNickname)); }
   function idFor(f) { return userId(read(() => dataFor(f).ClientId)); }
-  function save(key, value) { if (!account || currentId() !== account || root.signal.aborted || !storageReadable) return false; try { ctx.storage.set(key + account, value); storageError=null; return true; } catch(error) { storageError=String(error?.message || error); ctx.reportError?.(error); return false; } }
+  function save(key, value, success, retry, companion) {
+    if (!account || currentId() !== account || root.signal.aborted || !storageReadable) return false;
+    const owner = account, name = key + owner, active = child;
+    const current = () => !active.closed && !root.closed && owner === account && currentId() === owner;
+    function failed(error) {
+      storageError = String(error?.message || error);
+      ctx.reportError?.(error);
+    }
+    try {
+      let write;
+      if (companion) write = ctx.storage.setRecords([[name, value], ['friends:' + owner, companion]]);
+      else {
+        ctx.storage.set(name, value);
+        write = ctx.storage.whenSaved?.(name);
+      }
+      storageError = null;
+      if (write) write.then(() => { if (current()) success?.(); }, error => {
+        retry?.();
+        if (!current()) return;
+        reset(owner);
+        failed(error);
+      });
+      else success?.();
+      return true;
+    } catch (error) { failed(error); return false; }
+  }
   const persist = candidate => save('friends:', candidate);
   function restoreOrder(){for(const n of socialNodes(ctx.window.Laya?.stage))if(Array.isArray(n.goodFriendsList)&&typeof n.itemResizeHandler==='function'&&typeof manager?.sortFriend==='function'){n.goodFriendsList.sort((a,b)=>manager.sortFriend(a.data,b.data));n.itemResizeHandler();}}
   function reset(next) {
@@ -67,15 +92,18 @@ export function createFriendManagement(ctx, banner = null) {
     flushDeleted();
   }
   function flushDeleted() {
-    const pending = pendingDeletions.get(account);
+    const owner = account, pending = pendingDeletions.get(owner);
     if (!pending) return true;
     const combined = normalizeDeletions([...manualDeletions.filter(row => !pending.some(entry =>
       row.id === entry.id && row.name === entry.name && row.at === entry.at)), ...pending]);
-    // Save the local deletion first so a failed snapshot write can be recovered on reload.
-    if (!save('friend-deletions:', combined)) return false;
-    manualDeletions = combined;
     const candidate = applyManualDeletions(normalizeRecord(record), combined);
-    if (!persist(candidate)) return false;
+    const atomic = ctx.storage.records && ctx.storage.setRecords;
+    // Older cores use the deletion log to recover a failed snapshot write.
+    if (!save('friend-deletions:', combined, null, () => {
+      pendingDeletions.set(owner, pending.concat(pendingDeletions.get(owner) || []));
+    }, atomic ? candidate : undefined)) return false;
+    manualDeletions = combined;
+    if (!atomic && !persist(candidate)) return false;
     record = candidate; pendingDeletions.delete(account); refresh = true; return true;
   }
   function togglePin(id) {
@@ -229,7 +257,7 @@ export function createFriendManagement(ctx, banner = null) {
       if (!flushDeleted()) return;
       const namesById = new Map(), stamp = new Map(), unresolved = new Set();
       let resolved = 0;
-      for(const f of list.slice(0,2000)) {
+      for(const f of list) {
         const id=idFor(f), name=f.FriendNickname;
         const key = (id ?? '') + '\0' + (typeof name === 'string' ? name : '');
         stamp.set(key, (stamp.get(key) || 0) + 1);
@@ -247,7 +275,7 @@ export function createFriendManagement(ctx, banner = null) {
       }
       // Friend pages arrive incrementally; never infer absence from unresolved IDs
       // or from the manager's initial empty list before its first response.
-      const complete = manager?.firstPageCome === true && list.length <= 2000 && resolved === list.length && now - listSince >= 5000;
+      const complete = manager?.firstPageCome === true && resolved === list.length && now - listSince >= 5000;
       const missing = complete ? Object.entries(record.friends).filter(([id, f]) => !namesById.has(id) && !f.missingAt) : [];
       const known = [];
       for (const [id, name] of namesById) {
@@ -258,15 +286,15 @@ export function createFriendManagement(ctx, banner = null) {
           known.some(f => record.friends[f.id]?.name !== f.name || record.friends[f.id]?.missingAt))) {
         const captured = captureFriends(record, known, now);
         for (const [id] of missing) if (captured.record.friends[id]) captured.record.friends[id].missingAt = now;
-        if (persist(captured.record)) {
-          record = captured.record; lastSave = now;
+        if (save('friends:', captured.record, () => {
           const show = message => banner ? banner.showMessage(message) : ctx.notify?.(message);
           if(captured.changes.length) show(captured.changes.length+'位好友可能改名，前往好友与聊天查看');
           if (missing.length) {
             const messages = missing.map(([id, f]) => `好友「${f.name}」（ID：${id}）消失了，可能你将其删除了或者被删除。`);
             if (banner) messages.forEach(show); else show(messages.join('\n'));
           }
-          refresh = true;
+        })) {
+          record = captured.record; lastSave = now; refresh = true;
         }
       }
     }
@@ -303,6 +331,8 @@ export function createFriendManagement(ctx, banner = null) {
   root.interval(() => syncFriends(true, true), 500); tick();
   root.add(() => deletionListeners.clear());
   return {tick,dispose:()=>root.dispose(),getRecord:()=>structuredClone({...record,manualDeletions,accountId:account,savedAt:lastSave,error:storageError}),togglePin,
+    // Internal read-only views avoid copying the full history on every timer tick.
+    current: () => record, status: () => storageError,
     reload: () => reset(currentId()),
     onDeleted(listener) { deletionListeners.add(listener); return () => deletionListeners.delete(listener); }};
 }

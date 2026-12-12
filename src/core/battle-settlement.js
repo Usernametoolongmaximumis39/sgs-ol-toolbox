@@ -43,8 +43,81 @@ export function installBattleSettlement(game, scope, sceneWatch, { window: win, 
   const isViewer = (scene, context = game.getClass('GameContext')) => game.isReplay(scene) || read(() => context.IsViewerOrReplay()) === true;
   const shanheSources = new WeakMap(), finishedResults = new WeakSet(), runSummaries = new WeakSet();
   const shanhePrototypes = new WeakSet();
+  let watchedScene, watchedManager, stopManager, pending;
 
-  function shanheFightDeparted(result, scene) {
+  function releasePending(retire = false) {
+    if (!pending) return;
+    const { hooks, effect, callback, held } = pending;
+    pending = null;
+    hooks.dispose();
+    // Only retire a continuation that we kept alive past its original call.
+    if (retire && held && effect.playEndEvent === callback) read(() => { effect.playEndEvent = null; });
+  }
+
+  function watchFinalEffect(current) {
+    // A temporarily empty scene layer is not evidence of a different fight.
+    // Keep observing the old effect until it finishes or its owner changes.
+    const scene = current ?? pending?.scene;
+    const effect = scene?.killEffect, result = scene?.gameManager?.GameOverData;
+    const callback = effect?.playEndEvent;
+    if (pending) {
+      if (pending.scene === scene && pending.effect === effect && pending.result === result &&
+          pending.callback === callback && scene.isNormalOver && !scene.destroyed && effect.parent === scene) return;
+      releasePending(true);
+    }
+    if (!current?.isNormalOver || scene.destroyed || !result || typeof result !== 'object' ||
+        typeof callback !== 'function' || effect.playEndEvent !== callback || effect.parent !== scene || !Array.isArray(effect.playQueue) ||
+        typeof effect.AddPlayEndEvent !== 'function' || typeof effect.OnPlayEndEvent !== 'function' ||
+        typeof effect.IsPlaying !== 'function' || typeof scene.gameOverHandler !== 'function' || isViewer(scene)) return;
+
+    const hooks = new ResourceScope();
+    const state = { hooks, scene, effect, callback, result, held: false };
+    pending = state;
+    try {
+      hooks.patch(effect, 'OnPlayEndEvent', original => function (...args) {
+        if (this === effect && pending === state) {
+          if (this.playEndEvent !== callback || isViewer(scene)) releasePending();
+          else if (this.parent !== scene || scene.killEffect !== this || !scene.isNormalOver || fightDeparted(result, scene)) {
+            // getScene() can synchronously notify us about a replacement.
+            if (pending === state) releasePending(true);
+          } else if (pending === state && this.playQueue?.length === 0) {
+            // Native code clears its single completion slot AFTER calling it.
+            // If another effect is playing, gameOverHandler tries to requeue in
+            // that occupied slot and the result is lost. Let the last effect
+            // consume the original callback. Never stall a nonempty play queue.
+            if (read(() => this.killEffectDict?.count > 0 && this.IsPlaying()) === true) { state.held = true; return; }
+            releasePending();
+          }
+        }
+        return Reflect.apply(original, this, args);
+      });
+      if (typeof effect.destroy === 'function') hooks.patch(effect, 'destroy', original => function (...args) {
+        if (this === effect && pending === state) releasePending(true);
+        return Reflect.apply(original, this, args);
+      });
+    } catch { releasePending(); }
+  }
+
+  function watchGameOver(scene) {
+    const manager = read(() => scene?.gameManager);
+    if (watchedScene !== scene || watchedManager !== manager) {
+      stopManager?.();
+      stopManager = null;
+      watchedScene = scene;
+      watchedManager = manager;
+      // The effect manager can first appear on the final hit between polls.
+      if (typeof manager?.on === 'function' && typeof manager.off === 'function' && typeof scene.gameOverHandler === 'function') {
+        const observe = () => {
+          if (!scope.closed && watchedScene === scene && watchedManager === manager) read(() => watchFinalEffect(scene));
+        };
+        read(() => manager.on('GAME_OVER_EVENT', observe, observe));
+        stopManager = () => read(() => manager.off('GAME_OVER_EVENT', observe, observe));
+      }
+    }
+    if (pending || read(() => scene?.isNormalOver)) read(() => watchFinalEffect(scene));
+  }
+
+  function fightDeparted(result, scene) {
     if (scene.destroyed) return true;
     const current = game.getScene();
     if (current && current !== scene) return true;
@@ -54,7 +127,7 @@ export function installBattleSettlement(game, scope, sceneWatch, { window: win, 
   }
 
   function shanheResultExpired(result, scene) {
-    return finishedResults.has(result) || runSummaries.has(scene) || shanheFightDeparted(result, scene);
+    return finishedResults.has(result) || runSummaries.has(scene) || fightDeparted(result, scene);
   }
 
   function windowManager() {
@@ -70,6 +143,7 @@ export function installBattleSettlement(game, scope, sceneWatch, { window: win, 
     // gameOverHandler queues itself here during the final kill animation. If
     // replayed it clears all windows before it even asks for the result popup.
     const effect = scene.killEffect;
+    if (pending?.scene === scene) releasePending(true);
     if (scene.isNormalOver && effect?.parent === scene && typeof effect.AddPlayEndEvent === 'function' &&
         typeof effect.OnPlayEndEvent === 'function' && typeof effect.playEndEvent === 'function') effect.playEndEvent = null;
   }
@@ -356,6 +430,7 @@ export function installBattleSettlement(game, scope, sceneWatch, { window: win, 
   }
 
   function refresh() {
+    watchGameOver(game.getScene());
     bindShanheScenes();
     for (const [name, spec] of Object.entries(WINDOWS)) bind(name, spec);
     const manager = windowManager();
@@ -369,12 +444,14 @@ export function installBattleSettlement(game, scope, sceneWatch, { window: win, 
       if (!popup.parent || popup.destroyed) { releaseInput(binding); binding.popup = undefined; continue; }
       const entry = entryFor(popup, binding);
       const source = name === 'GameResultWindow' && shanheSources.get(entry?.result);
-      if (source && existing === popup && shanheFightDeparted(entry.result, source)) dismiss(popup, binding, entry);
+      if (source && existing === popup && fightDeparted(entry.result, source)) dismiss(popup, binding, entry);
       if (entry && name === 'GameMvpWindow' && autoCloseMvp && sceneDeparted(entry.origin)) dismiss(popup, binding, entry);
     }
   }
 
   scope.add(() => { for (const binding of bindings.values()) binding.scope.dispose(); bindings.clear(); });
+  scope.add(() => { stopManager?.(); releasePending(); });
+  scope.add(game.onSceneChange?.(watchGameOver));
   refresh();
   scope.add(sceneWatch.watch(refresh, 500, true));
 }

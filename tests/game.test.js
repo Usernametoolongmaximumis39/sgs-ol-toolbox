@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createGameAdapter } from '../src/core/game.js';
 import { createSceneWatch } from '../src/core/scene-watch.js';
 import { ResourceScope } from '../src/core/resources.js';
+import { installMessageBridge, SessionJournal } from '../src/core/session.js';
 import { readFileSync } from 'node:fs';
 import { initialState, reduce, metadata, deckComposition, queryCards } from '../src/plugins/cards/model.js';
 
@@ -95,6 +96,22 @@ test('scene refreshes synchronously on return to hall and replacement of stage',
   assert.deepEqual(seen, [old, hall, next]);
 });
 
+test('self discovery follows stage replacement even before scene polling and during the search cooldown', () => {
+  class FirstUser { static self = { ClientId: 11 }; ClientId = 91; }
+  class NextUser { static self = { ClientId: 12 }; ClientId = 92; }
+  const { game, win, poll } = setup({ SceneName: 'HallScene', userData: new FirstUser() });
+  assert.equal(game.getSelf(), FirstUser.self);
+  win.Laya.stage = null;
+  assert.equal(game.getSelf(), null);
+  win.Laya.stage = { _children: [{ userData: new NextUser() }] };
+  assert.equal(game.getSelf(), NextUser.self);
+  win.Laya.stage = { _children: [{ userData: new FirstUser() }] };
+  poll();
+  assert.equal(game.getSelf(), FirstUser.self);
+  win.Laya.stage.destroyed = true;
+  assert.equal(game.getSelf(), null);
+});
+
 test('existing dispatcher handlers resolve scene and server proxy without creating windows', () => {
   const scene = { SceneName: 'GameScene', SelfSeatUi: {} }, proxy = { _events: {} }, manager = { CurrentScene: scene };
   const ged = { _events: { SWITCH_SCENE: { caller: manager }, HIDE_WINDOW: [{ caller: { proxy } }] } };
@@ -120,6 +137,64 @@ test('native message targets resolve registered managers and track replacement w
   manager.proxy = nextProxy;
   assert.deepEqual(game.getMessageTargets(), [{ name: 'ServerProxy', target: nextProxy }, { name: 'ActivityManager', target: nextActivity }]);
   assert.equal(constructed(), 0);
+});
+
+test('message targets follow a replaced or late dispatcher without replacing the scene', () => {
+  const { game, win, constructed } = setup({ SceneName: 'HallScene' });
+  const first = { event() {} }, next = { event() {} };
+  const events = proxy => ({ HIDE_WINDOW: { caller: { proxy } } });
+  const owner = { ged: { _events: events(first) } };
+  win.Laya.stage._children.push(owner);
+  assert.equal(game.getServerProxy(), first);
+  owner.ged = { _events: events(next) };
+  assert.deepEqual(game.getMessageTargets(), [{ name: 'ServerProxy', target: next }]);
+  owner.ged = {};
+  assert.deepEqual(game.getMessageTargets(), []);
+  owner.ged._events = events(first);
+  assert.equal(game.getServerProxy(), first);
+  owner.ged = null;
+  owner._events = events(next);
+  assert.equal(game.getDispatcher(), owner);
+  assert.equal(game.getServerProxy(), next);
+  assert.equal(constructed(), 0);
+});
+
+test('dispatcher reads track detached owners and a new stage independently of getScene', () => {
+  const { game, win } = setup(null);
+  const first = { _events: {} }, second = { _events: {} }, third = { _events: {} };
+  const owner = { ged: first, parent: win.Laya.stage };
+  win.Laya.stage._children.push(owner);
+  assert.equal(game.getDispatcher(), first);
+  owner.parent = null;
+  win.Laya.stage._children = [{ ged: second }];
+  assert.equal(game.getDispatcher(), second);
+  win.Laya.stage = { _children: [{ ged: third }] };
+  assert.equal(game.getDispatcher(), third);
+});
+
+test('reconnecting in place moves the message bridge off retired proxies and restores both event methods', async t => {
+  const { game, win } = setup({ SceneName: 'HallScene' });
+  const scope = new ResourceScope(), journal = new SessionJournal();
+  t.after(() => scope.dispose());
+  const first = { event() {} }, second = { event() {} };
+  const before = first.event, after = second.event;
+  const listener = proxy => ({ caller: { proxy } });
+  const owner = { ged: { _events: { HIDE_WINDOW: listener(first) } } };
+  win.Laya.stage._children.push(owner);
+  win.console = { log() {} };
+  const bridge = installMessageBridge(win, journal, scope, () => {}, { getTargets: game.getMessageTargets });
+  assert.notEqual(first.event, before);
+  first.destroyed = true;
+  owner.ged = { _events: { HIDE_WINDOW: [listener(first), listener(second)] } };
+  game.withSceneCycle(() => bridge.check());
+  assert.equal(first.event, before);
+  assert.notEqual(second.event, after);
+  first.event('MsgGameTurnNtf', { SeatID: 1 });
+  second.event('MsgGameTurnNtf', { SeatID: 2 });
+  await bridge.flush();
+  assert.deepEqual(journal.events.map(event => event.payload.SeatID), [2]);
+  scope.dispose();
+  assert.equal(second.event, after);
 });
 
 test('one message-target discovery reads the current server proxy only once', () => {
@@ -209,6 +284,34 @@ test('uppercase Card seeds definition provider with correct receiver and scene-s
   assert.equal(game.getCardMeta(1).suit, 1);
   layer._children = [{ SceneName: 'GameScene', SelfSeatUi: { cardContainer: { cardUis: [] } } }];
   assert.equal(game.getCardMeta(2).unknown, true);
+});
+
+test('Classic metadata reads never rebuild skills on dealt or cached cards while the hand is mounting', () => {
+  let resets = 0, hidden = 0;
+  class Card {
+    static cardDict = new Map();
+    static GetInstance(id) { resets++; return this.cardDict.get(id); }
+    InitSkills() { resets++; }
+  }
+  class Slash extends Card {}
+  const card = Object.assign(new Slash(), { CardId: 1, CardName: '杀', Flower: 1, CardNumber: 3, CardType: 1 });
+  const pending = { CardId: 2, CardName: '闪', Flower: 4, CardNumber: 8, CardType: 1 };
+  const self = { seat: { Index: 0, HandCards: [{ ...card, Flower: 2 }, pending] },
+    cardContainer: { cardUis: [{ Card: card }] } };
+  const other = { seat: { Index: 1, get HandCards() { hidden++; return []; } } };
+  const { game, win } = setup({ SceneName: 'RogueLikeGameScene', SelfSeatUi: self, seatUIs: [self, other] });
+  win.CtrUtil = { AllDatas: { sys_playcard: { GamePlayCards: { card: [
+    { CardID: 3, CardName: '酒', Color: 2, Number: 9, type: 1, spellId: 6 },
+  ] } } } };
+  assert.equal(game.getCardMeta(2).name, '闪');
+  assert.equal(game.getCardMeta(3).name, '酒');
+  assert.equal(game.getCardMeta(3).firstSkillId, 6);
+  assert.equal(game.getCardMeta(4).unknown, true);
+  assert.deepEqual(game.getSnapshot([1, 2, 3, 4]).cardMeta, {
+    1: { suit: 1, number: 3, type: 1 }, 2: { suit: 4, number: 8, type: 1 }, 3: { suit: 2, number: 9, type: 1 },
+  });
+  assert.equal(resets, 0);
+  assert.equal(hidden, 0);
 });
 
 test('empty hands can resolve public card metadata without treating the config as the session deck', () => {

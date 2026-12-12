@@ -13,8 +13,9 @@ const hash = s => createHash('sha256').update(s).digest('hex');
 function fixture({ policy = () => 'DIRECT', env = {}, enabled = () => true, interfaces = () => ({}), ...timing } = {}) {
   const calls = [], policies = [];
   const session = { defaultSession: { resolveProxy: url => { policies.push(url); return policy(url); } } };
+  session.fromPartition = () => ({ setProxy: async () => {} });
   const net = { request(options) {
-    assert.equal(options.session, session.defaultSession);
+    if (Object.keys(env).length) assert(options.session); else assert.equal(options.session, session.defaultSession);
     assert.equal(options.useSessionCookies, false);
     assert.equal(options.redirect, 'manual');
     const req = Object.assign(new EventEmitter(), { options, headers: {}, follows: 0, aborted: false,
@@ -65,11 +66,8 @@ test('PAC/HTTP/SOCKS, mixed/unknown policy, environment and disabled mode keep t
 test('only bytes matching the published digest can win from either origin', async () => {
   for (const [primary, backup] of [['ok', 'stale'], ['stale', 'ok']]) {
     const f = fixture(), job = f.start(script, 20, { sha256: hash('ok') });
-    await wait(12); assert.equal(f.calls[1].options.url, 'https://dl.3gs.xyz/microclient/toolbox.js');
-    assert.equal(f.calls[1].headers.Origin, 'https://web.sanguosha.com');
-    assert.equal(f.calls[1].headers['Sec-Fetch-Mode'], 'cors');
-    assert.equal(f.calls[1].headers['Sec-Fetch-Dest'], 'empty');
-    assert.equal(f.calls[0].headers.Origin, undefined);
+    await wait(12); assert.equal(f.calls[1].options.url, 'https://api.github.com/repos/' + repo + '/contents/microclient/toolbox.js?ref=main');
+    assert(f.calls.every(call => !call.headers.Origin && !call.headers['Sec-Fetch-Mode']));
     f.calls[1].respond(backup); f.calls[0].respond(primary);
     assert.equal((await job.promise).toString(), 'ok');
   }
@@ -121,9 +119,92 @@ test('only project resources qualify and an authorization or proxy challenge nev
 });
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
-test('raw and mirror allow only public full/lite scripts and metadata', () => {
+test('invalid HTTP 200 update metadata cannot win or cancel the verified GitHub API result', async () => {
+  for (const path of ['microclient/update.json', 'microclient/runtime-update.json']) {
+    const f = fixture({ delay: 1000 }), url = raw + path;
+    const job = f.start(url, 512, { validate(bytes) {
+      if (JSON.parse(bytes).version !== '1.2.3') throw Error('bad manifest');
+    } });
+    f.calls[0].respond('<html>login</html>');
+    await turn();
+    assert.equal(f.calls[1].options.url, 'https://api.github.com/repos/' + repo + '/contents/' + path + '?ref=main');
+    f.calls[1].respond('{"message":"error"}');
+    await turn();
+    const data = '{"version":"1.2.3"}';
+    f.calls[2].respond(JSON.stringify({ ...blobInfo(data), path, encoding: 'base64', content: Buffer.from(data).toString('base64') }));
+    assert.equal((await job.promise).toString(), data);
+    assert(f.calls.every(req => ['raw.githubusercontent.com', 'api.github.com'].includes(new URL(req.options.url).hostname)));
+  }
+});
+
+test('runtime downloads return to the original after every accelerated route fails, keeping the digest', async () => {
+  for (const path of ['microclient/runtime-host.cjs', 'microclient/runtime-preload.cjs']) {
+    for (const good of [true, false]) {
+      const url = raw + path, f = fixture({ delay: 1000 });
+      const job = f.start(url, 100, { sha256: hash('correct') });
+      f.calls[0].respond(null, 503); await turn();
+      for (const req of f.calls.slice(1)) req.respond('outdated');
+      await turn();
+      for (const req of f.calls.slice(4)) req.emit('redirect', 302, 'GET', 'https://dl.3gs.xyz/' + path);
+      await turn();
+      assert.deepEqual(f.calls.map(req => new URL(req.options.url).hostname), [
+        'raw.githubusercontent.com', 'api.github.com', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net',
+        'ghfast.top', 'gh-proxy.com', 'raw.githubusercontent.com'
+      ]);
+      assert(f.calls.every(req => req.follows === 0));
+      assert.equal(f.calls.at(-1).options.url, url);
+      f.calls.at(-1).respond(good ? 'correct' : 'bad');
+      if (good) assert.equal((await job.promise).toString(), 'correct');
+      else await assert.rejects(job.promise, /摘要校验失败/);
+    }
+  }
+});
+
+test('the final origin retry keeps a streaming CDN alive until verification, failure or cancellation', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const result of ['ok', 'corrupt', 'disabled', 'denied', 'timeout']) {
+    const f = fixture({ delay: 1200 }), job = f.start(script, 64, { timeoutMs: 10000, sha256: hash('correct') });
+    f.calls[0].respond(null, 503); await turn();
+    const cdn = f.calls[2].respond(null);
+    cdn.emit('data', Buffer.from('cor'));
+    t.mock.timers.tick(2500); await turn();
+    t.mock.timers.tick(4400); await turn();
+    const retry = f.calls.at(-1);
+    assert.equal(retry.options.url, script);
+    assert.equal(f.calls.length, 7);
+    assert(!f.calls[2].aborted);
+    assert(f.calls.slice(1, -1).every(req => req === f.calls[2] || req.aborted));
+    if (result === 'disabled') {
+      f.disable();
+      assert(f.calls[2].aborted && !retry.aborted);
+      retry.respond('correct');
+    } else if (result === 'denied') {
+      retry.respond(null, 403);
+      assert(f.calls[2].aborted);
+      await assert.rejects(job.promise, { statusCode: 403 });
+      continue;
+    } else if (result === 'timeout') {
+      t.mock.timers.tick(3100);
+      await assert.rejects(job.promise, { code: 'ETIMEDOUT' });
+      assert(f.calls[2].aborted && retry.aborted);
+      continue;
+    } else {
+      retry.respond(null, 502);
+      cdn.emit('data', Buffer.from(result === 'ok' ? 'rect' : 'rupt'));
+      cdn.emit('end');
+      if (result === 'corrupt') {
+        await assert.rejects(job.promise, { statusCode: 502 });
+        continue;
+      }
+    }
+    assert.equal((await job.promise).toString(), 'correct');
+  }
+});
+
+test('only the canonical host allows public full/lite scripts and metadata', () => {
   const f = fixture();
-  for (const site of [raw, 'https://dl.3gs.xyz/']) {
+  assert.equal(f.supports('https://dl.3gs.xyz/full/toolbox.user.js'), false);
+  for (const site of [raw]) {
     for (const edition of ['full', 'lite']) for (const type of ['user', 'meta'])
       assert(f.supports(site + edition + '/toolbox.' + type + '.js'));
     for (const path of ['dev/toolbox.user.js', 'full/toolbox.user.js?ref=other', 'full/toolbox.js', 'full/other.meta.js'])
@@ -135,17 +216,16 @@ test('failed and stalled digest-checked routes cascade to both CDNs and release/
   const file = 'full/toolbox.user.js', url = raw + file;
   const job = f.start(url, 50, { sha256: hash('correct') });
   f.calls[0].respond(null, 503); await turn();
-  assert.equal(f.calls[1].options.url, 'https://dl.3gs.xyz/' + file);
-  f.calls[1].respond('tampered'); await turn();
-  assert.deepEqual(f.calls.slice(2).map(req => req.options.url), [
+  assert.deepEqual(f.calls.slice(1).map(req => req.options.url), [
     'https://api.github.com/repos/' + repo + '/contents/' + file + '?ref=main',
-    'https://fastly.jsdelivr.net/gh/' + repo + '@main/' + file, 'https://gcore.jsdelivr.net/gh/' + repo + '@main/' + file
+    'https://fastly.jsdelivr.net/gh/' + repo + '@main/' + file, 'https://cdn.jsdelivr.net/gh/' + repo + '@main/' + file
   ]);
+  f.calls[1].respond('tampered');
   await wait(45);
-  assert.deepEqual(f.calls.slice(5).map(req => req.options.url), ['https://ghfast.top/' + url, 'https://gh-proxy.com/' + url]);
-  for (const req of f.calls.slice(2)) assert(!req.headers.Origin && !req.headers['Sec-Fetch-Dest']);
-  f.calls[5].respond('wrong'); f.calls[6].respond('correct');
-  assert.equal((await job.promise).toString(), 'correct'); assert(f.calls.slice(2, 5).every(req => req.aborted));
+  assert.deepEqual(f.calls.slice(4).map(req => req.options.url), ['https://ghfast.top/' + url, 'https://gh-proxy.com/' + url]);
+  for (const req of f.calls.slice(1)) assert(!req.headers.Origin && !req.headers['Sec-Fetch-Dest']);
+  f.calls[4].respond('wrong'); f.calls[5].respond('correct');
+  assert.equal((await job.promise).toString(), 'correct'); assert(f.calls.slice(2, 4).every(req => req.aborted));
 
   const release = fixture(), asset = release.start(component, 10, { sha256: hash('release'), assetId: 9 });
   release.calls[0].respond(null, 502); await turn(); release.calls[1].respond(null, 500); await turn();
@@ -204,7 +284,7 @@ test('ignored, malformed, interrupted or corrupt ranges resume the original sing
   }
 });
 test('large responses respect proxy selection and disabling/canceling aborts outstanding ranges', async () => {
-  for (const opts of [{ enabled: () => false }, { policy: () => 'PROXY host:15' }, { env: { HTTPS_PROXY: 'proxy' } }]) {
+  for (const opts of [{ enabled: () => false }, { policy: () => 'PROXY host:15' }]) {
     const { f, job, res } = beginSplit(opts);
     await turn(); assert(!res.paused); assert.equal(f.calls.length, 1);
     res.emit('data', payload); res.emit('end'); assert.deepEqual(await job.promise, payload);
@@ -227,36 +307,38 @@ async function unsignedDescriptor() {
   const f = fixture({ delay: 1000, tierDelay: 1000 }), job = f.start(catalog, 64);
   f.calls[0].respond(null, 503); await turn(); // raw
   f.calls[1].respond(null, 502); await turn(); // GitHub raw media type
-  f.calls[2].respond(null, 503); await turn(); // project mirror
-  assert.equal(f.calls.length, 4);
-  assert.equal(f.calls[3].options.url, f.calls[1].options.url);
-  assert.equal(f.calls[3].headers.Accept, 'application/vnd.github.object+json');
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls[2].options.url, f.calls[1].options.url);
+  assert.equal(f.calls[2].headers.Accept, 'application/vnd.github.object+json');
   return { f, job };
 }
 test('unsigned files use a GitHub blob ID before CDNs or third-party raw mirrors can win', async () => {
   const { f, job } = await unsignedDescriptor();
   const content = '{"items":[]}';
-  f.calls[3].respond(JSON.stringify(blobInfo(content))); await turn();
-  assert.equal(f.calls[4].options.url, 'https://fastly.jsdelivr.net/gh/' + repo + '@main/' + catalogPath);
-  f.calls[4].respond('{"items":{}}'); f.calls[5].respond(null, 503); await turn();
-  assert.equal(f.calls[6].options.url, 'https://ghfast.top/' + catalog);
-  f.calls[6].emit('redirect', 302, 'GET', 'https://other.invalid/' + catalogPath);
-  assert(f.calls[6].aborted); assert.equal(f.calls[6].follows, 0);
-  f.calls[7].emit('redirect', 302, 'GET', catalog); assert.equal(f.calls[7].follows, 1);
-  f.calls[7].respond(content); assert.equal((await job.promise).toString(), content);
+  f.calls[2].respond(JSON.stringify(blobInfo(content))); await turn();
+  assert.equal(f.calls[3].options.url, 'https://fastly.jsdelivr.net/gh/' + repo + '@main/' + catalogPath);
+  f.calls[3].respond('{"items":{}}'); f.calls[4].respond(null, 503); await turn();
+  assert.equal(f.calls[5].options.url, 'https://ghfast.top/' + catalog);
+  f.calls[5].emit('redirect', 302, 'GET', 'https://other.invalid/' + catalogPath);
+  assert(f.calls[5].aborted); assert.equal(f.calls[5].follows, 0);
+  f.calls[6].emit('redirect', 302, 'GET', catalog); assert.equal(f.calls[6].follows, 1);
+  f.calls[6].respond(content); assert.equal((await job.promise).toString(), content);
 });
 
 test('invalid or cancelled GitHub descriptors never start unverified mirrors', async () => {
   for (const value of [{ ...blobInfo('ok'), path: 'elsewhere.js' }, { ...blobInfo('ok'), size: 66000 }, null]) {
     const { f, job } = await unsignedDescriptor();
     if (value === null) job.cancel();
-    f.calls[3].respond(JSON.stringify(value));
+    f.calls[2].respond(JSON.stringify(value));
+    if (value && value.size <= 64) {
+      await turn(); assert.equal(f.calls.at(-1).options.url, catalog); f.calls.at(-1).respond(null, 503);
+    }
     await assert.rejects(job.promise, value === null ? /取消/ : value.size > 64 ? { code: 'ERR_DOWNLOAD_LIMIT' } : { statusCode: 503 });
-    assert.equal(f.calls.length, 4);
+    assert.equal(f.calls.length, value && value.size <= 64 ? 4 : 3);
   }
   const { f, job } = await unsignedDescriptor();
-  f.calls[3].respond(JSON.stringify({ ...blobInfo('ok'), encoding: 'base64', content: Buffer.from('ok').toString('base64') }));
-  assert.equal((await job.promise).toString(), 'ok'); assert.equal(f.calls.length, 4);
+  f.calls[2].respond(JSON.stringify({ ...blobInfo('ok'), encoding: 'base64', content: Buffer.from('ok').toString('base64') }));
+  assert.equal((await job.promise).toString(), 'ok'); assert.equal(f.calls.length, 3);
 });
 
 test('a release without an expected SHA checks the exact asset URL and official digest', async () => {
@@ -271,4 +353,14 @@ test('a release without an expected SHA checks the exact asset URL and official 
   f.calls[3].emit('redirect', 302, 'GET', 'https://release-assets.githubusercontent.com/fixture');
   assert.equal(f.calls[3].follows, 1);
   f.calls[3].respond('good'); assert.equal((await job.promise).toString(), 'good');
+});
+
+test('Windows driver-level VPN detection keeps a generically named adapter on the original route', async () => {
+  const f = fixture({ delay: 5, interfaces: () => ({ Ethernet: [{ internal: false }] }), tunnelCheck: async () => true });
+  const job = f.start(catalog, 80, { timeoutMs: 1000 });
+  await wait(40);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].options.url, catalog);
+  f.calls[0].respond('original');
+  assert.equal((await job.promise).toString(), 'original');
 });

@@ -11,6 +11,7 @@ export const pluginQuality = {
       "tests/social-chat-phrases.test.js"
     ],
     "browser": [
+      "tools/browser-account-records-check.mjs",
       "tools/browser-social-check.mjs",
       "tools/browser-social-menu-check.mjs",
       "tools/browser-social-lamps-check.mjs",
@@ -26,6 +27,7 @@ export const pluginQuality = {
     ],
     "tests": [
       "tests/player-info.test.js",
+      "tests/player-general-list.test.js",
       "tests/player-stats.test.js",
       "tests/player-lamps.test.js",
       "tests/player-manual-lamps.test.js",
@@ -34,6 +36,7 @@ export const pluginQuality = {
     "browser": [
       "tools/browser-player-info-check.mjs",
       "tools/browser-player-info-native-check.mjs",
+      "tools/browser-player-general-list-check.mjs",
       "tools/browser-player-stats-check.mjs",
       "tools/browser-player-lamps-check.mjs",
       "tools/browser-player-settings-check.mjs",
@@ -276,6 +279,7 @@ export const pluginQuality = {
       "tests/appearance-sync.test.js"
     ],
     "browser": [
+      "tools/browser-account-records-check.mjs",
       "tools/browser-info-check.mjs"
     ]
   },
@@ -291,6 +295,7 @@ export const pluginQuality = {
       "tests/ledger-sync.test.js"
     ],
     "browser": [
+      "tools/browser-account-records-check.mjs",
       "tools/browser-ledger-check.mjs",
       "tools/browser-ledger-bag-check.mjs",
       "tools/browser-ledger-knot-check.mjs",

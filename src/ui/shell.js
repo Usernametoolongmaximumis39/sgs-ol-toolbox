@@ -1,9 +1,12 @@
+import { downloadGithubFile } from '../shared/github-fetch.js';
+import { saveGithubFile } from '../shared/github-save.js';
 import { userErrorMessage } from '../core/market-display.js';
 import { createPluginMarket, MARKET_STYLES } from './plugin-market.js';
+import { mountPanelSwitcher, PANEL_SWITCHER_STYLES } from './panel-switcher.js';
 import { createGameViewport } from './game-viewport.js';
 import { panelViewport, SMALL_VIEWPORT_MESSAGE } from '../shared/panel-viewport.js';
 import { installEdgeSwipe } from './edge-swipe.js';
-import { LOCAL_MARKET_URL, GITHUB_MARKET_URL, DOWNLOAD_MARKET_URL } from '../core/market-connection.js';
+import { LOCAL_MARKET_URL, GITHUB_MARKET_URL } from '../core/market-connection.js';
 import { DEVELOPMENT, EDITION, MICROCLIENT } from '../core/distribution.js';
 import { mountCardStyleWorkshop } from './card-style-workshop.js';
 import { mountThemeWorkshop } from './theme-workshop.js';
@@ -42,14 +45,11 @@ const style = `
 @media(prefers-reduced-motion:reduce){.hud-locator rect{animation:none;stroke-dasharray:none;opacity:.8}:host([data-edge-hidden])::after{animation:none;background:var(--sgs-accent)}}
 
 ${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? '' : MARKET_STYLES}
-.appearance-page .plugin-heading{margin:0}
 .management-tabs{position:sticky;top:-12px;z-index:8;background:var(--sgs-bg)!important;box-shadow:0 5px 8px var(--sgs-bg)!important}
 .tabs.management-tabs button{flex:1 0 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap}
 .management-tabs [data-claim-pending]{position:relative}
 .management-tabs [data-claim-pending]::after,.nav [data-claim-pending]::after{content:'';position:absolute;top:3px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--sgs-danger,#e77470);pointer-events:none}
 .nav [data-claim-pending]::after{top:5px;left:5px;right:auto}
-.plugin-toggle .plugin-placeholder-state{flex:none;color:var(--sgs-muted);font-size:10px}.plugin-toggle .plugin-placeholder-state.error{color:var(--sgs-danger)}
-.plugin-toggle[data-market-placeholder] .plugin-chevron{transform:rotate(-90deg)}
 .custom-card-backs{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--sgs-border)}
 .custom-card-backs-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 10px}
 .custom-card-backs-heading h4{margin:0;font-size:13px}
@@ -97,8 +97,8 @@ ${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIEN
 :host([data-theme-textured]) .management-tabs{background-color:var(--sgs-bg)!important;background-image:var(--sgs-card,none)!important;box-shadow:0 5px 8px color-mix(in srgb,var(--sgs-bg) 88%,transparent)!important}
 :host([data-theme-textured]) .nav button[aria-selected=true],:host([data-theme-textured]) .tabs button.active{background-image:linear-gradient(135deg,color-mix(in srgb,var(--sgs-accent) 20%,transparent),color-mix(in srgb,var(--sgs-accent2,var(--sgs-accent)) 10%,transparent))}
 :host([data-theme-textured]) .settings-group h3::before{background:linear-gradient(var(--sgs-accent),var(--sgs-accent2,color-mix(in srgb,var(--sgs-accent) 30%,transparent)))}
-.content.has-plugin-panels{min-height:0}.plugin-group{min-width:0}.plugin-group+.plugin-group{border-top:1px solid var(--sgs-border);margin-top:10px;padding-top:10px}.plugin-heading{margin:0;font-size:13px}.plugin-heading .plugin-toggle{display:flex;align-items:center;gap:9px;width:100%;min-height:36px;padding:6px 3px;border:0;border-radius:6px;background:transparent;box-shadow:none;text-align:left;color:var(--sgs-accent)}.plugin-heading .plugin-toggle:hover{background:color-mix(in srgb,var(--sgs-accent) 7%,transparent)}.plugin-toggle svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.plugin-toggle .plugin-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;letter-spacing:.5px}.plugin-toggle .plugin-chevron{width:15px;height:15px;color:var(--sgs-muted);transition:transform .16s}.plugin-toggle[aria-expanded=false] .plugin-chevron{transform:rotate(-90deg)}.plugin-body{padding:9px 2px 2px}.plugin-body[hidden]{display:none!important}:host([data-edge-docked]){left:auto!important;right:0!important;transition:transform 180ms ease;transform:translateX(0)}:host([data-edge-docked][data-edge-hidden]){transform:translateX(calc(100% - 5px));background:var(--sgs-bg);border-left:1px solid var(--sgs-accent);border-radius:5px 0 0 5px}:host([data-edge-hidden]) .shell{visibility:hidden}:host([data-edge-fixed]){transition:none;top:0!important;bottom:0!important;height:100vh;height:100dvh}:host([data-edge-fixed]) .shell{display:flex;flex-direction:column;height:100%;border-radius:0}:host([data-edge-fixed]) .shell>.brand,:host([data-edge-fixed]) .shell>.status,:host([data-edge-fixed]) .shell>.nav,:host([data-edge-fixed]) .shell>.footer,:host([data-edge-fixed]) .shell>.compact{flex-shrink:0}:host([data-edge-fixed]) .content{flex:1;min-height:0;max-height:none}.edge-resizer{display:none;position:absolute;left:0;bottom:0;width:22px;height:22px;z-index:12;color:var(--sgs-muted);cursor:ew-resize;touch-action:none;user-select:none;align-items:center;justify-content:center}.edge-resizer svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}.edge-resizer:hover{color:var(--sgs-accent)}.edge-resizer:focus-visible{outline:2px solid var(--sgs-accent);outline-offset:-3px}:host([data-edge-docked]) .shell{resize:none}:host([data-edge-docked]:not([data-collapsed]):not([data-edge-hidden])) .edge-resizer{display:flex}:host([data-edge-docked]) .footer{padding-left:25px}:host([data-edge-docked]:focus-visible){outline:2px solid var(--sgs-accent);outline-offset:-2px}
-@media(prefers-reduced-motion:reduce){.plugin-toggle .plugin-chevron{transition:none}}
+${PANEL_SWITCHER_STYLES}
+:host([data-edge-docked]){left:auto!important;right:0!important;transition:transform 180ms ease;transform:translateX(0)}:host([data-edge-docked][data-edge-hidden]){transform:translateX(calc(100% - 5px));background:var(--sgs-bg);border-left:1px solid var(--sgs-accent);border-radius:5px 0 0 5px}:host([data-edge-hidden]) .shell{visibility:hidden}:host([data-edge-fixed]){transition:none;top:0!important;bottom:0!important;height:100vh;height:100dvh}:host([data-edge-fixed]) .shell{display:flex;flex-direction:column;height:100%;border-radius:0}:host([data-edge-fixed]) .shell>.brand,:host([data-edge-fixed]) .shell>.status,:host([data-edge-fixed]) .shell>.nav,:host([data-edge-fixed]) .shell>.footer,:host([data-edge-fixed]) .shell>.compact{flex-shrink:0}:host([data-edge-fixed]) .content{flex:1;min-height:0;max-height:none}.edge-resizer{display:none;position:absolute;left:0;bottom:0;width:22px;height:22px;z-index:12;color:var(--sgs-muted);cursor:ew-resize;touch-action:none;user-select:none;align-items:center;justify-content:center}.edge-resizer svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}.edge-resizer:hover{color:var(--sgs-accent)}.edge-resizer:focus-visible{outline:2px solid var(--sgs-accent);outline-offset:-3px}:host([data-edge-docked]) .shell{resize:none}:host([data-edge-docked]:not([data-collapsed]):not([data-edge-hidden])) .edge-resizer{display:flex}:host([data-edge-docked]) .footer{padding-left:25px}:host([data-edge-docked]:focus-visible){outline:2px solid var(--sgs-accent);outline-offset:-2px}
 .brand{user-select:none;-webkit-user-select:none;display:flex;align-items:center;gap:8px;padding:12px 12px 8px;cursor:move;touch-action:none}.mark svg{width:21px;height:21px}.mark{display:grid;place-items:center;width:27px;height:27px;border:1px solid var(--sgs-accent);color:var(--sgs-accent);border-radius:7px;font-weight:bold}.brand small{display:block;font-size:9px;letter-spacing:2px;color:var(--sgs-muted)}.brand button svg{width:16px;height:24px}.footer [data-open-market]{display:flex;align-items:center;gap:4px}.footer [data-open-market] svg{width:12px;height:12px}.brand button{display:grid;place-items:center;margin-left:auto;font-size:16px;padding:0 7px;line-height:24px}.status{color:var(--sgs-muted);font-size:11px;padding:0 12px 9px;display:flex;align-items:center;gap:6px}.status[hidden]{display:none}.dot{width:5px;height:5px;background:var(--sgs-accent);border-radius:100%}
 .nav{display:flex;gap:4px;padding:7px 9px;border-top:1px solid var(--sgs-border);border-bottom:1px solid var(--sgs-border);background:var(--sgs-surface)}.nav button{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:0;height:42px;padding:0;border-color:transparent;background:transparent;overflow:hidden;transition:flex-grow var(--sgs-motion) cubic-bezier(.2,.8,.2,1),background var(--sgs-motion),gap var(--sgs-motion)}.nav button svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:transform var(--sgs-motion)}.nav button span{max-width:0;opacity:0;white-space:nowrap;overflow:hidden;transition:max-width var(--sgs-motion),opacity var(--sgs-motion)}.nav button[aria-selected=true]{color:var(--sgs-accent);background:var(--sgs-raised)}.nav:has(button:focus-visible) button:not(:focus-visible) svg{transform:scale(.92)}.nav button:focus-visible{flex-grow:2.2;gap:5px;color:var(--sgs-accent);background:var(--sgs-raised)}.nav button:focus-visible svg{transform:scale(1.15)}.nav button:focus-visible span{max-width:32px;opacity:1}@media(hover:hover){.nav:has(button:hover) button:not(:hover):not(:focus-visible) svg{transform:scale(.92)}.nav button:hover{flex-grow:2.2;gap:5px;color:var(--sgs-accent);background:var(--sgs-raised)}.nav button:hover svg{transform:scale(1.15)}.nav button:hover span{max-width:32px;opacity:1}}
 .content{padding:12px;max-height:65vh;min-height:200px;overflow:auto;scrollbar-width:thin}.footer{display:flex;justify-content:space-between;border-top:1px solid var(--sgs-border);padding:7px 12px;color:var(--sgs-muted);font-size:10px}.footer button{padding:0;border:0;background:none;font-size:10px;color:var(--sgs-muted)}.empty{text-align:center;padding:35px 12px;color:var(--sgs-muted)}.empty svg{width:32px;height:32px;fill:none;stroke:var(--sgs-accent);stroke-width:1.2;margin-bottom:12px}.empty strong{display:block;color:var(--sgs-text);font-size:14px;margin-bottom:7px}.tabs{display:flex;gap:4px;margin-bottom:13px}.tabs button{flex:1;padding:5px 2px;font-size:12px}.tabs button.active{border-color:var(--sgs-accent);color:var(--sgs-accent)}h3{font-size:13px;margin:15px 0 7px}h3:first-child{margin-top:0}.card{padding:10px;border:1px solid var(--sgs-border);border-radius:8px;margin-bottom:8px;background:var(--sgs-surface)}.card .title{display:flex;justify-content:space-between;gap:5px}.muted{color:var(--sgs-muted);font-size:11px}.actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.actions button{font-size:11px;padding:4px 7px}.notice{color:var(--sgs-muted);font-size:11px;overflow-wrap:anywhere;padding:7px 0}.error{color:var(--sgs-danger)}label.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0}input[type=checkbox]{accent-color:var(--sgs-accent)}input.address{width:100%;font-size:11px}select{max-width:145px}
@@ -159,31 +159,34 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   for (const [id] of categories) shadow.querySelector('[data-category="' + id + '"]').prepend(createIcon(doc, id));
   const content = shadow.querySelector('.content'); let active = settings.get('category', 'game'); let management = MICROCLIENT ? 'settings' : 'market'; let renderedCleanup; let handlers = {}; const panels = new Map(); let toastTimer;
   const pageFolds = new Map();
+  let switchPanel;
   function bindPageFold(id, toggle, body, title, legacyCollapsed, { doubleClick = false, onChange } = {}) {
     const pageKey = `openPluginGroup:${renderedKey}`, collapsedKey = `pluginCollapsed:${renderedKey}:${id}`;
     const apply = collapsed => {
       const changed = body.hidden !== collapsed;
       body.hidden = collapsed;
       toggle.setAttribute('aria-expanded', String(!collapsed));
-      toggle.title = `${collapsed ? '展开' : '收起'}${title}`;
-      toggle.setAttribute('aria-label', toggle.title);
       if (changed) onChange?.(!collapsed);
     };
     toggle.setAttribute('aria-controls', body.id);
+    body.setAttribute('aria-label', title);
+    body.setAttribute('role', 'region');
     const selected = settings.get(pageKey);
     apply(selected === undefined ? settings.get(collapsedKey, legacyCollapsed) === true : selected !== id);
     pageFolds.set(id, apply);
     const open = () => {
-      settings.set(pageKey, id);
-      for (const [peer, fold] of pageFolds) fold(peer !== id);
+      saveLayout(pageKey, id);
+      switchPanel(() => {
+        for (const [peer, fold] of pageFolds) fold(peer !== id);
+      }, body);
     };
     toggle.onclick = event => {
       if (doubleClick && event.detail > 1) return;
-      if (body.hidden) open();
+      if (toggle.getAttribute('aria-current') !== 'true') open();
       else {
-        if (settings.get(pageKey) === undefined) settings.set(collapsedKey, true);
-        else settings.set(pageKey, null);
-        apply(true);
+        if (settings.get(pageKey) === undefined) saveLayout(collapsedKey, true);
+        else saveLayout(pageKey, null);
+        switchPanel(() => apply(true));
       }
     };
     if (doubleClick) toggle.ondblclick = open;
@@ -216,7 +219,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     scope.listen(feedbackButton, 'click', () => {
       feedbackInbox.check();
       if (active !== 'manage' || management !== 'settings') {
-        active = 'manage'; management = 'settings'; settings.set('category', active); render();
+        active = 'manage'; management = 'settings'; saveLayout('category', active); render();
       }
       content.scrollTop = 0;
       if (feedbackButton.hasAttribute('data-unread')) feedbackReplies.reveal();
@@ -244,7 +247,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   if (managedSync) scope.interval(refreshClaimBadges, 500);
   function openSyncSettings() {
     syncMode = 'public';
-    active = 'manage'; management = 'sync'; settings.set('category', active); render();
+    active = 'manage'; management = 'sync'; saveLayout('category', active); render();
     content.scrollTop = 0;
   }
   if (managedSync && preferenceSync) {
@@ -318,14 +321,14 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     observer.observe(shadow, { childList: true, subtree: true }); scope.add(() => observer.disconnect());
   }
   if (!MICROCLIENT) scope.listen(shadow.querySelector('[data-update-hint]'), 'click', () => {
-    active = 'manage'; management = 'market'; settings.set('category', active); render();
+    active = 'manage'; management = 'market'; saveLayout('category', active); render();
     content.scrollTop = 0;
     const target = content.querySelector('[data-core-upgrade].has-update, .plugin-card.has-update');
     target?.scrollIntoView({ block: 'nearest' });
     target?.setAttribute('tabindex', '-1'); target?.focus({ preventScroll: true });
   });
   function openMarketForPlugin(id) {
-    active = 'manage'; management = 'market'; settings.set('category', active);
+    active = 'manage'; management = 'market'; saveLayout('category', active);
     marketView.selectPlugin(id);
     render();
     void marketView.fetchCatalog({ reuse: true }).then(() => {
@@ -338,7 +341,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   const el = (tag, text, cls) => { const n = doc.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
   const button = (text, fn) => { const n = el('button', text); n.addEventListener('click', async () => { n.disabled = true; try { await fn(); } catch (e) { notify(userErrorMessage(e)); } finally { n.disabled = false; } }); return n; };
   const marketView = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? null : createPluginMarket({ doc, content, settings, scope,
-    getHandlers: () => handlers, render, notify, el, button, svgIcon: name => createIcon(doc, name, 'ui-icon'),
+    getHandlers: () => handlers, render: refreshMarket, notify, el, button, svgIcon: name => createIcon(doc, name, 'ui-icon'),
     iconButton: (...args) => iconButton(...args),
   });
   const viewportWarning = el('div', SMALL_VIEWPORT_MESSAGE, 'toast');
@@ -406,7 +409,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     finally { link.remove(); scope.timeout(release, 1000); }
   }
   function showLegacyWarning() {
-    if (MICROCLIENT) return;
+    if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) return;
     shadow.querySelector('[data-legacy-warning]')?.remove();
     const panel = el('section', undefined, 'card'); panel.dataset.legacyWarning = ''; panel.setAttribute('role', 'status');
     panel.style.cssText = 'position:fixed;top:16px;right:0;width:min(320px,90vw);max-height:80vh;overflow:auto;z-index:10;box-shadow:0 8px 28px #0005';
@@ -448,10 +451,10 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
         const previous = FONT_SIZES.find(([key]) => key === settings.get('fontSize', 'standard')) || FONT_SIZES[2];
         const next = FONT_SIZES.find(([key]) => key === id);
         const width = parseFloat(host.style.width) || 280;
-        settings.set('fontSize', id); applyFontSize();
+        saveLayout('fontSize', id); applyFontSize();
         if (!host.hasAttribute('data-collapsed')) {
           const adjusted = applyEdgeWidth(width + (next[2] - previous[2]) * 10);
-          settings.set('width', adjusted);
+          saveLayout('width', adjusted);
           if (host.style.left) host.style.left = Math.max(0, Math.min(win.innerWidth - adjusted, parseFloat(host.style.left))) + 'px';
         }
         for (const node of sizes.children) node.setAttribute('aria-pressed', String(node.dataset.fontSize === id));
@@ -460,7 +463,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
     const preview = el('div', undefined, 'font-preview'); preview.setAttribute('aria-label', '字号预览');
     preview.append(el('strong', '字号预览 · 三国杀 OL'), el('p', '选择适合你的阅读大小'), el('span', '剩余次数 12 · 已启用', 'muted'));
-    sizeBody.append(sizes, preview, el('p', '即时生效并保存；仅调整工具箱界面，不改变游戏内文字。', 'muted')); content.append(sizeGroup);
+    sizeBody.append(sizes, preview, el('p', '字号只影响工具箱。浏览器限制存储时，设置仅在本页生效。', 'muted')); content.append(sizeGroup);
     const themeHeading = el('h3', undefined, 'plugin-heading');
     const themeToggle = el('button', undefined, 'plugin-toggle'); themeToggle.type = 'button';
     themeToggle.append(createIcon(doc, 'palette'), el('span', '主题工坊', 'plugin-title'), createIcon(doc, 'chevron', 'plugin-chevron'));
@@ -512,7 +515,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       const choices = el('div', undefined, 'sgs-segments'); choices.setAttribute('role', 'group'); choices.setAttribute('aria-label', 'HUD 靠边行为');
       for (const [value, label] of [['none', '无操作'], ['hide', '收起'], ['fixed', '固定']]) {
         const choice = button(label, () => {
-          settings.set('hudEdgeBehavior', value);
+          saveLayout('hudEdgeBehavior', value);
           const atEdge = host.hasAttribute('data-edge-docked') || host.getBoundingClientRect().right >= win.innerWidth - 12;
           setEdgeDocked(atEdge); render();
         });
@@ -530,7 +533,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const selectedOpacity = getCompactOpacity();
     for (const value of COMPACT_OPACITIES) {
       const choice = button(`${value}%`, () => {
-        settings.set('compactOpacity', value);
+        saveLayout('compactOpacity', value);
         applyCompactOpacity();
         for (const option of opacityChoices.children) option.setAttribute('aria-pressed', String(option === choice));
       });
@@ -557,14 +560,22 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const shotActions = el('div', undefined, 'actions');
     shotActions.append(iconButton('清除快捷键', 'trash', () => { settings.set('screenshotShortcut', null); showShortcut(); }, 'icon-action'), iconButton('恢复默认快捷键', 'rollback', () => { settings.set('screenshotShortcut', DEFAULT_SCREENSHOT_SHORTCUT); showShortcut(); }, 'icon-action'), button('截图并复制', () => handlers.screenshot?.())); content.append(shotActions);
     shortcutRow.firstChild.append(helpTip(doc, '点击录入快捷键，Esc 取消。截图自动复制到剪贴板。'));
-    if (!MICROCLIENT) {
-    content.append(el('h3', '旧脚本兼容'));
-    content.append(button('前往篡改猴管理', showLegacyWarning));
-    const enabled = el('label', undefined, 'row'); enabled.append(el('span', '接管旧小抄界面')); const check = doc.createElement('input'); check.type = 'checkbox'; styleSwitch(check); check.checked = settings.get('compatEnabled', false); check.onchange = () => { settings.set('compatEnabled', check.checked); handlers.compat?.setEnabled(check.checked); }; enabled.append(check); content.append(enabled);
-    const policy = el('select', undefined, 'sgs-select'); policy.setAttribute('aria-label', '旧脚本接管方式'); for (const [value, label] of [['exit-known', '退出已知版本并隐藏'], ['hide', '仅隐藏界面']]) { const option = el('option', label); option.value = value; policy.append(option); } policy.value = settings.get('compatPolicy', 'hide'); policy.onchange = () => { settings.set('compatPolicy', policy.value); handlers.compat?.setTakeoverPolicy?.(policy.value); render(); }; content.append(policy);
-    const compatStatus = handlers.compat?.getStatus(); content.append(el('div', formatCompat(compatStatus), 'notice'));
-    const actions = el('div', undefined, 'actions'); actions.append(iconButton('重新检测', 'reload', () => { handlers.compat?.scan(); render(); }, 'icon-action'), button('点选隐藏旧面板', () => startPicker())); content.append(actions);
-    actions.append(helpTip(doc, '关闭接管时自动检测只在启动时运行，也可点击「重新检测」。隐藏旧界面后，其后台逻辑可能仍在运行。无法退出的脚本需在 Tampermonkey 中停用；已退出的脚本需刷新页面才能恢复。'));
+    if (typeof __SGS_TOOLBOX_MICROCLIENT__ === 'undefined' || !__SGS_TOOLBOX_MICROCLIENT__) {
+      const networkHeading = el('h3', 'GitHub 下载');
+      networkHeading.append(helpTip(doc, '系统线路沿用浏览器的代理或 VPN。确认直连时可开启公共节点，工具箱会尝试 GitHub API 和免费加速节点，并校验下载内容。'));
+      const nodesRow = el('label', undefined, 'row');
+      nodesRow.append(el('span', '直连时使用公共节点'));
+      const nodes = el('input'); nodes.type = 'checkbox'; styleSwitch(nodes);
+      nodes.checked = settings.get('githubDirectNodes', false);
+      nodes.onchange = () => settings.set('githubDirectNodes', nodes.checked);
+      nodesRow.append(nodes); content.append(networkHeading, nodesRow);
+      content.append(el('h3', '旧脚本兼容'));
+      content.append(button('前往篡改猴管理', showLegacyWarning));
+      const enabled = el('label', undefined, 'row'); enabled.append(el('span', '接管旧小抄界面')); const check = doc.createElement('input'); check.type = 'checkbox'; styleSwitch(check); check.checked = settings.get('compatEnabled', false); check.onchange = () => { settings.set('compatEnabled', check.checked); handlers.compat?.setEnabled(check.checked); }; enabled.append(check); content.append(enabled);
+      const policy = el('select', undefined, 'sgs-select'); policy.setAttribute('aria-label', '旧脚本接管方式'); for (const [value, label] of [['exit-known', '退出已知版本并隐藏'], ['hide', '仅隐藏界面']]) { const option = el('option', label); option.value = value; policy.append(option); } policy.value = settings.get('compatPolicy', 'hide'); policy.onchange = () => { settings.set('compatPolicy', policy.value); handlers.compat?.setTakeoverPolicy?.(policy.value); render(); }; content.append(policy);
+      const compatStatus = handlers.compat?.getStatus(); content.append(el('div', formatCompat(compatStatus), 'notice'));
+      const actions = el('div', undefined, 'actions'); actions.append(iconButton('重新检测', 'reload', () => { handlers.compat?.scan(); render(); }, 'icon-action'), button('点选隐藏旧面板', () => startPicker())); content.append(actions);
+      actions.append(helpTip(doc, '关闭接管时自动检测只在启动时运行，也可点击「重新检测」。隐藏旧界面后，其后台逻辑可能仍在运行。无法退出的脚本需在 Tampermonkey 中停用；已退出的脚本需刷新页面才能恢复。'));
     }
     if (typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__) {
       content.append(el('h3', '插件市场目录地址'));
@@ -585,7 +596,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       content.append(sources, input, saveActions);
     }
     const diagnosticHeading = el('h3', '记牌诊断');
-    const diagnosticContent = MICROCLIENT ? '导出本局最近的卡牌记录与选牌状态，用于排查记牌和选牌异常。' : '导出本局最近的卡牌记录与消息类型，用于排查明牌遗漏。';
+    const diagnosticContent = '导出本局最近的卡牌记录与选牌状态，用于排查记牌和选牌异常。';
     diagnosticHeading.append(helpTip(doc, diagnosticContent + '对局中也会记录本人武将的等阶和边框。文件不含账号、昵称或完整登录数据，只保存到本机。'));
     content.append(diagnosticHeading, button('导出记牌诊断', exportDiagnostics));
     let group;
@@ -644,7 +655,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     card.append(el('div', DEVELOPMENT ? '开发版仅从本机 dev 构建升级；请先运行 npm run dev。' : status, 'notice'));
     const link = el('a', latest?.order > 0 ? '跳转升级至 ' + latest.version : '查看核心安装页');
     const marketUrl = state.client?.baseUrl;
-    const installMarketUrl = !marketUrl || marketUrl === DOWNLOAD_MARKET_URL ? GITHUB_MARKET_URL : marketUrl;
+    const installMarketUrl = marketUrl || GITHUB_MARKET_URL;
     link.href = DEVELOPMENT ? 'http://127.0.0.1:17321/dev/toolbox.user.js' : new URL('../lite/toolbox.user.js', installMarketUrl + '/').href;
     link.target = '_blank'; link.rel = 'noopener noreferrer';
     link.style.cssText = 'display:inline-flex;align-items:center;gap:6px;color:var(--sgs-accent);padding:6px 0;';
@@ -656,6 +667,22 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       notify('已打开核心安装页；完成安装后，请返回此页点击“刷新生效”。');
     });
     link.prepend(svgIcon('update')); actions.append(link);
+    if (!DEVELOPMENT && installMarketUrl === GITHUB_MARKET_URL) {
+      const save = button('下载已校验脚本', async () => {
+        save.disabled = true;
+        try {
+          const publicNodes = settings.get('githubDirectNodes', false);
+          const release = new URL('../release.json', GITHUB_MARKET_URL + '/').href;
+          const record = await downloadGithubFile(win.fetch.bind(win), release, {
+            publicNodes, limit: 1024 * 1024, verify: data => JSON.parse(new TextDecoder().decode(data)).editions.lite
+          });
+          await saveGithubFile(win, link.href, { ...record, publicNodes, filename: 'toolbox-lite.user.js' });
+          notify('已下载并校验 Lite 脚本，可在篡改猴管理面板中导入。');
+        } catch (error) { notify(userErrorMessage(error)); }
+        finally { save.disabled = false; }
+      });
+      actions.append(save);
+    }
     if (pendingCoreUpgrade) {
       const refresh = button('刷新生效', () => win.location.reload());
       refresh.prepend(svgIcon('refresh')); refresh.title = '完成脚本安装后，刷新当前游戏页面使新版核心生效';
@@ -693,6 +720,33 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       cleanups.push(syncSettings.dispose);
     }
   }
+  // A background catalog refresh must not dispose the visible panel while
+  // the player is switching sections, scrolling or editing a field.
+  function refreshMarket() {
+    if (scope.closed) return;
+    if (renderedKey === 'manage:market') return render();
+    refreshIndicators();
+    refreshClaimBadges();
+  }
+  function refreshIndicators() {
+    const installed = handlers.manager?.list() || [], market = marketView?.currentMarketState();
+    const failedPlugins = new Set(handlers.manager?.loadIssues?.keys());
+    for (const id of handlers.manager?.bundledInstallIssues?.keys() || []) failedPlugins.add(id);
+    for (const item of installed) if (!item.maintenance && (item.error || (item.enabled && !item.active))) failedPlugins.add(item.id);
+    const failures = failedPlugins.size, storageError = !!handlers.manager?.storageError;
+    const upgrades = market?.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter(item => item.status === 'update').length : 0;
+    manageButton.querySelector('.nav-alert')?.remove();
+    const coreUpgrade = Boolean(marketView) && coreUpdateStatus()?.order > 0;
+    const updateHint = shadow.querySelector('[data-update-hint]');
+    if (updateHint) {
+      updateHint.hidden = !coreUpgrade && !upgrades;
+      updateHint.parentElement.classList.toggle('has-update', !updateHint.hidden);
+      updateHint.title = [coreUpgrade && '核心可升级', upgrades && `${upgrades} 个插件可更新`, '点击前往更新'].filter(Boolean).join(' · ');
+    }
+    const alerts = [coreUpgrade && '核心可升级', storageError && '插件存储读取失败', failures && `${failures} 个插件异常`, upgrades && `${upgrades} 个插件可更新`].filter(Boolean).join(' · ');
+    if (alerts) { const badge = el('i', storageError ? '!' : String(failures || (upgrades + Number(coreUpgrade))), `nav-alert${failures || storageError ? ' is-error' : ''}`); badge.setAttribute('aria-label', alerts); manageButton.append(badge); }
+    return { installed, failedPlugins, storageError };
+  }
   function render() {
     if (scope.closed) return;
     const previousKey = renderedKey;
@@ -711,22 +765,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     try { renderedCleanup?.(); } catch {} renderedCleanup = null; content.replaceChildren(); pageFolds.clear(); content.classList.remove('has-plugin-panels', 'appearance-page');
     const cleanups = [];
     renderedCleanup = () => { for (const clean of cleanups.splice(0)) { try { clean(); } catch {} } };
-    const installed = handlers.manager?.list() || [], market = marketView?.currentMarketState();
-    const failedPlugins = new Set(handlers.manager?.loadIssues?.keys());
-    for (const id of handlers.manager?.bundledInstallIssues?.keys() || []) failedPlugins.add(id);
-    for (const item of installed) if (!item.maintenance && (item.error || (item.enabled && !item.active))) failedPlugins.add(item.id);
-    const failures = failedPlugins.size, storageError = !!handlers.manager?.storageError;
-    const upgrades = market?.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter(item => item.status === 'update').length : 0;
-    manageButton.querySelector('.nav-alert')?.remove();
-    const coreUpgrade = Boolean(marketView) && coreUpdateStatus()?.order > 0;
-    const updateHint = shadow.querySelector('[data-update-hint]');
-    if (updateHint) {
-      updateHint.hidden = !coreUpgrade && !upgrades;
-      updateHint.parentElement.classList.toggle('has-update', !updateHint.hidden);
-      updateHint.title = [coreUpgrade && '核心可升级', upgrades && `${upgrades} 个插件可更新`, '点击前往更新'].filter(Boolean).join(' · ');
-    }
-    const alerts = [coreUpgrade && '核心可升级', storageError && '插件存储读取失败', failures && `${failures} 个插件异常`, upgrades && `${upgrades} 个插件可更新`].filter(Boolean).join(' · ');
-    if (alerts) { const badge = el('i', storageError ? '!' : String(failures || (upgrades + Number(coreUpgrade))), `nav-alert${failures || storageError ? ' is-error' : ''}`); badge.setAttribute('aria-label', alerts); manageButton.append(badge); }
+    const { installed, failedPlugins, storageError } = refreshIndicators();
     for (const b of shadow.querySelectorAll('[data-category]')) b.setAttribute('aria-selected', String(b.dataset.category === active));
     renderedKey = active + ':' + (active === 'game' ? gameView : active === 'manage' ? management : '');
     if (active === 'manage') { renderManagement(cleanups); marketView?.filterPlugins(); }
@@ -750,8 +789,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const unavailable = new Set(placeholders.map(spec => spec.pluginId));
     const categoryPanels = [...registered.filter(panel => !unavailable.has(panel.pluginId)), ...placeholders].sort(comparePanelOrder);
     const available = active === 'game' ? selectGamePanels(categoryPanels, gameView) : categoryPanels;
-    if (!available.length) { if (active !== 'manage') empty('尚未安装此类插件', active === 'game' ? '前往管理 → 插件市场安装卡牌插件。' : '此分类为后续插件保留。'); restoreScroll(); return; }
-    content.classList.add('has-plugin-panels');
+    if (!available.length && active !== 'manage') empty('尚未安装此类插件', active === 'game' ? '前往管理 → 插件市场安装卡牌插件。' : '此分类为后续插件保留。');
     const groups = new Map();
     const tabHosts = new Map();
     for (const panel of available) {
@@ -790,7 +828,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
           const state = panel.placeholder;
           toggle.dataset.marketPlaceholder = '';
           toggle.append(el('span', `（${state}）`, `plugin-placeholder-state${state === '未安装' ? '' : ' error'}`), createIcon(doc, 'chevron', 'plugin-chevron'));
-          toggle.setAttribute('aria-label', `${title}（${state}），前往插件市场`); toggle.title = '前往插件市场';
+          toggle.setAttribute('aria-label', `${title}（${state}），前往插件市场`); toggle.title = toggle.getAttribute('aria-label');
           toggle.onclick = () => openMarketForPlugin(id);
           heading.append(toggle); group.append(heading); content.append(group);
           continue;
@@ -807,6 +845,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       const body = panel.groupWith && groups.get(panel.groupWith);
       if (body) appendPanel(panel, body);
     }
+    switchPanel = mountPanelSwitcher(content, win, cleanups);
     restoreScroll();
   }
   for (const b of shadow.querySelectorAll('[data-category]')) scope.listen(b, 'click', () => { active = b.dataset.category; saveLayout('category', active); render(); });
@@ -852,6 +891,10 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       closeTouchTip();
       const target = event.target.closest?.('[title]');
       if (!target?.title || target.hasAttribute('data-help-tip')) return;
+      // The selected title is still visible above the panel. Only pop up
+      // its full name when it was actually ellipsized on this screen.
+      const label = target.matches('.plugin-toggle') && target.querySelector('.plugin-title');
+      if (label && label.scrollWidth <= label.clientWidth) return;
       touchTip.textContent = target.title; touchTip.showPopover();
       const box = target.getBoundingClientRect(), bounds = touchTip.getBoundingClientRect();
       touchTip.style.left = Math.max(12, Math.min(box.left, win.innerWidth - bounds.width - 12)) + 'px';
@@ -954,8 +997,20 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   const position = settings.get('position', null); if (position) { host.style.left = Math.max(0, Math.min(win.innerWidth - 248, position.x)) + 'px'; host.style.top = Math.max(0, Math.min(win.innerHeight - 50, position.y)) + 'px'; host.style.right = 'auto'; }
   host.style.width = Math.max(248, Math.min(420, settings.get('width', 280))) + 'px'; edgeResizer.setAttribute('aria-valuenow', String(parseFloat(host.style.width))); syncGameViewport();
   if (win.ResizeObserver) {
-    let saveWidth;
-    const observer = new win.ResizeObserver(entries => { if (host.hasAttribute('data-collapsed')) return; const width = Math.round(entries[0].borderBoxSize?.[0]?.inlineSize || shadow.querySelector('.shell').getBoundingClientRect().width); host.toggleAttribute('data-tight-brand', width < 300); if (width < 248) return; host.style.width = width + 'px'; edgeResizer.setAttribute('aria-valuenow', String(width)); syncGameViewport(); clearTimeout(saveWidth); saveWidth = setTimeout(() => saveLayout('width', width), 200); });
+    let saveWidth, observedWidth;
+    const observer = new win.ResizeObserver(entries => {
+      if (host.hasAttribute('data-collapsed')) return;
+      const width = Math.round(entries[0].borderBoxSize?.[0]?.inlineSize || shadow.querySelector('.shell').getBoundingClientRect().width);
+      // Opening a panel changes the height every frame, not the game viewport.
+      if (width < 248 || width === observedWidth) return;
+      observedWidth = width;
+      host.toggleAttribute('data-tight-brand', width < 300);
+      host.style.width = width + 'px';
+      edgeResizer.setAttribute('aria-valuenow', String(width));
+      syncGameViewport();
+      clearTimeout(saveWidth);
+      saveWidth = setTimeout(() => saveLayout('width', width), 200);
+    });
     observer.observe(shadow.querySelector('.shell')); scope.add(() => { observer.disconnect(); clearTimeout(saveWidth); });
   }
   for (const handle of shadow.querySelectorAll('.brand,.compact')) scope.listen(handle, 'pointerdown', e => {

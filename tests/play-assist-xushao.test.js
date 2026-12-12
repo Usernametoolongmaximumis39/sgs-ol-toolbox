@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ResourceScope } from '../src/core/resources.js';
 import { createXushaoAssist } from '../src/plugins/play-assist/xushao.js';
 import { XUSHAO_POOL } from '../src/plugins/play-assist/xushao-pool.js';
 
@@ -7,11 +8,25 @@ function fixture(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(Math, 'random', () => 0);
   const scene = { SelfSeatUi: { seat: { IsSelf: true } } };
+  const scope = new ResourceScope();
+  const overlays = new Set();
+  class Sprite {
+    paths = [];
+    graphics = {
+      clear: () => { this.paths = []; },
+      drawLine: (x, y, toX, toY, color, width) => { if (width === 2) this.paths.push([x, y, toX, toY]); },
+      drawCircle() {}, drawPoly() {},
+    };
+    destroy() { overlays.delete(this); this.destroyed = true; this.parent = null; }
+  }
   const paths = [];
   let path;
   const win = {
     row: 6, seat: scene.SelfSeatUi.seat, Skill: { ID: 3911 }, parent: {},
-    items: Array.from({ length: 36 }, () => ({ topTxt: { visible: true } })),
+    contentSprite: { addChild(sprite) { sprite.parent = this; overlays.add(sprite); } },
+    items: Array.from({ length: 36 }, (_, i) => ({
+      x: 55 * (i % 6), y: 47 * Math.floor(i / 6), width: 54, height: 46, topTxt: { visible: true },
+    })),
     WordsStr: Array(36).fill('空'), gridSkillIdArr: Array(36).fill(0),
     matchedIds: [], hideIds: [], selectIds: [],
     onItemDragStart(idx) { path = [idx]; },
@@ -19,15 +34,15 @@ function fixture(t) {
     onItemDragEnd(idx) { assert.equal(path.at(-1), idx); paths.push(path); },
   };
   const stage = { getChildByName: name => name === 'PingJianWindow' ? win : null };
-  const scanner = createXushaoAssist({ window: { Laya: { stage } }, game: {} }, () => scene);
-  t.after(scanner.clear);
+  const scanner = createXushaoAssist({ window: { Laya: { stage, Sprite } }, scope, game: {} }, () => scene);
+  t.after(() => { scanner.clear(); scope.dispose(); });
   function put(entry, cells) {
     Array.from(entry.name).forEach((char, i) => {
       win.WordsStr[cells[i]] = char;
       win.gridSkillIdArr[cells[i]] = entry.spell;
     });
   }
-  return { win, put, paths, tick: () => scanner.update(scene), advance: ms => t.mock.timers.tick(ms) };
+  return { win, put, paths, overlays, scanner, scope, tick: () => scanner.update(scene), advance: ms => t.mock.timers.tick(ms) };
 }
 
 test('评鉴库中每条战功均可横竖连线，鸡蛋遮住任何字均可通过', t => {
@@ -45,6 +60,12 @@ test('评鉴库中每条战功均可横竖连线，鸡蛋遮住任何字均可�
       f.win.hideIds = [...cells];
       cells.forEach(idx => { f.win.items[idx].topTxt.visible = false; });
       f.tick();
+      assert.equal(f.overlays.size, 1);
+      const [preview] = f.overlays;
+      assert.equal(preview.mouseEnabled, false);
+      assert.deepEqual(preview.paths, step === 1
+        ? [[82, 40, 82 + (cells.length - 1) * 55, 40]]
+        : [[62, 23, 62, 23 + (cells.length - 1) * 47]], entry.name);
       f.advance(999); assert.equal(f.paths.length, 0);
       f.advance(1); assert.deepEqual(f.paths.splice(0), [cells], entry.name);
       f.tick();
@@ -80,6 +101,36 @@ test('评鉴忽略斜线、跨行、混杂技能、残词、已连线及旧库�
   f.put({ name: '年轻的贤君', spell: 872 }, cells);
   f.tick(); f.advance(3000);
   assert.deepEqual(f.paths, []);
+  assert.equal(f.overlays.size, 0);
+});
+
+test('评鉴复用窗口换盘时撤掉旧提示与计时，手选时保留提示且不抢选', t => {
+  const f = fixture(t);
+  f.put(XUSHAO_POOL[0], [0, 1, 2, 3]);
+  f.scanner.onWindow({ WindowName: 'PingJianWindow' });
+  const [first] = f.overlays;
+  f.advance(900);
+  f.win.WordsStr = Array(36).fill('空');
+  const cells = [5, 11, 17, 23];
+  f.put(XUSHAO_POOL[1], cells);
+  f.win.selectIds.push(5);
+  f.scanner.onWindow('PingJianWindow');
+  assert.equal(first.destroyed, true);
+  assert.equal(f.overlays.size, 1);
+  const [second] = f.overlays;
+  f.advance(3100);
+  assert.deepEqual(f.paths, []);
+  assert.deepEqual(f.win.selectIds, [5]);
+  f.win.selectIds.length = 0;
+  f.tick();
+  assert.equal([...f.overlays][0], second);
+  f.advance(999);
+  assert.deepEqual(f.paths, []);
+  f.advance(1);
+  assert.deepEqual(f.paths, [cells]);
+  f.scanner.clear();
+  assert.equal(f.overlays.size, 0);
+  assert.equal(f.scope.cleanups.length, 0);
 });
 
 test('评鉴等待上一条被原生字盘确认后才开始下一条的延迟', t => {

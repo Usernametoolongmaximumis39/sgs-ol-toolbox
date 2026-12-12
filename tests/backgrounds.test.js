@@ -298,6 +298,121 @@ function globalFixture() {
   return { ...f, battle, writes, fills, skin, original, scene, enable: value => f.registry.setGlobalBackground('backgrounds', value) };
 }
 
+test('battle backgrounds outlive the seats and a missing scene between settlement windows', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const scene = Object.assign(f.battle, { SceneName: 'TableGameScene', gameManager: {} });
+  const seat = scene.SelfSeatUi.seat;
+  f.changeScene(scene);
+  f.registry.game.isInGame = () => Boolean(f.registry.game.getScene()?.SelfSeatUi);
+  f.registry.select('backgrounds', { name: '皮肤', url: 'res/skin.png', dynamic });
+  f.finish(undefined, { width: 1600, height: 900 });
+  for (const effect of f.effects) effect.load();
+  const binding = f.registry.binding;
+  const plays = f.effects.map(effect => effect.plays);
+  assert.ok(seat.events.size);
+
+  scene.gameManager.GameOverData = {};
+  scene.SelfSeatUi = null;
+  f.registry.refresh();
+  assert.equal(f.registry.binding, binding);
+  assert.equal(seat.events.size, 0);
+  assert.equal(f.skin.skin, 'res/skin.png');
+  scene.isNormalOver = true;
+  f.changeScene(null);
+  f.registry.refresh();
+  f.changeScene(scene);
+  f.registry.refresh();
+  assert.equal(f.registry.binding, binding);
+  assert.deepEqual(f.effects.map(effect => effect.plays), plays);
+  assert.ok(f.effects.every(effect => !effect.destroyed && !effect.stopped));
+
+  f.scene('RoomScene');
+  f.layer.tt('res/room.png');
+  f.registry.refresh();
+  assert.equal(f.registry.binding, null);
+  assert.ok(f.effects.every(effect => effect.destroyed));
+  assert.equal(f.skin.skin, 'res/room.png');
+});
+
+test('settlement stays in battle mode until the global background can take over in the hall', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.changeScene(Object.assign(f.battle, { SceneName: 'TableGameScene' }));
+  f.enable(true);
+  f.select(); f.finish(undefined, { width: 1600, height: 900 });
+  const binding = f.registry.binding;
+  f.battle.isNormalOver = true;
+  f.registry.game.isInGame = () => false;
+  f.registry.refresh();
+  assert.equal(f.registry.binding, binding);
+  assert.equal(f.registry.status, '静态牌局背景已启用');
+  f.layer.tt('res/next-hall.png', true, false);
+  f.scene('HallScene');
+  f.registry.refresh();
+  assert.equal(binding.scope.closed, true);
+  assert.equal(f.registry.status, '静态全局背景已启用');
+  f.enable(false);
+  assert.deepEqual(f.writes.at(-1), ['res/next-hall.png', true, false]);
+});
+
+test('Shanhe settlement keeps the current wallpaper through layout and native callbacks, without claiming a new fight', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const scene = Object.assign(f.battle, { SceneName: 'RogueLikeGameScene', gameManager: { GameStartPlay: true } });
+  scene.SelfSeatUi.seat.General = {};
+  f.changeScene(scene);
+  f.select(); f.finish(undefined, { width: 1600, height: 900 });
+  const binding = f.registry.binding;
+  assert.ok(binding);
+  scene.gameManager.GameStartPlay = false;
+  scene.gameManager.IsGameOver = true;
+  scene.waitFightId = true;
+  scene.SelfSeatUi = null;
+  f.layer.updateBgSize();
+  assert.equal(f.fills[0].visible, true);
+  scene.SetWallPaperById(24);
+  assert.equal(f.skin.skin, 'res/skin.png');
+  f.registry.restoreBattleSelection(scene);
+  assert.equal(f.registry.binding, binding);
+  scene.SetWallPaperByUrl('res/skill.png');
+  assert.equal(f.skin.skin, 'res/skill.png');
+  scene.OnNormalWallPaperChange();
+  assert.equal(f.skin.skin, 'res/skin.png');
+
+  scene.isNormalOver = true; // The previous scene flag can outlive the manager.
+  scene.gameManager = { GameStartPlay: false };
+  f.registry.refresh();
+  assert.equal(f.registry.binding, null);
+  assert.equal(f.fills[0].destroyed, true);
+  scene.SetWallPaperById(26);
+  assert.equal(f.skin.skin, 'res/battle-26.png');
+});
+
+test('settlement does not block disabling the background or releasing a destroyed scene', t => {
+  for (const exit of ['disable', 'destroy']) {
+    const f = fixture();
+    t.after(() => f.scope.dispose());
+    const native = f.handler.method;
+    Object.assign(f.scene, { SceneName: 'RogueLikeGameScene', gameManager: { GameStartPlay: true } });
+    f.scene.SelfSeatUi.seat.General = {};
+    f.select(); f.finish();
+    assert.ok(f.registry.binding);
+    f.scene.waitFightId = true;
+    f.scene.isNormalOver = true;
+    if (exit === 'disable') {
+      f.release();
+      assert.equal(f.scene.image, 'personal-7');
+    } else {
+      f.scene.destroyed = true;
+      f.changeScene(null);
+      f.registry.refresh();
+    }
+    assert.equal(f.registry.binding, null);
+    assert.equal(f.handler.method, native);
+  }
+});
+
 test('Shanhe keeps native chapter writes through the map handoff, startup and a reused battle', t => {
   const f = globalFixture();
   t.after(() => f.scope.dispose());
@@ -426,6 +541,32 @@ test('the Shanhe map preloads the saved image without painting it and the next c
   assert.equal(f.writes.length, 1);
   f.release();
   assert.equal(f.registry.restoreBattleSelection(scene), false);
+});
+
+test('embedded Shanhe startup leaves native wallpaper callbacks alone until the self portrait has bound', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  Object.assign(f.registry.window, { top: {}, self: {}, location: { hostname: 'web.sanguosha.com', pathname: '/220/h5_2/index_110074.php' } });
+  f.scene('RogueSmallMapScene'); f.select(); f.finish();
+  const self = { seat: { General: null }, seatAvatar: {} };
+  const scene = Object.assign(f.battle, { SceneName: 'RogueLikeGameScene', waitFightId: false,
+    gameManager: { GameStartPlay: true }, SelfSeatUi: self });
+  const events = f.registry.game.getDispatcher()._events;
+  const native = scene.SetWallPaperById;
+  events.BACKGROUND_USEDID_GOT = { caller: scene, method: native };
+  events.SELECT_WALLPAPER = { caller: scene, method: scene.OnNormalWallPaperChange };
+  f.changeScene(scene);
+  f.registry.restoreBattleSelection(scene);
+  self.seat.General = {};
+  self.seatAvatar.generalCard = {};
+  f.registry.refresh();
+  assert.equal(events.BACKGROUND_USEDID_GOT.method, native);
+  assert.equal(f.registry.binding, null);
+  assert.deepEqual(f.writes, []);
+  self.seatAvatar.generalCard = self.seat.General;
+  f.registry.refresh();
+  assert.deepEqual(f.writes, [['res/skin.png']]);
+  assert.equal(f.pending.length, 1);
 });
 
 test('a failed background overlay layout still lets the game finish the native image callback', t => {

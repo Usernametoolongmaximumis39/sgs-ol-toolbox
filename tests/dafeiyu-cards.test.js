@@ -26,7 +26,7 @@ test('dafeiyu package contains only its pinned external references and exact Lit
   const atlas = validateCardAtlas(styles[0].atlas);
   assert.equal(atlas.pixelRatio, 3);
   assert.equal(atlas.pages.length, 6);
-  assert.equal(manifest.version, '0.1.4');
+  assert.equal(manifest.version, '0.1.5');
   assert.equal(manifest.minCoreVersion, '0.6.411');
   assert.equal(atlas.preview, 'Sha');
   assert.match(atlas.previewImage, /^data:image\/webp;base64,/);
@@ -55,7 +55,7 @@ test('dafeiyu package contains only its pinned external references and exact Lit
     assert.equal(new URL(resource.url).origin, 'https://raw.githubusercontent.com');
     assert.match(new URL(resource.url).pathname, /\/card-art\/dafeiyu\/0\.5\.0\//);
     const file = new URL(resource.url).pathname.split('/').at(-1);
-    assert.deepEqual(resource.fallbackUrls, ['https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/' + file]);
+    assert.deepEqual(resource.fallbackUrls, []);
     assert.equal(localAssets[i].url, 'http://127.0.0.1:17321/card-art/dafeiyu/0.5.0/' + file);
     assert.equal(localAssets[i].sha256, resource.sha256);
     assert(!new URL(resource.url).pathname.includes('/market/'), 'art is deployed separately from plugin packages');

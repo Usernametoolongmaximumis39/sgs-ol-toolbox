@@ -26,6 +26,8 @@ export async function registerBundledPackages(manager, scope, onlyPlugin) {
   if (DEVELOPMENT) replacements['daily-rewards'] = [...REPLACED_REWARD_PACKAGES,
     '3c02adc767664fed1fc943d94cdd4599e6c7c8f94bcfef978016d9d36bc653c5'];
   if (DEVELOPMENT) replacements.appearances = [...replacements.appearances,
+    '05c496756d63ca2ec7d317373d6f8423256cac1bdd9b48af8fae5bea720668a9',
+    '76ff6600854b8283e5bed658a1078cc2e6a61ecf0abfd2c56847ae7d3019a267',
     'f58af5e65b29699995e5584d7ccccf6736842e91f16fa808f651a711aaa3c358',
     'c3134f1d056e594e34f1a497c4225697bff6fa9f9d10f4c4f73d921db177e1de',
     'c12ce76de32919c4217ce01dd8b9d6fc1ed18ecbffa679de1355d2976cb86919',

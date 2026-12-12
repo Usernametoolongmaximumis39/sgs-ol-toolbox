@@ -4,18 +4,17 @@ const fs = require('fs').promises;
 const path = require('path');
 const { hash, SHA256, readJSON, writeJSON } = require('./runtime-cache.cjs');
 
-const REPOSITORY = 'https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/';
-const GITHUB = REPOSITORY + 'main/';
-const MIRROR = 'https://dl.3gs.xyz/';
-const CARD = /^card-art\/[a-z][a-z0-9._-]*\/[\w.+-]+\/[a-zA-Z0-9][\w.-]*\.(?:atlas|png|webp)$/;
-const AUDIO = /^audio\/audio-schemes\/\d+\.\d+\.\d+\/[a-z0-9-]+\.mp3$/;
+const { policy, cardAsset: CARD, audioAsset: AUDIO, assetAddress, isRetiredDownload } = require('../src/shared/github-routes.cjs');
+const GITHUB = policy.root;
+const REPOSITORY = new URL('../', GITHUB).href;
 const PINNED_AUDIO = /^[a-f0-9]{40}\/standalone\/audio-schemes\//;
 const PACK_FORMAT = 'sgs-toolbox-content-pack-v1';
 const MAX_ENTRIES = 2048;
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_BATCH = 256 * 1024 * 1024;
 
-function releaseAssets(release) {
+function releaseAssets(bytes) {
+  const release = JSON.parse(bytes.toString('utf8'));
   const { assets = [], audioAssets = [] } = release ?? {};
   if (!Array.isArray(assets) || !Array.isArray(audioAssets) || assets.length + audioAssets.length > MAX_ENTRIES) {
     throw new Error('Invalid content manifest');
@@ -29,7 +28,9 @@ function releaseAssets(release) {
   if (total > MAX_BATCH) throw new Error('Content manifest exceeds size limit');
   return [
     ...assets.map(({ url, bytes, sha256 }) => {
-      const relative = typeof url === 'string' && url.startsWith(GITHUB) && url.slice(GITHUB.length);
+      const parsed = new URL(url);
+      const address = isRetiredDownload(parsed) ? assetAddress(parsed) : url;
+      const relative = address.startsWith(GITHUB) && address.slice(GITHUB.length);
       if (!relative || !CARD.test(relative)) throw new Error('Invalid card art path');
       return { path: relative, bytes, sha256 };
     }),
@@ -114,9 +115,9 @@ function createContentCache({ directory, startDownload, builtInAudio = [], bundl
     }
     const revision = generation;
     const stillRunning = () => active && generation === revision;
-    async function download(url, limit, timeout, sha256) {
+    async function download(url, limit, timeout, options) {
       if (!stillRunning()) throw new Error('Content refresh cancelled');
-      const request = startDownload(url, limit, timeout, '素材', { sha256 });
+      const request = startDownload(url, limit, timeout, '素材', options);
       requests.add(request);
       try { return await request.promise; }
       finally { requests.delete(request); }
@@ -124,15 +125,12 @@ function createContentCache({ directory, startDownload, builtInAudio = [], bundl
     async function sync() {
       const published = new Map();
       let checked = false;
-      for (const source of [GITHUB, MIRROR]) {
-        if (!stillRunning()) return false;
-        try {
-          const assets = releaseAssets(JSON.parse((await download(source + 'release.json', 1024 * 1024, 8000)).toString('utf8')));
-          for (const entry of assets) if (!published.has(entry.path)) published.set(entry.path, entry);
-          checked = true;
-          if (assets.some(entry => AUDIO.test(entry.path))) break;
-        } catch (_) {}
-      }
+      if (!stillRunning()) return false;
+      try {
+        const assets = releaseAssets(await download(GITHUB + 'release.json', 1024 * 1024, 8000, { validate: releaseAssets }));
+        for (const entry of assets) published.set(entry.path, entry);
+        checked = true;
+      } catch (_) {}
       const entries = new Map([...published.values()].map(entry => [entry.sha256, entry]));
       for (const entry of builtInAudio) {
         if (typeof entry.url !== 'string' || !entry.url.startsWith(REPOSITORY)) continue;
@@ -157,11 +155,11 @@ function createContentCache({ directory, startDownload, builtInAudio = [], bundl
           const { path: relative, bytes, sha256, pinned } = next.value;
           if ((await read(sha256, bytes))?.length === bytes) continue;
           let saved = false;
-          for (const url of [pinned || GITHUB + relative, MIRROR + relative, ...(pinned ? [GITHUB + relative] : [])]) {
+          for (const url of pinned ? [pinned, GITHUB + relative] : [GITHUB + relative]) {
             if (!stillRunning()) return;
             const file = path.join(cacheDir(), sha256), temp = file + '.tmp';
             try {
-              const data = await download(url, bytes, 15000, sha256);
+              const data = await download(url, bytes, 15000, { sha256 });
               if (!stillRunning()) return;
               if (data.length !== bytes || hash(data) !== sha256) continue;
               await fs.writeFile(temp, data, { mode: 0o600 });

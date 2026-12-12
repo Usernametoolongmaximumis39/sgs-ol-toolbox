@@ -1,6 +1,7 @@
 import { PLAYER_INFO_ICON } from '../../ui/plugin-icons.js';
 import { ResourceScope } from '../../core/resources.js';
 import { createGeneralPoolControls } from './general-pools/index.js';
+import { createGeneralLists, GENERAL_LIST_WINDOWS } from './general-list.js';
 import { nativeSeat } from '../../core/seat.js';
 import { BLACK_GOLD } from '../../core/themes.js';
 import { createIdentityHints, roomController, roomMode } from './identity.js';
@@ -15,9 +16,9 @@ import { cachedNativeWindow, watchNativeWindowEvents } from '../../shared/window
 const BATTLE_EVENTS = new Set(['toolbox:gap', 'MsgGamePlayCardNtf', 'MsgReconnectGame',
   'MsgReconnectGameHand', 'SmsgGameSetCharacter', 'GsCGuoZhanSetCharacter', 'ClientLeavetableRep', 'ClientLoginRep']);
 export const manifest = {
-  id: 'player-info', name: '资料与将池', version: '0.4.44', apiVersion: 1, contractVersion: 1,
+  id: 'player-info', name: '资料与将池', version: '0.4.47', apiVersion: 1, contractVersion: 1,
   journalEvents: ['toolbox:snapshot', ...BATTLE_EVENTS],
-  releaseNotes: '斗地主默认将灯关注名单中，地主与农民各有一个位置更新为许劭，已保存的自定义名单继续生效。选将结束后收起候选将灯提示。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
+  releaseNotes: '武将列表自动刷新时保留已完成的搜索和当前页。调整相邻座位的战绩展开按钮和将灯提示位置，减少遮挡。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
   icon: PLAYER_INFO_ICON,
   priority: 30200, categories: ['game'],
 };
@@ -87,7 +88,8 @@ export function activate(ctx) {
   ctx.ui?.registerPanel({ id: 'settings', category: 'game', render: container => renderPlayerSettings(ctx, container, settings, lamps, pools, trialCards) });
   let banner = null, account, battle = null, announced = false, profiles = new Map();
   let battleQueued = false, profileQueued = false, pendingSnapshot;
-  const bindWindows = watchNativeWindowEvents(scope, PROFILE_WINDOWS, queueProfiles);
+  const syncGeneralLists = createGeneralLists(ctx);
+  const bindWindows = watchNativeWindowEvents(scope, [...PROFILE_WINDOWS, ...GENERAL_LIST_WINDOWS], queueProfiles);
   const cycle = fn => ctx.game.withSceneCycle ? ctx.game.withSceneCycle(fn) : fn();
   function clear() { banner?.remove(); banner = null; }
   function theme() {
@@ -125,6 +127,7 @@ export function activate(ctx) {
     const nextAccount = read(() => ctx.game.getSelf()?.ClientId);
     if (account === nextAccount) return false;
     clear(); profiles.clear(); identities.clear(); seatLabels.clear(); stats.clear(); trusteeship.clear();
+    syncGeneralLists(null);
     announced = false; account = nextAccount;
     return true;
   }
@@ -133,6 +136,7 @@ export function activate(ctx) {
     const stage = ctx.window.Laya?.stage ?? ctx.window.laya?.stage;
     const dispatcher = stage ? read(() => ctx.game.getDispatcher()) : null;
     bindWindows(dispatcher ?? null);
+    syncGeneralLists(dispatcher);
     const type = read(() => ctx.game.getClass('UserInfoView'));
     const roots = new Set(PROFILE_WINDOWS.map(name => cachedNativeWindow(dispatcher, name)).filter(node => node && visible(node, stage)));
     const views = roots.size ? [...roots].flatMap(root => profileViews(stage, type, root)) : profileViews(stage, type);
@@ -157,7 +161,7 @@ export function activate(ctx) {
     const rc = roomController(ctx);
     const modeId = snapshot.modeId ?? roomMode(read(() => rc.TableId));
     identities.update(snapshot, state?.identityBlocked === true, seats, rc);
-    seatLabels.update(snapshot, modeId, seats);
+    seatLabels.update(snapshot, modeId, seats, scene);
     lamps.update(snapshot);
     trusteeship.update(snapshot);
     if (settings.get().cards) stats.update(snapshot, key); else stats.clear();

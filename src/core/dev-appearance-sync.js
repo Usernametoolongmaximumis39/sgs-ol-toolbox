@@ -1,3 +1,4 @@
+import { sameSyncMatch } from '../shared/match-sync-records.js';
 import { compareVersions } from '../market/updates.js';
 import { LEDGER_SYNC_PATH, MATCH_SYNC_PATH } from '../shared/sync-paths.js';
 import { confirmedLedgerEvents, EMPTY_LEDGER, ledgerDownload, visibleBalances } from './sync-ledger-records.js';
@@ -40,16 +41,25 @@ export function createDevAppearanceSync(win, managed, backup) {
     if (key !== binding) { binding = key; acknowledged = new Map(); oldNames = undefined; }
     const queued = acknowledged;
     const current = await backup.history(account);
-    const cloud = new Map(current?.matches.map(row => [row.gameId, JSON.stringify(row)]));
+    const cloud = new Map(current?.matches.map(row => [row.gameId, row]));
     const changed = matches.filter(row => {
-      const encoded = JSON.stringify(row);
-      return queued.get(row.gameId) !== encoded && cloud.get(row.gameId) !== encoded;
+      const existing = cloud.get(row.gameId);
+      // Full and incremental snapshots can use different property order. Only
+      // an absent game or missing frame can improve an acknowledged match.
+      if (existing && sameSyncMatch(existing, row) && (existing.frame || !row.frame)) return false;
+      return queued.get(row.gameId) !== JSON.stringify(row);
     });
     const nextNames = names && JSON.stringify(names);
     if (changed.length || nextNames && nextNames !== oldNames) {
-      const reply = await exchange(account, { matches: changed, names: nextNames !== oldNames ? names : undefined, uploadOnly: true }, signal);
-      if (reply.ok !== true) throw new Error('战绩上传回执无效，请更新同步服务');
-      for (const row of changed) queued.set(row.gameId, JSON.stringify(row));
+      // Keep encrypted key lookups and uploads bounded even for a first sync
+      // of a long archive. A retry resumes after the last acknowledged batch.
+      for (let start = 0; start < Math.max(1, changed.length); start += 1000) {
+        if (signal?.aborted || queued !== acknowledged || managed.cacheKey(account) !== key) throw new Error('战绩同步已取消');
+        const batch = changed.slice(start, start + 1000);
+        const reply = await exchange(account, { matches: batch, names: nextNames !== oldNames ? names : undefined, uploadOnly: true }, signal);
+        if (reply.ok !== true) throw new Error('战绩上传回执无效，请更新同步服务');
+        for (const row of batch) queued.set(row.gameId, JSON.stringify(row));
+      }
       if (queued === acknowledged && nextNames) oldNames = nextNames;
     }
     return uploadOnly ? [] : (await backup.history(account))?.matches ?? [];

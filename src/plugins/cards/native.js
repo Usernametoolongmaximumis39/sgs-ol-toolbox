@@ -9,6 +9,7 @@ import { compareHandTypes } from './hand-order.js';
 import { createHandGrouping, setHandGroupingMode } from './hand-groups.js';
 import { ResourceScope } from '../../core/resources.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
+import { isShanheSeatPending } from '../../shared/shanhe-scenes.js';
 import { isPokerReplayActive } from '../../shared/poker-replay-mode.js';
 import { isNativeNodeVisibleOnStage } from '../../shared/native-tree.js';
 import { read } from '../../shared/safe-read.js';
@@ -25,6 +26,7 @@ function ownUi(game) {
 export function sortHand(game, mode, { automatic = false } = {}) {
   const self = ownUi(game), container = self?.cardContainer, button = self?.sortCardBtn;
   if (!container || !Array.isArray(container.cardUis)) return false;
+  if (isShanheSeatPending(game.getScene?.(), self)) return false;
   if (button?.enabled === false || button?._enabled === false || button?.disabled === true) return false;
   if (automatic && self?.seat?.HasSkill?.(SORT_INHIBITOR_SKILL)) return false;
   const cards = container.cardUis;
@@ -159,7 +161,7 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
     sort(mode) { if (!sortHand(game, mode)) ctx.notify?.('当前手牌暂不能整理'); },
     lock(mode) {
       lockedMode = lockedMode === mode ? null : mode;
-      settings.set('lockedSort', lockedMode);
+      settings.set('lockedSort', lockedMode, true);
       if (lockedMode) sortHand(game, lockedMode, { automatic: true });
       refreshSettings?.();
     },
@@ -206,13 +208,16 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
     const pokerHands = pokerTable && !isPokerReplayActive(document) ? ctx.pokerTableCards?.read(scene) : null;
     const active = state.active && !pokerTable;
     const self = (active || pokerHands) && scene ? scene.SelfSeatUi ?? scene.selfSeatUI ?? ownUi(game) : null;
-    const autoPlayMode = autoPlay.sync(scene, active ? self : null, state);
-    if (!active) {
+    const pendingSeat = active && isShanheSeatPending(scene, self);
+    const autoPlayMode = pendingSeat ? null : autoPlay.sync(scene, active ? self : null, state);
+    // A locked sort detaches and redraws native cards. Keep the original
+    // controls and order until the seat has its own general and portrait.
+    if (!active || pendingSeat) {
       if (labelLayer.hasChildNodes()) labelLayer.replaceChildren();
       labelSignature = '';
       skillCounts.clear(); sortControls.hide(); handGrouping.detach(); releaseOriginal();
       restoreSelectionWindow?.(); restoreSelectionWindow = null; patchedSelectionPrototype = null;
-      if (!pokerHands) {
+      if (!pokerHands && !pendingSeat) {
         reveals.clear();
         countdowns.clear();
         return;
@@ -248,7 +253,7 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
       };
     }, pokerHands ? scene : undefined);
     countdowns.update([...new Set([self, ...seats].filter(Boolean))], settings.get('countdown', true), { poker: pokerTable });
-    if (!active) return;
+    if (!active || pendingSeat) return;
     const labels = [];
     skillCounts.update(self, state, settings.get('skillCounts', true));
     if (settings.get('labels', true)) {
@@ -289,7 +294,9 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
     }
     if (ownedButton) { button.alpha = 0; button.mouseEnabled = false; }
     const nextSignature = signature(self.cardContainer);
-    if (nextSignature !== previousSignature) {
+    // Sorting detaches and redraws flat card faces. Keep the previous
+    // signature until the game has released the card under the pointer.
+    if (nextSignature !== previousSignature && !self.cardContainer.dragCardUi && !self.cardContainer.dragIng) {
       if (lockedMode) sortHand(game, lockedMode, { automatic: true });
       previousSignature = nextSignature;
     }

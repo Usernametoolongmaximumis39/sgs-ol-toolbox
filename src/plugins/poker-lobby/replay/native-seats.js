@@ -14,6 +14,15 @@ export function seatDisplayNumbers(seats, fallbackFirstId) {
   return rotateSeatCycle(seatCycle(seats), firstId).map(seat => seat.id);
 }
 
+// A new round can clear all generals before the next roster arrives.
+// Classic's poker seat tries to read the skills of a nonexistent card for ID 0.
+export function updateSeatGeneral(ui, id) {
+  const model = ui.Seat;
+  if (id > 0) model.DrawGeneralCard(id, false, false);
+  else model.clearGeneral?.();
+  ui.General_CardChanged(null);
+}
+
 export function updateSeatDisplay(ui, seat, number) {
   const model = ui.Seat;
   const showIndex = seat.showSeat ?? seat.id;

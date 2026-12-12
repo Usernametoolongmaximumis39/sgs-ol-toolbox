@@ -4,14 +4,20 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
   const request = window.__SGS_TOOLBOX_CHANNEL__;
   const primary = document.getElementById('wb');
   if (typeof request !== 'function' || !primary || document.getElementById('sgs-game-tabs')) return;
-  primary.dataset.sgsGameTab = 'primary';
   const viewTemplate = primary.cloneNode(false);
   for (const attribute of ['id', 'src', 'partition']) viewTemplate.removeAttribute(attribute);
   const viewAnchor = document.createComment('游戏标签页');
   primary.before(viewAnchor);
   const managedWindow = pageTab !== undefined;
   const keepPrimary = !managedWindow || pageTab === 'primary';
-  if (!keepPrimary) primary.remove();
+  if (keepPrimary) primary.dataset.sgsGameTab = 'primary';
+  else {
+    // Electron 10 creates the guest asynchronously. Keep the stock element
+    // connected until will-attach-webview has rejected and destroyed its guest.
+    primary.removeAttribute('id');
+    primary.style.setProperty('display', 'none', 'important');
+    primary.addEventListener('destroyed', () => primary.remove(), { once: true });
+  }
   for (const suffix of ['', '-menu', '-toast', '-style', '-script']) {
     document.getElementById('sgs-toolbox-channel' + suffix)?.remove();
   }

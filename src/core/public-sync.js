@@ -4,7 +4,7 @@ import { createVaultCipher, invalidPublicCode, packPublicCode, passFormat, publi
 import { PUBLIC_INVITE_PATH } from '../shared/public-sync-invite.js';
 import { EMPTY_LEDGER, ledgerDownload, mergeLedgerUpload } from './sync-ledger-records.js';
 import { vaultRecords, vaultSnapshot } from './sync-vault-records.js';
-import { MATCH_SYNC_LIMIT, sameSyncMatch } from '../shared/match-sync-records.js';
+import { sameSyncMatch } from '../shared/match-sync-records.js';
 import { BACKUP_READ_PATH, LEDGER_SYNC_PATH, PUBLIC_CHANGES_PATH, PUBLIC_QR_PAIRING_PATH, SYNC_CHANGES_PATH } from '../shared/sync-paths.js';
 import { cleanPreferences, mergePreferenceUpload, PREFERENCES_SYNC_PATH } from '../shared/sync-preferences.js';
 
@@ -87,7 +87,6 @@ export function createPublicTransport(crypto, post) {
             const old = matches.get(row.gameId);
             if (!old || !old.frame && row.frame && sameSyncMatch(old, row)) matches.set(row.gameId, row);
           }
-          if (matches.size > MATCH_SYNC_LIMIT) throw new Error('云端战绩达到容量上限');
           const names = data.names ? { ...before.ledger.names, ...data.names } : before.ledger.names;
           next = { matches: [...matches.values()], ledger: { ...before.ledger, names } };
           result = data.uploadOnly ? { ok: true } : { matches: next.matches };

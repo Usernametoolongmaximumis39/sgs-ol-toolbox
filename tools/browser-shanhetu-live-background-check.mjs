@@ -82,7 +82,7 @@ try {
     };
   });
   await page.addScriptTag({ content: `window.p$t = (${nativeClass('p$t')}); window._qt = (${nativeClass('_qt')}); window.Mm = (${nativeClass('Mm')});
-    window.Battle = class { ${['onWallPaperChange', 'OnNormalWallPaperChange', 'SetWallPaperById', 'SetWallPaperByUrl'].map(name => nativeMethod('Dqt', name)).join('\n')}
+    window.Battle = class { ${['onWallPaperChange', 'OnNormalWallPaperChange', 'SetWallPaperById', 'SetWallPaperByUrl', 'gameOverHandler'].map(name => nativeMethod('Dqt', name)).join('\n')}
       OnWeatherWallPaperChange() { _qt.I().wt('weather', 'play'); }
     };
     window.Fight = class extends Laya.EventDispatcher { ${nativeMethod('Jqt', 'gscAskTriggerGoods')} };
@@ -289,7 +289,7 @@ try {
   });
   assert.deepEqual(recovered, [[3, 3, 3], await page.evaluate(() => chapterUrl), true]);
   await page.evaluate(() => { h.registry.retryAt = 0; h.registry.refresh(); mNt.complete('res/fixture-custom.png'); });
-  const lockedWallpaper = {};
+  const lockedWallpaper = {}, settlement = {};
   for (const mode of ['static', 'spine', 'bone']) {
     const url = mode === 'static' ? 'res/wallpaper/bg/fixture-locked-wide.png'
       : `res/wallpaper/ani/fixture-locked.${mode === 'spine' ? 'json' : 'sk'}`;
@@ -351,9 +351,49 @@ try {
       await new Promise(requestAnimationFrame);
     });
     await page.screenshot({ path: `${out}/mulligan-local-official-${mode}.png` });
+    // Use the client's deferred final-hit path. Remove the startup signals,
+    // resize, then sample the same player across a scene-layer gap and a poll.
+    await page.evaluate(() => {
+      const { scene, registry, native } = h;
+      document.querySelector('dialog').close();
+      scene.gameManager.GameStartPlay = true;
+      registry.refresh();
+      const player = native.getChildByName('sgs-background-motion')?.getChildAt(0);
+      h.ending = { binding: registry.binding, player, frames: player?.frames };
+      scene.killEffect = { IsPlaying: () => true, AddPlayEndEvent(fn) { this.playEndEvent = fn; } };
+      scene.gameManager.GameOverData = {};
+      scene.gameOverHandler(scene.gameManager.GameOverData);
+      scene.gameManager.GameStartPlay = scene.gameManager.chooseGeneralComplete = false;
+      native.updateBgSize();
+      registry.refresh();
+      h.enter(null);
+      registry.refresh();
+      h.enter(scene);
+      document.querySelector('#status').textContent = '结算演练 · 座位和开战状态已清空';
+    });
+    await page.waitForTimeout(600);
+    settlement[mode] = await page.evaluate(url => {
+      const { binding, player, frames } = h.ending;
+      return {
+        pendingResult: h.scene.isNormalOver && typeof h.scene.killEffect.playEndEvent === 'function',
+        retained: h.registry.binding === binding && !binding.scope.closed,
+        displayed: player ? !player.destroyed && player.parent.visible && player.frames > frames : h.native.bg.texture?.url === url,
+      };
+    }, url);
+    assert.deepEqual(settlement[mode], { pendingResult: true, retained: true, displayed: true });
+    if (mode === 'spine') await page.screenshot({ path: out + '/settlement-motion.png' });
+    if (mode !== 'bone') assert.equal(await page.evaluate(() => {
+      h.enter({ SceneName: 'RogueSmallMapScene' });
+      h.registry.refresh();
+      return h.ending.binding.scope.closed && !h.native.getChildByName('sgs-background-motion');
+    }), true, 'the map releases the battle background');
+    await page.evaluate(() => {
+      h.scene.isNormalOver = false;
+      h.scene.killEffect = h.scene.gameManager.GameOverData = h.ending = null;
+    });
   }
   const coreVersion = await page.evaluate(() => Harness.CORE_VERSION);
-  await writeFile(`${out}/local-official-entry.json`, JSON.stringify({ coreVersion, shanhetuVersion: pkg.manifest.version, lockedWallpaper }, null, 2));
+  await writeFile(`${out}/local-official-entry.json`, JSON.stringify({ coreVersion, shanhetuVersion: pkg.manifest.version, lockedWallpaper, settlement }, null, 2));
   await page.evaluate(() => {
     document.querySelector('dialog').close();
     rogue.CurrenFightId = 1;

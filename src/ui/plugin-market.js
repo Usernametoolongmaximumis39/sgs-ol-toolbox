@@ -266,7 +266,7 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     const filter = el('label', undefined, 'row');
     filter.dataset.marketListFilter = '';
     const toggle = styleSwitch(el('input')); toggle.type = 'checkbox'; toggle.checked = onlyUninstalled;
-    toggle.addEventListener('change', () => { settings.set('marketOnlyUninstalled', toggle.checked); render(); });
+    toggle.addEventListener('change', () => { settings.set('marketOnlyUninstalled', toggle.checked, true); render(); });
     filter.append(el('span', '只显示未安装'), toggle);
     container.append(filter);
     const count = state.catalog.plugins.filter(entry => !onlyUninstalled || (!installed.has(entry.id) && !loadIssues?.has(entry.id))).length;

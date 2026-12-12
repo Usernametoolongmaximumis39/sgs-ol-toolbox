@@ -2,8 +2,41 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCardDiagnostics } from '../src/core/diagnostics.js';
 import { createSelectionDiagnostics } from '../src/core/selection-diagnostics.js';
-import { SessionJournal } from '../src/core/session.js';
+import { SessionJournal, installMessageBridge } from '../src/core/session.js';
+import { createShanheDiagnostics } from '../src/core/shanhe-diagnostics.js';
 import { ResourceScope } from '../src/core/resources.js';
+
+test('Shanhe diagnostics distinguish thrown native dispatch from missing generals without saving raw data', async t => {
+  const scope = new ResourceScope(), journal = new SessionJournal();
+  t.after(() => scope.dispose());
+  const failure = new Error('private-error'), self = { seat: { Index: 0, General: null }, seatAvatar: {},
+    cardContainer: { cardUis: Array.from({ length: 14 }, () => ({ Gray: true, Activated: false })) } };
+  let hidden = 0;
+  const other = { seat: { Index: 1, get HandCards() { hidden++; return []; } } };
+  let scene = { SceneName: 'RogueLikeGameScene', gameManager: {}, SelfSeatUi: self, seatUIs: [self, other] };
+  const shanheDiagnostics = createShanheDiagnostics({ getRenderedScene: () => scene }, { current: { url: 'private-url' } });
+  const proxy = { event(name) { if (name === 'SmsgGameSetCharacter') throw failure; return 42; } };
+  const bridge = installMessageBridge({ console: { log() {} } }, journal, scope, undefined,
+    { getTargets: () => [{ name: 'ServerProxy', target: proxy }], shanheDiagnostics });
+  const diagnostics = createCardDiagnostics({ journal, scope });
+  assert.throws(() => proxy.event('SmsgGameSetCharacter', { token: 'private-token' }), error => error === failure);
+  assert.equal(proxy.event('MsgGamePlayCardNtf', { CardList: [123] }), 42);
+  assert.equal(proxy.event('GsCUpdateHpNtf', {}), 42);
+  await bridge.flush();
+  const report = diagnostics.snapshot({ shanhe: shanheDiagnostics.snapshot() });
+  assert.doesNotMatch(JSON.stringify(report), /private-/);
+  assert.deepEqual(report.shanhe.dispatch.SmsgGameSetCharacter, { returned: 0, threw: 1 });
+  assert.deepEqual(report.shanhe.dispatch.GsCUpdateHpNtf, { returned: 1, threw: 0 });
+  assert.equal(report.shanhe.selfPending, true);
+  assert.deepEqual(report.shanhe.hand, { rendered: 14, gray: 14, active: 0 });
+  assert.equal(hidden, 0);
+  self.seatAvatar.generalCard = self.seat.General = {};
+  assert.equal(shanheDiagnostics.snapshot().selfPending, false);
+  scene = { ...scene, gameManager: {} };
+  assert.deepEqual(shanheDiagnostics.snapshot().dispatch, {});
+  scene = { SceneName: 'GameScene' };
+  assert.equal(shanheDiagnostics.snapshot(), undefined);
+});
 
 test('diagnostics retain only projected card fields without invoking unknown or account getters', () => {
   const diagnostic = createCardDiagnostics({ version: '0.1.6', now: () => 12 });
@@ -74,7 +107,7 @@ test('gap reporting does not retain arbitrary reason strings; clearing removes a
   diagnostic.clear(); assert.equal(diagnostic.snapshot().events.length, 0); assert.equal(diagnostic.snapshot().observedTypes.length, 0);
 });
 
-function selectionFixture() {
+function selectionFixture(platform) {
   const canvas = { getBoundingClientRect: () => ({ left: 50, top: 25, width: 200, height: 100 }) };
   const window = { Laya: { stage: { width: 400, height: 200 }, Render: { canvas: { source: canvas } } } };
   const journal = new SessionJournal(), timers = [];
@@ -100,7 +133,9 @@ function selectionFixture() {
   const self = { seat: { IsSelf: true }, cardContainer: hand, buttonBar: { btns: [ok] } };
   const scene = { SelfSeatUi: self, seatContainer: {} };
   const game = { getScene: () => scene, getSelfSeatUI: () => self, isReplay: () => Boolean(scene.replay) };
-  const selection = createSelectionDiagnostics({ window, game, journal, scope, now: () => 7 });
+  window.self = window;
+  window.top = { get location() { throw new Error('cross-origin'); } };
+  const selection = createSelectionDiagnostics({ window, game, journal, scope, platform, now: () => 7 });
   const click = (options = {}) => onPointerUp({ isTrusted: true, button: 0, clientX: 80, clientY: 80, target: canvas, ...options });
   const flush = () => { for (const fn of timers.splice(0)) fn(); };
   return { journal, model, selector, sort, ok, scene, hand, selection, click, flush };
@@ -134,6 +169,17 @@ test('selection diagnostics capture native limits and card state on each side of
   assert.equal(blocked.overSortControls, true);
   assert.deepEqual(blocked.before, blocked.after);
   assert.doesNotMatch(JSON.stringify(blocked), /secret|overlay/);
+});
+
+test('browser selection diagnostics distinguish embedded games without reading the parent', () => {
+  const f = selectionFixture('browser');
+  f.click();
+  f.flush();
+  const report = f.selection();
+  assert.equal(report.platform, 'browser');
+  assert.equal(report.embedded, true);
+  assert.equal(report.inputs[0].before.max, 3);
+  assert.doesNotMatch(JSON.stringify(report), /clientX|clientY|location|private|https?:/);
 });
 
 test('diagnostics project flat face hits, effect input and stale drag ownership', () => {

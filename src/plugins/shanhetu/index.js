@@ -458,8 +458,8 @@ export function activate(ctx) {
   ctx.scope.add(() => { offManager?.(); offScene?.(); cancelPending(); listeners.clear(); });
   return () => { offPanel(); labels.clear(); };
 }
-export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.86', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
-    releaseNotes: '进入山河战斗时保留自选背景，天气和技能的临时背景优先显示。动态背景可能需要联网加载。结局倾向补充队友、战斗奇遇、铜钱、濒死和单次伤害等条件的提示，最终结局以游戏结算为准。', minCoreVersion: '0.6.469', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
+export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.87', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
+    releaseNotes: '补充山河图「妖」赛季部分奇遇选项的战功、智谋等属性提示。同名奇遇按各自选项显示，观察结果有分歧时标为待确认。', minCoreVersion: '0.6.469', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
     description: '敌军奇遇预览、战法流派与结局算分' }, initialState, reduce, activate };
 
 

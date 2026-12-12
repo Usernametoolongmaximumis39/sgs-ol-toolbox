@@ -123,8 +123,10 @@ export class CardStyleRegistry {
     else scope.interval(refreshNative, 400);
     if (game.onSceneChange) scope.add(game.onSceneChange(() => this.queueRefresh()));
     scope.add(() => { this.closed = true; this.restore(); this.clearTextures(); this.nativeResources.clear(); this.nativeAttempts.clear(); this.localBacks.clear(); this.localFaces.clear(); this.localFaceBackground = null; this.listeners.clear(); });
-    this.localBacksReady = win.indexedDB ? this.loadLocalBacks() : Promise.resolve();
-    this.localFacesReady = win.indexedDB ? this.loadLocalFaces() : Promise.resolve();
+    // An embedded game may be denied storage even when reading the getter.
+    const indexedDB = read(() => win.indexedDB);
+    this.localBacksReady = indexedDB ? this.loadLocalBacks() : Promise.resolve();
+    this.localFacesReady = indexedDB ? this.loadLocalFaces() : Promise.resolve();
   }
   register(style, owner) {
     if (this.closed) return () => {};

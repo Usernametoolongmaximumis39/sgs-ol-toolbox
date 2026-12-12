@@ -4,12 +4,17 @@ export class Settings {
   }
   get(key, fallback) {
     const fullKey = this.prefix + key;
+    if (this.records?.owns(fullKey)) return this.records.get(fullKey, fallback);
     if (this.temporary.has(fullKey)) return this.temporary.get(fullKey);
     try { const raw = this.storage?.getItem(fullKey); return raw === null || raw === undefined ? fallback : JSON.parse(raw); }
     catch { return fallback; }
   }
   set(key, value, temporaryFallback = false) {
     const fullKey = this.prefix + key;
+    if (this.records?.owns(fullKey)) {
+      this.setRecords([[key, value]]).catch(() => {}); // reported by the database
+      return value;
+    }
     try {
       if (!this.storage) throw new Error('浏览器未提供本机存储');
       this.storage.setItem(fullKey, JSON.stringify(value));
@@ -19,17 +24,30 @@ export class Settings {
       this.temporary.set(fullKey, value);
       return value;
     }
+    this.changed(fullKey);
+    return value;
+  }
+  changed(fullKey) {
     for (const listener of this.listeners) {
       try { listener(fullKey); } catch { /* The setting has already been saved. */ }
     }
-    return value;
+  }
+  setRecords(entries) {
+    const full = entries.map(([key, value]) => [this.prefix + key, value]);
+    return this.records.put(full).then(() => { for (const [key] of full) this.changed(key); });
+  }
+  whenSaved(key) { return this.records?.pending(this.prefix + key); }
+  namespace(id) {
+    const child = new Settings(this.storage, this.prefix + id + ':', this.listeners, this.temporary);
+    child.records = this.records;
+    return child;
   }
   subscribe(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
-  namespace(id) { return new Settings(this.storage, this.prefix + id + ':', this.listeners, this.temporary); }
 }
 
 const PACKAGE_DATABASE = 'sgs-ol-toolbox';
 const PACKAGE_STORE = 'plugins';
+const STORAGE_UNAVAILABLE = '浏览器无法访问 IndexedDB，请检查当前页面的站点数据权限。';
 
 export function readSavedPackage(indexedDB, id) {
   if (!indexedDB) return Promise.resolve(undefined);
@@ -53,7 +71,7 @@ export function readSavedPackage(indexedDB, id) {
 export class PackageStore {
   constructor(indexedDB, databaseName = PACKAGE_DATABASE) { this.indexedDB = indexedDB; this.databaseName = databaseName; this.dbPromise = null; }
   open() {
-    if (!this.indexedDB) return Promise.reject(new Error('浏览器未提供 IndexedDB，无法保存插件安装。'));
+    if (!this.indexedDB) return Promise.reject(new Error(STORAGE_UNAVAILABLE));
     if (this.dbPromise) return this.dbPromise;
     const opening = new Promise((resolve, reject) => {
       const request = this.indexedDB.open(this.databaseName, 1);
@@ -69,6 +87,9 @@ export class PackageStore {
       };
       request.onerror = () => reject(request.error);
       request.onblocked = () => { blocked = true; reject(new Error('插件存储被其他页面占用')); };
+    }).catch(error => {
+      if (error?.name === 'SecurityError' || error?.name === 'NotAllowedError') throw new Error(STORAGE_UNAVAILABLE, { cause: error });
+      throw error;
     });
     this.dbPromise = opening;
     void opening.catch(() => { if (this.dbPromise === opening) this.dbPromise = null; });

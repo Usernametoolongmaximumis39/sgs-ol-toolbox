@@ -11,6 +11,7 @@ const noAlerts = Object.freeze([]);
 export function createController(ctx, options = {}) {
   const { recordOnly = false, database, getItemName, refreshCachedConfig = false } = options;
   let who = { id: '', nickname: '' }, records = [], instances = new Map(), session = null, loading = false, error = '', configError = '';
+  let sessionRecords = [], historyRequested = false;
   let defs = new Map(), qifu = null, prayer = null, generation = 0, loadedConfig = false;
   let trackedItems = importantItems(defs);
   function setGoods(config) {
@@ -56,6 +57,7 @@ export function createController(ctx, options = {}) {
     bindingCache = null;
     ledgerSync?.reset();
     if (!key || !ledgerSync) return;
+    if (!historyRequested) { readHistory(); return; }
     for (const row of records) ledgerSync.queue(row, true);
     if (transport.readHistory) void ledgerSync.readCloud(who.id)?.catch(fail);
     if (!syncCache) return;
@@ -76,9 +78,10 @@ export function createController(ctx, options = {}) {
   function add(data) {
     if (!who.id || ctx.scope.signal.aborted) return null;
     const row = { id: uid(ctx.window), account: who.id, session: session.id, at: Date.now(), items: [], ...data };
-    records.push(row); persist(row); return row;
+    records.push(row); sessionRecords.push(row); persist(row); return row;
   }
   function newSession() {
+    sessionRecords = [];
     session = { id: uid(ctx.window), at: Date.now(), incomplete: false };
     runtime.account = who.id; runtime.session = session;
     reconcile.reset(); waiting.length = rewards.length = 0;
@@ -99,7 +102,9 @@ export function createController(ctx, options = {}) {
     if (recordOnly || !who.id || !session || !ctx.settings) return;
     settleCurrencyBaseline();
     if (watch?.session !== session.id) {
-      const saved = ctx.settings.get('balance:' + who.id, {});
+      let saved;
+      try { saved = ctx.settings.get('balance:' + who.id, {}); }
+      catch (e) { error = String(e?.stack || e); ctx.reportError?.(e); return; }
       watch = runtime.watch?.session === session.id && runtime.watch.schema === 2 ? runtime.watch : { schema: 2, session: session.id, previous: saved, latest: { ...saved }, changes: {}, warned: {}, alerts: [] };
       runtime.watch = watch;
       watch.pendingAlerts ??= [];
@@ -139,7 +144,19 @@ export function createController(ctx, options = {}) {
       if (isOtherJadeSeal(id, defs.get(Number(id))?.name)) delete watch.latest[id];
     }
     const serialized = JSON.stringify(watch.latest);
-    if (watch.serialized !== serialized) { ctx.settings.set('balance:' + who.id, watch.latest); watch.serialized = serialized; }
+    if (watch.serialized !== serialized && !(watch.retryAt > now)) {
+      const key = 'balance:' + who.id, expected = watch;
+      const failed = e => {
+        if (ctx.scope.signal.aborted || watch !== expected || native.account().id !== who.id) return;
+        watch.serialized = null; watch.retryAt = Date.now() + 30000;
+        fail(e);
+      };
+      try {
+        ctx.settings.set(key, watch.latest);
+        watch.serialized = serialized;
+        ctx.settings.whenSaved?.(key)?.catch(failed);
+      } catch (e) { failed(e); }
+    }
   }
   function seed() {
     if (!inventoryReady) { instances.clear(); return; }
@@ -152,6 +169,7 @@ export function createController(ctx, options = {}) {
     ledgerSync?.reset();
     bindingCache = null;
     who = next; watch = null; records = []; instances.clear(); waiting.length = rewards.length = 0; reconcile.reset(); loading = false; error = ''; generation++;
+    sessionRecords = []; historyRequested = false;
     ledgerBinding = bindingKey(who.id);
     if (!who.id) { session = null; runtime.account = ''; runtime.session = null; notify(); return; }
     // A changed account cannot reuse the previous account's still-mounted bag
@@ -161,20 +179,32 @@ export function createController(ctx, options = {}) {
     else if (!lastAccount) inventoryReady = currencyReady = true;
     if (!native.inventoryComplete()) beginCurrencyBaseline();
     lastAccount = who.id;
-    if (runtime.account === who.id && runtime.session) session = runtime.session; else newSession();
-    seed(); const expected = generation, id = who.id, cacheKey = bindingKey(id); loading = true;
-    Promise.allSettled([store.list(id), cacheKey ? syncCache?.get(cacheKey) : undefined]).then(([saved, cached]) => {
-      if (ctx.scope.signal.aborted || generation !== expected) return;
+    const resume = runtime.account === who.id && runtime.session;
+    if (resume) session = runtime.session; else newSession();
+    seed();
+    // A new unbound session needs no old rows on the HUD. Read the archive
+    // only for details, resuming the same session, export or synchronization.
+    if (resume || ledgerBinding || options.store || recordOnly) readHistory();
+    notify();
+  }
+  function readHistory() {
+    if (historyRequested || !who.id) return;
+    historyRequested = true;
+    const expected = generation, id = who.id, cacheKey = bindingKey(id); loading = true;
+    // Read the last committed download even if the first network request fails.
+    const local = cacheKey && (transport.readHistory ? ledgerSync.readCloud(id) : syncCache?.get(cacheKey));
+    Promise.allSettled([store.list(id), local]).then(([saved, cached]) => {
+      if (ctx.scope.signal.aborted || generation !== expected || native.account().id !== id) return;
       const merged = new Map((saved.value || []).map(r => [r.id, r])); for (const r of records) merged.set(r.id, r);
       records = [...merged.values()].sort((a, b) => a.at - b.at); loading = false;
-      if (ledgerSync) for (const row of records) ledgerSync.queue(row, true);
-      if (cacheKey === bindingKey(id)) ledgerSync?.restore(cached.value);
+      sessionRecords = records.filter(row => row.session === session.id);
+      if (ledgerSync && (cacheKey || !transport.cacheKey)) for (const row of records) ledgerSync.queue(row, true);
+      if (cached.value && cacheKey === bindingKey(id)) ledgerSync?.restore(cached.value);
       const failure = saved.reason || cached.reason;
       if (failure) fail(failure);
       else notify();
       syncLedger();
     }).catch(e => { if (generation === expected) { loading = false; fail(e); } });
-    notify();
   }
   const itemName = id => defs.get(Number(id))?.name || getItemName?.(id);
   function metadata(id) { return { id, name: itemName(id) || (id === YUANBAO ? '元宝' : `物品 ${id}`) }; }
@@ -187,7 +217,7 @@ export function createController(ctx, options = {}) {
     items = tracked.filter(i => i.delta && (source === 'DbsCUpdatauserYaunbaoNtf' || i.id !== YUANBAO));
     const id = uid(ctx.window), at = Date.now(), result = source === 'DbsCUpdatauserYaunbaoNtf' ? { items, changes: [] } : reconcile.accept(stream, items, at, id);
     for (const correction of result.changes) {
-      const row = records.find(r => r.id === correction.recordId); if (!row) continue;
+      const row = sessionRecords.find(r => r.id === correction.recordId); if (!row) continue;
       let left = correction.delta;
       for (const item of row.items) if (item.id === correction.id && Math.sign(item.delta) === Math.sign(left)) {
         const amount = Math.sign(left) * Math.min(Math.abs(item.delta), Math.abs(left)); item.delta -= amount; left -= amount;
@@ -369,10 +399,10 @@ export function createController(ctx, options = {}) {
     },
     view({ currentOnly = false } = {}) {
       sync(); checkAssets(); checkSyncBinding();
+      if (!currentOnly) readHistory();
       const namedItems = items => (items || []).filter(canRecordItem).map(i => ({ ...i, name: defs.get(i.id)?.name || i.name || metadata(i.id).name }));
       const hydrated = [];
-      for (const row of records) {
-        if (currentOnly && row.session !== session?.id) continue;
+      for (const row of currentOnly ? sessionRecords : records) {
         const items = namedItems(row.items);
         if (row.kind === 'goods' && row.items?.length && !items.length) continue;
         const record = { ...row, items };

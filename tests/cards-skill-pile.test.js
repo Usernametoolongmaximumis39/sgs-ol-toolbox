@@ -5,7 +5,9 @@ import { initialState, reduce, zoneKey, POSITION, wasSeen, yichengDisplayCards }
 
 function recording() {
   let state = initialState(), seq = 0;
-  const send = (type, payload) => state = reduce(state, { type, payload: projectMessage(type, payload), seq: ++seq });
+  const send = (type, payload) => state = reduce(state, {
+    type, payload: type.startsWith('toolbox:') ? payload : projectMessage(type, payload), seq: ++seq,
+  });
   send('MsgGamePlayCardNtf', { CardList: [1,2,3,4,5,6,7,8,9] });
   return { send, get state() { return state; }, get pile() { return state.zones[zoneKey(1)]; } };
 }
@@ -44,6 +46,46 @@ test('Qieyi records the displayed top two and follows their later movement', () 
   transfer(r, 0, 1, 5, 1, { FromPosition: POSITION.top, ToID: 1, MoveType: 1 });
   assert.deepEqual(r.pile.top, [8,7]);
   assert.equal(r.state.deckRemaining, 8);
+});
+
+const ZUILUN = 818, ZHUOMING = 3912;
+
+test('Xushao takes the selected Zuilun card, restores the swapped top, then draws from it', () => {
+  const r = recording();
+  r.send('toolbox:snapshot', { selfSeatId: 0 });
+  r.send('decodeGameDealPileTopCardList', { IsResume: true, list_card_id: [1,2,3,4,5] });
+  const prompt = () => r.send('GsCRoleOptTargetNtf', { SpellID: ZUILUN, SrcSeatID: 0, Type: 29, Param: 1, Params: [1,2,3] });
+  prompt();
+  assert.deepEqual(r.pile.top, [1,2,3,4,5]);
+  assert.equal(r.state.deckRemaining, 9);
+  transfer(r, ZUILUN, 1, 3, 3, { FromPosition: 0, CardIDs: [1,2,3], MoveType: 6 });
+  prompt();
+  const drag = Datas => r.send('CGsRoleSpellOptRep', { SpellID: 0, SeatID: 0, Type: 12, Datas });
+  drag([0,1,1]); // Swap the two cards that will go back on top.
+  drag([2,3,2]); // Take the third card.
+  drag([0]);
+  transfer(r, ZUILUN, 3, 5, 1, { ToID: 0, CardIDs: [3] });
+  assert.deepEqual(r.pile.top, [4,5]);
+  transfer(r, ZUILUN, 3, 1, 2, { ToPosition: POSITION.unknown, CardIDs: [0,0xffff] });
+  assert.deepEqual(r.pile.top, [2,1,4,5]);
+  r.send('GsCUpdateRoleDataExNtf', { SeatID: 0, IsSpell: false, DataID: 16, Datas: [0,0,ZUILUN] });
+  assert.deepEqual(r.pile.top, [2,1,4,5]);
+  transfer(r, ZHUOMING, 1, 5, 1, { ToID: 0, MoveType: 1 });
+  assert.deepEqual(r.pile.top, [1,4,5]);
+  for (const id of [2,3]) assert.deepEqual(r.state.cards[id].locations, [zoneKey(5,0)]);
+  assert.equal(r.state.deckRemaining, 7);
+});
+
+test('Zuilun uses the actual return list and does not assume the original order when it is hidden', () => {
+  for (const returned of [[8,9], []]) {
+    const r = stackedPile();
+    r.send('decodeGameDealPileTopCardList', { IsResume: true, list_card_id: [9,8,7,6] });
+    transfer(r, ZUILUN, 1, 8, 3, { ToZoneParam: ZUILUN, CardIDs: [9,8,7], MoveType: 6 });
+    transfer(r, ZUILUN, 8, 5, 1, { FromZoneParam: ZUILUN, ToID: 0, CardIDs: [7] });
+    transfer(r, ZUILUN, 8, 1, 2, { FromZoneParam: ZUILUN, ToPosition: 0, CardIDs: returned });
+    assert.deepEqual(r.pile.top, returned.length ? [8,9,6] : [null,null,6]);
+    assert.deepEqual(r.pile.bottom, [1,2,3,4,5]);
+  }
 });
 
 test('Siqi preview and repeated choices preserve the unshown part of the bottom', () => {
@@ -89,6 +131,45 @@ test('Siqi choices can identify masked cards in the skill window without refilli
   assert.equal(r.state.deckRemaining, 6);
 });
 
+test('Siqi records every revealed card that leaves its window for discard', () => {
+  for (const CardIDs of [[], [0,3], [0xffff,3]]) {
+    const r = stackedPile();
+    transfer(r, SIQI, 1, 8, 3, { FromPosition: POSITION.bottom, ToZoneParam: SIQI, MoveType: 6 });
+    transfer(r, SIQI, 8, 3, 1, { FromZoneParam: SIQI, CardIDs: [2], MoveType: 2 });
+    transfer(r, SIQI, 8, 2, 2, { FromZoneParam: SIQI, CardIDs });
+    assert.deepEqual(r.state.discardTurn, [1,3]);
+    for (const id of [1,3]) assert.deepEqual(r.state.cards[id].locations, [zoneKey(2)]);
+    assert.deepEqual(r.state.cards[2].locations, [zoneKey(3)]);
+    assert.deepEqual(r.pile.bottom, [4,5]);
+    assert.equal(r.state.cards[0xffff], undefined);
+  }
+});
+
+test('A partial Siqi discard records its confirmed cards and never fills a gap by guessing', () => {
+  const r = recording();
+  transfer(r, SIQI, 1, 8, 3, { FromPosition: POSITION.bottom, ToZoneParam: SIQI, MoveType: 6 });
+  choices(r, [1]);
+  transfer(r, SIQI, 8, 2, 3, { FromZoneParam: SIQI, CardIDs: [2,0,0xffff] });
+  assert.deepEqual(r.state.discardTurn, [1,2]);
+  assert.equal(r.state.zones[zoneKey(2)].count, 3);
+  assert.deepEqual(r.state.cards[1].locations, [zoneKey(2)]);
+  assert.deepEqual(r.state.cards[2].locations, [zoneKey(2)]);
+  assert.equal(r.state.cards[0xffff], undefined);
+});
+
+test('Siqi returns the public discard from its own used or played cards with no suit lookup', () => {
+  for (const MoveType of [16,17]) {
+    const r = stackedPile();
+    transfer(r, 0, 1, 2, 1, { FromPosition: POSITION.top, CardIDs: [9] });
+    transfer(r, 0, 1, 3, 2, { FromPosition: POSITION.top, CardIDs: [8,7], SrcSeatID: 1 });
+    transfer(r, 0, 3, 2, 2, { CardIDs: [8,7], SrcSeatID: 1, MoveType });
+    transfer(r, SIQI, 2, 1, 2, { SrcSeatID: 1, ToPosition: POSITION.unknown, CardIDs: [0,0xffff] });
+    assert.deepEqual(r.state.moves.at(-1).ids, [7,8]);
+    assert.deepEqual(r.pile.bottom, [7,8,1,2,3,4,5]);
+    assert.deepEqual(r.state.discardTurn, [9]);
+  }
+});
+
 test('Qiaozhi pays with a red card, then lifts two from the top without disturbing Siqi bottom cards', () => {
   const r = stackedPile();
   transfer(r, 0, 1, 5, 1, { FromPosition: POSITION.top, ToID: 0, CardIDs: [9] });
@@ -104,6 +185,39 @@ test('Qiaozhi pays with a red card, then lifts two from the top without disturbi
   assert.deepEqual(r.state.cards[7].locations, [zoneKey(5,0)]);
   assert.deepEqual(r.state.cards[8].locations, [zoneKey(2)]);
   assert.equal(r.state.deckRemaining, 7);
+});
+
+test('Qiaozhi records the publicly identifiable card gained by another seat', () => {
+  for (const CardIDs of [[], [0], [0xffff]]) {
+    for (const discardFirst of [false, true]) {
+      const r = recording();
+      const window = { FromZoneParam: QIAOZHI, SrcSeatID: 2 };
+      transfer(r, QIAOZHI, 1, 8, 2, { ToZoneParam: QIAOZHI, SrcSeatID: 2, CardIDs: [4,5], MoveType: 6 });
+      const discard = () => transfer(r, QIAOZHI, 8, 2, 1, { ...window, CardIDs: [4] });
+      if (discardFirst) discard();
+      transfer(r, QIAOZHI, 8, 5, 1, { ...window, ToID: 2, CardIDs });
+      if (!discardFirst) {
+        assert.deepEqual(r.state.moves.at(-1).ids, []);
+        discard();
+      }
+      assert.deepEqual(r.state.cards[5].locations, [zoneKey(5,2)]);
+      assert.equal(r.state.zones[zoneKey(5,2)].count, 1);
+      assert.deepEqual(r.state.cards[4].locations, [zoneKey(2)]);
+      assert.deepEqual(r.state.moves.find(move => move.to === zoneKey(5,2)).ids, [5]);
+      assert.equal(r.state.cards[0xffff], undefined);
+    }
+  }
+});
+
+test('Qiaozhi keeps the gain uncertain when the other card is unconfirmed', () => {
+  for (const [CardIDs, SrcSeatID] of [[[], 2], [[6], 2], [[4], 1]]) {
+    const r = recording();
+    transfer(r, QIAOZHI, 1, 8, 2, { ToZoneParam: QIAOZHI, SrcSeatID: 2, CardIDs: [4,5], MoveType: 6 });
+    transfer(r, QIAOZHI, 8, 5, 1, { FromZoneParam: QIAOZHI, SrcSeatID: 2, ToID: 2 });
+    transfer(r, QIAOZHI, 8, 2, 1, { FromZoneParam: QIAOZHI, SrcSeatID, CardIDs });
+    assert.notDeepEqual(r.state.cards[5].locations, [zoneKey(5,2)]);
+    assert.deepEqual(r.state.moves.find(move => move.to === zoneKey(5,2)).ids, []);
+  }
 });
 
 test('A same-pile show by either skill never consumes cards or erases the other end', () => {

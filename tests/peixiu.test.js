@@ -347,6 +347,122 @@ test('Peixiu keeps detailed hand advice during play, settlement and other card s
   assert.equal(suggested(), '♠缺', 'an empty hand during Caifeng still shows each missing step');
 });
 
+function trickTable(t) {
+  const { window } = new JSDOM('<body></body>');
+  const scope = new ResourceScope();
+  t.after(() => { scope.dispose(); window.close(); });
+  const layer = { name: 'BackgroundLayer', getChildByName: () => map };
+  const map = { parent: layer, boardLayer: {}, mapState: { mapId: 1, currentPos: 1, drawnCells: [],
+    mapConfig: { Cells: [1, 2], RewardCells: [{ CellID: 2 }], SpecialCells: [] } } };
+  window.Laya = { stage: { _children: [layer] } };
+  const self = { Index: 0, IsSelf: true, InDealRound: true, HasSkill: id => id === 4021 };
+  const opponent = { Index: 1, IsLegalOperable: true, UnSelectReason: 42 };
+  const seats = [self, opponent];
+  const hand = { SelectContext: { Purpose: 'deal' }, CardUis: [] };
+  const scene = { SelfSeatUi: { seat: self, cardContainer: hand } };
+  let result;
+  const display = createPeixiuDisplay({ window, document: window.document, scope,
+    game: { getClass: () => ({ Seats: seats }) },
+  }, () => ({ render(value) { result = value; } }));
+  function trick(name, allow, count = 1) {
+    const ui = pickable(hand.CardUis.length + 1, 3);
+    const skill = { Seat: self, TargetCountMin: count, SkillCard: ui.Card,
+      get TargetSelector() { return this.targetSelector; } };
+    skill.targetSelector = { skill, targets: [], cudntSelecttargetsInRange: [],
+      get SelectedSeatCount() { return this.targets.length; },
+      InitSelect() { this.initialized = true; },
+      IsAllowSeat(seat) {
+        seat.UnSelectReason = 99;
+        this.cudntSelecttargetsInRange.push(seat);
+        return this.initialized && allow(seat, this.skill.TargetSelector.targets);
+      } };
+    Object.assign(ui.Card, { CardName: name, IsJinNangCard: true, FirstSkill: skill });
+    hand.CardUis.push(ui);
+    return ui;
+  }
+  function refresh() {
+    display.update(scene, true);
+    const { routePicks, activeFocus } = result;
+    return [routePicks[0][0].id, activeFocus ? [...activeFocus.ids] : []];
+  }
+  return { trick, refresh, self, opponent, seats, hand };
+}
+
+test('lit collateral requires a complete pair, including the player as a possible second target', t => {
+  const { trick, refresh, self, opponent, seats } = trickTable(t);
+  const ui = trick('借刀杀人', (seat, [first]) => first
+    ? seat === first || first.inRange === seat : seat !== self && seat.HasWeapon === true, 2);
+  const live = ui.Card.FirstSkill.TargetSelector;
+  live.targets.push(opponent);
+  ui.RollOvered = true;
+  assert.deepEqual(refresh(), [null, []], 'nobody holds a weapon');
+  opponent.HasWeapon = true;
+  assert.deepEqual(refresh(), [null, []], 'reselecting the holder is not a second target');
+  opponent.inRange = self;
+  assert.deepEqual(refresh(), [1, [1]]);
+  opponent.inRange = null;
+  const other = { Index: 2, HasWeapon: true, inRange: opponent, IsDead: true };
+  seats.push(other);
+  assert.deepEqual(refresh(), [null, []]);
+  other.IsDead = false;
+  assert.deepEqual(refresh(), [1, [1]], 'another weapon holder has a legal pair');
+  assert.deepEqual(live.targets, [opponent]);
+  assert.deepEqual(live.cudntSelecttargetsInRange, []);
+  assert.equal(live.initialized, undefined);
+  assert.equal(opponent.UnSelectReason, 42);
+  assert.equal(ui.calls, 0);
+});
+
+test('targetless tricks neither fill a step nor highlight a same-suit alternative', t => {
+  const { trick, refresh, self, opponent, seats, hand } = trickTable(t);
+  for (const name of ['过河拆桥', '顺手牵羊', '兵粮寸断', '乐不思蜀', '决斗']) {
+    hand.CardUis = [];
+    const ui = trick(name, seat => seat !== self && seat.allowed === true);
+    ui.RollOvered = true;
+    assert.deepEqual(refresh(), [null, []], name);
+    const alt = pickable(2, 3);
+    hand.CardUis.push(alt);
+    assert.deepEqual(refresh(), [2, []], name);
+    ui.Card.Selected = true;
+    assert.deepEqual(refresh(), [2, []], name);
+    hand.SelectContext = { Purpose: 'discard' };
+    opponent.allowed = true;
+    assert.deepEqual(refresh(), [2, []], 'keep restrictions until the next play window');
+    hand.SelectContext = { Purpose: 'deal' };
+    assert.deepEqual(refresh(), [1, [1]], name);
+    opponent.allowed = false;
+    seats.push({ Index: 2, allowed: true });
+    assert.deepEqual(refresh(), [1, [1]], name);
+    seats.pop();
+    assert.deepEqual(refresh(), [2, []], name);
+  }
+});
+
+test('Weimu can leave a black AOE without opponents, but self and recast plays stay available', t => {
+  const { trick, refresh, opponent, seats, hand } = trickTable(t);
+  opponent.IsInvisibleRelativeTo = skill => skill.SkillCard.FlowerOnSeat === 3;
+  trick('南蛮入侵', () => false, 0);
+  assert.deepEqual(refresh(), [null, []]);
+  seats.push({ Index: 2, IsInvisibleRelativeTo: () => false });
+  assert.deepEqual(refresh(), [1, []]);
+  seats.pop();
+  hand.CardUis = [];
+  const chain = trick('铁索连环', () => false);
+  Object.assign(chain.Card.FirstSkill, { CanRecast: true, ResetState: 0 });
+  assert.deepEqual(refresh(), [1, []]);
+  trick('五谷丰登', () => false, 0);
+  assert.deepEqual(refresh(), [2, []]);
+});
+
+test('an unavailable native selector preserves normal advice and leaves the table intact', t => {
+  const { trick, refresh, opponent } = trickTable(t);
+  const ui = trick('顺手牵羊', () => { throw new Error('transition'); });
+  assert.deepEqual(refresh(), [1, []]);
+  assert.equal(opponent.UnSelectReason, 42);
+  ui.CanBeSelected = false;
+  assert.deepEqual(refresh(), [null, []]);
+});
+
 test('Caifeng layout follows the native table through letterboxing and quarter turns', () => {
   for (const [screenW, screenH, turn] of [
     [1920, 1080, 0], [1280, 960, 0], [1180, 820, 0], [768, 1024, 0],

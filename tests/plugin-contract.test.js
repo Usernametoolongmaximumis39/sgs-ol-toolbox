@@ -124,7 +124,20 @@ function harness(t) {
   t.after(() => { manager.dispose(); scope.dispose(); dom.window.close(); });
   return { dom, scope, settings, themes, records, shell, manager };
 }
-const groupOrder = shell => [...shell.shadow.querySelectorAll('[data-plugin-group]')].map(node => node.dataset.pluginGroup);
+function groupOrder(shell) {
+  const groups = [...shell.shadow.querySelectorAll('[data-plugin-group]')];
+  const toggles = [...shell.shadow.querySelectorAll('.plugin-switcher .plugin-toggle[data-plugin-toggle]')];
+  const ids = groups.map(node => node.dataset.pluginGroup);
+  assert.deepEqual(toggles.map(node => node.dataset.pluginToggle), ids);
+  groups.forEach((group, i) => {
+    const body = group.querySelector(':scope > .plugin-body');
+    assert.ok(body?.id);
+    assert.equal(shell.shadow.getElementById(toggles[i].getAttribute('aria-controls')), body);
+    assert.equal(toggles[i].getAttribute('aria-expanded'), String(!body.hidden));
+    assert.ok(toggles[i].compareDocumentPosition(group) & group.DOCUMENT_POSITION_FOLLOWING);
+  });
+  return ids;
+}
 const moduleFor = (m, specs = [panel()]) => ({ manifest: m, activate(ctx) {
   for (const spec of specs) ctx.ui.registerPanel({ ...spec, render(node) {
     node.dataset.contractPanel = spec.id; node.append(ctx.ui.icon(m.icon || 'package'), ctx.document.createTextNode(spec.id));
@@ -168,7 +181,7 @@ test('plugin contract: real manager and shell keep order and collapse through re
   await h.manager.init();
   assert.deepEqual(groupOrder(h.shell), ['first', 'legacy.example', 'late']);
   assert.deepEqual([...h.shell.shadow.querySelectorAll('[data-plugin-group=first] [data-contract-panel]')].map(n => n.dataset.contractPanel), ['first', 'second']);
-  h.shell.shadow.querySelector('[data-plugin-group=first] .plugin-toggle').click();
+  h.shell.shadow.querySelector('.plugin-switcher [data-plugin-toggle=first]').click();
   await h.manager.reload('first'); assert.deepEqual(groupOrder(h.shell), ['first', 'legacy.example', 'late']);
   assert.equal(h.shell.shadow.querySelector('[data-plugin-group=first] .plugin-body').hidden, true);
   h.shell.shadow.querySelector('[data-category=manage]').click();

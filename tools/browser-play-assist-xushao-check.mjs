@@ -8,9 +8,10 @@ import { chromium } from 'playwright';
 // Run from the repository root. SGS_XUSHAO_NATIVE and SGS_LAYA_CORE can
 // point to local copies of the classic 2026-12-02 assets.
 // Only the extracted classes and character matcher are evaluated in the browser.
-const nativePath = resolve(process.env.SGS_XUSHAO_NATIVE || '.tmp/trustee-visibility-20261202/sgsGame_a.js');
+const nativePath = resolve(process.env.SGS_XUSHAO_NATIVE || process.env.SGS_CLIENT_SOURCE || 'test-results/reference/client-static/sgsGame_a.js');
 const layaPath = resolve(process.env.SGS_LAYA_CORE || '../小抄屏蔽服务器/公告语料整理/临时/laya.core.min.js');
 const output = resolve('test-results/play-assist/xushao-native-report.json');
+await mkdir(resolve('test-results/play-assist'), { recursive: true });
 const nativeSource = await readFile(nativePath, 'utf8');
 
 function extract(startMarker, nextMarker) {
@@ -47,7 +48,7 @@ const randomSamples = [0.1, 0.9, 0.4, 0.6];
 
 const bundle = await build({
   stdin: {
-    contents: "export { createRuntime } from './src/plugins/play-assist/runtime.js'; export { ResourceScope } from './src/core/resources.js';",
+    contents: "export { createRuntime } from './src/plugins/play-assist/runtime.js'; export { ResourceScope } from './src/core/resources.js'; export { resolveNativePalette } from './src/ui/native-theme.js';",
     resolveDir: process.cwd(),
   },
   bundle: true, write: false, format: 'iife', globalName: 'AssistNative',
@@ -66,6 +67,7 @@ try {
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await page.evaluate(({ native, board, randomSamples }) => {
     Laya.init(850, 560);
+    Laya.stage.bgColor = '#201e1a';
     const scope = new AssistNative.ResourceScope();
     const dispatcher = new Laya.EventDispatcher();
     const layer = new Laya.Sprite();
@@ -118,9 +120,10 @@ try {
       set alpha(value) { this.sprite.alpha = value; }
       size(width, height) { this.sprite.size(width, height); }
       posInteger(x, y) { this.sprite.pos(x, y); }
-      InitSkin() {
+      InitSkin(skin) {
         this.sprite.graphics.clear();
-        this.sprite.graphics.drawRect(0, 0, this.width, this.height, '#40342a', '#a38a59');
+        const paper = skin === 'pingjian_item_bg_link' ? '#dfd2b0' : this.selectBg.visible ? '#ffe7a8' : '#faf0d8';
+        this.sprite.graphics.drawRect(0, 0, this.width, this.height, paper, '#a38a59');
       }
     }
     const entries = [board.horizontal, board.vertical, board.latest, board.last, board.matched, board.outsideVideo];
@@ -171,8 +174,9 @@ try {
       };
     }
 
+    const nativeTheme = { palette: AssistNative.resolveNativePalette() };
     const runtime = AssistNative.createRuntime({
-      window, document, scope, ui: {}, settings: { get: (_key, fallback) => fallback },
+      window, document, scope, ui: { nativeTheme }, settings: { get: (_key, fallback) => fallback },
       game: {
         getScene: () => currentScene, getStage: () => Laya.stage, getDispatcher: () => dispatcher,
         getSnapshot: () => ({ inGame: true, isReplay: replay }),
@@ -237,6 +241,7 @@ try {
         const { start, end, id, spell } = board.matched;
         win.accepted = [board.matched];
         win.changeData([1, start, end, id, spell, 0, 1, board.eggCell]);
+        win.updateItemUI();
         win.items[board.eggCell].Hide = true;
       }
       if (options.manual) win.items[0].event(Laya.Event.MOUSE_DOWN);
@@ -244,19 +249,39 @@ try {
       if (options.hiddenLayer) layer.visible = false;
       liveWindow = win;
       config.xushaoAssist = options.disabled !== true;
-      dispatcher.event('OPENED_WINDOW', 'PingJianWindow');
-      runtime.tick();
+      if (options.cached) dispatcher.event('OPEN_WINDOW', { WindowName: 'PingJianWindow' });
+      else dispatcher.event('OPENED_WINDOW', 'PingJianWindow');
     }
     window.fixture = {
       open,
       disable() { config.xushaoAssist = false; runtime.tick(); },
-      close() { liveWindow.Close(); dispatcher.event('CLOSE_WINDOW', 'PingJianWindow'); runtime.tick(); },
+      close() { liveWindow.Close(); dispatcher.event('windowClosed', 'PingJianWindow'); },
+      theme(light) {
+        nativeTheme.palette = AssistNative.resolveNativePalette(light
+          ? { scheme: 'light', bg: '#faf5eb', text: '#302b23', accent: '#825c22' } : {});
+        runtime.tick();
+      },
       beginManual() { liveWindow.items[0].event(Laya.Event.MOUSE_DOWN); },
       endManual() { liveWindow.items[0].event(Laya.Event.MOUSE_UP); runtime.tick(); },
+      drag(cells) {
+        const { items } = liveWindow;
+        items[cells[0]].event(Laya.Event.MOUSE_DOWN);
+        for (const cell of cells.slice(1)) items[cell].event(Laya.Event.MOUSE_OVER);
+        items[cells.at(-1)].event(Laya.Event.MOUSE_UP);
+      },
+      point(index) {
+        const cell = liveWindow.items[index];
+        return [cell.x + cell.width / 2, cell.y + cell.height - 6];
+      },
       replaceScene() { currentScene = null; runtime.tick(); },
       state() {
         const win = liveWindow;
+        const preview = win.contentSprite.getChildByName('sgs-xushao-lines');
+        const hints = (preview?.graphics.cmds || []).filter(cmd => cmd.cmdID === 'DrawLine' && cmd.lineWidth === 2)
+          .map(cmd => [cmd.fromX, cmd.fromY, cmd.toX, cmd.toY]);
         return { randomCalls, timers, gestures, packets, replies, issues, cells: win.items.length,
+          hints, preview: !!preview, interactive: preview?.mouseEnabled, patched: Object.hasOwn(win, 'checkSelectIds'),
+          ink: preview?.graphics.cmds?.find(cmd => cmd.cmdID === 'DrawLine' && cmd.lineWidth === 2)?.lineColor,
           matchedIds: win.matchedIds, hiddenIds: win.hideIds, eggTextVisible: win.items[board.eggCell].topTxt.visible,
           selectIds: win.selectIds, isDraging: win.isDraging };
       },
@@ -269,15 +294,26 @@ try {
   const open = options => page.evaluate(options => fixture.open(options), options ?? {});
   const advance = ms => page.clock.runFor(ms);
   const checks = {};
+  const screenshot = name => page.screenshot({ path: resolve('test-results/play-assist', `xushao-${name}.png`),
+    clip: { x: 134, y: 32, width: 365, height: 317 } });
 
   await open();
   const initial = await state();
+  assert.deepEqual(initial.issues, []);
+  assert.equal(initial.interactive, false);
+  assert.equal(initial.hints.length, orderedLines.length, 'all hints appear on open, without a runtime tick');
+  assert.deepEqual(initial.hints.map(([x, y, toX, toY]) => [toX - x, toY - y]), [[220, 0], [0, 141], [165, 0], [165, 0]]);
+  assert.deepEqual(initial.selectIds, []);
+  assert.deepEqual(initial.packets, []);
   assert.equal(initial.cells, 36);
   assert.deepEqual(initial.hiddenIds, [board.eggCell]);
   assert.equal(initial.eggTextVisible, false, 'the egg hides the native label before the drag');
   await advance(999);
+  await screenshot('open');
   assert.deepEqual((await state()).gestures, [], 'the first complete achievement waits at least 1 second');
-  await advance(8900);
+  await advance(601);
+  assert.deepEqual((await state()).hints, initial.hints.slice(1), 'native confirmation removes only the finished hint');
+  await advance(8299);
   const ordered = await state();
   assert.deepEqual(ordered.issues, []);
   assert.deepEqual(ordered.packets.map(({ seat, skillId, positions, name }) => ({ seat, skillId, positions, name })),
@@ -298,6 +334,8 @@ try {
   assert.equal(new Set(ordered.timers.map(timer => timer.delay)).size, orderedLines.length, 'different samples produce different delays');
   assert.deepEqual(new Set(ordered.matchedIds), new Set([...matched.cells, ...orderedLines.flatMap(line => line.cells)]));
   assert.deepEqual(ordered.hiddenIds, [board.eggCell]);
+  assert.equal(ordered.preview, false);
+  checks.preview = initial.hints;
   checks.ordered = { draws: ordered.randomCalls, timers: ordered.timers, packets: ordered.packets, replies: ordered.replies,
     eggHiddenCell: board.eggCell, previouslyMatched: matched.name, outsideVideo: outsideVideo.name };
 
@@ -308,6 +346,7 @@ try {
     assert.deepEqual(result.issues, [], reason);
     assert.deepEqual(result.gestures, [], reason);
     assert.deepEqual(result.packets, [], reason);
+    assert.equal(result.preview, false, reason);
     checks[reason] = true;
     await page.evaluate(() => fixture.resetLayer());
   }
@@ -315,6 +354,7 @@ try {
   await open({ manual: true });
   await advance(3300);
   let result = await state();
+  assert.deepEqual(result.hints, initial.hints, 'a manual selection keeps the routes visible');
   assert.deepEqual(result.gestures.map(({ kind, cell }) => [kind, cell]), [['start', 0]]);
   assert.equal(result.isDraging, true);
   assert.deepEqual(result.packets, []);
@@ -327,6 +367,43 @@ try {
   assert.deepEqual(result.packets, []);
   checks.manual = true;
 
+  await page.evaluate(() => fixture.theme(true));
+  await advance(50);
+  assert.notEqual((await state()).ink, initial.ink);
+  assert.deepEqual((await state()).hints, initial.hints);
+  await screenshot('light');
+  await page.evaluate(() => fixture.theme(false));
+  assert.equal((await state()).ink, initial.ink);
+  checks.theme = true;
+
+  await open({ cached: true, replyDelay: 2300 });
+  assert.deepEqual((await state()).hints, initial.hints, 'cached board does not wait for a resource event');
+  await advance(660);
+  // Move a real pointer directly along the guide, including both endpoints.
+  for (const cell of horizontal.cells) {
+    await page.mouse.move(...await page.evaluate(cell => fixture.point(cell), cell));
+    await advance(40);
+    if (cell === horizontal.start) { await page.mouse.down(); await advance(40); }
+    if (cell === horizontal.cells[2]) await screenshot('manual');
+  }
+  await page.mouse.up();
+  await advance(60);
+  assert.deepEqual((await state()).packets.map(packet => packet.name), [horizontal.name]);
+  await page.evaluate(cells => fixture.drag(cells), vertical.cells);
+  await advance(2100);
+  result = await state();
+  assert.deepEqual(result.packets.map(packet => packet.name), [horizontal.name, vertical.name]);
+  assert.deepEqual(result.replies, []);
+  assert.equal(result.timers.filter(timer => timer.delay !== 2300).length, 1);
+  await advance(560);
+  assert.deepEqual((await state()).hints, initial.hints.slice(2));
+  await advance(3000);
+  result = await state();
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.packets.map(packet => packet.name), [horizontal.name, vertical.name, latest.name]);
+  assert.ok(result.packets[2].time >= result.replies[1].time + 2800, 'automated input resumes after both manual replies');
+  checks.manualOvertake = { packets: result.packets, replies: result.replies };
+
   await open({ noReply: true });
   await advance(11000);
   result = await state();
@@ -335,6 +412,9 @@ try {
   assert.deepEqual(result.matchedIds, matched.cells);
   assert.deepEqual(result.issues, []);
   checks.noReply = { packets: result.packets, replies: result.replies };
+  await page.evaluate(cells => fixture.drag(cells), latest.cells);
+  assert.deepEqual((await state()).packets.map(packet => packet.name), [horizontal.name, latest.name],
+    'waiting for the automatic reply never blocks manual input');
 
   await open({ replyDelay: 4500 });
   await advance(5500);
@@ -358,11 +438,12 @@ try {
     assert.deepEqual(result.issues, [], action);
     assert.deepEqual(result.gestures.map(({ kind, cell }) => [kind, cell]), action === 'beginManual' ? [['start', 0]] : [], action);
     assert.deepEqual(result.packets, [], action);
+    assert.equal(result.preview, action === 'beginManual', action);
+    assert.equal(result.patched, action === 'beginManual', action);
     checks[action] = true;
   }
 
   assert.deepEqual(errors, []);
-  await mkdir(resolve('test-results/play-assist'), { recursive: true });
   await writeFile(output, JSON.stringify({ classicSourceSha256: createHash('sha256').update(nativeSource).digest('hex'),
     simulation: 'Local classic PingJianWindow and cell classes on Laya with synthetic server replies', checks }, null, 2) + '\n');
   console.log(`PASS 许劭原生评鉴离线演练 ${output}`);

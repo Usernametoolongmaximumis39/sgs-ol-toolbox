@@ -1,3 +1,6 @@
+import githubRoutes from '../../src/shared/github-routes.cjs';
+import { downloadGithubFile } from '../../src/shared/github-fetch.js';
+import { githubServiceNetwork } from './github-transport.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -47,7 +50,7 @@ function validateUserscript(meta, script, version) {
   new Script(script.toString('utf8'));
 }
 
-export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 60000, fetchImpl = globalThis.fetch, token, now = Date.now }) {
+export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 60000, fetchImpl, token, now = Date.now }) {
   const dir = join(dataDir, 'updates'), objects = join(dir, 'objects'), index = join(dir, 'current.json');
   const shutdown = new AbortController();
   let current, inFlight, timer, etag, lastCheck, error = '', needsRepair = false;
@@ -63,13 +66,18 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
     saved.files = Object.fromEntries(entries);
     current = saved;
   } catch (cause) { if (cause.code !== 'ENOENT') error = '本地更新缓存无法读取，等待重新同步'; }
-  const request = (url, timeout, headers) => fetchImpl(url, { headers, redirect: 'error',
+  let transport = fetchImpl || globalThis.fetch;
+  const request = (url, timeout, headers) => transport(url, { headers, redirect: 'error',
     signal: AbortSignal.any([shutdown.signal, AbortSignal.timeout(timeout)]) });
   const apiHeaders = accept => ({ Accept: accept, 'User-Agent': 'sgs-toolbox-update-mirror',
     ...(token && { Authorization: 'Bearer ' + token }) });
 
   async function poll() {
     lastCheck = now();
+    const sample = githubRoutes.rawFile(raw + 'main/plugins/catalog.json');
+    const network = fetchImpl ? { publicNodes: false, fetch: fetchImpl } :
+      await githubServiceNetwork([refUrl, sample.origin, ...sample.cdns, ...sample.proxies]);
+    transport = network.fetch;
     const response = await request(refUrl, REF_TIMEOUT, { ...apiHeaders('application/vnd.github+json'),
       ...(etag && !needsRepair && { 'If-None-Match': etag }) });
     if (response.status === 304 && current) return;
@@ -79,7 +87,21 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
     if (current?.commit === commit && !needsRepair) { etag = nextEtag; return; }
     const root = raw + commit + '/', files = { ...current?.files };
     let useContentsApi = false;
-    async function download(path, limit = MAX_SCRIPT, optional = false) {
+    async function download(path, limit = MAX_SCRIPT, optional = false, sha256) {
+      if (!token) {
+        let missing = false;
+        const url = root + path;
+        const artifact = async (address, options) => {
+          const response = await transport(address, options);
+          if (address === url) missing = response.status === 404;
+          return response;
+        };
+        try {
+          const bytes = await downloadGithubFile(artifact, url, { limit, sha256, publicNodes: network.publicNodes,
+            timeout: RAW_TIMEOUT, signal: shutdown.signal });
+          return Buffer.from(bytes);
+        } catch (error) { if (optional && missing) return null; throw error; }
+      }
       const read = response => optional && response.status === 404 ? null : readBody(response, limit);
       if (!useContentsApi) {
         try { return await read(await request(root + path, RAW_TIMEOUT)); }
@@ -90,7 +112,10 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
       }
       const url = api + '/contents/' + path + '?ref=' + commit;
       try { return await read(await request(url, ARTIFACT_TIMEOUT, apiHeaders('application/vnd.github.raw+json'))); }
-      catch (cause) { throw new Error(`GitHub 下载 ${path} 失败（${cause.message}）`, { cause }); }
+      catch (cause) {
+        if (shutdown.signal.aborted) throw cause;
+        return read(await request(root + path, RAW_TIMEOUT));
+      }
     }
     await mkdir(objects, { recursive: true, mode: 0o700 });
     async function readVerified(digest) {
@@ -155,7 +180,7 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
       if (manifest.format !== 'sgs-toolbox-script-v1' || ![1, 2].includes(manifest.hostApi) || !versionFormat.test(manifest.version)
         || microVersion && compareVersions(manifest.version, microVersion) < 0 || !digestFormat.test(manifest.sha256)
         || !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > MAX_SCRIPT) throw new Error('微端更新清单无效或回退');
-      const scriptPath = 'microclient/toolbox.js', microScript = await download(scriptPath);
+      const scriptPath = 'microclient/toolbox.js', microScript = await download(scriptPath, MAX_SCRIPT, false, manifest.sha256);
       if (microScript.length !== manifest.bytes || hash(microScript) !== manifest.sha256
         || !microScript.toString('utf8').startsWith('// 三国杀OL工具箱 · 微端 LITE · ' + manifest.version + '\n')) throw new Error('微端脚本版本或摘要不一致');
       new Script(microScript.toString('utf8'));

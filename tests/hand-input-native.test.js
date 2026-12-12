@@ -26,6 +26,123 @@ async function fixture() {
   return { Laya, Dispatcher, method, nativeMethod };
 }
 
+function mouseFixture(t) {
+  const scope = new ResourceScope(), canvas = {}, listeners = new Set();
+  t.after(() => scope.dispose());
+  const win = {
+    Laya: { Render: { canvas: { source: canvas } } },
+    addEventListener(type, fn, options) { listeners.add({ type, fn, capture: !!options?.capture }); },
+    removeEventListener(type, fn) {
+      for (const entry of listeners) if (entry.type === type && entry.fn === fn) listeners.delete(entry);
+    },
+  };
+  const hand = {
+    cardUis: [{ Card: { CardId: 1, Selected: true } }, { Card: { CardId: 2 } }],
+    stops: 0, reorders: 0, layouts: 0, ReturnNormalCardUi() {},
+    stopDragCard() {
+      this.stops++;
+      if (this.dragIng && this.dragCardUi) this.reorders++;
+      this.dragIng = false;
+      this.dragCardUi = this.downPoint = null;
+    },
+    invalidateLayoutHandCard() { this.layouts++; },
+  };
+  watchHandDrag({ getSelfSeatUI: () => ({ cardContainer: hand }) }, scope, { watch(fn) { fn(); return () => {}; } }, win);
+  function send(type, props = {}, native = () => {}) {
+    const event = { button: 0, buttons: 0, isTrusted: true, target: canvas, ...props };
+    const run = capture => {
+      for (const entry of listeners) if (entry.type === type && entry.capture === capture) entry.fn(event);
+    };
+    run(true);
+    native();
+    run(false);
+  }
+  const down = (index = 0, props = {}) => send('mousedown', { buttons: 1, ...props }, () => {
+    if (hand.dragCardUi) return;
+    hand.dragCardUi = hand.cardUis[index];
+    hand.downPoint = {};
+  });
+  return { hand, send, down, scope, listeners };
+}
+
+test('a release outside the frame cannot turn the next hover or press into a drag', t => {
+  const { hand, send, down } = mouseFixture(t);
+  down();
+  send('blur');
+  send('mousemove', { buttons: 1 });
+  send('mousemove', { isTrusted: false });
+  send('pointercancel', { pointerType: 'touch' });
+  send('mouseup', { button: 2 });
+  assert.equal(hand.stops, 0);
+  send('mousemove', {}, () => assert.equal(hand.dragCardUi, null, 'released before the native hover handler'));
+  assert.equal(hand.cardUis[0].Card.Selected, true);
+  down();
+  down(1);
+  assert.equal(hand.dragCardUi, hand.cardUis[1]);
+  assert.equal(hand.stops, 2);
+  assert.equal(hand.reorders, 0);
+});
+
+test('native drops win, while releases consumed by controls or cancelled by the browser do not reorder', t => {
+  const { hand, send, down, scope, listeners } = mouseFixture(t);
+  down();
+  hand.dragIng = true;
+  send('mouseup', {}, () => hand.stopDragCard());
+  assert.equal(hand.stops, 1);
+  assert.equal(hand.reorders, 1);
+  down();
+  send('mouseup'); // Laya sorting bar stopped propagation before the stage.
+  down();
+  send('mouseup', { target: {} }); // DOM overlay outside the canvas.
+  down();
+  hand.dragIng = true;
+  send('pointercancel', { pointerType: 'mouse' });
+  assert.equal(hand.stops, 4);
+  assert.equal(hand.reorders, 1);
+  assert.equal(hand.layouts, 1);
+  assert.equal(hand.dragIng, false);
+  scope.dispose();
+  assert.equal(listeners.size, 0);
+});
+
+test('a synthetic press, touch emulation or a reused hand UI does not authorize drag cleanup', t => {
+  for (const props of [{ isTrusted: false }, { sourceCapabilities: { firesTouchEvents: true } }, { target: {} }]) {
+    const { hand, send, down } = mouseFixture(t);
+    down(0, props);
+    send('mousemove');
+    assert.equal(hand.stops, 0);
+  }
+  for (const change of [hand => { hand.downPoint = {}; }, hand => { hand.dragCardUi.Card = { CardId: 3 }; }]) {
+    const { hand, send, down } = mouseFixture(t);
+    down();
+    change(hand);
+    send('mousemove');
+    assert.equal(hand.stops, 0);
+  }
+});
+
+test('abandoning a real drag restores the flat hit order without committing a card move', t => {
+  const { hand, send, down } = mouseFixture(t);
+  const [first, second] = hand.cardUis;
+  const faces = [first, second];
+  for (const ui of faces) {
+    Object.defineProperty(ui, 'startIndex', { get: () => faces.indexOf(ui) });
+    ui.isFlat = true;
+    ui.clear = () => faces.splice(faces.indexOf(ui), 1);
+    ui.Draw = (target, index) => { assert.equal(target, hand); faces.splice(index, 0, ui); };
+  }
+  down();
+  hand.dragIng = true;
+  faces.reverse(); // The native move draws the dragged face at the front.
+  send('mousemove', { buttons: 1 });
+  assert.deepEqual(faces, [second, first]);
+  send('mousemove');
+  assert.deepEqual(faces, [first, second]);
+  assert.deepEqual(hand.cardUis, [first, second]);
+  assert.equal(hand.reorders, 0);
+  assert.equal(hand.layouts, 1);
+});
+
 test('classic drag removal before mouseup releases both the stage and the pooled card', { skip }, async t => {
   const { Laya, method } = await fixture();
   const ui = { Card: { CardId: 1 } }, returns = [];

@@ -2,7 +2,7 @@ import { build, transform } from 'esbuild';
 import { resolve } from 'node:path';
 import zstd from '@bokuweb/zstd-wasm';
 import { fullBundledPackages } from './plugin-packages.mjs';
-import { GITHUB_UPDATE_URL } from '../src/core/distribution.js';
+import { GITHUB_UPDATE_URL, isRetiredDownload } from '../src/core/distribution.js';
 import { TOOLBOX_ICON } from '../src/ui/plugin-icons.js';
 
 export const toolboxSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#171b1d"/><g fill="none" stroke="#c8ab6a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${TOOLBOX_ICON.paths.map(d => `<path d="${d}"/>`).join('')}</g></svg>`;
@@ -13,6 +13,7 @@ export function configuredUpdateMirror(value = process.env.SGS_TOOLBOX_UPDATE_OR
   if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
     throw new Error('SGS_TOOLBOX_UPDATE_ORIGIN 必须是完整 HTTPS 源地址，无需填写路径');
   }
+  if (isRetiredDownload(url)) return '';
   return url.origin + '/updates';
 }
 
@@ -46,7 +47,7 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
   const fullPluginPanels = !microclient && panelSources.length
     ? fullBundledPackages(panelSources).flatMap(({ manifest: { id, name, icon, priority, categories } }) =>
       categories.map(category => ({ id: id + ':market-placeholder', category, pluginId: id, pluginName: name, pluginIcon: icon,
-        pluginPriority: priority, ...(id === 'play-assist' && { gameView: 'battle' }), ...(id === 'shanhetu' && { gameView: 'shanhe' }) }))) : [];
+        pluginPriority: priority, ...(id === 'shanhetu' && { gameView: 'shanhe' }) }))) : [];
   const consolidationDigests = Object.fromEntries(packages
     .filter(({ manifest }) => ['shanhetu', 'player-info', 'ledger', 'card-styles-extra'].includes(manifest.id))
     .map(({ manifest, sha256 }) => [manifest.id, sha256]));

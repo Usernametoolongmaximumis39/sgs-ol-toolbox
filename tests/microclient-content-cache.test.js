@@ -42,14 +42,12 @@ async function fixture(t, builtInAudio = [], bundles = []) {
   return { content, create, requests, responses, dir };
 }
 
-test('downloads card art and pinned voice with mirror fallback, reuses good files and repairs corruption', async t => {
+test('downloads card art and pinned voice through the shared downloader, reuses good files and repairs corruption', async t => {
   const art = Buffer.from('art'), sound = Buffer.from('voice');
   const { content, create, requests, responses, dir } = await fixture(t, [descriptor(pinned, sound)]);
   const release = JSON.stringify({ assets: [descriptor(github + card, art)] });
   responses.set(github + 'release.json', release);
-  responses.set(mirror + 'release.json', release);
-  responses.set(github + card, Buffer.from('bad'));
-  responses.set(mirror + card, art);
+  responses.set(github + card, art);
   responses.set(pinned, sound);
   assert.equal(content.enabled(), true);
   content.start(60000);
@@ -58,12 +56,13 @@ test('downloads card art and pinned voice with mirror fallback, reuses good file
   assert.deepEqual(await create().read(hash(sound), 1024), sound);
   assert.equal(await content.read(hash(art), 1), null);
   assert.equal(await content.read('../anything', 1024), null);
-  assert(requests.includes(mirror + card));
+  assert(requests.includes(github + card));
+  assert(!requests.some(url => url.startsWith(mirror)));
   assert(requests.includes(pinned));
 
   requests.length = 0;
   assert.equal(await content.refresh(), true);
-  assert.deepEqual(requests, [github + 'release.json', mirror + 'release.json']);
+  assert.deepEqual(requests, [github + 'release.json']);
   await writeFile(join(dir, 'sgs-toolbox-content-cache', hash(art)), Buffer.from('bogus'));
   assert.equal(await content.read(hash(art), 1024), null);
   await content.refresh();
@@ -79,6 +78,24 @@ test('downloads card art and pinned voice with mirror fallback, reuses good file
   assert.equal(create().enabled(), false);
   assert.equal(await content.refresh(), false);
   assert.deepEqual(await content.read(hash(art), 1024), art);
+});
+
+test('a legacy release manifest uses the canonical card path with the original digest', async t => {
+  const art = Buffer.from('old card');
+  const { content, requests, responses } = await fixture(t);
+  const release = url => JSON.stringify({ assets: [descriptor(url, art)] });
+  responses.set(github + 'release.json', release(mirror + card));
+  responses.set(github + card, art);
+  content.start(60000);
+  assert.equal(await content.refresh(), true);
+  assert.deepEqual(await content.read(hash(art), 100), art);
+  assert.deepEqual(requests, [github + 'release.json', github + card]);
+  for (const path of [card + '?token=private', 'other/file.png']) {
+    requests.length = 0;
+    responses.set(github + 'release.json', release(mirror + path));
+    assert.equal(await content.refresh(), false);
+    assert.deepEqual(requests, [github + 'release.json']);
+  }
 });
 
 test('Max reads bundled art and voice offline, then downloads only changed assets', async t => {
@@ -128,15 +145,46 @@ test('a disabled cache cancels its active request and rejects unapproved paths f
   content.setEnabled(true);
   assert.equal(await content.refresh(), false);
   content.stop();
-  assert.deepEqual(requests, [github + 'release.json', mirror + 'release.json']);
+  assert.deepEqual(requests, [github + 'release.json']);
 });
 
-test('verified resources use cached bytes in microclient and fall back on a miss or digest mismatch', async () => {
+async function microclientResources() {
   const bundled = await build({
     entryPoints: ['src/core/verified-resource.js'], bundle: true, format: 'esm', write: false,
     define: { __SGS_TOOLBOX_MICROCLIENT__: 'true' }
   });
-  const { verifiedBytes } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
+  return import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
+}
+
+test('retired card and audio URLs are deduplicated and reach only the native GitHub bridge on a cache miss', async () => {
+  const { verifiedBytes, validateHashedResource } = await microclientResources();
+  const data = new TextEncoder().encode('asset');
+  const { signal } = new AbortController();
+  for (const path of [card, voice]) {
+    const requests = [];
+    const win = { crypto, ArrayBuffer, __SGS_TOOLBOX_CONTENT_CACHE__: async () => null,
+      __SGS_TOOLBOX_GITHUB_ASSET__: async (request, value) => {
+        assert.equal(value, signal);
+        requests.push(request);
+        throw Error('offline');
+      },
+      fetch: async () => { requests.push('renderer'); throw Error('no renderer fetch'); }
+    };
+    const legacy = { ...descriptor(github + path, data), fallbackUrls: [mirror + path, 'https://DL.3GS.XYZ./' + path] };
+    const active = validateHashedResource(legacy);
+    assert.equal(active.url, github + path);
+    assert.deepEqual(active.fallbackUrls, []);
+    await assert.rejects(verifiedBytes(win, legacy, signal, 1024, 1000), /offline/);
+    assert.deepEqual(requests, [{ url: github + path, limit: 1024, sha256: hash(data) }]);
+    assert.equal(validateHashedResource(descriptor(mirror + path, data)).url, github + path);
+    for (const url of [mirror + path + '?secret=private', 'https://dl.3gs.xyz:8443/' + path, mirror + 'other/file']) {
+      assert.throws(() => validateHashedResource(descriptor(url, data)), /旧下载服务/);
+    }
+  }
+});
+
+test('verified resources use cached bytes in microclient and fall back on a miss or digest mismatch', async () => {
+  const { verifiedBytes } = await microclientResources();
   const data = new TextEncoder().encode('audio');
   const spec = descriptor(github + voice, data);
   const { signal } = new AbortController();

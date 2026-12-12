@@ -34,7 +34,8 @@ function preferenceStorage(settings, account) {
     }
     return all.sort();
   }
-  const read = key => settings.storage.getItem(settings.prefix + key);
+  const inDatabase = key => settings.records?.owns(settings.prefix + key);
+  const read = key => inDatabase(key) ? JSON.stringify(settings.get(key)) ?? null : settings.storage.getItem(settings.prefix + key);
   function collect(tolerant = false) {
     const toolbox = Object.fromEntries(TOOLBOX_SYNC_KEYS.map(key => [key, settings.get(key, defaults[key])]));
     for (const key of ['cardStyle', 'cardFaceStyle', 'cardBackStyle']) {
@@ -54,7 +55,7 @@ function preferenceStorage(settings, account) {
       return values;
     }
   }
-  function restore(values, baseline, unionCollections) {
+  async function restore(values, baseline, unionCollections) {
     if (unionCollections) {
       const local = {};
       for (const [group, key] of Object.entries(groups)) {
@@ -74,11 +75,14 @@ function preferenceStorage(settings, account) {
       writes.push([storedKey, key === 'daily-rewards:account:@:options' ? { ...settings.get(storedKey), ...value } : value]);
     }
     const changed = writes.filter(([key, value]) => read(key) === (baseline.get(key) ?? null) && read(key) !== JSON.stringify(value));
+    const local = changed.filter(([key]) => !inDatabase(key)), records = changed.filter(([key]) => inDatabase(key));
     let done = 0;
     try {
-      for (const [key, value] of changed) { settings.set(key, value); done++; }
+      for (const [key, value] of local) { settings.set(key, value); done++; }
+      if (records.length) await settings.setRecords(records);
     } catch (error) {
-      for (const [key] of changed.slice(0, done).reverse()) {
+      for (const [key, value] of local.slice(0, done).reverse()) {
+        if (read(key) !== JSON.stringify(value)) continue;
         const raw = baseline.get(key) ?? null, fullKey = settings.prefix + key;
         if (raw === null) settings.storage.removeItem(fullKey);
         else settings.storage.setItem(fullKey, raw);
@@ -131,6 +135,7 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
     const controller = state.job = new AbortController();
     try {
       const key = await gameAccountKey(state.account);
+      if (settings?.records) await settings.records.ready;
       ensureCurrent(state);
       return await work(key, controller.signal);
     } finally {
@@ -157,9 +162,13 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
     }
     state.hydrated = true;
   }
-  function applyPreferences(state, values, baseline) {
+  async function applyPreferences(state, values, baseline) {
     applying = true;
-    try { return state.storage?.restore(values, baseline, state.unionCollections) ?? []; }
+    try {
+      const changed = await state.storage?.restore(values, baseline, state.unionCollections);
+      ensureCurrent(state);
+      return changed ?? [];
+    }
     finally { applying = false; }
   }
   async function save(state, history, cursor, acknowledged) {
@@ -192,7 +201,7 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
     const values = cleanPreferences(snapshot.preferences ?? {});
     const allowed = !manual && state.cursor ? preservePending(values, local, state.acknowledged, state.unionCollections) : values;
     const history = { matches: snapshot.matches, ledger: snapshot.ledger };
-    const changed = applyPreferences(state, allowed, baseline);
+    const changed = await applyPreferences(state, allowed, baseline);
     onRestored(changed);
     if (!await save(state, history, cursor, values)) return '';
     state.nextDownload = cursor ? now() + INTERVAL : null;
@@ -213,7 +222,7 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
       if (reply.records.length) {
         const values = preservePending(preferences, local, state.acknowledged, state.unionCollections);
         const acknowledged = { ...state.acknowledged, ...preferences };
-        const changed = applyPreferences(state, values, baseline);
+        const changed = await applyPreferences(state, values, baseline);
         if (changed.length) onRestored(changed);
         const accepted = await save(state, history, reply.cursor, acknowledged);
         if (accepted && updated.length) onUpdated(updated);

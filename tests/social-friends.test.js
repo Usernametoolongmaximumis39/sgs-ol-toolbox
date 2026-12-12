@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPluginNative } from '../src/core/plugin-native.js';
 import {ResourceScope} from '../src/core/resources.js';
-import {userId,captureFriends,normalizeRecord,pinnedFirst} from '../src/plugins/social/model.js';
+import { cleanPreferences } from '../src/shared/sync-preferences.js';
+import {userId,captureFriends,normalizeRecord,normalizeDeletions,pinnedFirst} from '../src/plugins/social/model.js';
 import {createFriendManagement} from '../src/plugins/social/friends.js';
 test('friend identity uses padded client ID; invalid and missing identities stay unknown',()=>{
  assert.equal(userId(123),'0000000123');for(const n of [null,undefined,'',0,-1,2**32,1.5])assert.equal(userId(n),null);
@@ -16,6 +17,17 @@ test('friend identity uses padded client ID; invalid and missing identities stay
 test('corrupt historical entries cannot prevent loading valid friend data',()=>{
  const r=normalizeRecord({version:1,pins:[true,'1e9',1000000001],friends:{1000000001:{name:'好友',seenAt:1}},changes:[null,{}, {id:1000000001,from:'旧名',to:'新名',at:5}]});
  assert.deepEqual(r.pins,['1000000001']);assert.equal(r.friends['1000000001'].name,'好友');assert.deepEqual(r.changes,[{id:'1000000001',from:'旧名',to:'新名',at:5}]);
+});
+test('friend records retain all pins, names and deletions beyond the former limits', () => {
+  const people = Array.from({ length: 2005 }, (_, i) => ({ id: userId(i + 1), name: 'friend' + i }));
+  const before = captureFriends(normalizeRecord(null), people, 1).record;
+  before.pins = people.map(row => row.id);
+  const after = captureFriends(before, people.map(row => ({ ...row, name: row.name + 'changed' })), 2).record;
+  const { friends } = cleanPreferences({ friends: after });
+  assert.equal(Object.keys(friends.friends).length, people.length);
+  assert.deepEqual(friends.pins, before.pins);
+  assert.equal(friends.changes.length, people.length);
+  assert.equal(normalizeDeletions(people.map(row => ({ ...row, at: 3 }))).length, people.length);
 });
 function fixture(){
  const scope=new ResourceScope(),storage=new Map(),messages=[],errors=[],requests=[];

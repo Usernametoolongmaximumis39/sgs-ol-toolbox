@@ -157,8 +157,7 @@ export function mergeHistory(records, matches, data, now = Date.now()) {
       if (live[0].result == null) added++;
       next[next.indexOf(live[0])] = row;
     }
-    else if (next.length < 10000) { next.push(row); added++; }
-    else { skipped++; continue; }
+    else { next.push(row); added++; }
     changed = true;
     matchesById.set(row.id, row);
     if (correction) repaired.set(correction.id, correction);

@@ -12,9 +12,9 @@ export function firstRecordTime(records, matches) {
   return first;
 }
 
-export function backfillTarget(official, records, matches, limit) {
+export function backfillTarget(official, records, matches) {
   const id = `official:${official.gameId}`;
-  if (records.length >= limit || official.time <= firstRecordTime(records, matches)) return null;
+  if (official.time <= firstRecordTime(records, matches)) return null;
   const existing = matches.find(row => row.gameId === official.gameId);
   if (existing) {
     if (!sameSyncMatch(existing, official) || !retainedScope(existing)
@@ -22,7 +22,7 @@ export function backfillTarget(official, records, matches, limit) {
       || records.some(row => row.id === existing.id)) return null;
     return { id: existing.id, existing };
   }
-  if (matches.length >= limit || records.some(row => row.id === id) || matches.some(row => row.id === id)) return null;
+  if (records.some(row => row.id === id) || matches.some(row => row.id === id)) return null;
   const linked = new Set(matches.filter(row => row.gameId).map(row => row.id));
   const nearby = row => row.mode === official.mode && retainedScope(row)
     && (!row.rawMode || row.rawMode === official.rawMode) && (!row.rawGroup || row.rawGroup === official.rawGroup)

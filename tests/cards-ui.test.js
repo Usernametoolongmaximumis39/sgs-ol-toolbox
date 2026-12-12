@@ -492,6 +492,21 @@ test('scrollable opponent reveals exclude the local hand rectangle on ordinary t
   } finally { env.close(); }
 });
 
+test('an incomplete hand rectangle does not clip a container-sized hole in opponent reveals', () => {
+  const env = setup();
+  try {
+    const hand = env.self.cardContainer;
+    Object.assign(hand, { width: 700, height: 169, HandCardRect: { x: 163 } });
+    env.activate();
+    const layer = env.overlay.querySelector('.sgs-card-seat-layer');
+    assert.ok(layer.querySelector('.sgs-card-seat-reveal'));
+    assert.equal(layer.style.clipPath, '');
+    Object.assign(hand.HandCardRect, { y: 0, width: 537, height: 169 });
+    env.send('MsgGameTurnNtf', { SeatID: 0 });
+    assert.match(layer.style.clipPath, /^polygon\(/);
+  } finally { env.close(); }
+});
+
 test('detached native seat controllers anchor through the rendered scaled avatar, including resize', () => {
   const env = setup();
   try {
@@ -1352,6 +1367,100 @@ test('sort controls hide and restore a saved position when the viewport clips it
     env.send('MsgGameTurnNtf', { SeatID: 0 });
     assert.equal(bar.visible, true);
     assert.equal(bar.x, 433); assert.equal(bar.y, 28);
+  } finally { env.close(); }
+});
+
+test('the sort bar only consumes releases from its own press, including touch', () => {
+  const env = setup();
+  try {
+    env.activate();
+    const bar = env.container.getChildByName('sgs-toolbox-hand-sort');
+    let stopped = 0;
+    const event = { target: bar.getChildByName('number'), stopPropagation() { stopped++; },
+      nativeEvent: { button: 0, clientX: 10, clientY: 20, timeStamp: 100 } };
+    const touch = { ...event, touchId: 3,
+      nativeEvent: { changedTouches: [{ identifier: 3, clientX: 10, clientY: 20 }], timeStamp: 100 } };
+    env.container.dragCardUi = env.container.cardUis[0];
+    bar.event('mouseup', event);
+    bar.event('mouseup', touch);
+    assert.equal(stopped, 0, 'the native hand must get its stage mouseup');
+    env.container.dragCardUi = null;
+    Object.assign(env.window.Laya.stage, { mouseX: 290, mouseY: 460 });
+    bar.event('mousedown', event);
+    bar.event('mouseup', touch);
+    assert.equal(stopped, 1);
+    bar.event('mouseup', event);
+    assert.equal(stopped, 2);
+  } finally { env.close(); }
+});
+
+test('a lost sort bar mouseup cannot pull the bar over the next card or save a hover position', () => {
+  const env = setup();
+  try {
+    env.activate();
+    const bar = env.container.getChildByName('sgs-toolbox-hand-sort'), stage = env.window.Laya.stage;
+    const send = (type, x, y, buttons) => {
+      Object.assign(stage, { mouseX: x, mouseY: y });
+      (type === 'mousedown' ? bar : stage).event(type, { target: bar, nativeEvent: {
+        type, isTrusted: true, button: 0, buttons, clientX: x, clientY: y, timeStamp: 100,
+      } });
+    };
+    const position = () => [bar.x, bar.y];
+    const original = position();
+    send('mousedown', 250, 466, 1);
+    send('mousemove', 340, 540, 0);
+    assert.deepEqual(position(), original);
+    assert.equal(env.settings.get('nativeSortOffset'), undefined);
+    send('mousedown', 250, 466, 1);
+    send('mousemove', 270, 476, 1);
+    const held = position();
+    assert.notDeepEqual(held, original);
+    send('mousemove', 380, 580, 0);
+    send('mouseup', 395, 580, 0);
+    assert.deepEqual(position(), held);
+    assert.deepEqual(env.settings.get('nativeSortOffset'), { x: 20, y: 10 });
+    send('mousedown', 270, 476, 1);
+    send('mouseup', 290, 486, 0);
+    assert.deepEqual(env.settings.get('nativeSortOffset'), { x: 40, y: 20 });
+  } finally { env.close(); }
+});
+
+test('Shanhe defers locked sorting and button replacement until the self general and avatar match', () => {
+  const env = setup();
+  try {
+    env.game.getScene().SceneName = 'RogueLikeGameScene';
+    env.self.seat.General = null;
+    env.self.seatAvatar = { generalCard: {} };
+    env.settings.set('lockedSort', 'number');
+    const order = () => env.container.cardUis.map(ui => ui.Card.CardId);
+    env.activate();
+    assert.deepEqual(order(), [1, 2, 3]);
+    assert.equal(env.self.sortCardBtn.alpha, 1);
+    assert.equal(env.SelectCardWindow.prototype.createCardUis, env.originalSelection);
+    env.self.seat.General = {};
+    env.send('MsgGameTurnNtf', { SeatID: 0 });
+    assert.deepEqual(order(), [1, 2, 3]);
+    env.self.seatAvatar.generalCard = env.self.seat.General;
+    env.send('MsgGameTurnNtf', { SeatID: 1 });
+    assert.deepEqual(order(), [2, 3, 1]);
+    assert.equal(env.self.sortCardBtn.alpha, 0);
+  } finally { env.close(); }
+});
+
+test('locked sorting defers redraw while a native card press is pending, then retries once', () => {
+  const env = setup();
+  try {
+    env.settings.set('lockedSort', 'number');
+    env.container.dragCardUi = env.container.cardUis[0];
+    const order = () => env.container.cardUis.map(ui => ui.Card.CardId);
+    env.activate();
+    assert.deepEqual(order(), [1, 2, 3]);
+    env.container.dragCardUi = null;
+    env.send('MsgGameTurnNtf', { SeatID: 1 });
+    assert.deepEqual(order(), [2, 3, 1]);
+    const layouts = env.layouts;
+    env.send('MsgGameTurnNtf', { SeatID: 0 });
+    assert.equal(env.layouts, layouts);
   } finally { env.close(); }
 });
 

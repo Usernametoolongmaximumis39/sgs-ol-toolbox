@@ -2,58 +2,44 @@
 export const resource = {
   "index": {
     "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/card.atlas",
-    "fallbackUrls": [
-      "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/card.atlas"
-    ],
+    "fallbackUrls": [],
     "bytes": 27292,
     "sha256": "f389c4660c8f67092cac139ff97eac49acb465dd6a92d1ca33d11d91d0913cd0"
   },
   "pages": [
     {
       "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards.png",
-      "fallbackUrls": [
-        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards.png"
-      ],
+      "fallbackUrls": [],
       "bytes": 6616072,
       "sha256": "13d3049cb60e4725c326a0f0cf3edf6d784d75047cd5c000ac0f9a750ce4d917"
     },
     {
       "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards1.png",
-      "fallbackUrls": [
-        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards1.png"
-      ],
+      "fallbackUrls": [],
       "bytes": 6597188,
       "sha256": "65afde77bae3c0ab79e40dd9f89bb24e0bae8d03e3e24d6ce464fd3a2d0c7af6"
     },
     {
       "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards2.png",
-      "fallbackUrls": [
-        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards2.png"
-      ],
+      "fallbackUrls": [],
       "bytes": 7024898,
       "sha256": "0cdd0e4de2577ad7768f9d7eb1bc01b5bc46eeb9560a67190ddc016fd818038e"
     },
     {
       "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards3.png",
-      "fallbackUrls": [
-        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards3.png"
-      ],
+      "fallbackUrls": [],
       "bytes": 7002730,
       "sha256": "d9730c4bbf4f0ad6b64466742c4bff21106adef220a26d2449fcf89d3a567e79"
     },
     {
       "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards4.png",
-      "fallbackUrls": [
-        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards4.png"
-      ],
+      "fallbackUrls": [],
       "bytes": 7362355,
       "sha256": "8ca5547c117d740a3b77af03f4d70602d01046940cad97ac23c3892561161f61"
     },
     {
       "url": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/card-art/dafeiyu/0.5.0/cards5.png",
-      "fallbackUrls": [
-        "https://dl.3gs.xyz/card-art/dafeiyu/0.5.0/cards5.png"
-      ],
+      "fallbackUrls": [],
       "bytes": 2817592,
       "sha256": "b4f0bc8a093f5906e83c2d10a6174a3dceff4c8f606ac9aa868bfdc2935672d2"
     }

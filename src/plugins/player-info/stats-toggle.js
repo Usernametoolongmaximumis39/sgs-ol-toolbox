@@ -7,7 +7,7 @@ export function createStatsToggle(ctx, L, parent, toggle) {
   const tip = new L.Text();
   const keyboard = ctx.document.createElement('button');
   const center = STATS_TOGGLE_SIZE / 2;
-  let collapsed = false, palette, hovered = false, available = true;
+  let collapsed = false, palette, hovered = false, available = true, openRight = false;
 
   sprite.name = 'sgs-player-stats-toggle';
   sprite.size(STATS_TOGGLE_SIZE, STATS_TOGGLE_SIZE);
@@ -38,7 +38,9 @@ export function createStatsToggle(ctx, L, parent, toggle) {
     tip.visible = hovered;
     tip.text = available ? (collapsed ? '展开卡片' : '收起卡片') : '空间不足，暂无法展开';
     tip.color = palette.text; tip.bgColor = palette.surface;
-    tip.pos(parent.x + sprite.x > tip.textWidth + 8 ? -tip.textWidth - 5 : STATS_TOGGLE_SIZE + 2, 4);
+    const left = parent.x + sprite.x, width = tip.textWidth + 12;
+    const rightFits = left + STATS_TOGGLE_SIZE + 2 + width <= L.stage.width;
+    tip.pos(rightFits && (openRight || left < width + 2) ? STATS_TOGGLE_SIZE + 2 : -width - 2, 4);
   }
 
   const activate = () => { if (available && sprite.visible) toggle(); };
@@ -55,10 +57,10 @@ export function createStatsToggle(ctx, L, parent, toggle) {
       sprite.visible = sprite.mouseEnabled = false;
       keyboard.hidden = true;
     },
-    update({ x, y }, { name, compact, visible, canExpand, colors }) {
-      const redraw = compact !== collapsed || visible !== sprite.visible || canExpand !== available || colors !== palette;
+    update({ x, y }, { name, compact, visible, canExpand, tipRight, colors }) {
+      const redraw = compact !== collapsed || visible !== sprite.visible || canExpand !== available || colors !== palette || openRight !== tipRight;
       if (compact !== collapsed || sprite.x !== x || sprite.y !== y || !visible) hovered = false;
-      collapsed = compact; palette = colors; available = canExpand;
+      collapsed = compact; palette = colors; available = canExpand; openRight = tipRight;
       sprite.pos(x, y); sprite.visible = sprite.mouseEnabled = visible;
       keyboard.hidden = !visible;
       keyboard.setAttribute('aria-expanded', String(!compact));

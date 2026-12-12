@@ -32,8 +32,11 @@ try {
   const choices=Check.ddzSearchCatalogue(catalogue,new Set(catalogue.keys()));
   window.disposePanel=Check.renderPlayerSettings(ctx,document.querySelector('aside'),opts,{searchCatalogue:()=>choices,acceptResult:result=>window.reader?.acceptResult(result)});
   window.view=Check.createStatsView(ctx);window.seats=[];
+  const layer=Laya.stage.addChild(new Laya.Sprite());layer.name='SceneLayer';layer.layerOrder=2;
+  view.scene=layer.addChild(new Laya.Sprite());
+  window.statCards=()=>view.scene.getChildByName('sgs-player-stats-layer')?._children.filter(n=>n.name==='sgs-player-stats')||[];
   for(let i=0;i<2;i++){
-   const avatar=new Laya.Sprite();avatar.size(135,172);avatar.pos(i?720:180,i?440:110);avatar.graphics.drawRect(0,0,135,172,'#435047','#9b8757',1);Laya.stage.addChild(avatar);
+   const avatar=new Laya.Sprite();avatar.size(135,172);avatar.pos(i?720:180,i?440:110);avatar.graphics.drawRect(0,0,135,172,'#435047','#9b8757',1);view.scene.addChild(avatar);
    const label=new Laya.Text();label.text=i?'农民':'地主';label.fontSize=24;label.color='#eee3cc';label.pos(38,65);avatar.addChild(label);
    seats.push({seatAvatar:avatar,otherTopManager:{officerText:{text:'大将军'}}});
   }
@@ -43,7 +46,7 @@ try {
   };paint();
  });
  await page.waitForTimeout(800);
- const geometry=await page.evaluate(()=>Laya.stage._children.filter(n=>n.name==='sgs-player-stats').map(n=>({x:n.x,y:n.y,width:n.width,height:n.height,lamps:n._children.find(c=>c.name==='sgs-player-lamps')?._children.map(c=>({x:c.x,y:c.y,width:c.width,name:c.name}))})));
+ const geometry=await page.evaluate(()=>statCards().map(n=>({x:n.x,y:n.y,width:n.width,height:n.height,lamps:n._children.find(c=>c.name==='sgs-player-lamps')?._children.map(c=>({x:c.x,y:c.y,width:c.width,name:c.name}))})));
  assert.equal(geometry.length,2);assert.ok(geometry.every(g=>g.lamps.length===10));
  for(const g of geometry){assert.equal(new Set(g.lamps.map(l=>l.y)).size,2);assert.ok(g.lamps.every(l=>l.width>=29));assert.equal(g.lamps.filter(l=>l.y===0).length,5);}
  for(const g of geometry) assert.ok(g.lamps.at(-1).x+g.lamps.at(-1).width<=g.width-20);
@@ -51,22 +54,24 @@ try {
  // Verify native hit testing and tooltip delivery through the full card hierarchy.
  const first=geometry[0];await page.mouse.move(first.x+first.lamps[0].x+18,first.y+first.height-94+18);
  await page.getByRole('tooltip').waitFor();assert.match(await page.getByRole('tooltip').textContent(),/已开通/);
+ assert.ok(await page.evaluate(()=>statCards()[0].getChildByName('sgs-player-lamp-tip')?.text.includes('已开通')));
+ await page.screenshot({path:`${out}/native-lamp-tip.png`});
  await page.mouse.move(1,1);await page.getByRole('tooltip').waitFor({state:'detached'});
  await page.getByRole('group',{name:'地主玩家的将灯'}).getByRole('button').first().focus();
  await page.getByRole('tooltip').waitFor();await page.keyboard.press('Escape');await page.getByRole('tooltip').waitFor({state:'detached'});
  await page.evaluate(()=>document.activeElement.blur());
- await page.evaluate(g=>{window.passedThrough=false;window.under=new Laya.Sprite();under.size(g.width,g.height);under.pos(g.x,g.y);under.mouseEnabled=true;under.zOrder=80;under.graphics.drawRect(0,0,g.width,g.height,'#182321');under.on(Laya.Event.CLICK,under,()=>{passedThrough=true;});Laya.stage.addChild(under);},first);
+ await page.evaluate(g=>{window.passedThrough=false;window.under=new Laya.Sprite();under.size(g.width,g.height);under.pos(g.x,g.y);under.mouseEnabled=true;under.graphics.drawRect(0,0,g.width,g.height,'#182321');under.on(Laya.Event.CLICK,under,()=>{passedThrough=true;});view.scene.addChildAt(under,0);},first);
  await page.mouse.click(first.x+30,first.y+40);assert.equal(await page.evaluate(()=>passedThrough),true,'card body remains click-through');
  await page.evaluate(()=>under.destroy(true));
  // Native shop/window occlusion also blocks mouse access to lamp sprites.
- await page.evaluate(()=>{window.cover=new Laya.Sprite();cover.pos(0,0);cover.size(1000,800);cover.mouseEnabled=true;cover.zOrder=200;cover.graphics.drawRect(0,0,1000,800,'#294238');Laya.stage.addChild(cover);});
+ await page.evaluate(()=>{window.cover=new Laya.Sprite();cover.name='WindowLayer';cover.layerOrder=4;cover.pos(0,0);cover.size(1000,800);cover.mouseEnabled=true;cover.graphics.drawRect(0,0,1000,800,'#294238');Laya.stage.addChildAt(cover,1);paint();});
  await page.mouse.move(first.x+18,first.y+first.height-94+18);await page.waitForTimeout(50);assert.equal(await page.getByRole('tooltip').count(),0);
  await page.screenshot({path:`${out}/native-occluded.png`});await page.evaluate(()=>cover.destroy(true));
  const cardToggle=page.getByRole('button',{name:'收起地主玩家的玩家信息卡片'});
  await cardToggle.focus();await page.keyboard.press('Space');
  assert.equal(await page.getByRole('group',{name:'地主玩家的将灯'}).count(),0,'collapsed card hides lamp controls');
  assert.equal(await page.getByRole('group',{name:'农民玩家的将灯'}).count(),1);
- assert.equal(await page.evaluate(()=>Laya.stage.getChildByName('sgs-player-stats').getChildByName('sgs-player-lamps')),null);
+ assert.equal(await page.evaluate(()=>statCards()[0].getChildByName('sgs-player-lamps')),null);
  await page.keyboard.press('Space');await page.getByRole('group',{name:'地主玩家的将灯'}).waitFor();
  await page.evaluate(()=>document.activeElement.blur());
  await page.getByRole('button',{name:'自定义方案',exact:true}).click();
@@ -129,7 +134,7 @@ try {
 
  assert.equal(await page.locator('[data-manual-lamps]').count(),0);
  assert.equal(await page.locator('.pi-current-players').count(),0);
- assert.ok(await page.evaluate(()=>Laya.stage._children.filter(n=>n.name==='sgs-player-stats').every(n=>n._children[0]._children.filter(t=>t instanceof Laya.Text).every(t=>!t.text.startsWith('ID：')))));
+ assert.ok(await page.evaluate(()=>statCards().every(n=>n._children[0]._children.filter(t=>t instanceof Laya.Text).every(t=>!t.text.startsWith('ID：')))));
  for(const width of [248,280,420])for(const font of [11,12,13,15]){
   await page.evaluate(({width,font})=>{const p=document.querySelector('aside');p.style.width=width+'px';p.style.fontSize=font+'px';p.scrollTop=0;},{width,font});
   assert.ok(await page.locator('aside').evaluate(p=>p.scrollWidth<=p.clientWidth),`automatic settings overflow ${width}/${font}`);
@@ -159,8 +164,8 @@ try {
  await page.waitForTimeout(80);
  await page.evaluate(()=>{seats.pop();paintReadback();});
  assert.equal(await page.evaluate(()=>reader.rows(seats[0].seat.PlayerInfo,1)),null);
- assert.equal(await page.evaluate(()=>Laya.stage._children.filter(n=>n.name==='sgs-player-stats').flatMap(n=>n._children).filter(n=>n.name==='sgs-player-lamps').length),0,'lamps must disappear after selection');
- assert.equal(await page.evaluate(()=>Laya.stage._children.filter(n=>n.name==='sgs-player-stats').length),2,'statistics remain visible');
+ assert.equal(await page.evaluate(()=>statCards().flatMap(n=>n._children).filter(n=>n.name==='sgs-player-lamps').length),0,'lamps must disappear after selection');
+ assert.equal(await page.evaluate(()=>statCards().length),2,'statistics remain visible');
  await page.screenshot({path:`${out}/selection-finished.png`});
  await page.evaluate(()=>{
   const previous=ctx.game.getConfigData,characters=previous('character');
@@ -192,7 +197,7 @@ try {
  await page.waitForTimeout(60);
  assert.equal(await page.evaluate(()=>failureRequests),2);
  assert.equal(await page.evaluate(()=>failedPortraitLoads),0);
- assert.equal(await page.evaluate(()=>Laya.stage._children.filter(n=>n.name==='sgs-player-stats').flatMap(n=>n._children).filter(n=>n.name==='sgs-player-lamps').length),0);
+ assert.equal(await page.evaluate(()=>statCards().flatMap(n=>n._children).filter(n=>n.name==='sgs-player-lamps').length),0);
  await page.screenshot({path:`${out}/query-error-hidden.png`});
  await page.evaluate(()=>{Laya.loader.load=originalFailureLoad;failedScope.dispose();});
 

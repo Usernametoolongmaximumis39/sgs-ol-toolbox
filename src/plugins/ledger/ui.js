@@ -139,10 +139,12 @@ export function openDetails(ctx, controller) {
   const kindControl = ui.segments([['all', '全部日志'], ['goods', '物品流水'], ['prayer', '祈愿台']], kind, v => { kind = v; page = 0; draw(); });
   const bar = el('div', 'bar'), count = el('p', 'muted'), summary = el('div', 'summary-items'), logs = el('div', 'list'), error = errorBlock(ui), nav = el('div', 'bar');
   const prev = ui.button('上一页', null, () => { page--; draw(); }), next = ui.button('下一页', null, () => { page++; draw(); }), pageText = el('span', 'muted'); nav.append(prev, pageText, next);
-  bar.append(ui.button('导出筛选日志', 'download', () => {
+  const exportButton = ui.button('导出筛选日志', 'download', () => {
     const v = controller.view();
+    if (v.loading || !v.who.id) return;
     downloadJSON(child, `账本-${v.who.id}.json`, { schema: 1, account: v.who, exportedAt: new Date().toISOString(), records: selected(v) });
-  }),
+  });
+  bar.append(exportButton,
     ui.button('清除筛选', 'reset', () => {
       from.value = to.value = item.value = ''; period = kind = 'all'; page = 0;
       for (const group of [periodControl, kindControl]) [...group.children].forEach((button, index) => button.setAttribute('aria-pressed', String(index === 0)));
@@ -158,6 +160,7 @@ export function openDetails(ctx, controller) {
   function draw() {
     if (!alive || win.closed || ctx.scope.signal.aborted) return;
     const v = controller.view(), rows = selected(v).sort((a, b) => b.at - a.at), pages = Math.max(1, Math.ceil(rows.length / 100)); page = Math.max(0, Math.min(page, pages - 1));
+    exportButton.disabled = v.loading || !v.who.id;
     who.textContent = v.who.id ? `${v.who.nickname || '当前账号'} · ${v.who.id} · ${v.sync?.bound ? '含云同步记录' : '仅保存在当前浏览器'}` : '等待登录';
     status.textContent = `仅记录插件运行期间观察到的流水，首次背包快照不计为收入。${v.session?.incomplete ? '本次登录记录曾中断，收支不完整。' : ''}`;
     error.update(v.error); count.textContent = `${v.loading ? '正在读取本机历史… · ' : ''}筛选结果 ${rows.length} 条 · 收入与消耗分别统计`;

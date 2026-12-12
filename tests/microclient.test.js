@@ -950,11 +950,12 @@ test('three packaged installers contain the matching browser userscripts and the
       assert.equal(info.plugins === 0, edition === 'lite');
       assert.equal(info.scriptBytes, (await readFile(join(out, edition, 'payload/toolbox.js'))).length);
       if (edition === 'max') assert(info.assetCount > 0 && info.assetBytes > 0);
-      for (const [type, file] of [['exe', 'install.exe'], ['zip', `sgs-toolbox-microclient-${edition}.zip`]]) {
-        const bytes = await readFile(join(out, edition, file));
-        assert.equal(info[type + 'Bytes'], bytes.length);
-        assert.equal(info[type + 'Sha256'], sha(bytes));
-      }
+      const bytes = await readFile(join(out, edition, 'install.exe'));
+      assert.equal(info.exeBytes, bytes.length);
+      assert.equal(info.exeSha256, sha(bytes));
+      assert.equal(bytes.toString('ascii', 0, 2), 'MZ');
+      assert(!('zipBytes' in info || 'zipSha256' in info));
+      assert.deepEqual((await readdir(join(out, edition))).filter(name => /\.zip$/i.test(name)), []);
     }
     const probe = join(out, 'inspect-packages.ps1');
     await writeFile(probe, '\ufeff' + `
@@ -971,19 +972,9 @@ function Hash-Stream($stream) {
 foreach ($edition in 'lite','full','max','detector') {
     $dir = Join-Path $PSScriptRoot $edition
     $detector = $edition -eq 'detector'
-    if ($detector) {
-        $exeBytes = [IO.File]::ReadAllBytes((Join-Path $dir 'install.exe'))
-    } else {
-        $outer = [IO.Compression.ZipFile]::OpenRead((Join-Path $dir ('sgs-toolbox-microclient-' + $edition + '.zip')))
-        try {
-            if ($outer.Entries.Count -ne 1 -or $outer.Entries[0].FullName -cne 'install.exe') { throw "$edition wrong ZIP entries" }
-            $entry = $outer.GetEntry('install.exe')
-            if ((Hash-Stream $entry.Open()) -cne $distribution.$edition.exeSha256) { throw "$edition ZIP contains the wrong EXE" }
-            $stream = $entry.Open()
-            $buffer = [IO.MemoryStream]::new()
-            try { $stream.CopyTo($buffer); $exeBytes = $buffer.ToArray() }
-            finally { $buffer.Dispose(); $stream.Dispose() }
-        } finally { $outer.Dispose() }
+    $exeBytes = [IO.File]::ReadAllBytes((Join-Path $dir 'install.exe'))
+    if (!$detector -and (Hash-Stream ([IO.MemoryStream]::new($exeBytes))) -cne $distribution.$edition.exeSha256) {
+        throw "$edition unexpected EXE digest"
     }
     $assembly = [Reflection.Assembly]::Load($exeBytes)
     $pkg = $assembly.GetType('InstallerPackage')

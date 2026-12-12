@@ -94,7 +94,7 @@ var MicroclientRoomPlayPreload = (() => {
       if (range !== undefined && (!range || typeof range !== 'object' || Object.keys(range).length > 2 ||
           Object.values(range).some(value => !Number.isSafeInteger(value)))) return;
       try {
-        const bytes = await electron.ipcRenderer.invoke('sgs-toolbox:mobile-skin:v1', { id: message.id, url: message.url, limit: message.limit, range });
+        const bytes = await electron.ipcRenderer.invoke('sgs-toolbox:mobile-skin:v1', { id: message.id, url: message.url, limit: message.limit, range, sha256: message.sha256 });
         window.postMessage({ type: 'sgs-toolbox-mobile-skin-result', id: message.id, bytes }, window.location.origin, [bytes]);
       } catch (error) {
         const detail = error.message.replace(/^Error invoking remote method 'sgs-toolbox:mobile-skin:v1': (?:Error: )?/, '');
@@ -195,7 +195,7 @@ var MicroclientRoomPlayPreload = (() => {
         window.addEventListener('message', receive);
         window.postMessage({ type: 'sgs-toolbox-shared-plugins-request', id, request }, location.origin);
       });
-      window.__SGS_TOOLBOX_MOBILE_SKIN_REQUEST__ = ({ url, limit, range }, signal) => new Promise((resolve, reject) => {
+      window.__SGS_TOOLBOX_MOBILE_SKIN_REQUEST__ = ({ url, limit, range, sha256 }, signal) => new Promise((resolve, reject) => {
         const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
         const finish = () => {
           window.removeEventListener('message', receive);
@@ -214,8 +214,9 @@ var MicroclientRoomPlayPreload = (() => {
         if (signal?.aborted) { reject(new Error('移动版皮肤资源下载已取消')); return; }
         window.addEventListener('message', receive);
         signal?.addEventListener('abort', cancel, { once: true });
-        window.postMessage({ type: 'sgs-toolbox-mobile-skin-request', id, url, limit, range }, location.origin);
+        window.postMessage({ type: 'sgs-toolbox-mobile-skin-request', id, url, limit, range, sha256 }, location.origin);
       });
+      window.__SGS_TOOLBOX_GITHUB_ASSET__ = window.__SGS_TOOLBOX_MOBILE_SKIN_REQUEST__;
       window.__SGS_TOOLBOX_ALIPAY_REQUEST__ = options => {
         const id = Date.now() + ':' + Math.random(); let done = false;
         const finish = () => { done = true; clearTimeout(timer); window.removeEventListener('message', receive); };

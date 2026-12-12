@@ -1,0 +1,7 @@
+{
+  "root": "https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/",
+  "cdns": ["https://fastly.jsdelivr.net", "https://cdn.jsdelivr.net"],
+  "proxies": ["https://ghfast.top", "https://gh-proxy.com"],
+  "rangeThreshold": 524288,
+  "parts": 4
+}

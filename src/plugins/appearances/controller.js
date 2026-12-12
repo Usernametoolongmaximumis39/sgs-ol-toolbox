@@ -8,8 +8,8 @@ import { RANKED_DETAIL_EVENT, RANKED_HISTORY_TAB, gameId, projectHistory, projec
 import { exchangeSyncMatches, mergeSyncMatches } from './match-sync.js';
 import { backfillTarget, firstRecordTime, replayConnection } from './backfill.js';
 import { readAppearanceReplay } from './replay.js';
+import { openAppearanceStore } from './store.js';
 import { createContribution } from './contribution.js';
-export const RECORD_LIMIT = 10000;
 export const BACKUP_FORMAT = 'sgs-toolbox-appearances-v1';
 const HISTORY_MODES = [26, 35, 44];
 const BACKFILL_SCAN_INTERVAL = 10 * 60000;
@@ -38,7 +38,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   let namesReady = false, nameAttempts = 0, nextNamesAt = 0;
   const fail = e => { error = String(e?.stack || e); notify(); };
   function validateRows(rows, battle = false) {
-    if (!Array.isArray(rows) || rows.length > RECORD_LIMIT) throw new Error('本机记录格式或数量不支持，未覆盖原数据');
+    if (!Array.isArray(rows)) throw new Error('本机记录格式不支持，未覆盖原数据');
     const seen = new Set();
     return rows.map(row => {
       const general = ids(row.general), selected = battle ? undefined : row.selected === null ? null : ids(row.selected);
@@ -48,6 +48,19 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       const { isAiMatch, ...current } = row;
       seen.add(row.id); return { ...current, mode: modeId(row.mode), general, ...(battle ? {} : { selected }) };
     });
+  }
+  function validateSnapshot(stored) {
+    if (stored?.schema !== 1) throw new Error('本机记录版本不支持，未覆盖原数据');
+    return { records: validateRows(stored.records), matches: validateRows(stored.matches ?? [], true) };
+  }
+  // Embedded recorders may supply their own synchronous storage adapter.
+  const archive = ctx.storage.prefix && ('indexedDB' in ctx.window || ctx.core?.distribution)
+    ? openAppearanceStore(ctx, validateSnapshot) : null;
+  let accountState, openingStore, saving, queued = [];
+  function deliverQueued(generation) {
+    const waiting = queued;
+    queued = [];
+    for (const deliver of waiting) if (generation === epoch && !ctx.scope.signal.aborted) deliver();
   }
   function sync() {
     const next = ctx.native.account(); if (next.id === who.id) return;
@@ -61,15 +74,37 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     error = ''; loading = storageBlocked = saveFailed = reviewing = reviewFailed = restoring = false;
     namesReady = false; nameAttempts = 0; nextNamesAt = 0; namesError = '';
     records = []; matches = []; startedAt = null; gaps = discardedBaisheng = 0;
-    const stored = who.id ? ctx.storage.get(`account:${who.id}:records-v1`, null) : null;
+    openingStore = saving = accountState = null;
+    queued = [];
+    if (who.id && archive) {
+      const id = who.id, generation = epoch;
+      accountState = archive.emptyState(id);
+      openingStore = archive.load(id).then(state => {
+        if (generation !== epoch || ctx.scope.signal.aborted || ctx.native.account().id !== id) return;
+        accountState = state;
+        openingStore = null;
+        loadSnapshot(state.saved);
+        deliverQueued(generation);
+      }).catch(e => {
+        if (generation !== epoch || ctx.scope.signal.aborted || ctx.native.account().id !== id) return;
+        openingStore = null; queued = []; storageBlocked = true; fail(e);
+      });
+      notify();
+      return;
+    }
+    loadSnapshot(who.id ? ctx.storage.get(`account:${who.id}:records-v1`, null) : null);
+  }
+  function loadSnapshot(stored) {
     if (stored) try {
-      if (stored.schema !== 1) throw new Error('本机记录版本不支持，未覆盖原数据');
-      records = validateRows(stored.records); matches = validateRows(stored.matches || [], true);
+      ({ records, matches } = validateSnapshot(stored));
       startedAt = stored.startedAt; gaps = stored.gaps || 0; discardedBaisheng = stored.discardedBaisheng || 0;
       const cleaned=knownSides(records,matches);
-      const changed = JSON.stringify(cleaned) !== JSON.stringify({ records: stored.records, matches: stored.matches || [] });
+      const changed = cleaned.records.length !== records.length || cleaned.matches.length !== matches.length
+        || cleaned.records.some((row, i) => row !== records[i] || 'isAiMatch' in stored.records[i])
+        || cleaned.matches.some((row, i) => row !== matches[i] || 'isAiMatch' in stored.matches[i]);
       records=cleaned.records;matches=cleaned.matches;
-      if(changed && !save())pending=cleaned;
+      if (changed) { if (!save()) pending = cleaned; }
+      else if (archive) accountState.saved = { ...stored, records, matches };
     } catch (e) { records = []; matches = []; storageBlocked = true; error = String(e.message); }
     if (!storageBlocked && records.some(needsModeReview)) void repair(who.id, epoch);
     matchBinding = bindingKey();
@@ -77,8 +112,22 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     notify();
   }
   function save(nextRecords = records, nextMatches = matches, quiet = false) {
-    if (!who.id || ctx.scope.signal.aborted || storageBlocked) return false;
-    try { ctx.storage.set(`account:${who.id}:records-v1`, { schema: 1, startedAt: startedAt || Date.now(), gaps, discardedBaisheng, records: nextRecords, matches: nextMatches }); saveFailed = false; return true; }
+    if (!who.id || ctx.scope.signal.aborted || storageBlocked || openingStore) return false;
+    const next = { schema: 1, startedAt: startedAt || Date.now(), gaps, discardedBaisheng, records: nextRecords, matches: nextMatches };
+    if (archive) {
+      const generation = epoch, id = who.id;
+      const work = saving = archive.save(accountState, next);
+      const current = () => saving === work && generation === epoch && !ctx.scope.signal.aborted && ctx.native.account().id === id;
+      work.then(() => {
+        if (!current()) return;
+        saving = null; saveFailed = false; notify();
+      }, e => {
+        if (!current()) return;
+        saving = null; saveFailed = true; fail(e);
+      });
+      return true;
+    }
+    try { ctx.storage.set(`account:${who.id}:records-v1`, next); saveFailed = false; return true; }
     catch (e) { if (!quiet) { saveFailed = true; fail(e); } return false; }
   }
   function resetMatchSync() {
@@ -103,7 +152,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     notify();
   }
   async function syncMatches(uploadOnly = false) {
-    if ((!uploadOnly && !syncRequested) || syncWork || !who.id || active || draft || storageBlocked || saveFailed
+    if (openingStore || (!uploadOnly && !syncRequested) || syncWork || !who.id || active || draft || storageBlocked || saveFailed
       || restoring || reviewing || ctx.scope.signal.aborted) return;
     const binding = bindingKey();
     if (!binding) return;
@@ -135,6 +184,8 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
         if (!save(nextRecords, nextMatches, quiet)) { if (!quiet) syncStatus = '同步记录保存失败'; return; }
         records = nextRecords;
         matches = nextMatches;
+        if (saving) await saving;
+        if (!current()) return;
       }
       if (!quiet) syncStatus = `云同步完成 · 新增 ${addedMatches.length} 局${addedFrames.length ? ` · 补齐 ${addedFrames.length} 条出框` : ''}${skipped ? ` · ${skipped} 局暂未合并` : ''}`;
       if (round && replayCloud() === round) replaySynced = round;
@@ -211,6 +262,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   }
   function gap(detail = {}) {
     sync();
+    if (openingStore) { queued.push(() => gap(detail)); return; }
     if (['ClientGameRecordInfoRep', RANKED_DETAIL_EVENT].includes(detail?.type)) {
       if (historyRequest?.silent) { historyRequest = null; return; }
       historyRequest = null; historyStatus = `官方战绩${detail.reason === 'projection' ? '读取' : '合并'}失败：${detail.message || '未知异常'}（${detail.type}）；请稍后刷新`; notify(); return;
@@ -227,11 +279,11 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   function commit() {
     if (!draft?.mode || !draft.general.length || storageBlocked || !who.id) return;
     if (sideOf(draft)==='unknown') return;
-    if (records.length >= RECORD_LIMIT) { error = '本机出框已达10000条，已暂停追加，请先导出备份。'; notify(); return; }
     const fingerprint = JSON.stringify([draft.mode, draft.general, draft.selected, draft.position, draft.figure]);
     if (lastSaved?.fingerprint === fingerprint && draft.time - lastSaved.time < 15000) { if (active) active.frameId = lastSaved.id; draft = null; return; }
     const record = { ...draft, id: active?.id || `${draft.time}-${ctx.window.crypto?.randomUUID?.() || records.length}`, source: 'toolbox' };
-    if (save([...records, record])) { records = [...records, record]; startedAt ||= record.time; lastSaved = { fingerprint, time: record.time, id: record.id }; if (active) active.frameId = record.id; draft = null; notify(); }
+    const next = [...records, record];
+    if (save(next)) { records = next; startedAt ||= record.time; lastSaved = { fingerprint, time: record.time, id: record.id }; if (active) active.frameId = record.id; draft = null; notify(); }
   }
   function updateSavedFrame(fields) {
     const frame = records.find(row => row.id === active.frameId);
@@ -279,7 +331,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     const own = ownRows.length === 1 ? ownRows[0] : null;
     if (own?.userId != null && String(own.userId) !== who.id
       || data.players.some(p => p.seat !== selfSeat && String(p.userId) === who.id)) return;
-    const sourceRecords = unsaved?.general.length && records.length < RECORD_LIMIT
+    const sourceRecords = unsaved?.general.length
       ? [...records, { ...unsaved, id: game.id, source: 'toolbox' }] : records;
     const frameId = game.frameId || (unsaved ? game.id : null);
     const nextRecords = sourceRecords
@@ -288,7 +340,6 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
         ...(game.selected?.every(id => r.general.includes(id)) ? { selected: game.selected } : {}) } : r)
       .filter(r=>sideOf(r)!=='unknown');
     if (!game.selected?.length) return;
-    if (matches.length >= RECORD_LIMIT) { error = '本机战绩已达10000条，已暂停追加，请先导出备份。'; notify(); return; }
     const result = [0, 1, 255].includes(own?.result) ? own.result : null;
     const savedFrame = records.find(r => r.id === game.frameId);
     const match = { id: savedFrame?.id ?? game.id, mode: game.mode, rawMode: game.rawMode, rawGroup: game.rawGroup, modeEvidence: game.modeEvidence,
@@ -309,7 +360,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   function queryHistory(silent) {
     if (recordOnly) return;
     sync();
-    if (!who.id || !canQueryHistory(who.id) || storageBlocked || saveFailed || restoring || reviewing || ctx.scope.signal.aborted) return;
+    if (openingStore || !who.id || !canQueryHistory(who.id) || storageBlocked || saveFailed || restoring || reviewing || ctx.scope.signal.aborted) return;
     if (historyRequest || Date.now() - historyLastAt < 10000) return;
     const mgr = ctx.native.manager('UserInfoManger', 'ClientGameRecordInfoRep', m => typeof m.SendClientGameRecordInfoReq === 'function');
     if (!mgr) { historyLastAt = Date.now(); if (!silent) { historyStatus = '战绩查询暂不可用，请稍后刷新'; notify(); } return; }
@@ -392,7 +443,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       if (!bytes || !current()) return;
       const opening = await readAppearanceReplay(bytes, expected, official, job.signal);
       if (!opening || !current()) return;
-      const target = backfillTarget(official, records, matches, RECORD_LIMIT);
+      const target = backfillTarget(official, records, matches);
       if (!target || target.existing && sideOf(target.existing) !== sideOf(opening)) return;
       const { id, existing } = target, time = existing?.time ?? official.time;
       const { seat, figure, position } = opening;
@@ -415,11 +466,11 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   function pollBackfill(now) {
     if (!replayWork && !historyRequest?.silent && !replayQueue.size && now < nextReplayScan) return;
     if (!canBackfill()) { deferReplayScan(); replayWork?.abort(); return; }
-    if (replayWork || now < nextReplayAt || records.length >= RECORD_LIMIT) return;
+    if (replayWork || now < nextReplayAt) return;
     const connection = replayConnection(ctx);
     if (!connection) { nextReplayAt = now + REPLAY_INTERVAL; return; }
     for (const [id, official] of replayQueue) {
-      if (now - official.endedAt <= 8 * 86400000 && backfillTarget(official, records, matches, RECORD_LIMIT)) {
+      if (now - official.endedAt <= 8 * 86400000 && backfillTarget(official, records, matches)) {
         void backfillOne(official, connection);
         return;
       }
@@ -449,8 +500,9 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     }
   }
   function accept(type, data) {
-    if (type === 'MsgGameTurnNtf') { rosterOpen = false; return; }
     sync(); if (!who.id) return;
+    if (openingStore) { queued.push(() => accept(type, data)); return; }
+    if (type === 'MsgGameTurnNtf') { rosterOpen = false; return; }
     if (contributionSettled && ['ClientLeavetableRep', 'ClientEnterpageRep'].includes(type)) {
       contributionSettled = false;
       contributionLobbyUntil = Date.now() + 30000;
@@ -597,7 +649,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   }
   const initialize = () => {
     sync();
-    if (recordOnly) return;
+    if (recordOnly || openingStore) return;
     contribution?.update(who.id, matches);
     if (contributionLobbyUntil && (contributionLobbyUntil < Date.now()
       || ctx.game.getScene() && !ctx.game.isInGame() && canOfferContribution())) {
@@ -625,10 +677,10 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       if (event.detail?.includes('matches')) requestMatchSync();
     });
   }
-  ctx.scope.add(() => { listeners.clear(); reset(); resetMatchSync(); pending = null; epoch++; });
+  ctx.scope.add(() => { listeners.clear(); queued = []; reset(); resetMatchSync(); pending = null; epoch++; });
   return {
     contribution,
-    view() { sync(); return { who, records, matches, startedAt, gaps, draft, error: error || namesError, captureNotice, captureDetail, canRetrySave: saveFailed || Boolean(pending) || reviewFailed, historyStatus, historyLoading: Boolean(historyRequest && !historyRequest.silent), names, loading, storageBlocked, discardedBaisheng, reviewing: reviewing || reviewFailed, restoring, canSyncMatches, syncBound: Boolean(bindingKey()), syncStatus, syncLoading: syncVisible }; },
+    view() { sync(); return { who, records, matches, startedAt, gaps, draft, error: error || namesError, captureNotice, captureDetail, canRetrySave: saveFailed || Boolean(pending) || reviewFailed, historyStatus, historyLoading: Boolean(historyRequest && !historyRequest.silent), names, loading, openingStore: Boolean(openingStore), saving: Boolean(saving), storageBlocked, discardedBaisheng, reviewing: reviewing || reviewFailed, restoring, canSyncMatches, syncBound: Boolean(bindingKey()), syncStatus, syncLoading: syncVisible }; },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     refreshNames, refreshHistory,
     syncVerifiedMatches() { sync(); requestMatchSync(); },
@@ -639,11 +691,10 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       if (!await syncMatches(true)) throw new Error('战绩暂不可上传，请在赛后或同步空闲时重试');
     },
     dismissCaptureNotice() { captureNotice = captureDetail = ''; notify(); },
-    async restore(file) { sync(); if (!who.id || restoring || reviewing || storageBlocked) return; const expected = who.id; restoring = true; notify();
+    async restore(file) { sync(); if (openingStore || !who.id || restoring || reviewing || storageBlocked) return; const expected = who.id, generation = epoch; restoring = true; notify();
       try {
-        if (file.size > 32 * 1024 * 1024) throw new Error('备份超过32MiB上限');
         const value = JSON.parse(await file.text());
-        if (ctx.scope.signal.aborted || ctx.native.account().id !== expected) return;
+        if (generation !== epoch || ctx.scope.signal.aborted || ctx.native.account().id !== expected) return;
         if (value.format !== BACKUP_FORMAT || value.schema !== 1 || String(value.accountId) !== expected) throw new Error('只接受当前账号的出框与胜率统计工具箱备份');
         const incoming = validateRows(value.records), battles = validateRows(value.matches || [], true);
         const merge = (old, added, battle = false) => { const map = new Map(old.map(r => [r.id, r])); for (const r of added) {
@@ -653,18 +704,41 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
             if (contents(current) !== contents(r)) throw new Error('备份存在同ID内容冲突，未导入');
           } else map.set(r.id, battle && r.source === 'official-history' ? { ...r, syncUnverified: true } : r);
         }
-          if (map.size > RECORD_LIMIT) throw new Error('恢复后超过10000条上限，未导入'); return [...map.values()]; };
+          return [...map.values()]; };
         const cleaned=knownSides(merge(records, incoming),merge(matches, battles, true));
         const next=cleaned.records,nextMatches=cleaned.matches;
-        if (save(next, nextMatches)) { records = next; matches = nextMatches; error = ''; if (records.some(needsModeReview)) await repair(expected, epoch); }
-      } catch (e) { if (!ctx.scope.signal.aborted && ctx.native.account().id === expected) fail(e); }
-      finally { if (!ctx.scope.signal.aborted && ctx.native.account().id === expected) { restoring = false; notify(); } }
+        if (save(next, nextMatches)) {
+          records = next; matches = nextMatches; error = '';
+          if (saving) await saving;
+          if (generation === epoch && !ctx.scope.signal.aborted && ctx.native.account().id === expected && records.some(needsModeReview)) await repair(expected, generation);
+        }
+      } catch (e) { if (generation === epoch && !ctx.scope.signal.aborted && ctx.native.account().id === expected) fail(e); }
+      finally { if (generation === epoch && !ctx.scope.signal.aborted && ctx.native.account().id === expected) { restoring = false; notify(); } }
     },
-    clear() { sync(); if (!who.id || reviewing || restoring) return;
+    clear() { sync(); if (openingStore || !who.id || reviewing || restoring) return;
       historyRequest = rankedHistory = null; historyStatus = '';
-      const before = { blocked: storageBlocked, startedAt, gaps }; storageBlocked = false; startedAt = Date.now(); gaps = 0;
-      if (save([], [])) { records = []; matches = []; reset(); resetMatchSync(); pending = null; lastSaved = null; error = ''; }
-      else { storageBlocked = before.blocked; startedAt = before.startedAt; gaps = before.gaps; } notify(); },
+      const next = { schema: 1, startedAt: Date.now(), gaps: 0, discardedBaisheng: 0, records: [], matches: [] };
+      function cleared() {
+        records = []; matches = []; reset(); resetMatchSync(); pending = null; lastSaved = null; error = '';
+        storageBlocked = saveFailed = false; startedAt = next.startedAt; gaps = discardedBaisheng = 0;
+      }
+      if (!archive) {
+        try { ctx.storage.set('account:' + who.id + ':records-v1', next); cleared(); }
+        catch (e) { fail(e); }
+        notify(); return;
+      }
+      // Keep the previous view until the delete and its new header both commit.
+      const generation = epoch, id = who.id;
+      const done = error => {
+        if (generation !== epoch || ctx.scope.signal.aborted || ctx.native.account().id !== id) return;
+        saving = openingStore = null;
+        if (error) fail(error); else cleared();
+        deliverQueued(generation); notify();
+      };
+      saving = openingStore = archive.save(accountState, next, true).then(() => done(), done);
+      notify();
+      return saving;
+    },
     retry() { sync(); if (reviewFailed) { error = ''; void repair(who.id, epoch); return; }
       if (pending) { if (save(pending.records, pending.matches)) { records = pending.records; matches = pending.matches; pending = null; error = ''; } }
       else if (save()) { error = ''; commit(); } notify(); },

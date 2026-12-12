@@ -1,10 +1,10 @@
-import { DOWNLOAD_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL, UPDATE_MIRROR } from './distribution.js';
+import { RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL, UPDATE_MIRROR } from './distribution.js';
 
 // Stable user-facing identifiers; never derive these from fallback order.
 const servers = [GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL];
-const download = new URL(DOWNLOAD_MARKET_URL).hostname;
+const download = new URL(RETIRED_MARKET_URL).hostname;
 export function marketServerLabel(baseUrl) {
-  if (String(baseUrl).replace(/\/+$/, '') === DOWNLOAD_MARKET_URL) return '下载服务器';
+  if (String(baseUrl).replace(/\/+$/, '') === RETIRED_MARKET_URL) return '已停用的下载服务器';
   if (UPDATE_MIRROR && baseUrl === UPDATE_MIRROR + '/plugins') return '更新镜像';
   const index = servers.indexOf(String(baseUrl).replace(/\/+$/, ''));
   return index < 0 ? '自定义服务器' : `服务器 ${index + 1}`;
@@ -15,7 +15,7 @@ export function userErrorMessage(error) {
   message = message.replace(/(?:https?|wss?):\/\/[^\s<>"'，。；）)]+/gi, value => {
     try {
       const host = new URL(value).hostname;
-      if (host === download) return '下载服务器';
+      if (host === download) return '已停用的下载服务器';
       const index = servers.findIndex(url => new URL(url).hostname === host);
       return index < 0 ? '网络地址' : `服务器 ${index + 1}`;
     } catch { return '网络地址'; }

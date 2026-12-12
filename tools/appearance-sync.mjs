@@ -3,7 +3,7 @@ import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LEDGER_PREVIEW_PATH as previewPath, LEDGER_SYNC_PATH as ledgerEndpoint, MATCH_SYNC_PATH } from '../src/shared/sync-paths.js';
-import { MATCH_SYNC_LIMIT, MATCH_SYNC_BYTES, projectSyncMatch, sameSyncMatch } from '../src/plugins/appearances/match-sync.js';
+import { MATCH_SYNC_BYTES, projectSyncMatch, sameSyncMatch } from '../src/plugins/appearances/match-sync.js';
 import { LEDGER_SYNC_BATCH, LEDGER_SYNC_BYTES } from '../src/plugins/ledger/sync-model.js';
 import { openLedgerSyncStore, readBattleFilters, readLedgerUpload } from './ledger-sync-store.mjs';
 import { openGeneralCatalogue } from './general-catalogue.mjs';
@@ -23,7 +23,7 @@ export function send(response, status, body) {
 }
 
 function readMatches(rows) {
-  if (!Array.isArray(rows) || rows.length > MATCH_SYNC_LIMIT) throw new Error('invalid_matches');
+  if (!Array.isArray(rows)) throw new Error('invalid_matches');
   const matches = rows.map(projectSyncMatch);
   if (matches.some(row => !row)) throw new Error('invalid_match');
   return matches;
@@ -79,7 +79,6 @@ export async function openAppearanceSyncData({ file = EXISTING_SYNC_FILE, ledger
         matches.set(row.gameId, { ...existing, frame: row.frame }); changed = true;
       }
     }
-    if (matches.size > MATCH_SYNC_LIMIT) return { status: 409, body: { error: 'account_limit' } };
     const rows = [...matches.values()];
     if (changed) {
       if (history) history.writeMatches(account, previous, rows);

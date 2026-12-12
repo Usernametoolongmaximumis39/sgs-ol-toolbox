@@ -4,7 +4,7 @@ import { createController } from './controller.js';
 import { GENERAL_RULE_LIMIT, ITEMS, generalRule, generalRuleKey, normalize, rowLabel } from './model.js';
 
 export default {
-  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.9', apiVersion: 1, contractVersion: 1, releaseNotes: "修复商品下架或关闭自动秒杀后，已发出的购买有时无法确认结果的问题。秒杀仍可能消耗游戏货币。", minCoreVersion: '0.6.37',
+  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.10', apiVersion: 1, contractVersion: 1, releaseNotes: "没有可显示的秒杀商品时收起购买条件，可点「设置购买条件」修改。区分列表同步中、暂无商品和本场已结束等状态。开启自动购买后，符合条件的商品会自动购买并扣除游戏货币。", minCoreVersion: '0.6.37',
     description: '按武将标价、物品与关键词自动抢购秒杀', icon: SECKILL_ICON, priority: 21000, categories: ['automation'] },
   activate(ctx) {
     const reserved = ctx.core?.platform === 'microclient' && ctx.window.__SGS_TOOLBOX_SECKILL_RESERVATION__;
@@ -36,6 +36,8 @@ export default {
         [data-seckill] .sk-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--sgs-border)}
         [data-seckill] h3{font-size:13px;margin:0;display:flex;gap:6px;align-items:center}[data-seckill] .sk-power{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--sgs-muted)}
         [data-seckill] .sk-note{color:var(--sgs-muted);font-size:10px;margin:8px 0;overflow-wrap:anywhere}
+        [data-seckill] .sk-icon[hidden]{display:none}
+        [data-seckill] .sk-icon[aria-expanded=true]{color:var(--sgs-accent);background:var(--sgs-surface)}
         [data-seckill] .sk-general{margin:8px 0 10px;padding-bottom:8px;border-bottom:1px solid var(--sgs-border)}
         [data-seckill] .sk-general-form{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr) auto;align-items:end;gap:5px}
         [data-seckill] .sk-general-form label{display:grid;gap:2px;min-width:0;color:var(--sgs-muted);font:inherit}
@@ -57,7 +59,7 @@ export default {
       const power = el('label', undefined, 'sk-power'), powerText = el('span'), toggle = ctx.ui.styleSwitch(el('input')); toggle.type = 'checkbox'; toggle.setAttribute('aria-label', '自动购买所选秒杀物品');
       power.append(powerText, toggle); heading.append(title, power);
       listen(toggle, 'change', () => controller.options({ enabled: toggle.checked }));
-      const note = el('p', '开启后会购买满足任一已选条件的商品，并扣除对应游戏货币。', 'sk-note');
+      const note = el('p', undefined, 'sk-note'), conditions = el('div');
       const generals = el('section', undefined, 'sk-general'); generals.setAttribute('aria-label', '武将秒杀');
       const generalForm = el('form', undefined, 'sk-general-form'), priceLabel = el('label', '元宝标价'), nameLabel = el('label', '武将名（选填）');
       const price = el('input'), name = el('input'); price.className = name.className = 'sgs-input';
@@ -99,16 +101,31 @@ export default {
         controller.options({ custom: [...c.custom, value] }); input.value = '';
       }
       listen(custom, 'submit', e => { e.preventDefault(); addKeyword(); });
-      const tags = el('div', undefined, 'sk-tags'), statusRow = el('div', undefined, 'sk-status'), status = el('p'), refresh = iconButton('refresh', '刷新秒杀列表', () => controller.refresh()); status.setAttribute('role', 'status'); statusRow.append(status, refresh);
+      const tags = el('div', undefined, 'sk-tags'), statusRow = el('div', undefined, 'sk-status'), status = el('p'), refresh = iconButton('refresh', '刷新秒杀列表', () => controller.refresh());
+      let editing = false;
+      const edit = iconButton('settings', '设置购买条件', () => { editing = !editing; redraw(); });
+      status.setAttribute('role', 'status'); statusRow.append(status, edit, refresh);
       listen(tags, 'click', e => { const kw = e.target.closest('button')?.dataset.keyword; if (kw) controller.options({ custom: controller.snapshot().config.custom.filter(s => s !== kw) }); });
       const goodsDetails = el('details', undefined, 'sgs-fold'), summary = el('summary'), goods = el('div', undefined, 'sk-goods'); goodsDetails.append(summary, goods);
       const errors = el('details'), errorSummary = el('summary', '查看完整错误'), errorText = el('pre'); errors.append(errorSummary, errorText);
-      root.append(style, heading, note, generals, options, custom, tags, statusRow, goodsDetails, errors); container.append(root);
+      conditions.append(generals, options, custom, tags);
+      root.append(style, heading, note, conditions, statusRow, goodsDetails, errors); container.append(root);
       let rowSignature = '', tagSignature = '', generalSignature = '', shownAccount, dynamicCleanups = [];
       const redraw = () => {
         const s = controller.snapshot(); toggle.checked = s.config.enabled; toggle.disabled = !s.account; powerText.textContent = s.config.enabled ? '已开启' : '已关闭';
         input.disabled = add.disabled = refresh.disabled = price.disabled = name.disabled = appendGeneral.disabled = !s.account;
-        if (shownAccount !== s.account) { shownAccount = s.account; name.value = price.value = ''; }
+        if (shownAccount !== s.account) { shownAccount = s.account; name.value = price.value = input.value = ''; editing = false; }
+        const compact = !s.hasGoods;
+        if (!compact) editing = false;
+        if (goodsDetails.hidden !== compact) {
+          goodsDetails.hidden = compact;
+          // Keep the settings button above the form when configuring the next sale.
+          root.insertBefore(statusRow, compact ? conditions : goodsDetails);
+        }
+        edit.hidden = s.hasGoods || !s.account;
+        edit.setAttribute('aria-expanded', String(editing));
+        conditions.hidden = compact && !editing;
+        note.textContent = conditions.hidden ? '开启后会自动购买并扣除游戏货币。' : '开启后会购买满足任一已选条件的商品，并扣除对应游戏货币。';
         for (const [id, { b, state }] of buttons) { b.disabled = !s.account; b.setAttribute('aria-pressed', String(s.config.items[id])); state.textContent = s.config.items[id] ? '已选 · 自动购买' : '未选择'; }
         status.textContent = s.status; statusRow.classList.toggle('is-error', Boolean(s.error)); errors.hidden = !s.error; errorText.textContent = s.error;
         const generalRules = JSON.stringify(s.config.generals);
@@ -128,10 +145,12 @@ export default {
             // These nodes are replaced as a group; no global subscription is retained.
             remove.dataset.keyword = kw; tag.append(el('span', kw), remove); tags.append(tag); }
         }
-        summary.textContent = !s.listKnown ? '秒杀商品 · 等待同步' : `秒杀商品 · ${s.rows.length} 项${s.rows.filter(r => r.selected).length ? ` · 已选 ${s.rows.filter(r => r.selected).length} 项` : ''}`;
-        const sig = JSON.stringify([s.account, s.config.enabled, s.manual, s.rows]);
-        if (sig === rowSignature) return; rowSignature = sig; dynamicCleanups.splice(0).forEach(f => f()); goods.replaceChildren();
-        if (!s.rows.length) goods.append(el('p', s.listKnown ? '暂无商品，可刷新列表。' : '商品列表未同步，可刷新查询。', 'sk-note'));
+        const sig = compact ? '' : JSON.stringify([s.account, s.config.enabled, s.manual, s.rows]);
+        if (sig === rowSignature) return;
+        rowSignature = sig; dynamicCleanups.splice(0).forEach(f => f()); goods.replaceChildren();
+        if (compact) { summary.textContent = ''; return; }
+        const selected = s.rows.filter(r => r.selected).length;
+        summary.textContent = `秒杀商品 · ${s.rows.length} 项${selected ? ` · 已选 ${selected} 项` : ''}`;
         for (const row of s.rows) {
           const item = el('div', undefined, 'sk-row'); item.dataset.selected = String(row.selected);
           const text = el('div', rowLabel(row)); text.append(el('small', `${row.state}${row.stockTotal === 0 ? ' · 库存不限' : Number.isFinite(row.stock) ? ` · 库存 ${row.stock}` : ' · 库存未知'}${row.limit === 0 ? ' · 限购不限' : Number.isFinite(row.limit) ? ` · 已购 ${row.bought}/${row.limit}` : ' · 限购未知'}`));

@@ -76,14 +76,30 @@ function isReplayScene(scene) {
 export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = true, readLoginAccount } = {}) {
   const configs = scope ? createConfigData(win, scope) : null;
   let selfClass = null, selfSearchAt = -Infinity;
-  let current = null, stage = null, dispatcher = null, dispatcherOwner = null;
+  let current = null, stage = null, dispatcherOwner = null;
   let providers = new Set();
   let definitionTables = new WeakMap();
   let deckDefinitions = null;
   let sceneCycle = null;
   const listeners = new Set();
 
-  function walk(predicate, root = read(() => win.Laya.stage)) {
+  // Account and dispatcher queries can run before the next scene poll.
+  function currentStage() {
+    if (sceneCycle && 'stage' in sceneCycle) return sceneCycle.stage;
+    const candidate = read(() => win.Laya?.stage);
+    const next = alive(candidate) ? candidate : null;
+    if (stage !== next) {
+      stage = next;
+      dispatcherOwner = selfClass = null;
+      selfSearchAt = -Infinity;
+      providers.clear();
+      deckDefinitions = null;
+    }
+    if (sceneCycle) sceneCycle.stage = stage;
+    return stage;
+  }
+
+  function walk(predicate, root = currentStage()) {
     const limit = 4000;
     const queue = root ? [root] : [], seen = new Set();
     for (let i = 0; i < queue.length; i++) {
@@ -97,21 +113,25 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     return null;
   }
 
+  function dispatcherOf(node) {
+    // Read ged on existing UI objects, never a fabricated PopUpWindow.
+    const candidate = read(() => node.ged);
+    if (alive(candidate) && object(read(() => candidate._events))) return candidate;
+    return read(() => node._events?.SWITCH_SCENE || node._events?.HIDE_WINDOW) ? node : null;
+  }
+
   function getDispatcher() {
     if (sceneCycle && 'dispatcher' in sceneCycle) return sceneCycle.dispatcher;
-    if (!alive(dispatcher) || !alive(dispatcherOwner)) {
-      dispatcher = dispatcherOwner = null;
-      walk(node => {
-        // Read ged on existing UI objects, never a fabricated PopUpWindow.
-        const candidate = read(() => node.ged);
-        if (alive(candidate) && object(read(() => candidate._events))) {
-          dispatcher = candidate; dispatcherOwner = node; return true;
-        }
-        if (read(() => node._events.SWITCH_SCENE) || read(() => node._events.HIDE_WINDOW)) {
-          dispatcher = dispatcherOwner = node; return true;
-        }
-        return false;
-      });
+    const root = currentStage();
+    // The same scene and owner can survive a dispatcher replacement. Cache
+    // the owner across polls but only reuse its dispatcher within one poll.
+    let dispatcher = alive(dispatcherOwner) && (dispatcherOwner === root || read(() => dispatcherOwner.parent) !== null)
+      ? dispatcherOf(dispatcherOwner) : null;
+    if (!dispatcher) {
+      dispatcherOwner = walk(node => {
+        dispatcher = dispatcherOf(node);
+        return !!dispatcher;
+      }, root);
     }
     if (sceneCycle) sceneCycle.dispatcher = dispatcher;
     return dispatcher;
@@ -149,8 +169,6 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
 
   function getScene() {
     if (sceneCycle && 'scene' in sceneCycle) return sceneCycle.scene;
-    const nextStage = read(() => win.Laya.stage) || null;
-    if (stage !== nextStage) { stage = nextStage; dispatcher = dispatcherOwner = null; providers = new Set(); deckDefinitions = null; }
     const demo = read(() => win.__SGS_TOOLBOX_DEMO__.scene);
     const manager = demo ? null : eventCaller('SWITCH_SCENE', value => 'CurrentScene' in value);
     const managerScene = read(() => manager.CurrentScene);
@@ -161,7 +179,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
       || walk(node => read(() => node.visible) !== false && (GAME_SCENE.test(sceneName(node)) || isGameScene(node)));
     if (sceneCycle) sceneCycle.scene = next || null;
     if (next !== current) {
-      current = next || null; providers = new Set(); dispatcher = dispatcherOwner = null; deckDefinitions = null;
+      current = next || null; providers = new Set(); dispatcherOwner = null; deckDefinitions = null;
       if (sceneCycle) delete sceneCycle.dispatcher;
       for (const fn of [...listeners]) { try { fn(current); } catch { /* Subscriber isolation. */ } }
     }
@@ -188,6 +206,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
   function getSelf() {
     const demo = read(() => win.__SGS_TOOLBOX_DEMO__.self);
     if (demo) return demo;
+    currentStage();
     const nativeClass = selfClass || getClass('UserData');
     const stored = nativeClass && read(() => Object.getOwnPropertyDescriptor(nativeClass, 'self'));
     if (stored && 'value' in stored) return object(stored.value);
@@ -221,11 +240,16 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
 
   function getServerProxy() {
     const scene = getScene();
-    const direct = read(() => scene.proxy) || read(() => scene.serverProxy);
-    if (alive(direct)) return direct;
-    // Existing HIDE_WINDOW caller is the WindowManager, which owns proxy.
-    const manager = eventCaller('HIDE_WINDOW', value => object(value.proxy));
-    return object(read(() => manager.proxy)) || existingSingleton('ServerProxy');
+    let proxy = read(() => scene?.proxy);
+    if (alive(proxy)) return proxy;
+    proxy = read(() => scene?.serverProxy);
+    if (alive(proxy)) return proxy;
+    // An old WindowManager can still be subscribed while its proxy is gone.
+    const manager = eventCaller('HIDE_WINDOW', value => {
+      proxy = value.proxy;
+      return alive(proxy);
+    });
+    return manager ? proxy : existingSingleton('ServerProxy');
   }
 
   function existingSingleton(name) {
@@ -264,7 +288,10 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     for (let i = 0; proto && i < 8 && !seen.has(proto); i++) {
       seen.add(proto);
       const ctor = read(() => proto.constructor);
-      if (typeof ctor === 'function' && typeof read(() => ctor.GetInstance) === 'function') providers.add(ctor);
+      // Classic GetInstance rewrites CardId and runs InitSkills even on a
+      // cached card. Never use a live card factory as a definition lookup.
+      if (typeof ctor === 'function' && read(() => typeof ctor.GetInstance === 'function'
+        && !('cardDict' in ctor) && !('InitSkills' in ctor.prototype))) providers.add(ctor);
       proto = read(() => Object.getPrototypeOf(proto));
     }
   }
@@ -331,10 +358,19 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     return catalog;
   }
 
-  function* ownCardModels(scene) {
+  function ownHand(ui) {
+    const seat = read(() => ui.cardContainer.seat) || seatData(ui);
+    return read(() => seat.HandCards) ?? read(() => seat.handCards);
+  }
+
+  function* ownCardModels(ui, hand = ownHand(ui)) {
     // Self hand models seed the definition provider; never read opponents'
-    // hidden HandCards to obtain knowledge about their current hand.
-    for (const item of handUIs(selfUI(scene))) {
+    // hidden HandCards. Models can arrive before the corresponding UI. Yield
+    // rendered cards last so live overrides still have precedence.
+    if (Array.isArray(hand)) for (const card of hand) {
+      if (alive(card)) yield card;
+    }
+    for (const item of handUIs(ui)) {
       const observed = model(item);
       if (!observed) continue;
       registerProviders(observed);
@@ -360,7 +396,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
   function getCardProperties(card, definition) {
     return {
       suit: number(read(() => card?.FlowerOnSeat), read(() => card?.CardFlower), read(() => card?.Flower), read(() => card?.suit),
-        read(() => definition?.color), read(() => definition?.CardSuit), read(() => definition?.suit)),
+        read(() => definition?.color), read(() => definition?.Color), read(() => definition?.CardSuit), read(() => definition?.suit)),
       number: number(read(() => card?.CardNumber), read(() => card?.Number), read(() => card?.number),
         read(() => definition?.number), read(() => definition?.CardNumber), read(() => definition?.Number)),
       type: number(read(() => card?.CardType), read(() => card?.Type), read(() => card?.type),
@@ -374,7 +410,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     const scene = getScene(), demo = read(() => win.__SGS_TOOLBOX_DEMO__?.cards?.[id]);
     if (demo) return { ...demo, id };
     let card;
-    for (const observed of ownCardModels(scene)) if (cardId(observed) === id) card = observed;
+    for (const observed of ownCardModels(selfUI(scene))) if (cardId(observed) === id) card = observed;
     card ||= getProviderCard(id);
     const definition = getCardDefinition(id);
     if (!card && !definition) return { id, name: `牌 #${id}`, unknown: true };
@@ -382,7 +418,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     const cardClass = read(() => definition?.cardClass) || read(() => card?.cardInfo?.cardClass) || read(() => card?.cardClass)
       || read(() => card?.cardInfo?.Class) || read(() => card?.className) || read(() => card?.ClassName)
       || read(() => definition?.Class) || read(() => definition?.class) || read(() => definition?.className);
-    const firstSkillId = number(read(() => card?.FirstSkillId));
+    const firstSkillId = number(read(() => card?.FirstSkillId), read(() => definition?.spellId));
     return {
       id, name: typeof name === 'string' && name ? name : `牌 #${id}`,
       ...getCardProperties(card, definition),
@@ -392,9 +428,9 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     };
   }
 
-  function getDeckCardMeta(ids, scene) {
+  function getDeckCardMeta(ids, self, hand) {
     const demo = read(() => win.__SGS_TOOLBOX_DEMO__?.cards), ownCards = new Map();
-    for (const card of ownCardModels(scene)) ownCards.set(cardId(card), card);
+    for (const card of ownCardModels(self, hand)) ownCards.set(cardId(card), card);
     const definitions = [...new Set(cardDefinitions())];
     // Public table indexes are replaced if a new table arrives. Live card
     // models can change even when the scene, deck and table stay the same.
@@ -445,8 +481,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
 
   function getSnapshot(deckIds) {
     const scene = getScene(), self = selfUI(scene), selfSeatId = seatId(self);
-    const selfSeat = read(() => self.cardContainer.seat) || seatData(self);
-    const ownModels = read(() => selfSeat.HandCards) ?? read(() => selfSeat.handCards);
+    const ownModels = ownHand(self);
     const handCardIds = Array.isArray(ownModels) ? cardIds(ownModels) : cardIds(handUIs(self).map(model));
     const mode = read(() => getClass('GameContext').GetModeVO());
     const countdown = read(() => self.countdownTimer) || read(() => scene.countdownTimer);
@@ -475,12 +510,12 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
         return result;
       }).filter(item => item.seatId !== undefined),
     };
-    if (Array.isArray(deckIds) && deckIds.length) snapshot.cardMeta = getDeckCardMeta(deckIds, scene);
+    if (Array.isArray(deckIds) && deckIds.length) snapshot.cardMeta = getDeckCardMeta(deckIds, self, ownModels ?? null);
     return snapshot;
   }
 
   if (watchScene) scope?.interval(() => { getScene(); }, 500);
-  scope?.add(() => { listeners.clear(); providers.clear(); definitionTables = new WeakMap(); deckDefinitions = null; dispatcher = dispatcherOwner = current = stage = null; });
+  scope?.add(() => { listeners.clear(); providers.clear(); definitionTables = new WeakMap(); deckDefinitions = null; selfClass = dispatcherOwner = current = stage = null; });
   return {
     getScene, getRenderedScene: stageScene, withSceneCycle, getDispatcher, getSelfSeatUI: () => selfUI(getScene()), getSeatUIs: () => seats(getScene()),
     getCardMeta, getCardFaceCatalog, loadCardFaceCatalog, getSnapshot, getClass, getServerProxy, getActivityManager, getMessageTargets, getCountdown, getSelf,

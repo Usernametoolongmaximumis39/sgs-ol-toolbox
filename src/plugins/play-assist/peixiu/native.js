@@ -57,7 +57,7 @@ export function readBattle(ctx, scene) {
   const roundSeat = read(() => gameContext.CurrentRoundPlayerSeat);
   const ownTurn = !!caifeng || seat.InDealRound === true || (hand.SelectContext ?? hand.selectCardContext)?.Purpose === 'deal'
     || (roundSeat ? roundSeat === seat : (seat.InOwnRound2 ?? seat.InOwnRound) === true);
-  return { stage, scene, self, seat, hand, modal, ownTurn };
+  return { stage, scene, self, seat, hand, modal, ownTurn, gameContext };
 }
 
 export function openMap({ stage, seat, ownTurn, modal }) {

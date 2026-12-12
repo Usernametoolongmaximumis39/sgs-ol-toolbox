@@ -85,7 +85,7 @@ export function createZhuohunDisplay(ctx) {
   function clear() { hide(); records.clear(); turn = null; }
   function sample(ui, complete = false) {
     const seatId = nativeSeatId(ui), seat = nativeSeat(ui);
-    const hp = seat?.Hp, max = seat?.MaxHp;
+    const hp = read(() => seat.Hp), max = read(() => seat.MaxHp);
     if (seatId === undefined || !validHp(hp, max)) return;
     const before = records.get(seatId);
     if (before?.seat !== seat) {
@@ -104,7 +104,7 @@ export function createZhuohunDisplay(ctx) {
   }
   function ownsSkill(self) {
     return read(() => nativeSeat(self).HasSkill(ZHUOHUN)) === true
-      || self.skillItems?.some(item => Number(item.Skill?.SkillId) === ZHUOHUN);
+      || self.skillItems?.some(item => Number(item?.Skill?.SkillId) === ZHUOHUN);
   }
   function ownTurn(self) {
     return turn ? turn.seatId === nativeSeatId(self) : nativeSeat(self)?.IsOutOfRound === false;

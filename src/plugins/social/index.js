@@ -11,8 +11,8 @@ import { createLocalEmoji, openEmojiGallery } from './emoji.js';
 import { renderChatPhrases } from './chat-phrases.js';
 
 export const manifest = {
-  id: 'social', name: '好友与聊天', version: '0.1.41', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '修复切换到山河图后，部分已开启的聊天过滤可能对原有消息和滚动公告失效的问题。退出山河图时也会重新应用当前设置。', minCoreVersion: '0.6.185',
+  id: 'social', name: '好友与聊天', version: '0.1.42', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '好友置顶、改名和删除记录不再因超过原有条数上限而被截断。导出好友记录时会包含已保存的全部改名记录。', minCoreVersion: '0.6.185',
   description: '好友置顶进房、聊天过滤、快捷台词与本地气泡',
   journalEvents: ['ClientLoginRep'],
   icon: SOCIAL_ICON,
@@ -158,14 +158,17 @@ export function renderHistory(ctx, container, friends, lamps, chat, localEmoji =
   const error = doc.createElement('p'); error.style.color = 'var(--sgs-danger)'; error.setAttribute('role', 'alert');
   const actions = doc.createElement('div'); actions.className = 'social-actions'; actions.append(button, intro);
   root.append(style, emojiActions, emojiStatus, emojiList, emojiError, filters, status, error, actions, history, empty); container.append(root);
-  let stamp;
+  let stamp, lastError;
   function render() {
     renderEmoji();
-    const data = friends.getRecord(), next = JSON.stringify(data); if (stamp === next) return; stamp = next;
+    const next = friends.current?.(), statusError = friends.status?.();
+    if (next && stamp === next && lastError === statusError) return;
+    stamp = next; lastError = statusError;
+    const data = friends.getRecord();
     button.disabled = !data.accountId;
     error.hidden = !data.error; error.textContent = data.error || '';
     status.hidden = !!data.accountId; status.textContent = data.accountId ? '' : '等待登录与好友资料';
-    empty.textContent = data.changes.length ? '昵称变化仅表示可能改名，用户 ID 保持不变。最多保留最近 200 条变化；导出含已保存好友。' : '尚未发现好友昵称变化。首次记录作为比较基准。';
+    empty.textContent = data.changes.length ? '昵称变化仅表示可能改名，用户 ID 保持不变。导出包含已保存的好友和全部改名记录。' : '尚未发现好友昵称变化。首次记录作为比较基准。';
     if (Object.values(data.friends).some(f => f.missingAt)) empty.textContent += ' 好友消失无法判断由哪一方删除。';
     history.replaceChildren();
     for (const [id, friend] of Object.entries(data.friends).filter(([, f]) => f.missingAt).sort((a,b) => b[1].missingAt-a[1].missingAt)) {
@@ -174,7 +177,7 @@ export function renderHistory(ctx, container, friends, lamps, chat, localEmoji =
       detail.textContent = `ID：${id} · 可能你将其删除了或者被删除。`;
       row.append(name, detail); history.append(row);
     }
-    for (const change of [...data.changes].reverse()) {
+    for (const change of [...data.changes].sort((a, b) => b.at - a.at)) {
       const row = doc.createElement('li'), names = doc.createElement('strong'), detail = doc.createElement('small');
       names.textContent = `${change.from} → ${change.to}`;
       detail.textContent = `${change.id} · ${new Date(change.at).toLocaleString()}`;

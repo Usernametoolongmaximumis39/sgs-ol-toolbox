@@ -113,9 +113,9 @@ function fixture(t, { syncHttp, edition = 'FULL' } = {}) {
     });
     let id = 0;
     const events = [];
-    function contents(url, type = 'webview') {
+    function contents(url, type = 'webview', hostWebContents) {
       const wc = Object.assign(new EventEmitter(), {
-        id: ++id, getType: () => type, getURL: () => url, getProcessId: () => 7, isDestroyed: () => false,
+        id: ++id, hostWebContents, getType: () => type, getURL: () => url, getProcessId: () => 7, isDestroyed: () => false,
         executeJavaScript: async source => {
           if (source.startsWith('window.dispatchEvent(')) vm.runInNewContext(source, {
             window: { dispatchEvent: event => events.push(event) },
@@ -139,6 +139,38 @@ function fixture(t, { syncHttp, edition = 'FULL' } = {}) {
   }
   return { updateFile, bootFile, prefsFile, requests, replies, opened, copied, start, shellURL, save: (entry, prev) => cache.writeCache(updateFile, entry, prev) };
 }
+
+test('shell teardown releases only its unattached webviews before Electron loses the embedder', t => {
+  const f = fixture(t);
+  const boot = f.start();
+  const main = boot.contents(f.shellURL, 'window');
+  const tab = boot.contents(f.shellURL, 'browserView');
+  const popup = boot.contents(pay, 'window');
+  const released = [];
+  function guest(owner, name) {
+    const view = boot.contents('', 'webview', owner);
+    view.destroy = () => {
+      assert.equal(owner.isDestroyed(), false);
+      released.push(name);
+      view.emit('destroyed');
+    };
+    return view;
+  }
+  guest(main, 'first');
+  guest(main, 'second');
+  guest(main, 'rejected').emit('destroyed');
+  guest(main, 'attached').emit('did-attach');
+  guest(tab, 'other tab');
+  guest(popup, 'unrelated');
+  popup.emit('will-destroy');
+  assert.deepEqual(released, []);
+  main.emit('will-destroy');
+  main.isDestroyed = () => true;
+  main.emit('destroyed');
+  assert.deepEqual(released, ['first', 'second']);
+  tab.emit('will-destroy');
+  assert.deepEqual(released, ['first', 'second', 'other tab']);
+});
 
 test('a duplicate startup exits before touching the active runtime and wakes the original main window', t => {
   const f = fixture(t);
@@ -543,6 +575,30 @@ test('startup update preference defaults on, validates caller and type, and surv
   assert.equal((await restarted.core(newShell, set(true))).autoUpdate, true);
   assert.deepEqual(JSON.parse(fs.readFileSync(f.prefsFile, 'utf8')), { autoUpdate: true });
   assert.equal(f.requests.length, 0);
+});
+
+test('each game partition blocks retired renderer downloads before returning even a legacy script', async t => {
+  const f = fixture(t), boot = f.start();
+  const shell = { sender: boot.contents(f.shellURL, 'window'), frameId: 4 };
+  const registrations = [];
+  const makeSession = () => ({ webRequest: { onBeforeRequest(filter, fn) { registrations.push({ filter, fn }); } } });
+  for (const enabled of [false, true]) {
+    await boot.core(shell, { action: 'core:set-github-acceleration', enabled });
+    const session = makeSession();
+    for (const url of [login, game, game]) {
+      const sender = boot.contents(url);
+      sender.session = session;
+      assert.equal(boot.sync('sgs-toolbox:source:v1', { sender, frameId: 4 }), url === game ? script('0.6.300', 'FULL') : '');
+    }
+  }
+  assert.equal(registrations.length, 2);
+  for (const { filter, fn } of registrations) {
+    assert.deepEqual(asJSON(filter.urls), ['*://dl.3gs.xyz/*', '*://dl.3gs.xyz./*']);
+    let result;
+    fn({}, value => { result = value; });
+    assert.equal(result.cancel, true);
+  }
+  assert.deepEqual(f.requests, []);
 });
 
 test('GitHub acceleration is shell-only, persists independently and defaults on', async t => {

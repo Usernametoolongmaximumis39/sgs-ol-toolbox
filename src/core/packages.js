@@ -1,4 +1,5 @@
 import { validatePluginPresentation } from './plugin-contract.js';
+import { contentSha256 } from '../shared/content-digest.js';
 export const PACKAGE_FORMAT = 'sgs-toolbox-plugin-v1';
 export function canonical(value) {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
@@ -7,7 +8,7 @@ export function canonical(value) {
 }
 export async function packageDigest(manifest, code, cryptoImpl = globalThis.crypto) {
   const bytes = new TextEncoder().encode(canonical(manifest) + '\n' + code);
-  return Array.from(new Uint8Array(await cryptoImpl.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
+  return contentSha256(bytes, cryptoImpl);
 }
 export function validateManifest(m, options) {
   if (!m || !/^[a-z][a-z0-9.-]{0,63}$/.test(m.id) || typeof m.name !== 'string' || !m.name.trim() || !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(m.version)) throw new Error('插件名称、ID 或版本无效。');

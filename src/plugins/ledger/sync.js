@@ -1,5 +1,6 @@
 import { LEDGER_SETTLE_MS, LEDGER_SYNC_BATCH, LEDGER_SYNC_BYTES, LEDGER_SYNC_INTERVAL,
   projectLedgerBalance, projectLedgerEvent, validLedgerVersion } from './sync-model.js';
+import { validSyncCursor } from '../../shared/sync-paths.js';
 
 const EMPTY = { version: null, balances: [], events: [] };
 
@@ -9,8 +10,12 @@ export function createLedgerSync(ctx, account, notify, cache) {
   const pending = new Map();
   let request = null, nextAt = 0, previousBalances = '', status = '', error = '';
   let downloaded = EMPTY, balancesById = new Map();
-  function restore(snapshot) {
-    if (!validLedgerVersion(snapshot?.version) || !Array.isArray(snapshot.balances) || !Array.isArray(snapshot.events)) return;
+  function restore(snapshot, incremental = false) {
+    // Only the core's local backup cache issues page cursors. A legacy server
+    // download must still provide an ordinary ledger version.
+    const change = incremental && /^changes:([\w-]{43}):(\d+)$/.exec(snapshot?.version);
+    if (!validLedgerVersion(snapshot?.version) && !(change && validSyncCursor({ epoch: change[1], seq: Number(change[2]) }))) return;
+    if (!Array.isArray(snapshot.balances) || !Array.isArray(snapshot.events)) return;
     downloaded = snapshot;
     balancesById = new Map(snapshot.balances.map(row => [row.id, row]));
   }
@@ -29,7 +34,7 @@ export function createLedgerSync(ctx, account, notify, cache) {
     return transport.readHistory(expected).then(snapshot => {
       if (ctx.scope.signal.aborted || account() !== expected || transport.cacheKey?.(expected) !== key) return;
       restore({ ...snapshot, balances: snapshot.balances.filter(row => !row.review).map(projectLedgerBalance).filter(Boolean),
-        events: snapshot.events.map(projectLedgerEvent).filter(Boolean) });
+        events: snapshot.events.map(projectLedgerEvent).filter(Boolean) }, true);
       notify();
     });
   }
@@ -41,14 +46,13 @@ export function createLedgerSync(ctx, account, notify, cache) {
     const settle = !transport.localBackup || row.source === 'DbsCcUpdategoodsAttribNtf' || row.source === 'DbsCcUserDelgoodsNtf';
     const urgent = transport.localBackup && !historical;
     const readyAt = (historical ? row.at : Date.now()) + (settle && !row.reconciled ? LEDGER_SETTLE_MS : 0);
-    pending.set(event.id, { event, readyAt, urgent });
+    pending.set(event.id, { event, readyAt, urgent, historical });
     if (urgent) nextAt = Math.min(nextAt, readyAt);
   }
 
   async function run(expected, balances, manual = false, metadata = {}) {
     if (request || !expected || ctx.scope.signal.aborted || account() !== expected || !manual && !due()) return;
     const now = Date.now(), serialized = JSON.stringify(balances);
-    const ready = [...pending.values()].filter(row => manual || row.readyAt <= now);
     const cacheAccount = transport.cacheKey ? transport.cacheKey(expected) : expected;
 
     nextAt = now + LEDGER_SYNC_INTERVAL;
@@ -64,6 +68,15 @@ export function createLedgerSync(ctx, account, notify, cache) {
       finally { cancelTimer(); }
     }
     try {
+      if (transport.readHistory && [...pending.values()].some(row => row.historical)) {
+        const { events } = await transport.readHistory(expected);
+        if (!current()) return;
+        for (const remote of events) {
+          const local = pending.get(remote.id);
+          if (local?.historical && JSON.stringify(local.event) === JSON.stringify(projectLedgerEvent(remote))) pending.delete(remote.id);
+        }
+      }
+      const ready = [...pending.values()].filter(row => manual || row.readyAt <= now);
       const encoder = new TextEncoder();
       let reply;
       do {

@@ -75,7 +75,7 @@ function cardState(ui, window) {
 
 // Observe pointer releases over our own visible cards without intercepting
 // input. The history retains only projected values.
-export function createSelectionDiagnostics({ window, game, journal, scope, now = Date.now }) {
+export function createSelectionDiagnostics({ window, game, journal, scope, platform = 'microclient', now = Date.now }) {
   let sessionId = journal.sessionId, omitted = 0;
   const inputs = [];
   function syncSession() {
@@ -135,6 +135,8 @@ export function createSelectionDiagnostics({ window, game, journal, scope, now =
       const scene = game.getScene(), self = game.getSelfSeatUI();
       return self?.seat?.IsSelf === true && !game.isReplay?.(scene) ? selectionState(scene, self) : undefined;
     });
-    return { platform: 'microclient', current, limit: MAX_INPUTS, omitted, inputs };
+    const browser = platform === 'browser';
+    return { platform: browser ? 'browser' : 'microclient', ...(browser && { embedded: window.top !== window.self }),
+      current, limit: MAX_INPUTS, omitted, inputs };
   };
 }

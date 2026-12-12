@@ -134,16 +134,29 @@ try {
   await siqiChoices([22]);
   await recordBottom('三张进入技能区，再次选牌', [25,24]);
   await skillMove(3543, 8, 3, { FromZoneParam: 3543, CardIDs: [22], MoveType: 2 });
-  await skillMove(3543, 8, 2, { FromZoneParam: 3543, CardIDs: [21,23], CardCount: 2 });
+  await skillMove(3543, 8, 2, { FromZoneParam: 3543, CardIDs: [0,23], CardCount: 2 });
   await skillMove(3543, 1, 5, { ToID: 0, MoveType: 1, CardCount: 2 });
   await recordBottom('思泣结算，从堆顶补摸两张', [25,24]);
   await page.screenshot({ path: 'test-results/skill-pile/siqi-after-three.png' });
-  await skillMove(3544, 5, 2, { FromID: 0, CardIDs: [32], MoveType: 4 });
-  await skillMove(3543, 2, 1, { ToPosition: 65282 });
-  await skillMove(3544, 1, 8, { FromPosition: 65282, ToZoneParam: 3544, MoveType: 6, CardCount: 2, CardIDs: [30,29] });
-  await skillMove(3544, 8, 5, { FromZoneParam: 3544, ToID: 0, CardIDs: [29] });
-  await skillMove(3544, 8, 2, { FromZoneParam: 3544, CardIDs: [30] });
+  await page.keyboard.up('2');
+  await page.keyboard.down('3');
+  assert.equal(await overlay.locator('.sgs-card-hud-caption').textContent(), '本回合弃牌 · 新的在右');
+  const publicDiscards = await shown();
+  assert.deepEqual(publicDiscards, [21,23]);
+  steps.push({ step: '思泣的公开弃牌', shownLeftToRight: publicDiscards });
+  await page.screenshot({ path: 'test-results/skill-pile/siqi-public-discard.png' });
+  await page.keyboard.up('3');
+  await page.keyboard.down('2');
+  await skillMove(0, 5, 5, { FromID: 0, ToID: 1, CardIDs: [32] });
+  await skillMove(3544, 5, 2, { SrcSeatID: 1, FromID: 1, CardIDs: [32], MoveType: 4 });
+  await skillMove(3543, 2, 1, { SrcSeatID: 1, ToPosition: 65282 });
+  await skillMove(3544, 1, 8, { SrcSeatID: 1, FromPosition: 65282, ToZoneParam: 3544, MoveType: 6, CardCount: 2, CardIDs: [30,29] });
+  await skillMove(3544, 8, 5, { SrcSeatID: 1, FromZoneParam: 3544, ToID: 1, CardIDs: [0] });
+  await skillMove(3544, 8, 2, { SrcSeatID: 1, FromZoneParam: 3544, CardIDs: [30] });
   await recordBottom('巧织弃红牌触发思泣，翻堆顶后取一张', [25,24,32]);
+  const qiaozhiHand = overlay.locator('.sgs-card-seat-reveal[data-seat-id="1"]');
+  await qiaozhiHand.locator('[data-card-id="29"]:not(.is-possible)').waitFor();
+  assert.equal(await qiaozhiHand.locator('[data-card-id="30"]').count(), 0);
   await page.screenshot({ path: 'test-results/skill-pile/qiaozhi-after-selection.png' });
   await skillMove(0, 1, 5, { FromPosition: 0, ToID: 1, MoveType: 1 });
   await recordBottom('后来从堆底摸走刚放回的红牌', [25,24]);
@@ -166,6 +179,40 @@ try {
     }
     steps.push({ step, buttonText, caption, shownLeftToRight: ids });
   };
+  const zuilunSteps = [];
+  await page.evaluate(() => {
+    const { cards } = window.__SGS_TOOLBOX_DEMO__;
+    for (const [id, name, suit, number] of [[41, '桃', 1, 5], [42, '桃', 2, 12], [43, '杀', 3, 9]]) {
+      cards[id] = { id, name, suit, number, type: 1 };
+    }
+  });
+  await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: [41,42,43,24,25] });
+  await page.waitForFunction(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.slots.get('cards').state.deckIds.includes(41));
+  await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].journal.push('toolbox:snapshot', { selfSeatId: 0 }));
+  await emit({ ClassName: 'decodeGameDealPileTopCardList', IsResume: true, list_card_id: [42,41,43,24,25] });
+  await page.keyboard.down('1');
+  await recordTop(zuilunSteps, '罪论发动前的牌堆顶', [42,41,43,24,25]);
+  await skillMove(818, 1, 3, { FromPosition: 0, CardCount: 3, CardIDs: [42,41,43], MoveType: 6 });
+  await emit({ ClassName: 'GsCRoleOptTargetNtf', SpellID: 818, SeatID: 0, SrcSeatID: 0, Type: 29, Param: 1, Params: [42,41,43] });
+  for (const Datas of [[0,1,1], [2,3,2], [0]]) {
+    await emit({ ClassName: 'CGsRoleSpellOptRep', SpellID: 0, SeatID: 0, Type: 12, Datas });
+  }
+  await skillMove(818, 3, 5, { ToID: 0, CardIDs: [43] });
+  await recordTop(zuilunSteps, '罪论获得黑桃九杀，回顶尚未发生', [24,25]);
+  await skillMove(818, 3, 1, { ToPosition: 0, CardCount: 2, CardIDs: [0,0] });
+  await recordTop(zuilunSteps, '换序后先放回红桃五桃和方片Q桃', [41,42,24,25]);
+  await page.screenshot({ path: 'test-results/skill-pile/zuilun-return.png' });
+  await emit({ ClassName: 'GsCUpdateRoleDataExNtf', SeatID: 0, IsSpell: false, DataID: 16, Datas: [0,0,818] });
+  await skillMove(3912, 1, 5, { ToID: 0, MoveType: 1 });
+  await recordTop(zuilunSteps, '濯名摸走红桃五桃，方片Q桃成为堆顶', [42,24,25]);
+  assert.deepEqual(await page.evaluate(() => {
+    const state = window[Symbol.for('sgs.ol.toolbox.core')].manager.slots.get('cards').state;
+    return [state.cards[41].locations, state.cards[43].locations];
+  }), [['5:0'], ['5:0']]);
+  await page.screenshot({ path: 'test-results/skill-pile/zuilun-after-draw.png' });
+  await writeFile('test-results/skill-pile/zuilun.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: zuilunSteps }, null, 2) + '\n');
+  await page.keyboard.up('1');
+
   const prompt = (Type, Params) => emit({ ClassName: 'GsCRoleOptTargetNtf', SpellID: 3440, SeatID: 0, SrcSeatID: 0, Type, Params });
   const order = MData => emit({ ClassName: 'MsgClientOperateInGameNtf', Type: 0, MsgID: 9, SeatID: 0, MData });
   await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: Array.from({ length: 12 }, (_, i) => i + 21) });

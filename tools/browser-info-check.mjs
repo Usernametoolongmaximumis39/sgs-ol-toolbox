@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import { createMarketServer } from './market-server.mjs';
+import { appearanceFixtureStore } from './browser-appearance-store-fixture.mjs';
 import { bundlePlugin, makePluginPackage } from './plugin-packages.mjs';
 import { startManagedSync } from './sync-admin/server.mjs';
 import { openSyncAdmin, pairPrivateSync } from './browser-sync-fixture.mjs';
@@ -468,12 +469,10 @@ try {
 
       // A second tab of the paired installation downloads into an empty local record store.
       const recordKey = 'sgstoolbox:demo:appearances:appearances:account:41:records-v1';
-      const savedRecords = await page.evaluate(key => {
-        const stored = localStorage.getItem(key);
-        localStorage.removeItem(key);
-        return stored;
-      }, recordKey);
+      assert.equal(await page.evaluate(key => localStorage.getItem(key), recordKey), null);
+      const savedRecords = await page.evaluate(appearanceFixtureStore, { account: 41, take: true });
       assert.ok(savedRecords);
+      assert.ok(savedRecords.matches.some(row => row.gameId === '987654321'));
       serverTime += BACKUP_COOLDOWN;
       const uploadsBeforeRestore = syncUploads.length;
       const other = await context.newPage(); other.on('pageerror', e => errors.push(e.message));
@@ -497,7 +496,7 @@ try {
         await otherHost.screenshot({ path, animations: 'disabled' }); screenshots.push(path);
       }
       await other.close();
-      await page.evaluate(({ key, stored }) => localStorage.setItem(key, stored), { key: recordKey, stored: savedRecords });
+      await page.evaluate(appearanceFixtureStore, { account: 41, restore: savedRecords });
       checks.push('appearances: unbound account makes no request, pairing starts automatic sync, verified repair uploads, paired tab restores an empty store, manual retry is idempotent');
 
     }

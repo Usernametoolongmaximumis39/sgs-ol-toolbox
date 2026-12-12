@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { statsMode, hundredRate, ddzRoleRates, currentStreak, rankSummary, placeDdzStats, placeStats, placeStatsMarker } from '../src/plugins/player-info/stats-model.js';
+import { statsMode, hundredRate, ddzRoleRates, currentStreak, rankSummary, placeDdzStats, placeStats, placeStatsMarker, statsToggleOffset } from '../src/plugins/player-info/stats-model.js';
 import { officerTone, officerColor } from '../src/plugins/player-info/officer-style.js';
 test('officer colors follow user groups including three commander ranks and separate golden protector', () => {
   for (const name of ['骁卒','校尉','郎将','偏将军']) assert.equal(officerTone(name), 'gray');
@@ -86,6 +86,33 @@ test('collapsed stats stay at the portrait edge and mirror towards the table', (
   const selection = { ...tip, height: 140 };
   assert.deepEqual(placeStatsMarker(left, [left, selection], stage, size), { x: 258, y: 8, width: 28, height: 28 });
   assert.equal(placeStatsMarker(left, [left, selection, { x: 0, y: 0, width: 320, height: 40 }], stage, size), null);
+});
+
+test('paired seats collapse on the card side with one shared +/- target, not in the gap between players', () => {
+  const stage = { width: 1280, height: 800 }, size = 28;
+  const left = { x: 370, y: 18, width: 135, height: 172 }, right = { ...left, x: 580 };
+  const obstacles = [left, right];
+  for (const [avatar, side, x] of [[left, 'left', 328], [right, 'right', 729]]) {
+    const card = placeDdzStats(avatar, obstacles, stage, 110);
+    const toggle = statsToggleOffset({ ...card, side }, size);
+    const dot = placeStatsMarker(avatar, obstacles, stage, size, side);
+    assert.deepEqual(dot, { x, y: 26, width: 28, height: 28 });
+    assert.deepEqual([card.x + toggle.x, card.y + toggle.y], [dot.x, dot.y]);
+    obstacles.push(dot);
+  }
+});
+
+test('markers follow the original side around a hand or viewport edge and use the top for a card above', () => {
+  const table = { width: 1012, height: 800 }, size = 28;
+  const avatar = { x: 855, y: 340, width: 135, height: 172 };
+  const hand = { x: 790, y: 345, width: 64, height: 103 };
+  assert.deepEqual(placeStatsMarker(avatar, [avatar, hand], table, size, 'left'),
+    { x: 823, y: 456, width: 28, height: 28 });
+  assert.deepEqual(placeStatsMarker(avatar, [avatar], table, size, 'left', r => r.y >= 370),
+    { x: 823, y: 372, width: 28, height: 28 });
+  assert.deepEqual(placeStatsMarker(avatar, [avatar], table, size, 'above'),
+    { x: 908.5, y: 308, width: 28, height: 28 });
+  assert.equal(placeStatsMarker(avatar, [avatar], table, size, 'left', () => false), null);
 });
 
 test('DDZ role rates preserve zero and missing percentages', () => {

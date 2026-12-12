@@ -1,8 +1,8 @@
 import { eligibleMode, retainedScope } from './battle.js';
 import { sideOf } from './groups.js';
 
-import { MATCH_SYNC_LIMIT, sameGenerals, sameSyncMatch } from '../../shared/match-sync-records.js';
-export { MATCH_SYNC_LIMIT, sameSyncMatch } from '../../shared/match-sync-records.js';
+import { sameGenerals, sameSyncMatch } from '../../shared/match-sync-records.js';
+export { sameSyncMatch } from '../../shared/match-sync-records.js';
 
 export const MATCH_SYNC_BYTES = 16 * 1024 * 1024;
 
@@ -57,7 +57,7 @@ export async function exchangeSyncMatches(exchange, account, records, matches, s
   const labels = Object.fromEntries([...seenGenerals].filter(id => typeof names[id] === 'string' && names[id].trim())
     .map(id => [id, names[id].trim().slice(0, 60)]));
   const received = await exchange(account, exported, signal, Object.keys(labels).length ? labels : undefined);
-  if (!Array.isArray(received) || received.length > MATCH_SYNC_LIMIT) throw new Error('同步回复格式无效');
+  if (!Array.isArray(received)) throw new Error('同步回复格式无效');
   const rows = received.filter(retainedScope).map(projectSyncMatch);
   if (rows.some(row => !row) || new Set(rows.map(row => row.gameId)).size !== rows.length)
     throw new Error('同步回复包含无效战绩');
@@ -81,16 +81,16 @@ export function mergeSyncMatches(records, matches, incoming) {
     const overlaps = unlinked.some(local => local.mode === row.mode &&
       (local.time >= time - 120000 && local.time <= time + 30000
         || Math.abs(local.endedAt - row.endedAt) <= 15000));
-    if (overlaps || (existing ? !sameSyncMatch(existing, row) : localIds.has(id) || matches.length + addedMatches.length >= MATCH_SYNC_LIMIT)) {
+    if (overlaps || (existing ? !sameSyncMatch(existing, row) : localIds.has(id))) {
       skipped++; continue;
     }
     const match = existing ?? { ...row, id, time: frame?.time ?? time, modeEvidence: 'official-history', source: 'local-sync', seat: null };
     if (!existing) addedMatches.push(match);
-    if (frame && records.length + addedFrames.length < MATCH_SYNC_LIMIT) {
+    if (frame) {
       const { id, mode, rawMode, rawGroup, position, figure, seat } = match;
       addedFrames.push({ id, mode, rawMode, rawGroup, position, figure, seat, time: frame.time,
         general: frame.general, selected: row.general, source: 'local-sync', modeEvidence: 'official-history' });
-    } else if (frame) skipped++;
+    }
   }
   return { addedMatches, addedFrames, skipped };
 }

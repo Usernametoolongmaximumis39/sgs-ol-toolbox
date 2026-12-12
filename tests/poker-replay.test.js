@@ -7,7 +7,7 @@ import { fields, messages, number, Reader, readReplay } from '../src/plugins/pok
 import { defaultReplayPerspective } from '../src/plugins/poker-lobby/replay/perspective.js';
 import { buildTimeline, cardDetail, cardFace, isWildCard, playType, pointIndex } from '../src/plugins/poker-lobby/replay/model.js';
 import { paintCard } from '../src/plugins/poker-lobby/replay/board.js';
-import { attachSeatPresentation, seatDisplayNumbers, updateSeatDisplay } from '../src/plugins/poker-lobby/replay/native-seats.js';
+import { attachSeatPresentation, seatDisplayNumbers, updateSeatDisplay, updateSeatGeneral } from '../src/plugins/poker-lobby/replay/native-seats.js';
 import { resolveNativePalette } from '../src/ui/native-theme.js';
 import { THEMES } from '../src/core/theme-palettes.js';
 import { originalRank, POKER_ZONE, trackRemainingCards } from '../src/plugins/poker-lobby/replay/remaining.js';
@@ -32,6 +32,26 @@ test('replay accepts the official single-member ZIP and unwrapped server format'
   assert.equal(await readReplay(new Uint8Array([0, 0]), null, { passthrough: true }), null);
   await assert.rejects(readReplay(pokerFixture().slice(0, -20)), /官方 .sip/);
   await assert.rejects(readReplay(pokerFixture({ zip: false }).slice(0, -3)), /读取完成前结束/);
+});
+
+test('poker round transitions clear the old general without loading card zero, then show the new roster', () => {
+  const calls = [];
+  const ui = {
+    Seat: {
+      GeneralId: 7,
+      clearGeneral() { this.GeneralId = 0; calls.push('clear'); },
+      DrawGeneralCard(id, announce, initSkills) {
+        assert.ok(id > 0);
+        this.GeneralId = id;
+        calls.push([id, announce, initSkills]);
+      },
+    },
+    General_CardChanged(event) { assert.equal(event, null); calls.push(this.Seat.GeneralId); },
+  };
+  updateSeatGeneral(ui, undefined);
+  updateSeatGeneral(ui, 8);
+  updateSeatGeneral(ui, 0);
+  assert.deepEqual(calls, ['clear', 0, [8, false, false], 8, 'clear', 0]);
 });
 
 test('recorded seat sync restores the earlier or later layout when seeking in either direction', async () => {

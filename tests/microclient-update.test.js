@@ -6,13 +6,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import vm from 'node:vm';
 import { EventEmitter } from 'node:events';
-const host = fs.readFileSync('microclient/host.cjs', 'utf8');
+import routes from '../src/shared/github-routes.cjs';
+const host = fs.readFileSync('microclient/host.cjs', 'utf8').replace('__SGS_GITHUB_ROOT__', routes.policy.root);
 const source = v => '// 三国杀OL工具箱 · 微端 LITE · ' + v + '\nvoid 0;';
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 function fixture(existingDirectory) {
   const dir = existingDirectory || fs.mkdtempSync(path.join(os.tmpdir(), 'sgs-update-')), handlers = {}, requests = [];
   let created;
-  let remote = source('1.0.1'), broken = false, offline = false, failWrite = false, githubUp = false;
+  let remote = source('1.0.1'), broken = false, offline = false, failWrite = false, githubUp = true;
   const baseline = source('1.0.0');
   const disk = Object.create(fs);
   disk.readFileSync = (file, ...args) => file.endsWith('toolbox.js') ? baseline : fs.readFileSync(file, ...args);
@@ -23,7 +24,7 @@ function fixture(existingDirectory) {
     req.destroy = error => { req.emit('error', error); req.emit('close'); };
     queueMicrotask(() => {
       const { hostname } = new URL(url);
-      if (offline || (hostname !== 'dl.3gs.xyz' && !(githubUp && hostname === 'raw.githubusercontent.com'))) {
+      if (offline || (!(githubUp && hostname === 'raw.githubusercontent.com'))) {
         req.destroy(Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' }));
         return;
       }
@@ -43,13 +44,13 @@ function fixture(existingDirectory) {
   created(null, contents); contents.emit('did-start-navigation', null, contents.getURL(), false, true, 7, 4);
   return { dir, requests, legacy: { sender: contents, frameId: 4 }, call: (a, e = event()) => handlers['sgs-toolbox:update:v1'](e, a), read() { const e = event(); handlers['sgs-toolbox:source:v1'](e); return e.returnValue; }, set(options) { if ('broken' in options) broken = options.broken; if ('offline' in options) offline = options.offline; if ('failWrite' in options) failWrite = options.failWrite; if ('remote' in options) remote = options.remote; if ('githubUp' in options) githubUp = options.githubUp; }, event, cleanup() { fs.rmSync(dir, { recursive: true, force: true }); } };
 }
-test('script updates use fallback, persist verified code, survive offline restart and rollback', async () => {
+test('script updates use the canonical source, persist verified code, survive offline restart and rollback', async () => {
   const f = fixture();
   try {
     const sentinel = path.join(f.dir, 'settings'); fs.writeFileSync(sentinel, 'disabled plugins / rollback state');
     assert.equal((await f.call('check')).newer, true); assert.equal(f.read(), source('1.0.0'));
     assert.deepEqual(f.requests.map(url => new URL(url).hostname), [
-      'raw.githubusercontent.com', 'dl.3gs.xyz'
+      'raw.githubusercontent.com'
     ]);
     assert.equal((await f.call('install')).pending, true); assert.equal(f.read(), source('1.0.1'));
     const restarted = fixture(f.dir); restarted.set({ offline: true }); assert.equal(restarted.read(), source('1.0.1'));
@@ -57,7 +58,7 @@ test('script updates use fallback, persist verified code, survive offline restar
     const requestCount = f.requests.length;
     assert.equal((await f.call('check')).newer, false);
     assert.deepEqual(f.requests.slice(requestCount).map(url => new URL(url).hostname), ['raw.githubusercontent.com']);
-    f.set({ offline: true }); await assert.rejects(f.call('check'), /更新失败.*dl\.3gs\.xyz（连接超时）/); assert.equal(f.read(), source('1.0.1'));
+    f.set({ offline: true }); await assert.rejects(f.call('check'), /更新失败.*raw\.githubusercontent\.com（连接超时）/); assert.equal(f.read(), source('1.0.1'));
     assert.equal((await f.call('rollback')).version, '1.0.0'); assert.equal(f.read(), source('1.0.0'));
     assert.equal(fs.readFileSync(sentinel, 'utf8'), 'disabled plugins / rollback state');
     assert(f.requests.every(url => url.startsWith('https://')));

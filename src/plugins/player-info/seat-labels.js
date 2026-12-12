@@ -1,6 +1,7 @@
 import { nativeSeat } from '../../core/seat.js';
 import { ResourceScope } from '../../core/resources.js';
 import { read } from '../../shared/info-runtime.js';
+import { isShanheSeatPending } from '../../shared/shanhe-scenes.js';
 import { DEFAULT_NATIVE_PALETTE, mixNativeColors } from '../../ui/native-theme.js';
 import { playerId } from './identity.js';
 import { drawRobotIcon } from './robot-icon.js';
@@ -66,7 +67,7 @@ function createStrip(ctx, ui, top, color) {
   function renderRobot() {
     const { playerNameBg: bg, playerNameTxt: name, playerLevelTxt: level } = top;
     const L = ctx.window.Laya ?? ctx.window.laya;
-    if (!account(ui)?.robot || ui.destroyed || top.destroyed || !bg?.width || !bg.height
+    if (!account(ui)?.robot || ui.destroyed || top.destroyed || top.textSprite?.destroyed || !bg?.width || !bg.height
       || !name || !L?.Sprite || !top.textSprite?.addChild) {
       if (icon) icon.visible = false;
       return;
@@ -79,7 +80,7 @@ function createStrip(ctx, ui, top, color) {
       if (icon) icon.visible = false;
       return;
     }
-    if (icon?.parent !== top.textSprite) {
+    if (icon?.destroyed || icon?.parent !== top.textSprite) {
       icon?.destroy();
       icon = new L.Sprite();
       icon.name = 'sgs-seat-robot';
@@ -96,6 +97,15 @@ function createStrip(ctx, ui, top, color) {
     icon.pos(Math.round((bg.renderX ?? bg.x) + (width - 28 * scale) / 2),
       Math.round((bg.renderY ?? bg.y) + (height - 15 * scale) / 2));
     icon.visible = true;
+  }
+
+  // These callbacks can run inside the game's general/HP dispatch. A stale
+  // robot layer must not prevent the next native seat from being initialized.
+  function refreshRobot() {
+    try { renderRobot(); }
+    catch (error) {
+      queueMicrotask(() => { if (!scope.closed) read(() => ctx.reportError?.(error)); });
+    }
   }
 
   top.createPlayerNameBg();
@@ -119,18 +129,18 @@ function createStrip(ctx, ui, top, color) {
           nativeLevel = read(() => nativeUser.UserLevel);
           nativeName = read(() => nativeUser.ShowName);
         }
-        renderRobot();
+        refreshRobot();
       }
       return result;
     });
   }
-  for (const key of ['visible', 'TextVisible']) afterSetter(scope, top, key, renderRobot);
+  for (const key of ['visible', 'TextVisible']) afterSetter(scope, top, key, refreshRobot);
   return {
     update({ user, robot }) {
       if (user !== nativeUser || read(() => user.UserLevel) !== nativeLevel || read(() => user.ShowName) !== nativeName) {
         top.UpdatePlayerName(user);
         top.layout();
-      } else if (robot) renderRobot();
+      } else if (robot) refreshRobot();
       else if (top.playerNameVisible === true && top.visible !== false && top.textVisible !== false
         && (top.playerNameBg?.visible === false || top.playerNameTxt?.visible === false || top.playerLevelTxt?.visible === false)) {
         top.SetPlayNameVisible?.(true);
@@ -140,7 +150,7 @@ function createStrip(ctx, ui, top, color) {
       scope.dispose();
       icon?.destroy();
       removeCreated();
-      if (!top.destroyed && top.textSprite && top.playerNameBg && top.playerNameTxt) {
+      if (!top.destroyed && top.textSprite && !top.textSprite.destroyed && top.playerNameBg && top.playerNameTxt) {
         top.UpdatePlayerName(account(ui)?.user);
         top.layout();
       }
@@ -164,7 +174,7 @@ export function createSeatLabels(ctx) {
       if (details?.robot) strip.update(details);
     }
   }));
-  return { clear, update(snapshot, modeId, seats) {
+  return { clear, update(snapshot, modeId, seats, scene) {
     if (!canShow(ctx, snapshot, modeId)) { clear(); return; }
     const selfUI = read(() => ctx.game.getSelfSeatUI?.());
     const selfSeat = nativeSeat(selfUI);
@@ -172,10 +182,10 @@ export function createSeatLabels(ctx) {
     const active = new Set();
     for (const ui of seats) {
       const seat = nativeSeat(ui);
-      if (!seat || ui === selfUI || seat === selfSeat || read(() => seat.IsSelf) === true) continue;
+      if (!seat || ui === selfUI || seat === selfSeat || read(() => seat.IsSelf) === true || isShanheSeatPending(scene, ui)) continue;
       const top = ui.otherTopManager;
       const details = account(ui, seat);
-      if (ui.destroyed || top?.destroyed || !details || (selfId !== null && details.id === selfId) || !top?.textSprite
+      if (ui.destroyed || top?.destroyed || !details || (selfId !== null && details.id === selfId) || !top?.textSprite || top.textSprite.destroyed
         || ['createPlayerNameBg', 'createPlayerName', 'UpdatePlayerName', 'layout'].some(key => typeof top[key] !== 'function')) continue;
       let entry = entries.get(ui);
       if (entry && (entry.top !== top || entry.seat !== seat)) {

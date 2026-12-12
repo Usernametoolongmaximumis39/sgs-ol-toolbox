@@ -131,7 +131,7 @@ export function createCardDiagnostics({ journal, scope, version = '', maxEvents 
     entry.supported ||= supported === true;
     entry.count++; entry.sources[sourceName] = (entry.sources[sourceName] || 0) + 1;
   }
-  function snapshot({ bridge, selection, seatGrade } = {}) {
+  function snapshot({ bridge, selection, seatGrade, shanhe } = {}) {
     const status = {};
     for (const key of BRIDGE_NUMBERS) { const value = number(own(bridge, key)); if (value !== undefined) status[key] = value; }
     const lastType = own(bridge, 'lastType'); if (validType(lastType) && !SKIP.has(lastType)) status.lastType = lastType;
@@ -144,8 +144,10 @@ export function createCardDiagnostics({ journal, scope, version = '', maxEvents 
       omittedEvents, omittedTypeObservations: omittedTypes, bridge: status,
       observedTypes: [...observedTypes.values()], recordedTypes: Object.fromEntries(recordedTypes), events, seatSnapshot,
       ...(selection && { selection }),
+      ...(shanhe && { shanhe }),
       ...(seatGrade && { seatGrade: { ...seatGrade, observedReply: gradeReplies.get(seatGrade.seatIndex) ?? null } }),
       scope: '仅含已投影的卡牌事件和消息类型' + (selection ? '、本人选牌状态' : '') + (seatGrade ? '、本人座位等阶及显示状态' : '') +
+        (shanhe ? '、山河图进场状态与事件分发计数' : '') +
         '。不含账号、昵称、完整登录数据或原始协议对象。文件未上传。' }));
   }
   const off = typeof journal?.subscribe === 'function' ? journal.subscribe(record) : () => {};

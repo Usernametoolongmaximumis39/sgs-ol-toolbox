@@ -1,7 +1,7 @@
 import { createQuandaoDisplay } from './quandao.js';
 import { read, field } from '../../shared/info-runtime.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
-import { SHANHE_BATTLE_SCENE } from '../../shared/shanhe-scenes.js';
+import { isShanheSeatPending, SHANHE_BATTLE_SCENE } from '../../shared/shanhe-scenes.js';
 import { EXTRA_IDS, skillKind } from './strategies.js';
 import { createExtended, redShaOwnTurn } from './extended.js';
 import { createTianshuDisplay } from './tianshu.js';
@@ -41,6 +41,34 @@ const enabled = node => visible(node) && node._enabled === true && node.disabled
 const list = value => Array.isArray(value) ? value.slice(0, 128) : [];
 const seatUIs = (scene, self = scene?.SelfSeatUi) => [...new Set([...list(scene?.seatContainer?.seatUIs ?? scene?.seatUIs), self].filter(Boolean))];
 const cardSelection = self => self.cardContainer?.SelectContext ?? self.cardContainer?.selectCardContext;
+// Native OK can become available as soon as a multi-select prompt reaches
+// its minimum. Only take over a completed, explicitly single choice.
+function singleChoiceReady(context, selector, selected, reported) {
+  if (selected > 1 || (reported != null && Number(reported) !== selected)) return false;
+  let single = false;
+  for (const source of [context, selector]) {
+    if (!source) continue;
+    const { SelectCountMax: max, SelectCountMin: min } = source;
+    if (max === 1 || max === '1') single = true;
+    else if (max != null && (selected || (max !== 0 && max !== '0'))) return false;
+    if (min != null && !(Number(min) >= 0 && Number(min) <= selected)) return false;
+    if (selected && source.SelectComplete === false) return false;
+  }
+  return !selected || single;
+}
+function autoConfirmReady({ self, scene }, context) {
+  // Do not submit a previous prompt while the hand and selector are being replaced.
+  if (cardSelection(self) !== context) return false;
+  const seats = scene.seatContainer;
+  const targets = seats?.SelectContext ?? seats?.selectContext ?? self.SelectSeatContext;
+  if (Number(targets?.Skill?.SkillId ?? targets?.Skill?.ID) === IRON_CHAIN) return false;
+  const cards = list(self.cardContainer?.cardUis).filter(c => c.selected).length;
+  const players = list(seats?.seatUIs).filter(x => x.seat?.Selected).length;
+  if (!cards && !players) return false;
+  const cardSelector = context?.CardSelector, targetSelector = targets?.TargetSelector;
+  return singleChoiceReady(context, cardSelector, cards, cardSelector?.SelectedCount) &&
+    singleChoiceReady(targets, targetSelector, players, targetSelector?.SelectedSeatCount);
+}
 function isPlayCardBar(self, bar) {
   return bar?.thisObj === self && typeof self.ButtonBar_UpdateCallback === 'function' &&
     bar.buttonEnabledFunc === self.ButtonBar_UpdateCallback && typeof self.PlayCard_Result === 'function' &&
@@ -73,7 +101,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     if (disposed || ctx.scope.signal.aborted || !s || s !== state || ended || !visible(s.self)
       || s.scene.SelfSeatUi !== s.self || s.self.seat !== s.seat
       || (!allowDead && s.self.seat?.IsDead) || (!allowTrusteeship && s.self.seat?.IsAiControl) || s.scene.IsViewer === true) return false;
-    if ((scene ?? ctx.game.getScene()) !== s.scene || isNativePokerTable(s.scene)) return false;
+    if ((scene ?? ctx.game.getScene()) !== s.scene || isNativePokerTable(s.scene) || isShanheSeatPending(s.scene, s.self)) return false;
     const gc = gameContext();
     const inGame = read(() => ctx.game.isInGame()), replay = read(() => ctx.game.isReplay(s.scene));
     const snap = typeof inGame !== 'boolean' || typeof replay !== 'boolean' ? read(() => ctx.game.getSnapshot()) : null;
@@ -218,6 +246,12 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       const restore = frame => jiyu.restoreFrame(scene, frame);
       ged.on(event, s, restore);
       s.clean.push(ctx.scope.add(() => ged.off(event, s, restore)));
+      // Cached windows open synchronously. A cold load announces itself once
+      // the native board has been created. Keep the normal tick as fallback.
+      for (const type of ['OPEN_WINDOW', 'OPENED_WINDOW', 'UPDATE_WINDOW', 'windowClosed']) {
+        ged.on(type, s, xushao.onWindow);
+        s.clean.push(ctx.scope.add(() => ged.off(type, s, xushao.onWindow)));
+      }
     }
     const patch = (target,key,fn) => { if (typeof target?.[key] === 'function') s.clean.push(ctx.scope.patch(target,key,original => function(...args) { const result = original.apply(this,args); fn(...args); schedule(s); return result; })); };
     syncBar(s);
@@ -532,15 +566,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     }
     if (lockedAction(s,context,message,gc,opt)) return true;
     if (priorityOnly || !opt.autoConfirm || self.spellSelector?.visible || !message || /手气卡|更换手牌|替换现有的手牌|连环|业炎/.test(message)) return;
-    const targets = s.scene.seatContainer?.selectContext;
-    if (skill === IRON_CHAIN || Number(targets?.Skill?.SkillId) === IRON_CHAIN || Number(context?.SelectCountMax) > 1 ||
-        Number(context?.CardSelector?.SelectCountMax) > 1) return;
-    const cards = list(self.cardContainer?.cardUis), seats = list(s.scene.seatContainer?.seatUIs);
-    // This option confirms an explicit completed user selection, never chooses targets or optional prompts.
-    const selectedCards = cards.filter(c => c.selected).length, selectedTargets = seats.filter(x => x.seat?.Selected).length;
-    if (!selectedCards && !selectedTargets) return;
-    if (selectedCards < Number(context?.SelectCountMin || 0) || selectedTargets < Number(targets?.SelectCountMin || 0)) return;
-    button(s,'btnOK');
+    if (skill !== IRON_CHAIN && Number(context?.Skill?.ID) !== IRON_CHAIN && read(() => autoConfirmReady(s, context))) button(s,'btnOK');
   }
   function observe() {
     const next = read(() => ctx.game.getServerProxy()); if (next === proxy) return;
@@ -548,7 +574,22 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     resetRound();
     jiyu.reset(); quanyu.clear(); zhuohun.clear();
     if (typeof proxy?.on !== 'function' || typeof proxy?.off !== 'function') return;
-    const owner = {}, bind = (event,fn) => { proxy.on(event,owner,fn); const p = proxy; proxyCleanup.push(ctx.scope.add(() => p.off(event,owner,fn))); };
+    const owner = {}, bind = (event, fn) => {
+      const p = proxy;
+      // Laya delivers to the observers in registration order. This one can
+      // precede the game manager, including for the first HP and turn updates.
+      const observePacket = packet => {
+        try { fn(packet); }
+        catch (error) {
+          resetRound();
+          queueMicrotask(() => {
+            if (!disposed && !ctx.scope.signal.aborted && p === proxy) read(() => ctx.reportError?.(error));
+          });
+        }
+      };
+      p.on(event, owner, observePacket);
+      proxyCleanup.push(ctx.scope.add(() => p.off(event, owner, observePacket)));
+    };
     const finishRound = () => { ended = true; endedScene = state?.scene ?? ctx.game.getScene(); resetRound(); jiyu.reset(); clear(); };
     const beginRound = () => { if (ended) resetRound(); ended = false; endedScene = undefined; };
     bind('MsgGameOver',() => { finishRound(); notify(); });
@@ -636,7 +677,9 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     if (ended && scene && scene !== endedScene) { ended = false; endedScene = undefined; }
     if (state && (state.scene !== scene || state.self !== self || state.seat !== self?.seat)) { clear(); resetRound(); }
     if (!self?.seat) jiyu.reset();
-    if (isNativePokerTable(scene) || !self?.seat || !self.cardContainer) { clear(); resetRound(); return; }
+    if (isNativePokerTable(scene) || !self?.seat || !self.cardContainer || isShanheSeatPending(scene, self)) {
+      clear(); resetRound(); return;
+    }
     if (!state && !ended) bind(scene,self);
     if (state) syncBar(state);
     return { scene, self };

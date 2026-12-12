@@ -88,7 +88,7 @@ export class SessionJournal {
   snapshot() { return { sessionId: this.sessionId, seq: this.seq, incomplete: this.incomplete, omittedEvents: this.#omitted, events: this.events }; }
 }
 export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
-  getTargets = () => [], observeType = () => {}, observeStartupDispatch, sceneWatch,
+  getTargets = () => [], observeType = () => {}, observeStartupDispatch, shanheDiagnostics, sceneWatch,
 } = {}) {
   let activeWrapper, restoreCurrent, depth = 0, consoleError = '', nativeErrors = [];
   let loginIdentity, loginEpoch = 0;
@@ -219,16 +219,19 @@ export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
           }
           const epoch = loginEpoch;
           const startup = observeStartupDispatch && (eventName === 'ClientLoginRep' || eventName === 'ClientUserbaseinfoRep');
-          if (!login && !startup) return Reflect.apply(original, this, args);
+          const battle = this === target && shanheDiagnostics?.tracks(eventName);
+          if (!login && !startup && !battle) return Reflect.apply(original, this, args);
           let result;
           try { result = Reflect.apply(original, this, args); }
           catch (error) {
             if (startup) try { observeStartupDispatch(eventName, 'threw', error); } catch {}
+            if (battle) try { shanheDiagnostics.observe(eventName, 'threw'); } catch {}
             throw error;
           }
           // Keep only the acknowledged identity, never the login packet or credentials.
           if (login && epoch === loginEpoch && loginConnectionMatches(login, target)) loginIdentity = login;
           if (startup) try { observeStartupDispatch(eventName, 'returned', packet); } catch {}
+          if (battle) try { shanheDiagnostics.observe(eventName, 'returned'); } catch {}
           return result;
         };
         host.bridge = dispatch;

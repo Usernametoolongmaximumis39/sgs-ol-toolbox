@@ -53,13 +53,28 @@ export function createLampTracking(ctx, friends, banner = createLampBanner(ctx))
   let owner = '', loginAccount = '', snapshots = {}, pending = null, names = {}, loading = false, retryNames = 0, readable = true;
   const due = new Map();
   const current = () => userId(ctx.native.account().id);
+  const currentFriends = () => friends.current?.() ?? friends.getRecord();
   const deleted = new Set();
+  function persist(next, success) {
+    const key = 'lamps:' + owner, expected = owner;
+    const active = () => !ctx.scope.signal.aborted && expected === owner && current() === owner;
+    try {
+      ctx.storage.set(key, { version: 1, friends: next });
+      snapshots = next;
+      const write = ctx.storage.whenSaved?.(key);
+      if (write) write.then(() => { if (active()) success?.(); }, e => {
+        if (!active()) return;
+        sync(true); ctx.reportError?.(e);
+      });
+      else success?.();
+      return true;
+    } catch (e) { ctx.reportError?.(e); return false; }
+  }
   function flushDeleted() {
     if (!deleted.size || !owner || !readable) return;
     const next = { ...snapshots };
     for (const id of deleted) { delete next[id]; if (pending?.id === id) pending = null; }
-    try { ctx.storage.set('lamps:' + owner, { version: 1, friends: next }); snapshots = next; deleted.clear(); }
-    catch (e) { ctx.reportError?.(e); }
+    if (persist(next)) deleted.clear();
   }
   if (friends.onDeleted) ctx.scope.add(friends.onDeleted(id => { if (sync()) { deleted.add(id); flushDeleted(); } }));
   function sync(force = false) {
@@ -75,7 +90,7 @@ export function createLampTracking(ctx, friends, banner = createLampBanner(ctx))
         const saved = ctx.storage.get('lamps:' + owner);
         if (saved?.version === 1 && saved.friends && typeof saved.friends === 'object' && !Array.isArray(saved.friends)) {
           for (const [id, entry] of Object.entries(saved.friends)) {
-            if (userId(id) === id && Array.isArray(entry?.ids) && entry.ids.length <= 10000 && entry.ids.every(n => Number.isSafeInteger(n) && n > 0)) snapshots[id] = entry;
+            if (userId(id) === id && Array.isArray(entry?.ids) && entry.ids.every(n => Number.isSafeInteger(n) && n > 0)) snapshots[id] = entry;
           }
         }
       } catch (e) { readable = false; ctx.reportError?.(e); }
@@ -84,10 +99,9 @@ export function createLampTracking(ctx, friends, banner = createLampBanner(ctx))
   }
   function consume(_, p) {
     if (!sync()) return;
-    const task = pending, data = friends.getRecord();
+    const task = pending, data = currentFriends();
     if (!task || current() !== owner || task.owner !== owner || p.name !== task.name || !data.pins.includes(task.id) || data.friends[task.id]?.name !== task.name) return;
     p.ids.forEach(id => task.ids.add(id));
-    if (task.ids.size > 10000) { pending = null; return; }
     if (!p.end) return;
     pending = null;
     const ids = [...task.ids].sort((a,b) => a-b), old = snapshots[task.id];
@@ -96,9 +110,10 @@ export function createLampTracking(ctx, friends, banner = createLampBanner(ctx))
     if (added.some(id => !names[id])) { ctx.reportError?.('新增武将名称暂不可读，保留上次将灯记录，稍后重试'); return; }
     const next = { ...snapshots, [task.id]: { name: task.name, ids,
       names: Object.fromEntries(ids.filter(id => names[id] || old?.names?.[id]).map(id => [id, names[id] || old.names[id]])), at: Date.now() } };
-    try { ctx.storage.set('lamps:' + owner, { version: 1, friends: next }); snapshots = next; }
-    catch (e) { ctx.reportError?.(e); return; }
-    if (added.length) banner.show(task.name, added.map(id => names[id]));
+    persist(next, () => {
+      if (added.length && snapshots[task.id] && currentFriends().pins.includes(task.id))
+        banner.show(task.name, added.map(id => names[id]));
+    });
   }
   ctx.native.observe({ ClientSelfbuygeneralRep: projectLamp }, consume, () => { pending = null; });
   function tick() {
@@ -111,7 +126,7 @@ export function createLampTracking(ctx, friends, banner = createLampBanner(ctx))
         Promise.resolve().then(() => ctx.game.loadConfigData('character')).then(c => { if (!ctx.scope.signal.aborted) names = generalNames(c); }, () => {}).finally(() => { loading = false; });
       }
     }
-    const data = friends.getRecord();
+    const data = currentFriends();
     if (pending && (!data.pins.includes(pending.id) || data.friends[pending.id]?.name !== pending.name)) pending = null;
     const now = Date.now();
     if (pending && now - pending.at < 30000) return;
@@ -131,7 +146,7 @@ export function createLampTracking(ctx, friends, banner = createLampBanner(ctx))
   ctx.scope.interval(tick, 1000); tick();
   return { tick, reload: () => sync(true), getRecords() {
     if (!sync()) return {};
-    const data = friends.getRecord();
+    const data = currentFriends();
     return structuredClone(Object.fromEntries(Object.entries(snapshots).map(([id, entry]) => [id, {
       name: data.friends[id]?.name || entry.name,
       pinned: data.pins.includes(id), queriedAt: entry.at,

@@ -7,10 +7,9 @@ import { openSyncChanges } from './sync-changes.mjs';
 export const VAULT_BYTES = 64 * 1024 * 1024;
 const LOCK_TIME = 30 * 60000;
 const JOIN_LIMIT = 20;
-const recordLimit = 40001 + PREFERENCE_GROUPS.length;
 
-function validateRecords(records, max = recordLimit) {
-  requireValue(Array.isArray(records) && records.length <= max, 'vault_limit', 413);
+function validateRecords(records) {
+  requireValue(Array.isArray(records), 'vault_limit', 413);
   const keys = new Set();
   for (const item of records) {
     requireValue(Array.isArray(item) && item.length === 3, 'invalid_ciphertext');
@@ -133,8 +132,8 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
   const readRecords = (statement, vault) => statement.all(vault).map(row => [row.kind, row.id, row.ciphertext]);
   const saveRecords = (vault, records) => {
     for (const item of records) upsert.run(vault, ...item);
-    const { count, bytes } = db.prepare('SELECT count(*) AS count, COALESCE(sum(length(ciphertext) + length(record_id) + 24), 0) AS bytes FROM vault_records WHERE vault = ?').get(vault);
-    requireValue(count <= recordLimit && bytes < VAULT_BYTES, 'vault_limit', 413);
+    const { bytes } = db.prepare('SELECT COALESCE(sum(length(ciphertext) + length(record_id) + 24), 0) AS bytes FROM vault_records WHERE vault = ?').get(vault);
+    requireValue(bytes < VAULT_BYTES, 'vault_limit', 413);
     db.prepare('UPDATE vaults SET revision = revision + 1, bytes = ? WHERE id = ?').run(bytes, vault);
     changes.record('public:' + vault, records.map(([kind, id]) => [kind, id, true]));
   };

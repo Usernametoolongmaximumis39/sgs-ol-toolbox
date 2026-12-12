@@ -81,7 +81,7 @@ export function activate(ctx) {
     const list = el('div', 'list'); list.setAttribute('aria-label', '出框与战绩记录');
     const more = button('加载更多', null, () => { count += 50; draw(); });
     const help = el('details', 'sgs-fold');
-    help.append(el('summary', '', '统计口径与数据记录'), el('p', '', '仅统计正式排位、斗地主基础/高级场和单骑无双匹配。单骑训练房和好友对决不计入统计。自由欢乐22、排位演武、公会战22、赛事、扑克牌斗地主及其他训练局不采集。\n出框率＝出现局数/已采集候选的局数；选取率＝选中次数/选取结果已知的出框次数。胜率＝胜场/(胜场+败场)，平局及结果未知不计分母。相同武将每局只算一次。\n结算只认自己座位的结果。斗地主按地主/农民分开；排位1、4号位为先手，2、3号位为后手；单骑按先手/后手分开。座次读取客户端已确定的一基行动顺序，不把协议座位ID当成号位。缺少身份或先后手依据的数据不保存、不统计；旧数据及恢复备份中的此类记录会剔除。不限时合并同模式的先后手或地主/农民，按合计胜败场计算胜率；选择具体先后手或身份时仅统计对应记录。不同模式分别显示，出框率分母为同模式当前筛选候选局数。历史出框没有胜负信息，不补造胜率；未采到候选的已完成对局可只计战绩。平均时长来自官方结算。\n出框只在启用期间采集；断线、重连、消息缺口不补造出框，已有出框保留。登录、开始下一局及点击刷新时补收官方七日战绩（每模式最多100局）；官方尚未入库时需稍后刷新。现有出框可用来补齐结算。云同步成功后，后台会从官方录像补收第一条有效记录之后的遗漏对局。缺少可靠模式、出框或先后手依据的录像会跳过。出框和战绩各最多10000条，满后暂停对应追加。本机记录按账号保存。绑定云同步后，仅同步经官方对局编号核实的战绩及关联的出框。'));
+    help.append(el('summary', '', '统计口径与数据记录'), el('p', '', '仅统计正式排位、斗地主基础/高级场和单骑无双匹配。单骑训练房和好友对决不计入统计。自由欢乐22、排位演武、公会战22、赛事、扑克牌斗地主及其他训练局不采集。\n出框率＝出现局数/已采集候选的局数；选取率＝选中次数/选取结果已知的出框次数。胜率＝胜场/(胜场+败场)，平局及结果未知不计分母。相同武将每局只算一次。\n结算只认自己座位的结果。斗地主按地主/农民分开；排位1、4号位为先手，2、3号位为后手；单骑按先手/后手分开。座次读取客户端已确定的一基行动顺序，不把协议座位ID当成号位。缺少身份或先后手依据的数据不保存、不统计；旧数据及恢复备份中的此类记录会剔除。不限时合并同模式的先后手或地主/农民，按合计胜败场计算胜率；选择具体先后手或身份时仅统计对应记录。不同模式分别显示，出框率分母为同模式当前筛选候选局数。历史出框没有胜负信息，不补造胜率；未采到候选的已完成对局可只计战绩。平均时长来自官方结算。\n出框只在启用期间采集；断线、重连、消息缺口不补造出框，已有出框保留。登录、开始下一局及点击刷新时补收官方七日战绩（每模式最多100局）；官方尚未入库时需稍后刷新。现有出框可用来补齐结算。云同步成功后，后台会从官方录像补收第一条有效记录之后的遗漏对局。缺少可靠模式、出框或先后手依据的录像会跳过。出框和战绩按账号保存在本机，条数不限，容量取决于设备可用的存储空间。绑定云同步后，仅同步经官方对局编号核实的战绩及关联的出框。'));
     const restoreInput = input('恢复工具箱备份', 'file'); restoreInput.accept = '.json,application/json'; restoreInput.hidden = true;
     const restore = button('恢复工具箱备份', 'download', () => restoreInput.click());
     listen(restoreInput, 'change', () => { const file = restoreInput.files?.[0]; if (file) void controller.restore(file); restoreInput.value = ''; });
@@ -97,7 +97,7 @@ export function activate(ctx) {
     function metrics(node, values) { const m = el('div', 'metrics'); for (const [value, label] of values) { const n = el('span', '', label); n.prepend(el('b', '', String(value))); m.append(n); } node.append(m); }
     function draw() {
       if (!alive || ctx.scope.signal.aborted) return;
-      const v = controller.view(), busy = v.reviewing || v.restoring;
+      const v = controller.view(), busy = v.openingStore || v.reviewing || v.restoring;
       if (confirmAccount && confirmAccount !== v.who.id) { confirmation.hidden = true; confirmAccount = null; }
       note.hidden = Boolean(v.who.id);
       note.textContent = '等待登录当前账号';
@@ -120,7 +120,7 @@ export function activate(ctx) {
         .sort((a, b) => compareStats(a, b, sort, direction));
       summary.replaceChildren(el('strong', '', busy ? '—' : percent(overall.rate)), el('span', 'muted', busy ? '核对本机数据中' : '当前筛选合计胜率'));
       totals.textContent = busy ? '正在处理本机记录…' : `${frames.length} 局出框 · ${battles.length} 局战绩 · ${overall.wins}胜 ${overall.losses}负${overall.draws ? ` ${overall.draws}平` : ''}${overall.unknown ? ` · ${overall.unknown}局结果未知` : ''}`;
-      state.textContent = busy ? '正在核对并剔除已确认的百胜速刷记录…' : `${v.records.length} 条出框 · ${v.matches.length} 条战绩已保存`;
+      state.textContent = v.openingStore ? '正在读取本机记录…' : busy ? '正在核对本机记录…' : v.saving ? '正在保存本机记录…' : v.canRetrySave ? '本机记录尚未全部保存' : `${v.records.length} 条出框 · ${v.matches.length} 条战绩已保存`;
       captureState.hidden = !v.captureNotice; captureSummary.textContent = v.captureNotice; captureText.textContent = v.captureDetail;
       retry.hidden = !v.canRetrySave;
       error.hidden = !v.error; errText.textContent = v.error; retry.disabled = !v.who.id || v.reviewing;

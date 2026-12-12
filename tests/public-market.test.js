@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMarketConnection, PublicMarketClient, LOCAL_MARKET_URL, GITHUB_MARKET_URL, DOWNLOAD_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL } from '../src/core/market-connection.js';
+import { createMarketConnection, PublicMarketClient, LOCAL_MARKET_URL, GITHUB_MARKET_URL, RETIRED_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL } from '../src/core/market-connection.js';
 import { packageDigest } from '../src/core/packages.js';
 
 const manifest = { id: 'example', name: '示例', version: '1.0.0', apiVersion: 1, categories: [] };
@@ -29,6 +29,16 @@ test('the configured update mirror supplies the catalog and packages before any 
   assert.equal(calls.at(-1), GITHUB_MARKET_URL + '/' + entry.packageUrl);
 });
 
+test('the native market skips legacy mirror variants before issuing a request', async () => {
+  const calls = [];
+  const client = new PublicMarketClient(url => { calls.push(url); return json(catalog); }, {
+    nativeTransport: true, mirror: 'https://DL.3GS.XYZ./updates/plugins',
+    sources: [RETIRED_MARKET_URL + '/', 'https://dl.3gs.xyz:9443/plugins']
+  });
+  assert.deepEqual(await client.getCatalog(), catalog);
+  assert.deepEqual(calls, [GITHUB_MARKET_URL + '/catalog.json']);
+});
+
 test('dev only requests local even when it is unavailable, with no startup probe or remote fallback', async () => {
   const calls = []; let localUp = false;
   const connection = createMarketConnection({ get: (_, fallback) => fallback }, async url => {
@@ -44,11 +54,20 @@ test('dev only requests local even when it is unavailable, with no startup probe
 });
 
 test('dev replaces saved built-in remote markets with local to avoid published versions', () => {
-  for (const remote of [GITHUB_MARKET_URL, DOWNLOAD_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL]) {
+  for (const remote of [GITHUB_MARKET_URL, RETIRED_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL]) {
     const writes = [];
     const connection = createMarketConnection({ get: (key, fallback) => key === 'marketUrl' ? remote : fallback, set: (...args) => writes.push(args) }, () => assert.fail('no probe'), undefined, { development: true });
     assert.equal(connection.get().baseUrl, LOCAL_MARKET_URL);
     assert.deepEqual(writes, [['marketUrl', LOCAL_MARKET_URL]]);
+  }
+});
+
+test('dev recovers from an old or invalid market even when settings are read-only', () => {
+  for (const address of [GITHUB_MARKET_URL, 'invalid']) {
+    const settings = { get: (key, fallback) => key === 'marketUrl' ? address : fallback,
+      set() { throw new DOMException('full', 'QuotaExceededError'); } };
+    const connection = createMarketConnection(settings, () => assert.fail('no probe'), undefined, { development: true });
+    assert.equal(connection.get().baseUrl, LOCAL_MARKET_URL);
   }
 });
 
@@ -69,109 +88,58 @@ test('public connection ignores saved development/offline sources without overwr
   }
 });
 
-test('GitHub failure selects the download server for the rest of the session', async () => {
-  let githubUp = true; const calls = [];
-  const client = new PublicMarketClient(async (url, options) => {
-    calls.push(url); assert.equal(options.credentials, 'omit');
-    if (url.startsWith(GITHUB_MARKET_URL) && !githubUp) throw new TypeError('unreachable');
+test('system-managed browser requests use only the original, retry after failure and share the startup read', async () => {
+  const calls = [];
+  let healthy = false;
+  const client = new PublicMarketClient(async (url, opts) => {
+    calls.push(url);
+    assert.equal(opts.credentials, 'omit');
+    if (!healthy) return new Response(null, { status: 503 });
     return json(catalog);
   });
+  await assert.rejects(client.getCatalog(), /HTTP 503/);
+  healthy = true;
+  await Promise.all([client.start(), client.start()]);
   assert.deepEqual(await client.getCatalog(), catalog);
-  assert.deepEqual(calls, [GITHUB_MARKET_URL + '/catalog.json']);
-  githubUp = false; await client.getCatalog();
-  assert.equal(client.baseUrl, DOWNLOAD_MARKET_URL);
-  githubUp = true; await client.getCatalog();
-  assert.equal(client.baseUrl, DOWNLOAD_MARKET_URL);
-  assert.deepEqual(calls.slice(-3), [GITHUB_MARKET_URL + '/catalog.json', DOWNLOAD_MARKET_URL + '/catalog.json', DOWNLOAD_MARKET_URL + '/catalog.json']);
+  assert.deepEqual(calls, Array(2).fill(GITHUB_MARKET_URL + '/catalog.json'));
 });
 
-test('invalid catalog and stalled GitHub both fall back within the bounded timeout', async () => {
-  for (const stalled of [false, true]) {
-    const client = new PublicMarketClient(url => url.startsWith(GITHUB_MARKET_URL)
-      ? stalled ? new Promise(() => {}) : Promise.resolve(json({ schemaVersion: 9 }))
-      : Promise.resolve(json(catalog)), { timeoutMs: 15 });
-    assert.deepEqual(await client.getCatalog(), catalog);
-    assert.equal(client.baseUrl, DOWNLOAD_MARKET_URL);
-  }
-});
-
-test('package transport and actual hash failure fall back to the exact advertised version', async () => {
-  for (const corrupted of [false, true]) {
+test('corrupt packages never win from API or CDN and legacy absolute paths resolve to the original', async () => {
+  for (const corrupt of [true, false]) {
     const calls = [];
     const client = new PublicMarketClient(async url => {
       calls.push(url);
-      if (url.endsWith('/catalog.json')) return json(catalog);
-      if (url.startsWith(GITHUB_MARKET_URL)) {
-        if (!corrupted) return new Response('', { status: 404 });
-        return json({ ...pkg, code: 'tampered' });
-      }
+      if (!url.startsWith(GITHUB_MARKET_URL)) return corrupt ? json({ ...pkg, code: 'tampered' }) : new Response(null, { status: 503 });
       return json(pkg);
-    });
-    await client.getCatalog();
-    assert.deepEqual(await client.getPackage(entry), pkg);
-    assert.equal(client.baseUrl, DOWNLOAD_MARKET_URL);
-    assert.equal(calls.at(-1), DOWNLOAD_MARKET_URL + '/' + entry.packageUrl);
+    }, { publicNodes: () => true });
+    const old = { ...entry, packageUrl: RETIRED_MARKET_URL + '/' + entry.packageUrl };
+    assert.deepEqual(await client.getPackage(old), pkg);
+    assert(calls.some(url => url.startsWith('https://api.github.com/')));
+    assert(calls.some(url => url.startsWith('https://ghfast.top/')));
+    assert(calls.every(url => !url.startsWith(RETIRED_MARKET_URL)));
+    assert.equal(calls.at(-1), GITHUB_MARKET_URL + '/' + entry.packageUrl);
   }
 });
 
-test('foreign URLs and mismatched mirror packages never bypass URL, identity or digest validation', async () => {
-  let calls = 0;
-  const client = new PublicMarketClient(async () => { calls++; return json({ ...pkg, sha256: 'f'.repeat(64) }); });
-  await assert.rejects(client.getPackage({ ...entry, packageUrl: 'https://attacker.example/packages/example/1.0.0.json' }), /发布目录/);
-  assert.equal(calls, 0);
-  await assert.rejects(client.getPackage(entry), /服务器 1：[\s\S]*下载服务器：/);
-  assert.equal(calls, 2);
-});
-
-test('both offline downloads preserve a retryable error with each failure detail', async () => {
-  let unavailable = true;
+test('foreign paths and bad advertised digests are rejected even on the original', async () => {
   const calls = [];
-  const client = new PublicMarketClient(async url => { calls.push(url); if (unavailable) throw new TypeError('offline'); return json(catalog); });
-  await assert.rejects(client.getCatalog(), /服务器 1：[\s\S]*下载服务器：/);
-  assert.deepEqual(calls, [GITHUB_MARKET_URL, DOWNLOAD_MARKET_URL].map(base => base + '/catalog.json'));
-  unavailable = false;
-  assert.deepEqual(await client.getCatalog(), catalog);
+  const client = new PublicMarketClient(async url => { calls.push(url); return json(pkg); });
+  await assert.rejects(client.getPackage({ ...entry, packageUrl: 'https://foreign.test/' + entry.packageUrl }), /发布目录/);
+  assert.deepEqual(calls, []);
+  await assert.rejects(client.getPackage({ ...entry, sha256: '0'.repeat(64) }), /摘要/);
+  assert.equal(calls.length, 1);
 });
 
-
-test('startup probes once, aborts slow GitHub and skips it for catalog and package requests', async () => {
-  const calls = []; let aborted = false;
+test('stalled and malformed catalog routes recover via the canonical URL', async () => {
+  const calls = [];
   const client = new PublicMarketClient((url, options) => {
-    calls.push(url);
-    if (url.startsWith(GITHUB_MARKET_URL)) {
-      options.signal.addEventListener('abort', () => { aborted = true; });
-      return new Promise(() => {});
-    }
-    return Promise.resolve(json(url.endsWith('/catalog.json') ? catalog : pkg));
-  }, { probeTimeoutMs: 15 });
-  const first = client.start(); await Promise.all([first, client.start(), client.getCatalog()]);
-  assert.equal(aborted, true);
-  assert.deepEqual(await client.getPackage(entry), pkg);
-  await client.getCatalog();
-  assert.equal(calls.filter(url => url.startsWith(GITHUB_MARKET_URL)).length, 1);
-  assert.equal(client.baseUrl, DOWNLOAD_MARKET_URL);
-});
-
-test('healthy startup retains GitHub, while a new session probes again after a failed one', async () => {
-  let healthy = false; const calls = [];
-  const fetchImpl = async url => { calls.push(url); if (!healthy && url.startsWith(GITHUB_MARKET_URL)) throw Error('offline'); return json(catalog); };
-  const first = createMarketConnection({}, fetchImpl); await first.start(); await first.get().getCatalog();
-  assert.equal(first.get().baseUrl, DOWNLOAD_MARKET_URL);
-  healthy = true;
-  const next = createMarketConnection({}, fetchImpl); await next.start(); await next.get().getCatalog();
-  assert.equal(next.get().baseUrl, GITHUB_MARKET_URL);
-});
-
-test('absolute package paths from the download server keep the advertised package hash', async () => {
-  const calls = [];
-  const client = new PublicMarketClient(async url => {
-    calls.push(url);
-    if (url.startsWith(GITHUB_MARKET_URL)) throw Error('offline');
-    return json(url.endsWith('/catalog.json') ? catalog : pkg);
-  });
-  await client.start(); await client.getCatalog();
-  const packageUrl = DOWNLOAD_MARKET_URL + '/' + entry.packageUrl;
-  assert.deepEqual(await client.getPackage({ ...entry, packageUrl }), pkg);
-  assert.equal(client.baseUrl, DOWNLOAD_MARKET_URL);
-  assert.equal(calls.at(-1), packageUrl);
+    calls.push([url, options.signal]);
+    if (options.headers.Accept?.includes('object')) return new Promise(() => {});
+    if (url.startsWith('https://api.github.com')) return Promise.resolve(json({ schemaVersion: 9 }));
+    return Promise.resolve(json(catalog));
+  }, { timeoutMs: 15, publicNodes: () => true });
+  assert.deepEqual(await client.getCatalog(), catalog);
+  assert.equal(calls[0][1].aborted, true);
+  assert.equal(calls.at(-1)[0], GITHUB_MARKET_URL + '/catalog.json');
+  assert.equal(calls.length, 3);
 });

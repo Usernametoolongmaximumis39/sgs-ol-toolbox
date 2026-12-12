@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.NetworkInformation;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -15,11 +16,26 @@ using System.Web.Script.Serialization;
 
 internal static class MaintenanceDownload
 {
-    private const string Repo = "Usernametoolongmaximumis39/sgs-ol-toolbox";
-    private const string Raw = "https://raw.githubusercontent.com/" + Repo + "/main/";
+    private sealed class GithubPolicy
+    {
+        public string Root { get; set; }
+        public string[] Cdns { get; set; }
+        public string[] Proxies { get; set; }
+        public int RangeThreshold { get; set; }
+        public int Parts { get; set; }
+    }
+
+    private static GithubPolicy LoadPolicy()
+    {
+        using (var stream = typeof(MaintenanceDownload).Assembly.GetManifestResourceStream("GithubPolicy.json"))
+        using (var reader = new StreamReader(stream, Encoding.UTF8))
+            return new JavaScriptSerializer().Deserialize<GithubPolicy>(reader.ReadToEnd());
+    }
+
+    private static readonly GithubPolicy Policy = LoadPolicy();
+    private static readonly Uri Root = new Uri(Policy.Root);
     private const int MaxBytes = 12 * 1024 * 1024;
-    private const int RangeThreshold = 512 * 1024;
-    private const int Parts = 4;
+    private static int Parts { get { return Policy.Parts; } }
     private static readonly object HostLock = new object();
     private static ScriptHost host;
 
@@ -82,10 +98,47 @@ internal static class MaintenanceDownload
             throw new InvalidDataException("下载脚本与发布清单的 SHA-256 不符。");
     }
 
-    private static string[] OfficialUrls(string file)
+    private static string Contents(Uri original)
     {
-        return new[] { "https://dl.3gs.xyz/" + file, Raw + file,
-            "https://api.github.com/repos/" + Repo + "/contents/" + file + "?ref=main" };
+        string[] path = original.AbsolutePath.TrimStart('/').Split(new[] { '/' }, 4);
+        return "https://api.github.com/repos/" + path[0] + "/" + path[1] + "/contents/" + path[3] + "?ref=" + path[2];
+    }
+
+    private static IEnumerable<string> Nodes(Uri original)
+    {
+        string[] path = original.AbsolutePath.TrimStart('/').Split(new[] { '/' }, 4);
+        yield return Contents(original);
+        foreach (string cdn in Policy.Cdns)
+            yield return cdn + "/gh/" + path[0] + "/" + path[1] + "@" + path[2] + "/" + path[3];
+        foreach (string proxy in Policy.Proxies) yield return proxy + "/" + original.AbsoluteUri;
+    }
+
+    private static Uri EnvironmentProxy(Uri destination)
+    {
+        string bypass = Environment.GetEnvironmentVariable("NO_PROXY") ?? "";
+        if (bypass.Split(',').Any(value => {
+            string name = value.Trim().TrimStart('.');
+            return name == "*" || name.Equals(destination.Host, StringComparison.OrdinalIgnoreCase) ||
+                (name.Length > 0 && destination.Host.EndsWith("." + name, StringComparison.OrdinalIgnoreCase));
+        })) return null;
+        foreach (string key in new[] { "HTTPS_PROXY", "ALL_PROXY", "HTTP_PROXY" })
+        {
+            string setting = Environment.GetEnvironmentVariable(key);
+            if (string.IsNullOrWhiteSpace(setting)) continue;
+            return new Uri(setting.Contains("://") ? setting : "http://" + setting);
+        }
+        return null;
+    }
+
+    private static bool ManagedRoute(Uri destination)
+    {
+        try {
+            var system = WebRequest.DefaultWebProxy;
+            if ((system != null && !system.IsBypassed(destination)) || EnvironmentProxy(destination) != null) return true;
+            return NetworkInterface.GetAllNetworkInterfaces().Any(n => n.OperationalStatus == OperationalStatus.Up &&
+                (n.NetworkInterfaceType == NetworkInterfaceType.Tunnel || n.NetworkInterfaceType == NetworkInterfaceType.Ppp ||
+                 Regex.IsMatch(n.Name + " " + n.Description, @"vpn|wireguard|wintun|\btun\d*\b|\btap\b|tailscale|zerotier|clash|mihomo|sing-box|netch|加速器|雷神|迅游|奇游|网易uu", RegexOptions.IgnoreCase)));
+        } catch { return true; }
     }
 
     private static string ReleaseDigest(byte[] json, string name)
@@ -106,28 +159,32 @@ internal static class MaintenanceDownload
     internal static byte[] DownloadScript(string edition)
     {
         string name = EditionName(edition);
-        string file = name + "/toolbox.user.js";
-        string cdnPath = "/gh/" + Repo + "@main/" + file;
-        string[] mirrors = { "https://fastly.jsdelivr.net" + cdnPath, "https://gcore.jsdelivr.net" + cdnPath,
-            "https://ghfast.top/" + Raw + file, "https://gh-proxy.com/" + Raw + file };
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(25)))
+        var original = new Uri(Root, name + "/toolbox.user.js");
+        var manifest = new Uri(Root, "release.json");
+        string[] nodes = Nodes(original).ToArray();
+        bool managed = ManagedRoute(original) || ManagedRoute(manifest) || nodes.Any(url => ManagedRoute(new Uri(url)));
+
+        // The manifest is the trust root. Only GitHub can supply its hash,
+        // including when the original script is the only reachable route.
+        string digest;
+        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
         {
-            try
-            {
-                return Race(new Func<CancellationToken, byte[]>[] {
-                    token => ScriptRace(OfficialUrls(file), null, token),
-                    token => {
-                        // Mirrors must match an independently obtained project release manifest.
-                        // Official file requests run in parallel and do not wait for this manifest.
-                        byte[] digest = Race(OfficialUrls("release.json").Select(url =>
-                            (Func<CancellationToken, byte[]>)(t => Encoding.ASCII.GetBytes(
-                                ReleaseDigest(Fetch(url, t, false), name)))), token);
-                        return ScriptRace(mirrors, Encoding.ASCII.GetString(digest), token);
-                    }
-                }, deadline.Token);
-            }
-            catch (OperationCanceledException error) { throw new IOException("在线下载超时。", error); }
+            string[] sources = managed ? new[] { manifest.AbsoluteUri } : new[] { Contents(manifest), manifest.AbsoluteUri };
+            byte[] proof = Race(sources.Select(url => (Func<CancellationToken, byte[]>)(token =>
+                Encoding.ASCII.GetBytes(ReleaseDigest(Fetch(url, token, false), name)))), deadline.Token);
+            digest = Encoding.ASCII.GetString(proof);
         }
+        if (!managed)
+        {
+            using (var nodesDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(9)))
+            {
+                try { return ScriptRace(nodes, digest, nodesDeadline.Token); }
+                catch (IOException) { }
+                catch (OperationCanceledException) { }
+            }
+        }
+        using (var originDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(25)))
+            return ScriptRace(new[] { original.AbsoluteUri }, digest, originDeadline.Token, !managed);
     }
 
     // The same download path can be exercised against independent loopback HTTP fixtures.
@@ -137,10 +194,12 @@ internal static class MaintenanceDownload
             return ScriptRace(urls, expectedSha256, deadline.Token);
     }
 
-    private static byte[] ScriptRace(string[] urls, string expectedSha256, CancellationToken token)
+    private static byte[] ScriptRace(string[] urls, string expectedSha256, CancellationToken token, bool allowRanges = true)
     {
+        if (expectedSha256 == null || !Regex.IsMatch(expectedSha256, @"\A[0-9a-fA-F]{64}\z"))
+            throw new InvalidDataException("下载脚本缺少可信 SHA-256。");
         return Race(urls.Select(url => (Func<CancellationToken, byte[]>)(t => {
-            byte[] bytes = Fetch(url, t, true, expectedSha256);
+            byte[] bytes = Fetch(url, t, allowRanges, expectedSha256);
             ValidateScript(bytes);
             VerifyDigest(bytes, expectedSha256);
             return bytes;
@@ -183,6 +242,19 @@ internal static class MaintenanceDownload
         ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
         var request = (HttpWebRequest)WebRequest.Create(url);
         if (request.RequestUri.IsLoopback) request.Proxy = null;
+        else if (request.Proxy == null || request.Proxy.IsBypassed(request.RequestUri))
+        {
+            Uri proxy = EnvironmentProxy(request.RequestUri);
+            if (proxy != null) {
+                var selected = new WebProxy(proxy.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped));
+                if (!string.IsNullOrEmpty(proxy.UserInfo)) {
+                    string[] fields = proxy.UserInfo.Split(new[] { ':' }, 2);
+                    selected.Credentials = new NetworkCredential(Uri.UnescapeDataString(fields[0]),
+                        fields.Length == 2 ? Uri.UnescapeDataString(fields[1]) : "");
+                }
+                request.Proxy = selected;
+            }
+        }
         request.UserAgent = "SGS-Toolbox-Installer";
         request.Accept = request.RequestUri.Host == "api.github.com" ? "application/vnd.github.raw+json" : "*/*";
         // Never follow an official URL to an unauthenticated third-party origin.
@@ -208,9 +280,9 @@ internal static class MaintenanceDownload
         if (from.IsLoopback && to.IsLoopback)
             return from.Scheme == to.Scheme && from.Authority == to.Authority;
         if (to.Scheme != Uri.UriSchemeHttps || !to.IsDefaultPort) return false;
-        string[] domains = { "github.com", "githubusercontent.com", "jsdelivr.net", "ghfast.top", "gh-proxy.com" };
-        return domains.Any(domain => to.Host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
-            to.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase));
+        if (to.Host == Root.Host || to.Host == "objects.githubusercontent.com" || to.Host == "release-assets.githubusercontent.com") return true;
+        if (from.Host == Root.Host || from.Host == "api.github.com") return false;
+        return Policy.Cdns.Concat(Policy.Proxies).Any(node => new Uri(node).Host == to.Host);
     }
 
     private static T ReadResponse<T>(string url, CancellationToken token, bool verifiedMirror,
@@ -240,12 +312,20 @@ internal static class MaintenanceDownload
 
     private static byte[] Fetch(string url, CancellationToken token, bool allowRanges, string expectedSha256 = null)
     {
+        var destination = new Uri(url);
+        if (!destination.IsLoopback)
+        {
+            var system = WebRequest.DefaultWebProxy;
+            Uri proxy = system != null && !system.IsBypassed(destination) ? system.GetProxy(destination) : EnvironmentProxy(destination);
+            if (proxy != null && proxy.Scheme.StartsWith("socks", StringComparison.OrdinalIgnoreCase))
+                return FetchWithSocks(destination, proxy, token);
+        }
         int size = 0;
         string validator = null, finalUrl = url;
         byte[] full = ReadResponse<byte[]>(url, token, expectedSha256 != null, null, (request, response) => {
             if (response.StatusCode != HttpStatusCode.OK || response.ContentLength > MaxBytes)
                 throw new InvalidDataException("下载响应状态或长度无效。");
-            if (!allowRanges || response.ContentLength < RangeThreshold ||
+            if (!allowRanges || response.ContentLength < Policy.RangeThreshold ||
                 !string.Equals(response.Headers["Accept-Ranges"], "bytes", StringComparison.OrdinalIgnoreCase))
                 return ReadSingle(response, token);
             size = (int)response.ContentLength;
@@ -271,6 +351,37 @@ internal static class MaintenanceDownload
         {
             token.ThrowIfCancellationRequested();
             return Fetch(url, token, false, expectedSha256);
+        }
+    }
+
+    // HttpWebRequest on .NET Framework cannot speak SOCKS. The Windows curl
+    // executable uses the selected proxy without changing machine-wide settings.
+    private static byte[] FetchWithSocks(Uri destination, Uri proxy, CancellationToken token)
+    {
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "curl.exe")) {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+            Arguments = "--disable --fail --silent --max-time 25 --proto =https --header \"Accept: " +
+                (destination.Host == "api.github.com" ? "application/vnd.github.raw+json" : "*/*") +
+                "\" --url \"" + destination.AbsoluteUri + "\""
+        };
+        info.EnvironmentVariables["HTTPS_PROXY"] = proxy.AbsoluteUri;
+        info.EnvironmentVariables["NO_PROXY"] = "";
+        using (var child = Process.Start(info))
+        using (token.Register(() => { try { child.Kill(); } catch (InvalidOperationException) { } }))
+        using (var output = new MemoryStream())
+        {
+            try {
+                var buffer = new byte[32768];
+                int count;
+                while ((count = child.StandardOutput.BaseStream.Read(buffer, 0, buffer.Length)) != 0) {
+                    token.ThrowIfCancellationRequested();
+                    if (output.Length + count > MaxBytes) throw new InvalidDataException("下载文件超过大小限制。");
+                    output.Write(buffer, 0, count);
+                }
+                child.WaitForExit();
+                if (child.ExitCode != 0) throw new IOException("通过已配置的 SOCKS 代理读取 GitHub 失败。");
+                return output.ToArray();
+            } finally { if (!child.HasExited) child.Kill(); }
         }
     }
 

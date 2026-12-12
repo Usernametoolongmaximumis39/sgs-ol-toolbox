@@ -5,6 +5,24 @@ import { createLedgerSync } from '../src/plugins/ledger/sync.js';
 import { mergeLedgerEvent, observedLedgerEvents, projectLedgerBalance, projectLedgerEvent } from '../src/plugins/ledger/sync-model.js';
 import { now, balance, item, hint, instance, removed, prayer } from './fixtures/ledger-sync.js';
 
+test('cached incremental ledger pages survive offline login without uploading identical history', async t => {
+  const scope = new ResourceScope(), sent = [];
+  t.after(() => scope.dispose());
+  const old = projectLedgerEvent(hint);
+  const sync = createLedgerSync({ scope, devLedgerSync: {
+    available: () => true, localBackup: true, cacheKey: () => 'binding',
+    readHistory: async () => ({ version: 'changes:' + 'a'.repeat(43) + ':7', events: [old], balances: [balance] }),
+    async exchange(account, data) { sent.push(data); throw new Error('offline'); },
+  } }, () => '41', () => {});
+  await sync.readCloud('41');
+  sync.queue(old, true);
+  sync.queue({ ...hint, id: 'hint-new' });
+  assert.equal(await sync.run('41', [balance], true), 'failed');
+  assert.deepEqual(sent[0].events.map(row => row.id), ['hint-new']);
+  assert.deepEqual(sync.events(), [old]);
+  assert.deepEqual(sync.balance(balance.id), balance);
+});
+
 test('ledger sync projects confirmed observations, preserves zero and omits incidental data', () => {
   assert.deepEqual(projectLedgerBalance(balance), balance);
   assert.equal(projectLedgerBalance({ ...balance, basis: undefined }), null);

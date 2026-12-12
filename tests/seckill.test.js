@@ -104,6 +104,27 @@ test('seckill: unknown, expired, zero stock and positive limit full block; zero 
 test('seckill: install, panel-less ticks and selected-but-off never query or buy', async t => {
   const f = fixture(t); f.advance(20000); f.controller.options({ items: { huijuanmaobi: true } }); await flush(); assert.deepEqual(f.sent, []);
 });
+test('seckill: the panel follows valid current and upcoming offers, independent of selection and stock', t => {
+  const f = fixture(t);
+  for (const [rows, status] of [
+    [null, '等待商品列表同步'], [[], '秒杀列表暂无商品'],
+    [[product({ valid: false })], '商品数据未就绪'],
+    [[product({ endMs: product().startMs + 1000 })], '本场秒杀已结束'],
+  ]) {
+    f.setRows(rows); f.controller.tick();
+    const s = f.controller.snapshot();
+    assert.equal(s.hasGoods, false);
+    assert.equal(s.status, status);
+  }
+  const future = product({ startMs: product().startMs + 5000, endMs: product().startMs + 10000 });
+  f.setRows([product({ valid: false }), future]); f.controller.tick();
+  assert.equal(f.controller.snapshot().hasGoods, true);
+  f.advance(9000);
+  assert.equal(f.controller.snapshot().hasGoods, false);
+  f.setRows([product({ stock: 0 })]); f.controller.tick();
+  assert.equal(f.controller.snapshot().hasGoods, true);
+  assert.deepEqual(f.sent, []);
+});
 test('seckill retries a failed preflight and processes an in-flight reply after disabling', async t => {
   const f = fixture(t), key = product().key, send = f.adapter.buy;
   f.adapter.buy = () => { throw new Error('preflight failed'); };

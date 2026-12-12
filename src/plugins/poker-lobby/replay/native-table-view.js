@@ -3,7 +3,7 @@ import { pokerCardSprite } from './native-card-motion.js';
 import { attachHistory } from './native-history.js';
 import { attachOpening, attachSkillTips } from './native-opening.js';
 import { attachPlayAreas } from './native-plays.js';
-import { attachSeatPresentation, seatDisplayNumbers, updateSeatDisplay } from './native-seats.js';
+import { attachSeatPresentation, seatDisplayNumbers, updateSeatDisplay, updateSeatGeneral } from './native-seats.js';
 import { attachNativeSkills, handSkillMarks, markHandCard } from './native-skills.js';
 import { attachTransfers } from './native-transfers.js';
 import { attachNativePlayAudio } from './native-play-audio.js';
@@ -139,8 +139,7 @@ export function attachNativeCards({ window: win, ui }, scope, scene, names, soun
       if (target.GeneralId !== (source.general || 0)) {
         // Load the portrait through the native seat. The replay supplies no HP or
         // ordinary Fight Landlord skill/skin requests.
-        target.DrawGeneralCard(source.general || 0, false, false);
-        seatUi.General_CardChanged(null);
+        updateSeatGeneral(seatUi, source.general);
       }
       updateSeatDisplay(seatUi, source, seatNumbers.indexOf(source.id) + 1);
       target.HandCardCount = source.count ?? 0;
