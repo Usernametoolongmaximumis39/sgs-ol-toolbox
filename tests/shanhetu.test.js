@@ -211,6 +211,18 @@ test('processed native shop updates override stale raw buy bits and current surc
   const s = projectSnapshot(fixtureData(), { ShopData: { goodList: { 2: [{ goodId: 2100, goodType: 2, isBuyed: true }] }, CurExMoney: { 2: 50 } } });
   assert.equal(s.nativeShop[0].bought, true); assert.equal(shopPreview(config(), s).goods[0].price, 280);
 });
+test('native stock visibility cannot unlock a preview or replace an unknown shop flag', () => {
+  const data = fixtureData(), manager = { ShopData: { isShow: true } };
+  const open = () => shopPreview(config(), projectSnapshot(data, manager)).open;
+  assert.equal(open(), false);
+  delete data.shopData.bShow;
+  assert.equal(open(), null);
+  data.shopData.bShow = true;
+  assert.equal(open(), true);
+  manager.ShopData.isShow = false;
+  assert.equal(open(), false);
+  assert.equal(data.shopData.bShow, true);
+});
 test('scene routing keeps both panel types in Shanhe battles and separates other scenes', () => {
   const panels = [{ id: 'cards', gameView: 'battle' }, { id: 'sh', gameView: 'shanhe' }, { id: 'other' }];
   for (const name of ['RogueLikeBigMapScene', 'RogueSmallMapScene']) assert.equal(gameViewForScene({ SceneName: name }), 'shanhe');
@@ -224,7 +236,8 @@ test('scene routing keeps both panel types in Shanhe battles and separates other
 function harness(t, data = fixtureData()) {
   const dom = new JSDOM('<main></main>', { url: 'https://web.sanguosha.com/' }), scope = new ResourceScope(), settings = new Settings(dom.window.localStorage);
   t.after(() => { scope.dispose(); dom.window.close(); });
-  const manager = Object.assign(new Emitter(), { allDatas: data, get AllDatas() { return this.allDatas; }, requests: [], RogueLikeDataReq(mask) { this.requests.push(mask); } });
+  const manager = Object.assign(new Emitter(), { allDatas: data, get AllDatas() { return this.allDatas; }, requests: [], RogueLikeDataReq(mask) { this.requests.push(mask); },
+    purchases: [], SendClientRoguoLikeBuyShopItem(...args) { this.purchases.push(args); return 'sent'; } });
   // Object.assign evaluates accessors, so define the native getter explicitly.
   Object.defineProperty(manager, 'AllDatas', { get() { return this.allDatas; } });
   const proxy = new Emitter(); proxy.on(102007, manager, () => {});
@@ -255,6 +268,36 @@ test('missing shop queries once; user open waits for data then opens once and ne
   assert.equal(root.querySelector('[data-key=open-shop]').disabled, true);
   data.shopData = shop; h.manager.event('CLIENT_ROGUE_ALL_DATA_REP'); await h.ready();
   root.querySelector('[data-key=open-shop]').click(); assert.equal(h.opened, 1); assert.equal(data.shopData.bShow, false);
+});
+test('native purchase checks the live unlock flag even between syncs and on delayed confirmations', async t => {
+  const data = fixtureData(), h = harness(t, data); await h.ready();
+  const { manager, scene } = h, prompts = [];
+  scene.ged.ShowTextPrompt = message => prompts.push(message);
+  manager.ShopData = { isShow: true };
+  const buy = () => manager.SendClientRoguoLikeBuyShopItem(6, 2101, 2);
+  for (const month of [1, 2, 3]) {
+    data.chapterData.day = month;
+    buy();
+  }
+  assert.deepEqual(prompts, Array(3).fill('商店未开放'));
+  assert.deepEqual(manager.purchases, []);
+  data.chapterData.day = 4;
+  data.shopData.bShow = true;
+  assert.equal(buy(), 'sent');
+  data.shopData.bShow = false;
+  buy();
+  delete data.shopData.bShow;
+  buy();
+  assert.deepEqual(manager.purchases, [[6, 2101, 2]]);
+  h.switch('RogueLikeBigMapScene');
+  data.chapterData.day = 1;
+  data.shopData.bShow = true;
+  assert.equal(buy(), 'sent', 'another chapter may already be open at month one');
+  h.account(2);
+  buy();
+  assert.equal(manager.purchases.length, 2, 'stale account data is not authorization');
+  h.scope.dispose();
+  assert.equal(buy(), 'sent', 'plugin disposal releases the manager method');
 });
 test('late data after leaving the map never opens shop or issues another query', async t => {
   const data = fixtureData(); delete data.shopData; const h = harness(t, data); await h.ready();

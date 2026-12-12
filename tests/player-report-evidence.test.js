@@ -8,7 +8,7 @@ import { reportFixture, reportFixturePlayers } from './fixtures/report-replay.js
 // Native observation consumes once per task. A leave notification is then
 // deferred for one more task so an already-captured settlement wins.
 const flush = () => new Promise(resolve => setTimeout(() => setTimeout(resolve, 0), 0));
-const all = ['烧条', '选垃圾武将', '故意坑队友', '素质差', '挂机', '菜比'];
+const all = ['烧条', '选垃圾武将', '故意坑队友', '刷牌烂', '素质差', '挂机', '菜比'];
 const ranked = ['烧条', '武将框黑一片', '故意坑队友', '素质差', '挂机', '菜比'];
 const solo = ['烧条', '素质差', '挂机', '菜比'];
 const maxId = '18446744073709551615';

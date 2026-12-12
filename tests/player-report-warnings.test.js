@@ -322,7 +322,7 @@ test('only a real opening requests one hash batch and prompts once for orange an
   assert.equal(request.url, 'https://report.3gs.xyz/api/reports/warnings');
   assert.deepEqual([request.method, request.credentials, request.cache, request.redirect, request.referrerPolicy],
     ['POST', 'omit', 'no-store', 'error', 'no-referrer']);
-  assert.deepEqual(request.headers, { 'Content-Type': 'application/json', Accept: 'application/json; profile=warning-reasons' });
+  assert.deepEqual(request.headers, { 'Content-Type': 'application/json', Accept: 'application/json; profile=warning-reasons-v2' });
   assert.deepEqual(JSON.parse(request.body), { targets: f.players.slice(1).map(p => digest(p.userCode)) });
   assert.deepEqual(f.messages, ['玩家举报提醒 · 红色警告 1号位 · 橙色警告 3号位']);
   f.emit('MsgGameOver', { GameId: '88' }); await flush();
@@ -448,7 +448,7 @@ test('marks follow the verified players, persist beyond lookup and only red offe
   const [, red, orange, other] = f.seats;
   red.Seat.PlayerInfo.NickNameForLocal = '游戏昵称';
   f.state.respond = () => Response.json({ ok: true, levels: ['red', 'orange', 'yellow'],
-    reasons: [['烧条', '挂机'], ['菜比'], []] });
+    reasons: [['烧条', '挂机'], ['菜比', '刷牌烂'], []] });
   f.start(); await flush(); f.update();
   await until(() => f.messages.length);
   f.state.now += 30000;
@@ -456,7 +456,7 @@ test('marks follow the verified players, persist beyond lookup and only red offe
   const warning = f.reports.warningFor(red);
   assert.equal(warning.level, 'red');
   assert.deepEqual(warning.reasons, ['烧条', '挂机']);
-  assert.deepEqual(f.reports.warningFor(orange), { level: 'orange', reasons: ['菜比'], block: null });
+  assert.deepEqual(f.reports.warningFor(orange), { level: 'orange', reasons: ['菜比', '刷牌烂'], block: null });
   assert.equal(f.reports.warningFor(other), null);
   assert.equal(f.reports.forSeat({ ui: red }), null, 'unknown team relationship cannot enable reporting');
   assert.equal(warning.block.status, '');
@@ -554,6 +554,7 @@ test('invalid receipts, wrong lengths, failures, none and yellow never prompt or
     () => Response.json({ ok: true, levels: ['orange', 'red'], reasons: [['挂机']] }),
     () => Response.json({ ok: true, levels: ['orange', 'red'], reasons: [['<b>'], []] }),
     () => Response.json({ ok: true, levels: ['orange', 'red'], reasons: [['挂机'], ['菜比']] }),
+    () => Response.json({ ok: true, levels: ['orange', 'red'], reasons: [['挂机'], ['刷牌烂']] }),
     () => Response.json({ ok: true, levels: ['yellow', 'red'], reasons: [['挂机'], ['烧条']] }),
     () => Response.json({ ok: true, levels: ['orange', 'red'], reasons: [['挂机', '挂机'], ['烧条']] }),
     () => Response.json({ ok: true, levels: ['orange', 'red'] }, { status: 503 }),

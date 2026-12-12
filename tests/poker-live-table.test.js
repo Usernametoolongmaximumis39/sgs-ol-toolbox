@@ -6,6 +6,7 @@ import { POKER_REPLAY_ATTRIBUTE } from '../src/shared/poker-replay-mode.js';
 import { canSwitchPokerLiveTable, installPokerLiveTable, openPokerLiveTable, isPokerLiveTableOpen } from '../src/plugins/poker-lobby/live/native-table.js';
 import { createPokerTableState } from '../src/plugins/poker-lobby/live/table-state.js';
 import { playPokerBattleStart } from '../src/plugins/poker-lobby/live/native-battle-start.js';
+import { attachPlayAreas } from '../src/plugins/poker-lobby/replay/native-plays.js';
 
 const SCENE = 'PokerTableGameScene';
 const SIT = 'ClientSitdownRep';
@@ -358,6 +359,36 @@ test('a confirmed poker start creates one scene and manual controls use the curr
   assert.equal(f.listenerCount(), 0);
 });
 
+test('top seats keep their play and caption clear of revealed hands and reclaim space when hidden', t => {
+  const { ctx } = fixture({ activate: false });
+  t.after(() => ctx.scope.dispose());
+  const scene = new Node().size(1000, 670);
+  scene.seatContainer = new Node();
+  const upperSeat = x => ({ x, y: 30, ScaledWidth: 140, ScaledHeight: 146, DisplayLocation: 'Top', Seat: {} });
+  const seats = [{ y: 580, Seat: {} }, upperSeat(540), upperSeat(320)];
+  const layer = new Node();
+  const plays = attachPlayAreas(ctx.window.Laya, ctx.scope, scene, seats, new Node(), null, layer,
+    { width: 72, height: 104 }, { seat: String });
+  const slots = [0, 2, 1];
+  const state = { seats: slots.map(id => ({ id, tableAction: { type: 'pass' } })) };
+  const draw = revealedHands => plays.draw(state, slots, 488, {}, { actions: [], revealedHands });
+  const left = layer.find('sgs-poker-play-seat-2'), right = layer.find('sgs-poker-play-seat-1');
+  draw(null);
+  const normal = [left.x, left.width, right.x, right.width];
+  draw(new Map([[1, [{}]]]));
+  assert.ok(left.x + left.width <= seats[2].x - 20);
+  assert.deepEqual([right.x, right.width], normal.slice(2));
+  draw(new Map([[1, [{}]], [2, [{}]]]));
+  assert.ok(right.x >= seats[1].x + seats[1].ScaledWidth + 20);
+  for (const area of [left, right]) {
+    const caption = area.find('play-status');
+    assert.ok(caption.text.includes('不出'));
+    assert.ok(caption.x >= 0 && caption.x + caption.width <= area.width);
+  }
+  draw(null);
+  assert.deepEqual([left.x, left.width, right.x, right.width], normal);
+});
+
 for (const landlord of [0, 1]) {
   test(`缔盟 moves the Classic seat and its attached UI from the ${landlord === 0 ? 'landlord' : 'farmer'} view`, async t => {
     const f = fixture();
@@ -433,6 +464,16 @@ for (const landlord of [0, 1]) {
     assert.equal(badge().x, swapped.x + 20);
     assert.equal(play().find('played-cards').children[0].pokerCardId, CARD.card_id);
     assert.equal(Math.sign(play().x - beforePlay), Math.sign(swapped.x - before[0]));
+
+    // A CSS-only move does not generate a native stage resize.
+    const canvas = f.ctx.document.getElementById('layaCanvas');
+    const bounds = canvas.getBoundingClientRect;
+    canvas.getBoundingClientRect = () => ({ ...bounds(), top: 17 });
+    f.ctx.window.dispatchEvent(new f.ctx.document.defaultView.Event('resize'));
+    assert.equal(parseFloat(reveal.style.top), swapped.y + swapped.ScaledHeight + 17);
+    canvas.getBoundingClientRect = bounds;
+    f.ctx.window.dispatchEvent(new f.ctx.document.defaultView.Event('resize'));
+    assert.equal(parseFloat(reveal.style.top), swapped.y + swapped.ScaledHeight);
 
     container.width += 32;
     table.OnStageResize();

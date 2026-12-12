@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.518"
+    "version": "0.6.527"
   },
   "plugins": [
     {
@@ -30,7 +30,7 @@
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.54",
+      "version": "0.4.55",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,9 +46,9 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "新增玩家举报和提醒。默认开启的「玩家资料卡」在排位、斗地主、单骑无双开局和山河图征程遇到扮演者时，会向工具箱举报服务发送相关玩家的用户码摘要查询提醒。关闭资料卡可停止自动查询。\n排位、斗地主和单骑无双可在对局或录像中举报。确认提交会发送双方用户码、官阶、场次、座位、身份和理由，并上传整局录像。山河图扮演举报只发送双方用户码和可读取的扮演者战法，仅战法交智谱 AI 评分。\n提醒仅自己可见，供参考。举报时可另选加入游戏黑名单，默认不选。红标玩家也可一键拉黑，拉黑会解除好友关系。",
-      "packageUrl": "packages/player-info/0.4.54.json",
-      "sha256": "4ca6626eae88ede4f20cbd0048ee75a252ac605b437fc5e57a0ece8b5b603fa2"
+      "releaseNotes": "斗地主新增「刷牌烂」，仅农民能举报同局的另一名农民。可与「故意坑队友」一起选，两项分开审核。「刷牌烂」本身不会触发红标。确认举报后会上传整局录像，工具箱会把举报理由和相关对局片段交给智谱 AI 辅助审核，包括被举报农民的起手留牌和换牌情况，不向 AI 发送录像原件、昵称或用户码。",
+      "packageUrl": "packages/player-info/0.4.55.json",
+      "sha256": "ce076747b17592719338e7d08203b78a38a8267872c84c1f25fc9bddbaee2958"
     },
     {
       "id": "card-styles-extra",
@@ -101,7 +101,7 @@
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.87",
+      "version": "0.2.88",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -117,9 +117,9 @@
       "minCoreVersion": "0.6.469",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "补充山河图「妖」赛季部分奇遇选项的战功、智谋等属性提示。同名奇遇按各自选项显示，观察结果有分歧时标为待确认。",
-      "packageUrl": "packages/shanhetu/0.2.87.json",
-      "sha256": "7800a14951460882b153870c37c7c1b6bafcd54db626b70b8a6d11bed5b82cb6"
+      "releaseNotes": "商店会显示「仅可预览」「已开放」或「待同步」。开放前可以查看商品，点击购买会提示商店未开放，开放后购买仍按游戏规则消耗铜钱。",
+      "packageUrl": "packages/shanhetu/0.2.88.json",
+      "sha256": "5eb42cf33c8a74ac05d99f580f6705de00985d392325be4f9e3bf8c520d41a08"
     },
     {
       "id": "cards",
@@ -169,7 +169,7 @@
     {
       "id": "daily-rewards",
       "name": "日常领奖",
-      "version": "0.7.59",
+      "version": "0.7.60",
       "icon": {
         "paths": [
           "M3 8h18v4H3ZM5 12v9h14v-9M12 8v13",
@@ -184,9 +184,9 @@
       "minCoreVersion": "0.6.38",
       "apiVersion": 1,
       "description": "签到、任务、邮件与活动自动领奖",
-      "releaseNotes": "修复发财树已有砍树道具却跳过领取、领奖后未继续检查下一次机会，以及部分奇遇奖励无法识别的问题。自动领取会使用砍树道具。道具不足时，自动购买每次最多消耗 200 元宝，仍按奖励排除项跳过相应奖励。",
-      "packageUrl": "packages/daily-rewards/0.7.59.json",
-      "sha256": "34425e06ef853c19df98d62ccc79d4fa0cedeaf32c69abf639a2f28f3ae218c4"
+      "releaseNotes": "调整自动领取、奖励排除项和兑换码开关的布局。被跳过的奖励显示删除线和「跳过」，关闭自动领取后保留选择。欢乐豆自动兑换的状态也会随面板刷新。",
+      "packageUrl": "packages/daily-rewards/0.7.60.json",
+      "sha256": "82e2a357839063a4f81d5fe2665e945a6450209b43666e51e36b69162013cc2c"
     },
     {
       "id": "seckill",
@@ -283,7 +283,7 @@
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.82",
+      "version": "0.3.90",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -298,9 +298,9 @@
       "minCoreVersion": "0.6.272",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "修复三国斗地主实战和回放换局时可能残留上局武将头像的问题。调整窄面板大字号下定时停止输入框的位置。",
-      "packageUrl": "packages/poker-lobby/0.3.82.json",
-      "sha256": "d34b27805fa5b3bdd46d5fc9191c318abf48880732ba0f111b056d56462d5c8d"
+      "releaseNotes": "调整资料按钮位置，减少明牌与出牌区域重叠。窗口缩放后明牌会跟随牌桌重新定位。修复部分录像无法查看当时出牌提示的问题。",
+      "packageUrl": "packages/poker-lobby/0.3.90.json",
+      "sha256": "c005b6d3daa64a7c039c20ebece545c1dd3fda2fdb2b1d9302be656109545c49"
     },
     {
       "id": "themes-flow",

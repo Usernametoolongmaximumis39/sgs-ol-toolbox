@@ -24,7 +24,7 @@ export function attachPlayAreas(Laya, scope, scene, seats, handLayer, stack, lay
     return { root, cards, caption, pile, play: null, passFlash: false, seatId: null };
   });
 
-  function layout(playFloor) {
+  function layout(playFloor, slots, revealedHands) {
     const boardRight = (scene.rightView?.visible ? scene.rightView.x : scene.width) - GAP;
     const opponents = seats.slice(1).map((seat, i) => {
       const p = scene.globalToLocal(at(scene.seatContainer, seat.x, seat.y));
@@ -43,10 +43,21 @@ export function attachPlayAreas(Laya, scope, scene, seats, handLayer, stack, lay
     const lower = floor - height;
     const rectangles = [{ x: left, y: lower, width, anchor: width / 2 }];
     opponents.forEach((seat, side) => {
-      const x = left + side * (column + center);
-      const anchor = seat.location === 'Left' ? 0 : seat.location === 'Right' ? column : seat.x + seat.width / 2 - x;
+      let x = left + side * (column + center), space = column;
+      if (seat.location === 'Top' && revealedHands?.has(slots[seat.index])) {
+        // The exposed cards can extend 20 units beyond the portrait. Keep
+        // the entire play and its caption together in the adjacent lane.
+        const edge = side ? seat.x + seat.width + 2 * GAP : seat.x - 2 * GAP;
+        const free = side ? x + column - edge : edge - x;
+        if (free >= Math.max(size.width, 172) && free < column) {
+          if (side) x = edge;
+          space = free;
+        }
+      }
+      const anchor = space < column ? space / 2
+        : seat.location === 'Left' ? 0 : seat.location === 'Right' ? space : seat.x + seat.width / 2 - x;
       rectangles[seat.index] = {
-        x, y: clamp(seat.y, upper, lower - height - GAP), width: column, anchor,
+        x, y: clamp(seat.y, upper, lower - height - GAP), width: space, anchor,
       };
     });
     discardArea = { x: left + column, y: upper, width: center, scale };
@@ -81,8 +92,8 @@ export function attachPlayAreas(Laya, scope, scene, seats, handLayer, stack, lay
   }
   scope.add(() => { for (const region of regions) Laya.timer.clear(region, endFlash); });
 
-  function draw(state, slots, playFloor, palette, { animate, refresh, actions, speed, ownControls }) {
-    const { rectangles, scale, height } = layout(playFloor);
+  function draw(state, slots, playFloor, palette, { animate, refresh, actions, speed, ownControls, revealedHands }) {
+    const { rectangles, scale, height } = layout(playFloor, slots, revealedHands);
     const passed = new Set(actions.filter(action => action.type === 'pass').map(action => action.seat));
     layer.visible = !state.ended;
     for (const [index, region] of regions.entries()) {

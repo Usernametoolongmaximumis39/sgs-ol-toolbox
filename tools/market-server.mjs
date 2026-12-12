@@ -234,7 +234,7 @@ export async function startMarket(options) {
   console.log(`小抄本地插件市场：${running.url}/dev/`);
   console.log(`目录：${running.url}/catalog.json`);
   console.log(`兑换码：${running.url}/reward-codes.txt`);
-  if (options.adminHandler) console.log(`本地服务管理：${running.url}/admin/`);
+  if (options.adminHandler) console.log(`服务管理入口 ${running.url}/admin/`);
   const stop = () => running.close().then(() => process.exit(0));
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);

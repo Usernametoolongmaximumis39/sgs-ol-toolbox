@@ -16,6 +16,13 @@ function projectEvent(raw, notification = false) {
   event.loseData = array(read(()=>raw.loseData),32,row=>fields(row,['id','type','num'])).filter(Boolean);
   return event;
 }
+// The client sets isShow as soon as it has stock, even for a preview.
+// Only the raw shop flag can confirm that buying is unlocked.
+function shopOpen(rawShop, processedShop) {
+  const flag = read(() => rawShop?.bShow);
+  if (flag === false || read(() => processedShop?.isShow) === false) return false;
+  return flag === true ? true : null;
+}
 export function projectSnapshot(data, manager) {
   if (!data || typeof data !== 'object') return {};
   const seasonData = fields(read(() => data.seasonData), ['seasonId', 'roundId', 'difficulty', 'uniqueLogId', 'lastEnterTime']);
@@ -33,7 +40,7 @@ export function projectSnapshot(data, manager) {
     myGeneral: fields(read(() => rawGame.myGeneral), ['uGeneralId', 'uMaxHp', 'uInitHp', 'uInitCardNum', 'uArmor', 'uDrawNum', 'uExUseShaNum']),
     attrInfo: fields(read(() => rawGame.attrInfo), ['rep', 'tro', 'wis', 'mar', 'loy', 'sex', 'ass', 'cha']),
     seedData: { seedItem: array(read(() => rawGame.seedData.seedItem), 256, row => fields(row, ['type', 'attrType', 'goal', 'sub', 'value'])).filter(Boolean) } });
-  const shopData = fields(rawShop, ['id', 'bShow', 'boughtIdx', 'exCurMoney', 'exMoney']);
+  const shopData = fields(rawShop, ['id', 'boughtIdx', 'exCurMoney', 'exMoney']);
   if (shopData) {
     Object.assign(shopData, { itemId: array(read(() => rawShop.itemId), 128), itemType: array(read(() => rawShop.itemType), 128) });
     // Optional protobuf counters default to zero within a received shop section.
@@ -47,8 +54,7 @@ export function projectSnapshot(data, manager) {
   // Purchase replies can update the processed shop without replacing allDatas.
   const processedShop = read(() => manager.ShopData);
   const goods = read(() => processedShop.goodList);
-  const shopOpen = read(() => processedShop.isShow);
-  if (shopData && typeof shopOpen === 'boolean') shopData.bShow = shopOpen;
+  if (shopData) shopData.bShow = shopOpen(rawShop, processedShop);
   for (const type of [2, 3, 4, 5]) {
     const entries = read(() => goods[type]);
     if (entries == null) continue;
@@ -115,11 +121,15 @@ export function createNativeAdapter(ctx) {
     if (typeof read(() => ged.ShowWindowAfterCloseOther) !== 'function') throw new Error('当前客户端未提供兼容的商店打开接口；仍可查看商品预览');
     ged.ShowWindowAfterCloseOther('RogueJiShiWindow');
   }
+  function canBuy(m, expectedAccount) {
+    if (!m || !expectedAccount || expectedAccount !== account() || m !== manager() || !MAP_SCENES.has(sceneName())) return false;
+    return shopOpen(read(() => m.AllDatas.shopData), read(() => m.ShopData)) === true;
+  }
   function request(mask) {
     const m = manager(); if (!m || !MAP_SCENES.has(sceneName())) throw new Error('山河管理器尚未就绪，请在地图中重试');
     m.RogueLikeDataReq(mask); return m;
   }
-  return { scene, sceneName, account, manager, snapshot, subscribe, openShop, request, active: () => isShanhe(sceneName()) };
+  return { scene, sceneName, account, manager, snapshot, subscribe, openShop, canBuy, request, active: () => isShanhe(sceneName()) };
 }
 
 export { createMapLabels } from './map-labels-v2.js';

@@ -2,7 +2,7 @@ import { marketServerLabel, userErrorMessage } from '../core/market-display.js';
 import { officialPluginIds, planOfficialPlugins } from '../market/official.js';
 import { DEVELOPMENT } from '../core/distribution.js';
 import { planDependencies } from '../market/dependencies.js';
-import { findPluginUpdates, compareVersions } from '../market/updates.js';
+import { assertInstallVersion, findPluginUpdates } from '../market/updates.js';
 import { updateInstalledPlugins } from '../market/bulk-updates.js';
 import { comparePluginOrder } from '../core/plugin-contract.js';
 import { helpTip, styleSwitch } from './controls.js';
@@ -15,6 +15,15 @@ export const MARKET_STYLES = `
 label.row[data-market-list-filter][hidden]{display:none}
 .plugin-card{padding:11px 10px 9px;border-color:color-mix(in srgb,var(--sgs-border) 65%,transparent);position:relative}.plugin-heading{display:flex;align-items:center;gap:8px;min-width:0}.plugin-symbol{display:grid;place-items:center;flex:none;width:29px;height:29px;border-radius:8px;background:var(--sgs-raised);color:var(--sgs-accent)}.plugin-symbol svg{width:18px;height:18px;stroke-width:1.5}.plugin-name{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}.plugin-version{flex:none;font-size:10px;color:var(--sgs-muted);font-variant-numeric:tabular-nums}.plugin-description{margin:7px 0 9px;color:var(--sgs-muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.plugin-prerequisites{margin:-3px 0 9px;color:var(--sgs-muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}.plugin-bottom{display:flex;align-items:center;gap:6px;min-width:0}.plugin-status{display:flex;align-items:center;gap:4px;color:var(--sgs-muted);font-size:10px;white-space:nowrap}.plugin-status::before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor}.plugin-status.is-running{color:var(--sgs-success,#a9cfac)}.plugin-status.is-error{color:var(--sgs-danger)}.plugin-tools{display:flex;align-items:center;gap:3px;margin-left:auto}.plugin-tools button{display:grid;place-items:center;width:27px;height:27px;padding:4px;border-color:transparent;background:transparent;color:var(--sgs-muted);border-radius:6px}.plugin-tools button:hover,.plugin-tools button:focus-visible{border-color:var(--sgs-border);background:var(--sgs-raised);color:var(--sgs-text)}.plugin-tools button.is-destructive:hover{color:var(--sgs-danger);border-color:var(--sgs-danger)}.plugin-tools button.is-enable{color:var(--sgs-success,#a9cfac)}.plugin-current{display:flex;align-items:center;color:var(--sgs-success,#a9cfac);margin-left:2px}.plugin-current svg{width:13px;height:13px}.plugin-card.has-update{border-color:var(--sgs-accent);box-shadow:inset 3px 0 var(--sgs-accent)}.plugin-card.has-error{border-color:var(--sgs-danger);box-shadow:inset 3px 0 var(--sgs-danger)}.plugin-update{margin-top:9px;padding:8px;background:color-mix(in srgb,var(--sgs-accent) 12%,transparent);border-radius:6px;color:var(--sgs-accent)}.plugin-update-info{display:flex;align-items:center;gap:5px;font-size:10px;overflow-wrap:anywhere}.plugin-update button{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;margin-top:6px;padding:4px 6px;border-color:var(--sgs-accent);background:var(--sgs-accent);color:var(--sgs-bg);font-size:11px;font-weight:600}.plugin-error{margin-top:8px;padding:7px 8px;border-radius:6px;background:color-mix(in srgb,var(--sgs-danger) 12%,transparent);color:var(--sgs-danger);font-size:11px}.plugin-error summary{cursor:pointer;display:flex;align-items:center;gap:5px}.plugin-error summary span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.plugin-error summary::after{content:'详情';margin-left:auto;flex:none;font-size:10px}.plugin-error[open] summary::after{content:'收起'}.plugin-error pre{font:11px/1.6 var(--sgs-font);white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 0}
 .plugin-search{display:block;width:100%;min-width:0;margin-top:9px;padding:8px 10px;background:var(--sgs-surface)}.plugin-search::placeholder{color:var(--sgs-muted);font-size:11px}.plugin-card[hidden],.plugin-search-empty[hidden]{display:none!important}.update-summary.has-update{color:var(--sgs-accent);font-weight:600}
+.plugin-card .plugin-heading{gap:6px}
+.plugin-version{max-width:34%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plugin-card .plugin-bottom{flex-wrap:wrap;row-gap:5px}
+.plugin-status{min-width:0;overflow-wrap:anywhere}
+.plugin-status::before,.plugin-tools{flex:none}
+.plugin-update-info span,.plugin-update button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.plugin-update-info svg,.plugin-update button svg{flex:none}
+.plugin-tools button:focus-visible{outline-offset:-1px}
+.plugin-search:focus{border-color:var(--sgs-accent);box-shadow:inset 2px 0 var(--sgs-accent)}
 `;
 
 export function createPluginMarket({ doc, content, settings, scope, getHandlers, render, notify, el, button, svgIcon, iconButton, getRuntimePlugin,
@@ -22,12 +31,22 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
   let pluginSearch = '', marketPluginId = '';
   let officialBusy = false, officialStatus = '';
   let bulkBusy = false, bulkStatus = '', bulkFailures = [];
+  let importing = false;
+  const libraryBusy = () => bulkBusy || officialBusy || importing;
   const autoUpdateKey = 'marketAutoUpdate';
   let marketState = {}; let marketRequest = 0; const installing = new Set(); const dependencyPrompts = new Map();
   function currentMarketState() {
     const client = getHandlers().market?.();
-    if (marketState.client !== client) { marketRequest++; marketState = { client }; }
+    if (marketState.client !== client) { marketRequest++; marketState = { client }; dependencyPrompts.clear(); }
     return marketState;
+  }
+  const available = manager => manager && manager === getHandlers().manager && !manager.initializing && !manager.storageError;
+  function checkLibrary(manager, client) {
+    if (!available(manager)) throw new Error('插件库状态已改变，请重试。');
+    if (getHandlers().market() !== client) throw new Error('市场地址已改变，请重新检测更新。');
+  }
+  function requireReady(entry, installed, catalog) {
+    if (planDependencies(entry, installed, catalog).length) throw new Error('前置插件已变化，请重新确认安装。');
   }
   function releaseNotesBlock(item, expanded = false) {
     if (DEVELOPMENT) return [];
@@ -42,9 +61,12 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     const heading = el('div', undefined, 'plugin-heading'), symbol = el('div', undefined, 'plugin-symbol');
     symbol.append(svgIcon(item.icon || 'package'));
     const name = el('strong', item.name, 'plugin-name'); name.title = item.name;
-    heading.append(symbol, name, el('span', item.version, 'plugin-version'));
+    const version = el('span', item.version, 'plugin-version');
+    version.title = item.version;
+    heading.append(symbol, name, version);
     const description = el('div', item.description || fallbackDescription || '此插件暂未提供简介', 'plugin-description'); description.title = description.textContent;
-    heading.append(helpTip(doc, description.textContent, `${item.name}简介`)); card.append(heading, description);
+    heading.append(helpTip(doc, `${item.name} · ${item.version}\n${description.textContent}`, `${item.name}简介`));
+    card.append(heading, description);
     if (item.dependencies?.length) {
       const installed = getHandlers().manager?.list() || [];
       const label = '前置：' + item.dependencies.map(id => installed.find(p => p.id === id)?.name || currentMarketState().catalog?.plugins.find(p => p.id === id)?.name || id).join('、');
@@ -91,7 +113,7 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
       if (item.canReload !== false) actions.append(iconButton('重载', 'reload', () => getHandlers().manager.reload(item.id)));
       if (item.hasPrevious) actions.append(iconButton('回退', 'rollback', () => getHandlers().manager.rollback(item.id)));
       actions.append(iconButton('卸载', 'trash', () => getHandlers().manager.uninstall(item.id), 'is-destructive'));
-      if (maintenance || bulkBusy) for (const action of actions.children) action.disabled = true;
+      if (maintenance || libraryBusy() || installing.has(item.id)) for (const action of actions.children) action.disabled = true;
       bottom.append(actions); card.append(bottom);
       if (failed) {
         const details = el('details', undefined, 'plugin-error'), summary = el('summary');
@@ -100,7 +122,7 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
       if (update?.status === 'update') {
         const notice = el('div', undefined, 'plugin-update'), info = el('div', undefined, 'plugin-update-info');
         info.append(svgIcon('update'), el('span', `发现更新：${item.version} → ${update.entry.version}`));
-        const upgrade = button(`更新至 ${update.entry.version}`, () => installEntry(update.entry, true)); upgrade.prepend(svgIcon('update')); upgrade.disabled = bulkBusy || installing.has(item.id) || !!maintenance;
+        const upgrade = button(`更新至 ${update.entry.version}`, () => installEntry(update.entry, true)); upgrade.prepend(svgIcon('update')); upgrade.disabled = libraryBusy() || installing.has(item.id) || !!maintenance;
         notice.append(info, ...releaseNotesBlock(update.entry, true), upgrade); card.append(notice);
       }
       else card.append(...releaseNotesBlock(item));
@@ -108,13 +130,16 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     }
   }
   async function installEntry(entry, updateOnly = false, confirmed = false) {
-    const client = getHandlers().market();
-    if (bulkBusy || officialBusy || installing.has(entry.id)) return;
+    const client = getHandlers().market(), manager = getHandlers().manager;
+    if (scope.closed || !client || !available(manager) || libraryBusy() || installing.has(entry.id)) return;
+    const list = manager.list();
+    const expectedVersion = list.find(item => item.id === entry.id)?.version ?? null;
+    const catalog = currentMarketState().catalog?.plugins || [];
     let dependencies;
-    try { dependencies = planDependencies(entry, getHandlers().manager.list(), currentMarketState().catalog?.plugins || []); }
+    try { dependencies = planDependencies(entry, list, catalog); }
     catch (error) { dependencyPrompts.set(entry.id, { entry, error: userErrorMessage(error), updateOnly }); render(); return; }
     const previous = dependencyPrompts.get(entry.id);
-    const signature = JSON.stringify(dependencies.map(item => [item.id, item.version, item.sha256]));
+    const signature = JSON.stringify([expectedVersion, ...[entry, ...dependencies].map(item => [item.id, item.version, item.sha256])]);
     if (dependencies.length && (!confirmed || previous?.signature !== signature || previous?.client !== client)) {
       dependencyPrompts.set(entry.id, { entry, dependencies, signature, client, updateOnly }); render(); return;
     }
@@ -126,23 +151,28 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     try {
       for (const dependency of dependencies) {
         if (scope.closed) return;
-        if (getHandlers().market() !== client) throw new Error('市场地址已改变，请重新检测更新。');
-        if (getHandlers().manager.list().some(item => item.id === dependency.id)) continue;
+        checkLibrary(manager, client);
+        if (manager.list().some(item => item.id === dependency.id)) continue;
         const dependencyPackage = await client.getPackage(dependency);
         if (scope.closed) return;
-        if (getHandlers().market() !== client) throw new Error('市场地址已改变，请重新检测更新。');
-        await getHandlers().manager.install(dependencyPackage);
+        checkLibrary(manager, client);
+        const current = manager.list();
+        if (current.some(item => item.id === dependency.id)) continue;
+        requireReady(dependency, current, catalog);
+        await manager.install(dependencyPackage, { expectedVersion: null });
       }
       // Recheck disabled/failed prerequisites after asynchronous installs.
-      planDependencies(entry, getHandlers().manager.list(), currentMarketState().catalog?.plugins || []);
+      if (scope.closed) return;
+      checkLibrary(manager, client);
+      requireReady(entry, manager.list(), catalog);
       const pkg = await client.getPackage(entry);
       if (scope.closed) return;
-      if (getHandlers().market() !== client) throw new Error('市场地址已改变，请重新检测更新。');
-      if (updateOnly) {
-        const installed = getHandlers().manager.list().find(item => item.id === entry.id);
-        if (!installed || compareVersions(entry.version, installed.version) <= 0) throw new Error('插件安装状态已改变，请重新检测更新。');
-      }
-      await getHandlers().manager.install(pkg, { updateOnly }); notify(`${entry.name} ${entry.version} 已安装`);
+      checkLibrary(manager, client);
+      const current = manager.list();
+      assertInstallVersion(current.find(item => item.id === entry.id)?.version, entry.version, { expectedVersion, updateOnly });
+      requireReady(entry, current, catalog);
+      await manager.install(pkg, { updateOnly, expectedVersion });
+      if (!scope.closed && available(manager)) notify(`${entry.name} ${entry.version} 已安装`);
     } catch (error) {
       if (!scope.closed) dependencyPrompts.set(entry.id, { entry, error: userErrorMessage(error), updateOnly });
       throw error;
@@ -155,7 +185,11 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     box.setAttribute('role', 'status');
     const message = el('div', (prompt.error ? userErrorMessage(prompt.error) : '') || '需要先安装并启用：' + prompt.dependencies.map(item => `${item.name} ${item.version}`).join('、') + '。是否继续？');
     message.style.overflowWrap = 'anywhere'; box.append(message);
-    if (!prompt.error) box.append(button('安装前置并继续', () => installEntry(entry, prompt.updateOnly, true)));
+    if (!prompt.error) {
+      const confirm = button('安装前置并继续', () => installEntry(entry, prompt.updateOnly, true));
+      confirm.disabled = libraryBusy() || installing.has(entry.id);
+      box.append(confirm);
+    }
     box.append(button(prompt.error ? '关闭提示' : '取消', () => { dependencyPrompts.delete(entry.id); render(); }));
     card.append(box);
   }
@@ -185,12 +219,12 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
   }
   async function updateAllPlugins(startupCatalog) {
     const manager = getHandlers().manager, state = currentMarketState();
-    if (scope.closed || !state.client || manager.initializing || manager.storageError || bulkBusy || officialBusy || installing.size) return;
+    if (scope.closed || !state.client || manager.initializing || manager.storageError || libraryBusy() || installing.size) return;
     const startup = !!startupCatalog;
     bulkBusy = true; bulkStatus = '正在检测插件更新…'; bulkFailures = []; render();
     const checkCurrent = () => {
       if (scope.closed) throw new Error('插件更新已取消。');
-      if (getHandlers().market() !== state.client) throw new Error('市场地址已改变，请重新检测更新。');
+      checkLibrary(manager, state.client);
     };
     try {
       const catalog = startupCatalog || await fetchCatalog();
@@ -228,7 +262,7 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     const actions = el('div', undefined, 'actions market-update-actions');
     const update = button(bulkBusy ? '正在更新插件…' : '一键更新插件', () => updateAllPlugins());
     update.prepend(svgIcon('update'));
-    update.disabled = !!getHandlers().manager?.initializing || !state.client || bulkBusy || officialBusy || !!installing.size;
+    update.disabled = !!getHandlers().manager?.initializing || !state.client || libraryBusy() || !!installing.size;
     const check = button(state.loading ? '正在检测更新…' : '检测插件更新', () => fetchCatalog()); check.disabled = !state.client || !!state.loading || bulkBusy;
     actions.append(update, check); content.append(actions);
     const autoRow = el('label', undefined, 'row market-auto-update');
@@ -287,37 +321,62 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
       status.title = status.textContent; status.style.whiteSpace = 'normal'; bottom.append(status);
       const busy = installing.has(entry.id);
       const install = button(busy ? '正在安装…' : same && !unavailable ? '已安装' : current || unavailable ? '重新安装' : '安装此版本', () => installEntry(entry));
-      install.disabled = !!getHandlers().manager?.initializing || bulkBusy || officialBusy || busy || (same && !unavailable); install.style.marginLeft = 'auto'; install.style.flexShrink = '0';
+      install.disabled = !!getHandlers().manager?.initializing || libraryBusy() || busy || (same && !unavailable); install.style.marginLeft = 'auto'; install.style.flexShrink = '0';
       if (busy) card.setAttribute('aria-busy', 'true');
       bottom.append(install); card.append(bottom, ...releaseNotesBlock(entry)); renderDependencyPrompt(card, entry); markSearchable(card, entry); container.append(card);
     }
   }
   async function completeOfficialPlugins() {
-    if (bulkBusy || officialBusy || installing.size) return;
-    const client = getHandlers().market();
+    const client = getHandlers().market(), manager = getHandlers().manager;
+    if (scope.closed || !client || !available(manager) || libraryBusy() || installing.size) return;
     officialBusy = true; officialStatus = '正在准备官方插件套装…'; render();
     let completed = 0;
     try {
       const catalog = await fetchCatalog();
+      if (scope.closed) return;
+      checkLibrary(manager, client);
       if (!catalog) throw new Error(currentMarketState().error || '未能读取插件市场目录。');
-      const manager = getHandlers().manager, installed = manager.list();
+      const installed = manager.list();
       const saved = [...(manager.loadIssues?.keys() || [])].filter(id => !installed.some(item => item.id === id));
       const { packages: plan, pending } = planOfficialPlugins([...installed, ...saved.map(id => ({ id, name: id, enabled: false, active: false }))], catalog.plugins, catalog.core?.version);
       for (const entry of plan) {
         if (scope.closed) return;
-        if (getHandlers().market() !== client) throw new Error('市场地址已改变，请重新连接后重试。');
-        if (getHandlers().manager.list().some(item => item.id === entry.id)) continue;
+        checkLibrary(manager, client);
+        if (manager.list().some(item => item.id === entry.id)) continue;
         officialStatus = `正在安装 ${completed + 1}/${plan.length}：${entry.name}`; render();
-        planDependencies(entry, getHandlers().manager.list(), catalog.plugins);
+        requireReady(entry, manager.list(), catalog.plugins);
         const pkg = await client.getPackage(entry);
         if (scope.closed) return;
-        if (getHandlers().market() !== client) throw new Error('市场地址已改变，请重新连接后重试。');
-        if (!getHandlers().manager.list().some(item => item.id === entry.id)) { planDependencies(entry, getHandlers().manager.list(), catalog.plugins); await getHandlers().manager.install(pkg); completed++; }
+        checkLibrary(manager, client);
+        const current = manager.list();
+        if (current.some(item => item.id === entry.id)) continue;
+        requireReady(entry, current, catalog.plugins);
+        await manager.install(pkg, { expectedVersion: null }); completed++;
       }
       officialStatus = pending.length ? `已补齐 ${completed} 个官方插件；市场尚未同步 ${pending.length} 个新上架插件，请稍后刷新再试。`
         : completed ? `已补齐 ${completed} 个官方插件` : '官方插件已齐全';
     } catch (error) { officialStatus = `已安装 ${completed} 个，补齐未完成：${userErrorMessage(error)}`; }
     finally { officialBusy = false; if (!scope.closed) render(); }
+  }
+  async function importFile(file, manager) {
+    if (!file || scope.closed) return;
+    if (libraryBusy() || installing.size) return notify('请等待当前插件操作完成。');
+    const versions = new Map(manager.list().map(item => [item.id, item.version]));
+    importing = true;
+    try {
+      render();
+      const text = await file.text();
+      if (scope.closed) return;
+      if (!available(manager)) throw new Error('插件库状态已改变，请重新导入。');
+      const pkg = JSON.parse(text);
+      await manager.install(pkg, { expectedVersion: versions.get(pkg?.manifest?.id) ?? null });
+      if (!scope.closed && available(manager)) notify('插件包已安装');
+    } catch (error) {
+      if (!scope.closed) notify(userErrorMessage(error));
+    } finally {
+      importing = false;
+      if (!scope.closed) render();
+    }
   }
   function renderMarket() {
     const manager = getHandlers().manager;
@@ -332,7 +391,7 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     const packActions = el('div', undefined, 'actions market-install-actions');
     const complete = button(officialBusy ? '正在补齐…' : '一键补齐官方插件', completeOfficialPlugins);
     complete.className = 'market-official-action';
-    complete.disabled = waiting || bulkBusy || officialBusy || !!installing.size || !currentMarketState().client;
+    complete.disabled = waiting || libraryBusy() || !!installing.size || !currentMarketState().client;
     packActions.append(complete);
     pack.append(packActions); if (officialStatus) { const status = el('div', officialStatus, 'notice'); status.setAttribute('role', 'status'); pack.append(status); } content.append(pack);
     updateControls();
@@ -340,11 +399,15 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     content.append(el('h3', '插件目录'));
     const catalog = el('div'); const actions = el('div', undefined, 'actions market-install-actions');
     const refresh = button('连接 / 刷新市场', () => fetchCatalog()); refresh.disabled = bulkBusy || !currentMarketState().client || !!currentMarketState().loading;
-    const importPackage = button('导入插件包', () => { const file = doc.createElement('input'); file.type = 'file'; file.accept = '.json'; file.onchange = async () => { try { if (!file.files[0]) return; if (bulkBusy) throw new Error('请等待插件更新完成。'); await getHandlers().manager.install(JSON.parse(await file.files[0].text())); notify('插件包已安装'); } catch (e) { notify(userErrorMessage(e)); } }; file.click(); });
-    importPackage.disabled = waiting || bulkBusy;
+    const importPackage = button(importing ? '正在导入…' : '导入插件包', () => {
+      const file = doc.createElement('input'); file.type = 'file'; file.accept = '.json';
+      file.onchange = () => importFile(file.files[0], manager);
+      file.click();
+    });
+    importPackage.disabled = waiting || libraryBusy() || !!installing.size;
     actions.append(refresh, importPackage);
     if (getHandlers().manager?.builtins?.has('cards') && !getHandlers().manager.list().some(p => p.id === 'cards')) {
-      const restore = button('恢复内置卡牌', () => getHandlers().manager.restoreBuiltin('cards')); restore.disabled = bulkBusy; actions.append(restore);
+      const restore = button('恢复内置卡牌', () => getHandlers().manager.restoreBuiltin('cards')); restore.disabled = libraryBusy() || installing.has('cards'); actions.append(restore);
     }
     if (DEVELOPMENT) content.append(el('div', getHandlers().market?.()?.baseUrl || '离线 · 未连接市场', 'muted'));
     else if (getHandlers().market?.()) content.append(el('div', '下载来源：' + marketServerLabel(getHandlers().market().baseUrl), 'muted'));

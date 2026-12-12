@@ -10,7 +10,7 @@ import { infoIcon } from './info-icons.js';
 import { infoLineTokens } from './info-content.js';
 import { createTacticCounts, initialState, reduce, TACTIC_JOURNAL_EVENTS } from './tactic-counts.js';
 import { createBackgroundPreference } from './background.js';
-import { createShopButtonReveal } from './shop-button.js';
+import { createShopButtonReveal, createShopPurchaseGuard } from './shop-button.js';
 import { createGeneralPreview } from './general-preview.js';
 import { createImpactLabels } from './native-impact.js';
 import { schoolMatcher } from './school-progress.js';
@@ -32,6 +32,8 @@ const CSS = `
 .sh-root .sh-good strong.sh-good-name{display:flex;align-items:baseline;gap:4px;min-width:0}
 .sh-root .sh-good-name>span:first-child{min-width:0}
 .sh-root .sh-good-star{flex:none}
+.sh-root .sh-shop-head{flex-wrap:wrap}
+.sh-shop-head .sh-muted{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
 .sh-root .sh-good small.sh-good-meta{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .sh-root .sh-warning{color:var(--sgs-danger,#db8175);font-weight:600;font-size:11px;line-height:1.6;overflow-wrap:anywhere}
 .sh-coin{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;vertical-align:middle}.sh-coin img{width:17px;height:17px;object-fit:contain;flex:none}
@@ -68,6 +70,7 @@ export function activate(ctx) {
   const schoolWindowSync = createSchoolWindowSync(ctx, () => tick());
   let config = null, configJob = null, configAttempt = false, error = '', snapshot = {}, view = null, manager = null, offManager = null;
   let active = false, account = native.account(), lastScene = '', identity = '', signature = '', blockedAccount = false;
+  const guardShop = createShopPurchaseGuard(ctx, () => !blockedAccount && native.canBuy(manager, account));
   let lastSnapshot = null, lastOptionImpact = null;
   let pending = null, attempted = '', epoch = 0, tab = 'nodes', queuedEvent = null;
   const expanded = new Map();
@@ -114,6 +117,7 @@ export function activate(ctx) {
     const followed = follows();
     const match = view && account ? schoolMatcher(config.tactics, view.schools, followed) : null;
     const shopWindow = schoolWindowSync.update(onMap && active && !blockedAccount);
+    guardShop(onMap ? manager : null, shopWindow.win);
     nativeFollow.update(account ? view?.schools : null, followed);
     followedGoods = schoolAlerts.update({ identity, shop: view?.shop, goods: view?.shop?.goods || [],
       refresh: shopRefresh, match, tactics: config?.items, onMap, left: scene?.leftView, shopWindow });
@@ -411,7 +415,9 @@ export function activate(ctx) {
         root.append(ctx.ui.helpTip('敌军数值依当前难度、月份与章节配置推算；随机奖励保留随机。'));
       } else if (selected === 'shop') {
         const line = el('div', 'sh-shop-head'), shop = view.shop;
-        line.append(muted(shop?.open === true ? '入口已开放 · 交易以游戏回执为准' : shop?.open === false ? '提前预览 · 地图入口未显示' : '开放状态待同步'));
+        const status = muted(shop?.open === true ? '已开放' : shop?.open === false ? '仅可预览' : '待同步');
+        status.append(ctx.ui.helpTip('商店开放前可以查看商品，点击购买会提示“商店未开放”。开放后按游戏规则购买。', '商店开放说明'));
+        line.append(status);
         const open = el('button', '', '打开商店'); open.type = 'button'; open.dataset.key = 'open-shop'; open.disabled = !!pending || !MAP_SCENES.has(native.sceneName()); open.onclick = openShop; line.append(open); root.append(line);
         if (!shop?.goods.length) root.append(el('div', 'sh-empty', shop ? '本次商店没有已同步商品' : '商店商品尚未同步'));
         const matches = good => followedGoods.has(String(good.id)) && good.type === 2 && good.bought === false;
@@ -434,7 +440,6 @@ export function activate(ctx) {
           name.append(title, meta);
           summary.append(name, el('span', 'sh-price', good.price !== null ? `${good.price} 铜钱` : good.money !== null ? `基础 ${good.money}` : '价格待同步')); fold.append(summary, muted(good.desc || '说明待同步')); root.append(fold);
         }
-        root.append(ctx.ui.helpTip('提前打开沿用原生商店；购买、刷新由游戏处理，预览不改变开放条件。'));
       } else {
         const player = snapshot.gameData?.myGeneral, grid = el('div', 'sh-grid');
         for (const [label, value, icon, qualifier] of [['初始体力', player?.uInitHp, 'stat_hp', '初始'], ['体力上限', player?.uMaxHp, 'stat_hp', '上限'], ['初始牌', player?.uInitCardNum, 'stat_card', '初始'], ['摸牌', player?.uDrawNum, 'stat_draw', ''], ['护甲', player?.uArmor, 'stat_armor', ''], ['出杀次数', num(player?.uExUseShaNum) === null ? null : player.uExUseShaNum + 1, 'stat_sha', ''], ['累计伤害', snapshot.gameData?.accDamage], ['最高伤害', snapshot.gameData?.maxDamage]]) {
@@ -458,8 +463,8 @@ export function activate(ctx) {
   ctx.scope.add(() => { offManager?.(); offScene?.(); cancelPending(); listeners.clear(); });
   return () => { offPanel(); labels.clear(); };
 }
-export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.87', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
-    releaseNotes: '补充山河图「妖」赛季部分奇遇选项的战功、智谋等属性提示。同名奇遇按各自选项显示，观察结果有分歧时标为待确认。', minCoreVersion: '0.6.469', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
+export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.88', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
+    releaseNotes: '商店会显示「仅可预览」「已开放」或「待同步」。开放前可以查看商品，点击购买会提示商店未开放，开放后购买仍按游戏规则消耗铜钱。', minCoreVersion: '0.6.469', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
     description: '敌军奇遇预览、战法流派与结局算分' }, initialState, reduce, activate };
 
 

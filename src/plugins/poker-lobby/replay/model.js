@@ -517,7 +517,10 @@ export function buildTimeline(record, perspective) {
       }
       case 201071: {
         const prompt = state.playPrompt;
-        if (!prompt?.canPass || event.mask !== (1 << perspective) || number(body, 7) !== perspective
+        // 4.10 / 4.11 recordings can address the actor solely by the
+        // single-seat mask. Never accept a broadcast or a conflicting seat.
+        if (!prompt?.canPass || event.mask !== (1 << perspective)
+            || (body.has(7) && number(body, 7, -1) !== perspective)
             || prompt.index === null || prompt.index !== optionIndex(body)) break;
         const canRecommend = Boolean(number(body, 3) && messages(body, 2).some(row => messages(row, 3).length));
         state.playPrompt = { ...prompt, canRecommend, cannotBeat: !canRecommend };

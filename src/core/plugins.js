@@ -6,7 +6,7 @@ import { createNativeTheme } from '../ui/native-theme.js';
 import { normalizePanel, comparePluginOrder } from './plugin-contract.js';
 import { createPluginNative } from './plugin-native.js';
 import { createPokerTableCards } from './poker-table-cards.js';
-import { compareVersions } from '../market/updates.js';
+import { assertInstallVersion } from '../market/updates.js';
 import { packageInstallationKey } from './storage.js';
 
 const replayYield = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -465,14 +465,11 @@ export class PluginManager {
     const builtinFallback = this.loadIssues.has(s.record.id) && s.module === this.builtins.get(s.record.id);
     return { ...s.module.manifest, enabled: s.record.enabled, active: s.active, error: s.error, ...(s.maintenance ? { maintenance: s.maintenance } : {}), hasPrevious: !!s.record.previous, source: s.record.active && !builtinFallback ? '插件市场 / 文件' : '内置' };
   }).sort(comparePluginOrder); }
-  install(pkg, { updateOnly = false } = {}) {
+  install(pkg, { updateOnly = false, expectedVersion } = {}) {
     return this.serial(async () => {
       await verifyPackage(pkg);
       const { id, version } = pkg.manifest;
-      if (updateOnly) {
-        const current = this.slots.get(id)?.module.manifest.version;
-        if (!current || compareVersions(version, current) <= 0) throw new Error('插件安装状态已改变，请重新检测更新。');
-      }
+      assertInstallVersion(this.slots.get(id)?.module.manifest.version, version, { updateOnly, expectedVersion });
       return this.swap(id, compilePackage(pkg), pkg, undefined, { restartDependents: true });
     });
   }

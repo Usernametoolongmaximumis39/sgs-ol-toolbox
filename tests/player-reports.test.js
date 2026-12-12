@@ -62,6 +62,7 @@ test('reporting sends only the confirmed choice and public identifiers, waits fo
   await assert.rejects(target.submit(['挂机', '挂机']), /理由/);
   await assert.rejects(target.submit(['挂机', '武将框黑一片']), /理由/);
   await assert.rejects(f.at(2).submit(['选垃圾武将']), /理由/);
+  await assert.rejects(f.at(2).submit(['挂机', '刷牌烂']), /理由/);
   assert.equal(f.requests.length, 0);
   const sent = target.submit(['故意坑队友']);
   assert.equal(target.status, 'sending');
@@ -91,6 +92,20 @@ test('reporting sends only the confirmed choice and public identifiers, waits fo
     assert.equal(item.credentials, 'omit');
     assert.equal(item.redirect, 'error');
     assert.equal(item.referrerPolicy, 'no-referrer');
+  }
+});
+
+test('redraw is an independent farmer reason in live play and replay, including supplements', async t => {
+  for (const replay of [false, true]) {
+    const f = setup(t, replay);
+    await until(() => f.at());
+    const farmer = f.at();
+    await farmer.submit(['刷牌烂']);
+    assert.deepEqual(farmer.submitted, ['刷牌烂']);
+    await assert.rejects(farmer.submit(['刷牌烂']), /重复/);
+    await farmer.submit(['故意坑队友']);
+    assert.deepEqual(f.requests.filter(r => r.url === post).map(r => JSON.parse(r.body).reasons),
+      [['刷牌烂'], ['刷牌烂', '故意坑队友']]);
   }
 });
 
@@ -179,6 +194,7 @@ test('unconfirmed receipts do not report success, and eligibility is rechecked a
   const f = setup(t), target = f.at();
   f.seats[1].Seat.Figure = 1;
   await assert.rejects(target.submit(['故意坑队友']), /理由/);
+  await assert.rejects(target.submit(['刷牌烂']), /理由/);
   f.seats[1].Seat.PlayerInfo.ClientId = 45;
   await assert.rejects(target.submit(['挂机']), /变化/);
   f.seats[1].Seat.PlayerInfo.ClientId = 42;

@@ -157,17 +157,21 @@ function openDialog(ctx, report, name, send, trigger) {
     if (!active() || !win.titleTxt || !win.contentTxt || !Array.isArray(win.btnList)) throw new Error();
     for (const button of win.btnList) buttons.set(button.label, button);
     if (!labels.every(label => buttons.has(label))) throw new Error();
-    // Stock layout puts up to eight buttons on one line in a 391px window.
-    // Reposition only this request's buttons. Native order varies by device.
+    // Fit the two long teammate reasons on the first row of Classic's 391px
+    // window. Four short labels fit below them even with the 已选/已报 prefix.
     const group = (items, y) => items.forEach((label, index) => {
       const button = buttons.get(label);
-      if (reasons.includes(label)) button.width = 110;
-      button.x = Math.round((win.width - button.width) / 2 + (index - (items.length - 1) / 2) * 119);
+      const compact = items.length === 4;
+      if (reasons.includes(label)) {
+        button.width = compact ? 84 : 110;
+        if (button.textField.fontSize > 14) button.textField.fontSize = 14;
+      }
+      button.x = Math.round((win.width - button.width) / 2 + (index - (items.length - 1) / 2) * (compact ? 88 : 119));
       button.y = y;
     });
     if (!report.shanhe) {
       win.contentTxt.y = 42;
-      const split = reasons.length <= 3 ? reasons.length : Math.ceil(reasons.length / 2);
+      const split = reasons.length <= 3 ? reasons.length : Math.min(3, Math.ceil(reasons.length / 2));
       group(reasons.slice(0, split), reasons.length > 3 ? 102 : 121);
       group(reasons.slice(split), 137);
     }

@@ -70,7 +70,17 @@ export function attachClassicPokerProfiles(ctx, scope, scene, seats, tableId, is
         node.visible = Boolean(anchor && flag.visible && !hidden());
         if (!node.visible) return false;
         const point = node.parent.globalToLocal(anchor);
-        node.pos(Math.round(point.x + (flag.width - node.width) / 2), Math.round(point.y + flag.height + 2));
+        let center = point.x + flag.width / 2;
+        // Keep a button-width of space inside the visible portrait frame.
+        // Its crop and the native label parent use different coordinates.
+        const avatar = ui.seatAvatar, clip = avatar?.scrollRect;
+        if (avatar?.parent && avatar.localToGlobal) {
+          const x = clip?.x ?? 0, y = clip?.y ?? 0;
+          const at = dx => node.parent.globalToLocal(avatar.localToGlobal(new Laya.Point(x + dx, y))).x;
+          const left = at(0), right = at(clip?.width ?? avatar.width), pad = 1.5 * node.width;
+          if (right - left >= 2 * pad) center = Math.min(right - pad, Math.max(left + pad, center));
+        }
+        node.pos(Math.round(center - node.width / 2), Math.round(point.y + flag.height + 2));
         return true;
       });
     },

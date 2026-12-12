@@ -4,10 +4,12 @@ const rooms = new Map([['132/3', 26], ['148/3', 35], ['149/3', 35], ['160/2', 44
 const models = { 26: [7, 14], 35: [33], 44: [37] };
 const seatCounts = { 26: 4, 35: 3, 44: 2 };
 const commonReasons = ['烧条', '素质差', '挂机', '菜比'];
-// Opt in without changing the hash-only request body or old clients' exact receipt.
-export const WARNING_ACCEPT = 'application/json; profile=warning-reasons';
+export const REDRAW_REASON = '刷牌烂';
+// Older clients reject the entire table if even one reason is unknown.
+export const WARNING_ACCEPT = 'application/json; profile=warning-reasons-v2';
 export const RED_REASONS = ['挂机', '烧条', '故意坑队友', '素质差'];
-export const WARNING_REASONS = [...RED_REASONS, '武将框黑一片', '选垃圾武将', '菜比'];
+export const LEGACY_WARNING_REASONS = [...RED_REASONS, '武将框黑一片', '选垃圾武将', '菜比'];
+export const WARNING_REASONS = [...LEGACY_WARNING_REASONS, REDRAW_REASON];
 
 export function reportMode(rawMode, rawGroup) {
   return Number.isInteger(rawMode) && Number.isInteger(rawGroup) ? rooms.get(`${rawMode}/${rawGroup}`) || 0 : 0;
@@ -26,9 +28,10 @@ export function rankedReportRelation(rank, reporterSeat, targetSeat) {
 
 export function reportReasons(mode, reporterFigure, targetFigure, rankRelation) {
   if (mode === 26 && !['teammate', 'opponent'].includes(rankRelation)) return [];
-  if (mode === 26 && rankRelation === 'teammate' || mode === 35 && reporterFigure === 3 && targetFigure === 3) {
-    return ['烧条', mode === 26 ? '武将框黑一片' : '选垃圾武将', '故意坑队友', '素质差', '挂机', '菜比'];
-  }
+  if (mode === 26 && rankRelation === 'teammate')
+    return ['烧条', '武将框黑一片', '故意坑队友', '素质差', '挂机', '菜比'];
+  if (mode === 35 && reporterFigure === 3 && targetFigure === 3)
+    return ['烧条', '选垃圾武将', '故意坑队友', REDRAW_REASON, '素质差', '挂机', '菜比'];
   return [26, 35, 44].includes(mode) ? commonReasons.slice() : [];
 }
 

@@ -90,7 +90,7 @@ ${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIEN
 .plugin-body .skin-entry{margin:0;padding:0;border:0;background:none}.plugin-body .skin-entry>h3{display:none}.plugin-body .reward-heading h3 .sgs-line-icon{display:none}.plugin-body .reward-heading h3,.plugin-body .sgs-effects h3{font-size:11px;font-weight:400;color:var(--sgs-muted)}
 :host{all:initial;position:fixed;top:72px;right:24px;width:280px;min-width:248px;max-width:420px;z-index:2147483000;color:var(--sgs-text);font:13px/1.55 var(--sgs-font);color-scheme:var(--sgs-scheme,dark)}
 *{box-sizing:border-box}button,input,select{font:inherit}button{white-space:nowrap} :host{-webkit-text-size-adjust:100%;text-size-adjust:100%}.settings-group .actions{align-items:center}.settings-group .actions>span{display:inline-flex;flex:none}.settings-group label.row>span{flex-shrink:1}button{cursor:pointer}button:disabled{cursor:wait;opacity:.5}button,input,select{color:var(--sgs-text);background:var(--sgs-surface);border:1px solid var(--sgs-border);border-radius:7px;padding:6px 9px}button:hover{background:var(--sgs-raised);border-color:var(--sgs-accent)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--sgs-accent);outline-offset:2px}a{color:var(--sgs-accent)}
-:host([data-mobile][data-edge-docked]) .shell,:host([data-mobile][data-edge-docked]) .content{touch-action:pan-y}:host([data-mobile][data-edge-hidden]) .shell{visibility:hidden}.edge-tab{display:none}:host([data-mobile][data-edge-docked][data-edge-hidden]){transform:translateX(calc(100% - 48px))}:host([data-mobile][data-edge-hidden]) .edge-tab{display:block;position:absolute;left:0;top:0;z-index:20;width:48px;height:100%;min-height:160px;padding:0;border-radius:7px 0 0 7px;background:var(--sgs-bg);color:var(--sgs-accent);font-size:26px;touch-action:pan-y}.shell{position:relative;background-color:var(--sgs-bg);background-image:var(--sgs-backdrop,none);border:1px solid var(--sgs-border);border-radius:var(--sgs-radius);box-shadow:0 16px 48px #0006;overflow:hidden;resize:horizontal;min-width:248px;max-width:420px;width:100%}
+:host([data-mobile][data-edge-docked]) .shell,:host([data-mobile][data-edge-docked]) .content,:host([data-mobile][data-edge-docked]) .content textarea{touch-action:pan-y}:host([data-mobile][data-edge-hidden]) .shell{visibility:hidden}.edge-tab{display:none}:host([data-mobile][data-edge-docked][data-edge-hidden]){transform:translateX(calc(100% - 48px))}:host([data-mobile][data-edge-hidden]) .edge-tab{display:block;position:absolute;left:0;top:0;z-index:20;width:48px;height:100%;min-height:160px;padding:0;border-radius:7px 0 0 7px;background:var(--sgs-bg);color:var(--sgs-accent);font-size:26px;touch-action:pan-y}.shell{position:relative;background-color:var(--sgs-bg);background-image:var(--sgs-backdrop,none);border:1px solid var(--sgs-border);border-radius:var(--sgs-radius);box-shadow:0 16px 48px #0006;overflow:hidden;resize:horizontal;min-width:248px;max-width:420px;width:100%}
 :host([data-theme-textured]:not([data-collapsed])) .shell::before{content:'';position:absolute;pointer-events:none;top:0;left:16px;right:16px;height:1px;z-index:1;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--sgs-accent) 48%,transparent),color-mix(in srgb,var(--sgs-accent2,var(--sgs-accent)) 52%,transparent),transparent)}
 :host([data-theme-textured]) .nav{background-color:color-mix(in srgb,var(--sgs-surface) 78%,transparent);background-image:var(--sgs-card,none)}
 :host([data-theme-textured]) .card{background-color:color-mix(in srgb,var(--sgs-surface) 84%,transparent);background-image:var(--sgs-card,none)}
@@ -140,7 +140,22 @@ button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%
 :host([data-tight-brand]) .brand [data-update-hint],:host([data-tight-brand]) .brand [data-collapse],:host([data-tight-brand]) .brand[data-sync-controls] [data-feedback]{width:28px;padding-left:0;padding-right:0}
 :host([data-tight-brand][data-sync-bound]) .brand.has-update .brand-name small{display:none}
 ${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? '' : FEEDBACK_STYLES}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(max-height:500px){.content{max-height:50vh}}
+/* A short viewport must leave the footer accessible and the panel scrollable. */
+:host,.shell{max-width:min(420px,100vw)}
+:host(:not([data-collapsed])) .shell{display:flex;flex-direction:column;max-height:100vh;max-height:100dvh}
+.shell>.brand,.shell>.status,.shell>.nav,.shell>.footer{flex:none}
+:host([data-edge-docked]:not([data-edge-hidden])){transform:none}
+.status span,.muted,.error,.toast{min-width:0;overflow-wrap:anywhere}
+.nav button[aria-selected=true]{box-shadow:inset 0 -2px var(--sgs-accent)}
+.nav button span{transition:opacity 70ms ease}
+.nav button:focus-visible span{transition-delay:90ms}
+@media(hover:hover){.nav button:hover span{transition-delay:90ms}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(max-height:500px){.content{max-height:50vh;min-height:0}}
+@media(max-height:380px){
+ .plugin-header.is-pinned,.management-tabs{position:static}
+ .content{scroll-padding-top:0!important}
+ .brand{padding-top:6px;padding-bottom:4px}.status{padding-bottom:4px}.nav{padding-block:4px}
+}
 `;
 export function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
   const saveLayout = (key, value) => settings.set(key, value, true);
@@ -157,7 +172,16 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     shadow.querySelector(selector)?.prepend(createIcon(doc, name));
   }
   for (const [id] of categories) shadow.querySelector('[data-category="' + id + '"]').prepend(createIcon(doc, id));
-  const content = shadow.querySelector('.content'); let active = settings.get('category', 'game'); let management = MICROCLIENT ? 'settings' : 'market'; let renderedCleanup; let handlers = {}; const panels = new Map(); let toastTimer;
+  const content = shadow.querySelector('.content'), savedCategory = settings.get('category', 'game');
+  const nav = shadow.querySelector('.nav'), categoryButtons = [...nav.querySelectorAll('[data-category]')];
+  nav.setAttribute('aria-label', '工具箱分类');
+  content.id = 'sgs-category-panel';
+  for (const tab of categoryButtons) {
+    tab.id = 'sgs-category-' + tab.dataset.category;
+    tab.setAttribute('aria-controls', content.id);
+  }
+  let active = categories.some(([id]) => id === savedCategory) ? savedCategory : 'game';
+  let management = MICROCLIENT ? 'settings' : 'market'; let renderedCleanup; let handlers = {}; const panels = new Map(); let toastTimer;
   const pageFolds = new Map();
   let switchPanel;
   function bindPageFold(id, toggle, body, title, legacyCollapsed, { doubleClick = false, onChange } = {}) {
@@ -697,10 +721,12 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   };
   function renderManagement(cleanups) {
     const tabs = el('div', undefined, 'tabs management-tabs');
+    tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', '管理页面');
     const sections = [['settings', '设置'], ...(!MICROCLIENT ? [['market', '插件市场']] : []), ['appearance', '外观']];
     if (managedSync) sections.push(['sync', '云同步']);
     for (const [id, title] of sections) {
-      const b = button(title, () => { management = id; render(); });
+      const b = el('button', title); b.type = 'button'; b.dataset.managementTab = id;
+      b.addEventListener('click', () => { management = id; render(); });
       if (management === id) b.className = 'active';
       b.setAttribute('aria-pressed', String(management === id));
       if (id === 'sync') b.dataset.syncTab = '';
@@ -750,6 +776,9 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   function render() {
     if (scope.closed) return;
     const previousKey = renderedKey;
+    const focusedTab = shadow.activeElement?.dataset.managementTab;
+    const search = previousKey === 'manage:market' && shadow.activeElement?.matches('.plugin-search') ? shadow.activeElement : null;
+    const selection = search && [search.selectionStart, search.selectionEnd, search.selectionDirection];
     const anchors = renderedKey === 'manage:market' ? [...content.querySelectorAll('[data-catalog-key]')]
       .filter(card => !card.hidden && card.getBoundingClientRect().bottom > content.getBoundingClientRect().top)
       .map(card => ({ key: card.dataset.catalogKey, top: card.getBoundingClientRect().top })) : [];
@@ -766,7 +795,12 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const cleanups = [];
     renderedCleanup = () => { for (const clean of cleanups.splice(0)) { try { clean(); } catch {} } };
     const { installed, failedPlugins, storageError } = refreshIndicators();
-    for (const b of shadow.querySelectorAll('[data-category]')) b.setAttribute('aria-selected', String(b.dataset.category === active));
+    for (const tab of categoryButtons) {
+      const selected = tab.dataset.category === active;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      if (selected) content.setAttribute('aria-labelledby', tab.id);
+    }
     renderedKey = active + ':' + (active === 'game' ? gameView : active === 'manage' ? management : '');
     if (active === 'manage') { renderManagement(cleanups); marketView?.filterPlugins(); }
     refreshClaimBadges();
@@ -847,9 +881,26 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
     switchPanel = mountPanelSwitcher(content, win, cleanups);
     restoreScroll();
+    if (focusedTab) {
+      const tab = [...content.querySelectorAll('.management-tabs button')].find(b => b.dataset.managementTab === focusedTab);
+      tab?.focus({ preventScroll: true });
+    }
+    if (selection && previousKey === renderedKey) {
+      const field = content.querySelector('.plugin-search');
+      field?.focus({ preventScroll: true });
+      field?.setSelectionRange(...selection);
+    }
   }
-  for (const b of shadow.querySelectorAll('[data-category]')) scope.listen(b, 'click', () => { active = b.dataset.category; saveLayout('category', active); render(); });
-  scope.listen(shadow.querySelector('.nav'), 'keydown', e => { if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; const buttons = [...shadow.querySelectorAll('[data-category]')]; const i = buttons.indexOf(shadow.activeElement); buttons[(i + (e.key === 'ArrowLeft' ? 4 : 1)) % 5].focus(); e.preventDefault(); });
+  for (const b of categoryButtons) scope.listen(b, 'click', () => { active = b.dataset.category; saveLayout('category', active); render(); });
+  scope.listen(nav, 'keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const i = categoryButtons.indexOf(shadow.activeElement), count = categoryButtons.length;
+    if (i < 0) return;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 :
+      (i + (event.key === 'ArrowLeft' ? count - 1 : 1)) % count;
+    event.preventDefault(); event.stopPropagation();
+    categoryButtons[next].focus();
+  });
   if (!MICROCLIENT) scope.listen(shadow.querySelector('[data-open-market]'), 'click', () => { active = 'manage'; management = 'market'; render(); });
   const setCollapsed = value => {
     if (value && host.hasAttribute('data-edge-docked')) {
@@ -863,10 +914,24 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     host.toggleAttribute('data-collapsed', value); saveLayout('collapsed', value); if (typeof syncGameViewport === 'function') syncGameViewport(); };
   host.toggleAttribute('data-collapsed', settings.get('collapsed', false));
   scope.listen(shadow.querySelector('[data-collapse]'), 'click', () => setCollapsed(true));
-  const expandHUD = () => {
-    setCollapsed(false);
-    if (host.style.left) host.style.left = Math.max(0, Math.min(win.innerWidth - (parseFloat(host.style.width) || 280), parseFloat(host.style.left))) + 'px';
-  };
+  // Constrain the rendered size, including the compact summary. A temporary
+  // viewport change should not replace the saved position on a larger display.
+  function fitHUD() {
+    if (!host.isConnected || host.hasAttribute('data-edge-fixed')) return;
+    // A full-page capture or a minimized webview can report a transient 1×1
+    // viewport. Wait until at least the compact controls can be laid out.
+    if (win.innerWidth < 156 || win.innerHeight < 45) return;
+    const box = host.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    if (!host.hasAttribute('data-edge-docked') && (box.left < 0 || box.right > win.innerWidth)) {
+      host.style.left = Math.max(0, Math.min(box.left, win.innerWidth - box.width)) + 'px';
+      host.style.right = 'auto';
+    }
+    if (box.top < 0 || box.bottom > win.innerHeight) {
+      host.style.top = Math.max(0, Math.min(box.top, win.innerHeight - box.height)) + 'px';
+    }
+  }
+  const expandHUD = () => { setCollapsed(false); fitHUD(); };
   scope.listen(shadow.querySelector('[data-expand]'), 'click', expandHUD);
   scope.listen(shadow.querySelector('.compact'), 'dblclick', event => {
     if (event.target.closest('button')) return;
@@ -881,6 +946,11 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   host.toggleAttribute('data-mobile', mobileDevice());
   const edgeTab = doc.createElement('button'); edgeTab.className = 'edge-tab'; edgeTab.textContent = '‹'; edgeTab.setAttribute('aria-label', '展开工具箱侧栏'); shadow.append(edgeTab);
   scope.listen(edgeTab, 'click', () => revealEdge());
+  // On touch the tab can disappear at pointerup. Do not let a compatibility
+  // mouse event focus or activate a control that just appeared beneath it.
+  scope.listen(edgeTab, 'touchend', event => {
+    if (event.cancelable && !host.hasAttribute('data-edge-hidden')) event.preventDefault();
+  }, { passive: false });
   const touchTip = doc.createElement('div'); touchTip.setAttribute('popover', 'manual'); touchTip.setAttribute('role', 'tooltip');
   touchTip.style.cssText = 'position:fixed;inset:auto;margin:0;max-width:min(300px,calc(100vw - 24px));padding:9px 12px;border:1px solid var(--sgs-border);border-radius:8px;background:var(--sgs-raised);color:var(--sgs-text);font:12px/1.7 var(--sgs-font);overflow-wrap:anywhere;pointer-events:none;box-shadow:0 6px 24px #0004';
   if (typeof touchTip.showPopover === 'function') {
@@ -890,7 +960,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       if (!mobileDevice()) return;
       closeTouchTip();
       const target = event.target.closest?.('[title]');
-      if (!target?.title || target.hasAttribute('data-help-tip')) return;
+      if (!target?.title || target.hasAttribute('data-help-tip') || !target.getClientRects().length) return;
       // The selected title is still visible above the panel. Only pop up
       // its full name when it was actually ellipsized on this screen.
       const label = target.matches('.plugin-toggle') && target.querySelector('.plugin-title');
@@ -986,23 +1056,32 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       setEdgeDocked(host.hasAttribute('data-edge-docked'), host.hasAttribute('data-edge-hidden'));
       if (active === 'manage') render();
     }
-    const width = host.hasAttribute('data-collapsed') ? 156 : parseFloat(host.style.width) || 280;
-    if (host.style.left) host.style.left = Math.max(0, Math.min(win.innerWidth - width, parseFloat(host.style.left))) + 'px';
-    if (host.style.top) host.style.top = Math.max(0, Math.min(win.innerHeight - 45, parseFloat(host.style.top))) + 'px';
+    fitHUD();
     keepEditorVisible();
   });
   if (win.visualViewport) scope.listen(win.visualViewport, 'resize', keepEditorVisible);
   scope.add(() => clearTimeout(edgeHideTimer));
   setEdgeDocked(settings.get('edgeDocked', false), true);
-  const position = settings.get('position', null); if (position) { host.style.left = Math.max(0, Math.min(win.innerWidth - 248, position.x)) + 'px'; host.style.top = Math.max(0, Math.min(win.innerHeight - 50, position.y)) + 'px'; host.style.right = 'auto'; }
-  host.style.width = Math.max(248, Math.min(420, settings.get('width', 280))) + 'px'; edgeResizer.setAttribute('aria-valuenow', String(parseFloat(host.style.width))); syncGameViewport();
+  const position = settings.get('position', null);
+  if (Number.isFinite(position?.x) && Number.isFinite(position?.y)) {
+    host.style.left = position.x + 'px'; host.style.top = position.y + 'px'; host.style.right = 'auto';
+  }
+  const savedWidth = Number(settings.get('width', 280));
+  host.style.width = (Number.isFinite(savedWidth) ? Math.max(248, Math.min(420, savedWidth)) : 280) + 'px';
+  edgeResizer.setAttribute('aria-valuenow', String(parseFloat(host.style.width))); syncGameViewport();
   if (win.ResizeObserver) {
     let saveWidth, observedWidth;
     const observer = new win.ResizeObserver(entries => {
+      if (!draggingHUD) fitHUD();
       if (host.hasAttribute('data-collapsed')) return;
       const width = Math.round(entries[0].borderBoxSize?.[0]?.inlineSize || shadow.querySelector('.shell').getBoundingClientRect().width);
       // Opening a panel changes the height every frame, not the game viewport.
-      if (width < 248 || width === observedWidth) return;
+      if (win.innerWidth < 248 || width < 248 || width === observedWidth) return;
+      if (width === win.innerWidth && width < parseFloat(host.style.width)) {
+        host.toggleAttribute('data-tight-brand', width < 300);
+        observedWidth = undefined;
+        return;
+      }
       observedWidth = width;
       host.toggleAttribute('data-tight-brand', width < 300);
       host.style.width = width + 'px';
@@ -1018,7 +1097,8 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     if (e.button !== 0 || e.target.closest('button') || draggingHUD) return;
     e.preventDefault(); e.stopPropagation();
     let moved = false, finished = false, snapReady = false, releaseDrag;
-    const rect = host.getBoundingClientRect(); if (!host.hasAttribute('data-edge-docked') && rect.right < win.innerWidth - 12) saveLayout('hudFloatingPosition', { x: rect.left, y: rect.top }); draggingHUD = true; setEdgeDocked(false); host.style.left = rect.left + 'px'; host.style.right = 'auto'; const dx = e.clientX - rect.left, dy = e.clientY - rect.top;
+    const rect = host.getBoundingClientRect(), dx = e.clientX - rect.left, dy = e.clientY - rect.top;
+    draggingHUD = true;
     const cleanup = () => {
       snapHint.hidden = true;
       win.removeEventListener('pointermove', move, true); win.removeEventListener('pointerup', up, true);
@@ -1030,13 +1110,22 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       if (finished || event?.pointerId !== undefined && event.pointerId !== e.pointerId) return;
       if (event?.type === 'pointerup') updatePosition(event);
       releaseDrag();
-      if (scope.closed) return;
+      if (scope.closed || !moved) return;
+      fitHUD();
       saveLayout('position', { x: host.offsetLeft, y: host.offsetTop });
-      if (moved && event?.type !== 'pointercancel' && edgeBehavior() !== 'none' && snapReady) { setEdgeDocked(true); if (mobileDevice() || !host.matches(':hover')) hideEdge(); }
+      if (event?.type !== 'pointercancel' && edgeBehavior() !== 'none' && snapReady) { setEdgeDocked(true); if (mobileDevice() || !host.matches(':hover')) hideEdge(); }
     };
     const updatePosition = event => {
-      moved ||= Math.abs(event.clientX - e.clientX) > 3 || Math.abs(event.clientY - e.clientY) > 3;
-      host.style.left = Math.max(0, Math.min(win.innerWidth - rect.width, event.clientX - dx)) + 'px'; host.style.top = Math.max(0, Math.min(win.innerHeight - 45, event.clientY - dy)) + 'px'; host.style.right = 'auto';
+      if (!moved) {
+        if (Math.abs(event.clientX - e.clientX) <= 3 && Math.abs(event.clientY - e.clientY) <= 3) return;
+        moved = true;
+        if (!host.hasAttribute('data-edge-docked') && rect.right < win.innerWidth - 12) {
+          saveLayout('hudFloatingPosition', { x: rect.left, y: rect.top });
+        }
+        setEdgeDocked(false);
+      }
+      host.style.left = Math.max(0, Math.min(win.innerWidth - rect.width, event.clientX - dx)) + 'px';
+      host.style.top = Math.max(0, Math.min(win.innerHeight - host.offsetHeight, event.clientY - dy)) + 'px'; host.style.right = 'auto';
       // Use the intended drag position as well as the pointer: the native window
       // can stop delivering movement at its border, before the panel reaches it.
       const gap = win.innerWidth - Math.max(event.clientX, event.clientX - dx + rect.width);
@@ -1076,7 +1165,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       row.title = item.detail || ''; row.append(el('span', item.label), el('b', item.value)); summary.append(row);
     }
   }
-  render();
+  render(); fitHUD();
   return { host, shadow, setCompactSummary, notify, registerViewportWarning, showLegacyWarning, render, checkFeedbackReplies: browserFeedback?.inbox.check, setGameView(value) {
     const next = value === 'shanhe' || value === 'shanhe-battle' ? value : 'battle';
     if (next === gameView) return;

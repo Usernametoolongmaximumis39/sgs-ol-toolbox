@@ -75,6 +75,99 @@ test('old microclient without DecompressionStream reads compressed ZIP and gzip 
   const retry = createConfigData({ ...win, fetch: async () => new Response(broken) }, scope);
   await assert.rejects(retry.loadConfigData('character'));
 });
+test('late native tables are reused during startup and cancellation stays local to a single reader', async t => {
+  const scope = new ResourceScope(); t.after(() => scope.dispose());
+  const win = { SystemContext: { AllDatas: {} }, fetch: () => assert.fail('public table did not need a request') };
+  const config = createConfigData(win, scope), abort = new AbortController();
+  const pending = config.loadConfigData('character');
+  const cancelled = config.loadConfigData('character.sgs', { signal: abort.signal });
+  abort.abort();
+  const data = { GameCharacters: { character: [{ id: 1, name: '测试' }] } };
+  win.SystemContext.AllDatas.character = data;
+  await Promise.all([assert.rejects(cancelled, /取消/), pending.then(value => assert.equal(value, data))]);
+  const disposed = config.loadConfigData('h5_officer');
+  scope.dispose();
+  await assert.rejects(disposed, /取消/);
+});
+
+test('a cancelled reader leaves an in-flight archive immediately while other plugins keep their result', async t => {
+  const scope = new ResourceScope(); t.after(() => scope.dispose());
+  let release, sharedSignal, requests = 0, reads = 0;
+  const ctr = { Ofb_Dec: buffer => buffer };
+  const win = { location: { origin: 'https://web.sanguosha.com' }, resourceVersion: 'test',
+    CtrUtil: { get Ctr() { reads++; return ctr; } },
+    fetch: (_, options) => new Promise(resolve => { release = resolve; sharedSignal = options.signal; requests++; }) };
+  const config = createConfigData(win, scope);
+  const first = new AbortController(), second = new AbortController();
+  const active = config.loadConfigData('character', { signal: second.signal });
+  const cancelled = config.loadConfigData('character.sgs', { signal: first.signal });
+  first.abort();
+  const rejected = assert.rejects(cancelled, /取消/);
+  const early = await Promise.race([rejected.then(() => true), new Promise(resolve => setImmediate(() => resolve(false)))]);
+  assert.equal(sharedSignal.aborted, false);
+  release(new Response(zip({ 'character.sgs': gzipSync('{"ready":true}') })));
+  assert.deepEqual(await active, { ready: true });
+  await rejected;
+  assert.equal(early, true, 'aborting the caller must not wait for the download');
+  assert.equal(requests, 1);
+  assert.equal(reads, 1);
+});
+
+test('scope disposal cancels pending requests even when their own signal is still live', async () => {
+  const scope = new ResourceScope(), reader = new AbortController();
+  let controller;
+  const config = createConfigData({ location: { origin: 'https://web.sanguosha.com' }, resourceVersion: 'test',
+    CtrUtil: { Ctr: { Ofb_Dec: buffer => buffer } },
+    fetch: (_, { signal }) => new Promise((_, reject) => {
+      controller = signal;
+      signal.addEventListener('abort', () => reject(new Error('network stopped')), { once: true });
+    }) }, scope);
+  const result = config.loadConfigData('character', { signal: reader.signal });
+  scope.dispose();
+  await assert.rejects(result, /取消/);
+  assert.equal(controller.aborted, true);
+  assert.equal(reader.signal.aborted, false);
+});
+
+test('a ready game decoder still waits for the client resource version and shares the delayed download', async t => {
+  const scope = new ResourceScope(); t.after(() => scope.dispose());
+  const requests = [];
+  const win = { location: { origin: 'https://web.sanguosha.com' }, CtrUtil: { Ctr: { Ofb_Dec: bytes => bytes } },
+    fetch: async (url, options) => {
+      requests.push([url, options.credentials, options.redirect]);
+      return new Response(zip({ 'character.sgs': gzipSync('{"ready":true}') }));
+    } };
+  const config = createConfigData(win, scope);
+  const first = config.loadConfigData('character'), second = config.loadConfigData('character.sgs');
+  assert.equal(requests.length, 0);
+  win.resourceVersion = 'late version';
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a, b);
+  assert.deepEqual(a, { ready: true });
+  assert.deepEqual(requests, [['https://web.sanguosha.com/220/h5_2/res/config/Config_w.sgs?v=late%20version', 'omit', 'error']]);
+});
+
+test('a channel frame with an early decoder can receive native tables without fetching an official archive', async t => {
+  const scope = new ResourceScope(); t.after(() => scope.dispose());
+  let requests = 0;
+  const win = { location: { origin: 'https://my.4399.com' }, resourceVersion: 'fixture',
+    CtrUtil: { Ctr: { Ofb_Dec: bytes => bytes } }, fetch: () => { requests++; } };
+  const config = createConfigData(win, scope);
+  const result = config.loadConfigData('character');
+  win.SystemContext = { AllDatas: { character: { ready: true } } };
+  assert.equal(await result, win.SystemContext.AllDatas.character);
+  assert.equal(requests, 0);
+});
+
+test('a missing decoder still reports its error after the startup wait and accepts a later retry', async t => {
+  const scope = new ResourceScope(); t.after(() => scope.dispose());
+  const win = { SystemContext: { AllDatas: {} } };
+  const config = createConfigData(win, scope);
+  await assert.rejects(config.loadConfigData('character'), /等待游戏配置解码器就绪/);
+  win.SystemContext.AllDatas.character = { ready: true };
+  assert.equal((await config.loadConfigData('character')).ready, true);
+});
+
 test('config failures remain retryable, local fixture needs no decoder, disposal stops pending results', async () => {
   const scope = new ResourceScope(); let calls = 0;
   const service = createConfigData({ location: { origin: 'https://web.sanguosha.com' }, resourceVersion: '1',

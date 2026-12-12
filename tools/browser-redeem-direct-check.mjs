@@ -5,7 +5,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 const out = 'test-results/redeem-direct';
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true,
-  args: ['--host-resolver-rules=MAP redeem.3gs.xyz 122.51.94.75', '--no-proxy-server'] });
+  args: ['--host-resolver-rules=MAP redeem.3gs.xyz 1.13.2.119', '--no-proxy-server'] });
 try {
   const page = await browser.newPage();
   await page.route('https://web.sanguosha.com/__redeem_probe', route => route.fulfill({ contentType: 'text/html', body: '<title>Redeem HTTPS probe</title>' }));

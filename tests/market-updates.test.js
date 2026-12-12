@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { compareVersions, findPluginUpdates } from '../src/market/updates.js';
 import { updateInstalledPlugins } from '../src/market/bulk-updates.js';
+import { officialPluginIds } from '../src/market/official.js';
 import { createShell } from '../src/ui/shell.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { Settings } from '../src/core/storage.js';
@@ -65,8 +66,130 @@ async function harness(t, releaseNotes) {
   const click = text => { const button = [...shell.shadow.querySelectorAll('button')].find(b => b.textContent === text); assert.ok(button, `missing button: ${text}`); button.click(); };
   const openMarket = shell.shadow.querySelector('button[data-open-market][aria-label="打开插件市场"]');
   assert.ok(openMarket, 'missing accessible plugin-market entry'); openMarket.click();
-  return { shell, manager, store, client, pkg, click, setClient(value) { currentClient = value; shell.render(); }, calls: () => ({ catalogCalls, packageCalls }) };
+  return { shell, manager, store, client, pkg, click, scope, setClient(value) { currentClient = value; shell.render(); }, calls: () => ({ catalogCalls, packageCalls }) };
 }
+
+function selectFile(h, text) {
+  const inputs = h.shell.host.ownerDocument.defaultView.HTMLInputElement.prototype;
+  const click = inputs.click;
+  let reading;
+  inputs.click = function () {
+    assert.equal(this.type, 'file');
+    Object.defineProperty(this, 'files', { value: [{ text }] });
+    reading = this.onchange();
+  };
+  try { h.click('导入插件包'); }
+  finally { inputs.click = click; }
+  assert.ok(reading, 'the file picker was opened');
+  return reading;
+}
+
+test('a pending file read cannot install into a disposed plugin library', async t => {
+  const h = await harness(t);
+  const pending = Promise.withResolvers();
+  const importing = selectFile(h, () => pending.promise);
+  h.scope.dispose();
+  pending.resolve(JSON.stringify(h.pkg));
+  await importing;
+  assert.equal(h.manager.list()[0].version, '0.1.9');
+  assert.equal(h.store.records.size, 0);
+});
+
+test('replacing the library cancels a pending local file, package download, bulk update or official set', async t => {
+  for (const action of ['file', '更新至 0.1.10', '一键更新插件', '一键补齐官方插件']) {
+    const h = await harness(t);
+    const pending = Promise.withResolvers(), started = Promise.withResolvers();
+    const read = () => { started.resolve(); return pending.promise; };
+    const writes = [];
+    h.manager.install = async () => writes.push('old');
+    h.client.getPackage = read;
+    if (action === '一键补齐官方插件') h.client.getCatalog = async () => ({ plugins: officialPluginIds.map(id => entry('1.0.0', id)) });
+    h.click('检测插件更新'); await tick();
+    const importing = action === 'file' ? selectFile(h, read) : h.click(action);
+    await started.promise;
+    h.shell.setHandlers({ market: () => h.client, manager: { list: () => [], install: async () => writes.push('new') } });
+    pending.resolve(action === 'file' ? JSON.stringify(h.pkg) : h.pkg);
+    await importing; await tick();
+    assert.deepEqual(writes, [], action);
+    assert.match(h.shell.shadow.textContent, /插件库状态已改变/, action);
+  }
+});
+
+test('queued installs check the original version inside the manager and allow explicit reinstallation', async t => {
+  const h = await harness(t);
+  const first = h.manager.install(h.pkg, { expectedVersion: '0.1.9' });
+  await assert.rejects(h.manager.install(h.pkg, { expectedVersion: '0.1.9' }), /安装状态已改变/);
+  await first;
+  assert.equal(h.manager.list()[0].version, '0.1.10');
+  await h.manager.rollback('cards');
+  assert.equal(h.manager.list()[0].version, '0.1.9');
+  await h.manager.install(await makePackage('0.1.8'), { expectedVersion: '0.1.9' });
+  assert.equal(h.manager.list()[0].version, '0.1.8');
+});
+
+test('bulk refresh respects a rollback performed while a newer package is being downloaded', async () => {
+  let current = entry('0.1.9');
+  const writes = [];
+  const result = await updateInstalledPlugins({
+    manager: { list: () => [current], install(pkg) { writes.push(pkg); } },
+    client: { async getPackage(pkg) { current = entry('0.1.8'); return pkg; } },
+    catalog: [entry('0.1.10')], checkCurrent() {}, onProgress() {},
+  });
+  assert.equal(result.updated, 0);
+  assert.deepEqual(writes, []);
+  assert.match(result.failures[0].error.message, /安装状态已改变/);
+});
+
+test('a catalog download cannot replace a newer installation from another tab', async t => {
+  const h = await harness(t);
+  const addon = entry('1.0.0', 'addon');
+  h.client.getCatalog = async () => ({ plugins: [addon] });
+  const pending = Promise.withResolvers();
+  h.client.getPackage = () => pending.promise;
+  const installed = [], writes = [];
+  h.manager.list = () => installed;
+  h.manager.install = async pkg => { writes.push(pkg); };
+  h.click('检测插件更新'); await tick();
+  h.click('安装此版本');
+  installed.push({ ...addon, version: '2.0.0', enabled: false });
+  pending.resolve(addon); await tick();
+  assert.deepEqual(writes, []);
+  assert.match(h.shell.shadow.querySelector('.toast').textContent, /安装状态已改变/);
+});
+
+test('a prerequisite installed by another tab during download is retained and its enabled state is respected', async t => {
+  const h = await harness(t);
+  const dep = entry('1.0.0', 'base'), addon = { ...entry('1.0.0', 'addon'), dependencies: ['base'] };
+  h.client.getCatalog = async () => ({ plugins: [dep, addon] });
+  const pending = Promise.withResolvers();
+  const calls = [], writes = [], installed = [];
+  h.client.getPackage = item => { calls.push(item.id); return item === dep ? pending.promise : item; };
+  h.manager.list = () => installed;
+  h.manager.install = async pkg => { writes.push(pkg.id); };
+  h.click('检测插件更新'); await tick();
+  h.shell.shadow.querySelector('[data-catalog-key*="addon"] button:not([data-help-tip])').click();
+  h.click('安装前置并继续');
+  installed.push({ ...dep, version: '2.0.0', enabled: false, active: false });
+  pending.resolve(dep); await tick();
+  assert.deepEqual(calls, ['base']);
+  assert.deepEqual(writes, []);
+  assert.match(h.shell.shadow.textContent, /未正常运行/);
+});
+
+test('local plugin import and bulk operations cannot overlap and a bad file releases the controls', async t => {
+  const h = await harness(t);
+  const pending = Promise.withResolvers();
+  const importing = selectFile(h, () => pending.promise);
+  const action = label => [...h.shell.shadow.querySelectorAll('button')].find(b => b.textContent === label);
+  for (const label of ['一键更新插件', '一键补齐官方插件']) assert.ok(action(label).disabled, label);
+  h.click('一键更新插件');
+  pending.resolve('{');
+  await importing;
+  assert.equal(h.calls().catalogCalls, 0);
+  for (const label of ['一键更新插件', '一键补齐官方插件', '导入插件包']) assert.equal(action(label).disabled, false);
+  await selectFile(h, async () => JSON.stringify(h.pkg));
+  assert.equal(h.manager.list()[0].version, '0.1.10');
+});
 
 test('market startup updates by default and honors a saved opt-out while manual updates still work', async t => {
   const automatic = await harness(t);

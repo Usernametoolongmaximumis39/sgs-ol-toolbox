@@ -25,18 +25,41 @@ export const PANEL_SWITCHER_STYLES = `
 @media(prefers-reduced-motion:reduce){.plugin-toggle .plugin-chevron{transition:none}}
 `;
 
+function reserveHeader(content, header, win, cleanups) {
+  if (!header) return;
+  const update = () => { content.style.scrollPaddingTop = header.offsetHeight + 'px'; };
+  const observer = win.ResizeObserver && new win.ResizeObserver(update);
+  if (observer) observer.observe(header);
+  else update();
+  // A covered element can still be in the browser's scrollport. In particular,
+  // Shift+Tab may focus a control hidden under a sticky row without scrolling.
+  const revealFocus = ({ target }) => {
+    if (header.contains(target) || target.closest('[role=tooltip]') || win.getComputedStyle(header).position !== 'sticky') return;
+    const box = target.getBoundingClientRect(), top = header.getBoundingClientRect().bottom + 4;
+    if (box.top < top && box.height && box.height <= content.getBoundingClientRect().bottom - top) {
+      content.scrollTop -= Math.ceil(top - box.top);
+    }
+  };
+  content.addEventListener('focusin', revealFocus);
+  cleanups.push(() => {
+    observer?.disconnect();
+    content.removeEventListener('focusin', revealFocus);
+    content.style.removeProperty('scroll-padding-top');
+  });
+}
+
 // Keep the live panel nodes in place. Only the heading buttons move, so tab order
 // follows the displayed order and a switch never remounts a plugin.
 export function mountPanelSwitcher(content, win, cleanups) {
   const groups = [...content.children].filter(node => node.classList.contains('plugin-group'));
-  if (!groups.length) return;
+  const tabs = content.querySelector('.management-tabs');
+  if (!groups.length) { reserveHeader(content, tabs, win, cleanups); return; }
   const doc = content.ownerDocument;
   const header = doc.createElement('div'), switcher = doc.createElement('div');
   header.className = 'plugin-header';
   switcher.className = 'plugin-switcher';
   switcher.setAttribute('role', 'group');
   switcher.setAttribute('aria-label', '子项');
-  const tabs = content.querySelector('.management-tabs');
   // Management extensions follow the built-in settings. Only appearance
   // consists entirely of foldable sections, so it shares one pinned header.
   if (tabs && content.classList.contains('appearance-page')) header.append(tabs);
@@ -55,11 +78,7 @@ export function mountPanelSwitcher(content, win, cleanups) {
     const body = group.firstElementChild;
     if (body) panels.push({ group, toggle, body, name });
   }
-  if (pinned && win.ResizeObserver) {
-    const observer = new win.ResizeObserver(() => { content.style.scrollPaddingTop = header.offsetHeight + 'px'; });
-    observer.observe(header);
-    cleanups.push(() => { observer.disconnect(); content.style.removeProperty('scroll-padding-top'); });
-  }
+  reserveHeader(content, pinned ? header : tabs, win, cleanups);
   // Legacy layouts can show several panels. Clicking any later title should
   // bring that panel to the top on the first click, not hide it.
   const updateLabels = () => {

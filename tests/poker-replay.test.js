@@ -455,6 +455,34 @@ test('skill updates track uses and show the forced card only from its owner’s 
   }
 });
 
+test('recorded hints use the single-recipient mask if seat_id is absent, with an exact prompt token', async () => {
+  const record = await readReplay(pokerFixture({ skillChoice: true }));
+  const hint = record.events.find(e => e.kind === 201071);
+  const prompt = record.events.find(e => e.kind === 201001);
+  for (const seat of [1, 2]) {
+    function view(mask, explicit, index = 3n, empty = false) {
+      const events = record.events.map(e => {
+        if (e === prompt) return { ...e, body: new Map(e.body).set(3, [BigInt(seat)]) };
+        if (e !== hint) return e;
+        const body = new Map(e.body).set(1, [index]);
+        if (explicit !== undefined) body.set(7, [BigInt(explicit)]);
+        if (empty) body.delete(2);
+        return { ...e, mask, body };
+      });
+      const changed = { ...record, events };
+      assert.equal(at(buildTimeline(changed, 0), 2600).playPrompt, null);
+      return at(buildTimeline(changed, seat), 2600).playPrompt;
+    }
+    assert.equal(view(1 << seat).canRecommend, true);
+    assert.equal(view(1 << seat, seat).canRecommend, true);
+    assert.equal(view(1 << seat, 0).canRecommend, false);
+    assert.equal(view(7).canRecommend, false);
+    assert.equal(view(1).canRecommend, false);
+    assert.equal(view(1 << seat, undefined, 3n + 2n ** 32n).canRecommend, false);
+    assert.equal(view(1 << seat, undefined, 3n, true).cannotBeat, true);
+  }
+});
+
 test('recorded prompts match the full option index and keep skill choices in the actor’s replay view', async () => {
   const record = await readReplay(pokerFixture({ skillChoice: true }));
   const owner = buildTimeline(record, 0);

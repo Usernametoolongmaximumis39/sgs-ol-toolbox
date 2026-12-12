@@ -531,7 +531,7 @@ export function mountPokerTableView(ctx, scope, scene, names, input) {
       skillChoice: skillChoice?.cards?.length && !skillChoice.options.length && !skillChoice.fromHand ? skillChoice : null,
       ended: state.ended,
     }, palette);
-    drawTableCards(state);
+    const revealedHands = drawTableCards(state);
     info.draw(state.ended ? EMPTY_INFO : state, palette);
     const nativeSkills = withClassicPokerContext(win, scene, () => skills.draw(boardState, slots));
     pileWindow.draw(boardState, slots, palette);
@@ -577,7 +577,7 @@ export function mountPokerTableView(ctx, scope, scene, names, input) {
     updateStatus(draft, nativeChoice);
     const playFloor = handTop(scene) - Math.max(134, extra + 105);
     plays.draw(boardState, slots, playFloor, palette, {
-      animate: Boolean(transfers) && !state.ended, refresh: false, actions: added, speed: 1, ownControls: true,
+      animate: Boolean(transfers) && !state.ended, refresh: false, actions: added, speed: 1, ownControls: true, revealedHands,
     });
     targets.unshift(...drawHand(nativeChoice));
     const motion = { previousHand, previousPlays, area: plays.discardArea(), palette, speed: 1 };

@@ -218,7 +218,12 @@ win.addEventListener('keydown', event => {
   if (code === 'KeyW' && hasCards) {
     if (!event.repeat) holdingW = true;
   } else if (code === 'KeyQ' && current.canPass) {
-    if (!event.repeat) command('pass');
+    if (!event.repeat) {
+      // A peer may already be waiting while our own native choice just opened.
+      // Publish this frame's state before the pass command on the same channel.
+      tick();
+      command('pass');
+    }
   } else if (holdingW && digit !== undefined) {
     if (!event.repeat) {
       const labels = current.groups.flatMap(group => group.cards.map(card => String(card.number)));

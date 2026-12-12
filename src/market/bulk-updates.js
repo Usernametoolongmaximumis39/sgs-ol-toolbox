@@ -1,5 +1,5 @@
 import { planDependencies } from './dependencies.js';
-import { compareVersions, findPluginUpdates } from './updates.js';
+import { assertInstallVersion, compareVersions, findPluginUpdates } from './updates.js';
 
 export async function updateInstalledPlugins({ manager, client, catalog, checkCurrent, onProgress }) {
   const installed = new Map(manager.list().map(item => [item.id, item]));
@@ -20,9 +20,11 @@ export async function updateInstalledPlugins({ manager, client, catalog, checkCu
       if (entry) {
         checkCurrent();
         onProgress(++processed, entries.size, entry.name);
+        const expectedVersion = installed.get(id).version;
         const checkInstall = () => {
           const list = manager.list(), current = list.find(item => item.id === id);
           if (!current || compareVersions(entry.version, current.version) <= 0) return false;
+          assertInstallVersion(current.version, entry.version, { expectedVersion });
           if (current.enabled) {
             const missing = planDependencies(entry, list, catalog);
             if (missing.length) throw new Error('请在此插件的更新卡片中安装新增前置：' + missing.map(item => item.name).join('、'));
@@ -32,7 +34,7 @@ export async function updateInstalledPlugins({ manager, client, catalog, checkCu
         if (checkInstall()) {
           const pkg = await client.getPackage(entry);
           checkCurrent();
-          if (checkInstall()) { await manager.install(pkg, { updateOnly: true }); updated++; }
+          if (checkInstall()) { await manager.install(pkg, { updateOnly: true, expectedVersion }); updated++; }
         }
       }
     } catch (failure) { error = failure; }

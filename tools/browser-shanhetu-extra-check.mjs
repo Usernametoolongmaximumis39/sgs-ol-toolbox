@@ -485,6 +485,12 @@ try {
   await page.evaluate(() => {
     ShanheCheck.setup();
     const { demo, manager } = shanheFixture, data = manager.AllDatas;
+    // Receiving stock makes the native window visible even when bShow is false.
+    manager.ShopData = { isShow: true };
+    shanheFixture.shopRequests = [];
+    manager.SendClientRoguoLikeBuyShopItem = function (...args) {
+      shanheFixture.shopRequests.push(args);
+    };
     demo.scene.size(1200, 850);
     for (const id of [101, 102, 103, 104, 105]) {
       const city = demo.scene.cityView.GetCityItemById(id);
@@ -698,6 +704,8 @@ try {
     fixture.tipManager = { currentStaticTip: tip, ShowStaticTip() {} };
     fixture.gameWindows = new Map();
     const ged = fixture.demo.scene.ged = Object.assign(new Laya.EventDispatcher(), fixture.demo.scene.ged);
+    fixture.shopPrompts = [];
+    ged.ShowTextPrompt = message => fixture.shopPrompts.push(message);
     ged.on('TIPS_OUT_EVENT', fixture.tipManager, () => {});
     ged.on('OPEN_WINDOW', { WindowInstanceDict: fixture.gameWindows }, event => {
       const win = fixture.gameWindows.get(event.WindowName);
@@ -788,7 +796,12 @@ try {
         button.graphics.drawRect(0, 0, 100, 32, '#7f3a25', '#dabe83', 1);
         const price = button.addChild(new Laya.Text());
         price.text = '300'; price.fontSize = 20; price.color = '#f7e1b7'; price.pos(35, 5);
-        button.on('click', button, () => { fixture.buyClicks = (fixture.buyClicks || 0) + 1; });
+        if (type === 2) button.on('click', button, () => { fixture.buyClicks = (fixture.buyClicks || 0) + 1; });
+        card.onBuyBtnClick = function () {
+          fixture.buyDialogs = (fixture.buyDialogs || 0) + 1;
+          fixture.manager.SendClientRoguoLikeBuyShopItem(fixture.manager.AllDatas.seasonData.seasonId, this.Id, this.Type);
+        };
+        button.on('click', card, card.onBuyBtnClick);
       }
       return card;
     };
@@ -877,6 +890,9 @@ try {
     await Promise.resolve();
   });
   assert.deepEqual(await dots(), { ...marked, offers: [] }, 'the tactic category stays marked while viewing skills');
+  await page.evaluate(() => shanheFixture.followShop.itemList[0].tongqianBtn.event('click'));
+  assert.deepEqual(await page.evaluate(() => shanheFixture.shopPrompts), ['商店未开放']);
+  assert.equal(await page.evaluate(() => shanheFixture.buyDialogs || 0), 0, 'the rebuilt skill card is guarded before confirmation');
   await page.evaluate(async () => {
     shanheFixture.followShop.tabGroup.event('TAP_CLICKED', [2]);
     await Promise.resolve();
@@ -906,6 +922,10 @@ try {
   assert.doesNotMatch(await followedRow.textContent(), /推荐/);
   await page.mouse.click(243, 409);
   assert.equal(await page.evaluate(() => shanheFixture.buyClicks), 1, 'the red dot leaves the purchase button clickable');
+  const shopStatus = host.locator('.sh-shop-head .sh-muted');
+  assert.match(await shopStatus.textContent(), /^仅可预览/);
+  assert.deepEqual(await page.evaluate(() => [shanheFixture.shopPrompts, shanheFixture.buyDialogs || 0, shanheFixture.shopRequests]),
+    [['商店未开放', '商店未开放'], 0, []], 'preview clicks do not start confirmations or buy requests');
   await page.screenshot({ path: resolve(out, 'follow-shop.png') });
   await page.evaluate(() => {
     const { manager } = shanheFixture;
@@ -914,6 +934,10 @@ try {
     manager.event('CLIENT_ROGUE_ALL_DATA_REP');
   });
   await page.waitForFunction(() => shanheFixture.toasts.length === 3);
+  assert.match(await shopStatus.textContent(), /^已开放/);
+  await page.mouse.click(243, 409);
+  assert.deepEqual(await page.evaluate(() => [shanheFixture.buyDialogs, shanheFixture.shopRequests]),
+    [1, [[5, 2101, 2]]], 'the same card uses native buying once the shop opens');
   assert.deepEqual(await page.evaluate(async () => {
     const fixture = shanheFixture;
     fixture.followShop.renderGoods();
@@ -1092,6 +1116,16 @@ try {
       }
       await follow.press('Enter');
       await host.getByRole('button', { name: '商店', exact: true }).click();
+      assert.ok(await host.locator('.sh-shop-head').evaluate((line, width) => {
+        const root = line.getRootNode(), panel = root.querySelector('.shell').getBoundingClientRect();
+        const status = line.querySelector('.sh-muted').getBoundingClientRect();
+        const help = line.querySelector('[data-help-tip]').getBoundingClientRect();
+        const open = line.querySelector('[data-key=open-shop]').getBoundingClientRect();
+        return Math.abs(root.host.getBoundingClientRect().width - width) <= 1 && Math.abs(panel.width - width) <= 1 &&
+          line.scrollWidth <= line.clientWidth + 1 && status.left >= panel.left && open.right <= panel.right + 1 &&
+          help.width >= 24 && help.left > status.left && help.right <= open.left &&
+          help.top < open.bottom && open.top < help.bottom;
+      }, width), 'shop status, help and native open button fit ' + name + ' font ' + offset);
       assert.ok(await followedRow.locator('.sh-good-name').evaluate(title => {
         const [name, star] = [...title.children].map(child => child.getBoundingClientRect());
         const row = title.closest('summary').getBoundingClientRect();

@@ -25,8 +25,8 @@ function rewardSceneReady(ctx) {
 }
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.59', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '修复发财树已有砍树道具却跳过领取、领奖后未继续检查下一次机会，以及部分奇遇奖励无法识别的问题。自动领取会使用砍树道具。道具不足时，自动购买每次最多消耗 200 元宝，仍按奖励排除项跳过相应奖励。', minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.60', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '调整自动领取、奖励排除项和兑换码开关的布局。被跳过的奖励显示删除线和「跳过」，关闭自动领取后保留选择。欢乐豆自动兑换的状态也会随面板刷新。', minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));
@@ -34,6 +34,7 @@ export default {
     const exchangeAdapter = createExchangeAdapter(ctx, native);
     const exchange = createExchangeController({ adapter: exchangeAdapter, settings: ctx.settings, enabled: controller.automaticEnabled });
     const exchangeUI = createExchangeUI(ctx, exchange, exchangeAdapter);
+    const exchangeLabels = new Set();
     function onExchangeUpdate(reply) {
       if (reply) exchange.reply(reply.id, reply.result);
       else exchange.tick();
@@ -45,6 +46,10 @@ export default {
       const account = exchangeAdapter.account();
       if (account && ctx.settings.get(`account:${account}:shop-exchange`, {}).selected?.length) exchangeAdapter.refresh();
       exchangeUI.refresh();
+      if (exchangeLabels.size) {
+        const { status } = exchange.view();
+        for (const label of exchangeLabels) if (label.textContent !== status) label.textContent = status;
+      }
     };
     ctx.scope.interval(exchangeTick, 250); ctx.scope.add(() => exchange.stop());
     ctx.ui.registerPanel({ id: 'main', title: '日常领奖', category: 'automation', priority: 32768, render(container) {
@@ -53,39 +58,36 @@ export default {
       const root = el('section'); root.dataset.dailyRewards = 'main';
       const style = el('style');
       style.textContent = `
-        [data-daily-rewards] .reward-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
-        [data-daily-rewards] .reward-heading h3{margin:0;font-size:14px}
+        [data-daily-rewards] .reward-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:3px;border-bottom:1px solid color-mix(in srgb,var(--sgs-border) 45%,transparent)}
+        [data-daily-rewards] .reward-heading h3{display:flex;align-items:center;gap:7px;margin:0;font-size:13px;color:var(--sgs-accent)}
         [data-daily-rewards] button{touch-action:manipulation}
-        [data-daily-rewards] button:disabled{cursor:default}
-        [data-daily-rewards] .reward-toggle{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:4px 7px;font-size:11px;line-height:16px;white-space:nowrap;border-radius:6px;color:var(--sgs-muted);background:transparent}
-        [data-daily-rewards] .reward-toggle[aria-checked=true]{color:var(--sgs-accent);border-color:var(--sgs-accent);background:color-mix(in srgb,var(--sgs-accent) 9%,transparent)}
-        [data-daily-rewards] .reward-switch{border:0;padding:4px 0;min-height:26px;background:transparent;box-shadow:none}
-        [data-daily-rewards] .reward-switch[aria-checked=true]{background:transparent}
-        [data-daily-rewards] .reward-rail{position:relative;width:25px;height:14px;flex:none;border:1px solid var(--sgs-border);border-radius:8px;background:var(--sgs-surface)}
-        [data-daily-rewards] .reward-rail:after{content:'';position:absolute;top:2px;left:2px;width:8px;height:8px;border-radius:50%;background:var(--sgs-muted);transition:transform .15s,background .15s}
-        [data-daily-rewards] [aria-checked=true] .reward-rail{border-color:var(--sgs-accent);background:color-mix(in srgb,var(--sgs-accent) 20%,transparent)}
-        [data-daily-rewards] [aria-checked=true] .reward-rail:after{transform:translateX(11px);background:var(--sgs-accent)}
-        [data-daily-rewards] [data-reward-exclusions]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:10px 0}
-        [data-daily-rewards] .reward-card{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0;min-height:33px;padding:6px 9px;text-align:left;font-size:12px;line-height:18px;border-radius:7px;border-color:color-mix(in srgb,var(--sgs-accent) 34%,var(--sgs-border));color:var(--sgs-text);background:color-mix(in srgb,var(--sgs-accent) 6%,var(--sgs-surface));transition:background .15s,border-color .15s,color .15s}
-        [data-daily-rewards] .reward-card .reward-mark{font-size:13px;color:var(--sgs-accent);line-height:1}
-        [data-daily-rewards] .reward-card.is-excluded{filter:grayscale(1);color:var(--sgs-muted);border-color:color-mix(in srgb,var(--sgs-border) 60%,transparent);background:color-mix(in srgb,#000 28%,var(--sgs-surface))}
-        [data-daily-rewards] .reward-card.is-excluded .reward-name{text-decoration:line-through;text-decoration-thickness:1px;opacity:.6}
-        [data-daily-rewards] .reward-card.is-excluded .reward-mark{color:var(--sgs-muted);opacity:.6}
+        [data-daily-rewards] button:disabled{cursor:not-allowed;opacity:.78;box-shadow:none}
+        [data-daily-rewards] .reward-card:disabled:before{opacity:.45}
+        [data-daily-rewards] button:focus-visible{outline:1px solid var(--sgs-accent);outline-offset:1px}
+        [data-daily-rewards] .reward-toggle{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:4px 1px;border:0;border-radius:5px;font-size:11px;line-height:16px;white-space:nowrap;color:var(--sgs-muted);background:transparent;box-shadow:none}
+        [data-daily-rewards] .reward-toggle[aria-checked=true],[data-daily-rewards] .reward-toggle:hover:not(:disabled){color:var(--sgs-accent)}
+        [data-daily-rewards] .reward-switch{gap:5px;min-height:28px;padding-inline:0}
+        [data-daily-rewards] .reward-rail{position:relative;flex:none;width:30px;height:18px;border:1px solid var(--sgs-border);border-radius:9px;background:var(--sgs-bg);background-image:linear-gradient(transparent,var(--sgs-surface));box-shadow:inset 0 1px 3px #0004}
+        [data-daily-rewards] .reward-rail:after{content:'';position:absolute;top:3px;left:3px;width:10px;height:10px;border-radius:50%;background:var(--sgs-muted);box-shadow:0 1px 2px #0005;transition:transform .15s,background .15s}
+        [data-daily-rewards] [aria-checked=true] .reward-rail{background:var(--sgs-accent);border-color:var(--sgs-accent)}
+        [data-daily-rewards] [aria-checked=true] .reward-rail:after{transform:translateX(12px);background:var(--sgs-bg)}
+        [data-daily-rewards] [data-reward-exclusions]{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,1fr);gap:4px;margin:6px 0}
+        [data-daily-rewards] .reward-card{position:relative;display:flex;align-items:center;justify-content:space-between;gap:3px;min-width:0;min-height:32px;padding:5px 5px 5px 7px;border:1px solid var(--sgs-border);border-color:color-mix(in srgb,var(--sgs-border) 40%,transparent);border-radius:7px;font-size:11px;line-height:18px;white-space:nowrap;color:var(--sgs-text);background:var(--sgs-surface);background:linear-gradient(140deg,color-mix(in srgb,var(--sgs-accent) 7%,transparent),color-mix(in srgb,var(--sgs-surface) 20%,transparent));transition:border-color .15s,color .15s}
+        [data-daily-rewards] .reward-card:before{content:'';position:absolute;left:0;top:8px;bottom:8px;width:2px;border-radius:2px;background:var(--sgs-accent)}
+        [data-daily-rewards] .reward-mark{flex:none;font-size:10px;color:var(--sgs-accent)}
+        [data-daily-rewards] .reward-card.is-excluded{color:var(--sgs-muted);background:#0001;background:color-mix(in srgb,var(--sgs-border) 10%,var(--sgs-surface));border-color:color-mix(in srgb,var(--sgs-border) 25%,transparent)}
+        [data-daily-rewards] .reward-card.is-excluded:before{display:none}
+        [data-daily-rewards] .is-excluded .reward-name{text-decoration:line-through;text-decoration-thickness:1px}
+        [data-daily-rewards] .is-excluded .reward-mark{color:inherit}
         [data-daily-rewards] .reward-card:hover:not(:disabled){border-color:var(--sgs-accent)}
-        [data-daily-rewards] .reward-card:disabled{opacity:.45;cursor:default}
-        [data-daily-rewards] [data-reward-code-options]{display:flex;align-items:center;gap:7px;margin:10px 0;font-size:12px}
-        [data-daily-rewards] .reward-code-toggles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;flex:1;min-width:0}
-        [data-daily-rewards] .reward-code-toggles .reward-toggle{gap:4px;padding:4px 3px}
-        [data-daily-rewards] .reward-code-toggles .reward-toggle:before{content:'';width:4px;height:4px;flex:none;border-radius:50%;background:currentColor;opacity:.4}
-        [data-daily-rewards] .reward-code-toggles [aria-checked=true]:before{opacity:1}
-        [data-daily-rewards] .reward-status{font-size:11px;line-height:1.5;margin:7px 0 0;overflow-wrap:anywhere}
-        [data-daily-rewards] details{font-size:12px;margin-top:8px}
-        [data-daily-rewards] [data-rewards-log]{max-height:120px;overflow:auto}
-\x20\x20\x20\x20\x20\x20\x20\x20
-        [data-daily-rewards] .reward-heading{padding-bottom:6px;border-bottom:1px solid color-mix(in srgb,var(--sgs-border) 45%,transparent);margin-bottom:6px}[data-daily-rewards] .reward-heading h3{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--sgs-accent)}
-        [data-daily-rewards] .reward-rail{width:30px;height:18px;background:linear-gradient(color-mix(in srgb,var(--sgs-bg) 80%,#000),var(--sgs-surface));box-shadow:inset 0 1px 3px #0006;border-color:color-mix(in srgb,var(--sgs-border) 65%,transparent)}[data-daily-rewards] .reward-rail:after{top:3px;left:3px;width:10px;height:10px;background:linear-gradient(color-mix(in srgb,var(--sgs-muted) 85%,var(--sgs-text)),color-mix(in srgb,var(--sgs-muted) 65%,var(--sgs-bg)));box-shadow:0 1px 2px #0008}[data-daily-rewards] [aria-checked=true] .reward-rail{background:linear-gradient(color-mix(in srgb,var(--sgs-accent) 35%,var(--sgs-surface)),color-mix(in srgb,var(--sgs-accent) 17%,var(--sgs-surface)));border-color:color-mix(in srgb,var(--sgs-accent) 65%,transparent)}[data-daily-rewards] [aria-checked=true] .reward-rail:after{transform:translateX(12px);background:linear-gradient(color-mix(in srgb,var(--sgs-accent) 45%,var(--sgs-text)),var(--sgs-accent))}
-        [data-daily-rewards] .reward-card{position:relative;border:1px solid color-mix(in srgb,var(--sgs-border) 40%,transparent);border-radius:8px;padding:6px 6px 6px 7px;gap:3px;min-height:34px;background:linear-gradient(140deg,color-mix(in srgb,var(--sgs-accent) 7%,transparent),color-mix(in srgb,var(--sgs-surface) 20%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text) 4%,transparent)}[data-daily-rewards] .reward-card:before{content:'';position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:var(--sgs-accent);opacity:.7}[data-daily-rewards] .reward-card .reward-name{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;white-space:nowrap}[data-daily-rewards] .reward-card .reward-mark{flex:none;font-size:10px;font-weight:400;white-space:nowrap}[data-daily-rewards] .reward-card.is-excluded{filter:none;background:#0002;background:color-mix(in srgb,var(--sgs-border) 12%,var(--sgs-surface));border-color:color-mix(in srgb,var(--sgs-border) 25%,transparent)}[data-daily-rewards] .reward-card.is-excluded:before{background:var(--sgs-muted);opacity:.25}[data-daily-rewards] .reward-card.is-excluded .reward-name{opacity:.65}
-        [data-daily-rewards] [data-reward-code-options]{display:flex;flex-wrap:wrap;gap:4px 7px;margin:9px 0;padding-top:0;border:0}[data-daily-rewards] [data-reward-code-options]>.muted{display:block;font-size:10px;margin:0;white-space:nowrap}[data-daily-rewards] .reward-code-toggles{flex:1 1 174px;gap:2px;padding:3px;border-radius:8px;background:#0002;background:color-mix(in srgb,var(--sgs-border) 16%,var(--sgs-surface));box-shadow:inset 0 1px 3px #0002}[data-daily-rewards] .reward-code-toggles .reward-toggle{border:0;border-radius:5px;min-height:27px;background:transparent;box-shadow:none;position:relative}[data-daily-rewards] .reward-code-toggles .reward-toggle:before{display:none}[data-daily-rewards] .reward-code-toggles [aria-checked=true]{color:var(--sgs-accent);background:linear-gradient(color-mix(in srgb,var(--sgs-accent) 18%,transparent),color-mix(in srgb,var(--sgs-accent) 7%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-accent) 14%,transparent)}[data-daily-rewards] .reward-code-toggles .sgs-line-icon{width:13px;height:13px}[data-daily-rewards] .reward-status{border-left:2px solid color-mix(in srgb,var(--sgs-border) 60%,transparent);padding:2px 8px;margin-top:8px;font-size:10px;line-height:1.5}[data-daily-rewards] .reward-status.is-error{color:var(--sgs-danger);border-color:var(--sgs-danger)}
+        [data-daily-rewards] [data-reward-code-options]{display:flex;align-items:center;gap:5px;margin:6px 0}
+        [data-daily-rewards] [data-reward-code-options]>.muted{font-size:10px;margin:0;white-space:nowrap}
+        [data-daily-rewards] .reward-code-toggles{display:grid;grid-template-columns:1fr minmax(max-content,1.25fr) 1fr;flex:1;gap:2px;padding:2px;border-radius:7px;background:#0002;background:color-mix(in srgb,var(--sgs-border) 16%,var(--sgs-surface));box-shadow:inset 0 1px 3px #0002}
+        [data-daily-rewards] .reward-code-toggles button{min-height:28px}
+        [data-daily-rewards] .reward-code-toggles [aria-checked=true]{background:#ffffff0d;background:linear-gradient(color-mix(in srgb,var(--sgs-accent) 18%,transparent),color-mix(in srgb,var(--sgs-accent) 7%,transparent));box-shadow:inset 0 -2px var(--sgs-accent)}
+        [data-daily-rewards] .reward-code-toggles .sgs-line-icon{width:13px;height:13px}
+        [data-daily-rewards] .reward-status{font-size:11px;line-height:1.4;margin:4px 0 0;padding:1px 0 1px 7px;border-left:2px solid var(--sgs-border);overflow-wrap:anywhere}
+        [data-daily-rewards] .reward-status.is-error{color:var(--sgs-danger);border-color:var(--sgs-danger)}
         @media(prefers-reduced-motion:reduce){[data-daily-rewards] .reward-card,[data-daily-rewards] .reward-rail:after{transition:none}}
       `;
       const inputs = {};
@@ -109,6 +111,7 @@ export default {
       excluded.append(option('mail', '邮件', { exclusion: true, inverted: true, accessibleLabel: '不领取邮件' }), option('autoFlip', '免费翻翻', { exclusion: true, inverted: true, accessibleLabel: '不自动免费翻翻' }));
       excluded.title = '点击划掉不领取的奖励，再点一次恢复领取。';
       const codes = el('div'); codes.dataset.rewardCodeOptions = '';
+      codes.setAttribute('role', 'group'); codes.setAttribute('aria-label', '兑换码');
       const codeToggles = el('div', undefined, 'reward-code-toggles');
       codeToggles.append(option('codes', '领取', { accessibleLabel: '领取兑换码' }), option('clipboardCodes', '剪贴板', { accessibleLabel: '读取剪贴板' }), option('shareCodes', '共享', { accessibleLabel: '共享兑换码' }));
       codes.append(el('span', '兑换码', 'muted'), codeToggles);
@@ -146,10 +149,9 @@ export default {
       };
       controller.refresh(); render(controller.snapshot());
       const off = controller.subscribe(render);
-      const exchangeStatus = el('p', '', 'muted reward-status'); root.append(exchangeStatus);
-      const updateExchange = () => { exchangeStatus.textContent = exchange.view().status; };
-      updateExchange(); const timer = ctx.window.setInterval(updateExchange, 250);
-      return () => { ctx.window.clearInterval(timer); off(); root.remove(); };
+      const exchangeStatus = el('p', exchange.view().status, 'muted reward-status');
+      root.append(exchangeStatus); exchangeLabels.add(exchangeStatus);
+      return () => { exchangeLabels.delete(exchangeStatus); off(); root.remove(); };
     } });
   },
 };

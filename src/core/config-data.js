@@ -202,14 +202,14 @@ export function createConfigData(win, scope) {
     if (!['string', 'number'].includes(typeof version) || !String(version).trim()) throw new Error('等待客户端资源版本就绪，请稍后刷新');
     return `https://web.sanguosha.com/220/h5_2/res/config/Config_w.sgs?v=${encodeURIComponent(String(version))}`;
   }
-  async function archive() {
+  async function archive(url) {
     if (!archivePromise) {
       archivePromise = (async () => {
         const controller = new AbortController();
         const cleanup = scope.add(() => controller.abort());
         const timer = setTimeout(() => controller.abort(), 30000);
         try {
-          const response = await win.fetch(archiveUrl(), { signal: controller.signal, credentials: 'omit', redirect: 'error' });
+          const response = await win.fetch(url ?? archiveUrl(), { signal: controller.signal, credentials: 'omit', redirect: 'error' });
           if (!response.ok) throw new Error(`官方配置读取失败（${response.status}）`);
           if (Number(response.headers.get('content-length')) > ARCHIVE_LIMIT) throw new Error('官方配置包超过读取上限');
           if (!response.body) throw new Error('官方配置包响应为空');
@@ -219,18 +219,63 @@ export function createConfigData(win, scope) {
     }
     return archivePromise;
   }
+  function archiveSource() {
+    // CtrUtil can be a global lexical class. Never initialize it ourselves.
+    const ctrClass = read(() => win.CtrUtil) || read(() => typeof CtrUtil !== 'undefined' ? CtrUtil : null);
+    const decryptor = read(() => ctrClass.Ctr);
+    if (typeof read(() => decryptor.Ofb_Dec) !== 'function') return { error: new Error('等待游戏配置解码器就绪') };
+    // Initialization order varies. The decoder can precede both the resource
+    // version on the official page and the public tables in a channel frame.
+    try { return { decryptor, url: archivePromise ? undefined : archiveUrl() }; }
+    catch (error) { return { error }; }
+  }
+  // A single reader can leave without cancelling the archive shared by other plugins.
+  function waitForReader(job, signal) {
+    let abort;
+    return new Promise((resolve, reject) => {
+      abort = () => reject(cancelled());
+      scope.signal.addEventListener('abort', abort, { once: true });
+      if (signal !== scope.signal) signal.addEventListener('abort', abort, { once: true });
+      job.then(resolve, reject);
+      if (scope.closed || signal.aborted) abort();
+    }).finally(() => {
+      scope.signal.removeEventListener('abort', abort);
+      if (signal !== scope.signal) signal.removeEventListener('abort', abort);
+    });
+  }
+  // A player object can appear several frames before the game's public tables.
+  function waitForStartup(name, signal) {
+    const deadline = Date.now() + 1500;
+    let timer, delay = 50;
+    const ready = new Promise((resolve, reject) => {
+      const check = () => {
+        try {
+          const native = getConfigData(name);
+          if (native) { resolve({ native }); return; }
+          const source = archiveSource();
+          const remaining = deadline - Date.now();
+          if (!source.error || remaining <= 0) { resolve(source); return; }
+          delay = Math.min(delay * 2, 400);
+          timer = setTimeout(check, Math.min(delay, remaining));
+        } catch (error) { reject(error); }
+      };
+      timer = setTimeout(check, delay);
+    });
+    return waitForReader(ready, signal).finally(() => clearTimeout(timer));
+  }
   async function loadConfigData(name, { signal = scope.signal, knownVersion } = {}) {
     name = validate(name);
     if (scope.closed || signal.aborted) throw cancelled();
     const existing = getConfigData(name); if (existing) return existing;
     if (name === YJCM_SKINS) return loadYjcmSkinData(win, signal, knownVersion);
+    const initial = pending.has(name) ? null : archiveSource();
+    const ready = initial?.error ? await waitForStartup(name, signal) : initial;
+    if (scope.closed || signal.aborted) throw cancelled();
+    if (ready?.native) return ready.native;
     if (!pending.has(name)) pending.set(name, (async () => {
-      // CtrUtil is a native global lexical class on some official client builds.
-      // Read its already-initialized decryptor only; never call Init/CreateInstance.
-      const ctrClass = read(() => win.CtrUtil) || read(() => typeof CtrUtil !== 'undefined' ? CtrUtil : null);
-      const decryptor = read(() => ctrClass.Ctr);
-      if (typeof read(() => decryptor.Ofb_Dec) !== 'function') throw new Error('等待游戏配置解码器就绪');
-      const packed = await archive();
+      if (ready.error) throw ready.error;
+      const { decryptor, url } = ready;
+      const packed = await archive(url);
       if (scope.closed) throw cancelled();
       const encrypted = await readZipEntry(packed, `${name}.sgs`, win);
       if (scope.closed) throw cancelled();
@@ -246,7 +291,9 @@ export function createConfigData(win, scope) {
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('游戏配置内容无效');
       cache.set(name, data); return data;
     })().finally(() => pending.delete(name)));
-    return pending.get(name);
+    const data = await waitForReader(pending.get(name), signal);
+    if (scope.closed || signal.aborted) throw cancelled();
+    return data;
   }
   scope.add(() => { cache.clear(); pending.clear(); archivePromise = null; });
   return { getConfigData, loadConfigData };

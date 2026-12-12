@@ -31,6 +31,7 @@ const bundle = await build({ stdin: { contents: `
   export { createPlayerStats } from './src/plugins/player-info/stats.js';
   export { createShanheReportView } from './src/plugins/player-info/stats-view.js';
   export { createPlayerReports } from './src/plugins/player-info/reports.js';
+  export { reportReasons } from './src/shared/report-replay.js';
   export { createBlacklist } from './src/plugins/player-info/report-blacklist.js';
   export { createNativeTheme } from './src/ui/native-theme.js';
   export { ResourceScope } from './src/core/resources.js';`, resolveDir: process.cwd() },
@@ -55,9 +56,9 @@ try {
     const ged = window.ged = new Laya.EventDispatcher();
     window.calls = []; window.messages = []; window.lamps = 0; window.queries = 0;
     window.session = 1; window.mode = 132; window.replay = false; window.who = 100000001;
-    const rank = ['烧条', '武将框黑一片', '故意坑队友', '素质差', '挂机', '菜比'];
-    const farmers = ['烧条', '选垃圾武将', '故意坑队友', '素质差', '挂机', '菜比'];
-    const restricted = ['烧条', '素质差', '挂机', '菜比'];
+    const rank = Check.reportReasons(26, null, null, 'teammate');
+    const farmers = Check.reportReasons(35, 3, 3);
+    const restricted = Check.reportReasons(35, 3, 1);
     window.statuses = new Map(); window.submissions = new Map(); window.duo = false;
     window.seats = [[1030, 550], [160, 80], [910, 80]].map(([x, y], index) => {
       const avatar = scene.addChild(new Laya.Sprite());
@@ -170,7 +171,7 @@ try {
         if (!withWarnings) return null;
         const red = ui === seats[1];
         return { level: red ? 'red' : 'orange',
-          reasons: withWarnings === 'all' ? (red ? ['故意坑队友', '素质差', '挂机', '烧条'] : [...rank, '选垃圾武将'])
+          reasons: withWarnings === 'all' ? (red ? ['故意坑队友', '素质差', '挂机', '烧条'] : [...rank, '选垃圾武将', '刷牌烂'])
             : red ? ['挂机', '故意坑队友'] : ['烧条', '素质差'],
           block: red ? block(ui, ui.seat.PlayerInfo.ClientId, () => withWarnings) : null };
       },
@@ -289,6 +290,7 @@ try {
   await capture('warnings');
   await page.evaluate(() => { withWarnings = 'all'; tick(); });
   assert.match((await warningText())[1][1], /选垃圾武将/);
+  assert.match((await warningText())[1][1], /刷牌烂/);
   await capture('warnings-all');
   const toggle = page.locator('[data-sgs-player-stats-toggle]').first();
   await toggle.focus(); await page.keyboard.press('Enter');
@@ -367,8 +369,22 @@ try {
   await page.evaluate(() => { session++; mode = 148; duo = false; tick(); });
   assert.deepEqual(await marks(), ['游戏黑名单 · 0100000002', null]);
   await click();
-  assert.deepEqual(await choices.allTextContents(), ['烧条', '选垃圾武将', '故意坑队友', '素质差', '挂机', '菜比']);
-  await click('选垃圾武将'); await click('故意坑队友'); await checkLayout(); await capture('ddz-farmers');
+  const farmerLabels = ['烧条', '选垃圾武将', '故意坑队友', '刷牌烂', '素质差', '挂机', '菜比'];
+  assert.deepEqual(await choices.allTextContents(), farmerLabels);
+  await checkLayout();
+  await choices.nth(3).focus(); await page.keyboard.press('Space');
+  assert.deepEqual(await page.locator('[aria-pressed=true]').allTextContents(), ['刷牌烂']);
+  await checkLayout(); await capture('ddz-farmers');
+  await click('提交举报');
+  await page.evaluate(() => finish());
+  assert.deepEqual(await page.evaluate(() => calls.at(-1)), ['刷牌烂']);
+  await click();
+  assert.deepEqual(await page.locator('[aria-pressed=true]:disabled').allTextContents(), ['刷牌烂']);
+  await click('刷牌烂');
+  assert.ok(await submit.isDisabled());
+  for (const label of farmerLabels.filter(label => label !== '刷牌烂')) await click(label);
+  assert.deepEqual(await page.locator('[aria-pressed=true]').allTextContents(), farmerLabels);
+  await checkLayout(); await capture('ddz-farmers-append');
   await click('取消');
   // Constrain the right edge with the DDZ sidebar and force a three-line
   // warning under a blacklisted player's two role rates and report button.
@@ -414,7 +430,7 @@ try {
   assert.deepEqual(await page.locator('[aria-pressed=true]').allTextContents(), ['素质差']);
   await capture('ddz-replay');
   await page.keyboard.press('Escape');
-  assert.equal(await page.evaluate(() => calls.length), 2);
+  assert.equal(await page.evaluate(() => calls.length), 3);
   await page.touchscreen.tap(...await page.evaluate(() => point()));
   await page.touchscreen.tap(...await switchPoint());
   assert.ok(await switchKey.isChecked());

@@ -246,6 +246,7 @@ export const pluginQuality = {
     ],
     "tests": [
       "tests/shanhetu.test.js",
+      "tests/shanhetu-shop-button.test.js",
       "tests/shanhetu-placement-v2.test.js",
       "tests/shanhetu-extra.test.js",
       "tests/shanhetu-background.test.js",

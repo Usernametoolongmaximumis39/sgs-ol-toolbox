@@ -35,6 +35,19 @@ export function attachPokerCardDisplay(ctx, scope, scene, seats, names, opening,
   }
 
   scope.add(() => { countdowns.dispose(); reveals.dispose(); host.remove(); });
+  // A CSS-only canvas resize can leave the native stage size unchanged.
+  // Follow its next layout pass without waiting for the regular 250 ms poll.
+  const win = ctx.window;
+  let resizeFrame;
+  scope.listen(win, 'resize', () => {
+    if (resizeFrame != null || !hands?.size) return;
+    if (!win.requestAnimationFrame) { refresh(); return; }
+    resizeFrame = win.requestAnimationFrame(() => {
+      resizeFrame = null;
+      if (!scope.closed) refresh();
+    });
+  });
+  scope.add(() => { if (resizeFrame != null) win.cancelAnimationFrame(resizeFrame); });
   scope.interval(refresh, 250);
   return state => {
     hands = state.ended ? null : new Map(state.seats
@@ -43,5 +56,6 @@ export function attachPokerCardDisplay(ctx, scope, scene, seats, names, opening,
         id, suit, face, source: source === LUAN_CHAO ? '乱朝' : typeof source === 'number' ? names.skill(source) : source,
       }))]));
     refresh();
+    return hands?.size && settings.get('reveals', true) ? hands : null;
   };
 }

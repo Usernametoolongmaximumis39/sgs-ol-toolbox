@@ -136,7 +136,7 @@ function mountTools(slot, win, doc, request) {
     get initializing() { return !marketState; },
     get storageError() { return marketState?.storageError; },
     get builtins() { return new Set(marketState?.builtins); },
-    install: (pkg, { updateOnly = false } = {}) => mutate('install', pkg, updateOnly),
+    install: (pkg, { updateOnly = false, expectedVersion } = {}) => mutate('install', pkg, { updateOnly, expectedVersion }),
   };
   for (const operation of ['enable', 'reload', 'rollback', 'uninstall', 'restoreBuiltin']) {
     manager[operation] = (...args) => mutate(operation, ...args);

@@ -5,7 +5,7 @@ const path = require('path');
 const { createHash, randomBytes } = require('crypto');
 const { Script } = require('vm');
 const { PACKAGE_FORMAT, canonical, validateManifest } = require('../src/core/packages.js');
-const { compareVersions } = require('../src/market/updates.js');
+const { assertInstallVersion, compareVersions } = require('../src/market/updates.js');
 const { decompress } = require('../src/shared/vendor/fzstd.js');
 
 const validId = id => typeof id === 'string' && /^[a-z][a-z0-9.-]{0,63}$/.test(id);
@@ -40,7 +40,10 @@ function checkedRecord(value) {
 }
 
 const marketKeys = ['marketAutoUpdate', 'marketOnlyUninstalled'];
-const installed = record => !record?.uninstalled && (record?.active || (!record?.previous?.builtin ? record?.previous : null));
+// Old uninstall markers may retain enabled=true. A missing package must be
+// null here so dependency checks never attempt to read a boolean's manifest.
+const installed = record => !record || record.uninstalled ? null
+  : record.active ?? (record.previous?.builtin ? null : record.previous ?? null);
 
 function getBundledPlugins(source) {
   if (!/^\/\/ 三国杀OL工具箱 · 微端 (?:FULL|MAX) · /.test(source)) return [];
@@ -218,9 +221,9 @@ function createPluginStore(getDirectory, readBundled = () => []) {
         let pkg;
         if (operation === 'install') {
           pkg = checkedPackage(key, id);
-          if (value === true && (!active || compareVersions(pkg.manifest.version, active.manifest.version) <= 0)) {
-            throw new Error('插件安装状态已改变，请重新检测更新。');
-          }
+          assertInstallVersion(active?.manifest.version, pkg.manifest.version, {
+            updateOnly: value === true || value?.updateOnly === true, expectedVersion: value?.expectedVersion,
+          });
           new Script('(function () { "use strict";\n' + pkg.code + '\n})', { filename: id + '.js' });
         } else if (operation === 'rollback') pkg = old.previous?.builtin ? builtin : old.previous;
         else if (operation === 'restoreBuiltin') pkg = builtin;

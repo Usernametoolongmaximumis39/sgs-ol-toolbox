@@ -18,9 +18,9 @@ import { cachedNativeWindow, watchNativeWindowEvents } from '../../shared/window
 const BATTLE_EVENTS = new Set(['toolbox:gap', 'MsgGamePlayCardNtf', 'MsgReconnectGame',
   'MsgReconnectGameHand', 'SmsgGameSetCharacter', 'GsCGuoZhanSetCharacter', 'ClientLeavetableRep', 'ClientLoginRep']);
 export const manifest = {
-  id: 'player-info', name: '资料与将池', version: '0.4.54', apiVersion: 1, contractVersion: 1,
+  id: 'player-info', name: '资料与将池', version: '0.4.55', apiVersion: 1, contractVersion: 1,
   journalEvents: ['toolbox:snapshot', ...BATTLE_EVENTS],
-  releaseNotes: '新增玩家举报和提醒。默认开启的「玩家资料卡」在排位、斗地主、单骑无双开局和山河图征程遇到扮演者时，会向工具箱举报服务发送相关玩家的用户码摘要查询提醒。关闭资料卡可停止自动查询。\n排位、斗地主和单骑无双可在对局或录像中举报。确认提交会发送双方用户码、官阶、场次、座位、身份和理由，并上传整局录像。山河图扮演举报只发送双方用户码和可读取的扮演者战法，仅战法交智谱 AI 评分。\n提醒仅自己可见，供参考。举报时可另选加入游戏黑名单，默认不选。红标玩家也可一键拉黑，拉黑会解除好友关系。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
+  releaseNotes: '斗地主新增「刷牌烂」，仅农民能举报同局的另一名农民。可与「故意坑队友」一起选，两项分开审核。「刷牌烂」本身不会触发红标。确认举报后会上传整局录像，工具箱会把举报理由和相关对局片段交给智谱 AI 辅助审核，包括被举报农民的起手留牌和换牌情况，不向 AI 发送录像原件、昵称或用户码。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
   icon: PLAYER_INFO_ICON,
   priority: 30200, categories: ['game'],
 };

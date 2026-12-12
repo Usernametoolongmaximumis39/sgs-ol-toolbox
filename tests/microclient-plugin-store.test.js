@@ -19,6 +19,22 @@ async function fixture(t, bundled = []) {
   return { open, store: open() };
 }
 
+test('the desktop write queue rechecks the version seen before downloading and preserves rollback', async t => {
+  const { store, open } = await fixture(t);
+  const a = await makePackage('base'), b = await makePackage('base', '2.0.0');
+  const install = (pkg, opts) => store.desktop({ operation: 'install', args: [pkg, opts] }, '0.6.419');
+  const first = install(a, { expectedVersion: null });
+  await assert.rejects(install(b, { expectedVersion: null }), /安装状态已改变/);
+  await first;
+  await install(b, { updateOnly: true, expectedVersion: '1.0.0' });
+  await assert.rejects(install(a, { expectedVersion: '1.0.0' }), /安装状态已改变/);
+  await assert.rejects(install(a, { updateOnly: true, expectedVersion: '2.0.0' }), /安装状态已改变/);
+  const { entries: [{ record }] } = await open().request({ action: 'list' }, true);
+  assert.equal(record.active.sha256, b.sha256);
+  assert.equal(record.previous.sha256, a.sha256);
+  assert.equal((await store.desktop({ operation: 'rollback', args: ['base'] })).state.plugins[0].version, '1.0.0');
+});
+
 test('desktop manages plugin packages before login and both game tabs read the resulting shared state', async t => {
   const base = await makePackage('base');
   const addon = await makePackage('addon', '1.0.0', ['base']);
@@ -45,6 +61,26 @@ test('desktop manages plugin packages before login and both game tabs read the r
   assert.deepEqual((await action('snapshot')).state.plugins.map(item => item.id), ['addon']);
   await action('restoreBuiltin', 'base');
   assert.equal((await action('snapshot')).state.plugins.find(item => item.id === 'base').enabled, true);
+});
+
+test('a legacy uninstall marker retaining enabled does not break desktop rollback, disable or removal', async t => {
+  const { open, store } = await fixture(t);
+  const tombstone = { id: 'retired', enabled: true, uninstalled: true, active: null, previous: null };
+  await store.request({ action: 'import', entries: [{ record: tombstone }] }, true);
+  const desktop = open();
+  const action = (operation, ...args) => desktop.desktop({ operation, args }, '0.6.419');
+  await action('install', await makePackage('base'));
+  await action('install', await makePackage('base', '1.1.0'));
+  const rollback = await action('rollback', 'base');
+  assert.deepEqual(rollback.state.plugins.map(p => [p.id, p.version]), [['base', '1.0.0']]);
+  await action('install', await makePackage('addon', '1.0.0', ['base']));
+  await assert.rejects(action('enable', 'base', false), /请先停用依赖此插件的：addon/);
+  await action('enable', 'addon', false);
+  await action('uninstall', 'addon');
+  await action('uninstall', 'base');
+  assert.deepEqual((await action('snapshot')).state.plugins, []);
+  const { entries } = await open().request({ action: 'list' }, true);
+  assert.deepEqual(entries.find(e => e.record.id === 'retired').record, { ...tombstone, appliedBuiltinMigrations: [] });
 });
 
 test('legacy primary choices migrate once and preserve changes made early from the desktop', async t => {

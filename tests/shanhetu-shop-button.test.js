@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ResourceScope } from '../src/core/resources.js';
-import { createShopButtonReveal } from '../src/plugins/shanhetu/shop-button.js';
+import { createShopButtonReveal, createShopPurchaseGuard } from '../src/plugins/shanhetu/shop-button.js';
 
 function fixture() {
   const scope = new ResourceScope(), controller = createShopButtonReveal({ scope });
@@ -24,4 +24,33 @@ test('native opening remains visible after disabling; hidden state is restored o
   f.controller.refresh({ ...f.scene, SceneName: 'RogueLikeGameScene' }); assert.equal(f.leftView.shopBtn.visible, false);
   f.controller.refresh(f.scene); assert.equal(f.leftView.shopBtn.visible, true);
   f.scope.dispose(); assert.equal(f.leftView.shopBtn.visible, false);
+});
+test('only native shop clicks are guarded, including a recycled handler, and all hooks are reversible', () => {
+  const scope = new ResourceScope(), log = [];
+  const guard = createShopPurchaseGuard({ scope, game: { getDispatcher: () => ({ ShowTextPrompt: text => log.push(text) }) } }, () => false);
+  const send = () => log.push('send'), manager = { SendClientRoguoLikeBuyShopItem: send };
+  const handler = {}, other = { method: () => log.push('other') };
+  const item = id => {
+    const card = { onBuyBtnClick: () => log.push(id) };
+    Object.assign(handler, { caller: card, method: card.onBuyBtnClick });
+    other.caller = card;
+    card.tongqianBtn = { parent: card, _events: { click: [handler, other] } };
+    return card;
+  };
+  guard(manager, { itemList: [item(1)] });
+  handler.method();
+  const second = item(2);
+  guard(manager, { itemList: [second] });
+  handler.method();
+  other.method();
+  assert.deepEqual(log, ['商店未开放', '商店未开放', 'other']);
+  guard(manager, null);
+  assert.equal(handler.method, second.onBuyBtnClick);
+  guard(null, null);
+  assert.equal(manager.SendClientRoguoLikeBuyShopItem, send);
+  guard(manager, { itemList: [second] });
+  const later = handler.method = () => log.push('later');
+  scope.dispose();
+  assert.equal(handler.method, later);
+  assert.equal(manager.SendClientRoguoLikeBuyShopItem, send);
 });

@@ -23,6 +23,15 @@ export function compareVersions(a, b) {
   return 0;
 }
 
+// A null expectation means the entry was absent when the operation started.
+// Callers without a download step can still omit the check for explicit installs.
+export function assertInstallVersion(current, target, { expectedVersion, updateOnly } = {}) {
+  if ((expectedVersion !== undefined && (current ?? null) !== expectedVersion) ||
+      (updateOnly && (!current || compareVersions(target, current) <= 0))) {
+    throw new Error('插件安装状态已改变，请重新检测更新。');
+  }
+}
+
 /** Only stable, installable releases are suggested; preview/demo packages remain manual installs. */
 export function findPluginUpdates(installed, entries) {
   const latest = new Map();

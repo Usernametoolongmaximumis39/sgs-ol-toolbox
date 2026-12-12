@@ -96,7 +96,7 @@ try {
     { mayShow: () => lampsExpected, rows: user => user.ClientId === 123456782 ? lampRows : null },
     () => tick(), { warningFor: ui => window.marked && (ui === seats[2]
       ? { level: 'red', reasons: ['挂机', '烧条', '故意坑队友', '素质差'], block: { status: '' } }
-      : { level: 'orange', reasons: ['烧条', '武将框黑一片', '故意坑队友', '素质差', '挂机', '菜比', '选垃圾武将'] }) });
+      : { level: 'orange', reasons: ['烧条', '武将框黑一片', '故意坑队友', '素质差', '挂机', '菜比', '选垃圾武将', '刷牌烂'] }) });
   window.tick = () => runtime.update({ inGame: true, modeId }, session); tick();
   window.layout = name => {
     const positions = name === 'single' ? [[1140,615],[480,18]]
