@@ -4,6 +4,10 @@ export const pluginReleases = [
     "compact": true
   },
   {
+    "id": "chat-memes",
+    "compact": true
+  },
+  {
     "id": "player-info",
     "compact": true
   },
