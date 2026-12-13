@@ -18,8 +18,8 @@ export const OPTIONS = [
   ['rapid', '技能连按', '取消连按间隔'],
 ];
 const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'jiyuAssist', 'zhuohunAssist', 'peixiuAssist', 'xushaoAssist']);
-export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.75', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '裴秀的锦囊提示会检查可用目标。许劭「评鉴」换盘时清除上盘提示，手动连线时不再抢选。选牌或目标尚未确定时保留手动确认，改善山河图进出战斗时的辅助提示。', minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
+export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.77', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '开启许劭辅助后，「评鉴」遇到两个战功共用一个字时，可自己选一条连线。倒计时剩 1 秒仍未选，辅助会随机连一条。手动发动技能或还在选牌、选目标时，减少自动切换技能和提前确定的情况。', minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
   icon: PLAY_ASSIST_ICON, priority: 12000, categories: ['game'] };
 
 export default { manifest, activate(ctx) {

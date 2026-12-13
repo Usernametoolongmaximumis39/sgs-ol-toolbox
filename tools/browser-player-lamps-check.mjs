@@ -40,9 +40,9 @@ try {
    const label=new Laya.Text();label.text=i?'农民':'地主';label.fontSize=24;label.color='#eee3cc';label.pos(38,65);avatar.addChild(label);
    seats.push({seatAvatar:avatar,otherTopManager:{officerText:{text:'大将军'}}});
   }
-  window.paint=()=>{
+  window.paint=(mode='ddz')=>{
    const rows=seats.map((ui,i)=>({ui,name:i?'农民玩家':'地主玩家',second:'胜率 62.0%',roles:'地主胜率 72% · 农民胜率 56%',third:'3连胜',streakState:'win',lamps:(i?Check.DEFAULT_GENERALS.farmer:Check.DEFAULT_GENERALS.landlord).map((name,j)=>({id:j+1,name,status:j<4?'owned':j<7?'blocked':'missing',tip:name+' '+(j<4?'已开通':j<7?'你框里有同名武将':'未开通，但可能有体验卡或限免'),url:`https://web.sanguosha.com/fixture/${j+1}.png`}))}));
-   view.update(rows,seats,'ddz');
+   view.update(rows,seats,mode);
   };paint();
  });
  await page.waitForTimeout(800);
@@ -63,6 +63,91 @@ try {
  await page.evaluate(g=>{window.passedThrough=false;window.under=new Laya.Sprite();under.size(g.width,g.height);under.pos(g.x,g.y);under.mouseEnabled=true;under.graphics.drawRect(0,0,g.width,g.height,'#182321');under.on(Laya.Event.CLICK,under,()=>{passedThrough=true;});view.scene.addChildAt(under,0);},first);
  await page.mouse.click(first.x+30,first.y+40);assert.equal(await page.evaluate(()=>passedThrough),true,'card body remains click-through');
  await page.evaluate(()=>under.destroy(true));
+ // Farmer view: the native draft overlaps the teammate's lamps. The window
+ // layer can have a different transform from the table, and other popups win.
+ const mate = geometry[1], lampX = mate.x + 30, lampY = mate.y + mate.height - 74;
+ await page.evaluate(g => {
+  window.draftEvents = new Laya.EventDispatcher();
+  ctx.game.getDispatcher = () => draftEvents;
+  paint();
+  window.home = view.scene.getChildByName('sgs-player-stats-layer');
+  window.mateCard = statCards()[1];
+  window.mateLamps = mateCard.getChildByName('sgs-player-lamps');
+  window.tableOverlay = view.scene.addChild(new Laya.Sprite());
+  window.draftHost = Laya.stage.addChild(new Laya.Sprite());
+  draftHost.layerOrder = 4;
+  draftHost.pos(20, 10); draftHost.scale(.8, .8);
+  window.draft = draftHost.addChild(new Laya.Sprite());
+  draft.name = 'SelectGeneralDdz2023Win';
+  draft.pos(120, (g.y + 20 - 10) / .8); draft.size(945, 300);
+  draft.graphics.drawRect(0, 0, 945, 300, '#663952', '#c69361', 2);
+  const label = draft.addChild(new Laya.Text());
+  label.text = '斗地主选将框（演练）'; label.color = '#ffffff'; label.fontSize = 22; label.pos(40, 30);
+  draft.mouseEnabled = true;
+  window.draftClicks = 0;
+  draft.on(Laya.Event.CLICK, draft, () => draftClicks++);
+  draftEvents.event('OPENED_WINDOW', draft.name);
+ }, mate);
+ await page.waitForFunction(() => home.parent === draftHost);
+ await page.screenshot({path:`${out}/ddz-selection.png`});
+ assert.ok(await page.evaluate(() => home.parent === draftHost && draftHost.getChildIndex(home) === draftHost.getChildIndex(draft) + 1),
+  'the existing card layer is immediately above the DDZ draft');
+ assert.deepEqual(await page.evaluate(() => {
+  const p = mateCard.localToGlobal(new Laya.Point(0, 0)); return [Math.round(p.x), Math.round(p.y)];
+ }), [mate.x, mate.y], 'changing layers keeps the teammate card pinned');
+ await page.mouse.click(mate.x + 36, mate.y + 44);
+ assert.equal(await page.evaluate(() => draftClicks), 1, 'card body passes clicks to the selector');
+ await page.mouse.move(lampX, lampY, { steps: 6 });
+ await page.getByRole('tooltip').waitFor({ timeout: 2500 });
+ assert.equal(await page.getByRole('tooltip').textContent(), mate.lamps[0].name);
+ await page.screenshot({path:`${out}/ddz-selection-lamps.png`});
+ await page.mouse.move(1, 1);
+ await page.getByRole('tooltip').waitFor({state:'detached'});
+ const landlordToggle = page.getByRole('button',{name:'收起地主玩家的玩家信息卡片'});
+ await landlordToggle.press('Space');
+ await page.evaluate(() => {
+  window.popup = draftHost.addChild(new Laya.Sprite());
+  popup.name = 'UserInfoWindow'; popup.pos(draft.x, draft.y); popup.size(draft.width, draft.height);
+  popup.graphics.drawRect(0, 0, popup.width, popup.height, '#294238'); popup.mouseEnabled = true;
+  paint();
+ });
+ await page.mouse.move(lampX, lampY, { steps: 6 }); await page.waitForTimeout(80);
+ assert.equal(await page.getByRole('tooltip').count(), 0, 'another popup still covers the lamps');
+ await page.screenshot({path:`${out}/ddz-selection-popup.png`});
+ await page.evaluate(() => {
+  draft.visible = false;
+  draftEvents.event('HIDE_WINDOW', draft.name);
+ });
+ await page.waitForFunction(() => home.parent === view.scene);
+ assert.ok(await page.evaluate(() => {
+  draft.visible = true; paint();
+  return draftHost.getChildIndex(draft) + 1 === draftHost.getChildIndex(home)
+   && draftHost.getChildIndex(home) < draftHost.getChildIndex(popup);
+ }), 'an already open popup stays above the draft and cards');
+ await page.evaluate(() => {
+  draft.removeSelf();
+  draftEvents.event('windowClosed', draft.name);
+ });
+ await page.waitForFunction(() => home.parent === view.scene);
+ assert.equal(await page.getByRole('group',{name:'地主玩家的将灯'}).count(),0, 'changing layers preserves collapse');
+ await page.getByRole('button',{name:'展开地主玩家的玩家信息卡片'}).press('Space');
+ await page.evaluate(() => document.activeElement.blur());
+ assert.ok(await page.evaluate(() => {
+  return statCards()[1] === mateCard && mateCard.getChildByName('sgs-player-lamps') === mateLamps
+   && mateLamps.numChildren === 10 && view.scene.getChildIndex(home) < view.scene.getChildIndex(tableOverlay);
+ }), 'closing the draft restores the same lamp nodes and table order');
+ assert.deepEqual(await page.evaluate(() => {
+  draftHost.addChildAt(draft, 0);
+  const results = ['SayDDZ2023Window', 'DdzSpareGeneralWindow', 'SelectGeneralNongMinWindow', 'SelectDiZhuGeneralWindow']
+   .map(name => { draft.name = name; paint(); return home.parent === draftHost; });
+  paint('rank'); results.push(home.parent === view.scene);
+  draftHost.destroy(true); tableOverlay.destroy(true);
+  view.scene.selectGeneralView = view.scene.addChild(new Laya.Sprite()); paint();
+  results.push(view.scene.getChildIndex(home) === view.scene.getChildIndex(view.scene.selectGeneralView) + 1);
+  view.scene.selectGeneralView.destroy(true); view.scene.selectGeneralView = null; paint();
+  return results;
+ }), [false, false, true, true, true, true], 'only a DDZ selector in DDZ mode lifts the cards');
+ await page.mouse.move(1, 1);
  // Native shop/window occlusion also blocks mouse access to lamp sprites.
  await page.evaluate(()=>{window.cover=new Laya.Sprite();cover.name='WindowLayer';cover.layerOrder=4;cover.pos(0,0);cover.size(1000,800);cover.mouseEnabled=true;cover.graphics.drawRect(0,0,1000,800,'#294238');Laya.stage.addChildAt(cover,1);paint();});
  await page.mouse.move(first.x+18,first.y+first.height-94+18);await page.waitForTimeout(50);assert.equal(await page.getByRole('tooltip').count(),0);

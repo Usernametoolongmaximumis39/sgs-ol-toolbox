@@ -27,15 +27,17 @@ async function fixture() {
 }
 
 function mouseFixture(t) {
-  const scope = new ResourceScope(), canvas = {}, listeners = new Set();
+  const scope = new ResourceScope(), listeners = new Set();
   t.after(() => scope.dispose());
-  const win = {
-    Laya: { Render: { canvas: { source: canvas } } },
-    addEventListener(type, fn, options) { listeners.add({ type, fn, capture: !!options?.capture }); },
+  const eventTarget = {
+    addEventListener(type, fn, options) { listeners.add({ target: this, type, fn, capture: !!options?.capture }); },
     removeEventListener(type, fn) {
-      for (const entry of listeners) if (entry.type === type && entry.fn === fn) listeners.delete(entry);
+      for (const entry of listeners) if (entry.target === this && entry.type === type && entry.fn === fn) listeners.delete(entry);
     },
   };
+  const canvas = { ...eventTarget };
+  const manager = { enabled: true, instance: { _curTouchID: NaN } };
+  const win = { ...eventTarget, top: {}, Laya: { Render: { canvas: { source: canvas } }, MouseManager: manager } };
   const hand = {
     cardUis: [{ Card: { CardId: 1, Selected: true } }, { Card: { CardId: 2 } }],
     stops: 0, reorders: 0, layouts: 0, ReturnNormalCardUi() {},
@@ -47,23 +49,93 @@ function mouseFixture(t) {
     },
     invalidateLayoutHandCard() { this.layouts++; },
   };
-  watchHandDrag({ getSelfSeatUI: () => ({ cardContainer: hand }) }, scope, { watch(fn) { fn(); return () => {}; } }, win);
+  let refresh;
+  watchHandDrag({ getSelfSeatUI: () => ({ cardContainer: hand }) }, scope, { watch(fn) { refresh = fn; fn(); return () => {}; } }, win);
   function send(type, props = {}, native = () => {}) {
-    const event = { button: 0, buttons: 0, isTrusted: true, target: canvas, ...props };
-    const run = capture => {
-      for (const entry of listeners) if (entry.type === type && entry.capture === capture) entry.fn(event);
+    const event = { button: 0, buttons: 0, isTrusted: true, target: win.Laya.Render.canvas.source, ...props };
+    const run = (target, capture) => {
+      for (const entry of listeners) if (entry.target === target && entry.type === type && entry.capture === capture) entry.fn(event);
     };
-    run(true);
+    run(win, true);
+    run(event.target, true);
     native();
-    run(false);
+    run(event.target, false);
+    if (!event.cancelBubble) run(win, false);
   }
   const down = (index = 0, props = {}) => send('mousedown', { buttons: 1, ...props }, () => {
     if (hand.dragCardUi) return;
     hand.dragCardUi = hand.cardUis[index];
     hand.downPoint = {};
   });
-  return { hand, send, down, scope, listeners };
+  return { hand, send, down, scope, listeners, manager, win, refresh };
 }
+
+test('replacing the canvas without changing the hand moves the native press listener exactly once', t => {
+  const { hand, send, down, listeners, win, refresh } = mouseFixture(t);
+  const previous = win.Laya.Render.canvas.source;
+  const count = listeners.size;
+  down(0);
+  win.Laya.Render.canvas.source = { ...previous };
+  refresh();
+  refresh();
+  assert.equal(hand.dragCardUi, null, 'an old canvas cannot deliver its matching mouseup');
+  assert.equal(hand.stops, 1);
+  assert.equal(listeners.size, count);
+  assert.ok(![...listeners].some(entry => entry.target === previous));
+  down(1, { cancelBubble: true });
+  send('mousemove');
+  assert.equal(hand.stops, 2);
+});
+
+test('a canvas press stopped below the frame window is still released before the next hover', t => {
+  const { hand, send, down } = mouseFixture(t);
+  down(0, { cancelBubble: true });
+  send('mousemove', { buttons: 1 });
+  assert.equal(hand.stops, 0);
+  send('mousemove', { buttons: 2 }, () => assert.equal(hand.dragCardUi, null));
+  assert.equal(hand.stops, 1);
+  assert.equal(hand.reorders, 0);
+});
+
+test('an embedded layout shift must not start a drag under a stationary pointer', t => {
+  const { hand, send, down, win } = mouseFixture(t);
+  const start = { screenX: 510, clientX: 210 };
+  down(0, start);
+  send('mousemove', { buttons: 1, screenX: 511, clientX: 131 }, () => assert.equal(hand.dragCardUi, null));
+  assert.equal(hand.stops, 1);
+  assert.equal(hand.cardUis[0].Card.Selected, true);
+  down(0, start);
+  send('mousemove', { buttons: 1, screenX: 530, clientX: 230 });
+  hand.dragIng = true;
+  send('mousemove', { buttons: 1, screenX: 510, clientX: 130 });
+  assert.equal(hand.stops, 1, 'a drag already in progress stays native');
+  send('mouseup', {}, () => hand.stopDragCard());
+  assert.equal(hand.reorders, 1);
+  win.top = win;
+  down(0, start);
+  send('mousemove', { buttons: 1, screenX: 510, clientX: 130 });
+  assert.equal(hand.stops, 2, 'top-level pages have no wrapper to move');
+});
+
+test('only a proven real mouse press after touch completion can clear Laya touch suppression', t => {
+  const { send, manager } = mouseFixture(t);
+  const physical = { sourceCapabilities: { firesTouchEvents: false } };
+  manager._isTouchRespond = true;
+  for (const props of [{}, { sourceCapabilities: { firesTouchEvents: true } }, { ...physical, button: 2 },
+    { ...physical, isTrusted: false }, { ...physical, target: {} }]) {
+    send('mousedown', props);
+    assert.equal(manager._isTouchRespond, true);
+  }
+  manager.instance._curTouchID = 0;
+  send('mousedown', physical);
+  assert.equal(manager._isTouchRespond, true);
+  manager.instance._curTouchID = NaN;
+  manager.enabled = false;
+  send('mousedown', physical);
+  assert.equal(manager._isTouchRespond, true);
+  manager.enabled = true;
+  send('mousedown', physical, () => assert.equal(manager._isTouchRespond, false, 'before Laya handles the real click'));
+});
 
 test('a release outside the frame cannot turn the next hover or press into a drag', t => {
   const { hand, send, down } = mouseFixture(t);

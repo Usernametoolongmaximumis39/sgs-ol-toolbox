@@ -138,7 +138,7 @@ function selectionFixture(platform) {
   const selection = createSelectionDiagnostics({ window, game, journal, scope, platform, now: () => 7 });
   const click = (options = {}) => onPointerUp({ isTrusted: true, button: 0, clientX: 80, clientY: 80, target: canvas, ...options });
   const flush = () => { for (const fn of timers.splice(0)) fn(); };
-  return { journal, model, selector, sort, ok, scene, hand, selection, click, flush };
+  return { journal, model, selector, sort, ok, scene, hand, selection, click, flush, window };
 }
 
 test('selection diagnostics capture native limits and card state on each side of a pointer release', () => {
@@ -173,13 +173,90 @@ test('selection diagnostics capture native limits and card state on each side of
 
 test('browser selection diagnostics distinguish embedded games without reading the parent', () => {
   const f = selectionFixture('browser');
+  f.window.parent = { get location() { throw new Error('cross-origin'); } };
   f.click();
   f.flush();
   const report = f.selection();
   assert.equal(report.platform, 'browser');
   assert.equal(report.embedded, true);
+  assert.equal(report.nested, true);
+  f.window.parent = f.window.top;
+  assert.equal(f.selection().nested, false);
   assert.equal(report.inputs[0].before.max, 3);
   assert.doesNotMatch(JSON.stringify(report), /clientX|clientY|location|private|https?:/);
+});
+
+test('a missed second target and a covered confirm record only projected local input state', () => {
+  const f = selectionFixture('browser'), self = f.scene.SelfSeatUi;
+  const model = { Index: 5, IsFull: true, Selected: false, NickName: 'private nickname' };
+  const avatar = { scrollRect: { x: 36, y: 10, width: 72, height: 90 },
+    localToGlobal: p => ({ x: p.x + 190, y: p.y + 10 }) };
+  const ui = { Seat: model, Activated: true, seatAvatar: avatar };
+  const targets = { SelectCountMin: 2, SelectCountMax: 2, Skill: { SkillId: 3413 },
+    TargetSelector: { SelectedSeatCount: 1, SelectComplete: false } };
+  const layer = f.scene.seatContainer = { selectStarted: true, SelectContext: targets, seatUIs: [ui] };
+  self.selectSeatContext = targets;
+  const point = { clientX: 186, clientY: 54 };
+  f.click({ ...point, pointerType: 'mouse', target: {}, composedPath: () => [
+    { classList: { contains: value => value === 'sgs-card-seat-reveal' } }] });
+  f.flush();
+  const [miss] = f.selection().inputs;
+  assert.equal(miss.pointerType, 'mouse');
+  assert.equal(miss.onCanvas, false);
+  assert.equal(miss.overSeatReveal, true);
+  assert.equal(miss.before.targetSkillId, 3413);
+  assert.equal(miss.before.targetMin, 2);
+  assert.equal(miss.before.targetMax, 2);
+  assert.equal(miss.after.targets, 1);
+  assert.equal(miss.after.targetsComplete, false);
+  assert.deepEqual(miss.cards, []);
+  assert.deepEqual(miss.seats, [{ id: 5, before: { active: true, selected: false }, after: { active: true, selected: false } }]);
+  f.click({ ...point, pointerType: 'touch' });
+  model.Selected = true;
+  Object.assign(targets.TargetSelector, { SelectedSeatCount: 2, SelectComplete: true });
+  f.ok._enabled = true;
+  f.flush();
+  const hit = f.selection().inputs[1];
+  assert.equal(hit.seats[0].after.selected, true);
+  assert.equal(hit.after.targets, 2);
+  assert.equal(hit.after.targetsComplete, true);
+  assert.equal(hit.after.canConfirm, true);
+  Object.assign(f.ok, { render: { localToGlobal: p => p }, renderX: 10, renderY: 10, renderWidth: 90, renderHeight: 42 });
+  self.selectSeatContext = { ...targets };
+  f.click({ clientX: 65, clientY: 35, pointerType: 'arbitrary private value' });
+  self.selectSeatContext = layer.SelectContext = null;
+  f.flush();
+  const confirm = f.selection().inputs[2];
+  assert.equal(confirm.overConfirm, true);
+  assert.equal(confirm.before.targetContextMismatch, true);
+  assert.equal(confirm.targetContextChanged, true);
+  assert.doesNotMatch(JSON.stringify(f.selection()), /private|nickname|client[XY]|location|https?:/i);
+});
+
+test('target diagnostics skip inactive selectors, hidden portraits and recycled seats', () => {
+  const f = selectionFixture();
+  const avatar = { width: 100, height: 80, localToGlobal: p => ({ x: p.x + 200, y: p.y + 10 }) };
+  const ui = { seat: { Index: 7 }, seatAvatar: avatar };
+  const layer = f.scene.seatContainer = { seatUIs: [ui] };
+  const point = { clientX: 178, clientY: 40 };
+  f.click(point);
+  layer.selectContext = { TargetSelector: { SelectedSeatCount: 1 } };
+  layer.selectStarted = false;
+  f.click(point);
+  layer.selectStarted = true;
+  avatar.parent = null;
+  f.click(point);
+  avatar.parent = {};
+  ui.seat.IsFull = false;
+  f.click(point);
+  assert.equal(f.selection().inputs.length, 0);
+  ui.seat.IsFull = true;
+  f.click(point);
+  ui.seat = { Index: 2, Selected: true };
+  f.flush();
+  const [entry] = f.selection().inputs;
+  assert.equal(entry.seats[0].id, 7);
+  assert.equal(entry.seats[0].after, undefined);
 });
 
 test('diagnostics project flat face hits, effect input and stale drag ownership', () => {

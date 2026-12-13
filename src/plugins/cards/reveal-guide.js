@@ -1,6 +1,7 @@
 import { ResourceScope } from '../../core/resources.js';
 import { CARD_SUITS } from '../../shared/card-miniatures.js';
-import { createSeatReveals, revealColumns, revealOpacity, REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS } from '../../shared/card-reveals.js';
+import { revealColumns, revealOpacity, REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS } from '../../shared/card-reveals.js';
+import { createBattleReveals } from './battle-reveals.js';
 import { GUIDE_TABLE, GUIDE_IMAGE, GUIDE_DETAIL } from './guide-table.js';
 import { GUIDE_STYLE } from './reveal-guide-style.js';
 
@@ -32,7 +33,7 @@ function mountTable(document, stage, drawCard) {
   const compact = document.defaultView.matchMedia?.('(min-width:701px) and (max-height:560px)');
   let shown, detail, scrollable;
   const settings = { get: (key, fallback) => shown[key] ?? fallback };
-  const reveals = createSeatReveals({ window: modelWindow, document, settings }, stage);
+  const reveals = createBattleReveals({ window: modelWindow, document, settings }, stage);
   return {
     dispose: reveals.dispose,
     resize(near) {
@@ -55,7 +56,7 @@ function mountTable(document, stage, drawCard) {
       for (const box of stage.querySelectorAll('.sgs-card-seat-reveal')) {
         const seat = Number(box.dataset.seatId);
         box.hidden = near && (seat < (narrow ? 4 : 3) || seat > 5);
-        box.tabIndex = !box.hidden && scrollable ? 0 : -1;
+        box.tabIndex = !box.hidden && (scrollable || box.scrollHeight > box.clientHeight) ? 0 : -1;
       }
     },
     render(values, count, possible) {

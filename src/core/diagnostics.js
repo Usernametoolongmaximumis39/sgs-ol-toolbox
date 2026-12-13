@@ -146,7 +146,7 @@ export function createCardDiagnostics({ journal, scope, version = '', maxEvents 
       ...(selection && { selection }),
       ...(shanhe && { shanhe }),
       ...(seatGrade && { seatGrade: { ...seatGrade, observedReply: gradeReplies.get(seatGrade.seatIndex) ?? null } }),
-      scope: '仅含已投影的卡牌事件和消息类型' + (selection ? '、本人选牌状态' : '') + (seatGrade ? '、本人座位等阶及显示状态' : '') +
+      scope: '仅含已投影的卡牌事件和消息类型' + (selection ? '、本人选牌、选人及确定操作状态' : '') + (seatGrade ? '、本人座位等阶及显示状态' : '') +
         (shanhe ? '、山河图进场状态与事件分发计数' : '') +
         '。不含账号、昵称、完整登录数据或原始协议对象。文件未上传。' }));
   }

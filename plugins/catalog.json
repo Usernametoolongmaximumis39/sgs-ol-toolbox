@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.527"
+    "version": "0.6.532"
   },
   "plugins": [
     {
@@ -30,7 +30,7 @@
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.55",
+      "version": "0.4.56",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,9 +46,9 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "斗地主新增「刷牌烂」，仅农民能举报同局的另一名农民。可与「故意坑队友」一起选，两项分开审核。「刷牌烂」本身不会触发红标。确认举报后会上传整局录像，工具箱会把举报理由和相关对局片段交给智谱 AI 辅助审核，包括被举报农民的起手留牌和换牌情况，不向 AI 发送录像原件、昵称或用户码。",
-      "packageUrl": "packages/player-info/0.4.55.json",
-      "sha256": "ce076747b17592719338e7d08203b78a38a8267872c84c1f25fc9bddbaee2958"
+      "releaseNotes": "修复斗地主选将时资料卡和将灯被选将窗口挡住的问题。选将结束后，资料卡会回到牌桌原位。",
+      "packageUrl": "packages/player-info/0.4.56.json",
+      "sha256": "0626d334a3bfd3060f00b758e032ed96de5fb751bc72b58a6fe7a423f3412558"
     },
     {
       "id": "card-styles-extra",
@@ -124,7 +124,7 @@
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.129",
+      "version": "0.1.130",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,14 +139,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "新增「明牌设置向导」。用示例牌桌预览每行张数、不透明度和四色花色，切换近看或全桌视角，与原设置对比。点「应用设置」才保存，不会自动打开「他人明牌」。",
-      "packageUrl": "packages/cards/0.1.129.json",
-      "sha256": "70a915d2e284cf96ea72a361e72fc40f04f6c76346ba93da8257272759f3b7f1"
+      "releaseNotes": "调整他人明牌的显示范围，减少对武将头像、手牌、装备和操作按钮的遮挡。明牌较多时可滚动查看。",
+      "packageUrl": "packages/cards/0.1.130.json",
+      "sha256": "5bc2a680dc08a290fa5334b3856dbaff5274f2d31a19834733fabbe0ed043d6d"
     },
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.75",
+      "version": "0.2.77",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,9 +162,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "裴秀的锦囊提示会检查可用目标。许劭「评鉴」换盘时清除上盘提示，手动连线时不再抢选。选牌或目标尚未确定时保留手动确认，改善山河图进出战斗时的辅助提示。",
-      "packageUrl": "packages/play-assist/0.2.75.json",
-      "sha256": "23ec1fab22f767dd917095e05fdb232878c5630eda54b829086fd0e8e5bc96ab"
+      "releaseNotes": "开启许劭辅助后，「评鉴」遇到两个战功共用一个字时，可自己选一条连线。倒计时剩 1 秒仍未选，辅助会随机连一条。手动发动技能或还在选牌、选目标时，减少自动切换技能和提前确定的情况。",
+      "packageUrl": "packages/play-assist/0.2.77.json",
+      "sha256": "d94a4579d0e97b41dd8a039d1a5f2692c6a1ab551ebc5b698242b2a751e75ba4"
     },
     {
       "id": "daily-rewards",

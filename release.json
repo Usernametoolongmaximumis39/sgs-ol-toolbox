@@ -1,17 +1,17 @@
 {
-  "version": "0.6.527",
+  "version": "0.6.532",
   "editions": {
     "full": {
-      "bytes": 1968047,
+      "bytes": 1973601,
       "plugins": 20,
-      "sha256": "c6c1a18e1c82299afff4dafea37764ba6c2e226e447e76eecfd61d18ed41fa9a",
+      "sha256": "99d41c7ea5f5d3dfd3d523ff75bd0275b54915a6c8d8b6114e2f1ed712285037",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 599487,
+      "bytes": 601849,
       "plugins": 0,
-      "sha256": "e54c0ddb528c6e16ae6e77ff652e1b753a65c6cf28a63e7f4b75fe278c92e2d0",
+      "sha256": "f93061cb95d6a9dd4fb2b9a8c063604fba3cc81334a6fad765d4c8d0dd9800b6",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -24,8 +24,8 @@
     },
     {
       "id": "player-info",
-      "version": "0.4.55",
-      "sha256": "ce076747b17592719338e7d08203b78a38a8267872c84c1f25fc9bddbaee2958"
+      "version": "0.4.56",
+      "sha256": "0626d334a3bfd3060f00b758e032ed96de5fb751bc72b58a6fe7a423f3412558"
     },
     {
       "id": "card-styles-extra",
@@ -44,13 +44,13 @@
     },
     {
       "id": "cards",
-      "version": "0.1.129",
-      "sha256": "70a915d2e284cf96ea72a361e72fc40f04f6c76346ba93da8257272759f3b7f1"
+      "version": "0.1.130",
+      "sha256": "5bc2a680dc08a290fa5334b3856dbaff5274f2d31a19834733fabbe0ed043d6d"
     },
     {
       "id": "play-assist",
-      "version": "0.2.75",
-      "sha256": "23ec1fab22f767dd917095e05fdb232878c5630eda54b829086fd0e8e5bc96ab"
+      "version": "0.2.77",
+      "sha256": "d94a4579d0e97b41dd8a039d1a5f2692c6a1ab551ebc5b698242b2a751e75ba4"
     },
     {
       "id": "daily-rewards",
@@ -896,24 +896,24 @@
   ],
   "microclientMax": {
     "file": "sgs-toolbox-microclient-max.exe",
-    "bytes": 65973248,
-    "sha256": "f771a64d14863f3b4f7aee37829922a781454927f495bb8a9f52b348e4b79f65"
+    "bytes": 65987584,
+    "sha256": "175c7f79b8a28301857e11fffdddb556f178b232a1690c64de24b4fd71acb251"
   },
   "microclients": {
     "full": {
       "file": "sgs-toolbox-microclient-full.exe",
-      "bytes": 3560448,
-      "sha256": "fbfca3cfd95ffa687377e8910adc4e75fbb4e2c19bf14447cb31124c53d74f3c"
+      "bytes": 3567616,
+      "sha256": "777548605ea898beb7927af5e7cdab79a544c780d242f09ba4da3fe6b3053cf1"
     },
     "lite": {
       "file": "sgs-toolbox-microclient-lite.exe",
-      "bytes": 1281536,
-      "sha256": "318e8f5b205d78fa2fcb371cc3c5605620fd358332d97e5a2ff1b25a30f999f0"
+      "bytes": 1283584,
+      "sha256": "6d71df399491a6d305ba1a6a99fa6b8cb598a49ffee61cdcad9858ef053b7ac1"
     },
     "max": {
       "file": "sgs-toolbox-microclient-max.exe",
-      "bytes": 65973248,
-      "sha256": "f771a64d14863f3b4f7aee37829922a781454927f495bb8a9f52b348e4b79f65"
+      "bytes": 65987584,
+      "sha256": "175c7f79b8a28301857e11fffdddb556f178b232a1690c64de24b4fd71acb251"
     }
   }
 }

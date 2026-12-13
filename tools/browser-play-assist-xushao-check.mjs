@@ -42,13 +42,18 @@ const latest = achievement('年轻有为', 109, 872, 13, 16);
 const last = achievement('驱虎吞狼', 181, 93, 31, 34);
 const matched = achievement('治世之能臣', 412, 717, 19, 23);
 const outsideVideo = achievement('年轻的贤君', 110, 872, 25, 29);
+const crossing = [achievement('金璧之才', 274, 265, 12, 15), achievement('才惠双绝', 1156, 3845, 15, 33)];
+// Rehearse the pictured board just before the shared 才 is taken.
+const linked = [achievement('慨然永怀', 1023, 3266, 1, 4), achievement('踌躇的孤雁', 1246, 3566, 6, 10),
+  achievement('坚争抗壮', 1325, 3684, 16, 34), achievement('神通妙算', 1177, 3492, 11, 29)];
+const letters = '神慨然永怀弦踌躇的孤雁神金璧之才坚通宇螳花惠争妙啸臂俏双抗算北当蛮绝壮利';
 const orderedLines = [horizontal, vertical, latest, last];
-const board = { horizontal, vertical, latest, last, matched, outsideVideo, eggCell: vertical.cells[1] };
+const board = { horizontal, vertical, latest, last, matched, outsideVideo, crossing, linked, letters, eggCell: vertical.cells[1] };
 const randomSamples = [0.1, 0.9, 0.4, 0.6];
 
 const bundle = await build({
   stdin: {
-    contents: "export { createRuntime } from './src/plugins/play-assist/runtime.js'; export { ResourceScope } from './src/core/resources.js'; export { resolveNativePalette } from './src/ui/native-theme.js';",
+    contents: "export { createRuntime } from './src/plugins/play-assist/runtime.js'; export { ResourceScope } from './src/core/resources.js'; export { createNativeTheme } from './src/ui/native-theme.js';",
     resolveDir: process.cwd(),
   },
   bundle: true, write: false, format: 'iife', globalName: 'AssistNative',
@@ -90,7 +95,30 @@ try {
     class Panel extends Laya.Sprite {
       enterWindow() { this.inited = true; }
       Close() { this.removeSelf(); }
-      ShowCountdownTimer() {}
+      ShowCountdownTimer(seconds) {
+        if (!seconds) return;
+        const start = Date.now();
+        this.countdownTimer = { parent: this, width: 263, countTween: {}, TotalTime: seconds,
+          get tweenPos() { return (Date.now() - start) / (seconds * 1000); } };
+      }
+    }
+    // The fixture has Laya core but no game texture atlas. Stand in for
+    // SpriteButton's skin and label only, and exercise real Laya pointer hits.
+    class TestButton extends Laya.Sprite {
+      InitSkin(normal) {
+        if (normal !== 'win_noborder_btn_normal') throw Error(normal);
+        this.mouseEnabled = true;
+      }
+      set label(value) {
+        this.caption = value;
+        this.graphics.drawRect(0, 0, this.width, this.height, '#433122', '#987448');
+        const text = new Laya.Text();
+        Object.assign(text, { text: value, font: 'Microsoft YaHei', fontSize: this.labelSize,
+          align: 'center', valign: 'middle', mouseEnabled: false, color: this.labelColors.split(',')[0] });
+        text.size(this.width, this.height);
+        this.addChild(text);
+      }
+      get label() { return this.caption; }
     }
     class Paintable extends Laya.Sprite {
       posInteger(x, y) { this.pos(x, y); }
@@ -127,7 +155,7 @@ try {
       }
     }
     const entries = [board.horizontal, board.vertical, board.latest, board.last, board.matched, board.outsideVideo];
-    const byId = new Map(entries.map(entry => [entry.id, entry]));
+    const byId = new Map([...entries, ...board.crossing, ...board.linked].map(entry => [entry.id, entry]));
     const nativeCorpus = {
       breakForEach(fn) { for (const entry of byId.values()) if (fn(entry.id, entry)) return; },
     };
@@ -158,7 +186,9 @@ try {
     const names = ['aTs', 'oei', 'Cei', 'j_', '$_', 'Okt', 'zOt', 'aJ', 'Se', 'Qri', 'jni', 'xGt', 'Spi', 'gpi'];
     const PingJianWindow = new Function(...names, `${native}\nreturn $Is;`)(
       Panel, CellSkin, Paintable, Paintable, Text, { LISHU: 'serif' }, { GetRes: () => null }, nativeLookup,
-      { Init() {}, RandomArrSync: ([filler], size) => Array(size).fill(filler) }, nativeCalls,
+      { Init(seed) { this.seed = seed; }, RandomArrSync([filler], size) {
+        return this.seed === 1 ? Array.from(board.letters) : Array(size).fill(filler);
+      } }, nativeCalls,
       getGameContext, { SHILUN: skill.SkillId }, { CurrentViewActionId: 0 }, { Close: 1 },
     );
     const proto = PingJianWindow.prototype;
@@ -174,7 +204,9 @@ try {
       };
     }
 
-    const nativeTheme = { palette: AssistNative.resolveNativePalette() };
+    const watchers = new Set();
+    const themes = { current: {}, subscribe(fn) { watchers.add(fn); return () => watchers.delete(fn); } };
+    const nativeTheme = AssistNative.createNativeTheme({ themes, scope, window, document });
     const runtime = AssistNative.createRuntime({
       window, document, scope, ui: { nativeTheme }, settings: { get: (_key, fallback) => fallback },
       game: {
@@ -211,17 +243,23 @@ try {
       win.accepted = [];
       win.replyDelay = options.replyDelay ?? 220;
       win.size(850, 560);
-      win.roleSpEff = { x: 200, y: 190 };
-      win.confirm_btn = {};
+      win.roleSpEff = { x: options.conflict ? 425 : 200, y: 190 };
+      win.confirm_btn = new TestButton();
       win.helpBtn = {};
       win.hinderBtn = {};
       win.contentSprite = new Laya.Sprite();
       win.contentSprite.mouseEnabled = true;
       win.contentSprite.addDrawChild = cell => win.contentSprite.addChild(cell.sprite);
       win.addChild(win.contentSprite);
-      win.enterWindow(null, { seat: options.foreign ? { IsSelf: false, Index: 1 } : self.seat,
-        Skill: options.wrongSkill ? { ...skill, SkillId: 62 } : skill, param: 0,
-        params: [entries.length, ...entries.flatMap(({ start, end, id }) => [start, end, id, 0]), 0] });
+      const lines = options.conflict ? [...board.crossing] : entries;
+      if (options.conflict && options.extra) lines.push(board.horizontal);
+      if (options.pictured) lines.unshift(...board.linked);
+      win.args = [null, { seat: options.foreign ? { IsSelf: false, Index: 1 } : self.seat,
+        Skill: options.wrongSkill ? { ...skill, SkillId: 62 } : skill, param: options.pictured ? 1 : 0,
+        timeOut: options.conflict ? 9 : 0,
+        params: [lines.length, ...lines.flatMap(({ start, end, id }) => [start, end, id, 0]), 0] }];
+      win.enterWindow(...win.args);
+      win.initialIds = win.gridSkillIdArr;
       if (options.invalidLines) {
         win.WordsStr[board.horizontal.end] = '甲';
         win.gridSkillIdArr[board.vertical.end] = board.horizontal.spell;
@@ -237,7 +275,11 @@ try {
         });
       }
       if (options.view) win.enterViewMode({});
-      if (!options.foreign) {
+      if (options.pictured) {
+        win.accepted = [...board.linked];
+        win.changeData([win.accepted.length, ...win.accepted.flatMap(({ start, end, id, spell }) => [start, end, id, spell]), 0, 0]);
+        win.updateItemUI();
+      } else if (!options.foreign && !options.conflict) {
         const { start, end, id, spell } = board.matched;
         win.accepted = [board.matched];
         win.changeData([1, start, end, id, spell, 0, 1, board.eggCell]);
@@ -257,8 +299,9 @@ try {
       disable() { config.xushaoAssist = false; runtime.tick(); },
       close() { liveWindow.Close(); dispatcher.event('windowClosed', 'PingJianWindow'); },
       theme(light) {
-        nativeTheme.palette = AssistNative.resolveNativePalette(light
-          ? { scheme: 'light', bg: '#faf5eb', text: '#302b23', accent: '#825c22' } : {});
+        themes.current.tokens = light
+          ? { scheme: 'light', bg: '#faf5eb', surface: '#f4eee0', raised: '#fff7ec', text: '#302b23', accent: '#825c22' } : {};
+        for (const fn of watchers) fn();
         runtime.tick();
       },
       beginManual() { liveWindow.items[0].event(Laya.Event.MOUSE_DOWN); },
@@ -276,10 +319,17 @@ try {
       replaceScene() { currentScene = null; runtime.tick(); },
       state() {
         const win = liveWindow;
+        const picker = win.getChildByName('sgs-xushao-choice');
+        const buttons = picker?._children.filter(node => node instanceof TestButton).map(node => ({
+          label: node.label, selected: !!node.selected,
+          point: [picker.x + node.x + node.width / 2, picker.y + node.y + node.height / 2],
+        })) || [];
         const preview = win.contentSprite.getChildByName('sgs-xushao-lines');
         const hints = (preview?.graphics.cmds || []).filter(cmd => cmd.cmdID === 'DrawLine' && cmd.lineWidth === 2)
           .map(cmd => [cmd.fromX, cmd.fromY, cmd.toX, cmd.toY]);
         return { randomCalls, timers, gestures, packets, replies, issues, cells: win.items.length,
+          buttons, proxies: document.querySelectorAll('button').length, unchanged: win.initialIds === win.gridSkillIdArr
+            && win.gridSkillIdArr[15] === board.crossing[1].spell, watchers: watchers.size,
           hints, preview: !!preview, interactive: preview?.mouseEnabled, patched: Object.hasOwn(win, 'checkSelectIds'),
           ink: preview?.graphics.cmds?.find(cmd => cmd.cmdID === 'DrawLine' && cmd.lineWidth === 2)?.lineColor,
           matchedIds: win.matchedIds, hiddenIds: win.hideIds, eggTextVisible: win.items[board.eggCell].topTxt.visible,
@@ -427,6 +477,98 @@ try {
   assert.ok(result.packets[1].time - result.replies[0].time >= 2800);
   assert.deepEqual(result.issues, []);
   checks.slowReply = { timers: result.timers, packets: result.packets, replies: result.replies };
+
+  const checkChoice = async () => {
+    const result = await state();
+    assert.deepEqual(result.issues, []);
+    assert.deepEqual(result.buttons.map(button => button.label).sort(), ['金璧之才 · 默识', '才惠双绝 · 理贤'].sort());
+    assert.equal(result.proxies, 2);
+    assert.equal(result.unchanged, true);
+    return result;
+  };
+  const checkDismissed = async () => {
+    const result = await state();
+    assert.deepEqual(result.issues, []);
+    assert.deepEqual(result.buttons, []);
+    assert.equal(result.proxies, 0);
+    assert.equal(result.unchanged, true);
+    assert.equal(result.watchers, initial.watchers);
+    return result;
+  };
+  const conflictShot = name => page.screenshot({ path: resolve('test-results/play-assist', `xushao-${name}.png`),
+    clip: { x: 110, y: 32, width: 620, height: 317 } });
+  await open({ conflict: true, pictured: true });
+  await advance(4000);
+  result = await checkChoice();
+  assert.equal(result.hints.length, 2);
+  assert.deepEqual(result.packets, []);
+  const firstChoice = result.buttons.find(button => button.label.includes('默识'));
+  await conflictShot('choice');
+  await page.evaluate(() => fixture.theme(true));
+  await advance(100);
+  await conflictShot('choice-light');
+  await page.evaluate(() => fixture.theme(false));
+  await page.mouse.click(...firstChoice.point);
+  await advance(80);
+  result = await checkDismissed();
+  assert.deepEqual(result.packets.map(packet => packet.positions), [[12, 15]], 'clicking the overwritten line uses the native matcher');
+  await advance(4600);
+  result = await checkDismissed();
+  assert.deepEqual(result.matchedIds, [...linked.flatMap(line => line.cells), ...crossing[0].cells]);
+  assert.equal(result.packets.length, 1);
+  assert.deepEqual(result.hints, []);
+  checks.choicePointer = result.packets;
+
+  await open({ conflict: true });
+  await page.getByRole('button', { name: /理贤/ }).focus();
+  assert.ok((await checkChoice()).buttons.some(button => button.selected && button.label.includes('理贤')));
+  await page.keyboard.press('Enter');
+  await advance(350);
+  result = await checkDismissed();
+  assert.deepEqual(result.matchedIds, crossing[1].cells);
+  assert.deepEqual(result.packets.map(packet => packet.positions), [[15, 33]]);
+  checks.choiceKeyboard = result.packets;
+
+  await open({ conflict: true, noReply: true });
+  await advance(7999);
+  assert.deepEqual((await checkChoice()).packets, []);
+  await advance(165);
+  result = await checkDismissed();
+  assert.equal(result.packets.length, 1);
+  assert.ok(result.packets[0].time >= 8000 && result.packets[0].time < 8161);
+  assert.ok(crossing.some(line => line.name === result.packets[0].name));
+  await advance(1800);
+  assert.deepEqual((await checkDismissed()).packets, result.packets, 'no retry without native confirmation');
+  checks.choiceTimeout = result.packets;
+
+  await open({ conflict: true, extra: true, replyDelay: 620 });
+  await advance(1400);
+  assert.deepEqual((await checkChoice()).packets.map(packet => packet.name), [horizontal.name]);
+  await page.getByRole('button', { name: /默识/ }).press('Space');
+  assert.equal((await checkDismissed()).packets.length, 1);
+  await advance(1200);
+  result = await checkDismissed();
+  assert.deepEqual(result.packets.map(packet => packet.name), [horizontal.name, crossing[0].name]);
+  assert.equal(result.packets[1].time, result.replies[0].time);
+  checks.choiceQueued = result.packets;
+
+  await open({ conflict: true });
+  await page.evaluate(cells => fixture.drag(cells), crossing[0].cells);
+  await advance(8300);
+  result = await checkDismissed();
+  assert.deepEqual(result.packets.map(packet => packet.positions), [[12, 15]]);
+  checks.choiceDrag = result.packets;
+  for (const action of ['disable', 'close', 'replaceScene']) {
+    await open({ conflict: true });
+    await checkChoice();
+    await page.evaluate(action => fixture[action](), action);
+    await advance(8300);
+    result = await state();
+    assert.deepEqual(result.buttons, [], action);
+    assert.equal(result.proxies, 0, action);
+    assert.deepEqual(result.packets, [], action);
+  }
+  checks.choiceCleanup = true;
 
   for (const action of ['beginManual', 'disable', 'close', 'replaceScene', 'dispose']) {
     await open();

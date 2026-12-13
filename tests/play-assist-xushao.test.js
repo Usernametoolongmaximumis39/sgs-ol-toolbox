@@ -155,3 +155,98 @@ test('评鉴等待上一条被原生字盘确认后才开始下一条的延迟',
   f.advance(1);
   assert.deepEqual(f.paths, [first, second]);
 });
+
+// The shared 才 from 金璧之才 / 才惠双绝, followed by the six crossings
+// observed in the two archived board samples. Only route coordinates are needed.
+const crossings = [
+  [[274, 12], [1156, 15]], [[682, 32], [965, 14]], [[1344, 13], [1033, 13]],
+  [[435, 2], [307, 2]], [[1468, 12], [1130, 12]], [[682, 31], [965, 13]], [[1344, 2], [1033, 2]],
+];
+function crossing(f, pair = crossings[0], reverse = false) {
+  const lines = pair.map(([id, start], i) => {
+    const entry = XUSHAO_POOL.find(row => row.id === id);
+    const cells = Array.from(entry.name, (_, index) => start + index * (i ? 6 : 1));
+    return { entry, cells };
+  });
+  const order = reverse ? [...lines].reverse() : lines;
+  for (const line of order) f.put(line.entry, line.cells);
+  f.win.args = [null, { params: [2, ...order.flatMap(({ entry, cells }) => [cells[0], cells.at(-1), entry.id, 0]), 0] }];
+  f.win.countdownTimer = { countTween: {}, RemainValue: 9 };
+  return lines.map(line => line.cells);
+}
+
+test('评鉴共字横竖都提示，保留到最后 1 秒，两个随机分支均只连一次', t => {
+  const f = fixture(t);
+  for (const pair of crossings) for (const reverse of [false, true]) for (const sample of [0, 0.999]) {
+    f.win.WordsStr = Array(36).fill('空');
+    f.win.gridSkillIdArr.fill(0);
+    f.win.matchedIds = [];
+    const cells = crossing(f, pair, reverse);
+    const shared = cells[0].find(index => cells[1].includes(index));
+    f.win.hideIds = [shared];
+    f.win.items[shared].topTxt.visible = false;
+    Math.random.mock.mockImplementation(() => sample);
+    Math.random.mock.resetCalls();
+    f.tick();
+    assert.equal([...f.overlays][0].paths.length, 2);
+    f.advance(7000);
+    f.win.countdownTimer.RemainValue = 1.001;
+    f.tick();
+    assert.equal(Math.random.mock.callCount(), 0);
+    assert.deepEqual(f.paths, []);
+    f.win.countdownTimer.RemainValue = 1;
+    f.tick(); f.tick(); f.advance(2000);
+    assert.deepEqual(f.paths, [cells[Number((sample === 0) !== reverse)]]);
+    assert.equal(Math.random.mock.callCount(), 1);
+    f.win.matchedIds = f.paths.pop();
+    f.tick(); f.advance(3000);
+    assert.equal(f.overlays.size, 0);
+    assert.deepEqual(f.paths, []);
+  }
+});
+
+test('评鉴共字不阻塞其他路线，拖选、停表、加时和备用读条期间不提前代选', t => {
+  const f = fixture(t), [_, vertical] = crossing(f);
+  const other = [0, 1, 2, 3];
+  f.put(XUSHAO_POOL[0], other);
+  f.tick(); f.advance(1000);
+  assert.deepEqual(f.paths, [other]);
+  f.win.matchedIds = other;
+  const timer = f.win.countdownTimer;
+  for (const props of [
+    { RemainValue: 0 }, { RemainValue: .7, countTween: null }, { countTween: {}, visible: false },
+    { visible: true, TotalTime: 15, tweenPos: .1 },
+    { tweenPos: .95, reserveTime: 5, reserveTimeBar: { visible: true } },
+    { onReserveTime: true, tweenPos: .92 }, { countTween: null, tweenPos: .99 },
+  ]) {
+    Object.assign(timer, props); f.tick(); f.advance(3000);
+    assert.deepEqual(f.paths, [other]);
+  }
+  timer.countTween = {};
+  f.win.isDraging = true; f.tick();
+  f.win.isDraging = false; f.win.selectIds = [15]; f.tick();
+  assert.deepEqual(f.paths, [other]);
+  f.win.selectIds = []; f.tick();
+  assert.deepEqual(f.paths, [other, vertical]);
+});
+
+test('评鉴不补造候选，未声明、已占用、第三种编号和断开的交叉词均不能选', t => {
+  const f = fixture(t);
+  const [, vertical] = crossing(f);
+  f.win.args[1].params = [1, 15, 33, 1156, 0, 0];
+  f.tick();
+  assert.equal([...f.overlays][0].paths.length, 1);
+  f.advance(1000);
+  assert.deepEqual(f.paths.splice(0), [vertical]);
+  for (const change of [win => { win.matchedIds = [15]; }, win => { win.gridSkillIdArr[15] = 102; },
+    win => { win.WordsStr[33] = '空'; }, win => { win.countDownEnd = true; }]) {
+    f.win.WordsStr = Array(36).fill('空');
+    f.win.matchedIds = [];
+    crossing(f);
+    f.win.countdownTimer.RemainValue = 0.5;
+    change(f.win);
+    f.tick(); f.advance(4000);
+    assert.deepEqual(f.paths, []);
+    assert.equal(f.overlays.size, 0);
+  }
+});

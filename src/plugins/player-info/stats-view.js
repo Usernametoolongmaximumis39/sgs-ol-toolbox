@@ -2,6 +2,8 @@ import { nativeSeat } from '../../core/seat.js';
 import { nativeBox } from '../../shared/card-reveals.js';
 import { singleRiderShopVisible } from '../../shared/native-shop.js';
 import { read } from '../../shared/info-runtime.js';
+import { isNativeNodeMounted } from '../../shared/native-tree.js';
+import { watchNativeWindowEvents } from '../../shared/window-cache.js';
 import { panelFits, panelViewport, reportPanelOverflow } from '../../shared/panel-viewport.js';
 import { overlaps, placeDdzStats, placeShanheReport, placeStats, placeStatsMarker, statsToggleOffset, STATS_CARD_WIDTHS } from './stats-model.js';
 import { isLightSurface, officerColor } from './officer-style.js';
@@ -40,6 +42,20 @@ function rankedSelection(ctx, L, scene) {
     if (Array.isArray(node._children)) queue.push(...node._children.slice(0, 512 - queue.length));
   }
   return null;
+}
+
+const DDZ_DRAFTS = ['SelectGeneralDdz2023Win', 'SelectGeneralNongMinWindow', 'SelectDiZhuGeneralWindow'];
+
+function ddzSelection(stage, scene) {
+  // Look only at existing windows. Bidding, spare generals and unrelated popups
+  // must keep covering the cards. The opening animation starts at alpha zero.
+  const windows = stage._children?.find(n => n.layerOrder === 4 || n.LayerOrder === 4 || n.name === 'WindowLayer');
+  for (let i = (windows?.numChildren ?? 0) - 1; i >= 0; i--) {
+    const node = windows.getChildAt(i);
+    if (DDZ_DRAFTS.includes(node.name) && isNativeNodeMounted(node, stage, 64, !node.opening)) return node;
+  }
+  const inline = scene.selectGeneralView;
+  return inline?.parent === scene && isNativeNodeMounted(inline, stage, 64, true) ? inline : null;
 }
 
 function selectionRects(selection, L) {
@@ -109,7 +125,7 @@ function tableBounds(scene, mode, L) {
 
 // The client inserts/removes layers at fixed stage indices. A sibling of
 // SceneLayer can end up above a newly opened window, even at zOrder zero.
-// Keep stage-space layout and hit areas inside the current table scene.
+// Convert stage-space layout and hit areas to the actual parent of the cards.
 function sceneTransform(scene, L) {
   if (!scene?.parent || scene.destroyed || scene.displayedInStage === false || !scene.globalToLocal) return null;
   const { width, height } = L.stage;
@@ -185,15 +201,17 @@ export function createStatsView(ctx, requestUpdate) {
   const reportOverflow = reportPanelOverflow(ctx);
   const beforeLandlord = new Map();
   let palette = theme.palette, refresh = null, layer = null;
+  let sceneIndex = -1, tableTransform = null;
   let landlordSeen = false, landlordLayoutFixed = false, layoutRetryQueued = false;
   function disposeEntry(e) { e.toggle.remove(); e.report?.remove(); e.block?.remove(); e.lamps.remove(); e.root.destroy(true); for (const part of e.parts) part.mask.destroy(true); }
   function removeEntries() {
     for (const e of entries.values()) disposeEntry(e);
     entries.clear();
     if (layer && !layer.destroyed) layer.destroy(true);
-    layer = null;
+    layer = null; sceneIndex = -1; tableTransform = null;
   }
   function clear() {
+    bindDraft(null);
     removeEntries(); cardPositions.clear(); collapsed.clear(); beforeLandlord.clear();
     landlordSeen = landlordLayoutFixed = false; refresh = null;
     reportOverflow(false);
@@ -233,15 +251,17 @@ export function createStatsView(ctx, requestUpdate) {
     }
     return true;
   }
+  const refreshLayout = () => refresh?.();
+  const bindDraft = watchNativeWindowEvents(ctx.scope, DDZ_DRAFTS, () => ctx.scope.timeout(refreshLayout, 0));
   ctx.scope.add(clear);
   ctx.scope.add(theme.watch(p => { palette = p; refresh?.(); }));
-  const refreshLayout = () => refresh?.();
   ctx.scope.listen(ctx.window, 'resize', refreshLayout);
   if (ctx.window.visualViewport?.addEventListener) {
     ctx.scope.listen(ctx.window.visualViewport, 'resize', refreshLayout);
     ctx.scope.listen(ctx.window.visualViewport, 'scroll', refreshLayout);
   }
   const view = { scene: null, clear, update(rows, seats = rows.map(row => row.ui), mode = null) {
+    bindDraft(mode === 'ddz' ? read(() => ctx.game.getDispatcher?.()) : null);
     refresh = () => render(rows, seats, mode);
     refresh();
   } };
@@ -254,19 +274,36 @@ export function createStatsView(ctx, requestUpdate) {
     }
     const table = tableBounds(scene, mode, L);
     const selection = mode === 'rank' ? rankedSelection(ctx, L, scene) : null;
-    if (!layer || layer.destroyed || layer.parent !== scene) {
+    if (!layer || layer.destroyed || (sceneIndex < 0 && layer.parent !== scene)) {
       removeEntries();
       layer = new L.Sprite();
       layer.name = 'sgs-player-stats-layer';
       layer.mouseEnabled = layer.mouseThrough = true;
       scene.addChild(layer);
-    } else if (Math.abs(layer.scaleX - transform.sx) > 1e-6 || Math.abs(layer.scaleY - transform.sy) > 1e-6) {
+    } else if (Math.abs(tableTransform.sx - transform.sx) > 1e-6 || Math.abs(tableTransform.sy - transform.sy) > 1e-6) {
       // A native zoom moves every seat. Ordinary popups and viewport clipping
       // leave this transform unchanged and must not disturb pinned cards.
       cardPositions.clear();
     }
-    layer.pos(transform.x, transform.y);
-    layer.scale(transform.sx, transform.sy);
+    tableTransform = transform;
+    const draft = mode === 'ddz' ? ddzSelection(stage, scene) : null;
+    const host = draft?.parent;
+    const draftTransform = host && sceneTransform(host, L);
+    if (draftTransform) {
+      // Use the slot directly after the draft, below all later windows. Do not
+      // inherit the draft's own animation or drag offset, or rebuild the lamps.
+      if (sceneIndex < 0) sceneIndex = scene.getChildIndex(layer);
+      const index = host.getChildIndex(draft), current = host.getChildIndex(layer);
+      if (current < 0) host.addChildAt(layer, index + 1);
+      else if (current !== index + 1) host.setChildIndex(layer, current < index ? index : index + 1);
+    } else if (sceneIndex >= 0) {
+      if (layer.parent !== scene) scene.addChildAt(layer, Math.min(sceneIndex, scene.numChildren));
+      else scene.setChildIndex(layer, Math.min(sceneIndex, scene.numChildren - 1));
+      sceneIndex = -1;
+    }
+    const parentTransform = draftTransform || transform;
+    layer.pos(parentTransform.x, parentTransform.y);
+    layer.scale(parentTransform.sx, parentTransform.sy);
     // In-scene BP has an opaque table background. Retain its partial masks
     // without ever lifting the cards into the separate native window layer.
     if (selection?.parent === scene && scene.getChildIndex(selection) > scene.getChildIndex(layer)) {

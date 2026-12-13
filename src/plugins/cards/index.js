@@ -1078,8 +1078,8 @@ export function activate(ctx) {
 }
 
 export default {
-  manifest: { id: 'cards', name: '卡牌', version: '0.1.129', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
-    releaseNotes: '新增「明牌设置向导」。用示例牌桌预览每行张数、不透明度和四色花色，切换近看或全桌视角，与原设置对比。点「应用设置」才保存，不会自动打开「他人明牌」。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
+  manifest: { id: 'cards', name: '卡牌', version: '0.1.130', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
+    releaseNotes: '调整他人明牌的显示范围，减少对武将头像、手牌、装备和操作按钮的遮挡。明牌较多时可滚动查看。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
     description: '记牌、明牌、牌堆查询与理牌读秒' },
   initialState, reduce, activate,
 };

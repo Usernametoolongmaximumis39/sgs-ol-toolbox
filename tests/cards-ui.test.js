@@ -625,6 +625,63 @@ test('revealed miniature cards follow model seat identity through reordered nati
   } finally { env.close(); }
 });
 
+test('large revealed hands scroll before reaching the next occupied portrait, even when it has no reveals', () => {
+  const env = setup();
+  try {
+    const avatar = (left, top) => ({ width: 146, height: 172,
+      localToGlobal: p => ({ x: left + p.x, y: top + p.y }) });
+    env.other.seatAvatar = avatar(15, 181);
+    const lower = { seat: { Index: 2 }, seatAvatar: avatar(15, 450) };
+    env.game.getSeatUIs = () => [lower, env.self, env.other];
+    env.settings.set('revealColumns', 4);
+    const ids = Array.from({ length: 13 }, (_, i) => i + 4);
+    env.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3, ...ids] });
+    env.send('toolbox:snapshot', { selfSeatId: 0, seats: [{ seatId: 0 },
+      { seatId: 1, knownHandCardIds: ids, handCount: ids.length }, { seatId: 2 }] });
+    env.activate();
+    const box = env.overlay.querySelector('.sgs-card-seat-reveal');
+    const bottom = () => parseFloat(box.style.top) + parseFloat(box.style.maxHeight);
+    const refresh = () => env.send('MsgGameTurnNtf', { SeatID: 0 });
+    assert.equal(box.children.length, 13);
+    assert.ok(bottom() <= 450 && bottom() > 415, 'there is room for the first row and scrolling');
+    const first = box.firstChild;
+    lower.seatAvatar.visible = false;
+    refresh();
+    assert.ok(bottom() > 500);
+    lower.seatAvatar = { ...avatar(400, 450), scrollRect: { x: 36, y: 10, width: 72, height: 100 } };
+    refresh();
+    assert.ok(bottom() > 500, 'a portrait in another column must not shrink the reveal');
+    lower.seatAvatar.localToGlobal = avatar(20, 418).localToGlobal;
+    refresh();
+    assert.ok(bottom() <= 428 && bottom() > 418, 'clip offsets use the visible portrait');
+    lower.seat.IsFull = false;
+    refresh();
+    assert.ok(bottom() > 500);
+    assert.equal(box.firstChild, first);
+  } finally { env.close(); }
+});
+
+test('native confirmation controls and visible card faces stay clickable when hand geometry is incomplete', () => {
+  const env = setup();
+  try {
+    const render = { localToGlobal: p => p };
+    const button = { name: 'btnOK', render, renderX: 500, renderY: 236, renderWidth: 80, renderHeight: 25 };
+    env.self.getButtonBar = () => ({ visible: true, btns: [button] });
+    const face = { render, renderX: 495, renderY: 250, renderWidth: 85, renderHeight: 120 };
+    Object.assign(env.container.cardUis[0], { isFlat: true, bmpFace: face });
+    env.activate();
+    const box = env.overlay.querySelector('.sgs-card-seat-reveal');
+    const bottom = () => parseFloat(box.style.top) + parseFloat(box.style.maxHeight);
+    assert.ok(bottom() <= 236 && bottom() > 225);
+    button.renderVisible = false;
+    env.send('MsgGameTurnNtf', { SeatID: 0 });
+    assert.ok(bottom() <= 250 && bottom() > 240);
+    face.renderVisible = false;
+    env.send('MsgGameTurnNtf', { SeatID: 0 });
+    assert.ok(bottom() > 250);
+  } finally { env.close(); }
+});
+
 test('scrollable opponent reveals exclude the local hand rectangle on ordinary tables', () => {
   const env = setup();
   try {

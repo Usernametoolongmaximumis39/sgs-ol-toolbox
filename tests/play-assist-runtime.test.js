@@ -218,6 +218,73 @@ test('auto-confirm checks the target limit and selection count independently fro
   assert.equal(f.calls, 2, 'a target-only prompt does not require a selected card');
 });
 
+test('a remembered skill cannot replace a manual conversion or the second target of another skill', async t => {
+  const f = fixture(t, { skillLock:true, rapid:true, autoConfirm:true });
+  const { self, item, runtime } = f, hand = self.cardContainer, seats = f.ctx.game.getScene().seatContainer;
+  item.Skill = { SkillId:97, Name:'火计' };
+  runtime.tick();
+  assert.equal(runtime.toggle(97, true), true);
+  item.activated = true;
+  const card = { selected:true };
+  hand.cardUis = [card];
+  for (const [SkillId, max, targets] of [[3413, 1, 2], [27, 2, 1], [4023, Number.MAX_VALUE, 0]]) {
+    const Skill = { SkillId, TargetCountMax:targets };
+    self.selectedSkillItem = SkillId === 27 ? null : { Skill };
+    hand.selectCardContext = { Purpose:'general', Skill, Message:'请选择', CardSelector:{
+      SelectedCount:1, SelectCountMax:max, SelectComplete:max === 1,
+    } };
+    seats.selectContext = targets ? { Skill, SelectCountMax:targets, TargetSelector:{ SelectedSeatCount:1 } } : null;
+    seats.seatUIs = targets ? [{ seat:{ Selected:true } }] : [];
+    self.buttonBar.Show();
+    runtime.tick(); await flush();
+    assert.equal(f.skillCalls, 0, String(SkillId));
+    assert.equal(f.calls, 0, String(SkillId));
+    assert.equal(hand.selectCardContext.Skill, Skill);
+    assert.equal(card.selected, true);
+  }
+  self.selectedSkillItem = null;
+  hand.selectCardContext = { Purpose:'deal', Message:'出牌阶段' };
+  card.selected = false;
+  self.buttonBar.Show(); await flush();
+  assert.equal(f.skillCalls, 1, 'the lock still works after returning to ordinary play');
+  assert.deepEqual(f.saved.rememberedSkillIds, [97]);
+});
+
+test('a stale or missing target selector must not let a lit OK submit the first half of a skill', async t => {
+  const f = fixture(t, { autoConfirm:true }), { self } = f;
+  const seats = f.ctx.game.getScene().seatContainer;
+  const single = { SelectCountMax:1, TargetSelector:{ SelectedSeatCount:1, SelectComplete:true } };
+  const pair = { SelectCountMax:2, TargetSelector:{ SelectedSeatCount:1, SelectComplete:false } };
+  const hand = self.cardContainer;
+  hand.cardUis = [{ selected:true }];
+  hand.selectCardContext = { Purpose:'general', Message:'请选择目标', SelectCountMax:1, Skill:{ SkillId:3413 } };
+  seats.seatUIs = [{ seat:{ Selected:true } }];
+  seats.selectContext = single;
+  self.SelectSeatContext = pair;
+  self.buttonBar.Show(); await flush();
+  assert.equal(f.calls, 0, 'seat layer and self disagree');
+  self.SelectSeatContext = null;
+  self.selectSeatContext = pair;
+  self.buttonBar.Show(); await flush();
+  assert.equal(f.calls, 0, 'lower-case client field also disagrees');
+  seats.selectContext = self.selectSeatContext = null;
+  seats.seatUIs = [];
+  hand.selectCardContext.Skill.TargetCountMax = 2;
+  self.buttonBar.Show(); await flush();
+  assert.equal(f.calls, 0, 'no target layer yet');
+  hand.selectCardContext.Skill = { SkillId:27, CardCountMax:2, TargetCountMax:1 };
+  self.buttonBar.Show(); await flush();
+  assert.equal(f.calls, 0, 'stale one-card limit for a two-card conversion');
+  hand.selectCardContext.Skill = { SkillId:97, CardCountMin:1, CardCountMax:1, TargetCountMin:1, TargetCountMax:1 };
+  seats.selectContext = self.selectSeatContext = { SelectCountMax:1 };
+  self.buttonBar.Show(); await flush();
+  assert.equal(f.calls, 0, 'a target context can exist before its minimum is bound');
+  seats.seatUIs = [{ seat:{ Selected:true } }];
+  seats.selectContext = self.selectSeatContext = single;
+  self.buttonBar.Show(); await flush();
+  assert.equal(f.calls, 1, 'a later complete single-card, single-target skill still works');
+});
+
 test('single-card skill confirmation can use an Iron Chain as material', async t => {
   const f = fixture(t, { autoConfirm:true });
   const card = { FirstSkillId:85 };

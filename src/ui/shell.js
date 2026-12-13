@@ -620,7 +620,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       content.append(sources, input, saveActions);
     }
     const diagnosticHeading = el('h3', '记牌诊断');
-    const diagnosticContent = '导出本局最近的卡牌记录与选牌状态，用于排查记牌和选牌异常。';
+    const diagnosticContent = '导出本局最近的卡牌记录，以及本人选牌、选人和点击确定前后的状态。';
     diagnosticHeading.append(helpTip(doc, diagnosticContent + '对局中也会记录本人武将的等阶和边框。文件不含账号、昵称或完整登录数据，只保存到本机。'));
     content.append(diagnosticHeading, button('导出记牌诊断', exportDiagnostics));
     let group;

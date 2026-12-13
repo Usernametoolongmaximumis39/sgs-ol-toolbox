@@ -2,7 +2,8 @@ import { observedHandCandidates, indexHandCards, zoneKey, seatLabel } from './mo
 import { createSortControls, sortControlsOrigin } from './sort-controls.js';
 import { createShanheAutoPlay } from './shanhe-auto-play.js';
 import { createCountdowns } from './countdowns.js';
-import { createSeatReveals, nativeAnchor } from '../../shared/card-reveals.js';
+import { nativeAnchor } from '../../shared/card-reveals.js';
+import { createBattleReveals } from './battle-reveals.js';
 import { pokerRevealedHand } from '../../shared/card-miniatures.js';
 import { createSkillCounts } from './skill-counts.js';
 import { compareHandTypes } from './hand-order.js';
@@ -145,7 +146,7 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
     if (text) element.textContent = text;
     return element;
   };
-  const reveals = createSeatReveals(ctx, overlay);
+  const reveals = createBattleReveals(ctx, overlay);
   const labelLayer = node('div', 'sgs-card-label-layer');
   const countdowns = createCountdowns(ctx);
   const skillCounts = createSkillCounts(ctx);

@@ -1,16 +1,22 @@
 import { shownBattleWindow } from './native-window.js';
 import { XUSHAO_POOL } from './xushao-pool.js';
+import { createConflictPicker } from './xushao-picker.js';
 
 const SIDE = 6;
 const CELLS = SIDE * SIDE;
-const titlesBySpell = new Map(XUSHAO_POOL.map(({ spell, name }) => [spell, Array.from(name)]));
+const titlesByFirst = new Map();
+for (const entry of XUSHAO_POOL) {
+  const chars = Array.from(entry.name);
+  if (!titlesByFirst.has(chars[0])) titlesByFirst.set(chars[0], []);
+  titlesByFirst.get(chars[0]).push({ ...entry, chars });
+}
 const fullGrid = value => Array.isArray(value) && value.length === CELLS;
 
 function ownBoard(ctx, scene) {
   const seat = scene?.SelfSeatUi?.seat;
   if (seat?.IsSelf !== true || scene.isNormalOver) return null;
   const win = shownBattleWindow(ctx, ctx.window.Laya?.stage, scene, 'PingJianWindow');
-  if (!win || win.seat !== seat || win.viewMode || win.hasPicked || win.mouseEnabled === false
+  if (!win || win.seat !== seat || win.viewMode || win.hasPicked || win.isTimerEnd || win.countDownEnd || win.mouseEnabled === false
     || Number(win.Skill?.ID ?? win.Skill?.SkillId) !== 3911 || win.row !== SIDE
     || !fullGrid(win.items) || !fullGrid(win.WordsStr) || !fullGrid(win.gridSkillIdArr)
     || !Array.isArray(win.matchedIds) || !Array.isArray(win.selectIds)
@@ -19,25 +25,73 @@ function ownBoard(ctx, scene) {
   return win;
 }
 
+function declared(params, line) {
+  // Show keeps the original board as [count, start, end, achievement, ..., fillCount, ...].
+  if (params == null) return true;
+  if (!Array.isArray(params) || !Number.isInteger(params[0]) || params[0] < 1 || params[0] > CELLS) return false;
+  for (let i = 1; i <= params[0] * 4; i += 4) {
+    if (params[i] === line.cells[0] && params[i + 1] === line.cells[line.cells.length - 1]
+      && params[i + 2] === line.entry.id) return true;
+  }
+  return false;
+}
+
 function availableLines(win) {
-  const lines = [];
+  const lines = [], mixed = [];
   // Eggs cover the lettering. The underlying cell is still selectable.
   const available = win.items.map((item, index) =>
     !!item && !item.destroyed && item.type !== 1 && !win.matchedIds.includes(index));
   for (let start = 0; start < CELLS; start++) {
-    const spell = win.gridSkillIdArr[start];
-    const chars = titlesBySpell.get(spell);
-    if (!available[start] || !chars || chars[0] !== win.WordsStr[start]) continue;
-    for (const step of [1, SIDE]) {
-      const end = start + (chars.length - 1) * step;
-      if (end >= CELLS || (step === 1 && Math.floor(start / SIDE) !== Math.floor(end / SIDE))) continue;
-      const cells = chars.map((_, i) => start + i * step);
-      if (cells.every((index, i) => available[index] && win.gridSkillIdArr[index] === spell && win.WordsStr[index] === chars[i])) {
-        lines.push({ key: `${spell}:${start}:${end}`, cells });
+    if (!available[start]) continue;
+    // The shared letter may be the first letter of either achievement.
+    for (const entry of titlesByFirst.get(win.WordsStr[start]) || []) {
+      const { chars, spell } = entry;
+      for (const step of [1, SIDE]) {
+        const end = start + (chars.length - 1) * step;
+        if (end >= CELLS || (step === 1 && Math.floor(start / SIDE) !== Math.floor(end / SIDE))) continue;
+        const cells = chars.map((_, i) => start + i * step);
+        if (!cells.every((index, i) => available[index] && win.WordsStr[index] === chars[i])) continue;
+        const other = cells.filter(index => win.gridSkillIdArr[index] !== spell);
+        const line = { key: `${spell}:${start}:${end}`, cells, entry, shared: other[0] };
+        if (!other.length) lines.push(line);
+        else if (other.length === 1) mixed.push(line);
       }
     }
   }
+  // initDatas writes one spell per cell, so the later line owns the crossing.
+  // Never accept an isolated mismatch, a filler or a partial second word.
+  const params = win.args?.[1]?.params;
+  for (const line of mixed) {
+    if (declared(params, line) && lines.some(owner => owner.shared == null && owner.cells.includes(line.shared)
+      && owner.entry.spell === win.gridSkillIdArr[line.shared] && declared(params, owner))) lines.push(line);
+  }
   return lines;
+}
+
+function splitLines(lines) {
+  const byCell = new Map(), conflicts = new Set();
+  let choice;
+  for (const line of lines) for (const cell of line.cells) {
+    if (!byCell.has(cell)) byCell.set(cell, []);
+    const options = byCell.get(cell);
+    options.push(line);
+    if (options.length > 1) {
+      conflicts.add(options[0]);
+      conflicts.add(line);
+      choice ??= { cell, options };
+    }
+  }
+  return { choice, automatic: lines.find(line => !conflicts.has(line)) };
+}
+
+function lastSecond(win) {
+  const timer = win.countdownTimer;
+  if (!timer?.countTween || timer.destroyed || timer.visible === false || timer.parent === null) return false;
+  // During reserve time RemainValue still describes the finished main bar.
+  if (!timer.onReserveTime && timer.reserveTime > 0 && timer.reserveTimeBar?.visible) return false;
+  const total = timer.TotalTime, progress = timer.tweenPos;
+  const left = total > 0 && Number.isFinite(progress) ? total - total * progress : timer.RemainValue;
+  return Number.isFinite(left) && left > 0 && left <= 1;
 }
 
 // The game's selected and linked skins change the meaning of a cell. Keep
@@ -87,6 +141,7 @@ export function createXushaoAssist(ctx, activeScene) {
   function clear() {
     cancelTimer();
     current?.restore?.();
+    current?.picker?.release();
     current?.preview?.destroy();
     current = null;
   }
@@ -103,47 +158,95 @@ export function createXushaoAssist(ctx, activeScene) {
       // A complete manual drag can start and finish between two ticks.
       // Native checkSelectIds clears a successful match before the reply.
       view.restore = ctx.scope.patch(win, 'checkSelectIds', original => function (...args) {
-        if (current !== view || this.WordsStr !== words || view.automatic) return original.apply(this, args);
-        cancelTimer();
+        if (current !== view || this.WordsStr !== words) return original.apply(this, args);
+        if (!view.automatic) cancelTimer();
         const selected = this.selectIds.slice();
-        const result = original.apply(this, args);
-        if (selected.length && !this.selectIds.length) {
+        // Both pointer input and assisted drags use the game's exact-match
+        // handler. Only resolve the one ambiguous cell during this check.
+        const line = selected.length >= 4 && ownBoard(ctx, activeScene()) === this
+          && availableLines(this).find(candidate => candidate.shared != null && candidate.cells.length === selected.length
+            && candidate.cells.every(cell => selected.includes(cell) && (view.automatic || !board.awaiting.has(cell))));
+        const ids = this.gridSkillIdArr;
+        let result;
+        if (line) {
+          const resolved = ids.slice();
+          resolved[line.shared] = line.entry.spell;
+          this.gridSkillIdArr = resolved;
+          try { result = original.apply(this, args); }
+          finally { if (this.gridSkillIdArr === resolved) this.gridSkillIdArr = ids; }
+        } else result = original.apply(this, args);
+        if (!view.automatic && selected.length && !this.selectIds.length) {
           for (const cell of selected) board.awaiting.add(cell);
         }
         return result;
       });
     }
   }
-  function update(scene) {
+  function submit(view, line) {
+    const { win, board } = view;
+    cancelTimer();
+    board.attempted.add(line.key);
+    for (const index of line.cells) board.awaiting.add(index);
+    view.automatic = true;
+    try {
+      win.onItemDragStart(line.cells[0]);
+      for (const index of line.cells.slice(1)) win.onItemMouseIn(index);
+      if (!win.destroyed) win.onItemDragEnd(line.cells[line.cells.length - 1]);
+    } finally { view.automatic = false; }
+    if (current === view) update(activeScene());
+  }
+  function showChoice(view, choice) {
+    const key = choice?.options.map(line => line.key).join('|');
+    if (view.picker && (view.picker.key !== key || view.picker.root.destroyed)) {
+      view.picker.release();
+      view.picker = null;
+    }
+    if (!choice || view.picker) return;
+    const picker = createConflictPicker(ctx, view.win, choice, selected => {
+      if (current !== view || view.picker !== picker || view.win.WordsStr !== view.words || ctx.scope.signal.aborted) return;
+      try {
+        const scene = activeScene();
+        if (ownBoard(ctx, scene) !== view.win) { clear(); return; }
+        update(scene, selected);
+      } catch (error) { ctx.reportError?.(error); }
+    });
+    if (picker) { picker.key = key; view.picker = picker; }
+  }
+  function update(scene, selected, due = false) {
     const win = ownBoard(ctx, scene);
     if (!win) { clear(); return; }
     if (current?.win !== win || current.words !== win.WordsStr) attach(win);
-    const view = current, { board, words } = view;
+    const view = current, { board } = view;
     const lines = availableLines(win);
     showLines(ctx, view, lines);
-    if (win.isDraging || win.selectIds.length || !lines.length) { cancelTimer(); return; }
-    for (const index of board.awaiting) if (!win.matchedIds.includes(index)) return;
-    board.awaiting.clear();
-    if (view.cancel || !lines.some(line => !board.attempted.has(line.key))) return;
+    for (const index of board.awaiting) if (win.matchedIds.includes(index)) board.awaiting.delete(index);
+    const { choice, automatic } = splitLines(lines.filter(line => !board.attempted.has(line.key)
+      && !line.cells.some(cell => board.awaiting.has(cell))));
+    if (win.isDraging || win.selectIds.length) {
+      cancelTimer();
+      showChoice(view, null);
+      return;
+    }
+    // A click may arrive while an unrelated line is awaiting acknowledgement.
+    // Keep that choice ahead of all ordinary delays, but never send twice.
+    const options = choice?.options;
+    let picked = options?.find(line => line.key === (selected ?? view.chosen));
+    if (!picked && options && lastSecond(win)) picked = options[Math.floor(Math.random() * options.length)];
+    view.chosen = picked?.key;
+    showChoice(view, picked ? null : choice);
+    if (board.awaiting.size || view.automatic) { cancelTimer(); return; }
+    if (picked) return submit(view, picked);
+    if (!automatic) { cancelTimer(); return; }
+    if (due) return submit(view, automatic);
+    if (view.cancel) return;
     const timer = setTimeout(() => {
       if (current !== view) return;
       cancelTimer();
       try {
-        if (ownBoard(ctx, activeScene()) !== win || win.WordsStr !== words) { clear(); return; }
-        if (win.isDraging || win.selectIds.length || board.awaiting.size) return;
-        const line = availableLines(win).find(line => !board.attempted.has(line.key));
-        if (!line) return;
-        // The native match handler clears the drag on the final letter. Let
-        // mouse-up finish its normal cleanup, including the progress display.
-        board.attempted.add(line.key);
-        for (const index of line.cells) board.awaiting.add(index);
-        view.automatic = true;
-        win.onItemDragStart(line.cells[0]);
-        for (const index of line.cells.slice(1)) win.onItemMouseIn(index);
-        if (!win.destroyed) win.onItemDragEnd(line.cells[line.cells.length - 1]);
-        update(activeScene());
+        const scene = activeScene();
+        if (ownBoard(ctx, scene) !== win || win.WordsStr !== view.words) { clear(); return; }
+        update(scene, undefined, true);
       } catch (error) { ctx.reportError?.(error); }
-      finally { view.automatic = false; }
     }, 1000 + Math.floor(Math.random() * 2001));
     const cancel = () => clearTimeout(timer);
     view.cancel = ctx.scope?.add(cancel) ?? cancel;

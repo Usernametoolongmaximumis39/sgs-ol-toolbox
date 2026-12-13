@@ -1,5 +1,6 @@
 import { createQuandaoDisplay } from './quandao.js';
 import { read, field } from '../../shared/info-runtime.js';
+import { targetContexts } from '../../shared/native-selection.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
 import { isShanheSeatPending, SHANHE_BATTLE_SCENE } from '../../shared/shanhe-scenes.js';
 import { EXTRA_IDS, skillKind } from './strategies.js';
@@ -60,11 +61,17 @@ function autoConfirmReady({ self, scene }, context) {
   // Do not submit a previous prompt while the hand and selector are being replaced.
   if (cardSelection(self) !== context) return false;
   const seats = scene.seatContainer;
-  const targets = seats?.SelectContext ?? seats?.selectContext ?? self.SelectSeatContext;
+  const { targets, mismatch } = targetContexts(scene, self);
+  if (mismatch) return false;
   if (Number(targets?.Skill?.SkillId ?? targets?.Skill?.ID) === IRON_CHAIN) return false;
   const cards = list(self.cardContainer?.cardUis).filter(c => c.selected).length;
   const players = list(seats?.seatUIs).filter(x => x.seat?.Selected).length;
   if (!cards && !players) return false;
+  if (context?.Purpose === 'general') {
+    const skill = context.Skill;
+    if (skill?.CardCountMax > 1 || skill?.TargetCountMax > 1 ||
+        skill?.CardCountMin > cards || skill?.TargetCountMin > players) return false;
+  }
   const cardSelector = context?.CardSelector, targetSelector = targets?.TargetSelector;
   return singleChoiceReady(context, cardSelector, cards, cardSelector?.SelectedCount) &&
     singleChoiceReady(targets, targetSelector, players, targetSelector?.SelectedSeatCount);
@@ -478,6 +485,9 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
         return button(s,'btnOK');
       }
     }
+    // TouchSkillItem ends the current selector before starting another one.
+    // Equipment skills can use the general prompt without a selected button.
+    const choosingSkill = self.selectedSkillItem || context?.Purpose === 'general';
     for (const item of list(self.skillItems).filter(x => supported(x) && locks.has(Number(x.Skill?.SkillId)))) {
       if (QIANGZHI_IDS.includes(Number(item.Skill.SkillId)) || JIZHI_IDS.includes(Number(item.Skill.SkillId))) continue;
       const kind=skillKind(Number(item.Skill.SkillId));
@@ -489,7 +499,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
         if (!usableHeal) continue;
       }
       if (message === '是否发动' + item.Skill.Name && button(s,'btnOK')) return true;
-      if (clickSkill(s,item,options.rapid)) return true;
+      if (!choosingSkill && clickSkill(s,item,options.rapid)) return true;
     }
     return false;
   }
