@@ -1,4 +1,4 @@
-import { CLASSIC_ENTRY, officialEntryPage } from './official-entry-page.js';
+import { CLASSIC_ENTRY, isKuaiwanGame, officialEntryPage } from './official-entry-page.js';
 import { isTyping, matchesShortcut } from '../shared/keyboard-shortcut.js';
 
 // Refreshing the game reuses its single-use entry URL. Return through the
@@ -8,6 +8,7 @@ const MAX_AGE = 60_000;
 const INSTALLED = Symbol.for('sgs.ol.toolbox.refresh-reentry');
 
 export function installRefreshReentry(win, trace, scope) {
+  if (isKuaiwanGame(win)) return false;
   if (win[INSTALLED] !== undefined) return win[INSTALLED];
   const handled = install(win, trace);
   win[INSTALLED] = handled;

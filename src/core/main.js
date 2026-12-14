@@ -1,5 +1,6 @@
 import { installRefreshReentry } from './refresh-reentry.js';
 import { isRemasteredPage } from './official-entry-page.js';
+import { connectKuaiwanGame } from './kuaiwan.js';
 import { installTouchPreview } from './touch-preview.js';
 import { installGameInputPrivacy } from './game-input-privacy.js';
 import { DEVELOPMENT, EDITION, MICROCLIENT } from './distribution.js';
@@ -117,6 +118,7 @@ async function initialize(win, api, mobileSkinPort) {
     getFeedbackAccount: getAccount, managedSync, preferenceSync, getStartupDiagnostics: startup?.snapshot,
     canReserveGameViewport: () => MICROCLIENT || Boolean(DEVELOPMENT && win.__SGS_TOOLBOX_DEMO__) || game.canReserveViewport(),
   });
+  const kuaiwanReady = MICROCLIENT ? undefined : connectKuaiwanGame(win, scope, shell.expandHUD);
   if (!scheduledMicroclient) settings.records = openAccountRecords(win, scope, settings,
     error => shell.notify('本机账号记录存储失败，原数据已保留。' + (error?.message || error)));
   const themes = new ThemeRegistry(settings, tokens => shell.applyTheme(tokens), THEMES);
@@ -198,7 +200,11 @@ async function initialize(win, api, mobileSkinPort) {
     if (shell.host.style.display !== display) shell.host.style.display = display;
     shell.checkFeedbackReplies?.(ready);
     if (!MICROCLIENT && ready && !legacyWarned && compat.getStatus().sources.length) { legacyWarned = true; shell.showLegacyWarning(); }
-    if (ready && !mounted) { mounted = true; snapshots.request(); }
+    if (ready && !mounted) {
+      mounted = true;
+      snapshots.request();
+      kuaiwanReady?.();
+    }
     const capture = bridge.getStatus();
     shell.setStatus(bridge.error || (ready ? (DEVELOPMENT && win.__SGS_TOOLBOX_DEMO__ ? '开发演练 · 模拟游戏事件' : capture.received
       ? `已收 ${capture.received} 条消息 · ${journal.incomplete ? '缺少开局记录' : '本局记录中'}`

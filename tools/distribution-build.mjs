@@ -105,6 +105,12 @@ export function userscriptHeader({ edition, version, toolboxSvg }) {
 // @description  ${label}：${edition === 'lite' ? '独立核心，按需安装插件并沿用已保存的插件' : dev ? '工具箱核心与演练插件' : '工具箱核心与随附官方插件'}
 // @match        https://web.sanguosha.com/*
 // @match        http://web.sanguosha.com/*
+// @match        *://www.kuaiwan.com/game/main/8268000/*
+// @match        *://kuaiwan.com/game/main/8268000/*
+// @match        *://www.kuaiwan.com/game/server/8268000/*
+// @match        *://kuaiwan.com/game/server/8268000/*
+// @match        *://kuaiwan.com/start/game.html?*game_id=8268000*
+// @match        *://www.kuaiwan.com/start/game.html?*game_id=8268000*
 ${dev ? '// @match        http://127.0.0.1:17321/dev/*\n' : ''}${update}// @exclude      *://web.sanguosha.com/10/*
 // @exclude      *://web.sanguosha.com/10th/*
 // @run-at       document-start

@@ -2,6 +2,7 @@ import { mobileSkinPartialLength, mobileSkinResponseBytes, toolboxDownloadReques
 import { PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT, privateHttpRequest } from '../shared/private-sync-http.js';
 import { CLASSIC_ENTRY, isRemasteredPage } from './official-entry-page.js';
 import { switchToClassic } from './classic-version-switch.js';
+import { kuaiwanPage, installKuaiwanBar, notifyKuaiwanRemastered } from './kuaiwan.js';
 
 function responseHeader(raw, name) {
   if (typeof raw !== 'string') return null;
@@ -151,12 +152,20 @@ function whenDocumentRoot(document, run) {
 }
 
 export function runUserscript(startPage, startPokerNotice) {
-  const gm = typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest
-    : typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function' ? GM.xmlHttpRequest.bind(GM) : null;
   const { document } = window;
   const page = document.defaultView ?? window;
+  const route = kuaiwanPage(page);
+  if (route) {
+    if (route === 'skip') return;
+    const mount = () => installKuaiwanBar(page, route);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once: true });
+    else mount();
+    return;
+  }
+  const gm = typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest
+    : typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function' ? GM.xmlHttpRequest.bind(GM) : null;
   if (isRemasteredPage(page)) {
-    if (page.top !== page.self) return;
+    if (page.top !== page.self) return notifyKuaiwanRemastered(page);
     if (!gm) {
       switchToClassic(page, CLASSIC_ENTRY);
       startPokerNotice?.();

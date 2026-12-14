@@ -1166,7 +1166,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
   }
   render(); fitHUD();
-  return { host, shadow, setCompactSummary, notify, registerViewportWarning, showLegacyWarning, render, checkFeedbackReplies: browserFeedback?.inbox.check, setGameView(value) {
+  return { host, shadow, expandHUD, setCompactSummary, notify, registerViewportWarning, showLegacyWarning, render, checkFeedbackReplies: browserFeedback?.inbox.check, setGameView(value) {
     const next = value === 'shanhe' || value === 'shanhe-battle' ? value : 'battle';
     if (next === gameView) return;
     gameView = next; if (active === 'game') render();

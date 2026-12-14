@@ -3,6 +3,13 @@ const GAME_PATH = /^\/220\/h5_2\/index(?:_\d+)?\.php$/;
 const CLASSIC_PATH = '/login/air/client/h5/index';
 export const CLASSIC_ENTRY = 'https://web.sanguosha.com' + CLASSIC_PATH + '?v=1';
 
+// The partner redirects #mainFrame to a dedicated game document. Its signed
+// query is disposable and is never needed to identify the channel.
+export function isKuaiwanGame(win) {
+  return win.location?.hostname === 'web.sanguosha.com' &&
+    win.location.pathname === '/220/h5_2/index_220036.php';
+}
+
 export function isRemasteredPage(win) {
   return win.location?.hostname === 'web.sanguosha.com' && win.location.pathname?.startsWith('/220/miniGame/');
 }

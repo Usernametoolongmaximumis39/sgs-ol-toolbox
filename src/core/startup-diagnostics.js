@@ -1,4 +1,4 @@
-import { isEmbeddedClassicGamePage, officialEntryPage } from './official-entry-page.js';
+import { isEmbeddedClassicGamePage, isKuaiwanGame, officialEntryPage } from './official-entry-page.js';
 import { read } from '../shared/safe-read.js';
 
 const HANDOFF = 'sgstoolbox:dev:startup-handoff:v1';
@@ -56,7 +56,7 @@ function errorSource(win, event) {
 }
 
 export function createStartupDiagnostics(win, scope, version) {
-  const embedded = isEmbeddedClassicGamePage(win);
+  const embedded = isEmbeddedClassicGamePage(win), kuaiwan = isKuaiwanGame(win);
   const page = embedded ? 'game' : officialEntryPage(win);
   if (!page) return null;
   const navigationType = win.performance?.getEntriesByType?.('navigation')?.[0]?.type;
@@ -64,10 +64,11 @@ export function createStartupDiagnostics(win, scope, version) {
   const now = () => win.performance.now();
   let step = page === 'portal' ? 'P00' : page === 'classicPortal' ? 'P01' : 'G10', since = now();
   let route = embedded ? '嵌入游戏页' : navigation === 'reload' ? '直接刷新' : '未确认';
+  if (kuaiwan) route = embedded ? '快玩服（嵌入游戏页）' : '快玩服（独立游戏页）';
   let stage = false, proxy = false, reply = '', scene = '';
   let scriptErrors = 0, pageErrors = 0;
   let loginDispatch, profileDispatch, loginResult, firstError, loginError;
-  if (!embedded) {
+  if (!embedded && !kuaiwan) {
     let handoff;
     try {
       handoff = JSON.parse(win.sessionStorage.getItem(HANDOFF) || 'null');
@@ -88,7 +89,7 @@ export function createStartupDiagnostics(win, scope, version) {
     since = now();
   }
   function trace(value) {
-    if (embedded) return;
+    if (embedded || kuaiwan) return;
     setStep(value);
     if (value === 'P21') route = '手动进入';
     else if (value === 'P20') route = '刷新自动进入';
