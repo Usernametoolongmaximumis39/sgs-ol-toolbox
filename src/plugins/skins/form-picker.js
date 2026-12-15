@@ -1,5 +1,5 @@
 import { CARD_SKILL_DETAILS, CUSTOM_FORM_RULE_LIMIT, FORM_CONVERSION_DIRECTIONS, FORM_CONVERSION_RULE, FORM_HP_COMPARE,
-  FORM_RULE_TYPES, normalizeFormRule } from './form-rules.js';
+  FORM_RULE_TYPES, defaultCrossFormRules, normalizeFormRule } from './form-rules.js';
 import { loadCardSkills } from './cross-voice.js';
 import { formLabel } from './form-label.js';
 
@@ -291,13 +291,20 @@ export function createFormPicker(ctx) {
       submit.disabled = mode === 'custom' && forms.some(form => form.needsSkills());
     }
     function defaultSummary() {
-      if (!skills) return '按该武将的觉醒技与转换技切换。';
+      if (!skills) return '根据武将技能自动切换形态。';
+      const defaults = defaultCrossFormRules(skills, null, count, transitions);
+      if (!defaults.length) return '暂无可用的牌面技能，可在局内手动切换形态。';
+      if (defaults[0].kind === 'every') {
+        if (!transitions?.length) return '每次发动牌面技能时，按形态顺序循环切换。';
+        return defaults.map(({ from, to, skills: [id] }) =>
+          `「${skills.find(skill => skill.id === id).name}」发动时 ${from}→${to}。`).join('');
+      }
       const awakening = skills.filter(skill => skill.awakening).map(skill => skill.name).join('、');
       const conversion = skills.filter(skill => skill.conversion).map(skill => skill.name).join('、');
       return [
         awakening && `「${awakening}」发动时 1→2。`,
         conversion && `「${conversion}」阳转阴 1→2，阴转阳 2→1。`,
-      ].filter(Boolean).join('') || '当前武将没有觉醒技或转换技，可在局内手动切换形态。';
+      ].filter(Boolean).join('');
     }
     function showMode() {
       for (const button of segment.children) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));

@@ -1,5 +1,6 @@
 import { resolveSkinRuntime } from './runtime.js';
 import { read, nativeSkinState, matchesSkin, skinTotals, emptyDynamicFilters, readCrystalCatalogue, readDynamicMaterials } from './native-model.js';
+import { bindOlAssets, olRows } from './ol-variants.js';
 import { createSkinControls, sectionTitle, textNode } from './controls.js';
 import { skinWindowInk } from './game-chrome.js';
 import { cachedNativeWindow, isMountedWindowNode, watchNativeWindowEvents } from '../../shared/window-cache.js';
@@ -98,6 +99,7 @@ export function enhanceSkinWindow(ctx, owner) {
   const newPage = () => owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE;
   const statuses = new Map();
   const status = vo => {
+    if (vo.olOriginal) return { owned: null, craftable: false, capable: true, innate: true, dynamicType: 'innate', dynamicOwned: null };
     if (!statuses.has(vo.skinID)) statuses.set(vo.skinID, nativeSkinState(vo, runtime));
     return statuses.get(vo.skinID);
   };
@@ -119,9 +121,11 @@ export function enhanceSkinWindow(ctx, owner) {
     panel.addChild(node); decorations.push(node); return node;
   }
   function totals(rows) {
-    const t = skinTotals(rows, status);
+    const t = skinTotals(rows.filter(row => !row.skinBaseVo?.olOriginal), status);
+    const localCount = rows.filter(row => row.skinBaseVo?.olOriginal).length;
     controls.stats.text = runtime.ready ? `筛选 ${t.total} 款 · 已有 ${t.owned} 款　　动态 ${t.dynamic} 款 · 已有 ${t.dynamicOwned} 款${t.unknown ? `　· ${t.unknown} 款未知` : ''}`
       : runtime.message;
+    if (runtime.ready && localCount) controls.stats.text += ` · 本地 ${localCount} 款`;
   }
   function layout() {
     owner.typeRadioBtn.visible = false; owner.ownRadioBtn.visible = false;
@@ -235,12 +239,51 @@ export function enhanceSkinWindow(ctx, owner) {
     if (!rows.length) emptyHint(panel, 30, 80, 760, 40, 16);
     panel.scrollTo(0); panel.UpdateDrawContent(); totals(rows);
   }
+  // Country and quality views both use the native virtualized panel. Its cards
+  // are created lazily, sometimes only after a horizontal scroll.
+  const panelHooks = [];
+  function clearPanels() { for (const undo of panelHooks.splice(0)) undo(); }
+  releases.push(clearPanels);
+  if (typeof owner.onCreateGeneralSkinPanelItem === 'function') {
+    const create = patch(owner, 'onCreateGeneralSkinPanelItem', function (x, y, rows) {
+      const result = create.call(this, x, y, rows);
+      const panel = this.panelItem?.at(-1);
+      if (!rows?.some(row => row.skinBaseVo?.olOriginal) || !panel?.updateItemUIs) return result;
+      function markLocal() {
+        for (const card of panel.items ?? []) {
+          const row = card.baseData;
+          if (!row?.skinBaseVo?.olOriginal) continue;
+          card.skinInfoParam = { hideComposeSection: true };
+          card.SetSkinNotGray?.();
+          if (card.skinNum) card.skinNum.visible = false;
+          if (card.numFlagTet) card.numFlagTet.visible = false;
+          if (card.nameTxt) {
+            card.nameTxt.text = '未和谐';
+            card.nameTxt.posInteger((card.width - card.nameTxt.textWidth) >> 1, 151);
+            card.nameTxt.visible = true;
+          }
+          // The details window consumes the real ID and the local art.
+          if (row.skinBaseVo.olVisual) {
+            card.baseData = Object.create(row, { skinBaseVo: { value: row.skinBaseVo.olVisual } });
+          }
+        }
+      }
+      panelHooks.push(ctx.scope.patch(panel, 'updateItemUIs', original => function (...args) {
+        const value = Reflect.apply(original, this, args);
+        markLocal();
+        return value;
+      }));
+      markLocal();
+      return result;
+    });
+  }
   function draw() {
+    clearPanels();
     clearDecorations();
     const source = groups();
     if (newPage()) renderNew(source);
     else {
-      const selected = source.map(([key, rows]) => [key, rows.filter(row => matches(row)
+      const selected = source.map(([key, rows]) => [key, olRows(rows).filter(row => matches(row)
         && (state.group !== 'quality' || read(() => row.skinBaseVo.skinlevel1()) === state.quality))]).filter(([, rows]) => rows.length);
       const rows = flatten(selected); totals(rows);
       if (state.group === 'quality') renderQuality(rows);
@@ -389,6 +432,7 @@ export function enhanceSkinWindow(ctx, owner) {
 }
 
 export function createNativeSkins(ctx) {
+  let assetLoader, releaseAssets;
   let attachment = null, message = '等待打开游戏的皮肤管理。';
   let stageBefore, dispatcherBefore, lastDiscovery = -Infinity, queued = false;
   const bindWindows = watchNativeWindowEvents(ctx.scope, [SKIN_WINDOW], queueCheck);
@@ -400,6 +444,12 @@ export function createNativeSkins(ctx) {
   function check(forceDiscovery) {
     if (ctx.scope.signal.aborted) return;
     try {
+      const laya = ctx.window.Laya ?? ctx.window.laya;
+      if (assetLoader !== laya?.loader) {
+        releaseAssets?.();
+        assetLoader = laya?.loader;
+        releaseAssets = bindOlAssets(ctx, laya);
+      }
       if (ctx.settings.get('advanced', true) !== true) {
         const previous = attachment; attachment = null; previous?.dispose();
         bindWindows(null);

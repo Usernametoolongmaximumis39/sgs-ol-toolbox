@@ -46,7 +46,28 @@ export function nativeConversionUpdate(seat) {
 const cycleTransitions = count => Array.from({ length: count }, (_, i) => ({ from: i + 1, to: (i + 1) % count + 1 }));
 const edgeKey = ({ from, to }) => `${from}:${to}`;
 
-export function defaultCrossFormRules(skills, target) {
+export function defaultCrossFormRules(skills, target, count = 2, transitions) {
+  if (count < 2) return [];
+  if (count === 2) {
+    const rules = dualFormRules(skills, target);
+    if (rules.length) return rules;
+  }
+  // Keep known one-way routes and branches. Without a route table, move
+  // through the forms in display order on a confirmed printed skill use.
+  const printed = (skills ?? []).filter(skill => !skill.derived);
+  const routes = transitions?.length ? transitions : cycleTransitions(count);
+  const rules = [];
+  for (let from = 1; from <= count; from++) {
+    const exits = routes.filter(edge => edge.from === from);
+    if (!exits.length) continue;
+    printed.forEach(({ id }, index) => {
+      rules.push({ ...exits[index % exits.length], kind: 'every', times: 1, skills: [id] });
+    });
+  }
+  return rules;
+}
+
+function dualFormRules(skills, target) {
   const rules = [];
   const conversions = new Set();
   for (const { id: skill, awakening, conversion } of skills ?? []) {

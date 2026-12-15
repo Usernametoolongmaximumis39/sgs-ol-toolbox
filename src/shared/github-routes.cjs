@@ -34,6 +34,12 @@ function rawFile(url) {
     cdns: policy.cdns.map(base => base + cdnPath), proxies: proxyUrls(url) };
 }
 
+function olSkinAsset(url) {
+  const source = rawFile(url);
+  return !!source && source.repository === rawFile(policy.root + 'release.json').repository &&
+    /^[a-f0-9]{40}$/.test(source.ref) &&
+    /^ol-skins\/\d+\.\d+\.\d+\/\d+\/(?:static\/(?:full|portrait|seat)\.png|dynamic\/(?:beijing|qianjing|daiji|xingxiang)(?:_\d+)?\.(?:png|atlas|json))$/.test(source.file);
+}
 function proxyUrls(url) { return policy.proxies.map(base => base + '/' + url); }
 
-module.exports = { policy, rawFile, proxyUrls, retiredHost, isRetiredDownload, assetAddress, cardAsset, audioAsset };
+module.exports = { policy, rawFile, proxyUrls, retiredHost, isRetiredDownload, assetAddress, cardAsset, audioAsset, olSkinAsset };

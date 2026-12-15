@@ -5,6 +5,7 @@ import { bindVoicesInOrder, configuredCardSkills, createCrossVoice, DEATH_VOICE,
 import { createYjcmIndex, yjcmVoiceReference } from '../src/plugins/skins/yjcm.js';
 import { buildYjcmData } from '../src/plugins/skins/yjcm-data.js';
 import { mobileCloudVoice } from '../src/plugins/skins/mobile-voice.js';
+import { defaultNativeVoices } from '../src/plugins/skins/native-voice.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { createSeatIdleRate, spineIdleRate } from '../src/plugins/skins/seat-idle-rate.js';
 import yjcmSource from './fixtures/yjcm-source.json' with { type: 'json' };
@@ -128,10 +129,23 @@ test('one-click binds same names first and cycles the remaining voices separatel
     { id: id + 4, name: '克昌', urls: [clip + '-kechang'] },
   ];
   const first = form(101, '权计', 'first'), second = form(201, '自立', 'second');
+  for (const voices of [first, second]) {
+    assert.deepEqual(resolveVoiceBindings(skills, voices), bindVoicesInOrder(skills, voices));
+  }
+  assert.deepEqual(resolveVoiceBindings(skills, first, { 1: [], 2: ['borrowed'], 3: NATIVE_VOICE }),
+    { 1: [], 2: ['borrowed'], 3: NATIVE_VOICE });
   assert.deepEqual(bindVoicesInOrder(skills, first, { 1: [104] }), { 1: [101, 102], 2: [104], 3: [105] });
   assert.deepEqual(bindVoicesInOrder(skills, second), { 1: [204], 2: [201, 202], 3: [205] });
   assert.deepEqual(bindVoicesInOrder(skills, first, { 2: NATIVE_VOICE }), { 1: [101, 102], 3: [104, 105] });
   assert.equal(createCrossVoice(skills, first.slice(0, 3), {}).replaces(2), false);
+});
+
+test('borrowed OL skins use the source card for same-name, ordered and death voices', () => {
+  const option = { id: 75801, sourceId: 758, forms: { count: 2 } };
+  const bindings = defaultNativeVoices(option, [{ id: 90, name: '甲' }, { id: 91, name: '自立' }, { id: 92, name: '乙' }],
+    [{ id: 1, name: '自立' }, { id: 2, name: '权计' }]);
+  const voice = skill => ({ general: 758, skin: 75801, multi: true, skill });
+  assert.deepEqual(bindings, { 90: voice(2), 91: voice(1), 92: voice(2), [DEATH_VOICE]: voice(DEATH_VOICE) });
 });
 
 test('playback checks clip identity across aliases, skills and forms even when object URLs change', () => {
@@ -148,15 +162,16 @@ test('playback checks clip identity across aliases, skills and forms even when o
   assert.equal(base.next(1), 'blob:first');
 });
 
-test('unbound skills draw from all clips without immediate repeats and acquired skills keep native voice', () => {
+test('explicit random draws from all clips without immediate repeats and acquired skills keep native voice', () => {
   const skills = [{ id: 101 }, { id: 102 }];
   const voices = [{ id: 201, urls: ['one'] }, { id: 202, urls: ['two'] }];
   const playback = {};
-  const voice = createCrossVoice(skills, voices, { 101: [201] }, playback);
+  const voice = createCrossVoice(skills, voices, { 101: [201], 102: [] }, playback);
   assert.equal(voice.next(101), 'one');
   assert.equal(voice.next(103), undefined);
   assert.equal(voice.next(102), 'two');
-  assert.equal(createCrossVoice(skills, voices, {}, playback).next(102), 'one');
+  assert.equal(createCrossVoice(skills, voices, { 102: [] }, playback).next(102), 'one');
+  assert.equal(createCrossVoice(skills, voices, {}, playback).next(102), 'two', 'default binding follows card order');
 });
 
 test('same-name defaults apply to restored skins and preserve explicit bindings and random choices', () => {

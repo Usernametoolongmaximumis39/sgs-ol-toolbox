@@ -15,7 +15,7 @@ const voice = 'audio/audio-schemes/1.0.0/voice.mp3';
 const pinned = repo + 'f'.repeat(40) + '/standalone/audio-schemes/' + voice;
 const descriptor = (url, data) => ({ url, sha256: hash(data), bytes: data.length });
 
-async function fixture(t, builtInAudio = [], bundles = []) {
+async function fixture(t, builtInAudio = [], bundles = [], options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'sgs-content-'));
   const requests = [], responses = new Map();
   function startDownload(url) {
@@ -36,11 +36,85 @@ async function fixture(t, builtInAudio = [], bundles = []) {
     await writeFile(join(bundledDirectory, 'content-pack.json'), JSON.stringify({ format: cache.PACK_FORMAT, entries }));
     await writeFile(join(bundledDirectory, 'content-pack.bin'), Buffer.concat(bundles));
   }
-  const create = () => cache.createContentCache({ directory: () => dir, startDownload, builtInAudio, bundledDirectory });
+  const create = () => cache.createContentCache({ directory: () => dir, startDownload, builtInAudio, bundledDirectory, ...options });
   const content = create();
   t.after(async () => { content.stop(); await rm(dir, { recursive: true, force: true }); });
   return { content, create, requests, responses, dir };
 }
+
+test('the shell checks Max offline and repairs only missing or corrupt assets even without automatic downloads', async t => {
+  const skin = repo + 'a'.repeat(40) + '/ol-skins/1.0.0/74002/dynamic/daiji_2.png';
+  const page = Buffer.from('page'), art = Buffer.from('art');
+  const builtIn = { assets: [descriptor(github + card, art)], olSkinAssets: [descriptor(skin, page), descriptor(skin, page)] };
+  const states = [];
+  const { content, create, requests, responses, dir } = await fixture(t, [], [art], { builtIn, onChange: s => states.push(s.phase) });
+  content.setEnabled(false);
+  assert.equal(await content.manual('check'), false);
+  assert.equal(content.status().missing, 1);
+  assert.equal(content.status().ready, 1);
+  assert.deepEqual(requests, []);
+  responses.set(skin, page);
+  assert.equal(await content.manual('download'), true);
+  assert.deepEqual(requests, [skin]);
+  assert.equal(content.status().saved, 1);
+  assert.deepEqual(await create().read(hash(page), page.length), page);
+  await writeFile(join(dir, 'sgs-toolbox-content-cache', hash(page)), Buffer.from('oops'));
+  await content.manual('check');
+  assert.equal(content.status().damaged, 1);
+  assert.equal(content.status().missing, 0);
+  responses.set(skin, Buffer.from('oops'));
+  assert.equal(await content.manual('download'), false);
+  assert.match(content.status().errors[0], /daiji_2.png/);
+  responses.set(skin, page);
+  assert.equal(await content.manual('download'), true);
+  assert.deepEqual(requests, [skin, skin, skin]);
+  assert.equal(content.enabled(), false);
+  assert.ok(states.includes('check') && states.includes('error') && states.includes('complete'));
+});
+
+test('core persists a validated update for later offline checks and rejects foreign OL URLs', async t => {
+  const url = repo + 'a'.repeat(40) + '/ol-skins/1.0.0/75201/dynamic/daiji.json';
+  const data = Buffer.from('skeleton');
+  const { content, create, requests, responses } = await fixture(t);
+  const publish = (version, url) => responses.set(github + 'release.json', JSON.stringify({
+    version, assets: [], audioAssets: [], olSkinAssets: [descriptor(url, data)]
+  }));
+  publish('1.0.2', url);
+  responses.set(url, data);
+  assert.equal(await content.manual('update'), true);
+  assert.deepEqual(requests, [github + 'release.json', url]);
+  requests.length = 0;
+  assert.equal(await create().manual('check'), true);
+  assert.deepEqual(requests, []);
+  publish('1.0.3', 'https://outside.example/ol-skins/1.0.0/75201/dynamic/daiji.json');
+  assert.equal(await content.manual('update'), false);
+  assert.equal(content.status().phase, 'error');
+  assert.equal(await create().manual('check'), true);
+  assert.deepEqual(requests, [github + 'release.json']);
+});
+
+test('manual material tasks serialize across windows and can be cancelled without losing saved files', async t => {
+  const data = Buffer.from('page');
+  const { content, responses, requests } = await fixture(t, [], [], { builtIn: { assets: [descriptor(github + card, data)] } });
+  let started;
+  const waiting = new Promise(resolve => { started = resolve; });
+  responses.set(github + card, () => {
+    let cancel;
+    const promise = new Promise((_, reject) => { cancel = () => reject(Error('cancelled')); });
+    started();
+    return { promise, cancel };
+  });
+  const work = content.manual('download');
+  await waiting;
+  assert.throws(() => content.manual('update'), /正在运行/);
+  content.cancel();
+  assert.equal(await work, false);
+  assert.equal(content.status().phase, 'cancelled');
+  assert.equal(content.status().busy, false);
+  responses.set(github + card, data);
+  assert.equal(await content.manual('download'), true);
+  assert.deepEqual(requests, [github + card, github + card]);
+});
 
 test('downloads card art and pinned voice through the shared downloader, reuses good files and repairs corruption', async t => {
   const art = Buffer.from('art'), sound = Buffer.from('voice');
@@ -148,16 +222,34 @@ test('a disabled cache cancels its active request and rejects unapproved paths f
   assert.deepEqual(requests, [github + 'release.json']);
 });
 
-async function microclientResources() {
+async function bundledResources(dev = false) {
   const bundled = await build({
     entryPoints: ['src/core/verified-resource.js'], bundle: true, format: 'esm', write: false,
-    define: { __SGS_TOOLBOX_MICROCLIENT__: 'true' }
+    define: { __SGS_TOOLBOX_MICROCLIENT__: String(!dev), __SGS_TOOLBOX_DEVELOPMENT__: String(dev) }
   });
   return import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
 }
 
+test('dev only reads OL skin art from the local market, preserving integrity and the native pinned URL', async () => {
+  const path = 'ol-skins/1.0.0/74002/dynamic/daiji_2.png';
+  const pinnedUrl = repo + 'f'.repeat(40) + '/' + path;
+  const local = 'http://127.0.0.1:17321/' + path;
+  const data = new TextEncoder().encode('texture'), requests = [];
+  const { signal } = new AbortController();
+  const win = { crypto, fetch: async url => { requests.push(url); return new Response(data); } };
+  const dev = await bundledResources(true);
+  assert.deepEqual(await dev.verifiedOlArt(win, pinnedUrl, hash(data), data.length, signal), data);
+  await assert.rejects(dev.verifiedOlArt(win, pinnedUrl, '0'.repeat(64), data.length, signal), /SHA-256/);
+  assert.throws(() => dev.verifiedOlArt(win, github + path, hash(data), data.length, signal), /无效/);
+  assert.deepEqual(requests, [local, local]);
+  const native = await bundledResources();
+  win.__SGS_TOOLBOX_GITHUB_ASSET__ = async spec => { requests.push(spec.url); return data; };
+  assert.deepEqual(await native.verifiedOlArt(win, pinnedUrl, hash(data), data.length, signal), data);
+  assert.deepEqual(requests, [local, local, pinnedUrl]);
+});
+
 test('retired card and audio URLs are deduplicated and reach only the native GitHub bridge on a cache miss', async () => {
-  const { verifiedBytes, validateHashedResource } = await microclientResources();
+  const { verifiedBytes, validateHashedResource } = await bundledResources();
   const data = new TextEncoder().encode('asset');
   const { signal } = new AbortController();
   for (const path of [card, voice]) {
@@ -184,7 +276,7 @@ test('retired card and audio URLs are deduplicated and reach only the native Git
 });
 
 test('verified resources use cached bytes in microclient and fall back on a miss or digest mismatch', async () => {
-  const { verifiedBytes } = await microclientResources();
+  const { verifiedBytes } = await bundledResources();
   const data = new TextEncoder().encode('audio');
   const spec = descriptor(github + voice, data);
   const { signal } = new AbortController();

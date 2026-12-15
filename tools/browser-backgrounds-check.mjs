@@ -219,6 +219,8 @@ try {
       skinQualityAvailable: { get: () => registry.skinQualityAvailable },
       globalBackground: { get: () => registry.globalBackground },
     });
+    let selectCard;
+    ctx.backgrounds.registerNativeSkin = fn => { selectCard = fn; };
     Check.activate(ctx); Check.createSkinDownload({ ...ctx, settings: skinSettings });
     const resize = (width, height, stageWidth, stageHeight) => {
       Object.assign(cAt, { gameWidth: width, gameHeight: height });
@@ -239,6 +241,7 @@ try {
     const skinAction = kind => detail.contentSprite.getChildByName('sgs-skin-detail-' + kind);
     window.fixture={scope,pluginScope,registry,native,get scene(){return scene;},nextBattle,seat,special,detail,skinAction,settings,skinSettings,resize,getClicks:()=>clicks,dispose:()=>{panelCleanup();pluginScope.dispose();scope.dispose();}};
     fixture.setScene = name => { scene = name ? { SceneName: name } : makeScene(); registry.refresh(); };
+    fixture.selectCard = selectCard;
     fixture.writeNativeBackground = url => (native.tt ?? native.O).call(native, url);
     fixture.useOfficialWallpaper = id => { usedWallpaper = id; dispatcher.event('SELECT_WALLPAPER', id); };
     document.querySelector('#panel').style.cssText+=';--sgs-text:#eee3cc;--sgs-muted:#b7aa8c;--sgs-accent:#dbba70;--sgs-border:#665b42;--sgs-surface:#2c2922';
@@ -820,6 +823,8 @@ try {
         backgroundArt: undefined, mobileMotion: 'placeholder.zip' },
       { ...mobile, id: 'cloud-1#3', number: '1#3', backgroundArt: undefined }) } };
     const slot = manager.makeSlot({ manifest: { id: 'skins' }, activate(ctx) {
+      fixture.applyCard = ctx.backgrounds.selectNativeSkin;
+      fixture.canApplyCard = ctx.backgrounds.canSelectNativeSkin;
       open = Check.createYjcmPicker(ctx, local);
       ctx.skinWindows.register((source, trigger) => source === 'native'
         ? Check.openNativeSkinWindow(ctx) : open({ trigger }, source));
@@ -842,11 +847,14 @@ try {
     } }, { enabled: true });
     manager.slots.set('skins', slot);
     await manager.activate(slot);
+    if (fixture.canApplyCard()) throw Error('背景处理尚未注册时不能显示卡片按钮');
     const background = manager.makeSlot({ manifest: { id: 'backgrounds', dependencies: ['skins'] }, activate(ctx) {
       fixture.skinWindows = ctx.skinWindows;
+      ctx.backgrounds.registerNativeSkin(fixture.selectCard);
     } }, { enabled: true });
     manager.slots.set('backgrounds', background);
     await manager.activate(background);
+    if (!fixture.canApplyCard()) throw Error('背景处理已注册但卡片入口不可用');
     const anchor = document.createElement('span');
     anchor.dataset.sgsToolbox = 'core'; document.body.append(anchor);
     fixture.skinShortcut = { open: (kind, offset = 0) => {
@@ -855,6 +863,15 @@ try {
       const finish = releaseLandscape; releaseLandscape = null; finish();
     }, motionEvents, nativeOpens, enable: value => skinSettings.set('backgroundShortcut', value) };
   }, [[...jpeg.buffer], [...portrait.buffer]]);
+  assert.deepEqual(await page.evaluate(async () => {
+    const vo = { skinname: '测试横图', IsBanner: true, SkinBigUrl: state => 'res/card-' + state + '.png' };
+    Laya.loader.cacheRes(vo.SkinBigUrl(2), wallpaperTexture);
+    const stale = await fixture.applyCard(vo, 2, () => false);
+    const saved = await fixture.applyCard(vo, 2, () => true);
+    const { owner, url } = fixture.registry.current;
+    fixture.registry.select('backgrounds', null);
+    return [stale, saved, owner, url];
+  }), [false, true, 'backgrounds', 'res/card-2.png']);
   const links = page.getByRole('group', { name: '皮肤入口' });
   const one = links.getByRole('button', { name: '一将皮肤', exact: true });
   const mobile = links.getByRole('button', { name: '手杀皮肤', exact: true });
@@ -871,7 +888,7 @@ try {
         rowHeight: dialog.querySelector('.result').offsetHeight,
         thumbWidth: dialog.querySelector('.thumb').offsetWidth,
       };
-    }), { embedded: false, fontSize: 14, searchHeight: 38, rowHeight: 44, thumbWidth: 36 });
+    }), { embedded: false, fontSize: 14, searchHeight: 38, rowHeight: 213, thumbWidth: 161 });
   }
   await one.press('Enter');
   const crossPicker = page.getByRole('dialog', { name: '一将成名皮肤' });
@@ -915,8 +932,10 @@ try {
     }
     if (width === 248 || light) await panel.screenshot({ path: path.join(out, `skin-entry-panel-${width}.png`) });
   }
-  const shortcut = page.getByRole('button', { name: '设为牌局背景', exact: true });
-  const selectedShortcut = page.getByRole('button', { name: '已设为牌局背景', exact: true });
+  const details = page.locator('.skin-background');
+  const shortcut = details.getByRole('button', { name: '设为牌局背景', exact: true });
+  const selectedShortcut = details.getByRole('button', { name: '已设为牌局背景', exact: true });
+  const cardBackground = page.locator('.skin-card [data-action="background"]');
   const selectSkin = async (kind, offset) => {
     await page.evaluate(([kind, offset]) => { fixture.skinShortcut.open(kind, offset); }, [kind, offset]);
     const dialog = page.getByRole('dialog');
@@ -925,6 +944,7 @@ try {
   };
   await page.evaluate(() => fixture.skinShortcut.enable(false));
   let importedDialog = await selectSkin('cross');
+  assert.equal(await cardBackground.count(), 0);
   assert.equal(await shortcut.count(), 0);
   await importedDialog.getByRole('button', { name: '关闭' }).click();
   await page.evaluate(() => fixture.skinShortcut.enable(true));
@@ -934,6 +954,7 @@ try {
   await importedDialog.getByRole('button', { name: '第二形态' }).click();
   await shortcut.focus(); await page.keyboard.press('Enter');
   await selectedShortcut.waitFor();
+  assert.equal(await cardBackground.getAttribute('aria-pressed'), 'true');
   await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用', null, { timeout: 4000 }).catch(async error => {
     throw new Error(JSON.stringify(await page.evaluate(() => ({ status: fixture.registry.status, current: fixture.registry.current,
       motionError: fixture.registry.binding?.motionError, motionEvents: fixture.skinShortcut.motionEvents }))), { cause: error });
@@ -982,7 +1003,8 @@ try {
   await importedDialog.getByRole('button', { name: '第一形态' }).click();
   await page.waitForFunction(() => fixture.skinShortcut.landscapePending());
   await page.evaluate(() => fixture.skinShortcut.finishLandscape());
-  await shortcut.click();
+  await shortcut.waitFor();
+  await cardBackground.click();
   await selectedShortcut.waitFor();
   await page.waitForFunction(() => fixture.registry.status === '静态牌局背景已启用');
   assert.match(await page.evaluate(() => fixture.registry.current.name), /#1$/);

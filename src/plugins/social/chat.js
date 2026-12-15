@@ -1,12 +1,11 @@
+import { createLocalEmoji } from './emoji.js';
 import { read } from '../../shared/info-runtime.js';
 import { watchNativeWindowEvents } from '../../shared/window-cache.js';
 import { watchQuickVoiceMute } from './quick-voice-mute.js';
 
 const USER_LINK = 'ATtextNickname*&.!**.%#';
 export const ROOM_LINK = 'sgs-social-room:';
-export const BINDING_CODE_FILTER = 'filterBindingCodes';
 export const DROP_NOTICE_FILTER = 'filterDropNotices';
-const BINDING_CODE_TEXT = /互|绑|好友|周年|(?:^|[^A-Z])[AC][A-Z]{4,}/;
 const DROP_NOTICE_TEXT = /^(?:恭喜|【[^】]+】\s*从)[^。！？\n]*?(?:抽[中到出得]|开出|(?:抽奖|抽取|祈[愿福]|开[启箱包]|打开|招募|转生|幸运)[^。！？\n]*?(?:获得|赢得|得到)|活动中获得[^。！？\n]+[*×]\s*\d+)/;
 // Native SysNews templates for event rewards, boxes and counted draws.
 const DROP_NEWS_IDS = new Set([14, 15, 22, 33]);
@@ -14,9 +13,7 @@ const BOX_DROP_TYPES = new Set([1025, 1031]);
 const SYSTEM_CHAT_CHANNEL = 1;
 const RANK_WAIT_MS = 10000;
 const DISCOVERY_INTERVAL = 1600;
-const BINDING_CODES = 1;
 const DROP_NOTICES = 2;
-const isPublicChatChannel = channel => channel === 0 || channel === SYSTEM_CHAT_CHANNEL;
 const escapeAttr = value => String(value).replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const decodeHTML = value => String(value).replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 // Laya HTMLDivElement.innerHTML is setter-only in the shipped engine.
@@ -31,11 +28,6 @@ function plainChatText(text) {
   return typeof text === 'string' ? decodeHTML(text.replace(/<br\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, '')) : '';
 }
 
-function isBindingCodeMessage(data) {
-  if (typeof data?.chatMsg === 'string' && data.chatMsg) return BINDING_CODE_TEXT.test(data.chatMsg);
-  return BINDING_CODE_TEXT.test(plainChatText(data?.MessageHtml));
-}
-
 function isDropNotice(data) {
   if (data?.ChannelNum !== SYSTEM_CHAT_CHANNEL) return false;
   if (BOX_DROP_TYPES.has(data.MsgType) || data.isNewNotice && DROP_NEWS_IDS.has(Number(data.msgId))) return true;
@@ -43,13 +35,7 @@ function isDropNotice(data) {
   return matches(data.chatMsg) || matches(read(() => data.MessageHtml));
 }
 
-function blockedChatFilters(data, channel, enabled) {
-  let blocked = 0;
-  if ((enabled & BINDING_CODES) && isPublicChatChannel(channel) &&
-      isPublicChatChannel(data?.ChannelNum) && isBindingCodeMessage(data)) blocked |= BINDING_CODES;
-  if ((enabled & DROP_NOTICES) && isDropNotice(data)) blocked |= DROP_NOTICES;
-  return blocked;
-}
+function blockedChatFilters(data, enabled) { return enabled && isDropNotice(data) ? DROP_NOTICES : 0; }
 
 function chatChannel(view) {
   if (view.destroyed || !view.msgContainer || view.msgContainer.destroyed || typeof view.onChatUpdateMsg !== 'function') return;
@@ -89,44 +75,22 @@ function watchChatMethod(scope, target, key, wrap) {
   return { sync, release };
 }
 
-function installDecreeFilter(ctx, view, shouldFilter, removeEnhancement, enhance) {
+function installDecreeEnhancements(ctx, view, enhance) {
   let banner, update;
-  const hiddenRows = new Set();
-  function restoreRows() {
-    for (const row of hiddenRows) if (!row.destroyed) row.visible = true;
-    hiddenRows.clear();
-  }
-  function syncRows() {
-    const rows = banner?.itemUIs;
-    if (!Array.isArray(rows) || !shouldFilter()) { restoreRows(); return; }
-    const matching = new Set(rows.filter(row => row && !row.destroyed && isBindingCodeMessage(row.chatData)));
-    for (const row of hiddenRows) {
-      if (matching.has(row)) continue;
-      hiddenRows.delete(row);
-      if (!row.destroyed) row.visible = true;
-    }
-    for (const row of matching) {
-      removeEnhancement(row);
-      if (row.visible) { hiddenRows.add(row); row.visible = false; }
-    }
-  }
   function syncBanner() {
     const current = view.superZhaolingUI;
     const next = current && !current.destroyed ? current : null;
     if (next !== banner) {
       update?.release();
-      restoreRows();
       banner = next;
       update = banner && watchChatMethod(ctx.scope, banner, 'updateData', original => function (...args) {
         const count = this.itemUIs?.length ?? 0;
         const result = original.apply(this, args);
-        syncRows();
         if (Array.isArray(this.itemUIs)) for (const row of this.itemUIs.slice(count)) enhance(row);
         return result;
       });
     }
     update?.sync();
-    syncRows();
   }
   // Native arrival creates the banner and lays it out before inserting the row.
   const layout = watchChatMethod(ctx.scope, view, 'layoutSuperZhao', original => function (...args) {
@@ -136,7 +100,7 @@ function installDecreeFilter(ctx, view, shouldFilter, removeEnhancement, enhance
   });
   return {
     sync() { layout.sync(); syncBanner(); },
-    release() { layout.release(); update?.release(); restoreRows(); },
+    release() { layout.release(); update?.release(); },
   };
 }
 
@@ -298,24 +262,23 @@ function robotDataURL(doc, color) {
 }
 
 export function createChatEnhancements(ctx) {
+  const emoji = createLocalEmoji(ctx);
   let stopped = false, who = '', config = null, configRequested = false, pending = null, submitUntil = 0;
   let configAttempts = 0, configRetryAt = 0, robotColor = '', robotIcon = '';
   let robotGeneration = 0;
-  const readFilterFlags = () => (chatFilterEnabled(ctx, BINDING_CODE_FILTER) ? BINDING_CODES : 0)
-    | (chatFilterEnabled(ctx, DROP_NOTICE_FILTER) ? DROP_NOTICES : 0);
+  const readFilterFlags = () => chatFilterEnabled(ctx, DROP_NOTICE_FILTER) ? DROP_NOTICES : 0;
   let filterFlags = readFilterFlags();
   let rankWaits = new WeakMap(), rankWakeAt = Infinity, clearRankWake;
   const views = new Map(), items = new Map(), requested = new Set(), robotAssets = new Set();
   const rankAssets = new Map(); let nativeOfficer = null, rowsSeen;
   let priorStage, priorScene, discoveryAt = -Infinity, discoveryQueued = false;
-  let discoveredViews = [], discoveredRows = [];
+  let discoveredViews = [], discoveredRows = [], emojiHosts = [];
   const discoveryCaller = {};
   let discoveryDispatcher, releaseSceneEvent, stopScene, poll;
   const bindWindows = watchNativeWindowEvents(ctx.scope, null, queueDiscovery);
   const quickVoiceMute = watchQuickVoiceMute(ctx);
   const now = () => typeof ctx.now === 'function' ? ctx.now() : Date.now();
   const active = () => !stopped && !ctx.scope.signal.aborted;
-  const bindingCodeFilterActive = () => active() && Boolean(filterFlags & BINDING_CODES);
   const self = () => read(() => ctx.game.getSelf());
   const lookup = name => {
     const user = self();
@@ -481,7 +444,7 @@ export function createChatEnhancements(ctx) {
   function clear(restore = false) {
     rowsSeen = undefined; nativeOfficer = null;
     priorStage = priorScene = undefined;
-    discoveryAt = -Infinity; discoveredViews = []; discoveredRows = [];
+    discoveryAt = -Infinity; discoveredViews = []; discoveredRows = []; emojiHosts = [];
     clearRankWake?.(); rankWaits = new WeakMap();
     clearAttempt();passwordJob=null;
     pending = null; requested.clear(); submitUntil = 0;
@@ -575,8 +538,9 @@ export function createChatEnhancements(ctx) {
   function discover(stage, scene, force) {
     if (force || stage !== priorStage || scene !== priorScene || now() - discoveryAt >= DISCOVERY_INTERVAL) {
       priorStage = stage; priorScene = scene; discoveryAt = now();
-      discoveredViews = []; discoveredRows = [];
+      discoveredViews = []; discoveredRows = []; emojiHosts = [];
       for (const node of displayedNodes(stage)) {
+        if (typeof node.showBigFaceUI === 'function' || node.bigFaceUI || node.emojiItems) emojiHosts.push(node);
         if (views.has(node) || typeof node.getHtmlBase === 'function' && node.msgContainer) discoveredViews.push(node);
         if (node.chatData && node.htmlTxt && typeof node.linkHandler === 'function') {
           discoveredRows.push({ node, hadParent: !!node.parent });
@@ -593,7 +557,7 @@ export function createChatEnhancements(ctx) {
     const omitted = new Map();
     const factory = watchChatMethod(ctx.scope, view, 'getHtmlBase', original => function (data, ...args) {
       const channel = filterFlags && active() ? chatChannel(view) : undefined;
-      const blocked = channel === undefined ? 0 : blockedChatFilters(data, channel, filterFlags);
+      const blocked = channel === undefined ? 0 : blockedChatFilters(data, filterFlags);
       if (blocked) {
         omitted.set(channel, (omitted.get(channel) ?? 0) | blocked);
         return null;
@@ -602,7 +566,7 @@ export function createChatEnhancements(ctx) {
       enhanceNewRow(row);
       return row;
     });
-    const decrees = installDecreeFilter(ctx, view, bindingCodeFilterActive, removeItem, enhanceNewRow);
+    const decrees = installDecreeEnhancements(ctx, view, enhanceNewRow);
     const state = { omitted, factory, decrees, lastRebuild: null };
     views.set(view, state);
     return state;
@@ -629,7 +593,7 @@ export function createChatEnhancements(ctx) {
     const blocked = new Map();
     if (filterFlags) {
       for (const row of [...rows, ...cached]) {
-        if (row?.destroyed || !blockedChatFilters(row?.chatData, channel, filterFlags)) continue;
+        if (row?.destroyed || !blockedChatFilters(row?.chatData, filterFlags)) continue;
         blocked.set(row, row.chatData);
         filteredRows.set(row, row.chatData);
         removeItem(row);
@@ -654,7 +618,7 @@ export function createChatEnhancements(ctx) {
     if (!active()) return;
     quickVoiceMute.refresh();
     const accountId = ctx.native.account().id;
-    if (accountId !== who) { clear(!accountId); who = accountId; }
+    if (accountId !== who) { emoji.reset(); clear(!accountId); who = accountId; }
     if (!who) return;
     nativeOfficer=null;
     for(const event of ['ClientOfficerInfoRep','ClientOfficerUpgradeRep','ClientOfficerSimpleInfoRep']){
@@ -684,6 +648,7 @@ export function createChatEnhancements(ctx) {
     const stage = ctx.window.Laya?.stage, scene = read(() => ctx.game.getScene());
     bindDiscoveryEvents(stage ? read(() => ctx.game.getDispatcher?.()) ?? null : null);
     const candidates = discover(stage, scene, forceDiscovery);
+    try { emoji.tick([...candidates, ...emojiHosts]); } catch (error) { ctx.reportError?.(error); }
     const liveViews = new Map(), liveItems = new Set(), changedItems = new Set(), filteredRows = new Map();
     const profiles = new Map(), rankIcons = new Map();
     const lookupProfile = name => {

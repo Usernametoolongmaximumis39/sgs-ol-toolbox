@@ -12,7 +12,7 @@ import { bundleCore, configuredUpdateMirror, toolboxSvg, userscriptHeader } from
 import { validateRepositoryPlugins } from './plugin-validation.mjs';
 import { fullBundledPackages } from './plugin-packages.mjs';
 import { builtInAudioAssets } from './public-audio-assets.mjs';
-import { buildMaxAssets, cardAssetPath, publicCardAssets, readPublicCardFile } from './microclient-max-assets.mjs';
+import { buildMaxAssets, cardAssetPath, materialCatalog, olSkinAssets, publicCardAssets, readPublicCardFile } from './microclient-max-assets.mjs';
 import { CORE_VERSION } from '../src/core/version.js';
 import { zipFiles } from './microclient-zip.mjs';
 import runtimeCache from '../microclient/runtime-cache.cjs';
@@ -111,7 +111,7 @@ export async function buildMicroclientRuntimeHost(root) {
   ]);
   const source = mirror ? host.replace('const UPDATE_SOURCES = [', `const UPDATE_SOURCES = [\n  ${JSON.stringify(mirror + '/microclient/')},`) : host;
   const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, github, scriptObservation].map(result => result.outputFiles[0].text).join('\n');
-  const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\nconst MICROCLIENT_BUILT_IN_AUDIO = ${JSON.stringify(audio)};\n`;
+  const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\nconst MICROCLIENT_BUILT_IN_AUDIO = ${JSON.stringify(audio)};\nconst MICROCLIENT_MATERIALS = ${JSON.stringify({ assets: publicCardAssets, olSkinAssets, version: CORE_VERSION })};\n`;
   return Buffer.from(source.replace('__SGS_GITHUB_ROOT__', githubRoutes.policy.root).replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules + toolsSource));
 }
 
@@ -234,10 +234,11 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
   const officialWindows = JSON.parse(await installerText('official-windows.json'));
   const packedOfficialWindows = JSON.stringify(packOfficialWindows(officialWindows)) + '\n';
   const browserFiles = [];
+  const materials = await materialCatalog(root);
   for (const edition of ['full', 'lite']) {
     built[edition] = await bundleCore({ root, edition, packages, microclient: true });
     if (edition === 'lite' || editions.some(target => target !== 'lite')) {
-      const { code } = await bundleCore({ root, edition, packages });
+      const { code } = await bundleCore({ root, edition, packages, materials });
       browserFiles.push({ path: 'browser/' + edition + '.user.js',
         data: Buffer.from(userscriptHeader({ edition, version: CORE_VERSION, toolboxSvg }) + code) });
     }

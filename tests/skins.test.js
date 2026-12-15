@@ -4,15 +4,35 @@ import assert from 'node:assert/strict';
 import { createPluginNative } from '../src/core/plugin-native.js';
 import { JSDOM } from 'jsdom';
 import skins from '../src/plugins/skins/index.js';
+import { olRows, olVariant } from '../src/plugins/skins/ol-variants.js';
+import { OL_FILES, OL_ROOT } from '../src/plugins/skins/ol-assets.js';
 import { mountPluginUI } from '../src/ui/plugin-ui.js';
 import { readCatalogue, readInventory, collectSkins, summarizeSkins, filterSkins } from '../src/plugins/skins/model.js';
 import { createSkinCollection, resolveSkinRuntime } from '../src/plugins/skins/runtime.js';
+import { crossMotionKey, filterCrossSkins, olSkinNames } from '../src/plugins/skins/cross-cards.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { isNativeNodeMounted, isNativeNodeVisibleOnStage } from '../src/shared/native-tree.js';
 import { createNativeSkins, openNativeSkinWindow } from '../src/plugins/skins/native.js';
 import { createSkinDownload } from '../src/plugins/skins/download.js';
 import { addSkinDetailControls } from './fixtures/skin-detail-action.js';
 import { createLocalSkins } from '../src/plugins/skins/local.js';
+
+test('cross-server cards compare skin titles independently of the owner and filter original portraits separately', async () => {
+  const names = await olSkinNames({ loadConfigData: async () => ({ root: { manu: { item: [
+    { skinID: 10101, name: '桃园结义*关羽' }, { skinID: 10102, name: ' 经典形象 ' }, { skinID: 10103, name: '武动乾坤' },
+  ] } } }) });
+  const entries = [
+    { id: 1, general: '界·关羽', name: '桃园结义' }, { id: 2, name: '经典形象' },
+    { id: 3, name: '武动乾坤', classic: true }, { id: 4, name: '武动乾坤录' },
+  ];
+  const list = (same, original) => filterCrossSkins(entries, names, same, original).map(entry => entry.id);
+  assert.deepEqual(list(true, false), [2, 3, 4]);
+  assert.deepEqual(list(true, true), [4]);
+  assert.deepEqual(list(false, true), [1, 4]);
+  assert.deepEqual(list(false, false), [1, 2, 3, 4]);
+  assert.notEqual(crossMotionKey(1, 'mobile', entries[0]), crossMotionKey(1, 'cross', entries[0]));
+  assert.notEqual(crossMotionKey(1, 'mobile', entries[0]), crossMotionKey(2, 'mobile', entries[0]));
+});
 import { createMatchSkinSelector } from '../src/plugins/skins/match-selector.js';
 import { fitMobileSeat, mobileClipOffset, mobileSeatCandidates } from '../src/plugins/skins/mobile-seat-framing.js';
 import { staticMobilePlacement } from '../src/plugins/skins/mobile-portrait-layout.js';
@@ -40,6 +60,29 @@ test('mobile replacement audio defaults on and preserves each explicit off setti
   assert.deepEqual(normalizeMobileVoiceOptions({ card: false }), { card: false, victory: true });
   assert.deepEqual(normalizeMobileVoiceOptions({ victory: false }), { card: true, victory: false });
   assert.deepEqual(normalizeMobileVoiceOptions({ card: false, victory: false }), { card: false, victory: false });
+});
+
+test('automatic form routes use printed skills, preserve known branches and yield to manual rules', () => {
+  const skills = [{ id: 10 }, { id: 11 }, { id: 12, derived: true }];
+  const uses = new Map();
+  const make = (transitions, config) => createFormProgress({ count: 3, transitions, customTransitions: true, config,
+    defaultRules: defaultCrossFormRules(skills, null, 3, transitions), getSkillCount: id => uses.get(id) ?? 0,
+    getCardSkillIds: () => new Set([10, 11]) });
+  const use = (progress, skill) => {
+    uses.set(skill, (uses.get(skill) ?? 0) + 1);
+    return progress.update({ skill });
+  };
+  const cycle = make([]);
+  assert.deepEqual([12, 99, 10, 11, 10].map(id => use(cycle, id)), [1, 1, 2, 3, 1]);
+  const branches = [{ from: 1, to: 2 }, { from: 1, to: 3 }];
+  const choice = make(branches);
+  assert.equal(use(choice, 11), 3);
+  assert.equal(use(choice, 10), 3);
+  choice.advance(1);
+  assert.equal(use(choice, 10), 2);
+  assert.equal(use(make(branches, { mode: 'manual' }), 11), 1);
+  assert.equal(use(make(branches, { mode: 'custom', rules: [] }), 11), 1);
+  assert.deepEqual(defaultCrossFormRules([], null, 3), []);
 });
 
 test('external dual forms match awakening uses and each conversion direction unless overridden', () => {
@@ -527,6 +570,14 @@ test('Yjcm binds only skill effects to skills and keeps general effects availabl
   assert.equal(resolveYjcmEffect(spec, 1, '').plan, attack);
   assert.equal(resolveYjcmEffect(spec, 89, ' 谋定 ').plan, skill);
   assert.equal(resolveYjcmEffect(spec, 45, '他技'), undefined);
+  const skills = [{ id: 88, name: '他技' }, { id: 89, name: '谋定' }, { id: 90, name: '另一技能' }];
+  const auto = (id, config) => resolveYjcmEffect(spec, id, skills.find(item => item.id === id)?.name, config, 1, skills)?.plan;
+  assert.equal(auto(88), alternate);
+  assert.equal(auto(89), skill);
+  assert.equal(auto(90), alternate);
+  assert.equal(auto(91), undefined);
+  assert.equal(auto(89, configured), undefined);
+  assert.equal(auto(88, { 1: { 88: skillEffect.key } }), skill);
   assert.equal(resolveYjcmEffect(spec, 45, ''), undefined);
   assert.equal(resolveYjcmEffect(spec, 1, '', old).plan, attack);
   assert.equal(resolveYjcmEffect(spec, 2, '', old).plan, dodge);
@@ -544,6 +595,10 @@ test('mobile attacks use the card trigger while new skill bindings use the speci
   assert.deepEqual(listYjcmEffects(spec).filter(isYjcmSkillEffect).map(effect => effect.key), ['mobile:special']);
   assert.equal(resolveYjcmEffect(spec, 1, '').plan, attack);
   assert.equal(resolveYjcmEffect(spec, 88, '特殊演出'), undefined);
+  const skills = [{ id: 88, name: '狂骨' }];
+  assert.equal(resolveYjcmEffect(spec, 88, '狂骨', undefined, 3, skills).plan, special);
+  assert.equal(resolveYjcmEffect(spec, 88, '狂骨', { 3: { 88: null } }, 3, skills), undefined);
+  assert.equal(resolveYjcmEffect({ actions: [attack] }, 88, '狂骨', undefined, 3, skills), undefined);
   const config = normalizeYjcmEffectBindings({ 3: { 88: 'mobile:special', 89: 'mobile:attack' } }, 3);
   assert.equal(resolveYjcmEffect(spec, 88, '狂骨', config, 3).plan, special);
   assert.equal(resolveYjcmEffect(spec, 89, '狂骨', config, 3).plan, attack);
@@ -1223,6 +1278,58 @@ test('a local grade redraw or gold animation failure cannot interrupt native sea
   assert.equal(destroyed, 1);
 });
 
+test('OL local editions isolate list, seat, motion, memory and the original even when it is equipped', () => {
+  assert.equal(OL_FILES.size, 37);
+  assert.equal([...OL_FILES.values()].reduce((sum, file) => sum + file.bytes, 0), 60806750);
+  for (const [skinID, generalID, skinname] of [[74002, 740, '水殿香来*曹金玉'], [75201, 752, '浮瓜沉李*界夏侯氏']]) {
+    const h = harness();
+    try {
+      const base = Object.freeze({ skinID, generalID, skinname, SeatAnimateUrl: 'official.sk', SkinSeatUrl: 'seat.png',
+        skinlevel1: () => 4, SkinBigUrl: () => 'full.png', DynamicSkinBigSkeletonUrlNew: () => 'official' });
+      const row = Object.freeze({ skinBaseVo: base, generalID });
+      const rows = olRows([row]), variant = olVariant(base);
+      assert.equal(rows.length, 2);
+      assert.equal(rows[0], row);
+      assert.equal(rows[1].skinBaseVo, variant.vo);
+      assert.equal(variant.vo.skinname, '未和谐' + skinname);
+      assert.equal(variant.vo.SkinBigUrl(), OL_ROOT + skinID + '/static/full.png');
+      assert.equal(variant.vo.BaseInfo, null);
+      assert.equal(olVariant({ ...base, generalID: 101 }), undefined);
+      const general = { SkinId: skinID, CardId: generalID, IsDynamic: false, DySkinType: 1 };
+      const seat = { GeneralId: generalID, General: general, IsFull: true, IsSelf: true, Index: 0 };
+      const avatar = { generalCard: general, skinItemID: skinID, skinBaseVO: base,
+        loadStatic(vo) { this.url = vo.SkinSeatUrl; },
+        SetSkin(id) {
+          assert.equal(id, skinID);
+          this.skinBaseVO = base;
+          this.loadStatic(base);
+          this.motion = this.generalCard.IsDynamic && this.skinBaseVO.DynamicSkinBigSkeletonUrlNew();
+        } };
+      const stock = avatar.loadStatic, scene = {}, ui = { seat, seatAvatar: avatar };
+      Object.assign(h.game, { getSeatUIs: () => [ui], getSelfSeatUI: () => ui, getScene: () => scene, isInGame: () => true });
+      h.source.skin.GetOnlineSKinList = () => [base];
+      h.settings.set('unlockSkin', true);
+      h.settings.set('unlockDynamic', true);
+      const local = createLocalSkins(h.ctx), [target] = local.refresh();
+      local.select(target, variant.id);
+      assert.equal(avatar.url, OL_ROOT + skinID + '/static/seat.png');
+      assert.equal(avatar.motion, OL_ROOT + skinID + '/dynamic');
+      assert.equal(avatar.loadStatic, stock);
+      assert.equal(avatar.generalCard, general);
+      assert.equal(h.settings.get('localSkin.1001.' + generalID).id, variant.id);
+      local.setCardMotion(variant.id, false);
+      assert.equal(avatar.motion, false);
+      avatar.SetSkin(skinID);
+      local.refresh();
+      assert.equal(avatar.skinBaseVO.olOriginal, skinID);
+      local.clearNative(generalID);
+      assert.equal(avatar.skinBaseVO, base);
+      assert.equal(avatar.url, 'seat.png');
+      assert.equal(base.SkinBigUrl(), 'full.png');
+    } finally { h.close(); }
+  }
+});
+
 test('local skin selection and automatic animation are independent and preserve the native seat model', () => {
   const h = harness(), calls = [];
   function seatUI(index, isSelf) {
@@ -1258,6 +1365,16 @@ test('local skin selection and automatic animation are independent and preserve 
     local.refresh(); local.refresh();
     assert.deepEqual(calls, [[0, 10101, true]]);
     assert.equal(h.source.reads, 0);
+    local.setCardMotion(10101, false);
+    assert.equal(self.avatar.skeleton, null);
+    assert.equal(self.general.IsDynamic, false);
+    assert.equal(local.cardMotion(10102, false), true);
+    h.source.self.ClientId = 1002;
+    assert.equal(local.cardMotion(10101, false), true);
+    h.source.self.ClientId = 1001;
+    assert.equal(local.cardMotion(10101, false), false);
+    local.setCardMotion(10101, true);
+    assert.ok(self.avatar.skeleton);
     assert.equal(local.has(self), false);
     assert.deepEqual(local.options(self), []);
     assert.throws(() => local.select(self, 10102), /不可用/);
@@ -1272,6 +1389,10 @@ test('local skin selection and automatic animation are independent and preserve 
     h.source.goods.selfBagFinished = true;
     assert.equal(local.select(self, 10102).owned, false);
     assert.equal(self.avatar.skinItemID, 10102);
+    assert.ok(self.avatar.skeleton);
+    local.setCardMotion(10102, false);
+    assert.equal(self.avatar.skeleton, null);
+    local.setCardMotion(10102, true);
     assert.ok(self.avatar.skeleton);
     assert.equal(self.avatar.generalCard, self.general);
     assert.equal(self.general.IsDynamic, false);
@@ -1401,6 +1522,35 @@ test('local skin form applies a confirmed skill after the official spell table f
     await new Promise(resolve => setImmediate(resolve));
     local.refresh();
     assert.equal(avatar.form, 2);
+    assert.equal(general.SkinId, 0);
+  } finally { h.close(); }
+});
+
+test('native three-form rules apply each transition and survive reselecting the skin', () => {
+  const h = harness(), scene = {};
+  const general = { SkinId: 0 }, seat = { General: general, GeneralId: 900, Hp: 4, IsSelf: true };
+  const avatar = { generalCard: general, skinItemID: 0, SetSkin(id, _x, _offset, _scale, form) {
+    this.skinItemID = id; this.form = form;
+  } };
+  const ui = { seat, seatAvatar: avatar };
+  Object.assign(h.game, { getScene: () => scene, getSeatUIs: () => [ui], isInGame: () => true });
+  h.source.skin.GetOnlineSKinList = () => [{ skinID: 90001, IsManyStateDyskin: true, NewSkinJudge: 3 }];
+  h.settings.set('unlockSkin', true);
+  try {
+    const local = createLocalSkins(h.ctx);
+    const [target] = local.refresh();
+    const config = { mode: 'custom', rules: [
+      { kind: 'hp', compare: 'lte', hp: 3 }, { kind: 'hp', compare: 'lte', hp: 2 }, { kind: 'hp', compare: 'gte', hp: 4 },
+    ] };
+    local.select(target, 90001, config);
+    assert.deepEqual(local.formRule(900, 'native', 90001, 3), config);
+    for (let i = 0; i < 2; i++) {
+      if (i) local.select(target, 90001);
+      for (const [hp, form] of [[4, 1], [3, 2], [2, 3], [4, 1]]) {
+        seat.Hp = hp; local.refresh();
+        assert.equal(avatar.form, form);
+      }
+    }
     assert.equal(general.SkinId, 0);
   } finally { h.close(); }
 });

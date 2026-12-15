@@ -1,5 +1,5 @@
 import { DEATH_VOICE, loadCardSkills } from './cross-voice.js';
-import { normalizeNativeVoices } from './native-voice.js';
+import { defaultNativeVoices, normalizeNativeVoices } from './native-voice.js';
 
 const styles = `
 :host{font:calc(11px + var(--sgs-font-offset,0px))/1.4 var(--sgs-font,sans-serif);color-scheme:var(--sgs-scheme,dark)}
@@ -45,7 +45,7 @@ export function createNativeVoicePicker(ctx, getVoice) {
       options.set(sourceKey(classic), classic);
     }
     for (const [key, item] of options) source.append(new win.Option(item.name, key));
-    const bindings = normalizeNativeVoices(value);
+    let bindings = value && normalizeNativeVoices(value);
     const skills = new Map();
     let targets, channel, renderTicket = 0;
     function load(id) {
@@ -100,10 +100,14 @@ export function createNativeVoicePicker(ctx, getVoice) {
       const choice = options.get(source.value);
       if (!choice) return;
       rows.replaceChildren();
+      apply.disabled = true;
       status.textContent = '正在读取技能…';
-      const [recipient, available] = await Promise.all([load(generalId), load(choice.general)]).catch(() => [null, null]);
+      const [recipient, available, original] = await Promise.all([load(generalId), load(choice.general), load(option.sourceId)])
+        .catch(() => [null, null, null]);
       if (!host.isConnected || ticket !== renderTicket) return;
       targets = recipient;
+      bindings ??= defaultNativeVoices(option, targets, original);
+      apply.disabled = !recipient || !available;
       status.textContent = !recipient || !available ? '技能目录暂不可用。' : '';
       draw(choice, available ?? []);
     }

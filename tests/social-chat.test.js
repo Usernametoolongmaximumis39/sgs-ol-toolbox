@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPluginNative } from '../src/core/plugin-native.js';
 import { ResourceScope } from '../src/core/resources.js';
-import { BINDING_CODE_FILTER, DROP_NOTICE_FILTER, createChatEnhancements, decorateChatHTML, linkedNames, officerIcon, roomNumbers, roomTableId, ROOM_LINK } from '../src/plugins/social/chat.js';
+import { DROP_NOTICE_FILTER, createChatEnhancements, decorateChatHTML, linkedNames, officerIcon, roomNumbers, roomTableId, ROOM_LINK } from '../src/plugins/social/chat.js';
 
 const link = name => `<a href='ATtextNickname*&amp;.!**.%#${encodeURIComponent(name)}'>${name}</a>`;
 const config = { root: { officer: [{ ID: 1, Officerid: 1 }, { ID: 32, Officerid: 9 }, { ID: 38, Officerid: 10 }] } };
@@ -84,7 +84,7 @@ function fixture() {
   return { ctx, scope, row, view, scene, self, rc, calls, userLinks };
 }
 
-test('binding-code filtering applies only to public messages in the combined and system tabs', t => {
+test('legacy binding settings leave every channel visible', t => {
   const { ctx, scope, view } = fixture();
   t.after(() => scope.dispose());
   const texts = ['互换', '请绑一下', '加个好友', '周年活动', '码 ABCDE', '【AXYZBCD】', '见面再聊', 'ABCD', 'AbCDE', 'XABCDE', 'A BCDE'];
@@ -108,27 +108,26 @@ test('binding-code filtering applies only to public messages in the combined and
   const nativeFactory = view.getHtmlBase;
   view.onChatUpdateMsg(0);
   const runtime = createChatEnhancements(ctx);
-  const filtered = [...history.slice(6, 12), history[13], ...otherChannels];
-  assert.deepEqual(rows(), filtered);
-  assert.equal(view.getHtmlBase({ ChannelNum: 0, chatMsg: '新消息 AAAAA' }), null);
+  assert.deepEqual(rows(), history);
+  assert.notEqual(view.getHtmlBase({ ChannelNum: 0, chatMsg: '新消息 AAAAA' }), null);
   assert.ok(view.getHtmlBase({ ChannelNum: 0, chatMsg: '新消息 AAAA' }));
-  for (const code of ['CDEFG', 'CDEFGH']) assert.equal(view.getHtmlBase({ ChannelNum: 0, chatMsg: `码 ${code}` }), null);
+  for (const code of ['CDEFG', 'CDEFGH']) assert.notEqual(view.getHtmlBase({ ChannelNum: 0, chatMsg: `码 ${code}` }), null);
   for (const code of ['CDEF', 'CdEFG', 'BCDEFG']) assert.ok(view.getHtmlBase({ ChannelNum: 0, chatMsg: `码 ${code}` }));
   assert.ok(view.getHtmlBase({ ChannelNum: 2, chatMsg: 'CDEFG' }));
   switchChannel(1);
-  assert.deepEqual(rows(), [history[13]]);
+  assert.deepEqual(rows(), [history[12], history[13]]);
   switchChannel(2);
   assert.deepEqual(rows(), [otherChannels[0]]);
   assert.ok(view.getHtmlBase({ ChannelNum: 1, chatMsg: '新消息 AAAAA' }));
 
-  settings.set(BINDING_CODE_FILTER, false);
+  settings.set('filterBindingCodes', false);
   runtime.tick();
   assert.deepEqual(rows(), [otherChannels[0]]);
   switchChannel(0);
   assert.deepEqual(rows(), history);
-  settings.set(BINDING_CODE_FILTER, true);
+  settings.set('filterBindingCodes', true);
   runtime.tick();
-  assert.deepEqual(rows(), filtered);
+  assert.deepEqual(rows(), history);
   scope.dispose();
   assert.deepEqual(rows(), history);
   assert.equal(view.getHtmlBase, nativeFactory);
@@ -157,13 +156,12 @@ test('system drop filtering recognizes native templates and restores rows indepe
   const rows = () => view.msgContainer._children.map(row => row.chatData);
   view.onChatUpdateMsg();
   const runtime = createChatEnhancements(ctx);
-  assert.deepEqual(rows(), [rank, player]);
+  assert.deepEqual(rows(), [rank, player, code]);
   assert.equal(view.getHtmlBase(drops[3]), null);
 
   settings.set(DROP_NOTICE_FILTER, false);
   runtime.tick();
-  assert.deepEqual(rows(), [...drops, rank, player]);
-  settings.set(BINDING_CODE_FILTER, false);
+  assert.deepEqual(rows(), [...drops, rank, player, code]);
   settings.set(DROP_NOTICE_FILTER, true);
   runtime.tick();
   assert.deepEqual(rows(), [rank, player, code]);
@@ -239,15 +237,15 @@ test('Shanhe scene changes reconcile native Panel history and reused decree rows
   hall.view.onChatUpdateMsg(0);
   enter({ SceneName: 'HallScene', roomListView: { chatViewUI: hall.view } }, [hall.view]);
   const runtime = createChatEnhancements(ctx);
-  assert.deepEqual(hall.messages(), [normal, guild]);
+  assert.deepEqual(hall.messages(), [code, normal, guild]);
 
   map.view.visible = false;
   map.view.onChatUpdateMsg(0);
   const banner = makeDecree(publicMessage('新春互帮'), publicMessage('普通诏令'));
   map.view.superZhaolingUI = banner;
   enter({ SceneName: 'RogueLikeBigMapScene', chatViewUI: map.view }, [map.view]);
-  assert.deepEqual(map.messages(), [normal, guild]);
-  assert.deepEqual(banner.itemUIs.map(row => row.visible), [false, true]);
+  assert.deepEqual(map.messages(), [code, normal, guild]);
+  assert.deepEqual(banner.itemUIs.map(row => row.visible), [true, true]);
 
   // The native scene can reset its tab and prefill a new Panel on the same view.
   map.view.currentShowChanel = 1;
@@ -258,9 +256,9 @@ test('Shanhe scene changes reconcile native Panel history and reused decree rows
   banner.itemUIs[0].visible = true;
   banner.itemUIs.push(createChatRow(publicMessage('另一个绑定码 CDEFG')));
   enter({ SceneName: 'RogueSmallMapScene', chatViewUI: map.view }, [map.view]);
-  assert.deepEqual(map.messages(), [normal]);
+  assert.deepEqual(map.messages(), [code, normal]);
   assert.deepEqual(map.view.msgContainer.contains, []);
-  assert.deepEqual(banner.itemUIs.map(row => row.visible), [false, true, false]);
+  assert.deepEqual(banner.itemUIs.map(row => row.visible), [true, true, true]);
   const refreshes = map.view.refreshes;
   runtime.tick(false);
   runtime.tick(false);
@@ -279,14 +277,14 @@ test('Shanhe scene changes reconcile native Panel history and reused decree rows
   t.mock.timers.tick(1);
   replacement.append(makeDrop());
   replacement.append(publicMessage('新绑定 CDEFG'));
-  assert.deepEqual(replacement.messages(), [normal, guild]);
+  assert.deepEqual(replacement.messages(), [code, normal, guild, publicMessage('新绑定 CDEFG')]);
   assert.equal(settings.size, 0, 'scene changes do not write filter settings');
   scope.dispose();
   assert.equal(handlers.size, 0);
   assert.equal(sceneChanged, null);
 });
 
-test('dense stage discovery reattaches cached chat and restores both filters after a round trip', t => {
+test('dense stage discovery reattaches cached chat and restores the drop filter after a round trip', t => {
   const { ctx, scope } = fixture();
   t.after(() => scope.dispose());
   const stage = ctx.window.Laya.stage;
@@ -301,8 +299,8 @@ test('dense stage discovery reattaches cached chat and restores both filters aft
   stage._children = denseStage;
   cached.view.onChatUpdateMsg(0);
   const runtime = createChatEnhancements(ctx);
-  assert.deepEqual(cached.messages(), [normal]);
-  assert.deepEqual(banner.itemUIs.map(row => row.visible), [false, true]);
+  assert.deepEqual(cached.messages(), [normal, code]);
+  assert.deepEqual(banner.itemUIs.map(row => row.visible), [true, true]);
   const cleanups = scope.cleanups.length;
 
   for (let i = 0; i < 3; i++) {
@@ -313,24 +311,22 @@ test('dense stage discovery reattaches cached chat and restores both filters aft
     scene = { SceneName: 'ModeScene' };
     stage._children = denseStage;
     runtime.tick();
-    assert.deepEqual(cached.messages(), [normal]);
-    assert.equal(cached.view.getHtmlBase(code), null);
+    assert.deepEqual(cached.messages(), [normal, code]);
+    assert.notEqual(cached.view.getHtmlBase(code), null);
     assert.equal(cached.view.getHtmlBase(drop), null);
     assert.equal(scope.cleanups.length, cleanups, 'each mount holds one set of hooks');
   }
 
   settings.set(DROP_NOTICE_FILTER, false);
   runtime.tick();
-  assert.deepEqual(cached.messages(), [normal, drop]);
-  assert.deepEqual(banner.itemUIs.map(row => row.visible), [false, true]);
-  settings.set(BINDING_CODE_FILTER, false);
+  assert.deepEqual(cached.messages(), [normal, code, drop]);
+  assert.deepEqual(banner.itemUIs.map(row => row.visible), [true, true]);
   runtime.tick();
   assert.deepEqual(cached.messages(), history);
   assert.deepEqual(banner.itemUIs.map(row => row.visible), [true, true]);
-  settings.set(BINDING_CODE_FILTER, true);
   settings.set(DROP_NOTICE_FILTER, true);
   runtime.tick();
-  assert.deepEqual(cached.messages(), [normal]);
+  assert.deepEqual(cached.messages(), [normal, code]);
   scope.dispose();
   assert.deepEqual(cached.messages(), history);
   assert.deepEqual(banner.itemUIs.map(row => row.visible), [true, true]);
@@ -357,28 +353,27 @@ test('a live chat view can gain or replace its native methods and banner without
   chat.append(drop);
   chat.view.layoutSuperZhao = () => {};
   runtime.tick(false);
-  assert.deepEqual(chat.messages().map(data => data.chatMsg), ['维护通知']);
-  assert.equal(chat.view.getHtmlBase(code), null);
+  assert.deepEqual(chat.messages().map(data => data.chatMsg), ['维护通知', code.chatMsg]);
+  assert.notEqual(chat.view.getHtmlBase(code), null);
   assert.equal(chat.view.getHtmlBase(drop), null);
 
   const banner = makeDecree(publicMessage('已有 CDEFG'));
   chat.view.superZhaolingUI = banner;
   chat.view.layoutSuperZhao();
   banner.updateData(publicMessage('新来的 CDEFG'));
-  assert.deepEqual(banner.itemUIs.map(row => row.visible), [false, false]);
+  assert.deepEqual(banner.itemUIs.map(row => row.visible), [true, true]);
   banner.updateData = function (data) { this.itemUIs.push(createChatRow(data)); };
   runtime.tick(false);
   banner.updateData(publicMessage('重新挂钩 CDEFG'));
-  assert.deepEqual(banner.itemUIs.map(row => row.visible), [false, false, false]);
+  assert.deepEqual(banner.itemUIs.map(row => row.visible), [true, true, true]);
   chat.view.superZhaolingUI = makeDecree(publicMessage('新横幅 ABCDE'), publicMessage('普通诏令'));
   chat.view.layoutSuperZhao();
   assert.deepEqual(banner.itemUIs.map(row => row.visible), [true, true, true]);
-  assert.deepEqual(chat.view.superZhaolingUI.itemUIs.map(row => row.visible), [false, true]);
+  assert.deepEqual(chat.view.superZhaolingUI.itemUIs.map(row => row.visible), [true, true]);
 
   const cached = chat.view.msgContainer;
   chat.view.msgContainer = null;
   runtime.tick();
-  settings.set(BINDING_CODE_FILTER, false);
   settings.set(DROP_NOTICE_FILTER, false);
   chat.view.msgContainer = cached;
   runtime.tick(false);
@@ -387,7 +382,7 @@ test('a live chat view can gain or replace its native methods and banner without
 
   settings.clear();
   runtime.tick(false);
-  assert.deepEqual(chat.messages().map(data => data.chatMsg), ['维护通知']);
+  assert.deepEqual(chat.messages().map(data => data.chatMsg), ['维护通知', code.chatMsg]);
   scope.dispose();
   assert.equal(chat.view.getHtmlBase, replacementFactory);
   assert.ok(chat.messages().includes(code));
@@ -593,14 +588,14 @@ test('a rebuilt message keeps its ten-second deadline and can still gain a late 
   assert.equal(next.visible, true, 'an already displayed row does not start waiting on a later cache miss');
 });
 
-test('filtered chat and decrees skip player lookup, requests and rank image loading', t => {
+test('filtered drops skip player lookup, requests and rank image loading', t => {
   const f = fixture(), lookedUp = [], requests = [], loads = [];
   t.after(() => f.scope.dispose());
   f.self.constructor.GetNameInstance = name => { lookedUp.push(name); return null; };
   f.self.constructor.SendUserDetailReq = name => requests.push(name);
   f.ctx.window.Laya.Handler = { create: (_caller, fn) => fn };
   f.ctx.window.Laya.loader = { load: url => loads.push(url) };
-  const data = name => ({ ChannelNum: 0, chatMsg: '周年', MessageHtml: link(name), SpokerMan: name, OfficerLv: 38 });
+  const data = name => ({ ChannelNum: 1, MsgType: 1031, chatMsg: '周年', MessageHtml: link(name), SpokerMan: name, OfficerLv: 38 });
   const createRow = data => ({ ...f.row, chatData: data, htmlTxt: { innerHTML: data.MessageHtml }, visible: true });
   f.view.GetCurrentShowChanel = () => 0;
   f.view.getHtmlBase = createRow;
@@ -610,19 +605,11 @@ test('filtered chat and decrees skip player lookup, requests and rank image load
     f.view._children = [];
     f.view.msgContainer._children = [f.view.getHtmlBase(oldData)].filter(Boolean);
   };
-  const banner = f.view.superZhaolingUI = { itemUIs: [createRow(data('已有诏令'))], updateData(data) {
-    this.itemUIs.push(createRow(data));
-  } };
-  f.view.layoutSuperZhao = () => {};
   f.view._children = [oldRow];
-  banner._children = banner.itemUIs;
-  f.ctx.window.Laya.stage._children.push(banner);
   const runtime = createChatEnhancements(f.ctx);
   assert.deepEqual(f.view.msgContainer._children, []);
   assert.equal(f.view.getHtmlBase(data('新聊天')), null);
-  banner.updateData(data('新诏令'));
   runtime.tick();
-  assert.deepEqual(banner.itemUIs.map(row => row.visible), [false, false]);
   assert.deepEqual(lookedUp, []);
   assert.deepEqual(requests, []);
   assert.deepEqual(loads, []);

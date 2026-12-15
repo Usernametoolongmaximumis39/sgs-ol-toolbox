@@ -1,6 +1,7 @@
 import { acquirePluginStyles, mountPluginUI } from '../ui/plugin-ui.js';
 import { ResourceScope } from './resources.js';
 import { advancedSkinOption } from '../shared/skin-options.js';
+import { verifiedOlArt } from './verified-resource.js';
 import { compilePackage, verifyPackage, validateManifest } from './packages.js';
 import { createNativeTheme } from '../ui/native-theme.js';
 import { normalizePanel, comparePluginOrder } from './plugin-contract.js';
@@ -255,6 +256,10 @@ export class PluginManager {
           };
           return scope.add(this.context.ui.registerPanel(panel)); } },
       skinWindows: {
+        loadArt: (url, sha256, size) => {
+          if (id !== 'skins' || scope.closed) throw new Error('无效的 OL 皮肤资源。');
+          return verifiedOlArt(context.window, url, sha256, size, scope.signal);
+        },
         register: open => {
           if (id !== 'skins' || scope.closed) return;
           this.openSkinWindow = open;
@@ -277,6 +282,17 @@ export class PluginManager {
         isInstalled: () => !scope.closed && this.slots.has('backgrounds'),
         skinShortcutEnabled,
         canSelectSkinImage,
+        canSelectNativeSkin: () => canSelectSkinImage() && typeof this.nativeSkinBackground === 'function',
+        registerNativeSkin: select => {
+          if (id !== 'backgrounds' || scope.closed) return;
+          this.nativeSkinBackground = select;
+          return scope.add(() => { if (this.nativeSkinBackground === select) this.nativeSkinBackground = null; });
+        },
+        selectNativeSkin: (vo, state, valid) => {
+          const select = this.nativeSkinBackground;
+          if (!select || !canSelectSkinImage()) throw new Error('请更新并启用自定义背景插件。');
+          return select(vo, state, () => select === this.nativeSkinBackground && canSelectSkinImage() && valid());
+        },
         selectSkinImage: (file, skinKey, skinMotion, signal) => {
           const isCurrent = () => !signal.aborted && canSelectSkinImage();
           if (!isCurrent()) return false;

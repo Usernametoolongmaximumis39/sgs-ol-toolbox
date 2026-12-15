@@ -2,9 +2,9 @@
 
 const fs = require('fs').promises;
 const path = require('path');
-const { hash, SHA256, readJSON, writeJSON } = require('./runtime-cache.cjs');
+const { hash, SHA256, readJSON, writeJSON, validVersion, compareVersions } = require('./runtime-cache.cjs');
 
-const { policy, cardAsset: CARD, audioAsset: AUDIO, assetAddress, isRetiredDownload } = require('../src/shared/github-routes.cjs');
+const { policy, rawFile, audioAsset: AUDIO, assetAddress, isRetiredDownload } = require('../src/shared/github-routes.cjs');
 const GITHUB = policy.root;
 const REPOSITORY = new URL('../', GITHUB).href;
 const PINNED_AUDIO = /^[a-f0-9]{40}\/standalone\/audio-schemes\//;
@@ -13,32 +13,21 @@ const MAX_ENTRIES = 2048;
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_BATCH = 256 * 1024 * 1024;
 
-function releaseAssets(bytes) {
-  const release = JSON.parse(bytes.toString('utf8'));
-  const { assets = [], audioAssets = [] } = release ?? {};
-  if (!Array.isArray(assets) || !Array.isArray(audioAssets) || assets.length + audioAssets.length > MAX_ENTRIES) {
-    throw new Error('Invalid content manifest');
-  }
-  let total = 0;
-  for (const entry of [...assets, ...audioAssets]) {
-    if (!Number.isSafeInteger(entry?.bytes) || entry.bytes < 1 || entry.bytes > MAX_FILE ||
-        typeof entry.sha256 !== 'string' || !SHA256.test(entry.sha256)) throw new Error('Invalid content entry');
-    total += entry.bytes;
-  }
-  if (total > MAX_BATCH) throw new Error('Content manifest exceeds size limit');
-  return [
-    ...assets.map(({ url, bytes, sha256 }) => {
-      const parsed = new URL(url);
-      const address = isRetiredDownload(parsed) ? assetAddress(parsed) : url;
-      const relative = address.startsWith(GITHUB) && address.slice(GITHUB.length);
-      if (!relative || !CARD.test(relative)) throw new Error('Invalid card art path');
-      return { path: relative, bytes, sha256 };
-    }),
-    ...audioAssets.map(entry => {
-      if (typeof entry.path !== 'string' || !AUDIO.test(entry.path)) throw new Error('Invalid audio path');
-      return { path: entry.path, bytes: entry.bytes, sha256: entry.sha256 };
-    })
-  ];
+const { materialFiles } = require('../src/shared/material-files.cjs');
+
+function parseCatalog(value) {
+  const { version, assets = [], audioAssets = [], olSkinAssets = [] } = value ?? {};
+  if (version !== undefined && !validVersion(version) || !Array.isArray(assets)) throw Error('素材清单无效');
+  const catalog = { version, audioAssets, olSkinAssets, assets: assets.map(({ url, bytes, sha256 }) => {
+    const parsed = new URL(url);
+    return { url: isRetiredDownload(parsed) ? assetAddress(parsed) : url, bytes, sha256 };
+  }) };
+  if (!materialFiles(catalog).length) throw Error('素材清单为空');
+  return catalog;
+}
+
+function releaseAssets(data) {
+  return parseCatalog(JSON.parse(data.toString('utf8')));
 }
 
 function readPackIndex(directory) {
@@ -55,7 +44,7 @@ function readPackIndex(directory) {
   return offset && offset <= MAX_BATCH ? entries : null;
 }
 
-function createContentCache({ directory, startDownload, builtInAudio = [], bundledDirectory }) {
+function createContentCache({ directory, startDownload, builtInAudio = [], builtIn = {}, bundledDirectory, onChange }) {
   const prefs = () => path.join(directory(), 'sgs-toolbox-content-prefs.json');
   const cacheDir = () => path.join(directory(), 'sgs-toolbox-content-cache');
   const enabled = () => readJSON(prefs(), 4096)?.enabled !== false;
@@ -106,6 +95,147 @@ function createContentCache({ directory, startDownload, builtInAudio = [], bundl
     }
   }
 
+  const manifest = () => path.join(directory(), 'sgs-toolbox-content-manifest.json');
+  const audioAssets = [], pinned = new Map();
+  for (const { url, bytes, sha256 } of builtInAudio) {
+    if (typeof url !== 'string' || !url.startsWith(REPOSITORY)) continue;
+    const relative = url.slice(REPOSITORY.length);
+    if (!PINNED_AUDIO.test(relative)) continue;
+    const name = relative.replace(PINNED_AUDIO, '');
+    if (!AUDIO.test(name) || typeof sha256 !== 'string' || !SHA256.test(sha256) ||
+        !Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX_FILE) continue;
+    audioAssets.push({ path: name, bytes, sha256 });
+    pinned.set(sha256, url);
+  }
+  const base = { ...builtIn, audioAssets };
+  let catalog = {};
+  function accept(value, save) {
+    const candidate = parseCatalog(value);
+    const current = catalog.version || base.version;
+    if (current && (!candidate.version || compareVersions(candidate.version, current) < 0)) return;
+    materialFiles(base, candidate);
+    if (save) writeJSON(manifest(), candidate);
+    catalog = candidate;
+  }
+  try {
+    const saved = readJSON(manifest(), 1024 * 1024);
+    if (saved) accept(saved, false);
+  } catch (_) {} // A damaged index must not prevent startup or checking the built-in list.
+
+  function summary(files) {
+    const groups = {};
+    let bytes = 0;
+    for (const file of files) {
+      const group = groups[file.kind] || (groups[file.kind] = { count: 0, ready: 0, bytes: 0 });
+      group.count++;
+      group.bytes += file.bytes;
+      bytes += file.bytes;
+    }
+    return { groups, total: files.length, bytes, done: 0, ready: 0, missing: 0, damaged: 0, saved: 0 };
+  }
+
+  let sequence = 0, lastSent = 0;
+  let state = { ...summary(materialFiles(base, catalog)), phase: 'idle', errors: [], sequence, busy: false };
+  function publish(force = false) {
+    if (!force && Date.now() - lastSent < 180) return;
+    lastSent = Date.now();
+    state.sequence = ++sequence;
+    onChange?.(state);
+  }
+  function cancel() {
+    if (!running || generation !== runningRevision) return;
+    generation++;
+    for (const request of requests) request.cancel();
+  }
+  function begin(action, automatic) {
+    if (running) throw Error('素材任务正在运行');
+    const revision = runningRevision = ++generation;
+    const current = () => generation === revision;
+    const update = action === 'update';
+    state = { ...summary(materialFiles(base, catalog)), action, automatic, busy: true, errors: [],
+      phase: update ? 'update' : 'check' };
+    publish(true);
+    async function download(url, limit, timeout, options) {
+      if (!current()) throw Error('素材任务已取消');
+      const request = startDownload(url, limit, timeout, '素材', options);
+      requests.add(request);
+      try { return await request.promise; }
+      finally { requests.delete(request); }
+    }
+    async function sync() {
+      if (update) {
+        try {
+          const data = await download(GITHUB + 'release.json', 1024 * 1024, 12000, { validate: releaseAssets });
+          if (!current()) return false;
+          accept(releaseAssets(data), true);
+        } catch (error) {
+          if (!current()) return false;
+          state.errors.push('获取更新清单失败 · ' + error.message);
+          if (!automatic) return false;
+        }
+      }
+      const files = materialFiles(base, catalog);
+      Object.assign(state, summary(files), { phase: 'check' });
+      publish(true);
+      if (!files.length) return false;
+      if (action !== 'check') {
+        await fs.mkdir(cacheDir(), { recursive: true });
+        await trim(new Set(files.map(file => file.sha256)));
+      }
+      const queue = files.values();
+      async function worker() {
+        while (current()) {
+          const item = queue.next().value;
+          if (!item) return;
+          const { url, bytes, sha256, kind } = item;
+          const file = path.join(cacheDir(), sha256);
+          let valid = (await read(sha256, bytes))?.length === bytes;
+          if (!current()) return;
+          if (!valid && action !== 'check') {
+            state.phase = 'download';
+            publish();
+            const temp = file + '.tmp';
+            let failure;
+            for (const address of pinned.has(sha256) ? [pinned.get(sha256), url] : [url]) {
+              if (!current()) return;
+              try {
+                const data = await download(address, bytes, automatic ? 15000 : 60000, { sha256 });
+                if (!current()) return;
+                if (data.length !== bytes || hash(data) !== sha256) throw Error('长度或 SHA-256 不匹配');
+                await fs.writeFile(temp, data, { mode: 0o600 });
+                if (!current()) return;
+                await fs.rename(temp, file);
+                state.saved++;
+                valid = true;
+                break;
+              } catch (error) { failure = error; }
+              finally { await fs.unlink(temp).catch(() => {}); }
+            }
+            if (!current()) return;
+            if (!valid) state.errors.push(rawFile(url).file + ' · ' + failure.message);
+          }
+          if (valid) { state.ready++; state.groups[kind].ready++; }
+          else if (bundled?.has(sha256) || await fs.stat(file).then(() => true, () => false)) state.damaged++;
+          else state.missing++;
+          state.done++;
+          publish();
+        }
+      }
+      await Promise.all([worker(), worker()]);
+      return current() && !state.errors.length && state.ready === files.length;
+    }
+    running = sync().catch(error => {
+      if (current()) state.errors.push(error.message);
+      return false;
+    }).finally(() => {
+      state.busy = false;
+      state.phase = !current() ? 'cancelled' : state.errors.length ? 'error' : 'complete';
+      running = null;
+      publish(true);
+    });
+    return running;
+  }
+
   async function refresh() {
     if (!active || !enabled()) return false;
     if (running) {
@@ -113,95 +243,36 @@ function createContentCache({ directory, startDownload, builtInAudio = [], bundl
       await running;
       return refresh();
     }
-    const revision = generation;
-    const stillRunning = () => active && generation === revision;
-    async function download(url, limit, timeout, options) {
-      if (!stillRunning()) throw new Error('Content refresh cancelled');
-      const request = startDownload(url, limit, timeout, '素材', options);
-      requests.add(request);
-      try { return await request.promise; }
-      finally { requests.delete(request); }
-    }
-    async function sync() {
-      const published = new Map();
-      let checked = false;
-      if (!stillRunning()) return false;
-      try {
-        const assets = releaseAssets(await download(GITHUB + 'release.json', 1024 * 1024, 8000, { validate: releaseAssets }));
-        for (const entry of assets) published.set(entry.path, entry);
-        checked = true;
-      } catch (_) {}
-      const entries = new Map([...published.values()].map(entry => [entry.sha256, entry]));
-      for (const entry of builtInAudio) {
-        if (typeof entry.url !== 'string' || !entry.url.startsWith(REPOSITORY)) continue;
-        const relative = entry.url.slice(REPOSITORY.length);
-        const audioPath = relative.replace(PINNED_AUDIO, '');
-        if (relative === audioPath || !AUDIO.test(audioPath) || typeof entry.sha256 !== 'string' || !SHA256.test(entry.sha256) ||
-            !Number.isSafeInteger(entry.bytes) || entry.bytes < 1 || entry.bytes > MAX_FILE) continue;
-        const item = entries.get(entry.sha256) || { path: audioPath, bytes: entry.bytes, sha256: entry.sha256 };
-        item.pinned = entry.url;
-        entries.set(item.sha256, item);
-      }
-      if (!stillRunning()) return false;
-      const batchSize = [...entries.values()].reduce((size, entry) => size + entry.bytes, 0);
-      if (batchSize > MAX_BATCH) return false;
-      await fs.mkdir(cacheDir(), { recursive: true });
-      await trim(entries);
-      const queue = entries.values();
-      async function cacheEntries() {
-        while (stillRunning()) {
-          const next = queue.next();
-          if (next.done) break;
-          const { path: relative, bytes, sha256, pinned } = next.value;
-          if ((await read(sha256, bytes))?.length === bytes) continue;
-          let saved = false;
-          for (const url of pinned ? [pinned, GITHUB + relative] : [GITHUB + relative]) {
-            if (!stillRunning()) return;
-            const file = path.join(cacheDir(), sha256), temp = file + '.tmp';
-            try {
-              const data = await download(url, bytes, 15000, { sha256 });
-              if (!stillRunning()) return;
-              if (data.length !== bytes || hash(data) !== sha256) continue;
-              await fs.writeFile(temp, data, { mode: 0o600 });
-              if (!stillRunning()) return;
-              await fs.rename(temp, file);
-              saved = true;
-              break;
-            } catch (_) {}
-            finally { await fs.unlink(temp).catch(() => {}); }
-          }
-          if (!saved) checked = false;
-        }
-      }
-      await Promise.all([cacheEntries(), cacheEntries()]);
-      return checked && stillRunning();
-    }
-    runningRevision = revision;
-    running = sync().catch(() => false);
-    try { return await running; }
-    finally { running = null; }
+    return begin('update', true);
+  }
+
+  function manual(action) {
+    if (!['check', 'download', 'update'].includes(action)) throw Error('未知素材操作');
+    if (running) throw Error('素材任务正在运行');
+    clearTimeout(timer);
+    return begin(action, false).finally(() => schedule(6 * 60 * 60 * 1000));
   }
 
   function schedule(delay) {
     clearTimeout(timer);
     if (!active || !enabled()) return;
-    const revision = generation;
     timer = setTimeout(async () => {
-      const success = await refresh();
-      if (revision === generation) schedule(success ? 6 * 60 * 60 * 1000 : 15 * 60 * 1000);
+      const work = refresh();
+      const revision = generation;
+      const success = await work;
+      if (!running && (revision === generation || !success)) schedule(success ? 6 * 60 * 60 * 1000 : 15 * 60 * 1000);
     }, delay);
     timer.unref();
   }
 
   function stop() {
     active = false;
-    generation++;
     clearTimeout(timer);
-    for (const request of requests) request.cancel();
+    cancel();
   }
 
   return {
-    enabled, read, refresh, stop,
+    enabled, read, refresh, stop, manual, cancel, status: () => state,
     start(delay = 10000) { active = true; schedule(delay); },
     setEnabled(value) {
       if (typeof value !== 'boolean') throw new Error('缓存素材开关必须为布尔值');

@@ -1,7 +1,7 @@
 'use strict';
 
 const { createHash } = require('crypto');
-const { policy, rawFile, proxyUrls, cardAsset, audioAsset, retiredHost, isRetiredDownload } = require('../src/shared/github-routes.cjs');
+const { policy, rawFile, proxyUrls, cardAsset, audioAsset, olSkinAsset, retiredHost, isRetiredDownload } = require('../src/shared/github-routes.cjs');
 const repo = new URL(policy.root).pathname.split('/').slice(1, 3).join('/');
 const syncRepo = repo + '-sync-server';
 const api = 'https://api.github.com/repos/';
@@ -49,7 +49,8 @@ function routes(url, { sha256, assetId, probe, authenticated } = {}) {
   const file = source.file;
   const relative = !url.startsWith(policy.root) && file.startsWith('standalone/audio-schemes/')
     ? file.slice('standalone/audio-schemes/'.length) : file;
-  if (!publicFile.test(relative) && !cardAsset.test(relative) && !audioAsset.test(relative)) return null;
+  const skinAsset = /^[a-f0-9]{64}$/.test(sha256) && olSkinAsset(url);
+  if (!publicFile.test(relative) && !cardAsset.test(relative) && !audioAsset.test(relative) && !skinAsset) return null;
   const contents = { url: source.contents, accept: 'application/vnd.github.raw+json' };
   const redirects = [url, ...source.cdns];
   const cdns = source.cdns.map(address => ({ url: address, redirects }));
@@ -458,7 +459,7 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
     fromOrigin();
     return { promise, cancel: () => finish(new Error(label + '下载已取消')) };
   }
-  return { start, supports: url => !!routes(url), disable: () => { for (const stop of active) stop(); } };
+  return { start, supports: (url, sha256) => !!routes(url, { sha256 }), disable: () => { for (const stop of active) stop(); } };
 }
 
 module.exports = { createGithubDownloads, root: policy.root, protectGameSession, isRetiredDownload };

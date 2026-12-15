@@ -32,7 +32,7 @@ export const EFFECT_PICKER_STYLES = `
 .effect-field[data-bound]>select{border-color:var(--sgs-accent,#dbba70)}
 `;
 
-export function createYjcmEffectPicker({ document: doc, window: win, icon, listen, canBind, onChange, beforePreview }) {
+export function createYjcmEffectPicker({ document: doc, window: win, icon, listen, canBind, onChange, beforePreview, onBindingAvailable }) {
   const root = doc.createElement('details');
   root.className = 'skin-effects';
   root.hidden = true;
@@ -111,24 +111,30 @@ export function createYjcmEffectPicker({ document: doc, window: win, icon, liste
     return canBind && (skillEffects.length > 0 || (effects.length > 0 && Object.keys(config[form] ?? {}).length > 0));
   }
 
+  function reportBinding() {
+    onBindingAvailable?.(!root.hidden && !bindings.hidden && !busy && bindingList.childElementCount > 0);
+  }
+
   function updateBindingRow(row, select, { id, name }) {
     const mobile = entries[form - 1]?.source === 'mobile';
-    const auto = resolveYjcmEffect(specs[form - 1], id, name, undefined, form);
+    const auto = resolveYjcmEffect(specs[form - 1], id, name, undefined, form, skills);
     const saved = config[form]?.[id];
     const selected = saved === null ? disabled : saved ?? automatic;
-    const choices = [[automatic, auto ? `自动 · ${auto.label}` : mobile ? '未绑定' : '自动 · 无匹配']];
-    if (!mobile || saved === null) choices.push([disabled, '不播放']);
+    const choices = [[automatic, auto ? `自动 · ${auto.label}` : '自动 · 无匹配'], [disabled, '不播放']];
     choices.push(...skillEffects.map(({ key, label }) => [key, label]));
     if (mobile && saved === 'mobile:attack' && effects.some(effect => effect.key === saved)) choices.push([saved, '攻击（原绑定）']);
     const missing = !choices.some(([key]) => key === selected);
     if (missing) choices.push([selected, '原绑定暂不可用']);
     row.toggleAttribute('data-bound', typeof saved === 'string' && !missing);
+    row.toggleAttribute('data-auto', selected === automatic && Boolean(auto));
     replaceOptions(select, choices, selected);
   }
 
   function updateBindingCount() {
     const total = bindingList.querySelectorAll('[data-bound]').length;
-    bindingCount.textContent = total ? `已绑定 ${total} 项` : '尚无手动绑定';
+    const auto = bindingList.querySelectorAll('[data-auto]').length;
+    bindingCount.textContent = auto ? `自动 ${auto} 项` + (total ? ` · 手动 ${total} 项` : '') :
+      total ? `已绑定 ${total} 项` : '暂无绑定';
     bindingCount.hidden = !skills?.length;
   }
 
@@ -150,6 +156,7 @@ export function createYjcmEffectPicker({ document: doc, window: win, icon, liste
       return row;
     })));
     updateBindingCount();
+    reportBinding();
   }
 
   function renderForm() {
@@ -266,6 +273,7 @@ export function createYjcmEffectPicker({ document: doc, window: win, icon, liste
     updateBindingRow(select.closest('label'), select, skill);
     updateBindingCount();
     bindings.hidden = !canBindForm();
+    reportBinding();
   });
 
   setSkills(undefined);
@@ -273,9 +281,11 @@ export function createYjcmEffectPicker({ document: doc, window: win, icon, liste
     visible = value;
     if (!visible) { stop(); stopDiscovery(); }
     root.hidden = !visible || !available();
+    reportBinding();
     if (visible) void discover();
   }, setBusy(value) {
     busy = value;
+    reportBinding();
     if (busy) { stop(); stopDiscovery(); }
     else { updateControls(); void discover(); }
   }, show(selected, value) {

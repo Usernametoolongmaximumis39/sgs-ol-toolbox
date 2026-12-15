@@ -1,4 +1,5 @@
 import { read } from './native-model.js';
+import { olVariant, bindOlRenderer } from './ol-variants.js';
 import { isShanheBattle, isShanheBattlePending } from '../../shared/shanhe-scenes.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
 import { localImageTransaction } from '../../shared/local-images.js';
@@ -26,7 +27,8 @@ import { createSeatNameToggle } from './seat-name.js';
 import { createChatRowToggle } from './chat-row.js';
 import { createLocalGradeEffects } from './grade-effects.js';
 import { createNativeGradeRecovery } from '../../shared/native-grade.js';
-import { createNativeVoiceReader, normalizeNativeVoices } from './native-voice.js';
+import { createNativeVoiceReader, defaultNativeVoices, normalizeNativeVoices } from './native-voice.js';
+import { crossMotionKey } from './cross-cards.js';
 import { CARD_SKILL_DETAILS, createFormProgress, defaultCrossFormRules, nativeConversionUpdate, normalizeFormRule } from './form-rules.js';
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -71,7 +73,7 @@ function currentSkin(target) {
 }
 
 function sameSkin(left, right) {
-  return left.id === right.id && left.dynamic === right.dynamic && left.form === right.form;
+  return left.id === right.id && left.variant === right.variant && left.dynamic === right.dynamic && left.form === right.form;
 }
 
 function animationLayer(avatar) {
@@ -99,6 +101,32 @@ export function createLocalSkins(ctx) {
   const formData = { skills: null, classicRows: null, rules: null, characters: null };
   const formSources = new Map(), requestedFormSources = new Map();
   let scene, inGame, lastAutoDynamic, owner = '', seatPreview;
+  let motionAccount, motionModes = {}, hasModes = false;
+  function loadMotionModes() {
+    const account = ctx.native.account().id;
+    if (motionAccount !== account) {
+      motionAccount = account;
+      motionModes = account && ctx.settings.get('cardMotion:' + account, null) || {};
+      hasModes = Object.keys(motionModes).length > 0;
+    }
+    return motionModes;
+  }
+  function ownsMotion(id) {
+    return readInventory(read(() => resolveSkinManager(ctx.game).GetSkinListBySkinID(id))).upgrade === true;
+  }
+  function cardMotion(id, native, auto = setting(ctx, 'unlockDynamic')) {
+    const preferred = motionModes[id];
+    if (!native && !auto && !(preferred === true && ownsMotion(id))) return false;
+    return preferred !== false;
+  }
+  function setCardMotion(id, value) {
+    const next = { ...loadMotionModes(), [id]: value };
+    if (!motionAccount) return;
+    ctx.settings.set('cardMotion:' + motionAccount, next);
+    motionModes = next;
+    hasModes = true;
+    refresh();
+  }
   let optimizedChoices = [], automaticCollapse;
   let entryStage, releaseEntry, entryLayer, releaseEntryLayer, lastEntry, lobbyPreload;
   const nextCatalogueRetry = new Map();
@@ -109,7 +137,7 @@ export function createLocalSkins(ctx) {
     scene === ctx.game.getScene?.() && ctx.game.isInGame?.());
   function updatePreviews() {
     refreshPreviews([...choices.values()].filter(choice => choice.portrait ||
-      (choice.option && choice.original.id !== choice.applied.id)));
+      (choice.option && (choice.applied.variant || choice.original.id !== choice.applied.id))));
   }
   function updateFormButton() {
     updateSeatFormButton([...choices.values()].filter(choice => choice.formControl));
@@ -193,10 +221,12 @@ export function createLocalSkins(ctx) {
   function nativeVoiceBindings(general, skin, target) {
     if (target?.isSelf === false) {
       const choice = choices.get(target.key);
-      return matchesTarget(choice?.target, target) && choice.option?.id === skin ? choice.nativeBindings ?? {} : {};
+      return matchesTarget(choice?.target, target) && choice.option?.id === skin ? choice.nativeBindings : undefined;
     }
     const key = nativeVoiceKey(general, skin);
-    return key ? normalizeNativeVoices(ctx.settings.get(key, null)) : {};
+    const saved = key && ctx.settings.get(key, null);
+    // A saved empty map means the player explicitly kept every original voice.
+    return saved ? normalizeNativeVoices(saved) : undefined;
   }
   function effectBindingKey(general, entry, accountId = ctx.native.account().id) {
     if (!accountId || !Number.isSafeInteger(general) || general < 1 || !entry) return;
@@ -300,6 +330,10 @@ export function createLocalSkins(ctx) {
   }
   function sameNameSkins(generalId, nativeList) {
     const skins = new Map();
+    for (const vo of nativeList) {
+      const option = olVariant(vo);
+      if (option && Number(vo.generalID) === generalId) skins.set(option.id, option);
+    }
     const rows = read(() => ctx.game.getConfigData('character').GameCharacters.character) ?? formData.characters;
     if (!Array.isArray(rows)) return skins;
     const current = rows.find(row => Number(row?.id ?? row?.a) === generalId);
@@ -333,6 +367,8 @@ export function createLocalSkins(ctx) {
       const owned = runtime?.ready ? readInventory(read(() => manager.GetSkinListBySkinID(id))).owned : null;
       results.set(id, { id, name: vo.skinname || `皮肤 ${id}`, owned,
         dynamic: Boolean(read(() => vo.SeatAnimateUrl)), forms: officialForms(vo) });
+      const variant = olVariant(vo);
+      if (variant && Number(vo.generalID) === target.id) results.set(variant.id, variant);
     }
     return [...results.values()];
   }
@@ -579,8 +615,14 @@ export function createLocalSkins(ctx) {
     });
     avatar.generalCard = view;
     renderingSkins.add(avatar);
-    try { avatar.SetSkin(skin.id, x ?? avatar.x, '', 0, skin.form, false, false); }
+    let release;
+    try {
+      if (skin.variant) release = bindOlRenderer(ctx.scope, avatar, skin.variant);
+      avatar.SetSkin(skin.id, x ?? avatar.x, '', 0, skin.form, false, false);
+      if (skin.variant && avatar.skinBaseVO?.olOriginal !== skin.variant) throw new Error('当前模式未加载本地皮肤。');
+    }
     finally {
+      release?.();
       renderingSkins.delete(avatar);
       if (avatar.generalCard === view) avatar.generalCard = general;
     }
@@ -644,13 +686,16 @@ export function createLocalSkins(ctx) {
     const same = original.id === option.id;
     const form = progress ? (event?.manual ? progress.current : progress.update(event))
       : localSkinForm(option, original, target, usesFor(target), formData, previousForm);
-    return { id: option.id, form,
-      dynamic: (same && original.dynamic) || (autoDynamic && option.dynamic) };
+    return { id: option.variant ?? option.id, variant: option.variant, form,
+      dynamic: cardMotion(option.id, same && original.dynamic, autoDynamic && option.dynamic) };
   }
   function syncSelectedSkin(target, choice, event) {
     const original = currentSkin(target);
     const rendered = target.avatar.skinItemID;
-    if (!allows(target) || original.id !== choice.original.id ||
+    // The server can confirm the official edition after our local draw.
+    // Adopt it as the new reset target, keeping the separate local rendering.
+    const paired = target.isSelf && choice.applied.variant === original.id;
+    if (!allows(target) || (original.id !== choice.original.id && !paired) ||
         (rendered !== choice.applied.id && rendered !== original.id)) {
       restore(target.key, target);
       return;
@@ -658,7 +703,8 @@ export function createLocalSkins(ctx) {
     const applied = selectedSkin(target, original, choice.option, setting(ctx, 'unlockDynamic'), choice.applied.form, choice.progress, event);
     const formChanged = choice.applied.form !== applied.form;
     const nativeTransition = sameSkin(applied, original) && sameSkin(choice.applied, choice.original);
-    const nativeRedraw = choice.progress && rendered === original.id && !sameSkin(choice.original, original);
+    const nativeRedraw = choice.progress && rendered === original.id && !sameSkin(choice.original, original) ||
+      applied.variant && target.avatar.skinBaseVO?.olOriginal !== applied.variant;
     if (!nativeTransition && (!sameSkin(choice.applied, applied) || rendered !== applied.id || nativeRedraw || animationChanged(target, choice))) {
       return syncAnimation(target, original, applied, choice.option, formChanged, choice);
     } else if (!sameSkin(choice.original, original)) {
@@ -716,6 +762,7 @@ export function createLocalSkins(ctx) {
     }
     if (!sameOwner || !setting(ctx, 'crossServer')) lobbyPreload?.abort();
     owner = nextOwner;
+    if (motionAccount !== owner) loadMotionModes();
     scene = nextScene;
     inGame = playing;
     const self = ready ? ctx.game.getSelfSeatUI?.() : null;
@@ -768,7 +815,8 @@ export function createLocalSkins(ctx) {
         syncSelectedSkin(target, choice);
         continue;
       }
-      if (!sameSkin(currentSkin(target), choice.original) || target.avatar.skinItemID !== choice.applied.id || !autoDynamic) {
+      if (!sameSkin(currentSkin(target), choice.original) || target.avatar.skinItemID !== choice.applied.id ||
+          cardMotion(choice.original.id, choice.original.dynamic, autoDynamic) !== choice.applied.dynamic) {
         restore(key, target);
         continue;
       }
@@ -809,15 +857,15 @@ export function createLocalSkins(ctx) {
             sameNameSkins(target.id, catalogue(resolveSkinManager(ctx.game), target)).get(previous.id);
           if (option) {
             rememberedAttempts.set(target.key, { target, kind: 'native' });
-            try { applyNativeChoice(target, original, option, formRule(target.id, 'native', option.id)); }
+            try { applyNativeChoice(target, original, option, formRule(target.id, 'native', option.id, option.forms?.count)); }
             catch (error) { ctx.notify?.(error.message); }
             continue;
           }
         }
       }
-      if (!autoDynamic || original.dynamic) continue;
-      if (!supportsDynamic(target, original.id)) continue;
-      syncAnimation(target, original, { ...original, dynamic: true });
+      const dynamic = cardMotion(original.id, original.dynamic, autoDynamic);
+      if (dynamic === original.dynamic || dynamic && !supportsDynamic(target, original.id)) continue;
+      syncAnimation(target, original, { ...original, dynamic });
     }
     seatPreview?.portrait?.refresh();
     for (const [ui, presentation] of presentations) {
@@ -1016,23 +1064,34 @@ export function createLocalSkins(ctx) {
   }
   function applyNativeChoice(target, original, option, config, bindings = option.sourceId ? nativeVoiceBindings(target.id, option.id, target) : {}) {
     let progress;
-    if (option.forms?.count === 2) {
+    if (option.forms?.count > 1) {
       const official = previous => localSkinForm(option, currentSkin(target), target, usesFor(target), formData, previous);
       official.repeat = () => isRepeatingSkinRule(option, target, usesFor(target), formData);
       const form = config ? 1 : official(1);
-      progress = formProgress(target, config, { form, official });
+      progress = formProgress(target, config, { form, official, count: option.forms.count });
     }
     const applied = selectedSkin(target, original, option, setting(ctx, 'unlockDynamic'), 1, progress, { initial: true });
     const choice = { progress, rule: config, nativeBindings: bindings };
-    if (option.sourceId && Object.keys(bindings).length) {
-      choice.voice = { replaces: skill => Boolean(bindings[skill]), next(skill) {
-        const voice = bindings[skill];
+    if (option.sourceId) {
+      let selected = bindings;
+      if (!selected) {
+        const ids = [target.id, option.sourceId];
+        const options = { includeDerived: true };
+        const cards = ids.map(id => read(() => configuredCardSkills(ctx, id, options)));
+        selected = defaultNativeVoices(option, ...cards);
+        if (!cards.every(Boolean)) void Promise.all(ids.map(id => loadCardSkills(ctx, id, options)))
+          .then(result => {
+            if (choices.get(target.key) === choice && result.every(Boolean)) selected = defaultNativeVoices(option, ...result);
+          }).catch(() => {});
+      }
+      choice.voice = { replaces: skill => Boolean(selected[skill]), next(skill) {
+        const voice = selected[skill];
         return nativeVoiceURL(voice, voice?.skin === option.id ? choice.applied.form : 1);
       } };
     }
     applySkin(target, original, applied, option, choice);
     if (progress) {
-      choice.formControl = { count: 2, get current() { return choice.applied.form; }, destinations: progress.destinations, advance(signal, to) {
+      choice.formControl = { count: progress.count, get current() { return choice.applied.form; }, destinations: progress.destinations, advance(signal, to) {
         if (signal.aborted || choices.get(target.key) !== choice || !isCurrent(target)) return;
         progress.advance(to);
         if (!syncSelectedSkin(target, choice, { manual: true })) {
@@ -1043,13 +1102,14 @@ export function createLocalSkins(ctx) {
     }
     updateFormButton();
   }
-  function chooseNative(target, option, config = targetFormRule(target, 'native', option.id), voice) {
+  function chooseNative(target, option, config = targetFormRule(target, 'native', option.id, option.forms?.count), voice) {
     cancelRemembered(target);
     const original = currentSkin(target);
-    config = option.forms?.count === 2 ? normalizeFormRule(config) : null;
+    const count = option.forms?.count;
+    config = count > 1 ? normalizeFormRule(config, count) : null;
     applyNativeChoice(target, original, option, config, voice);
-    if (target.isSelf && option.forms?.count === 2) saveFormRule(target.id, 'native', option.id, config);
-    if (target.isSelf) save(target.id, option.owned === false || option.forms?.count === 2 ? { kind: 'native', id: option.id } : null);
+    if (target.isSelf && count > 1) saveFormRule(target.id, 'native', option.id, config);
+    if (target.isSelf) save(target.id, option.owned === false || count > 1 ? { kind: 'native', id: option.id } : null);
   }
   function selectNative(generalId, option, waitForSeat, config, bindings) {
     const current = refresh();
@@ -1058,7 +1118,7 @@ export function createLocalSkins(ctx) {
     const voice = option.sourceId && bindings !== undefined ? normalizeNativeVoices(bindings) : undefined;
     if (!target) {
       if (!waitForSeat) throw new Error('当前武将无法本地换肤。');
-      if (option.forms?.count === 2 && config !== undefined) saveFormRule(generalId, 'native', option.id, normalizeFormRule(config));
+      if (option.forms?.count > 1 && config !== undefined) saveFormRule(generalId, 'native', option.id, normalizeFormRule(config, option.forms.count));
       if (voice && nativeVoiceKey(generalId, option.id)) ctx.settings.set(nativeVoiceKey(generalId, option.id), voice);
       pending.set(generalId, option);
       return;
@@ -1105,7 +1165,7 @@ export function createLocalSkins(ctx) {
     if (artwork && !signal.aborted) return mobileCardPreview(ctx.window.document, seatArtwork(ctx.window, entry, artwork));
   }
 
-  async function previewYjcm(target, entry, signal) {
+  async function previewYjcm(target, entry, signal, dynamic = true) {
     if (signal.aborted || ctx.scope.signal.aborted) return;
     target = liveTarget(target);
     if (!isCurrent(target, allowsPortrait(target))) return;
@@ -1129,7 +1189,7 @@ export function createLocalSkins(ctx) {
         trimPadding: !entry.nativePortrait, seatBounds: artwork.seatBounds, preview: true, alignTop: entry.nativePortrait, ...framing,
       });
       preview.portrait.refresh();
-      preview.portrait.animate(ctx.window, entry);
+      if (dynamic) preview.portrait.animate(ctx.window, entry);
       return artwork.image;
     } catch (error) {
       preview.release();
@@ -1183,7 +1243,7 @@ export function createLocalSkins(ctx) {
     const rulesAvailable = count > 1;
     const rule = !rulesAvailable ? null : config === undefined ?
       targetFormRule(target, kind, primary.id, count, transitions) : normalizeFormRule(config, count, transitions, { customTransitions });
-    const useDefaultRules = count === 2 && !rule;
+    const useDefaultRules = rulesAvailable && !rule;
     const audio = kind === 'mobile' ? normalizeMobileVoiceOptions(voiceOptions) : {};
     const formVoiceBindings = forms.map((form, index) => voiceBindingsForForm(bindings, form, index + 1));
     const hasBindings = formVoiceBindings.some(config => Object.keys(config).length);
@@ -1192,7 +1252,7 @@ export function createLocalSkins(ctx) {
     const skillOptions = useDefaultRules ? CARD_SKILL_DETAILS : { includeDerived: true };
     let skills = needsSkillNames ? read(() => configuredCardSkills(ctx, target.id, skillOptions)) : null;
     const makeProgress = form => formProgress(target, rule, { count, form, transitions, customTransitions,
-      defaultRules: useDefaultRules ? defaultCrossFormRules(skills, target) : undefined });
+      defaultRules: useDefaultRules ? defaultCrossFormRules(skills, target, count, transitions) : undefined });
     let progress = rulesAvailable ? makeProgress(initial) : null;
     const playback = target.isSelf ? selfVoiceHistory.get(target.id) ?? {} : {};
     const voiceFiles = new Map();
@@ -1206,8 +1266,9 @@ export function createLocalSkins(ctx) {
       const voiceEntry = voiceCatalogue === catalogue ? entry : voiceCatalogue.findSkin(entry.id, entry.general) ?? entry;
       if (!hasBindings && !audio.victory && !voiceCatalogue.hasVoices(voiceEntry)) return null;
       const form = count > 1 ? index : undefined;
-      return createCrossVoice(skills ?? [], voiceCatalogue.skinVoices(voiceEntry, form, attempt?.selectedId ?? entry.id).map(audible),
-        formVoiceBindings[index - 1], playback, reference => audible(voiceCatalogue.findVoice(reference, form)), audio);
+      const sourceVoices = voiceCatalogue.skinVoices(voiceEntry, form, attempt?.selectedId ?? entry.id);
+      return createCrossVoice(skills ?? [], sourceVoices.map(audible), formVoiceBindings[index - 1], playback,
+        reference => audible(voiceCatalogue.findVoice(reference, form)), { ...audio, sourceVoices });
     }
     releaseCover(attempt);
     const { image, ...framing } = seatArtwork(ctx.window, initialForm, artwork);
@@ -1262,13 +1323,14 @@ export function createLocalSkins(ctx) {
       const spec = effectSpec();
       const form = choice.formControl?.current ?? initial;
       const skillName = name || skills?.find(item => item.id === skill)?.name;
-      const plan = kind === 'enter' || kind === 'transition' ? spec?.[kind] : resolveYjcmEffect(spec, skill, skillName, effectRules, form)?.plan;
+      const plan = kind === 'enter' || kind === 'transition' ? spec?.[kind] : resolveYjcmEffect(spec, skill, skillName, effectRules, form, skills)?.plan;
       if (effects) return effects.play(spec, plan, kind, choice.portrait, targets);
       if (!plan || !allowsSkinEffects(ctx)) return false;
       const viewport = plan.key === 'mobile:attack' ? mobileBattleViewport(ctx, target.avatar) : undefined;
       return choice.portrait.playMobileEffect(plan, { kind, viewport, volume: () => skinEffectVolume(ctx) });
     };
     function playIdle(form, entering = false) {
+      if (ctx.settings.get(crossMotionKey(accountId, kind, entry), true) === false) return;
       choice.portrait.animate(ctx.window, form, () => {
         if (entering && kind === 'mobile' && active()) choice.playYjcmEffect('enter');
         refreshBattleChrome();
@@ -1454,7 +1516,7 @@ export function createLocalSkins(ctx) {
     }
   }
   const tick = () => {
-    if (choices.size || pending.size || formObservers.size || localGrade.active() ||
+    if (choices.size || pending.size || formObservers.size || localGrade.active() || ctx.game.isInGame?.() && (hasModes || motionAccount !== ctx.native.account().id) ||
         ['unlockDynamic', 'unlockSkin', 'otherPlayers', 'crossServer', 'unlockFifthGradeEffects'].some(key => setting(ctx, key))) refresh();
     else {
       refreshBattleChrome();
@@ -1492,6 +1554,7 @@ export function createLocalSkins(ctx) {
     if (base && base.id === entry.id && base.general === entry.general) return selection;
   }
   return { yjcm, mobile, refresh, allows, options, select, selectNative, selectOtherNative, clearNative, sameNameSkins,
+    cardMotion(id, native, auto) { loadMotionModes(); return cardMotion(id, native, auto); }, setCardMotion, ownsMotion,
     hasOwnGeneral, ownNativeTarget, ownPortraitTarget, otherTargets, otherTarget, allowsOthers, allowsPortrait,
     importPortrait, previewMobileCard, previewYjcm, applyYjcm, rememberYjcm, has, formRule, targetFormRule, officialForms, effectBindings, nativeVoiceBindings, nativeVoiceURL,
     portraitBinding,

@@ -1,4 +1,4 @@
-import { rowKey } from './model.js';
+import { rowKey, trialName } from './model.js';
 const read = fn => { try { return fn(); } catch { return undefined; } };
 const live = value => value && read(() => value.destroyed) !== true;
 const EVENTS = ['decodeClientNewSeckillInfoRep', 'decodeClientNewSeckillStockRep'];
@@ -47,18 +47,32 @@ export function createNativeAdapter(ctx) {
     previousAccount = key;
     return key;
   }
-  let configRoot, names = new Map();
-  function goodsName(id) {
+  let configRoot, catalog = new Map(), fields = new Map();
+  const field = (row, key) => row[key] ?? row[fields.get(key)];
+  function goodsInfo(id) {
     const root = read(() => ctx.game.getConfigData('sys_gs_dbs_fs_goodsbaseinfo').root);
     if (root !== configRoot) {
-      configRoot = root; names = new Map();
-      const fields = new Map((Array.isArray(root?.abbreviation?.field) ? root.abbreviation.field : []).map(f => [f.Short, f.Long]));
+      configRoot = root; catalog = new Map();
+      fields = new Map((Array.isArray(root?.abbreviation?.field) ? root.abbreviation.field : []).map(f => [f.Long, f.Short]));
       for (const row of (Array.isArray(root?.goodslist?.goods) ? root.goodslist.goods.slice(0, 200000) : [])) {
-        const value = Object.fromEntries(Object.entries(row).map(([k, v]) => [fields.get(k) || k, v]));
-        if (typeof value.Name === 'string' || typeof value.name === 'string') names.set(Number(value.ID), value.Name || value.name);
+        if (row) catalog.set(Number(field(row, 'ID')), row);
       }
     }
-    return names.get(id) || '';
+    const row = catalog.get(id);
+    if (!row || Number(field(row, 'ID')) !== id) return;
+    const name = field(row, 'Name') || field(row, 'name');
+    if (typeof name !== 'string') return;
+    // Other one-day items include skins and VIP cards. Require the general type,
+    // duration and label to agree, even when the activity contains several items.
+    const trial = Number(field(row, 'TypeID')) === 25 && Number(field(row, 'period')) === 86400 &&
+      /\(\s*1\s*天\s*\)$/.test(name.normalize('NFKC').trim());
+    return { name, trialName: trial ? trialName(name) : '' };
+  }
+  function classify(activity, goods) {
+    const info = goodsInfo(read(() => goods.baseId));
+    const general = isGeneral(activity, goods);
+    const trialName = info?.trialName && read(() => activity.IsItem) === true ? info.trialName : '';
+    return { name: info?.name || '', general, trialName, owned: general || trialName ? read(() => goods.IsGenSkinHad) : undefined };
   }
   function now() {
     const timer = manager('TimerManager', ['ClientPingMsg'], value => Number.isFinite(value.LocalStaticServerTime) || value.ServerDate instanceof Date);
@@ -73,12 +87,11 @@ export function createNativeAdapter(ctx) {
       const goods = read(() => activity.GoodsDataDic.datum);
       if (!Array.isArray(goods)) return [];
       return goods.slice(0, 128).map(g => {
-        const general = isGeneral(activity, g);
         const row = { actId: read(() => activity.ActID), itemId: read(() => g.itemId), baseId: read(() => g.baseId),
           startMs: read(() => activity.BuyTime) * 1000, endMs: read(() => activity.BuyEndTime) * 1000,
-          name: goodsName(read(() => g.baseId)), count: read(() => g.count), price: read(() => g.price), currency: read(() => g.price_type),
+          count: read(() => g.count), price: read(() => g.price), currency: read(() => g.price_type),
           stock: read(() => g.StockNow), stockTotal: read(() => g.StockTotal), bought: read(() => g.LimitSelfCount), limit: read(() => g.limitSumCount),
-          general, owned: general ? read(() => g.IsGenSkinHad) : undefined };
+          ...classify(activity, g) };
         row.valid = [row.actId, row.itemId, row.baseId, row.count].every(n => Number.isInteger(n) && n > 0)
           && [row.startMs, row.endMs, row.price, row.stock, row.bought, row.limit].every(n => Number.isFinite(n) && n >= 0)
           && row.endMs > row.startMs && row.price >= 0 && [1, 2, 3].includes(row.currency) && Boolean(row.name);
@@ -97,12 +110,14 @@ export function createNativeAdapter(ctx) {
       const goods = read(() => activity.GoodsDataDic.getNumberKey(row.itemId)) || read(() => activity.GoodsDataDic.datum.find(g => g.itemId === row.itemId));
       const fn = purchaseMethod(m);
       if (!fn) throw new Error('未找到唯一可用的原生秒杀购买方法');
-      if (!goods || goods.baseId !== row.baseId || activity.BuyTime * 1000 !== row.startMs) throw new Error('秒杀商品已变化，等待列表更新');
-      const general = isGeneral(activity, goods);
-      if (general !== row.general || (general && read(() => goods.IsGenSkinHad) !== false)) throw new Error('武将类型或持有状态已变化，等待列表更新');
+      if (!goods || activity.ActID !== row.actId || goods.itemId !== row.itemId || goods.baseId !== row.baseId || activity.BuyTime * 1000 !== row.startMs) throw new Error('秒杀商品已变化，等待列表更新');
+      const current = classify(activity, goods);
+      if (current.general !== row.general || current.trialName !== row.trialName || current.name !== row.name ||
+        ((current.general || current.trialName) && current.owned !== false)) throw new Error('武将类型或持有状态已变化，等待列表更新');
       if (goods.price !== row.price || goods.price_type !== row.currency || goods.count !== row.count
-        || goods.StockNow <= 0 || goods.limitSumCount > 0 && goods.LimitSelfCount >= goods.limitSumCount
-        || now() < row.startMs || now() >= activity.BuyEndTime * 1000) throw new Error('商品价格、库存或售卖时间已变化，等待列表更新');
+        || !Number.isFinite(goods.StockNow) || goods.StockNow <= 0 || goods.limitSumCount !== row.limit || goods.LimitSelfCount !== row.bought
+        || goods.limitSumCount > 0 && goods.LimitSelfCount >= goods.limitSumCount
+        || activity.BuyEndTime * 1000 !== row.endMs || now() < row.startMs || now() >= row.endMs) throw new Error('商品价格、库存或售卖时间已变化，等待列表更新');
       beforeSend();
       fn(goods, row.actId);
     },

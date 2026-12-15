@@ -24,8 +24,6 @@ const fields = Object.freeze({
   screenshotHideUI: boolean,
   screenshotShortcut: value => value === null || isObject(value) && typeof value.code === 'string'
     && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(value.code) && ['ctrl', 'shift', 'alt', 'meta'].every(key => boolean(value[key])),
-  compatEnabled: boolean,
-  compatPolicy: oneOf('hide', 'exit-known'),
   marketOnlyUninstalled: boolean,
   refreshReentryEnabled: boolean,
   cardStyle: text(96),

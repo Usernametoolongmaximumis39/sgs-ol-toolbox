@@ -150,23 +150,19 @@ export function remapVoiceBindings(bindings, voices) {
 
 export function resolveVoiceBindings(skills, voices, bindings) {
   const selected = remapVoiceBindings(bindings, voices);
-  const byName = skillVoicesByName(voices);
-  for (const { id, name } of skills ?? []) {
-    const matches = byName.get(nameKey(name));
-    if (selected[id] === undefined && matches) selected[id] = matches;
-  }
-  if (selected[DEATH_VOICE] === undefined && voices.some(voice => voice.id === DEATH_VOICE)) selected[DEATH_VOICE] = [DEATH_VOICE];
-  return selected;
+  // Keep explicit random ([]), native and borrowed clips ahead of defaults.
+  return { ...bindVoicesInOrder(skills ?? [], voices, selected), ...selected };
 }
 
 export function createCrossVoice(skills, voices, bindings, playback = {}, resolveReference = () => undefined,
-  { randomForUnbound = true, card = false, victory = false } = {}) {
+  { randomForUnbound = true, card = false, victory = false, sourceVoices = voices } = {}) {
   const sounds = new Map(voices.map(voice => [voice.id, voice]));
   const skillVoices = voices.filter(isAutomaticSkillVoice);
   const skillClips = voiceClips(skillVoices);
   const unmatchedClips = unmatchedSkillClips(skills, voices);
   const deathClips = voiceClips(voices.filter(voice => voice.id === DEATH_VOICE));
-  const selectedVoices = resolveVoiceBindings(skills, voices, bindings);
+  // Downloads can complete out of order. Assign from the full form catalogue.
+  const selectedVoices = resolveVoiceBindings(skills, sourceVoices, bindings);
   const choicesBySkill = new Map([...skills.map(skill => skill.id), DEATH_VOICE].flatMap(id => {
     const selected = selectedVoices[id];
     if (selected === NATIVE_VOICE) return [];

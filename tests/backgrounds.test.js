@@ -174,6 +174,38 @@ test('the skin background shortcut checks the switch and native popup cache befo
   assert.equal(action('background').visible, true);
 });
 
+test('card background uses the selected form, checks dimensions and ignores stale loads', async t => {
+  const { window } = new JSDOM('<body></body>');
+  const scope = new ResourceScope();
+  t.after(() => { scope.dispose(); window.close(); });
+  let choose, finish, current = { url: 'res/old.png' };
+  const loader = { getRes() {}, load(url, done) { assert.equal(url, 'res/2.png'); finish = done; } };
+  window.Laya = { loader, Handler: { create: (_, done) => done }, Loader: { IMAGE: 'image' } };
+  activateBackgrounds({ window, document: window.document, scope, game: {}, settings: { get: (key, fallback) => fallback },
+    backgrounds: { register() {}, registerNativeSkin(fn) { choose = fn; }, skinShortcutEnabled: () => false,
+      get current() { return { ...current }; }, select(value) { current = value; } },
+    ui: { nativeTheme: { watch() {} }, registerPanel() {} } });
+  const vo = { skinname: '形态二', SkinBigUrl: n => 'res/' + n + '.png', Is169: true,
+    canUpdateDynamic: () => true, ResType: 1, DynamicSkinBigUrl: 'res/video' };
+  const wide = { width: 1600, height: 900 };
+  let request = choose(vo, 2, () => false);
+  finish(wide);
+  assert.equal(await request, false);
+  request = choose(vo, 2, () => true);
+  finish({ width: 900, height: 1600 });
+  await assert.rejects(request, /横版/);
+  assert.equal(current.url, 'res/old.png');
+  request = choose(vo, 2, () => true);
+  current.url = 'res/new.png';
+  finish(wide);
+  assert.equal(await request, false);
+  request = choose(vo, 2, () => true);
+  finish(wide);
+  assert.equal(await request, true);
+  assert.equal(current.url, 'res/2.png');
+  assert.equal(current.dynamic.url, 'res/video.mp4');
+});
+
 test('leaving the battle cancels unstarted skin motion and disposes a late actor without attaching it', async () => {
   const { createSkinBackgroundMotion } = await import('../src/core/background-motion.js');
   for (const timing of ['before-load', 'loading', 'during-pause']) {

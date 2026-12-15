@@ -139,6 +139,22 @@ test('CORS admits the official game and same local origin, rejects other origins
   }
 });
 
+test('local OL skins expose only manifest paths, including the second texture page', async t => {
+  const { url, rootDir } = await fixture(t);
+  const directory = 'ol-skins/1.0.0/74002/dynamic';
+  await mkdir(path.join(rootDir, directory), { recursive: true });
+  for (const [name, type] of [['daiji.atlas', /text\/plain/], ['daiji.json', /application\/json/],
+    ['daiji.png', /image\/png/], ['daiji_2.png', /image\/png/], ['daiji_3.png', null]]) {
+    await writeFile(path.join(rootDir, directory, name), name);
+    const response = await fetch(`${url}/${directory}/${name}`, { headers: { Origin: 'https://web.sanguosha.com' } });
+    assert.equal(response.status, type ? 200 : 404);
+    if (type) {
+      assert.match(response.headers.get('content-type'), type);
+      assert.equal(await response.text(), name);
+    }
+  }
+});
+
 test('HD card art serves only the bounded atlas page names and keeps private files restricted', async t => {
   const { url, rootDir } = await fixture(t);
   const directory = path.join(rootDir, 'card-art/dafeiyu/0.3.0');

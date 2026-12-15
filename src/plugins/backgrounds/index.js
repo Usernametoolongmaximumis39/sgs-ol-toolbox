@@ -13,8 +13,8 @@ import { createWallpaperPreview } from './wallpaper-preview.js';
 const nativeSkinShortcut = { code: 'KeyK', ctrl: true, alt: true };
 
 export const manifest = {
-  id: 'backgrounds', name: '自定义背景', version: '0.2.25', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '「作为牌局背景」随游戏的皮肤详情窗口一起移动和关闭。改进游戏官方壁纸的加载和应用，天气和技能的临时背景优先显示。壁纸可能需要联网加载，替换仅本机可见。', minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
+  id: 'backgrounds', name: '自定义背景', version: '0.2.26', apiVersion: 1, contractVersion: 1,
+  releaseNotes: "配合皮肤管理，可将当前形态的横版原画设为牌局背景。原画可能需要联网加载，仅自己可见。", minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
   icon: BACKGROUNDS_ICON,
   description: '用本地图片、视频或皮肤换背景',
 };
@@ -106,6 +106,21 @@ export function activate(ctx) {
     return ctx.settings.get('animated', current?.localImageId || current?.officialWallpaper ? true : current?.animated !== false) !== false;
   };
   const attackEffects = () => ctx.settings.get('attackEffects', ctx.backgrounds.current?.attackEffects !== false) !== false;
+  ctx.backgrounds.registerNativeSkin?.(async (vo, state, valid) => {
+    const laya = ctx.window.Laya ?? ctx.window.laya;
+    const url = vo.SkinBigUrl(state);
+    const previous = JSON.stringify(ctx.backgrounds.current);
+    const texture = laya.loader.getRes(url) || await new Promise(resolve => {
+      laya.loader.load(url, laya.Handler.create(null, resolve), null, laya.Loader.IMAGE);
+    });
+    if (ctx.scope.signal.aborted || !valid() || previous !== JSON.stringify(ctx.backgrounds.current)) return false;
+    if (!texture || texture.destroyed || vo.SkinBigUrl(state) !== url) throw new Error('皮肤原画加载失败。');
+    const detail = { skinData: { skinBaseVo: vo }, juexingState: state, is169: vo.Is169, isHor: vo.IsBanner,
+      skinImg: { skin: url, texture, width: texture.sourceWidth || texture.width, height: texture.sourceHeight || texture.height } };
+    if (!canUseSkinBackground(detail, laya)) throw new Error('需要横版皮肤原画才能设为牌局背景。');
+    ctx.backgrounds.select(skinBackgroundSpec(detail, animated(), attackEffects()));
+    return true;
+  });
   if (ctx.backgrounds.listHistory) createNativeWallpaper(ctx, { animated, attackEffects, uploadIcon: manifest.icon });
   createWallpaperPreview(ctx);
   const element = (tag, text, cls) => { const node = doc.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };

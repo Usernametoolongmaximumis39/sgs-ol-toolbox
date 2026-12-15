@@ -4,6 +4,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { parseCodes, shareableCode } from '../src/plugins/daily-rewards/codes.js';
+import { OL_FILES, OL_ROOT } from '../src/plugins/skins/ol-assets.js';
+
+const skinRoute = '/ol-skins/' + new URL(OL_ROOT).pathname.split('/').at(-2) + '/';
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const MIME = new Map([
@@ -173,6 +176,9 @@ export async function createMarketServer({ rootDir = path.resolve('release/marke
       } else if (/^\/audio\/audio-schemes\/\d+\.\d+\.\d+\/[a-z0-9-]+\.mp3$/.test(route)) {
         relative = route.slice(1);
         type = 'audio/mpeg';
+      } else if (route.startsWith(skinRoute) && OL_FILES.has(route.slice(skinRoute.length))) {
+        relative = route.slice(1);
+        type = route.endsWith('.atlas') ? 'text/plain; charset=utf-8' : MIME.get(path.extname(route));
       } else if (route.startsWith('/dev/')) {
         relative = route.endsWith('/') ? `${route.slice(1)}index.html` : route.slice(1);
         type = MIME.get(path.extname(relative).toLowerCase());

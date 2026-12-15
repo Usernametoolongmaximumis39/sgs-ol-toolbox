@@ -11,7 +11,7 @@ const pagesPerRun = 8;
 const defaults = {
   fontSize: 'standard', fontSettingsCollapsed: false, theme: BLACK_GOLD.id, themeWorkshopCollapsed: false,
   hudEdgeBehavior: 'fixed', compactOpacity: 80, screenshotHideUI: true, screenshotShortcut: DEFAULT_SCREENSHOT_SHORTCUT,
-  compatEnabled: false, compatPolicy: 'hide', marketOnlyUninstalled: true, refreshReentryEnabled: true,
+  marketOnlyUninstalled: true, refreshReentryEnabled: true,
 };
 
 function preferenceStorage(settings, account) {

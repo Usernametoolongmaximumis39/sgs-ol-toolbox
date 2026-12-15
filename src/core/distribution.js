@@ -12,6 +12,7 @@ export const GITHUB_UPDATE_URL = policy.root.slice(0, -1);
 export const RETIRED_DOWNLOAD_ORIGIN = 'https://' + githubRoutes.retiredHost;
 export const isRetiredDownload = githubRoutes.isRetiredDownload;
 export const GITHUB_MARKET_URL = GITHUB_UPDATE_URL + '/plugins';
+export const LOCAL_MARKET_URL = 'http://127.0.0.1:17321';
 export const RETIRED_MARKET_URL = RETIRED_DOWNLOAD_ORIGIN + '/plugins';
 export const OSS_MARKET_URL = 'https://tools.3gs.xyz/sgs-toolbox/market';
 export const HANGZHOU_MARKET_URL = 'https://chk-sgstools-hangzhou.oss-cn-hangzhou.aliyuncs.com/sgs-toolbox/market';

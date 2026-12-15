@@ -15,6 +15,8 @@ import { buildMicroclient, buildMicroclientInstaller, packOfficialWindows } from
 import { zipFiles } from '../tools/microclient-zip.mjs';
 import { installMicroAPIs, installMicroCompatibility, legacyMicroCSS } from '../src/core/micro-compatibility.js';
 import { ResourceScope } from '../src/core/resources.js';
+import { OL_FILES, OL_ROOT } from '../src/plugins/skins/ol-assets.js';
+import contentCache from '../microclient/content-cache.cjs';
 
 const root = resolve(import.meta.dirname, '..'), sha = data => createHash('sha256').update(data).digest('hex');
 const OFFICIAL_MAIN_TEXT = 'const package = require("./package.json");\r\nglobal.PackageId = package.packageId;\r\n';
@@ -931,9 +933,12 @@ test('three packaged installers contain the matching browser userscripts and the
     const { CORE_VERSION } = await import('../src/core/version.js');
     await buildMicroclient({ root, out });
     const { packages } = await validateRepositoryPlugins({ root });
+    const { materialCatalog } = await import('../tools/microclient-max-assets.mjs');
+    const materials = await materialCatalog(root);
     const hashes = {};
     for (const edition of ['full', 'lite']) {
-      const { code } = await bundleCore({ root, edition, packages });
+      const { code } = await bundleCore({ root, edition, packages, materials });
+      for (const group of Object.values(materials)) assert.ok(group.length && group.every(item => code.includes(item.sha256)));
       const header = userscriptHeader({ edition, version: CORE_VERSION, toolboxSvg });
       assert.match(header, /^\/\/ ==UserScript==\r?\n/);
       assert.match(header, /^\/\/ @name\s+三国杀OL工具箱\r?$/m);
@@ -949,7 +954,26 @@ test('three packaged installers contain the matching browser userscripts and the
       assert(Array.isArray(info.inputs) && info.inputs.length > 0);
       assert.equal(info.plugins === 0, edition === 'lite');
       assert.equal(info.scriptBytes, (await readFile(join(out, edition, 'payload/toolbox.js'))).length);
-      if (edition === 'max') assert(info.assetCount > 0 && info.assetBytes > 0);
+      if (edition === 'max') {
+        assert(info.assetCount > 0 && info.assetBytes > 0);
+        const assets = contentCache.createContentCache({ directory: () => out, bundledDirectory: join(out, 'max/payload'),
+          startDownload() { assert.fail('Max must not download skin assets'); } });
+        const { build } = await import('esbuild');
+        const bundle = await build({ entryPoints: ['src/core/verified-resource.js'], bundle: true,
+          format: 'esm', write: false, define: { __SGS_TOOLBOX_MICROCLIENT__: 'true' } });
+        const { verifiedBytes } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
+        const win = { ArrayBuffer, crypto, fetch() { assert.fail('Unexpected fetch'); },
+          __SGS_TOOLBOX_CONTENT_CACHE__: async (key, limit) => {
+            const bytes = await assets.read(key, limit);
+            return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length);
+          } };
+        const { signal } = new AbortController();
+        for (const [file, { bytes, sha256 }] of OL_FILES) {
+          const data = await verifiedBytes(win, { url: OL_ROOT + file, sha256 }, signal, bytes, 1000);
+          assert.equal(data.length, bytes, file);
+          assert.equal(sha(data), sha256, file);
+        }
+      }
       const bytes = await readFile(join(out, edition, 'install.exe'));
       assert.equal(info.exeBytes, bytes.length);
       assert.equal(info.exeSha256, sha(bytes));

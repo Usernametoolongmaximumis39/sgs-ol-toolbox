@@ -39,6 +39,21 @@ function fixture({ policy = () => 'DIRECT', env = {}, enabled = () => true, inte
   } };
   return { ...mod.createGithubDownloads({ net, session, env, enabled, interfaces, delay: 5, ...timing }), calls, policies, partitions };
 }
+test('OL skin pages require a pinned project path and a digest', async () => {
+  const f = fixture(), sha256 = hash('page');
+  const base = raw.replace('/main/', '/' + 'a'.repeat(40) + '/') + 'ol-skins/1.0.0/74002/';
+  for (const name of ['static/seat.png', 'dynamic/daiji.json', 'dynamic/beijing.atlas', 'dynamic/xingxiang_5.png']) {
+    const url = base + name;
+    assert.equal(f.supports(url), false);
+    assert.equal(f.supports(url, sha256), true);
+    assert.equal(f.supports(url.replace('a'.repeat(40), 'main'), sha256), false);
+    assert.equal(f.supports(url.replace(repo, 'example/other'), sha256), false);
+  }
+  assert.equal(f.supports(base + 'dynamic/other.json', sha256), false);
+  const job = f.start(base + 'dynamic/daiji.json', 8, { sha256 });
+  f.calls[0].respond('page');
+  assert.equal((await job.promise).toString(), 'page');
+});
 test('fast responses make no extra connection, but a trickle cannot starve other routes', async () => {
   const f = fixture();
   const job = f.start(catalog, 30);

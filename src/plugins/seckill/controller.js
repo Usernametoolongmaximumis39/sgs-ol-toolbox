@@ -1,4 +1,4 @@
-import { cleanConfig, keywords, matches, matchesGeneral, matchesReservation, blocked, roundStart } from './model.js';
+import { cleanConfig, keywords, matches, matchesGeneral, isTrialOffer, matchesTrial, matchesReservation, blocked, roundStart, trialKey } from './model.js';
 
 export function createController({ adapter, settings, scope, reportError = () => {}, notify = () => {}, reservation, wallClock = Date.now }) {
   let account = '', config = cleanConfig(), records = {}, list = [], listKnown = false, status = '等待账号登录', error = '', manual = '', pauseUntil = 0;
@@ -65,7 +65,10 @@ export function createController({ adapter, settings, scope, reportError = () =>
     } catch (e) { fail(e); emit(); }
   }
   function selected(row, kws) {
-    return row.key === manual || config.generals.some(rule => matchesGeneral(row, rule)) || kws.some(kw => matches(row, kw));
+    if (row.key === manual) return true;
+    // A partial keyword must not broaden a named trial selection.
+    if (row.trialName) return matchesTrial(row, config);
+    return config.generals.some(rule => matchesGeneral(row, rule)) || kws.some(kw => matches(row, kw));
   }
   const purchasedBases = () => new Set(Object.keys(records).filter(key => records[key].done).map(key => Number(key.split('|')[2])));
   function emptyListStatus(now) {
@@ -97,7 +100,10 @@ export function createController({ adapter, settings, scope, reportError = () =>
       const nativeRows = adapter.rows(); listKnown = Array.isArray(nativeRows); list = nativeRows || [];
       if (scheduled ? !targets.length : !config.enabled) { status = emptyListStatus(now) || '自动购买已关闭'; emit(); return; }
       const kws = keywords(config);
-      if (!scheduled && !kws.length && !config.generals.length && !manual) { status = '请添加武将价格或选择其他商品'; emit(); return; }
+      const hasTrials = config.trialMode === 'all' || config.trialMode === 'named' && config.trialNames.length > 0;
+      if (!scheduled && !kws.length && !config.generals.length && !hasTrials && !manual) {
+        status = config.trialMode === 'named' ? '请添加体验卡武将名' : '请选择要购买的商品'; emit(); return;
+      }
       if (!adapter.ready()) { status = '等待游戏秒杀管理器'; emit(); return; }
       if (!prepared) { status = preparing ? '正在读取物品名称' : '准备商品数据'; prepare(); emit(); return; }
       const currentRound = roundStart(now);
@@ -195,12 +201,24 @@ export function createController({ adapter, settings, scope, reportError = () =>
     },
     snapshot() {
       const kws = keywords(config), now = adapter.now(), purchased = purchasedBases();
-      return { account, config: cleanConfig(config), status, error, manual, listKnown, hasGoods: !emptyListStatus(now),
+      const suggestions = new Map();
+      if (config.trialMode === 'named') {
+        for (const row of list) {
+          if (isTrialOffer(row) && !blocked(row, now) && !records[row.key]?.done && !records[row.key]?.pending)
+            suggestions.set(trialKey(row.trialName), row.trialName);
+        }
+        for (const name of config.trialNames) suggestions.delete(trialKey(name));
+      }
+      return { account, config: cleanConfig(config), status, error, manual, listKnown, hasGoods: !emptyListStatus(now), trialSuggestions: [...suggestions.values()],
         rows: list.map(row => ({ ...row, state: stateFor(row, now, purchased), selected: selected(row, kws) })) };
     },
     subscribe(fn) { subscribers.add(fn); return () => subscribers.delete(fn); },
-    options(changes) {
-      try { syncAccount(); if (!account || !alive()) return; config = cleanConfig({ ...config, ...changes }); if (!config.enabled) manual = ''; pauseUntil = 0; save(); clearError(); tick(); }
+    options(changes, expectedAccount = account) {
+      try {
+        syncAccount(); if (!alive()) return;
+        if (!account || account !== expectedAccount) { tick(); return; }
+        config = cleanConfig({ ...config, ...changes }); if (!config.enabled) manual = ''; pauseUntil = 0; save(); clearError(); tick();
+      }
       catch (e) { fail(e); emit(); }
     },
     manual(key) {

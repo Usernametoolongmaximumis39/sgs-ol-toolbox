@@ -87,7 +87,7 @@ export function yjcmSkinAction(spec, id, name) {
     actions.find(action => isYjcmSkillTrigger(action.id) && action.name === key);
 }
 
-export function resolveYjcmEffect(spec, id, name, bindings, form = 1) {
+export function resolveYjcmEffect(spec, id, name, bindings, form = 1, skills) {
   const options = listYjcmEffects(spec);
   if (isYjcmSkillTrigger(id)) {
     const selected = bindings?.[form]?.[id];
@@ -98,7 +98,20 @@ export function resolveYjcmEffect(spec, id, name, bindings, form = 1) {
     if (custom) return custom;
   }
   const plan = yjcmSkinAction(spec, id, name);
-  return options.find(effect => effect.plan === plan);
+  if (plan) return options.find(effect => effect.plan === plan);
+  if (!isYjcmSkillTrigger(id) || !skills?.length) return;
+  // Reserve exact matches first. Never assign attacks, dodges or transitions
+  // to skills, or borrow an animation for a temporary skill from another card.
+  const reserved = new Set(), unmatched = [];
+  for (const skill of skills) {
+    if (!isYjcmSkillTrigger(skill.id)) continue;
+    const match = yjcmSkinAction(spec, skill.id, skill.name);
+    if (match) reserved.add(match);
+    else unmatched.push(skill.id);
+  }
+  const index = unmatched.indexOf(id);
+  const pool = options.filter(effect => isYjcmSkillEffect(effect) && !reserved.has(effect.plan));
+  if (index >= 0 && pool.length) return pool[index % pool.length];
 }
 
 export function yjcmBattleEvents(ctx, seat, portraits) {

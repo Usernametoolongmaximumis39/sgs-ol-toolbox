@@ -39,16 +39,19 @@ const bundle = await build({
       const imageBytes = Uint8Array.from(atob(art.split(',')[1]), char => char.charCodeAt(0));
       const entries = Array.from({ length: shortList ? 2 : 120 }, (_, index) => ({
         id: 83502 - index, general: '势魏延', name: index === 0 ? '狂志吞天' : '皮肤 ' + index,
-        source: kind, effects: { actions: [{ id: 0, key: 'special', name: '特殊演出' }] },
+        motion: panelWidth && !index ? 'fixture-idle' : undefined,
+        source: kind, effects: { actions: [{ id: 0, key: 'special', name: '特殊演出', bindable: shortList && index === 0 }] },
         assets: [[2, 'fixture-viewport']], art: 'fixture.png', download: async () => imageBytes,
       }));
       scope.patch(window, 'fetch', fetch => (url, options) => String(url).endsWith('/fixture-viewport.png')
         ? fetch(art, options) : fetch(url, options));
       const forms = shortList ? [entries[0], { ...entries[0], mobileForm: 2 }, { ...entries[0], mobileForm: 3 }] : null;
       const categories = panelWidth ? new Map([['势魏延', entries], ['界魏延', [entries[1]]]]) : new Map();
+      if (panelWidth === 690) for (const name of ['武魏延', '谋魏延', '神魏延', 'SP魏延']) categories.set(name, entries);
       const catalogue = { searchSkins: () => ({ all: entries, categories }),
         findSkin: (id, general) => entries.find(entry => entry.id === id && entry.general === general),
-        skinForms: entry => forms && entry === entries[0] ? forms : [entry], skinVoices: () => [],
+        skinForms: entry => forms && entry === entries[0] ? forms : [entry],
+        skinVoices: entry => forms && entry === entries[0] ? [{ id: 10, name: '威谋', urls: ['voice.mp3'] }] : [],
         skinTransitions: () => [{ from: 1, to: 2 }, { from: 1, to: 3 }] };
       let finish;
       const load = () => new Promise(resolve => { finish = () => resolve(catalogue); });
@@ -61,19 +64,22 @@ const bundle = await build({
         character: { GameCharacters: { character: [{ id: 101, spellId1: 10 }] } },
         cha_spell: { GameSpells: { spell: [{ id: 10, name: '威谋' }] } },
       };
-      const ctx = { document, window, scope, settings, themes, backgrounds: { canSelectSkinImage: () => true },
+      let backgroundFile, previewMotion;
+      const ctx = { document, window, scope, settings, themes, backgrounds: { canSelectSkinImage: () => true,
+        selectSkinImage(file, skinKey) { backgroundFile = file; this.current = { skinKey }; } },
         game: { getSelf: () => ({ ClientId: 41 }), getConfigData: name => config[name] } };
       ctx.ui = mountPluginUI(ctx, () => ctx);
       ctx.native = createPluginNative(ctx);
       const general = { id: 101, name: '势魏延' };
       let applied;
       const local = { portraitBinding: () => shortList ? { id: 83502, general: '势魏延' } : undefined,
-        mobile: { load }, yjcm: { load }, previewYjcm: async () => undefined,
+        mobile: { load }, yjcm: { load }, previewYjcm: async (_target, _entry, _signal, motion) => { previewMotion = motion; },
         applyYjcm: async (_target, skin) => { applied = skin.id; return true; } };
       trigger.focus();
       const picker = createYjcmPicker(ctx, local, createFormPicker(ctx));
       if (panelWidth) picker({ trigger, target: { ...general, label: '自己 · 势魏延' }, mountPanel(host) {
-        Object.assign(host.style, { position: 'fixed', top: '12px', left: '12px', width: panelWidth + 'px', height: '280px' });
+        Object.assign(host.style, { position: 'fixed', top: '12px', left: '12px', width: panelWidth + 'px',
+          height: panelWidth === 690 ? '422px' : '280px', background: '#231f1a' });
       } }, kind);
       else picker({ trigger, general }, kind);
       const dialog = document.querySelector('[data-sgs-toolbox="skin-picker"]').shadowRoot.querySelector('dialog');
@@ -108,10 +114,119 @@ const bundle = await build({
       };
       window.fixture = {
         read, finish() { finish(); },
+        async checkCards() {
+          const card = results.querySelector('.skin-card');
+          const action = id => card.querySelector('[data-action="' + id + '"]');
+          const buttons = [...card.querySelectorAll('[data-action]')];
+          const expected = 'background,favorite,motion,forms,voice,effect';
+          if (buttons.map(b => b.dataset.action).join(',') !== expected) throw Error('缺少卡片入口 ' + card.innerHTML);
+          const frame = card.getBoundingClientRect();
+          const boxes = buttons.map(b => b.getBoundingClientRect());
+          if (boxes.some((rect, i) => rect.left < frame.left || rect.right > frame.right || rect.width < 23.99 ||
+              rect.top !== boxes[0].top || i && rect.left < boxes[i - 1].right)) throw Error('六个快捷按钮越界或重叠');
+          action('motion').click();
+          if (previewMotion || action('motion').textContent !== '静') throw Error('未切换静态');
+          action('motion').click();
+          if (!previewMotion || action('motion').textContent !== '动') throw Error('未切换动态');
+          action('background').click();
+          for (let i = 0; !backgroundFile && i < 60; i++) await new Promise(resolve => setTimeout(resolve, 15));
+          if (!backgroundFile?.name.startsWith('狂志吞天*势魏延')) throw Error('未应用卡片的横版背景');
+          action('forms').click();
+          const editor = document.querySelector('[data-sgs-skin-form-rules]');
+          if (!editor) throw Error('未打开形态规则');
+          if (!editor.shadowRoot.querySelector('[data-mode=default][aria-pressed=true]')) throw Error('三形态未默认启用自动切换');
+          editor.shadowRoot.querySelector('.close').click();
+          for (const key of ['voice','effect']) {
+            action(key).click();
+            if (dialog.querySelector('.selection').dataset.binding !== key) throw Error('未直达绑定区 ' + key);
+          }
+          action('effect').click();
+          if (applied) throw Error('快捷操作不应提前提交皮肤');
+        },
+        checkShortcuts(expected) {
+          const group = dialog.querySelector('.selection .skin-shortcuts');
+          const shown = [...group.querySelectorAll('button')].filter(node => !node.hidden);
+          if (group.hidden !== !expected || shown.map(node => node.textContent).join('') !== (expected ? '形音效' : '')) {
+            throw Error('快捷入口与当前皮肤不匹配 ' + group.outerHTML);
+          }
+          function checkPanels(kind) {
+            const visible = name => Boolean(dialog.querySelector(name).getClientRects().length);
+            if (visible('.voice-own') !== (kind === 'voice') || visible('.effect-bindings') !== (kind === 'effect')) {
+              throw Error('绑定区未按快捷按钮独立开关 ' + kind);
+            }
+          }
+          checkPanels('');
+          if (!expected) return;
+          const box = body.getBoundingClientRect(), start = body.scrollTop;
+          const frames = shown.map(button => button.getBoundingClientRect());
+          if (frames.some((rect, i) => rect.left < box.left || rect.right > box.right || rect.width < 28 ||
+              rect.height < 28 || rect.top !== frames[0].top || i && rect.left < frames[i-1].right)) throw Error('快捷按钮越界或重叠');
+          const checkFocus = selector => {
+            const node = dialog.getRootNode().activeElement;
+            const rect = node.getBoundingClientRect();
+            if (!node.matches(selector) || rect.top < box.top - 1 || rect.bottom > box.bottom + 1) throw Error('未定位绑定控件 ' + selector);
+          };
+          shown[1].click();
+          checkPanels('voice');
+          checkFocus('[data-bindable]');
+          dialog.querySelector('.skin-effects').open = false;
+          shown[2].click();
+          checkPanels('effect');
+          checkFocus('.effect-binding-choice');
+          const field = dialog.querySelector('.effect-binding-choice');
+          if (field.value !== 'auto' || field.selectedOptions[0].textContent !== '自动 · 特殊演出')
+            throw Error('未默认分配特殊演出');
+          if (dialog.querySelector('.effect-binding-count').textContent !== '自动 1 项') throw Error('自动绑定计数错误');
+          for (const value of ['none', 'special', 'auto']) {
+            field.value = value;
+            field.dispatchEvent(new Event('change', { bubbles: true }));
+            if (field.value !== value) throw Error('无法手动更改技能动效 ' + value);
+          }
+          shown[2].click();
+          checkPanels('');
+          body.scrollTop = start;
+        },
         showSkinList() {
           body.scrollTop = 0;
-          const listBottom = results.getBoundingClientRect().bottom;
-          body.scrollTop = Math.max(0, listBottom - body.getBoundingClientRect().bottom + 8);
+          const row = results.querySelectorAll('.result')[1];
+          body.scrollTop = Math.max(0, row.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom + 8);
+        },
+        async stockLayout() {
+          const jump = dialog.querySelector('.jump');
+          if (!jump.hidden) {
+            body.scrollTop = 165;
+            jump.click();
+            if (body.scrollTop <= 165) throw Error('无法从长列表直达详情');
+            jump.click();
+            if (body.scrollTop !== 165) throw Error('没有回到原列表位置');
+            body.scrollTop = 0;
+          }
+          for (const offset of [-2, -1, 2, 0]) {
+            dialog.style.setProperty('--sgs-font-offset', offset + 'px');
+            await new Promise(resolve => setTimeout(resolve, 45));
+            this.checkStockGrid();
+          }
+        },
+        checkStockGrid() {
+          const rows = [...results.querySelectorAll('.result')].slice(0, 8).map(row => row.getBoundingClientRect());
+          const panel = dialog.getBoundingClientRect(), viewport = body.getBoundingClientRect();
+          const bar = dialog.querySelector('.browse-top').getBoundingClientRect();
+          if (bar.height > 22 || viewport.bottom < panel.bottom - 1 || rows.length !== 8 || rows[4].top < rows[0].bottom ||
+              dialog.scrollWidth > dialog.clientWidth + 1 || rows.some((row, i) =>
+            row.left < panel.left || row.right > panel.right || row.bottom > viewport.bottom + 1 ||
+            row.top !== rows[i < 4 ? 0 : 4].top || i >= 4 && row.left !== rows[i-4].left)) {
+            throw Error('原生窗口应完整展示两排四列 ' + JSON.stringify({ bar, viewport, rows }));
+          }
+          if (results.scrollHeight > results.clientHeight + 1 || body.scrollHeight <= body.clientHeight) throw Error('滚动容器不正确');
+          const filter = dialog.querySelector('[aria-expanded][title*="过滤 OL"]');
+          filter.click();
+          if (dialog.querySelector('.card-filters').offsetHeight === 0) throw Error('无法展开筛选');
+          const expanded = dialog.querySelector('.browse-top');
+          if (expanded.offsetHeight !== bar.height || expanded.scrollWidth > expanded.clientWidth + 1 ||
+              body.getBoundingClientRect().top !== viewport.top ||
+              [...expanded.querySelectorAll('.card-filters label')].some(label => label.getBoundingClientRect().bottom > bar.bottom + 1))
+            throw Error('筛选开关必须与武将分组共用同一行');
+          filter.click();
         },
         skinList() {
           const categories = dialog.querySelector('.categories');
@@ -129,7 +244,7 @@ const bundle = await build({
         wheelState(edge) {
           if (edge) {
             body.scrollTop = edge === 'top' ? 40 : 0;
-            results.scrollTop = edge === 'bottom' ? results.scrollHeight : 0;
+            if (edge === 'bottom') body.scrollTop = results.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
           }
           const list = results.getBoundingClientRect(), area = body.getBoundingClientRect();
           const x = Math.round(list.left + list.width / 2);
@@ -225,6 +340,7 @@ async function replay(evaluate, resize, capture, pressSpace, clickPoint, mouseWh
     }
     const selected = await evaluate('fixture.read()');
     if (width === 660 || shortList) await capture(`selected-${height}.png`);
+    await evaluate(`fixture.checkShortcuts(${shortList})`);
     await evaluate('fixture.scroll()');
     const scrolled = await evaluate('fixture.read()');
     if (width === 660 && height === 360) await capture('scrolled-360.png');
@@ -250,16 +366,31 @@ async function replay(evaluate, resize, capture, pressSpace, clickPoint, mouseWh
     await evaluate(`SkinPickerCheck.open(...${JSON.stringify([kind, offset, true, light, width])})`);
     await evaluate('fixture.finish()');
     await evaluate('fixture.select()');
+    await evaluate('fixture.checkShortcuts(true)');
+    await evaluate('fixture.checkCards()');
     await evaluate('fixture.showSkinList()');
+    await capture(`card-actions-${width}.png`);
     const before = await evaluate('fixture.skinList()');
     if (before.hit) {
       if (clickPoint) await clickPoint(before.x, before.y);
       else await evaluate('fixture.chooseOtherSkin()');
     }
     const after = await evaluate('fixture.skinList()');
+    await evaluate('fixture.checkShortcuts(false)');
     await capture(`change-skin-${width}.png`);
     rows.push({ width, offset, before, after, applied: await evaluate('fixture.applySkin()'), closed: await evaluate('fixture.close()') });
   }
+  await resize(740, 480);
+  await evaluate("SkinPickerCheck.open('mobile', 0, false, false, 690)");
+  await evaluate('fixture.finish()');
+  await new Promise(resolve => setTimeout(resolve, 120));
+  await evaluate('fixture.stockLayout()');
+  await capture('native-grid.png');
+  await evaluate('fixture.select()');
+  await new Promise(resolve => setTimeout(resolve, 120));
+  await evaluate('fixture.stockLayout()');
+  await capture('native-grid-selected.png');
+  await evaluate('fixture.close()');
   for (const shortList of mouseWheel ? [true, false] : []) {
     await resize(660, 430);
     await evaluate(`SkinPickerCheck.open('mobile', 0, ${shortList}, true, 420)`);
@@ -362,7 +493,7 @@ for (const [index, { initial, listed, selected, scrolled, resized, ruleAppearanc
   assert.deepEqual(resized.viewport, [width, 330]);
   assert.equal(selected.fontSize, 14 + offset, 'Standalone pickers use the normal font size with the configured offset');
   assert.equal(listed.searchHeight, 38);
-  assert.equal(listed.rowHeight, 44);
+  assert.ok(listed.rowHeight >= 190 && listed.rowHeight <= 250, 'Standalone cards fit a portrait and its caption ' + listed.rowHeight);
   assert.ok(listed.top < initial.top, 'The dialog must grow upward as the results load');
   for (const state of [initial, listed, selected, scrolled, resized]) {
     assert.equal(state.outerScrollRequests, 0, 'The picker must scroll only its own content: ' + JSON.stringify(state));
@@ -406,8 +537,8 @@ for (const [index, { initial, listed, selected, scrolled, resized, ruleAppearanc
 }
 const wheelStart = sizes.length + embeddedSizes.length;
 for (const { width, offset, before, after, applied, closed } of result.report.slice(sizes.length, wheelStart)) {
-  assert.ok(before.hit && before.resultsHeight >= 66 && before.categoriesHeight >= 30, `Skin list must remain usable at ${width}px: ${JSON.stringify(before)}`);
-  assert.equal(before.rowHeight, 32);
+  assert.ok(before.hit && before.resultsHeight >= 190 && before.categoriesHeight >= 24, `Skin list must remain usable at ${width}px: ${JSON.stringify(before)}`);
+  assert.ok(before.rowHeight >= 190 && before.rowHeight <= 250, 'Embedded cards fit a portrait and its caption ' + before.rowHeight);
   assert.equal(before.fontSize, 10 + offset);
   assert.ok(before.countBesidePurpose, 'The skin count shares a row with the purpose control');
   assert.equal(before.selected, '狂志吞天');
@@ -420,13 +551,14 @@ for (const { shortList, down, bottom, top, closed } of result.report.slice(wheel
   for (const step of [down, bottom, top].filter(Boolean)) {
     assert.ok(step.before.hit, `Wheel input needs to hit a visible result: ${JSON.stringify(step)}`);
     assert.equal(step.after.page, step.before.page, 'Wheel input must stay inside the picker');
+    assert.equal(step.before.resultsMax, 0, 'Skin cards must not have their own vertical scroll range');
+    assert.equal(step.after.results, 0);
   }
   if (shortList) {
     assert.equal(down.before.resultsMax, 0);
     assert.ok(down.after.body > down.before.body, `A short results list must pass the wheel to the picker: ${JSON.stringify(down)}`);
   } else {
-    assert.ok(down.after.results > down.before.results);
-    assert.equal(down.after.body, down.before.body, 'A long results list scrolls independently while there are more results');
+    assert.ok(down.after.body > down.before.body, 'A long results list must scroll the same container as the details');
     assert.ok(bottom.after.body > bottom.before.body, `Scrolling down at the last result must continue in the picker: ${JSON.stringify(bottom)}`);
   }
   assert.ok(top.after.body < top.before.body, `Scrolling up at the first result must continue in the picker: ${JSON.stringify(top)}`);

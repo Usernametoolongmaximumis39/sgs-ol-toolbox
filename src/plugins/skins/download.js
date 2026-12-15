@@ -3,6 +3,7 @@ import { advancedSkinOption } from '../../shared/skin-options.js';
 import { createSkinDetailAction } from '../../shared/skin-detail-action.js';
 import { read } from '../../shared/info-runtime.js';
 import { cachedNativeWindow, isMountedWindowNode } from '../../shared/window-cache.js';
+import { OL_FILES, OL_ROOT } from './ol-assets.js';
 
 const SKIN_INFO = 'SkinInfoWindow';
 
@@ -55,9 +56,16 @@ export function createSkinDownload(ctx) {
       const raw = vo.SkinBigUrl(state);
       const url = new URL(laya.URL?.formatURL ? laya.URL.formatURL(raw) : raw, doc.baseURI);
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw Error('官方原画地址无效');
-      const response = await win.fetch(url.href, { signal: ctx.scope.signal, credentials: 'omit' });
-      if (!response.ok) throw Error('原画下载失败：HTTP ' + response.status);
-      const blob = await response.blob();
+      const file = raw.startsWith(OL_ROOT) && OL_FILES.get(raw.slice(OL_ROOT.length));
+      let blob;
+      if (file && ctx.skinWindows?.loadArt) {
+        const bytes = await ctx.skinWindows.loadArt(raw, file.sha256, file.bytes);
+        blob = new win.Blob([bytes], { type: 'image/png' });
+      } else {
+        const response = await win.fetch(url.href, { signal: ctx.scope.signal, credentials: 'omit' });
+        if (!response.ok) throw Error('原画下载失败：HTTP ' + response.status);
+        blob = await response.blob();
+      }
       if (ctx.scope.signal.aborted || !advancedSkinOption(ctx.settings, 'quickDownload')) return;
       if (!blob.size || (blob.type && !blob.type.startsWith('image/'))) throw Error('官方路径未返回图片文件');
       const ext = /\.(png|jpe?g|webp|gif|avif)$/i.exec(url.pathname)?.[1] || ({'image/png':'png','image/webp':'webp','image/jpeg':'jpg'}[blob.type]) || 'jpg';

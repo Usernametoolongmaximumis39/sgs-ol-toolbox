@@ -410,7 +410,17 @@ async function decodeMobileImage(win, blob, signal) {
   } finally { win.URL.revokeObjectURL(url); }
 }
 
-export const loadMobileHead = (win, entry, signal) => loadCloudImage(entry.download, win, entry.head, signal, headLimit);
+export async function loadMobileCard(win, entry, signal) {
+  if (!entry.download) return readImage(win, entry.head || entry.art, signal, (_, blob) => ({ blob }));
+  const path = entry.portrait ?? (entry.art !== entry.head && entry.art);
+  if (path) {
+    const blob = await loadCloudImage(entry.download, win, path, signal, headLimit).catch(() => null);
+    if (blob) return { blob };
+  }
+  if (!signal.aborted && entry.head && path !== entry.head) {
+    return { icon: true, blob: await loadCloudImage(entry.download, win, entry.head, signal, headLimit) };
+  }
+}
 const readImage = (win, url, signal, inspect) => readSkinImage(win, url, signal, inspect, 'auto', imageTypes, 8192);
 export async function loadMobilePreview(win, entry, signal) {
   if (!entry.download) return readImage(win, entry.art, signal, image => image);

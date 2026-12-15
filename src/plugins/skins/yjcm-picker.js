@@ -1,20 +1,23 @@
 import { bindVoicesInOrder, DEATH_VOICE, isAutomaticSkillVoice, isBindableVoice, loadCardSkills, NATIVE_VOICE,
   normalizeMobileVoiceOptions, remapVoiceBindings, resolveVoiceBindings, skinVoiceFormKey, updateVoiceBindingsForForms,
   unmatchedSkillClips, voiceBindingsForForm, voiceClipKey } from './cross-voice.js';
-import { loadYjcmArtwork, loadYjcmHead, loadYjcmPreview, loadYjcmWindow, yjcmVoiceReference } from './yjcm.js';
+import { loadYjcmArtwork, loadYjcmCard, loadYjcmPreview, loadYjcmWindow, yjcmVoiceReference } from './yjcm.js';
 import { previewSeatMotion, previewYjcmMotion } from './yjcm-motion.js';
 import { createYjcmEffectPicker, EFFECT_PICKER_STYLES } from './yjcm-effect-picker.js';
-import { loadMobileArtwork, loadMobileAudio, loadMobileHead, loadMobileMotion, loadMobilePreview } from './mobile-skins.js';
+import { loadMobileArtwork, loadMobileAudio, loadMobileCard, loadMobileMotion, loadMobilePreview } from './mobile-skins.js';
 import { formLabel } from './form-label.js';
+import { CROSS_CARD_STYLES, crossCardId, crossMotionKey, drawCardActions, filterCrossSkins, olSkinNames } from './cross-cards.js';
+import { isYjcmSkillEffect, listYjcmEffects } from './yjcm-effects.js';
 
 const pageSize = 36;
 const sourceId = button => button.dataset.skill === NATIVE_VOICE ? NATIVE_VOICE : Number(button.dataset.skill);
-const skinLabel = entry => `${entry.general} · ${entry.name} #${entry.number ?? entry.id}`;
+const skinTitle = entry => entry.name + '*' + entry.general;
+const skinLabel = entry => `${skinTitle(entry)} #${entry.number ?? entry.id}`;
 const skinReference = ({ id, general }) => ({ id, general });
 const skinKeyForDraft = entry => JSON.stringify(skinReference(entry));
 const styles = `
 :host{color-scheme:var(--sgs-scheme,dark)}
-dialog{box-sizing:border-box;width:min(486px,calc(100% - 24px));max-width:none;max-height:calc(100% - 24px);margin:auto;padding:0;overflow:hidden;border:1px solid var(--sgs-border,#665b42);border-radius:14px;background:var(--sgs-bg,#201e1a);color:var(--sgs-text,#eee3cc);box-shadow:0 18px 54px #0008;font:calc(14px + var(--sgs-font-offset,0px))/1.45 var(--sgs-font,"Microsoft YaHei",sans-serif)}
+dialog{box-sizing:border-box;width:min(710px,calc(100% - 24px));max-width:none;max-height:calc(100% - 24px);margin:auto;padding:0;overflow:hidden;border:1px solid var(--sgs-border,#665b42);border-radius:14px;background:var(--sgs-bg,#201e1a);color:var(--sgs-text,#eee3cc);box-shadow:0 18px 54px #0008;font:calc(14px + var(--sgs-font-offset,0px))/1.45 var(--sgs-font,"Microsoft YaHei",sans-serif)}
 /* Chromium 85 leaves the automatic modal position at its initial value when content grows. */
 dialog[open]{position:fixed;top:0;right:0;bottom:0;left:0;height:fit-content;display:flex;flex-direction:column}
 dialog::backdrop{background:#0a0806a8}
@@ -27,33 +30,35 @@ button:hover:not(:disabled){color:var(--sgs-accent,#dbba70);border-color:var(--s
 button:focus-visible{outline:2px solid var(--sgs-accent,#dbba70);outline-offset:-2px}
 button:disabled{opacity:.5;cursor:default}
 .close{display:grid;place-items:center;width:36px;flex:none;padding:0;background:transparent;border-color:transparent}
-.body{display:grid;grid-auto-rows:max-content;align-content:start;gap:.5em;padding:.85em;min-height:0;overflow:auto;overscroll-behavior:contain}
+.body{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:.5em;padding:.85em;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;overflow-anchor:none}
 input.sgs-input{width:100%;height:38px;font:inherit;border-color:var(--sgs-border,#665b42)}
 input::-webkit-search-cancel-button{filter:grayscale(1);cursor:pointer}
-.categories{min-width:0;overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
+.categories{min-width:0;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
+.categories::-webkit-scrollbar,.skin-forms::-webkit-scrollbar{display:none}
 .categories>button{flex:0 0 auto;min-height:33px;padding:4px .65em;white-space:nowrap;font-size:.92em}
-.browse-meta{display:grid;gap:.5em;min-width:0}
+.browse-meta{display:flex;align-items:center;flex-wrap:wrap;gap:.5em;min-width:0}
 .count{min-width:0}
 .purpose,.skin-sources{justify-self:start;max-width:100%}
 .purpose>button,.skin-sources>button{min-height:33px;padding:4px .65em;white-space:nowrap;font:inherit}
 .purpose>button{flex:0 0 auto}
-/* Let wheel and touch scrolling continue into the picker body at either end of the list. */
-.results{display:grid;align-content:start;gap:2px;min-height:0;max-height:min(42vh,325px);overflow:auto}
+.browse-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4em .75em;min-width:0}
+.browse-top .categories{max-width:100%;justify-content:flex-start}
+.browse-options{display:flex;align-items:center;flex-wrap:wrap;gap:.5em;max-width:100%}
+.browse-meta input.sgs-input{flex:1 1 9em;min-width:6em}
+.count{font-size:.9em;overflow-wrap:anywhere}
 .index-retry{justify-self:start}
-.result{display:flex;align-items:center;gap:.55em;width:100%;min-width:0;min-height:44px;padding:3px .55em;border-color:transparent;background:transparent;text-align:left}
-.result .name{min-width:0;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.result small{margin-inline-start:.45em;font-size:.88em}
-.result small,p{color:var(--sgs-muted,#b7aa8c)}
-.result[aria-pressed=true]{border-color:var(--sgs-border,#665b42);background:var(--sgs-raised,#332d23);box-shadow:inset 2px 0 var(--sgs-accent,#dbba70)}
-.thumb{display:block;flex:0 0 36px;width:36px;height:36px;overflow:hidden;border-radius:5px;background:var(--sgs-surface,#2c2922);box-shadow:inset 0 0 0 1px var(--sgs-border,#665b42)}
-.thumb img{display:block;width:100%;height:100%;object-fit:cover}
+p{color:var(--sgs-muted,#b7aa8c)}
 .selection{display:grid;grid-template-columns:minmax(0,1fr) min(24%,6em);align-items:start;gap:.65em;padding-top:.6em;border-top:1px solid var(--sgs-border,#665b42)}
+.selection:focus{outline:none}
 .selection-head{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.35em .65em;min-width:0}
 .selection-head h3{margin:0;min-width:0;overflow-wrap:anywhere;font-size:1.05em}
 .selection-head button{min-height:32px;white-space:nowrap}
-.skin-forms{grid-column:1/-1;min-width:0;overflow-x:auto;overscroll-behavior-x:contain}
+.skin-forms{grid-column:1/-1;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
 .skin-forms>button{flex:1 0 auto;min-height:33px;font-size:.88em;white-space:nowrap}
-.rules{grid-column:1/-1;justify-self:start;min-height:32px;white-space:nowrap}
+.skin-shortcuts{display:flex;flex:none;gap:4px;align-items:center}
+.skin-shortcuts button{box-sizing:border-box;padding:0;width:30px;height:30px;min-height:30px;border-radius:50%;border:1px solid #dcb366;background:#302113;color:#ffde94;box-shadow:inset 0 0 0 2px #46301b;font-size:14px;font-weight:600;line-height:1}
+.skin-shortcuts button:hover:not(:disabled),.skin-shortcuts button:focus-visible,.skin-shortcuts button[aria-expanded=true]{background:#70481e;color:#fff5cf;border-color:#fff4c6}
+.selection:not([data-binding=effect]) .effect-bindings,.selection:not([data-binding=voice]) :is(.bind-all,.voice-own,.voice-manual){display:none}
 .skin-background{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:.35em .65em;min-width:0}
 .skin-background button{flex:none;white-space:nowrap}
 .skin-background button[aria-pressed=true]{color:var(--sgs-accent,#dbba70);border-color:var(--sgs-accent,#dbba70);background:var(--sgs-raised,#332d23)}
@@ -88,7 +93,8 @@ input::-webkit-search-cancel-button{filter:grayscale(1);cursor:pointer}
 .voice-playback[data-error]{color:var(--sgs-danger,#e68780)}
 .footer{border-top:1px solid var(--sgs-border,#665b42)}
 .footer button{flex:none;white-space:nowrap;color:var(--sgs-accent,#dbba70)}
-@media(max-width:320px){.footer{display:grid;grid-template-columns:1fr}.footer button{justify-self:end}}
+.footer .jump{margin-left:auto}
+@media(max-width:420px){.footer{flex-wrap:wrap;gap:.3em .5em;padding:.45em .65em}.footer p{flex-basis:100%;font-size:.88em}}
 p{margin:0;overflow-wrap:anywhere}
 details{min-width:0;color:var(--sgs-danger,#e68780)}
 details p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9em}
@@ -99,21 +105,42 @@ details p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9em}
 .voice-extra .voice-group{margin-top:.2em;color:var(--sgs-text,#eee3cc)}
 
 /* The native in-game panel uses fixed game coordinates and scales its contents together. */
-:host([data-native-panel]) dialog[open]{--skin-picker-button-height:32px;--skin-picker-button-padding:.25em .6em;position:absolute;inset:0;width:100%;height:100%;max-height:none;margin:0;border-radius:6px;box-shadow:none;font-size:calc(10px + var(--sgs-font-offset,0px));line-height:1.4}
+:host([hidden]){display:none!important}
+:host([data-native-panel]) dialog[open]{--skin-picker-button-height:26px;--skin-picker-button-padding:.15em .5em;position:absolute;inset:0;width:100%;height:100%;max-height:none;margin:0;border:0;border-radius:0;box-shadow:none;background:transparent;color:#f5e4bf;font-size:calc(10px + var(--sgs-font-offset,0px));line-height:1.4}
 :host([data-native-panel]) .head{display:none}
-:host([data-native-panel]) .body{flex:1;gap:.45em;padding:.75em}
-:host([data-native-panel]) .footer{gap:.55em;padding:.55em .85em}
-:host([data-native-panel]) .footer p{word-break:keep-all}
-:host([data-native-panel]) input.sgs-input{height:30px}
-:host([data-native-panel]) .browse-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.35em .6em}
-:host([data-native-panel]) .count{font-size:.92em}
-:host([data-native-panel]) .categories>button,:host([data-native-panel]) .skin-forms>button{min-height:30px}
+:host([data-native-panel]) .body{flex:1;gap:4px;padding:0;scrollbar-color:#897452 #16120d}
+:host([data-native-panel]) .body::-webkit-scrollbar{width:10px}
+:host([data-native-panel]) .body::-webkit-scrollbar-track{background:#16120d}
+:host([data-native-panel]) .body::-webkit-scrollbar-thumb{border:1px solid #31281c;background:#8d7859;border-radius:2px}
+:host([data-native-panel]) .footer{padding:3px 6px;background:var(--sgs-bg,#201e1a);color:var(--sgs-text,#eee3cc)}
+:host([data-native-panel]) .browse-top{flex:none;gap:3px 4px;padding:0 2px 2px;justify-content:flex-start}
+:host([data-native-panel]) .browse-top button{white-space:nowrap;min-height:24px;font-size:calc(11px + var(--sgs-font-offset,0px));padding:2px 4px;border-radius:3px;color:var(--sgs-text,#eee3cc)}
+:host([data-native-panel]) .browse-top button[aria-expanded=true]{border-color:var(--sgs-accent,#dbba70)}
+:host([data-native-panel]) .browse-top .sgs-segments{padding:0;gap:1px;border-radius:3px}
+:host([data-native-panel]) .browse-top .sgs-segments button{min-height:24px}
+:host([data-native-panel]) .browse-top .sgs-segments button[aria-pressed=true]{color:var(--sgs-accent,#dbba70);box-shadow:inset 0 -2px currentColor}
+:host([data-native-panel]) .browse-top button:hover:not(:disabled){color:var(--sgs-accent,#dbba70)}
+:host([data-native-panel]) .browse-options{gap:3px;flex-wrap:wrap;margin-left:auto}
+:host([data-native-panel]) .browse-options button{padding-inline:3px}
+:host([data-native-panel]) .browse-top .apply{color:#ffe8ab;border-color:#ac8c4f;background:#44331d}
+:host([data-native-panel]) .categories{flex-wrap:wrap;overflow:visible}
+:host([data-native-panel]) input.sgs-input{height:24px;min-height:24px;padding:2px 5px;flex:1 1 56px;min-width:55px;max-width:160px;border-radius:3px;font-size:calc(11px + var(--sgs-font-offset,0px))}
+:host([data-native-panel]) .browse-meta{flex:none}
+:host([data-native-panel]) .browse-top .card-filters{gap:8px}
+:host([data-native-panel]) .browse-top .card-filters label{min-height:21px;gap:3px;color:#f5e4bf}
+:host([data-native-panel]) .count{font-size:1em;color:#e2c98d;max-width:9em;margin:0}
+:host([data-wide]) dialog[open]{top:calc(0px - var(--toolbar-lift,0px));height:calc(100% + var(--toolbar-lift,0px))}
+:host([data-wide]) .browse-top{flex-wrap:nowrap;gap:4px;padding-bottom:1px}
+:host([data-wide]) .browse-top button,:host([data-wide]) .browse-top .sgs-segments button,:host([data-wide]) input.sgs-input{height:21px;min-height:21px;padding-block:0}
+:host([data-wide]) .browse-top .sgs-segments{flex-wrap:nowrap;background:transparent;box-shadow:none}
+:host([data-wide]) .browse-top .categories button{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;padding-inline:3px}
+:host([data-wide]) .browse-top .browse-options,:host([data-wide]) .browse-top .card-filters{flex:none;flex-wrap:nowrap}
+:host([data-wide]) .browse-top .purpose button{flex:none}
+:host([data-wide]) .count{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:host([data-native-panel]) .skin-forms>button{min-height:30px}
 :host([data-native-panel]) .skin-forms>button{font-size:.92em}
-:host([data-native-panel]) .categories>button,:host([data-native-panel]) .purpose>button,:host([data-native-panel]) .skin-sources>button{padding:3px .6em}
-:host([data-native-panel]) .purpose>button,:host([data-native-panel]) .skin-sources>button{min-height:28px}
-:host([data-native-panel]) .result{gap:.5em;min-height:32px;padding:2px .5em}
-:host([data-native-panel]) .thumb{flex-basis:26px;width:26px;height:26px}
-:host([data-native-panel]) .selection{gap:.55em;padding-top:.5em}
+:host([data-native-panel]) .selection{gap:.55em;padding:.55em;background:var(--sgs-bg,#201e1a);color:var(--sgs-text,#eee3cc)}
+:host([data-native-panel]) .skin-background button{min-height:32px}
 :host([data-native-panel]) .voice-head button,:host([data-native-panel]) .voice-group button{min-height:32px}
 [hidden]{display:none!important}
 `;
@@ -150,33 +177,45 @@ export function createYjcmPicker(ctx, local, openForms) {
     const shadow = host.attachShadow({ mode: 'open' });
     const offStyles = ctx.ui.mountStyles(shadow);
     const style = doc.createElement('style');
-    style.textContent = styles + EFFECT_PICKER_STYLES;
+    style.textContent = styles + EFFECT_PICKER_STYLES + CROSS_CARD_STYLES;
     const dialog = doc.createElement('dialog');
     dialog.setAttribute('aria-labelledby', 'yjcm-title');
     dialog.toggleAttribute('data-seat-preview', Boolean(target));
     dialog.innerHTML = `
       <header class="head"><h2 id="yjcm-title">${title}</h2><button class="close" type="button" aria-label="关闭" title="关闭"></button></header>
       <div class="body">
-        ${chooseSource ? `<div class="skin-sources sgs-segments" role="group" aria-label="皮肤来源">
-          <button type="button" data-source="cross" aria-pressed="${!mobile}">一将成名</button>
-          <button type="button" data-source="mobile" aria-pressed="${mobile}">移动版</button>
-        </div>` : ''}
-        <input class="sgs-input" type="search" aria-label="搜索所属武将" placeholder="搜索所属武将" maxlength="80">
-        <div class="categories sgs-segments" role="group" aria-label="按所属武将筛选" hidden></div>
-        <div class="browse-meta">
-          <div class="purpose sgs-segments" role="group" aria-label="皮肤选择用途" hidden>
-            <button type="button" aria-pressed="true">选立绘</button><button type="button" aria-pressed="false" disabled>选配音</button>
+        <div class="browse-top">
+          <div class="categories sgs-segments" role="group" aria-label="按所属武将筛选" hidden></div>
+          <div class="card-filters">
+            <label title="按皮肤名过滤 OL 同款，保留原皮"><input type="checkbox" name="hideOl">过滤 OL 同款</label>
+            <label><input type="checkbox" name="hideClassic">过滤原皮</label>
           </div>
-          <p class="count" role="status"></p>
+        </div>
+        <div class="browse-meta">
+          ${chooseSource ? `<div class="skin-sources sgs-segments" role="group" aria-label="皮肤来源">
+            <button type="button" data-source="cross" aria-pressed="${!mobile}">一将成名</button>
+            <button type="button" data-source="mobile" aria-pressed="${mobile}">移动版</button>
+          </div>` : ''}
+          <input class="sgs-input" type="search" aria-label="搜索所属武将" placeholder="搜索所属武将" maxlength="80">
+          <div class="browse-options">
+            <div class="purpose sgs-segments" role="group" aria-label="皮肤选择用途" hidden>
+              <button type="button" aria-pressed="true">选立绘</button><button type="button" aria-pressed="false" disabled>选配音</button>
+            </div>
+            <p class="count" role="status"></p>
+          </div>
         </div>
         <button class="index-retry" type="button" hidden>重试加载</button>
         <div class="results" aria-label="皮肤搜索结果"></div>
         <section class="selection" aria-labelledby="yjcm-selection-title" tabindex="-1" hidden>
           <div class="selection-head">
             <h3 id="yjcm-selection-title"></h3><button type="button" class="resume-draft" hidden>继续未完成配置</button>
+            <div class="skin-shortcuts" role="group" aria-label="皮肤快捷操作" hidden>
+              <button type="button" class="rules" aria-label="形态规则" title="形态规则" hidden>形</button>
+              <button type="button" class="voice-shortcut" aria-label="语音绑定" title="语音绑定" hidden>音</button>
+              <button type="button" class="effect-shortcut" aria-label="动效绑定" title="动效绑定" hidden>效</button>
+            </div>
           </div>
           <div class="skin-forms sgs-segments" role="group" aria-label="皮肤形态" hidden></div>
-          <button type="button" class="rules" hidden>形态规则</button>
           <div class="skin-background" hidden>
             <button type="button" title="使用当前形态的横版皮肤，仅自己可见">设为牌局背景</button>
             <p role="status" hidden></p>
@@ -210,7 +249,16 @@ export function createYjcmPicker(ctx, local, openForms) {
       <footer class="footer"><p role="status"></p><button class="restore" type="button" hidden>恢复原皮肤</button><button class="apply" type="button" disabled>使用皮肤</button></footer>`;
     shadow.append(style, dialog);
     const body = dialog.querySelector('.body');
-    const input = dialog.querySelector('input'), results = dialog.querySelector('.results'), count = dialog.querySelector('.count');
+    const input = dialog.querySelector('input[type=search]'), results = dialog.querySelector('.results'), count = dialog.querySelector('.count');
+    const [hideOl, hideClassic] = [...dialog.querySelectorAll('.card-filters input')].map(ctx.ui.styleSwitch);
+    hideOl.checked = ctx.settings.get('crossHideOl', true) !== false;
+    hideClassic.checked = ctx.settings.get('crossHideClassic', false) === true;
+    const favoriteKey = 'crossFavorites:' + accountId + ':' + kind;
+    const stored = ctx.settings.get(favoriteKey, []);
+    let favorites = Array.isArray(stored) ? stored.filter(id => typeof id === 'string') : [];
+    let olNames = new Set();
+    const motionKey = entry => crossMotionKey(accountId, kind, entry);
+    const moving = entry => ctx.settings.get(motionKey(entry), true) !== false && !win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const retryIndex = dialog.querySelector('.index-retry');
     const categories = dialog.querySelector('.categories');
     const sources = dialog.querySelector('.skin-sources');
@@ -232,6 +280,8 @@ export function createYjcmPicker(ctx, local, openForms) {
     const sourceVictory = dialog.querySelector('.voice-victory');
     const audio = dialog.querySelector('audio'), playbackStatus = dialog.querySelector('.voice-playback');
     const formButton = dialog.querySelector('.rules'), formList = dialog.querySelector('.skin-forms');
+    const shortcuts = selection.querySelector('.skin-shortcuts');
+    const voiceShortcut = shortcuts.querySelector('.voice-shortcut'), effectShortcut = shortcuts.querySelector('.effect-shortcut');
     const audioOptions = dialog.querySelector('.voice-extras'), victoryHint = audioOptions.querySelector('small');
     const [cardVoice, victoryVoice] = [...audioOptions.querySelectorAll('input')].map(ctx.ui.styleSwitch);
     const [cardOption, victoryOption] = audioOptions.querySelectorAll('.voice-option');
@@ -242,7 +292,8 @@ export function createYjcmPicker(ctx, local, openForms) {
     apply.hidden = !recipient;
     if (general) apply.textContent = '下次使用';
     let request, previewRequest, seatPreviewError, matches = [], selected, searchResult, chosenCategory;
-    let backgroundRequest, backgroundProbe, backgroundBlob, backgroundKey;
+    let backgroundRequest, backgroundProbe, backgroundBlob, backgroundKey, backgroundReady;
+    const noLandscape = new WeakSet();
     let remainingDraft, autoLocate = true;
     let catalogue;
     let voices = [], artVoices = [], skills, source, voiceConfig = {}, bindings = {};
@@ -305,38 +356,156 @@ export function createYjcmPicker(ctx, local, openForms) {
     let picked, demo, demoToggle, inheritedEffects;
     let skinKey, playback, lastAudition;
     const skillRequest = recipient ? loadCardSkills(ctx, recipient.id, { includeDerived: true }).catch(() => null) : Promise.resolve([]);
-    let headRequests = new win.AbortController();
-    const headUrls = new Set();
-    const heads = new win.IntersectionObserver(entries => {
+    const loadCard = mobile ? loadMobileCard : loadYjcmCard;
+    const waiting = new Set(), loading = new Map(), cardUrls = new Set();
+    const thumbnails = new win.IntersectionObserver(entries => {
       for (const { isIntersecting, target: frame } of entries) {
-        if (!isIntersecting || !results.contains(frame)) continue;
-        heads.unobserve(frame);
+        if (isIntersecting && results.contains(frame)) waiting.add(frame);
+        else {
+          waiting.delete(frame);
+          loading.get(frame)?.abort();
+        }
+      }
+      loadVisibleCards();
+    }, { root: body, rootMargin: '36px 0px' });
+    function loadVisibleCards() {
+      for (const frame of waiting) {
+        if (loading.size >= 4 || loading.has(frame)) continue;
+        waiting.delete(frame);
+        const controller = new win.AbortController();
+        loading.set(frame, controller);
         const thumb = frame.firstElementChild;
-        const { signal } = headRequests;
+        const { signal } = controller;
         const entry = matches[Number(frame.parentElement.dataset.result)];
-        const loading = mobile ? loadMobileHead(win, entry, signal) : loadYjcmHead(win, entry.head, signal);
-        loading.then(blob => {
-          if (!blob || signal.aborted || !results.contains(thumb)) return;
-          const url = win.URL.createObjectURL(blob);
-          headUrls.add(url);
-          thumb.onerror = () => { thumb.hidden = true; win.URL.revokeObjectURL(url); headUrls.delete(url); };
+        loadCard(win, entry, signal).catch(() => null).then(card => {
+          if (signal.aborted || !results.contains(thumb)) return;
+          thumbnails.unobserve(frame);
+          if (!card?.blob) { frame.lastElementChild.textContent = '暂无预览'; return; }
+          const url = win.URL.createObjectURL(card.blob);
+          cardUrls.add(url);
+          thumb.classList.toggle('icon', !!card.icon);
+          thumb.onerror = () => { thumb.hidden = true; frame.lastElementChild.textContent = '暂无预览'; win.URL.revokeObjectURL(url); cardUrls.delete(url); };
+          thumb.onload = () => { frame.lastElementChild.hidden = true; };
           thumb.src = url;
           thumb.hidden = false;
-        }).catch(() => {});
+        }).finally(() => {
+          loading.delete(frame);
+          loadVisibleCards();
+        });
       }
-    }, { root: results, rootMargin: '36px 0px' });
+    }
     const listeners = [];
     const listen = (...args) => listeners.push(scope.listen(...args));
+    const footer = note.parentElement;
+    const jump = doc.createElement('button');
+    jump.type = 'button';
+    jump.className = 'jump';
+    jump.textContent = '详情';
+    jump.hidden = true;
+    let listPosition = 0;
+    function status(message) {
+      if (mountPanel) footer.hidden = !message;
+      note.textContent = message || idleNote;
+    }
+    function scrollToDetails() {
+      selection.focus({ preventScroll: true });
+      const bounds = body.getBoundingClientRect();
+      body.scrollTop += (selection.getBoundingClientRect().top - bounds.top) / (bounds.height / body.offsetHeight || 1);
+    }
+    function inDetails() {
+      const bounds = body.getBoundingClientRect();
+      return body.scrollTop > 0 && selection.getBoundingClientRect().top < bounds.top + bounds.height / 2;
+    }
+    listen(jump, 'click', () => {
+      if (inDetails()) {
+        body.scrollTop = listPosition;
+        selected?.focus({ preventScroll: true });
+      } else {
+        listPosition = body.scrollTop;
+        scrollToDetails();
+      }
+    });
+    listen(body, 'scroll', () => {
+      if (!jump.hidden) jump.textContent = inDetails() ? '返回' : '详情';
+    });
+    if (mountPanel) {
+      const bar = dialog.querySelector('.browse-top'), options = dialog.querySelector('.browse-options');
+      const filters = dialog.querySelector('.browse-meta'), filterButton = doc.createElement('button');
+      filterButton.type = 'button';
+      filterButton.textContent = '筛选';
+      filterButton.title = '过滤 OL 同款、过滤原皮';
+      filterButton.setAttribute('aria-expanded', 'false');
+      filters.append(bar.querySelector('.card-filters'));
+      filters.hidden = true;
+      options.append(jump, restore, apply);
+      bar.append(input, filters, filterButton, options);
+      body.before(bar);
+      apply.title = idleNote;
+      purpose.hidden = apply.hidden = footer.hidden = true;
+      listen(filterButton, 'click', () => {
+        filters.hidden = !filters.hidden;
+        input.hidden = !filters.hidden;
+        filterButton.textContent = filters.hidden ? '筛选' : '收起';
+        filterButton.setAttribute('aria-expanded', String(!filters.hidden));
+      });
+      // Fit two complete rows in the stock panel at the game's own scale.
+      const resize = new win.ResizeObserver(() => {
+        if (host.hidden) return;
+        host.toggleAttribute('data-wide', dialog.clientWidth >= 600);
+        const width = Math.min(154, Math.floor(((body.clientHeight - 6) / 2 - 17) * 154 / 182));
+        results.style.setProperty('--card-width', (width >= 148 ? width : 154) + 'px');
+      });
+      resize.observe(body);
+      listeners.push(() => resize.disconnect());
+    } else footer.insertBefore(jump, restore);
+    function showBinding(kind) {
+      selection.dataset.binding = kind;
+      voiceShortcut.setAttribute('aria-expanded', String(kind === 'voice'));
+      effectShortcut.setAttribute('aria-expanded', String(kind === 'effect'));
+      if (!voiceShortcut.hidden) updateVoiceHint();
+    }
+    function updateShortcuts() {
+      shortcuts.hidden = Boolean(picked?.loading) || [formButton, voiceShortcut, effectShortcut].every(button => button.hidden);
+      if (selection.dataset.binding === 'effect' && effectShortcut.hidden ||
+          selection.dataset.binding === 'voice' && voiceShortcut.hidden) showBinding('');
+    }
+    function focusBinding(control, section) {
+      if (!inDetails()) listPosition = body.scrollTop;
+      control.focus({ preventScroll: true });
+      const top = section.getBoundingClientRect().top, box = body.getBoundingClientRect();
+      const scale = box.height / body.offsetHeight || 1;
+      body.scrollTop += (Math.max(top, control.getBoundingClientRect().bottom - box.height + 14 * scale) - box.top) / scale - 6;
+    }
     const effectPicker = createYjcmEffectPicker({ document: doc, window: win, icon: ctx.ui.icon, listen, canBind: canApply,
+      onBindingAvailable(available) { effectShortcut.hidden = !available; updateShortcuts(); refreshCards(); },
       onChange(config) { editDraft({ effects: config }); },
       beforePreview() { stopVoice(); clearDemo(); },
     });
-    if (effectPicker) formButton.after(effectPicker.root);
-    function clearHeads() {
-      headRequests.abort();
-      heads.disconnect();
-      for (const url of headUrls) win.URL.revokeObjectURL(url);
-      headUrls.clear();
+    formList.after(effectPicker.root);
+    listen(effectShortcut, 'click', () => {
+      if (request || effectShortcut.hidden || !sameContext()) return;
+      if (selection.dataset.binding === 'effect' && effectPicker.root.open) return showBinding('');
+      showBinding('effect');
+      effectPicker.root.open = true;
+      const field = effectPicker.root.querySelector('.effect-binding-choice');
+      if (field) focusBinding(field, effectPicker.root.querySelector('.effect-bindings'));
+    });
+    listen(voiceShortcut, 'click', () => {
+      if (request || voiceShortcut.hidden || !sameContext()) return;
+      if (selection.dataset.binding === 'voice') return showBinding('');
+      const sourceButton = selection.querySelector('[data-bindable]');
+      if (!sourceButton) return;
+      showBinding('voice');
+      if (sourceUnidentified.contains(sourceButton)) unidentifiedVoices.open = true;
+      focusBinding(sourceButton, selection.querySelector('.voice'));
+    });
+    function clearThumbnails() {
+      thumbnails.disconnect();
+      waiting.clear();
+      for (const controller of loading.values()) controller.abort();
+      loading.clear();
+      for (const url of cardUrls) win.URL.revokeObjectURL(url);
+      cardUrls.clear();
     }
     function clearStatus() {
       const previewFailed = seatPreviewError && !request;
@@ -344,9 +513,12 @@ export function createYjcmPicker(ctx, local, openForms) {
       details.open = false;
       errorTitle.textContent = previewFailed ? '局内预览加载失败' : '加载失败详情';
       error.textContent = previewFailed ? seatPreviewError : '';
-      note.textContent = artwork && (voiceOnly || !shownEntry) ? '立绘 · ' + skinLabel(artwork) : idleNote;
+      status(artwork && (voiceOnly || !shownEntry) ? '立绘 · ' + skinLabel(artwork) : '');
     }
     function updateApply() {
+      if (mountPanel) purpose.hidden = apply.hidden = !canApply || !artwork;
+      jump.hidden = !artwork;
+      if (!body.scrollTop) jump.textContent = '详情';
       pickVoice.disabled = !artwork || picked?.loading === true;
       apply.disabled = !canApply || !artwork || picked?.loading === true;
       resumeDraft.hidden = !remainingDraft || !artwork || skinKeyForDraft(artwork) === skinKeyForDraft(remainingDraft);
@@ -354,14 +526,17 @@ export function createYjcmPicker(ctx, local, openForms) {
       formButton.hidden = !openForms || !canApply || !hasForms;
       updateAudioOptions();
       effectPicker?.setVisible(!voiceOnly);
+      updateShortcuts();
       updateBackground();
+      refreshCards();
       clearStatus();
     }
+    const backgroundId = (base, entry, i) => JSON.stringify([kind, base.general, base.id, skinVoiceFormKey(entry, i + 1)]);
     function updateBackground() {
       const entry = !voiceOnly && !picked?.loading && activeArtwork;
       const hasArt = mobile ? entry?.art : entry?.assets?.length;
       const key = hasArt && ctx.backgrounds?.canSelectSkinImage?.()
-        ? JSON.stringify([kind, artwork.general, artwork.id, skinVoiceFormKey(entry, artForm + 1)]) : null;
+        ? backgroundId(artwork, entry, artForm) : null;
       if (key !== backgroundKey) {
         backgroundRequest?.abort();
         backgroundProbe?.abort();
@@ -373,10 +548,13 @@ export function createYjcmPicker(ctx, local, openForms) {
         if (key) {
           const { signal } = backgroundProbe = new win.AbortController();
           const loadArtwork = mobile ? loadMobileArtwork : loadYjcmArtwork;
-          void loadArtwork(win, entry, signal).then(blob => {
+          backgroundReady = loadArtwork(win, entry, signal).then(blob => {
             if (signal.aborted) return;
+            if (!blob) noLandscape.add(entry);
+            else noLandscape.delete(entry);
             backgroundBlob = blob;
             updateBackground();
+            refreshCards();
           }).catch(() => {});
         }
       }
@@ -468,7 +646,7 @@ export function createYjcmPicker(ctx, local, openForms) {
     };
     syncTheme(ctx.themes?.current);
     const offTheme = ctx.themes?.subscribe(syncTheme);
-    const offBackground = ctx.backgrounds?.subscribe?.(updateBackground);
+    const offBackground = ctx.backgrounds?.subscribe?.(() => { updateBackground(); refreshCards(); });
     let unmountPanel;
     const release = scope.add(() => {
       rememberView();
@@ -481,7 +659,7 @@ export function createYjcmPicker(ctx, local, openForms) {
       effectPicker?.stop();
       stopVoice();
       request = null;
-      clearHeads();
+      clearThumbnails();
       offTheme?.();
       offBackground?.();
       for (const off of listeners) off();
@@ -521,16 +699,45 @@ export function createYjcmPicker(ctx, local, openForms) {
         }
       }
     });
-    listen(formButton, 'click', () => {
+    function editRules(trigger) {
       const entry = artwork;
       if (formButton.hidden || request) return;
       effectPicker?.stop();
       const count = catalogue.skinForms(entry).length;
       closeRules = openForms({ generalId: recipient.id, name: skinLabel(entry), value: formConfig(entry), draft: skinDraft(entry).ruleEdit,
-        count, allowDefault: count === 2, transitions: catalogue.skinTransitions?.(entry), customTransitions: mobile, trigger: formButton,
+        count, allowDefault: true, transitions: catalogue.skinTransitions?.(entry), customTransitions: mobile, trigger,
         onDraft(config) { editDraft({ ruleEdit: config }); },
         onApply(config) { editDraft({ rule: config, ruleEdit: null }); } });
-    });
+    }
+    listen(formButton, 'click', () => editRules(formButton));
+    function cardActions(row, entry) {
+      const variants = catalogue.skinForms(entry);
+      const current = entry === shownGroup;
+      const i = current ? shownForm : 0, variant = variants[i];
+      const saved = favorites.includes(crossCardId(entry));
+      const dynamic = moving(entry);
+      const hasMotion = !voiceOnly && (variant.motion || variant.mobileMotion) && !win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const hasVoice = canApply && voicesAt(entry, i).some(voice => voice.urls?.length && isBindableVoice(voice) &&
+        voiceTargets().some(target => (target.id === DEATH_VOICE) === (voice.id === DEATH_VOICE)));
+      const hasEffect = !voiceOnly && canApply && skills?.length && (entry === artwork
+        ? !effectShortcut.hidden : listYjcmEffects(variant.effects).some(isYjcmSkillEffect));
+      const landscape = mobile ? variant.backgroundArt || (variant.art && variant.art !== variant.head && variant.art !== variant.portrait)
+        : variant.assets?.length;
+      const hasBackground = !voiceOnly && ctx.backgrounds?.canSelectSkinImage?.() && ctx.backgrounds.selectSkinImage &&
+        (landscape || (variant === activeArtwork && backgroundBlob)) && !noLandscape.has(variant);
+      const isBackground = hasBackground && ctx.backgrounds.current?.skinKey === backgroundId(entry, variant, i);
+      drawCardActions(ctx, row.nextElementSibling, {
+        background: hasBackground && { title: isBackground ? '已设为牌局背景' : '设为牌局背景', pressed: isBackground },
+        favorite: accountId && { title: saved ? '取消收藏' : '收藏并置顶', pressed: saved },
+        motion: accountId && hasMotion && { title: dynamic ? '切换为静态' : '切换为动态', text: dynamic ? '动' : '静' },
+        forms: !voiceOnly && openForms && canApply && variants.length > 1 && { title: '形态规则', text: '形' },
+        voice: hasVoice && { title: '语音绑定', text: '音' },
+        effect: hasEffect && { title: '动效绑定', text: '效' },
+      });
+    }
+    function refreshCards() {
+      for (const row of results.querySelectorAll('.result')) cardActions(row, matches[Number(row.dataset.result)]);
+    }
     function appendResults(start) {
       const end = Math.min(start + pageSize, matches.length);
       for (let index = start; index < end; index++) {
@@ -541,23 +748,32 @@ export function createYjcmPicker(ctx, local, openForms) {
         row.setAttribute('aria-pressed', 'false');
         const label = doc.createElement('span'), info = doc.createElement('small');
         label.className = 'name';
-        label.textContent = entry.name;
+        label.textContent = skinTitle(entry);
         const listedMotion = entry.motion || (entry.mobileMotion && !entry.mobileForm) || entry.isDynamic;
-        info.textContent = `${entry.general} · #${entry.number ?? entry.id}${listedMotion ? ' · 动态' : ''}`;
-        row.title = label.textContent + ' · ' + info.textContent;
-        label.append(' ', info);
+        info.textContent = ` · #${entry.number ?? entry.id}${listedMotion ? ' · 动态' : ''}`;
+        row.title = label.textContent + info.textContent;
+        label.append(info);
         const frame = doc.createElement('span');
         frame.className = 'thumb';
         frame.setAttribute('aria-hidden', 'true');
+        const placeholder = doc.createElement('span');
+        placeholder.className = 'placeholder';
+        placeholder.textContent = '载入中…';
+        frame.append(placeholder);
         row.append(label, frame);
-        results.append(row);
-        if (entry.head) {
-          const thumb = doc.createElement('img');
-          thumb.alt = '';
-          thumb.hidden = true;
-          frame.append(thumb);
-          heads.observe(frame);
-        }
+        const card = doc.createElement('div'), actions = doc.createElement('div');
+        card.className = 'skin-card';
+        actions.className = 'skin-shortcuts';
+        actions.setAttribute('role', 'group');
+        actions.setAttribute('aria-label', skinTitle(entry) + '快捷操作');
+        card.append(row, actions);
+        results.append(card);
+        cardActions(row, entry);
+        const thumb = doc.createElement('img');
+        thumb.alt = '';
+        thumb.hidden = true;
+        frame.prepend(thumb);
+        thumbnails.observe(frame);
       }
       if (end < matches.length) {
         const more = doc.createElement('button');
@@ -567,26 +783,64 @@ export function createYjcmPicker(ctx, local, openForms) {
         results.append(more);
       }
     }
+    function sortCards(entries) {
+      const rank = new Map(favorites.map((id, index) => [id, index]));
+      const order = entry => rank.get(crossCardId(entry)) ?? favorites.length;
+      return entries.sort((a, b) => order(a) - order(b));
+    }
+    function filterMatches() {
+      return filterCrossSkins(searchResult.categories.get(chosenCategory) ?? searchResult.all, olNames,
+        hideOl.checked, hideClassic.checked);
+    }
     function showMatches(preferredEntry) {
-      clearHeads();
-      headRequests = new win.AbortController();
       selected = null;
       picked = null;
       showSelection(null);
       updateApply();
-      matches = searchResult.categories.get(chosenCategory) ?? searchResult.all;
-      if (preferredEntry) {
+      renderMatches(preferredEntry);
+    }
+    function renderMatches(preferredEntry) {
+      const previous = selected && matches[selected.dataset.result];
+      clearThumbnails();
+      matches = filterMatches();
+      if (preferredEntry && filterCrossSkins([preferredEntry], olNames, hideOl.checked, hideClassic.checked).length) {
         const key = skinKeyForDraft(preferredEntry);
         matches = [preferredEntry, ...matches.filter(entry => skinKeyForDraft(entry) !== key)];
       }
+      sortCards(matches);
       count.textContent = !mobile && !input.value.trim() ? '输入武将名搜索' :
         matches.length ? `${matches.length} 款皮肤` : '未找到匹配的皮肤';
       if (catalogue.configStatus === 'cached') count.textContent += ' · 使用缓存';
       if (catalogue.configStatus === 'fallback') count.textContent += ' · 官方名称暂未更新';
+      count.title = count.textContent;
       results.replaceChildren();
-      results.scrollTop = 0;
+      listPosition = body.scrollTop = 0;
       appendResults(0);
+      if (previous) markResult(results.querySelector('[data-result="' + matches.indexOf(previous) + '"]'));
     }
+    function toggleFavorite(entry) {
+      const id = crossCardId(entry), saved = favorites.includes(id);
+      favorites = favorites.filter(item => item !== id);
+      if (!saved) favorites.unshift(id);
+      ctx.settings.set(favoriteKey, favorites);
+      const cards = new Map([...results.querySelectorAll('.result')].map(row => [matches[row.dataset.result], row]));
+      matches = sortCards(filterMatches());
+      const more = results.querySelector('[data-more]');
+      for (const [index, item] of matches.slice(0, cards.size).entries()) {
+        const row = cards.get(item);
+        if (!row) { renderMatches(); return; }
+        row.dataset.result = index;
+        results.insertBefore(row.parentElement, more);
+      }
+      const row = cards.get(entry);
+      cardActions(row, entry);
+      row.nextElementSibling.querySelector('[data-action=favorite]')?.focus({ preventScroll: true });
+      if (!saved) body.scrollTop = 0;
+    }
+    for (const toggle of [hideOl, hideClassic]) listen(toggle, 'change', () => {
+      ctx.settings.set(toggle === hideOl ? 'crossHideOl' : 'crossHideClassic', toggle.checked);
+      if (searchResult) renderMatches();
+    });
     function markResult(row) {
       selected?.setAttribute('aria-pressed', 'false');
       selected = row;
@@ -705,7 +959,11 @@ export function createYjcmPicker(ctx, local, openForms) {
         button.title = [button.firstChild.textContent, ...labels].join('\n');
         button.setAttribute('aria-pressed', String(selected));
       }
-      if (source === undefined) hint.textContent = !shownEntry ? '从列表选择配音来源。' :
+      updateVoiceHint();
+    }
+    function updateVoiceHint() {
+      if (selection.dataset.binding !== 'voice' && !voiceShortcut.hidden) hint.textContent = '配音默认自动绑定，点「音」可调整。';
+      else if (source === undefined) hint.textContent = !shownEntry ? '从列表选择配音来源。' :
         voices.some(isBindableVoice) ? '点配音试听，再选要绑定的技能。' :
           voices.length ? '选一条配音试听。' : '这款皮肤暂无可用配音。';
       else if (source === NATIVE_VOICE) hint.textContent = '选择要保留 OL 原配音的项目。';
@@ -727,6 +985,7 @@ export function createYjcmPicker(ctx, local, openForms) {
       sourceVictory.replaceChildren();
       ownSkills.replaceChildren();
       const targets = voiceTargets();
+      voiceShortcut.hidden = true;
       bindAll.hidden = !targets.length || !artwork || !shownGroup || !catalogue.skinForms(shownGroup).some((_variant, index) =>
         voicesAt(shownGroup, index).some(voice => voice.id === DEATH_VOICE || isAutomaticSkillVoice(voice)));
       bindAll.title = '优先匹配同名技能，其余配音按顺序循环绑定';
@@ -735,6 +994,11 @@ export function createYjcmPicker(ctx, local, openForms) {
       const victories = voices.filter(voice => voice.kind === 'victory');
       for (const voice of voices) {
         const button = voiceButton(voice.name, voice.id);
+        if (canApply && artwork && isBindableVoice(voice) && voice.urls?.length &&
+            targets.some(target => (target.id === DEATH_VOICE) === (voice.id === DEATH_VOICE))) {
+          button.dataset.bindable = '';
+          voiceShortcut.hidden = false;
+        }
         button.title = voice.name + (isBindableVoice(voice) ? ' · 点击依次试听' : ' · 仅供试听');
         if (voice.kind === 'victory') {
           const label = doc.createElement('span');
@@ -749,10 +1013,13 @@ export function createYjcmPicker(ctx, local, openForms) {
       cardVoices.hidden = !sourceCards.childElementCount;
       sourceVictory.hidden = !sourceVictory.childElementCount;
       unidentifiedVoices.hidden = !sourceUnidentified.childElementCount;
+      updateShortcuts();
       updateAudioOptions();
       if (!targets.length || !artwork) return;
-      sourceSkills.append(voiceButton('随机', 0));
-      sourceSkills.append(voiceButton('保留原配音', NATIVE_VOICE));
+      for (const button of [voiceButton('随机', 0), voiceButton('保留原配音', NATIVE_VOICE)]) {
+        button.className = 'voice-manual';
+        sourceSkills.append(button);
+      }
       for (const { id, name } of targets) {
         const button = voiceButton(name, id);
         const label = doc.createElement('span');
@@ -770,6 +1037,7 @@ export function createYjcmPicker(ctx, local, openForms) {
       const saved = bindingFor(entry);
       artwork = entry;
       if (changing) {
+        showBinding('');
         const savedEntry = mobile && saved ? resolveReference(saved) : undefined;
         const savedForm = mobile && saved ? String(saved.form ?? savedEntry?.number ?? saved.id) : undefined;
         artForm = formIndex(entry, draft.form ?? savedForm);
@@ -865,8 +1133,9 @@ export function createYjcmPicker(ctx, local, openForms) {
       seatPreviewError = null;
       artStatus.textContent = '载入预览…';
       art.replaceChildren(artStatus);
+      const dynamic = moving(artwork);
       const imageRequest = target ? loadMatchPreview() : loadPreview(win, entry, pending.signal);
-      const canvas = !target && (entry.motion || entry.mobileMotion) ? doc.createElement('canvas') : null;
+      const canvas = !target && dynamic && (entry.motion || entry.mobileMotion) ? doc.createElement('canvas') : null;
       if (canvas) {
         canvas.width = 192;
         canvas.height = 256;
@@ -898,7 +1167,7 @@ export function createYjcmPicker(ctx, local, openForms) {
       }
       async function loadMatchPreview() {
         if (matchScene !== ctx.game.getScene?.() || ctx.native.account().id !== accountId) return;
-        const seatImage = local.previewYjcm(target, entry, pending.signal).catch(failure => {
+        const seatImage = local.previewYjcm(target, entry, pending.signal, dynamic).catch(failure => {
           if (pending.signal.aborted) return;
           seatPreviewError = failure.message;
           if (!request) clearStatus();
@@ -920,6 +1189,7 @@ export function createYjcmPicker(ctx, local, openForms) {
       if (!host.isConnected) return;
       effectPicker?.setSkills(result);
       if (!selection.hidden) showSkills();
+      refreshCards();
     });
     function chooseVoice(event) {
       const button = event.target.closest('button');
@@ -975,6 +1245,7 @@ export function createYjcmPicker(ctx, local, openForms) {
           const button = doc.createElement('button');
           button.type = 'button';
           button.textContent = name || '全部';
+          button.title = button.textContent;
           button.dataset.general = name;
           button.setAttribute('aria-pressed', String(name === chosenCategory));
           categories.append(button);
@@ -985,6 +1256,7 @@ export function createYjcmPicker(ctx, local, openForms) {
     }
     function setVoiceMode(value) {
       voiceOnly = value;
+      showBinding('');
       pickVoice.setAttribute('aria-pressed', String(value));
       pickArt.setAttribute('aria-pressed', String(!value));
     }
@@ -994,14 +1266,14 @@ export function createYjcmPicker(ctx, local, openForms) {
       input.value = typeof view?.query === 'string' ? view.query.slice(0, 80) : entry.general;
       setVoiceMode(Boolean(voice));
       search(view?.category ?? entry.general, voice ?? entry);
-      markResult(results.firstElementChild);
+      markResult(results.querySelector('[data-result="' + matches.indexOf(voice ?? entry) + '"]'));
       chooseArtwork(entry);
       showSelection(voice ?? entry, voice ? formIndex(voice, view.voice.form) : artForm);
       effectPicker.root.open = view ? view.effectOpen === true : !effectPicker.root.hidden;
       updateApply();
-      selection.focus({ preventScroll: true });
-      // Scroll only the picker when restoring a saved skin or draft.
-      body.scrollTop += selection.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      // Keep the grid and general tabs in view unless resuming an unfinished edit.
+      if (view) scrollToDetails();
+      else body.scrollTop = 0;
     }
     function showCatalogue() {
       if (!sameContext() || !autoLocate) { search(); return; }
@@ -1050,6 +1322,7 @@ export function createYjcmPicker(ctx, local, openForms) {
     listen(pickVoice, 'click', () => {
       if (request || voiceOnly || !artwork) return;
       setVoiceMode(true);
+      body.scrollTop = 0;
       updateApply();
     });
     listen(pickArt, 'click', () => {
@@ -1069,8 +1342,10 @@ export function createYjcmPicker(ctx, local, openForms) {
       showMatches();
     });
     listen(results, 'click', async event => {
-      const row = event.target.closest('button');
-      if (!row || request) return;
+      const button = event.target.closest('button');
+      if (!button || request || !sameContext()) return;
+      const action = button.dataset.action;
+      const row = action ? button.closest('.skin-card').querySelector('.result') : button;
       if (row.dataset.more !== undefined) {
         const start = Number(row.dataset.more);
         row.remove();
@@ -1079,22 +1354,41 @@ export function createYjcmPicker(ctx, local, openForms) {
         return;
       }
       autoLocate = false;
-      markResult(row);
       const entry = matches[Number(row.dataset.result)];
+      if (action === 'favorite') { toggleFavorite(entry); return; }
+      if (action === 'motion') {
+        ctx.settings.set(motionKey(entry), !moving(entry));
+        if (artwork === entry) loadArtworkPreview(activeArtwork);
+        cardActions(row, entry);
+        if (artwork === entry) return;
+      }
+      markResult(row);
       const choice = picked = { loading: false };
       let detailError;
       if (catalogue.detail && !entry.details) {
         choice.loading = true;
         stopVoice();
         updateApply();
-        note.textContent = '正在读取皮肤详情…';
+        status('正在读取皮肤详情…');
         await catalogue.detail(entry).catch(error => { detailError = error; });
         if (picked !== choice || !host.isConnected || request) return;
         choice.loading = false;
       }
       if (!voiceOnly) chooseArtwork(entry);
-      showSelection(entry);
+      if (shownGroup !== entry || !action) showSelection(entry);
       updateApply();
+      if (action === 'forms') editRules(button);
+      if (action === 'voice' || action === 'effect') {
+        const control = action === 'voice' ? voiceShortcut : effectShortcut;
+        if (!control.hidden) control.click();
+      }
+      if (action === 'background') {
+        const key = backgroundKey;
+        await backgroundReady;
+        if (!sameContext() || !host.isConnected || picked !== choice || !key || backgroundKey !== key) return;
+        if (backgroundBlob) backgroundButton.click();
+        else ctx.notify?.('该皮肤没有可用的横版背景。');
+      }
       if (detailError) {
         errorTitle.textContent = '皮肤详情加载失败';
         error.textContent = detailError.message;
@@ -1123,7 +1417,7 @@ export function createYjcmPicker(ctx, local, openForms) {
           return;
         }
         if (matchScene !== ctx.game.getScene?.()) throw new Error('牌局已变化，请重新打开皮肤选择。');
-        note.textContent = '正在读取官方立绘…';
+        status('正在读取官方立绘…');
         const applied = await local.applyYjcm(target, entry, voiceConfig, pending.signal, formConfig(entry),
           undefined, undefined, effects, startingForm, audio);
         if (request !== pending) return;
@@ -1134,7 +1428,7 @@ export function createYjcmPicker(ctx, local, openForms) {
         ctx.notify?.(`已应用${title}，仅自己可见。`);
       } catch (failure) {
         if (request !== pending) return;
-        note.textContent = failure.message.split('\n', 1)[0];
+        status(failure.message.split('\n', 1)[0]);
         error.textContent = failure.message;
         details.hidden = !failure.message.includes('\n');
       } finally {
@@ -1148,7 +1442,7 @@ export function createYjcmPicker(ctx, local, openForms) {
     listen(restore, 'click', () => {
       if (request || !sameContext()) return;
       try { local.reset(target); release(); }
-      catch (error) { note.textContent = error.message; }
+      catch (error) { status(error.message); }
     });
     listen(close, 'click', release);
     listen(dialog, 'close', release);
@@ -1158,17 +1452,22 @@ export function createYjcmPicker(ctx, local, openForms) {
       if (event.key === 'Escape') { event.preventDefault(); release(); }
     });
     input.value = initialQuery ?? recipient?.name ?? '';
-    input.autofocus = !binding && !resume?.skin;
+    input.autofocus = !mountPanel && !binding && !resume?.skin;
     if (mobile) {
       input.placeholder = '武将名、皮肤名或编号';
       input.setAttribute('aria-label', '搜索移动版武将名、皮肤名或编号');
     }
     doc.body.append(host);
     if (mountPanel) {
-      unmountPanel = mountPanel(host);
+      unmountPanel = mountPanel(host, () => { closeRules?.(); stopVoice(); });
       dialog.show();
     } else dialog.showModal();
     if (focusSource) sources?.querySelector('[aria-pressed="true"]')?.focus();
+    void olSkinNames(ctx.game).then(names => {
+      if (!host.isConnected || !sameContext()) return;
+      olNames = names;
+      if (names.size && hideOl.checked && searchResult) renderMatches();
+    });
     void loadCatalogue();
   }
   return (options = {}, kind = 'cross') => {

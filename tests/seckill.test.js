@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanConfig, generalRule, matches, matchesGeneral, rowKey, roundStart, blocked } from '../src/plugins/seckill/model.js';
+import { cleanConfig, generalRule, matches, matchesGeneral, matchesTrial, rowKey, roundStart, blocked } from '../src/plugins/seckill/model.js';
 import { createController } from '../src/plugins/seckill/controller.js';
 import { createNativeAdapter, purchaseMethod } from '../src/plugins/seckill/native.js';
 import { ResourceScope } from '../src/core/resources.js';
@@ -24,6 +24,76 @@ function product(changes = {}) {
   row.key = rowKey(row); return row;
 }
 const buys = f => f.sent.filter(r => r[0] === 'buy');
+
+const trialsOnly = { enabled: true, items: { gongxun: false, pifubao: false }, trialMode: 'all' };
+const trial = (id, name, changes) => product({ itemId: 1000 + id, baseId: id, trialName: name, name: name + '(1天)',
+  price: 500, currency: 3, count: 1, owned: false, ...changes });
+
+test('trial cards require an explicit choice, one unowned general and exactly 500 silver', () => {
+  const row = trial(21, '族诸葛果');
+  for (const trialMode of [null, undefined, true, 'bad', 'named', 'off']) {
+    assert.equal(matchesTrial(row, cleanConfig({ enabled: true, trialMode })), false);
+  }
+  const config = cleanConfig({ trialMode: 'named', trialNames: [null, 1, ' ', '（1天）', '族 诸葛果', ' 族诸葛果（１天）', '谋张星彩(1天)'] });
+  assert.deepEqual(config.trialNames, ['族诸葛果', '谋张星彩']);
+  assert.ok(matchesTrial(row, config));
+  assert.equal(matchesTrial(trial(22, '诸葛果'), config), false);
+  assert.equal(matchesGeneral({ ...row, general: true, currency: 2 }, generalRule(500, '')), false);
+  for (const change of [{ trialName: '' }, { owned: true }, { owned: undefined }, { count: 2 }, { price: 499 }, { price: 501 }, { currency: 1 }, { currency: 2 }]) {
+    assert.equal(matchesTrial({ ...row, ...change }, trialsOnly), false);
+  }
+});
+
+test('trial-only queue buys all three items after opening, still enforces limits and carries pending results across reloads', async t => {
+  const f = fixture(t), startMs = product().startMs + 2000;
+  const rows = ['孙翎鸾', '谋张星彩', '族诸葛果'].map((name, i) => trial(21 + i, name, { startMs }));
+  const others = [trial(24, '已抢过', { bought: 1 }), trial(25, '已售罄', { stock: 0 }), trial(26, '已拥有', { owned: true }),
+    trial(27, '未知', { owned: undefined }), trial(28, '同价元宝', { currency: 2 }), product({ name: '同价皮肤(1天)', count: 1, price: 500, currency: 3 })];
+  f.setRows([...rows, ...others]);
+  f.controller.options({ ...trialsOnly, enabled: false });
+  assert.deepEqual(f.sent, []);
+  f.controller.options({ enabled: true }); await flush();
+  f.advance(999); assert.deepEqual(buys(f), []);
+  f.advance(1);
+  for (const row of rows) {
+    assert.deepEqual(buys(f).at(-1), ['buy', row.key]);
+    f.response({ baseId: row.baseId, result: 1 });
+    f.advance(3000);
+  }
+  assert.equal(buys(f).length, 3);
+  const next = trial(21, '孙翎鸾', { actId: 3, startMs: startMs + 9000 });
+  f.setRows([next]); f.advance(300);
+  assert.deepEqual(buys(f)[3], ['buy', next.key]);
+  f.scope.dispose();
+  const g = fixture(t, f.storage); g.setRows([next]); await flush(); g.advance(40000);
+  assert.equal(g.controller.snapshot().config.trialMode, 'all');
+  assert.equal(buys(g).length, 0);
+});
+
+test('named trial list isolates accounts, suggestions and ordinary keyword matches, empty never means all', async t => {
+  const f = fixture(t);
+  const first = trial(21, '诸葛果'), second = trial(22, '族诸葛果');
+  f.setRows([first, second, trial(23, '已拥有', { owned: true }), trial(24, '无库存', { stock: 0 })]);
+  f.controller.options({ ...trialsOnly, trialMode: 'named' }); await flush();
+  assert.deepEqual(f.sent, []);
+  assert.deepEqual(f.controller.snapshot().trialSuggestions, ['诸葛果', '族诸葛果']);
+  f.controller.options({ trialNames: ['族诸葛果'], custom: ['诸葛果'] }); await flush();
+  assert.deepEqual(buys(f), [['buy', second.key]]);
+  f.response({ baseId: 22, result: 1 }); f.advance(3100);
+  assert.equal(f.controller.snapshot().rows[0].selected, false);
+  f.controller.options({ trialNames: [] }); f.advance(5000);
+  assert.equal(buys(f).length, 1);
+  f.controller.options({ trialMode: 'off', trialNames: ['诸葛果'] }); f.advance(1000);
+  assert.equal(buys(f).length, 1);
+  f.setAccount('42'); f.advance(300);
+  assert.equal(f.controller.snapshot().config.trialMode, 'off');
+  assert.deepEqual(f.controller.snapshot().config.trialNames, []);
+  f.controller.options({ trialMode: 'all' }, '41');
+  assert.equal(f.controller.snapshot().config.trialMode, 'off');
+  assert.equal(f.storage.has('account:42'), false);
+  f.setAccount('41'); f.advance(300);
+  assert.deepEqual(f.controller.snapshot().config.trialNames, ['诸葛果']);
+});
 
 test('general rules default empty and use exact yuanbao prices and optional complete names', () => {
   const config = cleanConfig({ generals: [null, { price: '6666', name: '' }, { price: 0, name: '' },

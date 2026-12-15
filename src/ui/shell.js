@@ -21,6 +21,8 @@ import { createIcon } from './icons.js';
 import { createFeedbackForm, createFeedbackReplies, FEEDBACK_STYLES } from './feedback.js';
 import { createFeedbackInbox } from '../core/feedback.js';
 import { downloadSyncBackup, mountSyncSettings } from './sync-settings.js';
+import { createMaterialManager } from '../core/materials.js';
+import { MATERIAL_STYLES, mountMaterialSettings } from './material-settings.js';
 const feedbackIcon = { paths: ['M20 16h-8l-5 4v-4H4V4h16z', 'M8 8h8M8 12h6'] };
 const cloudOffIcon = { paths: ['M8.5 6.5A5.5 5.5 0 0 1 18 10a4 4 0 0 1 2.6 6.9M16 18H6a4 4 0 0 1-1.2-7.8', 'M3 3l18 18'] };
 const categories = [['game', '牌局'], ['automation', '自动'], ['tools', '工具'], ['manage', '管理'], ['info', '信息']];
@@ -120,6 +122,7 @@ ${toastStyle}
 :host([data-theme-scheme=light][data-collapsed]) .shell{box-shadow:0 3px 8px #0002,0 8px 20px #0001,inset 0 1px #fff8}
 :host([data-theme-scheme=light][data-collapsed]) .shell::after{background-image:var(--sgs-compact,linear-gradient(165deg,var(--sgs-surface),var(--sgs-bg) 65%))}
 ${CONTROL_STYLES}
+${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? '' : MATERIAL_STYLES}
 button{background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-raised) 60%,var(--sgs-surface)),var(--sgs-surface));border-color:color-mix(in srgb,var(--sgs-border) 60%,transparent);box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text) 4%,transparent);transition:background 140ms,border-color 140ms,color 140ms}button:active:not(:disabled){background:var(--sgs-bg)}button:disabled{cursor:not-allowed}.nav button,.footer button{box-shadow:none}.tabs{gap:2px;padding:3px;border-radius:8px;background:var(--sgs-surface);box-shadow:inset 0 1px 3px #0004}.tabs button{border:0;background:transparent;box-shadow:none;color:var(--sgs-muted);padding:6px 2px}.tabs button.active{background:linear-gradient(color-mix(in srgb,var(--sgs-accent) 17%,transparent),color-mix(in srgb,var(--sgs-accent) 7%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-accent) 14%,transparent);color:var(--sgs-accent)}
 .settings-group{padding:11px 0 13px;border-bottom:1px solid color-mix(in srgb,var(--sgs-border) 35%,transparent)}.settings-group:last-child{border:0;padding-bottom:0}.settings-group h3{display:flex;align-items:center;gap:7px;margin:0 0 8px;color:var(--sgs-accent);font-size:12px;letter-spacing:.06em}.settings-group h3::before{content:'';width:3px;height:11px;border-radius:2px;background:linear-gradient(var(--sgs-accent),color-mix(in srgb,var(--sgs-accent) 30%,transparent))}.settings-group label.row{margin:0;padding:9px 0;min-height:36px;font-size:12px}.settings-group label.row>span{display:flex;align-items:center;flex:0 1 auto;min-width:0;white-space:nowrap}.settings-group .muted{font-size:10px;line-height:1.7;color:var(--sgs-muted)}.settings-group .row input.sgs-input{flex:1 1 96px;width:0!important;min-width:72px;max-width:142px}.settings-group .address{margin:5px 0 8px}.settings-group .actions{gap:6px}.settings-group .actions button,.settings-group>button{min-height:29px;font-size:11px;padding:4px 8px}.settings-group .actions .icon-action{display:grid;place-items:center;width:30px;padding:5px;color:var(--sgs-muted);background:transparent;border-color:transparent;box-shadow:none}.settings-group .actions .icon-action:hover{color:var(--sgs-accent);background:var(--sgs-raised)}.settings-group .row select{max-width:145px}.settings-group>select{width:100%;max-width:none}.settings-group .notice{font-size:10px;line-height:1.7}.settings-group button .sgs-line-icon{vertical-align:-3px;margin-right:5px}.settings-group button:has(.sgs-line-icon){font-size:11px}.settings-group [data-setting=screenshotHideUI]{flex:none}
 .font-preview{margin-top:12px;padding:12px 0 12px 10px;border-left:2px solid var(--sgs-accent);line-height:1.6}.font-preview strong{font-size:13px}.font-preview p{font-size:12px;margin:5px 0}.font-settings .sgs-segments button{min-width:0;flex:1;padding:6px 2px}.brand-name{min-width:0;flex:1}.brand small{font-size:9px}.brand .mark{flex:none}.brand [data-collapse]{flex:none;margin-left:0}.brand [data-update-hint]{display:inline-flex;align-items:center;justify-content:center;gap:4px;flex:none;min-height:28px;margin:0;padding:4px 7px;border:1px solid color-mix(in srgb,var(--sgs-accent) 48%,var(--sgs-border));border-radius:7px;background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-accent) 20%,var(--sgs-surface)),color-mix(in srgb,var(--sgs-accent) 10%,var(--sgs-bg)));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-accent) 20%,transparent),0 2px 4px #0002;color:var(--sgs-accent);font-size:11px;font-weight:600;line-height:18px;cursor:pointer;white-space:nowrap;transition:background 140ms,border-color 140ms,box-shadow 140ms,transform 140ms}.brand [data-update-hint] svg{width:13px;height:13px;flex:none;stroke-width:1.8}.brand [data-update-hint][hidden]{display:none}.brand [data-update-hint]:hover{border-color:var(--sgs-accent);background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-accent) 30%,var(--sgs-surface)),color-mix(in srgb,var(--sgs-accent) 17%,var(--sgs-bg)));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-accent) 28%,transparent),0 3px 7px #0003;transform:translateY(-1px)}.brand [data-update-hint]:active{transform:translateY(0);box-shadow:inset 0 1px 3px #0003}.brand [data-update-hint]:focus-visible{outline:2px solid var(--sgs-accent);outline-offset:3px}
@@ -158,6 +161,7 @@ ${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIEN
 }
 `;
 export function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
+  const materials = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? null : createMaterialManager(win, scope, settings);
   const saveLayout = (key, value) => settings.set(key, value, true);
   let pendingCoreUpgrade = MICROCLIENT ? '' : settings.get('pendingCoreUpgrade', '');
   if (pendingCoreUpgrade && compareVersions(CORE_VERSION, pendingCoreUpgrade) >= 0) { pendingCoreUpgrade = ''; saveLayout('pendingCoreUpgrade', ''); }
@@ -245,7 +249,9 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       if (active !== 'manage' || management !== 'settings') {
         active = 'manage'; management = 'settings'; saveLayout('category', active); render();
       }
-      content.scrollTop = 0;
+      const group = feedbackForm.closest('.settings-group');
+      const tabs = content.querySelector('.management-tabs');
+      if (group && tabs) content.scrollTop += group.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
       if (feedbackButton.hasAttribute('data-unread')) feedbackReplies.reveal();
       else feedbackForm.elements.message.focus({ preventScroll: true });
     });
@@ -432,33 +438,6 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     try { link.click(); notify('记牌诊断已导出为JSON 文件，未上传。'); }
     finally { link.remove(); scope.timeout(release, 1000); }
   }
-  function showLegacyWarning() {
-    if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) return;
-    shadow.querySelector('[data-legacy-warning]')?.remove();
-    const panel = el('section', undefined, 'card'); panel.dataset.legacyWarning = ''; panel.setAttribute('role', 'status');
-    panel.style.cssText = 'position:fixed;top:16px;right:0;width:min(320px,90vw);max-height:80vh;overflow:auto;z-index:10;box-shadow:0 8px 28px #0005';
-    panel.append(el('strong', '旧小抄停用提醒'), el('p', '建议在篡改猴管理面板中关闭旧小抄，再刷新游戏。工具箱默认不退出或隐藏旧脚本，可关闭提醒继续使用。'));
-    const steps = el('ol');
-    for (const text of ['点击浏览器右上角的扩展图标，找到篡改猴（Tampermonkey）。', '点击篡改猴图标，选择“管理面板 / Dashboard”。', '关闭旧小抄脚本的开关，再返回游戏刷新页面。']) steps.append(el('li', text));
-    steps.style.paddingLeft = '20px'; panel.append(steps);
-    panel.append(helpTip(doc, '无需查找扩展 ID。若工具栏未显示篡改猴，可先在扩展菜单中将其固定。'));
-    const details = el('details'); details.append(el('summary', '保存本机管理地址（可选）'));
-    details.append(helpTip(doc, '打开管理面板后，复制其地址粘贴到这里。以后可一键复制，在地址栏打开；网页不能直接跳转到扩展内部页面。'));
-    const input = el('input', undefined, 'sgs-input'); input.value = settings.get('userscriptDashboardAddress', ''); input.placeholder = '粘贴本机篡改猴管理面板地址'; input.setAttribute('aria-label', '本机篡改猴管理面板地址'); input.style.width = '100%';
-    const hint = el('p', '', 'muted'); hint.setAttribute('role', 'status');
-    const normalize = value => {
-      const url = new URL(value.trim());
-      if (!['chrome-extension:', 'moz-extension:', 'safari-web-extension:'].includes(url.protocol) || !url.hostname || url.pathname !== '/options.html' || url.username || url.password || url.port) throw new Error('请粘贴篡改猴管理面板的完整扩展地址（options.html）。');
-      return url.protocol + '//' + url.hostname + '/options.html#nav=dashboard';
-    };
-    const actions = el('div', undefined, 'actions');
-    actions.append(button('保存地址', () => { try { const address = normalize(input.value); settings.set('userscriptDashboardAddress', address); input.value = address; hint.textContent = '已保存到当前浏览器，已移除游戏链接等参数。'; } catch (error) { hint.textContent = userErrorMessage(error); } }), button('复制地址', async () => {
-      try { input.value = normalize(input.value); } catch (error) { hint.textContent = userErrorMessage(error); return; }
-      try { await win.navigator.clipboard.writeText(input.value); hint.textContent = '已复制，请粘贴到浏览器地址栏打开管理面板。'; } catch { input.focus(); input.select(); hint.textContent = '地址已选中，请按 Ctrl+C 复制。'; }
-    }), button('清除地址', () => { settings.set('userscriptDashboardAddress', ''); input.value = ''; hint.textContent = '已清除本机地址。'; }));
-    details.append(input, actions, hint); panel.append(details);
-    panel.append(button('继续使用', () => panel.remove())); shadow.append(panel);
-  }
   function renderAppearance(cleanups) {
     content.classList.add('appearance-page');
     const sizeGroup = el('section', undefined, 'plugin-group appearance-section font-settings');
@@ -504,6 +483,17 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   }
   function renderSettings(cleanups) {
     const first = content.children.length;
+    if (typeof __SGS_TOOLBOX_MICROCLIENT__ === 'undefined' || !__SGS_TOOLBOX_MICROCLIENT__) {
+      cleanups.push(mountMaterialSettings(content, materials, el));
+      const networkHeading = el('h3', 'GitHub 下载');
+      networkHeading.append(helpTip(doc, '通过浏览器网络尝试 GitHub 和第三方加速节点，仅下载工具箱的公开文件，校验通过后使用。关闭后只请求原地址。'));
+      const nodesRow = el('label', undefined, 'row');
+      nodesRow.append(el('span', '使用公共加速节点'));
+      const nodes = el('input'); nodes.type = 'checkbox'; styleSwitch(nodes);
+      nodes.checked = settings.get('githubDirectNodes', true) !== false;
+      nodes.onchange = () => settings.set('githubDirectNodes', nodes.checked);
+      nodesRow.append(nodes); content.append(networkHeading, nodesRow);
+    }
     if (getStartupDiagnostics) {
       const status = el('div', '', 'notice');
       status.setAttribute('role', 'status');
@@ -584,23 +574,6 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const shotActions = el('div', undefined, 'actions');
     shotActions.append(iconButton('清除快捷键', 'trash', () => { settings.set('screenshotShortcut', null); showShortcut(); }, 'icon-action'), iconButton('恢复默认快捷键', 'rollback', () => { settings.set('screenshotShortcut', DEFAULT_SCREENSHOT_SHORTCUT); showShortcut(); }, 'icon-action'), button('截图并复制', () => handlers.screenshot?.())); content.append(shotActions);
     shortcutRow.firstChild.append(helpTip(doc, '点击录入快捷键，Esc 取消。截图自动复制到剪贴板。'));
-    if (typeof __SGS_TOOLBOX_MICROCLIENT__ === 'undefined' || !__SGS_TOOLBOX_MICROCLIENT__) {
-      const networkHeading = el('h3', 'GitHub 下载');
-      networkHeading.append(helpTip(doc, '通过浏览器网络尝试 GitHub 和第三方加速节点，仅下载工具箱的公开文件，校验通过后使用。关闭后只请求原地址。'));
-      const nodesRow = el('label', undefined, 'row');
-      nodesRow.append(el('span', '使用公共加速节点'));
-      const nodes = el('input'); nodes.type = 'checkbox'; styleSwitch(nodes);
-      nodes.checked = settings.get('githubDirectNodes', true) !== false;
-      nodes.onchange = () => settings.set('githubDirectNodes', nodes.checked);
-      nodesRow.append(nodes); content.append(networkHeading, nodesRow);
-      content.append(el('h3', '旧脚本兼容'));
-      content.append(button('前往篡改猴管理', showLegacyWarning));
-      const enabled = el('label', undefined, 'row'); enabled.append(el('span', '接管旧小抄界面')); const check = doc.createElement('input'); check.type = 'checkbox'; styleSwitch(check); check.checked = settings.get('compatEnabled', false); check.onchange = () => { settings.set('compatEnabled', check.checked); handlers.compat?.setEnabled(check.checked); }; enabled.append(check); content.append(enabled);
-      const policy = el('select', undefined, 'sgs-select'); policy.setAttribute('aria-label', '旧脚本接管方式'); for (const [value, label] of [['exit-known', '退出已知版本并隐藏'], ['hide', '仅隐藏界面']]) { const option = el('option', label); option.value = value; policy.append(option); } policy.value = settings.get('compatPolicy', 'hide'); policy.onchange = () => { settings.set('compatPolicy', policy.value); handlers.compat?.setTakeoverPolicy?.(policy.value); render(); }; content.append(policy);
-      const compatStatus = handlers.compat?.getStatus(); content.append(el('div', formatCompat(compatStatus), 'notice'));
-      const actions = el('div', undefined, 'actions'); actions.append(iconButton('重新检测', 'reload', () => { handlers.compat?.scan(); render(); }, 'icon-action'), button('点选隐藏旧面板', () => startPicker())); content.append(actions);
-      actions.append(helpTip(doc, '关闭接管时自动检测只在启动时运行，也可点击「重新检测」。隐藏旧界面后，其后台逻辑可能仍在运行。无法退出的脚本需在 Tampermonkey 中停用；已退出的脚本需刷新页面才能恢复。'));
-    }
     if (typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__) {
       content.append(el('h3', '插件市场目录地址'));
       const input = el('input', undefined, 'address sgs-input'); input.value = settings.get('marketUrl', LOCAL_MARKET_URL); input.setAttribute('aria-label', '市场地址');
@@ -629,39 +602,10 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       group.append(node);
     }
     for (const b of content.querySelectorAll('.settings-group button')) {
-      const icon = { '截图并复制': 'camera', '保存地址': 'save', '导出记牌诊断': 'download', '点选隐藏旧面板': 'pointer' }[b.textContent];
+      const icon = { '截图并复制': 'camera', '保存地址': 'save', '导出记牌诊断': 'download' }[b.textContent];
       if (icon) b.prepend(controlIcon(doc, icon));
     }
 
-  }
-  function formatCompat(status) {
-    if (!status) return '兼容控制器等待启动。';
-    if (typeof status === 'string') return status;
-    const hidden = status.hiddenCount ?? status.hidden?.length ?? status.hiddenElements?.length ?? 0;
-    const exits = status.exitCalls?.length ?? status.exitCalled?.length ?? status.exits?.length ?? 0;
-    return `已隐藏 ${hidden} 个旧界面；退出调用 ${exits} 次。`;
-  }
-  let cancelPicker;
-  function startPicker() {
-    cancelPicker?.();
-    notify('点击需要隐藏的旧脚本面板；Esc 取消。');
-    const finish = () => { cancelPicker?.(); };
-    const cancel = e => { if (e.key === 'Escape') finish(); };
-    const pick = e => {
-      if (e.composedPath().includes(host)) return;
-      const target = e.target;
-      if (!target || ['HTML', 'BODY', 'CANVAS'].includes(target.tagName) || target.id === 'bgDiv') { notify('请点选旧面板本身，不要选择游戏画布。'); return; }
-      e.preventDefault(); e.stopImmediatePropagation(); finish();
-      if (handlers.compat?.hideElement(target)) notify('所选元素已隐藏，可关闭兼容模式恢复。');
-      else notify(settings.get('compatEnabled', false) ? '所选元素无法隐藏。' : '请先开启「接管旧小抄界面」。');
-    };
-    const timer = setTimeout(() => { doc.addEventListener('click', pick, true); doc.addEventListener('keydown', cancel, true); }, 0);
-    cancelPicker = scope.add(() => {
-      clearTimeout(timer);
-      doc.removeEventListener('click', pick, true);
-      doc.removeEventListener('keydown', cancel, true);
-      cancelPicker = undefined;
-    });
   }
   const svgIcon = name => createIcon(doc, name, 'ui-icon');
   const iconButton = (label, icon, fn, cls = '') => { const n = button('', fn); n.title = label; n.setAttribute('aria-label', label); n.className = cls; n.append(svgIcon(icon), el('span', label, 'sr-only')); return n; };
@@ -1171,7 +1115,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
   }
   render(); fitHUD();
-  return { host, shadow, setCompactSummary, notify, registerViewportWarning, showLegacyWarning, render, checkFeedbackReplies: browserFeedback?.inbox.check, setGameView(value) {
+  return { host, shadow, setCompactSummary, notify, registerViewportWarning, render, checkFeedbackReplies: browserFeedback?.inbox.check, setGameView(value) {
     const next = value === 'shanhe' || value === 'shanhe-battle' ? value : 'battle';
     if (next === gameView) return;
     gameView = next; if (active === 'game') render();

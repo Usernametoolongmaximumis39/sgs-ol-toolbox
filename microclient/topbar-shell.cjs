@@ -77,6 +77,16 @@ function mountTopbar() {
     #sgs-toolbox-core-panel [role=alert] { color:#ff9b8a; white-space:pre-wrap }
     #sgs-toolbox-core-panel .sgs-core-recovery { margin-top:8px; padding:6px 8px; border-left:2px solid #a67e3d; color:#e3c990; background:#35291b }
     #sgs-toolbox-core-panel .sgs-core-actions { margin-top:7px }
+    #sgs-toolbox-core-panel .sgs-materials { font-size:11px; color:#c8b99e; font-variant-numeric:tabular-nums }
+    #sgs-toolbox-core-panel .sgs-materials h3 { display:flex; align-items:center; justify-content:space-between; gap:4px }
+    #sgs-toolbox-core-panel .sgs-materials h3 span { color:#cdbb97; font-size:11px; font-weight:400 }
+    #sgs-toolbox-core-panel .sgs-materials summary { cursor:pointer; color:#e6bd71; margin:4px 0 }
+    #sgs-toolbox-core-panel .sgs-materials summary:focus-visible { outline:1px solid #e1bb6e }
+    #sgs-toolbox-core-panel .sgs-materials [data-groups] { white-space:pre-line }
+    #sgs-toolbox-core-panel .sgs-materials [data-errors] { color:#ff9b8a; user-select:text; white-space:pre-wrap; max-height:96px; overflow:auto }
+    #sgs-toolbox-core-panel .sgs-materials [data-meter] { height:3px; margin:6px 0; background:#493e2f; border-radius:3px; overflow:hidden }
+    #sgs-toolbox-core-panel .sgs-materials [data-meter] div { height:100%; background:#d6ab5b }
+    #sgs-toolbox-core-panel .sgs-materials button { padding:0 3px; flex:1 0 auto; white-space:nowrap }
     #sgs-toolbox-core-panel button[data-main] { background:linear-gradient(#665027,#493719); color:#ffe5a8; border-color:#8d6e38 }
     #sgs-toolbox-core-panel button[data-rollback] { background:transparent; color:#c8b799 }
     #sgs-toolbox-core-panel .sgs-core-preference {
@@ -176,13 +186,25 @@ function mountTopbar() {
         </span>
       </label>
       <label class="sgs-core-preference" id="sgs-toolbox-core-content-setting" hidden>
-        <span>缓存素材<small id="sgs-toolbox-core-content-description">后台下载卡面、卡背和配音</small></span>
+        <span>缓存素材<small id="sgs-toolbox-core-content-description">后台补齐卡面、音频和 OL 皮肤</small></span>
         <span class="sgs-core-switch">
           <input id="sgs-toolbox-core-content-cache" type="checkbox" role="switch" aria-label="缓存素材"
             aria-describedby="sgs-toolbox-core-content-description" disabled>
           <span class="sgs-core-track" aria-hidden="true"></span>
         </span>
       </label>
+      <div class="sgs-core-card sgs-materials" hidden>
+        <h3>素材检查<span data-total></span></h3>
+        <div role="status" data-progress></div>
+        <div data-meter hidden><div></div></div>
+        <details><summary>素材详情</summary><div data-groups></div><div data-errors></div></details>
+        <div class="sgs-core-actions">
+          <button type="button" data-material="download" data-main title="只下载缺失或损坏的文件">一键下载</button>
+          <button type="button" data-material="cancel" hidden>取消任务</button>
+          <button type="button" data-material="check" title="离线校验随包素材与本机共享缓存">检查完整性</button>
+          <button type="button" data-material="update" title="读取 GitHub 最新素材清单并补齐文件">更新素材</button>
+        </div>
+      </div>
       <label class="sgs-core-preference" id="sgs-toolbox-core-github-setting" hidden>
         <span>GitHub 下载加速<small id="sgs-toolbox-core-github-description">尝试公共节点和直连</small></span>
         <span class="sgs-core-switch">
@@ -216,6 +238,46 @@ function mountTopbar() {
   const action = name => panel.querySelector('[data-action="' + name + '"]');
   const autoUpdate = find('#sgs-toolbox-core-auto-update');
   const contentCache = find('#sgs-toolbox-core-content-cache');
+  const materialPanel = find('.sgs-materials');
+  let materialState, sendingMaterial = false;
+  function renderMaterials(value) {
+    if (value && (!materialState || value.sequence >= materialState.sequence)) materialState = value;
+    if (!materialState) return;
+    const { phase, busy, automatic, total, bytes, done, ready, saved, damaged, missing, groups, errors } = materialState;
+    const field = selector => materialPanel.querySelector(selector);
+    const size = n => (n / 1e6).toFixed(1) + ' MB';
+    const message = { idle: '尚未检查 · 所有账号共用', check: '检查中', download: '下载中',
+      update: '获取清单中', cancelled: '已取消，已保存的文件会保留', error: '任务未完成',
+      complete: ready === total ? '素材完整' : '待补齐' }[phase];
+    field('[data-total]').textContent = total + ' 份 · ' + size(bytes);
+    field('[data-progress]').textContent = busy ? (automatic ? '后台' : '') + message + ' · ' + done + '/' + total
+      : message + (missing + damaged ? ' · 缺失 ' + missing + '，损坏 ' + damaged : saved ? ' · 已保存 ' + saved + ' 份' : '');
+    show(field('[data-meter]'), busy);
+    field('[data-meter] div').style.width = (total ? done / total * 100 : 0) + '%';
+    field('summary').textContent = errors.length ? '查看失败详情（' + errors.length + '）' : '素材详情';
+    field('[data-groups]').textContent = Object.entries({ card: '高清卡面', audio: '音乐与配音', skin: 'OL 皮肤' })
+      .filter(([id]) => groups[id]).map(([id, name]) => {
+        const item = groups[id];
+        return name + '  ' + (phase === 'idle' ? '' : item.ready + '/') + item.count + ' 份 · ' + size(item.bytes);
+      }).join('\n');
+    field('[data-errors]').textContent = errors.join('\n');
+    for (const button of materialPanel.querySelectorAll('[data-material]')) {
+      const action = button.dataset.material;
+      show(button, action === 'cancel' ? busy : action !== 'download' || !busy);
+      button.disabled = sendingMaterial || (busy && action !== 'cancel');
+    }
+    show(materialPanel, true);
+  }
+  materialPanel.addEventListener('click', async event => {
+    const button = event.target.closest('[data-material]');
+    if (!button || button.disabled || sendingMaterial) return;
+    sendingMaterial = true;
+    uiError = '';
+    renderMaterials();
+    try { accept(await request({ action: 'core:materials-' + button.dataset.material })); }
+    catch (error) { uiError = String(error.message || error); }
+    finally { sendingMaterial = false; render(); }
+  });
   const github = find('#sgs-toolbox-core-github');
   const toastMessage = toast.querySelector('.sgs-core-toast-message');
   const announcementsKey = 'sgs-toolbox-core-announcements';
@@ -333,6 +395,7 @@ function mountTopbar() {
     github.disabled = !state || savingPreference;
     show(find('#sgs-toolbox-core-github-setting'), typeof state?.githubAcceleration === 'boolean');
     show(find('#sgs-toolbox-core-content-setting'), typeof state?.contentCache === 'boolean');
+    renderMaterials(state?.materials);
     if (!savingPreference) {
       autoUpdate.checked = state?.autoUpdate ?? true;
       contentCache.checked = state?.contentCache ?? true;
@@ -406,6 +469,7 @@ function mountTopbar() {
     if (event.key === 'Escape' && !panel.hidden) { event.preventDefault(); close(true); }
   });
   window.addEventListener('sgs-toolbox-core-state', event => accept(event.detail));
+  window.addEventListener('sgs-toolbox-material-state', event => renderMaterials(event.detail));
   void run('status', true);
   setTimeout(async () => {
     try { accept(await request({ action: 'core:startup-sync' })); } catch (_) {}

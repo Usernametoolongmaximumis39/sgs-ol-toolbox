@@ -75,7 +75,7 @@ const githubDownloads = typeof MicroclientGithub === 'undefined' ? null :
 function startDownload(url, limit, timeout, label = '更新', resource) {
   // A retired URL is never an ordinary HTTPS fallback, even with acceleration disabled.
   if (githubDownloads && MicroclientGithub.isRetiredDownload(new URL(url))) throw new Error('旧下载服务已关闭');
-  if (!resource?.body && !resource?.headers && githubDownloads?.supports(url)) {
+  if (!resource?.body && !resource?.headers && githubDownloads?.supports(url, resource?.sha256)) {
     return githubDownloads.start(url, limit, { timeoutMs: timeout, label, sha256: resource?.sha256,
       validate: resource?.validate, authenticated: resource?.authenticated });
   }
@@ -134,6 +134,7 @@ function scriptManifest(bytes) {
 }
 const contentCache = typeof MicroclientContentCache === 'undefined' ? null : MicroclientContentCache.createContentCache({
   directory: () => app.getPath('userData'), startDownload, builtInAudio: MICROCLIENT_BUILT_IN_AUDIO,
+  builtIn: MICROCLIENT_MATERIALS, onChange: value => publishShellState('sgs-toolbox-material-state', value),
   bundledDirectory: maxInstalled ? __dirname : undefined
 });
 if (contentCache) {
@@ -219,7 +220,7 @@ function coreStatus() {
   const target = scriptIdentity(saved?.current.source || code);
   const script = runningScript || target;
   return {
-    busy, revision, autoUpdate: autoUpdateEnabled(), contentCache: contentCache?.enabled(),
+    busy, revision, autoUpdate: autoUpdateEnabled(), contentCache: contentCache?.enabled(), materials: contentCache?.status(),
     githubAcceleration: githubDownloads ? githubAccelerationEnabled() : undefined, lastUpdate,
     script: {
       ...script, pending: script.version !== target.version ? target.version : null,
@@ -239,12 +240,16 @@ function coreStatus() {
 
 function notifyCore() {
   revision++;
+  if (shells.size) publishShellState('sgs-toolbox-core-state', coreStatus());
+}
+
+function publishShellState(name, value) {
   if (!shells.size) return;
-  const status = JSON.stringify(coreStatus());
+  const status = JSON.stringify(value);
   for (const shell of shells) {
     try {
       if (!shell.isDestroyed() && isShell(shell.getURL())) {
-        shell.executeJavaScript('window.dispatchEvent(new CustomEvent("sgs-toolbox-core-state", { detail: ' + status + ' }))').catch(() => {});
+        shell.executeJavaScript('window.dispatchEvent(new CustomEvent("' + name + '", { detail: ' + status + ' }))').catch(() => {});
       }
     } catch (_) {}
   }
@@ -354,6 +359,12 @@ async function handleCore(request) {
     notifyCore();
     return coreStatus();
   }
+  if (contentCache && /^core:materials-(check|download|update|cancel)$/.test(action)) {
+    const operation = action.slice('core:materials-'.length);
+    if (operation === 'cancel') contentCache.cancel();
+    else void contentCache.manual(operation);
+    return coreStatus();
+  }
   if (action === 'core:startup-sync') {
     if (!startupSynced) startupSynced = startupSync();
     await startupSynced;
@@ -384,7 +395,8 @@ ipcMain.handle('sgs-toolbox:mobile-skin:v1', async (event, message) => {
   if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) throw new Error('无效的移动版皮肤下载请求');
   // This validator is bundled before host.cjs by build-microclient.mjs.
   const asset = message.sha256 !== undefined;
-  if (asset && (typeof url !== 'string' || !githubDownloads?.supports(url) || !/\.(?:atlas|png|webp|mp3)$/.test(url) ||
+  if (asset && (typeof url !== 'string' || !githubDownloads?.supports(url, message.sha256) ||
+      !/\.(?:atlas|png|webp|mp3)$/.test(url) && !/\/ol-skins\/[^?#]+\/dynamic\/\w+\.json$/.test(url) ||
       range !== undefined || !Number.isSafeInteger(limit) || limit < 1 || limit > 8 * 1024 * 1024 ||
       typeof message.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(message.sha256))) throw new Error('素材下载参数无效');
   const request = asset ? { url, limit, sha256: message.sha256, timeout: 20000, label: '素材' }

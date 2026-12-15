@@ -2,9 +2,8 @@ import { downloadGithubFile } from '../shared/github-fetch.js';
 import { marketServerLabel, userErrorMessage } from './market-display.js';
 import { MarketClient } from '../market/client.js';
 import { verifyPackage } from './packages.js';
-import { DEVELOPMENT, RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL, UPDATE_MIRROR, isRetiredDownload } from './distribution.js';
-export { RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL } from './distribution.js';
-export const LOCAL_MARKET_URL = 'http://127.0.0.1:17321';
+import { DEVELOPMENT, LOCAL_MARKET_URL, RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL, UPDATE_MIRROR, isRetiredDownload } from './distribution.js';
+export { LOCAL_MARKET_URL, RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL };
 
 // Only the canonical market URL is presented to catalog validation and IPC.
 export class PublicMarketClient {

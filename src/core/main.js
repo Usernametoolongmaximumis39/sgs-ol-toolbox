@@ -22,7 +22,6 @@ import { reconcileConsolidatedPlugins } from './consolidated-plugins.js';
 import { PluginManager } from './plugins.js';
 import { createGameAdapter } from './game.js';
 import { createSceneWatch } from './scene-watch.js';
-import { createCompatibility } from '../compat/index.js';
 import { createMarketConnection } from './market-connection.js';
 import { connectMicroclientTools } from './microclient-tools.js';
 import { attachSessionSnapshots } from './snapshots.js';
@@ -144,12 +143,7 @@ async function initialize(win, api, mobileSkinPort) {
       if (startup.observeGame(!!win.Laya?.stage, game.getRenderedScene(), bridge.getStatus().targets.includes('ServerProxy'))) stop();
     }, 500, true));
   }
-  let compat, mounted = false, legacyWarned = false;
-  if (!MICROCLIENT) {
-  compat = createCompatibility({ window: win, document: win.document, takeover: settings.get('compatPolicy', 'hide'), onStatus: () => { bridge.check(); } });
-  if (!settings.get('compatPassiveDefaultV1', false)) { settings.set('compatEnabled', false, true); settings.set('compatPassiveDefaultV1', true, true); }
-  compat.setEnabled(settings.get('compatEnabled', false)); compat.start(); scope.add(() => compat.stop());
-  }
+  let mounted = false;
   const marketConnection = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__
     ? null : createMarketConnection(settings, win.fetch.bind(win), shell.notify);
   void marketConnection?.start();
@@ -178,7 +172,7 @@ async function initialize(win, api, mobileSkinPort) {
     await registerBundledPackages(manager, scope, onlyPlugin);
     if (scope.closed) return null;
   }
-  shell.setHandlers({ manager, themes, cardStyles, compat, market: marketConnection?.get, setMarketUrl: marketConnection?.set,
+  shell.setHandlers({ manager, themes, cardStyles, market: marketConnection?.get, setMarketUrl: marketConnection?.set,
     fullPluginPanels: onlyPlugin ? [] : fullPluginPanels,
     screenshot: screenshot.capture,
     exportDiagnostics: async () => {
@@ -202,7 +196,6 @@ async function initialize(win, api, mobileSkinPort) {
     const display = ready ? '' : 'none';
     if (shell.host.style.display !== display) shell.host.style.display = display;
     shell.checkFeedbackReplies?.(ready);
-    if (!MICROCLIENT && ready && !legacyWarned && compat.getStatus().sources.length) { legacyWarned = true; shell.showLegacyWarning(); }
     if (ready && !mounted) { mounted = true; snapshots.request(); }
     const capture = bridge.getStatus();
     shell.setStatus(bridge.error || (ready ? (DEVELOPMENT && win.__SGS_TOOLBOX_DEMO__ ? '开发演练 · 模拟游戏事件' : capture.received
@@ -245,7 +238,7 @@ async function initialize(win, api, mobileSkinPort) {
   }
   if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) connectMicroclientTools({ win, scope, manager, settings, getAccount });
   else scope.timeout(shell.startMarketUpdates, 1500);
-  Object.assign(api, { manager, game, themes, cardStyles, backgrounds, compat, shell, settings, bridge, market: marketConnection?.get });
+  Object.assign(api, { manager, game, themes, cardStyles, backgrounds, shell, settings, bridge, market: marketConnection?.get });
   if (win.__SGS_TOOLBOX_DEMO__) snapshots.request();
   if (manager.storageError) shell.notify(MICROCLIENT ? '无法读取插件存储，请刷新游戏重试。'
     : '无法读取插件存储，请检查浏览器的站点数据权限后刷新游戏。');

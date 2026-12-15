@@ -466,7 +466,9 @@ try {
   await effect.getByText('出杀自动播放攻击', { exact: true }).waitFor();
   const firstBinding = effect.getByRole('combobox', { name: '本局技能', exact: true });
   const secondBinding = effect.getByRole('combobox', { name: '另一技能', exact: true });
-  assert.deepEqual(await firstBinding.locator('option').allTextContents(), ['未绑定', '特殊演出']);
+  assert.deepEqual(await firstBinding.locator('option').allTextContents(), ['自动 · 特殊演出', '不播放', '特殊演出']);
+  assert.equal(await firstBinding.inputValue(), 'auto');
+  assert.equal(await secondBinding.inputValue(), 'auto');
   const layout = await page.evaluate(() => {
     const { shell, picker } = effectFixture;
     const nodes = [picker.root, ...picker.root.querySelectorAll('.effect-preview-controls, .effect-bindings, .effect-field')];

@@ -8,6 +8,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { nativeWallpaperFixture } from './native-wallpaper-fixture.mjs';
 import { makeMobileBootstrapLibrary, mobileBootstrapFixture } from '../tests/fixtures/mobile-config-bootstrap.js';
 import { makeMobileConfigRelease } from '../tests/fixtures/mobile-config-release.js';
+import { OL_ROOT, OL_FILES } from '../src/plugins/skins/ol-assets.js';
 
 const engine = process.env.SGS_LAYA_CORE || path.join(process.env.TEMP, 'sgsres/game/laya.core.min.js');
 const clientPath = process.env.SGS_CLIENT_SOURCE || path.join(process.env.TEMP, 'sgs-client/game/sgsGame_a.sgs');
@@ -17,6 +18,8 @@ const officialSeatDir = process.env.SGS_YJCM_SEAT_FIXTURES;
 const officialPreviewDir = process.env.SGS_YJCM_PREVIEW_FIXTURES;
 const officialFormDir = process.env.SGS_YJCM_FORM_FIXTURES;
 const officialMotionDir = process.env.SGS_YJCM_MOTION_FIXTURES;
+const olArt = process.env.SGS_OL_SKIN_FIXTURES;
+const olStandard = process.env.SGS_OL_STANDARD_FIXTURES;
 const mobileMotionZip = process.env.SGS_MOBILE_MOTION_FIXTURE && await readFile(process.env.SGS_MOBILE_MOTION_FIXTURE);
 const client = await readFile(clientPath, 'utf8');
 const extract = name => { const start = client.indexOf(`class ${name} extends`), end = client.indexOf('class ', start + 10); assert.ok(start >= 0 && end > start); return client.slice(start, end); };
@@ -75,6 +78,7 @@ const bundle = await build({ stdin: { contents: `
   export { createPluginNative } from './src/core/plugin-native.js';
   export { enhanceSkinWindow, createNativeSkins } from './src/plugins/skins/native.js';
   export { createLocalSkins } from './src/plugins/skins/local.js';
+  export { bindOlAssets } from './src/plugins/skins/ol-variants.js';
   export { createYjcmCatalogue } from './src/plugins/skins/yjcm-catalogue.js';
   export { createPortraitCache } from './src/plugins/skins/portrait-cache.js';
   export { createMatchSkinSelector } from './src/plugins/skins/match-selector.js';
@@ -184,7 +188,7 @@ try {
   }));
   await page.goto('https://skins-fixture.test/');
   await page.addScriptTag({ path: engine }); await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  if (officialMotionDir || mobileMotionZip) {
+  if (officialMotionDir || mobileMotionZip || olArt) {
     for (const file of ['laya.ani.min.js', 'spine-core-4.0.min.js', 'laya.spine.min.js']) {
       await page.addScriptTag({ path: path.join(path.dirname(engine), file) });
     }
@@ -1296,7 +1300,8 @@ try {
     let scene = {}, draft = true, accountId = 1001, deferSkills = false, configReady;
     const catalogue = [
       { skinID: 10101, skinname: '已开通演练皮肤' },
-      { skinID: 10102, skinname: '未开通演练皮肤', SeatAnimateUrl: 'res/fixture.sk' },
+      { skinID: 10102, skinname: '未开通演练皮肤', SeatAnimateUrl: 'res/fixture.sk',
+        Is169: true, SkinBigUrl: state => 'res/fixture-' + state + '.png' },
     ];
     const sameNameCatalogues = new Map();
     const tables = { character: { GameCharacters: { character: [{ a: 101, b: '谋陆逊', j: 31, k: 32, l: 33, m: 35 },
@@ -1304,6 +1309,9 @@ try {
       cha_spell: { GameSpells: { spell: [{ a: 31, c: '谦逊' }, { a: 32, c: '连营' }, { a: 33, c: '牌面第三技' },
         { a: 34, c: '后来获得' }, { a: 35, c: '牌面第四技' }, { a: 36, c: '龙胆' },
         { a: 3913, c: '权计' }, { a: 3914, c: '自立', m: '3915' }, { a: 3915, c: '排异' }] } } };
+    tables.cha_gs_dbs_fs_skininfo = { root: { manu: { item: [
+      { skinID: 90801, name: '连天烽火*陆逊' }, { skinID: 90802, name: '经典形象' },
+    ] } } };
     const runtimeIndex = { loads: 0, finish: null };
     const dispatcher = new Laya.EventDispatcher(), windowCache = new Map();
     const windowManager = { WindowInstanceDict: { getStringKey: key => windowCache.get(key) } };
@@ -1336,6 +1344,14 @@ try {
     scope.add(() => { seat.GetSkillFromWhichGeneral = ownerOfSkill; });
     seat.OnChangeOriSkinBySkill ??= () => {};
     const ctx = NativeSkinCheck.prepareSkinContext({ window, document, scope, settings, game, notify: message => notices.push(message) });
+    ctx.backgrounds = {
+      canSelectSkinImage: () => settings.get('exerciseShortcuts', false) && settings.get('backgroundShortcut', true),
+      selectNativeSkin(vo, state, valid) {
+        if (!valid()) throw Error('失效的背景请求');
+        this.current = { url: vo.SkinBigUrl(state) };
+        return true;
+      },
+    };
     const local = NativeSkinCheck.createLocalSkins(ctx);
     window.yjcmRuntimeIndexFixture = runtimeIndex;
     settings.set('unlockSkin', false);
@@ -1386,6 +1402,18 @@ try {
             this.graphics.drawRect(0, 0, 154, 182, '#3c444c', '#9c8c68', 1);
             const label = this.addChild(new Laya.Text()); label.text = item.skinname;
             label.color = '#f7eac9'; label.fontSize = 14; label.pos(22, 36);
+            if (item.olOriginal || item.olFixture) {
+              this.exTypeTet = { texture: window.RES.GetRes('skin_general_dong_1') };
+              this.skinName = label;
+              label.size(154, 18); label.align = 'center'; label.pos(0, -17);
+              if (item.hasFixtureArt && item.SkinSeatUrl) {
+                const image = this.addChild(new Laya.Sprite());
+                image.size(154, 182);
+                Laya.loader.load(item.SkinSeatUrl, Laya.Handler.create(null, texture => {
+                  if (!image.destroyed) image.texture = texture;
+                }), null, Laya.Loader.IMAGE);
+              }
+            }
             this.composeBg = this.addChild(new Laya.Sprite()); this.composeBg.size(154, 24);
             this.composeBg.pos(0, 156); this.composeBg.mouseEnabled = true;
             this.composeBg.on('click', this, () => calls.push(['compose-ui']));
@@ -1442,6 +1470,46 @@ try {
     }
     const fGameSkinManager = () => game.getClass('GeneralSkinManager');
     window.matchSelectorFixture = { scope, settings, calls, notices, avatar, mask, ui, game, local, check, open, openYjcm, openForms, played,
+      openVariant(id, name, bytes, original, mode = 'unowned') {
+        const resources = window.RES;
+        window.RES = { GetRes: key => key.startsWith('skin_general_dong') ? key : resources?.GetRes?.(key) };
+        const base = { skinID: id, generalID: Math.floor(id / 100), skinname: name, skinlevel1: () => 4,
+          SeatAnimateUrl: 'native.sk', olFixture: true, hasFixtureArt: Boolean(bytes),
+          SkinSeatUrl: original ? 'data:image/png;base64,' + original : '' };
+        const before = catalogue.splice(0, catalogue.length, base), stock = ZJt.I;
+        ZJt.I = () => ({ ...stock(), GetGeneralSkinBySkinID: key => key === id ? base : stock().GetGeneralSkinBySkinID(key) });
+        const oldId = seat.GeneralId, oldSkin = seat.General.SkinId, getClass = game.getClass;
+        const inventory = mode === 'unowned' ? [] : [{ ID: id, Count: 1, IsForever: true, IsUpgrade: 1 }];
+        game.getClass = name => name === 'GeneralSkinManager' ?
+          { ...getClass(name), GetSkinListBySkinID: key => key === id ? inventory : [] } : getClass(name);
+        seat.GeneralId = seat.General.CardId = base.generalID;
+        if (mode === 'equipped') seat.General.SkinId = id;
+        this.nextMatch(1001);
+        const release = bytes && NativeSkinCheck.bindOlAssets({ ...ctx, skinWindows: {
+          loadArt: async url => {
+            if (!url.endsWith('/' + id + '/static/seat.png')) throw Error('unexpected asset ' + url);
+            return Uint8Array.from(atob(bytes), c => c.charCodeAt(0));
+          },
+        } }, Laya);
+        if (mode === 'draft') { draft = true; local.refresh(); }
+        this.open(mode === 'draft' ? 'SelectSkinWindow' : 'ChangeSkinWindow', false, true);
+        const card = this.owner.selectView.itemList.find(item => item.SkinID === id);
+        card.IsUsing = mode === 'equipped';
+        card.DynamicState = 1;
+        if (mode === 'expired') inventory.length = 0;
+        if (mode === 'shared') card.isShare = true;
+        this.restoreVariant = () => {
+          window.RES = resources;
+          if (release) release();
+          local.clearNative(base.generalID);
+          catalogue.splice(0, catalogue.length, ...before);
+          seat.GeneralId = seat.General.CardId = oldId;
+          seat.General.SkinId = oldSkin;
+          game.getClass = getClass;
+          ZJt.I = stock;
+          this.nextMatch(1001);
+        };
+      },
       enableSameName(noOwnSkin = false) {
         const rows = tables.character.GameCharacters.character;
         const length = rows.length;
@@ -1666,7 +1734,96 @@ try {
   });
   await setupMatchSelectorFixture();
   assert.equal(await page.evaluate(() => Boolean(matchSelectorFixture.action())), false);
+  await page.evaluate(() => {
+    const f = matchSelectorFixture;
+    f.settings.set('exerciseShortcuts', true);
+    Object.assign(f.owner.selectView.list[0], { IsBanner: true, SkinBigUrl: () => 'res/owned.png' });
+    f.owner.selectView.itemList[0].DynamicState = 1;
+    f.check();
+  });
+  async function quickPoint(kind, id = 10102) {
+    return page.evaluate(({ kind, id }) => {
+      const view = matchSelectorFixture.owner.selectView;
+      const button = view.pannelContent.getChildByName('sgs-skin-' + kind + '-' + id);
+      const { x, y } = button.localToGlobal(new Laya.Point(14, 14), true);
+      return { x, y, text: button.getChildAt(0).text };
+    }, { kind, id });
+  }
+  const quickClick = async (kind, id) => {
+    await page.evaluate(() => new Promise(resolve => Laya.timer.frameOnce(1, null, resolve)));
+    const { x, y } = await quickPoint(kind, id);
+    await page.mouse.click(x, y);
+  };
+  const points = await Promise.all(['background', 'favorite', 'motion'].map(kind => quickPoint(kind)));
+  assert.deepEqual(points.map(point => [point.x - points[0].x, point.y - points[0].y]), [[0, 0], [32, 0], [64, 0]]);
+  assert.equal(points[2].text, '动');
+  assert.deepEqual(await page.evaluate(() => {
+    const view = matchSelectorFixture.owner.selectView, first = view.itemList[0];
+    return ['background', 'favorite', 'motion'].map(kind => {
+      const node = view.pannelContent.getChildByName('sgs-skin-' + kind + '-10101');
+      return [node.x - first.x, first.y + first.height - node.y - node.height];
+    });
+  }), [[8, 7], [40, 7], [72, 7]]);
+  await page.screenshot({ path: path.join(output, 'match-selector-buttons.png'), clip: { x: 285, y: 205, width: 560, height: 370 } });
+  await quickClick('background');
+  assert.equal((await quickPoint('background')).text, '✓');
+  await quickClick('favorite');
+  assert.equal((await quickPoint('favorite')).x, points[1].x - 175);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => Laya.stage.focus?.name), 'sgs-skin-motion-10102');
+  await page.keyboard.press('Enter');
+  assert.equal((await quickPoint('motion')).text, '静');
+  await page.mouse.move(30, 30);
+  await page.screenshot({ path: path.join(output, 'match-selector-shortcuts.png'), clip: { x: 285, y: 205, width: 560, height: 370 } });
+  await page.evaluate(() => {
+    const f = matchSelectorFixture;
+    f.owner.removeSelf(); f.check(); f.open('ChangeSkinWindow');
+  });
+  assert.equal((await quickPoint('favorite')).x, points[1].x - 175);
+  assert.equal((await quickPoint('motion')).text, '静');
+  await quickClick('motion');
+  await quickClick('favorite');
+  assert.equal((await quickPoint('favorite')).x, points[1].x);
+  assert.deepEqual(await page.evaluate(() => matchSelectorFixture.calls), []);
+  await page.evaluate(() => {
+    const f = matchSelectorFixture;
+    f.settings.set('backgroundShortcut', false); f.check();
+    if (f.owner.selectView.pannelContent.getChildByName('sgs-skin-background-10102')) throw Error('关闭背景开关后仍显示入口');
+    f.settings.set('backgroundShortcut', true);
+    f.settings.set('exerciseShortcuts', false);
+    f.owner.removeSelf(); f.check(); f.open('SelectSkinWindow');
+  });
   await page.evaluate(() => { matchSelectorFixture.settings.set('unlockSkin', true); matchSelectorFixture.check(); });
+  await quickClick('favorite');
+  assert.equal(await page.evaluate(() => {
+    const f = matchSelectorFixture, view = f.owner.selectView;
+    return f.action().x === view.itemList[1].x && f.action().x === 0 && view.itemList[0].x === 175;
+  }), true);
+  await quickClick('favorite');
+  assert.equal(await page.evaluate(() => matchSelectorFixture.action().x), 175);
+  await page.evaluate(() => {
+    const f = matchSelectorFixture, view = f.owner.selectView;
+    for (const kind of ['forms', 'voice', 'effect']) {
+      if (view.pannelContent.getChildByName('sgs-skin-' + kind + '-10102')) throw Error('普通单形态皮肤显示了不支持的配置');
+    }
+    Object.assign(view.list[1], { IsManyStateDyskin: true, NewSkinJudge: 3 });
+    f.check();
+  });
+  await quickClick('forms');
+  const nativeRules = page.locator('[data-sgs-skin-form-rules]');
+  await nativeRules.locator('[data-mode=custom]').click({ timeout: 2500 });
+  await nativeRules.getByRole('group', { name: '第三形态 → 第一形态' }).waitFor({ timeout: 2500 });
+  await nativeRules.locator('.close').click();
+  await page.evaluate(() => {
+    const f = matchSelectorFixture, entry = f.owner.selectView.list[1];
+    delete entry.IsManyStateDyskin;
+    delete entry.NewSkinJudge;
+    f.check();
+    if (f.owner.selectView.pannelContent.getChildByName('sgs-skin-forms-10102')) throw Error('形态入口残留');
+  });
+  assert.deepEqual(await page.evaluate(() => matchSelectorFixture.calls), []);
   const clickSelector = async (index, y) => {
     const point = await page.evaluate(({ index, y }) => {
       const card = matchSelectorFixture.owner.selectView.itemList[index];
@@ -1703,7 +1860,133 @@ try {
     f.nextMatch(1001);
     return [remembered, other, f.avatar.skinItemID];
   }), [{ kind: 'native', id: 10102 }, 10101, 10102]);
-  const sameNamePoint = await page.evaluate(() => {
+  if (olArt) {
+    const consumed = new Set();
+    await page.route(OL_ROOT + '**', async route => {
+      const file = route.request().url().slice(OL_ROOT.length), spec = OL_FILES.get(file);
+      assert.ok(spec, file);
+      const body = await readFile(path.join(olArt, file));
+      assert.equal(body.length, spec.bytes);
+      assert.equal(createHash('sha256').update(body).digest('hex'), spec.sha256);
+      consumed.add(file);
+      await route.fulfill({ body, headers: { 'Access-Control-Allow-Origin': '*' } });
+    });
+    const layers = await page.evaluate(async root => {
+      const scope = new NativeSkinCheck.ResourceScope(), result = [];
+      NativeSkinCheck.bindOlAssets({ window, scope, skinWindows: {
+        loadArt: async url => new Uint8Array(await (await fetch(url)).arrayBuffer()),
+      } }, Laya);
+      try {
+        for (const id of [74002, 75201]) {
+          for (const key of ['full', 'portrait', 'seat']) {
+            const texture = await new Promise(resolve => Laya.loader.load(root + id + '/static/' + key + '.png',
+              Laya.Handler.create(null, resolve), null, Laya.Loader.IMAGE));
+            if (!texture?.width) throw Error('empty OL texture ' + id + key);
+          }
+          for (const layer of ['beijing', 'daiji', 'qianjing', 'xingxiang']) {
+            const template = new Laya.SpineTemplet(Laya.SpineVersion.v4_0);
+            await new Promise((resolve, reject) => {
+              const timer = setTimeout(() => reject(Error('Spine timeout ' + id + layer)), 15000);
+              template.once(Laya.Event.COMPLETE, null, () => { clearTimeout(timer); resolve(); });
+              template.once(Laya.Event.ERROR, null, () => reject(Error('Spine error ' + id + layer)));
+              template.loadAni(root + id + '/dynamic/' + layer + '.json');
+            });
+            const animation = layer === 'xingxiang' ? 'JiNeng' : 'DaiJi';
+            const skeleton = template.buildArmature();
+            skeleton.play(animation, false);
+            result.push([id, layer, animation, template.skeletonData.findAnimation(animation).duration]);
+            skeleton.destroy(true);
+            template.destroy();
+          }
+        }
+      } finally { scope.dispose(); }
+      return result;
+    }, OL_ROOT);
+    assert.equal(consumed.size, OL_FILES.size);
+    assert.ok(layers.length === 8 && layers.every(([, , , duration]) => duration > 0));
+    await writeFile(path.join(output, 'ol-variants.json'), JSON.stringify({ files: consumed.size, layers }, null, 2));
+    await page.unroute(OL_ROOT + '**');
+  }
+  const olChecks = [];
+  for (const [id, name] of [[74002, '水殿香来*曹金玉'], [75201, '浮瓜沉李*界夏侯氏']]) {
+    const bytes = olArt && (await readFile(path.join(olArt, String(id), 'static/seat.png'))).toString('base64');
+    const standard = olStandard && (await readFile(path.join(olStandard, id + '-standard.png'))).toString('base64');
+    await page.evaluate(args => matchSelectorFixture.openVariant(...args), [id, name, bytes, standard]);
+    if (bytes) await page.waitForFunction(() => {
+      const view = matchSelectorFixture.owner.selectView;
+      return view.itemList.at(-1)?.getChildAt(1)?.texture?.width > 0;
+    }, undefined, { timeout: 5000 });
+    await page.waitForTimeout(100);
+    await page.screenshot({ path: path.join(output, 'ol-variant-' + id + '.png'), clip: { x: 290, y: 210, width: 550, height: 360 } });
+    assert.deepEqual(await page.evaluate(id => {
+      const f = matchSelectorFixture, view = f.owner.selectView, count = f.calls.length;
+      const card = view.itemList.at(-1), key = 900000000 + id;
+      const result = [view.list.length, view.itemList.map(item => item.SkinID), card.ToolTip, card.composeBg.visible];
+      card.event('click', { currentTarget: card });
+      card.event('compose', card);
+      view.pannelContent.getChildByName('sgs-local-skin-' + key).event('click');
+      const vo = f.avatar.skinBaseVO;
+      result.push(f.calls.length - count, f.avatar.skinItemID, vo?.SkinSeatUrl.endsWith('/' + id + '/static/seat.png'),
+        vo?.DynamicSkinBigSkeletonUrlNew().endsWith('/' + id + '/dynamic'), f.avatar.generalCard.SkinId);
+      f.nextMatch(1001);
+      result.push(f.avatar.skinBaseVO?.olOriginal);
+      f.restoreVariant();
+      return result;
+    }, id), [1, [0, id, 900000000 + id], '未和谐' + name, false, 0, id, true, true, 10101, id]);
+    for (const mode of ['owned', 'draft', 'equipped', 'expired', 'shared']) {
+      const point = await page.evaluate(args => {
+        const f = matchSelectorFixture, before = f.calls.length;
+        f.openVariant(...args);
+        f.check();
+        const id = args[0];
+        const action = f.owner.selectView.pannelContent.getChildByName('sgs-local-skin-' + (900000000 + id));
+        const badges = f.owner.selectView.itemList.filter(card => card.exTypeTet)
+          .map(card => [card.SkinID, card.exTypeTet.texture, card.DynamicState]);
+        const label = action.getChildAt(0).text;
+        const { x, y } = action.localToGlobal(new Laya.Point(77, 83), true);
+        return { x, y, before, label, badges };
+      }, [id, name, mode === 'owned' ? bytes : null, mode === 'owned' ? standard : null, mode]);
+      assert.deepEqual(point.badges, [[id, 'skin_general_dong_1', 1], [900000000 + id, 'skin_general_dong', 0]], mode);
+      if (mode === 'owned') {
+        await page.waitForTimeout(130);
+        await page.screenshot({ path: path.join(output, 'ol-owned-' + id + '.png'), clip: { x: 290, y: 210, width: 550, height: 360 } });
+      }
+      await page.mouse.click(point.x, point.y);
+      const result = await page.evaluate(({ id, mode, before, label }) => {
+        const f = matchSelectorFixture, general = Math.floor(id / 100);
+        if (f.owner.parent) throw Error('Skin window did not close: ' + mode);
+        if (mode === 'draft') f.reveal();
+        const original = f.avatar.generalCard.SkinId;
+        const initial = f.avatar.skinBaseVO?.olOriginal;
+        if (mode === 'owned' || mode === 'draft') {
+          // Simulate both the official model update and the native repaint.
+          f.avatar.generalCard.SkinId = id;
+          f.avatar.SetSkin(id, f.avatar.x, '', 0, 1, false, false);
+          f.local.refresh();
+        }
+        const after = f.avatar.skinBaseVO?.olOriginal;
+        const remembered = f.settings.get('localSkin.1001.' + general)?.id;
+        f.local.clearNative(general);
+        const reset = [f.avatar.skinItemID, Boolean(f.avatar.skinBaseVO?.olOriginal)];
+        f.restoreVariant();
+        return { calls: f.calls.splice(before), initial, after, original, remembered, reset, label };
+      }, { id, mode, before: point.before, label: point.label });
+      const send = mode === 'owned' || mode === 'draft', general = Math.floor(id / 100);
+      const requests = result.calls.filter(([type]) => type === 'skin');
+      assert.deepEqual(requests.map(row => row.slice(0, 7)), send ? [['skin', 0, 1001, general, general, id, 1]] : [], mode);
+      assert.deepEqual(result.calls.filter(([type]) => type !== 'skin'),
+        mode === 'draft' ? [['general', general], ['finish-select']] : [], mode);
+      assert.equal(result.original, mode === 'equipped' ? id : 10101, mode);
+      assert.equal(result.initial, id, mode);
+      assert.equal(result.after, id, mode);
+      assert.equal(result.remembered, 900000000 + id, mode);
+      assert.deepEqual(result.reset, [send || mode === 'equipped' ? id : 10101, false], mode);
+      assert.equal(result.label, send || mode === 'equipped' ? '对外显示官方版' : '本地使用');
+      olChecks.push({ id, mode, ...result });
+    }
+  }
+  await writeFile(path.join(output, 'ol-official-selection.json'), JSON.stringify(olChecks, null, 2));
+  await page.evaluate(() => {
     const f = matchSelectorFixture;
     f.restoreSameName = f.enableSameName();
     if (f.local.sameNameSkins(201, []).get(201)?.sourceName !== '关羽') throw Error('没有识别神关羽的同名皮肤');
@@ -1724,16 +2007,48 @@ try {
       throw Error('同名皮肤暴露了原生提交或合成操作');
     }
     const action = view.pannelContent.getChildByName('sgs-local-skin-75801');
-    if (action?.getChildAt(0).getChildAt(0).text !== '界钟会 · 本地') throw Error('同名皮肤缺少来源武将标记');
+    if (action?.getChildAt(0).text !== '界钟会 · 本地' || action.numChildren !== 1) throw Error('同名皮肤应仅保留来源武将标记');
     view.pannelContent.y = -144;
-    const { x, y } = action.localToGlobal(new Laya.Point(77, 36), true);
-    return { x, y };
   });
   await page.screenshot({ path: path.join(output, 'match-selector-same-name.png') });
-  await page.mouse.click(sameNamePoint.x, sameNamePoint.y);
+  const borrowedVoice = await page.evaluate(() => {
+    const f = matchSelectorFixture, view = f.owner.selectView;
+    const vo = f.local.sameNameSkins(view.realGeneralID, view.list).get(75801).vo;
+    Object.assign(vo, { Is169: true, SkinBigUrl: () => 'res/borrowed.png', SeatAnimateUrl: 'res/borrowed.sk',
+      IsManyStateDyskin: true, NewSkinJudge: 2 });
+    f.settings.set('exerciseShortcuts', true); f.check();
+    const buttons = ['background', 'favorite', 'motion', 'forms', 'voice'].map(kind =>
+      view.pannelContent.getChildByName('sgs-skin-' + kind + '-75801'));
+    const card = view.itemList.find(item => item.SkinID === 75801);
+    if (buttons.some((b, i) => !b || b.x < card.x || b.x + b.width > card.x + card.width ||
+        i && (b.y !== buttons[0].y || b.x < buttons[i - 1].x + buttons[i - 1].width))) {
+      throw Error('五个快捷按钮未正确排布 ' + JSON.stringify(buttons.map(b => b && [b.name, b.x, b.y])));
+    }
+    f.clearShortcuts = () => {
+      for (const key of ['Is169', 'SkinBigUrl', 'SeatAnimateUrl', 'IsManyStateDyskin', 'NewSkinJudge']) delete vo[key];
+      f.settings.set('exerciseShortcuts', false); f.check();
+    };
+    const { x, y } = buttons[4].localToGlobal(new Laya.Point(14, 14), true);
+    return { x, y };
+  });
+  await page.screenshot({ path: path.join(output, 'match-selector-five-actions.png'), clip: { x: 285, y: 205, width: 560, height: 370 } });
+  await page.mouse.click(borrowedVoice.x, borrowedVoice.y);
+  await page.locator('[data-sgs-skin-native-voices] .close').click({ timeout: 2500 });
+  assert.equal(await nativeRules.count(), 0);
+  await page.evaluate(() => matchSelectorFixture.clearShortcuts());
+  const onlyVoice = await page.evaluate(async () => {
+    await new Promise(resolve => Laya.timer.frameOnce(1, null, resolve));
+    const content = matchSelectorFixture.owner.selectView.pannelContent;
+    if (content.getChildByName('sgs-skin-forms-75801')) throw Error('单形态借用皮肤仍有形态规则');
+    const { x, y } = content.getChildByName('sgs-skin-voice-75801').localToGlobal(new Laya.Point(14, 14), true);
+    return { x, y };
+  });
+  await page.mouse.click(onlyVoice.x, onlyVoice.y);
   const voicePicker = page.locator('[data-sgs-skin-native-voices]');
   const clanSkillVoice = voicePicker.getByLabel('迂志', { exact: true });
   await clanSkillVoice.waitFor();
+  assert.equal(await clanSkillVoice.locator('option:checked').textContent(), '权计', '借用同名皮肤默认按顺序绑定技能');
+  assert.equal(await voicePicker.getByLabel('阵亡', { exact: true }).locator('option:checked').textContent(), '阵亡');
   for (const width of [248, 280, 420]) {
     await page.setViewportSize({ width: width + 20, height: 260 });
     for (const offset of [-2, -1, 0, 2]) {
@@ -1964,6 +2279,18 @@ try {
     assert.equal(requests.get('cache-shared.png'), 1, 'canceling one consumer leaves the shared download running');
   } finally { await cachePage.close(); }
   const pictureRequests = [];
+  // Playwright routes do not expose fetch priority. Mark low-priority card
+  // requests in the fixture to keep detail-view failures independently controllable.
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.fetch = function(url, options) {
+      if (options?.priority === 'low' && String(url).includes('/general/window/')) {
+        options = { ...options, headers: { ...options.headers, Accept: 'image/png' } };
+      }
+      return fetch.call(this, url, options);
+    };
+  });
+  const cardRequests = [];
   const officialArt = new Map();
   const motionArt = officialMotionDir ? new Map(await Promise.all(['800501-daiji2.sk', '800501-daiji2.png',
     '7133801-daiji2.sk', '7133801-daiji2.png',
@@ -1979,9 +2306,14 @@ try {
   await page.route('https://web.sanguosha.com/x/pc/res/assets/runtime/general/**', async route => {
     const url = new URL(route.request().url());
     const resource = url.pathname.split('/general/')[1];
-    pictureRequests.push(resource);
     assert.equal(route.request().headers().cookie, undefined);
     const headers = { 'access-control-allow-origin': '*' };
+    if (resource.startsWith('window/') && route.request().headers().accept === 'image/png') {
+      cardRequests.push(resource);
+      return route.fulfill(resource === 'window/200102.png' ? { headers, status: 404 } :
+        { headers, contentType: 'image/png', body: officialArt.get(resource) ?? windowArt });
+    }
+    pictureRequests.push(resource);
     if (motionArt.has(resource)) await route.fulfill({ headers, contentType: resource.endsWith('.png') ? 'image/png' : 'application/octet-stream', body: motionArt.get(resource) });
     else if (url.pathname.includes('/general/head/')) await route.fulfill({ headers, contentType: 'image/png', body: head });
     else if (officialArt.has(resource)) await route.fulfill({ headers, contentType: 'image/png', body: officialArt.get(resource) });
@@ -2076,8 +2408,11 @@ try {
     await thumb.evaluate(img => img.decode());
     assert.equal(await row.evaluate(node => {
       const label = node.querySelector('.name'), info = node.querySelector('small'), img = node.querySelector('img');
-      const l = label.getBoundingClientRect(), i = info.getBoundingClientRect(), t = img.getBoundingClientRect();
-      return getComputedStyle(label).whiteSpace === 'nowrap' && i.top < l.bottom && i.bottom > l.top && t.left >= l.right && t.width === 36;
+      const l = label.getBoundingClientRect(), i = info.getBoundingClientRect(), t = node.querySelector('.thumb').getBoundingClientRect();
+      const icon = img.getBoundingClientRect();
+      return getComputedStyle(label).whiteSpace === 'nowrap' && i.top < l.bottom && i.bottom > l.top &&
+        icon.width < t.width / 2 && icon.height < t.height / 2 && getComputedStyle(img).objectFit === 'scale-down' &&
+        t.top >= l.bottom - 1 && Math.abs(t.width - l.width) < 1 && t.width >= 150 && Math.abs(t.height / t.width - 182 / 154) < .01;
     }), true);
     await row.click();
   }
@@ -2136,7 +2471,7 @@ try {
   await page.evaluate(() => yjcmRuntimeIndexFixture.finish());
   assert.equal(fullPictures().length, 0, 'search only requests thumbnails');
   await picker.locator('img:not([hidden])').first().waitFor();
-  assert.ok(pictureRequests.length < await picker.locator('[data-result]').count(), 'thumbnails outside the visible list are lazy');
+  assert.ok(cardRequests.length > 0 && pictureRequests.length + cardRequests.length < await picker.locator('[data-result]').count(), 'thumbnails outside the visible list are lazy');
   await query.fill('陆逊');
   const generalFilters = picker.getByRole('group', { name: '按所属武将筛选' });
   await query.fill('诸葛亮');
@@ -2152,12 +2487,14 @@ try {
   assert.match(await resultRows.first().getAttribute('title'), /神秀峥嵘.*武陆逊/);
   const slowPreviewRequest = page.waitForRequest(request => request.url().endsWith('/seat/static/523101.png'));
   await resultRows.first().click();
+  assert.deepEqual(errors, []);
+  assert.equal(await resultRows.first().getAttribute('aria-pressed'), 'true');
   await slowPreviewRequest;
   assert.equal(await apply.isEnabled(), true);
   await plotLuxun.press('Enter');
   assert.equal(await plotLuxun.getAttribute('aria-pressed'), 'true');
   assert.equal(await apply.isEnabled(), true, 'filtering preserves the chosen artwork');
-  assert.equal(await picker.locator('.footer p').textContent(), '立绘 · 武陆逊 · 神秀峥嵘 #523101');
+  assert.equal(await picker.locator('.footer p').textContent(), '立绘 · 神秀峥嵘*武陆逊 #523101');
   assert.equal(await query.inputValue(), '陆逊');
   assert.equal(await resultRows.count(), 2);
   assert.equal(await resultRows.filter({ hasText: '动态' }).count(), 1);
@@ -2166,6 +2503,32 @@ try {
   assert.match(await resultRows.first().getAttribute('title'), /神秀峥嵘.*武陆逊/);
   await picker.locator('img:not([hidden])').first().waitFor();
   await page.screenshot({ path: path.join(output, 'yjcm-search-results.png') });
+  const hideClassic = picker.getByRole('switch', { name: '过滤原皮' });
+  const hideOl = picker.getByRole('switch', { name: '过滤 OL 同款' });
+  assert.equal(await hideOl.isChecked(), true);
+  assert.equal(await hideClassic.isChecked(), false);
+  const duplicate = resultRows.filter({ hasText: '连天烽火*' });
+  assert.equal(await duplicate.count(), 0);
+  await hideOl.uncheck();
+  assert.ok(await duplicate.count() > 0);
+  await hideOl.check();
+  assert.equal(await duplicate.count(), 0);
+  const originals = resultRows.filter({ hasText: '经典形象*' });
+  assert.ok(await originals.count() > 0);
+  await hideClassic.check();
+  assert.equal(await originals.count(), 0);
+  await hideClassic.uncheck();
+  assert.ok(await originals.count() > 0);
+  const secondTitle = await resultRows.nth(1).getAttribute('title');
+  const favoriteOn = picker.locator('.skin-card [data-action=favorite]');
+  await favoriteOn.nth(1).click();
+  assert.equal(await resultRows.first().getAttribute('title'), secondTitle);
+  assert.equal(await favoriteOn.first().getAttribute('aria-pressed'), 'true');
+  await favoriteOn.first().click();
+  assert.equal(await resultRows.nth(1).getAttribute('title'), secondTitle);
+  await picker.locator('.skin-card img:not([hidden])').first().waitFor();
+  await picker.locator('.body').evaluate(node => { node.scrollTop = 0; });
+  await page.screenshot({ path: path.join(output, 'cross-cards.png'), clip: { x: 245, y: 12, width: 710, height: 632 } });
   await query.fill('界夏侯惇');
   await crossResults.getByRole('button', { name: /经典形象.*夏侯惇.*101801/ }).click();
   const mergedVoices = picker.getByRole('group', { name: '外服技能' });
@@ -2298,7 +2661,7 @@ try {
   await jieMobileGeneral.click();
   assert.equal(await jieMobileGeneral.getAttribute('aria-pressed'), 'true');
   assert.equal(await mobileFilterRows.count(), 1);
-  assert.equal(await mobileFilterRows.locator('small').textContent(), '界·诸葛亮 · #char-9762');
+  assert.equal(await mobileFilterRows.locator('.name').textContent(), '经典形象*界·诸葛亮 · #char-9762');
   assert.equal(await mobileQuery.inputValue(), '诸葛亮');
   await page.screenshot({ path: path.join(output, 'mobile-general-filter-248.png') });
   await allMobileGenerals.press('Enter');
@@ -2444,6 +2807,12 @@ try {
   await mobileToolboxEntry.click();
   await mobileQuery.fill('张辽');
   await mobileRow.click();
+  const openVoices = async dialog => {
+    const button = dialog.locator('.selection').getByRole('button', { name: '语音绑定' });
+    await button.waitFor({ timeout: 2500 });
+    if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
+  };
+  await openVoices(mobilePicker);
   await mobilePicker.getByRole('button', { name: '一键绑定' }).click();
   await mobileCardSwitch.check();
   await mobileMvpSwitch.check();
@@ -2602,14 +2971,15 @@ try {
   const artworkRequests = windowPictures();
   const externalSkills = picker.getByRole('group', { name: '外服技能' });
   const ownSkills = picker.getByRole('group', { name: '武将技能' });
+  await openVoices(picker);
   await externalSkills.getByRole('button', { name: '保留原配音', exact: true }).click();
   await ownSkills.getByRole('button', { name: /牌面第三技/ }).click();
   await picker.getByRole('button', { name: '一键绑定' }).click();
-  assert.equal(await ownSkills.getByRole('button', { name: /谦逊/ }).locator('small').textContent(), '武诸葛亮 · 千古一相 #523001 · 尽瘁');
+  assert.equal(await ownSkills.getByRole('button', { name: /谦逊/ }).locator('small').textContent(), '千古一相*武诸葛亮 #523001 · 尽瘁');
   assert.equal(await ownSkills.getByRole('button', { name: /牌面第三技/ }).locator('small').textContent(), '保留原配音');
   await externalSkills.getByRole('button', { name: '随机', exact: true }).click();
   await ownSkills.getByRole('button', { name: /连营/ }).click();
-  assert.equal(await ownSkills.getByRole('button', { name: /连营/ }).locator('small').textContent(), '随机配音 · 武诸葛亮 · 千古一相 #523001');
+  assert.equal(await ownSkills.getByRole('button', { name: /连营/ }).locator('small').textContent(), '随机配音 · 千古一相*武诸葛亮 #523001');
   const [zhugeSkill, zhugeDeath] = await Promise.all(['WuZhuGeLiang_JinCui_01.mp3', 'WuZhuGeLiang_Dead.mp3'].map(auditionFixture));
   await page.route('https://web.sanguosha.com/x/pc/res/assets/runtime/voice/skin/wuzhugeliang01/**', route =>
     route.fulfill(route.request().url().endsWith('_Dead.mp3') ? zhugeDeath : zhugeSkill));
@@ -2619,16 +2989,17 @@ try {
   await crossResults.getByRole('button', { name: /经典形象.*123001/ }).click();
   assert.equal(await chosenArt.getAttribute('src'), chosenArtSrc);
   assert.deepEqual(windowPictures(), artworkRequests, 'browsing voice sources keeps the chosen artwork and skips voice-source art requests');
+  await openVoices(picker);
   await externalSkills.getByRole('button', { name: '尽瘁', exact: true }).click();
   await ownSkills.getByRole('button', { name: /牌面第四技/ }).click();
   await externalSkills.getByRole('button', { name: '阵亡', exact: true }).click();
   await ownSkills.getByRole('button', { name: /阵亡/ }).click();
   await picker.locator('.voice-playback[data-playing]').waitFor();
   assert.match(await picker.locator('audio').getAttribute('src'), /wuzhugeliang01\/WuZhuGeLiang_Dead\.mp3$/i);
-  assert.equal(await ownSkills.getByRole('button', { name: /牌面第四技/ }).locator('small').textContent(), '武诸葛亮 · 经典形象 #123001 · 尽瘁');
-  assert.equal(await ownSkills.getByRole('button', { name: /阵亡/ }).locator('small').textContent(), '武诸葛亮 · 经典形象 #123001 · 阵亡');
-  assert.equal(await ownSkills.getByRole('button', { name: /谦逊/ }).locator('small').textContent(), '武诸葛亮 · 千古一相 #523001 · 尽瘁');
-  assert.equal(await picker.locator('.footer p').textContent(), '立绘 · 武诸葛亮 · 千古一相 #523001');
+  assert.equal(await ownSkills.getByRole('button', { name: /牌面第四技/ }).locator('small').textContent(), '经典形象*武诸葛亮 #123001 · 尽瘁');
+  assert.equal(await ownSkills.getByRole('button', { name: /阵亡/ }).locator('small').textContent(), '经典形象*武诸葛亮 #123001 · 阵亡');
+  assert.equal(await ownSkills.getByRole('button', { name: /谦逊/ }).locator('small').textContent(), '千古一相*武诸葛亮 #523001 · 尽瘁');
+  assert.equal(await picker.locator('.footer p').textContent(), '立绘 · 千古一相*武诸葛亮 #523001');
   const alignedVoiceRows = rows => rows.length === 5 && rows.slice(1).every((row, i) =>
     row.left === rows[i].left && row.width === rows[i].width && row.top >= rows[i].bottom);
   const voiceRowBounds = rows => rows.map(row => row.getBoundingClientRect().toJSON());
@@ -2888,9 +3259,9 @@ try {
   assert.equal(await mobileForms.getByRole('button').count(), 2);
   await mobileFormButton(2).click();
   assert.equal(await mobileFormButton(2).getAttribute('aria-pressed'), 'true', 'forms with unknown transitions still support previews');
-  await mobilePicker.getByRole('button', { name: '形态规则' }).click();
+  await mobilePicker.locator('.selection').getByRole('button', { name: '形态规则' }).click();
   assert.equal(await rules.getByRole('button', { name: '默认规则' }).getAttribute('aria-pressed'), 'true');
-  await rules.getByText('当前武将没有觉醒技或转换技，可在局内手动切换形态。').waitFor();
+  await rules.getByText('每次发动牌面技能时，按形态顺序循环切换。').waitFor();
   await rules.getByRole('button', { name: '自定义' }).click();
   const customRoute = name => rules.getByRole('switch', { name: '启用 ' + name, exact: true });
   const firstToSecond = customRoute('第一形态 → 第二形态');
@@ -2922,6 +3293,7 @@ try {
   }
   assert.equal(await mobileFormButton(3).getAttribute('aria-pressed'), 'true');
   assert.ok(cloudRequests.includes('ui/face/skin/83501#2.png'), 'the third form uses its own portrait');
+  await openVoices(mobilePicker);
   await mobilePicker.getByRole('button', { name: '一键绑定' }).click();
   await mobilePicker.getByText('已为 3 个形态绑定配音。', { exact: true }).waitFor();
   await mobileCardSwitch.check();
@@ -2934,6 +3306,7 @@ try {
   assert.equal(await mobileCardSwitch.isChecked(), true);
   for (const [index, name] of ['虎威', '自立', '挑衅'].entries()) {
     await mobileFormButton(index + 1).click();
+    await openVoices(mobilePicker);
     const voice = mobilePicker.getByRole('group', { name: '武将技能' }).getByRole('button', { name: /谦逊/ }).locator('small');
     assert.match(await voice.textContent(), new RegExp(name + '$'));
   }
@@ -2979,7 +3352,7 @@ try {
       { kind: 'every', times: 1, skills: [32] },
     ],
   }), weiYanRuleKey);
-  const openWeiYanRules = () => mobilePicker.getByRole('button', { name: '形态规则' }).click();
+  const openWeiYanRules = () => mobilePicker.locator('.selection').getByRole('button', { name: '形态规则' }).click();
   await openWeiYanRules();
   const formDirections = rules.locator('.directions fieldset');
   const toSecond = rules.getByRole('group', { name: '第一形态 → 第二形态', exact: true });
@@ -3150,7 +3523,7 @@ try {
   await page.evaluate(() => matchSelectorFixture.settings.set('formRule.1001.101.cross.1163001', {
     mode: 'custom', rules: [{ kind: 'none' }, { kind: 'every', times: 2, skills: [36] }],
   }));
-  await picker.getByRole('button', { name: '形态规则' }).click();
+  await picker.locator('.selection').getByRole('button', { name: '形态规则' }).click();
   await rules.getByText('旧规则绑定了其他武将的技能，请重新选择。').waitFor();
   const reverse = rules.getByRole('group', { name: '第二形态 → 第一形态' });
   const reverseSkill = reverse.getByLabel('技能 1', { exact: true });
@@ -3158,6 +3531,7 @@ try {
   assert.equal(await reverseSkill.inputValue(), '');
   await reverseSkill.selectOption('31');
   await rules.getByRole('button', { name: '关闭', exact: true }).click();
+  await openVoices(picker);
   await picker.getByRole('button', { name: '一键绑定' }).click();
   await picker.getByText('已为 2 个形态绑定配音。', { exact: true }).waitFor();
   await picker.getByRole('group', { name: '皮肤形态' }).getByRole('button', { name: '第二形态' }).click();
@@ -3168,14 +3542,16 @@ try {
   await secondYjcmForm.waitFor();
   assert.equal(await secondYjcmForm.getAttribute('aria-pressed'), 'true');
   assert.equal(await query.inputValue(), '谋周瑜');
+  await openVoices(picker);
   assert.match(await ownSkills.getByRole('button', { name: /谦逊/ }).locator('small').textContent(), /融火$/);
-  await picker.getByRole('button', { name: '形态规则' }).click();
+  await picker.locator('.selection').getByRole('button', { name: '形态规则' }).click();
   await reverseSkill.locator('option[value="31"]').waitFor({ state: 'attached' });
   assert.equal(await reverseSkill.inputValue(), '31', 'an unconfirmed form-rule field survives closing both windows');
   await rules.getByRole('button', { name: '确认规则' }).click();
   await picker.getByRole('group', { name: '皮肤形态' }).getByRole('button', { name: '第一形态' }).click();
   await picker.getByRole('button', { name: '选配音' }).click();
   await crossResults.getByRole('button', { name: /江山如画.*5163001/ }).click();
+  await openVoices(picker);
   await externalSkills.getByRole('button', { name: '英谋', exact: true }).click();
   await ownSkills.getByRole('button', { name: /^谦逊 / }).click();
   await externalSkills.getByRole('button', { name: '保留原配音', exact: true }).click();
@@ -3245,7 +3621,8 @@ try {
     f.settings.set('unlockSkin', true);
     f.open('ChangeSkinWindow');
   });
-  await clickSelector(0, 136);
+  assert.equal(await page.evaluate(() => Boolean(matchSelectorFixture.owner.selectView.pannelContent.getChildByName('sgs-local-skin-10101'))), false);
+  await quickClick('forms', 10101);
   await rules.getByText('小于3血切换形态2', { exact: true }).waitFor();
   await rules.getByRole('button', { name: '自定义' }).click();
   const forward = rules.getByRole('group', { name: '第一形态 → 第二形态' });
@@ -3289,7 +3666,7 @@ try {
     f.enableConversion();
     f.open('ChangeSkinWindow');
   });
-  await clickSelector(0, 136);
+  await quickClick('forms', 10101);
   await rules.getByRole('button', { name: '自定义' }).click();
   await forward.getByLabel('触发条件').selectOption('conversion');
   await reverse.getByLabel('触发条件').selectOption('conversion');
@@ -3343,7 +3720,7 @@ try {
   await toolboxEntry.click();
   await query.fill('谋周瑜');
   await crossResults.getByRole('button', { name: /经典形象.*1163001/ }).click();
-  await picker.getByRole('button', { name: '形态规则' }).click();
+  await picker.locator('.selection').getByRole('button', { name: '形态规则' }).click();
   const defaultMode = rules.getByRole('button', { name: '默认规则' });
   await defaultMode.click();
   await rules.getByText('「谦逊」发动时 1→2。「演练衍生转换技」阳转阴 1→2，阴转阳 2→1。').waitFor();
@@ -3708,12 +4085,13 @@ try {
   await crossResults.getByRole('button', { name: /界限突破.*193201/ }).click();
   const paiYiSource = externalSkills.getByRole('button', { name: '排异', exact: true });
   const paiYiTarget = ownSkills.getByRole('button', { name: /^排异 / });
+  await openVoices(picker);
   assert.equal(await page.evaluate(() => matchSelectorFixture.ui.seat.GetGeneralBySkillIdOnlyId(3915)), null);
-  assert.equal(await paiYiTarget.locator('small').textContent(), '钟会 · 界限突破 #193201 · 排异');
+  assert.equal(await paiYiTarget.locator('small').textContent(), '界限突破*钟会 #193201 · 排异');
   await picker.getByRole('button', { name: '一键绑定' }).click();
   for (const name of ['权计', '自立', '排异']) {
     assert.deepEqual(await ownSkills.getByRole('button', { name: new RegExp(`^${name} `) }).locator('small span').allTextContents(),
-      [`钟会 · 界限突破 #193201 · ${name}`]);
+      [`界限突破*钟会 #193201 · ${name}`]);
   }
   await page.screenshot({ path: path.join(output, 'same-name-voice-bindings.png') });
   await externalSkills.getByRole('button', { name: '保留原配音', exact: true }).click();
@@ -3937,7 +4315,8 @@ try {
     f.owner.selectView.pannelContent.getChildByName('sgs-local-skin-3401').event('click');
     return f.calls.length;
   });
-  await voicePicker.getByRole('button', { name: '使用皮肤' }).click();
+  assert.equal(await voicePicker.count(), 0, '点击同名皮肤直接使用，不弹出旧配音步骤');
+  assert.equal(await nativeRules.count(), 0);
   assert.deepEqual(await page.evaluate(() => {
     const f = matchSelectorFixture;
     return [f.avatar.drawnSkin, f.avatar.generalCard.CardId, f.calls.length];
@@ -3983,6 +4362,12 @@ try {
     f.game.getClass = name => name === 'SgsTabButtonGroup' ? testSkinGroup : original.call(f.game, name);
     f.restoreTabClass = () => { f.game.getClass = original; };
     f.open('ChangeSkinWindow');
+    f.owner.pos(115, 155).size(730, 512);
+    f.owner.graphics.clear();
+    f.owner.graphics.drawRect(0, 0, 730, 512, '#24201c', '#725e3d', 1);
+    f.owner.getChildAt(0).x = 317;
+    f.owner.selectView.pannel.size(690, 422);
+    f.check();
     return f.calls.length;
   });
   async function clickTab(value) {
@@ -4004,12 +4389,52 @@ try {
       Math.abs(box.width - pannel.width * anchor.scaleX) < 1 && Math.abs(box.height - pannel.height * anchor.scaleY) < 1;
   };
   await page.waitForFunction(boundsMatch);
+  await embeddedPicker.getByRole('searchbox').fill('陆逊');
+  await embeddedPicker.locator('.skin-card img:not([hidden])').nth(7).waitFor({ timeout: 4000 });
+  assert.equal(await embeddedPicker.locator('.thumb img').first().evaluate(async image => {
+    await image.decode();
+    return image.naturalHeight > image.naturalWidth && getComputedStyle(image).objectFit === 'contain';
+  }), true, 'use the full window portrait instead of a cropped square icon');
+  await embeddedPicker.getByRole('button', { name: '筛选', exact: true }).click();
+  await page.screenshot({ path: path.join(output, 'cross-stock-grid.png'), clip: { x: 115, y: 155, width: 730, height: 512 } });
+  await embeddedPicker.getByRole('button', { name: '收起', exact: true }).click();
   await page.evaluate(() => matchSelectorFixture.owner.pos(190, 140).scale(.85, .9));
   await page.waitForFunction(boundsMatch);
   await clickTab('mobile');
   await embeddedPicker.getByRole('searchbox', { name: /移动版/ }).waitFor();
   await mobileQuery.fill('登锋陷阵');
   await mobileRow.waitFor();
+  await mobileRow.locator('.thumb img:not([hidden])').waitFor();
+  assert.deepEqual(await mobileRow.locator('.thumb img').evaluate(async image => {
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight, getComputedStyle(image).objectFit];
+  }), [172, 206, 'contain']);
+  await mobileQuery.focus();
+  const [cancelPoint, confirmPoint] = await page.evaluate(() => {
+    const layer = Laya.stage.addChild(new Laya.Sprite());
+    layer.layerOrder = 6;
+    layer.addChild(new Laya.Sprite()); // An ordinary prompt remains after cancellation.
+    const prompt = layer.ConfirmWin = layer.addChild(new Laya.Sprite().pos(370, 290).size(260, 130));
+    prompt.graphics.drawRect(0, 0, 260, 130, '#332a20', '#ae975a', 1);
+    prompt.graphics.fillText('确认退出？', 130, 25, '20px SimSun', '#f1d27d', 'center');
+    window.skinPromptLayer = layer;
+    return ['取消', '确认'].map((label, i) => {
+      const button = prompt.addChild(new Laya.Sprite().pos(20 + i * 120, 75).size(100, 34));
+      button.graphics.drawRect(0, 0, 100, 34, '#605334');
+      button.graphics.fillText(label, 50, 6, '18px SimSun', '#fff', 'center');
+      button.on('click', layer, () => {
+        prompt.removeSelf();
+        if (i) { matchSelectorFixture.owner.Close(); matchSelectorFixture.check(); }
+      });
+      return Laya.Utils.getTransformRelativeToWindow(button, 50, 17);
+    });
+  });
+  await embeddedPicker.waitFor({ state: 'hidden', timeout: 2000 });
+  assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('[data-native-panel]')), false);
+  await page.screenshot({ path: path.join(output, 'skin-exit-confirm.png') });
+  await page.mouse.click(cancelPoint.x, cancelPoint.y);
+  await embeddedPicker.waitFor({ timeout: 2000 });
+  assert.equal(await mobileQuery.inputValue(), '登锋陷阵');
   await page.evaluate(() => {
     const cover = matchSelectorFixture.owner.parent.addChild(new Laya.Sprite());
     cover.Close = () => cover.destroy(true);
@@ -4029,9 +4454,16 @@ try {
   await clickTab('mobile');
   await embeddedPicker.waitFor();
   await page.evaluate(() => {
+    skinPromptLayer.addChild(skinPromptLayer.ConfirmWin);
+    matchSelectorFixture.game.getDispatcher().event('ON_SHOW_COMFIRM_TIPS_EVENT');
+  });
+  await embeddedPicker.waitFor({ state: 'hidden', timeout: 2000 });
+  await page.mouse.click(confirmPoint.x, confirmPoint.y);
+  await embeddedPicker.waitFor({ state: 'detached', timeout: 2000 });
+  await page.evaluate(() => {
     const f = matchSelectorFixture;
-    f.owner.Close();
-    f.check();
+    skinPromptLayer.ConfirmWin.destroy(true);
+    skinPromptLayer.destroy(true);
     f.restoreTabClass();
   });
   await embeddedPicker.waitFor({ state: 'detached' });
@@ -4219,7 +4651,10 @@ try {
   await page.screenshot({ path: path.join(output, 'other-seat-skin-button.png') });
   await page.mouse.click(otherPoint.x, otherPoint.y);
   const checkLocalOther = async (id, expected) => {
-    const point = await page.evaluate(id => otherSkinFixture.action('sgs-local-skin-' + id), id);
+    const point = await page.evaluate(async id => {
+      await new Promise(resolve => Laya.timer.frameOnce(1, null, resolve));
+      return otherSkinFixture.action((id === 20201 ? 'sgs-skin-voice-' : 'sgs-local-skin-') + id);
+    }, id);
     await page.mouse.click(point.x, point.y);
     if (id === 20201) {
       const apply = voicePicker.getByRole('button', { name: '使用皮肤' });
@@ -4235,6 +4670,7 @@ try {
     }), [expected, 10101, true, true, []]);
   };
   await page.screenshot({ path: path.join(output, 'other-seat-ol-selector.png') });
+  assert.equal(await page.evaluate(() => otherSkinFixture.action('sgs-skin-voice-20201')), null, '缺少本服配音接口时隐藏语音绑定');
   await checkLocalOther(10101, 10101);
   async function openOther(deputy = false) {
     const point = await page.evaluate(deputy => {
@@ -4247,6 +4683,12 @@ try {
   await checkLocalOther(10102, 10102);
   await openOther();
   await checkLocalOther(0, 0);
+  await page.evaluate(() => {
+    const { game } = otherSkinFixture.f, original = game.getClass;
+    game.getClass = name => name === 'GeneralCard'
+      ? { GetInstance: id => ({ SoundCardID: id, get DeadSoundUrl() { return 'ol-death:' + id + ':' + this.skinId; } }) }
+      : original(name);
+  });
   await openOther();
   await checkLocalOther(20201, 20201);
   await openOther();
@@ -4293,8 +4735,10 @@ try {
   await embeddedThumb.evaluate(img => img.decode());
   assert.equal(await embeddedCrossRow.evaluate(node => {
     const label = node.querySelector('.name'), info = node.querySelector('small'), img = node.querySelector('img');
-    const l = label.getBoundingClientRect(), i = info.getBoundingClientRect(), t = img.getBoundingClientRect();
-    return getComputedStyle(label).whiteSpace === 'nowrap' && i.top < l.bottom && i.bottom > l.top && t.left >= l.right && t.width > 0;
+    const l = label.getBoundingClientRect(), i = info.getBoundingClientRect(), t = node.querySelector('.thumb').getBoundingClientRect();
+    return getComputedStyle(label).whiteSpace === 'nowrap' && i.top < l.bottom && i.bottom > l.top &&
+      img.clientWidth < t.width / 2 && img.clientHeight < t.height / 2 && getComputedStyle(img).objectFit === 'scale-down' &&
+      t.top >= l.bottom - 1 && t.width > 0 && Math.abs(t.width - l.width) < 1 && Math.abs(t.height / t.width - 182 / 154) < .01;
   }), true);
   await embeddedCrossRow.click();
   await page.waitForFunction(() => otherSkinFixture.other.seatAvatar.getChildByName('sgs-local-skin-seat-preview')?.visible);
@@ -4496,14 +4940,15 @@ try {
   await page.screenshot({ path: path.join(output, 'yjcm-hall-search.png') });
   const zhaoYun = crossResults.getByRole('button', { name: /赤胆龙心.*506403/ });
   await zhaoYun.click();
+  await openVoices(picker);
   const nativeVoices = picker.getByRole('group', { name: '武将技能' });
   const longDan = nativeVoices.getByRole('button', { name: /^龙胆 / });
   const yaJiao = nativeVoices.getByRole('button', { name: /^涯角 / });
-  assert.equal(await longDan.locator('small').textContent(), '赵云 · 赤胆龙心 #506403 · 龙胆');
-  assert.equal(await yaJiao.locator('small').textContent(), '赵云 · 赤胆龙心 #506403 · 涯角');
+  assert.equal(await longDan.locator('small').textContent(), '赤胆龙心*赵云 #506403 · 龙胆');
+  assert.equal(await yaJiao.locator('small').textContent(), '赤胆龙心*赵云 #506403 · 涯角');
   await picker.getByRole('group', { name: '外服技能' }).getByRole('button', { name: '随机', exact: true }).click();
   await longDan.click();
-  assert.equal(await longDan.locator('small').textContent(), '随机配音 · 赵云 · 赤胆龙心 #506403');
+  assert.equal(await longDan.locator('small').textContent(), '随机配音 · 赤胆龙心*赵云 #506403');
   await externalSkills.getByRole('button', { name: '保留原配音', exact: true }).click();
   await yaJiao.click();
   await picker.getByRole('button', { name: '下次使用' }).click();
@@ -4511,7 +4956,8 @@ try {
   assert.deepEqual(await page.evaluate(() => hallSkinFixture.settings.get('localSkin.1001.302').bindings), { 940: [], 703: 'native' });
   await page.keyboard.press('Enter');
   assert.match(await picker.locator('.result[aria-pressed=true]').textContent(), /赤胆龙心/);
-  assert.equal(await longDan.locator('small').textContent(), '随机配音 · 赵云 · 赤胆龙心 #506403');
+  await openVoices(picker);
+  assert.equal(await longDan.locator('small').textContent(), '随机配音 · 赤胆龙心*赵云 #506403');
   assert.equal(await yaJiao.locator('small').textContent(), '保留原配音');
   await query.fill('武陆逊');
   const wuLuxun = crossResults.getByRole('button', { name: /神秀峥嵘.*523101/ });
@@ -4526,17 +4972,27 @@ try {
     assert.equal(await audio.evaluate(node => node.paused), false);
   }
   await page.screenshot({ path: path.join(output, 'yjcm-hall-audition.png') });
+  await openVoices(picker);
+  assert.deepEqual(await longDan.locator('small span').allTextContents(),
+    ['神秀峥嵘*武陆逊 #523101 · 雄幕', '神秀峥嵘*武陆逊 #523101 · 儒贤']);
+  assert.equal(await yaJiao.locator('small').textContent(), '神秀峥嵘*武陆逊 #523101 · 彰才');
+  assert.equal(await longDan.getAttribute('aria-pressed'), 'true', '默认已绑定试听中的雄幕');
+  await page.screenshot({ path: path.join(output, 'auto-voice-bindings.png') });
   await longDan.click();
+  assert.equal(await longDan.locator('small').textContent(), '神秀峥嵘*武陆逊 #523101 · 儒贤', '只取消选中的配音');
   await audio.evaluate(node => { window.lastHallAudio = node; });
   await picker.getByRole('button', { name: '下次使用' }).click();
   await picker.waitFor({ state: 'detached' });
   assert.deepEqual(await page.evaluate(() => {
     const f = hallSkinFixture;
     return [f.settings.get('localSkin.1001.302'), f.settings.get('crossServer'), lastHallAudio.paused, lastHallAudio.hasAttribute('src')];
-  }), [{ kind: 'cross', id: 523101, general: '武陆逊', bindings: { 940: [523] } }, false, true, false]);
+  }), [{ kind: 'cross', id: 523101, general: '武陆逊', bindings: { 940: [525] } }, false, true, false]);
   await page.keyboard.press('Enter');
   assert.match(await picker.locator('.result[aria-pressed=true]').textContent(), /神秀峥嵘.*武陆逊/,
     'reopening with the keyboard opens the saved skin even when it belongs to a different general');
+  await openVoices(picker);
+  assert.equal(await longDan.locator('small').textContent(), '神秀峥嵘*武陆逊 #523101 · 儒贤');
+  assert.equal(await yaJiao.locator('small').textContent(), '神秀峥嵘*武陆逊 #523101 · 彰才');
   await query.fill('乐曹植');
   await crossResults.getByRole('button', { name: /经典形象.*1134101/ }).click();
   for (const [label, filename] of [

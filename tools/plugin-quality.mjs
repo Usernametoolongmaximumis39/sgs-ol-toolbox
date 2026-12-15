@@ -13,6 +13,7 @@ export const pluginQuality = {
     "browser": [
       "tools/browser-account-records-check.mjs",
       "tools/browser-social-check.mjs",
+      "tools/browser-social-emoji-check.mjs",
       "tools/browser-social-menu-check.mjs",
       "tools/browser-social-lamps-check.mjs",
       "tools/browser-social-missing-check.mjs",

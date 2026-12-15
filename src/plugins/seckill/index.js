@@ -1,11 +1,11 @@
 import { SECKILL_ICON } from '../../ui/plugin-icons.js';
 import { createNativeAdapter } from './native.js';
 import { createController } from './controller.js';
-import { GENERAL_RULE_LIMIT, ITEMS, generalRule, generalRuleKey, normalize, rowLabel } from './model.js';
+import { GENERAL_RULE_LIMIT, ITEMS, TRIAL_PRICE, generalRule, generalRuleKey, normalize, rowLabel, trialKey, trialName } from './model.js';
 
 export default {
-  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.10', apiVersion: 1, contractVersion: 1, releaseNotes: "没有可显示的秒杀商品时收起购买条件，可点「设置购买条件」修改。区分列表同步中、暂无商品和本场已结束等状态。开启自动购买后，符合条件的商品会自动购买并扣除游戏货币。", minCoreVersion: '0.6.37',
-    description: '按武将标价、物品与关键词自动抢购秒杀', icon: SECKILL_ICON, priority: 21000, categories: ['automation'] },
+  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.11', apiVersion: 1, contractVersion: 1, releaseNotes: "新增一天武将体验卡选项，默认关闭。可指定武将或选择全部，开启自动购买并符合条件时，每张自动扣除500银两。", minCoreVersion: '0.6.37',
+    description: '按条件自动抢购武将、武将体验卡和秒杀道具', icon: SECKILL_ICON, priority: 21000, categories: ['automation'] },
   activate(ctx) {
     const reserved = ctx.core?.platform === 'microclient' && ctx.window.__SGS_TOOLBOX_SECKILL_RESERVATION__;
     if (reserved && !reserved.assignment) return;
@@ -38,7 +38,13 @@ export default {
         [data-seckill] .sk-note{color:var(--sgs-muted);font-size:10px;margin:8px 0;overflow-wrap:anywhere}
         [data-seckill] .sk-icon[hidden]{display:none}
         [data-seckill] .sk-icon[aria-expanded=true]{color:var(--sgs-accent);background:var(--sgs-surface)}
-        [data-seckill] .sk-general{margin:8px 0 10px;padding-bottom:8px;border-bottom:1px solid var(--sgs-border)}
+        [data-seckill] .sk-general,[data-seckill] .sk-trial{margin:8px 0 10px;padding-bottom:8px;border-bottom:1px solid var(--sgs-border)}
+        [data-seckill] .sk-trial-head{display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap;white-space:nowrap}
+        [data-seckill] .sk-trial-head span{color:var(--sgs-accent);font-size:11px;font-variant-numeric:tabular-nums}
+        [data-seckill] .sk-trial .sgs-segments>button{padding-inline:1px;white-space:nowrap;min-height:28px}
+        [data-seckill] .sk-trial .sk-note{margin:3px 0 6px;font-size:11px}
+        [data-seckill] .sk-trial .sk-tags:empty{display:none}
+        [data-seckill] .sk-suggest{border:0;border-radius:5px;background:var(--sgs-surface);color:var(--sgs-accent);min-height:28px;padding:3px 6px;max-width:100%;overflow-wrap:anywhere}
         [data-seckill] .sk-general-form{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr) auto;align-items:end;gap:5px}
         [data-seckill] .sk-general-form label{display:grid;gap:2px;min-width:0;color:var(--sgs-muted);font:inherit}
         [data-seckill] .sk-general-form input{width:100%;min-width:0;padding-inline:5px;font:inherit}
@@ -84,7 +90,37 @@ export default {
         price.focus();
       });
       generalForm.append(priceLabel, nameLabel, appendGeneral);
-      generals.append(el('strong', '武将秒杀'), el('p', '武将名留空时，会选中所有同价的未拥有武将。', 'sk-note'), generalForm, generalTags);
+      generals.append(el('strong', '武将秒杀'), el('p', '留空则抢同价未拥有武将。', 'sk-note'), generalForm, generalTags);
+      const trials = el('section', undefined, 'sk-trial'), trialHead = el('div', undefined, 'sk-trial-head');
+      trials.setAttribute('aria-label', '武将体验卡');
+      trialHead.append(el('strong', '武将体验卡'), el('span', `1 天 · ${TRIAL_PRICE} 银两/张`));
+      const modes = el('div', undefined, 'sgs-segments'), named = el('div');
+      modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', '体验卡购买范围');
+      for (const [mode, label] of [['off', '关闭'], ['named', '指定武将'], ['all', '全部']]) {
+        const button = el('button', label); button.type = 'button'; button.dataset.mode = mode;
+        listen(button, 'click', () => controller.options({ trialMode: mode }, shownAccount));
+        modes.append(button);
+      }
+      const trialForm = el('form', undefined, 'sk-custom'), trialInput = el('input', undefined, 'sgs-input');
+      trialInput.maxLength = 32; trialInput.placeholder = '武将全名，如族诸葛果'; trialInput.setAttribute('aria-label', '体验卡武将名');
+      const addTrial = iconButton('play', '添加体验卡武将'); addTrial.type = 'submit';
+      const trialTags = el('div', undefined, 'sk-tags');
+      function addTrialName(value) {
+        const name = trialName(value), { trialNames } = controller.snapshot().config;
+        if (!name) { ctx.notify('请输入 24 字以内的武将全名'); trialInput.focus(); return; }
+        if (trialNames.some(n => trialKey(n) === trialKey(name))) { ctx.notify('已添加这名武将'); return; }
+        if (trialNames.length >= GENERAL_RULE_LIMIT) { ctx.notify(`最多添加 ${GENERAL_RULE_LIMIT} 名体验卡武将`); return; }
+        controller.options({ trialNames: [...trialNames, name] }, shownAccount);
+        return true;
+      }
+      listen(trialForm, 'submit', event => { event.preventDefault(); if (addTrialName(trialInput.value)) trialInput.value = ''; });
+      listen(trialTags, 'click', event => {
+        const button = event.target.closest('button');
+        if (button?.dataset.add) addTrialName(button.dataset.add);
+        if (button?.dataset.remove) controller.options({ trialNames: controller.snapshot().config.trialNames.filter(n => trialKey(n) !== button.dataset.remove) }, shownAccount);
+      });
+      trialForm.append(trialInput, addTrial); named.append(trialForm, trialTags);
+      trials.append(trialHead, el('p', '仅抢未永久拥有的武将，按张扣费。', 'sk-note'), modes, named);
       const options = el('div', undefined, 'sk-options'), buttons = new Map(); options.setAttribute('role', 'group'); options.setAttribute('aria-label', '自动购买目标');
       for (const [id, name, , tip] of ITEMS) {
         const b = el('button', name, 'sk-option'); b.type = 'button'; b.title = tip; b.setAttribute('aria-label', `${name}：${tip}`); const state = el('span'); b.append(state);
@@ -108,13 +144,13 @@ export default {
       listen(tags, 'click', e => { const kw = e.target.closest('button')?.dataset.keyword; if (kw) controller.options({ custom: controller.snapshot().config.custom.filter(s => s !== kw) }); });
       const goodsDetails = el('details', undefined, 'sgs-fold'), summary = el('summary'), goods = el('div', undefined, 'sk-goods'); goodsDetails.append(summary, goods);
       const errors = el('details'), errorSummary = el('summary', '查看完整错误'), errorText = el('pre'); errors.append(errorSummary, errorText);
-      conditions.append(generals, options, custom, tags);
+      conditions.append(generals, trials, options, custom, tags);
       root.append(style, heading, note, conditions, statusRow, goodsDetails, errors); container.append(root);
-      let rowSignature = '', tagSignature = '', generalSignature = '', shownAccount, dynamicCleanups = [];
+      let rowSignature = '', tagSignature = '', generalSignature = '', trialSignature = '', shownAccount, dynamicCleanups = [];
       const redraw = () => {
         const s = controller.snapshot(); toggle.checked = s.config.enabled; toggle.disabled = !s.account; powerText.textContent = s.config.enabled ? '已开启' : '已关闭';
         input.disabled = add.disabled = refresh.disabled = price.disabled = name.disabled = appendGeneral.disabled = !s.account;
-        if (shownAccount !== s.account) { shownAccount = s.account; name.value = price.value = input.value = ''; editing = false; }
+        if (shownAccount !== s.account) { shownAccount = s.account; trialInput.value = name.value = price.value = input.value = ''; editing = false; }
         const compact = !s.hasGoods;
         if (!compact) editing = false;
         if (goodsDetails.hidden !== compact) {
@@ -126,6 +162,26 @@ export default {
         edit.setAttribute('aria-expanded', String(editing));
         conditions.hidden = compact && !editing;
         note.textContent = conditions.hidden ? '开启后会自动购买并扣除游戏货币。' : '开启后会购买满足任一已选条件的商品，并扣除对应游戏货币。';
+        for (const button of modes.children) {
+          button.disabled = !s.account; button.setAttribute('aria-pressed', String(button.dataset.mode === s.config.trialMode));
+        }
+        named.hidden = s.config.trialMode !== 'named';
+        trialInput.disabled = addTrial.disabled = !s.account;
+        const names = s.config.trialNames, suggestions = s.trialSuggestions;
+        const trialRules = JSON.stringify([names, suggestions]);
+        if (trialSignature !== trialRules) {
+          trialSignature = trialRules; trialTags.replaceChildren();
+          for (const name of names) {
+            const tag = el('span', undefined, 'sk-tag'), remove = el('button', undefined, 'sk-icon');
+            remove.type = 'button'; remove.title = `移除体验卡武将 ${name}`; remove.setAttribute('aria-label', remove.title);
+            remove.dataset.remove = trialKey(name); remove.append(ctx.ui.icon('close'));
+            tag.append(el('span', name), remove); trialTags.append(tag);
+          }
+          for (const name of suggestions) {
+            const pick = el('button', `＋${name}`, 'sk-suggest'); pick.type = 'button'; pick.dataset.add = name;
+            pick.title = `添加体验卡武将 ${name}`; pick.setAttribute('aria-label', pick.title); trialTags.append(pick);
+          }
+        }
         for (const [id, { b, state }] of buttons) { b.disabled = !s.account; b.setAttribute('aria-pressed', String(s.config.items[id])); state.textContent = s.config.items[id] ? '已选 · 自动购买' : '未选择'; }
         status.textContent = s.status; statusRow.classList.toggle('is-error', Boolean(s.error)); errors.hidden = !s.error; errorText.textContent = s.error;
         const generalRules = JSON.stringify(s.config.generals);

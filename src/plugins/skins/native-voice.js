@@ -3,6 +3,25 @@ import { DEATH_VOICE } from './cross-voice.js';
 
 const skillNumber = id => Number.isSafeInteger(id) && (id > 0 || id === DEATH_VOICE);
 
+export function defaultNativeVoices(option, targets, available) {
+  const source = { general: option.sourceId, skin: option.id, ...(option.forms?.count > 1 && { multi: true }) };
+  const bindings = { [DEATH_VOICE]: { ...source, skill: DEATH_VOICE } };
+  const remaining = [], reserved = new Set();
+  const key = skill => skill.name.normalize('NFKC').trim();
+  for (const target of targets ?? []) {
+    const match = available?.find(voice => key(voice) === key(target));
+    if (match) {
+      reserved.add(match.id);
+      bindings[target.id] = { ...source, skill: match.id };
+    } else remaining.push(target.id);
+  }
+  const pool = available?.filter(voice => !reserved.has(voice.id));
+  if (pool?.length) remaining.forEach((id, i) => {
+    bindings[id] = { ...source, skill: pool[i % pool.length].id };
+  });
+  return bindings;
+}
+
 export function normalizeNativeVoices(value) {
   const result = {};
   for (const [key, item] of Object.entries(value ?? {})) {

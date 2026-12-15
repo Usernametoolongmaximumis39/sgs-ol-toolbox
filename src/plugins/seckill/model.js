@@ -8,6 +8,15 @@ export const ITEMS = [
 export const normalize = text => String(text ?? '').replace(/[\s\u00a0]+/g, '').toLowerCase();
 const exactName = value => normalize(String(value ?? '').normalize('NFKC'));
 export const GENERAL_RULE_LIMIT = 20;
+export const TRIAL_PRICE = 500;
+
+// A pasted shop label may include the duration. Keep qualifiers such as 界 and 谋.
+export function trialName(value) {
+  if (typeof value !== 'string') return '';
+  const name = value.normalize('NFKC').trim().replace(/\(\s*1\s*天\s*\)$/, '').trim();
+  return name.length <= 24 ? name : '';
+}
+export const trialKey = value => exactName(trialName(value));
 
 export function generalRule(price, name) {
   if (typeof price !== 'number' || !Number.isSafeInteger(price) || price <= 0 || typeof name !== 'string') return null;
@@ -18,7 +27,10 @@ export const generalRuleKey = rule => `${rule.price}:${exactName(rule.name)}`;
 
 export function cleanConfig(value = {}) {
   const generals = (Array.isArray(value.generals) ? value.generals : []).map(rule => generalRule(rule?.price, rule?.name)).filter(Boolean);
+  const trials = (Array.isArray(value.trialNames) ? value.trialNames : []).map(trialName).filter(Boolean);
   return { enabled: value.enabled === true, items: Object.fromEntries(ITEMS.map(([id]) => [id, (value.items?.[id] ?? ['gongxun', 'pifubao'].includes(id)) === true])),
+    trialMode: value.trialMode === 'all' || value.trialMode === 'named' ? value.trialMode : 'off',
+    trialNames: [...new Map(trials.map(name => [trialKey(name), name])).values()].slice(0, GENERAL_RULE_LIMIT),
     custom: [...new Map((Array.isArray(value.custom) ? value.custom : []).filter(s => typeof s === 'string').map(s => s.trim().slice(0, 24)).filter(Boolean).map(s => [normalize(s), s])).values()].slice(0, 20),
     generals: [...new Map(generals.map(rule => [generalRuleKey(rule), rule])).values()].slice(0, GENERAL_RULE_LIMIT) };
 }
@@ -33,8 +45,15 @@ export function matches(row, keyword) {
   return true;
 }
 export function matchesGeneral(row, rule) {
-  return row.general === true && row.owned === false && row.count === 1 && row.currency === 2 && row.price === rule.price &&
+  return !row.trialName && row.general === true && row.owned === false && row.count === 1 && row.currency === 2 && row.price === rule.price &&
     (!rule.name || exactName(row.name) === exactName(rule.name));
+}
+export function isTrialOffer(row) {
+  return Boolean(row.trialName) && row.owned === false && row.count === 1 && row.currency === 3 && row.price === TRIAL_PRICE;
+}
+export function matchesTrial(row, config) {
+  return isTrialOffer(row) &&
+    (config.trialMode === 'all' || config.trialMode === 'named' && config.trialNames.some(name => trialKey(name) === trialKey(row.trialName)));
 }
 export function matchesReservation(row, target) {
   const label = exactName(row.name), name = exactName(target.name);
@@ -52,7 +71,7 @@ export const rowKey = row => [row.actId, row.itemId, row.baseId, row.startMs].jo
 export function blocked(row, now) {
   if (!row.valid) return '数据未就绪';
   if (row.endMs <= now) return '已结束';
-  if (row.general === true && row.owned !== false) return row.owned === true ? '已拥有武将' : '等待同步武将持有状态';
+  if ((row.general === true || row.trialName) && row.owned !== false) return row.owned === true ? '已拥有武将' : '等待同步武将持有状态';
   if (row.limit > 0 && row.bought >= row.limit) return '限购已满';
   if (row.stock <= 0) return '已售罄';
   return '';

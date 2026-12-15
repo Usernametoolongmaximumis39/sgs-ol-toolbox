@@ -9,8 +9,8 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.143', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '可导入自定义图片用于本局，也可保存供该武将下次上场时使用。补充部分一将成名皮肤及配音，改进移动版皮肤配置刷新。自定义图片保存在本机，外服素材可能需要联网加载，换肤和配音仅自己可见或听见。',
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.153', apiVersion: 1, contractVersion: 1,
+    releaseNotes: "改进皮肤选择和配音试听，支持从皮肤选择界面将当前形态的横版原画设为牌局背景。素材可能需要联网加载，换肤、背景和配音仅本机生效。",
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },
   activate(ctx) {

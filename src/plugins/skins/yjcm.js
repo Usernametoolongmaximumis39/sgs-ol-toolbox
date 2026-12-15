@@ -194,8 +194,15 @@ export async function fetchSkinImage(win, url, signal, limit, priority = 'auto',
   return blob;
 }
 
-export function loadYjcmHead(win, stem, signal) {
-  return fetchSkinImage(win, base + 'head/' + stem + '.png', signal, headLimit);
+export async function loadYjcmCard(win, entry, signal) {
+  const url = windowUrl(entry);
+  if (url) {
+    const blob = await fetchSkinImage(win, url, signal, 2 * 1024 * 1024, 'low').catch(() => null);
+    if (blob) return { blob };
+  }
+  if (!signal.aborted && entry.head) {
+    return { icon: true, blob: await fetchSkinImage(win, base + 'head/' + entry.head + '.png', signal, headLimit, 'low') };
+  }
 }
 
 export async function readSkinImage(win, url, signal, inspect, priority, types, maxEdge = 4096) {
@@ -227,11 +234,16 @@ export async function readSkinImage(win, url, signal, inspect, priority, types, 
 
 export const readYjcmImage = readSkinImage;
 
-export async function loadYjcmWindow(win, entry, signal, inspect = image => image) {
+function windowUrl(entry) {
   // The native tooltip uses the static skin resource, also used for the
   // seat and big images. Linked skins can have an unrelated catalogue ID.
   const asset = entry.assets.find(([kind]) => kind === 0 || kind === 1);
-  if (asset) return readYjcmImage(win, base + 'window/' + asset[1] + '.png', signal, inspect);
+  if (asset) return base + 'window/' + asset[1] + '.png';
+}
+
+export async function loadYjcmWindow(win, entry, signal, inspect = image => image) {
+  const url = windowUrl(entry);
+  if (url) return readYjcmImage(win, url, signal, inspect);
 }
 
 async function readYjcmAssets(win, assets, signal, inspect) {
