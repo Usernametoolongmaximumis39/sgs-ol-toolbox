@@ -193,6 +193,35 @@ test('hand signals distinguish cancellation, changed selectors and missing click
   assert.equal(watchers.size, 0);
 });
 
+test('Yanru diagnostics identify an evicted previous pick even when the count stays at one', () => {
+  const f = selectionFixture(), clicked = f.hand.cardUis[0];
+  const previous = { CardId:91, Selected:true };
+  let onChange;
+  previous.on = (type, owner, fn) => { if (type === 'SELECTED_CHANGED') onChange = fn; };
+  previous.off = (type, owner, fn) => { if (fn === onChange) onChange = null; };
+  const priorFace = { ...clicked, Card:previous, Selected:true, renderX:200 };
+  f.hand.cardUis.push(priorFace);
+  f.hand.SelectContext.Skill = { ID:3328 };
+  f.hand.SelectContext.Purpose = 'general';
+  f.model.CardId = 53;
+  Object.assign(f.selector, { SelectCountMin:2, SelectCountMax:4, SelectedCount:1, SelectedCards:[previous] });
+  f.click();
+  function PopFirstCard() {
+    previous.Selected = priorFace.Selected = false;
+    onChange();
+  }
+  clicked.Selected = f.model.Selected = true;
+  f.selector.SelectedCards = [f.model];
+  PopFirstCard();
+  f.flush();
+  const [entry] = f.selection().inputs;
+  assert.deepEqual(entry.cards.map(card => card.id), [53]);
+  assert.deepEqual([entry.before.selected, entry.after.selected], [1,1]);
+  assert.deepEqual([entry.handBefore.selector, entry.handAfter.selector], [[91],[53]]);
+  assert.deepEqual(entry.signals.map(s => [s.event, s.id, s.paths]), [['model',91,['PopFirstCard']]]);
+  assert.equal(onChange, null);
+});
+
 test('hand diagnostics only expose active assist flags and remembered skill IDs available on this seat', () => {
   const slot = { active:true, module:{manifest:{version:'0.2.78', name:'private'}} };
   const manager = { slots:new Map([['play-assist',slot]]) };

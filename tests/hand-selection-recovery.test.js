@@ -64,6 +64,37 @@ test('an idle native play refreshes a newly legal horse once and keeps the Dodge
   assert.equal(refused.calls.length, 1);
 });
 
+test('Tengjia as a Caifeng material does not grant permission to equip it on return to play', t => {
+  const f = deal(t), [other, , armor] = f.hand.cardUis;
+  Object.assign(armor.Card, { CardId:136, FirstSkillId:88 });
+  let playable = false;
+  f.selector.IsAllowCard = card => card === other.Card || (card === armor.Card && playable);
+  f.run(10);
+  assert.deepEqual(f.calls, []);
+
+  // Simulate a native skill prompt, then cancellation with the same card still in hand.
+  const materials = { SelectCountMin:1, SelectCountMax:Number.MAX_VALUE, SelectedCount:2,
+    IsAllowCard:() => true };
+  f.hand.SelectContext = { Purpose:'general', Skill:{ID:4023}, CardSelector:materials };
+  f.seat.CurrentCardSelector = materials;
+  armor.Activated = true;
+  for (const ui of [other, armor]) ui.Card.Selected = ui.selected = true;
+  f.run(10);
+  assert.equal(armor.Card.Selected, true);
+  assert.deepEqual(f.calls, []);
+  f.hand.SelectContext = f.context;
+  f.seat.CurrentCardSelector = f.selector;
+  armor.Activated = false;
+  for (const ui of [other, armor]) ui.Card.Selected = ui.selected = false;
+  f.run(3);
+  assert.deepEqual(f.calls, []);
+  playable = true;
+  f.run(10);
+  assert.deepEqual(f.calls, [false]);
+  assert.equal(armor.Activated, true);
+  assert.equal(armor.Card.Selected, false);
+});
+
 test('late availability with unchanged hand IDs is checked a bounded number of times', t => {
   const f = deal(t);
   let legal = false, probes = 0;
@@ -168,7 +199,7 @@ function table(seat, cards, seats, max) {
   cards.forEach(self.seat_DrawCard);
   const detach = () => { scene.parent = null; self.displayedInStage = scene.displayedInStage = false; };
   const game = { getScene:() => scene, getSelfSeatUI:() => self, getRenderedScene:() => scene, isReplay:() => false };
-  return { scene, game, hand, self, chosen, targets, toggle, detach };
+  return { scene, game, hand, self, chosen, targets, toggle, detach, setMax(value) { max = value; } };
 }
 
 function pair() {
@@ -185,6 +216,27 @@ test('a shared old single-choice table can evict cards and targets even though t
   f.choose();
   assert.deepEqual(f.live.chosen, f.cards.slice(1));
   assert.deepEqual(f.live.targets, f.seats.slice(1));
+});
+
+test('Yanru recovers mid-selection when only the second group shares a detached single-choice owner', t => {
+  const seat = Object.assign(new Events(), { IsSelf:true });
+  const cards = [120,48,112,91,53,26].map(CardId => Object.assign(new Events(), { CardId }));
+  // Partial sharing is a hypothesis. The earlier client only reported per-click counts.
+  const old = table(seat, cards.slice(3), [], 1), live = table(seat, cards, [], 6);
+  old.detach();
+  const selectedIds = () => live.chosen.map(card => card.CardId);
+  const click = id => {
+    live.toggle(cards.find(card => card.CardId === id));
+    return selectedIds();
+  };
+  assert.deepEqual([120,48,112].map(click), [[120],[120,48],[120,48,112]]);
+  for (const card of [...live.chosen]) live.toggle(card);
+  live.setMax(4);
+  assert.deepEqual([91,53,26,91].map(click), [[91],[53],[26],[91]]);
+
+  watch(t, live.game, watchSelectionOwners).run();
+  assert.deepEqual(selectedIds(), [91], 'retiring an old table must preserve the current pick');
+  assert.deepEqual([53,26,91].map(click), [[91,53],[91,53,26],[53,26]]);
 });
 
 for (const exit of [true, false]) test('retire only the detached owner ' + (exit ? 'on interrupted exit' : 'on late binding'), async t => {
