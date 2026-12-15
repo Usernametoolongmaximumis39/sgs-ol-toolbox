@@ -23,6 +23,7 @@ import { createFeedbackInbox } from '../core/feedback.js';
 import { downloadSyncBackup, mountSyncSettings } from './sync-settings.js';
 import { createMaterialManager } from '../core/materials.js';
 import { MATERIAL_STYLES, mountMaterialSettings } from './material-settings.js';
+import { createReleaseHistory } from './release-history.js';
 const feedbackIcon = { paths: ['M20 16h-8l-5 4v-4H4V4h16z', 'M8 8h8M8 12h6'] };
 const cloudOffIcon = { paths: ['M8.5 6.5A5.5 5.5 0 0 1 18 10a4 4 0 0 1 2.6 6.9M16 18H6a4 4 0 0 1-1.2-7.8', 'M3 3l18 18'] };
 const categories = [['game', '牌局'], ['automation', '自动'], ['tools', '工具'], ['manage', '管理'], ['info', '信息']];
@@ -163,6 +164,7 @@ ${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIEN
 export function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
   const materials = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? null : createMaterialManager(win, scope, settings);
   const saveLayout = (key, value) => settings.set(key, value, true);
+  const mountReleaseHistory = createReleaseHistory(win, CORE_VERSION);
   let pendingCoreUpgrade = MICROCLIENT ? '' : settings.get('pendingCoreUpgrade', '');
   if (pendingCoreUpgrade && compareVersions(CORE_VERSION, pendingCoreUpgrade) >= 0) { pendingCoreUpgrade = ''; saveLayout('pendingCoreUpgrade', ''); }
   let gameView = 'battle', renderedKey = '', viewScroll = new Map();
@@ -482,6 +484,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     cleanups.push(mountCardStyleWorkshop(content, { document: doc, cardStyles: handlers.cardStyles, settings, bindFold: bindPageFold, button, openOfficialGallery }));
   }
   function renderSettings(cleanups) {
+    cleanups.push(mountReleaseHistory(content));
     const first = content.children.length;
     if (typeof __SGS_TOOLBOX_MICROCLIENT__ === 'undefined' || !__SGS_TOOLBOX_MICROCLIENT__) {
       cleanups.push(mountMaterialSettings(content, materials, el));
@@ -684,7 +687,9 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     content.append(tabs);
     if (management === 'settings') renderSettings(cleanups);
     else if (marketView && management === 'market') {
-      renderCoreUpgrade(); marketView.renderMarket();
+      renderCoreUpgrade();
+      cleanups.push(mountReleaseHistory(content));
+      marketView.renderMarket();
     }
     else if (management === 'appearance') renderAppearance(cleanups);
     else if (management === 'sync') {

@@ -1,4 +1,9 @@
 export const pluginQuality = {
+  "local.release-history": {
+    "docs": ["docs/release-history.md"],
+    "tests": ["tests/release-history.test.js"],
+    "browser": ["tools/browser-release-history-check.mjs"]
+  },
   "social": {
     "docs": [
       "docs/social.md"

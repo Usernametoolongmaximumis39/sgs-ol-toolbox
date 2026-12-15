@@ -1,5 +1,10 @@
 export const pluginReleases = [
   {
+    "id": "local.release-history",
+    "compact": true,
+    "localOnly": true
+  },
+  {
     "id": "social",
     "compact": true
   },
