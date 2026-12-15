@@ -27,7 +27,13 @@
 | --- | --- |
 | `npm run check:plugins` | 20 个入口通过 |
 | `npm run check:plugin-lifecycle` | 25 项通过。安装、启停、重载、回退和卸载由现有卡牌测试另行覆盖 |
-| `npm run check:release` | 2,402 项通过，0 失败，5 项缺少本机客户端资源或指定回放而跳过。Full、Lite 构建通过 |
+| `npm run check:release` | 2,406 项通过，0 失败，5 项缺少本机客户端资源或指定回放而跳过。Full、Lite 构建通过 |
 | `node --test tests/golden-cards.test.js` | 两版索引和 8 张 PNG 的大小、摘要、有效帧、共用坐标、牌名及素材清单通过 |
-| `node tools/browser-golden-cards-check.mjs` | 可设置环境变量 `SGS_BROWSER_PATH` 指向浏览器。验证了 248、280、420 像素宽度、浅深主题、减少动画、键盘选用、独立卡背、损坏文件回退与重试、恢复原图。截图写入 `test-results/golden-*.png` |
-| 验证边界 | 浏览器使用真实插件、外观面板、校验和图片解码，本地拦截静态资源，手牌和 Laya 纹理接口用测试对象模拟。未验证官服实战、真实客户端渲染、跨账号切换及合并后的公网下载。未新增原生窗口或账号逻辑 |
+| `node tools/browser-golden-cards-check.mjs` | 可设置环境变量 `SGS_BROWSER_PATH` 指向浏览器。验证了 248、280、420 像素宽度、浅深主题、减少动画、键盘选用、独立卡背、损坏文件回退与重试、关闭旧页面位图、销毁卡面纹理和恢复原图。截图写入 `test-results/golden-*.png` |
+| 验证边界 | 浏览器使用真实插件、外观面板、校验和图片解码，实际启动默认开发市场并通过 HTTP 检查全部 10 个文件，仅在损坏恢复测试中替换一次响应。手牌和 Laya 纹理接口用测试对象模拟。未验证官服实战、真实客户端渲染、跨账号切换及合并后的公网下载。未新增原生窗口或账号逻辑 |
+
+## 素材导出与本地复查
+
+公共构建通过 `tools/public-card-assets.mjs` 导出 `dist/card-art/`。按清单逐项读取并校验大肥鱼和黄金两组素材，保留独立目录和各自的 ATTRIBUTION.txt。另有维护者导出步骤时，应对空的输出目录调用 `await exportCardAssets(root, output)`，或复制完整的 `dist/card-art/`。仅复制大肥鱼目录会漏掉两个黄金索引和八张图。维护者专用的发布流程未在本仓库验证。
+
+浏览器检查会在 127.0.0.1 的 17321 端口启动开发市场。独立卡背沿用原稿，尺寸 405×570，插件内使用 WebP 编码。构建时保留原有 256000 字符检查，另以完整 JSON 的 UTF-8 字节数检查包体。

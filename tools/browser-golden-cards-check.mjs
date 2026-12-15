@@ -3,11 +3,11 @@
 // Only the game hand and the final Laya texture upload are simulated.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { regularIndex, extendedIndex, pages } from '../src/plugins/card-styles-extra/golden/resources.js';
-import { cardAssetPath } from './microclient-max-assets.mjs';
+import { cardAssetPath } from './public-card-assets.mjs';
+import { createMarketServer } from './market-server.mjs';
 
 const bundle = await build({ stdin: { contents: `
   export { CardStyleRegistry } from './src/core/card-styles.js';
@@ -19,27 +19,27 @@ const bundle = await build({ stdin: { contents: `
   export { activate } from './src/plugins/card-styles-extra/index.js';`, resolveDir: process.cwd() },
   bundle: true, write: false, format: 'iife', globalName: 'Golden',
   define: { __SGS_TOOLBOX_DEVELOPMENT__: 'true', __SGS_TOOLBOX_EDITION__: '"dev"' } });
-const origin = 'http://127.0.0.1:17321/';
-const files = new Map([regularIndex, extendedIndex, ...pages].map(spec => {
-  const path = cardAssetPath(spec.url);
-  return [origin + path, resolve(path)];
-}));
 const regular = 'card-styles-extra.golden', extended = regular + '-extended';
 const browser = await chromium.launch({ executablePath: process.env.SGS_BROWSER_PATH, headless: true });
+let market;
 try {
+  market = await createMarketServer();
+  const origin = market.url + '/';
+  const files = new Set([regularIndex, extendedIndex, ...pages].map(spec => origin + cardAssetPath(spec.url)));
+  const served = new Set();
+  market.server.on('request', (req, res) => {
+    if (req.url.startsWith('/card-art/')) res.on('finish', () => {
+      if (res.statusCode === 200) served.add(market.url + req.url);
+    });
+  });
   const page = await browser.newPage({ viewport: { width: 840, height: 780 }, reducedMotion: 'reduce' });
   const errors = [], requests = [];
-  let corrupt = true;
   page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/*', route => {
-    const url = route.request().url();
-    if (url === origin) return route.fulfill({ contentType: 'text/html', body: '<body style="background:#26303c"></body>' });
-    requests.push(url);
-    if (!files.has(url)) return route.abort();
-    if (corrupt && url.endsWith('cards.png')) return route.fulfill({ body: 'damaged' });
-    return route.fulfill({ path: files.get(url) });
-  });
-  await page.goto(origin);
+  page.on('request', req => { if (req.url().includes('/card-art/')) requests.push(req.url()); });
+  // Only the corrupt response is injected. All successful responses must come
+  // from the real market at the plugin's unmodified development URLs.
+  await page.route(origin + cardAssetPath(pages[0].url), route => route.fulfill({ body: 'damaged' }), { times: 1 });
+  await page.goto(origin + 'health');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await page.evaluate(() => {
     const { CardStyleRegistry, ResourceScope, Settings, createShell, ThemeRegistry, FLOW_THEMES } = Golden;
@@ -108,18 +108,38 @@ try {
   await retry.waitFor();
   assert.match(await page.evaluate(() => check.registry.status), /SHA-256/);
   assert.deepEqual(await state(), [false, false, false, true]);
-  corrupt = false;
   await retry.click();
   const loaded = count => page.waitForFunction(n =>
     check.registry.atlases.get(check.registry.selection.face)?.data?.frames.size === n, count);
   await loaded(135);
   assert.deepEqual(await state(), [true, false, false, true]);
+  const before = requests.length;
+  await option('back', '').click();
+  assert.deepEqual(await state(), [true, false, false, false]);
+  await option('back', regular).click();
+  await page.waitForFunction(() => check.hand[3].bmpFace.texture !== check.original);
+  assert.equal(requests.length, before, 'changing only the back must not reload face pages');
+  await page.evaluate(id => {
+    check.oldPages = [...check.registry.atlases.get(id).data.pages];
+    check.oldFace = check.hand[0].bmpFace.texture;
+    check.oldBack = check.hand[3].bmpFace.texture;
+  }, regular);
   await option('face', extended).click();
   await loaded(221);
   assert.deepEqual(await state(), [true, true, false, true]);
   assert.equal(await option('back', regular).getAttribute('aria-pressed'), 'true');
-  assert.deepEqual(new Set(requests), new Set(files.keys()));
+  assert.deepEqual(new Set(requests), files);
+  assert.deepEqual(served, files);
+  const result = await page.evaluate(() => ({
+    atlases: [...check.registry.atlases.keys()],
+    disposed: check.oldPages.every(p => p.width === 0 && p.height === 0),
+    faceDestroyed: check.oldFace.destroyed,
+    backUnchanged: check.oldBack === check.hand[3].bmpFace.texture && !check.oldBack.destroyed,
+  }));
+  assert.deepEqual(result, { atlases: [extended], disposed: true, faceDestroyed: true, backUnchanged: true });
+  console.log('Market files verified', served.size, result);
   await option('face', '').click();
+  assert.equal(await page.evaluate(() => check.registry.atlases.size), 0);
   assert.deepEqual(await state(), [false, false, false, true]);
   await option('back', '').click();
   assert.deepEqual(await state(), [false, false, false, false]);
@@ -128,4 +148,5 @@ try {
   console.log('Golden workshop passed: 135/221, independent back, offline previews, corruption/retry, native restore.');
 } finally {
   await browser.close();
+  await market?.close();
 }

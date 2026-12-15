@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { bundleCore, toolboxSvg, userscriptHeader } from './distribution-build.mjs';
 import { CORE_VERSION } from '../src/core/version.js';
 import { publicMarketPackages } from './plugin-packages.mjs';
-import { publicCardAssets } from './microclient-max-assets.mjs';
+import { publicCardAssets, exportCardAssets } from './public-card-assets.mjs';
 import { validateRepositoryPlugins } from './plugin-validation.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -11,6 +11,7 @@ const edition = process.argv[2];
 if (edition && !['full', 'lite'].includes(edition)) throw new Error('Public builds support full/lite only');
 const { packages: validated } = await validateRepositoryPlugins({ root });
 const packages = publicMarketPackages(validated);
+await exportCardAssets(root, resolve(root, 'dist'));
 const { audioAssets, olSkinAssets } = JSON.parse(await readFile(resolve(root, 'release.json'), 'utf8'));
 for (const pkg of edition === 'lite' ? [] : packages) {
   const dir = resolve(root, 'dist/plugins/packages', pkg.manifest.id); await mkdir(dir, { recursive: true });

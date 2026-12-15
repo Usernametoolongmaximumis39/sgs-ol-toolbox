@@ -191,7 +191,7 @@ test('yjcm package is standalone and declares two sourced, pinned face-only styl
   assert.equal(manifest.minCoreVersion, '0.6.411');
   assert(styles.every(s=>s.atlas.previewImage.startsWith('data:image/webp;base64,')&&!s.atlas.source.includes('小抄')));
   const bundle=await bundlePlugin('card-styles-extra');assert(bundle.inputs.every(p=>p.startsWith('src/plugins/card-styles-extra/')));
-  const packet=await makePluginPackage(bundle);await verifyPackage(packet);assert(packet.code.length<320000,'only small previews and card backs are embedded, not full sheets');
+  const packet=await makePluginPackage(bundle);await verifyPackage(packet);assert(packet.code.length<256000,'only small previews and card backs are embedded, not full sheets');
 });
 
 test('yjcm real plugin manager install/disable/enable/reload/update/rollback/uninstall', async t => {

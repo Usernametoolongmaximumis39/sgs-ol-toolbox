@@ -64,7 +64,7 @@ test('dafeiyu package contains only its pinned external references and exact Lit
   assert(bundle.inputs.every(path => path.startsWith('src/plugins/card-styles-extra/')));
   const packet = await makePluginPackage(bundle);
   await verifyPackage(packet);
-  assert(packet.code.length < 320000, 'only previews and backs may be embedded');
+  assert(packet.code.length < 256000, 'only previews and backs may be embedded');
   assert(packet.code.includes('data:image/webp;base64,'));
 });
 

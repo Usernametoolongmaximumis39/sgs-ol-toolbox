@@ -364,12 +364,20 @@ export class CardStyleRegistry {
       if (notify && !this.closed) this.emit();
     });
   }
-  clearTextures(id) {
-    for (const [key, image] of this.images) if (!id || key === id) { image.onload = image.onerror = null; image.src = ''; this.images.delete(key); }
-    for (const [key, entry] of this.atlases) if (!id || key === id) {
+  // The inline back and the face atlas share a style ID but have separate lifetimes.
+  clearTextures(id, { keepAtlas = false, keepBack = false } = {}) {
+    if (!keepBack) for (const [key, image] of this.images) if (!id || key === id) {
+      image.onload = image.onerror = null; image.src = ''; this.images.delete(key);
+    }
+    if (!keepAtlas) for (const [key, entry] of this.atlases) if (!id || key === id) {
       entry.controller.abort(); entry.data?.dispose(); this.atlases.delete(key);
     }
-    for (const [key, texture] of this.textures) if (!id || key === id || key.startsWith(id + ':')) { texture.destroy(true); this.textures.delete(key); }
+    for (const [key, texture] of this.textures) {
+      if (id && key !== id && !key.startsWith(id + ':')) continue;
+      if (keepBack && key === id + ':back') continue;
+      if (keepAtlas && key.startsWith(id + ':card:')) continue;
+      texture.destroy(true); this.textures.delete(key);
+    }
   }
   ensureAtlas(style) {
     if (this.atlases.has(style.id)) return this.atlases.get(style.id);
@@ -390,7 +398,7 @@ export class CardStyleRegistry {
   retry() {
     const id = this.selection.face;
     if (!this.atlases.get(id)?.error) return;
-    this.clearTextures(id); this.refreshNative(); this.emit();
+    this.clearTextures(id, { keepBack: true }); this.refreshNative(); this.emit();
   }
   previewCardAtlas(id, { retry = false } = {}) {
     if (this.closed) return null;
@@ -398,10 +406,12 @@ export class CardStyleRegistry {
     const next = style?.atlas ? id : '';
     const previous = this.previewAtlasId;
     this.previewAtlasId = next;
-    if (previous && previous !== next && previous !== this.selection.face && previous !== this.selection.back) this.clearTextures(previous);
+    if (previous && previous !== next && previous !== this.selection.face) {
+      this.clearTextures(previous, { keepBack: previous === this.selection.back });
+    }
     if (!next) return null;
     const entry = this.atlases.get(next);
-    if (retry && entry?.error) this.clearTextures(next);
+    if (retry && entry?.error) this.clearTextures(next, { keepBack: true });
     return this.ensureAtlas(style);
   }
   atlasCanvas(style, name) {
@@ -860,9 +870,11 @@ export class CardStyleRegistry {
     const customFaceSelected = face === LOCAL_FACE_STYLE.id;
     const backgroundId = LOCAL_FACE_BACKGROUND_STYLE.id;
     const background = face === backgroundId ? this.localFaceBackground : null;
+    const selectedFace = this.styleFor('face');
+    const selectedAtlas = selectedFace?.atlas && selectedFace;
     for (const id of this.images.keys()) {
       if (id === backId || (background && id === backgroundId) || (customFaceSelected && id.startsWith(LOCAL_FACE_STYLE.id + '.'))) continue;
-      this.clearTextures(id);
+      this.clearTextures(id, { keepAtlas: id === selectedAtlas?.id || id === this.previewAtlasId });
     }
     if (customFaceSelected && this.listeners.size) {
       const catalog = this.game.getCardFaceCatalog?.();
@@ -872,10 +884,8 @@ export class CardStyleRegistry {
         this.emit();
       }
     }
-    const selectedFace = this.styleFor('face');
-    const selectedAtlas = selectedFace?.atlas && selectedFace;
     for (const id of this.atlases.keys()) {
-      if (id !== selectedAtlas?.id && id !== backId && id !== this.previewAtlasId) this.clearTextures(id);
+      if (id !== selectedAtlas?.id && id !== this.previewAtlasId) this.clearTextures(id, { keepBack: id === backId });
     }
     if (selectedAtlas?.atlas) this.ensureAtlas(selectedAtlas);
     if (this.listeners.size) {

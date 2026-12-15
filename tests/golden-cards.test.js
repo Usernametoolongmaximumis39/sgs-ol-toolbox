@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { cardFrameName, parseCardFrames, validateCardAtlas } from '../src/core/card-atlas.js';
 import { materialFiles } from '../src/core/materials.js';
@@ -9,6 +11,11 @@ import { replaceCards } from '../src/plugins/card-styles-extra/dafeiyu/coverage.
 import { localCards } from '../src/plugins/card-styles-extra/dafeiyu/local-resources.js';
 import { replaceCards as yjcm } from '../src/plugins/card-styles-extra/yjcm/differences.js';
 import { cardAssetPath, publicCardAssets } from '../tools/microclient-max-assets.mjs';
+import { exportCardAssets, verifiedCardFile } from '../tools/public-card-assets.mjs';
+import { createMarketServer } from '../tools/market-server.mjs';
+import { bundlePlugin, makePluginPackage } from '../tools/plugin-packages.mjs';
+import { CardStyleRegistry } from '../src/core/card-styles.js';
+import { ResourceScope } from '../src/core/resources.js';
 
 function styles(distribution) {
   const list = [];
@@ -23,7 +30,7 @@ test('golden editions share five sheets, offer one independent back and keep dev
   assert.equal(extended.atlas.backImage, undefined);
   const previews = [regular.atlas.previewImage, extended.atlas.previewImage, regular.atlas.backImage];
   for (const image of previews) assert.match(image, /^data:image\/webp;base64,/);
-  assert(previews.join('').length < 96 * 1024);
+  assert(previews.join('').length < 32 * 1024);
   assert.equal(regular.atlas.pages.length, 5);
   assert.equal(extended.atlas.pages.length, 8);
   assert.deepEqual(regular.atlas.pages, extended.atlas.pages.slice(0, 5));
@@ -85,4 +92,76 @@ test('golden assets match their digests, card names and physical 3x frame bounds
   assert(!common.has(cardFrameName('AoZhanShaShan')));
   assert(all.has(cardFrameName('AoZhanShaShan')));
   assert(!all.has(cardFrameName('Activity2026')));
+});
+
+test('golden package keeps both code and the serialized UTF-8 package below 256000', async () => {
+  const pkg = await makePluginPackage(await bundlePlugin('card-styles-extra'));
+  assert(pkg.code.length < 256000);
+  assert(Buffer.byteLength(JSON.stringify(pkg)) < 256000);
+});
+
+test('default dev market serves both actual indexes and eight digest-pinned pages', async t => {
+  const market = await createMarketServer({ port: 0 });
+  t.after(() => market.close());
+  const entries = publicCardAssets.filter(spec => spec.url.includes('/golden/'));
+  assert.equal(entries.length, 10);
+  for (const spec of entries) {
+    const url = market.url + '/' + cardAssetPath(spec.url);
+    const response = await fetch(url, { headers: { Origin: 'https://web.sanguosha.com' } });
+    assert.equal(response.status, 200, url);
+    assert.equal(response.headers.get('access-control-allow-origin'), 'https://web.sanguosha.com');
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), spec.sha256, url);
+  }
+});
+
+test('export works from both a checkout and a staged release, with credits for each family', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'sgs-card-export-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const root = resolve(import.meta.dirname, '..');
+  await exportCardAssets(root, join(dir, 'release'));
+  await exportCardAssets(dir, join(dir, 'result'));
+  const folders = new Set();
+  for (const item of publicCardAssets) {
+    const path = cardAssetPath(item.url);
+    assert.equal((await verifiedCardFile(join(dir, 'result'), path)).length, item.bytes);
+    folders.add(path.slice(0, path.lastIndexOf('/')));
+  }
+  assert(folders.has('card-art/golden/1.0.0'));
+  assert([...folders].some(path => path.startsWith('card-art/dafeiyu/')));
+  for (const folder of folders) {
+    const notice = await readFile(join(dir, 'result', folder, 'ATTRIBUTION.txt'), 'utf8');
+    assert(notice.trim());
+  }
+  await assert.rejects(verifiedCardFile(root, 'card-art/golden/1.0.0/source.png'), /未登记/);
+});
+
+test('retaining a back releases its inactive face pages unless the catalog still uses them', t => {
+  const values = new Map(), scope = new ResourceScope();
+  const registry = new CardStyleRegistry({
+    window: {}, document: {}, game: {}, scope,
+    settings: { get: (key, fallback) => values.get(key) ?? fallback, set: (key, value) => values.set(key, value) },
+  });
+  t.after(() => scope.dispose());
+  const [regular, extended] = styles('lite');
+  for (const style of [regular, extended]) registry.register(style, 'card-styles-extra');
+  const id = regular.id, events = [];
+  const page = { controller: new AbortController(), data: { dispose: () => events.push('pages') } };
+  registry.atlases.set(id, page);
+  registry.atlases.set(extended.id, { controller: new AbortController(), data: { dispose() {} } });
+  registry.images.set(id, { src: regular.atlas.backImage });
+  registry.textures.set(id + ':back', { destroy: () => events.push('back') });
+  registry.textures.set(id + ':card:Sha_png.png:93x130', { destroy: () => events.push('face') });
+  values.set('cardFaceStyle', id); values.set('cardBackStyle', id);
+  registry.previewCardAtlas(id);
+  registry.selectSide('face', extended.id);
+  assert.deepEqual(events, []);
+  registry.previewCardAtlas('');
+  assert.deepEqual(events, ['pages', 'face']);
+  assert(page.controller.signal.aborted);
+  assert.deepEqual([...registry.atlases.keys()], [extended.id]);
+  assert(registry.images.has(id));
+  registry.selectSide('back', '');
+  assert.deepEqual(events, ['pages', 'face', 'back']);
+  assert(!registry.images.has(id));
 });
