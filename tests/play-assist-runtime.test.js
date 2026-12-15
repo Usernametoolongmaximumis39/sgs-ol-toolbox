@@ -251,8 +251,9 @@ test('a remembered skill cannot replace a manual conversion or the second target
 });
 
 for (const [purpose, min, max, specified] of [['discard',3,6,0], ['general',2,4,0], ['deal',1,1,3]]) {
-  test(`a remembered skill cannot interrupt ${specified ? 'a Peach request' : 'Yanru ' + purpose}`, async t => {
-    const f = fixture(t, { skillLock:true, rapid:true, autoConfirm:true });
+  const prompt = specified ? 'a Peach request' : 'Yanru ' + purpose;
+  for (const auto of [false, true]) test(`a remembered skill cannot interrupt ${prompt} (rapid and auto-confirm: ${auto})`, async t => {
+    const f = fixture(t, { skillLock:true, rapid:auto, autoConfirm:auto });
     const { self, item, runtime } = f, hand = self.cardContainer;
     item.Skill = { SkillId:97, Name:'火计' };
     runtime.tick();
@@ -271,7 +272,7 @@ for (const [purpose, min, max, specified] of [['discard',3,6,0], ['general',2,4,
       self.buttonBar.Update();
       await flush();
       assert.equal(f.skillCalls, 0, 'while selecting');
-      assert.equal(f.calls, specified ? 1 : 0, 'respect the existing opt-in auto-confirm only for single selection');
+      assert.equal(f.calls, specified && auto ? 1 : 0, 'respect the existing opt-in auto-confirm only for single selection');
     }
     self.selectedSkillItem = null;
     hand.cardUis = [];
