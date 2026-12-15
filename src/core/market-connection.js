@@ -65,14 +65,14 @@ export class PublicMarketClient {
 
 export function createMarketConnection(settings, fetchImpl, onError = () => {}, { development = DEVELOPMENT } = {}) {
   if (!development) {
-    const client = new PublicMarketClient(fetchImpl, { publicNodes: () => settings.get?.('githubDirectNodes', false) === true, mirror: UPDATE_MIRROR && UPDATE_MIRROR + '/plugins' });
+    const client = new PublicMarketClient(fetchImpl, { publicNodes: () => settings.get?.('githubDirectNodes', true) !== false, mirror: UPDATE_MIRROR && UPDATE_MIRROR + '/plugins' });
     return { get: () => client, start: () => client.start(), set() { throw new Error('公开版自动连接插件市场。'); } };
   }
   const create = baseUrl => {
     if (!baseUrl) return null;
     if (isRetiredDownload(new URL(baseUrl))) throw Error('旧下载服务已关闭。');
     if (baseUrl.replace(/\/+$/, '') === GITHUB_MARKET_URL) return new PublicMarketClient(fetchImpl, {
-      publicNodes: () => settings.get('githubDirectNodes', false) === true });
+      publicNodes: () => settings.get('githubDirectNodes', true) !== false });
     return new MarketClient({ baseUrl, fetchImpl });
   };
   const resetLocal = () => {

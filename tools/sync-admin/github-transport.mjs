@@ -1,9 +1,7 @@
 import { execFile } from 'node:child_process';
-import { networkInterfaces } from 'node:os';
 
 const environmentProxy = () => ['https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY', 'http_proxy', 'HTTP_PROXY']
   .map(key => process.env[key]).find(Boolean);
-const tunnel = /vpn|wireguard|wintun|(?:^|\W)(?:wg|tun|tap)\d*(?:$|\W)|tailscale|zerotier|clash|mihomo|sing-box|加速器/i;
 const windowsRoute = '[Console]::OutputEncoding=[Text.Encoding]::UTF8; $uri=[uri]$env:SGS_GITHUB_CHECK; ' +
   '$proxy=[Net.WebRequest]::GetSystemWebProxy(); if (!$proxy.IsBypassed($uri)){ $proxy.GetProxy($uri).AbsoluteUri }';
 function command(exe, args, options, input) {
@@ -16,38 +14,34 @@ function command(exe, args, options, input) {
     child.stdin.end(input);
   });
 }
-const powershell = (script, env) => command('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
-  { encoding: 'utf8', timeout: 10000, env }).then(value => value.trim());
+const powershell = (script, env, signal) => command('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
+  { encoding: 'utf8', timeout: 10000, env, signal }).then(value => value.trim());
 
-export async function githubServiceNetwork(addresses) {
-  if (environmentProxy()) return { publicNodes: false, fetch: systemFetch };
-  try {
-    const vpn = Object.entries(networkInterfaces()).some(([name, addresses]) => addresses?.length && tunnel.test(name));
-    if (process.platform === 'win32') {
-      const scan = windowsRoute.replace('$uri=[uri]$env:SGS_GITHUB_CHECK;', 'foreach($address in ($env:SGS_GITHUB_CHECK -split " ")){ $uri=[uri]$address;') + '}';
-      const interfaces = "[Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { " +
-        "$_.OperationalStatus -eq 'Up' -and ($_.NetworkInterfaceType -in @('Ppp','Tunnel') -or " +
-        "($_.Name+' '+$_.Description) -match 'vpn|wireguard|wintun|tailscale|clash|mihomo|sing-box|zerotier') } | ForEach-Object { 'managed' }";
-      const configured = await powershell(scan + ';' + interfaces, { ...process.env, SGS_GITHUB_CHECK: addresses.join(' ') });
-      return { publicNodes: !vpn && !configured, fetch: systemFetch };
-    }
-    return { publicNodes: !vpn, fetch };
-  } catch { return { publicNodes: false, fetch: systemFetch }; }
+export function githubServiceNetwork() {
+  // No proxy or PAC lookup on the critical path. A VPN is an OS route, not a
+  // reason to disable independent public hosts or edit machine-wide settings.
+  if (process.platform !== 'win32' && !environmentProxy()) return { publicNodes: true, fetch };
+  return { publicNodes: true, fetch: systemFetch, directFetch: (url, options) => systemFetch(url, options, true) };
 }
 
-async function systemFetch(url, options = {}) {
+async function systemFetch(url, options = {}, direct = false) {
+  const headers = new Headers(options.headers);
+  const address = new URL(url);
+  if (address.protocol !== 'https:' || address.username || address.password || headers.has('cookie') ||
+      headers.has('proxy-authorization') || (headers.has('authorization') && (direct || address.origin !== 'https://api.github.com')))
+    throw Error('不允许转发非公开下载请求');
   const env = { ...process.env };
-  if (environmentProxy()) env.HTTPS_PROXY = env.https_proxy || env.HTTPS_PROXY || env.all_proxy || env.ALL_PROXY || env.http_proxy || env.HTTP_PROXY;
+  if (direct) env.NO_PROXY = env.no_proxy = '*';
+  else if (environmentProxy()) env.HTTPS_PROXY = environmentProxy();
   else if (process.platform === 'win32') {
-    const route = await powershell(windowsRoute, { ...env, SGS_GITHUB_CHECK: url });
+    const route = await powershell(windowsRoute, { ...env, SGS_GITHUB_CHECK: url }, options.signal);
     if (route) env.HTTPS_PROXY = route;
     else return fetch(url, options);
   } else return fetch(url, options);
-  const args = ['--silent', '--show-error', '--include', '--suppress-connect-headers', '--proto', '=https',
+  const args = ['--disable', ...(direct ? ['--noproxy', '*'] : []),
+    '--silent', '--show-error', '--include', '--suppress-connect-headers', '--proto', '=https',
     '--max-time', '120', '--max-filesize', String(12 * 1024 * 1024), '--config', '-', '--url', url];
   // Pass authorization only to the GitHub API, via stdin, never a process argument.
-  const headers = new Headers(options.headers);
-  if (new URL(url).origin !== 'https://api.github.com') headers.delete('authorization');
   const config = [...headers].map(([key, value]) => 'header = "' + (key + ': ' + value).replace(/["\\]/g, '\\$&') + '"').join('\n');
   const data = await command(process.platform === 'win32' ? 'curl.exe' : 'curl', args,
     { env, signal: options.signal, encoding: 'buffer', maxBuffer: 13 * 1024 * 1024 }, config);

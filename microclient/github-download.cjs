@@ -1,11 +1,9 @@
 'use strict';
 
 const { createHash } = require('crypto');
-const { networkInterfaces } = require('os');
 const { policy, rawFile, proxyUrls, cardAsset, audioAsset, retiredHost, isRetiredDownload } = require('../src/shared/github-routes.cjs');
 const repo = new URL(policy.root).pathname.split('/').slice(1, 3).join('/');
 const syncRepo = repo + '-sync-server';
-const raw = 'https://raw.githubusercontent.com/' + repo + '/';
 const api = 'https://api.github.com/repos/';
 const component = new RegExp('^https://github\\.com/' + syncRepo + '/releases/download/v\\d+\\.\\d+\\.\\d+/sgs-ol-toolbox-sync-server\\.tar\\.gz$');
 const publicFile = /^(?:release\.json|(?:full|lite)\/toolbox\.(?:user|meta)\.js|microclient\/(?:update\.json|runtime-update\.json|toolbox\.js|runtime-(?:host|preload)\.cjs)|plugins\/(?:catalog\.json|packages\/[a-z][a-z0-9._-]*\/[\w.+-]+\.json))$/;
@@ -23,9 +21,16 @@ function protectGameSession(ses) {
 // Only anonymous reads from the project's published distribution. Never accept an alternate URL from IPC.
 const proxies = (url, redirects, asset = false) => proxyUrls(url).map(address =>
   ({ url: address, redirects, asset }));
-function routes(url, { sha256, assetId, probe } = {}) {
+function routes(url, { sha256, assetId, probe, authenticated } = {}) {
   if (typeof url !== 'string' || /[\r\n]|\/\.{1,2}(?:\/|$)/.test(url)) return null;
-  if (url === api + syncRepo + '/releases/latest') return { url, tiers: [] };
+  // The private sync worker's pinned Node executable is public, but is not
+  // hosted by GitHub. Its alternate path stays on the same official origin.
+  if (/^https:\/\/nodejs\.org\/dist\/v\d+\.\d+\.\d+\/win-(?:x64|arm64)\/node\.exe$/.test(url)) {
+    return { url, runtime: true, tiers: [[{ url: url.replace('/dist/', '/download/release/'), redirects: [url] }]] };
+  }
+  if (url === api + syncRepo + '/releases/latest') return { url, tiers: [[{
+    url: api + syncRepo + '/releases?per_page=5', accept: 'application/vnd.github+json', releaseList: true
+  }]] };
   if (component.test(url)) {
     const alt = Number.isSafeInteger(assetId) && assetId > 0
       ? { url: api + syncRepo + '/releases/assets/' + assetId, accept: 'application/octet-stream', asset: true } : null;
@@ -49,7 +54,9 @@ function routes(url, { sha256, assetId, probe } = {}) {
   const redirects = [url, ...source.cdns];
   const cdns = source.cdns.map(address => ({ url: address, redirects }));
   const accelerators = proxies(url, redirects);
-  if (sha256) return { url, tiers: [[contents, ...cdns], accelerators] };
+  if (sha256 || authenticated && file.startsWith('plugins/packages/')) {
+    return { url, tiers: [[contents, ...cdns], accelerators] };
+  }
   const tiers = [[contents], [{ url: contents.url, accept: 'application/vnd.github.object+json', file, followups: [cdns, accelerators] }]];
   return { url, tiers };
 }
@@ -62,37 +69,11 @@ function allowedAssetRedirect(value) {
   } catch (_) { return false; }
 }
 
-// TUNs can report DIRECT to Chromium. Interface names are only a conservative hint;
-// all traffic still follows the normal OS routes even for unrecognised adapters.
-function hasTunnel(interfaces) {
-  return Object.entries(interfaces()).some(([name, addresses]) =>
-    /vpn|wireguard|wintun|(?:^|[\s_-])(?:tun|tap)(?:\d|[\s_-]|$)|utun\d|tailscale|zerotier|clash|mihomo|sing-box|netch|加速器|雷神|迅游|奇游|网易uu/i.test(name) &&
-    addresses?.some(address => !address.internal));
-}
-
-// Windows may name a Wintun or PPP adapter "Ethernet". Consult its native
-// interface type and driver description before adding hosts or extra streams.
-let windowsAdapterState;
-function windowsTunnelActive() {
-  if (process.platform !== 'win32') return false;
-  const now = Date.now();
-  if (windowsAdapterState && now < windowsAdapterState.expires) return windowsAdapterState.result;
-  const script = "$ErrorActionPreference='Stop'; $routes=[Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces(); " +
-    "foreach($r in $routes){if($r.OperationalStatus -eq 'Up' -and ($r.NetworkInterfaceType -in @('Tunnel','Ppp') -or " +
-    "($r.Name+' '+$r.Description) -match 'vpn|wireguard|wintun|\\btun\\d*\\b|\\btap\\b|tailscale|zerotier|clash|mihomo|sing-box|netch|加速器|雷神|迅游|奇游|网易uu')){'managed';break}}";
-  const result = new Promise(resolve => require('child_process').execFile('powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 3500 },
-    (error, stdout) => resolve(!!error || String(stdout).trim() === 'managed')));
-  windowsAdapterState = { expires: now + 15000, result };
-  return result;
-}
-
+// A VPN can still carry a direct request. Never change OS routing or the
+// session used by game windows. Only anonymous requests get a second path.
 const TOO_LARGE = 'ERR_DOWNLOAD_LIMIT';
 function statusError(label, statusCode) {
   return Object.assign(new Error(label + '服务器返回 ' + statusCode), { statusCode });
-}
-function protectedFailure(error) {
-  return [401, 403, 404, 407, 429].includes(error?.statusCode) || error?.code === TOO_LARGE;
 }
 function verifiedBytes(bytes, proof) {
   if (!proof) return true;
@@ -124,7 +105,7 @@ function header(res, key) { return String(res.headers[key] || '').trim(); }
 
 // The full stream and every fragment share the redirect, size and cancellation checks.
 function readResponse(net, connection, route, { limit, label, probe, range, onHeaders, onProgress }, requests, complete) {
-  let req, ended = false, redirects = 0, currentUrl = route.url;
+  let req, ended = false, redirects = 0;
   function stop(abort) {
     ended = true;
     requests.delete(cancel);
@@ -133,8 +114,6 @@ function readResponse(net, connection, route, { limit, label, probe, range, onHe
   function cancel() { if (!ended) stop(true); }
   function done(error, bytes) {
     if (ended) return;
-    if (error && (currentUrl.startsWith(api) || currentUrl.startsWith(raw) || component.test(currentUrl) || allowedAssetRedirect(currentUrl)))
-      error.fromGithub = true;
     stop(!!error || probe);
     complete(error, bytes);
   }
@@ -157,7 +136,7 @@ function readResponse(net, connection, route, { limit, label, probe, range, onHe
     req.on('redirect', (_status, method, dest) => {
       if (ended) return;
       const allowed = (route.asset && allowedAssetRedirect(dest)) || route.redirects?.includes(dest);
-      if (method === 'GET' && ++redirects <= 3 && allowed) { currentUrl = dest; req.followRedirect(); }
+      if (method === 'GET' && ++redirects <= 3 && allowed) req.followRedirect();
       else done(new Error(label + '下载地址跳转异常'));
     });
     req.on('error', error => done(error));
@@ -169,8 +148,13 @@ function readResponse(net, connection, route, { limit, label, probe, range, onHe
       res.on('close', () => done(new Error(label + '下载中断')));
       const status = res.statusCode;
       if (range ? status !== 206 : status !== 200 && !(probe && status === 206)) return done(statusError(label, status));
-      if (probe) return done(null);
       const sizeHeader = header(res, 'content-length'), size = sizeHeader ? Number(sizeHeader) : null;
+      if (probe) {
+        const type = header(res, 'content-type').toLowerCase();
+        if (/^(?:text\/|application\/(?:json|xml))/.test(type) || size === 0 || size > limit)
+          return done(new Error(label + '探测返回了无效文件'));
+        return done(null);
+      }
       const encoding = header(res, 'content-encoding').toLowerCase();
       const identity = !encoding || encoding === 'identity';
       const expected = range ? range.last - range.first + 1 : identity ? size : null;
@@ -200,46 +184,71 @@ function readResponse(net, connection, route, { limit, label, probe, range, onHe
   } catch (error) { done(error); }
 }
 
-function createGithubDownloads({ net, session, enabled, env = process.env, interfaces = networkInterfaces,
-  tunnelCheck = interfaces === networkInterfaces ? windowsTunnelActive : () => false,
-  delay = 1200, tierDelay = Math.max(100, 2 * delay), rangeThreshold = policy.rangeThreshold }) {
+function createGithubDownloads({ net, session, enabled, env = process.env,
+  delay = 260, tierDelay = Math.max(100, 2 * delay), rangeThreshold = policy.rangeThreshold }) {
   const active = new Set(), proxySessions = new Map();
   function getEnv(key) {
-    return env[Object.keys(env).find(name => name.toUpperCase() === key)] || '';
+    return String(env[Object.keys(env).find(name => name.toUpperCase() === key)] || '').trim();
   }
   function environmentProxy(url) {
     const host = new URL(url).hostname;
     if (getEnv('NO_PROXY').split(',').some(item => {
-      const name = item.trim().toLowerCase().replace(/^\./, '');
+      const name = item.trim().toLowerCase().replace(/^\./, '').replace(/:443$/, '');
       return name === '*' || name === host || (name && host.endsWith('.' + name));
     })) return '';
     return getEnv('HTTPS_PROXY') || getEnv('ALL_PROXY') || getEnv('HTTP_PROXY');
   }
-  async function managedConnection(url, setting) {
-    if (await session.defaultSession.resolveProxy(url) !== 'DIRECT') return { session: session.defaultSession };
-    const proxy = new URL(setting.includes('://') ? setting : 'http://' + setting);
-    if (!/^(?:https?|socks4|socks5h?|socks):$/.test(proxy.protocol)) throw Error('当前 GitHub 代理类型不受支持');
-    const rule = proxy.protocol.replace(/^socks(?:5h)?:$/, 'socks5:') + '//' + proxy.host;
+  function separateSession(rule) {
     if (!proxySessions.has(rule)) {
-      const isolated = session.fromPartition('sgs-github-' + createHash('sha256').update(rule).digest('hex'), { cache: false });
-      const ready = isolated.setProxy({ mode: 'fixed_servers', proxyRules: rule }).then(() => isolated);
+      const partition = 'sgs-github-' + createHash('sha256').update(rule).digest('hex');
+      const isolated = session.fromPartition(partition, { cache: false });
+      const ready = isolated.setProxy(rule === 'direct' ? { mode: 'direct' } :
+        { mode: 'fixed_servers', proxyRules: rule }).then(() => isolated);
       proxySessions.set(rule, ready);
       ready.catch(() => proxySessions.delete(rule));
     }
-    return { session: await proxySessions.get(rule), proxy };
+    return proxySessions.get(rule);
   }
-  function start(url, limit, { timeoutMs = 20000, label = 'GitHub', probe, onProgress, sha256, assetId, validate } = {}) {
-    const primary = routes(url, { sha256, assetId, probe });
+  async function connection(mode, url) {
+    if (mode === 'system') return { session: session.defaultSession };
+    if (mode === 'direct') return { session: await separateSession('direct') };
+    const setting = environmentProxy(url);
+    const proxy = new URL(setting.includes('://') ? setting : 'http://' + setting);
+    if (!/^(?:https?|socks4|socks5h?|socks):$/.test(proxy.protocol)) throw Error('当前 GitHub 代理类型不受支持');
+    const rule = proxy.protocol.replace(/^socks(?:5h)?:$/, 'socks5:') + '//' + proxy.host;
+    return { session: await separateSession(rule), proxy };
+  }
+
+  function start(url, limit, { timeoutMs = 20000, label = 'GitHub', probe, onProgress, sha256, assetId,
+    validate, authenticated = false } = {}) {
+    const primary = routes(url, { sha256, assetId, probe, authenticated });
     if (!primary) throw new Error('不支持的工具箱下载地址');
+    if (primary.runtime && (!sha256 || probe)) throw new Error('运行组件缺少固定摘要');
     if (sha256 != null && !/^[a-f0-9]{64}$/.test(sha256)) throw new Error(label + '摘要格式无效');
+    if (authenticated && typeof validate !== 'function') throw new Error('缺少插件目录校验');
     const { tiers } = primary;
-    const proxySetting = environmentProxy(url);
-    let connection = { session: session.defaultSession };
-    const attempts = new Set(), direct = new Map();
-    let settled = false, disabled = false, checking = false, next = 0, running = 0, primaryError;
-    let resolve, reject, deadline, timer, reserve, splitOwner, final = false, originProof, progressGeneration = 0;
-    const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+    const attempts = new Set(), plans = new Map();
     const expected = sha256 ? { sha256 } : null;
+    let settled = false, disabled = !enabled(), next = 0, pending = 0, final = false;
+    let resolve, reject, deadline, timer, reserve, splitOwner, primaryError, originProof, highWater = 0;
+    const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+
+    // Resolve PAC per destination. A stalled resolver must not consume the
+    // original request's deadline or block an independent direct connection.
+    function plan(dest) {
+      if (!plans.has(dest)) plans.set(dest, (async () => {
+        let timeout, system;
+        try {
+          system = await Promise.race([session.defaultSession.resolveProxy(dest),
+            new Promise(resolve => { timeout = setTimeout(resolve, Math.min(400, timeoutMs / 10)); })]);
+        } catch (_) { /* Chromium can still apply its own default policy. */ }
+        finally { clearTimeout(timeout); }
+        const envProxy = environmentProxy(dest);
+        if (system === 'DIRECT') return envProxy ? ['environment', 'direct'] : ['system'];
+        return envProxy ? ['system', 'environment', 'direct'] : ['system', 'direct'];
+      })());
+      return plans.get(dest);
+    }
     function finish(error, bytes) {
       if (settled) return;
       settled = true;
@@ -249,96 +258,86 @@ function createGithubDownloads({ net, session, enabled, env = process.env, inter
     }
     function disable() {
       disabled = true;
-      clearTimeout(timer);
+      clearTimeout(timer); clearTimeout(reserve);
       for (const attempt of attempts) {
         if (attempt.backup) attempt.cancel();
         else attempt.stopSplit();
       }
       if (primaryError) finish(primaryError);
     }
-    function available() {
-      return !disabled && !settled && enabled() &&
-        !proxySetting && !hasTunnel(interfaces);
-    }
-    function directPolicy(dest) {
-      if (!direct.has(dest)) direct.set(dest, Promise.resolve(tunnelCheck()).then(active =>
-        active ? 'MANAGED' : session.defaultSession.resolveProxy(dest)));
-      return direct.get(dest);
-    }
     function schedule(ms) {
       clearTimeout(timer);
-      if (!disabled && !settled && !final && next < tiers.length) timer = setTimeout(advance, ms);
+      if (!disabled && !settled && !final && next < tiers.length)
+        timer = setTimeout(advance, Math.min(ms, Math.max(1, timeoutMs / 8)));
+    }
+    function launch(route, mode, backup, done) {
+      const startWith = selected => {
+        if (!settled && (!backup || !disabled && !final)) fetchRoute(route, selected, backup, done);
+      };
+      if (mode === 'system') startWith({ session: session.defaultSession });
+      else connection(mode, route.url).then(startWith, () => done(new Error('GitHub 线路暂不可用')));
     }
     async function advance() {
-      if (settled || disabled || checking || final) return;
+      if (settled || disabled || final || next >= tiers.length) return;
+      if (!enabled()) return disable();
       clearTimeout(timer);
-      if (next === tiers.length) {
-        if (!running && primaryError) returnToOrigin();
-        return;
-      }
-      const generation = progressGeneration, tier = tiers[next];
-      checking = true;
-      try {
-        if (!available() || tier.some(route => environmentProxy(route.url))) return disable();
-        const policies = await Promise.all([url, ...tier.map(route => route.url)].map(directPolicy));
-        if (settled || disabled || final) return;
-        if (!policies.every(value => value === 'DIRECT') || !available()) return disable();
-      } catch (_) { return disable(); }
-      finally { checking = false; }
-      if (!primaryError && progressGeneration !== generation) return schedule(tierDelay);
-      next++;
-      running += tier.length;
-      let remaining = tier.length;
-      for (const route of tier) {
-        if (settled) break;
-        fetchRoute(route, true, (error, bytes) => {
-          running--; remaining--;
-          // Preserve the original first-tier check after a primary 404 or size
-          // rejection, but never return cached bytes over that authoritative error.
-          if (protectedFailure(primaryError)) return finish(primaryError);
+      const index = next++;
+      const group = index === 0 ? [primary, ...tiers[index]] : tiers[index];
+      pending++;
+      const choices = await Promise.all(group.map(route => plan(route.url)));
+      pending--;
+      if (settled || disabled || final) return;
+      const requests = [];
+      group.forEach((route, i) => {
+        const modes = route === primary ? choices[i].slice(1) : choices[i];
+        for (const mode of modes) requests.push({ route, mode });
+      });
+      let remaining = requests.length;
+      pending += remaining;
+      schedule(tierDelay);
+      for (const { route, mode } of requests) {
+        if (settled || disabled) break;
+        launch(route, mode, true, (error, bytes) => {
+          pending--; remaining--;
+          if (settled || disabled) return;
           if (!error && route.followups) {
             try {
               const verified = officialDescriptor(route, bytes, limit);
-              originProof = verified.proof;
               if (verified.content) {
                 if (!probe) validate?.(verified.content);
                 return finish(null, probe ? undefined : verified.content);
               }
-              for (const group of route.followups) tiers.push(group.map(candidate => ({ ...candidate, proof: verified.proof })));
-              return void advance();
-            } catch (invalid) { error = invalid; }
-          }
-          if (error?.code === TOO_LARGE && route.followups) return finish(error);
-          // An exhausted API quota does not make the raw file inaccessible.
-          if (!error) return finish(null, bytes);
-          if (final && primaryError && !attempts.size) return finish(primaryError);
-          if (!remaining) void advance();
+              if (!originProof && !final) {
+                originProof = verified.proof;
+                for (const group of route.followups) tiers.push(group.map(item => ({ ...item, proof: originProof })));
+                return void advance();
+              }
+            } catch (_) { /* Invalid or oversized proof: continue with the other routes. */ }
+          } else if (!error) return finish(null, bytes);
+          if (final) {
+            if (primaryError && !attempts.size) finish(primaryError);
+          } else if (!remaining && next === index + 1 && next < tiers.length) void advance();
+          else if (!pending && primaryError && next === tiers.length) returnToOrigin();
         });
       }
-      if (settled || disabled) return;
-      if (protectedFailure(primaryError)) timer = setTimeout(() => finish(primaryError), Math.min(tierDelay, 250));
-      else schedule(tierDelay);
     }
-
     function returnToOrigin() {
-      if (settled || disabled || final || !next) return;
+      if (settled || disabled || final) return;
       final = true;
       clearTimeout(timer);
-      // Reserve time for the original without throwing away a partial file.
-      // No more tiers are opened. The first verified response still wins.
+      // Keep streams already returning bytes. If the first Raw request failed,
+      // start a fresh request using its normal network settings and proof.
       for (const attempt of attempts) if (attempt.backup && !attempt.receiving) attempt.cancel();
       if (primaryError) {
-        if (protectedFailure(primaryError)) return finish(primaryError);
         primaryError = null;
-        fetchRoute({ ...primary, proof: originProof }, false, originDone);
+        fromOrigin();
       }
-      // A healthy original request already in flight keeps the remaining time.
     }
 
-    function fetchRoute(route, backup, complete) {
+    function fetchRoute(route, connection, backup, complete) {
       const streams = new Set(), fragments = new Set();
       const proof = route.proof || expected;
-      let closed = false, fallback, stall, split = false, reported = 0;
+      let closed = false, fallback, stall, split = false;
       const attempt = { backup, cancel, stopSplit, receiving: false };
       attempts.add(attempt);
       function stopSplit() {
@@ -356,30 +355,37 @@ function createGithubDownloads({ net, session, enabled, env = process.env, inter
         stopSplit();
         for (const stop of streams) stop();
       }
-      function end(error, bytes) {
+      function end(error, bytes, validated = false) {
         if (closed) return;
         cancel();
         // A captive portal or a bad cache can return HTML with HTTP 200.
         // Check the payload before cancelling the other routes.
-        if (!error && !probe && !route.followups && validate) {
-          try { validate(bytes); } catch (invalid) { error = invalid; }
+        if (!error && !probe && !route.followups && !validated) {
+          try {
+            if (route.releaseList) {
+              const release = JSON.parse(bytes.toString('utf8')).find(item => item?.draft === false && item.prerelease === false);
+              if (!release) throw Error('找不到 GitHub 正式版本');
+              bytes = Buffer.from(JSON.stringify(release));
+            }
+            validate?.(bytes);
+          } catch (invalid) { error = invalid; }
         }
         complete(error, bytes);
       }
       function report(length, size) {
         if (length && !route.followups) attempt.receiving = true;
-        if (!backup && length > reported) {
-          reported = length;
-          progressGeneration++;
-          schedule(tierDelay);
+        if (!route.followups && length > highWater) {
+          highWater = length;
           onProgress?.(length, size);
         }
       }
       async function maybeSplit(res, size) {
-        if (route.followups || splitOwner || !Number.isSafeInteger(size) || size < rangeThreshold || size < 4 ||
+        if (route.followups || route.releaseList || splitOwner || !Number.isSafeInteger(size) || size < rangeThreshold || size < 4 ||
             header(res, 'accept-ranges').toLowerCase() !== 'bytes') return;
         try {
-          if (!available() || environmentProxy(route.url) || await directPolicy(route.url) !== 'DIRECT' || !available() || closed || splitOwner) return;
+          if (disabled || !enabled() || connection.proxy ||
+              connection.session === session.defaultSession && (await plan(route.url)).length > 1 ||
+              closed || disabled || splitOwner) return;
         } catch (_) { return; }
         const tag = header(res, 'etag');
         const etag = /^"[^"]*"$/.test(tag) ? tag : null;
@@ -408,16 +414,16 @@ function createGithubDownloads({ net, session, enabled, env = process.env, inter
             }
           }, fragments, (error, bytes) => {
             if (!split || closed) return;
-            if (error) {
-              if ([401, 403, 404, 407, 429].includes(error.statusCode) && (route === primary || error.fromGithub))
-                return end(error);
-              return stopSplit();
-            }
+            if (error) return stopSplit();
             chunks[i] = bytes;
             if (--remaining) return;
             const full = Buffer.concat(chunks, size);
-            if (verifiedBytes(full, proof)) end(null, full);
-            else stopSplit();
+            if (!verifiedBytes(full, proof)) return stopSplit();
+            // A correct Content-Range is not proof of a valid package or
+            // manifest. Keep the original stream until validation succeeds.
+            try { validate?.(full); }
+            catch (_) { return stopSplit(); }
+            end(null, full, true);
           });
         }
       }
@@ -431,25 +437,25 @@ function createGithubDownloads({ net, session, enabled, env = process.env, inter
     }
     active.add(disable);
     deadline = setTimeout(() => finish(primaryError || Object.assign(new Error(label + '下载超时'), { code: 'ETIMEDOUT' })), timeoutMs);
-    if (tiers.length) reserve = setTimeout(returnToOrigin, Math.ceil(timeoutMs * 0.68));
-    schedule(delay);
+    if (!disabled) reserve = setTimeout(returnToOrigin, Math.ceil(timeoutMs * 0.68));
+    schedule(primary.runtime ? Math.max(3000, delay) : delay);
     function originDone(error, bytes) {
       if (!error) return finish(null, bytes);
       primaryError = error;
-      if (disabled || !tiers.length || [401, 403, 407, 429].includes(error.statusCode) ||
-          (protectedFailure(error) && next > 0)) return finish(error);
+      if (disabled) return finish(error);
       if (final) {
         if (!attempts.size) finish(error);
-        return;
-      }
-      if (!next || !running) void advance();
+      } else if (next < tiers.length) void advance();
+      else if (!pending) returnToOrigin();
     }
-    const fromOrigin = () => fetchRoute(primary, false, originDone);
-    if (proxySetting) {
-      managedConnection(url, proxySetting).then(selected => {
-        if (!settled) { connection = selected; fromOrigin(); }
-      }, cause => { const error = new Error('无法使用已配置的 GitHub 代理'); error.cause = cause; finish(error); });
-    } else fromOrigin();
+    function fromOrigin() {
+      // A branch may advance while mirrors still serve an older revision.
+      // Only immutable release assets keep the descriptor on the final GET.
+      const route = originProof && primary.asset ? { ...primary, proof: originProof } : primary;
+      if (environmentProxy(url)) plan(url).then(([mode]) => launch(route, mode, false, originDone));
+      else launch(route, 'system', false, originDone);
+    }
+    fromOrigin();
     return { promise, cancel: () => finish(new Error(label + '下载已取消')) };
   }
   return { start, supports: url => !!routes(url), disable: () => { for (const stop of active) stop(); } };

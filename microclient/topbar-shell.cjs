@@ -184,7 +184,7 @@ function mountTopbar() {
         </span>
       </label>
       <label class="sgs-core-preference" id="sgs-toolbox-core-github-setting" hidden>
-        <span>GitHub 下载加速<small id="sgs-toolbox-core-github-description">直连慢时尝试备用线路</small></span>
+        <span>GitHub 下载加速<small id="sgs-toolbox-core-github-description">尝试公共节点和直连</small></span>
         <span class="sgs-core-switch">
           <input id="sgs-toolbox-core-github" type="checkbox" role="switch" aria-label="GitHub 下载加速"
             aria-describedby="sgs-toolbox-core-github-description" disabled>

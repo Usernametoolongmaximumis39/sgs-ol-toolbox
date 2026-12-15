@@ -335,6 +335,82 @@ test('battle backgrounds outlive the seats and a missing scene between settlemen
   assert.equal(f.skin.skin, 'res/room.png');
 });
 
+test('a game-over event between polls keeps the player through victory, MVP and history until table exit', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const manager = new f.Seat();
+  const scene = Object.assign(f.battle, { SceneName: 'TableGameScene', gameManager: manager });
+  const seat = scene.SelfSeatUi.seat;
+  f.changeScene(scene);
+  f.registry.game.isInGame = () => Boolean(f.registry.game.getScene()?.SelfSeatUi);
+  f.registry.select('backgrounds', { name: '皮肤', url: 'res/skin.png', dynamic });
+  f.finish(undefined, { width: 1600, height: 900 });
+  for (const effect of f.effects) effect.load();
+  const binding = f.registry.binding;
+  const plays = f.effects.map(effect => effect.plays);
+  scene.SelfSeatUi = null;
+  f.registry.refresh();
+  assert.equal(binding.scope.closed, false, 'losing the seat before the result is not a table exit');
+  assert.equal(seat.events.size, 0);
+  manager.event('GAME_OVER_EVENT', {});
+  f.changeScene(null);
+  f.layer.displayedInStage = false;
+  f.registry.refresh();
+  f.layer.displayedInStage = true;
+  f.changeScene(scene);
+  for (let i = 0; i < 3; i++) f.registry.refresh();
+  assert.equal(f.registry.binding, binding);
+  assert.deepEqual(f.effects.map(effect => effect.plays), plays);
+  assert.ok(f.effects.every(effect => !effect.stopped && !effect.destroyed));
+  f.scene('RoomScene');
+  f.registry.refresh();
+  assert.equal(manager.events.size, 0);
+  assert.ok(f.effects.every(effect => effect.destroyed));
+});
+
+test('late shared-layer writes wait for exit and never replace a newer room background', t => {
+  for (const exit of ['switch', 'destroy', 'newer']) {
+    const f = globalFixture();
+    t.after(() => f.scope.dispose());
+    f.changeScene(f.battle);
+    f.select(); f.finish(undefined, { width: 1600, height: 900 });
+    f.battle.isNormalOver = true;
+    f.registry.refresh();
+    f.battle.isNormalOver = false;
+    f.registry.game.isInGame = () => false;
+    f.layer.tt('res/early-room.png', true, false);
+    f.registry.refresh();
+    assert.equal(f.skin.skin, 'res/skin.png');
+    f.scene('RoomScene');
+    if (exit === 'destroy') f.battle.destroyed = true;
+    if (exit === 'newer') f.layer.tt('res/new-room.png');
+    f.registry.refresh();
+    assert.deepEqual(f.writes.at(-1), exit === 'newer' ? ['res/new-room.png'] : ['res/early-room.png', true, false]);
+    assert.equal(f.registry.binding, null);
+  }
+});
+
+test('late manager registration observes settlement and releases the old listener on a new fight', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.changeScene(f.battle);
+  f.select(); f.finish();
+  const first = f.registry.binding;
+  const old = f.battle.gameManager = new f.Seat();
+  f.registry.refresh();
+  old.event('GAME_OVER_EVENT', {});
+  f.changeScene(null);
+  f.registry.refresh();
+  assert.equal(first.scope.closed, false);
+  f.battle.gameManager = new f.Seat();
+  f.changeScene(f.battle);
+  f.registry.refresh();
+  assert.equal(first.scope.closed, true);
+  assert.equal(old.events.size, 0);
+  assert.ok(f.battle.gameManager.events.has('GAME_OVER_EVENT'));
+  assert.notEqual(f.registry.binding, first);
+});
+
 test('settlement stays in battle mode until the global background can take over in the hall', t => {
   const f = globalFixture();
   t.after(() => f.scope.dispose());
@@ -348,6 +424,7 @@ test('settlement stays in battle mode until the global background can take over 
   assert.equal(f.registry.binding, binding);
   assert.equal(f.registry.status, '静态牌局背景已启用');
   f.layer.tt('res/next-hall.png', true, false);
+  assert.equal(f.skin.skin, 'res/skin.png');
   f.scene('HallScene');
   f.registry.refresh();
   assert.equal(binding.scope.closed, true);

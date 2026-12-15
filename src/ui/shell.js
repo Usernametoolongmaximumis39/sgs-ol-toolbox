@@ -586,11 +586,11 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     shortcutRow.firstChild.append(helpTip(doc, '点击录入快捷键，Esc 取消。截图自动复制到剪贴板。'));
     if (typeof __SGS_TOOLBOX_MICROCLIENT__ === 'undefined' || !__SGS_TOOLBOX_MICROCLIENT__) {
       const networkHeading = el('h3', 'GitHub 下载');
-      networkHeading.append(helpTip(doc, '系统线路沿用浏览器的代理或 VPN。确认直连时可开启公共节点，工具箱会尝试 GitHub API 和免费加速节点，并校验下载内容。'));
+      networkHeading.append(helpTip(doc, '通过浏览器网络尝试 GitHub 和第三方加速节点，仅下载工具箱的公开文件，校验通过后使用。关闭后只请求原地址。'));
       const nodesRow = el('label', undefined, 'row');
-      nodesRow.append(el('span', '直连时使用公共节点'));
+      nodesRow.append(el('span', '使用公共加速节点'));
       const nodes = el('input'); nodes.type = 'checkbox'; styleSwitch(nodes);
-      nodes.checked = settings.get('githubDirectNodes', false);
+      nodes.checked = settings.get('githubDirectNodes', true) !== false;
       nodes.onchange = () => settings.set('githubDirectNodes', nodes.checked);
       nodesRow.append(nodes); content.append(networkHeading, nodesRow);
       content.append(el('h3', '旧脚本兼容'));
@@ -620,7 +620,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       content.append(sources, input, saveActions);
     }
     const diagnosticHeading = el('h3', '记牌诊断');
-    const diagnosticContent = '导出本局最近的卡牌记录，以及本人选牌、选人和点击确定前后的状态。';
+    const diagnosticContent = '导出本局最近的卡牌记录、本人选牌、选人和点击确定前后的状态，以及相关出牌辅助设置和可用的记忆技能编号。';
     diagnosticHeading.append(helpTip(doc, diagnosticContent + '对局中也会记录本人武将的等阶和边框。文件不含账号、昵称或完整登录数据，只保存到本机。'));
     content.append(diagnosticHeading, button('导出记牌诊断', exportDiagnostics));
     let group;
@@ -695,10 +695,15 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       const save = button('下载已校验脚本', async () => {
         save.disabled = true;
         try {
-          const publicNodes = settings.get('githubDirectNodes', false);
+          const publicNodes = settings.get('githubDirectNodes', true) !== false;
           const release = new URL('../release.json', GITHUB_MARKET_URL + '/').href;
           const record = await downloadGithubFile(win.fetch.bind(win), release, {
-            publicNodes, limit: 1024 * 1024, verify: data => JSON.parse(new TextDecoder().decode(data)).editions.lite
+            publicNodes, limit: 1024 * 1024, verify: data => {
+              const item = JSON.parse(new TextDecoder().decode(data)).editions?.lite;
+              if (!Number.isSafeInteger(item?.bytes) || item.bytes < 1 || item.bytes > 12 * 1024 * 1024 ||
+                  !/^[a-f0-9]{64}$/.test(item.sha256)) throw Error('Lite 脚本更新清单无效');
+              return item;
+            }
           });
           await saveGithubFile(win, link.href, { ...record, publicNodes, filename: 'toolbox-lite.user.js' });
           notify('已下载并校验 Lite 脚本，可在篡改猴管理面板中导入。');

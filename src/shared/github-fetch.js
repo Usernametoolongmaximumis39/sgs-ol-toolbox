@@ -47,7 +47,7 @@ async function attempt(parent, timeout, run) {
   }
 }
 
-async function readFile(fetchImpl, url, accept, { limit, validate, split, signal, budget, headerTimeout, stop }) {
+async function readFile(fetchImpl, url, accept, { limit, validate, parts, signal, budget, headerTimeout, stop }) {
   const headers = accept ? { Accept: accept } : {};
   const get = async (signal, range) => {
     const response = await fetchImpl(url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer',
@@ -64,9 +64,12 @@ async function readFile(fetchImpl, url, accept, { limit, validate, split, signal
   if (size > limit) { void response.body.cancel().catch(() => {}); throw Error('下载超过大小限制'); }
   // Keep the original body available if a server ignores Range or changes
   // its representation. Splitting is enabled only with a trusted whole-file verifier.
-  if (split && Number.isSafeInteger(size) && size >= policy.rangeThreshold &&
+  if (parts && !parts.busy && Number.isSafeInteger(size) && size >= policy.rangeThreshold &&
       ['', 'identity'].includes(response.headers.get('content-encoding') || '') &&
       response.headers.get('accept-ranges') !== 'none') {
+    // A slow server may already be running four requests. Other routes can
+    // still win with a full response without each starting another four.
+    parts.busy = true;
     try {
       const joined = await attempt(signal, Math.max(1, Math.floor(budget / 2)), async partSignal => {
         const joined = new Uint8Array(size);
@@ -88,6 +91,7 @@ async function readFile(fetchImpl, url, accept, { limit, validate, split, signal
       void response.body.cancel().catch(() => {});
       return result;
     } catch (error) { if (signal.aborted) throw error; }
+    finally { parts.busy = false; }
   }
   return validate(await bodyBytes(response, limit));
 }
@@ -110,47 +114,90 @@ async function blobProof(bytes, file, limit, subtle) {
   return { verify, content };
 }
 
+// Give a healthy route a head start. If a request stalls (including after
+// sending headers), launch the next one without waiting for its full timeout.
+// Each job includes parsing and verification, so a fast error page cannot win.
+export function firstVerified(jobs, signal, delay) {
+  return new Promise((resolve, reject) => {
+    const stop = new AbortController(), errors = [];
+    let next = 0, running = 0, timer;
+    const finish = (error, value) => {
+      if (stop.signal.aborted) return;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      stop.abort();
+      if (error) reject(error); else resolve(value);
+    };
+    const cancel = () => finish(signal.reason || Error('下载已取消'));
+    function start() {
+      if (stop.signal.aborted || next === jobs.length) return;
+      clearTimeout(timer);
+      running++;
+      if (next + 1 < jobs.length) timer = setTimeout(start, delay);
+      jobs[next++](stop.signal).then(value => finish(null, value), error => {
+        running--;
+        if (stop.signal.aborted) return;
+        errors.push(error?.message || String(error));
+        if (next < jobs.length) start();
+        else if (!running) finish(Error([...new Set(errors)].join('、')));
+      });
+    }
+    if (signal?.aborted) return cancel();
+    signal?.addEventListener('abort', cancel, { once: true });
+    start();
+  });
+}
+
 // Callers supply an independent SHA-256 or validate the package against a
 // trusted catalog. Metadata without either proof only accepts GitHub or its
 // independently verified Git blob. The public nodes never supply the proof.
 export async function downloadGithubFile(fetchImpl, url, { limit, timeout = 12000, signal,
-  publicNodes = false, sha256, verify, authenticated = false, crypto = globalThis.crypto } = {}) {
+  publicNodes = false, directFetch, sha256, verify, authenticated = false, crypto = globalThis.crypto } = {}) {
   const file = rawFile(url);
-  if (!file || !Number.isSafeInteger(limit) || limit < 1) throw Error('GitHub 下载参数无效');
+  if (!file || !Number.isSafeInteger(limit) || limit < 1 || !Number.isFinite(timeout) || timeout <= 0)
+    throw Error('GitHub 下载参数无效');
   if (sha256 != null && !/^[a-f0-9]{64}$/i.test(sha256)) throw Error('SHA-256 格式无效');
+  if (authenticated && typeof verify !== 'function') throw Error('下载缺少独立校验');
   const checked = async bytes => {
     if (sha256 && !await matchesGithubDigest(bytes, sha256.toLowerCase(), crypto)) throw Error('SHA-256 校验失败');
     return verify ? verify(bytes) : bytes;
   };
-  const fetchAt = (address, accept, validate, split, max = limit, budget = timeout, headerTimeout = budget) =>
-    attempt(signal, budget, (local, stop) => readFile(fetchImpl, address, accept, {
-      limit: max, validate, split, budget, headerTimeout, stop, signal: local }));
+  const parts = { busy: false };
+  const transports = directFetch && directFetch !== fetchImpl ? [fetchImpl, directFetch] : [fetchImpl];
+  const jobs = (address, accept, validate, split, max = limit, budget = timeout, headerTimeout = budget) =>
+    transports.map(transport => parent => attempt(parent, budget, (local, stop) => readFile(transport, address, accept, {
+      limit: max, validate, parts: split && parts, budget, headerTimeout, stop, signal: local })));
+  const run = tasks => firstVerified(tasks, signal, Math.min(timeout >= 60000 ? (limit > 8 * 1024 * 1024 ? 3500 : 1200) : 280,
+    Math.max(1, timeout / (tasks.length + 2))));
   const failures = [];
+  const trusted = !!(sha256 || authenticated);
   if (publicNodes) {
     let proof;
-    // Without a Git blob verifier, fetch unsigned metadata from GitHub only.
-    if (!sha256 && !authenticated && typeof crypto?.subtle?.digest === 'function') {
+    if (!trusted && typeof crypto?.subtle?.digest === 'function') {
       try {
-        proof = await fetchAt(file.contents, 'application/vnd.github.object+json',
-          data => blobProof(data, file.file, limit, crypto.subtle), false, 2 * 1024 * 1024, Math.min(timeout, 4500));
-        if (proof.content) return await checked(proof.content);
+        proof = await run(jobs(file.contents, 'application/vnd.github.object+json', async data => {
+          const blob = await blobProof(data, file.file, limit, crypto.subtle);
+          if (blob.content) blob.result = await checked(blob.content);
+          return blob;
+        }, false, 2 * 1024 * 1024, Math.min(timeout, 3500)));
+        if (proof.content) return proof.result;
       } catch (error) { failures.push(error.message); }
     }
-    const validate = async bytes => { if (proof) await proof.verify(bytes); return checked(bytes); };
-    const candidates = [[file.contents, rawAccept]];
-    if (proof || sha256 || authenticated) {
-      for (const address of [...file.cdns, ...file.proxies]) candidates.push([address, null]);
+    // A stale API descriptor may bind mirrors, never a fresh official read.
+    const mirror = async bytes => { if (proof) await proof.verify(bytes); return checked(bytes); };
+    const routes = jobs(file.contents, rawAccept, checked, trusted, limit, timeout, Math.min(timeout, 3000));
+    if (proof || trusted) {
+      for (const address of [...file.cdns, ...file.proxies])
+        routes.push(...jobs(address, null, mirror, true, limit, timeout, Math.min(timeout, 3000)));
     }
-    for (const [address, accept] of candidates) {
-      if (signal?.aborted) throw signal.reason || Error('下载已取消');
-      try { return await fetchAt(address, accept, validate, !!(sha256 || authenticated || proof), limit, timeout, Math.min(timeout, 2500)); }
-      catch (error) { failures.push(error.message); }
+    // Raw has an independent full timeout. A downloading node can still win
+    // after Raw starts, and a failure advances immediately to the next job.
+    routes.push(...jobs(url, null, checked, trusted));
+    try { return await run(routes); }
+    catch (error) {
+      if (signal?.aborted || !failures.length) throw error;
+      throw Error('下载失败（' + [...new Set([...failures, error.message])].join('、') + '）');
     }
-    if (proof) return fetchAt(url, null, validate, true);
   }
-  try { return await fetchAt(url, null, checked, !!(sha256 || authenticated)); }
-  catch (error) {
-    if (signal?.aborted || !failures.length) throw error;
-    throw Error('下载失败（' + [...new Set([...failures, error.message])].join('、') + '）');
-  }
+  return run(jobs(url, null, checked, trusted));
 }

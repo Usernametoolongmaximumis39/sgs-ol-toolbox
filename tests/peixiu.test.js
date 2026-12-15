@@ -608,6 +608,16 @@ function pickable(id, suit, selected = false, activated = true) {
   };
 }
 
+test('Caifeng stops a suit operation if the native selector changes under the same prompt', () => {
+  const context = {Skill:{SkillId:4023},CardSelector:{}};
+  const first = pickable(1,1), second = pickable(2,1);
+  const hand = {SelectContext:context,AreChoosingCard:true,CardUis:[first,second]};
+  first.CardUI_Click = () => { first.Card.Selected = true; context.CardSelector = {}; };
+  selectSuit(hand,context,new Set(),1,false);
+  assert.equal(first.Card.Selected,true);
+  assert.equal(second.calls,0);
+});
+
 test('Caifeng toggles hand and equipped cards of one suit, skipping locks and unavailable cards', () => {
   const context = { Skill: { SkillId: 4023 } };
   const lockedHeart = pickable(10, 1, true), heart = pickable(11, 1, true), nextHeart = pickable(12, 1);

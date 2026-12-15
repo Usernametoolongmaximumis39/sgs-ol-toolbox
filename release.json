@@ -1,17 +1,17 @@
 {
-  "version": "0.6.532",
+  "version": "0.6.536",
   "editions": {
     "full": {
-      "bytes": 1973601,
+      "bytes": 1985672,
       "plugins": 20,
-      "sha256": "99d41c7ea5f5d3dfd3d523ff75bd0275b54915a6c8d8b6114e2f1ed712285037",
+      "sha256": "e662bd16af798306bf630082eed0c6e1b7e9a452fc22cfe00effaa9fd87d8d96",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 601849,
+      "bytes": 613473,
       "plugins": 0,
-      "sha256": "f93061cb95d6a9dd4fb2b9a8c063604fba3cc81334a6fad765d4c8d0dd9800b6",
+      "sha256": "8d2ce3a4614d74cbbfce03df17bb5f58f06ea434d805d143e88862a038e03f7e",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -49,8 +49,8 @@
     },
     {
       "id": "play-assist",
-      "version": "0.2.77",
-      "sha256": "d94a4579d0e97b41dd8a039d1a5f2692c6a1ab551ebc5b698242b2a751e75ba4"
+      "version": "0.2.79",
+      "sha256": "2f1c8e94c5782a82a9712cd3eac3ebdeebfe521fb73a4b17e0bbb9799a27e295"
     },
     {
       "id": "daily-rewards",
@@ -896,24 +896,24 @@
   ],
   "microclientMax": {
     "file": "sgs-toolbox-microclient-max.exe",
-    "bytes": 65987584,
-    "sha256": "175c7f79b8a28301857e11fffdddb556f178b232a1690c64de24b4fd71acb251"
+    "bytes": 66025984,
+    "sha256": "aa4e93a2e06f68864cc404dd1dbef42b3f8fbe1bdce54e11d8218979b3ceaf6e"
   },
   "microclients": {
     "full": {
       "file": "sgs-toolbox-microclient-full.exe",
-      "bytes": 3567616,
-      "sha256": "777548605ea898beb7927af5e7cdab79a544c780d242f09ba4da3fe6b3053cf1"
+      "bytes": 3586560,
+      "sha256": "fb30605fcbd9be06995055e230749f7064d8de69b44e9bc048eeac7b0a9dff94"
     },
     "lite": {
       "file": "sgs-toolbox-microclient-lite.exe",
-      "bytes": 1283584,
-      "sha256": "6d71df399491a6d305ba1a6a99fa6b8cb598a49ffee61cdcad9858ef053b7ac1"
+      "bytes": 1298432,
+      "sha256": "acb4742bd5680598a076bd4554dd33425a3dcc85cff24eb85923f548fa143e75"
     },
     "max": {
       "file": "sgs-toolbox-microclient-max.exe",
-      "bytes": 65987584,
-      "sha256": "175c7f79b8a28301857e11fffdddb556f178b232a1690c64de24b4fd71acb251"
+      "bytes": 66025984,
+      "sha256": "aa4e93a2e06f68864cc404dd1dbef42b3f8fbe1bdce54e11d8218979b3ceaf6e"
     }
   }
 }

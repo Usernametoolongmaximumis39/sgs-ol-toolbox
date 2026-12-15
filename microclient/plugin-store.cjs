@@ -6,6 +6,7 @@ const { createHash, randomBytes } = require('crypto');
 const { Script } = require('vm');
 const { PACKAGE_FORMAT, canonical, validateManifest } = require('../src/core/packages.js');
 const { assertInstallVersion, compareVersions } = require('../src/market/updates.js');
+const { MarketClient } = require('../src/market/client.js');
 const { decompress } = require('../src/shared/vendor/fzstd.js');
 
 const validId = id => typeof id === 'string' && /^[a-z][a-z0-9.-]{0,63}$/.test(id);
@@ -20,6 +21,39 @@ function checkedPackage(pkg, id) {
   const hash = createHash('sha256').update(canonical(pkg.manifest) + '\n' + pkg.code).digest('hex');
   if (hash !== pkg.sha256.toLowerCase()) throw new Error('插件包摘要校验失败');
   return { format: PACKAGE_FORMAT, manifest: pkg.manifest, code: pkg.code, sha256: pkg.sha256 };
+}
+
+// Only an accepted catalog may authorize package mirrors. In particular the
+// digest in the JSON describes canonical(manifest) + LF + code, not the file.
+function createMarketDownloads() {
+  let entries = new Map();
+  let origin;
+  return async function readMarket(base, resource, cached, download) {
+    const market = new MarketClient({ baseUrl: base, fetchImpl: () => {} });
+    const catalog = resource === 'catalog.json';
+    const entry = origin === market.baseUrl && entries.get(resource);
+    function validate(bytes) {
+      const data = JSON.parse(bytes.toString('utf8'));
+      if (catalog) return market.validateCatalog(data);
+      if (entry) market.validatePackage(entry, data);
+      const [, id, file] = resource.split('/');
+      const pkg = checkedPackage(data, id);
+      if (!pkg || pkg.manifest.version + '.json' !== file) throw Error('插件包路径与版本不一致');
+    }
+    let bytes = cached;
+    if (bytes) {
+      try { validate(bytes); } catch (_) { bytes = null; }
+    }
+    if (!bytes) bytes = await download({ validate, authenticated: !catalog && !!entry });
+    const result = validate(bytes);
+    if (catalog) {
+      entries = new Map(result.plugins.map(item => [
+        market.resolvePackageUrl(item.packageUrl).slice(market.baseUrl.length + 1), item
+      ]));
+      origin = market.baseUrl;
+    }
+    return bytes.toString('utf8');
+  };
 }
 
 function checkedRecord(value) {
@@ -245,4 +279,4 @@ function createPluginStore(getDirectory, readBundled = () => []) {
   return { request, desktop };
 }
 
-module.exports = { createPluginStore, getBundledPlugins };
+module.exports = { createPluginStore, getBundledPlugins, createMarketDownloads };

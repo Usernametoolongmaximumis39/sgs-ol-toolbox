@@ -131,3 +131,54 @@ test('aborting a download stops the active request and never starts a fallback',
   await assert.rejects(pending, /user cancelled/);
   assert.deepEqual(seen, [descriptor.contents]);
 });
+
+test('a blocked system transport and corrupt API content cannot beat a verified direct public node', async () => {
+  const calls = [], cancelled = [];
+  const system = (url, { signal }) => new Promise((_, reject) => {
+    calls.push('system ' + url);
+    signal.addEventListener('abort', () => { cancelled.push(url); reject(signal.reason); }, { once: true });
+  });
+  const directFetch = async url => {
+    calls.push('direct ' + url);
+    return new Response(url === descriptor.cdns[0] ? 'good' : '<html>portal</html>');
+  };
+  const bytes = await downloadGithubFile(system, origin, { limit: 100, sha256: hash('good'), timeout: 1400,
+    publicNodes: true, directFetch });
+  assert.equal(Buffer.from(bytes).toString(), 'good');
+  assert.equal(calls[0], 'system ' + descriptor.contents);
+  assert.equal(calls.at(-1), 'direct ' + descriptor.cdns[0]);
+  assert.deepEqual(cancelled, [descriptor.contents, descriptor.cdns[0]]);
+});
+
+test('full fallback reaches direct Raw, keeps the proof and does not reuse a stale Git blob on the branch', async () => {
+  const calls = [];
+  const read = type => async url => {
+    calls.push([type, url]);
+    return new Response(type === 'direct' && url === origin ? 'new' : 'bad');
+  };
+  const bytes = await downloadGithubFile(read('system'), origin, { publicNodes: true, directFetch: read('direct'),
+    sha256: hash('new'), limit: 20 });
+  assert.equal(Buffer.from(bytes).toString(), 'new');
+  assert.deepEqual(calls, [descriptor.contents, ...descriptor.cdns, ...descriptor.proxies, origin]
+    .flatMap(url => [['system', url], ['direct', url]]));
+  const stale = createHash('sha1').update('blob 3\0old').digest('hex');
+  const fresh = await downloadGithubFile(async (url, { headers }) => {
+    if (url === descriptor.contents && headers.Accept.includes('object'))
+      return Response.json({ type: 'file', path: descriptor.file, size: 3, sha: stale });
+    return url === origin ? new Response('new') : new Response(null, { status: 503 });
+  }, origin, { publicNodes: true, limit: 20 });
+  assert.equal(Buffer.from(fresh).toString(), 'new');
+});
+
+test('only a trusted verifier can authorize package mirrors and a stalled split does not multiply across hosts', async () => {
+  await assert.rejects(downloadGithubFile(async () => assert.fail(), origin, { limit: 20, authenticated: true }), /校验/);
+  const ranges = [];
+  const result = await downloadGithubFile(async (url, { signal, headers }) => {
+    if (!headers.Range) return file();
+    ranges.push(url);
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  }, origin, { publicNodes: true, limit: fixture.length, timeout: 1800, authenticated: true,
+    verify: data => { if (hash(data) !== options.sha256) throw Error('bad bytes'); return data; } });
+  assert.equal(hash(result), options.sha256);
+  assert.deepEqual(ranges, Array(4).fill(descriptor.contents));
+});

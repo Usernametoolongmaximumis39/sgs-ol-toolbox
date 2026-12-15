@@ -1,6 +1,6 @@
 import { read } from '../../shared/info-runtime.js';
 import { nativeSeat, nativeSeatId } from '../../core/seat.js';
-import { EXTRA_IDS, EXTRA_NAMES, EXTRA_SKILLS, skillKind, model, selected, available, red, black, skillId, equip, nonBasic, select,
+import { EXTRA_IDS, EXTRA_NAMES, EXTRA_SKILLS, skillKind, model, selected, selectionMatches, available, red, black, skillId, equip, nonBasic, select,
   miuyanCard, longyinCard, pojunCards, wuniangCard } from './strategies.js';
 
 const list = value => Array.isArray(value) ? value.slice(0,256) : [];
@@ -22,9 +22,11 @@ export function createExtended(ctx, api) {
   }
   function one(s, predicate, preferred) {
     const all = cards(s), existing = all.filter(selected);
-    if (existing.length) return existing.length === 1 && predicate(existing[0]);
+    const hand = s.self.cardContainer;
+    if (existing.length) return existing.length === 1 && predicate(existing[0]) &&
+      selectionMatches(existing[0], (hand.SelectContext ?? hand.selectCardContext)?.CardSelector);
     const card = preferred || all.find(c => available(c) && predicate(c));
-    return card && available(card) && predicate(card) && select(card);
+    return card && predicate(card) && select(card, true, hand);
   }
   function selfTarget(s) {
     const ownId = nativeSeatId(s.self);
@@ -187,8 +189,7 @@ export function createExtended(ctx, api) {
       const virtual=list(s.self.cardContainer.virtualCardUis).find(c=>available(c) && skillId(c)===7);
       const skill=context?.Skill;
       if (equip({Card:skill?.SkillCard}) || one(s,equip)) {
-        if (virtual && !selected(virtual)) select(virtual);
-        if (virtual && selected(virtual)) { selfTarget(s); api.button(s,'btnOK'); }
+        if (virtual && select(virtual, true, s.self.cardContainer)) { selfTarget(s); api.button(s,'btnOK'); }
       }
       return true;
     }

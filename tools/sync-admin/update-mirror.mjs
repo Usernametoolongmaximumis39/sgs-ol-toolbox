@@ -1,5 +1,4 @@
-import githubRoutes from '../../src/shared/github-routes.cjs';
-import { downloadGithubFile } from '../../src/shared/github-fetch.js';
+import { downloadGithubFile, firstVerified } from '../../src/shared/github-fetch.js';
 import { githubServiceNetwork } from './github-transport.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -44,10 +43,10 @@ function validateUserscript(meta, script, version) {
   if (header.split('\n')[0].trimEnd() !== '// ==UserScript==' || !header.endsWith('// ==/UserScript==')
     || !/^\/\/ @namespace[ \t]+sgs-ol-toolbox\r?$/m.test(header)
     || /^\/\/ @version[ \t]+(\S+)\r?$/m.exec(header)?.[1] !== version
-    || !script.toString('utf8').startsWith(header + (header.includes('\r\n') ? '\r\n' : '\n'))) {
+    || script && !script.toString('utf8').startsWith(header + (header.includes('\r\n') ? '\r\n' : '\n'))) {
     throw new Error('GitHub 核心脚本和元数据版本不一致');
   }
-  new Script(script.toString('utf8'));
+  if (script) new Script(script.toString('utf8'));
 }
 
 export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 60000, fetchImpl, token, now = Date.now }) {
@@ -66,56 +65,76 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
     saved.files = Object.fromEntries(entries);
     current = saved;
   } catch (cause) { if (cause.code !== 'ENOENT') error = '本地更新缓存无法读取，等待重新同步'; }
-  let transport = fetchImpl || globalThis.fetch;
-  const request = (url, timeout, headers) => transport(url, { headers, redirect: 'error',
-    signal: AbortSignal.any([shutdown.signal, AbortSignal.timeout(timeout)]) });
+  const network = fetchImpl ? { publicNodes: true, fetch: fetchImpl } : githubServiceNetwork();
+  const request = (url, timeout, headers, signal, transport = network.fetch) => transport(url, { headers, redirect: 'error',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]) });
   const apiHeaders = accept => ({ Accept: accept, 'User-Agent': 'sgs-toolbox-update-mirror',
     ...(token && { Authorization: 'Bearer ' + token }) });
 
   async function poll() {
     lastCheck = now();
-    const sample = githubRoutes.rawFile(raw + 'main/plugins/catalog.json');
-    const network = fetchImpl ? { publicNodes: false, fetch: fetchImpl } :
-      await githubServiceNetwork([refUrl, sample.origin, ...sample.cdns, ...sample.proxies]);
-    transport = network.fetch;
-    const response = await request(refUrl, REF_TIMEOUT, { ...apiHeaders('application/vnd.github+json'),
-      ...(etag && !needsRepair && { 'If-None-Match': etag }) });
-    if (response.status === 304 && current) return;
-    const commit = JSON.parse(await readBody(response, 16384))?.object?.sha;
-    if (!commitFormat.test(commit)) throw new Error('GitHub 分支引用无效');
-    const nextEtag = response.headers.get('etag');
+    const refs = [];
+    for (const url of [refUrl, api + '/branches/main']) {
+      for (const transport of [network.fetch, network.directFetch].filter(Boolean)) {
+        refs.push(async signal => {
+          const headers = apiHeaders('application/vnd.github+json');
+          if (transport === network.directFetch) delete headers.Authorization;
+          if (url === refUrl && etag && !needsRepair) headers['If-None-Match'] = etag;
+          const response = await request(url, REF_TIMEOUT, headers, signal, transport);
+          if (response.status === 304 && current && headers['If-None-Match']) return { commit: current.commit, nextEtag: etag };
+          const info = JSON.parse(await readBody(response, 262144));
+          const commit = url === refUrl ? info?.object?.sha : info?.commit?.sha;
+          if (!commitFormat.test(commit)) throw new Error('GitHub 分支引用无效');
+          return { commit, nextEtag: url === refUrl ? response.headers.get('etag') : null };
+        });
+      }
+    }
+    const { commit, nextEtag } = await firstVerified(refs, shutdown.signal, 400);
     if (current?.commit === commit && !needsRepair) { etag = nextEtag; return; }
     const root = raw + commit + '/', files = { ...current?.files };
     let useContentsApi = false;
-    async function download(path, limit = MAX_SCRIPT, optional = false, sha256) {
-      if (!token) {
+    async function download(path, limit = MAX_SCRIPT, { optional, sha256, verify, authenticated } = {}) {
+      if (authenticated && !verify) throw new Error('缺少插件包校验');
+      const checked = async data => {
+        const bytes = Buffer.from(data);
+        if (sha256 && hash(bytes) !== sha256) throw new Error('GitHub 文件摘要不符');
+        await verify?.(bytes);
+        return bytes;
+      };
+      const anonymous = async signal => {
         let missing = false;
         const url = root + path;
-        const artifact = async (address, options) => {
+        const artifact = transport => async (address, options) => {
           const response = await transport(address, options);
-          if (address === url) missing = response.status === 404;
+          if (address === url && response.status === 404) missing = true;
           return response;
         };
         try {
-          const bytes = await downloadGithubFile(artifact, url, { limit, sha256, publicNodes: network.publicNodes,
-            timeout: RAW_TIMEOUT, signal: shutdown.signal });
-          return Buffer.from(bytes);
+          return await downloadGithubFile(artifact(network.fetch), url, { limit, sha256, publicNodes: network.publicNodes,
+            directFetch: network.directFetch && artifact(network.directFetch), verify: checked, authenticated,
+            timeout: RAW_TIMEOUT, signal });
         } catch (error) { if (optional && missing) return null; throw error; }
-      }
-      const read = response => optional && response.status === 404 ? null : readBody(response, limit);
-      if (!useContentsApi) {
-        try { return await read(await request(root + path, RAW_TIMEOUT)); }
-        catch (cause) {
-          if (shutdown.signal.aborted) throw cause;
-          useContentsApi = true;
+      };
+      if (!token) return anonymous(shutdown.signal);
+      const authorized = async signal => {
+        const read = async response => optional && response.status === 404 ? null : checked(await readBody(response, limit));
+        if (!useContentsApi) {
+          try { return await read(await request(root + path, RAW_TIMEOUT, undefined, signal)); }
+          catch (cause) {
+            if (signal.aborted) throw cause;
+            useContentsApi = true;
+          }
         }
-      }
-      const url = api + '/contents/' + path + '?ref=' + commit;
-      try { return await read(await request(url, ARTIFACT_TIMEOUT, apiHeaders('application/vnd.github.raw+json'))); }
-      catch (cause) {
-        if (shutdown.signal.aborted) throw cause;
-        return read(await request(root + path, RAW_TIMEOUT));
-      }
+        const url = api + '/contents/' + path + '?ref=' + commit;
+        try { return await read(await request(url, ARTIFACT_TIMEOUT, apiHeaders('application/vnd.github.raw+json'), signal)); }
+        catch (cause) {
+          if (signal.aborted) throw cause;
+          return read(await request(root + path, RAW_TIMEOUT, undefined, signal));
+        }
+      };
+      // The second job only reads fixed public files. No API token, auth
+      // header or private path is forwarded to another host or to direct curl.
+      return firstVerified([authorized, anonymous], shutdown.signal, 1800);
     }
     await mkdir(objects, { recursive: true, mode: 0o700 });
     async function readVerified(digest) {
@@ -137,11 +156,15 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
       files[path] = digest;
     }
 
-    const catalogBytes = await download('plugins/catalog.json', 2 * 1024 * 1024);
-    const market = new MarketClient({ baseUrl: GITHUB_MARKET_URL, fetchImpl: async () => new Response(catalogBytes) });
-    const catalog = await market.getCatalog();
-    const version = catalog?.core?.version;
-    if (!versionFormat.test(version) || current && compareVersions(version, current.version) < 0) throw new Error('GitHub 核心版本无效或回退');
+    async function readCatalog(bytes) {
+      const market = new MarketClient({ baseUrl: GITHUB_MARKET_URL, fetchImpl: async () => new Response(bytes) });
+      const catalog = await market.getCatalog();
+      const version = catalog?.core?.version;
+      if (!versionFormat.test(version) || current && compareVersions(version, current.version) < 0) throw new Error('GitHub 核心版本无效或回退');
+      return { market, catalog, version };
+    }
+    const catalogBytes = await download('plugins/catalog.json', 2 * 1024 * 1024, { verify: readCatalog });
+    const { market, catalog, version } = await readCatalog(catalogBytes);
     const packageJobs = new Set();
     let rebaseCatalog = false;
     try {
@@ -152,14 +175,17 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
         entry.packageUrl = packageUrl;
         const path = 'plugins/' + packageUrl;
         const job = (async () => {
+          const verify = async bytes => {
+            // The client checks core compatibility during installation.
+            const pkg = await verifyPackage(JSON.parse(bytes), { checkCompatibility: false });
+            if (pkg.manifest.id !== entry.id || pkg.manifest.version !== entry.version || pkg.sha256.toLowerCase() !== entry.sha256.toLowerCase()
+              || entry.releaseNotes !== undefined && entry.releaseNotes !== pkg.manifest.releaseNotes) {
+              throw new Error('GitHub 插件包与目录摘要不一致');
+            }
+          };
           const cached = files[path] && await readVerified(files[path]);
-          const bytes = cached || await download(path, 8 * 1024 * 1024);
-          // The client checks the minimum core version against its own version during installation.
-          const pkg = await verifyPackage(JSON.parse(bytes), { checkCompatibility: false });
-          if (pkg.manifest.id !== entry.id || pkg.manifest.version !== entry.version || pkg.sha256.toLowerCase() !== entry.sha256.toLowerCase()
-            || entry.releaseNotes !== undefined && entry.releaseNotes !== pkg.manifest.releaseNotes) {
-            throw new Error('GitHub 插件包与目录摘要不一致');
-          }
+          if (cached) await verify(cached);
+          const bytes = cached || await download(path, 8 * 1024 * 1024, { verify, authenticated: true });
           await save(path, bytes);
         })();
         packageJobs.add(job);
@@ -169,18 +195,21 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
       await Promise.all(packageJobs);
     } finally { await Promise.allSettled(packageJobs); }
     await save('plugins/catalog.json', rebaseCatalog ? Buffer.from(JSON.stringify(catalog)) : catalogBytes);
-    const [meta, script] = await Promise.all([download(liteMetaPath, 16384), download(liteScriptPath)]);
-    validateUserscript(meta, script, version);
+    const meta = await download(liteMetaPath, 16384, { verify: bytes => validateUserscript(bytes, null, version) });
+    const script = await download(liteScriptPath, MAX_SCRIPT, { verify: bytes => validateUserscript(meta, bytes, version) });
     await save(liteMetaPath, meta);
     await save(liteScriptPath, script);
-    const microPath = 'microclient/update.json', manifestBytes = await download(microPath, 16384, true);
+    const microPath = 'microclient/update.json';
     let microVersion = current?.microVersion;
-    if (manifestBytes) {
-      const manifest = JSON.parse(manifestBytes);
+    const manifestBytes = await download(microPath, 16384, { optional: true, verify: bytes => {
+      const manifest = JSON.parse(bytes);
       if (manifest.format !== 'sgs-toolbox-script-v1' || ![1, 2].includes(manifest.hostApi) || !versionFormat.test(manifest.version)
         || microVersion && compareVersions(manifest.version, microVersion) < 0 || !digestFormat.test(manifest.sha256)
         || !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > MAX_SCRIPT) throw new Error('微端更新清单无效或回退');
-      const scriptPath = 'microclient/toolbox.js', microScript = await download(scriptPath, MAX_SCRIPT, false, manifest.sha256);
+    } });
+    if (manifestBytes) {
+      const manifest = JSON.parse(manifestBytes);
+      const scriptPath = 'microclient/toolbox.js', microScript = await download(scriptPath, MAX_SCRIPT, { sha256: manifest.sha256 });
       if (microScript.length !== manifest.bytes || hash(microScript) !== manifest.sha256
         || !microScript.toString('utf8').startsWith('// 三国杀OL工具箱 · 微端 LITE · ' + manifest.version + '\n')) throw new Error('微端脚本版本或摘要不一致');
       new Script(microScript.toString('utf8'));

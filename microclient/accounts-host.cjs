@@ -13,7 +13,7 @@ const { MAIN_TAB, accountId, partitionFor, readTabs, createTabs } = require('./t
 const { roomPlay, createRoomPlay } = require('./room-play-host.cjs');
 const { createSchedule, terminal } = require('./seckill-schedule.cjs');
 const { mountSeckillSchedule } = require('./seckill-shell.cjs');
-const { createTabWindows } = require('./tab-windows.cjs');
+const { createTabWindows, closeContents } = require('./tab-windows.cjs');
 
 function isRemasteredURL(value) {
   try {
@@ -93,9 +93,16 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     try { return path.resolve(fileURLToPath(value)).toLowerCase() === shellFile.toLowerCase(); }
     catch (_) { return false; }
   }
-  function hasGamePreload(value) {
-    try { return path.resolve(fileURLToPath(value)).toLowerCase() === gamePreload; }
-    catch (_) { return false; }
+  function hasGamePreload({ preloadURL, preload }) {
+    // Electron builds expose a file URL or an absolute path. If both are present they must agree.
+    const values = [preloadURL, preload].filter(value => value != null && value !== '');
+    return values.length > 0 && values.every(value => {
+      if (typeof value !== 'string') return false;
+      try {
+        const file = /^file:/i.test(value) ? fileURLToPath(value) : value;
+        return path.isAbsolute(file) && path.normalize(file).toLowerCase() === gamePreload;
+      } catch (_) { return false; }
+    });
   }
   function fromTop(event, frame) {
     if (event.senderFrame) return !event.senderFrame.parent;
@@ -234,7 +241,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     const pending = new Set();
     pendingGuests.set(contents, pending);
     contents.once('will-destroy', () => {
-      for (const guest of pending) if (!guest.isDestroyed()) guest.destroy();
+      for (const guest of pending) closeContents(guest);
       pendingGuests.delete(contents);
     });
     const bindWindow = () => {
@@ -286,7 +293,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
       const partition = params.partition || '';
       const tab = availableTabs(state).find(entry => (entry.partition || partitionFor(entry.id)) === partition);
       const allowedHost = !tabWindows || (tab?.partition ? contents === mainShell : tab?.id === tabWindows.page(contents)?.id);
-      if (!tab || !allowedHost || state.guests.has(tab.id) || !hasGamePreload(preferences.preloadURL) || loginChannel(params.src) !== tab.channelId) {
+      if (!tab || !allowedHost || state.guests.has(tab.id) || !hasGamePreload(preferences) || loginChannel(params.src) !== tab.channelId) {
         event.preventDefault();
         return;
       }

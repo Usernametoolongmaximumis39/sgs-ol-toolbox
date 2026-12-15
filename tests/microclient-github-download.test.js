@@ -11,11 +11,17 @@ const component = 'https://github.com/' + repo + '-sync-server/releases/download
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const hash = s => createHash('sha256').update(s).digest('hex');
 function fixture({ policy = () => 'DIRECT', env = {}, enabled = () => true, interfaces = () => ({}), ...timing } = {}) {
-  const calls = [], policies = [];
+  const calls = [], policies = [], partitions = [];
   const session = { defaultSession: { resolveProxy: url => { policies.push(url); return policy(url); } } };
-  session.fromPartition = () => ({ setProxy: async () => {} });
+  session.fromPartition = (name, opts) => {
+    assert.equal(opts.cache, false);
+    assert.ok(!name.includes('password'));
+    const partition = { setProxy: async opts => { partition.rule = opts; } };
+    partitions.push(partition);
+    return partition;
+  };
   const net = { request(options) {
-    if (Object.keys(env).length) assert(options.session); else assert.equal(options.session, session.defaultSession);
+    assert(options.session === session.defaultSession || partitions.includes(options.session));
     assert.equal(options.useSessionCookies, false);
     assert.equal(options.redirect, 'manual');
     const req = Object.assign(new EventEmitter(), { options, headers: {}, follows: 0, aborted: false,
@@ -31,15 +37,21 @@ function fixture({ policy = () => 'DIRECT', env = {}, enabled = () => true, inte
     });
     calls.push(req); return req;
   } };
-  return { ...mod.createGithubDownloads({ net, session, env, enabled, interfaces, delay: 5, ...timing }), calls, policies };
+  return { ...mod.createGithubDownloads({ net, session, env, enabled, interfaces, delay: 5, ...timing }), calls, policies, partitions };
 }
-test('fast and already streaming GitHub requests make no extra connection', async () => {
+test('fast responses make no extra connection, but a trickle cannot starve other routes', async () => {
   const f = fixture();
   const job = f.start(catalog, 30);
   const res = f.calls[0].respond(null);
-  res.emit('data', Buffer.from('ok')); await wait(15); res.emit('end');
+  res.emit('data', Buffer.from('ok')); res.emit('end');
   assert.equal((await job.promise).toString(), 'ok');
   assert.deepEqual(f.policies, []); assert.equal(f.calls.length, 1);
+  const next = f.start(script, 30, { sha256: hash('good') });
+  const slow = f.calls[1].respond(null);
+  for (let i = 0; i < 5; i++) { slow.emit('data', Buffer.from('x')); await wait(3); }
+  f.calls.find(req => req.options.url.startsWith('https://fastly.')).respond('good');
+  assert.equal((await next.promise).toString(), 'good');
+  assert(f.calls[1].aborted);
 });
 test('slow metadata races only the same GitHub file and cancels the losing request', async () => {
   const f = fixture(), job = f.start(catalog, 20);
@@ -49,7 +61,7 @@ test('slow metadata races only the same GitHub file and cancels the losing reque
   assert(f.calls.every(req => !req.headers.Origin && !req.headers['Sec-Fetch-Mode']));
   f.calls[1].respond('new'); assert.equal((await job.promise).toString(), 'new'); assert(f.calls[0].aborted);
 });
-test('PAC/HTTP/SOCKS, mixed/unknown policy, environment and disabled mode keep the original path', async () => {
+test('disabling acceleration keeps the original path with PAC/HTTP/SOCKS, mixed policies, VPN and environment', async () => {
   for (const opts of [
     { policy: () => 'PROXY 127.0.0.1:7890' }, { policy: () => 'SOCKS5 proxy:1080' },
     { policy: () => 'DIRECT; PROXY proxy:80' }, { policy: u => u === catalog ? 'DIRECT' : 'HTTPS proxy:443' },
@@ -58,9 +70,25 @@ test('PAC/HTTP/SOCKS, mixed/unknown policy, environment and disabled mode keep t
     ...['Wintun', 'Clash', 'tun0', 'TAP-Windows Adapter V9', 'WireGuard Tunnel', '网易UU加速器'].map(name =>
       ({ interfaces: () => ({ [name]: [{ internal: false }] }) })), { interfaces: () => { throw Error('unavailable'); } }
   ]) {
-    const f = fixture(opts), job = f.start(catalog, 10);
+    const f = fixture({ ...opts, enabled: () => false }), job = f.start(catalog, 10);
     await wait(12); f.calls[0].respond('ok');
     assert.equal((await job.promise).toString(), 'ok'); assert.equal(f.calls.length, 1);
+  }
+});
+test('proxy and VPN detection never suppress a verified route; direct attempts use a separate session', async () => {
+  for (const opts of [{ policy: () => 'PROXY 127.0.0.1:7890' }, { policy: () => 'SOCKS5 proxy:1080' },
+    { policy: () => 'DIRECT; PROXY proxy:80' }, { policy: () => Promise.reject(Error('PAC failed')) },
+    { env: { HTTPS_PROXY: 'http://name:password@localhost:8080' } }]) {
+    const f = fixture(opts), job = f.start(script, 8, { sha256: hash('good') });
+    await wait(25);
+    const bypass = f.calls.find(req => req.options.url.includes('fastly.') && req.options.session.rule?.mode === 'direct');
+    assert(bypass);
+    assert(f.calls.some(req => req.options.url.includes('fastly.') && req.options.session !== bypass.options.session));
+    assert(f.calls.every(req => !req.headers.Authorization && !req.headers['Proxy-Authorization']));
+    assert.equal(f.partitions.filter(partition => partition.rule.mode === 'direct').length, 1);
+    f.calls[0].respond(null, 407);
+    bypass.respond('good');
+    assert.equal((await job.promise).toString(), 'good');
   }
 });
 test('only bytes matching the published digest can win from either origin', async () => {
@@ -76,11 +104,13 @@ test('early failure, original status, streamed limit, cancellation and hung PAC 
   const f = fixture();
   let job = f.start(catalog, 3);
   f.calls[0].respond(null, 404); await wait(1); f.calls[1].respond(null, 502);
+  await turn(); f.calls[2].respond(null, 403); await turn(); f.calls[3].respond(null, 404);
   await assert.rejects(job.promise, { statusCode: 404 });
-  job = f.start(catalog, 2); f.calls[2].respond('long'); await wait(1); f.calls[3].respond('long');
+  job = f.start(catalog, 2); f.calls[4].respond('long'); await wait(1); f.calls[5].respond('long');
+  await turn(); f.calls[6].respond(null, 403); await turn(); f.calls[7].respond('too long');
   await assert.rejects(job.promise, /过大/);
   job = f.start(catalog, 2); await wait(10); job.cancel(); await assert.rejects(job.promise, /取消/);
-  assert(f.calls[4].aborted && f.calls[5].aborted);
+  assert(f.calls[8].aborted && f.calls[9].aborted);
   const pending = fixture({ policy: () => new Promise(() => {}) });
   await assert.rejects(pending.start(catalog, 3, { timeoutMs: 20 }).promise, { code: 'ETIMEDOUT' });
   assert(pending.calls[0].aborted);
@@ -105,8 +135,8 @@ test('component probes stop at headers, restrict redirects and only use a valida
   assert(f.calls[0].aborted);
   f.calls[1].respond(null, 206); await job.promise; assert(f.calls[1].aborted);
 });
-test('only project resources qualify and an authorization or proxy challenge never starts a retry', async () => {
-  const f = fixture();
+test('only project resources qualify and disabled acceleration never retries a challenge', async () => {
+  const f = fixture({ enabled: () => false });
   for (const u of [raw + '../foo', catalog + '?token=x', 'https://github.com/login', 'https://api.ipify.org',
     'https://dl.3gs.xyz/other', catalog.replace(repo, 'other/repo'), 'https://web.sanguosha.com/220/h5_2/index.php']) {
     assert.equal(f.supports(u), false); assert.throws(() => f.start(u, 20));
@@ -116,6 +146,21 @@ test('only project resources qualify and an authorization or proxy challenge nev
     await assert.rejects(job.promise, { statusCode });
   }
   assert.deepEqual(f.policies, []); assert.equal(f.calls.length, 4);
+});
+test('the pinned sync runtime can bypass a bad proxy without sending its URL to public nodes', async () => {
+  const f = fixture({ policy: () => 'PROXY localhost:1' });
+  const url = 'https://nodejs.org/dist/v24.22.3/win-x64/node.exe';
+  assert.throws(() => f.start(url, 100), /摘要/);
+  assert.equal(f.supports(url + '?token=x'), false);
+  assert.equal(f.supports(url.replace('node.exe', 'other.exe')), false);
+  const job = f.start(url, 100, { sha256: hash('binary') });
+  f.calls[0].respond(null, 407);
+  await turn();
+  const bypass = f.calls.find(req => req.options.session.rule?.mode === 'direct' && req.options.url.includes('/download/release/'));
+  assert(bypass && f.calls.every(req => new URL(req.options.url).origin === 'https://nodejs.org'));
+  f.calls.find(req => req.options.url === url && req !== f.calls[0]).respond('portal');
+  bypass.respond('binary');
+  assert.equal((await job.promise).toString(), 'binary');
 });
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
@@ -180,8 +225,9 @@ test('the final origin retry keeps a streaming CDN alive until verification, fai
       retry.respond('correct');
     } else if (result === 'denied') {
       retry.respond(null, 403);
-      assert(f.calls[2].aborted);
-      await assert.rejects(job.promise, { statusCode: 403 });
+      assert(!f.calls[2].aborted);
+      cdn.emit('data', Buffer.from('rect')); cdn.emit('end');
+      assert.equal((await job.promise).toString(), 'correct');
       continue;
     } else if (result === 'timeout') {
       t.mock.timers.tick(3100);
@@ -232,19 +278,20 @@ test('failed and stalled digest-checked routes cascade to both CDNs and release/
   assert.deepEqual(release.calls.slice(2).map(req => req.options.url), ['https://ghfast.top/' + component, 'https://gh-proxy.com/' + component]);
   release.calls[2].respond('release'); assert.equal((await asset.promise).toString(), 'release');
 });
-test('GitHub status and limit outrank valid bytes from a cached fallback', async () => {
+test('HTTP failures and size limits on one route cannot override independently validated bytes', async () => {
   for (const failure of [404, 'too large']) {
     const f = fixture(), job = f.start(catalog, 4);
     if (failure === 404) f.calls[0].respond(null, 404);
     else f.calls[0].respond('12345');
     await turn(); f.calls[1].respond('ok');
-    await assert.rejects(job.promise, failure === 404 ? { statusCode: 404 } : { code: 'ERR_DOWNLOAD_LIMIT' });
+    assert.equal((await job.promise).toString(), 'ok');
   }
   for (const statusCode of [401, 403, 404, 407, 429]) {
     const f = fixture(), job = f.start(script, 50, { sha256: hash('ok') });
     await wait(15);
     f.calls[0].respond(null, statusCode); f.calls[1].respond('ok');
-    await assert.rejects(job.promise, { statusCode }); assert(f.calls[1].aborted);
+    assert.equal((await job.promise).toString(), 'ok');
+    assert(f.calls[2].aborted);
   }
 });
 const payload = Buffer.from('abcdefghijklmnopq');
@@ -266,6 +313,37 @@ test('large ranged response is paused and four parallel 206 fragments reassemble
   assert(res.paused); assert.deepEqual(f.calls.slice(1).map(req => req.headers.Range), ['bytes=0-3', 'bytes=4-7', 'bytes=8-11', 'bytes=12-16']);
   for (const req of f.calls.slice(1).reverse()) replyPart(req);
   assert.deepEqual(await job.promise, payload); assert(f.calls[0].aborted);
+});
+test('a catalog-authorized package rejects invalid ranged bytes before releasing the original stream', async () => {
+  const f = fixture({ delay: 2000, rangeThreshold: 10 });
+  const job = f.start(raw + 'plugins/packages/example/1.0.0.json', 64, { authenticated: true,
+    validate: bytes => { if (!bytes.equals(payload)) throw Error('bad package'); } });
+  const res = f.calls[0].respond(null, 200, fullHeaders);
+  await turn();
+  assert(res.paused);
+  for (const req of f.calls.slice(1)) replyPart(req, Buffer.alloc(payload.length));
+  assert(!res.paused && !f.calls[0].aborted);
+  res.emit('data', payload); res.emit('end');
+  assert.deepEqual(await job.promise, payload);
+  assert.throws(() => f.start(script, 64, { authenticated: true }), /校验/);
+});
+
+test('a portal with HTTP 200 cannot win a component probe, and releases/latest has an official list fallback', async () => {
+  const f = fixture({ delay: 2000 });
+  const probe = f.start(component, 1000, { probe: true, assetId: 123 });
+  f.calls[0].respond(null, 200, { 'content-type': ['text/html; charset=utf-8'] });
+  await turn();
+  assert.match(f.calls[1].options.url, /releases\/assets\/123/);
+  f.calls[1].respond(null, 206);
+  await probe.promise;
+  const release = { tag_name: 'v1.2.3', prerelease: false, draft: false };
+  const info = f.start('https://api.github.com/repos/' + repo + '-sync-server/releases/latest', 1000, {
+    validate: data => assert.deepEqual(JSON.parse(data), release) });
+  f.calls.at(-1).respond('<html>blocked</html>');
+  await turn();
+  assert.match(f.calls.at(-1).options.url, /releases\?per_page=5/);
+  f.calls.at(-1).respond(JSON.stringify([{ draft: true }, { prerelease: true }, release]));
+  assert.deepEqual(JSON.parse(await info.promise), release);
 });
 test('ignored, malformed, interrupted or corrupt ranges resume the original single stream', async () => {
   for (const fail of [
@@ -330,11 +408,11 @@ test('invalid or cancelled GitHub descriptors never start unverified mirrors', a
     const { f, job } = await unsignedDescriptor();
     if (value === null) job.cancel();
     f.calls[2].respond(JSON.stringify(value));
-    if (value && value.size <= 64) {
+    if (value) {
       await turn(); assert.equal(f.calls.at(-1).options.url, catalog); f.calls.at(-1).respond(null, 503);
     }
-    await assert.rejects(job.promise, value === null ? /取消/ : value.size > 64 ? { code: 'ERR_DOWNLOAD_LIMIT' } : { statusCode: 503 });
-    assert.equal(f.calls.length, value && value.size <= 64 ? 4 : 3);
+    await assert.rejects(job.promise, value === null ? /取消/ : { statusCode: 503 });
+    assert.equal(f.calls.length, value ? 4 : 3);
   }
   const { f, job } = await unsignedDescriptor();
   f.calls[2].respond(JSON.stringify({ ...blobInfo('ok'), encoding: 'base64', content: Buffer.from('ok').toString('base64') }));
@@ -355,12 +433,13 @@ test('a release without an expected SHA checks the exact asset URL and official 
   f.calls[3].respond('good'); assert.equal((await job.promise).toString(), 'good');
 });
 
-test('Windows driver-level VPN detection keeps a generically named adapter on the original route', async () => {
+test('a VPN does not block official fallbacks or require changing the OS route', async () => {
   const f = fixture({ delay: 5, interfaces: () => ({ Ethernet: [{ internal: false }] }), tunnelCheck: async () => true });
   const job = f.start(catalog, 80, { timeoutMs: 1000 });
   await wait(40);
-  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls.length, 2);
   assert.equal(f.calls[0].options.url, catalog);
-  f.calls[0].respond('original');
-  assert.equal((await job.promise).toString(), 'original');
+  f.calls[1].respond('official');
+  assert.equal((await job.promise).toString(), 'official');
+  assert(f.calls[0].aborted);
 });

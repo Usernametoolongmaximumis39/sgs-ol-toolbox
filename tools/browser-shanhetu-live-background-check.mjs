@@ -82,7 +82,8 @@ try {
     };
   });
   await page.addScriptTag({ content: `window.p$t = (${nativeClass('p$t')}); window._qt = (${nativeClass('_qt')}); window.Mm = (${nativeClass('Mm')});
-    window.Battle = class { ${['onWallPaperChange', 'OnNormalWallPaperChange', 'SetWallPaperById', 'SetWallPaperByUrl', 'gameOverHandler'].map(name => nativeMethod('Dqt', name)).join('\n')}
+    window.Battle = class { ${['onWallPaperChange', 'OnNormalWallPaperChange', 'SetWallPaperById', 'SetWallPaperByUrl',
+      'gameOverHandler', 'showGameResultWindow', 'showResultComplete', 'showMvpEnd'].map(name => nativeMethod('Dqt', name)).join('\n')}
       OnWeatherWallPaperChange() { _qt.I().wt('weather', 'play'); }
     };
     window.Fight = class extends Laya.EventDispatcher { ${nativeMethod('Jqt', 'gscAskTriggerGoods')} };
@@ -98,7 +99,13 @@ try {
     Object.defineProperties(manager, { Confs: { value: rows }, ModeConfs: { value: { getNumberKey: () => 24 } }, BattleBgPreviewConfs: { value: [] }, LiveBgConfs: { value: [live] } });
     const scene = new Rogue(); scene.SceneName = 'RogueLikeGameScene'; const dispatcher = ue.I(), configs = Harness.fixtureConfig();
     const prompt = document.createElement('dialog'); prompt.textContent = '手气卡（演练）'; document.body.append(prompt);
-    window.lZt = { I: () => ({ hasWindow: () => prompt.open }) };
+    window.lZt = { I: () => ({ hasWindow: () => prompt.open, CloseAllWindow() { prompt.close(); } }) };
+    window.LKi = { I: () => ({ HideNewbieCardGuideTip() {}, HideYingBianCardGuideTip() {}, HideNormalCardGuideTip() {}, HideSurrenderTips() {} }) };
+    window.ID = { PlayEffectSound() {} };
+    window.FH = { I: () => ({ GetEffectSound() {} }) };
+    window.hZt = { I: () => ({ SkillSets: { IsCanShowZhanji: () => true } }) };
+    V2t.GetModeVO = () => ({ CanShowZhanjiWindow: true });
+    scene.seatContainer = { ClearAllAction() {} };
     window.VJt = { Sqk_Use_Max: 1 };
     window.EK = { CHOOSE_GENERAL_COMPLETE: 'CHOOSE_GENERAL_COMPLETE' };
     scene.gameManager = Object.assign(new Fight(), { GameStartPlay: false, chooseGeneralComplete: false,
@@ -361,8 +368,9 @@ try {
       const player = native.getChildByName('sgs-background-motion')?.getChildAt(0);
       h.ending = { binding: registry.binding, player, frames: player?.frames };
       scene.killEffect = { IsPlaying: () => true, AddPlayEndEvent(fn) { this.playEndEvent = fn; } };
-      scene.gameManager.GameOverData = {};
-      scene.gameOverHandler(scene.gameManager.GameOverData);
+      scene.gameManager.GameOverData = { MvpResult: {} };
+      scene.gameManager.once('GAME_OVER_EVENT', scene, scene.gameOverHandler);
+      scene.gameManager.event('GAME_OVER_EVENT', scene.gameManager.GameOverData);
       scene.gameManager.GameStartPlay = scene.gameManager.chooseGeneralComplete = false;
       native.updateBgSize();
       registry.refresh();
@@ -382,6 +390,40 @@ try {
     }, url);
     assert.deepEqual(settlement[mode], { pendingResult: true, retained: true, displayed: true });
     if (mode === 'spine') await page.screenshot({ path: out + '/settlement-motion.png' });
+    // Continue past the last hit. Capture native window requests, without
+    // loading the real result art or advancing a live account.
+    await page.evaluate(() => {
+      const { scene, ending } = h;
+      ending.windows = [];
+      ue.I()._ = (name, result, next) => {
+        ending.windows.push(name);
+        ending.advance = name === 'GameResultWindow' ? () => scene.showResultComplete(result) : () => next(result);
+      };
+      scene.killEffect.IsPlaying = () => false;
+      scene.killEffect.playEndEvent();
+      scene.isNormalOver = false;
+      scene.gameManager.GameOverData = null;
+      scene.UpdateBaseInfo({ round_id: 1, fight_id: 0 });
+      if (mNt.pending.some(job => job.url === chapterUrl)) mNt.complete(chapterUrl);
+      h.registry.refresh();
+    });
+    for (const [index, name] of ['GameResultWindow', 'GameMvpWindow', 'GameZhanJiWindow'].entries()) {
+      await page.evaluate(index => {
+        if (index) h.ending.advance();
+        h.ending.frames = h.ending.player?.frames;
+        h.registry.refresh();
+        document.querySelector('#status').textContent = ['胜利界面', 'MVP 界面', '战绩界面'][index] + ' · 原生窗口请求演练';
+      }, index);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      settlement[mode][name] = await page.evaluate(url => {
+        const { windows, binding, player, frames } = h.ending;
+        return { requested: windows.at(-1), retained: h.registry.binding === binding && !binding.scope.closed,
+          displayed: player ? !player.destroyed && player.parent.visible && player.frames > frames : h.native.bg.texture?.url === url };
+      }, url);
+      assert.deepEqual(settlement[mode][name], { requested: name, retained: true, displayed: true });
+      if (mode === 'spine') await page.screenshot({ path: `${out}/settlement-${name}.png` });
+    }
+    await page.evaluate(() => { delete ue.I()._; });
     if (mode !== 'bone') assert.equal(await page.evaluate(() => {
       h.enter({ SceneName: 'RogueSmallMapScene' });
       h.registry.refresh();

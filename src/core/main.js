@@ -28,9 +28,11 @@ import { connectMicroclientTools } from './microclient-tools.js';
 import { attachSessionSnapshots } from './snapshots.js';
 import { createCardDiagnostics } from './diagnostics.js';
 import { watchHandDrag } from './hand-drag.js';
+import { watchHandAvailability } from './hand-availability.js';
+import { watchSelectionOwners } from './selection-owners.js';
 import { installNativeGradeRecovery } from './grade-recovery.js';
 import { readNativeGradeDisplay } from './grade-diagnostics.js';
-import { createSelectionDiagnostics } from './selection-diagnostics.js';
+import { createSelectionDiagnostics, selectionAssistState } from './selection-diagnostics.js';
 import { createStartupDiagnostics } from './startup-diagnostics.js';
 import { createShanheDiagnostics } from './shanhe-diagnostics.js';
 import { reconcilePokerPackages } from './dev-poker-packages.js';
@@ -81,10 +83,10 @@ async function initialize(win, api, mobileSkinPort) {
   let bridge;
   const game = createGameAdapter(win, scope, mobileSkinPort, { watchScene: false,
     readLoginAccount: proxy => bridge?.getLoginAccount(proxy) });
-  const selectionDiagnostics = scheduledMicroclient ? null
-    : createSelectionDiagnostics({ window: win, game, journal, scope, platform: MICROCLIENT ? 'microclient' : 'browser' });
   const sceneWatch = createSceneWatch({ game, scope });
   watchHandDrag(game, scope, sceneWatch, win);
+  watchSelectionOwners(game, scope, sceneWatch);
+  watchHandAvailability(game, scope, sceneWatch);
   installBattleSettlement(game, scope, sceneWatch, { window: win, autoCloseMvp: MICROCLIENT });
   const getAccount = () => readNativeAccount({ game });
   const syncKey = id => syncGameAccountKey(win, id);
@@ -168,6 +170,9 @@ async function initialize(win, api, mobileSkinPort) {
         devLedgerSync: createDevLedgerSync(win, managedSync, preferenceSync) }),
       notify: shell.notify }, onChange: () => shell.render(), onReplayGap: () => snapshots?.refreshForReplay() });
   scope.add(() => manager.dispose());
+  const selectionDiagnostics = scheduledMicroclient ? null
+    : createSelectionDiagnostics({ window: win, game, journal, scope, platform: MICROCLIENT ? 'microclient' : 'browser',
+      getAssist: self => selectionAssistState(manager, settings, self) });
   installNativeGradeRecovery(game, getAccount, manager, sceneWatch, scope);
   if ((typeof __SGS_TOOLBOX_EDITION__ === 'undefined' || __SGS_TOOLBOX_EDITION__ !== 'lite') && !scheduledMicroclient) {
     await registerBundledPackages(manager, scope, onlyPlugin);

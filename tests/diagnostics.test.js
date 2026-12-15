@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCardDiagnostics } from '../src/core/diagnostics.js';
-import { createSelectionDiagnostics } from '../src/core/selection-diagnostics.js';
+import { createSelectionDiagnostics, selectionAssistState } from '../src/core/selection-diagnostics.js';
 import { SessionJournal, installMessageBridge } from '../src/core/session.js';
 import { createShanheDiagnostics } from '../src/core/shanhe-diagnostics.js';
 import { ResourceScope } from '../src/core/resources.js';
@@ -111,8 +111,9 @@ function selectionFixture(platform) {
   const canvas = { getBoundingClientRect: () => ({ left: 50, top: 25, width: 200, height: 100 }) };
   const window = { Laya: { stage: { width: 400, height: 200 }, Render: { canvas: { source: canvas } } } };
   const journal = new SessionJournal(), timers = [];
-  let onPointerUp;
+  let onPointerUp, cleanup;
   const scope = {
+    add(fn) { cleanup = fn; },
     listen(target, type, listener, options) {
       assert.equal(target, window);
       assert.equal(type, 'pointerup');
@@ -138,8 +139,71 @@ function selectionFixture(platform) {
   const selection = createSelectionDiagnostics({ window, game, journal, scope, platform, now: () => 7 });
   const click = (options = {}) => onPointerUp({ isTrusted: true, button: 0, clientX: 80, clientY: 80, target: canvas, ...options });
   const flush = () => { for (const fn of timers.splice(0)) fn(); };
-  return { journal, model, selector, sort, ok, scene, hand, selection, click, flush, window };
+  return { journal, model, selector, sort, ok, scene, hand, selection, click, flush, window, cleanup };
 }
+
+test('hand signals distinguish cancellation, changed selectors and missing clicks without retaining listeners', () => {
+  const f = selectionFixture(), ui = f.hand.cardUis[0], watchers = new Map();
+  const dispatch = {
+    on(type, owner, fn) { watchers.set(type, { owner, fn }); },
+    off(type, owner, fn) {
+      if (watchers.get(type)?.owner === owner && watchers.get(type)?.fn === fn) watchers.delete(type);
+    },
+  };
+  Object.assign(ui, dispatch, { isFlat:true, Selected:false, bmpFace:{...dispatch} });
+  Object.assign(f.hand, dispatch);
+  f.hand.SelectContext.Purpose = 'general';
+  f.selector.SelectedCards = [];
+  const change = value => {
+    ui.Selected = f.model.Selected = value;
+    f.selector.SelectedCount = Number(value);
+    f.selector.SelectedCards = value ? [f.model] : [];
+    watchers.get('SELECTED_CHANGED').fn({ CardUi:ui, private:'secret' });
+  };
+  function ClearCards() { change(false); }
+  f.click();
+  change(true);
+  watchers.get('CARD_CLICK').fn({});
+  watchers.get('click').fn({});
+  ClearCards();
+  f.click();
+  const [first, second] = f.selection().inputs;
+  assert.deepEqual(first.signals.map(x => [x.event, x.count]), [['change',1],['cardClick',1],['faceClick',1],['change',0]]);
+  assert.deepEqual(first.signals[3].paths, ['ClearCards']);
+  assert.equal(first.beforeNextRelease, true);
+  assert.deepEqual(first.handAfter, { size:1, purpose:'general', models:[], faces:[], selector:[] });
+  f.hand.SelectContext.CardSelector = { SelectedCount:1, SelectedCards:[f.model] };
+  ui.Selected = true;
+  f.flush();
+  assert.equal(second.contextChanged, false);
+  assert.equal(second.selectorChanged, true);
+  assert.deepEqual(second.handAfter, { size:1, purpose:'general', models:[], faces:[31], selector:[31] });
+  assert.deepEqual(second.signals, []);
+  assert.equal(watchers.size, 0);
+  f.click();
+  for (let i=0; i<64; i++) watchers.get('click').fn({});
+  assert.equal(f.selection().inputs[2].signals.length, 12);
+  assert.doesNotMatch(JSON.stringify(f.selection()), /private|secret|diagnostics.test|stack|clientX|file:|https?:/i);
+  f.journal.push('MsgGamePlayCardNtf', {CardList:[1,2]});
+  assert.deepEqual(f.selection().inputs, []);
+  assert.equal(watchers.size, 0);
+  f.click();
+  assert.equal(watchers.size, 3);
+  f.cleanup();
+  assert.equal(watchers.size, 0);
+});
+
+test('hand diagnostics only expose active assist flags and remembered skill IDs available on this seat', () => {
+  const slot = { active:true, module:{manifest:{version:'0.2.78', name:'private'}} };
+  const manager = { slots:new Map([['play-assist',slot]]) };
+  const settings = { namespace:() => ({ get:(key, fallback) =>
+    ({ rememberedSkillIds:[97,62,42,'secret'], autoConfirm:true, skipTao:'secret' })[key] ?? fallback }) };
+  const self = { skillItems:[97,62,33].map(SkillId => ({ activated:SkillId !== 62, Skill:{SkillId,Name:'private'} })) };
+  assert.deepEqual(selectionAssistState(manager, settings, self), { active:true, version:'0.2.78', skillLock:true,
+    autoConfirm:true, skipTao:false, rapid:false, availableRemembered:[97] });
+  slot.active = false;
+  assert.deepEqual(selectionAssistState(manager, settings, self), {active:false});
+});
 
 test('selection diagnostics capture native limits and card state on each side of a pointer release', () => {
   const f = selectionFixture();
@@ -257,6 +321,42 @@ test('target diagnostics skip inactive selectors, hidden portraits and recycled 
   const [entry] = f.selection().inputs;
   assert.equal(entry.seats[0].id, 7);
   assert.equal(entry.seats[0].after, undefined);
+});
+
+test('gray-card diagnostics separate the mask, the hand model, native restrictions and competing tables', () => {
+  const f = selectionFixture(), ui = f.hand.cardUis[0], self = f.scene.SelfSeatUi;
+  const other = {private:'secret'};
+  const binding = name => {
+    const caller = { [name](){}, private:'private' };
+    return {caller, method:caller[name]};
+  };
+  Object.assign(self.seat, { CurrentCardSelector:f.selector, HandCards:[f.model], CantUseCardIds:[31],
+    IsAbolishedDefenseHorse:false, _events:{draw:[binding('seat_DrawCard'),binding('seat_DrawCard'),binding('other')],
+      APPLY_ROUND_STATE:binding('seat_ApplyRoundState')} });
+  Object.assign(f.model, { IsInHand:true, Equipped:false, Seat:self.seat, FirstSkill:{Seat:other},
+    _events:{SELECTED_CHANGED:[binding('onCardSelectChanged'),binding('onCardSelectChanged')]} });
+  f.hand.SelectContext.RequestCardType = 8193;
+  f.hand.activatedCardtems = [];
+  Object.assign(ui, {Activated:false, Gray:false, maskAlphaEnd:1, bmpMaskAlpha:0.9});
+  f.click();
+  self.seat.CurrentCardSelector = {};
+  self.seat.CantUseCardIds = [];
+  f.model.FirstSkill.Seat = self.seat;
+  f.hand.activatedCardtems.push(ui);
+  ui.Activated = true;
+  ui.maskAlphaEnd = 0;
+  f.flush();
+  const [entry] = f.selection().inputs;
+  assert.equal(entry.before.requestCardType,8193);
+  assert.equal(entry.before.drawOwners,2);
+  assert.equal(entry.before.phaseOwners,1);
+  assert.equal(entry.before.seatSelectorMismatch,false);
+  assert.equal(entry.after.seatSelectorMismatch,true);
+  const {before,after} = entry.cards[0];
+  assert.deepEqual([before.maskEnd,before.maskAlpha,before.gray,before.selectionFaces],[1,0.9,false,2]);
+  assert.deepEqual([before.blockedId,before.ownCard,before.ownSkill,before.activeList],[true,true,false,false]);
+  assert.deepEqual([after.maskEnd,after.blockedId,after.ownSkill,after.activeList],[0,false,true,true]);
+  assert.doesNotMatch(JSON.stringify(entry), /private|secret|caller|method/);
 });
 
 test('diagnostics project flat face hits, effect input and stale drag ownership', () => {

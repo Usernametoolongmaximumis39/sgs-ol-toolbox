@@ -3,7 +3,7 @@ import { read, field } from '../../shared/info-runtime.js';
 import { targetContexts } from '../../shared/native-selection.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
 import { isShanheSeatPending, SHANHE_BATTLE_SCENE } from '../../shared/shanhe-scenes.js';
-import { EXTRA_IDS, skillKind } from './strategies.js';
+import { EXTRA_IDS, available, select, selected, selectionMatches, skillKind } from './strategies.js';
 import { createExtended, redShaOwnTurn } from './extended.js';
 import { createTianshuDisplay } from './tianshu.js';
 import { createQuanyuDisplay } from './quanyu.js';
@@ -42,6 +42,9 @@ const enabled = node => visible(node) && node._enabled === true && node.disabled
 const list = value => Array.isArray(value) ? value.slice(0, 128) : [];
 const seatUIs = (scene, self = scene?.SelfSeatUi) => [...new Set([...list(scene?.seatContainer?.seatUIs ?? scene?.seatUIs), self].filter(Boolean))];
 const cardSelection = self => self.cardContainer?.SelectContext ?? self.cardContainer?.selectCardContext;
+const multiple = source => source?.SelectCountMax > 1 || source?.SelectCountMin > 1;
+const multipleCards = skill => skill?.CardCountMax > 1 || skill?.CardCountMin > 1;
+const multipleTargets = skill => skill?.TargetCountMax > 1 || skill?.TargetCountMin > 1;
 // Native OK can become available as soon as a multi-select prompt reaches
 // its minimum. Only take over a completed, explicitly single choice.
 function singleChoiceReady(context, selector, selected, reported) {
@@ -64,8 +67,10 @@ function autoConfirmReady({ self, scene }, context) {
   const { targets, mismatch } = targetContexts(scene, self);
   if (mismatch) return false;
   if (Number(targets?.Skill?.SkillId ?? targets?.Skill?.ID) === IRON_CHAIN) return false;
-  const cards = list(self.cardContainer?.cardUis).filter(c => c.selected).length;
-  const players = list(seats?.seatUIs).filter(x => x.seat?.Selected).length;
+  const chosen = list(self.cardContainer?.cardUis).filter(selected);
+  if (!chosen.every(ui => selectionMatches(ui, context?.CardSelector))) return false;
+  const cards = chosen.length;
+  const players = list(seats?.seatUIs).filter(x => (x.seat ?? x.Seat)?.Selected).length;
   if (!cards && !players) return false;
   if (context?.Purpose === 'general') {
     const skill = context.Skill;
@@ -155,6 +160,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     s.pending = true; later(() => { s.pending = false; processActions(s); }, 0);
   }
   function bindSkill(s, item) {
+    const canLock = supported(item);
     const events = (item.eventDispatcher || item)._events?.click;
     const clean = [], id = Number(item.Skill.SkillId), owner = {}, handlers = list(Array.isArray(events) ? events : [events]);
     const handler = handlers.find(h => h?.caller === item && typeof h.method === 'function' && h.method !== item.onClick && h.method !== item.onMouse);
@@ -189,7 +195,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       }
     };
     const wrapped = function(...args) { if (suppress && !s.automatic) { suppress = false; return; } rapid(); const result = original.apply(this, args); rapid(); return result; };
-    if (handler && typeof item.on === 'function' && typeof item.off === 'function') {
+    if (canLock && handler && typeof item.on === 'function' && typeof item.off === 'function') {
       item.off('click', item, original); item.on('click', item, wrapped, originalArgs);
       clean.push(() => { item.off('click', item, wrapped); if (!item.destroyed) item.on('click', item, original, originalArgs); });
       for (const [event, fn] of [['mousedown',down],['mouseup',cancel],['mouseout',cancel]]) {
@@ -202,7 +208,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     const dispatcher = ctx.window.Laya?.EventDispatcher?.prototype;
     const rightTarget = item.eventDispatcher && dispatcher ? dispatcher : item;
     const raw = rightTarget !== item;
-    for (const [event, fn] of [['rightmousedown',rightDown],['rightmouseup',cancel],['mouseout',cancel]]) {
+    if (canLock) for (const [event, fn] of [['rightmousedown',rightDown],['rightmouseup',cancel],['mouseout',cancel]]) {
       if (raw) {
         rightTarget.on.call(item,event,owner,fn);
         clean.push(() => rightTarget.off.call(item,event,owner,fn));
@@ -211,7 +217,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       }
     }
     const Laya = ctx.window.Laya;
-    if (typeof Laya?.Text === 'function' && typeof item.addChild === 'function') {
+    if (canLock && typeof Laya?.Text === 'function' && typeof item.addChild === 'function') {
       label = new Laya.Text(); label.name = 'sgs-play-assist-lock'; label.text = '自\n动';
       label.fontSize = 7; label.leading = 1; label.font = 'Microsoft YaHei'; label.mouseEnabled = false;
       label.align = 'center'; label.valign = 'middle'; label.zOrder = 1;
@@ -232,7 +238,14 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
         }
       } else if (!enabled && rapidRestore) { rapidRestore(); rapidRestore = null; rapidTarget = null; }
     };
-    return {id, label, rapid, dispose:ctx.scope.add(() => { cancel(); rapidRestore?.(); clean.reverse().forEach(fn => fn()); })};
+    // Rapid-only buttons (Caifeng, Zhiheng, Mingce, ...) create their timer
+    // on first click. Observe it afterwards without moving a native listener.
+    if (!canLock && typeof item.on === 'function' && typeof item.off === 'function') {
+      const afterClick = () => rapid();
+      item.on('click', owner, afterClick);
+      clean.push(() => item.off('click', owner, afterClick));
+    }
+    return {id, canLock, label, rapid, dispose:ctx.scope.add(() => { cancel(); rapidRestore?.(); clean.reverse().forEach(fn => fn()); })};
   }
   function clear() {
     quandao.clear(); jiyu.clear();
@@ -377,12 +390,13 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     return false;
   }
   function chooseCard(s, predicate = () => true, preferWuxie = false) {
-    const cards = list(s.self.cardContainer?.cardUis), selected = cards.find(c => c.selected && predicate(c));
-    if (selected) return true;
-    const pool = cards.filter(c => c.activated && !c.destroyed && predicate(c));
+    const hand = s.self.cardContainer, cards = list(hand?.cardUis), chosen = cards.filter(selected);
+    if (chosen.length) return chosen.length === 1 && predicate(chosen[0]) &&
+      selectionMatches(chosen[0], cardSelection(s.self)?.CardSelector);
+    const pool = cards.filter(c => available(c) && predicate(c));
     const card = (preferWuxie && pool.find(isWuxie)) || pool[0];
-    if (!card || typeof card.setSelected !== 'function') return false;
-    card.setSelected(true); return true;
+    const bar = s.bar;
+    return Boolean(card && select(card, true, hand) && s.self.cardContainer === hand && bar === s.bar);
   }
   function clickSkill(s,item, rapid) {
     if (!item.activated || item.Selected || !visible(item) || !rapid && Date.now() - s.lastSkill < SKILL_REPEAT_MS || !alive(s)) return false;
@@ -417,7 +431,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     // through to conversion confirmation, generic skill activation or OK.
     return true;
   }
-  function lockedAction(s, context, message, gc, options) {
+  function lockedAction(s, context, message, options, priorityOnly) {
     if (!options.skillLock || !locks.size) return false;
     const self = s.self, selector = self.spellSelector, cards = list(self.cardContainer?.cardUis);
     if (selector?.visible) {
@@ -434,36 +448,29 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       }
       return false;
     }
-    const targets = s.scene.seatContainer?.selectContext;
-    const targetSkill = Number(targets?.Skill?.SkillId);
-    const id = Number(context?.Skill?.SkillId);
-    // Target removal is a separate step from selecting the conversion cards.
-    // Require an explicit user target selection, even if native OK allows zero.
-    const removalPrompt = /请选择一名角色[，,]令其不成为万箭齐发的目标/.test(message.replace(/\s/g,''));
-    const removalSkill = [id, targetSkill].some(skill => [102,891].includes(skill) && locks.has(skill));
-    if ((removalSkill && /取消/.test(message) && /目标/.test(message)) ||
-        (removalPrompt && [102,891].some(skill => locks.has(skill)))) {
-      const selected = list(s.scene.seatContainer?.seatUIs).filter(x => x.seat?.Selected).length;
-      if (selected < Math.max(1, Number(targets?.SelectCountMin || 0))) return true;
-      button(s,'btnOK');
-      return true;
-    }
+    const targets = targetContexts(s.scene, self).targets;
+    const id = Number(context?.Skill?.SkillId ?? context?.Skill?.ID);
     if (locks.has(id)) {
       if (QIANFU_IDS.includes(id)) {
         // The native selector filters by current yin/yang state, card colour,
         // equipment restrictions and target legality. Select exactly one card;
         // keep target choice manual, and confirm only when native OK is enabled.
         if (!/请选择一张(?:黑|红)色牌，当(?:过河拆桥|火攻)使用/.test(message)) return false;
-        if (cards.filter(c => c.selected).length > 1) return false;
+        if (cards.filter(selected).length > 1) return false;
         return chooseCard(s, () => true, true) && button(s,'btnOK');
       }
       if ([102,891].includes(id)) {
-        const selected = cards.filter(c => c.selected), suit = selected[0]?.Card?.FlowerOnSeat;
-        if (selected.length > 2 || selected.some(c => c.Card?.FlowerOnSeat !== suit)) return false;
-        const pool = cards.filter(c => c.activated && Number(c.Card?.FlowerOnSeat) > 0).sort((a,b) => Number(isWuxie(b))-Number(isWuxie(a)));
+        const chosen = cards.filter(selected), suit = chosen[0]?.Card?.FlowerOnSeat;
+        if (chosen.length > 2 || chosen.some(c => c.Card?.FlowerOnSeat !== suit || !selectionMatches(c, context.CardSelector))) return false;
+        const pool = cards.filter(c => available(c) && Number(c.Card?.FlowerOnSeat) > 0).sort((a,b) => Number(isWuxie(b))-Number(isWuxie(a)));
         const flower = suit ?? pool.find(c => pool.filter(x => x.Card.FlowerOnSeat === c.Card.FlowerOnSeat).length >= 2)?.Card.FlowerOnSeat;
-        for (const c of pool) if (cards.filter(x => x.selected).length < 2 && !c.selected && c.Card.FlowerOnSeat === flower) c.setSelected(true);
-        return cards.filter(c => c.selected && c.Card?.FlowerOnSeat === flower).length === 2 && button(s,'btnOK');
+        const hand = self.cardContainer, bar = s.bar;
+        for (const c of pool) {
+          if (cards.filter(selected).length >= 2) break;
+          if (!selected(c) && c.Card.FlowerOnSeat === flower &&
+              (!select(c, true, hand) || self.cardContainer !== hand || bar !== s.bar)) return true;
+        }
+        return cards.filter(c => c.Card?.FlowerOnSeat === flower && selectionMatches(c, context.CardSelector)).length === 2 && button(s,'btnOK');
       }
       if ([101,3269,97,3260].includes(id)) return chooseCard(s, () => true, true) && button(s,'btnOK');
       if ([49,445].includes(id)) {
@@ -487,7 +494,11 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     }
     // TouchSkillItem ends the current selector before starting another one.
     // Equipment skills can use the general prompt without a selected button.
-    const choosingSkill = self.selectedSkillItem || context?.Purpose === 'general';
+    // The Shanhe auto-player explicitly yields an ordinary play to a ready
+    // skill. A manual selection must never be taken over on a timer tick.
+    const choosingSkill = self.selectedSkillItem || context?.Purpose === 'general' || context?.Purpose === 'discard' ||
+      !priorityOnly && (targets || context?.CardSelector?.SelectedCount > 0 || cards.some(selected) ||
+        list(self.cardContainer?.equipCardUis).some(selected));
     for (const item of list(self.skillItems).filter(x => supported(x) && locks.has(Number(x.Skill?.SkillId)))) {
       if (QIANGZHI_IDS.includes(Number(item.Skill.SkillId)) || JIZHI_IDS.includes(Number(item.Skill.SkillId))) continue;
       const kind=skillKind(Number(item.Skill.SkillId));
@@ -521,9 +532,50 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     const self = s.self, gc = gameContext();
     const barMessage = buttonBar(self)?.txtOptMsg?._innerHTML;
     const message = String(context?.message || context?.Message || barMessage || '').replace(/<[^>]*>/g,'');
-    if (opt.skillLock && JIZHI_IDS.some(id => locks.has(id)) && jizhiAction(s, context)) return true;
-    const specify = Number(context?.SpecifySkillId), skill = Number(context?.Skill?.SkillId), selection = self.spellSelector?.visible ? Number(self.spellSelector.spell?.SkillId) : 0;
+    const specify = Number(context?.SpecifySkillId), skill = Number(context?.Skill?.SkillId ?? context?.Skill?.ID), selection = self.spellSelector?.visible ? Number(self.spellSelector.spell?.SkillId) : 0;
     if ([specify, skill, context?.Skill?.ID, selection].some(isPeixiuSkill)) return false;
+    // A card prompt can arrive before the old target selector and skill buttons
+    // disappear. TouchSkillItem would end the new selection, even on a discard.
+    if (!self.spellSelector?.visible) {
+      const { targets, mismatch } = targetContexts(s.scene, self);
+      const hand = self.cardContainer, cardSelector = context?.CardSelector;
+      if (mismatch || cardSelection(self) !== context || hand?.dragIng || hand?.dragCardUi ||
+          (cardSelector && self.seat?.CurrentCardSelector && self.seat.CurrentCardSelector !== cardSelector)) return false;
+      // The optional target removal after Luanji is a separate prompt, even
+      // when the old two-card selector is still visible behind it.
+      const targetId = Number(targets?.Skill?.SkillId ?? targets?.Skill?.ID);
+      const removalPrompt = /请选择一名角色[，,]令其不成为万箭齐发的目标/.test(message.replace(/\s/g,''));
+      const removalSkill = [skill, targetId].some(id => [102,891].includes(id) && locks.has(id));
+      if (opt.skillLock && ((removalSkill && /取消/.test(message) && /目标/.test(message)) ||
+          (removalPrompt && [102,891].some(id => locks.has(id))))) {
+        const count = list(s.scene.seatContainer?.seatUIs).filter(x => (x.seat ?? x.Seat)?.Selected).length;
+        if (count >= Math.max(1, Number(targets?.SelectCountMin || 0))) button(s,'btnOK');
+        return true;
+      }
+      // Equipment, discards and target-only requests can have no skill ID or
+      // no selected skill button. Protect the whole prompt, even before click 1.
+      if (multiple(targets) || multiple(targets?.TargetSelector) || multipleTargets(targets?.Skill) ||
+          multipleTargets(context?.Skill) || multipleTargets(self.selectedSkillItem?.Skill)) return false;
+      const ownMaterials = opt.skillLock && locks.has(skill) && [102,891,3824].includes(skill);
+      if (!ownMaterials && (multiple(context) || multiple(cardSelector) || multipleCards(context?.Skill) ||
+          multipleCards(self.selectedSkillItem?.Skill))) return false;
+      if (specify === 3 && (!context.Purpose || context.Purpose === 'deal' || context.Purpose === 'none')) {
+        const mine = self.seat?.Index;
+        const asking = list(s.scene.seatContainer?.seatUIs).filter(x => x?.seat?.IsAskingTao);
+        const target = gc?.NextSpellTargets?.[0] ?? (asking.length === 1 ? asking[0].seat.Index : undefined);
+        const known = Number.isInteger(mine) && mine >= 0 && mine < 255 && Number.isInteger(target) &&
+          target >= 0 && target < 255 && asking.every(x => x.seat.Index === target);
+        const dying = Number.isFinite(self.seat?.Hp) && self.seat.Hp <= 0;
+        if (known && dying && target === mine && opt.skillLock && locks.has(62) &&
+            list(self.skillItems).some(item => !item?.destroyed && Number(item?.Skill?.SkillId) === 62)) {
+          if (chooseCard(s,c => [3,82].includes(Number(c.Card?.FirstSkillId)))) button(s,'btnOK');
+          return true;
+        }
+        if (opt.skipTao && known && !dying && !self.seat?.IsAskingTao && target !== mine) return cancel(s);
+        return confirmSelection(s, context, priorityOnly, opt, skill, message);
+      }
+    }
+    if (opt.skillLock && JIZHI_IDS.some(id => locks.has(id)) && jizhiAction(s, context)) return true;
     // Both native versions share the draw response. Keep target/show-hand
     // selection manual, including when generic auto-confirm is enabled.
     if (opt.skillLock && QIANGZHI_IDS.some(id => locks.has(id))) {
@@ -540,10 +592,6 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     if (declineQianfuFollowup(s,context,opt)) return true;
     // The card context can outlive its prompt. These skills need the current bar text first.
     if (opt.skillLock && locks.size && extended.run(s,context,barMessage || message,sourceCard,currentSeat,gc)) return true;
-    if (opt.skillLock && locks.has(62) && Number(self.seat?.Hp) <= 0 && specify === 3 && Number(gc?.NextSpellTargets?.[0]) === Number(self.seat?.Index)) {
-      if (!self.spellSelector?.visible && chooseCard(s,c => [3,82].includes(Number(c.Card?.FirstSkillId)))) button(s,'btnOK');
-      return true;
-    }
     if ([specify,skill,selection].includes(13)) {
       const sceneName = s.scene.SceneName || s.scene.sceneName || s.scene.name;
       if (!opt.skipWuxie || sceneName !== SHANHE_BATTLE_SCENE) return;
@@ -559,23 +607,26 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       }
       return;
     }
-    const asking = list(s.scene.seatContainer?.seatUIs).filter(x => x.seat?.IsAskingTao);
-    const target = Number(gc?.NextSpellTargets?.[0] ?? (asking.length === 1 ? asking[0].seat.Index : NaN));
-    if (specify === 3 && opt.skipTao && Number.isInteger(target) && target >= 0 && target < 255 && target !== Number(self.seat?.Index)) return cancel(s);
     if (opt.skipAssist && list(buttonBar(self)?.btns).some(b => b.name === 'btnOK' && String(b.label).replace(/\s/g,'') === '助战')) return cancel(s);
     if (opt.fireAttack && Number(self.seat?.LastAttackByTheSkill?.ID) === 83 && (message.includes('请选择一张卡牌用于展示') || message.includes('色的手牌，对'))) {
+      const candidate = () => list(self.cardContainer?.cardUis).some(c => selected(c) || available(c));
       if (read(() => self.seat.HasSkill(3744)) && message.includes('色的手牌，对')) {
         const convert = list(self.skillItems).find(x => Number(x.Skill?.SkillId) === 3744);
         if (convert && !convert.Selected && convert.activated) {
           // Native skill selection is synchronous; retain its own legal-card filtering.
           s.automatic = true; try { nativeClick(convert); } finally { s.automatic = false; }
-          if (!chooseCard(s) && convert.Selected) { s.automatic = true; try { nativeClick(convert); } finally { s.automatic = false; } }
+          if (!candidate() && convert.Selected) { s.automatic = true; try { nativeClick(convert); } finally { s.automatic = false; } }
         }
       }
-      chooseCard(s); if (!button(s,'btnOK')) button(s,'btnCancel'); return true;
+      if (!candidate()) button(s,'btnCancel');
+      else if (chooseCard(s)) button(s,'btnOK');
+      return true;
     }
-    if (lockedAction(s,context,message,gc,opt)) return true;
-    if (priorityOnly || !opt.autoConfirm || self.spellSelector?.visible || !message || /手气卡|更换手牌|替换现有的手牌|连环|业炎/.test(message)) return;
+    if (lockedAction(s,context,message,opt,priorityOnly)) return true;
+    return confirmSelection(s, context, priorityOnly, opt, skill, message);
+  }
+  function confirmSelection(s, context, priorityOnly, opt, skill, message) {
+    if (priorityOnly || !opt.autoConfirm || s.self.spellSelector?.visible || !message || /手气卡|更换手牌|替换现有的手牌|连环|业炎/.test(message)) return;
     if (skill !== IRON_CHAIN && Number(context?.Skill?.ID) !== IRON_CHAIN && read(() => autoConfirmReady(s, context))) button(s,'btnOK');
   }
   function observe() {
@@ -717,7 +768,8 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       } else { quanyu.hide(); zhuohun.hide(); }
       if (!live || state !== s || ended || disposed || ctx.scope.signal.aborted) return;
       const current = new Set(list(self.skillItems).filter(item => item?.Skill && !item.destroyed && (supported(item) || options.rapid)));
-      for (const [item,b] of s.bindings) if (!current.has(item) || Number(item.Skill?.SkillId) !== b.id) { b.dispose(); s.bindings.delete(item); }
+      for (const [item,b] of s.bindings) if (!current.has(item) || Number(item.Skill?.SkillId) !== b.id ||
+          b.canLock !== supported(item)) { b.dispose(); s.bindings.delete(item); }
       for (const item of current) {
         if (!s.bindings.has(item)) s.bindings.set(item,bindSkill(s,item));
         s.bindings.get(item).rapid(options.rapid === true);

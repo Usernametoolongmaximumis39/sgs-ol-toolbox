@@ -21,10 +21,27 @@ export const skillId = ui => Number(model(ui).FirstSkillId ?? model(ui).FirstSki
 export const cardType = ui => Number(model(ui).Type ?? model(ui).FirstSkill?.Type);
 export const equip = ui => model(ui).IsEquipCard === true || [3,4,5,6,7].includes(cardType(ui));
 export const nonBasic = ui => equip(ui) || model(ui).IsJinNangCard === true || cardType(ui) === 1;
-export function select(ui, value = true) {
-  if (typeof ui?.setSelected === 'function') { ui.setSelected(value); return true; }
-  if (typeof model(ui).G === 'function') { model(ui).G(value); return true; }
-  return false;
+// Flat faces relay changes from the card. setSelected alone marks the face
+// and the selector, leaving the model unable to cancel that selection later.
+export function selectionMatches(ui, selector, value = true) {
+  const card = ui?.Card, face = ui?.Selected ?? ui?.selected;
+  if ((face ?? card?.Selected) !== value || (card?.Selected != null && card.Selected !== value)) return false;
+  const cards = selector?.SelectedCards;
+  return !card || card.IsVirtualCard || !Array.isArray(cards) || cards.includes(card) === value;
+}
+export function select(ui, value = true, hand) {
+  if (!available(ui)) return false;
+  const card = ui.Card, context = hand?.SelectContext ?? hand?.selectCardContext, selector = context?.CardSelector;
+  if (selected(ui) === value) return selectionMatches(ui, selector, value);
+  if (typeof ui.CardUI_Click === 'function') ui.CardUI_Click(null);
+  else if (typeof hand?.CardUI_Click === 'function') hand.CardUI_Click({ CardUi:ui, Card:card });
+  else if (typeof card?.G === 'function') card.G(value);
+  else if (card?.Selected == null && typeof ui.setSelected === 'function') ui.setSelected(value);
+  else return false;
+  // The click can synchronously finish a prompt or recycle the face. A
+  // refused click must never fall through to a second click or a forced OK.
+  return !ui.destroyed && ui.Card === card && (hand?.SelectContext ?? hand?.selectCardContext) === context &&
+    context?.CardSelector === selector && selectionMatches(ui, selector, value);
 }
 export function miuyanCard(cards) {
   const count = flower => cards.filter(c => suit(c) === flower).length;

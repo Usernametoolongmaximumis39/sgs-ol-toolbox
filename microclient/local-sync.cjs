@@ -109,7 +109,7 @@ function connectionIssue(error) {
 function releaseInfo(bytes) {
   const manifest = JSON.parse(bytes.toString('utf8'));
   const version = manifest.tag_name?.slice(1);
-  if (!validVersion(version) || manifest.tag_name !== 'v' + version || compareVersions(version, minimum) < 0) {
+  if (manifest.draft || manifest.prerelease || !validVersion(version) || manifest.tag_name !== 'v' + version || compareVersions(version, minimum) < 0) {
     throw new Error('GitHub 尚未提供兼容的微端同步组件');
   }
   const asset = manifest.assets?.find(item => item.name === archiveName);
@@ -297,7 +297,7 @@ function createLocalSync({ app, githubDownloads, fetch = (url, limit, options) =
       const started = Date.now();
       let api, download, bytes;
       try {
-        bytes = await fetch(releaseApi, manifestLimit, { timeoutMs: githubCheckTimeout });
+        bytes = await fetch(releaseApi, manifestLimit, { timeoutMs: githubCheckTimeout, validate: releaseInfo });
         api = { elapsed: Date.now() - started };
       } catch (error) { api = { issue: connectionIssue(error) }; }
       if (bytes) {
@@ -328,7 +328,8 @@ function createLocalSync({ app, githubDownloads, fetch = (url, limit, options) =
     const digest = nodeHashes[process.arch];
     if (!digest) throw new Error('此微端架构暂无同步组件');
     if (fs.existsSync(runtime()) && hash(fs.readFileSync(runtime())) === digest) return;
-    const bytes = await transfer('node', `https://nodejs.org/dist/v${nodeVersion}/win-${process.arch}/node.exe`, 100 * 1024 * 1024);
+    const bytes = await transfer('node', `https://nodejs.org/dist/v${nodeVersion}/win-${process.arch}/node.exe`,
+      100 * 1024 * 1024, null, { sha256: digest });
     progress = { phase: 'verify-node' };
     if (hash(bytes) !== digest) throw new Error('Node.js 运行组件摘要校验失败');
     save(runtime(), bytes);
@@ -359,7 +360,7 @@ function createLocalSync({ app, githubDownloads, fetch = (url, limit, options) =
   }
   async function latest(floor) {
     progress = { phase: 'release' };
-    const { version, asset, url } = releaseInfo(await fetch(releaseApi, manifestLimit));
+    const { version, asset, url } = releaseInfo(await fetch(releaseApi, manifestLimit, { timeoutMs: 15000, validate: releaseInfo }));
     if (validVersion(floor) && compareVersions(version, floor) < 0) throw new Error('微端内的同步组件已是较新版本');
     if (cached(version)) return version;
     const bytes = await transfer('component', url, archiveLimit, asset.size, { assetId: asset.id, sha256: asset.digest.slice(7) });

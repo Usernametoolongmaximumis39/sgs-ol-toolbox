@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.532"
+    "version": "0.6.536"
   },
   "plugins": [
     {
@@ -146,7 +146,7 @@
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.77",
+      "version": "0.2.79",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,9 +162,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "开启许劭辅助后，「评鉴」遇到两个战功共用一个字时，可自己选一条连线。倒计时剩 1 秒仍未选，辅助会随机连一条。手动发动技能或还在选牌、选目标时，减少自动切换技能和提前确定的情况。",
-      "packageUrl": "packages/play-assist/0.2.77.json",
-      "sha256": "d94a4579d0e97b41dd8a039d1a5f2692c6a1ab551ebc5b698242b2a751e75ba4"
+      "releaseNotes": "修复部分技能多选手牌或目标时只保留最后一项的问题，减少晏如等技能选牌时被自动切换打断的情况。裴秀「采风」批量选牌时，询问结束后会停止点选。",
+      "packageUrl": "packages/play-assist/0.2.79.json",
+      "sha256": "2f1c8e94c5782a82a9712cd3eac3ebdeebfe521fb73a4b17e0bbb9799a27e295"
     },
     {
       "id": "daily-rewards",

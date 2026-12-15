@@ -2,6 +2,12 @@
 
 const { createTabDragPreview } = require('./tab-drag-preview.cjs');
 
+function closeContents(contents) {
+  if (!contents || contents.isDestroyed()) return;
+  if (typeof contents.close === 'function') contents.close();
+  else contents.destroy();
+}
+
 function createTabWindows({ BrowserView, BrowserWindow, screen, session, shellFile, preload, changed, focusChanged, closed }) {
   const pages = new Map();
   const owners = new WeakMap();
@@ -53,9 +59,11 @@ function createTabWindows({ BrowserView, BrowserWindow, screen, session, shellFi
   function dispose(page) {
     preview.stop(null, page.id);
     pages.delete(page.id);
-    owners.delete(page.view.webContents);
+    const contents = page.view.webContents;
+    owners.delete(contents);
     if (live(page.window)) page.window.removeBrowserView(page.view);
-    if (!page.view.isDestroyed()) page.view.destroy();
+    // BrowserView itself doesn't expose a destruction API on every client.
+    closeContents(contents);
     if (page.floating && live(page.window)) page.window.destroy();
   }
 
@@ -214,4 +222,4 @@ function createTabWindows({ BrowserView, BrowserWindow, screen, session, shellFi
   };
 }
 
-module.exports = { createTabWindows };
+module.exports = { createTabWindows, closeContents };

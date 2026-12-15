@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
-using System.Net.NetworkInformation;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -130,17 +129,27 @@ internal static class MaintenanceDownload
         return null;
     }
 
-    private static bool ManagedRoute(Uri destination)
+    // Resolve PAC on the worker. Even a hung PAC lookup must not prevent the
+    // second, explicitly proxy-free request. Never mutate DefaultWebProxy.
+    private static IEnumerable<Func<CancellationToken, byte[]>> Routes(string[] urls,
+        Func<string, bool, CancellationToken, byte[]> fetch)
     {
-        try {
-            var system = WebRequest.DefaultWebProxy;
-            if ((system != null && !system.IsBypassed(destination)) || EnvironmentProxy(destination) != null) return true;
-            return NetworkInterface.GetAllNetworkInterfaces().Any(n => n.OperationalStatus == OperationalStatus.Up &&
-                (n.NetworkInterfaceType == NetworkInterfaceType.Tunnel || n.NetworkInterfaceType == NetworkInterfaceType.Ppp ||
-                 Regex.IsMatch(n.Name + " " + n.Description, @"vpn|wireguard|wintun|\btun\d*\b|\btap\b|tailscale|zerotier|clash|mihomo|sing-box|netch|加速器|雷神|迅游|奇游|网易uu", RegexOptions.IgnoreCase)));
-        } catch { return true; }
+        foreach (string url in urls)
+        {
+            var destination = new Uri(url);
+            int alreadyDirect = 0;
+            yield return token => {
+                var system = WebRequest.DefaultWebProxy;
+                bool direct = destination.IsLoopback || ((system == null || system.IsBypassed(destination))
+                    && EnvironmentProxy(destination) == null);
+                if (direct) Interlocked.Exchange(ref alreadyDirect, 1);
+                token.ThrowIfCancellationRequested();
+                return fetch(url, direct, token);
+            };
+            if (!destination.IsLoopback && Volatile.Read(ref alreadyDirect) == 0)
+                yield return token => fetch(url, true, token);
+        }
     }
-
     private static string ReleaseDigest(byte[] json, string name)
     {
         object current = new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(json));
@@ -161,30 +170,20 @@ internal static class MaintenanceDownload
         string name = EditionName(edition);
         var original = new Uri(Root, name + "/toolbox.user.js");
         var manifest = new Uri(Root, "release.json");
-        string[] nodes = Nodes(original).ToArray();
-        bool managed = ManagedRoute(original) || ManagedRoute(manifest) || nodes.Any(url => ManagedRoute(new Uri(url)));
 
         // The manifest is the trust root. Only GitHub can supply its hash,
         // including when the original script is the only reachable route.
         string digest;
         using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
         {
-            string[] sources = managed ? new[] { manifest.AbsoluteUri } : new[] { Contents(manifest), manifest.AbsoluteUri };
-            byte[] proof = Race(sources.Select(url => (Func<CancellationToken, byte[]>)(token =>
-                Encoding.ASCII.GetBytes(ReleaseDigest(Fetch(url, token, false), name)))), deadline.Token);
+            string[] sources = { Contents(manifest), manifest.AbsoluteUri };
+            byte[] proof = Race(Routes(sources, (url, bypass, token) =>
+                Encoding.ASCII.GetBytes(ReleaseDigest(Fetch(url, token, bypass, null), name))), deadline.Token);
             digest = Encoding.ASCII.GetString(proof);
         }
-        if (!managed)
-        {
-            using (var nodesDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(9)))
-            {
-                try { return ScriptRace(nodes, digest, nodesDeadline.Token); }
-                catch (IOException) { }
-                catch (OperationCanceledException) { }
-            }
-        }
-        using (var originDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(25)))
-            return ScriptRace(new[] { original.AbsoluteUri }, digest, originDeadline.Token, !managed);
+        // Raw is last, but it need not wait for stalled nodes to time out.
+        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+            return ScriptRace(Nodes(original).Concat(new[] { original.AbsoluteUri }).ToArray(), digest, deadline.Token);
     }
 
     // The same download path can be exercised against independent loopback HTTP fixtures.
@@ -194,30 +193,46 @@ internal static class MaintenanceDownload
             return ScriptRace(urls, expectedSha256, deadline.Token);
     }
 
-    private static byte[] ScriptRace(string[] urls, string expectedSha256, CancellationToken token, bool allowRanges = true)
+    private sealed class RangeSlot { internal int Claimed; }
+
+    private static byte[] ScriptRace(string[] urls, string expectedSha256, CancellationToken token)
     {
         if (expectedSha256 == null || !Regex.IsMatch(expectedSha256, @"\A[0-9a-fA-F]{64}\z"))
             throw new InvalidDataException("下载脚本缺少可信 SHA-256。");
-        return Race(urls.Select(url => (Func<CancellationToken, byte[]>)(t => {
-            byte[] bytes = Fetch(url, t, allowRanges, expectedSha256);
+        var ranges = new RangeSlot();
+        return Race(Routes(urls, (url, bypass, t) => {
+            byte[] bytes = Fetch(url, t, bypass, bypass ? ranges : null, expectedSha256);
             ValidateScript(bytes);
             VerifyDigest(bytes, expectedSha256);
             return bytes;
-        })), token);
+        }), token);
     }
 
     private static byte[] Race(IEnumerable<Func<CancellationToken, byte[]>> routes, CancellationToken token)
     {
         var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var tasks = routes.Select(route => Task.Factory.StartNew(() => route(stop.Token),
-            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+        var tasks = new List<Task<byte[]>>();
+        using (var candidates = routes.GetEnumerator())
         try
         {
-            var pending = tasks.ToList();
+            var pending = new List<Task<byte[]>>();
+            bool more = true;
             Exception last = null;
-            while (pending.Count > 0)
+            while (more || pending.Count > 0)
             {
-                Task<byte[]> done = pending[Task.WaitAny(pending.ToArray(), token)];
+                token.ThrowIfCancellationRequested();
+                if (more && (more = candidates.MoveNext()))
+                {
+                    var route = candidates.Current;
+                    var job = Task.Factory.StartNew(() => route(stop.Token),
+                        CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                    tasks.Add(job);
+                    pending.Add(job);
+                }
+                if (pending.Count == 0) break;
+                int index = Task.WaitAny(pending.ToArray(), more ? 250 : Timeout.Infinite, token);
+                if (index < 0) continue;
+                Task<byte[]> done = pending[index];
                 try { return done.GetAwaiter().GetResult(); }
                 catch (Exception error) { last = error; }
                 pending.Remove(done);
@@ -229,19 +244,19 @@ internal static class MaintenanceDownload
         {
             stop.Cancel();
             // Losers may still be unwinding aborted sockets. Release the token after they exit.
-            if (tasks.Length == 0) stop.Dispose();
-            else Task.Factory.ContinueWhenAll(tasks, completed => {
+            if (tasks.Count == 0) stop.Dispose();
+            else Task.Factory.ContinueWhenAll(tasks.ToArray(), completed => {
                 foreach (var task in completed) if (task.IsFaulted) GC.KeepAlive(task.Exception);
                 stop.Dispose();
             });
         }
     }
 
-    private static HttpWebRequest Request(string url)
+    private static HttpWebRequest Request(string url, bool bypass)
     {
         ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
         var request = (HttpWebRequest)WebRequest.Create(url);
-        if (request.RequestUri.IsLoopback) request.Proxy = null;
+        if (bypass || request.RequestUri.IsLoopback) request.Proxy = null;
         else if (request.Proxy == null || request.Proxy.IsBypassed(request.RequestUri))
         {
             Uri proxy = EnvironmentProxy(request.RequestUri);
@@ -285,13 +300,13 @@ internal static class MaintenanceDownload
         return Policy.Cdns.Concat(Policy.Proxies).Any(node => new Uri(node).Host == to.Host);
     }
 
-    private static T ReadResponse<T>(string url, CancellationToken token, bool verifiedMirror,
+    private static T ReadResponse<T>(string url, CancellationToken token, bool bypass, bool verifiedMirror,
         Action<HttpWebRequest> configure, Func<HttpWebRequest, HttpWebResponse, T> read)
     {
         for (int redirects = 0; redirects <= 4; redirects++)
         {
             token.ThrowIfCancellationRequested();
-            var request = Request(url);
+            var request = Request(url, bypass);
             if (configure != null) configure(request);
             using (token.Register(request.Abort))
             using (var response = Open(request))
@@ -310,10 +325,10 @@ internal static class MaintenanceDownload
         throw new InvalidDataException("下载地址重定向次数过多。");
     }
 
-    private static byte[] Fetch(string url, CancellationToken token, bool allowRanges, string expectedSha256 = null)
+    private static byte[] Fetch(string url, CancellationToken token, bool bypass, RangeSlot ranges, string expectedSha256 = null)
     {
         var destination = new Uri(url);
-        if (!destination.IsLoopback)
+        if (!bypass && !destination.IsLoopback)
         {
             var system = WebRequest.DefaultWebProxy;
             Uri proxy = system != null && !system.IsBypassed(destination) ? system.GetProxy(destination) : EnvironmentProxy(destination);
@@ -322,11 +337,12 @@ internal static class MaintenanceDownload
         }
         int size = 0;
         string validator = null, finalUrl = url;
-        byte[] full = ReadResponse<byte[]>(url, token, expectedSha256 != null, null, (request, response) => {
+        byte[] full = ReadResponse<byte[]>(url, token, bypass, expectedSha256 != null, null, (request, response) => {
             if (response.StatusCode != HttpStatusCode.OK || response.ContentLength > MaxBytes)
                 throw new InvalidDataException("下载响应状态或长度无效。");
-            if (!allowRanges || response.ContentLength < Policy.RangeThreshold ||
-                !string.Equals(response.Headers["Accept-Ranges"], "bytes", StringComparison.OrdinalIgnoreCase))
+            if (ranges == null || response.ContentLength < Policy.RangeThreshold ||
+                !string.Equals(response.Headers["Accept-Ranges"], "bytes", StringComparison.OrdinalIgnoreCase) ||
+                Interlocked.CompareExchange(ref ranges.Claimed, 1, 0) != 0)
                 return ReadSingle(response, token);
             size = (int)response.ContentLength;
             validator = response.Headers["ETag"];
@@ -341,7 +357,7 @@ internal static class MaintenanceDownload
         if (full != null) return full;
         try
         {
-            byte[] bytes = ReadRanges(finalUrl, size, validator, expectedSha256 != null, token);
+            byte[] bytes = ReadRanges(finalUrl, size, validator, bypass, expectedSha256 != null, token);
             // Even plausible range headers can accompany a corrupt or mixed-version slice.
             ValidateScript(bytes);
             VerifyDigest(bytes, expectedSha256);
@@ -350,7 +366,7 @@ internal static class MaintenanceDownload
         catch (Exception)
         {
             token.ThrowIfCancellationRequested();
-            return Fetch(url, token, false, expectedSha256);
+            return Fetch(url, token, bypass, null, expectedSha256);
         }
     }
 
@@ -404,7 +420,7 @@ internal static class MaintenanceDownload
         }
     }
 
-    private static byte[] ReadRanges(string url, int size, string validator, bool verifiedMirror, CancellationToken token)
+    private static byte[] ReadRanges(string url, int size, string validator, bool bypass, bool verifiedMirror, CancellationToken token)
     {
         var bytes = new byte[size];
         using (var stop = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -415,7 +431,7 @@ internal static class MaintenanceDownload
                 {
                     int start = (int)((long)size * n / Parts);
                     int end = (int)((long)size * (n + 1) / Parts) - 1;
-                    ReadPart(url, size, start, end, validator, bytes, verifiedMirror, stop.Token);
+                    ReadPart(url, size, start, end, validator, bytes, bypass, verifiedMirror, stop.Token);
                 }
                 catch { stop.Cancel(); throw; }
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
@@ -438,9 +454,9 @@ internal static class MaintenanceDownload
     }
 
     private static void ReadPart(string url, int size, int start, int end, string validator,
-        byte[] bytes, bool verifiedMirror, CancellationToken token)
+        byte[] bytes, bool bypass, bool verifiedMirror, CancellationToken token)
     {
-        ReadResponse(url, token, verifiedMirror, request => {
+        ReadResponse(url, token, bypass, verifiedMirror, request => {
             request.AddRange(start, end);
             if (!string.IsNullOrEmpty(validator)) request.Headers["If-Range"] = validator;
         }, (request, response) => {

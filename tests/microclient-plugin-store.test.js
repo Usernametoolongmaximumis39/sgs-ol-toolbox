@@ -19,6 +19,40 @@ async function fixture(t, bundled = []) {
   return { open, store: open() };
 }
 
+test('desktop market qualifies only a matching catalog entry, and retries corrupt local or remote bytes', async () => {
+  const base = 'https://raw.githubusercontent.com/example/project/main/plugins/';
+  const pkg = await makePackage('addon'), resource = 'packages/addon/1.0.0.json';
+  const serialize = value => Buffer.from(JSON.stringify(value));
+  const good = serialize(pkg), portal = Buffer.from('<html>proxy error</html>');
+  const entry = { ...pkg.manifest, description: 'test', packageUrl: resource, sha256: pkg.sha256 };
+  const catalog = serialize({ schemaVersion: 1, plugins: [entry] });
+  const read = pluginStore.createMarketDownloads();
+  const unsigned = ({ authenticated }) => { assert.equal(authenticated, false); return good; };
+  await read(base, resource, null, unsigned);
+  await read(base, 'catalog.json', portal, ({ validate, authenticated }) => {
+    assert.equal(authenticated, false);
+    assert.throws(() => validate(portal));
+    assert.throws(() => validate(serialize({ plugins: [entry] })));
+    validate(catalog);
+    return catalog;
+  });
+  await read('https://example.org/other/', resource, null, unsigned);
+  const bad = serialize({ ...pkg, code: 'return {}; // forged content' });
+  const result = await read(base, resource, bad, ({ validate, authenticated }) => {
+    assert.equal(authenticated, true);
+    assert.throws(() => validate(bad), /摘要/);
+    assert.throws(() => validate(serialize({ ...pkg, sha256: '0'.repeat(64) })), /摘要/);
+    assert.throws(() => validate(serialize({ ...pkg, manifest: { ...pkg.manifest, id: 'wrong' } })), /身份/);
+    validate(good);
+    return good;
+  });
+  assert.deepEqual(JSON.parse(result), pkg);
+  assert.equal(await read(base, resource, good, () => assert.fail('valid cache was ignored')), result);
+  await assert.rejects(read(base, 'packages/addon/2.0.0.json', null, unsigned), /版本/);
+  await read(base, 'catalog.json', serialize({ schemaVersion: 1, plugins: [] }), () => assert.fail('valid cache'));
+  await read(base, resource, null, unsigned);
+});
+
 test('the desktop write queue rechecks the version seen before downloading and preserves rollback', async t => {
   const { store, open } = await fixture(t);
   const a = await makePackage('base'), b = await makePackage('base', '2.0.0');

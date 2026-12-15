@@ -57,8 +57,8 @@ export async function verifiedBytes(win, spec, signal, limit, timeoutMs, label =
           if (!bytes || !bytes.byteLength || bytes.byteLength > limit || !await matchesGithubDigest(bytes, spec.sha256, win.crypto)) throw Error('素材 SHA-256 校验失败');
           return new Uint8Array(bytes);
         }
-        let publicNodes = false;
-        try { publicNodes = !MICROCLIENT && new Settings(win.localStorage).get('githubDirectNodes', false) === true; } catch {}
+        let publicNodes = !MICROCLIENT && file.repository === repository;
+        try { publicNodes &&= new Settings(win.localStorage).get('githubDirectNodes', true) !== false; } catch {}
         return await downloadGithubFile(win.fetch.bind(win), url, { sha256: spec.sha256, crypto: win.crypto, limit,
           timeout: timeoutMs, signal, publicNodes });
       } catch (error) {

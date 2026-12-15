@@ -104,6 +104,8 @@ export function setSelection(ui, selected) {
 
 export function selectSuit(hand, context, locks, suit, inverse) {
   if (!context || caifengContext(hand) !== context) return;
+  const selector = context.CardSelector;
+  const current = () => caifengContext(hand) === context && context.CardSelector === selector;
   const cards = ownedCards(hand).filter(({ ui }) => isSelectable(ui));
   const matching = cards.filter(entry => {
     const color = cardSuit(entry.ui);
@@ -113,13 +115,13 @@ export function selectSuit(hand, context, locks, suit, inverse) {
   if (inverse) {
     const wanted = new Set(matching);
     for (const entry of cards) {
-      if (caifengContext(hand) !== context) return;
+      if (!current()) return;
       if (entry.ui.Card === entry.card && !wanted.has(entry)) setSelection(entry.ui, false);
     }
   }
   const selected = inverse || matching.some(({ ui }) => !isSelected(ui));
   for (const entry of matching) {
-    if (caifengContext(hand) !== context) return;
+    if (!current()) return;
     if (entry.ui.Card === entry.card) setSelection(entry.ui, selected);
   }
 }

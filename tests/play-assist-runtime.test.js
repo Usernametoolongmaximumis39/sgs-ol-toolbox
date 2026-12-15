@@ -5,7 +5,7 @@ import { ResourceScope } from '../src/core/resources.js';
 import { createShanheAutoPlay } from '../src/plugins/cards/shanhe-auto-play.js';
 import { gameViewForScene, selectGamePanels } from '../src/core/game-view.js';
 import playAssist, { manifest as assistManifest } from '../src/plugins/play-assist/index.js';
-import { EXTRA_IDS, pojunCards, miuyanCard, longyinCard } from '../src/plugins/play-assist/strategies.js';
+import { EXTRA_IDS, pojunCards, miuyanCard, longyinCard, select } from '../src/plugins/play-assist/strategies.js';
 import { createRuntime, SKILL_IDS, supported } from '../src/plugins/play-assist/runtime.js';
 import { quandaoCounts } from '../src/plugins/play-assist/quandao.js';
 
@@ -248,6 +248,167 @@ test('a remembered skill cannot replace a manual conversion or the second target
   self.buttonBar.Show(); await flush();
   assert.equal(f.skillCalls, 1, 'the lock still works after returning to ordinary play');
   assert.deepEqual(f.saved.rememberedSkillIds, [97]);
+});
+
+for (const [purpose, min, max, specified] of [['discard',3,6,0], ['general',2,4,0], ['deal',1,1,3]]) {
+  test(`a remembered skill cannot interrupt ${specified ? 'a Peach request' : 'Yanru ' + purpose}`, async t => {
+    const f = fixture(t, { skillLock:true, rapid:true, autoConfirm:true });
+    const { self, item, runtime } = f, hand = self.cardContainer;
+    item.Skill = { SkillId:97, Name:'火计' };
+    runtime.tick();
+    runtime.toggle(97, true);
+    const Skill = { SkillId:specified ? 0 : 3328 };
+    const selector = { SelectCountMin:min, SelectCountMax:max, SelectedCount:0 };
+    hand.selectCardContext = { Purpose:purpose, Skill, SpecifySkillId:specified, Message:'请选择手牌', CardSelector:selector };
+    self.selectedSkillItem = purpose === 'general' ? { Skill } : null;
+    item.activated = true;
+    self.buttonBar.Show();
+    await flush();
+    assert.equal(f.skillCalls, 0, 'before the first click');
+    for (const id of (specified ? [123] : [91,53,26])) {
+      hand.cardUis.push({ Card:{CardId:id}, selected:true });
+      selector.SelectedCount++;
+      self.buttonBar.Update();
+      await flush();
+      assert.equal(f.skillCalls, 0, 'while selecting');
+      assert.equal(f.calls, specified ? 1 : 0, 'respect the existing opt-in auto-confirm only for single selection');
+    }
+    self.selectedSkillItem = null;
+    hand.cardUis = [];
+    hand.selectCardContext = { Purpose:'deal', Message:'出牌阶段' };
+    self.buttonBar.Show();
+    await flush();
+    assert.equal(f.skillCalls, 1);
+    assert.deepEqual(f.saved.rememberedSkillIds, [97]);
+  });
+}
+
+test('a stale target skill must not select or submit a card in a new manual prompt', async t => {
+  const f = fixture(t, { skillLock:true });
+  f.item.Skill = { SkillId:3586, Name:'合击' };
+  f.runtime.tick();
+  f.runtime.toggle(3586, true);
+  f.ctx.game.getScene().seatContainer.selectContext = { Skill:f.item.Skill };
+  const chosen = [];
+  f.self.cardContainer.cardUis = [{ Card:{ FirstSkillId:1, FlowerOnSeat:1 }, Activated:true,
+    setSelected(value) { chosen.push(value); this.selected = value; } }];
+  for (const context of [
+    { Purpose:'general', Skill:{SkillId:3328}, CardSelector:{SelectCountMin:2, SelectCountMax:4} },
+    { Purpose:'discard', Skill:{SkillId:3328}, SelectCountMax:6 },
+    { Purpose:'deal', SpecifySkillId:3 },
+  ]) {
+    f.self.cardContainer.selectCardContext = context;
+    f.self.buttonBar.Show();
+    await flush();
+    assert.deepEqual(chosen, []);
+    assert.equal(f.calls, 0);
+  }
+});
+
+test('anonymous card and target prompts keep unrelated remembered skills out, even with rapid clicks', async t => {
+  const f = fixture(t, {skillLock:true, rapid:true, autoConfirm:true});
+  const {self, item, runtime} = f, hand = self.cardContainer, layer = f.ctx.game.getScene().seatContainer;
+  item.Skill = { SkillId:97, Name:'火计' };
+  runtime.tick();
+  runtime.toggle(97, true);
+  item.activated = true;
+  for (const [context, targets] of [
+    [{Purpose:'none', CardSelector:{SelectCountMax:2}}, null],
+    [{Purpose:'discard', SelectCountMin:2}, null],
+    [{Purpose:'deal', SelectCountMax:1}, {Skill:{SkillId:405,TargetCountMax:2}}],
+    [{Purpose:'general', Skill:{SkillId:3413}, SelectCountMax:1}, {TargetSelector:{SelectCountMax:2}}],
+    [{Skill:item.Skill}, {SelectCountMax:2}],
+    [{Purpose:'discard', CardSelector:{SelectCountMax:2}}, {Skill:item.Skill}],
+  ]) {
+    hand.selectCardContext = {Message:'请选择', ...context};
+    layer.selectContext = targets;
+    const ui = {Activated:true, Card:{Selected:false}, selected:false,
+      CardUI_Click() { assert.fail('no changes to manual selections'); }};
+    hand.cardUis = [ui];
+    self.buttonBar.Show();
+    await flush();
+    ui.selected = ui.Card.Selected = true;
+    self.buttonBar.Update();
+    await flush();
+    assert.equal(f.skillCalls,0);
+    assert.equal(f.calls,0);
+    assert.equal(ui.Card.Selected,true);
+  }
+  layer.selectContext = null;
+  hand.selectCardContext = {Purpose:'deal', CardSelector:{SelectedCount:1}, Message:'请选择'};
+  self.buttonBar.Show();
+  await flush();
+  assert.equal(f.skillCalls,0,'also preserve a manual ordinary card');
+});
+
+test('rapid-only skills retain the native click order, first-click throttle and teardown', t => {
+  const f = fixture(t, {skillLock:true, rapid:true});
+  const ui = new Native(), order = [];
+  ui.Skill = {SkillId:4023, Name:'采风'};
+  const native = () => { order.push('native'); ui.autoReset ||= {Value:true}; };
+  ui.on('click',ui,native);
+  ui.on('click',{},() => order.push('other'));
+  f.self.skillItems = [ui];
+  f.runtime.tick();
+  assert.equal(ui._events.click[0].method,native);
+  assert.equal(ui._events.mousedown,undefined);
+  assert.equal(ui._events.rightmousedown,undefined);
+  ui.event('click');
+  assert.deepEqual(order,['native','other']);
+  assert.equal(ui.autoReset.Value,false);
+  f.settings.rapid = false;
+  f.runtime.tick();
+  assert.equal(ui.autoReset.Value,true);
+  assert.equal(ui._events.click.length,2);
+  assert.equal(ui._events.click[0].method,native);
+});
+
+test('native material clicks require the same model, face and selector and never force refused clicks', () => {
+  for (const mode of ['ok','refused','stale','reused','faceOnly','wrongCard','fallback']) {
+    const selector = {SelectedCards:[]}, context = {CardSelector:selector}, hand = {SelectContext:context};
+    let calls = 0;
+    const card = {Selected:false}, ui = {Card:card, selected:false, Activated:true,
+      setSelected() { assert.fail('do not paint a selection'); }};
+    function click() {
+      calls++;
+      if (mode === 'refused') return;
+      ui.selected = true;
+      if (mode !== 'faceOnly') card.Selected = true;
+      selector.SelectedCards.push(mode === 'wrongCard' ? {} : card);
+      if (mode === 'stale') context.CardSelector = {};
+      if (mode === 'reused') ui.Card = {...card};
+    }
+    if (mode !== 'fallback') ui.CardUI_Click = click;
+    hand.CardUI_Click = ({CardUi,Card}) => {
+      assert.equal(CardUi,ui); assert.equal(Card,card); click();
+    };
+    const success = ['ok','fallback'].includes(mode);
+    assert.equal(select(ui,true,hand),success,mode);
+    if (success) assert.equal(select(ui,true,hand),true);
+    assert.equal(calls,1);
+  }
+});
+
+test('a remembered Luanji uses the native model once per card and stops if click 1 replaces the selector', async t => {
+  for (const stale of [true,false]) {
+    const f = arm(t,102,{autoConfirm:false}), hand = f.self.cardContainer;
+    const calls = [], selector = {SelectCountMax:2,SelectedCards:[]};
+    hand.cardUis = [1,2,3].map(id => ({
+      Card:{CardId:id,FlowerOnSeat:1,Selected:false}, Activated:true, selected:false,
+      setSelected(){ assert.fail('must click through the game'); },
+      CardUI_Click() {
+        calls.push(id);
+        this.Card.Selected = this.selected = true;
+        selector.SelectedCards.push(this.Card);
+        if (stale) hand.selectCardContext.CardSelector = {SelectCountMax:1,SelectedCards:[]};
+      },
+    }));
+    f.context('请选择两张花色相同的牌', {CardSelector:selector});
+    await flush();
+    assert.deepEqual(calls,stale?[1]:[1,2]);
+    assert.equal(f.ok,stale?0:1);
+    f.runtime.dispose();
+  }
 });
 
 test('a stale or missing target selector must not let a lit OK submit the first half of a skill', async t => {
@@ -493,6 +654,29 @@ test('skip peach preserves self and unknown target; viewer and game over block a
   f.gc.IsViewer=true;f.self.buttonBar.Show();f.runtime.tick();await flush();assert.equal(f.calls,1);
   f.gc.IsViewer=false;f.runtime.tick();f.proxy.event('MsgGameOver');await flush();assert.equal(f.calls,1);
 });
+test('Peach prompts keep self-rescue manual on conflicting targets and remembered Kurou from a different general',async t=>{
+  const f = fixture(t, { skillLock:true, skipTao:true });
+  const actions = [];
+  f.runtime.toggle(62, true);
+  f.self.buttonBar.Button_Click = button => actions.push(button.name);
+  const card = { Card:{ FirstSkillId:3 }, activated:true, setSelected(value){ this.selected = value; actions.push('peach'); } };
+  f.self.cardContainer.cardUis = [card];
+  f.self.cardContainer.selectCardContext = { Purpose:'deal', SpecifySkillId:3 };
+  f.self.skillItems = [];
+  const seats = f.ctx.game.getScene().seatContainer;
+  const ask = async target => { f.gc.NextSpellTargets = [target]; f.self.buttonBar.Show(); await flush(); };
+  seats.seatUIs = [{ seat:{ Index:0, IsAskingTao:true } }];
+  await ask(1);
+  seats.seatUIs = [];
+  f.self.seat.Hp = 0;
+  await ask(1);
+  await ask(0);
+  assert.deepEqual(actions, []);
+  f.self.skillItems = [f.item];
+  await ask(0);
+  assert.deepEqual(actions, ['peach','btnOK']);
+});
+
 test('remember toggle and handler recovery preserve native click and rapid descriptor',async t=>{
   const f=fixture(t,{skillLock:true,remember:true,rapid:true});
   assert.equal(f.runtime.toggle(62,true),true); assert.deepEqual(f.saved.rememberedSkillIds,[62]);
@@ -629,6 +813,29 @@ test('山河图 preserves delayed tricks on the player across rounds', async t =
   await ask(8, [2]);
   assert.equal(f.calls, 2, 'skips an immediate trick as before');
 });
+test('fire attack never retries or submits a different prompt when the native click fails or replaces the bar',async t=>{
+  for(const mode of ['refused','replaced','none']){
+    const f=fixture(t,{fireAttack:true}), hand=f.self.cardContainer;
+    let clicks=0, ok=0, cancel=0;
+    f.self.buttonBar.btns[0].onClick=()=>ok++;
+    f.self.buttonBar.btns[1].onClick=()=>cancel++;
+    f.self.seat.LastAttackByTheSkill={ID:83};
+    hand.selectCardContext={message:'请选择一张卡牌用于展示'};
+    hand.cardUis=[{Activated:mode!=='none',selected:false,Card:{Selected:false},CardUI_Click(){
+      clicks++;
+      if(mode==='replaced'){
+        this.Card.Selected=this.selected=true;
+        hand.selectCardContext={message:'请选择两张手牌',SelectCountMax:2};
+        f.self.buttonBar.Show();
+      }
+    }}];
+    f.runtime.tick();
+    await flush();
+    assert.deepEqual([clicks,ok,cancel],mode==='none'?[0,0,1]:[1,0,0],mode);
+    f.runtime.dispose();
+  }
+});
+
 test('fire attack conversion selects the legal card and ordinary Wuxie choices stay manual',async t=>{
   const f=fixture(t,{fireAttack:true,skipWuxie:true});const convert = new Native();Object.assign(convert,{Skill:{SkillId:3744},activated:true,Selected:false});
   const card={activated:false,selected:false,setSelected(v){this.selected=v;}};convert.on('click',convert,()=>{convert.Selected=!convert.Selected;card.activated=convert.Selected;});

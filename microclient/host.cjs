@@ -76,7 +76,8 @@ function startDownload(url, limit, timeout, label = '更新', resource) {
   // A retired URL is never an ordinary HTTPS fallback, even with acceleration disabled.
   if (githubDownloads && MicroclientGithub.isRetiredDownload(new URL(url))) throw new Error('旧下载服务已关闭');
   if (!resource?.body && !resource?.headers && githubDownloads?.supports(url)) {
-    return githubDownloads.start(url, limit, { timeoutMs: timeout, label, sha256: resource?.sha256, validate: resource?.validate });
+    return githubDownloads.start(url, limit, { timeoutMs: timeout, label, sha256: resource?.sha256,
+      validate: resource?.validate, authenticated: resource?.authenticated });
   }
   let request;
   const promise = new Promise((resolve, reject) => {
@@ -492,6 +493,7 @@ ipcMain.handle('sgs-toolbox:shared-plugins:v1', async (event, request) => {
   return result;
 });
 
+const readMarket = typeof MicroclientPluginStore === 'undefined' ? null : MicroclientPluginStore.createMarketDownloads();
 async function handleDesktopTools(shellContents, request) {
   if (request.action === 'desktop:plugins') {
     const { operation, args } = request;
@@ -512,7 +514,8 @@ async function handleDesktopTools(shellContents, request) {
     const limit = 8 * 1024 * 1024;
     const cached = localSync && base.startsWith('https://raw.githubusercontent.com/')
       ? await localSync.cache('plugins/' + resource, limit).catch(() => null) : null;
-    return (cached || await startDownload(url, limit, request.probe === true ? 2400 : 9500, '插件市场').promise).toString('utf8');
+    return readMarket(base, resource, cached, options =>
+      startDownload(url, limit, request.probe === true ? 2400 : 9500, '插件市场', options).promise);
   }
   if (request.action === 'desktop:feedback') {
     if (!['', '/replies'].includes(request.path)) throw new Error('反馈请求无效');
