@@ -191,7 +191,7 @@ test('yjcm package is standalone and declares two sourced, pinned face-only styl
   assert.equal(manifest.minCoreVersion, '0.6.411');
   assert(styles.every(s=>s.atlas.previewImage.startsWith('data:image/webp;base64,')&&!s.atlas.source.includes('小抄')));
   const bundle=await bundlePlugin('card-styles-extra');assert(bundle.inputs.every(p=>p.startsWith('src/plugins/card-styles-extra/')));
-  const packet=await makePluginPackage(bundle);await verifyPackage(packet);assert(packet.code.length<256000,'only small previews and the card back are embedded, not full sheets');
+  const packet=await makePluginPackage(bundle);await verifyPackage(packet);assert(packet.code.length<320000,'only small previews and card backs are embedded, not full sheets');
 });
 
 test('yjcm real plugin manager install/disable/enable/reload/update/rollback/uninstall', async t => {
@@ -200,10 +200,10 @@ test('yjcm real plugin manager install/disable/enable/reload/update/rollback/uni
   const manager=new PluginManager({journal:new SessionJournal(),settings,store:{async list(){return [...rows.values()];},async put(r){rows.set(r.id,structuredClone(r));}},context:{window:dom.window,document:dom.window.document,cardStyles:registry,ui:{}}});
   t.after(()=>{manager.dispose();scope.dispose();dom.window.close();});
   await manager.init();const packet=await makePluginPackage(await bundlePlugin('card-styles-extra'));await manager.install(packet);
-  assert.equal(registry.list().length,4);assert.equal(registry.atlases.size,0,'installation is offline');
+  assert.equal(registry.list().length,6);assert.equal(registry.atlases.size,0,'installation is offline');
   await manager.disable('card-styles-extra');assert.equal(registry.list().length,0);
-  await manager.enable('card-styles-extra');await manager.reload('card-styles-extra');assert.equal(registry.list().length,4);
-  await manager.install(packet);assert.equal(registry.list().length,4);await manager.rollback('card-styles-extra');assert.equal(registry.list().length,4);
+  await manager.enable('card-styles-extra');await manager.reload('card-styles-extra');assert.equal(registry.list().length,6);
+  await manager.install(packet);assert.equal(registry.list().length,6);await manager.rollback('card-styles-extra');assert.equal(registry.list().length,6);
   await manager.uninstall('card-styles-extra');assert.equal(registry.list().length,0);assert.equal(registry.atlases.size,0);
 });
 

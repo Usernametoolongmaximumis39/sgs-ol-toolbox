@@ -164,7 +164,7 @@ export default {
 
 ### 逐牌图集
 
-核心 **0.5.117** 新增仅卡面的逐牌图集形式：`ctx.cardStyles.register({id,name,atlas:{index:{url,sha256},pages:[{url,sha256}],source,preview:'Sha'}})`，与色板、native 互斥。HTTPS 资源声明和来源由插件提供，核心负责选择后加载、哈希校验、精确牌名匹配、原生回退及生命周期；插件无需包装游戏方法。此类样式只出现在卡面选项中。`source` 必须是非空来源说明，最多 500 字符。索引最多 512 KiB，图片页为 PNG，最多四页，每页最多 8 MiB、边长最多 4096px。新插件使用此形式须声明最低核心 0.5.117。
+核心 **0.5.117** 新增仅卡面的逐牌图集形式：`ctx.cardStyles.register({id,name,atlas:{index:{url,sha256},pages:[{url,sha256}],source,preview:'Sha'}})`，与色板、native 互斥。HTTPS 资源声明和来源由插件提供，核心负责选择后加载、哈希校验、精确牌名匹配、原生回退及生命周期；插件无需包装游戏方法。此类样式只出现在卡面选项中。`source` 必须是非空来源说明，最多 500 字符。索引最多 512 KiB，图片页为 PNG，当前核心最多八页，每页最多 8 MiB、边长最多 4096px。新插件使用此形式须声明最低核心 0.5.117。
 
 核心 0.5.119 为 atlas 增加可选 `previewImage`：最大 160 KiB 的 `data:image/png;base64,...` 内嵌图片，在未选择或下载整套卡图前展示。该预览随独立插件打包，不触发额外网络请求。
 
@@ -172,7 +172,7 @@ export default {
 
 核心 0.5.128：逐牌 atlas 的 index/pages 资源除 HTTPS 外，允许 HTTP 的本机 IPv4 回环地址 127.0.0.1（可带端口）。仍须声明并校验 SHA-256，不接受普通远程 HTTP、凭据或 URL 片段。本地卡面需保持素材服务运行；浏览器可能要求授予本地网络访问权限。
 
-核心 **0.5.138**：`atlas.pixelRatio` 可选，须为整数 `1`、`2` 或 `3`，省略为 `1`。完整帧的物理宽高和 `sourceSize` 必须恰好为 `135×pixelRatio`、`190×pixelRatio`，偏移为零且不旋转、不裁切；其他尺寸不作为完整卡面。核心原尺寸裁出纹理并上传 GPU，`texture.width/height/sourceWidth/sourceHeight` 继续使用当前原生控件的逻辑宽高。单页仍限 4096px / 8MiB，最多四页，资源 URL 与 SHA-256 校验保持原契约。使用倍率字段的插件须声明最低核心 0.5.138；现有喵喵杯、猪猪侠不声明倍率，仍保留 135×190 像素。
+核心 **0.5.138**：`atlas.pixelRatio` 可选，须为整数 `1`、`2` 或 `3`，省略为 `1`。完整帧的物理宽高和 `sourceSize` 必须恰好为 `135×pixelRatio`、`190×pixelRatio`，偏移为零且不旋转、不裁切；其他尺寸不作为完整卡面。核心原尺寸裁出纹理并上传 GPU，`texture.width/height/sourceWidth/sourceHeight` 继续使用当前原生控件的逻辑宽高。单页仍限 4096px / 8MiB，当前核心最多八页，资源 URL 与 SHA-256 校验保持原契约。使用倍率字段的插件须声明最低核心 0.5.138；现有喵喵杯、猪猪侠不声明倍率，仍保留 135×190 像素。
 
 核心 0.6.8：完整卡图 atlas 可选 backImage，为不超过 1 MiB 的内嵌 PNG data URL；原生上传要求解码尺寸为 405×570。提供后可独立选择卡背，不触发卡面图集下载；仅选用时解码，切换或释放时撤销自有纹理与回调。省略仍为仅卡面套装。
 

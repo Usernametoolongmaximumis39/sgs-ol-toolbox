@@ -53,17 +53,20 @@ export const pluginQuality = {
     "docs": [
       "docs/card-styles.md",
       "docs/yjcm-cards.md",
-      "docs/dafeiyu-cards.md"
+      "docs/dafeiyu-cards.md",
+      "docs/golden-cards.md"
     ],
     "tests": [
       "tests/card-styles.test.js",
       "tests/card-atlas.test.js",
-      "tests/dafeiyu-cards.test.js"
+      "tests/dafeiyu-cards.test.js",
+      "tests/golden-cards.test.js"
     ],
     "browser": [
       "tools/browser-card-styles-check.mjs",
       "tools/browser-yjcm-cards-check.mjs",
-      "tools/browser-card-dafeiyu-check.mjs"
+      "tools/browser-card-dafeiyu-check.mjs",
+      "tools/browser-golden-cards-check.mjs"
     ]
   },
   "backgrounds": {

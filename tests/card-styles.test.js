@@ -224,16 +224,16 @@ test('card styles: retired presets stay hidden through the merged package lifecy
   const registry=new CardStyleRegistry({window:dom.window,document:dom.window.document,game:{},settings,scope});
   const manager=new PluginManager({journal:new SessionJournal(),settings,store:{async list(){return [...rows.values()];},async put(r){rows.set(r.id,structuredClone(r));}},context:{window:dom.window,document:dom.window.document,cardStyles:registry,ui:{}}});
   t.after(()=>{manager.dispose();scope.dispose();dom.window.close();});manager.registerBuiltin(plugin);await manager.init();
-  assert.equal(registry.list().length,4);settings.set('cardStyle','native-cards.general');
+  assert.equal(registry.list().length,6);settings.set('cardStyle','native-cards.general');
   settings.set('cardFaceStyle','card-styles-extra.native-general');
   const release = registry.register({ id: 'card-styles-extra.native-general', name: '官方大将军',
     native: { face: 'cardFace_10', back: 'cardBack_5' } }, 'card-styles-extra');
   assert.deepEqual(registry.selection, { face: '', back: '', scope: 'all' });
-  assert.equal(registry.list().length,4);release();await manager.disable('card-styles-extra');assert.equal(registry.list().length,0);
-  await manager.enable('card-styles-extra');await manager.reload('card-styles-extra');assert.equal(registry.list().length,4);assert.equal(registry.current,'');
+  assert.equal(registry.list().length,6);release();await manager.disable('card-styles-extra');assert.equal(registry.list().length,0);
+  await manager.enable('card-styles-extra');await manager.reload('card-styles-extra');assert.equal(registry.list().length,6);assert.equal(registry.current,'');
   const bundle=await bundlePlugin('card-styles-extra');assert(bundle.inputs.every(p=>p.startsWith('src/plugins/card-styles-extra/')));
-  const packet=await makePluginPackage(bundle);await verifyPackage(packet);await manager.install(packet);assert.equal(registry.list().length,4);
-  await manager.rollback('card-styles-extra');assert.equal(registry.list().length,4);await manager.uninstall('card-styles-extra');assert.equal(registry.list().length,0);
+  const packet=await makePluginPackage(bundle);await verifyPackage(packet);await manager.install(packet);assert.equal(registry.list().length,6);
+  await manager.rollback('card-styles-extra');assert.equal(registry.list().length,6);await manager.uninstall('card-styles-extra');assert.equal(registry.list().length,0);
 });
 
 test('card styles: standalone package, manager lifecycle, persisted selection and stale contexts', async t => {
@@ -243,16 +243,16 @@ test('card styles: standalone package, manager lifecycle, persisted selection an
   const manager=new PluginManager({journal:new SessionJournal(),settings,store:{async list(){return [...records.values()];},async put(r){records.set(r.id,structuredClone(r));}},context:{window:dom.window,document:dom.window.document,cardStyles:registry,ui:{registerPanel(){assert.fail('style pack must not own UI');}}}});
   t.after(()=>{manager.dispose();scope.dispose();dom.window.close();});
   manager.registerBuiltin({...plugin,activate(ctx){contexts.push(ctx);return plugin.activate(ctx);}});
-  await manager.init();assert.equal(manager.list().length,1);assert.equal(registry.list().length,4);assert.equal(registry.current,'');
+  await manager.init();assert.equal(manager.list().length,1);assert.equal(registry.list().length,6);assert.equal(registry.current,'');
   const stale=contexts[0].cardStyles;stale.select('card-styles-extra.gold');stale.subscribe(()=>{});
   await manager.disable('card-styles-extra');assert.equal(registry.list().length,0);assert.equal(registry.listeners.size,0);assert.equal(registry.current,'card-styles-extra.gold');
   stale.select('');assert.equal(registry.current,'card-styles-extra.gold');stale.subscribe(()=>{});assert.equal(registry.listeners.size,0);
   stale.register({id:'card-styles-extra.stale'});assert.equal(registry.list().length,0);
-  await manager.enable('card-styles-extra');await manager.reload('card-styles-extra');assert.equal(registry.list().length,4);
+  await manager.enable('card-styles-extra');await manager.reload('card-styles-extra');assert.equal(registry.list().length,6);
   assert.throws(()=>registry.select('missing'),/尚未启用/);assert.equal(registry.current,'card-styles-extra.gold');
   const bundle=await bundlePlugin('card-styles-extra');assert(bundle.inputs.every(p=>!p.startsWith('src/core/')&&!p.startsWith('src/plugins/cards/')));
   const packet=await makePluginPackage(bundle);await verifyPackage(packet);
-  await manager.install(packet);assert.equal(registry.list().length,4);await manager.rollback('card-styles-extra');assert.equal(registry.list().length,4);
+  await manager.install(packet);assert.equal(registry.list().length,6);await manager.rollback('card-styles-extra');assert.equal(registry.list().length,6);
   await manager.uninstall('card-styles-extra');assert.equal(registry.list().length,0);
 });
 
