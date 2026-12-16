@@ -3,7 +3,7 @@ import { createOfficialCardGallery } from './official-card-gallery.js';
 import { read } from '../shared/safe-read.js';
 import { SHANHE_MAP_LABEL_LAYER } from '../shared/shanhe-scenes.js';
 import { ResourceScope } from './resources.js';
-import { validateCardAtlas, loadCardAtlas, cardFrameName } from './card-atlas.js';
+import { validateCardAtlas, loadCardAtlas, loadAtlasPicture, cardFrameName } from './card-atlas.js';
 import { LOCAL_BACK_PREFIX, LOCAL_BACK_WIDTH, LOCAL_BACK_HEIGHT, localCardBack, localCardBackTransaction, readLocalCardBack } from './card-back-local.js';
 import { isLocalCardImageUrl, localImageTransaction, readLocalCardImage } from './local-images.js';
 
@@ -112,6 +112,7 @@ export class CardStyleRegistry {
     this.insertions = new Map();
     this.selfModels = new WeakSet(); this.selfIds = new Set(); this.selfHand = null; this.bookFaces = new WeakSet();
     this.scene = null;
+    this.pictures = new Map();
     this.atlases = new Map(); this.images = new Map(); this.previewAtlasId = '';
     this.localBacks = new Map(); this.localFaces = new Map(); this.localFaceCatalog = null;
     this.localFaceCatalogPending = null; this.localFaceCatalogError = '';
@@ -310,7 +311,7 @@ export class CardStyleRegistry {
     if (!['face', 'back'].includes(side)) throw new Error('无效卡牌面');
     const style = this.styleFor(side, id);
     if (id && !style) throw new Error('卡牌样式尚未启用');
-    if (side === 'back' && style?.atlas && !style.atlas.backImage) throw new Error('此套装仅提供卡面');
+    if (side === 'back' && style?.atlas && !style.atlas.backImage && !style.atlas.backAsset) throw new Error('此套装仅提供卡面');
     this.settings.set(side === 'face' ? 'cardFaceStyle' : 'cardBackStyle', id);
     this.restore(); this.refreshNative(); this.emit();
   }
@@ -333,7 +334,8 @@ export class CardStyleRegistry {
     id = this.resolveStyleId(id);
     if (id && !this.styles.has(id)) throw new Error('卡牌样式尚未启用');
     this.settings.set('cardStyle', id); this.settings.set('cardFaceStyle', id);
-    if (!this.styles.get(id)?.atlas || this.styles.get(id).atlas.backImage) this.settings.set('cardBackStyle', id);
+    const atlas = this.styles.get(id)?.atlas;
+    if (!atlas || atlas.backImage || atlas.backAsset) this.settings.set('cardBackStyle', id);
     this.restore(); this.refreshNative(); this.emit();
   }
   subscribe(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -364,8 +366,44 @@ export class CardStyleRegistry {
       if (notify && !this.closed) this.emit();
     });
   }
-  // The inline back and the face atlas share a style ID but have separate lifetimes.
+  releasePicture(side) {
+    const entry = this.pictures.get(side);
+    if (!entry) return;
+    this.pictures.delete(side);
+    entry.controller.abort();
+    if (entry.url) this.win.URL.revokeObjectURL(entry.url);
+  }
+  syncPicture(side, spec) {
+    if (this.pictures.get(side)?.spec === spec) return;
+    this.releasePicture(side);
+    if (!spec || this.closed) return;
+    const entry = { spec, controller: new AbortController(), url: '', error: '' };
+    this.pictures.set(side, entry);
+    loadAtlasPicture(this.win, spec, entry.controller.signal, side === 'back').then(url => {
+      if (this.pictures.get(side) !== entry) { this.win.URL.revokeObjectURL(url); return; }
+      entry.url = url;
+      this.queueRefresh(true);
+    }).catch(error => {
+      if (this.pictures.get(side) !== entry) return;
+      entry.error = error.message || '下载失败';
+      this.queueRefresh(true);
+    });
+  }
+  pictureUrl(style, back) {
+    if (back && style.localBackImage) return style.localBackImage;
+    const inline = back ? style.atlas?.backImage : style.atlas?.previewImage;
+    if (inline) return inline;
+    const entry = this.pictures.get(back ? 'back' : 'face');
+    return entry && entry.spec === (back ? style.atlas?.backAsset : style.atlas?.previewAsset) ? entry.url : '';
+  }
+  retryPicture(side) {
+    if (!this.pictures.get(side)?.error) return;
+    this.releasePicture(side);
+    this.refreshNative(); this.emit();
+  }
+  // The back and the face atlas share a style ID but have separate lifetimes.
   clearTextures(id, { keepAtlas = false, keepBack = false } = {}) {
+    if (!id) { this.releasePicture('face'); this.releasePicture('back'); }
     if (!keepBack) for (const [key, image] of this.images) if (!id || key === id) {
       image.onload = image.onerror = null; image.src = ''; this.images.delete(key);
     }
@@ -383,8 +421,10 @@ export class CardStyleRegistry {
     if (this.atlases.has(style.id)) return this.atlases.get(style.id);
     const controller = new AbortController(), entry = { controller, data: null, error: '', loading: true };
     this.atlases.set(style.id, entry);
-    const timer = setTimeout(() => controller.abort(), 20000);
-    loadCardAtlas(this.win, style.atlas, controller.signal).then(data => {
+    // Large external packs load sequentially. Give each page its own budget on slow links.
+    const external = !!style.atlas.previewAsset;
+    const timer = setTimeout(() => controller.abort(), external ? 480000 : 20000);
+    loadCardAtlas(this.win, style.atlas, controller.signal, external ? { timeoutMs: 150000 } : {}).then(data => {
       if (this.closed || this.atlases.get(style.id) !== entry || controller.signal.aborted) { data.dispose(); return; }
       entry.data = data;
     }).catch(error => {
@@ -479,18 +519,12 @@ export class CardStyleRegistry {
   preview(style, back) {
     if (style.localFace || style.localFaceBackground) return null;
     if (style.localBackImage || style.atlas) {
-      if (back) {
-        const src = style.localBackImage || style.atlas.backImage;
-        if (!src) return null;
+      const src = this.pictureUrl(style, back);
+      if (src) {
         const image = this.doc.createElement('img'); image.src = src;
         image.alt = ''; image.width = 135; image.height = 190; return image;
       }
-      if (style.localBackImage) return null;
-      if (style.atlas.previewImage) {
-        const image = this.doc.createElement('img'); image.src = style.atlas.previewImage;
-        image.alt = ''; image.width = 135; image.height = 190; return image;
-      }
-      return this.atlasCanvas(style, style.atlas.preview);
+      return back || style.localBackImage ? null : this.atlasCanvas(style, style.atlas.preview);
     }
     if (!style.native) return drawCardStyle(this.doc, back ? style.back : style.face, back);
     const texture = this.nativeTexture(style.native[back ? 'back' : 'face']);
@@ -547,8 +581,9 @@ export class CardStyleRegistry {
   }
   texture(style, back, immediate = false) {
     if (style.localBackImage || style.atlas) {
-      if (!back || (!style.localBackImage && !style.atlas.backImage)) return null;
-      const image = this.imageFor(style.id, style.localBackImage || style.atlas.backImage);
+      const src = back && this.pictureUrl(style, true);
+      if (!src) return null;
+      const image = this.imageFor(style.id, src);
       const width = style.localBackImage ? LOCAL_BACK_WIDTH : 405;
       const height = style.localBackImage ? LOCAL_BACK_HEIGHT : 570;
       return this.imageTexture(style.id + ':back', image, width, height, {});
@@ -895,7 +930,10 @@ export class CardStyleRegistry {
       if (before.length !== after.length || after.some((t, i) => t !== before[i])) this.emit();
     }
     const back = this.styleFor('back');
-    const backSource = back?.localBackImage || back?.atlas?.backImage;
+    this.syncPicture('face', selectedAtlas?.atlas.previewAsset);
+    this.syncPicture('back', back?.atlas?.backAsset);
+    const externalBack = this.pictures.get('back');
+    const backSource = back && this.pictureUrl(back, true);
     const backImage = backSource ? this.imageFor(back.id, backSource) : null;
     const faceImage = background ? this.imageFor(backgroundId, background.url) : null;
     if (customFaceSelected) for (const [card, row] of this.localFaces) this.imageFor(localFaceKey(card), row.url);
@@ -911,7 +949,8 @@ export class CardStyleRegistry {
         this.bindCard(ui);
       }
       const waiting = [selectedFace?.native?.face, back?.native?.back].some(name => name && !this.nativeTexture(name));
-      const localStatus = backImage && (!backImage.complete ? '正在加载自定义卡背' :
+      const localStatus = externalBack?.error ? '卡背加载失败，已保留游戏卡背' :
+        externalBack && !externalBack.url ? '正在下载卡背，当前保留游戏卡背' : backImage && (!backImage.complete ? '正在加载自定义卡背' :
         backImage.naturalWidth !== (back.localBackImage ? LOCAL_BACK_WIDTH : LOCAL_FACE_WIDTH)
         || backImage.naturalHeight !== (back.localBackImage ? LOCAL_BACK_HEIGHT : LOCAL_FACE_HEIGHT) ? '自定义卡背加载失败，当前跟随游戏卡背' : '');
       const backgroundStatus = faceImage && (!faceImage.complete ? '正在加载卡面底图' :

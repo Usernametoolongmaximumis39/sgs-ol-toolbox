@@ -157,25 +157,21 @@ test('local OL skins expose only manifest paths, including the second texture pa
 
 test('HD card art serves only the bounded atlas page names and keeps private files restricted', async t => {
   const { url, rootDir } = await fixture(t);
-  for (const pack of ['dafeiyu/0.3.0', 'golden/1.0.0']) {
-    const directory = path.join(rootDir, 'card-art', pack);
-    await mkdir(directory, { recursive: true });
-    const allowed = ['card.atlas', 'cards.png', 'cards1.png', 'cards2.png', 'cards3.png', 'cards4.png', 'cards5.png', 'cards6.png', 'cards7.png'];
-    const restricted = ['cards8.png', 'manifest.json', 'source.png'];
-    if (pack === 'golden/1.0.0') allowed.push('regular.atlas');
-    else restricted.push('regular.atlas');
-    for (const file of [...allowed, ...restricted]) {
-      await writeFile(path.join(directory, file), file);
-    }
-    for (const file of allowed) {
-      const response = await fetch(`${url}/card-art/${pack}/${file}`, { headers: { Origin: 'https://web.sanguosha.com' } });
-      assert.equal(response.status, 200);
-      assert.equal(await response.text(), file);
-      assert.match(response.headers.get('content-type'), file.endsWith('.png') ? /image\/png/ : /application\/json/);
-    }
-    for (const file of restricted) {
-      assert.equal((await fetch(`${url}/card-art/${pack}/${file}`)).status, 404);
-    }
+  const directory = path.join(rootDir, 'card-art/dafeiyu/0.3.0');
+  await mkdir(directory, { recursive: true });
+  const allowed = ['card.atlas', 'cards.png', 'cards1.png', 'cards2.png', 'cards3.png', 'cards4.png', 'cards5.png', 'cards6.png', 'cards7.png'];
+  const restricted = ['cards8.png', 'manifest.json', 'source.png'];
+  for (const file of [...allowed, ...restricted]) {
+    await writeFile(path.join(directory, file), file);
+  }
+  for (const file of allowed) {
+    const response = await fetch(`${url}/card-art/dafeiyu/0.3.0/${file}`, { headers: { Origin: 'https://web.sanguosha.com' } });
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), file);
+    assert.match(response.headers.get('content-type'), file.endsWith('.png') ? /image\/png/ : /application\/json/);
+  }
+  for (const file of restricted) {
+    assert.equal((await fetch(`${url}/card-art/dafeiyu/0.3.0/${file}`)).status, 404);
   }
 });
 

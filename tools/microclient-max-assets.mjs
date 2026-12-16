@@ -4,17 +4,31 @@ import { dirname, resolve } from 'node:path';
 import { OL_FILES, OL_ROOT } from '../src/plugins/skins/ol-assets.js';
 import { officialAudioPath } from '../src/core/official-audio-mirror.js';
 import { downloadGithubFile } from '../src/shared/github-fetch.js';
-import { publicCardAssets, cardAssetPath, readPublicCardFile } from './public-card-assets.mjs';
+import { resource } from '../src/plugins/card-styles-extra/dafeiyu/resources.js';
 import { builtInAudioAssets, publicAudioFile, publicAudioSources } from './public-audio-assets.mjs';
 import contentCache from '../microclient/content-cache.cjs';
 
-export { publicCardAssets, cardAssetPath, readPublicCardFile };
+export const publicCardAssets = [resource.index, ...resource.pages];
 export const olSkinAssets = Array.from(OL_FILES, ([path, spec]) => ({ url: OL_ROOT + path, ...spec }));
 
 export async function materialCatalog(root) {
   const audioAssets = (await builtInAudioAssets(root)).map(({ url, bytes, sha256 }) =>
     ({ path: officialAudioPath(url), bytes, sha256 }));
   return { assets: publicCardAssets, audioAssets, olSkinAssets };
+}
+
+export function cardAssetPath(url) {
+  const match = /^\/[^/]+\/sgs-ol-toolbox\/main\/(card-art\/[a-z][a-z0-9._-]*\/[\w][\w.+-]*\/[\w][\w.-]*\.(?:atlas|png|webp))$/.exec(new URL(url).pathname);
+  if (!match) throw new Error('Invalid public card asset URL: ' + url);
+  return match[1];
+}
+
+export async function readPublicCardFile(root, path) {
+  try { return await readFile(resolve(root, 'release', path)); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return readFile(resolve(root, path));
+  }
 }
 
 export async function ensureOlSkinFile(root, { path, bytes, sha256 }) {

@@ -1,5 +1,4 @@
 import http from 'node:http';
-import { cardFiles, verifiedCardFile } from './public-card-assets.mjs';
 import { readFile, realpath, stat, appendFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -45,8 +44,6 @@ export async function createMarketServer({ rootDir = path.resolve('release/marke
   if (host !== '127.0.0.1') throw new Error('本地插件市场只能监听 127.0.0.1。');
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('端口必须为 0–65535 的整数。');
   const root = path.resolve(rootDir);
-  const project = path.resolve(import.meta.dirname, '..');
-  const useSourceCards = root === path.resolve(project, 'release/market');
   let baseUrl;
   let shareQueue = Promise.resolve();
   const server = http.createServer(async (request, response) => {
@@ -173,8 +170,7 @@ export async function createMarketServer({ rootDir = path.resolve('release/marke
       }
       else if (/^\/packages\/[a-z][a-z0-9._-]{0,95}\/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\.json$/.test(route)) {
         relative = route.slice(1);
-      } else if (/^\/card-art\/(?:dafeiyu|golden)\/\d+\.\d+\.\d+\/(?:card\.atlas|cards(?:[1-7])?\.png)$/.test(route)
-        || /^\/card-art\/golden\/\d+\.\d+\.\d+\/regular\.atlas$/.test(route)) {
+      } else if (/^\/card-art\/dafeiyu\/\d+\.\d+\.\d+\/(?:card\.atlas|cards(?:[1-7])?\.png)$/.test(route)) {
         relative = route.slice(1);
         type = route.endsWith('.png') ? 'image/png' : 'application/json; charset=utf-8';
       } else if (/^\/audio\/audio-schemes\/\d+\.\d+\.\d+\/[a-z0-9-]+\.mp3$/.test(route)) {
@@ -188,13 +184,6 @@ export async function createMarketServer({ rootDir = path.resolve('release/marke
         type = MIME.get(path.extname(relative).toLowerCase());
         if (!type) { sendJson(response, 404, { error: 'not_found' }, head); return; }
       } else { sendJson(response, 404, { error: 'not_found' }, head); return; }
-      // The default dev market may have no staged card-art directory. Use only
-      // registered, digest-checked files here. A custom --root stays isolated.
-      if (useSourceCards && cardFiles.has(relative)) {
-        const body = await verifiedCardFile(project, relative);
-        response.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length });
-        response.end(head ? undefined : body); return;
-      }
       const filePath = path.resolve(root, relative);
       if (!within(root, filePath)) { sendJson(response, 403, { error: 'invalid_path' }, head); return; }
       let resolvedRoot, resolvedFile, details;
