@@ -116,6 +116,7 @@ ${dev ? '// @match        http://127.0.0.1:17321/dev/*\n' : ''}${update}// @excl
 // @connect      mres.sanguosha.cn
 // @connect      download.sanguosha.cn
 // @connect      gx.95chong.cn
+// @connect      www.sanguosha.com
 // ==/UserScript==
 
 `;

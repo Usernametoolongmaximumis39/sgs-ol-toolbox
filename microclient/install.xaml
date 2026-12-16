@@ -840,7 +840,7 @@
                 </DockPanel>
 
                 <TextBlock Margin="0,5,0,0" FontSize="13" Foreground="{StaticResource Muted}"
-                           Text="支持官服与 4399 Windows 微端。留空将自动查找默认安装目录。" />
+                           Text="支持官服、4399、快玩、百度微端。留空自动查找。" />
 
                 <Grid Margin="0,14,0,0">
                   <Grid.ColumnDefinitions>

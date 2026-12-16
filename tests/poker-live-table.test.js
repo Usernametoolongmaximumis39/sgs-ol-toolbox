@@ -4,6 +4,7 @@ import { JSDOM } from 'jsdom';
 import { ResourceScope } from '../src/core/resources.js';
 import { POKER_REPLAY_ATTRIBUTE } from '../src/shared/poker-replay-mode.js';
 import { canSwitchPokerLiveTable, installPokerLiveTable, openPokerLiveTable, isPokerLiveTableOpen } from '../src/plugins/poker-lobby/live/native-table.js';
+import { createPokerAdvisor } from '../src/plugins/poker-lobby/live/model-advisor.js';
 import { createPokerTableState } from '../src/plugins/poker-lobby/live/table-state.js';
 import { playPokerBattleStart } from '../src/plugins/poker-lobby/live/native-battle-start.js';
 import { attachPlayAreas } from '../src/plugins/poker-lobby/replay/native-plays.js';
@@ -299,6 +300,49 @@ function fixture({ nativePoker = false, hasGameContext = false, withRouter = tru
     listenerCount: () => [...listeners.values()].reduce((total, values) => total + values.size, 0),
   };
 }
+
+test('接管仅生效一局，原生牌桌手动选牌可拦截尚未提交的动作', async t => {
+  for (const manual of [false, true]) {
+    const f = fixture({ activate: false });
+    t.after(() => f.ctx.scope.dispose());
+    let queries = 0;
+    f.ctx.window.fetch = async (_, options) => {
+      if (options.method === 'GET') return Response.json({ ok: true, model: 'demo' });
+      queries++;
+      return Response.json({ ok: true, model: 'demo', value: 1,
+        ranked: [{ probability: 1, move: { type: 1, rank: 4, score: 4, cards: [{ id: 10400, rank: 4, suit: 1 }] } }] });
+    };
+    const advisor = createPokerAdvisor(f.ctx);
+    installPokerLiveTable(f.ctx, undefined, undefined, advisor);
+    advisor.enable(true);
+    await tick();
+    advisor.takeover(true);
+    f.sit();
+    f.start();
+    f.signal(201000, {});
+    f.signal(201019, { identities: [{ seat_id: 1, identity_type: 1 }] });
+    for (const seat_id of [0, 1, 2]) f.signal(201005, {
+      from_zone_info: { zone_type: 101 }, to_zone_info: { seat_id, zone_type: 201 },
+      card_num: seat_id === 0 ? 1 : 17, card_ids: seat_id === 0 ? [CARD] : [],
+    });
+    f.signal(201021, { phase: 202, cur_seat_id: 0 });
+    f.signal(201001, turn);
+    await tick();
+    assert.equal(queries, 1);
+    assert.match(advisor.view().takeoverStatus, /即将/);
+    if (manual) f.node('poker-live-card-10400').click();
+    await new Promise(resolve => setTimeout(resolve, 990));
+    assert.deepEqual(f.requests.map(r => r.type), manual ? [] : [201002]);
+    assert.equal(advisor.view().taking, !manual);
+    f.signal(201022, {});
+    await tick();
+    assert.equal(advisor.view().taking, false);
+    f.signal(108023, { gamemodel: 47, label_model: 175, game_results: [{ seat_id: 0, figure: 3, param1: 50 }] });
+    await tick();
+    if (!manual) assert.match(advisor.view().takeoverStatus, /胜利 · 地主豆 \+50/);
+    f.ctx.scope.dispose();
+  }
+});
 
 test('a confirmed poker start creates one scene and manual controls use the current native option', async t => {
   const f = fixture();

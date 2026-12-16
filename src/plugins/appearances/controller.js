@@ -13,7 +13,8 @@ import { createContribution } from './contribution.js';
 export const BACKUP_FORMAT = 'sgs-toolbox-appearances-v1';
 const HISTORY_MODES = [26, 35, 44];
 const BACKFILL_SCAN_INTERVAL = 10 * 60000;
-const REPLAY_INTERVAL = 5000;
+const REPLAY_COOLDOWN_MS = 40_000;
+const CONNECTION_RETRY_MS = 5_000;
 export function createController(ctx, { onContributionInvite, canOfferContribution = () => true,
   recordOnly = false, canQueryHistory = () => true, readRecordedNames } = {}) {
   let who = { id: '' }, records = [], matches = [], startedAt = null, gaps = 0, draft = null, active = null;
@@ -137,11 +138,15 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     syncQuiet = syncVisible = false;
     syncStatus = '';
     cloudRound = replaySynced = null;
-    replayWork?.abort();
+    // Resetting the binding discards the queue, but must not bypass the download cooldown.
+    if (replayWork) {
+      replayWork.abort();
+      nextReplayAt = Date.now() + REPLAY_COOLDOWN_MS;
+    }
     replayWork = null;
     replayQueue.clear();
     if (historyRequest?.silent) historyRequest = null;
-    nextReplayAt = nextReplayScan = 0;
+    nextReplayScan = 0;
   }
   function checkMatchBinding() {
     const next = bindingKey();
@@ -459,7 +464,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       if (replayWork === job) {
         // Keep the candidate if gameplay or a new cloud round interrupted this request.
         if (canBackfill() && replaySynced === round) replayQueue.delete(official.gameId);
-        replayWork = null; nextReplayAt = Date.now() + REPLAY_INTERVAL;
+        replayWork = null; nextReplayAt = Date.now() + REPLAY_COOLDOWN_MS;
       }
     }
   }
@@ -468,7 +473,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     if (!canBackfill()) { deferReplayScan(); replayWork?.abort(); return; }
     if (replayWork || now < nextReplayAt) return;
     const connection = replayConnection(ctx);
-    if (!connection) { nextReplayAt = now + REPLAY_INTERVAL; return; }
+    if (!connection) { nextReplayAt = now + CONNECTION_RETRY_MS; return; }
     for (const [id, official] of replayQueue) {
       if (now - official.endedAt <= 8 * 86400000 && backfillTarget(official, records, matches)) {
         void backfillOne(official, connection);

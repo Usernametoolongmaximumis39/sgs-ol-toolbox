@@ -1,3 +1,4 @@
+import { createLocalShow } from './local-show.js';
 import { SKINS_ICON } from '../../ui/plugin-icons.js';
 import { createSkinDownload } from './download.js';
 import { createNativeSkins, openNativeSkinWindow } from './native.js';
@@ -9,12 +10,13 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.153', apiVersion: 1, contractVersion: 1,
-    releaseNotes: "改进皮肤选择和配音试听，支持从皮肤选择界面将当前形态的横版原画设为牌局背景。素材可能需要联网加载，换肤、背景和配音仅本机生效。",
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.157', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '支持预览和收藏三国秀，按账号保存，仅本机可见。改进对局中的皮肤选择。',
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },
   activate(ctx) {
     const native = createNativeSkins(ctx), refreshDownload = createSkinDownload(ctx), local = createLocalSkins(ctx);
+    const refreshShow = createLocalShow(ctx);
     registerSkinBackgroundMotion(ctx, local);
     const openForms = createFormPicker(ctx);
     const openYjcm = createYjcmPicker(ctx, local, openForms);
@@ -26,7 +28,7 @@ export default {
     createGeneralSkinsEntry(ctx, openYjcm, openMobile);
     const refreshSelector = createMatchSkinSelector(ctx, local, openYjcm, openForms, openMobile);
     ctx.ui.registerPanel({ id: 'main', category: 'tools', render(container) {
-      return renderSkinPanel(ctx, local, () => { native.check(); refreshDownload(); local.refresh(); refreshSelector(); }, container, openYjcm, openForms, openMobile);
+      return renderSkinPanel(ctx, local, () => { refreshShow(); native.check(); refreshDownload(); local.refresh(); refreshSelector(); }, container, openYjcm, openForms, openMobile);
     } });
   },
 };

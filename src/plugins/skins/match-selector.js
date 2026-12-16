@@ -4,7 +4,7 @@ import { readInventory } from './model.js';
 import { resolveSkinManager } from './runtime.js';
 import { createNativeCatalogueButton } from './native-catalogue-button.js';
 import { cachedNativeWindow, isMountedWindowNode, watchNativeWindowEvents } from '../../shared/window-cache.js';
-import { createMatchSkinEntry } from './match-skin-entry.js';
+import { classicOnly, createMatchSkinEntry, ensureClassicCard } from './match-skin-entry.js';
 import { createNativeVoicePicker } from './native-voice-picker.js';
 import { createCardActions } from './card-actions.js';
 import { findNativeListenerOwner } from '../../shared/native-manager.js';
@@ -306,6 +306,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
       if (sameName.size) view.list = [...(originalList ?? []), ...[...sameName.values()].map(option => option.vo)];
       function draw() {
         const result = Reflect.apply(original, view, args);
+        ensureClassicCard(view);
         for (const card of view.itemList) if (other || sameName.has(Number(card.SkinID))) {
           if (card.composeBg) {
             card.composeBg.mouseEnabled = false;
@@ -380,6 +381,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
       try { local.clearNative(Number(owner.generalID) || generalId()); }
       catch (error) { ctx.notify?.(error.message); }
     }
+    if (classicOnly(view)) { view.clickCheck = false; return; }
     return Reflect.apply(original, this, args);
   });
   const stops = [];

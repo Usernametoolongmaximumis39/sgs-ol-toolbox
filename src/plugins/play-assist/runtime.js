@@ -4,7 +4,7 @@ import { targetContexts } from '../../shared/native-selection.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
 import { isShanheSeatPending, SHANHE_BATTLE_SCENE } from '../../shared/shanhe-scenes.js';
 import { EXTRA_IDS, available, select, selected, selectionMatches, skillKind } from './strategies.js';
-import { createExtended, redShaOwnTurn } from './extended.js';
+import { createExtended, isShanhe, redShaOwnTurn } from './extended.js';
 import { createTianshuDisplay } from './tianshu.js';
 import { createQuanyuDisplay } from './quanyu.js';
 import { createJiyuDisplay } from './jiyu.js';
@@ -23,6 +23,33 @@ const IRON_CHAIN = 85;
 const QIANGZHI_IDS = [484,3876];
 const QIANFU_IDS = [3750,3753];
 const SKILL_REPEAT_MS = 510;
+
+// Native IsActivityGame modes, plus ranked and landlord rooms.
+const PUBLIC_MODES = new Set([47,39,117,118,119,106,111,124,38,99,116,91,166,160,144,26,131,148,149,154,161,162,167]);
+function onlyEnemiesRemain(scene, self, gc, roomMode) {
+  return read(() => {
+    const mode = read(() => gc.GetModeType()) || scene.ModeID || scene.modeId || roomMode;
+    if (gc?.IsCountryWar || gc?.IsFigureMode || !(isShanhe(scene, gc) || gc?.IsPveRoguelike ||
+        gc?.IsActivityGame || gc?.IsPaiwei || gc?.IsHappy || gc?.IsSingle3V3 || gc?.Is3V3Activity ||
+        gc?.IsDouDiZhu || gc?.IsDouDuZhu2023 || gc?.Is1v1 || gc?.Is1v3 || PUBLIC_MODES.has(mode))) return false;
+    // GameContext is closure-local in the shipped client. The manager keeps
+    // empty seat models up to SEAT_ID_MAX, while the UI lists seated players.
+    const roster = scene.gameManager?.Seats ?? gc?.Seats;
+    const seats = Array.isArray(roster) ? roster : seatUIs(scene).map(ui => ui.seat ?? ui.Seat);
+    if (!seats.includes(self) || ![1,2,3,4].includes(self.Figure)) return false;
+    let enemy = false;
+    for (const seat of seats) {
+      if (!seat || seat.Selected) return false;
+      if (seat === self || seat.IsFull === false || seat.IsDead === true) continue;
+      if (seat.Index === self.Index || seat.IsDead !== false || ![1,2,3,4].includes(seat.Figure)) return false;
+      const friend = typeof self.IsSameFigure === 'function' ? self.IsSameFigure(self.Figure, seat.Figure)
+        : gc?.Seats?.[seat.Index] === seat && gc.SelfFigure === self.Figure ? gc.IsFriend(seat.Index) : undefined;
+      if (friend !== false) return false;
+      enemy = true;
+    }
+    return enemy;
+  }) === true;
+}
 export const CONDITIONAL_SKILL_IDS = Object.freeze([48,719,79,883]);
 export function supported(item) {
   const id = Number(item?.Skill?.SkillId);
@@ -257,6 +284,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     locks = new Set(remembered);
     notify();
   }
+  let roomMode;
   function resetRound() { currentSeat = null; sourceCard = null; wuxie = null; judgementFlower = null; }
   function bind(scene, self) {
     clear(); const s = state = {scene,self,seat:self.seat,bindings:new Map(),clean:[],bar:0,selector:0,submittedBar:-1,submittedSelector:-1,lastSkill:0,pending:false};
@@ -544,12 +572,16 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       // The optional target removal after Luanji is a separate prompt, even
       // when the old two-card selector is still visible behind it.
       const targetId = Number(targets?.Skill?.SkillId ?? targets?.Skill?.ID);
-      const removalPrompt = /请选择一名角色[，,]令其不成为万箭齐发的目标/.test(message.replace(/\s/g,''));
+      const removalPrompt = /请选择一名角色[，,]令其不成为万箭齐发的目标/.test(
+        String(barMessage || message).replace(/<[^>]*>|\s/g,''));
       const removalSkill = [skill, targetId].some(id => [102,891].includes(id) && locks.has(id));
       if (opt.skillLock && ((removalSkill && /取消/.test(message) && /目标/.test(message)) ||
           (removalPrompt && [102,891].some(id => locks.has(id))))) {
         const count = list(s.scene.seatContainer?.seatUIs).filter(x => (x.seat ?? x.Seat)?.Selected).length;
         if (count >= Math.max(1, Number(targets?.SelectCountMin || 0))) button(s,'btnOK');
+        else if (!count && locks.has(891) && ![skill, targetId].includes(102) &&
+            (targets || removalPrompt && barMessage) && targets?.CanCancel !== false && !targets?.SelectedTargetCount &&
+            onlyEnemiesRemain(s.scene, self.seat, gc, roomMode)) button(s,'btnCancel');
         return true;
       }
       // Equipment, discards and target-only requests can have no skill ID or
@@ -631,7 +663,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
   }
   function observe() {
     const next = read(() => ctx.game.getServerProxy()); if (next === proxy) return;
-    proxyCleanup.forEach(fn => fn()); proxyCleanup = []; proxy = next;
+    proxyCleanup.forEach(fn => fn()); proxyCleanup = []; proxy = next; roomMode = undefined;
     resetRound();
     jiyu.reset(); quanyu.clear(); zhuohun.clear();
     if (typeof proxy?.on !== 'function' || typeof proxy?.off !== 'function') return;
@@ -655,7 +687,10 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     const beginRound = () => { if (ended) resetRound(); ended = false; endedScene = undefined; };
     bind('MsgGameOver',() => { finishRound(); notify(); });
     bind('MsgGameRoundNtf',packet => { if (field(packet,'isPassed')) finishRound(); });
-    bind('ClientLeavetableRep',() => { finishRound(); notify(); });
+    bind('ClientSitdownRep',packet => { if (field(packet,'Result') === 1) roomMode = field(packet,'RealModel'); });
+    bind('CsClientReconnectinfoNtf',packet => { roomMode = field(packet,'TypeID'); });
+    bind('ClientLoginRep',() => { roomMode = undefined; });
+    bind('ClientLeavetableRep',() => { roomMode = undefined; finishRound(); notify(); });
     bind('MsgGamePlayCardNtf',beginRound);
     bind('MsgReconnectGame',() => { beginRound(); jiyu.reset(); quanyu.clear(); zhuohun.clear(); });
     bind('MsgGameTurnNtf',packet => {

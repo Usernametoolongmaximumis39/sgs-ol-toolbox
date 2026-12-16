@@ -73,12 +73,16 @@
     });
     window.addEventListener?.('message', async event => {
       const message = event.data;
-      if (event.source !== window || event.origin !== window.location.origin || message?.type !== 'sgs-toolbox-shared-plugins-request' ||
+      const profile = message?.type === 'sgs-toolbox-user-settings-request';
+      if (event.source !== window || event.origin !== window.location.origin || (!profile && message?.type !== 'sgs-toolbox-shared-plugins-request') ||
           typeof message.id !== 'string' || !/^[a-f0-9]{32}$/.test(message.id)) return;
-      const reply = { type: 'sgs-toolbox-shared-plugins-result', id: message.id };
-      try { reply.result = await electron.ipcRenderer.invoke('sgs-toolbox:shared-plugins:v1', message.request); }
+      const reply = { type: profile ? 'sgs-toolbox-user-settings-result' : 'sgs-toolbox-shared-plugins-result', id: message.id };
+      try { reply.result = await electron.ipcRenderer.invoke(profile ? 'sgs-toolbox:user-settings:v1' : 'sgs-toolbox:shared-plugins:v1', message.request); }
       catch (error) { reply.error = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); }
       window.postMessage(reply, window.location.origin);
+    });
+    electron.ipcRenderer.on?.('sgs-toolbox:user-settings-changed:v1', (_, change) => {
+      window.postMessage({ type: 'sgs-toolbox-user-settings-changed', change }, window.location.origin);
     });
     electron.ipcRenderer.on?.('sgs-toolbox:shared-plugins-changed:v1', (_, reloadId) => {
       window.postMessage({ type: 'sgs-toolbox-shared-plugins-changed', reloadId }, window.location.origin);
@@ -129,20 +133,22 @@
         signal.addEventListener('abort', cancel, { once: true });
         window.postMessage({ type: 'sgs-toolbox-content-cache', id, sha256, limit }, location.origin);
       });
-      window.__SGS_TOOLBOX_SHARED_PLUGINS__ = request => new Promise((resolve, reject) => {
+      const localRequest = (type, timeout, error) => request => new Promise((resolve, reject) => {
         const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
         const finish = () => { clearTimeout(timer); window.removeEventListener('message', receive); };
         const receive = event => {
           if (event.source !== window || event.origin !== location.origin ||
-            event.data?.type !== 'sgs-toolbox-shared-plugins-result' || event.data.id !== id) return;
+            event.data?.type !== type + '-result' || event.data.id !== id) return;
           finish();
           if (event.data.error) reject(new Error(event.data.error));
           else resolve(event.data.result);
         };
-        const timer = setTimeout(() => { finish(); reject(new Error('共享插件库响应超时')); }, 30000);
+        const timer = setTimeout(() => { finish(); reject(new Error(error)); }, timeout);
         window.addEventListener('message', receive);
-        window.postMessage({ type: 'sgs-toolbox-shared-plugins-request', id, request }, location.origin);
+        window.postMessage({ type: type + '-request', id, request }, location.origin);
       });
+      window.__SGS_TOOLBOX_SHARED_PLUGINS__ = localRequest('sgs-toolbox-shared-plugins', 30000, '共享插件库响应超时');
+      window.__SGS_TOOLBOX_USER_SETTINGS__ = localRequest('sgs-toolbox-user-settings', 5000, '账号设置响应超时');
       window.__SGS_TOOLBOX_MOBILE_SKIN_REQUEST__ = ({ url, limit, range, sha256 }, signal) => new Promise((resolve, reject) => {
         const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
         const finish = () => {

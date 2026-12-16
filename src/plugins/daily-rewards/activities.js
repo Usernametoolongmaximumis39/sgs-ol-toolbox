@@ -141,7 +141,7 @@ export const managerSpecs = {
   WelfareManger: { events: ['decodeClientTavernInfoRep', 180004], guard: value => method(value, 'ReqJgqyInfo') && method(value, 'JgqyHasRedNew') },
   ActivityManager: { events: ['ClientFestivalSignDataNtf', 'decodeFestivalSignConfigDataRep', 'decodeClientInviteLoginInfoRep', 'decodeClientNewJDInfoNtf', 'decodeClientShanhePassInfoRep', 29297, 120010, 170299, 102120], guard: value => method(value, 'GetFestivalSignData') || method(value, 'SendDDZTLLAwardReq') || method(value, 'SendGetRogueBPRwdReq') && method(value, 'ReqRogueBPInfo') },
   NewFuLiManager: { events: ['decodeSetOutGiftInfoResp', 'decodeSetOutGiftRewardResp', 200018, 200020], guard: value => method(value, 'GetPassData') && method(value, 'SendSetOutRewardReq') },
-  OfficerManager: { events: ['ClientOfficerGetWeekRewardRep', 'decodeUserOfficerGetDayRewardRep', 23969, 190082, 23973, 23975], guard: value => method(value, 'CanGetOfficerWeekReward') },
+  OfficerManager: { events: ['ClientOfficerGetWeekRewardRep', 'decodeUserOfficerGetDayRewardRep', 'ClientGJTaskPointNtf', 23969, 190082, 23973, 23975, 23978], guard: value => method(value, 'CanGetOfficerWeekReward') || method(value, 'SendClientGJGetTaskPointReq') },
   GameGeneralManager: { events: ['ClientUserDataCounterNtf', 'decodeClientGeneralAtlasResp', 'decodeClientGeneralAtlasLightResp', 195002, 195006], guard: value => method(value, 'LampRewardReq') || method(value, 'CanFreeOpenGeneral') },
   TianTiManager: { events: ['ClientTTLevelAwardRep', 'ClientTTSeasonAwardRep'], guard: value => method(value, 'RequestLevelAward') },
   TaskManager: { events: ['decodeClientGetJdCalcQuestAwardRep', 'decodeClientJdCalcQuestAwardInfoNtf', 170036, 170037], guard: value => method(value, 'HasRewardQuest') && method(value, 'SendGetJdCalcQuestRewardReq') },
@@ -168,7 +168,11 @@ async function prepareOfficer(adapter) {
 }
 
 export async function prepareActivities(adapter, selected = {}) {
-  if (!selected.activities || adapter.signal?.aborted || adapter.valid?.() === false) return;
+  if (adapter.signal?.aborted || adapter.valid?.() === false) return;
+  if (!selected.activities) {
+    if (selected.tasks && adapter.manager('OfficerManager')?.TaskStatusDic) await prepareOfficer(adapter);
+    return;
+  }
   const general = adapter.manager('GameGeneralManager');
   const task = adapter.manager('TaskManager'), ranked = adapter.manager('TianTiManager'), loads = [];
   const tavernRefresh = refreshTavernProgress(adapter, task);

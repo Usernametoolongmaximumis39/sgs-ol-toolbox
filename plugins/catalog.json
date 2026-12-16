@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.551"
+    "version": "0.6.557"
   },
   "plugins": [
     {
@@ -146,7 +146,7 @@
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.79",
+      "version": "0.2.82",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,14 +162,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "修复部分技能多选手牌或目标时只保留最后一项的问题，减少晏如等技能选牌时被自动切换打断的情况。裴秀「采风」批量选牌时，询问结束后会停止点选。",
-      "packageUrl": "packages/play-assist/0.2.79.json",
-      "sha256": "2f1c8e94c5782a82a9712cd3eac3ebdeebfe521fb73a4b17e0bbb9799a27e295"
+      "releaseNotes": "明阵营下，场上仍有敌人但没有存活队友时，界乱击自动取消目标选择。身份不明时保留手选。调整裴秀采风选牌。",
+      "packageUrl": "packages/play-assist/0.2.82.json",
+      "sha256": "096dcf565ae8ff79ed699e5005e505ed1454948b476bd4910a5efe660ea66b95"
     },
     {
       "id": "daily-rewards",
       "name": "日常领奖",
-      "version": "0.7.60",
+      "version": "0.7.61",
       "icon": {
         "paths": [
           "M3 8h18v4H3ZM5 12v9h14v-9M12 8v13",
@@ -184,9 +184,9 @@
       "minCoreVersion": "0.6.38",
       "apiVersion": 1,
       "description": "签到、任务、邮件与活动自动领奖",
-      "releaseNotes": "调整自动领取、奖励排除项和兑换码开关的布局。被跳过的奖励显示删除线和「跳过」，关闭自动领取后保留选择。欢乐豆自动兑换的状态也会随面板刷新。",
-      "packageUrl": "packages/daily-rewards/0.7.60.json",
-      "sha256": "82e2a357839063a4f81d5fe2665e945a6450209b43666e51e36b69162013cc2c"
+      "releaseNotes": "单独开启任务领奖时也会检查官阶任务，改进帅点领取。",
+      "packageUrl": "packages/daily-rewards/0.7.61.json",
+      "sha256": "644cfa450492b5772c331d729c069256ce27272d85ced5de9959570e64a6d0e0"
     },
     {
       "id": "seckill",
@@ -213,7 +213,7 @@
     {
       "id": "gaizhu",
       "name": "盖主速刷",
-      "version": "0.2.19",
+      "version": "0.2.20",
       "icon": {
         "paths": [
           "M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3",
@@ -226,15 +226,15 @@
         "automation"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.222",
+      "minCoreVersion": "0.6.555",
       "apiVersion": 1,
       "dependencies": [
         "baisheng"
       ],
       "description": "双人盖主速刷，身份国战单骑挂机",
-      "releaseNotes": "反贼大号会在换牌阶段结束后再尝试托管，并改进可取消询问的处理。自动挂机调整了点将候选和续局处理。点将和部分商店操作可能消耗游戏道具或局内货币。",
-      "packageUrl": "packages/gaizhu/0.2.19.json",
-      "sha256": "2401498b8ad06899bb0b437199ac4dbd5820f571c7743a8ed56a674cbfc0bb6f"
+      "releaseNotes": "新增官阶任务模式，按武将专精点将并自动领取帅点，缺将或未解锁时停止。点将可能消耗点将卡。",
+      "packageUrl": "packages/gaizhu/0.2.20.json",
+      "sha256": "f375c6d745d5cfd1c6f59e9f2a89a386eec50549a32d93ffd6663a8ba6be1a29"
     },
     {
       "id": "effects",
@@ -261,7 +261,7 @@
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.153",
+      "version": "0.4.157",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,14 +276,14 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "改进皮肤选择和配音试听，支持从皮肤选择界面将当前形态的横版原画设为牌局背景。素材可能需要联网加载，换肤、背景和配音仅本机生效。",
-      "packageUrl": "packages/skins/0.4.153.json",
-      "sha256": "90ac71ed065c63ab12ccbdb03a1a37c157930e4fe41978519722abcd661134a7"
+      "releaseNotes": "支持预览和收藏三国秀，按账号保存，仅本机可见。改进对局中的皮肤选择。",
+      "packageUrl": "packages/skins/0.4.157.json",
+      "sha256": "81b71ecfff79140fd4c3297709eac05a220eb4e5308434cf7e88f3916d979a7d"
     },
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.90",
+      "version": "0.3.94",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -298,9 +298,9 @@
       "minCoreVersion": "0.6.272",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "调整资料按钮位置，减少明牌与出牌区域重叠。窗口缩放后明牌会跟随牌桌重新定位。修复部分录像无法查看当时出牌提示的问题。",
-      "packageUrl": "packages/poker-lobby/0.3.90.json",
-      "sha256": "c005b6d3daa64a7c039c20ebece545c1dd3fda2fdb2b1d9302be656109545c49"
+      "releaseNotes": "可连接模型查看建议，开启后会向所选服务发送本人手牌和公开局面。可选接管一局，自动选将、叫抢和出牌，正常消耗欢乐豆，抢地主可能增加损失。调整牌桌资料和录像显示。",
+      "packageUrl": "packages/poker-lobby/0.3.94.json",
+      "sha256": "a8089ef5e48fb5fca00edef16c2a5a99e0efcfa02ed2e168f852bee174c30408"
     },
     {
       "id": "themes-flow",
@@ -325,7 +325,7 @@
     {
       "id": "stargazing",
       "name": "自助观星",
-      "version": "0.1.2",
+      "version": "0.2.1",
       "icon": {
         "paths": [
           "M3.5 13.5 15.2 6l3 4.8-13 5.2Z",
@@ -339,12 +339,12 @@
         "tools"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.180",
+      "minCoreVersion": "0.6.555",
       "apiVersion": 1,
-      "description": "按栏目查看与搜索第三方观星报告",
-      "releaseNotes": "更新观星窗口和入口样式。绑定支持接管观星的同步服务器后，核心可使用现有绑定授权通过该服务器读取报告，其他情况下直接匿名读取来源站。",
-      "packageUrl": "packages/stargazing/0.1.2.json",
-      "sha256": "ca49c46db62863f71ecd9fc91312f8e8714ca94ed72d48fcde3a9ec0280ceaec"
+      "description": "上线自动观星，发现未公告的新活动时提醒",
+      "releaseNotes": "联网核对官网公告，发现新增内容时可在工具栏查看提醒和详情。",
+      "packageUrl": "packages/stargazing/0.2.1.json",
+      "sha256": "3c39c2189b6a6fd3878f9e31e2563d1995ab2877febfe98e4e1e1770d93d5991"
     },
     {
       "id": "baisheng",
@@ -371,7 +371,7 @@
     {
       "id": "appearances",
       "name": "出框与胜率统计",
-      "version": "0.4.58",
+      "version": "0.4.59",
       "icon": {
         "paths": [
           "M3 20h18",
@@ -387,9 +387,9 @@
       "minCoreVersion": "0.6.346",
       "apiVersion": 1,
       "description": "统计排位、斗地主、单骑出框与胜率",
-      "releaseNotes": "改进本机出框与战绩的保存和读取，保留更多历史对局并显示保存状态。与已绑定服务器同步时分批传输新增记录。开启战绩贡献后，上传未完成时会提示并自动重试。",
-      "packageUrl": "packages/appearances/0.4.58.json",
-      "sha256": "ce82cd07333424a027734caea86c6f07397fd1f45b104838c544893182fadef8"
+      "releaseNotes": "调整录像下载间隔，连接暂时不可用时稍后重试，重新绑定后也保留下载间隔。",
+      "packageUrl": "packages/appearances/0.4.59.json",
+      "sha256": "889c43fcaf7821b43e97c9ef6fa78f5db9dcbeba7cc6081cab4ee30b9e72e5af"
     },
     {
       "id": "ledger",

@@ -125,12 +125,16 @@ var MicroclientRoomPlayPreload = (() => {
     });
     window.addEventListener?.('message', async event => {
       const message = event.data;
-      if (event.source !== window || event.origin !== window.location.origin || message?.type !== 'sgs-toolbox-shared-plugins-request' ||
+      const profile = message?.type === 'sgs-toolbox-user-settings-request';
+      if (event.source !== window || event.origin !== window.location.origin || (!profile && message?.type !== 'sgs-toolbox-shared-plugins-request') ||
           typeof message.id !== 'string' || !/^[a-f0-9]{32}$/.test(message.id)) return;
-      const reply = { type: 'sgs-toolbox-shared-plugins-result', id: message.id };
-      try { reply.result = await electron.ipcRenderer.invoke('sgs-toolbox:shared-plugins:v1', message.request); }
+      const reply = { type: profile ? 'sgs-toolbox-user-settings-result' : 'sgs-toolbox-shared-plugins-result', id: message.id };
+      try { reply.result = await electron.ipcRenderer.invoke(profile ? 'sgs-toolbox:user-settings:v1' : 'sgs-toolbox:shared-plugins:v1', message.request); }
       catch (error) { reply.error = error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); }
       window.postMessage(reply, window.location.origin);
+    });
+    electron.ipcRenderer.on?.('sgs-toolbox:user-settings-changed:v1', (_, change) => {
+      window.postMessage({ type: 'sgs-toolbox-user-settings-changed', change }, window.location.origin);
     });
     electron.ipcRenderer.on?.('sgs-toolbox:shared-plugins-changed:v1', (_, reloadId) => {
       window.postMessage({ type: 'sgs-toolbox-shared-plugins-changed', reloadId }, window.location.origin);
@@ -181,20 +185,22 @@ var MicroclientRoomPlayPreload = (() => {
         signal.addEventListener('abort', cancel, { once: true });
         window.postMessage({ type: 'sgs-toolbox-content-cache', id, sha256, limit }, location.origin);
       });
-      window.__SGS_TOOLBOX_SHARED_PLUGINS__ = request => new Promise((resolve, reject) => {
+      const localRequest = (type, timeout, error) => request => new Promise((resolve, reject) => {
         const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
         const finish = () => { clearTimeout(timer); window.removeEventListener('message', receive); };
         const receive = event => {
           if (event.source !== window || event.origin !== location.origin ||
-            event.data?.type !== 'sgs-toolbox-shared-plugins-result' || event.data.id !== id) return;
+            event.data?.type !== type + '-result' || event.data.id !== id) return;
           finish();
           if (event.data.error) reject(new Error(event.data.error));
           else resolve(event.data.result);
         };
-        const timer = setTimeout(() => { finish(); reject(new Error('共享插件库响应超时')); }, 30000);
+        const timer = setTimeout(() => { finish(); reject(new Error(error)); }, timeout);
         window.addEventListener('message', receive);
-        window.postMessage({ type: 'sgs-toolbox-shared-plugins-request', id, request }, location.origin);
+        window.postMessage({ type: type + '-request', id, request }, location.origin);
       });
+      window.__SGS_TOOLBOX_SHARED_PLUGINS__ = localRequest('sgs-toolbox-shared-plugins', 30000, '共享插件库响应超时');
+      window.__SGS_TOOLBOX_USER_SETTINGS__ = localRequest('sgs-toolbox-user-settings', 5000, '账号设置响应超时');
       window.__SGS_TOOLBOX_MOBILE_SKIN_REQUEST__ = ({ url, limit, range, sha256 }, signal) => new Promise((resolve, reject) => {
         const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
         const finish = () => {
@@ -267,6 +273,82 @@ var MicroclientRoomPlayPreload = (() => {
         1: "https://web.sanguosha.com/login/air/client/h5/index",
         3: "https://my.4399.com/yxsgs/wd-home"
       };
+      var kuaiwanRedirect = "http://web.kuaiwan.com/kwsgsn/index.html";
+      var kuaiwanLogin = "https://www.kuaiwan.com/gamedir/8268000/loginexe/index.html";
+      var nativeEntries = {
+        5: kuaiwanLogin,
+        9: "https://wan.baidu.com/microend?gameId=19793595"
+      };
+      function entryChannel(value) {
+        try {
+          const url = new URL(value);
+          if (url.username || url.password) return 0;
+          if (url.searchParams.getAll("t").length === 1 && /^\d+$/.test(url.searchParams.get("t"))) url.searchParams.delete("t");
+          const id = Object.keys(nativeEntries).find((key) => nativeEntries[key] === url.href);
+          return Number(id) || loginChannel(url);
+        } catch (_) {
+          return 0;
+        }
+      }
+      function channelURL(id, source) {
+        const url = id === 5 && source === kuaiwanRedirect ? kuaiwanLogin : source;
+        return entryChannel(url) === id ? url : null;
+      }
+      function isBaiduMicroend(value) {
+        try {
+          const url = new URL(value);
+          const games = url.searchParams.getAll("gameId");
+          return url.origin === "https://wan.baidu.com" && !url.username && !url.password && url.pathname === "/microend" && games.length === 1 && games[0] === "19793595";
+        } catch (_) {
+          return false;
+        }
+      }
+      function fitNativeLogin(channel, entry, matchBaidu) {
+        if (window.top !== window || ![5, 9].includes(channel)) return;
+        const baidu = channel === 9;
+        const matches = () => baidu ? matchBaidu(location.href) : location.href === entry;
+        if (!matches()) return;
+        const selector = baidu ? ".game-microend-wrap" : "#wrapper";
+        const [width, height] = baidu ? [1400, 820] : [1e3, 600];
+        const style = document.createElement("style");
+        const doc = document.documentElement;
+        let current, frame;
+        function update() {
+          frame = 0;
+          const root = document.querySelector(selector);
+          if (!matches() || !root || !baidu && !root.querySelector("input[type=password]") || root.offsetWidth !== width || root.offsetHeight !== height) {
+            style.remove();
+            current = null;
+            return;
+          }
+          const w = innerWidth, h = innerHeight;
+          if (!w || !h) return;
+          const scale = Math.min(Math.max(1, w / width, h / height), w / (baidu ? 720 : 820), h / (baidu ? 430 : 510));
+          const top = baidu ? Math.max(0, (h - height * scale) / 2) : (h - height * scale) / 2;
+          const css = "html,body{margin:0!important;overflow:hidden!important;height:100%!important;background-color:#191714!important}" + selector + "{position:fixed!important;left:50%!important;top:" + top + "px!important;margin:0!important;transform-origin:top center!important;transform:translateX(-50%) scale(" + scale + ")!important}";
+          if (style.textContent !== css) style.textContent = css;
+          if (!style.isConnected) (document.head || doc).append(style);
+          if (current !== root) {
+            current = root;
+            window.scrollTo(0, 0);
+          }
+        }
+        function schedule() {
+          if (!frame) frame = requestAnimationFrame(update);
+        }
+        const observer = new MutationObserver(schedule);
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
+        window.addEventListener("resize", schedule);
+        window.addEventListener("popstate", schedule);
+        window.addEventListener("pagehide", () => {
+          observer.disconnect();
+          cancelAnimationFrame(frame);
+          window.removeEventListener("resize", schedule);
+          window.removeEventListener("popstate", schedule);
+          style.remove();
+        }, { once: true });
+        update();
+      }
       var partnerClassicEntry = pages[3] + "#sgs-toolbox-classic-reentry";
       var ipc = {
         save: "sgs-toolbox:accounts-save:v1",
@@ -278,6 +360,7 @@ var MicroclientRoomPlayPreload = (() => {
       function loginChannel(value) {
         try {
           const url = new URL(value);
+          if (url.username || url.password || url.searchParams.has("olCId")) return 0;
           return Object.keys(pages).map(Number).find((id) => pages[id] === url.origin + url.pathname) || 0;
         } catch (_) {
           return 0;
@@ -323,7 +406,7 @@ var MicroclientRoomPlayPreload = (() => {
         document2.addEventListener("keydown", stop, true);
         check();
       }
-      module.exports = { ipc, loginChannel, validCredentials, partnerClassicEntry, partnerServerEntry, resumePartnerSession };
+      module.exports = { ipc, loginChannel, entryChannel, channelURL, fitNativeLogin, isBaiduMicroend, validCredentials, partnerClassicEntry, partnerServerEntry, resumePartnerSession };
     }
   });
 

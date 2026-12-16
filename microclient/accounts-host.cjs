@@ -4,7 +4,9 @@ const path = require('path');
 const { fileURLToPath } = require('url');
 const { randomBytes } = require('crypto');
 const { createStore } = require('./accounts-store.cjs');
-const { loginChannel, ipc, validCredentials, partnerClassicEntry, partnerServerEntry, resumePartnerSession } = require('./account-pages.cjs');
+const { createUserSettings } = require('./user-settings.cjs');
+const { loginChannel, entryChannel, channelURL, fitNativeLogin, isBaiduMicroend, ipc, validCredentials, partnerClassicEntry, partnerServerEntry, resumePartnerSession } = require('./account-pages.cjs');
+const managesAccounts = ({ id }) => id === 1 || id === 3;
 const { CLASSIC_ENTRY, isRemasteredPage } = require('../src/core/official-entry-page.js');
 const { switchToClassic } = require('../src/core/classic-version-switch.js');
 const { mountAccounts } = require('./accounts-shell.cjs');
@@ -31,6 +33,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
   const freshTabs = new Set();
   const pendingLogins = new Map();
   const store = createStore(() => app.getPath('userData'));
+  const userSettings = createUserSettings(() => app.getPath('userData'));
   const reservationChannel = 'sgs-toolbox:seckill-reservation:v1';
   const reservationResult = 'sgs-toolbox:seckill-reservation-result:v1';
   let schedule, scheduleTimer, mainShell;
@@ -186,6 +189,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     });
     contents.on('did-start-navigation', (_, _url, inPlace, main, process, id) => {
       if (!main || inPlace) return;
+      userSettings.forget(contents);
       guest.frame = { process, id };
       if (runner?.claimed) runner.reload = true;
       state.roomPlay.clear(guest);
@@ -208,8 +212,17 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
       wasRemastered = remastered;
       notifyAll();
     });
+    if (tab.channelId === 5 || tab.channelId === 9) {
+      contents.on('dom-ready', () => {
+        const url = contents.getURL();
+        const baidu = tab.channelId === 9;
+        if (guest.closed || (baidu ? !isBaiduMicroend(url) : entryChannel(url) !== 5)) return;
+        void contents.executeJavaScript(`(${fitNativeLogin})(${tab.channelId},${JSON.stringify(baidu ? null : url)},${isBaiduMicroend})`).catch(() => {});
+      });
+    }
     contents.on('did-stop-loading', () => { void loginReusedTab(guest); });
     contents.once('destroyed', () => {
+      userSettings.forget(contents);
       guest.closed = true;
       if (guest.login) guest.login.finish('form');
       if (state.guests.get(tab.id) === guest) state.guests.delete(tab.id);
@@ -293,9 +306,14 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
       const partition = params.partition || '';
       const tab = availableTabs(state).find(entry => (entry.partition || partitionFor(entry.id)) === partition);
       const allowedHost = !tabWindows || (tab?.partition ? contents === mainShell : tab?.id === tabWindows.page(contents)?.id);
-      if (!tab || !allowedHost || state.guests.has(tab.id) || !hasGamePreload(preferences) || loginChannel(params.src) !== tab.channelId) {
+      if (!tab || !allowedHost || state.guests.has(tab.id) || !hasGamePreload(preferences) || entryChannel(params.src) !== tab.channelId) {
         event.preventDefault();
         return;
+      }
+      if (!managesAccounts({ id: tab.channelId })) {
+        preferences.nodeIntegration = false;
+        preferences.enableRemoteModule = false;
+        preferences.contextIsolation = true;
       }
       preferences.backgroundThrottling = false;
     });
@@ -317,6 +335,12 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
         guest.accountSave = null;
         if (!guest.closed && isGameURL(guest.contents.getURL())) freshTabs.delete(guest.tabId);
       });
+  });
+  ipcMain.handle('sgs-toolbox:user-settings:v1', (event, request) => {
+    const guest = guests.get(event.sender);
+    if (!guest || guest.closed || guest.runner || !isOpen(guest) || !fromTop(event, guest.frame) ||
+        !isGameURL(topFrameURL(event)) || !isGameURL(event.sender.getURL())) throw new Error('仅允许当前游戏页访问账号设置');
+    return userSettings.request(event.sender, request);
   });
   ipcMain.handle(ipc.take, (event, id) => {
     const guest = guests.get(event.sender);
@@ -376,7 +400,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     });
   }
   async function savedAccounts() {
-    const lists = await Promise.all(channelState().channels.map(async ({ id, name }) => {
+    const lists = await Promise.all(channelState().channels.filter(managesAccounts).map(async ({ id, name }) => {
       try { return (await store.list(id)).map(account => ({ accountId: account.id, channelId: id, channel: name, accountLabel: account.name || account.username })); }
       catch (_) { return []; }
     }));
@@ -581,7 +605,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
         if (tabWindows) notifyAll();
       }
       const { channels } = channelState();
-      const rows = new Map(await Promise.all(channels.map(async ({ id }) => [id, await store.list(id).catch(() => [])])));
+      const rows = new Map(await Promise.all(channels.filter(managesAccounts).map(async ({ id }) => [id, await store.list(id).catch(() => [])])));
       const page = tabWindows?.page(shell);
       return { active: visibleTab(shell), channels, roomRoster: state.roomPlay.roster(),
         floating: page?.floating === true, fullscreen: tabWindows?.windowFor(shell)?.isFullScreen() === true,
@@ -597,7 +621,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     const tab = layout.current().tabs.find(entry => entry.id === active && entry.open);
     const guest = state.guests.get(active);
     const login = () => tab && guest && !guest.closed && visibleTab(shell) === active && loginChannel(guest.contents.getURL()) === tab.channelId;
-    const { channels } = channelState();
+    const channels = channelState().channels.filter(managesAccounts);
     if (request.action === 'accounts:list') {
       const groups = await Promise.all(channels.map(async ({ id, name }) => {
         try { return { id, name, accounts: await store.list(id) }; }
@@ -644,4 +668,4 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
   } };
 }
 
-module.exports = { register, loginChannel, readTabs };
+module.exports = { register, loginChannel, channelURL, readTabs };

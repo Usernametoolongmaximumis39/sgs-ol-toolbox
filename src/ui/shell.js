@@ -13,6 +13,7 @@ import { mountThemeWorkshop } from './theme-workshop.js';
 import { OPTIONAL_THEME_TOKENS } from '../core/themes.js';
 import { CONTROL_STYLES, controlIcon, styleSwitch, helpTip } from './controls.js';
 import { CORE_VERSION } from '../core/version.js';
+import { changelogPanel, CHANGELOG_STYLES, hasChangelog } from './changelog.js';
 import { DEFAULT_SCREENSHOT_SHORTCUT, shortcutFromEvent, shortcutLabel } from '../core/screenshot.js';
 import { findPluginUpdates, compareVersions } from '../market/updates.js';
 import { selectGamePanels } from '../core/game-view.js';
@@ -147,6 +148,7 @@ ${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIEN
 :host,.shell{max-width:min(420px,100vw)}
 :host(:not([data-collapsed])) .shell{display:flex;flex-direction:column;max-height:100vh;max-height:100dvh}
 .shell>.brand,.shell>.status,.shell>.nav,.shell>.footer{flex:none}
+${CHANGELOG_STYLES}
 :host([data-edge-docked]:not([data-edge-hidden])){transform:none}
 .status span,.muted,.error,.toast{min-width:0;overflow-wrap:anywhere}
 .nav button[aria-selected=true]{box-shadow:inset 0 -2px var(--sgs-accent)}
@@ -772,6 +774,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const unavailable = new Set(placeholders.map(spec => spec.pluginId));
     const categoryPanels = [...registered.filter(panel => !unavailable.has(panel.pluginId)), ...placeholders].sort(comparePanelOrder);
     const available = active === 'game' ? selectGamePanels(categoryPanels, gameView) : categoryPanels;
+    if (!DEVELOPMENT && hasChangelog && active === 'info') available.push(changelogPanel(el));
     if (!available.length && active !== 'manage') empty('尚未安装此类插件', active === 'game' ? '前往管理 → 插件市场安装卡牌插件。' : '此分类为后续插件保留。');
     const groups = new Map();
     const tabHosts = new Map();
@@ -851,6 +854,19 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     categoryButtons[next].focus();
   });
   if (!MICROCLIENT) scope.listen(shadow.querySelector('[data-open-market]'), 'click', () => { active = 'manage'; management = 'market'; render(); });
+  if (!DEVELOPMENT && hasChangelog) {
+    const logButton = el('button', '更新日志');
+    logButton.type = 'button'; logButton.dataset.changelog = '';
+    shadow.querySelector('.footer span').after(logButton);
+    scope.listen(logButton, 'click', () => {
+      active = 'info';
+      render();
+      const toggle = content.querySelector('[data-plugin-toggle="core:changelog"]');
+      if (toggle.getAttribute('aria-current') !== 'true') toggle.click();
+      content.scrollTop = 0;
+      toggle.focus({ preventScroll: true });
+    });
+  }
   const setCollapsed = value => {
     if (value && host.hasAttribute('data-edge-docked')) {
       setEdgeDocked(false);

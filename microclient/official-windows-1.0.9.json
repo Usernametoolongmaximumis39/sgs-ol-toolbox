@@ -1,0 +1,1749 @@
+{
+  "format": "sgs-toolbox-official-windows-v3",
+  "sharedFiles": [
+    {
+      "path": "README.md",
+      "sha256": "f9b31e52d611e13fbf80f5595bc09b608f11036811968c627b793dc204d5e47c"
+    },
+    {
+      "path": "icon.ico",
+      "sha256": "1c8c51345902233bc11beaff1bf688f11d4d1e609d4b4cdde5a94978fce4232b"
+    },
+    {
+      "path": "icon.png",
+      "sha256": "350feeb78d0aab65f58712f63d438adf8f321fbb118390cc3349603d60effe9b"
+    },
+    {
+      "path": "index_demo.html",
+      "sha256": "e69312f888cda59bc0d80aec6b3a0013704b78c4425ec0b9ff3c96d8e17a4dab"
+    },
+    {
+      "path": "index_wd.html",
+      "sha256": "d6bd8c61198464a64c88040ccdab449ccacb49072a6e6d774a075019b209ed91"
+    },
+    {
+      "path": "main.js",
+      "sha256": "8d85ea3f65a81ded60c2786f2cd3374f1b332364702851c09bfc1e7bb3302b70"
+    },
+    {
+      "path": "mycert.pfx",
+      "sha256": "f076273b7b47fde985f1da5c4bce40a980339f2429f7b5b88da00b20d1c4aae8"
+    },
+    {
+      "path": "steam_appid.txt",
+      "sha256": "0f2169d55f515158c3566e153c80edde2581034ce6a27788881515ce0abad0c0"
+    },
+    {
+      "path": "script/electron_frame.js",
+      "sha256": "4dcb83aef113ea84485cd6c7f7647bcbf9103a2ae0700ca46ceca45371df66df"
+    },
+    {
+      "path": "script/electron_renderer.js",
+      "sha256": "08ce783b31f9e2b474879fa58a8a3551c0402c2abdbdef3bd5f8219afd54c78a"
+    },
+    {
+      "path": "script/installer.nsh",
+      "sha256": "1f405ba277475268f6db02a7ff51fc6a06068eabee3f9bdeb8f9024e1c2526d6"
+    },
+    {
+      "path": "script/installer_copy.nsh",
+      "sha256": "0cc07ffad83b45355329a6087c684847b3cf24b9e47f3b2f87f327518fa4349a"
+    },
+    {
+      "path": "script/ipc_main.js",
+      "sha256": "f0d272ce298b57087aa12a1fba00f994c3f483bc24775790ae31c8e3f55d9e6a"
+    },
+    {
+      "path": "script/ipc_render.js",
+      "sha256": "963fbac859aaa29e1726fbceddac25632109cf4bfa6e863166dfd3f455aebec1"
+    },
+    {
+      "path": "script/renderUpload.js",
+      "sha256": "a68c681862b0e36bc4043dd3672b85574feed8415b3053e9bf471d52a6902392"
+    },
+    {
+      "path": "res/bg.png",
+      "sha256": "313c0225cf681805a0063f43eeee95355feed220284d72a4c674cc53c33c966c"
+    },
+    {
+      "path": "res/bg1.png",
+      "sha256": "d610eefba0e018a4e30bcb81d3d6e5174a1f2f8e4b832439daad4c2332303631"
+    },
+    {
+      "path": "res/bg2.png",
+      "sha256": "f9ef454239ba5db482512661e8a37150d0309a2ef033e7a7478128432902d930"
+    },
+    {
+      "path": "res/bg3.png",
+      "sha256": "acaac4ac6cb55d1e89b2ee5aeb9de9fc598009ef1f9348547431e4f267fcfc04"
+    },
+    {
+      "path": "res/button_01.png",
+      "sha256": "bb913f3e19d418ddfb80df1881aecde7ba0d163d510cce587bd6a8d85eaf2ebb"
+    },
+    {
+      "path": "res/button_02.png",
+      "sha256": "cb0201debf2e83200ff4e3accbaf05b726ad3f027d1816c73478da9e264d91a2"
+    },
+    {
+      "path": "res/button_03.png",
+      "sha256": "8295c603a01af9006b965d304da3a6fa140cc7e220fff3570d2154674d0fe1d0"
+    },
+    {
+      "path": "res/button_04.png",
+      "sha256": "9a555b466d0e84e6aebfb1aaa3bf16e10ded3dfb8bda715a5a4ec4caff95350c"
+    },
+    {
+      "path": "res/button_05.png",
+      "sha256": "08b0dfac83e2c6aa22a96cfd611253bd9c9a47b739f7cb4124001812f7f7a7d9"
+    },
+    {
+      "path": "res/button_06.png",
+      "sha256": "3a3255ca5d77e0a402c876759040971e1b4fa26a5c10083e68a2a92f6c602314"
+    },
+    {
+      "path": "res/button_07.png",
+      "sha256": "8f69e2774ae3fdd8b23a2a09bbf6d181cd5660a6b4d9a5e330f4b68a27efcbbc"
+    },
+    {
+      "path": "res/button_08.png",
+      "sha256": "907e226983791471417e8fceaa6ffde0da4bd14c9ef65a69ca1bea59f34c73ac"
+    },
+    {
+      "path": "res/button_09.png",
+      "sha256": "673fc2faaa587a0c8e3a358b978a6b18abe604ae805d07390994e94b90b92d8d"
+    },
+    {
+      "path": "res/button_10.png",
+      "sha256": "441334dac778cc0922dd7ce442e899701fd8f970fc3b19ab313c77e94b5edbbd"
+    },
+    {
+      "path": "res/button_11.png",
+      "sha256": "ac85eb0e1cd6a286189f403eb3a213643c232429bb434d49c1fccd2fff575d55"
+    },
+    {
+      "path": "res/button_12.png",
+      "sha256": "6135f26648462f2b097f1a4e0fa5ee5440d361a9a8263ac68aed0c90981ce423"
+    },
+    {
+      "path": "res/button_13.png",
+      "sha256": "d841478f270bbba9ab6a45ec4b5a52091c0a29efb424c40d3ad4cd051c243077"
+    },
+    {
+      "path": "res/button_14.png",
+      "sha256": "d31e27966401f481656a1ed262cac73affc5443327cd3c23ec20c312daee709c"
+    },
+    {
+      "path": "res/button_15.png",
+      "sha256": "49d19f708d9883e0f6a5dc08f65664b4af0abaeeba765141015f9ab80ea07a70"
+    },
+    {
+      "path": "res/button_16.png",
+      "sha256": "315da666e1ad59561776d09ab47c80b641888327598b409fec35911451ef67db"
+    },
+    {
+      "path": "res/feed_1.png",
+      "sha256": "82780044ee58a4a5a45f0bb1f2b225133601fdb6c1bc858de2aa3a9ce26f3b31"
+    },
+    {
+      "path": "res/feed_2.png",
+      "sha256": "826c658c355d7e74f8ea809cb8b64b994f213f0f03ebfc6c839cc2739bc06b14"
+    },
+    {
+      "path": "res/feed_3.png",
+      "sha256": "84fd4c7b7dc9d19400cd8997686e52b150800256bb2c0b3488bb511d213935a4"
+    },
+    {
+      "path": "res/feed_4.png",
+      "sha256": "6d6d6447dfcffc10b5bce51316d7f4a5df86bcb6a770ab4aa5000a54387174a9"
+    },
+    {
+      "path": "res/money_1.png",
+      "sha256": "156a032f7d7b0f42473c4955f11e0246ee19561fba382dac11d1d54658a120a3"
+    },
+    {
+      "path": "res/money_2.png",
+      "sha256": "017b6bdb7f064130bf7b7f36dd94f02600b4c3bc74f306043f9ae3b83d905b95"
+    },
+    {
+      "path": "res/money_3.png",
+      "sha256": "fae1366104373afff7289d3b30313f10e5535ac56bf2944c3e98f0a1ea5c3313"
+    },
+    {
+      "path": "res/money_4.png",
+      "sha256": "62639a81f1c26a35d5b1ace8a358e3de27adb4290a2fcd2eac9365cdb0b02727"
+    },
+    {
+      "path": "res/smallicon.png",
+      "sha256": "40ac01a3560f267774506d675d4198049664eba09be25018bb3fc3275ea3a18c"
+    },
+    {
+      "path": "res/updateBg.png",
+      "sha256": "4f15baa27e66d2b566b992631aa7e6a718a9624dddbfb7c4df954ccda8bc945a"
+    },
+    {
+      "path": "res/updateIcon.png",
+      "sha256": "36db6864e06aa629fd37438b9c7e24fb394cb10449c8e0835287eaf124992571"
+    },
+    {
+      "path": "res/web_o_1.png",
+      "sha256": "e84713d79d1c9783eea86f24dac447bfcc08e3140d6971deda1b807dd8129653"
+    },
+    {
+      "path": "res/web_o_2.png",
+      "sha256": "8fd539b754503a210e512b382099560d2c736ccf475de9c4ab751a4963a4d9ea"
+    },
+    {
+      "path": "res/web_o_3.png",
+      "sha256": "a55f15b7698d56ba800322ed0097738506eb26da1c362693746bc296d965b007"
+    },
+    {
+      "path": "res/web_o_4.png",
+      "sha256": "85a29c4d3abcac8ca97f2732cb499b50c84cd2cc2c09b26cc4be9203a4c2e8c8"
+    },
+    {
+      "path": "icons/icon.png",
+      "sha256": "350feeb78d0aab65f58712f63d438adf8f321fbb118390cc3349603d60effe9b"
+    },
+    {
+      "path": "icons/win/icon.ico",
+      "sha256": "1c8c51345902233bc11beaff1bf688f11d4d1e609d4b4cdde5a94978fce4232b"
+    },
+    {
+      "path": "icons/png/1024x1024.png",
+      "sha256": "12fd864d5a0a9df895ed1e65e51b2b4b62e132ee905f0c6fdf4c072878474f3f"
+    },
+    {
+      "path": "icons/png/128x128.png",
+      "sha256": "62a478953738ba487082dac5ae7a353fd91a76344fbe7595c7f9f330543651f3"
+    },
+    {
+      "path": "icons/png/16x16.png",
+      "sha256": "e3d5a3f377016564d2ec403d67525bcf0413f29140f97dcebc51211034d895c4"
+    },
+    {
+      "path": "icons/png/24x24.png",
+      "sha256": "068f8f8f6651f89fa33c2d416c078fea607fe5efee19b7f7ee76197ac949fe8c"
+    },
+    {
+      "path": "icons/png/256x256.png",
+      "sha256": "0248e74b2cc10723d950aed98d7faf8370f65658008733394f3303744696f417"
+    },
+    {
+      "path": "icons/png/32x32.png",
+      "sha256": "34498618b0c489903bf9e7283a7f21b35f6706b69a97152c74d3ee0d8b3fd835"
+    },
+    {
+      "path": "icons/png/48x48.png",
+      "sha256": "4eea93ec35bd73a12e442051759b0a106717031efb314d13d8a371a86a6f1a29"
+    },
+    {
+      "path": "icons/png/512x512.png",
+      "sha256": "0582a7f0db3a6dbed5b5b272dddd5a8b30a6d51a50ddf7bbaa22101a290fba32"
+    },
+    {
+      "path": "icons/png/64x64.png",
+      "sha256": "1c428288d7119b40470765454563b0557df5936c9af9a1f5715ec091c6bca6f7"
+    },
+    {
+      "path": "icons/mac/icon.icns",
+      "sha256": "e40ca86f4e58d4d3be67c7946171ee96b6649523447fa77f4cd5273b7ebe482f"
+    },
+    {
+      "path": "Greenworks/greenworks.js",
+      "sha256": "e308321bcd8eccfa0e13a9c5b71d7f9189d92a0381dedc648220a12d3e59117d"
+    },
+    {
+      "path": "Greenworks/lib/greenworks-win64.node",
+      "sha256": "4839581284d93b06394d6ec06b40e995cf83660dbed8331c42bd168d5ba9b7a6"
+    },
+    {
+      "path": "Greenworks/lib/sdkencryptedappticket64.dll",
+      "sha256": "86d31b6b5af3302fe70b980e3e693bebafd96fea5902068323cb1f6d5a4cf139"
+    },
+    {
+      "path": "Greenworks/lib/steam_api64.dll",
+      "sha256": "4df999c0c8cb12589f0864d52be5d4c775577aeb27fee28b49b188f9ba083eea"
+    },
+    {
+      "path": ".vscode/launch.json",
+      "sha256": "c562c7a75fa6a4310691453da8414266aa228044ba6c4e46a8e72d5de096a4ca"
+    },
+    {
+      "path": "node_modules/argparse/LICENSE",
+      "sha256": "c8442419dc614089ea022b3da6bfc089b41a58fb7b9030d1e651f2f36189dce2"
+    },
+    {
+      "path": "node_modules/argparse/index.js",
+      "sha256": "190d2c0b07376e8dd3bbf2001b20d27b8929245b0b731d79e222edb0944f58f5"
+    },
+    {
+      "path": "node_modules/argparse/package.json",
+      "sha256": "daf6b686703cc879ad92e6fb7345aadc1ffa36031fb482f6a3a14a99474c0260"
+    },
+    {
+      "path": "node_modules/argparse/lib/action.js",
+      "sha256": "773b4e9300210321067744f4023cde58d299de00fb87e9e55ddbcd78978a525c"
+    },
+    {
+      "path": "node_modules/argparse/lib/action_container.js",
+      "sha256": "4d594dd87587d58d3cada83e0d3bc105fbc9f48cab72daf72d8c77632bc5b9ab"
+    },
+    {
+      "path": "node_modules/argparse/lib/argparse.js",
+      "sha256": "33c1269d0e69f0bb3f5cc54dded402d0e1abcd2b7ff39ef6956234bd29de0757"
+    },
+    {
+      "path": "node_modules/argparse/lib/argument_parser.js",
+      "sha256": "e9158c6cc41fd1b8525cd061362f4df7f175bc7767db6e589a1d17daf3ced276"
+    },
+    {
+      "path": "node_modules/argparse/lib/const.js",
+      "sha256": "719d122368d1ead2b1027e54bae88920f2334b552ebc72054698630a87e24c0a"
+    },
+    {
+      "path": "node_modules/argparse/lib/namespace.js",
+      "sha256": "b8a67a6abf6043d22a2a7976d1ff8476af62ee413349eb330e4798de8d798afc"
+    },
+    {
+      "path": "node_modules/argparse/lib/utils.js",
+      "sha256": "4a1146a5ae0694946b7063779c1522c95439050e41bafdd2a703c785625fe0c8"
+    },
+    {
+      "path": "node_modules/argparse/lib/help/added_formatters.js",
+      "sha256": "204100289ecc4ecfe0d61cd98839e39698d9b2b0347db7d91dbcf3485649aeb5"
+    },
+    {
+      "path": "node_modules/argparse/lib/help/formatter.js",
+      "sha256": "dbe0569259647ae9b8a8fe7db70b542219027ec7d7b7a80e6edd973fd01ee19a"
+    },
+    {
+      "path": "node_modules/argparse/lib/argument/error.js",
+      "sha256": "2af0d562361cc46b5958d87edef28f23661903674e2484f7347057d3d45fa251"
+    },
+    {
+      "path": "node_modules/argparse/lib/argument/exclusive.js",
+      "sha256": "cd81ce86f7e98ad6699a4d3ee86abdbdd762db25b03c4a7ad8521a64bd5fc5b2"
+    },
+    {
+      "path": "node_modules/argparse/lib/argument/group.js",
+      "sha256": "4cab0c3ee28ac94fe0a37c4cffb6cb27c675b8dd7f266268d5107083141425ec"
+    },
+    {
+      "path": "node_modules/argparse/lib/action/append.js",
+      "sha256": "f5750834298717715d5e7b9e3f32cbe81d6d7a33ef74dad82915c53d7c0e13f0"
+    },
+    {
+      "path": "node_modules/argparse/lib/action/count.js",
+      "sha256": "3f9c9c87f0d880101e7957436eb876a2b9352f40d0f9b19b34bf597ba90b6128"
+    },
+    {
+      "path": "node_modules/argparse/lib/action/help.js",
+      "sha256": "4a802a6b28e77c44af2ca359370b4674e19ab36eac8b512785c6867971c11da9"
+    },
+    {
+      "path": "node_modules/argparse/lib/action/store.js",
+      "sha256": "3ed24a4d6d56e50d972e82b866ade25192e004d08d55cb4d5a17bf3a7c239b1a"
+    },
+    {
+      "path": "node_modules/argparse/lib/action/subparsers.js",
+      "sha256": "6c3f8933c4e526f2cab647a77f222e282f8fd72c6da774e5ae6e1fb9cea666f1"
+    },
+    {
+      "path": "node_modules/argparse/lib/action/version.js",
+      "sha256": "02ef8cd757582d809cf163251f16e3915f548f1d3b8e97c3aa9f206751627c27"
+    },
+    {
+      "path": "node_modules/argparse/lib/action/store/constant.js",
+      "sha256": "260804d0d1019d89910ca2f861af4f21c41d132ffec692fef40052db28efa827"
+    },
+    {
+      "path": "node_modules/argparse/lib/action/store/false.js",
+      "sha256": "92aed2410134bf56b27f29250cbc85a4617a956539ece74ce1c579e9830587ef"
+    },
+    {
+      "path": "node_modules/argparse/lib/action/store/true.js",
+      "sha256": "abc51942ffc474caaa5a8c7f2bfd7363963955b131e0574657e012d14818c2b9"
+    },
+    {
+      "path": "node_modules/argparse/lib/action/append/constant.js",
+      "sha256": "5f8f444bdd4acd75659eeeaadf6b14bd60b33c7d6f7c19797c4bf8c87a742c71"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/LICENSE",
+      "sha256": "a4cdda44b5adea4731d53dcae78fb5124f8fd853e994f01e25d8c33a7daf818b"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/bower.json",
+      "sha256": "8b3e0492f6fe368ec15547f409effc86dd933509e0e6fd49135ab6809b1ebc83"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/gruntfile.js",
+      "sha256": "9ec2accc7e5e32d0ae9a3378107eba05c30ef648eb66e388236204c3f87d9587"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/package.json",
+      "sha256": "42cbbb2ab92725de2e09427490cf7a3e476b95315621bb3ba27b5ca9ed56f5b7"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/src/angular-sprintf.js",
+      "sha256": "0d3fe03f4a50d8f3247f4a2938e53638e11975189fa031cb21289bbac7b9753a"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/src/sprintf.js",
+      "sha256": "9904b0d448280bfdfcb0329bdac995883033597727404f9c058d051d9174b7c7"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/dist/angular-sprintf.min.js",
+      "sha256": "c3d132c5d7490e900008f71ec5b206bd8f685a4483065bd451ef8390b8ff7fda"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/dist/angular-sprintf.min.js.map",
+      "sha256": "3d6885b5d3ebce0c1119d558c8784806cc79f076a5af8279051b7e94c412b697"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/dist/angular-sprintf.min.map",
+      "sha256": "3d6885b5d3ebce0c1119d558c8784806cc79f076a5af8279051b7e94c412b697"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/dist/sprintf.min.js",
+      "sha256": "e127ce7c8b5c2557881b9953dd9c659bf7ac18248a1146433c48137d2e0327d0"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/dist/sprintf.min.js.map",
+      "sha256": "94f5142380f3d2b7d40e09d5bc842c636dad41686a46e1222420cbf871240797"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/dist/sprintf.min.map",
+      "sha256": "e96507611c87bae738240ae7b3239b9f0661ae124c1838ce29668288dc24e969"
+    },
+    {
+      "path": "node_modules/argparse/node_modules/sprintf-js/demo/angular.html",
+      "sha256": "bd0e5eb64136fd2c4572aa48217925bc04527ee62967e9d88c6dac1e86791019"
+    },
+    {
+      "path": "node_modules/at-least-node/LICENSE",
+      "sha256": "ecc042b5f1cdc6854fc00486065084bed877daa8a7fadce15ef943a550d1dff0"
+    },
+    {
+      "path": "node_modules/at-least-node/index.js",
+      "sha256": "b71333cd05a553a7f4a9451d942d0f8ced014909ef2a268baef6f411f31cc6e4"
+    },
+    {
+      "path": "node_modules/at-least-node/package.json",
+      "sha256": "f89e12f68276536755bf0cec4bcc8d3d7eccc928c222d50f4cfa647289ead78b"
+    },
+    {
+      "path": "node_modules/debug/LICENSE",
+      "sha256": "98c970de440dcfc77471610aec2377c9d9b0db2b3be6d1add524a586e1d7f422"
+    },
+    {
+      "path": "node_modules/debug/package.json",
+      "sha256": "61e819b8fefab519cd0aaf72e8507b7ee93d382d7dc3139dc623f69d0784d5da"
+    },
+    {
+      "path": "node_modules/debug/src/browser.js",
+      "sha256": "3f7f524a738d19d254fb1dd2834038598a751b6a06e7ca1ed94a6d8d94973d22"
+    },
+    {
+      "path": "node_modules/debug/src/common.js",
+      "sha256": "eecaed82cfb4506f0cb2c140ea500d818603ba2b116f4043728b461de648160c"
+    },
+    {
+      "path": "node_modules/debug/src/index.js",
+      "sha256": "aa127ff1752b7d9c7415c5c7bb6994d9aa722b81bcbcab4bd48316b013d23bf3"
+    },
+    {
+      "path": "node_modules/debug/src/node.js",
+      "sha256": "325ef853b9b77da990ee685a6cf915a03c8db652eb863e777f273654bd5e56d5"
+    },
+    {
+      "path": "node_modules/debug/dist/debug.js",
+      "sha256": "b342f57f91373a9f52373333fff7d15c0e1088be58bfe8f47f1d129cd5640a6f"
+    },
+    {
+      "path": "node_modules/electron-updater/package.json",
+      "sha256": "1943770837dd304619d3db84aa32d68ea53127c30ac9d26793da835f4d530866"
+    },
+    {
+      "path": "node_modules/electron-updater/out/AppAdapter.js",
+      "sha256": "d76b483e3be6bdd230d98b060fbf7289865fbd20004dbb07cbe1d570efa086a0"
+    },
+    {
+      "path": "node_modules/electron-updater/out/AppAdapter.js.map",
+      "sha256": "9013aba92dbf869319be64999c75f6290904c5353d33953dfa1f6d8022307e07"
+    },
+    {
+      "path": "node_modules/electron-updater/out/AppImageUpdater.js",
+      "sha256": "5aec9f14038ac0a9feecda7c8cb7fd5173e4f6cd0f13fe0fe9f70b629306f71e"
+    },
+    {
+      "path": "node_modules/electron-updater/out/AppImageUpdater.js.map",
+      "sha256": "3bcaf3e313f956bb9a1d0728101a8225bc1f865c47695048843d1fd77d4fb9b1"
+    },
+    {
+      "path": "node_modules/electron-updater/out/AppUpdater.js",
+      "sha256": "97cd3d941bde2b80ed2000a47e2ac2fe303f5337edfe2f287dc0be355027bb07"
+    },
+    {
+      "path": "node_modules/electron-updater/out/AppUpdater.js.map",
+      "sha256": "bb5c5256476f05d2f8523c1fb95c00c2e9ea76294501be3cc652ea0fbf7a179a"
+    },
+    {
+      "path": "node_modules/electron-updater/out/BaseUpdater.js",
+      "sha256": "aedec8a0f135a9ed894abd28413f5e14e473c31f67b6f972eeaff4ec846c7f83"
+    },
+    {
+      "path": "node_modules/electron-updater/out/BaseUpdater.js.map",
+      "sha256": "c5fc8a444b1de863dc37685181fa241b31b25419ce6c4cb741b8ad605c61ec0f"
+    },
+    {
+      "path": "node_modules/electron-updater/out/DownloadedUpdateHelper.js",
+      "sha256": "e2a73318f8bfb47884c68028ac31423655dbe4c6edb43d46de6ece8a1ecbd256"
+    },
+    {
+      "path": "node_modules/electron-updater/out/DownloadedUpdateHelper.js.map",
+      "sha256": "b10d52184b95079770635e80fe4fb27678b9f921e0e12e699db212f3cc1be95b"
+    },
+    {
+      "path": "node_modules/electron-updater/out/ElectronAppAdapter.js",
+      "sha256": "d8081c4a8aa5bca6ee619c1b29d731c29347e11e48975c1feb36dd6c61655d54"
+    },
+    {
+      "path": "node_modules/electron-updater/out/ElectronAppAdapter.js.map",
+      "sha256": "4fbf2d108d2240e67fd3df062ab0eee7a8cec183bb69a6a70b5f638d1c015a3a"
+    },
+    {
+      "path": "node_modules/electron-updater/out/MacUpdater.js",
+      "sha256": "b918a5f66df0efedf4ce26a5f9d401aad89d3fd48606126b1703fc69b562b68f"
+    },
+    {
+      "path": "node_modules/electron-updater/out/MacUpdater.js.map",
+      "sha256": "3b38a81a8a9b45b2cb19e7fcd9efb1c2c48d809890615c25df83a6c175fc11cd"
+    },
+    {
+      "path": "node_modules/electron-updater/out/NsisUpdater.js",
+      "sha256": "f31a65a9cb1fd33fbc1b007d5dd84c4cfe0c4b9a5076be3af5af73af36005ba3"
+    },
+    {
+      "path": "node_modules/electron-updater/out/NsisUpdater.js.map",
+      "sha256": "8af07f51a5754476d9c02bccf53b5c02751bc52296e3e1df04dfc6a48f90c7c9"
+    },
+    {
+      "path": "node_modules/electron-updater/out/electronHttpExecutor.js",
+      "sha256": "4d06c1851f1198c8ca3463994b9c011d1ee9f6cf0540bb1ea9d8bf2d3072a426"
+    },
+    {
+      "path": "node_modules/electron-updater/out/electronHttpExecutor.js.map",
+      "sha256": "78b51846f270961b207bf24558c9a01630d3fe8573596405d60fae359b1203b4"
+    },
+    {
+      "path": "node_modules/electron-updater/out/main.js",
+      "sha256": "4c10462f73b3db322965dc76c802ed609ea949ca363fddf7ffdaca368b82313b"
+    },
+    {
+      "path": "node_modules/electron-updater/out/main.js.map",
+      "sha256": "c0de843e37d87dc97cdb73c1c37dc7d721dd13a8ef0d25095b77ea830972f5a7"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providerFactory.js",
+      "sha256": "5ad20a62761452f8ed7a2d6d64e5307d31d57e4149f28132042f5de6e582c3d6"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providerFactory.js.map",
+      "sha256": "a5cac18cc6d695e4e04f32d7aec52c87b5447d0ba593f343251415298fefb09a"
+    },
+    {
+      "path": "node_modules/electron-updater/out/windowsExecutableCodeSignatureVerifier.js",
+      "sha256": "ff74dbcdba78083aef5ed57fdd3140234d9907a11594c5aa89f6b9cd79499ac0"
+    },
+    {
+      "path": "node_modules/electron-updater/out/windowsExecutableCodeSignatureVerifier.js.map",
+      "sha256": "10d5066f5992769b7df4fe55c0e6854c12174634063eaff247e4da4e9842f08d"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providers/BintrayProvider.js",
+      "sha256": "417cae1bf6f8df78e5374caf98a087ecb37bc12ad445ab9e863ba78ea8bc50e2"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providers/BintrayProvider.js.map",
+      "sha256": "df54312940d6f642916889af0ff87940a660224adbf839f7691dc1d74f60f798"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providers/GenericProvider.js",
+      "sha256": "1884f59171452494c80ec0176fb8eb4f5786aa31f1315d004c1821df96ceed46"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providers/GenericProvider.js.map",
+      "sha256": "6a78baeb2fb1ce85720d8052095313a5f22ae84bb8ba5c2f12064d8227042775"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providers/GitHubProvider.js",
+      "sha256": "f850b23a071482b2563b00334b8ccf776542b26f3ca756d69fffce77ba577d63"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providers/GitHubProvider.js.map",
+      "sha256": "ac83873ff76be88c6658a3bab85193fb70bf73a44d90a9d0c10287623cf2f0dd"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providers/PrivateGitHubProvider.js",
+      "sha256": "9af502280e4c1a3f535e324883d10c92259d4232bb952d0b6dc21d690d3a59cc"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providers/PrivateGitHubProvider.js.map",
+      "sha256": "33a004895ebe4c2b2d699763f655438a63d0033084f8671f13d03b7d44f47258"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providers/Provider.js",
+      "sha256": "740065d88e682596a1aeedda7610defdcd463217e5fa014de19c5df8e6415767"
+    },
+    {
+      "path": "node_modules/electron-updater/out/providers/Provider.js.map",
+      "sha256": "4b42beb80789cdffe8cdddac6f3aebe3a4ae6573f0f8ee3734276d4a2528d5a6"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/DataSplitter.js",
+      "sha256": "6fd1f85b808ee81f5243365ba7c8a6903c73475f3a7896a3dca0b2818fe26491"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/DataSplitter.js.map",
+      "sha256": "d1302ed63b91ad97ec82b402ea56f7c5b22c3cb9cd9169055cd9ed1d2f14d011"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/DifferentialDownloader.js",
+      "sha256": "e5d3e007888370cfc68f6ceccf3bc56196e05f4fec7b7fe32658b4c6001a7a41"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/DifferentialDownloader.js.map",
+      "sha256": "ba2fdf0d820c80d83c313473ea546c99c6b1b6b791db482d5049e2dc6b3ea82d"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/FileWithEmbeddedBlockMapDifferentialDownloader.js",
+      "sha256": "f3dc751d9b4a69e51497ce04d1264aaa8a0c7a8f4936fe95980a8671d875089c"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/FileWithEmbeddedBlockMapDifferentialDownloader.js.map",
+      "sha256": "e4d9b78d1a68e593c007c918ce7dbd1995959455314f023b0995d8918382b0b2"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/GenericDifferentialDownloader.js",
+      "sha256": "6c465027396e8086bf61e03b3fa253b0256ec37858164b23a82afb0059978781"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/GenericDifferentialDownloader.js.map",
+      "sha256": "b783343be57b61884900c1f72970bcc08bda07111aea176c4ecc61f20bd3696d"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/downloadPlanBuilder.js",
+      "sha256": "196ae75201bfb0ab8496583ffdc7a9fd5a6e823dbb56a0d0e640392c6ea31d9c"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/downloadPlanBuilder.js.map",
+      "sha256": "d30f75d2e69e04a4ea9e263c5ce47e8b22cb12761b82edc09ee5f61149e39e47"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/multipleRangeDownloader.js",
+      "sha256": "bd1d932a41da4f6dd7b5a6a94a88103da692482ee7c60ad31f200b7a6ae8ebd0"
+    },
+    {
+      "path": "node_modules/electron-updater/out/differentialDownloader/multipleRangeDownloader.js.map",
+      "sha256": "12381cd57e02f893e6ac3441b1e11b1c3b1b22358dc5edd1c80a39a7c02362ec"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/package.json",
+      "sha256": "665a425bd835365f9a234767c065910c5ed1f821dde0712b50e93e285a094ca0"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/CancellationToken.js",
+      "sha256": "8069a0f5013a2c44c44ba7b2865444c5aae3a73647c8b04fcafc5e586ff0a349"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/CancellationToken.js.map",
+      "sha256": "8888e80aaec915e615d8b2da9eb44c5aa55d4e34293729428cd220c42f2794b8"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/ProgressCallbackTransform.js",
+      "sha256": "30244381819f630bf78922bc01f7fabc08e83b7c4e27ce60050993c8fcd2c574"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/ProgressCallbackTransform.js.map",
+      "sha256": "8cc5ac6c71541807a6ac324d7043f50ebff411b703cd4f511668bf6a733c3c03"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/bintray.js",
+      "sha256": "d5b26f020b7b2f9a9690f7a9d910af51da1f78958246a76b05356fe7b2dce072"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/bintray.js.map",
+      "sha256": "2ea44db09b0db9c7565ee2ad2b12bba743823442ef3ab61408ae7d8f3de2119e"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/blockMapApi.js",
+      "sha256": "48285e5760785d76aa3e527a6fcd670c964b169edddc125e848e5000a8418673"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/blockMapApi.js.map",
+      "sha256": "7318ccc42e283138707b3e67f39f03753f5ba998ab0d4e5bbe28fc79bc4f28e4"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/httpExecutor.js",
+      "sha256": "a5b7505f5be56d4881effb2813a906029806bdb7db02e403debebbbb0132222a"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/httpExecutor.js.map",
+      "sha256": "cf911be49569e3d596f7459915436d59e2b442ce559339e7651be2f49849646c"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/index.js",
+      "sha256": "8bae3e6591d3abcf3eb404187da7a55a17d14d4f78a13bba57a84e8942c6062b"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/index.js.map",
+      "sha256": "fc0aba03e9faa070ae73036e4e88f911dc75e8d524cb5e00f5038a1f53279cc1"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/publishOptions.js",
+      "sha256": "05eeb81b6d5b095902bec95c556f3625921b4ec5967e7c2d4601101c164d5948"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/publishOptions.js.map",
+      "sha256": "a5769b4a1a2acceb0c9ec6d714829b86b42195acea01cc1a3aeb005a8f42915e"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/rfc2253Parser.js",
+      "sha256": "513166e0280446297730a156b3c80cbd0cf825745012e3c82b2d3897965381e8"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/rfc2253Parser.js.map",
+      "sha256": "7011768aa00f972c49d9e97f465107f2d89575e3d21245ab9045238f9211378b"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/updateInfo.js",
+      "sha256": "36581cbdd15b892502c4a7407f118f933ac8227f2b175f9ba94b10f1ecfd77f9"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/updateInfo.js.map",
+      "sha256": "7318ccc42e283138707b3e67f39f03753f5ba998ab0d4e5bbe28fc79bc4f28e4"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/uuid.js",
+      "sha256": "2eefec421aab24795f3ee86e32999f5a2e8e3bc6a8f409aab6a1b9bdcf1cb90c"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/uuid.js.map",
+      "sha256": "b26ca20e96af980c0a0e6b242a2e9d4d7a66da768e615a5b6abf9b5084b2b70a"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/xml.js",
+      "sha256": "4253e3a6dd493b86d4fc5378d706cf0b688cfdc6a8a4addefc308f095f70c033"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/builder-util-runtime/out/xml.js.map",
+      "sha256": "429f90d6d57df84c99ecc1bc2188cca7c3bf51f99d1e1b95cac39dc072ba6510"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/LICENSE",
+      "sha256": "1e76029602ae9b21cc4e612db2496d92febed882ba13ba745f8b3309e85f9d39"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/package.json",
+      "sha256": "27e27a5a756ab02dd082eddf67401eb8ce91a0338e28d8feb7498e6325af45b1"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/index.js",
+      "sha256": "24ca8c7fb0666041f080415bf1bcfb4ae4815a21073557d9a85c01173f8947c8"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/util/stat.js",
+      "sha256": "c92fca3e541916d2138c18bcd887a6e4fa46bb2e9746cc05d63ba2edc522cf5d"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/util/utimes.js",
+      "sha256": "4a049bcd580984957b8690fb05f7a6bf5c7e59bfc78d6817882945c35f3a44d4"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/remove/index.js",
+      "sha256": "dff95c5640a0b4b769290126940a7683e0e6d29ec591df63b7296712f81d9c56"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/remove/rimraf.js",
+      "sha256": "931cd85d1564a59db583841196cf2773940e7eee30830514b448d2d4919cc534"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/path-exists/index.js",
+      "sha256": "5ce096c95daec0259817248921b39a9e0df4d342db171138ccb62440cc7a0cbe"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/output/index.js",
+      "sha256": "a27d1a72ed1ecddffc57e70187a4b72467ed0dd34092b7e3d2817b9f4359ab5d"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/move-sync/index.js",
+      "sha256": "0ba99125dccf6e55d9a7d0bcbcae341a6187579f24ad0b63d15c0dadce80cd7b"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/move-sync/move-sync.js",
+      "sha256": "43ca1ece8c76d268df3c58c7916c680779d0f4db78e73a40b42197b90c510275"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/move/index.js",
+      "sha256": "6ccdbb83772d9b80cecbbcc04ecf8b6fc0529e8daed1c395e27b6a83d5708ee6"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/move/move.js",
+      "sha256": "9df4b4df8f35eb01cc171c8c086124862f2173c7d37d890730fdb5137c2161a3"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/mkdirs/index.js",
+      "sha256": "adcd576e2e3868b94adb1bad6d1e3cf2312ffdfa71e49a57fe6247e116e75ecf"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/mkdirs/make-dir.js",
+      "sha256": "58755be7dd1c7a78a7c137c7eea18c2e6ccfe221a720ae1da2a0fff3dc3114d4"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/json/index.js",
+      "sha256": "c5ac6a8005308e5bb36619fed225c987872300d356fa95d0d56878029ebbdc45"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/json/jsonfile.js",
+      "sha256": "a986ad3c13166f3bf8f30b18140bfc8ea1754760ab3802aa7c8c3780d54f07ba"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/json/output-json-sync.js",
+      "sha256": "7e84f5c478c02d8507238dc355ed5fe649fe61959bdc100da7c2a29599bcb714"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/json/output-json.js",
+      "sha256": "1f58fdf60cdbc9d34cd7a4e2688be218572bc8beb4ce3ce377dca515a06e3b50"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/fs/index.js",
+      "sha256": "b8526d1a753d6cac3c47d412af03307391f7996728df46b04a622c9099abf1f5"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/file.js",
+      "sha256": "a104ff42c9aefd0e34556b9df2e4b5c9cd15315b0b0f70b07938901428b3c608"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/index.js",
+      "sha256": "6c8e1d92d85d04c25c1a076b1270e26dfaa36583ba95d6d5b7874f3b1700cead"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/link.js",
+      "sha256": "61ea4823cfb1abd1c3f3bbc51ed284d4d7a73f9d074efccee06cd4d64eaebfb6"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/symlink-paths.js",
+      "sha256": "5595b764059fb90ce4a13f5cdf43988da97e636521d3c599ce5260681d75bdfc"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/symlink-type.js",
+      "sha256": "17abe9590176305dd04316b2ac5c972dcf54cea32d279f955fbcf25098743dc8"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/ensure/symlink.js",
+      "sha256": "428bef8f6e9f46ac23f6fa8b9a60f7c6328564e663f33547fb338a1f42421b32"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/empty/index.js",
+      "sha256": "e32d83a6fd73dd1399e5a755f34d070788a68b0f215a679945b226c1b3f00a8b"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/copy-sync/copy-sync.js",
+      "sha256": "c9e73ad9492a4a1e2242f1e941302d01f21f3978fa30119db2b3eaad17feb87d"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/copy-sync/index.js",
+      "sha256": "43d2fc28f9a6071056f3055cca70d810555a7229c93c70810881c048bf3dce73"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/copy/copy.js",
+      "sha256": "3c0bb54aa431fac2a9b0a1c26562e465e4b540d20cb40e5400d9c2d01f0d9dfd"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/fs-extra/lib/copy/index.js",
+      "sha256": "06f95d3bdf12008047c254fdd977e43ca451c1470ab7ef0fefbb48b7dbb39008"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/LICENSE",
+      "sha256": "a07bc24468b9654ce76a547d47a2db282d07733b715db4c73a98bd63961f9550"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/index.js",
+      "sha256": "328f40040ff58c04126a22b05c6f34448698552f1a96179be276655239145611"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/package.json",
+      "sha256": "f5fcfc8b8f23a9c1fd4cb8a797f7b5276b694dee9c656cb4d2b1ec04f18553cf"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml.js",
+      "sha256": "aff7372f6e772c25bd084d5299fd6996976e664eb60633e65b72d8b6f6994da8"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/common.js",
+      "sha256": "9211491f8e0058a419a4664e36bb4ec6509655aabe6bd537eddf941fdf34e734"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/dumper.js",
+      "sha256": "48236ac36eff01e28894a2bf4cf345b59f17fe1f903f58377e225442d6748938"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/exception.js",
+      "sha256": "58d704471a3e353e35978c5575d2046d2f2418960ee8dcf3c0f2abc5e3474952"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/loader.js",
+      "sha256": "80cd848c46608f3bdb2b699bba1213bf51273b1175240053da85314ee1002afc"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/mark.js",
+      "sha256": "65882707f24b1f5694b2814c1c754f94806584ee7f960a16b4a51a1777e1b118"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/schema.js",
+      "sha256": "f10de605dadfff1c76162dba5992381c41079c20de0e515d5f9889baafa41da3"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type.js",
+      "sha256": "d5b6c6eea1f9f1e05425c44413e4dd192001b06914d8f978aa326e4754b37249"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/binary.js",
+      "sha256": "a9a7bdabd6e9a43b2cb27156b18eb982eef935e671ac7cebdfd3fd00f078e26f"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/bool.js",
+      "sha256": "634b7821ceb0877b5320a17b3b0fc3fb60ac3092b86c9d069722f18e2421c1db"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/float.js",
+      "sha256": "eebb611172aadb7278b6b2beb4a1c6d46472e9ea5755e220e741d1db6cb9f88e"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/int.js",
+      "sha256": "f336f4ed186efc30484fb5d070ea5c9323c5b575f68714a64c02f0d837b1fb6f"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/map.js",
+      "sha256": "b9bf146012164a0a59ea8c5f6576052706d330a1e41ab8092e11a67d6b9ccf2c"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/merge.js",
+      "sha256": "bf34d9da7bb1158c5bdd8ae4474d11645c824440f68de79813c384cd77c4791b"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/null.js",
+      "sha256": "0643ef7180d409225e33b2958e373d146c8c8fd5f7eaf970fb62c17a062a0d14"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/omap.js",
+      "sha256": "a4fa54ca0343665eb199503d772a4fe4aab792e4e08bee682e70c0d4a5ada043"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/pairs.js",
+      "sha256": "faebb6d8a9d1b0cd755f92113e49464711d87060f17d1e807695924866f89a4a"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/seq.js",
+      "sha256": "f3d76a1db2a6772a51ac32059dcc18b6666ae9c5a60a649467b5853a2fbaf425"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/set.js",
+      "sha256": "60d13edc50b58b037a6ef561d2f751c601826e455c011acf48c830baa1412107"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/str.js",
+      "sha256": "41e56af5fad426839bfe41c9a3f489de6efec71447490124a69f8f4785c46ab9"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/timestamp.js",
+      "sha256": "9e4f77c8d504a3a8319108343d6d6b2b6ed95ba6e96f4fe9b204208d04cfd691"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/js/function.js",
+      "sha256": "5762c9c0c335b8c636c173f7515ed1e3af4341ec6ed2402f18c9278884aa4c63"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/js/regexp.js",
+      "sha256": "741a7c3b445dd7321d02a7a0c7e9420dd7a9dc8dd1d8caab7736681b9153baf3"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/type/js/undefined.js",
+      "sha256": "fdb9e46fe7e7db9710738109a83edcde0da389ac508529f58db88953d10d285d"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/schema/core.js",
+      "sha256": "c44f2568403e81374aa165234c4e2dff9f0f3cbd8454b9b4488928c77d812216"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/schema/default_full.js",
+      "sha256": "f99df7d01182f9c869a52c998f453c6e50e9a00829f475f323f717c5e559b485"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/schema/default_safe.js",
+      "sha256": "1d110bfe5e40d2a5db06ad9dea609d5323cc8ad143c5269d18e58e91c19cad09"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/schema/failsafe.js",
+      "sha256": "96d4b5b129b966f49d8028fc752a54cb9ca0c80cc4d076240766b946a2b329c5"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/lib/js-yaml/schema/json.js",
+      "sha256": "03abe51bc21e44a0777929925f32db989e4d641c8882c3642e5582e2227940de"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/dist/js-yaml.js",
+      "sha256": "018c37a94ab8e48831d3851dbdd601cc1dfdfc0ad840a1404ca98d9014e8b7fe"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/dist/js-yaml.min.js",
+      "sha256": "f26b434e29dbf3e7766c2ffd2a1089a0244113295650857fdd812de5c494bd19"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/js-yaml/bin/js-yaml.js",
+      "sha256": "3d0c9cbce9363a08e5d932e6c843013059758e4bd426cd77d2e09a2a229a443f"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/jsonfile/LICENSE",
+      "sha256": "a9801fb52ba22ef808682a094da8a7a480584b7ed0dfd0d888ab543616335031"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/jsonfile/index.js",
+      "sha256": "2cdf22ffb5a170ad2cf10cbdf647e2a9366b6afa11e9b4c2370d0cf5b1f700b1"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/jsonfile/package.json",
+      "sha256": "a85d56d83f855873ce7c4a8f791a5438318de6dd25d0289bc69e35b4c2da7b38"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/jsonfile/utils.js",
+      "sha256": "b0c188696676561411f3c5784d7de61bf21927f9c334e0cfb9136a8b7c82be5d"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/jsonfile/node_modules/universalify/LICENSE",
+      "sha256": "3fda5977c0904e226190b4e21d64340c1731e2142d6fe5f3dee0090a216b8b63"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/jsonfile/node_modules/universalify/index.js",
+      "sha256": "617bfc3ead7ba8220c74d50aa747e7bb78f393dd5a2a0229b9bfa4de930a7288"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/jsonfile/node_modules/universalify/package.json",
+      "sha256": "7aeff2e454edd0c3f9696dc2744b0b7242c7ce745a971c8cb46a344aa11d3407"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/LICENSE",
+      "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/index.js",
+      "sha256": "57c39b74afb746b028051e583e46079ebfae110b2e9a24b56070185e14c381b6"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/package.json",
+      "sha256": "169be6083f816e74561213eb85ec2f1874cb1985cc3355bd6fab1430ab469ddf"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/preload.js",
+      "sha256": "4117401437ccb64a0438e0b65f92215706fb892a4a1161367fbee215a4627716"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/range.bnf",
+      "sha256": "ed628fdaff64be366d07f6cc4559eae4de109826f743ea7f5e1588c370bca49a"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/ranges/gtr.js",
+      "sha256": "3584a1c39f7482b8a2733cc4630777a6881c627cf2fb1065e7b3387134ae0899"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/ranges/intersects.js",
+      "sha256": "a1d70b5eb41cea2af321cf2240d2577e26a0e75d7c04cad527e5d71a45510341"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/ranges/ltr.js",
+      "sha256": "9b2b8cad227317839a7e47c5b835a7f45e3e861270ca3e335c2bb693c1bd425a"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/ranges/max-satisfying.js",
+      "sha256": "cbc560048c06fb1a3c75412638bf89ddb9782f373a744ffc4d8f2aa0b8d11c3c"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/ranges/min-satisfying.js",
+      "sha256": "9ea81eb30019b58fd6218ff40f565af60e9e52574ac1cc882e6841fc75b3e8bd"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/ranges/min-version.js",
+      "sha256": "61bba5b5a7154145ca7f0cb149ee87dca076806ffb22d65a4eca36a2e71b4218"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/ranges/outside.js",
+      "sha256": "6b7918e4d3f4ac4e29c0e381c38f40177b7f66d4b6e60b6f85076535b3c6a332"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/ranges/simplify.js",
+      "sha256": "58f8f458be4892dc7b15daf21e2db1e7df07cd1470be9825b16faddae1f44f61"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/ranges/subset.js",
+      "sha256": "f4ab6c53dd9e1ff15e5abc74c4ff9d49a8d5d11424a705512c9dfe643180d750"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/ranges/to-comparators.js",
+      "sha256": "c809ef2c27b2e9e47cea6781d1b61e92adabccb139abfac009df253cfc4f6fd3"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/ranges/valid.js",
+      "sha256": "4f6b4eb0d05fda0e9774ecb1b7464d6fc25c75f1d9df3423ace4cbb2ec466fc4"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/internal/constants.js",
+      "sha256": "202467005e522b35ce855a948e615c55a9345dbe6284240e8961ced00ed70604"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/internal/debug.js",
+      "sha256": "9557f905ecf6e36f97653841e08fd30074ba37ad529070a090ba352986de4fa2"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/internal/identifiers.js",
+      "sha256": "4890a2816353aec02b4275986521b2efc6281e16f68f6568926d2d53aec14738"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/internal/re.js",
+      "sha256": "84c9dfe64b1903428441188089b3844df6a1741b1a2a35cba0f2644b41ef9683"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/clean.js",
+      "sha256": "f539e00fdd674e57cec16ac7aa8c0d10483b31bf01c1c3f1f4bb202014b280ca"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/cmp.js",
+      "sha256": "4c8e75fd14416c2d8a461682a5d67157efe0c637969ddd8aeb563733a836b62f"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/coerce.js",
+      "sha256": "8bd46b4c9a2058faa4144f29ffefeed4ee32cafd6d7b5347a91c499ea52893f3"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/compare-build.js",
+      "sha256": "56191fa0ed27633a33fed9c99d657e305cf5452b1e677dd38610948a050146e0"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/compare-loose.js",
+      "sha256": "9b75aece458d05e13a299afdd745de6ae6069287862e1d5bc718facb24da7692"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/compare.js",
+      "sha256": "cf3e198a250760cf344e0b575dbaad7d8b470cb56e25ce2152adbdf82fa3e5e8"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/diff.js",
+      "sha256": "431e82902f7604755ba826f922866ea63d245986136ac520fa3cb882a8c34fdd"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/eq.js",
+      "sha256": "ee5dc50b4a4b35219e016730aa8631b25d122447dd7df56ec447dd202fd79ad4"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/gt.js",
+      "sha256": "0776eca71f280f369a20f6edbd03c192b1722dfe6a0681c40d63798bb81a6459"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/gte.js",
+      "sha256": "67f27bd87586a498c22954fd41f45971c079aea34cec7d63563becd62de0c810"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/inc.js",
+      "sha256": "477208d3fe69872827b8d7f7c97e3ea9ec786a7dd1e24d6c42a3839b29ee3eba"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/lt.js",
+      "sha256": "124f2039c547d2a4fe83b9a56e6c3b911d383289d47238f4f558ea4061c4348e"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/lte.js",
+      "sha256": "5ad1ce1860079ccf25a7fe62211361fe6cd2ac06a9fc4616a288fa3bb6ffa648"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/major.js",
+      "sha256": "c7e03fbb9bc1528ea1681c2433ad73d241b023c6200a7b13fa63ec083b81e017"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/minor.js",
+      "sha256": "a1bd5b53471eaf3d551c3bfb4b611f64832a0be79d82bc0a2d5ee0ff8b6892e4"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/neq.js",
+      "sha256": "e1acdf7fbb4cd40e372a37443d2ef2504fe1524e0f214317912418ed5a0a246e"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/parse.js",
+      "sha256": "ac5a7305429001a5f01090ab653da6b0065fdd7f9515a99af564632014972f17"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/patch.js",
+      "sha256": "6bc095689e62eb2aa401033b090870d24373aa4e992089c2256773133c994969"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/prerelease.js",
+      "sha256": "683e026b74f0d18374161c14c4b367ff0848e568da9fb8bfb3196bc985c26d95"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/rcompare.js",
+      "sha256": "5c95ff2fa2f8533041579f34835e2b4f5680ea9f4d8d08ff1f4d537cfd9f7896"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/rsort.js",
+      "sha256": "89dbdb1542343cb549ecd12cd8c79ae01e6111215445ea6b091f337faddd6ebe"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/satisfies.js",
+      "sha256": "dac3a0af5bbd5ebd2e9b8486582ed61ddec694a9fc9d6afb343b185a1fb3e59f"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/sort.js",
+      "sha256": "5e3e30991733d8c977afb5cef564a855c2bccd96c080d83e5422e3876cd512fd"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/functions/valid.js",
+      "sha256": "d60b69794e2094b2aef35abbed5d17b9e14b41a4fef2ad5a38da4e2171d1c49f"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/classes/comparator.js",
+      "sha256": "1021ceaa300afe9c7b5c0ad862d8213dadd105b7d29538380ac736463ca2aa0f"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/classes/index.js",
+      "sha256": "f1f923f068e89fca8e8d52b3706185cace306455dc1babd24a9a7328757c0b53"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/classes/range.js",
+      "sha256": "fc3c6f81879bdb5b79d0d828f97056f01d05a1cf9bd3d2ffae46d2971da13c12"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/classes/semver.js",
+      "sha256": "0d38af19baf4e1d995796b90da7720cc7a646622d3432f31f159bc8133b23f0f"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/semver/bin/semver.js",
+      "sha256": "59ab5bfd6c6d4f124269d7419fde08368ac3462e2fb17d2f707d8816ff9764c0"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/universalify/LICENSE",
+      "sha256": "3fda5977c0904e226190b4e21d64340c1731e2142d6fe5f3dee0090a216b8b63"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/universalify/index.js",
+      "sha256": "b1102ecd5cb438454601920fafc3f4445701c265b8a6c6748eb38732d04789d2"
+    },
+    {
+      "path": "node_modules/electron-updater/node_modules/universalify/package.json",
+      "sha256": "b9081cdb31bd7679924ae69451e3d820bca411af806295fff0a49dcbd8106b3e"
+    },
+    {
+      "path": "node_modules/esprima/LICENSE.BSD",
+      "sha256": "94bcb9959136723aa4fb36e1a6c4d5c662a2369978cfae344dabfb83ae619e79"
+    },
+    {
+      "path": "node_modules/esprima/package.json",
+      "sha256": "c90e479f72717a76daf365e4df18b2b9cbd1dd1c29adb1e6fdb6c604e10a2200"
+    },
+    {
+      "path": "node_modules/esprima/dist/esprima.js",
+      "sha256": "6c36c0e60387f5398f98f68ac76ae832688b32fa9162eae4cc9b6b2cad5f554e"
+    },
+    {
+      "path": "node_modules/esprima/bin/esparse.js",
+      "sha256": "503d1d9067c1c662a036dc378a0cbe7dbb99c332cd4b7e4bd4b2ba09a30d69c0"
+    },
+    {
+      "path": "node_modules/esprima/bin/esvalidate.js",
+      "sha256": "1c38a63e723365b57dcc71ca327d0d2ebb7d3deeaccbb22b2468e8faf80a28ee"
+    },
+    {
+      "path": "node_modules/graceful-fs/LICENSE",
+      "sha256": "2fc5460f1526810979054ecd18cd01349b57f38ea56d1e920afdea34d104540c"
+    },
+    {
+      "path": "node_modules/graceful-fs/clone.js",
+      "sha256": "d61107cea096d1fe1219cb9838b8bbddd622c291f7b32ba104a006c9d4eb817f"
+    },
+    {
+      "path": "node_modules/graceful-fs/graceful-fs.js",
+      "sha256": "a7b2b1fd0d8e26dc7b68fa023265a9ee8e923cfb4dc1bbdfa73cf384cec47ca3"
+    },
+    {
+      "path": "node_modules/graceful-fs/legacy-streams.js",
+      "sha256": "60a6a7ecf7c3e55a3ffaae13433b6cff388b7205bba6daf393c863f77a949e36"
+    },
+    {
+      "path": "node_modules/graceful-fs/package.json",
+      "sha256": "120ae70508bf5dd7a60cdb80d893b6c71322de12d90c4dbcddbeacebbd676287"
+    },
+    {
+      "path": "node_modules/graceful-fs/polyfills.js",
+      "sha256": "d6a0465ee5fb79d01e67ddac528534d2d0080134a14e269114309a47499b7127"
+    },
+    {
+      "path": "node_modules/lazy-val/package.json",
+      "sha256": "850c45c2386d1a2d0eb62404a72b1a86ee728c0d18754b0d18de72157111a14c"
+    },
+    {
+      "path": "node_modules/lazy-val/out/main.js",
+      "sha256": "b90a6539596f756ae2e885fd7d629e15a69cf092244b155e93c054faac53bc80"
+    },
+    {
+      "path": "node_modules/lazy-val/out/main.js.map",
+      "sha256": "1856e59a614d610f61f14028dd3cb78525d9f1aeb01aacafee83d751dd2cf388"
+    },
+    {
+      "path": "node_modules/lodash.isequal/LICENSE",
+      "sha256": "e159c6d48c989185448658f276375bfb2300362ec6d4ae5525a2d49c4bcb947d"
+    },
+    {
+      "path": "node_modules/lodash.isequal/index.js",
+      "sha256": "e552928a511748303101cfd03826a777cfa359eade6a4a60f92c923edbf9184c"
+    },
+    {
+      "path": "node_modules/lodash.isequal/package.json",
+      "sha256": "9a201f0e3354997753f098ebe5eef70ec0e15cd561e8ef31e78768c58d9eed8d"
+    },
+    {
+      "path": "node_modules/ms/index.js",
+      "sha256": "55986972f5f3c9446f876c576e1cd30fd4f04cd26527efbb5ad834637c740e4c"
+    },
+    {
+      "path": "node_modules/ms/license.md",
+      "sha256": "6652830c2607c722b66f1b57de15877ab8fc5dca406cc5b335afeb365d0f32c1"
+    },
+    {
+      "path": "node_modules/ms/package.json",
+      "sha256": "7facc3283b9bdc72541307299a20e163cbbb60a27d573de8287c1257d5e847f5"
+    },
+    {
+      "path": "node_modules/sax/LICENSE",
+      "sha256": "3098be2717081cfe2b88a0faa221cb4f2326720cb8ce869199a9d6234f219319"
+    },
+    {
+      "path": "node_modules/sax/package.json",
+      "sha256": "a41f54aab621809556fb2341cc7ab5cf5575051c1f460e0b8a5a5cc871de03c7"
+    },
+    {
+      "path": "node_modules/sax/lib/sax.js",
+      "sha256": "fa534a9eefadbfdcd35ffb33c827ad4b34069699a79401516879e0b56d6d3827"
+    }
+  ],
+  "variants": [
+    {
+      "channel": "official",
+      "version": "1.0.9",
+      "platform": "win32",
+      "arch": "x64",
+      "source": "https://olh5download.sanguosha.com/olh5/wd/win/official/SGSOL_SetUp.exe",
+      "installerSha256": "2a4f1f2da94e395bc9725a363be15d379583c513d043910b85d8ae2ace1468d1",
+      "sha256": "c268ee303402a14b77e86840426571043c6ac95928b4cdfd33c76ebcc6a149b4",
+      "resources": [
+        {
+          "path": "app-update.yml",
+          "sha256": "e6354af71d375eb065de882a46efb1b0632c647f996dd0d726a51e044952fbd3"
+        },
+        {
+          "path": "elevate.exe",
+          "sha256": "f690ec9f6ee626126f1576c38a4693c6dce358f496f146b8c50b3b7099f3e842"
+        },
+        {
+          "path": "greenworks/greenworks.js",
+          "sha256": "e308321bcd8eccfa0e13a9c5b71d7f9189d92a0381dedc648220a12d3e59117d"
+        },
+        {
+          "path": "greenworks/lib/greenworks-win64.node",
+          "sha256": "4839581284d93b06394d6ec06b40e995cf83660dbed8331c42bd168d5ba9b7a6"
+        },
+        {
+          "path": "greenworks/lib/sdkencryptedappticket64.dll",
+          "sha256": "f94fc9e651976dc8c8e1f629e061f02fba12e9d4f7d3b2a96f829c9eaf063b05"
+        },
+        {
+          "path": "greenworks/lib/steam_api64.dll",
+          "sha256": "9dbf94aa23cfc960fd82e600877fefc763d4ce58ed13778a447ac0ae4b25c1c7"
+        }
+      ],
+      "files": [
+        {
+          "path": "package.json",
+          "sha256": "0f983f4a092834588ce9f393a57d941969fc46313036c69aefd947af102428aa"
+        }
+      ]
+    },
+    {
+      "channel": "official",
+      "version": "1.0.9",
+      "platform": "win32",
+      "arch": "ia32",
+      "source": "https://olh5download.sanguosha.com/olh5/wd/win/official/SGSOL_SetUp.exe",
+      "installerSha256": "2a4f1f2da94e395bc9725a363be15d379583c513d043910b85d8ae2ace1468d1",
+      "sha256": "c268ee303402a14b77e86840426571043c6ac95928b4cdfd33c76ebcc6a149b4",
+      "resources": [
+        {
+          "path": "app-update.yml",
+          "sha256": "e6354af71d375eb065de882a46efb1b0632c647f996dd0d726a51e044952fbd3"
+        },
+        {
+          "path": "elevate.exe",
+          "sha256": "f690ec9f6ee626126f1576c38a4693c6dce358f496f146b8c50b3b7099f3e842"
+        },
+        {
+          "path": "greenworks/greenworks.js",
+          "sha256": "e308321bcd8eccfa0e13a9c5b71d7f9189d92a0381dedc648220a12d3e59117d"
+        },
+        {
+          "path": "greenworks/lib/greenworks-win64.node",
+          "sha256": "4839581284d93b06394d6ec06b40e995cf83660dbed8331c42bd168d5ba9b7a6"
+        },
+        {
+          "path": "greenworks/lib/sdkencryptedappticket64.dll",
+          "sha256": "d2093d7a47aa698d1f9c75eaa893a4cbdfb976df1a1ac66baa2befb82ea51a4e"
+        },
+        {
+          "path": "greenworks/lib/steam_api64.dll",
+          "sha256": "9d21603cbaaf9fb5a3996a8db09d8fbcdde7fd2d16ba41b023c056dbc46e59c3"
+        }
+      ],
+      "files": [
+        {
+          "path": "package.json",
+          "sha256": "0f983f4a092834588ce9f393a57d941969fc46313036c69aefd947af102428aa"
+        }
+      ]
+    },
+    {
+      "channel": "4399",
+      "version": "1.0.9",
+      "platform": "win32",
+      "arch": "x64",
+      "source": "https://olh5download.sanguosha.com/olh5/wd/win/4399/SGSOL_SetUp.exe",
+      "installerSha256": "f5d6b784947e28a615d64462d877c86225e9fae9117bd69c1ae49f1c699ce92e",
+      "sha256": "c1991dc8d8953c91b35d3031b4388a6ccceacdb5fa75ec1a14a29f13a93626d8",
+      "resources": [
+        {
+          "path": "app-update.yml",
+          "sha256": "e6354af71d375eb065de882a46efb1b0632c647f996dd0d726a51e044952fbd3"
+        },
+        {
+          "path": "elevate.exe",
+          "sha256": "a2d5bebd3a65e21f74a6af857059f7c748f3a6f31ee7a21bfea2efec28956344"
+        },
+        {
+          "path": "greenworks/greenworks.js",
+          "sha256": "e308321bcd8eccfa0e13a9c5b71d7f9189d92a0381dedc648220a12d3e59117d"
+        },
+        {
+          "path": "greenworks/lib/greenworks-win64.node",
+          "sha256": "4839581284d93b06394d6ec06b40e995cf83660dbed8331c42bd168d5ba9b7a6"
+        },
+        {
+          "path": "greenworks/lib/sdkencryptedappticket64.dll",
+          "sha256": "efeebec9d58b7133f906f1a4b156feb736894d88074ffbdc3b837e165a0e76b2"
+        },
+        {
+          "path": "greenworks/lib/steam_api64.dll",
+          "sha256": "91790d4decbc04b8c7464402ba6693db9c7a97f999b9301d082124994b91656b"
+        }
+      ],
+      "files": [
+        {
+          "path": "package.json",
+          "sha256": "6b26f6d5e0c9252f74e04ad5f8e1688d37993e029fc741f4b170fe24b1a4dac1"
+        }
+      ]
+    },
+    {
+      "channel": "4399",
+      "version": "1.0.9",
+      "platform": "win32",
+      "arch": "ia32",
+      "source": "https://olh5download.sanguosha.com/olh5/wd/win/4399/SGSOL_SetUp.exe",
+      "installerSha256": "f5d6b784947e28a615d64462d877c86225e9fae9117bd69c1ae49f1c699ce92e",
+      "sha256": "c1991dc8d8953c91b35d3031b4388a6ccceacdb5fa75ec1a14a29f13a93626d8",
+      "resources": [
+        {
+          "path": "app-update.yml",
+          "sha256": "e6354af71d375eb065de882a46efb1b0632c647f996dd0d726a51e044952fbd3"
+        },
+        {
+          "path": "elevate.exe",
+          "sha256": "a2d5bebd3a65e21f74a6af857059f7c748f3a6f31ee7a21bfea2efec28956344"
+        },
+        {
+          "path": "greenworks/greenworks.js",
+          "sha256": "e308321bcd8eccfa0e13a9c5b71d7f9189d92a0381dedc648220a12d3e59117d"
+        },
+        {
+          "path": "greenworks/lib/greenworks-win64.node",
+          "sha256": "4839581284d93b06394d6ec06b40e995cf83660dbed8331c42bd168d5ba9b7a6"
+        },
+        {
+          "path": "greenworks/lib/sdkencryptedappticket64.dll",
+          "sha256": "350cb4773083facd6385ae0ea9bb78541f958e064af5d934a16920d1542aa62f"
+        },
+        {
+          "path": "greenworks/lib/steam_api64.dll",
+          "sha256": "67542b7d3360cb4366979b1511ea978d11010b31c2a206d5fbf5bc21823985e5"
+        }
+      ],
+      "files": [
+        {
+          "path": "package.json",
+          "sha256": "6b26f6d5e0c9252f74e04ad5f8e1688d37993e029fc741f4b170fe24b1a4dac1"
+        }
+      ]
+    },
+    {
+      "channel": "kuaiwan",
+      "version": "1.0.9",
+      "platform": "win32",
+      "arch": "x64",
+      "source": "https://olh5download.sanguosha.com/olh5/wd/win/kuaiwan/SGSOL_SetUp.exe",
+      "installerSha256": "ad7abb231a74b4db0061ecd4ce19151fa38fd08ab1705a641694ed95c8c44937",
+      "sha256": "34d60b9f83268724118512c2f6ded8178067f3faf22bbace707cb5043e500726",
+      "resources": [
+        {
+          "path": "app-update.yml",
+          "sha256": "e6354af71d375eb065de882a46efb1b0632c647f996dd0d726a51e044952fbd3"
+        },
+        {
+          "path": "elevate.exe",
+          "sha256": "59c75f7cecd54e60fdd1b6dfee6292eea2c3079569f31484a878d8355e7b94e8"
+        },
+        {
+          "path": "greenworks/greenworks.js",
+          "sha256": "e308321bcd8eccfa0e13a9c5b71d7f9189d92a0381dedc648220a12d3e59117d"
+        },
+        {
+          "path": "greenworks/lib/greenworks-win64.node",
+          "sha256": "4839581284d93b06394d6ec06b40e995cf83660dbed8331c42bd168d5ba9b7a6"
+        },
+        {
+          "path": "greenworks/lib/sdkencryptedappticket64.dll",
+          "sha256": "98b4220e5f329676c50c34430d1b68a752627f01b2a59dffecdee38c85a43594"
+        },
+        {
+          "path": "greenworks/lib/steam_api64.dll",
+          "sha256": "0b05a44944956fab4fba2210660c037c8893135186bf407ffc2f3ad453845130"
+        }
+      ],
+      "files": [
+        {
+          "path": "package.json",
+          "sha256": "8277ff0a4abfcd48a765fc6f68428a67a7d2b015915b98bfae9439ed0b4cf72d"
+        }
+      ]
+    },
+    {
+      "channel": "kuaiwan",
+      "version": "1.0.9",
+      "platform": "win32",
+      "arch": "ia32",
+      "source": "https://olh5download.sanguosha.com/olh5/wd/win/kuaiwan/SGSOL_SetUp.exe",
+      "installerSha256": "ad7abb231a74b4db0061ecd4ce19151fa38fd08ab1705a641694ed95c8c44937",
+      "sha256": "34d60b9f83268724118512c2f6ded8178067f3faf22bbace707cb5043e500726",
+      "resources": [
+        {
+          "path": "app-update.yml",
+          "sha256": "e6354af71d375eb065de882a46efb1b0632c647f996dd0d726a51e044952fbd3"
+        },
+        {
+          "path": "elevate.exe",
+          "sha256": "59c75f7cecd54e60fdd1b6dfee6292eea2c3079569f31484a878d8355e7b94e8"
+        },
+        {
+          "path": "greenworks/greenworks.js",
+          "sha256": "e308321bcd8eccfa0e13a9c5b71d7f9189d92a0381dedc648220a12d3e59117d"
+        },
+        {
+          "path": "greenworks/lib/greenworks-win64.node",
+          "sha256": "4839581284d93b06394d6ec06b40e995cf83660dbed8331c42bd168d5ba9b7a6"
+        },
+        {
+          "path": "greenworks/lib/sdkencryptedappticket64.dll",
+          "sha256": "84b7e424d00a17de0da31071842070856ca23bd4477a76fc006862a83c36f0b6"
+        },
+        {
+          "path": "greenworks/lib/steam_api64.dll",
+          "sha256": "fcde484b8c118a832d39a11b206fc7d406ab4c7373ee81389478af9152d8cda3"
+        }
+      ],
+      "files": [
+        {
+          "path": "package.json",
+          "sha256": "8277ff0a4abfcd48a765fc6f68428a67a7d2b015915b98bfae9439ed0b4cf72d"
+        }
+      ]
+    },
+    {
+      "channel": "feihuo",
+      "version": "1.0.9",
+      "platform": "win32",
+      "arch": "x64",
+      "source": "https://olh5download.sanguosha.com/olh5/wd/win/feihuo/SGSOL_SetUp.exe",
+      "installerSha256": "8656b2eceee01451dcd1e88eaf625c394281c2386e0239d07909862dd80a5e3c",
+      "sha256": "14e372422cef0c83db0b2a9fc3bca5218001869b5bb2d5b7937b27f374baf50a",
+      "resources": [
+        {
+          "path": "app-update.yml",
+          "sha256": "e6354af71d375eb065de882a46efb1b0632c647f996dd0d726a51e044952fbd3"
+        },
+        {
+          "path": "elevate.exe",
+          "sha256": "784629499991c1ab503747760b1fa963608bb3b801a1155187c845fc696a2214"
+        },
+        {
+          "path": "greenworks/greenworks.js",
+          "sha256": "e308321bcd8eccfa0e13a9c5b71d7f9189d92a0381dedc648220a12d3e59117d"
+        },
+        {
+          "path": "greenworks/lib/greenworks-win64.node",
+          "sha256": "4839581284d93b06394d6ec06b40e995cf83660dbed8331c42bd168d5ba9b7a6"
+        },
+        {
+          "path": "greenworks/lib/sdkencryptedappticket64.dll",
+          "sha256": "ee90e27f7c5b019e5aee2e5457a6dc984cfdc9c5b5e2f0353cb008ee64a94560"
+        },
+        {
+          "path": "greenworks/lib/steam_api64.dll",
+          "sha256": "1f0ff3b72a34ddf26633e6418ca95c3e0bb23f0005fde0a483b963f80b9fd1db"
+        }
+      ],
+      "files": [
+        {
+          "path": "package.json",
+          "sha256": "9a0da1f3650df7bc8945268ba0ac1122ceb984073b8ecb52030a0a905673d8cf"
+        }
+      ]
+    },
+    {
+      "channel": "feihuo",
+      "version": "1.0.9",
+      "platform": "win32",
+      "arch": "ia32",
+      "source": "https://olh5download.sanguosha.com/olh5/wd/win/feihuo/SGSOL_SetUp.exe",
+      "installerSha256": "8656b2eceee01451dcd1e88eaf625c394281c2386e0239d07909862dd80a5e3c",
+      "sha256": "14e372422cef0c83db0b2a9fc3bca5218001869b5bb2d5b7937b27f374baf50a",
+      "resources": [
+        {
+          "path": "app-update.yml",
+          "sha256": "e6354af71d375eb065de882a46efb1b0632c647f996dd0d726a51e044952fbd3"
+        },
+        {
+          "path": "elevate.exe",
+          "sha256": "784629499991c1ab503747760b1fa963608bb3b801a1155187c845fc696a2214"
+        },
+        {
+          "path": "greenworks/greenworks.js",
+          "sha256": "e308321bcd8eccfa0e13a9c5b71d7f9189d92a0381dedc648220a12d3e59117d"
+        },
+        {
+          "path": "greenworks/lib/greenworks-win64.node",
+          "sha256": "4839581284d93b06394d6ec06b40e995cf83660dbed8331c42bd168d5ba9b7a6"
+        },
+        {
+          "path": "greenworks/lib/sdkencryptedappticket64.dll",
+          "sha256": "d72b4dc9f1b7b771f221af4726a270b00020b80dd7ad26a8b415fbb166be4122"
+        },
+        {
+          "path": "greenworks/lib/steam_api64.dll",
+          "sha256": "65002ccbf3dedc3b70505efbc5e91a80a3e8213af9eb6ec078218a8fcd88a8ba"
+        }
+      ],
+      "files": [
+        {
+          "path": "package.json",
+          "sha256": "9a0da1f3650df7bc8945268ba0ac1122ceb984073b8ecb52030a0a905673d8cf"
+        }
+      ]
+    },
+    {
+      "channel": "baidu",
+      "version": "1.0.9",
+      "platform": "win32",
+      "arch": "x64",
+      "source": "https://olh5download.sanguosha.com/olh5/wd/win/baidu/SGSOL_SetUp.exe",
+      "installerSha256": "f0ebf8a1aed377364e458a63e398596da2ea643d1bc79fda8acbb13f79bd3930",
+      "sha256": "8dd7457b0d21ca436fbcedce3435da42017919c817ba2c1b8bab881b62bd8814",
+      "resources": [
+        {
+          "path": "app-update.yml",
+          "sha256": "e6354af71d375eb065de882a46efb1b0632c647f996dd0d726a51e044952fbd3"
+        },
+        {
+          "path": "elevate.exe",
+          "sha256": "8284a23ca4b46c468462263ea0d76e54e85f51c549a1bd6b274cee4f33fcb3a0"
+        },
+        {
+          "path": "greenworks/greenworks.js",
+          "sha256": "e308321bcd8eccfa0e13a9c5b71d7f9189d92a0381dedc648220a12d3e59117d"
+        },
+        {
+          "path": "greenworks/lib/greenworks-win64.node",
+          "sha256": "4839581284d93b06394d6ec06b40e995cf83660dbed8331c42bd168d5ba9b7a6"
+        },
+        {
+          "path": "greenworks/lib/sdkencryptedappticket64.dll",
+          "sha256": "e5a0ab9a7bfa9342c88361b5578ab9f21974fd55b85df91f5776f518b7cd5aad"
+        },
+        {
+          "path": "greenworks/lib/steam_api64.dll",
+          "sha256": "38aa9737b364811188c74264e86925f2428c5afd9b7ab23ad8e4c2c535f43e1d"
+        }
+      ],
+      "files": [
+        {
+          "path": "package.json",
+          "sha256": "763c9a9aceb4f1fa570ab7805a84fdbde1e6db4f350da00b67bf8869ba5608b6"
+        }
+      ]
+    },
+    {
+      "channel": "baidu",
+      "version": "1.0.9",
+      "platform": "win32",
+      "arch": "ia32",
+      "source": "https://olh5download.sanguosha.com/olh5/wd/win/baidu/SGSOL_SetUp.exe",
+      "installerSha256": "f0ebf8a1aed377364e458a63e398596da2ea643d1bc79fda8acbb13f79bd3930",
+      "sha256": "8dd7457b0d21ca436fbcedce3435da42017919c817ba2c1b8bab881b62bd8814",
+      "resources": [
+        {
+          "path": "app-update.yml",
+          "sha256": "e6354af71d375eb065de882a46efb1b0632c647f996dd0d726a51e044952fbd3"
+        },
+        {
+          "path": "elevate.exe",
+          "sha256": "8284a23ca4b46c468462263ea0d76e54e85f51c549a1bd6b274cee4f33fcb3a0"
+        },
+        {
+          "path": "greenworks/greenworks.js",
+          "sha256": "e308321bcd8eccfa0e13a9c5b71d7f9189d92a0381dedc648220a12d3e59117d"
+        },
+        {
+          "path": "greenworks/lib/greenworks-win64.node",
+          "sha256": "4839581284d93b06394d6ec06b40e995cf83660dbed8331c42bd168d5ba9b7a6"
+        },
+        {
+          "path": "greenworks/lib/sdkencryptedappticket64.dll",
+          "sha256": "c610b8b2c261872d7936ac64ba9fc968dd74525a56ffc8160e5cca21d85489e7"
+        },
+        {
+          "path": "greenworks/lib/steam_api64.dll",
+          "sha256": "a7a91b35c944c4fcef2e82bcd14c64bb9cd1788608281adfcf4e0a0872ff770b"
+        }
+      ],
+      "files": [
+        {
+          "path": "package.json",
+          "sha256": "763c9a9aceb4f1fa570ab7805a84fdbde1e6db4f350da00b67bf8869ba5608b6"
+        }
+      ]
+    }
+  ]
+}

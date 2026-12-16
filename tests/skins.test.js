@@ -933,7 +933,15 @@ test('skin tools panel has independent persisted switches and does not read inve
     assert.deepEqual(skins.manifest.categories, ['tools']);
     const switches = () => [...h.dom.window.document.querySelectorAll('[role=switch]')];
     h.render();
-    assert.deepEqual(switches().map(input => input.checked), [true, true, true, false, false, false, false, false, true]);
+    assert.deepEqual(switches().map(input => input.checked), [true, true, true, true, false, false, false, false, false, true]);
+    const show = switches()[3];
+    assert.equal(show.labels[0].textContent, '本地三国秀');
+    show.click();
+    assert.equal(h.settings.get('localShow'), false);
+    show.click();
+    assert.equal(h.settings.get('localShow'), true);
+    show.click();
+    assert.equal(h.settings.get('localShow'), false);
     const [otherPlayers, crossServer, optimize] = switches().slice(-3);
     otherPlayers.click();
     assert.match(otherPlayers.getAttribute('aria-description'), /武将框/);

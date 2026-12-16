@@ -142,6 +142,33 @@ try {
   await page.screenshot({path:resolve(output,'native-quandao-count.png')});
   await page.evaluate(()=>{config.quandaoCount=false;runtime.tick();});
   assert.equal(await page.evaluate(()=>item.label),'权道');
+  const luanji = await page.evaluate(async () => {
+    const self = scene.SelfSeatUi, bar = self.getButtonBar(), calls = [];
+    Object.assign(self.seat,{Index:0,Figure:1,IsFull:true,IsSameFigure:(a,b)=>(a<=2)===(b<=2)});
+    const enemy = {Index:2,Figure:3,IsFull:true,IsDead:false};
+    scene.seatContainer.seatUIs = [self,{seat:enemy}];
+    const seats = [self.seat,{Index:1,Figure:0,IsFull:false,IsDead:false},enemy];
+    scene.gameManager = {Seats:seats};
+    item.Skill={SkillId:891,Name:'乱击'}; item.activated=false;
+    runtime.tick(); runtime.toggle(891);
+    bar.btns = [{name:'btnOK',_enabled:false},{name:'btnCancel',_enabled:true}];
+    bar.Button_Click = btn => calls.push(btn.name);
+    bar.txtOptMsg = {_innerHTML:'请选择一名角色，令其不成为<font color="#ffff00">万箭齐发</font>的目标'};
+    self.cardContainer.selectCardContext={message:'请选择两张同花色的手牌'};
+    scene.seatContainer.selectContext={Skill:{ID:891},SelectCountMin:1};
+    async function ask() {
+      bar.Show(); runtime.tick(); await new Promise(resolve=>setTimeout(resolve,30));
+      return calls.length;
+    }
+    const solo = await ask();
+    seats[1]={Index:1,Figure:2,IsFull:true,IsDead:false};
+    const companion = await ask();
+    delete scene.gameManager;
+    const uiOnly = await ask();
+    return {solo,companion,uiOnly,calls};
+  });
+  assert.deepEqual(luanji,{solo:1,companion:1,uiOnly:2,calls:['btnCancel','btnCancel']});
+
   await page.evaluate(()=>{runtime.dispose();scope.dispose();});
   assert.equal(await page.evaluate(()=>layoutSkills.every(s=>s.getChildByName('sgs-play-assist-lock')===null)),true);
   await page.mouse.click(450,330);assert.equal(await page.evaluate(()=>clicks),3,'original handler restored');

@@ -51,6 +51,37 @@ function fixture(t, change = {}) {
 // Drive one scheduled cycle without waiting for a real minute.
 const enable = controller => { controller.options({ automatic: true }); return controller; };
 
+test('officer tasks reserve quest IDs and only confirm on explicit point zero, even with exclusions', async t => {
+  const f = fixture(t); f.self.OfficerLevel = 2;
+  const points = new Map([[601, 20], [602, 15]]);
+  f.classes.OfficerManager = Object.assign(new Emitter(), { TaskStatusDic: points,
+    hasListener(type) { return !!this._events[type]?.length; },
+    SendClientGJGetTaskPointReq(id) { f.sent.push(['officer', id]); } });
+  f.game.getConfigData = name => name === 'h5_officer' ? { root: { task: [
+    { id: 601, taskid: 101, officer: 1 }, { id: 602, taskid: 102, officer: 2, preTask: 601 },
+  ] } } : null;
+  const plan = tasks => planRewards(f.adapter, { tasks, excludeTrial: true }).actions;
+  assert.equal(plan(false).length, 0);
+  assert.deepEqual(plan(true).map(a => a.key), ['officer-task:601']);
+  const [action] = plan(true);
+  const waiting = awaitClaim(action, { valid: () => true, timeout: 500, poll: 5 });
+  const [duplicate] = plan(true); duplicate.send(); duplicate.releaseClaim();
+  assert.deepEqual(f.sent, [['officer', 601]]);
+  points.delete(601); assert.equal(action.done(), false);
+  points.set(601, 0);
+  assert.equal((await waiting).status, 'confirmed');
+  assert.equal(f.classes.OfficerManager.hasListener('sgs.toolbox.officer.pending.601'), false);
+  assert.deepEqual(plan(true).map(a => a.key), ['officer-task:602']);
+  f.controller.options({ sign: false, mail: false, tasks: true, activities: false, welfare: false, codes: false });
+  f.ranked.NewPWDailyRewardId = 2;
+  f.classes.OfficerManager.SendClientGJGetTaskPointReq = id => {
+    f.sent.push(['officer', id]); points.set(id, 0);
+  };
+  await enable(f.controller).run();
+  assert.deepEqual(f.sent, [['officer', 601], ['officer', 602]]);
+  assert.equal(f.controller.snapshot().confirmed, 1);
+});
+
 test('conditional return rewards and raw selection lists never issue ordinary task claims', async t => {
   const f = fixture(t); f.ranked.NewPWDailyRewardId = 2;
   f.task.baseVo = { _name: '回归登录-第四天', _rewardItem: { ReturnReward: { RewardItem: [] } } };

@@ -20,10 +20,12 @@ function readTabs(directory, channels) {
   const containsChannel = id => channels.some(channel => channel.id === id);
   const tabs = [];
   for (const entry of value.tabs.slice(0, maxProfiles)) {
-    if (!entry || !containsChannel(entry.channelId) || typeof entry.id !== 'string' ||
+    // Keep the partition when migrating an old Feihuo tab to the official login.
+    const channelId = entry?.channelId === 7 ? 1 : entry?.channelId;
+    if (!entry || !containsChannel(channelId) || typeof entry.id !== 'string' ||
       (entry.id !== MAIN_TAB && !tabId.test(entry.id)) || tabs.some(tab => tab.id === entry.id)) continue;
-    tabs.push({ id: entry.id, channelId: entry.channelId, open: entry.open === true || (value.version === 1 && entry.id === MAIN_TAB),
-      accountId: typeof entry.accountId === 'string' && accountId.test(entry.accountId) ? entry.accountId : null });
+    tabs.push({ id: entry.id, channelId, open: entry.open === true || (value.version === 1 && entry.id === MAIN_TAB),
+      accountId: entry.channelId === channelId && typeof entry.accountId === 'string' && accountId.test(entry.accountId) ? entry.accountId : null });
   }
   return { tabs, active: tabs.some(tab => tab.id === value.active && tab.open) ? value.active : tabs.find(tab => tab.open)?.id ?? null,
     audioMode: audioModes.has(value.audioMode) ? value.audioMode : 'first',

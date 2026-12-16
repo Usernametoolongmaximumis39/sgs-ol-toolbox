@@ -94,6 +94,7 @@ try {
             await panelButton(roleLabel[state] || roleLabel.rebel).click();
             if (state === 'rebel') await panelButton('不点将').click();
             if (state === 'rebel-point') await panelButton('点将').click();
+            if (state === 'officer') await panelButton('官阶任务').click();
             if (state === 'auto') await panelButton('酒馆三项领齐').click();
           }
           for (const width of widths) {
@@ -113,6 +114,7 @@ try {
         if (state !== 'confirm') await panelButton(roleLabel[state] || roleLabel.rebel).click();
         if (state === 'rebel') await panelButton('不点将').click();
         if (state === 'rebel-point') await panelButton('点将').click();
+        if (state === 'officer') await panelButton('官阶任务').click();
         const action = state === 'confirm' ? panelButton('确认并开始速刷')
           : panelButton(state === 'auto' ? '开始挂机' : '开始速刷');
         await action.scrollIntoViewIfNeeded();
@@ -883,7 +885,43 @@ try {
   await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.reload('gaizhu'));
   await panelButton('自动挂机').click();
   await panelButton('身份').click();
-  await captureStates(['host', 'rebel', 'rebel-point', 'auto']);
+  await captureStates(['host', 'rebel', 'officer', 'rebel-point', 'auto']);
+  await page.evaluate(() => {
+    const d = window.__SGS_TOOLBOX_DEMO__, classes = window.Laya.ClassUtils, previous = classes.getClass;
+    const points = new Map([[601, 20]]);
+    const officer = { OfficerSLv: 2, TaskStatusDic: points, SendClientGJGetTaskPointReq(id) { d.requests.push(['officer-claim', id]); } };
+    const tasks = { reqTaskProgressByIds([TaskID]) { d.proxy.event('SmsgUpdateTaskProgressToClient', { Protocol: { TaskID, Count: 0 } }); } };
+    classes.getClass = name => name === 'OfficerManager' ? officer : name === 'TaskManager' ? tasks : previous(name);
+    const rows = [{ id: 601, taskid: 63601, type: 1, officer: 1 }, { id: 602, taskid: 63602, type: 1, officer: 2, preTask: 601 }];
+    d.configs.h5_officer = { root: { task: rows } };
+    d.configs.gn_dbs_quest = { TaskAll: { Task: rows.map((r, i) => ({ _attributes: { id: r.taskid, name: '武将专精' },
+      ConditionReq: { _attributes: { reqType: 2, param2: i + 2, count: 5 } } })) } };
+    d.collected = () => points.set(601, 0);
+    d.endOfficer = () => { classes.getClass = previous; delete d.configs.h5_officer; delete d.configs.gn_dbs_quest; };
+    d.room('rebel');
+  });
+  const officerBefore = await requestCount('point'), readyBefore = await requestCount('ready');
+  await panelButton('反贼大号').click(); await panelButton('官阶任务').click(); await panelButton('开始速刷').click();
+  await hasRequest('officer-claim', 601);
+  await page.clock.runFor(1750);
+  assert.equal(await requestCount('point'), officerBefore);
+  assert.equal(await requestCount('ready'), readyBefore);
+  assert.equal(await requestCount('officer-claim'), 1);
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.collected());
+  await waitCount('ready', readyBefore);
+  assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'point').at(-1)), ['point', 2, 3]);
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.selection());
+  await panelButton('打完本局停止').focus(); await page.keyboard.press('Enter');
+  await root.getByText('打完本局后停止，不再开新局', { exact: true }).waitFor();
+  await saveScreenshot('officer-ending');
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.settle());
+  await page.clock.runFor(3000);
+  await panelButton('开始速刷').waitFor();
+  assert.equal(await requestCount('ready'), readyBefore + 1);
+  assert.equal(await requestCount('point'), officerBefore + 1);
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.endOfficer());
+  await panelButton('点将').click();
+  checks.push('officer claim blocks point and ready until zero points, then exact specialization and keyboard stop after settlement');
   await panelButton('盖主小号').click();
   assert.equal(await root.getByRole('switch', { name: '等1分钟', exact: true }).evaluate(node => getComputedStyle(node).appearance), 'none');
   const pkg = await makePluginPackage(await bundlePlugin('gaizhu'));

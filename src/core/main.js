@@ -10,6 +10,7 @@ import { fullPluginPanels, localAppearanceSyncPackage, consolidationDigests } fr
 import { registerBundledPackages } from './register-bundled.js';
 import { startOwnedRuntime } from './runtime-owner.js';
 import { Settings, PackageStore } from './storage.js';
+import { watchUserSettings } from './microclient-user-settings.js';
 import { openAccountRecords } from './account-records.js';
 import { MicroclientPackageStore } from './microclient-package-store.js';
 import { SessionJournal, installMessageBridge } from './session.js';
@@ -76,7 +77,7 @@ async function initialize(win, api, mobileSkinPort) {
   const scheduledMicroclient = MICROCLIENT && Boolean(win.__SGS_TOOLBOX_SECKILL_RESERVATION__);
   const onlyPlugin = DEVELOPMENT && ['daily-rewards', 'effects', 'skins', 'shanhetu', 'themes', 'baisheng', 'appearances', 'seckill', 'gaizhu', 'ledger'].includes(win.__SGS_TOOLBOX_DEMO__?.onlyPlugin)
     && win.location?.hostname === '127.0.0.1' ? win.__SGS_TOOLBOX_DEMO__.onlyPlugin : null;
-  const settings = new Settings(read(() => win.localStorage), onlyPlugin ? `sgstoolbox:demo:${onlyPlugin}:` : 'sgstoolbox:'), journal = new SessionJournal();
+  const local = read(() => win.localStorage), journal = new SessionJournal();
   const diagnostics = createCardDiagnostics({ journal, scope, version: CORE_VERSION });
   Object.assign(api, { version: CORE_VERSION, journal, diagnostics });
   let bridge;
@@ -88,6 +89,33 @@ async function initialize(win, api, mobileSkinPort) {
   watchHandAvailability(game, scope, sceneWatch);
   installBattleSettlement(game, scope, sceneWatch, { window: win, autoCloseMvp: MICROCLIENT });
   const getAccount = () => readNativeAccount({ game });
+  const active = {};
+  bridge = installMessageBridge(win, journal, scope, message => active.shell?.setStatus(message), {
+    getTargets: game.getMessageTargets, sceneWatch, shanheDiagnostics: {
+      tracks: name => active.shanhe?.tracks(name),
+      observe: (...args) => active.shanhe?.observe(...args),
+    },
+    observeStartupDispatch: startup?.observeDispatch,
+    observeType: startup ? (type, source, observed) => {
+      startup.observeMessage(type, source);
+      diagnostics.observeType(type, source, observed);
+    } : diagnostics.observeType,
+  });
+  if (startup) {
+    const stop = scope.add(sceneWatch.watch(() => {
+      if (startup.observeGame(!!win.Laya?.stage, game.getRenderedScene(), bridge.getStatus().targets.includes('ServerProxy'))) stop();
+    }, 500, true));
+  }
+  const mount = (session, settings) => mountToolbox({ win, api, scope: session, settings, mobileSkinPort, scheduledMicroclient,
+    onlyPlugin, startup, journal, diagnostics, game, sceneWatch, getAccount, bridge, active });
+  if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ &&
+      !scheduledMicroclient && typeof win.__SGS_TOOLBOX_USER_SETTINGS__ === 'function') {
+    return watchUserSettings({ win, scope, local, game, getAccount, journal, sceneWatch, mount });
+  }
+  return mount(scope, new Settings(local, onlyPlugin ? `sgstoolbox:demo:${onlyPlugin}:` : 'sgstoolbox:'));
+}
+async function mountToolbox({ win, api, scope, settings, mobileSkinPort, scheduledMicroclient,
+  onlyPlugin, startup, journal, diagnostics, game, sceneWatch, getAccount, bridge, active }) {
   const syncKey = id => syncGameAccountKey(win, id);
   const managedSync = !scheduledMicroclient && (!win.__SGS_TOOLBOX_DEMO__ || win.__SGS_TOOLBOX_DEMO__.managedSync === true)
     ? createManagedSync(win, scope, getAccount, syncKey, createPrivateHttpTransport(win, mobileSkinPort), {
@@ -96,6 +124,7 @@ async function initialize(win, api, mobileSkinPort) {
     }) : null;
   if (managedSync) {
     const readDirectReport = game.readStargazingReport;
+    scope.add(() => { game.readStargazingReport = readDirectReport; });
     game.readStargazingReport = async options => await managedSync.readStargazingReport(options) ?? readDirectReport(options);
   }
   const preferenceSync = managedSync && createPreferenceSync({ settings, sync: managedSync, gameAccountKey: syncKey, scope,
@@ -124,25 +153,15 @@ async function initialize(win, api, mobileSkinPort) {
   const cardStyles = new CardStyleRegistry({ window: win, document: win.document, game, settings, scope, sceneWatch });
   const backgrounds = new BackgroundRegistry({ window: win, game, settings, scope, sceneWatch });
   const shanheDiagnostics = createShanheDiagnostics(game, backgrounds);
+  active.shell = shell;
+  active.shanhe = shanheDiagnostics;
+  scope.add(() => { active.shell = active.shanhe = null; });
   const audioSchemes = createAudioSchemes({ window: win, game, settings, scope, sceneWatch, notify: shell.notify, journal });
   scope.add(game.onSceneChange(scene => shell.setGameView(gameViewForScene(scene))));
   shell.setGameView(gameViewForScene(game.getScene()));
   const stampScreenshot = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ && !scheduledMicroclient
     ? createMicroclientWatermark({ window: win, scope, getAccount, coreVersion: CORE_VERSION, edition: EDITION }) : null;
   const screenshot = createScreenshotController({ window: win, game, settings, scope, notify: shell.notify, stampScreenshot });
-  bridge = installMessageBridge(win, journal, scope, message => shell.setStatus(message), {
-    getTargets: game.getMessageTargets, sceneWatch, shanheDiagnostics,
-    observeStartupDispatch: startup?.observeDispatch,
-    observeType: startup ? (type, source, observed) => {
-      startup.observeMessage(type, source);
-      diagnostics.observeType(type, source, observed);
-    } : diagnostics.observeType,
-  });
-  if (startup) {
-    const stop = scope.add(sceneWatch.watch(() => {
-      if (startup.observeGame(!!win.Laya?.stage, game.getRenderedScene(), bridge.getStatus().targets.includes('ServerProxy'))) stop();
-    }, 500, true));
-  }
   let mounted = false;
   const marketConnection = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__
     ? null : createMarketConnection(settings, win.fetch.bind(win), shell.notify);

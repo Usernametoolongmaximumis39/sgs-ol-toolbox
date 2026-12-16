@@ -1,3 +1,5 @@
+import { hasChangelog } from '../src/ui/changelog.js';
+import { DEVELOPMENT } from '../src/core/distribution.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -187,7 +189,8 @@ test('plugin contract: real manager and shell keep order and collapse through re
   h.shell.shadow.querySelector('[data-category=manage]').click();
   assert.ok(h.shell.shadow.querySelector('.tabs')); assert.deepEqual(groupOrder(h.shell), ['placement']);
   assert.ok(h.shell.shadow.querySelector('[data-contract-panel=main]'));
-  h.shell.shadow.querySelector('[data-category=info]').click(); assert.deepEqual(groupOrder(h.shell), ['placement']);
+  h.shell.shadow.querySelector('[data-category=info]').click();
+  assert.deepEqual(groupOrder(h.shell), !DEVELOPMENT && hasChangelog ? ['placement', 'core:changelog'] : ['placement']);
   assert.ok(h.shell.shadow.querySelector('[data-contract-panel=help]'));
 });
 

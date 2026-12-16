@@ -9,7 +9,8 @@ const fs = require('fs');
 const path = require('path');
 const code = fs.readFileSync(path.join(__dirname, 'toolbox.js'), 'utf8');
 const installedPackage = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')); } catch (_) { return {}; } })();
-const CHANNELS = [{ id: 1, name: '官服' }, { id: 3, name: '4399' }];
+const CHANNELS = [{ id: 1, name: '官服' }, { id: 3, name: '4399' }, { id: 5, name: '快玩' },
+  { id: 9, name: '百度' }];
 function channelFile() {
   let base;
   try { base = app.getPath('userData'); } catch (_) { base = process.env.APPDATA ? path.join(process.env.APPDATA, 'SGSOL') : path.join(__dirname, '..'); }
@@ -24,11 +25,19 @@ function readChannel() {
 }
 function channelList() {
   const login = Array.isArray(installedPackage.LoginURL) ? installedPackage.LoginURL : [];
-  return CHANNELS.map(channel => ({ ...channel, url: login[channel.id - 1] }))
-    .filter(channel => typeof MicroclientAccounts === 'undefined'
-      ? typeof channel.url === 'string' && !!channel.url
-      : MicroclientAccounts.loginChannel(channel.url) === channel.id);
+  return CHANNELS.map(channel => {
+    const source = login[channel.id - 1];
+    return { ...channel, url: typeof MicroclientAccounts === 'undefined' ? source : MicroclientAccounts.channelURL(channel.id, source) };
+  }).filter(channel => typeof channel.url === 'string' && !!channel.url);
 }
+// The stock primary webview reads this table after ready. Use the same HTTPS
+// destination as new tabs, without editing package.json or the updater table.
+app.once('ready', () => {
+  if (typeof MicroclientAccounts === 'undefined' || !Array.isArray(global.LoginURL)) return;
+  const login = global.LoginURL.slice();
+  for (const { id, url } of channelList()) login[id - 1] = url;
+  global.LoginURL = login;
+});
 function channelPackageId(fallback) {
   const channels = channelList();
   if (typeof MicroclientAccounts !== 'undefined') {
@@ -36,15 +45,16 @@ function channelPackageId(fallback) {
     if (primary) return primary.channelId;
   }
   const saved = readChannel();
+  if (saved === 7) return 1;
   if (saved !== null && channels.some(channel => channel.id === saved)) return saved;
   const value = Number(fallback);
-  return Number.isInteger(value) && value > 0 ? value : 1;
+  return Number.isInteger(value) && value > 0 && value !== 7 ? value : 1;
 }
 function channelState() {
   const channels = channelList();
   const installed = Number.isInteger(Number(installedPackage.packageId)) ? Number(installedPackage.packageId) : 1;
   const running = Number.isInteger(Number(global.PackageId)) ? Number(global.PackageId) : installed;
-  return { running, channels };
+  return { running: running === 7 ? 1 : running, channels };
 }
 if (typeof module !== 'undefined') module.exports = { channelPackageId };
 const mainFrames = new WeakMap();

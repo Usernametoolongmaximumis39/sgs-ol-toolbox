@@ -66,6 +66,105 @@ function fixture(t, stored = new Map()) {
   };
 }
 
+function officerFixture(t) {
+  const f = fixture(t), points = new Map(), owned = new Set([2, 3]);
+  const config = f.ctx.game.getConfigData, getClass = f.ctx.game.getClass;
+  const rows = [{ id: 601, taskid: 63601, type: 1, officer: 1 }, { id: 602, taskid: 63602, type: 1, preTask: 601, officer: 2 }];
+  const Task = rows.map((row, i) => ({ _attributes: { name: '武将专精', id: row.taskid },
+    ConditionReq: { _attributes: { reqType: 2, param2: 2 + i, count: 5 } } }));
+  const officer = { OfficerSLv: 2, TaskStatusDic: points, SendClientGJGetTaskPointReq(id) { f.calls.push(['claim', id]); } };
+  const tasks = { reqTaskProgressByIds(ids) { f.calls.push(['refresh', ...ids]); } };
+  f.ctx.game.getClass = name => ({ OfficerManager: officer, TaskManager: tasks, GameGeneralManager: { HasGeneral: id => owned.has(id) } })[name] || getClass(name);
+  f.ctx.game.getConfigData = name => name === 'h5_officer' ? { root: { task: rows } } : name === 'gn_dbs_quest' ? { TaskAll: { Task } } : config(name);
+  const progress = (TaskID, Count) => f.emit('SmsgUpdateTaskProgressToClient', { Protocol: { TaskID, Count } });
+  return { ...f, points, owned, officer, progress };
+}
+
+test('gaizhu: manual end-of-round stop keeps playing and never enters another room cycle', async t => {
+  for (const role of ['host', 'auto', 'rebel']) {
+    const f = fixture(t);
+    if (role === 'rebel') f.rebel();
+    f.scene(f.game); f.controller.setOptions({ role });
+    f.controller.finishRound();
+    assert.equal(f.controller.snapshot().stopAfterRound, true);
+    f.advance(1200);
+    if (role === 'host') assert.equal(f.calls.filter(x => x === 'kurou').length, 2);
+    f.emit('MsgGameOver', {}); await flush();
+    assert.equal(f.controller.snapshot().phase, 'settling');
+    f.scene(f.room); f.advance(); f.advance(2200);
+    assert.equal(f.controller.snapshot().role, 'off');
+    assert.equal(f.controller.snapshot().rounds, 1);
+    assert.ok(!f.calls.some(x => ['start','ready','ai','clear-slot'].includes(x)));
+  }
+});
+
+test('gaizhu: end-of-round stop closes training results and prevents nation restarts', async t => {
+  for (const autoMode of ['training', 'nation']) {
+    const f = fixture(t);
+    const mode = autoMode === 'training' ? { ModeID: 160, Section: 3 } : { ModeID: 28, RuleTypeID: 5 };
+    f.ctx.game.getClass = name => name === 'GameContext' ? { GetModeVO: () => mode } : null;
+    f.scene(f.game);
+    f.controller.setOptions({ role: 'auto', autoMode });
+    f.controller.finishRound();
+    assert.equal(f.controller.snapshot().stopAfterRound, true);
+    if (autoMode === 'training') {
+      f.game._children = [{ name: 'RogueLike1v1ZhanJiWindow', onClickClose() { f.calls.push('close'); },
+        onClickAgain() { assert.fail('another training match requested'); } }];
+    } else {
+      f.emit('MsgGameOver', {}); await flush(); f.scene(f.room);
+    }
+    f.advance(2000); f.advance(5000);
+    assert.equal(f.controller.snapshot().role, 'off');
+    assert.equal(f.controller.snapshot().rounds, 1);
+    assert.equal(f.calls.includes('close'), autoMode === 'training');
+    assert.ok(!f.calls.some(x => ['start', 'ready', 'ai'].includes(x)));
+  }
+});
+
+test('gaizhu: specialization waits for matching progress, point acknowledgement and collected points before moving on', t => {
+  for (const solo of [true, false]) {
+    const f = officerFixture(t);
+    if (!solo) f.rebel();
+    f.mgr.saveFigureConfiger = () => { throw new Error('must not save the temporary officer pick'); };
+    f.controller.setOptions({ role: solo ? 'auto' : 'rebel', pick: 'officer' });
+    f.progress(63602, 1); f.advance();
+    assert.deepEqual(f.calls, [['refresh', 63601]]);
+    f.progress(63601, 4); f.advance(); f.advance(); f.advance(); f.advance(1500);
+    assert.ok(f.calls.includes(solo ? 'start' : 'ready'));
+    assert.deepEqual(f.calls.filter(c => c[0] === 'point'), [['point', 2, 2]]);
+    f.scene(f.game); f.advance();
+    f.mgr.HaveDianJiang = false; f.scene(f.room); f.advance();
+    f.progress(63601, 5); f.advance();
+    const count = f.calls.length;
+    f.points.set(601, 20); f.advance(); f.advance(1800);
+    f.emit('ClientGJGetTaskPointRep', { Protocol: { taskId: 601, result: 1 } }); f.advance();
+    assert.deepEqual(f.calls.slice(count), [['claim', 601]]);
+    f.points.set(601, 0); f.advance();
+    assert.deepEqual(f.calls.at(-1), ['refresh', 63602]);
+    f.progress(63602, 0); f.advance();
+    assert.deepEqual(f.calls.at(-1), ['point', 2, 3]);
+    f.controller.setOptions({ role: 'off' });
+    assert.equal(f.handlers.get(22011).size, 0);
+  }
+});
+
+test('gaizhu: unowned, locked, completed, missing progress and uncertain claims never fall back to ordinary picks', t => {
+  for (const reason of ['未拥有', '尚未解锁', '全部领取', '进度超时', '领取超时']) {
+    const f = officerFixture(t); f.rebel();
+    f.points.set(601, 0);
+    if (reason === '未拥有') f.owned.delete(3);
+    if (reason === '尚未解锁') f.officer.OfficerSLv = 1;
+    if (reason === '全部领取') f.points.set(602, 0);
+    if (reason === '领取超时') f.points.set(602, 20);
+    f.controller.setOptions({ role: 'rebel', pick: 'officer' });
+    if (reason === '未拥有') f.progress(63602, 0);
+    f.advance(12500);
+    assert.equal(f.controller.snapshot().role, 'off');
+    assert.match(f.controller.snapshot().status, new RegExp(reason));
+    assert.ok(!f.calls.some(x => x === 'ready' || x === 'clear-slot' || x[0] === 'point'));
+  }
+});
+
 test('gaizhu: room check runs once per manual start, preserves 01 and never repeats between rounds', t => {
   const f = fixture(t); let checks = 0;
   Object.defineProperty(f.room.startUI.rc, 'MasterIsSelf', { get() { checks++; return true; } });
@@ -944,6 +1043,13 @@ test('gaizhu: identity practice start sends one additive native ban batch, never
     f.scene(f.game); f.advance(); f.scene(f.room); f.advance(1500);
     await reply(); f.advance(1500);
     assert.equal(batches.length, 1, 'next rounds do not send another ban request');
+    f.controller.setOptions({ role: 'off' });
+    if (solo) assert.equal(batches.length, 1, 'a rejected write is never inverted');
+    else {
+      assert.deepEqual(batches[1], [22, [], [3, 4]], 'only newly closed generals reopen in the original scheme');
+      f.advance(1200);
+      assert.equal(f.controller.snapshot().poolStatus, '');
+    }
   }
 });
 

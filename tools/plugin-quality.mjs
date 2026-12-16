@@ -190,6 +190,7 @@ export const pluginQuality = {
       "docs/skins.md"
     ],
     "tests": [
+      "tests/skins-show.test.js",
       "tests/skins.test.js",
       "tests/skins-native-model.test.js",
       "tests/mobile-cloud.test.js",
@@ -199,6 +200,7 @@ export const pluginQuality = {
       "tests/mobile-config-rebuild.test.js"
     ],
     "browser": [
+      "tools/browser-local-show-check.mjs",
       "tools/browser-skins-native-check.mjs",
       "tools/browser-yjcm-skin-effects-check.mjs",
       "tools/browser-mobile-skin-bridge-check.mjs",
@@ -223,7 +225,10 @@ export const pluginQuality = {
       "tests/poker-live-transport.test.js",
       "tests/poker-live-skill-actions.test.js",
       "tests/poker-forced-match.test.js",
-      "tests/poker-auto-trustee.test.js"
+      "tests/poker-auto-trustee.test.js",
+      "tests/poker-model.test.js",
+      "tests/poker-model-autoplay.test.js",
+      "tests/poker-training.test.js"
     ],
     "browser": []
   },

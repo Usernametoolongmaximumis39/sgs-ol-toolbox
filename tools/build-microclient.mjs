@@ -232,6 +232,12 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
   const built = {};
   const approved = JSON.parse(await readFile(resolve(root, 'microclient/approved-payloads.json'), 'utf8'));
   const officialWindows = JSON.parse(await installerText('official-windows.json'));
+  const legacy = JSON.parse(await installerText('official-windows-1.0.9.json'));
+  // 1.0.9 has five signed distributions with identical application files
+  // except package.json. Each architecture has its own resources inventory.
+  for (const variant of legacy.variants) {
+    officialWindows.variants.push({ ...variant, files: [...legacy.sharedFiles, ...variant.files] });
+  }
   const packedOfficialWindows = JSON.stringify(packOfficialWindows(officialWindows)) + '\n';
   const browserFiles = [];
   const materials = await materialCatalog(root);

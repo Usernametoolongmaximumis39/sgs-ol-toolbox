@@ -1,5 +1,6 @@
 import { ResourceScope } from '../../core/resources.js';
 import { formatPokerStopTime } from './auto-trustee.js';
+import { mountModelPanel } from './model-panel.js';
 
 const STYLES = `
   .poker-tools-status{margin:0 0 8px;color:var(--sgs-muted);overflow-wrap:anywhere}
@@ -23,7 +24,7 @@ const STYLES = `
   .poker-auto-stat dd{min-width:0;margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 `;
 
-export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode) {
+export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode, advisor) {
   const startHint = ctx.core?.distribution === 'dev'
     ? '留空则于 24:00 停止。'
     : '欢乐豆满 10 万可开启，留空则于 24:00 停止。';
@@ -31,7 +32,8 @@ export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode)
     id: 'main', title: '三国斗地主', category: 'tools',
     render(container) {
       const scope = new ResourceScope();
-      const { root, el, button, input, dispose } = ctx.ui.panel(container);
+      const panel = ctx.ui.panel(container);
+      const { root, el, button, input, dispose } = panel;
       scope.add(dispose);
       const status = el('p', 'poker-tools-status');
       status.setAttribute('role', 'status');
@@ -57,6 +59,7 @@ export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode)
       copy.classList.add('poker-tools-copy');
       actions.append(match, table, copy);
       root.append(el('style', '', STYLES), status, actions);
+      if (advisor) mountModelPanel(ctx, scope, panel, advisor);
 
       const auto = el('section', 'poker-auto');
       auto.setAttribute('aria-label', '一键托管');
@@ -64,7 +67,7 @@ export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode)
       let inputError = '';
       const start = button('开启托管', null, () => {
         if (automation.view().busy) automation.stop();
-        else inputError = automation.start(time.value);
+        else if (!advisor?.view().taking) inputError = automation.start(time.value);
         refresh();
       });
       start.classList.add('poker-auto-start');
@@ -107,7 +110,7 @@ export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode)
         copy.disabled = !lobby.hasMatchLog();
         update(start, run.busy ? (run.stopping ? '正在停止' : '停止托管') : '开启托管');
         start.toggleAttribute('data-running', run.busy);
-        start.disabled = run.stopping || (!run.busy && !run.canStart);
+        start.disabled = run.stopping || (!run.busy && (!run.canStart || advisor?.view().taking));
         time.disabled = run.busy;
         const note = run.deadline ? ` · ${formatPokerStopTime(run.deadline)} 停止` : '';
         update(runStatus, inputError || (run.status ? run.status + note : startHint));

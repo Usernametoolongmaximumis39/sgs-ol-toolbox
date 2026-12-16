@@ -81,6 +81,7 @@ export const CROSS_CARD_STYLES = `
 .skin-card [data-action=background][aria-pressed=true] svg{display:none}
 .skin-card [data-action=background][aria-pressed=true]::before{content:"✓"}
 :host([data-native-panel]) .results{gap:6px 14px;padding:0 2px}
+:host([data-native-panel][data-wide]) .results{grid-template-columns:repeat(4,minmax(0,1fr))}
 :host([data-native-panel]) .skin-card{max-width:var(--card-width,154px)}
 :host([data-native-panel]) .result .name{font:calc(12px + var(--sgs-font-offset,0px))/17px SimSun,"Songti SC",serif;color:#ffe8ab;text-shadow:0 1px 2px #000}
 :host([data-native-panel]) .thumb{border-radius:2px}

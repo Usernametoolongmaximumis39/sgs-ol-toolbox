@@ -1,4 +1,5 @@
 import { read } from '../../shared/safe-read.js';
+import { officerRows, officerPoint, canClaimOfficer, officerClaim } from '../../shared/officer-tasks.js';
 import { isReturnTask } from './return-tasks.js';
 import { managerSpecs as welfareSpecs, planWelfare, prepareWelfare } from './welfare.js';
 import { managerSpecs as activitySpecs, planActivities, prepareActivities, currentTavernTaskIds } from './activities.js';
@@ -98,6 +99,8 @@ export function createNativeAdapter(ctx, ready = () => true) {
   const sendMilitaryQuietly = createMilitaryPopupGuard(ctx, account);
   const adapter = { manager, ready, account, day, config, signRows, sendMilitaryQuietly, shanheState: { snapshot: null },
     confirmedAttempt: (actionKey, _entry, syncedJudian) => {
+      const officer = /^officer-task:(\d+)$/.exec(actionKey);
+      if (officer) return officerPoint(manager('OfficerManager'), Number(officer[1])) === 0;
       const task = /^task:(\d+)$/.exec(actionKey);
       if (task) return read(() => manager('TaskManager').GetServerTaskDataByTaskID(Number(task[1])).HasAward) === true;
       return confirmedJudianAttempt(adapter, actionKey, syncedJudian) || confirmedJieyueAttempt(adapter, actionKey) ||
@@ -137,6 +140,7 @@ export function createNativeAdapter(ctx, ready = () => true) {
         selected.mail && rewardExclusions.some(([key]) => selected[key]) && [...rows(manager('MailManager')?.systemMailList), ...rows(manager('MailManager')?.friendMailList)].some(mail => Number(mail?.AttachmentType) === 1) ? adapter.loadConfig('gn_dbs_giftbag') : null,
         selected.tasks && rewardExclusions.some(([key]) => selected[key]) && manager('TianTiManager') ? adapter.loadConfig('mod_new_ttrank_config') : null,
         selected.sign && !signRows().length ? adapter.loadConfig('gn_zonghe') : null,
+        selected.tasks && manager('OfficerManager')?.TaskStatusDic && !config('h5_officer.sgs') ? adapter.loadConfig('h5_officer') : null,
         prepareActivities(preparation, selected), prepareActivityQuests(preparation, selected),
       ]);
       return { dailyFreeGiftCount: results[0].value, treeReady: results[1].value === true, incomplete: results.some(result => result.status === 'rejected') };
@@ -178,6 +182,7 @@ export function taskSkipReason(task, { allowSelection = false, allowRepeat = fal
 
 export function planRewards(adapter, selected = {}, { welfareValid } = {}) {
   const actions = [], notes = [], cycle = adapter.day();
+  const reservedIds = currentTavernTaskIds(adapter);
   const note = (category, text) => notes.push({ category, text });
   if (selected.sign) {
     const manager = adapter.manager('LoginManager'), request = nativeMethod(manager, 'RequestLoginPrize', ['.bigdays=', '.reqtype=']);
@@ -215,10 +220,28 @@ export function planRewards(adapter, selected = {}, { welfareValid } = {}) {
   const mail = planMailClaims(adapter, selected, rows); actions.push(...mail.actions); notes.push(...mail.notes);
   if (selected.tasks) {
     const manager = adapter.manager('TaskManager'), request = nativeMethod(manager, 'RequestTaskAward', ['TaskRewardSelectWindow']);
+    const officer = adapter.manager('OfficerManager');
+    const officerTasks = officerRows(read(() => adapter.config('h5_officer.sgs')));
+    for (const row of officerTasks) reservedIds.push(row.taskid);
+    if (officer?.TaskStatusDic) {
+      if (!officerTasks.length) note('tasks', '官阶任务配置尚未就绪');
+      for (const row of officerTasks) {
+        if (!(officerPoint(officer, row.id) > 0)) continue;
+        const eligible = () => adapter.manager('OfficerManager') === officer && !officer.destroyed
+          && canClaimOfficer(officer, adapter.self?.(), row)
+          && manager?.GetServerTaskDataByTaskID?.(row.taskid)?.baseVo?.IsHideForCurrentForm !== true;
+        if (!eligible()) continue;
+        const claim = officerClaim(officer, row.id);
+        const name = manager?.GetServerTaskDataByTaskID?.(row.taskid)?.baseVo?.name || row.typeName || '';
+        actions.push({ key: `officer-task:${row.id}`, category: 'tasks', label: `官阶任务 · ${name}（${row.id}）`, manager: officer,
+          rewards: [{ name: '帅点' }], eligible, done: () => adapter.manager('OfficerManager') === officer && officerPoint(officer, row.id) === 0,
+          send: () => eligible() && claim.send(), releaseClaim: claim.release });
+      }
+    }
     if (!manager || !request) note('tasks', '任务数据或领奖接口尚未就绪');
     else {
       const all = [...rows(manager.allTasks), ...rows(manager.dailyTasks), ...rows(manager.taskLocalConditionDict), ...rows(manager.typeTaskDict)];
-      const seen = new Set(currentTavernTaskIds(adapter));
+      const seen = new Set(reservedIds);
       for (const task of all) {
         const id = idOf(task);
         if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
@@ -267,7 +290,7 @@ export function planRewards(adapter, selected = {}, { welfareValid } = {}) {
     }
     catch { note(category, '数据读取异常，请稍后重新检查'); }
   }
-  const quests = planActivityQuests(adapter, selected, { rows, nativeMethod, taskSkipReason, reservedIds: currentTavernTaskIds(adapter) });
+  const quests = planActivityQuests(adapter, selected, { rows, nativeMethod, taskSkipReason, reservedIds });
   actions.push(...quests.actions); notes.push(...quests.notes);
   const exclusionsEnabled = rewardExclusions.some(([key]) => selected[key]);
   const allowed = action => {

@@ -1,27 +1,45 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { bundleCore } from './distribution-build.mjs';
 import { bundlePlugin, makePluginPackage } from './plugin-packages.mjs';
-import { STARGAZING_REPORT } from '../src/shared/stargazing-source.js';
+import { tables } from '../src/plugins/stargazing/report.js';
 
 const root = resolve(import.meta.dirname, '..');
-const output = resolve(root, 'test-results/stargazing');
+const output = resolve(root, 'test-results/stargazing', process.argv.includes('--official') ? '' : 'fixture');
 const packages = await Promise.all(['stargazing'].map(async id => makePluginPackage(await bundlePlugin(id, { root }))));
 const { code } = await bundleCore({ root, edition: 'dev', packages });
-const report = {
-  updatedAt: '2026/11/20 20:30:00',
-  sections: [
-    { kind: 'table', title: '11月21日 · 如意结兑换', columns: ['时间', '说明', '奖励'], rows: [
-      { 时间: '11月21日–11月28日', 说明: '消耗如意结 800 个####活动期间限兑换 1 次', 奖励: '谋诸葛亮' },
-      ...Array.from({ length: 25 }, (_, i) => ({ 时间: '11月21日–11月28日', 说明: `消耗如意结 ${80 + i} 个`, 奖励: '皇甫嵩' })),
-    ] },
-    { kind: 'table', title: '限购礼包与周年庆活动期间的额外兑换奖励', columns: ['时间', '名称', '说明', '价格', '限购'], rows: [
-      { 时间: '11月24日–12月13日', 名称: '周年臻礼', 说明: '活动期间首次登录领取，完成任务可额外获得臻礼抽奖券', 价格: '免费', 限购: '1 次' },
-    ] },
-  ],
-};
+const replay = process.argv.includes('--official');
+const dir = resolve(output, 'official');
+const fixture = Object.fromEntries(Object.keys(tables).map(k => [k, {}]));
+const start = '20261219T000000,20261231T235959';
+fixture.sys_h5_task = { TaskAll: { TaskNode: [
+  { type: 1, duration: start, name: '锦盒藏珍' },
+  { type: 1, duration: start, name: '兑换商店', quest_id: '10' },
+] } };
+fixture.sys_gs_dbs_fs_goodsbaseinfo = { root: { goodslist: { goods: [
+  { ID: 10, name: '藏珍币', PicID: 213610 },
+  { ID: 11, name: '武动乾坤*界甘宁', TypeID: 36, PicID: 30504 },
+  { ID: 12, name: '已公告商品', SellTime: '2;20261218T000000;20261220T000000' },
+  { ID: 13, name: '已经开始', SellTime: '2;20261216T145959;20261218T000000' },
+  { ID: 14, name: '商城上架超长标题和说明可完整查看的周年特惠礼包', SellTime: '2;20261219T000200;20261231T235959' },
+] } } };
+fixture.ff_exchange_new = { root: { Common: [{ duration: start, id: 10, name: '锦盒藏珍', itemid: 10,
+  goods: Array.from({ length: 38 }, (_, i) => ({ Id2: '11', counts: '1', exchangecount1: 1000 + i, limitcounts: 1 })) }] } };
+const entry = (id, date) => '<a href="/news/' + id + '"><span class="list-text">活动</span></a>' +
+  '<script>{"@type":"NewsArticle","url":"https://www.sanguosha.com/news/' + id + '","datePublished":"' + date + '"}</script>';
+const list = entry('20261215_0000_0000', '2026-12-15 10:00:00') + entry('20261101_0000_0000', '2026-11-01 00:00:00');
+const html = '<h3 class="detail-title">12月18日活动</h3><p class="detail-date">2026-12-15 10:00:00</p><div class="detai-content">已公告商品</div>';
+const data = replay ? JSON.parse(await readFile(resolve(dir, 'data.json'), 'utf8')) : fixture;
+const pages = {};
+if (replay) {
+  const { readdir } = await import('node:fs/promises');
+  for (const name of await readdir(dir)) if (name.endsWith('.html')) {
+    const key = name.slice(0, -5).replace(/^news-(\d)$/, '?page=$1').replace(/^news-/, '/').replace(/^news$/, '').replace(/^(\d)/, '/$1');
+    pages[key] = await readFile(resolve(dir, name), 'utf8');
+  }
+}
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   await mkdir(output, { recursive: true });
@@ -30,11 +48,23 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const gamePage = 'https://web.sanguosha.com/220/h5_2/index.php';
-  await page.route('**/*', route => route.request().url() === gamePage
-    ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="background:#393127"></body>' })
-    : route.abort());
+  const images = [];
+  await page.route('**/*', async route => {
+    const url = route.request().url();
+    if (url === gamePage) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="background:#393127"></body>' });
+    if (url.startsWith('https://web.sanguosha.com/220/h5_2/res/runtime/pc/')) {
+      images.push(url);
+      if (replay) {
+        const file = resolve(dir, url.split('h5_2/')[1].replaceAll('/', '_'));
+        const bytes = await readFile(file).catch(() => null);
+        if (bytes) return route.fulfill({ body: bytes, contentType: 'image/png' });
+      }
+    }
+    return route.abort();
+  });
   await page.goto(gamePage);
-  await page.evaluate(() => { window.Laya = { stage: {} }; });
+  await page.clock.setFixedTime(new Date('2026-12-16T15:00:00+08:00'));
+  await page.evaluate(configs => { window.Laya = { stage: {} }; window.CtrUtil = { AllDatas: configs }; }, data);
   const cdp = await page.context().newCDPSession(page);
   const { frameTree } = await cdp.send('Page.getFrameTree');
   const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'sgs-stargazing-check' });
@@ -44,6 +74,7 @@ try {
     return value.result.value;
   }
   await isolate(`
+    globalThis.pages = ${JSON.stringify(pages)};
     globalThis.calls = [];
     globalThis.responseMode = 'success';
     globalThis.GM_xmlhttpRequest = options => {
@@ -51,9 +82,14 @@ try {
       calls.push(call);
       const timer = setTimeout(() => {
         if (responseMode === 'error') return options.onerror();
-        const bytes = new TextEncoder().encode(${JSON.stringify(JSON.stringify(report))});
+        const path = options.url.slice('https://www.sanguosha.com/news'.length);
+        const body = ${replay} ? pages[path] : path.includes('_') ? ${JSON.stringify(html)} : ${JSON.stringify(list)};
+        const updated = responseMode === 'published' && path.includes('_')
+          ? body.replace('已公告商品', '已公告商品<h2>12月19日活动公告</h2>12月19日锦盒藏珍和商城上架超长标题和说明可完整查看的周年特惠礼包')
+          : body;
+        const bytes = new TextEncoder().encode(updated);
         options.onload({ status: 200, finalUrl: options.url, response: bytes.buffer });
-      }, responseMode === 'slow' ? 1400 : 200);
+      }, responseMode === 'slow' ? 1500 : 20);
       return { abort() { call.aborted = true; clearTimeout(timer); options.onabort(); } };
     };
     ${code}
@@ -67,30 +103,42 @@ try {
   const search = dialog.getByRole('searchbox');
   const category = dialog.getByRole('combobox', { name: '选择栏目' });
   const refresh = dialog.getByRole('button', { name: '刷新观星报告' });
-  assert.equal(await dialog.getByRole('link', { name: 'gx.95chong.cn' }).getAttribute('href'), 'https://gx.95chong.cn/');
-  assert.match(await dialog.locator('footer').innerText(), /代码自动推演，可能会被调整，仅供参考/);
-  await dialog.getByText('更新于 2026/11/20 20:30:00').waitFor();
-  assert.equal(await dialog.getByRole('table').count(), 2);
-  await search.fill('诸葛亮 800');
-  assert.equal(await dialog.getByRole('table').count(), 1);
-  assert.equal(await dialog.getByRole('row').count(), 2);
-  await category.selectOption('1');
+  assert.equal(await dialog.getByRole('link', { name: '官网公告' }).getAttribute('href'), 'https://www.sanguosha.com/news');
+  const ready = () => dialog.getByRole('status').filter({ hasText: '已核对' }).waitFor();
+  await ready();
+  const cards = dialog.locator('.entry');
+  assert.equal(await cards.count(), replay ? 37 : 39);
+  assert.doesNotMatch(await dialog.innerText(), /已公告商品|已经开始/);
+  await search.fill('甘宁 藏珍币 1000');
+  assert.equal(await cards.count(), replay ? 2 : 1); // 同名的皮肤和动态水晶分两档
+  await cards.first().press('Enter');
+  const preview = dialog.locator('.preview');
+  await preview.waitFor();
+  assert.match(await preview.innerText(), /藏珍币 ×1000/);
+  if (replay) {
+    await preview.locator('img').evaluate(img => img.decode());
+    await page.screenshot({ path: resolve(output, 'detail.png') });
+  } else await preview.locator('.missing').waitFor();
+  await page.keyboard.press('Escape');
+  await preview.waitFor({ state: 'hidden' });
+  await category.selectOption('商城');
   assert.equal(await dialog.getByText('没有符合关键词的条目').count(), 1);
   await search.fill('');
-  assert.equal(await dialog.getByRole('table').count(), 1);
+  assert.ok(await cards.count() > 0);
   await isolate("responseMode = 'error'");
   await refresh.click();
   await dialog.getByRole('alert').waitFor();
-  assert.match(await dialog.getByRole('status').innerText(), /显示上次读取的报告/);
-  assert.equal(await dialog.getByRole('table').count(), 1);
+  assert.match(await dialog.getByRole('status').innerText(), /核对未完成/);
+  assert.equal(await cards.count(), 0);
   await isolate("responseMode = 'success'");
   await refresh.click();
-  await dialog.getByText('更新于 2026/11/20 20:30:00').waitFor();
-  assert.equal(await category.inputValue(), '1');
+  await ready();
+  assert.equal(await category.inputValue(), '商城');
   await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].shell.render());
-  assert.equal(await category.inputValue(), '1', 'the open dialog survives a sidebar redraw');
-  await category.selectOption('-1');
-
+  assert.equal(await category.inputValue(), '商城', 'the open dialog survives a sidebar redraw');
+  await category.selectOption('');
+  await cards.first().waitFor();
+  if (replay) await cards.first().locator(':scope > .thumb img').evaluate(img => img.decode());
   const layouts = [];
   for (const [name, width, height, hudWidth, size, theme] of [
     ['desktop-dark', 1280, 850, 280, 0, 'core.black-gold'],
@@ -129,20 +177,88 @@ try {
     await page.screenshot({ path: resolve(output, name + '.png') });
   }
   assert.notEqual(layouts[0].bg, layouts[1].bg, 'open dialog follows live theme changes');
+  if (!replay) {
+    await isolate("responseMode = 'published'");
+    await refresh.click();
+    await ready();
+    assert.equal(await cards.count(), 0, 'newly announced items disappear even before opening');
+    await dialog.getByText(/暂无尚未开场/).waitFor();
+  } else {
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await dialog.locator('.content').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.screenshot({ path: resolve(output, 'more.png') });
+  }
   await isolate("responseMode = 'slow'");
   await refresh.click();
   await page.keyboard.press('Escape');
   assert.equal(await dialog.count(), 0);
   assert.equal(await trigger.evaluate(button => button.getRootNode().activeElement === button), true);
+  await page.waitForTimeout(50);
   assert.equal(await isolate('calls.at(-1).aborted'), true, 'Escape cancels the request');
+  if (!replay) {
+    await page.setViewportSize({ width: 1000, height: 740 });
+    await isolate("responseMode = 'success'");
+    const login = async id => page.evaluate(id => {
+      window.__SGS_TOOLBOX_DEMO__ = { self: id ? { ClientId: id, NickName: '观星' + id } : null };
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, id);
+    const baseline = (id, size, unread) => page.waitForFunction(({ id, size, unread }) => {
+      const v = JSON.parse(localStorage.getItem('sgstoolbox:stargazing:account:' + id + ':stars-v1'));
+      return v?.keys.length === size && v.unread.length === unread;
+    }, { id, size, unread });
+    const toast = page.locator('.toast').filter({ hasText: '观星新增' });
+    await login(41);
+    await baseline(41, 39, 0);
+    assert.equal(await dialog.count(), 0);
+    assert.equal(await toast.count(), 0);
+    await login(0);
+    await page.evaluate(() => window.CtrUtil.AllDatas.ff_exchange_new.root.Common[0].goods.splice(0, 6));
+    await login(41);
+    await baseline(41, 33, 0);
+    assert.equal(await toast.count(), 0, 'deletions do not notify');
+    await login(0);
+    await page.evaluate(() => {
+      const data = window.CtrUtil.AllDatas;
+      data.ff_exchange_new.root.Common[0].goods.splice(0, 5);
+      data.sys_gs_dbs_fs_goodsbaseinfo.root.goodslist.goods.push({
+        ID: 17, name: '锦盒玉筹', PicID: 213609, SellTime: '2;20261219T000100;20261231T235959',
+      });
+    });
+    await login(41);
+    await baseline(41, 29, 1);
+    assert.match(await toast.innerText(), /新增 1 条/);
+    assert.match(await trigger.innerText(), /新增 1 条/);
+    await page.screenshot({ path: resolve(output, 'login.png') });
+    await login(42);
+    await baseline(42, 29, 0);
+    assert.doesNotMatch(await trigger.innerText(), /新增/);
+    await login(41);
+    await trigger.filter({ hasText: '新增 1 条' }).waitFor();
+    assert.equal(await toast.count(), 0, 'same content does not notify again on login');
+    const beforeOpen = await isolate('calls.length');
+    await trigger.click();
+    await ready();
+    assert.equal(await isolate('calls.length'), beforeOpen);
+    await baseline(41, 29, 0);
+    assert.equal(await dialog.locator('.entry .new').count(), 1);
+    await search.fill('锦盒玉筹');
+    await cards.first().locator('.missing').waitFor();
+    await page.screenshot({ path: resolve(output, 'new.png') });
+    await dialog.getByRole('button', { name: '关闭自助观星' }).click();
+    assert.doesNotMatch(await trigger.innerText(), /新增/);
+    await login(0);
+    await isolate("responseMode = 'slow'");
+  }
   await trigger.click();
   await dialog.waitFor();
+  await page.waitForTimeout(50);
   await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.disable('stargazing'));
   assert.equal(await dialog.count(), 0);
   await page.waitForTimeout(40);
   const calls = await isolate('calls');
-  assert.equal(calls.length, 5);
-  assert.ok(calls.every(call => call.url === STARGAZING_REPORT && call.method === 'GET' && call.anonymous && call.redirect === 'error' && !call.range));
+  assert.ok(calls.length >= 12);
+  assert.ok(calls.every(call => call.url.startsWith('https://www.sanguosha.com/news') && call.method === 'GET' && call.anonymous && call.redirect === 'error' && !call.range));
+  assert.ok(images.length > 0);
   assert.equal(calls.at(-1).aborted, true, 'disable cancels the request');
   assert.deepEqual(errors, []);
   await writeFile(resolve(output, 'result.json'), JSON.stringify({ layouts, calls }, null, 2));

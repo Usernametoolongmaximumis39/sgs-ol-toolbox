@@ -40,6 +40,8 @@ export async function registerBundledPackages(manager, scope, onlyPlugin) {
     '841fe43ae1fa9f08538a6422c4b1affce14885471f8a83ac3ee273492235aad9',
     'e2f3718f5147aaca38751d90a0418c0d30b9eec0328867ad84235ad945cda404'];
   if (DEVELOPMENT) replacements.skins = [...replacements.skins,
+    '18ef06cfd02ebb76cebe9afbe64ce9e9d5b928ebc5d4dac1940b0299f06c946d',
+    '90ac71ed065c63ab12ccbdb03a1a37c157930e4fe41978519722abcd661134a7',
     '4ef5c209cb642ac57caaeec1d8a3b254749c37cb6eb06751b1082d61447ea7e9',
     '25427f7e9ef28da6a562c90fad9c7acb59a78e62cab236c3f89ecafc2e60d435',
     'd8b140dd368638bfbff166ff248fd3f2cf4edfbabea5ec04a4c7d072d55fcaf8',

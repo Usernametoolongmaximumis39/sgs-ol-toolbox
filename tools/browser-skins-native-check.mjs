@@ -142,7 +142,7 @@ async function checkImportedPortrait() {
         fixture.local = createLocalSkins(ctx);
         fixture.active = () => Boolean(fixture.ui.seatAvatar.getChildByName('sgs-local-skin-portrait')?.visible);
         const host = document.createElement('div');
-        host.style.cssText = 'position:fixed;z-index:5;width:248px;left:14px;top:14px;padding:10px;background:#252119;font:15px/1.4 sans-serif';
+        host.style.cssText = 'position:fixed;z-index:5;width:248px;left:14px;top:14px;max-height:calc(100vh - 48px);overflow:auto;padding:10px;background:#252119;font:15px/1.4 sans-serif';
         document.body.append(host);
         renderSkinPanel(ctx, fixture.local, fixture.local.refresh, host);
       });
@@ -1274,7 +1274,9 @@ try {
   }), [true, false, 'res/current-tip.png', true]);
   await page.mouse.move(995, 605);
   await page.waitForFunction(() => !localPortraitFixture.mask.openTip);
-  await page.addScriptTag({ content: `window.capturedSelector={${selectorMethods.join(',')}};window.capturedSelectGeneral={${selectGeneralClose}};window.capturedChangeSkin={${changeSkinEnter}};` });
+  await page.addScriptTag({ content: `window.capturedSelector={${selectorMethods.join(',')}};window.capturedSelectGeneral={${selectGeneralClose}};window.capturedChangeSkin={${changeSkinEnter}};
+    window.skinFrameSize={${nativeMethod('F6i','calculateSize')}};
+    window.skinGridSize={${nativeMethod('XPt','calculateSize')}};` });
   const setupMatchSelectorFixture = () => page.evaluate(() => {
     const { avatar, target, mask } = localPortraitFixture;
     const scope = new NativeSkinCheck.ResourceScope();
@@ -1434,14 +1436,23 @@ try {
           itemCtn: 3, selectItem() {}, selectOut() {}, selectTex: {},
           initDefultItem() {
             const card = content.addChild(new KPt());
-            card.InitData({ skinID: 0, skinname: '经典形象' }); this.itemList.push(card); return card;
+            card.InitData({ skinID: 0, skinname: '经典形象' });
+            card.on('click', this, this.itemClick);
+            this.itemList.push(card); return card;
           },
         });
         if (nativeType) {
-          Object.assign(owner, { calculateSize() {}, updateSkinNum() {} });
+          Object.assign(owner, skinFrameSize, { windowTitleTxt: Object.assign(title, { contextWidth: 100, contextHeight: 32 }), updateSkinNum() {},
+            initBg(w, h) {
+              this.pos(115, 155).size(w, h);
+              this.graphics.clear();
+              this.graphics.drawRect(0, 0, w, h, '#24201c', '#725e3d', 1);
+            } });
+          Object.assign(view, skinGridSize, { size(w, h) { this.width = w; this.height = h; } });
           view.UpdateInfo = id => {
             view.generalInfo = { ItemID: id };
             view.list = fGameSkinManager().GetOnlineSKinList(id);
+            view.calculateSize();
             view.updateContent();
           };
           nativeType.prototype.enterWindow.call(owner, generalId);
@@ -4278,6 +4289,45 @@ try {
   await picker.waitFor({ state: 'detached' });
   assert.equal(await portrait(), true);
   assert.deepEqual(await page.evaluate(() => noOlSkinEntry.requests), [['ChangeSkinWindow', 101]], 'external apply is local');
+  const classicEntry = await page.evaluate(() => {
+    const f = matchSelectorFixture, entry = noOlSkinEntry;
+    const manager = f.game.getClass('GeneralSkinManager');
+    const getList = manager.GetOnlineSKinList, getClass = f.game.getClass, original = ue;
+    const unlock = f.settings.get('unlockSkin', false);
+    f.settings.set('unlockSkin', false);
+    manager.GetOnlineSKinList = () => [];
+    class NativeChangeSkin {}
+    Object.setPrototypeOf(capturedChangeSkin, { enterWindow() {} });
+    Object.assign(NativeChangeSkin.prototype, capturedChangeSkin);
+    f.game.getClass = name => name === 'ChangeSkinWindow' ? NativeChangeSkin : getClass(name);
+    ue = { I: () => ({ _(name) { setTimeout(() => f.open(name, false, true, NativeChangeSkin), 20); } }) };
+    entry.restoreClassic = () => {
+      manager.GetOnlineSKinList = getList;
+      f.game.getClass = getClass;
+      ue = original;
+      f.settings.set('unlockSkin', unlock);
+    };
+    entry.top.OnSomeTextureOut();
+    f.check();
+    return { ...entry.point(entry.top), calls: f.calls.length };
+  });
+  await page.mouse.click(classicEntry.x, classicEntry.y);
+  await page.waitForFunction(() => matchSelectorFixture.owner?.parent && matchSelectorFixture.owner.selectView.list?.length === 0);
+  assert.deepEqual(await page.evaluate(() => {
+    const f = matchSelectorFixture, view = f.owner.selectView;
+    view.updateContent();
+    return [view.itemList.map(card => card.SkinID), f.game.getClass('GeneralSkinManager').GetOnlineSKinList(101),
+      f.owner.width, view.itemCtn, view.pannel.width];
+  }), [[0], [], 713, 4, 688]);
+  await page.screenshot({ path: path.join(output, 'classic-only.png'), clip: { x: 115, y: 155, width: 713, height: 509 } });
+  await page.mouse.click(200, 290);
+  assert.equal(await page.evaluate(() => {
+    const f = matchSelectorFixture;
+    if (f.owner.parent) throw Error('经典形象点击后没有关闭原生窗口');
+    noOlSkinEntry.restoreClassic();
+    return f.calls.length;
+  }), classicEntry.calls);
+  assert.equal(await portrait(), false, 'classic restores the local portrait without a server request');
   const godDian = await page.evaluate(() => {
     const f = matchSelectorFixture, entry = noOlSkinEntry;
     if (f.owner?.parent) f.owner.Close();
@@ -4309,7 +4359,7 @@ try {
     const f = matchSelectorFixture, view = f.owner.selectView;
     return [f.game.getClass('GeneralSkinManager').GetOnlineSKinList(229), view.list, view.clickCheck, view.itemList.some(card => card.SkinID === 0)];
   }), [[], [], false, true]);
-  await page.screenshot({ path: path.join(output, 'god-dian-wei-same-name.png'), clip: { x: 290, y: 210, width: 550, height: 360 } });
+  await page.screenshot({ path: path.join(output, 'god-dian-wei-same-name.png'), clip: { x: 115, y: 155, width: 540, height: 509 } });
   const godDianCalls = await page.evaluate(() => {
     const f = matchSelectorFixture;
     f.owner.selectView.pannelContent.getChildByName('sgs-local-skin-3401').event('click');
@@ -4391,6 +4441,8 @@ try {
   await page.waitForFunction(boundsMatch);
   await embeddedPicker.getByRole('searchbox').fill('陆逊');
   await embeddedPicker.locator('.skin-card img:not([hidden])').nth(7).waitFor({ timeout: 4000 });
+  const columnCount = () => embeddedPicker.locator('.results').evaluate(grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+  assert.equal(await columnCount(), 4);
   assert.equal(await embeddedPicker.locator('.thumb img').first().evaluate(async image => {
     await image.decode();
     return image.naturalHeight > image.naturalWidth && getComputedStyle(image).objectFit === 'contain';
@@ -4405,6 +4457,7 @@ try {
   await mobileQuery.fill('登锋陷阵');
   await mobileRow.waitFor();
   await mobileRow.locator('.thumb img:not([hidden])').waitFor();
+  assert.equal(await columnCount(), 4);
   assert.deepEqual(await mobileRow.locator('.thumb img').evaluate(async image => {
     await image.decode();
     return [image.naturalWidth, image.naturalHeight, getComputedStyle(image).objectFit];

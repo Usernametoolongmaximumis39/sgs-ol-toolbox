@@ -69,6 +69,7 @@ export function awaitClaim(action, { signal, valid, timeout = 8000, poll = 100 }
     const finish = result => {
       if (ended) return;
       ended = true; clearInterval(interval); clearTimeout(deadline); clearTimeout(refreshTimer);
+      if (action.releaseClaim) safely(action.releaseClaim);
       signal?.removeEventListener('abort', abort);
       for (const event of events) safely(() => manager?.off?.(event, caller, check));
       for (const [target, event, handler] of bindings) safely(() => target.off(event, caller, handler));

@@ -80,7 +80,7 @@ function consecutiveStart(ranks) {
   return sorted[0];
 }
 
-function lianYingCards(cards, predecessorStart) {
+function lianYingCards(cards, predecessorStart, declared) {
   const naturals = cards.filter(card => !card.wildSkill).map(card => card.rank);
   if (!naturals.length || new Set(naturals).size !== naturals.length) return null;
   let gaps;
@@ -90,7 +90,9 @@ function lianYingCards(cards, predecessorStart) {
     start <= HIGHEST_STRAIGHT_RANK - STRAIGHT_LENGTH + 1; start += 1) {
     const ranks = Array.from({ length: STRAIGHT_LENGTH }, (_, index) => start + index);
     if (!naturals.every(rank => ranks.includes(rank))) continue;
-    gaps = ranks.filter(rank => !naturals.includes(rank));
+    const missing = ranks.filter(rank => !naturals.includes(rank));
+    if (declared != null && (missing.length !== 1 || missing[0] !== declared)) continue;
+    gaps = missing;
     if (predecessorStart !== null) break;
   }
   if (!gaps) return null;
@@ -297,7 +299,7 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
     }
     const selected = cardIds.map(value => plan.cards.find(card => card.id === value));
     if (id === LIAN_YING || id === QI_MOU) {
-      const put = id === LIAN_YING ? lianYingCards(selected, turn.predecessorStart) : qiMouCards(selected, turn);
+      const put = id === LIAN_YING ? lianYingCards(selected, turn.predecessorStart, choice.virtualRank) : qiMouCards(selected, turn);
       return Boolean(put && request(USE, skillBody(id, [], [], put), 'skill-choice'));
     }
     if (id === SHUANG_XIONG && selected[0].rank !== selected[1].rank) return false;
@@ -323,6 +325,7 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
       seat: plan.seat, skill: id, name: read(() => native.Name), optionKey: turn.optionKey, index: turn.index, local: true,
       kind: plan.min ? 'cards' : plan.targetMin ? 'targets' : 'choices', cards: plan.cards, targets: plan.targets,
       min: plan.min, max: plan.max, targetMin: plan.targetMin, targetMax: plan.targetMax, choices: plan.choices, canCancel: true,
+      ...(plan.increase && { increase: plan.increase }),
       ...(plan.min > 0 && !plan.profile.exchange && { fromHand: true }),
       ...(plan.profile.position && { copyCard: true, prompt: '请选择一张手牌复制' }),
       ...(id === GUAN_XING && { prompt: read(() => native.ActiveTip) }),
@@ -466,6 +469,7 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
       const canReveal = !data.params?.length || data.params[0] === 1;
       const minimum = data.params?.[1];
       base.title = base.name = '明牌加倍';
+      base.revealChoice = true;
       if (!canReveal) base.reason = positive(minimum) ? `欢乐豆不足 ${minimum}` : '暂不能明牌加倍';
       offerChoices([{ id: 0, label: '不明牌' }, { id: 1, label: '明牌加倍', enabled: canReveal }],
         option => choose([option], 6), false);

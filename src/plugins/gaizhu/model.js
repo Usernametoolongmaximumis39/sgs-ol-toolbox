@@ -14,7 +14,7 @@ export function durationOf(hours) {
 // Runtime role, room confirmation and deadline are session state.
 export function cleanOptions(value = {}) {
   return {
-    pick: ['on', 'random', 'order'].includes(value?.pick) ? 'on' : 'off',
+    pick: value?.pick === 'officer' ? 'officer' : ['on', 'random', 'order'].includes(value?.pick) ? 'on' : 'off',
     orderedPoint: value?.pick === 'order' || (value?.pick !== 'random' && value?.orderedPoint === true),
     shieldCompleted: value?.shieldCompleted === true,
     preferredGeneral: typeof value?.preferredGeneral === 'string' ? value.preferredGeneral.trim().slice(0, 64) : '',

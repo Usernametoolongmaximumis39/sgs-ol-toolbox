@@ -11,6 +11,7 @@ import { playPokerBattleStart } from './native-battle-start.js';
 import { createPokerTableState } from './table-state.js';
 import { mountPokerTableView } from './table-view.js';
 import { createPokerTransport } from './transport.js';
+import { tableControls } from './model-autoplay.js';
 
 const SIT = 'ClientSitdownRep';
 const START = 'GsCModifyUserseatNtf';
@@ -101,9 +102,10 @@ function readStart(ctx, ticket, data, proxy) {
   return { ...identity, room, selfSeat: own.id, seats };
 }
 
-function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefore, managed) {
+function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefore, managed, advisor, practice) {
   const scope = new ResourceScope();
   if (managed) scope.add(managed.close);
+  if (practice) scope.add(practice.close);
   const fail = error => {
     if (scope.closed) return;
     scope.dispose();
@@ -129,6 +131,12 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
     const canLeave = () => active() && (settlement || canLeaveWithoutResult)
       && (roomLeft() || typeof match.room.SendLeaveTable === 'function');
     const canAct = () => active() && !state.leaving && (!fromSnapshot || transport?.isSynchronized());
+    const currentTable = () => Boolean(canAct() && view && transport && !serverEnded && !surrendered
+      && match.room.TableId === match.tableId && match.room.IsGameStart === true);
+    const refreshAdvice = !managed && advisor?.attach(scope,
+      () => currentTable() && transport.canAdvise() ? state.view() : null,
+      !fromSnapshot && tableControls(state, () => transport, submit, currentTable));
+    const manual = fn => (...args) => { practice?.manual(); advisor?.manual?.(); return fn(...args); };
     const canEscape = () => canAct() && !serverEnded && !surrendered && !transport?.isLandlord()
       && match.room.TableId === match.tableId
       && match.room.IsGameStart === true && typeof match.room.SendLeaveTable === 'function'
@@ -136,6 +144,7 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
     const render = () => {
       if (active() && view) {
         const snapshot = state.view();
+        if (refreshAdvice) read(refreshAdvice);
         try {
           view.render({ ...snapshot, settlement, playEntrySound: started && !fromSnapshot && !snapshot.ended,
             canLeave: !snapshot.leaving && canLeave() });
@@ -274,13 +283,17 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
       if (type === 'end') {
         serverEnded = true;
         if (data.settled) {
-          if (!settlement && managed) scope.timeout(() => leave(), SETTLEMENT_WAIT_MS);
+          if (!settlement && (managed || practice)) scope.timeout(() => {
+            if (managed || practice.canReturn()) leave();
+          }, SETTLEMENT_WAIT_MS);
           settlement ??= data.settlement;
           managed?.result(data.player);
+          if (practice) read(() => practice.result(data.player, data.settlement));
         }
         else waitForResult();
       }
       state.receive(type, data);
+      if (refreshAdvice) read(() => advisor.onTableEvent(type, data, match.selfSeat));
       if (managed && !autoFailed && !serverEnded) {
         if (type === 'start' || type === 'phase' || type === 'general-options') {
           autoTrustReady = true;
@@ -303,20 +316,20 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
     scene = openClassicPokerScene(ctx, scope, origin, match, active, mounted => {
       scene = mounted;
       view = mountPokerTableView(ctx, scope, mounted, names, {
-        toggleCard: id => { if (active() && state.toggleCard(id)) render(); },
-        toggleDraggedCards: (ids, fromChoice, snapshot) => {
+        toggleCard: manual(id => { if (active() && state.toggleCard(id)) render(); }),
+        toggleDraggedCards: manual((ids, fromChoice, snapshot) => {
           if (active() && state.toggleDraggedCards(ids, fromChoice, snapshot)) render();
-        },
-        play: () => submit('play'),
-        pass: () => submit('pass'),
-        hint: () => { if (canAct() && transport?.requestHint()) render(); },
+        }),
+        play: manual(() => submit('play')),
+        pass: manual(() => submit('pass')),
+        hint: manual(() => { if (canAct() && transport?.requestHint()) render(); }),
         isTableSpeaker: name => active() && match.seats.filter(seat => seat.name === name).length === 1,
-        choose: id => submit('choose', id),
-        toggleChoiceCard: id => { if (active() && state.toggleChoiceCard(id)) render(); },
-        giveCard: id => submit('give-card', id),
-        confirmChoice: () => submit('confirm'),
-        cancelChoice: () => submit('cancel'),
-        activateSkill: id => submit('skill', id),
+        choose: manual(id => submit('choose', id)),
+        toggleChoiceCard: manual(id => { if (active() && state.toggleChoiceCard(id)) render(); }),
+        giveCard: manual(id => submit('give-card', id)),
+        confirmChoice: manual(() => submit('confirm')),
+        cancelChoice: manual(() => submit('cancel')),
+        activateSkill: manual(id => submit('skill', id)),
         getCountdown: () => transport?.countdown(),
         tableId: match.tableId,
         canSwapGeneral: id => canAct() && transport?.canSwapGeneral(id) === true,
@@ -327,12 +340,12 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
         },
         canUseTableActions: () => canAct() && transport?.canUseTableActions() === true,
         canSurrender: () => canAct() && transport?.canSurrender() === true,
-        surrender: () => { if (canAct() && transport?.surrender()) render(); },
+        surrender: manual(() => { if (canAct() && transport?.surrender()) render(); }),
         isCurrentTable: () => canAct() && match.room.TableId === match.tableId,
-        toggleTrustee: () => { if (canAct() && transport?.toggleTrustee()) render(); },
+        toggleTrustee: manual(() => { if (canAct() && transport?.toggleTrustee()) render(); }),
         canEscape,
-        escape: () => leave({ escape: true }),
-        leave,
+        escape: manual(() => leave({ escape: true })),
+        leave: manual(leave),
       });
       render();
       read(() => mounted.ged.HideGameStartLoading?.());
@@ -368,7 +381,7 @@ export function isPokerLiveTableOpen(ctx) {
   return liveOpeners.get(ctx)?.isOpen() === true;
 }
 
-export function installPokerLiveTable(ctx, lobby, automation) {
+export function installPokerLiveTable(ctx, lobby, automation, advisor, training) {
   const { game, scope } = ctx;
   let proxy, router, proxyRelease, routerRelease, ticket, starting, table, binding = false;
   let room, roomRelease, previousMatch, reconnect, failedMatch, pokerSeats;
@@ -595,11 +608,12 @@ export function installPokerLiveTable(ctx, lobby, automation) {
     const notBefore = fromSnapshot || force ? 0 : lobby?.matchSuccessDeadline(visit, match.tableId);
     const left = () => finishTable(visit, origin, match);
     const managed = fromSnapshot ? null : automation?.takeTable(match, visit?.matchActions);
+    const practice = fromSnapshot || managed ? null : training?.takeTable(match, visit?.matchActions);
     table = openTable(ctx, origin, match, left, (failed, error) => {
       failedMatch = failed;
       if (ctx.core?.distribution === 'dev') ctx.window.console?.warn('三国斗地主原生牌桌', error);
       ctx.notify(`三国斗地主牌桌创建失败：${error?.message || String(error)}`);
-    }, fromSnapshot, notBefore, managed);
+    }, fromSnapshot, notBefore, managed, advisor, practice);
     if (!table) return false;
     table.lobbyVisit = visit;
     previousMatch = match;
@@ -608,6 +622,7 @@ export function installPokerLiveTable(ctx, lobby, automation) {
   }
 
   function bind() {
+    if (advisor) read(advisor.syncAccount);
     if (previousMatch) {
       const account = ctx.native.account().id;
       if (account && previousMatch.account !== account) {

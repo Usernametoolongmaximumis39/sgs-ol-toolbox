@@ -14,6 +14,23 @@ function profile(t) {
   return directory;
 }
 
+test('retired Feihuo tabs keep their own sessions under the official login without a password link', t => {
+  const directory = profile(t), other = 'a'.repeat(32);
+  fs.writeFileSync(path.join(directory, 'sgs-toolbox-game-tabs.json'), JSON.stringify({
+    version: 2, active: other, tabs: [
+      { id: 'primary', channelId: 7, open: false },
+      { id: other, channelId: 7, accountId: 'b'.repeat(24), open: true },
+    ],
+  }));
+  const layout = createTabs(directory, channels, 1);
+  assert.equal(layout.current().active, other);
+  assert.deepEqual(layout.current().tabs.map(t => [t.channelId, t.accountId, partitionFor(t.id)]),
+    [[1, null, ''], [1, null, 'persist:sgs-toolbox-game-' + other]]);
+  assert.throws(() => layout.create(7));
+  layout.select('primary');
+  assert.deepEqual(createTabs(directory, channels, 1).current(), layout.current());
+});
+
 test('a legacy session keeps account links and partitions when reordered, closed and restored', t => {
   const directory = profile(t);
   const other = 'a'.repeat(32);

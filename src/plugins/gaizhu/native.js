@@ -304,7 +304,7 @@ export function createNative(ctx) {
       if (Number(mgr.getfigureState(slot)) !== id) return false;
       for (let other = 0; other < 4; other++) if (other !== slot && Number(mgr.getfigureState(other)) > 0) return false;
       if (selectAndSave && typeof mgr.event === 'function') mgr.event('DJ_SELECT_GENERAL', { ItemID: id, Id: id });
-      if (typeof mgr.saveFigureConfiger === 'function') mgr.saveFigureConfiger();
+      if (selectAndSave && typeof mgr.saveFigureConfiger === 'function') mgr.saveFigureConfiger();
       return true;
     },
     openDj(view) { if (typeof view.onOpenDJClick !== 'function') return false; view.onOpenDJClick(); return true; },

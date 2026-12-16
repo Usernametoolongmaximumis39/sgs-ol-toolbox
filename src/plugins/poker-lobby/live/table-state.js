@@ -431,6 +431,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         const pass = data.pass === true || !data.hidden && count === 0;
         const action = { type: pass ? 'pass' : 'play', seat: data.seat, cards, count,
           ...(data.cardType != null && { combination: data.cardType }),
+          ...(data.score > 0 && !data.hidden && { score: data.score }),
           ...(data.hidden === true && { hidden: true }),
           pass };
         played.set(data.seat, action);
@@ -698,15 +699,17 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
       else status = '轮到你出牌';
     }
     return { hand: orderedHand, selected: new Set(selected), selectionContext, selfSeat, turnSeat: activeSeat, phase, bidding, history,
+      adviceTurn: ours() && completeHand && phase === PLAY_PHASE ? { key: turn.optionKey, reference: turn.reference } : null,
       seats: [...players.values()].map(seat => ({ ...seat,
         role: seat.role ?? (landlord == null ? null : seat.id === landlord ? 1 : 3) })),
       played: [...played.values()], lastPlay: played.get(leadingSeat) ?? null,
       bottom, score, rate: multiplier ?? baseRate, remaining: counts, reveal, challenge: turn?.challenge, status,
       canPlay: canPlay(), canPass: canPass(), canHint: ours() && completeHand && hand.size > 0 && !hintPending,
       hintPending, pending: Boolean(pending || surrenderNotice || leaving),
-      ended, settled, leaving, trustee, trusteePending,
+      ended, settled, leaving, trustee, trusteePending, completeHand,
       decision: !trustee && !trusteePending && decision ? { kind: decision.kind, mode: decision.mode, skill: decision.skill,
         key: decision.optionKey, draftKey: decision.draftKey, title: decision.title, options: decision.options,
+        local: decision.local, increase: decision.increase, revealChoice: decision.revealChoice,
         cards: decision.cards?.length ? decision.cards : undefined,
         selected: new Set(choiceCards), selectedOptions: new Set(choiceOptions),
         targetChoices: decision.targetChoices, copyCard: decision.copyCard, fromHand: decision.fromHand,
@@ -816,6 +819,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
       if (kind === 'confirm' && canConfirmChoice()) {
         const value = decision.kind === 'general' ? choiceOptions.values().next().value
           : skillSelection({ cardIds: [...choiceCards], targetSeats: [...choiceOptions] });
+        if (decision.local && decision.skill === 13 && Number.isInteger(id)) value.virtualRank = id;
         pending = { kind: decision.kind, optionKey: decision.optionKey, value };
       }
       if (kind === 'cancel' && decision?.kind === 'skill-choice' && decision.canCancel) {

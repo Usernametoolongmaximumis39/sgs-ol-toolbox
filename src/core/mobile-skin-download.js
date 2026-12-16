@@ -79,9 +79,13 @@ export function mobileSkinRequest(value, requestedLimit, range) {
 
 const stargazingRequest = Object.freeze({ url: STARGAZING_REPORT, limit: MiB, timeout: 25000, label: '观星数据' });
 
-// Both privileged transports validate independently. The report uses one fixed
-// public GET and is separate from the API that accepts official skin URLs.
+const newsRoot = 'https://www.sanguosha.com/news';
+// Both privileged transports revalidate the exact public listing and article paths.
 export function toolboxDownloadRequest(url, limit, range) {
+  if (typeof url === 'string' && /^https:\/\/www\.sanguosha\.com\/news(?:\?page=[2-5]|\/(?:activity|notice|information|\d{8}_\d{4}_\d{4}))?$/.test(url)) {
+    if (range !== undefined || (limit !== undefined && limit !== 4 * MiB)) throw new Error('官网公告只支持完整读取');
+    return { url, limit: 4 * MiB, timeout: 16000, label: '官网公告' };
+  }
   if (url === STARGAZING_REPORT) {
     if (range !== undefined || (limit !== undefined && limit !== stargazingRequest.limit)) {
       throw new Error('观星数据只支持读取完整报告');
@@ -127,7 +131,7 @@ async function fetchResource(win, request, signal) {
       expectedLength = mobileSkinPartialLength(request, response.status, response.headers.get('content-range'),
         response.headers.get('content-length'), response.headers.get('content-encoding'));
     } else {
-      if (!response.ok) throw new Error(`${label}不可用（HTTP ${response.status}）`);
+      if (!response.ok || (request.label && response.status !== 200)) throw new Error(`${label}不可用（HTTP ${response.status}）`);
       if (Number(response.headers.get('content-length')) > limit) throw overLimit();
     }
   } catch (error) {
@@ -213,6 +217,11 @@ export function createGameAssetDownloads(win, scope, port) {
       if (signal?.aborted || owner?.aborted) throw cancelError();
       if (controller.signal.aborted) throw timeoutError();
       if (request.label) {
+        if (label === '官网公告') {
+          if (nativeDownload && error?.message?.includes('不在游卡允许范围内')) throw new Error('请更新微端接入层以读取官网公告');
+          if (error?.name === 'TypeError') throw new Error('无法读取官网公告，请检查网络与工具箱站点权限');
+          throw error;
+        }
         if (nativeDownload && error?.message?.includes('不在游卡允许范围内')) throw new Error('当前微端接入层尚未支持读取观星站');
         if (!nativeDownload && error?.name === 'TypeError') throw new Error('无法连接观星站，请检查网络和用户脚本的站点访问权限');
         throw error;
@@ -231,6 +240,12 @@ export function createGameAssetDownloads(win, scope, port) {
     }
   }
   return {
+    async readOlNews(path = '', { signal } = {}) {
+      if (typeof path !== 'string') throw new Error('公告路径无效');
+      const request = toolboxDownloadRequest(newsRoot + path);
+      const bytes = await download(request, signal);
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    },
     async downloadMobileSkinAsset(value, { signal, limit, range } = {}) {
       return download(mobileSkinRequest(value, limit, range), signal);
     },

@@ -489,17 +489,29 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     if (!canPass) visiblePlayed.clear();
     const predecessorSeat = seatId(data.predecessor_seat_id);
     let challenge = null;
+    let reference;
+    const type = integer(data.predecessor_typ);
+    const score = integer(data.predecessor_score);
+    if (!canPass && !type && !score && !data.predecessor_seat_id) reference = null;
     if (turn.actionable && canPass && predecessorSeat !== null) {
       const previous = visiblePlayed.get(predecessorSeat);
       const matches = previous?.signature === playSignature(predecessorCards);
-      if (!matches || !previous.complete) {
+      // Use only faces from a public play, even if a prompt contains raw
+      // concealed ids. An absent reference means insufficient information.
+      const recovered = previous?.publicReturn && previous.type === type && previous.score === score;
+      if (matches && (previous.complete || recovered) && previous.publicCards?.length === predecessorCards.length
+        && type > 0 && score > 0 && (!previous.type || type === previous.type)
+        && (!previous.score || score === previous.score)) {
+        reference = { seat: predecessorSeat, type, score, cards: previous.publicCards };
+      }
+      if (!reference && (!matches || !previous.complete)) {
         // Compare with cards already disclosed to this perspective. A new prompt
         // can identify a predecessor after its cards leave the table or while it is concealed.
         challenge = { seat: predecessorSeat, count: predecessorCards.length, cards: matches ? previous.publicCards : [],
           cardType: integer(data.predecessor_typ) };
       }
     }
-    emit('turn', { ...turn, canPass, challenge });
+    emit('turn', { ...turn, canPass, challenge, reference });
   });
   receive(PROTOCOL.phase, data => {
     const next = integer(data.phase);
@@ -545,6 +557,12 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
         if (new Set(known.map(card => card.id)).size < count) played.unveiledIds.clear();
       }
       if (played && count > 0) {
+        // A public return (e.g. 遗计) empties the desk but need not end
+        // the trick. Only an unbroken chain of verified public moves can
+        // keep the original 201004 as the reference. Never use prompt faces.
+        played.publicReturn = !!((played.complete || played.publicReturn) && publicPlayReturn &&
+          !played.hiddenCount && played.publicCards?.length && known.length === count &&
+          cards.length === count && removedPlayedIds.length === count);
         played.complete = false;
         if (played.hiddenCount) played.hiddenCount = Math.max(0, played.hiddenCount - count);
       }
@@ -660,6 +678,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     const count = publicCount(data, cards);
     const complete = shown.length > 0 && shown.length === count && shown.every(card => cardId(card.id) || card.virtual);
     visiblePlayed.set(seat, { publicCards: hidden ? [] : shown, complete, signature: complete ? playSignature(shown) : null,
+      type: integer(data.put_typ), score: integer(data.put_score),
       remainingIds: new Set(shown.map(card => card.id).filter(cardId)), ...(hidden && { hiddenCount: count }) });
     emit('played', { seat, cards: shown, count,
       cardType: integer(data.put_typ), score: integer(data.put_score), hidden });
@@ -900,6 +919,11 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
 
   return {
     isSynchronized: () => !awaitSnapshot,
+    canAdvise: () => canDispatch('play') && hasCompleteHand(),
+    canAutomate(kind, key) {
+      return Boolean(key && canDispatch(kind) && prompt.key === key && prompt.expiresAt - now() > 500
+        && (kind !== 'play' || hasCompleteHand()));
+    },
     canUseTableActions,
     isLandlord,
     canSurrender,

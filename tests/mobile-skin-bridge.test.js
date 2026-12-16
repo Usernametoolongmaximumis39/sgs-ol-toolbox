@@ -78,6 +78,7 @@ test('packaged microclient transfers official mobile skin bytes and cancels main
   const handlers = new Map();
   const requests = [];
   const syncRequests = [];
+  const news = 'https://www.sanguosha.com/news';
   let slow, nextStatus = 200, rangeHeader = 'bytes 8-10/32';
   const https = { get(url, options, callback) {
     if (typeof options === 'function') { callback = options; options = undefined; }
@@ -88,7 +89,7 @@ test('packaged microclient transfers official mobile skin bytes and cancels main
     queueMicrotask(() => {
       const response = new EventEmitter();
       response.statusCode = nextStatus;
-      const data = Buffer.from(url === STARGAZING_REPORT ? '{"sections":[]}' : [6, 0, 255]);
+      const data = Buffer.from(url === STARGAZING_REPORT ? '{"sections":[]}' : url === news ? '公告' : [6, 0, 255]);
       response.headers = { 'content-length': String(data.length), 'content-range': rangeHeader, location: 'https://unrelated.invalid/redirect' };
       response.resume = () => {};
       callback(response);
@@ -188,11 +189,14 @@ test('packaged microclient transfers official mobile skin bytes and cancels main
   await assert.rejects(download(archive, { range: slice }), /范围或长度无效/);
   nextStatus = 200;
   assert.deepEqual([...new Uint8Array(await download(configSelector))], [6, 0, 255]);
-  const { readStargazingReport } = createGameAssetDownloads(win);
+  const { readStargazingReport, readOlNews } = createGameAssetDownloads(win);
+  assert.equal(await readOlNews(), '公告');
+  assert.equal(requests.at(-1).headers, undefined);
   assert.deepEqual(await readStargazingReport(), { sections: [] });
   assert.equal(requests.at(-1).headers, undefined);
   nextStatus = 302;
   await assert.rejects(readStargazingReport(), /观星数据服务器返回 302/);
+  await assert.rejects(readOlNews(), /官网公告服务器返回 302/);
   nextStatus = 200;
   const controller = new AbortController();
   slow = true;
@@ -203,7 +207,7 @@ test('packaged microclient transfers official mobile skin bytes and cancels main
   controller.abort();
   await assert.rejects(pending, /已取消/);
   await cancelled;
-  assert.deepEqual(requests.map(call => call.url), [url, url, url, archive, archive, archive, configSelector, STARGAZING_REPORT, STARGAZING_REPORT, url]);
+  assert.deepEqual(requests.map(call => call.url), [url, url, url, archive, archive, archive, configSelector, news, STARGAZING_REPORT, STARGAZING_REPORT, news, url]);
   const ranges = requests.filter(call => call.url === archive);
   for (const request of ranges) {
     assert.equal(request.headers.Range, 'bytes=8-10');

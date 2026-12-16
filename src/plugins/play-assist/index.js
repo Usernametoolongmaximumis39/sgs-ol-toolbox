@@ -18,8 +18,8 @@ export const OPTIONS = [
   ['rapid', '技能连按', '取消连按间隔'],
 ];
 const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'jiyuAssist', 'zhuohunAssist', 'peixiuAssist', 'xushaoAssist']);
-export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.79', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '修复部分技能多选手牌或目标时只保留最后一项的问题，减少晏如等技能选牌时被自动切换打断的情况。裴秀「采风」批量选牌时，询问结束后会停止点选。', minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
+export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.82', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '明阵营下，场上仍有敌人但没有存活队友时，界乱击自动取消目标选择。身份不明时保留手选。调整裴秀采风选牌。', minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
   icon: PLAY_ASSIST_ICON, priority: 12000, categories: ['game'] };
 
 export default { manifest, activate(ctx) {

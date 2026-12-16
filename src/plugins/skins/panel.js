@@ -2,6 +2,7 @@ const options = [
   ['advanced', '高级皮肤整理', true],
   ['quickDownload', '快速下载原图', true, 'advanced'],
   ['backgroundShortcut', '一键牌局背景（需插件）', true, 'advanced'],
+  ['localShow', '本地三国秀', true],
   ['unlockSkin', '本地解锁皮肤', false],
   ['unlockDynamic', '本地解锁动态', false],
   ['unlockFifthGradeEffects', '本地解锁五阶特效', false],
@@ -25,7 +26,7 @@ const styles = `
 [data-sgs-skin-settings] .skin-actions{display:flex;flex-wrap:wrap;gap:.45em}
 [data-sgs-skin-settings] button{min-height:30px;white-space:nowrap;font-size:inherit}
 [data-sgs-skin-settings] .skin-catalogues{display:flex;gap:.45em;min-width:0;margin-top:.3em}
-[data-sgs-skin-settings] .skin-catalogues button{min-width:0;max-width:100%;padding-left:.55em;padding-right:.55em}
+[data-sgs-skin-settings] .skin-catalogues button{min-width:0;max-width:100%;padding-inline:clamp(2px,calc(25% - 3.2em),.55em)}
 `;
 
 export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _openForms, openMobile) {
@@ -67,6 +68,8 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _o
   children.append(missingBackground);
   const localHint = el('p');
   localOptions.prepend(localHint);
+  const showHint = el('p', '', '在个性化的三国秀页点「本地使用」，关闭后恢复官服装扮。原画收藏存入工具箱，其余同步到游戏。');
+  toggles.get('localShow').parentElement.after(showHint);
   const unlockHint = el('p', '', '在游戏的「选择皮肤」窗口试用未开通皮肤。');
   const catalogues = el('div', 'skin-catalogues');
   for (const [open, title, cls] of [
@@ -120,6 +123,7 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _o
     missingBackground.hidden = !advanced || ctx.backgrounds?.isInstalled?.() === true;
     const hint = toggles.get('unlockDynamic').checked ? '换肤仅你可见。自用皮肤的动态效果会自动播放。' : '换肤仅你可见。';
     if (localHint.textContent !== hint) localHint.textContent = hint;
+    showHint.hidden = !toggles.get('localShow').checked;
     unlockHint.hidden = !toggles.get('unlockSkin').checked;
     if (!toggles.get('crossServer').checked) { picker.remove(); selected = undefined; return; }
     if (!picker.parentElement) root.insertBefore(picker, style);

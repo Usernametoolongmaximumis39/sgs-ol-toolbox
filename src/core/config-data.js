@@ -21,6 +21,12 @@ const ALLOWED = new Set(['gn_zonghe', 'cha_gs_dbs_fs_skininfo', 'ff_jubaopen', '
 ALLOWED.add('sys_h5_shop');
 ALLOWED.add('gn_dbs_coupon_cfg');
 ALLOWED.add('ff_exchange_new');
+// Dated activity tabs, quest rewards and prize previews for 自助观星.
+ALLOWED.add('sys_h5_task');
+ALLOWED.add('sys_h5_quest');
+ALLOWED.add('gn_dbs_quest');
+ALLOWED.add('ff_chess');
+ALLOWED.add('ff_treasure_new');
 ALLOWED.add('hd_fight_lord_config');
 ALLOWED.add('sys_ss_gamelabel_config');
 ALLOWED.add('sys_h5_music');

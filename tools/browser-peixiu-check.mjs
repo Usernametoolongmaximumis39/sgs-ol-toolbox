@@ -561,6 +561,17 @@ try {
   assert.equal(layerOrder.mockZ, 2147482900);
   assert.ok(layerOrder.hostZ > layerOrder.mockZ && layerOrder.hostZ < 2147483000);
   assert.ok(layerOrder.paintsAboveMock, 'the route hint is above the overlapping revealed-cards overlay');
+  await page.evaluate(() => {
+    const popup = fixture.skinWindow = fixture.windowLayer.addChild(new Laya.Sprite());
+    popup._className_ = 'ChangeSkinWindow';
+    popup.pos(300, 80).size(713, 509);
+    popup.graphics.drawRect(0, 0, 713, 509, '#24201c');
+  });
+  await page.locator('.routes').waitFor({ state: 'hidden', timeout: 2000 });
+  await page.screenshot({ path: resolve(output, 'skin-window.png') });
+  await page.evaluate(() => fixture.skinWindow.destroy(true));
+  await page.locator('.routes').waitFor({ timeout: 2000 });
+  assert.deepEqual(await detailedLayout(page, 0, { above: true }), darkDeal);
   assert.deepEqual(darkDeal.map(row => row.status), ['可走', '可走', '缺1']);
   assert.deepEqual(darkDeal[0].labels.map(slot => slot.label), ['♥9火杀', '♦A酒', '♠4过拆', '♦J顺手', '♠10雷杀']);
   assert.deepEqual(darkDeal[0].labels.map(slot => slot.title),

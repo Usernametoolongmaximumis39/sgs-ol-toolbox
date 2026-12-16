@@ -6,7 +6,7 @@ export function disableCompletedGenerals(ctx, mode, rows) {
   const shield = ctx.native.manager('GameShieldGeneralManager', 'decodeUserFreeGeneralInfoRep', mgr =>
     ['GetNewGeneralPoolComplianceByModeIdAndSection', 'GetShieldGeneralGameModelNodeByIndex', 'GetShieldGeneralState',
       'InShieldCloseGeneral', 'SendClientShieldGeneralBatchReq'].every(method => typeof mgr[method] === 'function'));
-  if (!shield) return 0;
+  if (!shield || shield.ShieldGeneralBatchState) return 0;
   const section = Number(mode.Section ?? read(() => ctx.game.getClass('GameContext').GetGroupID()));
   if (!Number.isInteger(section) || section < 0) return 0;
 
@@ -43,7 +43,17 @@ export function disableCompletedGenerals(ctx, mode, rows) {
   }
   if (ids.length) {
     shield.ShieldGeneralBatchState = 0;
-    shield.SendClientShieldGeneralBatchReq(schemeId, ids, []);
+    if (shield.SendClientShieldGeneralBatchReq(schemeId, ids, []) === false) return 0;
+    // This batch contains only originally open IDs. Send its inverse to the
+    // original scheme even if the close notification has not arrived yet.
+    return {
+      count: ids.length, schemeId,
+      restore() {
+        if (shield.destroyed || shield.ShieldGeneralBatchState) return false;
+        return shield.SendClientShieldGeneralBatchReq(schemeId, [], ids);
+      },
+      restored: () => !shield.destroyed && ids.every(id => !shield.GetShieldGeneralState(id, schemeId)),
+    };
   }
-  return ids.length;
+  return 0;
 }

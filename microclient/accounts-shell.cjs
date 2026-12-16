@@ -140,7 +140,8 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     #sgs-game-tabs [data-panel=accounts] { right:0 }
     .sgs-microclient-controls .sgs-tab-heading { display:block; padding:3px 4px 7px; color:#f3e0b4; font-weight:600 }
     #sgs-game-tabs .sgs-tab-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px }
-    #sgs-game-tabs .sgs-tab-choices button { background:#3a2d1d; border-color:#6a5234; height:30px }
+    #sgs-game-tabs .sgs-tab-choices button { background:#3a2d1d; border-color:#6a5234; height:30px; white-space:nowrap }
+    #sgs-game-tabs .sgs-tab-choices button:hover, #sgs-game-tabs .sgs-tab-choices button:focus-visible { background:#51402a; border-color:#b69359 }
     #sgs-game-tabs .sgs-tab-closed { display:grid; gap:3px; margin-top:8px; padding-top:6px; border-top:1px solid #483a28 }
     #sgs-game-tabs .sgs-tab-closed button { justify-content:flex-start }
     #sgs-game-tabs .sgs-account-groups { display:grid; gap:8px }
@@ -689,10 +690,14 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
   }
   function renderCreate() {
     choices.textContent = '';
-    choices.append(...tabs.channels.map(({ id, name }) => button(name, () => {
-      closePanels();
-      void changeTabs('tabs:create', { channelId: id }, true).then(ok => { if (ok) items.get(tabs.active)?.select.focus(); });
-    })));
+    for (const { id, name } of tabs.channels) {
+      const choice = button(name, () => {
+        closePanels();
+        void changeTabs('tabs:create', { channelId: id }, true).then(ok => { if (ok) items.get(tabs.active)?.select.focus(); });
+      });
+      if (id !== 1 && id !== 3) choice.title = '使用' + name + '原生登录页，工具箱不保存此渠道密码';
+      choices.append(choice);
+    }
     const entries = tabs.tabs.filter(tab => !tab.open);
     closed.hidden = !entries.length;
     const label = document.createElement('strong');

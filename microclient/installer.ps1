@@ -100,7 +100,7 @@ function Test-ResourcesDirectory([string]$Path) {
 }
 function Read-InstallDirectory {
     while ($true) {
-        $answer = Read-Host '未找到唯一的微端目录。请输入微端安装目录（可带或不带 resources，例如 D:\SGSOL 或 D:\SGSOL\resources；支持官服和 4399。直接回车取消）'
+        $answer = Read-Host '未找到唯一的微端目录。请输入微端安装目录（可带或不带 resources，例如 D:\SGSOL 或 D:\SGSOL\resources；支持官服、4399、快玩、百度。直接回车取消）'
         if ([string]::IsNullOrWhiteSpace($answer)) { throw '未提供微端目录，安装已取消。' }
         $resolved = Test-ResourcesDirectory $answer
         if ($resolved) { return $resolved }
@@ -501,7 +501,7 @@ try {
     }
     if ($committed) { Remove-InstallTree $Resources $rollback }
     if ($force) { Write-Host '按确认删除了被替换的旧 app 目录。' }
-    Write-Host '使用窗口顶部的“+”新建官服或 4399 标签，使用“账号”分组管理两个渠道的已保存账号。'
+    Write-Host '点击顶部“+”新建官服、4399、快玩或百度标签。“账号”仅管理官服和 4399 的已保存账号。'
     Write-Host ('安装成功：' + $manifest.edition.ToUpperInvariant() + ' ' + $versionLabel + '。重新打开微端生效；原设置、已装插件、停用与卸载记录保留。')
     exit 0
 } catch {

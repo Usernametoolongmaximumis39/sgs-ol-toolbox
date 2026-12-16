@@ -25,8 +25,8 @@ function rewardSceneReady(ctx) {
 }
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.60', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '调整自动领取、奖励排除项和兑换码开关的布局。被跳过的奖励显示删除线和「跳过」，关闭自动领取后保留选择。欢乐豆自动兑换的状态也会随面板刷新。', minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.61', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '单独开启任务领奖时也会检查官阶任务，改进帅点领取。', minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));

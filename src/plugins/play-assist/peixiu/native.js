@@ -1,5 +1,6 @@
 import { canvasTurn, nativeBox } from '../../../shared/card-reveals.js';
 import { read } from '../../../shared/safe-read.js';
+import { cachedNativeWindow, isMountedWindowNode } from '../../../shared/window-cache.js';
 import { DIRECTIONS } from './routes.js';
 
 const CAIFENG = 4023;
@@ -32,8 +33,11 @@ function layer(stage, name, order) {
   return children(stage).find(node => node.name === name || (node.layerOrder ?? node.LayerOrder) === order);
 }
 
+const skinWindows = ['ChangeSkinWindow', 'SelectSkinWindow'];
+
 function blocksTable(node, stage) {
   return isShown(node) && node.alpha !== 0 && (node.IsModal === true || node.IsFullScreenWindow === true
+    || skinWindows.includes(node._className_)
     || (node.mouseEnabled === true && !node.mouseThrough && node.width >= stage.width * .9 && node.height >= stage.height * .9));
 }
 
@@ -50,7 +54,12 @@ export function readBattle(ctx, scene) {
     && !PEIXIU_SKILLS.some(id => read(() => seat.HasSkill(id, false, true)) === true)) return null;
   const gameContext = read(() => ctx.game.getClass('GameContext'));
   if (read(() => gameContext.IsViewerOrReplay()) === true) return null;
-  const modal = [layer(stage, 'WindowLayer', 4), layer(stage, 'PromptLayer', 6)]
+  // The HTML hints sit above the entire canvas, including non-modal native skin windows.
+  const dispatcher = read(() => ctx.game.getDispatcher?.());
+  const modal = skinWindows.some(name => {
+    const owner = dispatcher && cachedNativeWindow(dispatcher, name);
+    return owner && isMountedWindowNode(stage, owner);
+  }) || [layer(stage, 'WindowLayer', 4), layer(stage, 'PromptLayer', 6)]
     .some(root => isShown(root) && root.alpha !== 0 && children(root).some(node => blocksTable(node, stage)));
   // Classic advances CurrentRoundPlayerSeat. CurrentRoundSeatID is also
   // exposed, but the poker player uses it and it can be stale here.

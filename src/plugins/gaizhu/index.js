@@ -3,16 +3,16 @@ import { durationOf } from './model.js';
 import { createGaiZhu } from './runtime.js';
 
 export const manifest = {
-  id: 'gaizhu', name: '盖主速刷', version: '0.2.19', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '反贼大号会在换牌阶段结束后再尝试托管，并改进可取消询问的处理。自动挂机调整了点将候选和续局处理。点将和部分商店操作可能消耗游戏道具或局内货币。',
-  minCoreVersion: '0.6.222', dependencies: ['baisheng'], description: '双人盖主速刷，身份国战单骑挂机',
+  id: 'gaizhu', name: '盖主速刷', version: '0.2.20', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '新增官阶任务模式，按武将专精点将并自动领取帅点，缺将或未解锁时停止。点将可能消耗点将卡。',
+  minCoreVersion: '0.6.555', dependencies: ['baisheng'], description: '双人盖主速刷，身份国战单骑挂机',
   icon: GAIZHU_ICON, priority: 21000, categories: ['automation'],
 };
 
 const MODULES = [['host', '盖主小号'], ['rebel', '反贼大号'], ['auto', '自动挂机']];
 const AUTO_MODES = [['identity', '身份'], ['nation', '国战'], ['training', '单骑']];
 const STOP_MODES = [['manual', '手动停止'], ['tavern', '酒馆三项领齐'], ['timed', '定时']];
-const POINT_MODES = [['off', '不点将'], ['on', '点将']];
+const POINT_MODES = [['off', '不点将'], ['on', '点将'], ['officer', '官阶任务']];
 
 const PANEL_STYLE = `
   [data-gaizhu]{min-width:0;color:var(--sgs-text);font:12px/1.6 var(--sgs-font,sans-serif)}
@@ -136,7 +136,7 @@ export function renderPanel(ctx, controller, container) {
   const ordered = toggle('orderedPoint', '按完成顺序点将', on => on
     ? '每局重写反贼框。技能战功已完成的优先，再看百胜进度。'
     : '沿用反贼框。武将已满百胜、无效或框为空时，随机补选。');
-  const shield = toggle('shieldCompleted', '屏蔽已满百胜武将', '开启后跳过已满百胜的候选，启动时也会写入游戏禁将方案。关闭后不会恢复以前的禁将。');
+  const shield = toggle('shieldCompleted', '屏蔽已满百胜武将', '临时写入游戏禁将方案，停止时恢复本次新增的禁将。断线后请核对将池。');
   const preferredRow = el('label', undefined, 'gz-preferred');
   const preferred = el('input', undefined, 'sgs-input');
   preferred.type = 'text'; preferred.maxLength = 64; preferred.placeholder = '完整武将名或编号，留空不限';
@@ -192,6 +192,10 @@ export function renderPanel(ctx, controller, container) {
   listen(confirmation.button, 'click', () => controller.confirm());
   invite.append(roomLine, passwordRow, companion, confirmation.button);
   const primary = action('开始速刷', 'play');
+  const finish = action('打完本局停止', 'check');
+  listen(finish.button, 'click', () => controller.finishRound());
+  const poolStatus = el('p', undefined, 'gz-stop-status');
+  poolStatus.setAttribute('role', 'status');
   listen(primary.button, 'click', () => {
     const s = controller.snapshot();
     if (s.role !== 'off') {
@@ -210,7 +214,7 @@ export function renderPanel(ctx, controller, container) {
   const history = el('details', undefined, 'sgs-fold'), historyText = el('pre');
   history.append(el('summary', '运行记录'), historyText);
   root.append(style, roles.field, modes.field, picks.field, stops.field, wait.row, caution, invite,
-    primary.button, status, stopStatus, meta, errors, history);
+    finish.button, primary.button, status, stopStatus, poolStatus, meta, errors, history);
   container.append(root);
 
   let previousRunning;
@@ -239,8 +243,8 @@ export function renderPanel(ctx, controller, container) {
     stopHint.textContent = stop === 'tavern' ? '三项均已领取后，打完本局即停止。' : '从启动时计时，到点后打完本局即停止。';
     picks.field.hidden = !(draftRole === 'rebel' || (auto && mode === 'identity'));
     picks.update(s.pick, !canConfigure || picks.field.hidden);
-    const pointing = s.pick === 'on', locked = !canConfigure || picks.field.hidden;
-    ordered.row.hidden = !pointing; ordered.update(Boolean(s.orderedPoint), locked || !pointing);
+    const pointing = s.pick !== 'off', locked = !canConfigure || picks.field.hidden;
+    ordered.row.hidden = s.pick !== 'on'; ordered.update(Boolean(s.orderedPoint), locked || ordered.row.hidden);
     shield.row.hidden = pointing; shield.update(Boolean(s.shieldCompleted), locked || pointing);
     preferredRow.hidden = pointing; preferred.disabled = locked || pointing;
     if (changedAccount || root.getRootNode().activeElement !== preferred) preferred.value = s.preferredGeneral || '';
@@ -248,6 +252,13 @@ export function renderPanel(ctx, controller, container) {
     wait.row.hidden = draftRole !== 'host' || confirming; wait.update(Boolean(s.wait), !s.account);
     caution.hidden = confirming;
     caution.textContent = operationHint(draftRole, mode, s.pick);
+    if (!picks.field.hidden && s.pick === 'officer') {
+      caution.textContent = '按「武将专精」点将，可能消耗点将卡。自动领取帅点，确认后再刷下一项。缺将或未解锁时停止。';
+    }
+    finish.button.hidden = !running || !['game', 'settling'].includes(s.phase) || Boolean(s.stopAfterRound);
+    finish.button.disabled = finish.button.hidden;
+    poolStatus.textContent = s.poolStatus || '';
+    poolStatus.hidden = !s.poolStatus;
 
     const creating = draftRole === 'host' && s.inLobby;
     const canForce = !running && !creating && s.retryRole === draftRole && (!auto || mode === 'identity');
@@ -258,7 +269,7 @@ export function renderPanel(ctx, controller, container) {
     if (running) title = confirming ? '取消速刷' : auto ? '停止挂机' : '停止速刷';
     else if (canForce) title = cooling ? `强制开始（${s.retrySeconds}秒）` : '强制开始';
     primary.caption.textContent = title;
-    primary.button.title = running ? '停止本端自动操作' : canForce ? '使用当前房间设置开始' : title;
+    primary.button.title = running ? '立即停止本端自动操作' : canForce ? '使用当前房间设置开始' : title;
     if (previousRunning !== running) {
       previousRunning = running;
       primary.picture.replaceChildren(ctx.ui.icon(running ? 'pause' : 'play'));
@@ -267,7 +278,7 @@ export function renderPanel(ctx, controller, container) {
     status.textContent = !running && invalidHours ? '请输入大于 0 的小时数。' : s.status || (s.account ? '已停止' : '等待登录账号。');
     status.classList.toggle('is-error', Boolean(s.error) || !running && invalidHours);
     status.hidden = Boolean(confirming && !s.error);
-    stopStatus.textContent = auto && s.stopStatus !== status.textContent ? s.stopStatus || '' : '';
+    stopStatus.textContent = (auto || s.stopAfterRound) && s.stopStatus !== status.textContent ? s.stopStatus || '' : '';
     stopStatus.hidden = !stopStatus.textContent;
     const hasPassword = Boolean(s.roomPassword);
     invite.hidden = !confirming && !hasPassword;

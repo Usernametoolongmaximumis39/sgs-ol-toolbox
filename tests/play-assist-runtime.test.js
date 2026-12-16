@@ -48,10 +48,13 @@ class Native {
   event(type,arg) { for (const h of [...(this._events[type] || [])]) h.method?.call(h.caller,arg); }
 }
 function fixture(t, options={}) {
-  const scope = new ResourceScope(), settings = {...options}, saved = {}, proxy = new Native(); let calls = 0, skillCalls = 0;
+  const scope = new ResourceScope(), settings = {...options}, saved = {}, proxy = new Native();
+  const buttonClicks = [];
+  let skillCalls = 0;
   const item = new Native(); Object.assign(item,{Skill:{SkillId:62,Name:'苦肉'},seat:{HasSkill:()=>false},activated:false});
   item.on('click',item,function(){ skillCalls++; this.autoReset ||= {Value:true}; if(options.nativeBar && this.activated) { this.Selected=true; self.cardContainer.selectCardContext={message:"是否发动苦肉"}; self.Pt?.Show(); } });
-  const ok = {_enabled:true,name:'btnOK',onClick(){calls++;}}, cancel = {_enabled:true,name:'btnCancel',onClick(){calls++;}};
+  const button = name => ({ _enabled:true, name, onClick() { buttonClicks.push(name); } });
+  const ok = button('btnOK'), cancel = button('btnCancel');
   const self = {seat:{Index:0,Hp:3},skillItems:[item],buttonBar:{visible:true,btns:[ok,cancel],Show(){},Update(){}},cardContainer:{cardUis:[],selectCardContext:{}},spellSelector:{visible:false,Show(){}}};
   if (options.nativeBar) { self.Pt=self.buttonBar; delete self.buttonBar; }
   let scene = {SelfSeatUi:self,seatContainer:{seatUIs:[]}};
@@ -61,7 +64,7 @@ function fixture(t, options={}) {
   const nativeSkillClick = item._events.click[0].method;
   const runtime = createRuntime(ctx,()=>settings); t.after(()=>{runtime.dispose();scope.dispose();});
   return {runtime,self,item,settings,saved,gc,proxy,ctx,nativeShow,nativeSkillClick,
-    get calls(){return calls;},get skillCalls(){return skillCalls;},setScene:s=>scene=s};
+    buttonClicks,get calls(){return buttonClicks.length;},get skillCalls(){return skillCalls;},setScene:s=>scene=s};
 }
 const flush = () => new Promise(r=>setTimeout(r,15));
 
@@ -251,36 +254,42 @@ test('a remembered skill cannot replace a manual conversion or the second target
 });
 
 for (const [purpose, min, max, specified] of [['discard',3,6,0], ['general',2,4,0], ['deal',1,1,3]]) {
-  test(`a remembered skill cannot interrupt ${specified ? 'a Peach request' : 'Yanru ' + purpose}`, async t => {
-    const f = fixture(t, { skillLock:true, rapid:true, autoConfirm:true });
-    const { self, item, runtime } = f, hand = self.cardContainer;
-    item.Skill = { SkillId:97, Name:'火计' };
-    runtime.tick();
-    runtime.toggle(97, true);
-    const Skill = { SkillId:specified ? 0 : 3328 };
-    const selector = { SelectCountMin:min, SelectCountMax:max, SelectedCount:0 };
-    hand.selectCardContext = { Purpose:purpose, Skill, SpecifySkillId:specified, Message:'请选择手牌', CardSelector:selector };
-    self.selectedSkillItem = purpose === 'general' ? { Skill } : null;
-    item.activated = true;
-    self.buttonBar.Show();
-    await flush();
-    assert.equal(f.skillCalls, 0, 'before the first click');
-    for (const id of (specified ? [123] : [91,53,26])) {
-      hand.cardUis.push({ Card:{CardId:id}, selected:true });
-      selector.SelectedCount++;
-      self.buttonBar.Update();
+  const prompt = specified ? 'a Peach request' : 'Yanru ' + purpose;
+  for (const [rapid, autoConfirm] of [[false,false], [true,false], [false,true], [true,true]]) {
+    const mode = `rapid: ${rapid}, auto-confirm: ${autoConfirm}`;
+    test(`a remembered skill cannot interrupt ${prompt} (${mode})`, async t => {
+      const f = fixture(t, { skillLock:true, rapid, autoConfirm });
+      const { self, item, runtime } = f, hand = self.cardContainer;
+      item.Skill = { SkillId:97, Name:'火计' };
+      runtime.tick();
+      assert.equal(runtime.toggle(97, true), true);
+      const Skill = { SkillId:specified ? 0 : 3328 };
+      const selector = { SelectCountMin:min, SelectCountMax:max, SelectedCount:0 };
+      hand.selectCardContext = { Purpose:purpose, Skill, SpecifySkillId:specified, Message:'请选择手牌', CardSelector:selector };
+      self.selectedSkillItem = purpose === 'general' ? { Skill } : null;
+      item.activated = true;
+      self.buttonBar.Show();
       await flush();
-      assert.equal(f.skillCalls, 0, 'while selecting');
-      assert.equal(f.calls, specified ? 1 : 0, 'respect the existing opt-in auto-confirm only for single selection');
-    }
-    self.selectedSkillItem = null;
-    hand.cardUis = [];
-    hand.selectCardContext = { Purpose:'deal', Message:'出牌阶段' };
-    self.buttonBar.Show();
-    await flush();
-    assert.equal(f.skillCalls, 1);
-    assert.deepEqual(f.saved.rememberedSkillIds, [97]);
-  });
+      assert.equal(f.skillCalls, 0, 'before the first click');
+      assert.deepEqual(f.buttonClicks, [], 'do not confirm or cancel before a card is selected');
+      for (const id of (specified ? [123] : [91,53,26])) {
+        hand.cardUis.push({ Card:{CardId:id}, selected:true });
+        selector.SelectedCount++;
+        self.buttonBar.Update();
+        await flush();
+        assert.equal(f.skillCalls, 0, 'while selecting');
+        assert.deepEqual(f.buttonClicks, specified && autoConfirm ? ['btnOK'] : [],
+          'only auto-confirm a selected Peach, never cancel or submit a multi-card prompt');
+      }
+      self.selectedSkillItem = null;
+      hand.cardUis = [];
+      hand.selectCardContext = { Purpose:'deal', Message:'出牌阶段' };
+      self.buttonBar.Show();
+      await flush();
+      assert.equal(f.skillCalls, 1);
+      assert.deepEqual(f.saved.rememberedSkillIds, [97]);
+    });
+  }
 }
 
 test('a stale target skill must not select or submit a card in a new manual prompt', async t => {
@@ -1374,6 +1383,47 @@ for (const id of [102,891]) for (const officialPrompt of [false,true]) test(`乱
   f.self.buttonBar.Update();await flush();assert.equal(f.calls,1);
   f.runtime.tick();await flush();assert.equal(f.calls,1,'no duplicate submission');
   f.runtime.toggle(id);f.self.buttonBar.Show();await flush();assert.equal(f.calls,1,'unlocked skill stays manual');
+});
+
+test('界乱击 uses current activity room without global GameContext or target context', async t => {
+  const f=fixture(t,{skillLock:true}), scene=f.ctx.game.getScene();
+  f.ctx.game.getClass=()=>null;
+  f.item.Skill={SkillId:891,Name:'乱击'};
+  Object.assign(f.self.seat,{Figure:1,IsSameFigure:(a,b)=>a===b});
+  scene.seatContainer.seatUIs=[f.self,{seat:{Index:1,Figure:3,IsDead:false}}];
+  f.self.buttonBar.txtOptMsg={_innerHTML:'请选择一名角色，令其不成为万箭齐发的目标'};
+  f.runtime.tick(); f.runtime.toggle(891);
+  f.proxy.event('ClientSitdownRep',{Protocol:{Result:1,RealModel:1}});
+  await flush(); assert.equal(f.calls,0);
+  f.proxy.event('CsClientReconnectinfoNtf',{Protocol:{TypeID:106}});
+  f.self.buttonBar.Show(); await flush(); assert.deepEqual(f.buttonClicks,['btnCancel']);
+  f.proxy.event('ClientSitdownRep',{Protocol:{Result:1,RealModel:1}});
+  f.self.buttonBar.Show(); await flush(); assert.equal(f.calls,1);
+});
+
+for (const mode of ['IsPveRoguelike','IsActivityGame','IsPaiwei']) test(`界乱击 skips only with confirmed enemies in ${mode}`, async t => {
+  const f=fixture(t,{skillLock:true}), scene=f.ctx.game.getScene();
+  f.item.Skill={SkillId:891,Name:'乱击'};
+  const ally={Index:1,Figure:2,IsDead:false}, enemy={Index:2,Figure:3,IsDead:false};
+  f.self.seat.Figure=1;
+  Object.assign(f.gc,{SelfFigure:1,Seats:[f.self.seat,ally,enemy],IsFriend:i=>i===1});
+  scene.seatContainer.seatUIs=[f.self,{seat:ally},{seat:enemy}];
+  scene.seatContainer.selectContext={Skill:{SkillId:mode==='IsActivityGame'?891:8},SelectCountMin:1};
+  f.self.cardContainer.selectCardContext={message:mode==='IsActivityGame'?'请选择要取消的目标':'请选择一名角色，令其不成为万箭齐发的目标'};
+  f.runtime.tick(); f.runtime.toggle(891);
+  const tick=async()=>{f.runtime.tick();await flush();};
+  f.gc[mode]=true;
+  await tick(); assert.equal(f.calls,0,'living teammate');
+  ally.IsDead=true; f.gc.IsFigureMode=true;
+  await tick(); assert.equal(f.calls,0,'hidden identities');
+  f.gc.IsFigureMode=false; enemy.Figure=0;
+  await tick(); assert.equal(f.calls,0,'unknown figure');
+  enemy.Figure=3; f.self.buttonBar.btns[1]._enabled=false;
+  await tick(); assert.equal(f.calls,0,'disabled cancel');
+  f.self.buttonBar.btns[1]._enabled=true;
+  await tick(); await tick(); assert.deepEqual(f.buttonClicks,['btnCancel']);
+  enemy.Selected=true; f.self.buttonBar.Show(); await tick();
+  assert.deepEqual(f.buttonClicks,['btnCancel','btnOK']);
 });
 
 for (const id of [97,3260,101,3269,102,891,3750,3753]) test(`conversion ${id} prefers legal Wuxie`, async t=>{

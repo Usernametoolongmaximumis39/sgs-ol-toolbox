@@ -9,6 +9,7 @@ import { createNative, usable, press, label, nodeName, selfButtonBar } from './n
 import { createLobbyEntry, isLobbyEntry, isTrainingGame } from './lobby.js';
 import { createNationRun, isNationGame, isNationRoom } from './nation.js';
 import { createStopPolicy } from './stop-policy.js';
+import { createOfficerPlan } from './officer.js';
 
 const AI_RETRY_MS = 1200;
 const AI_ATTEMPT_LIMIT = 12;
@@ -45,6 +46,7 @@ export function createGaiZhu(ctx) {
   let run = null, inLobby = false;
   let defs = [], names = {}, progress = null, pendingAch = null, configLoading = false, lastQuery = -Infinity;
   let startBan = null;
+  let poolCheck = null;
   const newAssistant = () => createAssistant({
     getCardMeta: id => read(() => ctx.game.getCardMeta(id)),
     getSkill: id => read(() => ctx.game.getClass('Skill').GetInstance(id)),
@@ -64,6 +66,17 @@ export function createGaiZhu(ctx) {
   function state(text) { if (status === text) return; status = text; notify(); }
   function cancelRun() {
     seq++;
+    read(() => run?.officer?.dispose());
+    if (run?.ban) {
+      const ban = run.ban;
+      poolCheck = { ban, account: who.id, at: now(), proxy: run.proxy, connectionId: run.connectionId };
+      if (connected() && read(() => ctx.native.account().id) === who.id && read(() => ban.restore() !== false)) {
+        note(`已请求恢复原将池方案，本次临时禁将 ${ban.count} 名`);
+      } else {
+        poolCheck.failed = true;
+        note('无法自动恢复将池，请在游戏内核对原禁将方案');
+      }
+    }
     read(() => run?.entry?.cancel());
     run = null;
     policy.reset();
@@ -71,6 +84,16 @@ export function createGaiZhu(ctx) {
     djRelease?.(); djRelease = null; pendingAch = null; progress = null; startBan = null;
     solo = false; training = false; assistant = newAssistant(); round = {}; general = null;
     configLoading = false; configSeq++;
+  }
+  function checkPoolRestore() {
+    if (!poolCheck || poolCheck.failed || poolCheck.account !== who.id) return;
+    const { ban, at, proxy, connectionId } = poolCheck;
+    if (now() - at < 1000) return;
+    if (ctx.game.getServerProxy() === proxy && proxy?.ConnId === connectionId && proxy?.ConnectedSucess1 !== false && read(ban.restored)) {
+      poolCheck = null; note('已核对将池，临时禁将已恢复'); notify();
+    } else if (now() - at >= 8000) {
+      poolCheck.failed = true; note('未能确认将池恢复，请在游戏内核对原禁将方案'); notify();
+    }
   }
   function stopClean(message) {
     role = 'off'; roomRetry = null; cancelRun();
@@ -138,17 +161,18 @@ export function createGaiZhu(ctx) {
     ctx.reportError?.(error); notify();
   }
   function configs() {
-    const ach = ctx.game.getConfigData('gn_gs_ahievement'), character = ctx.game.getConfigData('character');
+    const ach = !run?.officer && ctx.game.getConfigData('gn_gs_ahievement'), character = ctx.game.getConfigData('character');
     if (ach) defs = definitions(ach);
     if (character) names = generalNames(character);
-    return Boolean(defs.length && Object.keys(names).length);
+    return Boolean((run?.officer || defs.length) && Object.keys(names).length);
   }
   function loadConfigs() {
     if (configs() || configLoading || typeof ctx.game.loadConfigData !== 'function') return;
     const token = seq, request = ++configSeq; configLoading = true;
-    Promise.all([ctx.game.loadConfigData('gn_gs_ahievement'), ctx.game.loadConfigData('character')]).then(([ach, character]) => {
+    Promise.all([!run?.officer && ctx.game.loadConfigData('gn_gs_ahievement'), ctx.game.loadConfigData('character')]).then(([ach, character]) => {
       if (!alive(token) || request !== configSeq) return;
-      defs = definitions(ach); names = generalNames(character); configLoading = false; notify();
+      if (ach) defs = definitions(ach);
+      names = generalNames(character); configLoading = false; notify();
     }).catch(e => { if (alive(token) && request === configSeq) fail(e); });
   }
   function queryAchievements() {
@@ -172,13 +196,14 @@ export function createGaiZhu(ctx) {
     const { mode } = startBan;
     startBan = null;
     try {
-      const count = disableCompletedGenerals(ctx, mode, rows().filter(row => !isPreferred(options.preferredGeneral, row)));
-      if (count) note(`已请求禁用 ${count} 名已满百胜武将`);
+      run.ban = disableCompletedGenerals(ctx, mode, rows().filter(row => !isPreferred(options.preferredGeneral, row)));
+      if (run.ban) note(`已请求禁用 ${run.ban.count} 名已满百胜武将`);
     } catch (error) {
       note(`禁将请求失败，继续速刷：${String(error?.message || error)}`);
     }
   }
   function resetPhase(phase) {
+    run.officer?.reset();
     if (phase === 'game') assistant = newAssistant();
     const played = general;
     djRelease?.(); djRelease = null;
@@ -331,6 +356,7 @@ export function createGaiZhu(ctx) {
     } else if (options.pick !== 'off') {
       const available = cards.filter(c => c.ui.CanSelect !== false);
       card = available.find(c => c.id === general?.id);
+      if (!card && run.officer && elapsed >= 5000) { stopClean('选将框未找到官阶任务指定武将 · 已停止'); return true; }
       if (!card && elapsed >= 5000) card = available.find(c => !bannedGeneral(c.id, c.name || names[c.id]));
       if (!card && elapsed >= 20000) { state('选将列表无可用目标，等待游戏处理'); return true; }
     } else {
@@ -366,7 +392,7 @@ export function createGaiZhu(ctx) {
     if (keepSlot) {
       if (native.slot(mgr, slot) !== id) return;
       if (native.djEnabled() === true) { finishDj(true, '沿用本局已提交的反贼点将'); return; }
-    } else if (!native.writeDj(mgr, id, slot, false)) { finishDj(false, '点将槽写入后校验失败'); return; }
+    } else if (!native.writeDj(mgr, id, slot, false, !run.officer)) { finishDj(false, '点将槽写入后校验失败'); return; }
     if (typeof mgr.canDianJiang === 'function' && !mgr.canDianJiang()) { finishDj(false, '目标点将槽尚不可提交'); return; }
     if (typeof view.onOpenDJClick !== 'function') { finishDj(false, '点将提交接口未就绪'); return; }
     const job = { mgr, view, id, slot, at: now(), confirmed: false };
@@ -394,9 +420,9 @@ export function createGaiZhu(ctx) {
   }
   function stepDj() {
     const job = round.dj; if (!job) return false;
-    if (role === 'host' && !job.confirmed) {
-      if (now() - job.at >= 6000) finishDj(false, '主公黄盖点将未收到服务器确认，已阻止添加人机和开始');
-      else state('等待服务器确认主公点将黄盖');
+    if ((role === 'host' || run.officer) && !job.confirmed) {
+      if (now() - job.at >= 6000) finishDj(false, run.officer ? '官阶任务点将未收到服务器确认，已停止' : '主公黄盖点将未收到服务器确认，已阻止添加人机和开始');
+      else state(run.officer ? '等待服务器确认官阶任务点将' : '等待服务器确认主公点将黄盖');
       return true;
     }
     if (job.confirmed || now() - job.at >= 1500) {
@@ -559,6 +585,24 @@ export function createGaiZhu(ctx) {
   }
   function prepareRebel() {
     if (round.dj) { stepDj(); return false; }
+    if (run.officer) {
+      const result = run.officer.next(names, generalManager());
+      if (result.stop) { stopClean(result.stop + ' · 已停止'); return false; }
+      if (result.wait) { state(result.wait); return false; }
+      const { target } = result;
+      if (round.djDone) {
+        if (general?.id !== target.id || native.slot(native.dj()?.mgr, 2) !== target.id) {
+          stopClean('官阶任务或点将槽已变化 · 已停止'); return false;
+        }
+        return true;
+      }
+      const locked = native.djEnabled() === true;
+      if (locked && native.slot(native.dj()?.mgr, 2) !== target.id) {
+        stopClean('已提交的点将与官阶任务不符 · 已停止'); return false;
+      }
+      if (general?.id !== target.id) note(result.progress);
+      general = target; beginDj(target.id, 2, locked); return false;
+    }
     if (options.pick !== 'off' && !round.djDone) {
       if (!progress) { queryAchievements(); return false; }
       const source = rows();
@@ -798,6 +842,7 @@ export function createGaiZhu(ctx) {
     return true;
   }
   function stopDecision(returnedToRoom) {
+    if (run.finishRound) return { due: true, waiting: false, stopStatus: '本局结束' };
     const before = policy.snapshot();
     const settled = (round.overAt != null || returnedToRoom) && !round.stopChecked;
     if (settled) round.stopChecked = true;
@@ -874,6 +919,7 @@ export function createGaiZhu(ctx) {
     if (stopped || ctx.scope.signal.aborted) return;
     try {
       sync();
+      checkPoolRestore();
       if (role === 'off') {
         updateRoomRetry();
         if (listeners.size) updateLobby(read(() => ctx.game.getScene()));
@@ -1018,27 +1064,30 @@ export function createGaiZhu(ctx) {
           const retry = roomRetry?.role === value.role && roomRetry.autoMode === options.autoMode ? roomRetry : null;
           if ((value.force && !retry) || retry?.seconds) return;
           roomRetry = null;
-          cancelRun(); role = value.role; error = ''; rounds = 0; log = []; status = role === 'off' ? '已停止' : '正在启动';
+          if (value.role === 'off') { stopClean('已停止'); return; }
+          cancelRun(); role = value.role; error = ''; rounds = 0; log = []; status = '正在启动';
           solo = role === 'auto' && options.autoMode === 'identity';
           training = role === 'auto' && options.autoMode === 'training';
-          if (role !== 'off') clearStoppedError();
-          if (role !== 'off' && !who.id) { fail('登录当前账号后才能开始'); return; }
-          if (role !== 'off') {
-            const proxy = read(() => ctx.game.getServerProxy());
-            run = { createRoom: role === 'host' && value.create === true, proxy, connectionId: read(() => proxy.ConnId) };
-            if (retry) {
-              roomCheck = 'force';
-              run.room = { scene: retry.scene, number: roomNumberOf(retry.scene) };
-              run.paired = retry.paired;
-              roomPassword = retry.paired?.password || '';
-            }
-            if (role === 'auto') {
-              policy.start({ mode: options.stopMode, hours: options.stopHours, account: who.id });
-              if (options.autoMode === 'nation') run.nation = createNationRun(ctx, native);
-            }
+          clearStoppedError();
+          if (!who.id) { fail('登录当前账号后才能开始'); return; }
+          const proxy = read(() => ctx.game.getServerProxy());
+          run = { createRoom: role === 'host' && value.create === true, proxy, connectionId: read(() => proxy.ConnId) };
+          if ((solo || role === 'rebel') && options.pick === 'officer') {
+            const token = seq;
+            run.officer = createOfficerPlan(ctx, now, () => alive(token), note);
+          }
+          if (retry) {
+            roomCheck = 'force';
+            run.room = { scene: retry.scene, number: roomNumberOf(retry.scene) };
+            run.paired = retry.paired;
+            roomPassword = retry.paired?.password || '';
+          }
+          if (role === 'auto') {
+            policy.start({ mode: options.stopMode, hours: options.stopHours, account: who.id });
+            if (options.autoMode === 'nation') run.nation = createNationRun(ctx, native);
           }
           const module = { host: '盖主（小号）', rebel: '反贼（大号）', auto: '自动挂机' }[role];
-          note(role === 'off' ? '已停止速刷' : `开始运行：${module}`); ctx.reportError?.('');
+          note(`开始运行：${module}`); ctx.reportError?.('');
         }
       }
       notify(); tick();
@@ -1075,10 +1124,16 @@ export function createGaiZhu(ctx) {
         roomNumber: run?.room?.number || '', roomPassword, inLobby, awaitingConfirmation: Boolean(paired && !paired.confirmed),
         canConfirm: Boolean(paired?.candidate && !paired.confirmed), companionName: paired?.candidate?.name || '',
         phase: run?.entry ? 'lobby' : paired && !paired.confirmed ? 'confirm' : round.overAt != null ? 'settling' : round.phase,
-        stopStatus: stop.stopStatus, deadline: stop.deadline, stopAfterRound: Boolean(stop.due && run?.battle),
+        poolStatus: poolCheck?.account === who.id ? poolCheck.failed ? '将池恢复未确认，请核对原禁将方案' : '正在核对将池恢复结果' : '',
+        stopStatus: run?.finishRound ? '打完本局后停止，不再开新局' : stop.stopStatus,
+        deadline: stop.deadline, stopAfterRound: Boolean((stop.due || run?.finishRound) && run?.battle),
         retryRole: roomRetry?.role, retrySeconds: roomRetry?.seconds, solo, training, generalName: general?.name || '', rounds, log: [...log] };
     },
     setOptions, confirm,
+    finishRound() {
+      if (!run?.battle || !alive(seq) || run.finishRound) return;
+      run.finishRound = true; note('已选择打完本局后停止'); notify(); tick();
+    },
     subscribe(fn) { updateLobby(read(() => ctx.game.getScene())); listeners.add(fn); return () => listeners.delete(fn); },
     tick,
   };

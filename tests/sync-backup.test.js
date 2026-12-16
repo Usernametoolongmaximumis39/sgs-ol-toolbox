@@ -90,7 +90,8 @@ test('complete backups run on binding and login, respect quota and upload change
   let tick;
   const scope = { add() {}, interval(callback) { tick = callback; }, timeout(callback) { queueMicrotask(callback); } };
   const status = { accountId: '41', bindingIdentity: 'a', connected: true };
-  const preferences = { toolbox: { compactOpacity: 60 }, friendLamps: { version: 1, friends: {} } };
+  const preferences = { toolbox: { compactOpacity: 60 }, friendLamps: { version: 1, friends: {} },
+    pluginSettings: { 'skins:show:@': [0, 12300, 0], 'skins:showOriginals:@': [22200] } };
   const history = { matches: [{ gameId: '42' }], ledger: { balances: [], events: [{ id: 'historic' }] } };
   const managed = { status: () => status, cacheKey: () => 'account-a', async exchange(account, path, body) {
     requests.push({ account, path, body });
@@ -103,13 +104,20 @@ test('complete backups run on binding and login, respect quota and upload change
   });
   tick();
   await settle();
-  assert.deepEqual(notices, [['friendLamps', 'toolbox']]);
+  assert.deepEqual(notices, [['friendLamps', 'toolbox', 'pluginSettings']]);
+  assert.deepEqual(settings.get('skins:show:41'), [0, 12300, 0]);
+  assert.deepEqual(settings.get('skins:showOriginals:41'), [22200]);
+  assert.equal(settings.get('skins:show:42'), undefined);
   assert.equal(settings.get('compactOpacity'), 60);
   assert.deepEqual(await sync.history('41'), history);
   assert.equal(requests[0].path, BACKUP_READ_PATH);
   tick();
   await settle();
   const initialCount = requests.length;
+  settings.namespace('skins').set('show:42', [0, 1100, 0]);
+  settings.namespace('skins').set('show:41', [400101, 300101, 500101]);
+  settings.namespace('skins').set('showOriginals:41', [12300]);
+  settings.namespace('skins').set('localShow', true);
   settings.namespace('social').set('onlyPasswordFreeRooms', true);
   settings.namespace('ledger').set('threshold:41:100016', 1500);
   await settle();
@@ -117,6 +125,7 @@ test('complete backups run on binding and login, respect quota and upload change
   assert.equal(requests.at(-1).path, PREFERENCES_SYNC_PATH);
   assert.deepEqual(requests.at(-1).body.values, { pluginSettings: {
     'social:onlyPasswordFreeRooms': true, 'ledger:threshold:@:100016': 1500,
+    'skins:show:@': [400101, 300101, 500101], 'skins:showOriginals:@': [12300], 'skins:localShow': true,
   } });
   records.set('sgstoolbox:fontSize', '"small"');
   time += 59999;

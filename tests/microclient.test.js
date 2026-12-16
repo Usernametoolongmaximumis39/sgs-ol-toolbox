@@ -17,11 +17,66 @@ import { installMicroAPIs, installMicroCompatibility, legacyMicroCSS } from '../
 import { ResourceScope } from '../src/core/resources.js';
 import { OL_FILES, OL_ROOT } from '../src/plugins/skins/ol-assets.js';
 import contentCache from '../microclient/content-cache.cjs';
+import accountPages from '../microclient/account-pages.cjs';
 
 const root = resolve(import.meta.dirname, '..'), sha = data => createHash('sha256').update(data).digest('hex');
 const OFFICIAL_MAIN_TEXT = 'const package = require("./package.json");\r\nglobal.PackageId = package.packageId;\r\n';
 const SHELL_HTML = '<!doctype html>\r\n<html><head><meta charset="utf-8"></head><body><div id="eBottomDiv"></div></body></html>\r\n';
 const FRAME_TEXT = 'const { ipcRenderer, remote } = require("electron");\r\n';
+test('native login tabs are scoped to OL and never become saved-account pages', () => {
+  const { entryChannel, channelURL, loginChannel } = accountPages;
+  const kuaiwan = 'http://web.kuaiwan.com/kwsgsn/index.html';
+  const urls = [
+    [5, 'https://www.kuaiwan.com/gamedir/8268000/loginexe/index.html'],
+    [9, 'https://wan.baidu.com/microend?gameId=19793595']
+  ];
+  assert.equal(channelURL(5, kuaiwan), urls[0][1]);
+  for (const [id, href] of urls) {
+    const url = new URL(href);
+    url.searchParams.append('t', '123456789');
+    assert.equal(entryChannel(url.href), id);
+    assert.equal(channelURL(1, href), null);
+    assert.equal(loginChannel(url.href), 0);
+    url.searchParams.append('t', '123');
+    assert.equal(entryChannel(url.href), 0);
+  }
+  for (const href of [kuaiwan, urls[0][1].replace('8268000','9496000'), 'https://web.sanguosha.com/login/air/feihuo/client/index', urls[0][1] + '/other',
+    urls[1][1].replace('19793595','19793616'), urls[1][1] + '&gameId=19793616',
+    urls[1][1].replace('wan.baidu.com','wan.baidu.com.example.org'), 'https://wan.baidu.com/microend']) {
+    assert.equal(entryChannel(href), 0, href);
+  }
+});
+test('Baidu server selection keeps only layout access on the OL microend route', () => {
+  const { isBaiduMicroend, entryChannel, loginChannel } = accountPages;
+  const base = 'https://wan.baidu.com/microend?gameId=19793595';
+  for (const url of [base + '#servers', base + '&state=returned', base + '&t=123#select']) {
+    assert.equal(isBaiduMicroend(url), true);
+    assert.equal(entryChannel(url), 0);
+    assert.equal(loginChannel(url), 0);
+  }
+  for (const url of [base.replace('19793595', '19793616'), base + '&gameId=19793595',
+    base.replace('wan.baidu.com', 'wan.baidu.com.example.org'), base.replace('microend', 'game'),
+    base.replace('https:', 'http:'), 'https://web.sanguosha.com/220/h5_2/index.php']) {
+    assert.equal(isBaiduMicroend(url), false, url);
+  }
+});
+test('Windows 1.0.9 baselines cover both architectures of all five channels', async () => {
+  const { sharedFiles, variants } = JSON.parse(await readFile(join(root, 'microclient/official-windows-1.0.9.json'), 'utf8'));
+  assert.equal(new Set(variants.map(v => v.sha256)).size, 5);
+  assert.equal(new Set(variants.map(v => v.installerSha256)).size, 5);
+  for (const channel of ['official', '4399', 'kuaiwan', 'feihuo', 'baidu']) {
+    const pair = variants.filter(v => v.channel === channel);
+    assert.deepEqual(pair.map(v => v.arch).sort(), ['ia32', 'x64']);
+    assert.equal(pair[0].sha256, pair[1].sha256);
+    for (const variant of pair) {
+      assert.equal(variant.version, '1.0.9');
+      assert.deepEqual(variant.files.map(f => f.path), ['package.json']);
+      const files = [...sharedFiles, ...variant.files];
+      assert.equal(new Set(files.map(f => f.path)).size, 334);
+      for (const file of [...files, ...variant.resources]) assert.match(file.sha256, /^[a-f0-9]{64}$/);
+    }
+  }
+});
 test('packed official manifest shares identical entries and retains every file hash for both channels', async () => {
   const source = JSON.parse(await readFile(join(root, 'microclient/official-windows.json'), 'utf8'));
   const packed = packOfficialWindows(source);
@@ -258,6 +313,9 @@ test('microclient reads old channel selection on startup and rejects live proces
   })());
   const config = join(userData, 'sgs-toolbox-channel.json');
   assert.equal(module.exports.channelPackageId(3), 3);
+  assert.equal(module.exports.channelPackageId(7), 1);
+  files.set(config, JSON.stringify({ packageId: 7 }));
+  assert.equal(module.exports.channelPackageId(3), 1);
   files.set(config, JSON.stringify({ packageId: 1 }));
   assert.equal(module.exports.channelPackageId(3), 1);
   files.set(config, JSON.stringify({ packageId: 9 }));
@@ -282,7 +340,13 @@ test('channel switch utility writes and removes the override config', { skip: pr
     result = run('-Default');
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(existsSync(config), false);
-    assert.notEqual(run('-PackageId', '9').status, 0);
+    for (const id of [5, 9]) {
+      assert.equal(run('-PackageId', String(id)).status, 0);
+      assert.equal(JSON.parse(await readFile(config, 'utf8')).packageId, id);
+    }
+    assert.notEqual(run('-PackageId', '11').status, 0);
+    assert.notEqual(run('-PackageId', '7').status, 0);
+    assert.notEqual(run('-PackageId', '6').status, 0);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

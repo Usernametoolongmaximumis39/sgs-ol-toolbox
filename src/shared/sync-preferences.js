@@ -53,7 +53,7 @@ const pluginFields = {
     rememberedSkillIds: listOf(positiveId, 10000) },
   'player-info': { settings: isObject },
   shanhetu: boolFields('labels enemies events optionImpact'),
-  skins: { ...boolFields('advanced quickDownload backgroundShortcut unlockSkin unlockDynamic otherPlayers crossServer yjcmDynamicOptimization'),
+  skins: { ...boolFields('advanced quickDownload backgroundShortcut localShow unlockSkin unlockDynamic otherPlayers crossServer yjcmDynamicOptimization'),
     nativeGroup: oneOf('country', 'quality') },
   social: boolFields('onlyPasswordFreeRooms'),
 };
@@ -70,7 +70,12 @@ const accountFields = {
     schemaVersion: oneOf(2), ...boolFields('sign mail tasks welfare activities autoFlip codes serverCodes clipboardCodes shareCodes excludeRecruit excludeCoupon excludeTrial excludeBeans'),
   },
 };
-const accountListFields = { 'shanhetu:followedSchools:@': listOf(positiveId, 512) };
+const showId = value => positiveId(value) && value <= 0xffffffff;
+const accountListFields = {
+  'shanhetu:followedSchools:@': listOf(positiveId, 512),
+  'skins:show:@': value => Array.isArray(value) && value.length === 3 && showId(value[1]) && value.every(id => id === 0 || showId(id)),
+  'skins:showOriginals:@': listOf(showId, 4096),
+};
 export const ACCOUNT_SYNC_KEYS = Object.freeze([...Object.keys(accountFields), ...Object.keys(accountListFields)]);
 export const syncPluginStorageKey = (key, account) => key.replace(':@', ':' + account);
 export const LEDGER_THRESHOLD_PREFIX = 'ledger:threshold:';

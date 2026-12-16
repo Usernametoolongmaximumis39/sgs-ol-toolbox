@@ -329,6 +329,7 @@ test('appearances: replay backfill waits for successful sync, skips older and sy
       assert.equal(location.searchParams.get('account'), 'test-account');
       return Response.json({ code: 0, data: { record_url: 'https://olgamevideofile.sanguosha.com/record.zip' } });
     }
+    if (downloadGameId === '1004') return new Response(null, { status: 503 });
     return new Response(appearanceFixture({ gameId: downloadGameId }));
   };
   const reply = (mode, rows) => f.proxy.event('ClientGameRecordInfoRep', { Protocol: { query_uid: 41, id: mode, all_record: rows } });
@@ -359,7 +360,7 @@ test('appearances: replay backfill waits for successful sync, skips older and sy
     game_over_time: ended / 1000 + 28800, used_general: [4], game_id: id });
   reply(26, []);
   reply(35, [row('1000', anchor + 60000), row('1001', anchor + 120000, 15403), row('1002', synced.endedAt),
-    row('1003', anchor + 240000), row('1004', anchor + 250000)]);
+    row('1003', anchor + 240000), row('1004', anchor + 250000), row('1006', anchor + 320000)]);
   reply(44, [row('1005', anchor + 180000, 16004)]);
   await flush(); tick();
   for (let i = 0; i < 20 && controller.view().matches.length < 2; i++) await flush();
@@ -369,14 +370,31 @@ test('appearances: replay backfill waits for successful sync, skips older and sy
   assert.deepEqual(controller.view().records.at(-1).general, [1, 2, 3, 4]);
   assert.equal(controller.view().historyStatus, status);
   assert.deepEqual(errors, []);
-  now += 5000;
+  now += 39999;
+  tick(); await flush();
+  assert.equal(downloads.length, 2, 'no lookup before 40 seconds have elapsed');
+  now += 1;
   f.classes.GameContext.IsInGame = true;
   tick(); await flush();
   assert.equal(downloads.length, 2);
   f.classes.GameContext.IsInGame = false;
+  const syncedRound = round;
   round = null;
   tick(); await flush();
   assert.equal(downloads.length, 2);
+  round = syncedRound;
+  tick(); await flush();
+  assert.equal(downloadGameId, '1004');
+  assert.equal(downloads.length, 4);
+  assert.deepEqual(controller.view().matches.map(match => match.gameId), ['1002', '1003']);
+  now += 39999;
+  tick(); await flush();
+  assert.equal(downloads.length, 4, 'failed downloads also cool down for 40 seconds');
+  now += 1;
+  tick(); await flush();
+  assert.equal(downloadGameId, '1006');
+  assert.equal(downloads.length, 6);
+  assert.deepEqual(errors, []);
 });
 test('achievement controller rejects another nickname and old-account responses; storage/reload and disposal', async t => {
   const f = fixture(t, 'baisheng'), c = achievements(f.ctx);
