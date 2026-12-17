@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.557"
+    "version": "0.6.558"
   },
   "plugins": [
     {
@@ -53,7 +53,7 @@
     {
       "id": "card-styles-extra",
       "name": "卡面卡背拓展",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "icon": {
         "paths": [
           "M10.5 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4",
@@ -67,10 +67,10 @@
       "contractVersion": 1,
       "minCoreVersion": "0.6.411",
       "apiVersion": 1,
-      "description": "金色、一将及大肥鱼卡面卡背",
-      "releaseNotes": "大肥鱼卡面移除了已停用的备用下载地址。缺少素材时会联网加载，微端 Max 可使用随包素材。换装仅自己可见。",
-      "packageUrl": "packages/card-styles-extra/0.1.5.json",
-      "sha256": "dac7ac2a1e9d2e63c517a08a645b895e01abfa20e331dd7b5f97381b73d0af42"
+      "description": "金色底纹、黄金、一将成名及大肥鱼卡面卡背",
+      "releaseNotes": "新增黄金常用 135、扩展 221 和独立祥云卡背。选用或查看图鉴时按需从 GitHub 的 dafeiyu-6668/sgs-golden-cards 下载，仅本机可见。新版核心可在「素材检查」一次补齐整套约 54.4 MiB，并支持独立卡背和小预览。",
+      "packageUrl": "packages/card-styles-extra/0.1.6.json",
+      "sha256": "948df0e0dc6c6ccac4a40b53da11e8b115f81439ef78dd0829f89d9b5e01594b"
     },
     {
       "id": "backgrounds",
@@ -261,7 +261,7 @@
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.157",
+      "version": "0.4.160",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,9 +276,9 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "支持预览和收藏三国秀，按账号保存，仅本机可见。改进对局中的皮肤选择。",
-      "packageUrl": "packages/skins/0.4.157.json",
-      "sha256": "81b71ecfff79140fd4c3297709eac05a220eb4e5308434cf7e88f3916d979a7d"
+      "releaseNotes": "可在武将详情中预览曹金玉「水殿香来」和界夏侯氏「浮瓜沉李」的未和谐版。开启本地换肤后按账号记住选择，下次对局仅自己可见。缺少图片或动皮时按需联网加载。",
+      "packageUrl": "packages/skins/0.4.160.json",
+      "sha256": "800d581f746fb5daffef31b04010fbae43a975ccfe826183a4a405c582c51e77"
     },
     {
       "id": "poker-lobby",

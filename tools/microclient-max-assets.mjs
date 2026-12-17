@@ -5,16 +5,19 @@ import { OL_FILES, OL_ROOT } from '../src/plugins/skins/ol-assets.js';
 import { officialAudioPath } from '../src/core/official-audio-mirror.js';
 import { downloadGithubFile } from '../src/shared/github-fetch.js';
 import { resource } from '../src/plugins/card-styles-extra/dafeiyu/resources.js';
+import { regularIndex, extendedIndex, pages, regularPreview, extendedPreview, backAsset } from '../src/plugins/card-styles-extra/golden/resources.js';
 import { builtInAudioAssets, publicAudioFile, publicAudioSources } from './public-audio-assets.mjs';
 import contentCache from '../microclient/content-cache.cjs';
 
 export const publicCardAssets = [resource.index, ...resource.pages];
+// External descriptors are for manual downloads only. Never include them in buildMaxAssets.
+export const goldenAssets = [regularIndex, extendedIndex, ...pages, regularPreview, extendedPreview, backAsset];
 export const olSkinAssets = Array.from(OL_FILES, ([path, spec]) => ({ url: OL_ROOT + path, ...spec }));
 
 export async function materialCatalog(root) {
   const audioAssets = (await builtInAudioAssets(root)).map(({ url, bytes, sha256 }) =>
     ({ path: officialAudioPath(url), bytes, sha256 }));
-  return { assets: publicCardAssets, audioAssets, olSkinAssets };
+  return { assets: publicCardAssets, audioAssets, olSkinAssets, goldenAssets };
 }
 
 export function cardAssetPath(url) {

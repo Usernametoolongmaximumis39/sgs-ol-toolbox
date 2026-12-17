@@ -1,17 +1,17 @@
 {
-  "version": "0.6.557",
+  "version": "0.6.558",
   "editions": {
     "full": {
-      "bytes": 2116493,
+      "bytes": 2126726,
       "plugins": 20,
-      "sha256": "4bce8d0de84e000975747dcf416e16668c2a9a0e36e7f94d36655ddd7cf33063",
+      "sha256": "c085ea84c41494375cd30bcf8ddd20572539e8850f99caf54607b167e329378f",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 650241,
+      "bytes": 656867,
       "plugins": 0,
-      "sha256": "6d6f8ca345d4a7797ea6fed49e71238328e1c3f072e60f9d25c7d1dcb5da60a6",
+      "sha256": "67fcc9f737180e1575ecaf88e53f23f171092c13b9b742bd7f89f8f0bab9f419",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -29,8 +29,8 @@
     },
     {
       "id": "card-styles-extra",
-      "version": "0.1.5",
-      "sha256": "dac7ac2a1e9d2e63c517a08a645b895e01abfa20e331dd7b5f97381b73d0af42"
+      "version": "0.1.6",
+      "sha256": "948df0e0dc6c6ccac4a40b53da11e8b115f81439ef78dd0829f89d9b5e01594b"
     },
     {
       "id": "backgrounds",
@@ -74,8 +74,8 @@
     },
     {
       "id": "skins",
-      "version": "0.4.157",
-      "sha256": "81b71ecfff79140fd4c3297709eac05a220eb4e5308434cf7e88f3916d979a7d"
+      "version": "0.4.160",
+      "sha256": "800d581f746fb5daffef31b04010fbae43a975ccfe826183a4a405c582c51e77"
     },
     {
       "id": "poker-lobby",
@@ -1081,60 +1081,127 @@
       "sha256": "a06ba4b3600f1c49fd10cfc7ef5b5fa64a28a4649eb4755d500d919974f17d8a"
     }
   ],
+  "goldenAssets": [
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/regular.atlas",
+      "bytes": 28143,
+      "sha256": "ca9f393d449eaa543e97ac2b29c5b6c073fb9591dd3c1195c3ac25aae36522fe"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/card.atlas",
+      "bytes": 45959,
+      "sha256": "c758f9cb4826dc4f88c3773a942fb46d12e0fe3b16d84ba44e3a881f03dd41b9"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/cards.png",
+      "bytes": 6819839,
+      "sha256": "f1b12bacf185bb927d5e9d09733d3d389493faa99d87e772a7fa50dd635385a0"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/cards1.png",
+      "bytes": 6659494,
+      "sha256": "057142620ccddfa72f0db1640fb9d7db8592d4818d4c6747ad65c11be4683724"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/cards2.png",
+      "bytes": 6815849,
+      "sha256": "8248f7e9bc286a660ed04cb0f839121ee83dfcb4aa7be67dadc213bc5fba1a0c"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/cards3.png",
+      "bytes": 6676342,
+      "sha256": "1376d73142b4d70b78bc6e84c6a75f2abc3ec9219c90d8a51810b5ff77f52aba"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/cards4.png",
+      "bytes": 6795495,
+      "sha256": "145a40a22a03f6eba15597076b8bc043e07b1b1b1b46b9f3697c3d5f281cceed"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/cards5.png",
+      "bytes": 7760630,
+      "sha256": "c4a2700329edfa6f860960359b3b8c0764b6b288ed9f1ca52d511d5e98fe68cb"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/cards6.png",
+      "bytes": 7811473,
+      "sha256": "b6b0f0d4758e57c4a30bf8f7829367f669ff2c91e147d3ac3200e2b8c6ffb2a3"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/cards7.png",
+      "bytes": 7600347,
+      "sha256": "a300fb395cdf120e2df9b61327693c5918a9b7999671522b71196e49527f01e6"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/regular.webp",
+      "bytes": 2142,
+      "sha256": "e542d41e2424d6ed51b8007fd9180db1ae8d1226c47b2305d5c2931b411f5e24"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/extended.webp",
+      "bytes": 2488,
+      "sha256": "d1a0487e65eb2997efa06694b6db5cb140fd1d05faac97a56b55616254deef3b"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/b1f22e53bce025d2e259533c48f07c5671609f4a/1.0.0/back.webp",
+      "bytes": 19348,
+      "sha256": "91806714905f53ba176bfc5d423dc4108f7b3e00c8679c300b9037f9028b5929"
+    }
+  ],
   "microclientMax": {
     "file": "sgs-toolbox-microclient-max.exe",
-    "bytes": 117526528,
-    "sha256": "76d543e76a000fddb8619dc45e6f2b451a8e4deebcad05d0a356d52770dc3135",
+    "bytes": 117548544,
+    "sha256": "85e06ac943fa5d801efbd0d6656378e6a7a261c63ced7eff99a02d4569c20c39",
     "parts": [
       {
         "bytes": 33554432,
-        "sha256": "74005893f59a52874b2887b59dc199e63654e5e48d6284d4188cd1f8a9a382b6"
+        "sha256": "24985fcb228581053cf9eba59f61a07c0928114ec497942234866003ad028b6a"
       },
       {
         "bytes": 33554432,
-        "sha256": "e9ac4c20973e9340be4e5b53c2803dcd370d77d3d984ac502c803a43c329bfaf"
+        "sha256": "5203a8b94b61937c53ebecdf51e91d47042bb03672bc3d980539cc6bad154ce2"
       },
       {
         "bytes": 33554432,
-        "sha256": "33944c14f79e16c07105958d8dd61261854bbc3d0069559edb57ec706cd382ab"
+        "sha256": "f3f679fb621a306ba8627ac3134fc569391a03731c2f8ad547cad39db4418889"
       },
       {
-        "bytes": 16863232,
-        "sha256": "87f1ef7a02f299131c95248669a769b6bea4f6bf1851d8e9519c4ff981e98f8c"
+        "bytes": 16885248,
+        "sha256": "cbeff15c3d7217ec9c9e30fee285a4307ea562594d32bae96418f67087267d3c"
       }
     ]
   },
   "microclients": {
     "full": {
       "file": "sgs-toolbox-microclient-full.exe",
-      "bytes": 3844608,
-      "sha256": "02a452b15d1e5497508f11f7705ebb09f42e755c011a894e210a9c642fc009e9"
+      "bytes": 3855872,
+      "sha256": "5d1fa4949ae93f375f4b71e080ed9241af756758543bedca6303c6643080a4e2"
     },
     "lite": {
       "file": "sgs-toolbox-microclient-lite.exe",
-      "bytes": 1399808,
-      "sha256": "983377b2cdb959770b4eb1c570c27ff8d9727bdf43bde95e3cfb1c7628b123d3"
+      "bytes": 1404928,
+      "sha256": "7b0892f49a324d01f7ef04767166e1a179e7737fd84bb7ab311c8b4ade3cffdc"
     },
     "max": {
       "file": "sgs-toolbox-microclient-max.exe",
-      "bytes": 117526528,
-      "sha256": "76d543e76a000fddb8619dc45e6f2b451a8e4deebcad05d0a356d52770dc3135",
+      "bytes": 117548544,
+      "sha256": "85e06ac943fa5d801efbd0d6656378e6a7a261c63ced7eff99a02d4569c20c39",
       "parts": [
         {
           "bytes": 33554432,
-          "sha256": "74005893f59a52874b2887b59dc199e63654e5e48d6284d4188cd1f8a9a382b6"
+          "sha256": "24985fcb228581053cf9eba59f61a07c0928114ec497942234866003ad028b6a"
         },
         {
           "bytes": 33554432,
-          "sha256": "e9ac4c20973e9340be4e5b53c2803dcd370d77d3d984ac502c803a43c329bfaf"
+          "sha256": "5203a8b94b61937c53ebecdf51e91d47042bb03672bc3d980539cc6bad154ce2"
         },
         {
           "bytes": 33554432,
-          "sha256": "33944c14f79e16c07105958d8dd61261854bbc3d0069559edb57ec706cd382ab"
+          "sha256": "f3f679fb621a306ba8627ac3134fc569391a03731c2f8ad547cad39db4418889"
         },
         {
-          "bytes": 16863232,
-          "sha256": "87f1ef7a02f299131c95248669a769b6bea4f6bf1851d8e9519c4ff981e98f8c"
+          "bytes": 16885248,
+          "sha256": "cbeff15c3d7217ec9c9e30fee285a4307ea562594d32bae96418f67087267d3c"
         }
       ]
     }

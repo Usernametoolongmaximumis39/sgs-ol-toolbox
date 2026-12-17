@@ -51,10 +51,17 @@ export function withVisualValues(entries, play) {
   }
 }
 
+export function olArtValues(visual) {
+  if (!visual?.olOriginal) return [];
+  return [[Object.getPrototypeOf(visual), Object.fromEntries(['SkinBigUrl', 'SkinMaxUrl', 'SkinUrlInWindow',
+    'SkinUrlInTip', 'SkinSeatUrl', 'SkinSeatUrlJueXing', 'DynamicSkinBigSkeletonUrlNew'].map(key => [key, visual[key]]))]];
+}
+
 function useLocalSkin(choices, play) {
   return withVisualValues(choices.flatMap(({ target, applied, multiForm }) => {
     const { seat, general, deputy } = target;
-    return [[general, {
+    const visual = target.avatar?.skinBaseVO;
+    return [...(applied.variant && visual?.olOriginal === applied.variant ? olArtValues(visual) : []), [general, {
       SkinId: applied.id, SkinItemId: applied.id, IsDynamic: applied.dynamic, DySkinType: applied.form,
       JuexingNum: multiForm ? applied.form : 0,
     }], [seat, deputy

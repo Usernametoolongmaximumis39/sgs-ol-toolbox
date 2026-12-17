@@ -18,12 +18,12 @@ export const MATERIAL_STYLES = `
 `;
 
 const size = bytes => (bytes / 1e6).toFixed(1) + ' MB';
-const labels = { card: '高清卡面', audio: '音乐与配音', skin: 'OL 皮肤' };
+const labels = { card: '高清卡面', golden: '黄金卡牌', audio: '音乐与配音', skin: 'OL 皮肤' };
 
 export function mountMaterialSettings(content, manager, el) {
   const doc = content.ownerDocument;
   const title = el('h3', '素材检查');
-  title.append(helpTip(doc, '检查完整性只读取本机。下载会补齐缺失或损坏的文件，更新会先联网获取 GitHub 最新清单再补齐。已保存的文件可跨局使用，清除站点数据后需重新下载。' +
+  title.append(helpTip(doc, '检查完整性只读取本机。下载会补齐缺失或损坏的文件，更新会先联网获取 GitHub 最新清单再补齐。黄金卡牌含两套卡面、预览和祥云卡背，由 dafeiyu-6668 在 GitHub 独立托管。下载不会自动换装。清除站点数据后需重新下载。' +
     (DEVELOPMENT ? '开发版的 OL 皮肤从本机测试市场读取。' : '')));
   const root = el('div', undefined, 'materials');
   const info = el('div', undefined, 'material-stat');

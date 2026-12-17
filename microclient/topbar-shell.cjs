@@ -255,11 +255,11 @@ function mountTopbar() {
     show(field('[data-meter]'), busy);
     field('[data-meter] div').style.width = (total ? done / total * 100 : 0) + '%';
     field('summary').textContent = errors.length ? '查看失败详情（' + errors.length + '）' : '素材详情';
-    field('[data-groups]').textContent = Object.entries({ card: '高清卡面', audio: '音乐与配音', skin: 'OL 皮肤' })
+    field('[data-groups]').textContent = Object.entries({ card: '高清卡面', golden: '黄金卡牌', audio: '音乐与配音', skin: 'OL 皮肤' })
       .filter(([id]) => groups[id]).map(([id, name]) => {
         const item = groups[id];
         return name + '  ' + (phase === 'idle' ? '' : item.ready + '/') + item.count + ' 份 · ' + size(item.bytes);
-      }).join('\n');
+      }).join('\n') + (groups.golden ? '\n黄金卡牌由 dafeiyu-6668 托管，需手动补齐。' : '');
     field('[data-errors]').textContent = errors.join('\n');
     for (const button of materialPanel.querySelectorAll('[data-material]')) {
       const action = button.dataset.material;

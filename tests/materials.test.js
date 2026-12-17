@@ -16,13 +16,23 @@ const audio = { ...entry, path: 'audio/audio-schemes/1.0.0/clip.mp3' };
 const skin = { ...entry, url: new URL('../' + 'a'.repeat(40) + '/ol-skins/1.0.0/74002/dynamic/daiji.png', root).href };
 
 test('the offline list matches the Max asset families, including the second animation page', async () => {
-  const catalog = await materialCatalog('.');
+  const { goldenAssets, ...catalog } = await materialCatalog('.');
   const list = materialFiles(catalog);
   const all = [...catalog.assets, ...catalog.audioAssets, ...catalog.olSkinAssets];
   assert.equal(list.length, new Set(all.map(f => f.sha256)).size);
   assert.deepEqual(new Set(list.map(f => f.kind)), new Set(['audio', 'card', 'skin']));
   assert.ok(list.some(f => f.url.endsWith('/74002/dynamic/daiji_2.png')));
   assert.deepEqual(materialFiles(catalog, { assets: catalog.assets, audioAssets: catalog.audioAssets }), list);
+  assert.equal(goldenAssets.length, 13);
+  const manual = materialFiles({ ...catalog, goldenAssets }, { goldenAssets });
+  assert.equal(manual.length, list.length + 13);
+  assert.deepEqual(manual.filter(f => f.kind === 'golden'), goldenAssets.map(f => ({ ...f, kind: 'golden' })));
+  const first = goldenAssets[0];
+  for (const url of [first.url.replace(/\/[a-f0-9]{40}\//, '/main/'), first.url.replace('dafeiyu-6668', 'someone'),
+    first.url.replace('regular.atlas', 'other.png'), first.url + '?x=1', first.url.replace('https:', 'http:')]) {
+    assert.throws(() => materialFiles({ goldenAssets: [{ ...first, url }] }), /清单无效/);
+  }
+  assert.throws(() => materialFiles({ goldenAssets: [...goldenAssets, first] }), /清单无效/);
 });
 
 test('asset updates keep active hashes, deduplicate identical content and reject unsafe or oversized lists', () => {

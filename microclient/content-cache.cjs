@@ -16,9 +16,9 @@ const MAX_BATCH = 256 * 1024 * 1024;
 const { materialFiles } = require('../src/shared/material-files.cjs');
 
 function parseCatalog(value) {
-  const { version, assets = [], audioAssets = [], olSkinAssets = [] } = value ?? {};
+  const { version, assets = [], audioAssets = [], olSkinAssets = [], goldenAssets = [] } = value ?? {};
   if (version !== undefined && !validVersion(version) || !Array.isArray(assets)) throw Error('素材清单无效');
-  const catalog = { version, audioAssets, olSkinAssets, assets: assets.map(({ url, bytes, sha256 }) => {
+  const catalog = { version, audioAssets, olSkinAssets, goldenAssets, assets: assets.map(({ url, bytes, sha256 }) => {
     const parsed = new URL(url);
     return { url: isRetiredDownload(parsed) ? assetAddress(parsed) : url, bytes, sha256 };
   }) };
@@ -191,7 +191,8 @@ function createContentCache({ directory, startDownload, builtInAudio = [], built
           const file = path.join(cacheDir(), sha256);
           let valid = (await read(sha256, bytes))?.length === bytes;
           if (!current()) return;
-          if (!valid && action !== 'check') {
+          // Third-party artwork is opt-in. Background jobs still check and retain cached files.
+          if (!valid && action !== 'check' && !(automatic && kind === 'golden')) {
             state.phase = 'download';
             publish();
             const temp = file + '.tmp';
@@ -199,7 +200,7 @@ function createContentCache({ directory, startDownload, builtInAudio = [], built
             for (const address of pinned.has(sha256) ? [pinned.get(sha256), url] : [url]) {
               if (!current()) return;
               try {
-                const data = await download(address, bytes, automatic ? 15000 : 60000, { sha256 });
+                const data = await download(address, bytes, kind === 'golden' ? 150000 : automatic ? 15000 : 60000, { sha256 });
                 if (!current()) return;
                 if (data.length !== bytes || hash(data) !== sha256) throw Error('长度或 SHA-256 不匹配');
                 await fs.writeFile(temp, data, { mode: 0o600 });
@@ -222,7 +223,8 @@ function createContentCache({ directory, startDownload, builtInAudio = [], built
         }
       }
       await Promise.all([worker(), worker()]);
-      return current() && !state.errors.length && state.ready === files.length;
+      const optional = automatic && state.groups.golden;
+      return current() && !state.errors.length && state.ready + (optional ? optional.count - optional.ready : 0) === files.length;
     }
     running = sync().catch(error => {
       if (current()) state.errors.push(error.message);

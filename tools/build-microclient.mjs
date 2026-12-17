@@ -12,7 +12,7 @@ import { bundleCore, configuredUpdateMirror, toolboxSvg, userscriptHeader } from
 import { validateRepositoryPlugins } from './plugin-validation.mjs';
 import { fullBundledPackages } from './plugin-packages.mjs';
 import { builtInAudioAssets } from './public-audio-assets.mjs';
-import { buildMaxAssets, cardAssetPath, materialCatalog, olSkinAssets, publicCardAssets, readPublicCardFile } from './microclient-max-assets.mjs';
+import { buildMaxAssets, cardAssetPath, materialCatalog, olSkinAssets, goldenAssets, publicCardAssets, readPublicCardFile } from './microclient-max-assets.mjs';
 import { CORE_VERSION } from '../src/core/version.js';
 import { zipFiles } from './microclient-zip.mjs';
 import runtimeCache from '../microclient/runtime-cache.cjs';
@@ -111,7 +111,7 @@ export async function buildMicroclientRuntimeHost(root) {
   ]);
   const source = mirror ? host.replace('const UPDATE_SOURCES = [', `const UPDATE_SOURCES = [\n  ${JSON.stringify(mirror + '/microclient/')},`) : host;
   const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, github, scriptObservation].map(result => result.outputFiles[0].text).join('\n');
-  const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\nconst MICROCLIENT_BUILT_IN_AUDIO = ${JSON.stringify(audio)};\nconst MICROCLIENT_MATERIALS = ${JSON.stringify({ assets: publicCardAssets, olSkinAssets, version: CORE_VERSION })};\n`;
+  const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\nconst MICROCLIENT_BUILT_IN_AUDIO = ${JSON.stringify(audio)};\nconst MICROCLIENT_MATERIALS = ${JSON.stringify({ assets: publicCardAssets, olSkinAssets, goldenAssets, version: CORE_VERSION })};\n`;
   return Buffer.from(source.replace('__SGS_GITHUB_ROOT__', githubRoutes.policy.root).replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules + toolsSource));
 }
 

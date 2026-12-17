@@ -42,6 +42,23 @@ async function fixture(t, builtInAudio = [], bundles = [], options = {}) {
   return { content, create, requests, responses, dir };
 }
 
+test('golden cards use manual shared cache, skip background downloads and survive offline use', async t => {
+  const url = 'https://raw.githubusercontent.com/dafeiyu-6668/sgs-golden-cards/' + 'a'.repeat(40) + '/1.0.0/back.webp';
+  const data = Buffer.from('back'), builtIn = { goldenAssets: [descriptor(url, data)] };
+  const { content, requests, responses, create } = await fixture(t, [], [], { builtIn });
+  responses.set(github + 'release.json', Buffer.from(JSON.stringify({ ...builtIn, version: '1.0.0' })));
+  content.start(60000);
+  assert.equal(await content.refresh(), true);
+  assert.deepEqual(requests, [github + 'release.json']);
+  assert.equal(content.status().groups.golden.ready, 0);
+  responses.set(url, data);
+  assert.equal(await content.manual('download'), true);
+  assert.equal(content.status().groups.golden.ready, 1);
+  assert.deepEqual(await create().read(hash(data), data.length), data);
+  assert.equal(await content.manual('check'), true);
+  assert.deepEqual(requests, [github + 'release.json', url]);
+});
+
 test('the shell checks Max offline and repairs only missing or corrupt assets even without automatic downloads', async t => {
   const skin = repo + 'a'.repeat(40) + '/ol-skins/1.0.0/74002/dynamic/daiji_2.png';
   const page = Buffer.from('page'), art = Buffer.from('art');

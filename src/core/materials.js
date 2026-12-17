@@ -13,10 +13,10 @@ const invalid = () => { throw Error('GitHub 素材清单无效'); };
 export const { materialFiles } = catalogFiles;
 
 function readRelease(value) {
-  const { version, assets, audioAssets, olSkinAssets } = value ?? {};
+  const { version, assets, audioAssets, olSkinAssets, goldenAssets } = value ?? {};
   if (typeof version !== 'string' || version.length > 64 || !Array.isArray(assets) || !Array.isArray(audioAssets)) invalid();
   compareVersions(version, CORE_VERSION);
-  const catalog = { version, assets, audioAssets, olSkinAssets };
+  const catalog = { version, assets, audioAssets, olSkinAssets, goldenAssets };
   if (!materialFiles(catalog).length) invalid();
   return catalog;
 }
@@ -90,7 +90,10 @@ export function createMaterialManager(win, scope, settings, base = embedded) {
             emit();
             const source = kind === 'skin' ? olArtSource(url) : url;
             try {
-              const data = await downloadMaterial(win, { url: source, sha256 }, signal, bytes, 60000, '素材');
+              const data = kind === 'golden'
+                ? await downloadGithubFile(win.fetch.bind(win), url, { signal, limit: bytes, sha256, crypto: win.crypto,
+                    timeout: 150000, publicNodes: settings.get('githubDirectNodes', true) !== false, allowRanges: false })
+                : await downloadMaterial(win, { url: source, sha256 }, signal, bytes, 60000, '素材');
               if (signal.aborted) return;
               if (data.length !== bytes) throw Error('文件长度不符');
               await store.put(sha256, data);

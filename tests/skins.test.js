@@ -1299,6 +1299,8 @@ test('OL local editions isolate list, seat, motion, memory and the original even
       assert.equal(rows.length, 2);
       assert.equal(rows[0], row);
       assert.equal(rows[1].skinBaseVo, variant.vo);
+      assert.equal(variant.vo.SkinUrlInWindow, OL_ROOT + skinID + '/static/portrait.png');
+      assert.equal(variant.vo.SkinUrlInTip, OL_ROOT + skinID + '/static/seat.png');
       assert.equal(variant.vo.skinname, '未和谐' + skinname);
       assert.equal(variant.vo.SkinBigUrl(), OL_ROOT + skinID + '/static/full.png');
       assert.equal(variant.vo.BaseInfo, null);
@@ -1321,6 +1323,8 @@ test('OL local editions isolate list, seat, motion, memory and the original even
       const local = createLocalSkins(h.ctx), [target] = local.refresh();
       local.select(target, variant.id);
       assert.equal(avatar.url, OL_ROOT + skinID + '/static/seat.png');
+      assert.equal(avatar.skinBaseVO.SkinUrlInWindow, avatar.url);
+      assert.equal(avatar.skinBaseVO.SkinUrlInTip, avatar.url);
       assert.equal(avatar.motion, OL_ROOT + skinID + '/dynamic');
       assert.equal(avatar.loadStatic, stock);
       assert.equal(avatar.generalCard, general);
@@ -1334,6 +1338,14 @@ test('OL local editions isolate list, seat, motion, memory and the original even
       assert.equal(avatar.skinBaseVO, base);
       assert.equal(avatar.url, 'seat.png');
       assert.equal(base.SkinBigUrl(), 'full.png');
+      h.settings.set('unlockDynamic', false);
+      local.setCardMotion(variant.id, true);
+      local.rememberOl(variant.visual);
+      h.game.getScene = () => nextScene;
+      const nextScene = {};
+      local.refresh();
+      assert.equal(avatar.motion, OL_ROOT + skinID + '/dynamic');
+      assert.equal(avatar.skinBaseVO.olOriginal, skinID);
     } finally { h.close(); }
   }
 });

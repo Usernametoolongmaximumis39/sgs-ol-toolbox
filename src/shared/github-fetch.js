@@ -152,7 +152,7 @@ export function firstVerified(jobs, signal, delay) {
 // trusted catalog. Metadata without either proof only accepts GitHub or its
 // independently verified Git blob. The public nodes never supply the proof.
 export async function downloadGithubFile(fetchImpl, url, { limit, timeout = 12000, signal,
-  publicNodes = false, directFetch, sha256, verify, authenticated = false, crypto = globalThis.crypto } = {}) {
+  publicNodes = false, directFetch, sha256, verify, authenticated = false, crypto = globalThis.crypto, allowRanges = true } = {}) {
   const file = rawFile(url);
   if (!file || !Number.isSafeInteger(limit) || limit < 1 || !Number.isFinite(timeout) || timeout <= 0)
     throw Error('GitHub 下载参数无效');
@@ -166,7 +166,7 @@ export async function downloadGithubFile(fetchImpl, url, { limit, timeout = 1200
   const transports = directFetch && directFetch !== fetchImpl ? [fetchImpl, directFetch] : [fetchImpl];
   const jobs = (address, accept, validate, split, max = limit, budget = timeout, headerTimeout = budget) =>
     transports.map(transport => parent => attempt(parent, budget, (local, stop) => readFile(transport, address, accept, {
-      limit: max, validate, parts: split && parts, budget, headerTimeout, stop, signal: local })));
+      limit: max, validate, parts: allowRanges && split && parts, budget, headerTimeout, stop, signal: local })));
   const run = tasks => firstVerified(tasks, signal, Math.min(timeout >= 60000 ? (limit > 8 * 1024 * 1024 ? 3500 : 1200) : 280,
     Math.max(1, timeout / (tasks.length + 2))));
   const failures = [];

@@ -3,6 +3,27 @@ import { OL_ROOT, OL_FILES } from './ol-assets.js';
 const names = new Map([[74002, '未和谐水殿香来*曹金玉'], [75201, '未和谐浮瓜沉李*界夏侯氏']]);
 const variants = new WeakMap();
 
+export function markOlCard(card) {
+  card.SetSkinNotGray?.();
+  if (card.skinNum) card.skinNum.visible = false;
+  if (card.numFlagTet) card.numFlagTet.visible = false;
+  const label = card.nameTxt;
+  if (!label) return;
+  label.text = '未和谐';
+  // Native nameTxt is a vertically centered full-height text box. Use
+  // the same offset as the classic general card, not the quantity sprite.
+  label.posInteger((card.width - label.textWidth) >> 1, 73);
+  label.visible = true;
+}
+
+export function warmOlPortrait(laya, general) {
+  for (const id of names.keys()) {
+    if (Math.floor(id / 100) !== Number(general)) continue;
+    const url = OL_ROOT + id + '/static/portrait.png';
+    if (!laya.loader?.getRes?.(url)) laya.loader?.load?.(url, null, null, laya.Loader.IMAGE);
+  }
+}
+
 // Only the picker and local preferences see the extra ID. Keep the real skin
 // ID for native Spine placement, sound, effects and all general/seat models.
 export function olVariant(base) {
@@ -15,13 +36,16 @@ export function olVariant(base) {
   const visual = Object.create(base, {
     olOriginal: { value: id }, skinname: { value: names.get(id) },
     SkinSeatUrl: { value: seat }, SkinSeatUrlJueXing: { value: () => seat },
-    SkinUrlInWindow: { value: portrait }, SkinUrlInTip: { value: portrait },
+    // Seat effects also read the window and tip fields. Keep the framed
+    // thumbnail on the catalogue object only.
+    SkinUrlInWindow: { value: seat }, SkinUrlInTip: { value: seat },
     SkinBigUrl: { value: full }, SkinMaxUrl: { value: full },
     DynamicSkinBigSkeletonUrlNew: { value: () => root + '/dynamic' },
   });
   const localId = 900000000 + id;
   const vo = Object.create(visual, {
     olVisual: { value: visual },
+    SkinUrlInWindow: { value: portrait },
     skinID: { value: localId }, BaseInfo: { value: null }, UpdateInfo: { value: null },
     ComfromGoodsInfo: { value: null }, IsInComposeTime: { value: false },
     SeatAnimateUrl: { get: () => base.SeatAnimateUrl },

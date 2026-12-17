@@ -1919,6 +1919,57 @@ try {
     await page.unroute(OL_ROOT + '**');
   }
   const olChecks = [];
+  for (const skinID of [74002, 75201]) {
+    assert.deepEqual(await page.evaluate(async skinID => {
+      const generalID = Math.floor(skinID / 100), l = window.Laya;
+      const scope = new NativeSkinCheck.ResourceScope(), calls = [];
+      const base = { skinID, generalID, DynamicSkinBigSkeletonUrlNew: () => 'official' };
+      const owner = new l.Sprite(), panel = new l.Sprite(), title = new l.Sprite();
+      owner.bigSkin = { NewChangeSkin() { calls.push(base.DynamicSkinBigSkeletonUrlNew().endsWith('/dynamic')); } };
+      const dispatcher = { _events: { OPEN_WINDOW: { caller: { WindowInstanceDict: { getStringKey: () => owner } } } } };
+      const ctx = NativeSkinCheck.prepareSkinContext({ window, document, settings: skinFixture.ctx.settings,
+        scope, game: { getDispatcher: () => dispatcher } });
+      class Card extends l.Sprite {
+        constructor() {
+          super(); this.size(90, 180);
+          this.nameTxt = new l.Text();
+          this.nameTxt.height = 180;
+          this.nameTxt.valign = 'middle';
+          this.nameTxt.posInteger = this.nameTxt.pos;
+          this.addChild(this.nameTxt);
+        }
+        Draw() {}
+        updateInfo(row) { this.baseData = row; }
+        changeSkin() { calls.push('official'); }
+      }
+      const stock = new Card();
+      stock.updateInfo({ skinBaseVo: base });
+      title.textureList = [{ text: '武将' }];
+      panel.UpdateDrawContent = () => {};
+      Object.assign(owner, { generalId: generalID, generalInfo: { ItemNameSimpleNoColor: '武将' },
+        skinTitle: title, titltTxt: {}, panel, showSkins() {}, baseSkinItems: [stock] });
+      owner.addChild(panel); panel.addChild(stock); l.stage.addChild(owner);
+      owner.skinTitle = null;
+      try {
+        NativeSkinCheck.createGeneralSkinsEntry(ctx, null, null, {
+          cardMotion: () => true, rememberOl: vo => calls.push(vo.olOriginal), forgetOl: () => calls.push('clear')
+        });
+        owner.skinTitle = title;
+        document.dispatchEvent(new Event('click'));
+        await new Promise(resolve => setTimeout(resolve, 50));
+        const extra = owner.baseSkinItems[1];
+        extra.Draw();
+        const label = extra.nameTxt;
+        if (label.text !== '未和谐' || label.y + label.height / 2 !== 163)
+          throw Error('未和谐标签未居中于卡片底栏');
+        extra.changeBigSkin();
+        owner.bigSkin.NewChangeSkin(skinID, true);
+        stock.changeSkin();
+        calls.push(base.DynamicSkinBigSkeletonUrlNew());
+        return calls;
+      } finally { scope.dispose(); owner.destroy(true); }
+    }, skinID), [true, skinID, true, 'clear', 'official', 'official']);
+  }
   for (const [id, name] of [[74002, '水殿香来*曹金玉'], [75201, '浮瓜沉李*界夏侯氏']]) {
     const bytes = olArt && (await readFile(path.join(olArt, String(id), 'static/seat.png'))).toString('base64');
     const standard = olStandard && (await readFile(path.join(olStandard, id + '-standard.png'))).toString('base64');
@@ -1937,9 +1988,15 @@ try {
       card.event('compose', card);
       view.pannelContent.getChildByName('sgs-local-skin-' + key).event('click');
       const vo = f.avatar.skinBaseVO;
+      assertSeatArt(vo);
+      function assertSeatArt(skin) {
+        if (skin.SkinUrlInWindow !== skin.SkinSeatUrl || skin.SkinUrlInTip !== skin.SkinSeatUrl)
+          throw Error('局内展示误用了带框缩略图');
+      }
       result.push(f.calls.length - count, f.avatar.skinItemID, vo?.SkinSeatUrl.endsWith('/' + id + '/static/seat.png'),
         vo?.DynamicSkinBigSkeletonUrlNew().endsWith('/' + id + '/dynamic'), f.avatar.generalCard.SkinId);
       f.nextMatch(1001);
+      assertSeatArt(f.avatar.skinBaseVO);
       result.push(f.avatar.skinBaseVO?.olOriginal);
       f.restoreVariant();
       return result;
@@ -3046,6 +3103,11 @@ try {
   await picker.waitFor({ state: 'detached' });
   assert.deepEqual(fullPictures().slice(-2), ['seat/static/523001.png', 'big/static/523001.png']);
   assert.equal(windowPictures().at(-1), 'window/523001.png');
+  // Close the fixture panel so its status text does not cover the seat on the canvas.
+  const showFixturePanel = visible => page.evaluate(value => {
+    document.querySelector('[data-sgs-skin-settings]').parentElement.hidden = !value;
+  }, visible);
+  await showFixturePanel(false);
   await page.mouse.move(1030, 630);
   await page.waitForFunction(() => matchSelectorFixture.mask.openTip?.generalHead.skin === 'res/current-tip.png');
   finishWindow();
@@ -3248,6 +3310,7 @@ try {
     const clip = new Uint8Array(await (await fetch(url)).arrayBuffer());
     return clip.at(-1) === marker;
   }, expected);
+  await showFixturePanel(true);
   const appearanceBeforeForms = await nativeAppearance();
   const rules = page.locator('[data-sgs-skin-form-rules]');
   const seatFormChoices = page.locator('[data-sgs-seat-form-choices]');
@@ -4659,6 +4722,7 @@ try {
     const previousFocus = Laya.stage.focus;
     Laya.stage.focus = null;
     const panelRoot = document.createElement('div'); panelRoot.id = 'other-seat-skin-panel';
+    panelRoot.hidden = true; // Keep the settings fixture off the native reset button until its own checks.
     panelRoot.style.cssText = 'position:absolute;right:16px;top:14px;box-sizing:border-box;padding:8px;overflow:auto;max-height:315px';
     document.body.append(panelRoot);
     const panelContext = NativeSkinCheck.prepareSkinContext({ ...skinFixture.ctx, scope, game, settings });
@@ -4685,6 +4749,7 @@ try {
         Object.assign(window, savedGlobals);
         const { open, ...gameMethods } = previous;
         Object.assign(game, gameMethods); dispatcher._ = open;
+        f.check(); // Rebind the window hook after restoring the original game class.
         Laya.stage.focus = previousFocus;
         return NativeChangeSkin.prototype.enterWindow === enterBefore && top.OnSomeTextureOver === OnSomeTextureOver;
       },
@@ -4773,7 +4838,9 @@ try {
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => Laya.stage.focus?.name), 'sgs-other-deputy-skin');
   await page.keyboard.press('Space');
-  await sourceTabs.waitFor();
+  await page.waitForFunction(() => otherSkinFixture.f.owner?.getChildByName('sgs-skin-source-tabs')?.visible);
+  await clickTab('cross');
+  await embeddedPicker.getByRole('searchbox').waitFor();
   assert.equal(await query.inputValue(), '界赵云');
   await page.keyboard.press('Escape');
   await picker.waitFor({ state: 'detached' });
@@ -4817,6 +4884,7 @@ try {
   assert.equal(await page.evaluate(() => otherSkinFixture.layer.targetClicks), 1);
   await page.evaluate(() => { otherSkinFixture.top.Activated = false; });
   const settingsHost = page.locator('#other-seat-skin-panel');
+  await settingsHost.evaluate(host => { host.hidden = false; });
   const crossSwitch = settingsHost.getByRole('switch', { name: '更换其他服务器皮肤' });
   // The panel was mounted before the external setting changes above.
   if (await crossSwitch.isChecked()) await crossSwitch.click();
@@ -4897,6 +4965,7 @@ try {
       await apply.click();
       await picker.waitFor({ state: 'detached' });
       assert.deepEqual(fullPictures().slice(-2), [`seat/static/${id}.png`, `big/static/${id}.png`]);
+      await showFixturePanel(false);
       const screenshot = await page.screenshot({ path: path.join(output, `yjcm-seat-official-${id}.png`),
         clip: { x: 1020, y: 620, width: 146, height: 172 } });
       const edge = await samplePixels(screenshot, [[114, 2], [140, 2], [140, 15]]);
@@ -4913,6 +4982,7 @@ try {
       });
       assert.deepEqual(restoration, ['res/current-tip.png', 0, 0, 1, true, false]);
       await leaveSeat();
+      await showFixturePanel(true);
     }
     await page.evaluate(() => matchSelectorFixture.scope.dispose());
   }

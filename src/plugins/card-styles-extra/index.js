@@ -13,7 +13,7 @@ export const manifest = {
     'M13.5 15.2c-1.5.5-2.1 1.7-2.5 3.3 1.8 0 3.3-.6 4.8-1',
   ] }, priority: 50090,
   description: '金色底纹、黄金、一将成名及大肥鱼卡面卡背',
-  releaseNotes: '新增黄金常用版 135 张、扩展版 221 张和独立祥云卡背。选用后从 GitHub 的 dafeiyu-6668/sgs-golden-cards 下载，分别约 32.2 MiB、54.3 MiB 和 18.9 KiB。独立卡背和小预览需配套新版核心。',
+  releaseNotes: '新增黄金常用 135、扩展 221 和独立祥云卡背。选用或查看图鉴时按需从 GitHub 的 dafeiyu-6668/sgs-golden-cards 下载，仅本机可见。新版核心可在「素材检查」一次补齐整套约 54.4 MiB，并支持独立卡背和小预览。',
 };
 
 export function activate(ctx) {

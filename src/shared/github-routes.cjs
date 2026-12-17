@@ -34,6 +34,13 @@ function rawFile(url) {
     cdns: policy.cdns.map(base => base + cdnPath), proxies: proxyUrls(url) };
 }
 
+function goldenAsset(url) {
+  const source = rawFile(url);
+  return !!source && source.repository === 'dafeiyu-6668/sgs-golden-cards' &&
+    /^[a-f0-9]{40}$/.test(source.ref) &&
+    /^\d+\.\d+\.\d+\/(?:cards[1-7]?\.png|(?:regular|card)\.atlas|(?:regular|extended|back)\.webp)$/.test(source.file);
+}
+
 function olSkinAsset(url) {
   const source = rawFile(url);
   return !!source && source.repository === rawFile(policy.root + 'release.json').repository &&
@@ -42,4 +49,4 @@ function olSkinAsset(url) {
 }
 function proxyUrls(url) { return policy.proxies.map(base => base + '/' + url); }
 
-module.exports = { policy, rawFile, proxyUrls, retiredHost, isRetiredDownload, assetAddress, cardAsset, audioAsset, olSkinAsset };
+module.exports = { policy, rawFile, proxyUrls, retiredHost, isRetiredDownload, assetAddress, cardAsset, audioAsset, olSkinAsset, goldenAsset };

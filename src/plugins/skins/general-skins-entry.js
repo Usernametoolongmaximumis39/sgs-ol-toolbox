@@ -1,3 +1,5 @@
+import { markOlCard, olVariant, warmOlPortrait } from './ol-variants.js';
+import { olArtValues, withVisualValues } from './local-presentation.js';
 import { createNativeCatalogueButton } from './native-catalogue-button.js';
 import { isNativeNodeMounted as isVisible } from '../../shared/native-tree.js';
 import { read } from '../../shared/safe-read.js';
@@ -29,7 +31,7 @@ function findSkinList(root) {
   return null;
 }
 
-export function createGeneralSkinsEntry(ctx, openYjcm, openMobile) {
+export function createGeneralSkinsEntry(ctx, openYjcm, openMobile, local) {
   const theme = ctx.ui.nativeTheme;
   let entry, previousStage, previousOwner, lastDiscovery = -Infinity, queued = false;
   const bindWindows = watchNativeWindowEvents(ctx.scope, null, queueCheck);
@@ -44,6 +46,65 @@ export function createGeneralSkinsEntry(ctx, openYjcm, openMobile) {
     function active() {
       return !ctx.scope.signal.aborted && isVisible(view, stage) && view.skinTitle === title &&
         Number(view.generalId) === id && view.generalInfo?.ItemNameSimpleNoColor === name;
+    }
+    let extra, releasePreview, clearItems;
+    function resetPreview() {
+      releasePreview?.();
+      releasePreview = null;
+    }
+    function syncVariant() {
+      const items = view.baseSkinItems;
+      if (!local || !Array.isArray(items) || extra && items.includes(extra)) return;
+      const source = items.find(item => olVariant(item.baseData?.skinBaseVo)?.visual.generalID === id);
+      if (!source) return;
+      const option = olVariant(source.baseData.skinBaseVo);
+      const card = new source.constructor();
+      const row = Object.create(source.baseData, { skinBaseVo: { value: option.vo } });
+      // The original click handler may send an equip request.
+      card.changeBigSkin = () => {
+        if (!active()) return;
+        const owner = cachedNativeWindow(ctx.game.getDispatcher(), GENERAL_INFO);
+        if (!owner?.bigSkin?.NewChangeSkin) return;
+        resetPreview();
+        releasePreview = ctx.scope.patch(owner.bigSkin, 'NewChangeSkin', original => function (skin, ...args) {
+          const play = () => Reflect.apply(original, this, [skin, ...args]);
+          if (!active() || Number(skin) !== option.variant) {
+            resetPreview();
+            return play();
+          }
+          return withVisualValues(olArtValues(option.visual), play);
+        });
+        owner.currentSkinId = option.variant;
+        owner.bigSkin.NewChangeSkin(option.variant, local.cardMotion(option.id, true));
+        owner.currentSkinState = owner.bigSkin.CurrentSkinState;
+        local.rememberOl(option.visual);
+      };
+      card.showSkinInfo = card.changeBigSkin;
+      const draw = card.Draw;
+      if (draw) card.Draw = function (...args) {
+        const result = Reflect.apply(draw, this, args);
+        markOlCard(this);
+        return result;
+      };
+      const releases = [];
+      for (const item of items) {
+        if (!item.changeSkin) continue;
+        releases.push(ctx.scope.patch(item, 'changeSkin', original => function (...args) {
+          resetPreview();
+          if (active()) local.forgetOl(id, option.id);
+          return Reflect.apply(original, this, args);
+        }));
+      }
+      clearItems?.();
+      clearItems = () => releases.forEach(release => release());
+      const index = items.length;
+      view.panel.addChild(card);
+      card.updateInfo(row);
+      card.pos(32 + (32 + card.width) * (index % 4),
+        title.height + 14 + (14 + card.height) * Math.floor(index / 4));
+      items.push(card);
+      extra = card;
+      view.panel.UpdateDrawContent();
     }
     const entries = [];
     for (const [open, buttonName, text, width] of [
@@ -93,13 +154,23 @@ export function createGeneralSkinsEntry(ctx, openYjcm, openMobile) {
     });
     paint();
     update();
-    return { active, update, dispose() {
+    syncVariant();
+    return { active, update() { syncVariant(); update(); }, dispose() {
+      resetPreview();
+      clearItems?.();
+      const items = view.baseSkinItems;
+      if (extra && items?.includes(extra)) {
+        items.splice(items.indexOf(extra), 1);
+        extra.destroy(true);
+        view.panel?.UpdateDrawContent?.();
+      }
       closePicker?.();
       offTheme();
       offKeys();
       for (const action of entries) action.dispose();
     } };
   }
+  let warmedOwner, warmedId;
   function check(forceDiscovery = false) {
     if (ctx.scope.signal.aborted || !theme?.surface || ctx.document?.hidden) return;
     if (entry?.active()) { entry.update(); return; }
@@ -111,15 +182,26 @@ export function createGeneralSkinsEntry(ctx, openYjcm, openMobile) {
     const stage = laya.stage, dispatcher = read(() => ctx.game?.getDispatcher?.()) ?? null;
     bindWindows(dispatcher);
     const owner = cachedNativeWindow(dispatcher, GENERAL_INFO);
+    const mounted = isVisible(owner, stage, 64);
+    const general = mounted && owner.generalInfo?.ItemID;
+    if (general && (owner !== warmedOwner || general !== warmedId)) warmOlPortrait(laya, general);
+    warmedOwner = owner;
+    warmedId = general;
     const changed = stage !== previousStage || owner !== previousOwner;
     previousStage = stage; previousOwner = owner;
     if (!forceDiscovery && !changed && !replaced && Date.now() - lastDiscovery < DISCOVERY_INTERVAL) return;
     lastDiscovery = Date.now();
-    const list = (isVisible(owner, stage, 64) && findSkinList(owner)) || findSkinList(stage);
+    const list = (mounted && findSkinList(owner)) || findSkinList(stage);
     if (list) entry = attach(laya, list);
   }
   if (ctx.game?.onSceneChange) ctx.scope.add(ctx.game.onSceneChange(queueCheck));
-  if (ctx.document?.addEventListener) ctx.scope.listen(ctx.document, 'visibilitychange', queueCheck);
+  if (ctx.document?.addEventListener) {
+    ctx.scope.listen(ctx.document, 'visibilitychange', queueCheck);
+    // Switching tabs inside GeneralInfoWindow does not open another window.
+    ctx.scope.listen(ctx.document, 'click', () => {
+      if (previousOwner && isVisible(previousOwner, previousStage, 64)) queueCheck();
+    }, true);
+  }
   ctx.scope.interval(() => check(), 350);
   ctx.scope.add(() => entry?.dispose());
   check();

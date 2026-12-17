@@ -1,7 +1,7 @@
 'use strict';
 
 const { createHash } = require('crypto');
-const { policy, rawFile, proxyUrls, cardAsset, audioAsset, olSkinAsset, retiredHost, isRetiredDownload } = require('../src/shared/github-routes.cjs');
+const { policy, rawFile, proxyUrls, cardAsset, audioAsset, olSkinAsset, goldenAsset, retiredHost, isRetiredDownload } = require('../src/shared/github-routes.cjs');
 const repo = new URL(policy.root).pathname.split('/').slice(1, 3).join('/');
 const syncRepo = repo + '-sync-server';
 const api = 'https://api.github.com/repos/';
@@ -45,12 +45,13 @@ function routes(url, { sha256, assetId, probe, authenticated } = {}) {
     return { url, asset: true, tiers };
   }
   const source = rawFile(url);
-  if (source?.repository !== repo || !(url.startsWith(policy.root) || /^[a-f0-9]{40}$/.test(source.ref))) return null;
+  const golden = goldenAsset(url) && /^[a-f0-9]{64}$/.test(sha256);
+  if (!golden && (source?.repository !== repo || !(url.startsWith(policy.root) || /^[a-f0-9]{40}$/.test(source.ref)))) return null;
   const file = source.file;
   const relative = !url.startsWith(policy.root) && file.startsWith('standalone/audio-schemes/')
     ? file.slice('standalone/audio-schemes/'.length) : file;
   const skinAsset = /^[a-f0-9]{64}$/.test(sha256) && olSkinAsset(url);
-  if (!publicFile.test(relative) && !cardAsset.test(relative) && !audioAsset.test(relative) && !skinAsset) return null;
+  if (!publicFile.test(relative) && !cardAsset.test(relative) && !audioAsset.test(relative) && !skinAsset && !golden) return null;
   const contents = { url: source.contents, accept: 'application/vnd.github.raw+json' };
   const redirects = [url, ...source.cdns];
   const cdns = source.cdns.map(address => ({ url: address, redirects }));
@@ -381,7 +382,7 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
         }
       }
       async function maybeSplit(res, size) {
-        if (route.followups || route.releaseList || splitOwner || !Number.isSafeInteger(size) || size < rangeThreshold || size < 4 ||
+        if (goldenAsset(url) || route.followups || route.releaseList || splitOwner || !Number.isSafeInteger(size) || size < rangeThreshold || size < 4 ||
             header(res, 'accept-ranges').toLowerCase() !== 'bytes') return;
         try {
           if (disabled || !enabled() || connection.proxy ||

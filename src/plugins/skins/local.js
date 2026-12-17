@@ -687,7 +687,7 @@ export function createLocalSkins(ctx) {
     const form = progress ? (event?.manual ? progress.current : progress.update(event))
       : localSkinForm(option, original, target, usesFor(target), formData, previousForm);
     return { id: option.variant ?? option.id, variant: option.variant, form,
-      dynamic: cardMotion(option.id, same && original.dynamic, autoDynamic && option.dynamic) };
+      dynamic: cardMotion(option.id, Boolean(option.variant) || same && original.dynamic, autoDynamic && option.dynamic) };
   }
   function syncSelectedSkin(target, choice, event) {
     const original = currentSkin(target);
@@ -1556,6 +1556,18 @@ export function createLocalSkins(ctx) {
   return { yjcm, mobile, refresh, allows, options, select, selectNative, selectOtherNative, clearNative, sameNameSkins,
     cardMotion(id, native, auto) { loadMotionModes(); return cardMotion(id, native, auto); }, setCardMotion, ownsMotion,
     hasOwnGeneral, ownNativeTarget, ownPortraitTarget, otherTargets, otherTarget, allowsOthers, allowsPortrait,
+    forgetOl(id, key) {
+      const account = ctx.native.account().id;
+      const stored = account && ctx.settings.get(memoryKey(id, account), null);
+      if (stored?.kind === 'native' && stored.id === key) save(id, null, account);
+    },
+    rememberOl(vo) {
+      const account = ctx.native.account().id;
+      if (!account || !vo?.olOriginal) return;
+      if (!setting(ctx, 'unlockSkin')) return ctx.notify?.('仅预览。开启本地换肤后可记住选择。');
+      save(vo.generalID, { kind: 'native', id: 900000000 + vo.olOriginal }, account);
+      ctx.notify?.('已记住' + vo.skinname + '，下次对局仅自己可见。');
+    },
     importPortrait, previewMobileCard, previewYjcm, applyYjcm, rememberYjcm, has, formRule, targetFormRule, officialForms, effectBindings, nativeVoiceBindings, nativeVoiceURL,
     portraitBinding,
     bindings: (target, entry) => portraitBinding(target, crossSkinKind(entry), entry)?.bindings,

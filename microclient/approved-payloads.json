@@ -749,5 +749,28 @@
     "preloadSha256": "d487d9a30aec90327226a530ee35aa20c7b3576d9e0c0d01cb295e81e713b840",
     "contentIndexSha256": "0978e2446fe676ff477a68c5a061fd2e0e9acb1d893eec44b12a4b5ce5a32744",
     "contentPackSha256": "6fc03d50acabab5893a6dfa78154ab28b89369f31571bc4061de7e7d028c19d2"
+  },
+  {
+    "version": "0.6.557",
+    "edition": "full",
+    "toolboxSha256": "1b8a3f01c151fa98e225ffe57f680c768e91dcc0c3d6fe1d7624801da8fd8251",
+    "hostSha256": "0ffbd743bfea207e1821d3f1f098f65c8f3db88f9f69d13b9c5ae3d51841a391",
+    "preloadSha256": "54a02c4b067689e09b4826f5d09fa29959d98f75f17ab3d0df4e9edb700fcfc3"
+  },
+  {
+    "version": "0.6.557",
+    "edition": "lite",
+    "toolboxSha256": "65f9214d59cd27aeb0d819a065bfb2df9e1c2831c6aa431ed2fb6adfa19af91b",
+    "hostSha256": "0ffbd743bfea207e1821d3f1f098f65c8f3db88f9f69d13b9c5ae3d51841a391",
+    "preloadSha256": "54a02c4b067689e09b4826f5d09fa29959d98f75f17ab3d0df4e9edb700fcfc3"
+  },
+  {
+    "version": "0.6.557",
+    "edition": "max",
+    "toolboxSha256": "5bb29eb02d755bd9cc6bf00d94b6b84aaf01189e7f5b0ec7fa1af331d2155d49",
+    "hostSha256": "0ffbd743bfea207e1821d3f1f098f65c8f3db88f9f69d13b9c5ae3d51841a391",
+    "preloadSha256": "54a02c4b067689e09b4826f5d09fa29959d98f75f17ab3d0df4e9edb700fcfc3",
+    "contentIndexSha256": "0978e2446fe676ff477a68c5a061fd2e0e9acb1d893eec44b12a4b5ce5a32744",
+    "contentPackSha256": "6fc03d50acabab5893a6dfa78154ab28b89369f31571bc4061de7e7d028c19d2"
   }
 ]
