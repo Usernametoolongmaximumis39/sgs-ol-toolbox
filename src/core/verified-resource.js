@@ -1,6 +1,6 @@
 import { DEVELOPMENT, MICROCLIENT, GITHUB_UPDATE_URL, LOCAL_MARKET_URL } from './distribution.js';
 import { Settings } from './storage.js';
-import { cachedMaterial, hasMaterialCache } from './material-cache.js';
+import { cachedMaterial, hasMaterialCache, cacheVerifiedPage } from './material-cache.js';
 import routes from '../shared/github-routes.cjs';
 import { downloadGithubFile, matchesGithubDigest } from '../shared/github-fetch.js';
 
@@ -41,7 +41,7 @@ export function validateHashedResource(value, label = '卡图') {
 }
 
 async function verifiedBytesAt(win, spec, signal, limit, label) {
-  const response = await win.fetch(spec.url, { credentials: 'omit', redirect: 'error', signal });
+  const response = await win.fetch(spec.url, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal });
   if (!response.ok || response.url && response.url !== spec.url) throw new Error(`${label}下载失败或重定向：${spec.url}（HTTP ${response.status}）`);
   if (Number(response.headers.get('content-length')) > limit) throw new Error(label + '资源超过大小限制');
   const reader = response.body.getReader(), chunks = []; let length = 0;
@@ -52,26 +52,30 @@ async function verifiedBytesAt(win, spec, signal, limit, label) {
   if (!await matchesGithubDigest(bytes, spec.sha256, win.crypto)) throw new Error(label + '资源 SHA-256 不匹配：' + spec.url);
   return bytes;
 }
-export async function verifiedBytes(win, spec, signal, limit, timeoutMs, label = '卡图') {
+export async function verifiedBytes(win, spec, signal, limit, timeoutMs, label = '卡图', { externalPage = false } = {}) {
   const urls = resourceUrls(spec, label);
   if (hasMaterialCache(win)) {
     const cached = await cachedMaterial(win, spec.sha256, limit, signal).catch(() => null);
     if (cached && !signal.aborted) return cached;
   }
-  return downloadFromUrls(win, spec, signal, limit, timeoutMs, label, urls);
+  const bytes = await downloadFromUrls(win, spec, signal, limit, timeoutMs, label, urls, externalPage);
+  if (externalPage && !signal.aborted) await cacheVerifiedPage(win, spec.sha256, bytes);
+  return bytes;
 }
 
 export function downloadMaterial(win, spec, signal, limit, timeoutMs, label) {
   return downloadFromUrls(win, spec, signal, limit, timeoutMs, label, resourceUrls(spec, label));
 }
 
-async function downloadFromUrls(win, spec, signal, limit, timeoutMs, label, urls) {
+async function downloadFromUrls(win, spec, signal, limit, timeoutMs, label, urls, singleRequest = false) {
   const failures = [];
   // Descriptors restored from older caches can bypass registration.
   for (const url of urls) {
     if (signal.aborted) throw signal.reason || new Error(label + '加载已取消');
     const file = routes.rawFile(url);
-    if (file) {
+    // Independently hosted card pages need one bounded download, not a full
+    // response plus parallel ranges. Keep official and native routes intact.
+    if (file && (!singleRequest || file.repository === repository)) {
       try {
         if (MICROCLIENT && win.__SGS_TOOLBOX_GITHUB_ASSET__ && file.repository === repository) {
           try {

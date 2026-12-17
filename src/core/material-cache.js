@@ -4,11 +4,17 @@ import { MICROCLIENT } from './distribution.js';
 
 const stores = new WeakMap();
 
+// Called only after digest verification. Quota/private-mode errors must not
+// prevent an already verified page from being used for the current session.
+export async function cacheVerifiedPage(win, sha256, data) {
+  try { await stores.get(win)?.put(sha256, data); } catch {}
+}
+
 export function hasMaterialCache(win) {
   return stores.has(win) || (MICROCLIENT && typeof win.__SGS_TOOLBOX_CONTENT_CACHE__ === 'function');
 }
 
-// Only explicit downloads write this store. Opening it lazily keeps storage
+// Explicit downloads and selected external card pages share this store. Lazy access keeps storage
 // failures out of startup and leaves the normal network path available.
 export function attachMaterialCache(win, scope) {
   let table;

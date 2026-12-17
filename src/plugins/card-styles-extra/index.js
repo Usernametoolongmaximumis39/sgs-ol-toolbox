@@ -1,9 +1,10 @@
 import { registerGoldCardStyles } from './gold/index.js';
+import { registerGoldenCardStyles } from './golden/index.js';
 import { registerYjcmCardStyles } from './yjcm/index.js';
 import { registerDafeiyuCardStyles } from './dafeiyu/index.js';
 
 export const manifest = {
-  id: 'card-styles-extra', name: '卡面卡背拓展', version: '0.1.5',
+  id: 'card-styles-extra', name: '卡面卡背拓展', version: '0.1.6',
   apiVersion: 1, contractVersion: 1, minCoreVersion: '0.6.411', categories: [],
   icon: { paths: [
     'M10.5 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4',
@@ -11,14 +12,15 @@ export const manifest = {
     'M20.5 10.5a1.6 1.6 0 0 1 0 2.3l-4.7 4.7-2.3-2.3 4.7-4.7a1.6 1.6 0 0 1 2.3 0Z',
     'M13.5 15.2c-1.5.5-2.1 1.7-2.5 3.3 1.8 0 3.3-.6 4.8-1',
   ] }, priority: 50090,
-  description: '金色、一将及大肥鱼卡面卡背',
-  releaseNotes: '大肥鱼卡面移除了已停用的备用下载地址。缺少素材时会联网加载，微端 Max 可使用随包素材。换装仅自己可见。',
+  description: '金色底纹、黄金、一将成名及大肥鱼卡面卡背',
+  releaseNotes: '新增黄金常用版 135 张、扩展版 221 张和独立祥云卡背。选用后从 GitHub 的 dafeiyu-6668/sgs-golden-cards 下载，分别约 32.2 MiB、54.3 MiB 和 18.9 KiB。独立卡背和小预览需配套新版核心。',
 };
 
 export function activate(ctx) {
   registerGoldCardStyles(ctx);
   registerYjcmCardStyles(ctx);
   registerDafeiyuCardStyles(ctx);
+  registerGoldenCardStyles(ctx);
 }
 
 export default { manifest, activate };

@@ -287,6 +287,7 @@ export function mountCardStyleWorkshop(container, { document: doc, cardStyles, s
       active.textContent = side === 'face' ? '游戏个性化卡面已在本机选用' : '游戏个性化卡背已在本机选用';
       options.append(active);
     }
+    const sources = new Set();
     const option = (id,name,style) => {
       const customActive = style?.localFace && selectedStyle?.localFaceBackground;
       const pressed = customActive || (selectedStyle?.id || '') === id;
@@ -299,18 +300,39 @@ export function mountCardStyleWorkshop(container, { document: doc, cardStyles, s
           else { const placeholder = doc.createElement('span'); placeholder.className = 'muted'; placeholder.textContent = style.atlas ? '选用后加载预览' : back ? '原生卡背' : '原生卡面'; previews.append(placeholder); }
         } b.append(previews); }
       const text = doc.createElement('span'); text.textContent = side === 'back' ? style?.backName || name : name; b.append(text); b.onclick = () => cardStyles?.selectSide(side, target); choices.append(b);
+      const download = side === 'face' ? style?.atlas?.previewAsset : style?.atlas?.backAsset;
+      if (download) {
+        const size = side === 'face' ? (style.atlas.faceBytes / 1048576).toFixed(1) + ' MiB'
+          : (download.bytes / 1024).toFixed(1) + ' KiB';
+        const amount = doc.createElement('span'); amount.className = 'muted';
+        amount.textContent = '约 ' + size; b.append(amount);
+        const url = new URL(download.url);
+        sources.add(url.hostname === 'raw.githubusercontent.com'
+          ? 'GitHub · ' + url.pathname.split('/').slice(1, 3).join('/') : url.hostname);
+      }
       if (focused === id) b.focus({ preventScroll: true });
     };
     option('','跟随游戏');
     if (side === 'face' && localFaces) option(LOCAL_FACE_STYLE.id, LOCAL_FACE_STYLE.name, LOCAL_FACE_STYLE);
-    for (const style of cardStyles?.list() || []) if (side !== 'back' || !style.atlas || style.atlas.backImage) option(style.id,style.name,style);
+    for (const style of cardStyles?.list() || []) if (side !== 'back' || !style.atlas || style.atlas.backImage || style.atlas.backAsset) option(style.id,style.name,style);
+    if (sources.size) {
+      const note = doc.createElement('p'); note.className = 'muted';
+      note.style.overflowWrap = 'anywhere';
+      note.textContent = '标有大小的外观选用后下载，来源为 ' + [...sources].join('、') + '。';
+      options.append(note);
+    }
+    if (cardStyles?.pictures?.get(side)?.error) {
+      const retry = doc.createElement('button'); retry.type = 'button';
+      retry.textContent = side === 'back' ? '重新加载卡背' : '重新加载预览';
+      retry.onclick = () => cardStyles.retryPicture(side); options.append(retry);
+    }
     if (side === 'face') {
       const selected = cardStyles?.list().find(style => style.id === cardStyles.selection?.face);
       if (selected?.atlas) {
         const source = doc.createElement('p'); source.className = 'muted'; source.textContent = selected.atlas.source; options.append(source);
         const link = doc.createElement('a'); link.href = selected.atlas.index.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = '查看图集来源'; options.append(link);
         const note = doc.createElement('p'); note.className = 'muted'; note.textContent = '首次选择联网加载整套资源。国战、限时及活动牌仅精确匹配同名卡图；缺失、特殊渲染或下载失败均回退游戏外观。'; options.append(note);
-        if (cardStyles.status?.startsWith('完整卡面加载失败')) { const retry = doc.createElement('button'); retry.type = 'button'; retry.textContent = '重新加载卡面'; retry.onclick = () => cardStyles.retry(); options.append(retry); }
+        if (cardStyles.atlases?.get(selected.id)?.error || cardStyles.status?.startsWith('完整卡面加载失败')) { const retry = doc.createElement('button'); retry.type = 'button'; retry.textContent = '重新加载卡面'; retry.onclick = () => cardStyles.retry(); options.append(retry); }
       }
     }
     }

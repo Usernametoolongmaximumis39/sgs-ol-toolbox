@@ -7,10 +7,38 @@ function validInlineImage(value, limit) {
 }
 
 const resource = value => validateHashedResource(value);
+function pictureSpec(value, limit) {
+  if (value === undefined) return undefined;
+  if (!Number.isSafeInteger(value?.bytes) || value.bytes < 1 || value.bytes > limit) throw Error('外部卡背或预览大小无效');
+  return Object.freeze({ ...resource(value), bytes: value.bytes });
+}
+
+// Only checked bytes become a local object URL. Remote URLs never reach an <img>.
+export async function loadAtlasPicture(win, spec, signal, back) {
+  const data = await verifiedBytes(win, spec, signal, spec.bytes, 15000, back ? '卡背' : '预览');
+  if (data.length !== spec.bytes || String.fromCharCode(...data.slice(0, 4)) !== 'RIFF'
+      || String.fromCharCode(...data.slice(8, 12)) !== 'WEBP') throw Error('图片不是声明的 WebP 文件');
+  const blob = new win.Blob([data], { type: 'image/webp' });
+  const image = await win.createImageBitmap(blob);
+  try {
+    if (back ? image.width !== 405 || image.height !== 570 : image.width > 405 || image.height > 570) {
+      throw Error('外部卡背或预览尺寸无效');
+    }
+    if (signal.aborted) throw Error('图片加载已取消');
+    return win.URL.createObjectURL(blob);
+  } finally { image.close(); }
+}
+
 export function validateCardAtlas(value) {
   if (!value || !Array.isArray(value.pages) || !value.pages.length || value.pages.length > 8
     || typeof value.source !== 'string' || !value.source.trim() || value.source.length > 500) throw new Error('卡图来源或图片清单无效');
   if (value.backImage !== undefined && !validInlineImage(value.backImage, 1024 * 1024)) throw new Error('卡背须为不超过 1 MiB 的内嵌 PNG 或 WebP');
+  if ((value.backImage && value.backAsset) || (value.previewImage && value.previewAsset)) throw Error('同一张图片不能同时声明内嵌和外部资源');
+  const backAsset = pictureSpec(value.backAsset, 1024 * 1024);
+  const previewAsset = pictureSpec(value.previewAsset, 160 * 1024);
+  const faceBytes = previewAsset && [value.index, ...value.pages].reduce((sum, spec) =>
+    Number.isSafeInteger(spec?.bytes) && spec.bytes > 0 && spec.bytes <= 8 * 1024 * 1024 ? sum + spec.bytes : NaN, previewAsset.bytes);
+  if (previewAsset && !Number.isFinite(faceBytes)) throw Error('外部套装须声明各卡图资源的大小');
   const pixelRatio = value.pixelRatio ?? 1;
   if (!Number.isInteger(pixelRatio) || pixelRatio < 1 || pixelRatio > 3) throw new Error('卡图像素倍率须为 1、2 或 3');
   if (value.previewImage !== undefined && !validInlineImage(value.previewImage, 160 * 1024)) throw new Error('卡面预览须为内嵌 PNG 或 WebP，且不超过 160 KiB');
@@ -18,6 +46,7 @@ export function validateCardAtlas(value) {
     || value.replaceCards.some(name => typeof name !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,95}$/.test(name))
     || new Set(value.replaceCards).size !== value.replaceCards.length)) throw new Error('差异卡面清单无效');
   return Object.freeze({ index: resource(value.index), pages: Object.freeze(value.pages.map(resource)), source: value.source, backImage: value.backImage, previewImage: value.previewImage, pixelRatio,
+    ...(backAsset ? { backAsset } : {}), ...(previewAsset ? { previewAsset, faceBytes } : {}),
     replaceCards: value.replaceCards === undefined ? null : Object.freeze([...value.replaceCards]),
     preview: /^[A-Za-z][A-Za-z0-9_]{0,95}$/.test(value.preview) ? value.preview : 'Sha' });
 }
@@ -53,7 +82,8 @@ export async function loadCardAtlas(win, descriptor, signal, { timeoutMs = 15000
   const pages = [];
   try {
     for (const spec of descriptor.pages) {
-      const bytes = await verifiedBytes(win, spec, signal, 8 * 1024 * 1024, timeoutMs);
+      const bytes = await verifiedBytes(win, spec, signal, 8 * 1024 * 1024, timeoutMs, '卡图',
+        { externalPage: !!descriptor.previewAsset });
       if (bytes[0] !== 137 || String.fromCharCode(...bytes.slice(1,4)) !== 'PNG') throw new Error('卡图不是 PNG 图片');
       const dimensions = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       if (bytes.length < 24 || dimensions.getUint32(16) > 4096 || dimensions.getUint32(20) > 4096) throw new Error('卡图尺寸超限');
