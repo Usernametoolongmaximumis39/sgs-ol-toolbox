@@ -1,13 +1,13 @@
 import { STARGAZING_ICON } from '../../ui/plugin-icons.js';
-import { beijing, describe, findEntries } from './report.js';
+import { beijing, compareSections, describe, findEntries } from './report.js';
 import { watchStars } from './watch.js';
 import { STYLES } from './styles.js';
 
 export const manifest = {
   id: 'stargazing',
   name: '自助观星',
-  version: '0.2.1',
-  releaseNotes: '联网核对官网公告，发现新增内容时可在工具栏查看提醒和详情。',
+  version: '0.2.9',
+  releaseNotes: '补充夺宝档期、兑换和宝箱奖励。上线联网核对官网公告，报告标记新增线索，已查看的相同内容不重复提醒。',
   apiVersion: 1,
   contractVersion: 1,
   minCoreVersion: '0.6.555',
@@ -85,7 +85,10 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
   category.setAttribute('aria-label', '选择栏目');
   const filters = el('div', 'filters');
   filters.append(search, category);
-  header.append(heading, filters, status);
+  const jump = el('select', 'sgs-select jump');
+  jump.setAttribute('aria-label', '跳转到分区');
+  jump.disabled = true;
+  header.append(heading, filters, status, jump);
   const content = el('div', 'content');
   const error = el('p', 'error');
   error.setAttribute('role', 'alert');
@@ -127,21 +130,59 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     const label = row.category === '兑换' || row.category === '商城' ? '消耗' : '';
     preview.setAttribute('aria-label', row.name + '详情');
     detail.replaceChildren(el('p', 'meta', row.group + ' · ' + period(row)), el('h2', '', row.name.replaceAll('*', ' · ')));
+    if (row.route) detail.append(el('p', 'price', row.route));
     if (cost(row)) detail.append(el('p', 'price', label + ' ' + cost(row)));
     if (row.limit) detail.append(el('p', '', row.limit));
     if (row.detail) detail.append(el('p', '', row.detail));
-    if (row.contents?.length) detail.append(el('p', '', '内含 ' + row.contents.map(describe).join('、')));
+    if (!isPrize(row) && row.contents?.length) detail.append(el('p', '', '内含 ' + row.contents.map(describe).join('、')));
     if (row.choice) detail.append(el('p', 'meta', '可选内容以活动界面为准'));
     const gallery = el('div', 'gallery');
     for (const item of row.items) {
       const figure = el('figure');
       figure.append(picture(item, !!item.hero));
-      if (row.name !== describe(item)) figure.append(el('figcaption', '', describe(item).replace('*', ' · ')));
+      if (row.name !== describe(item)) figure.append(el('figcaption', '', (isPrize(row) ? prizeLabel(row, item) + ' · ' : '') + describe(item).replace('*', ' · ')));
       gallery.append(figure);
     }
     detail.append(gallery);
     preview.showModal();
     preview.scrollTop = 0;
+  }
+  const isPrize = row => row.group === '祈愿台' || row.group === '寻宝阁';
+  const prizeLabel = (row, item) => row.group === '祈愿台' && item.kind === '武将'
+    ? (row.mainHero === item.hero ? '主奖' : '陪跑') : item.kind;
+  function pool(row) {
+    const line = el('div', 'pool');
+    line.setAttribute('role', 'group');
+    line.setAttribute('aria-label', row.name);
+    const heading = el('strong', 'pool-name', row.name);
+    if (row.token?.pic) {
+      const icon = picture(row.token);
+      icon.title = row.token.name;
+      heading.prepend(icon);
+    }
+    if (marked?.has(row)) heading.prepend(el('span', 'new', '新增'));
+    const avatars = el('div', 'avatars');
+    avatars.style.gridTemplateColumns = 'repeat(' + row.items.length + ',minmax(0,1fr))';
+    for (const item of row.items) {
+      const role = prizeLabel(row, item);
+      const title = describe(item).replace('*', ' · ');
+      const button = el('button', 'entry');
+      button.type = 'button';
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.setAttribute('aria-label', row.name + ' · ' + role + ' · 查看' + title + '详情');
+      const copy = el('span', 'copy');
+      const name = el('strong', '', title);
+      if (item.kind === '皮肤' && item.name.includes('*')) {
+        const [skin, general] = title.split(' · ');
+        name.replaceChildren(skin, el('span', 'skin-owner', general));
+      }
+      copy.append(name, el('span', 'price', role));
+      button.append(picture(item), copy);
+      cards.set(button, { ...row, items: [item] });
+      avatars.append(button);
+    }
+    line.append(heading, avatars);
+    return line;
   }
   function card(row) {
     const btn = el('button', 'entry');
@@ -152,40 +193,44 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     const crystals = row.category === '兑换' && row.items.every(x => x.kind === '动态水晶');
     const main = crystals ? (row.items.length > 1 ? '动态水晶 · ' + row.items.length + ' 项' : row.items[0].name)
       : row.choice && row.items.length > 1 ? row.items[0].name + ' 等 ' + row.items.length + ' 项' : row.name;
-    const name = el('strong', '', main.replace('*', ' · '));
+    const title = main.replace('*', ' · ');
+    const name = el('strong', '', title);
     if (marked?.has(row)) {
       name.prepend(el('span', 'new', '新增'));
       btn.setAttribute('aria-label', '新增 · 查看' + row.name + '详情');
     }
     copy.append(name);
-    const extra = cost(row) || (row.items.length && row.name !== describe(row.items[0])
+    const extra = isPrize(row) ? '' : [row.route, cost(row)].filter(Boolean).join(' · ') || (row.items.length && row.name !== describe(row.items[0])
       ? row.items.map(describe).join(row.choice ? ' / ' : '、') : row.detail);
     if (extra) {
       const price = el('span', 'price', extra);
-      if (row.costs?.length === 1 && row.costs[0].pic) price.prepend(picture(row.costs[0]));
+      if (!row.route && row.costs?.length === 1 && row.costs[0].pic) price.prepend(picture(row.costs[0]));
       copy.append(price);
     }
+    if (isPrize(row)) copy.append(el('span', 'limit', '奖品待游戏下发'));
+    if (!isPrize(row) && row.contents?.length) copy.append(el('span', 'limit', '内含 ' + row.contents.map(describe).join('、')));
     const label = row.choice ? '多项可选' : crystals ? '动态水晶' : '';
     if (row.limit || label) copy.append(el('span', 'limit', [label, row.limit].filter(Boolean).join(' · ')));
     btn.append(picture(row.items[0]), copy);
     return btn;
   }
 
-  let rows = [], checked, articleCount, cards, marked;
+  let rows = [], prizes = [], checked, articleCount, cards, marked;
   function setOptions() {
     const selected = category.value;
-    const options = ['', ...new Set(rows.map(r => r.category))].map(value => {
+    const options = ['', ...new Set([...prizes, ...rows].map(r => r.category))].map(value => {
       const option = el('option', '', value || '全部栏目');
       option.value = value;
       return option;
     });
     category.replaceChildren(...options);
     if (options.some(o => o.value === selected)) category.value = selected;
-    category.disabled = !rows.length;
+    category.disabled = !rows.length && !prizes.length;
   }
   function draw() {
     if (!checked) return;
-    const entries = findEntries(rows, category.value, search.value);
+    const showingPrizes = category.value === '本期奖品';
+    const entries = findEntries(showingPrizes ? prizes : rows, category.value, search.value);
     const groups = new Map();
     for (const row of entries) {
       const key = [row.start, row.end, row.category, row.group].join('|');
@@ -195,15 +240,29 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     cards = new WeakMap();
     results.replaceChildren();
     status.textContent = beijing(checked).slice(11, 16) + ' 已核对 ' + articleCount + ' 篇公告 · ' + entries.length + ' 条未公告线索';
+    if (showingPrizes) status.textContent = '本期奖品 · 含已公告内容 · ' + entries.length + ' 项';
     const count = entries.filter(row => marked?.has(row)).length;
     if (count) status.textContent += ' · 新增 ' + count + ' 条';
-    for (const group of groups.values()) {
+    jump.replaceChildren(el('option', '', '跳转到分区'));
+    jump.disabled = !groups.size;
+    const ordered = [...groups.values()].sort((a, b) => compareSections(a[0], b[0]));
+    for (const group of ordered) {
       const first = group[0], region = el('section');
+      jump.append(el('option', '', first.group + ' · ' + period(first).slice(0, 11) + ' · ' + group.length + ' 项'));
       const bar = el('div', 'bar');
-      bar.append(el('h2', '', first.group), el('span', 'tag', first.category), el('time', '', period(first)));
-      const grid = el('div', 'grid');
-      // Show distinctive rewards ahead of the material conversion rows in the same shop.
-      for (const row of group.sort((a, b) => Number(!!b.items[0]?.hero) - Number(!!a.items[0]?.hero))) {
+      bar.append(el('h2', '', first.group), el('span', 'tag', first.reference ? '宣传图预览' : first.category),
+        el('time', '', (first.reference ? '入口展示 ' : '') + period(first)));
+      const grid = el('div', isPrize(first) ? 'grid prize-list' : 'grid');
+      if (first.category === '任务' || first.category === '充消') {
+        group.sort((a, b) => (a.questOrder ?? Infinity) - (b.questOrder ?? Infinity));
+      } else {
+        group.sort((a, b) => Number(!!b.items[0]?.hero) - Number(!!a.items[0]?.hero));
+      }
+      for (const row of group) {
+        if (isPrize(row) && row.items.length) {
+          grid.append(pool(row));
+          continue;
+        }
         const btn = card(row);
         cards.set(btn, row);
         grid.append(btn);
@@ -211,7 +270,7 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
       region.append(bar, grid);
       results.append(region);
     }
-    if (!entries.length) results.append(el('p', 'message', rows.length ? '没有符合关键词的条目' : '暂无尚未开场且未见公告的活动'));
+    if (!entries.length) results.append(el('p', 'message', showingPrizes || rows.length ? '没有符合关键词的条目' : '暂无尚未开场且未见公告的活动'));
     content.scrollTop = 0;
   }
   function render(state) {
@@ -222,14 +281,20 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     checked = state.checked;
     articleCount = state.articleCount;
     rows = state.rows || [];
+    prizes = state.prizes || [];
     marked = state.marked;
     preview.close();
     detail.replaceChildren();
     results.replaceChildren();
+    jump.disabled = true;
     refresh.disabled = !!state.message;
     content.setAttribute('aria-busy', String(refresh.disabled));
     status.textContent = state.message || '核对未完成，已暂停展示';
     error.hidden = true;
+    if (state.upgrade) {
+      error.textContent = '查看夺宝行动、占星秘宝和限时宝箱需更新工具箱核心至 0.6.559 或更高版本。';
+      error.hidden = false;
+    }
     if (state.failure || state.missing?.length) {
       error.textContent = state.failure ? state.failure + '。请稍后刷新。' : '部分配置未能读取：' + state.missing.join('、');
       error.hidden = false;
@@ -242,10 +307,17 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     scope.listen(narrow, 'change', setPlaceholder),
     scope.listen(refresh, 'click', watcher.refresh),
     scope.listen(search, 'input', draw),
+    scope.listen(jump, 'change', () => {
+      const section = results.children[jump.selectedIndex - 1];
+      jump.selectedIndex = 0;
+      if (!section) return;
+      section.querySelector('.entry')?.focus({ preventScroll: true });
+      content.scrollTop += section.getBoundingClientRect().top - content.getBoundingClientRect().top - 10;
+    }),
     scope.listen(category, 'change', draw),
     scope.listen(results, 'click', e => {
       const row = cards?.get(e.target.closest('.entry'));
-      if (row?.start > Date.now()) showDetail(row);
+      if (row?.category === '本期奖品' || row?.start > Date.now()) showDetail(row);
     }),
     scope.listen(shadow, 'error', e => {
       const img = e.target;

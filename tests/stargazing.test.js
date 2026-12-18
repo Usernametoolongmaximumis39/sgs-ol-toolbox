@@ -225,3 +225,158 @@ test('上线读取和弹窗共用请求，切换账号或停用会取消旧请�
   assert.ok([...signals].every(s => s.aborted));
   assert.equal(failed, false);
 });
+
+test('绘卷按方案累计层数，商店不因跨期同名或其他活动同奖而漏项', () => {
+  const rows = project({ ...sample, ff_chess: { root: {
+    NewChess: [{ PlanId2: '4', MaxFloors: 10 }, { PlanId2: 4, MaxFloors: '15' }],
+    Common: [4, 6].map(PlanID2 => ({ PlanID2, name: '绘卷' + PlanID2, duration2: duration, itemid: '100016,1' })),
+  } } }, now);
+  const scrolls = rows.filter(r => r.group === '琳琅绘卷');
+  assert.match(scrolls.find(r => r.name === '绘卷4').limit, /×12$/);
+  assert.equal(scrolls.find(r => r.name === '绘卷6').limit, '保底未知');
+  const shop = { ...scrolls[0], category: '兑换', group: '祈福商店', name: '祢衡', items: [{ name: '祢衡' }] };
+  assert.equal(announced(shop, [notice('12.14-12.25 祈福商店', '祢衡')], now), false);
+  assert.equal(announced(shop, [notice('12月19日登录奖励', '祢衡')], now), false);
+  assert.equal(announced(shop, [notice('12月19日祈福商店')], now), true);
+});
+
+test('本期奖品按龙珠主奖、当前掉落组与寻宝阁原生奖池取名，旧宣传图不串期', async () => {
+  const { readSchedule } = await import('../src/plugins/stargazing/report.js');
+  const data = structuredClone(sample);
+  const goods = data.sys_gs_dbs_fs_goodsbaseinfo.root.goodslist.goods;
+  goods.push({ a: 9071801, b: '谋鲁肃', TypeID: 25, PicID: 718 },
+    { a: 9075301, b: '界张松', TypeID: 25, PicID: 753 });
+  data.ff_tiangong = { root: {
+    Common: [{ Id: 534, Duration2: duration, Name: '冬至龙珠', Itemid: '21362701,1', bigrewards: 718, Page: 59 }],
+    Drop: [{ Id: 59, ItemId: 9075301 }, { Id: 80, ItemId: 2 }, { Id: 80, ItemId: 9071801 }],
+  } };
+  const ad = { duration, name: '寻宝阁', pic: 'web_xunbaoge20261219' };
+  data.sys_h5_task.TaskAll.Lobbyad = [ad];
+  const preview = project(data, now).find(r => r.group === '寻宝阁');
+  assert.deepEqual(preview.items.map(x => x.name), ['界张松']);
+  assert.equal(preview.contents.length, 8);
+  assert.equal(preview.token.id, 21337401);
+  assert.equal(project(data, now).find(r => r.group === '祈愿台').token.id, 21362701);
+  assert.deepEqual(select([preview], '', '9020101'), []);
+  assert.equal(preview.reference, true);
+  data.ff_tiangong.root.Common[0].gailvURL = 'https://www.sanguosha.com/publicity/detail2/20261215_7661_0415.html';
+  data.ff_tiangong.root.Drop.push({ Id: 80, ItemId: 9075301 });
+  assert.equal(select(project(data, now), '活动', '冬至 界张松').length, 1);
+  data.ff_tiangong.root.Drop.pop();
+  assert.equal(announced(preview, [notice('12.5-12.31 寻宝阁')], now), false);
+  assert.equal(announced(preview, [notice('12月19日寻宝阁')], now), true);
+  ad.pic = 'web_xunbaoge_other';
+  assert.equal(project(data, now).find(r => r.group === '寻宝阁').items.length, 0);
+  const _events = {
+    decodeClientSecretMutiInfoRep: { caller: { GetNowAwardDropInfo: id => id === 534 && { DropGroupId: 80 } } },
+    decodeClientXunBaoGeConfigResp: [{ caller: { GetActIds: () => [1],
+      GetActCfgById: () => ({ duration3: duration, dropDatas: [{ itemid: 2 }, { itemid: 1, count: 5 }, { itemid: 1, count: 8 }] }) } }],
+  };
+  const original = Date.now;
+  try {
+    Date.now = () => Date.parse('2026-12-20T00:00:00+08:00');
+    const report = await readSchedule({ getServerProxy: () => ({ _events }), loadConfigData: name => data[name] || {} }, new AbortController().signal);
+    assert.equal(report.rows.some(r => ['寻宝阁','祈愿台'].includes(r.group)), false);
+    assert.deepEqual(report.prizes.map(r => r.items.map(x => x.name)), [['谋鲁肃','武动乾坤*界甘宁'], ['武动乾坤*界甘宁']]);
+    assert.ok(report.prizes.every(r => !r.limit));
+    assert.deepEqual(report.prizes[1].contents.map(x => x.count), [5, 8]);
+    assert.ok(!report.prizes[1].reference);
+  } finally { Date.now = original; }
+});
+
+test('分区参考活动公告顺序，奖池和商店在常规上架之前', async () => {
+  const { sectionPriority } = await import('../src/plugins/stargazing/report.js');
+  const order = ['祈福商店', '奇珍商店', '寻宝阁', '琳琅绘卷', '祈愿台', '玉玺兑换', '限时上架', '商城表情'];
+  const priority = group => sectionPriority({ group, category: '商城' });
+  assert.deepEqual([...order].reverse().sort((a, b) => priority(a) - priority(b)), order);
+});
+
+test('武将任务按同期入口聚合，任务表乱序、筛选掉升阶任务也不拆组', async () => {
+  const { compareSections } = await import('../src/plugins/stargazing/report.js');
+  const data = structuredClone(sample);
+  const [TimeStart, TimeEnd] = duration.split(',');
+  data.sys_h5_task.TaskAll.TaskNode = [
+    ['活跃福利', '4'], ['甲将', '2;1'], ['其他任务', '3'], ['乙将', '6;5'],
+  ].map(([name, quest_id]) => ({ name, quest_id, duration }));
+  data.sys_h5_quest = { root: { Task: [
+    [5, '完成对局'], [3, '其他'], [1, '完成对局'], [4, '登录'],
+    [2, '【甲将】升五阶'], [6, '获胜', '使用武将【乙将】获胜'],
+  ].map(([Id, Name, Desc]) => ({ Id, Name, Desc, TimeStart, TimeEnd })) } };
+  const tasks = project(data, now).filter(r => r.category === '任务');
+  assert.deepEqual(tasks.filter(r => r.name !== '获胜' && !r.name.includes('升五阶')).sort(compareSections)
+    .map(r => r.group), ['活跃福利', '甲将', '乙将', '其他任务']);
+  assert.equal(tasks.find(r => r.group === '甲将' && r.name === '完成对局').questOrder, 1);
+  assert.ok(compareSections(tasks[0], { ...tasks[0], start: tasks[0].start + 1000, sectionOrder: 0 }) < 0);
+});
+
+test('跨期将池及军典不误伤玉玺和官阶任务，同日无关公告也不命中', () => {
+  const start = schedule(duration, now).start;
+  const exchange = { start, category: '兑换', group: '玉玺兑换', event: '玉玺兑换',
+    name: '清河公主', items: [{ name: '清河公主' }], costs: [{ name: '传世玉玺' }] };
+  const task = { start, category: '任务', group: '擎天柱石', name: '左护军', items: [{ name: '招募令' }] };
+  for (const date of ['12.1-12.31', '12.19-12.25']) {
+    assert.equal(announced(exchange, [notice(date + '排位赛将池', '清河公主')], now), false);
+    assert.equal(announced(task, [notice(date + '军典', '左护军领取招募令')], now), false);
+  }
+  assert.equal(announced(exchange, [notice('12月19日玉玺兑换')], now), true);
+  assert.equal(announced(exchange, [notice('12月19日活动公告', '排位将池包含清河公主')], now), false);
+  assert.equal(announced(task, [notice('12月19日擎天柱石', '左护军领取奖励')], now), true);
+});
+
+test('礼包按确定返还数量展开，保留旧两列格式，排除随机掉落和无效数量', () => {
+  const data = structuredClone(sample);
+  const gift = data.sys_gs_dbs_fs_goodsbaseinfo.root.goodslist.goods[2];
+  const contents = raw => {
+    gift.returngoods = raw;
+    return project(data, now).find(x => x.name === gift.b).contents.map(x => [x.id, x.count]);
+  };
+  assert.deepEqual(contents('1;1,2,10000;2,3,10000;3,0,10000;4,1,5000;'), [[1,2],[2,3]]);
+  assert.deepEqual(contents('1,2;2,3'), [[1,2],[2,3]]);
+  assert.deepEqual(contents('2;1,2,10000'), []);
+});
+
+test('夺宝分开处理同名不同编号，合并同编号四角与兑换，不展示日常掉落', () => {
+  const data = structuredClone(sample);
+  data.sys_gs_dbs_fs_goodsbaseinfo.root.goodslist.goods.push(
+    { a: 30, b: '同名皮肤' }, { a: 31, b: '同名皮肤', fragment: 70 },
+    { a: 32, b: '动态包', fragment: 180 }, { a: 33, b: '手气卡' });
+  const [BeginTime, EndTime] = duration.split(',');
+  data.sys_h5_dbs_clientserverpub = { client: { DuoBao: [{ item: { BeginTime, EndTime, DropId: -8, ExchangeId: 9 } }] } };
+  data.sys_server_item_drops_templete_config = { AllDrop: { DropTemplete: { DropGroup: {
+    DropItem: [[8,30],[8,32],[8,33],[8,30],[9,31],[9,32],[10,1]].map(([a,d]) => ({a,d})),
+  } } } };
+  const rows = project(data, now).filter(x => x.group === '夺宝行动');
+  assert.deepEqual(rows.map(x => [x.items[0].id, !!x.route, x.costs[0]?.count]), [[30,true,undefined],[32,true,180],[31,false,70]]);
+  assert.equal(select(rows, '', '四角 180').length, 1);
+  assert.equal(announced(rows[1], [notice('12月19日夺宝行动')], now), true);
+  assert.equal(announced(rows[1], [notice('12月19日其他活动', '动态包')], now), false);
+});
+
+test('占星秘宝只剩一档也展示，宝箱区分可选奖励和关联奖励', () => {
+  const data = structuredClone(sample);
+  data.ff_dbs_lottery_new = { root: { ShopGoods: { timeRange: '1;' + duration, Id: 2, counts: 2, exchangecount: 150 } } };
+  data.sys_treasure_chest = { root: { Common: { duration, itemid: 3, name: '测试宝箱',
+    rewards: [{ counts: 20, rewardstype: 2, goodsid2: '1,3', goodsid1: '2,1;3,10' }] } } };
+  const rows = project(data, now);
+  assert.equal(select(rows, '兑换', '占星秘宝 星石币 150')[0].items[0].count, 2);
+  const chest = rows.find(r => r.group === '测试宝箱');
+  assert.equal(chest.choice, true);
+  assert.deepEqual(chest.items.map(x=>x.id), [2,1]);
+  assert.match(chest.detail, /关联奖励：锦盒玉筹 ×10/);
+  assert.equal(project(data, chest.start).some(r => ['测试宝箱','占星秘宝'].includes(r.group)), false);
+});
+
+test('跨源对照按数量和重复次数匹配，单列误过滤、无档期与礼包差异', async () => {
+  const { compare } = await import('../tools/stargazing-diff.mjs');
+  const rows = project(sample, now);
+  const offer = { 时间: '12月19日', 奖励: '武动乾坤*界甘宁', 说明: '消耗·藏珍币*1000,限1次' };
+  const report = { sections: [
+    { title: '兑换', rows: [{ ...offer, 说明: '消耗·藏珍币*10000' }, offer, offer] },
+    { title: '限购礼包', rows: [{ 名称: '锦盒玉筹', 时间: '12月19日', 价格: '200元宝', 说明: '甲;乙' }, { 名称: '占位' }] },
+  ] };
+  const result = compare(report, rows, [notice('12月19日锦盒藏珍')], now);
+  assert.deepEqual(result.missing.map(x => x.说明), ['消耗·藏珍币*10000', offer.说明]);
+  assert.equal(result.filtered.length, 2);
+  assert.equal(result.undated.length, 1);
+  assert.equal(result.bundles.length, 1);
+});

@@ -108,6 +108,10 @@ try {
   await ready();
   const cards = dialog.locator('.entry');
   assert.equal(await cards.count(), replay ? 37 : 39);
+  const jump = dialog.getByRole('combobox', { name: '跳转到分区' });
+  await jump.selectOption({ index: 2 });
+  assert.equal(await dialog.locator('section').nth(1).locator('.entry').first().evaluate(b => b.matches(':focus')), true);
+  await jump.selectOption({ index: 1 });
   assert.doesNotMatch(await dialog.innerText(), /已公告商品|已经开始/);
   await search.fill('甘宁 藏珍币 1000');
   assert.equal(await cards.count(), replay ? 2 : 1); // 同名的皮肤和动态水晶分两档
@@ -171,7 +175,7 @@ try {
     assert.ok(layout.x >= 0 && layout.y >= 0 && layout.right <= width && layout.bottom <= height, name);
     assert.ok(layout.contentHeight > 40 && layout.scrolls && layout.scrollWidth <= layout.contentWidth, name);
     assert.ok(layout.footerBottom <= layout.bottom && layout.bottom - layout.footerBottom <= 2, name);
-    assert.equal(layout.font, `${13 + size}px`, name);
+    assert.equal(layout.font, `${(width >= 900 ? 15 : 13) + size}px`, name);
     assert.ok(Math.abs(layout.hudWidth - hudWidth) <= 2 && layout.innerWidth <= hudWidth, name);
     layouts.push({ name, ...layout });
     await page.screenshot({ path: resolve(output, name + '.png') });

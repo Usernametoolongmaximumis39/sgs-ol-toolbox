@@ -69,8 +69,8 @@ export function indexNotice(title, parts, published) {
   const text = key(title) + sections.map(s => s.text).join('');
   const headline = title.replace(/[\s\d年月日.\/—–~～至到-]/g, '');
   const broad = !/比赛|皮肤一览|直播|概率|赛事/.test(title) &&
-    (/^(?:本周|周末|全服)?活动(?:公告|汇总|速递)$/.test(headline) ||
-      ['祈福', '祈愿', '商城上架', '玉玺兑换', '充消活动', '活跃活动'].filter(x => text.includes(x)).length >= 3);
+    /^(?:本周|周末|全服)?活动(?:公告|汇总|速递)$/.test(headline) &&
+    ['祈福', '祈愿', '商城上架', '玉玺兑换', '充消活动', '活跃活动'].filter(x => text.includes(x)).length >= 3;
   return { title: key(title), windows, sections, broad, published };
 }
 
@@ -80,7 +80,19 @@ function mentions(row, text) {
     return /国战(?:模式)?(?:将池|限时武将|限免|武将轮换)|(?:加入|加盟|限时)国战/.test(text) &&
       (/国战(?:模式)?(?:限时将池|限时武将|将池(?:调整|更新|轮换|新增))/.test(text) || row.items.some(x => text.includes(key(x.name))));
   }
-  if (row.event && text.includes(key(row.event))) return true;
+  if (row.group === '寻宝阁') return text.includes('寻宝阁');
+  if (row.group === '祈愿台') return text.includes(name) || text.includes(name.replace(/龙珠$/, '祈愿')) ||
+    (text.includes('祈愿') && row.items.some(x => text.includes(key(x.name))));
+  if (row.group === '琳琅绘卷') return /琳琅绘卷|绘卷活动/.test(text);
+  if (row.event === '夺宝行动') return /夺宝行动|夺宝转盘|夺宝商店/.test(text);
+  if (row.category === '任务' || row.category === '充消') {
+    if (row.category === '充消' && /充消活动|充值福利|消费福利/.test(text)) return true;
+    if (row.group === '活跃福利' && /活跃活动|活跃福利/.test(text)) return true;
+    const group = key(row.group);
+    return group.length >= 2 && group !== '限时任务' && text.includes(group) &&
+      (text.includes(name) || /任务|福利|使用武将|升阶|官阶|领取/.test(text));
+  }
+  if (row.event && !/^(限时兑换|兑换商店|活动任务)$/.test(row.event) && text.includes(key(row.event))) return true;
   if (row.event === '锦盒藏珍' && /锦盒活动|藏珍币兑换|锦盒限时开启/.test(text)) return true;
   if (row.group === '商城表情') {
     return text.includes(name.replace(/^表情/, '')) || /商城(?:新增|全新|新)?表情(?:上架|上线|上新)/.test(text) ||
@@ -90,35 +102,37 @@ function mentions(row, text) {
     const currency = key(row.costs?.[0]?.name);
     if (currency && (text.includes(currency + '兑换') || text.includes('兑换' + currency) ||
         currency === '传世玉玺' && text.includes('玉玺兑换'))) return true;
-    if (row.event && !text.includes(currency) && !row.items.some(x => x.name.length >= 4 && text.includes(key(x.name)))) return false;
+    return (/商店$/.test(row.group) && text.includes(key(row.group))) ||
+      (/兑换/.test(text) && !!currency && text.includes(currency) && text.includes(name));
   }
-  if (row.category === '充消' && /充消活动/.test(text)) return true;
-  if (row.group === '祈愿台' && text.includes(name.replace(/龙珠$/, '祈愿'))) return true;
+  if (row.event) return false;
+  if (row.category === '活动') return name.length >= 2 && text.includes(name);
   return [name, ...row.items.flatMap(x => [key(x.name), key(x.name.split('*')[0])])]
     .some(term => term.length >= 2 && !/^(元宝|功勋|将魂|皮肤包|招募令|欢乐豆)$/.test(term) && text.includes(term));
 }
 
 export function announced(row, docs, now) {
   const day = beijing(row.start).slice(0, 10);
-  const covers = ranges => ranges.some(([a, b]) => a <= day && day <= b);
+  const starts = ranges => ranges.some(([start]) => start === day);
   return docs.some(doc => {
     if (doc.published > now) return false;
-    const same = covers(doc.windows);
-    if (doc.broad && row.category !== '玩法' && doc.windows.some(([a]) => day === a)) return true;
-    if (doc.windows.length && same && mentions(row, doc.title)) return true;
+    const same = starts(doc.windows);
+    // A full weekly bulletin can cover the entire opening day. An unrelated
+    // article spanning that day, or a shared reward name, cannot.
+    if (same && doc.broad && row.category !== '玩法') return true;
+    if (same && mentions(row, doc.title)) return true;
     const undated = !doc.windows.length && !doc.sections.some(s => s.windows.length);
     if (undated && mentions(row, doc.title)) return true;
-    return doc.sections.some(s => (s.windows.length ? (doc.windows.length && !same
-      ? s.windows.some(([start]) => start === day) : covers(s.windows)) : same || undated) &&
-      mentions(row, s.text + doc.title));
+    return doc.sections.some(s => (s.windows.length ? starts(s.windows) : same || undated) &&
+      mentions(row, s.text + (same || undated ? doc.title : '')));
   });
 }
 
-export function createNoticeReader(game) {
+export function createNoticeReader(game, clock = Date.now) {
   const cache = new Map();
   return async function read(signal, force, progress) {
     const fetch = path => game.readOlNews(path, { signal });
-    const now = Date.now(), since = now - 30 * DAY;
+    const now = clock(), since = now - 30 * DAY;
     const recent = new Map();
     const merge = entries => {
       for (const e of entries) if (e.published <= now && e.published >= since) recent.set(e.id, e);

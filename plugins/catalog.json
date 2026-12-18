@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.558"
+    "version": "0.6.559"
   },
   "plugins": [
     {
@@ -325,7 +325,7 @@
     {
       "id": "stargazing",
       "name": "自助观星",
-      "version": "0.2.1",
+      "version": "0.2.9",
       "icon": {
         "paths": [
           "M3.5 13.5 15.2 6l3 4.8-13 5.2Z",
@@ -342,9 +342,9 @@
       "minCoreVersion": "0.6.555",
       "apiVersion": 1,
       "description": "上线自动观星，发现未公告的新活动时提醒",
-      "releaseNotes": "联网核对官网公告，发现新增内容时可在工具栏查看提醒和详情。",
-      "packageUrl": "packages/stargazing/0.2.1.json",
-      "sha256": "3c39c2189b6a6fd3878f9e31e2563d1995ab2877febfe98e4e1e1770d93d5991"
+      "releaseNotes": "补充夺宝档期、兑换和宝箱奖励。上线联网核对官网公告，报告标记新增线索，已查看的相同内容不重复提醒。",
+      "packageUrl": "packages/stargazing/0.2.9.json",
+      "sha256": "6f8038e66eb33255b26e767047e2f8bf3d2fb3880ba412c391564d36e34c3b06"
     },
     {
       "id": "baisheng",

@@ -118,7 +118,7 @@ export function watchStars(ctx, updateBadge) {
       ]);
       if (!active()) return;
       const checked = Date.now();
-      state = { checked, articleCount: docs.length, missing: report.missing,
+      state = { checked, articleCount: docs.length, missing: report.missing, prizes: report.prizes, upgrade: report.upgrade,
         rows: report.rows.filter(r => r.start > checked && !announced(r, docs, checked)) };
       if (!report.missing.length) retries = 0;
       track();
