@@ -4,19 +4,28 @@ import { createPluginNative } from './plugin-native.js';
 import { createGameAdapter } from './game.js';
 import { readSavedPackage, Settings } from './storage.js';
 import { MICROCLIENT, DEVELOPMENT } from './distribution.js';
+import { createMarketConnection, createVersionProbe } from './market-connection.js';
 import { CORE_VERSION } from './version.js';
 import { watchUpdates } from './update-policy.js';
 import { read } from '../shared/safe-read.js';
 
 export function updateGuard(win) {
   const settings = new Settings(read(() => win.localStorage));
+  const probe = !DEVELOPMENT && !MICROCLIENT ? createVersionProbe((...args) => win.fetch(...args)) : undefined;
   let observed;
   return {
+    probe,
     receipt(version) { observed?.(version); },
     watch(scope, change, initial) {
       observed = watchUpdates({ scope, win, settings, current: CORE_VERSION, change,
         key: 'updatePolicy.v1.' + (DEVELOPMENT ? 'dev' : MICROCLIENT ? 'micro' : 'public'),
         initial,
+        // A public version check cannot grant access or clear a login denial.
+        check: DEVELOPMENT || MICROCLIENT ? undefined : async () => {
+          const client = createMarketConnection(settings, win.fetch.bind(win), undefined, { probe }).get();
+          const version = await client.checkCore?.({ reuse: true });
+          return version || (await client.getCatalog())?.core?.version;
+        },
       });
     },
     record(scope, getLogin, reason, state) {

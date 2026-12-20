@@ -62,16 +62,16 @@ function serveDownloads(port, transport, origin, ready, identity) {
       verifying = id;
       const timer = setTimeout(() => controller.abort(), 6000);
       let notice, coreVersion;
-      const finish = allowed => {
+      const finish = (allowed, invalid = false) => {
         clearTimeout(timer);
         if (!requests.delete(id)) return;
         verifying = null;
         if (allowed === true) granted = true;
         else suspend();
-        port.postMessage({ id, allowed, notice, coreVersion });
+        port.postMessage({ id, allowed, notice, coreVersion, invalid });
       };
       requests.set(id, () => { verifying = null; requests.delete(id); clearTimeout(timer); controller.abort(); });
-      void checkAccess(window, data.code, controller.signal, identity, value => { notice = value; }, value => { coreVersion = value; }).then(finish, () => finish());
+      void checkAccess(window, data.code, controller.signal, identity, value => { notice = value; }, value => { coreVersion = value; }).then(finish, error => finish(undefined, error?.code === 'INVALID_RECEIPT'));
       return;
     }
     const sync = typeof id === 'string' && /^sync:[1-9]\d{0,15}$/.test(id);

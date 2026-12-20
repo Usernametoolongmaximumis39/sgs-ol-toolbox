@@ -2,13 +2,33 @@ import { downloadGithubFile } from '../shared/github-fetch.js';
 import { marketServerLabel, userErrorMessage } from './market-display.js';
 import { MarketClient } from '../market/client.js';
 import { verifyPackage } from './packages.js';
-import { DEVELOPMENT, LOCAL_MARKET_URL, RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL, UPDATE_MIRROR, isRetiredDownload } from './distribution.js';
+import { DEVELOPMENT, LOCAL_MARKET_URL, RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL, UPDATE_MIRROR, PUBLIC_UPDATE_URL, isRetiredDownload } from './distribution.js';
 export { LOCAL_MARKET_URL, RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL };
+
+// Share the startup request with the pre-mount update guard, including when
+// the rest of the toolbox is waiting for a successful version check.
+export function createVersionProbe(fetchImpl) {
+  const probe = new MarketClient({ baseUrl: PUBLIC_UPDATE_URL, fetchImpl, timeoutMs: 3000, maxBytes: 64 });
+  let pending, recent, until = 0;
+  return function readVersion({ reuse = false } = {}) {
+    if (pending) return pending;
+    if (reuse && recent && Date.now() < until) return Promise.resolve(recent);
+    recent = undefined;
+    pending = probe.requestDocument(PUBLIC_UPDATE_URL + '/version.txt').then(({ raw, response }) => {
+      const version = raw.trim();
+      if (!/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(version)) return;
+      recent = { version, response };
+      until = Date.now() + 10000;
+      return recent;
+    }).catch(() => undefined).finally(() => { pending = null; });
+    return pending;
+  };
+}
 
 // Only the canonical market URL is presented to catalog validation and IPC.
 export class PublicMarketClient {
   constructor(fetchImpl = globalThis.fetch, { sources = [GITHUB_MARKET_URL], mirror = '', nativeTransport = false,
-    publicNodes = () => false, onCatalog, ...options } = {}) {
+    publicNodes = () => false, onCatalog, fallback = false, ...options } = {}) {
     this.fetchImpl = fetchImpl;
     this.onCatalog = onCatalog;
     this.publicNodes = publicNodes;
@@ -17,6 +37,10 @@ export class PublicMarketClient {
     this.clients = [...new Set(active.length ? active : [GITHUB_MARKET_URL])]
       .map(baseUrl => new MarketClient({ ...options, baseUrl, fetchImpl }));
     this.active = this.clients[0];
+    if (fallback) {
+      this.fallback = new MarketClient({ ...options, baseUrl: PUBLIC_UPDATE_URL + '/plugins', fetchImpl });
+      this.clients.push(this.fallback);
+    }
   }
   get baseUrl() { return this.active.baseUrl; }
   start() {
@@ -27,6 +51,7 @@ export class PublicMarketClient {
   async attempt(action) {
     const failures = [];
     for (const client of this.clients) {
+      if (client === this.fallback && !this.nativeTransport && !this.publicNodes()) continue;
       try { const value = await action(client); this.active = client; return value; }
       catch (error) { failures.push(marketServerLabel(client.baseUrl) + '：' + userErrorMessage(error)); }
     }
@@ -63,9 +88,21 @@ export class PublicMarketClient {
   }
 }
 
-export function createMarketConnection(settings, fetchImpl, onError = () => {}, { development = DEVELOPMENT, onCatalog } = {}) {
+export function createMarketConnection(settings, fetchImpl, onError = () => {}, { development = DEVELOPMENT, onCatalog, probe, onVersion } = {}) {
   if (!development) {
-    const client = new PublicMarketClient(fetchImpl, { onCatalog, publicNodes: () => settings.get?.('githubDirectNodes', true) !== false, mirror: UPDATE_MIRROR && UPDATE_MIRROR + '/plugins' });
+    const client = new PublicMarketClient(fetchImpl, { onCatalog, fallback: !UPDATE_MIRROR,
+      publicNodes: () => settings.get?.('githubDirectNodes', true) !== false, mirror: UPDATE_MIRROR && UPDATE_MIRROR + '/plugins' });
+    if (!UPDATE_MIRROR) {
+      const read = probe || createVersionProbe(fetchImpl);
+      client.checkCore = async options => {
+        if (!client.publicNodes()) return;
+        const result = await read(options);
+        if (result && client.publicNodes()) {
+          onVersion?.(result.version, result.response);
+          return result.version;
+        }
+      };
+    }
     return { get: () => client, start: () => client.start(), set() { throw new Error('公开版自动连接插件市场。'); } };
   }
   const create = baseUrl => {

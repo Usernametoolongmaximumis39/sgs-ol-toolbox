@@ -19,4 +19,4 @@ Windows 微端另提供 Max 安装包。Max 随附 Full 的插件，并预装工
 
 浏览器与微端分别保存本机数据。清除站点或微端用户数据可能丢失尚未备份的记录。跨设备恢复支持的数据可用「管理 → 云同步」。[云同步说明](cloud-sync.md)
 
-浏览器脚本安装及扩展自动更新使用 GitHub。插件市场和微端在线更新在 GitHub 连接失败时可使用备用下载服务。[浏览器安装](../README.md#浏览器) · [微端安装包](https://github.com/Usernametoolongmaximumis39/sgs-ol-toolbox/releases/latest)
+可从 GitHub 安装浏览器脚本。篡改猴会按脚本自带的地址自动更新，已换用工具箱更新站的脚本保持 Full 或 Lite 通道。工具箱内的公共加速节点开关不影响篡改猴。开启公共加速后，浏览器可单独检查核心版本，插件市场和微端在线更新也可在 GitHub 连接失败时尝试工具箱更新站。[浏览器安装](../README.md#浏览器) · [微端安装包](https://github.com/Usernametoolongmaximumis39/sgs-ol-toolbox/releases/latest)

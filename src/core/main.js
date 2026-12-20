@@ -61,15 +61,15 @@ export function boot(win = window, mobileSkinPort) {
     ownsPort = true;
     if (mobileSkinPort) api.scope.add(() => { mobileSkinPort.postMessage({ close: true }); mobileSkinPort.close(); });
     const policy = updateGuard(win);
-    return guardToolbox(win, api, (scope, getLogin, code) =>
-      initialize(win, api, mobileSkinPort, scope, getLogin, code), MICROCLIENT, mobileSkinPort, policy);
+    return guardToolbox(win, api, (scope, getLogin, code, observeVerification) =>
+      initialize(win, api, mobileSkinPort, scope, getLogin, code, policy, observeVerification), MICROCLIENT, mobileSkinPort, policy);
   });
   if (!mobileSkinPort) return ready;
   return ready.finally(() => {
     if (!ownsPort) { mobileSkinPort.postMessage({ close: true }); mobileSkinPort.close(); }
   });
 }
-async function initialize(win, api, mobileSkinPort, scope, getLogin, code) {
+async function initialize(win, api, mobileSkinPort, scope, getLogin, code, policy, observeVerification) {
   const startup = createStartupDiagnostics(win, scope, CORE_VERSION);
   if (!MICROCLIENT && installRefreshReentry(win, startup?.trace, scope)) return api;
   installGameInputPrivacy(win, scope);
@@ -109,7 +109,7 @@ async function initialize(win, api, mobileSkinPort, scope, getLogin, code) {
       if (startup.observeGame(!!win.Laya?.stage, game.getRenderedScene(), bridge.getStatus().targets.includes('ServerProxy'))) stop();
     }, 500, true));
   }
-  const mount = (session, settings) => mountToolbox({ win, api, scope: session, settings, mobileSkinPort, scheduledMicroclient,
+  const mount = (session, settings) => mountToolbox({ win, api, scope: session, settings, policy, observeVerification, mobileSkinPort, scheduledMicroclient,
     onlyPlugin, startup, journal, diagnostics, game, sceneWatch, getAccount, bridge, active });
   if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ &&
       !scheduledMicroclient && typeof win.__SGS_TOOLBOX_USER_SETTINGS__ === 'function') {
@@ -130,7 +130,7 @@ async function initialize(win, api, mobileSkinPort, scope, getLogin, code) {
   }
   return mount(scope, new Settings(local, onlyPlugin ? `sgstoolbox:demo:${onlyPlugin}:` : 'sgstoolbox:'));
 }
-async function mountToolbox({ win, api, scope, settings, mobileSkinPort, scheduledMicroclient,
+async function mountToolbox({ win, api, scope, settings, policy, observeVerification, mobileSkinPort, scheduledMicroclient,
   onlyPlugin, startup, journal, diagnostics, game, sceneWatch, getAccount, bridge, active }) {
   const syncKey = id => syncGameAccountKey(win, id);
   const managedSync = !scheduledMicroclient && (!win.__SGS_TOOLBOX_DEMO__ || win.__SGS_TOOLBOX_DEMO__.managedSync === true)
@@ -160,7 +160,7 @@ async function mountToolbox({ win, api, scope, settings, mobileSkinPort, schedul
     }));
   }
   const shell = createShell({ window: win, document: win.document, settings, scope, sceneWatch,
-    getFeedbackAccount: getAccount, managedSync, preferenceSync, getStartupDiagnostics: startup?.snapshot,
+    getFeedbackAccount: getAccount, managedSync, preferenceSync, getStartupDiagnostics: startup?.snapshot, observeVerification,
     canReserveGameViewport: () => MICROCLIENT || Boolean(DEVELOPMENT && win.__SGS_TOOLBOX_DEMO__) || game.canReserveViewport(),
   });
   if (!scheduledMicroclient) settings.records = openAccountRecords(win, scope, settings,
@@ -180,7 +180,11 @@ async function mountToolbox({ win, api, scope, settings, mobileSkinPort, schedul
   const screenshot = createScreenshotController({ window: win, game, settings, scope, notify: shell.notify, stampScreenshot });
   let mounted = false;
   const marketConnection = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__
-    ? null : createMarketConnection(settings, win.fetch.bind(win), shell.notify);
+    ? null : createMarketConnection(settings, win.fetch.bind(win), shell.notify, {
+      probe: policy.probe,
+      onVersion(version) { if (!scope.closed) policy.receipt(version); },
+      onCatalog(catalog) { if (!scope.closed && !DEVELOPMENT) policy.receipt(catalog?.core?.version); },
+    });
   void marketConnection?.start();
   let snapshots;
   // Keep the shell available, but never treat denied access as a fresh install.

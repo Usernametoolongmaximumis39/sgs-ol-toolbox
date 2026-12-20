@@ -367,7 +367,7 @@ test('占星秘宝只剩一档也展示，宝箱区分可选奖励和关联奖�
 });
 
 test('跨源对照按数量和重复次数匹配，单列误过滤、无档期与礼包差异', async () => {
-  const { compare } = await import('../tools/stargazing-diff.mjs');
+  const { compare } = await import('../tools/stargazing-compare.mjs');
   const rows = project(sample, now);
   const offer = { 时间: '12月19日', 奖励: '武动乾坤*界甘宁', 说明: '消耗·藏珍币*1000,限1次' };
   const report = { sections: [

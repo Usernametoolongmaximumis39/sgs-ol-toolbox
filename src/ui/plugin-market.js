@@ -193,11 +193,28 @@ export function createPluginMarket({ doc, content, settings, scope, getHandlers,
     box.append(button(prompt.error ? '关闭提示' : '取消', () => { dependencyPrompts.delete(entry.id); render(); }));
     card.append(box);
   }
+  // A core notice can arrive even when none of the catalog routes work.
+  // Never use this text as a plugin manifest or as an installation proof.
+  function checkCore(state, reuse) {
+    if (!state.client?.checkCore || state.checkingCore) return;
+    state.checkingCore = true;
+    state.client.checkCore({ reuse }).catch(() => undefined).then(version => {
+      state.checkingCore = false;
+      if (scope.closed || state !== currentMarketState()) return;
+      state.coreHint = version;
+      render();
+    });
+  }
+  if (doc.defaultView) scope.listen(doc.defaultView, 'online', () => {
+    const state = currentMarketState();
+    if (state.client?.checkCore && state.error && !state.loading) void fetchCatalog();
+  });
   async function fetchCatalog({ reuse = false } = {}) {
     const state = currentMarketState();
     if (!state.client) return;
     if (state.loading) return state.loading;
     if (reuse && state.catalog) return state.catalog;
+    checkCore(state, reuse);
     const request = ++marketRequest;
     state.error = '';
     state.loading = (async () => {

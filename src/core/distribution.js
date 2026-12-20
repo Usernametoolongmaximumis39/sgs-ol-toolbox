@@ -8,6 +8,7 @@ export const MICROCLIENT = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' &&
 export const LOCAL_APPEARANCE_SYNC = typeof __SGS_TOOLBOX_LOCAL_APPEARANCE_SYNC__ !== 'undefined' && __SGS_TOOLBOX_LOCAL_APPEARANCE_SYNC__;
 export const UPDATE_MIRROR = typeof __SGS_TOOLBOX_UPDATE_MIRROR__ !== 'undefined' ? __SGS_TOOLBOX_UPDATE_MIRROR__ : '';
 export const GITHUB_UPDATE_URL = policy.root.slice(0, -1);
+export const PUBLIC_UPDATE_URL = 'https://update.3gs.xyz';
 // Only used to migrate addresses in previously installed packages/settings.
 export const RETIRED_DOWNLOAD_ORIGIN = 'https://' + githubRoutes.retiredHost;
 export const isRetiredDownload = githubRoutes.isRetiredDownload;

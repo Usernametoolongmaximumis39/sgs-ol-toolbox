@@ -10,7 +10,7 @@ import routes from '../src/shared/github-routes.cjs';
 const host = fs.readFileSync('microclient/host.cjs', 'utf8').replace('__SGS_GITHUB_ROOT__', routes.policy.root);
 const source = v => '// 三国杀OL工具箱 · 微端 LITE · ' + v + '\nvoid 0;';
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-function fixture(existingDirectory, hostApi = 1) {
+function fixture(existingDirectory, hostApi = 1, fallback = false) {
   const dir = existingDirectory || fs.mkdtempSync(path.join(os.tmpdir(), 'sgs-update-')), handlers = {}, requests = [];
   let created;
   let remote = source('1.0.1'), broken = false, offline = false, failWrite = false, githubUp = true;
@@ -24,7 +24,7 @@ function fixture(existingDirectory, hostApi = 1) {
     req.destroy = error => { req.emit('error', error); req.emit('close'); };
     queueMicrotask(() => {
       const { hostname } = new URL(url);
-      if (offline || (!(githubUp && hostname === 'raw.githubusercontent.com'))) {
+      if (offline || (!(githubUp && hostname === 'raw.githubusercontent.com') && !(fallback && hostname === 'update.3gs.xyz'))) {
         req.destroy(Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' }));
         return;
       }
@@ -35,7 +35,8 @@ function fixture(existingDirectory, hostApi = 1) {
     });
     return req;
   } };
-  vm.runInNewContext(host, { URL, Buffer, setTimeout, clearTimeout, __dirname: dir, require(id) {
+  vm.runInNewContext(host.replace('__SGS_PUBLIC_UPDATE_ORIGIN__', fallback ? 'https://update.3gs.xyz' : ''), { URL, Buffer, setTimeout, clearTimeout, __dirname: dir, require(id) {
+    if (id === './runtime-cache.cjs') return { readJSON: () => ({ githubAcceleration: fallback !== 'off' }) };
     if (id === 'electron') return { app: { once() {}, on: (name, fn) => { if (name === 'web-contents-created') created = fn; }, getPath: () => dir }, ipcMain: { on: (n, f) => handlers[n] = f, handle: (n, f) => handlers[n] = f } };
     return ({ fs: disk, path, crypto, https, vm })[id];
   } });
@@ -44,6 +45,22 @@ function fixture(existingDirectory, hostApi = 1) {
   created(null, contents); contents.emit('did-start-navigation', null, contents.getURL(), false, true, 7, 4);
   return { dir, requests, legacy: { sender: contents, frameId: 4 }, call: (a, e = event()) => handlers['sgs-toolbox:update:v1'](e, a), read() { const e = event(); handlers['sgs-toolbox:source:v1'](e); return e.returnValue; }, set(options) { if ('broken' in options) broken = options.broken; if ('offline' in options) offline = options.offline; if ('failWrite' in options) failWrite = options.failWrite; if ('remote' in options) remote = options.remote; if ('githubUp' in options) githubUp = options.githubUp; }, event, cleanup() { fs.rmSync(dir, { recursive: true, force: true }); } };
 }
+test('microclient retries the verified public update node only with acceleration enabled', async () => {
+  const f = fixture(undefined, 4, true), direct = fixture(undefined, 4, 'off');
+  try {
+    f.set({ githubUp: false });
+    assert.equal((await f.call('check')).newer, true);
+    assert.equal(f.requests.at(-1), 'https://update.3gs.xyz/microclient/update.json');
+    f.set({ broken: true });
+    await assert.rejects(f.call('install'), /校验失败/);
+    assert.equal(f.read(), source('1.0.0'));
+    f.set({ broken: false });
+    assert.equal((await f.call('install')).pending, true);
+    direct.set({ githubUp: false });
+    await assert.rejects(direct.call('check'), /更新失败/);
+    assert.equal(direct.requests.length, 1);
+  } finally { f.cleanup(); direct.cleanup(); }
+});
 test('script updates use the canonical source, persist verified code, survive offline restart and rollback', async () => {
   const f = fixture();
   try {

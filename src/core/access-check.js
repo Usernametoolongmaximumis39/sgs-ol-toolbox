@@ -56,6 +56,10 @@ export async function siteIdentity(win) {
   return load();
 }
 
+function invalidReceipt() {
+  return Object.assign(Error('核验回执无效'), { code: 'INVALID_RECEIPT' });
+}
+
 // Never cache a grant. A device-only check authorizes pre-login navigation
 // only. The core always asks again with the current native player.
 export async function checkAccess(win, code, signal, scriptIdentity, denied, version) {
@@ -68,8 +72,8 @@ export async function checkAccess(win, code, signal, scriptIdentity, denied, ver
     signal, body: JSON.stringify({ device, script, code, nonce }),
   });
   if (reply.status !== 200) throw Error('工具箱核验不可用');
-  const result = await reply.json();
-  if (signal.aborted || result?.nonce !== nonce || typeof result.allowed !== 'boolean') throw Error('核验回执无效');
+  const result = await reply.json().catch(() => { throw invalidReceipt(); });
+  if (signal.aborted || result?.nonce !== nonce || typeof result.allowed !== 'boolean') throw invalidReceipt();
   if (!result.allowed) denied?.(publicNotice(result.notice));
   if (result.allowed && code) version?.(result.coreVersion);
   return result.allowed;
@@ -86,17 +90,17 @@ export async function verifyRuntime(win, code, signal, microclient, port, denied
       version?.(allowed.coreVersion);
       return true;
     }
-    if (signal.aborted || typeof allowed !== 'boolean') throw Error('微端核验失败');
+    if (signal.aborted || typeof allowed !== 'boolean') throw invalidReceipt();
     return allowed;
   }
   if (!port) return checkAccess(win, code, signal, null, denied, version);
   const id = 'access:' + feedbackRandomId(win, 16);
   return new Promise((resolve, reject) => {
-    function finish(allowed) {
+    function finish(allowed, invalid) {
       signal.removeEventListener('abort', cancel);
       port.removeEventListener('message', receive);
       if (typeof allowed === 'boolean') resolve(allowed);
-      else reject(Error('脚本核验失败'));
+      else reject(invalid ? invalidReceipt() : Error('脚本核验失败'));
     }
     function cancel() {
       finish();
@@ -106,7 +110,7 @@ export async function verifyRuntime(win, code, signal, microclient, port, denied
       if (data?.id !== id) return;
       if (data.allowed === false) denied?.(publicNotice(data.notice));
       if (data.allowed === true) version?.(data.coreVersion);
-      finish(data.allowed);
+      finish(data.allowed, data.invalid);
     }
     if (signal.aborted) return finish();
     signal.addEventListener('abort', cancel, { once: true });

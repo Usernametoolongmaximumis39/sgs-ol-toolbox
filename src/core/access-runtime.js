@@ -58,7 +58,12 @@ function observePlayer(win, scope, changed) {
     });
     return result;
   }
-  return { code, getLogin, prompt: text => game.getDispatcher()?.ShowTextPrompt?.(text) };
+  return { code, getLogin, prompt(text) {
+    const dispatcher = game.getDispatcher();
+    if (typeof dispatcher?.ShowTextPrompt !== 'function') return false;
+    dispatcher.ShowTextPrompt(text);
+    return true;
+  } };
 }
 
 export function guardToolbox(win, api, start, microclient = false, port, policy) {
@@ -71,15 +76,38 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
   const scope = api.scope;
   return new Promise((resolve, reject) => {
     let active, loadedValue, request, checked = false, current = '', status = '', channel, hidden = false;
+    let recovering = false;
     let reason = '', state, watching = false, permitted = '', recording;
     function stopRecording() { recording?.dispose(); recording = null; }
     function collect() {
       if (!policy || recording || !current || permitted !== current || hidden || scope.closed) return;
+      if (reason === 'offline') recovering = true;
       recording = new ResourceScope();
       policy.record(recording, player.getLogin, reason, state);
     }
     const ownerKeys = new Set(Object.keys(api));
     const show = accessNotice(win);
+    // Only expose the outcome of this login, never the identity or receipt.
+    const listeners = new Set();
+    let verification = { state: 'pending' };
+    function observeVerification(listener) {
+      listeners.add(listener);
+      listener(verification);
+      return () => listeners.delete(listener);
+    }
+    function publish(state, until) {
+      if (state === verification.state && until === verification.until) return;
+      verification = { state, until };
+      if (state === 'temporary') {
+        const message = '工具箱联网校验暂未完成，临时可用至 ' + new Date(until).toLocaleString('zh-CN') + '。请检查网络后重新登录。';
+        let shown = false;
+        try { shown = player.prompt(message); } catch {}
+        if (!shown) verification.reminder = message;
+      }
+      for (const listener of listeners) {
+        try { listener(verification); } catch { /* UI must not affect the guard. */ }
+      }
+    }
     const player = observePlayer(win, scope, () => {
       reset();
       queueMicrotask(poll);
@@ -100,7 +128,9 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       request = null;
       deadline = 0;
       checked = false;
+      recovering = false;
       suspend();
+      publish('pending');
     }
     function report(next) {
       if (next === 'offline') collect();
@@ -135,9 +165,11 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
     }
     function unavailable(code) {
       if (scope.closed || hidden || code !== current || code !== identify()) return;
+      show();
       deadline = readDeadline(code) || deadline;
       if (!deadline) saveDeadline(code, Date.now());
       if (!preflight && !knownDenial(win) && Date.now() < deadline) {
+        publish('temporary', deadline);
         permitted = code;
         report('');
         void resume(code);
@@ -196,12 +228,15 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         request = null;
         unavailable(code);
       }, 6000);
-      let allowed, notice, coreVersion;
-      try { allowed = await verifyRuntime(win, hit?.target ?? code, controller.signal, microclient, port, value => { notice = value; }, value => { coreVersion = value; }); } catch {}
+      let allowed, notice, coreVersion, invalid;
+      try { allowed = await verifyRuntime(win, hit?.target ?? code, controller.signal, microclient, port, value => { notice = value; }, value => { coreVersion = value; }); }
+      catch (error) { invalid = error?.code === 'INVALID_RECEIPT'; }
       finally { win.clearTimeout(timeout); }
       if (scope.closed || request !== controller) return;
       request = null;
       if (code !== identify()) { reset(); poll(); return; }
+      // A reply for a different request is not a connectivity failure.
+      if (invalid) preflight = true;
       if (typeof allowed !== 'boolean') return unavailable(code);
       if (hit) {
         settle(win, hit, allowed);
@@ -224,6 +259,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       report('');
       if (coreVersion) policy?.receipt?.(coreVersion);
       if (scope.closed || request || code !== current) return;
+      publish('verified');
       permitted = code;
       preflight = false;
       rememberDenial(win, false);
@@ -238,7 +274,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       if (active) { resolve(loadedValue); return; }
       const session = active = new ResourceScope();
       try {
-        const value = await start(session, player.getLogin, code);
+        const value = await start(session, player.getLogin, code, observeVerification);
         if (!session.closed) {
           loadedValue = value;
           if (permitted === code && status === '') resolve(value);
@@ -263,7 +299,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       if (!request && !checked) void begin(code);
     }
     function renew() {
-      if (!request && (deadline || (!active && !recording))) checked = false;
+      if (!request && (deadline || status === 'offline' || (!active && !recording))) checked = false;
       poll();
     }
     try {
@@ -272,7 +308,15 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       scope.add(() => channel.close());
     } catch {}
     scope.add(() => { reset(); resolve(null); });
-    scope.listen(win, 'offline', poll);
+    scope.listen(win, 'offline', () => {
+      poll();
+      // After recovering from record-only mode, preserve a single recorder if
+      // this login loses connectivity again. Recheck on the next online event.
+      if (recovering && !request && current && permitted === current && status === '') {
+        suspend();
+        report('offline');
+      }
+    });
     scope.listen(win, 'online', renew);
     scope.interval(() => {
       if (!hidden && current && !request && !active && win.navigator.onLine !== false && status === 'offline' && knownDenial(win)) renew();

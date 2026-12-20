@@ -61,8 +61,10 @@ const mainFrames = new WeakMap();
 const scriptObservations = new WeakMap();
 const crypto = require('crypto');
 const https = require('https');
+const PUBLIC_UPDATE_FALLBACK = '__SGS_PUBLIC_UPDATE_ORIGIN__';
 const UPDATE_SOURCES = [
-  '__SGS_GITHUB_ROOT__microclient/'
+  '__SGS_GITHUB_ROOT__microclient/',
+  ...(PUBLIC_UPDATE_FALLBACK.startsWith('https://') ? [PUBLIC_UPDATE_FALLBACK + '/microclient/'] : [])
 ];
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const versionOf = source => { const match = /^\/\/ 三国杀OL工具箱 · 微端 (?:LITE|FULL|MAX) · (\d+\.\d+\.\d+)\r?\n/.exec(source); return match && match[1]; };
@@ -83,6 +85,8 @@ function saveUpdate(value) {
 const githubDownloads = typeof MicroclientGithub === 'undefined' ? null :
   MicroclientGithub.createGithubDownloads({ net, session, enabled: githubAccelerationEnabled });
 function startDownload(url, limit, timeout, label = '更新', resource) {
+  if (PUBLIC_UPDATE_FALLBACK && url.startsWith(PUBLIC_UPDATE_FALLBACK + '/') && !githubAccelerationEnabled())
+    throw new Error('已关闭公共加速节点');
   // A retired URL is never an ordinary HTTPS fallback, even with acceleration disabled.
   if (githubDownloads && MicroclientGithub.isRetiredDownload(new URL(url))) throw new Error('旧下载服务已关闭');
   if (!resource?.body && !resource?.headers && githubDownloads?.supports(url, resource?.sha256)) {

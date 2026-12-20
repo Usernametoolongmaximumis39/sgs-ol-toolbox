@@ -1,7 +1,7 @@
-import { RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL, UPDATE_MIRROR } from './distribution.js';
+import { RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL, UPDATE_MIRROR, PUBLIC_UPDATE_URL } from './distribution.js';
 
 // Stable user-facing identifiers; never derive these from fallback order.
-const servers = [GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL];
+const servers = [GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL, PUBLIC_UPDATE_URL + '/plugins'];
 const download = new URL(RETIRED_MARKET_URL).hostname;
 export function marketServerLabel(baseUrl) {
   if (String(baseUrl).replace(/\/+$/, '') === RETIRED_MARKET_URL) return '已停用的下载服务器';

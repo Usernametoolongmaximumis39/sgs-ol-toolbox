@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMarketConnection, PublicMarketClient, LOCAL_MARKET_URL, GITHUB_MARKET_URL, RETIRED_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL } from '../src/core/market-connection.js';
+import { createMarketConnection, createVersionProbe, PublicMarketClient, LOCAL_MARKET_URL, GITHUB_MARKET_URL, RETIRED_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL } from '../src/core/market-connection.js';
 import { packageDigest } from '../src/core/packages.js';
 
 const manifest = { id: 'example', name: '示例', version: '1.0.0', apiVersion: 1, categories: [] };
@@ -10,6 +10,47 @@ const pkg = { format: 'sgs-toolbox-plugin-v1', manifest, code, sha256 };
 const entry = { ...manifest, description: '示例', packageUrl: 'packages/example/1.0.0.json', sha256 };
 const catalog = { schemaVersion: 1, core: { version: '0.6.0' }, plugins: [entry] };
 const json = value => new Response(JSON.stringify(value));
+
+test('independent core probe coalesces startup reads, refreshes manually and rejects invalid responses', async () => {
+  const replies = ['0.6.565\n', '0.6.566', '<html>0.6.567</html>', '1.2.3'.padEnd(90), '999999999.2.3'];
+  const probe = createVersionProbe(async (url, options) => {
+    assert.equal(url, 'https://update.3gs.xyz/version.txt');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.cache, 'no-store');
+    return new Response(replies.shift());
+  });
+  const [one, two] = await Promise.all([probe(), probe()]);
+  assert.equal(one.version, '0.6.565');
+  assert.equal(one, two);
+  assert.equal(await probe({ reuse: true }), one);
+  assert.equal((await probe()).version, '0.6.566');
+  for (let i = 0; i < 3; i++) assert.equal(await probe(), undefined);
+  assert.equal(replies.length, 0);
+});
+
+test('public client still checks plugin-only updates, validates fallback packages and honors opting out', async () => {
+  const calls = [], versions = [];
+  let enabled = true, corrupt = false;
+  const client = createMarketConnection({ get: () => enabled }, async url => {
+    calls.push(url);
+    if (!url.startsWith('https://update.3gs.xyz/')) throw Error('offline');
+    if (url.endsWith('/version.txt')) return new Response('0.6.0');
+    if (url.endsWith('/catalog.json')) return json(catalog);
+    return json(corrupt ? { ...pkg, code: 'bad' } : pkg);
+  }, undefined, { onVersion: v => versions.push(v) }).get();
+  assert.equal(await client.checkCore(), '0.6.0');
+  assert.deepEqual(versions, ['0.6.0']);
+  assert.deepEqual(await client.getCatalog(), catalog);
+  assert.deepEqual(await client.getPackage(entry), pkg);
+  corrupt = true;
+  await assert.rejects(client.getPackage(entry), /服务器 4：插件包校验失败/);
+  enabled = false;
+  calls.length = 0;
+  assert.equal(await client.checkCore(), undefined);
+  await assert.rejects(client.getCatalog());
+  assert.deepEqual(calls, [GITHUB_MARKET_URL + '/catalog.json']);
+});
 
 test('the configured update mirror supplies the catalog and packages before any public fallback', async () => {
   const mirror = 'https://sync.example.test/updates/plugins', calls = [];

@@ -137,10 +137,10 @@ function fixture(t, policy) {
   win.fetch = (url, init) => new Promise(resolve => {
     assert.equal(url, ACCESS_URL);
     const data = JSON.parse(init.body);
-    pending.push({ data, init, reply: (allowed, nonce=data.nonce, notice) => resolve({status:200,json:async()=>({allowed,nonce,notice})}) });
+    pending.push({ data, init, fail: () => resolve({status:503}), reply: (allowed, nonce=data.nonce, notice) => resolve({status:200,json:async()=>({allowed,nonce,notice})}) });
   });
-  const start = () => guardToolbox(win, api, (session, getLogin, code) => {
-    grants.push({ code, session });
+  const start = () => guardToolbox(win, api, (session, getLogin, code, observeVerification) => {
+    grants.push({ code, session, observeVerification });
     api.manager = {};
     return api;
   }, false, undefined, policy);
@@ -242,6 +242,36 @@ test('policy change releases active runtime, records only after authorization an
   assert.equal(sessions[1].closed, true);
   f.win.dispatchEvent(new f.win.Event('offline'));
   assert.equal(sessions.length, 2);
+});
+
+test('access reminder is per login, survives retries and clears on recovery', async t => {
+  const f = fixture(t), prompts = [], states = [];
+  f.win.Laya = {stage:{ged:{_events:{}, ShowTextPrompt: text => prompts.push(text)}}};
+  f.start();
+  f.login(123);
+  await tick();
+  const first = f.grants[0];
+  first.session.add(first.observeVerification(value => states.push(value)));
+  f.pending[0].fail();
+  await tick();
+  assert.equal(states.at(-1).state, 'temporary');
+  assert.ok(states.at(-1).until > Date.now());
+  assert.match(prompts[0], /联网校验暂未完成/);
+  f.renew();
+  await tick();
+  f.pending[1].fail();
+  await tick();
+  assert.equal(prompts.length, 1);
+  f.renew();
+  await tick();
+  f.pending[2].reply(true);
+  await tick();
+  assert.deepEqual(states.map(item => item.state), ['pending','temporary','verified']);
+  f.login(456);
+  await tick();
+  assert.equal(first.session.closed, true);
+  f.grants[1].observeVerification(value => states.push(value))();
+  assert.equal(states.at(-1).state, 'pending');
 });
 
 test('one check per login even after hours and repeated foreground events', async t => {

@@ -2,6 +2,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { updateState, watchUpdates } from '../src/core/update-policy.js';
 import { ResourceScope } from '../src/core/resources.js';
+import { updateGuard } from '../src/core/update-guard.js';
+import { GITHUB_MARKET_URL, PUBLIC_UPDATE_URL } from '../src/core/distribution.js';
+
+for (const fallback of [false, true]) test('offline guard recovers before mounting via ' + (fallback ? 'GitHub fallback' : 'plain version'), async t => {
+  const scope = new ResourceScope(), win = new EventTarget(), changes = [], calls = [];
+  t.after(() => scope.dispose());
+  const key = 'sgstoolbox:updatePolicy.v1.public';
+  const saved = new Map([[key, JSON.stringify({ first: Date.now() - 8 * 86400000 })]]);
+  Object.assign(win, {
+    document: new EventTarget(), navigator: { onLine: true },
+    localStorage: { getItem: k => saved.get(k), setItem: (k, v) => saved.set(k, v) },
+    fetch: async url => {
+      calls.push(url);
+      if (url === PUBLIC_UPDATE_URL + '/version.txt') return new Response(fallback ? 'not a version' : '0.6.565\n');
+      if (fallback && url === GITHUB_MARKET_URL + '/catalog.json')
+        return Response.json({ schemaVersion: 1, core: { version: '0.6.565' }, plugins: [] });
+      throw Error('offline');
+    }
+  });
+  updateGuard(win).watch(scope, reason => changes.push(reason));
+  await new Promise(setImmediate);
+  assert.deepEqual(changes, ['offline', '']);
+  assert.ok(JSON.parse(saved.get(key)).checked);
+  assert.equal(calls[0], PUBLIC_UPDATE_URL + '/version.txt');
+  if (fallback) assert(calls.includes(GITHUB_MARKET_URL + '/catalog.json'));
+  else assert.equal(calls.length, 1);
+});
 
 const day = 86400000, start = 1700000000000;
 const step = (saved, days, version, current = '1.0.0') => updateState(saved, current, start + days * day, version);

@@ -7,12 +7,13 @@ import { createGameViewport } from './game-viewport.js';
 import { panelViewport, SMALL_VIEWPORT_MESSAGE } from '../shared/panel-viewport.js';
 import { installEdgeSwipe } from './edge-swipe.js';
 import { LOCAL_MARKET_URL, GITHUB_MARKET_URL } from '../core/market-connection.js';
-import { DEVELOPMENT, EDITION, MICROCLIENT } from '../core/distribution.js';
+import { DEVELOPMENT, EDITION, MICROCLIENT, PUBLIC_UPDATE_URL } from '../core/distribution.js';
 import { mountCardStyleWorkshop } from './card-style-workshop.js';
 import { mountThemeWorkshop } from './theme-workshop.js';
 import { OPTIONAL_THEME_TOKENS } from '../core/themes.js';
 import { CONTROL_STYLES, controlIcon, styleSwitch, helpTip } from './controls.js';
 import { CORE_VERSION } from '../core/version.js';
+import { connectionPanel, CONNECTION_STYLES } from './connections.js';
 import { changelogPanel, CHANGELOG_STYLES, hasChangelog } from './changelog.js';
 import { DEFAULT_SCREENSHOT_SHORTCUT, shortcutFromEvent, shortcutLabel } from '../core/screenshot.js';
 import { findPluginUpdates, compareVersions } from '../market/updates.js';
@@ -149,6 +150,7 @@ ${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIEN
 :host(:not([data-collapsed])) .shell{display:flex;flex-direction:column;max-height:100vh;max-height:100dvh}
 .shell>.brand,.shell>.status,.shell>.nav,.shell>.footer{flex:none}
 ${CHANGELOG_STYLES}
+${CONNECTION_STYLES}
 :host([data-edge-docked]:not([data-edge-hidden])){transform:none}
 .status span,.muted,.error,.toast{min-width:0;overflow-wrap:anywhere}
 .nav button[aria-selected=true]{box-shadow:inset 0 -2px var(--sgs-accent)}
@@ -162,7 +164,7 @@ ${CHANGELOG_STYLES}
  .brand{padding-top:6px;padding-bottom:4px}.status{padding-bottom:4px}.nav{padding-block:4px}
 }
 `;
-export function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics }) {
+export function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics, observeVerification }) {
   const materials = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? null : createMaterialManager(win, scope, settings);
   const saveLayout = (key, value) => settings.set(key, value, true);
   let pendingCoreUpgrade = MICROCLIENT ? '' : settings.get('pendingCoreUpgrade', '');
@@ -612,8 +614,13 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   const svgIcon = name => createIcon(doc, name, 'ui-icon');
   const iconButton = (label, icon, fn, cls = '') => { const n = button('', fn); n.title = label; n.setAttribute('aria-label', label); n.className = cls; n.append(svgIcon(icon), el('span', label, 'sr-only')); return n; };
   function coreUpdateStatus() {
-    const version = marketView.currentMarketState().catalog?.core?.version;
-    return typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? { version, order: compareVersions(version, CORE_VERSION) } : null;
+    const { catalog, coreHint } = marketView.currentMarketState();
+    const listed = catalog?.core?.version;
+    const valid = typeof listed === 'string' && /^\d+\.\d+\.\d+$/.test(listed);
+    const fromNode = !!coreHint && (!valid || compareVersions(coreHint, listed) > 0);
+    if (!valid && !fromNode) return null;
+    const version = fromNode ? coreHint : listed;
+    return { version, order: compareVersions(version, CORE_VERSION), fromNode };
   }
   // The desktop microclient provides its own core update controls.
   const renderCoreUpgrade = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? null : () => {
@@ -621,11 +628,16 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const card = el('section', undefined, 'card plugin-card' + (latest?.order > 0 ? ' has-update' : ''));
     card.dataset.coreUpgrade = '';
     marketView.pluginIdentity(card, { name: '工具箱核心', version: CORE_VERSION, icon: 'toolbox', description: DEVELOPMENT ? '开发版：仅通过本机开发版安装页升级，安装完成后刷新游戏。' : '通过用户脚本安装页升级，安装完成后刷新游戏。' });
-    const status = !state.client ? '离线 · 未检测核心版本' : state.loading ? '正在检测核心版本…' : state.error ? '核心版本检测失败，请重试' : !latest ? '尚未获取核心正式版信息' : latest.order > 0 ? '发现核心更新：' + CORE_VERSION + ' → ' + latest.version : latest.order < 0 ? '当前核心高于市场正式版 ' + latest.version : '核心已是市场最新正式版';
+    const status = !state.client ? '离线 · 未检测核心版本'
+      : latest?.order > 0 ? '发现核心更新：' + CORE_VERSION + ' → ' + latest.version
+      : state.loading || state.checkingCore ? '正在检测核心版本…'
+      : !latest && state.error ? '核心版本检测失败，请重试'
+      : !latest ? '尚未获取核心正式版信息'
+      : latest.order < 0 ? '当前核心高于市场正式版 ' + latest.version : '核心已是市场最新正式版';
     card.append(el('div', DEVELOPMENT ? '开发版仅从本机 dev 构建升级；请先运行 npm run dev。' : status, 'notice'));
     const link = el('a', latest?.order > 0 ? '跳转升级至 ' + latest.version : '查看核心安装页');
     const marketUrl = state.client?.baseUrl;
-    const installMarketUrl = marketUrl || GITHUB_MARKET_URL;
+    const installMarketUrl = latest?.fromNode ? PUBLIC_UPDATE_URL + '/plugins' : marketUrl || GITHUB_MARKET_URL;
     link.href = DEVELOPMENT ? 'http://127.0.0.1:17321/dev/toolbox.user.js' : new URL('../lite/toolbox.user.js', installMarketUrl + '/').href;
     link.target = '_blank'; link.rel = 'noopener noreferrer';
     link.style.cssText = 'display:inline-flex;align-items:center;gap:6px;color:var(--sgs-accent);padding:6px 0;';
@@ -774,6 +786,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const unavailable = new Set(placeholders.map(spec => spec.pluginId));
     const categoryPanels = [...registered.filter(panel => !unavailable.has(panel.pluginId)), ...placeholders].sort(comparePanelOrder);
     const available = active === 'game' ? selectGamePanels(categoryPanels, gameView) : categoryPanels;
+    if (active === 'info') available.push(connectionPanel(el, win, settings, observeVerification, handlers.market?.()?.baseUrl));
     if (!DEVELOPMENT && hasChangelog && active === 'info') available.push(changelogPanel(el));
     if (!available.length && active !== 'manage') empty('尚未安装此类插件', active === 'game' ? '前往管理 → 插件市场安装卡牌插件。' : '此分类为后续插件保留。');
     const groups = new Map();
@@ -1112,6 +1125,9 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     if (!host.isConnected) doc.documentElement.append(host);
     if (!warningHost.isConnected) doc.documentElement.append(warningHost);
   }; mount(); scope.interval(mount, 1000);
+  if (observeVerification) scope.add(observeVerification(({ reminder }) => {
+    if (reminder) notify(reminder);
+  }));
   scope.add(() => {
     try { renderedCleanup?.(); }
     finally { renderedCleanup = null; clearTimeout(toastTimer); host.remove(); warningHost.remove(); }

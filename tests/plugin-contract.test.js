@@ -190,7 +190,8 @@ test('plugin contract: real manager and shell keep order and collapse through re
   assert.ok(h.shell.shadow.querySelector('.tabs')); assert.deepEqual(groupOrder(h.shell), ['placement']);
   assert.ok(h.shell.shadow.querySelector('[data-contract-panel=main]'));
   h.shell.shadow.querySelector('[data-category=info]').click();
-  assert.deepEqual(groupOrder(h.shell), !DEVELOPMENT && hasChangelog ? ['placement', 'core:changelog'] : ['placement']);
+  assert.deepEqual(groupOrder(h.shell), !DEVELOPMENT && hasChangelog ? ['placement', 'core:connections', 'core:changelog'] : ['placement', 'core:connections']);
+  assert.equal(h.shell.shadow.querySelector('[data-panel-id="core:connections"] button').textContent, '开始检测');
   assert.ok(h.shell.shadow.querySelector('[data-contract-panel=help]'));
 });
 

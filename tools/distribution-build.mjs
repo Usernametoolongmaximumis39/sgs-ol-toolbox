@@ -2,7 +2,7 @@ import { build, transform } from 'esbuild';
 import { resolve } from 'node:path';
 import zstd from '@bokuweb/zstd-wasm';
 import { fullBundledPackages } from './plugin-packages.mjs';
-import { GITHUB_UPDATE_URL, isRetiredDownload } from '../src/core/distribution.js';
+import { PUBLIC_UPDATE_URL, isRetiredDownload } from '../src/core/distribution.js';
 import { TOOLBOX_ICON } from '../src/ui/plugin-icons.js';
 
 export const toolboxSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#171b1d"/><g fill="none" stroke="#c8ab6a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${TOOLBOX_ICON.paths.map(d => `<path d="${d}"/>`).join('')}</g></svg>`;
@@ -92,7 +92,7 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
 export function userscriptHeader({ edition, version, toolboxSvg }) {
   const dev = edition === 'dev', label = { dev: '开发版', full: '完整版', lite: '轻量版' }[edition];
   const mirror = dev ? '' : configuredUpdateMirror();
-  const root = dev ? 'http://127.0.0.1:17321' : mirror || GITHUB_UPDATE_URL;
+  const root = dev ? 'http://127.0.0.1:17321' : mirror || PUBLIC_UPDATE_URL;
   const channel = mirror ? 'lite' : edition;
   const update = `// @updateURL    ${root}/${channel}/toolbox.meta.js\n// @downloadURL  ${root}/${channel}/toolbox.user.js\n`;
   // Full and lite intentionally share script identity. An update replaces the

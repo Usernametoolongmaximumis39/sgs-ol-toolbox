@@ -66,6 +66,13 @@ export class MarketClient {
   }
 
   async requestJson(url) {
+    const { raw } = await this.requestDocument(url);
+    try { return JSON.parse(raw); } catch (error) {
+      throw new MarketError('BAD_JSON', '插件市场响应不是有效的 JSON。', { cause: error });
+    }
+  }
+
+  async requestDocument(url) {
     const controller = new AbortController();
     let timeout;
     const timedOut = new Promise((_, reject) => {
@@ -103,9 +110,7 @@ export class MarketClient {
       if (new TextEncoder().encode(raw).byteLength > this.maxBytes) {
         throw new MarketError('RESPONSE_TOO_LARGE', '插件市场响应超过大小限制。');
       }
-      try { return JSON.parse(raw); } catch (error) {
-        throw new MarketError('BAD_JSON', '插件市场响应不是有效的 JSON。', { cause: error });
-      }
+      return { raw, response };
     })();
     try { return await Promise.race([request, timedOut]); }
     finally { clearTimeout(timeout); }

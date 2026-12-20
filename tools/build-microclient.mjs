@@ -1,4 +1,5 @@
 import githubRoutes from '../src/shared/github-routes.cjs';
+import { PUBLIC_UPDATE_URL } from '../src/core/distribution.js';
 import { mkdir, readFile, writeFile, readdir, unlink, mkdtemp, rm, rmdir } from 'node:fs/promises';
 import { posix, resolve, relative, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -112,7 +113,9 @@ export async function buildMicroclientRuntimeHost(root) {
   const source = mirror ? host.replace('const UPDATE_SOURCES = [', `const UPDATE_SOURCES = [\n  ${JSON.stringify(mirror + '/microclient/')},`) : host;
   const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, github, scriptObservation].map(result => result.outputFiles[0].text).join('\n');
   const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\nconst MICROCLIENT_BUILT_IN_AUDIO = ${JSON.stringify(audio)};\nconst MICROCLIENT_MATERIALS = ${JSON.stringify({ assets: publicCardAssets, olSkinAssets, goldenAssets, version: CORE_VERSION })};\n`;
-  return Buffer.from(source.replace('__SGS_GITHUB_ROOT__', githubRoutes.policy.root).replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules + toolsSource));
+  return Buffer.from(source.replace('__SGS_GITHUB_ROOT__', githubRoutes.policy.root)
+    .replace('__SGS_PUBLIC_UPDATE_ORIGIN__', mirror ? '' : PUBLIC_UPDATE_URL)
+    .replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules + toolsSource));
 }
 
 export async function buildMicroclientRuntimePreload(root) {
