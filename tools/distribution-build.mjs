@@ -49,7 +49,7 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
       categories.map(category => ({ id: id + ':market-placeholder', category, pluginId: id, pluginName: name, pluginIcon: icon,
         pluginPriority: priority, ...(id === 'shanhetu' && { gameView: 'shanhe' }) }))) : [];
   const consolidationDigests = Object.fromEntries(packages
-    .filter(({ manifest }) => ['shanhetu', 'player-info', 'ledger', 'card-styles-extra'].includes(manifest.id))
+    .filter(({ manifest }) => ['shanhetu', 'player-info', 'appearances', 'ledger', 'card-styles-extra'].includes(manifest.id))
     .map(({ manifest, sha256 }) => [manifest.id, sha256]));
   const archive = await bundledArchive(injected);
   const packageSource = bundledPackageSource(archive, microclient);
@@ -77,7 +77,8 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
   } else {
     const browserBundle = { absWorkingDir: root, bundle: true, format: 'iife', target: 'es2022', write: false, metafile: true, ...releaseOptions };
     const [loader, notice] = await Promise.all([
-      build({ ...browserBundle, entryPoints: ['src/core/userscript.js'], globalName: 'Userscript' }),
+      build({ ...browserBundle, entryPoints: ['src/core/userscript.js'], globalName: 'Userscript',
+        define: { __SGS_TOOLBOX_DEVELOPMENT__: String(edition === 'dev'), __SGS_TOOLBOX_EDITION__: JSON.stringify(edition) } }),
       build({ ...browserBundle, entryPoints: ['src/core/poker-classic-notice.js'],
         define: { __SGS_TOOLBOX_POKER_BUNDLED__: String(injected.some(pkg => pkg.manifest.id === 'poker-lobby')) } }),
     ]);
@@ -105,6 +106,12 @@ export function userscriptHeader({ edition, version, toolboxSvg }) {
 // @description  ${label}：${edition === 'lite' ? '独立核心，按需安装插件并沿用已保存的插件' : dev ? '工具箱核心与演练插件' : '工具箱核心与随附官方插件'}
 // @match        https://web.sanguosha.com/*
 // @match        http://web.sanguosha.com/*
+// @match        http://game.xiaomi.com/oauthcallback/mioauth*
+// @match        https://game.xiaomi.com/oauthcallback/mioauth*
+// @match        https://id.heytap.com/*
+// @match        https://id-cn.heytap.com/*
+// @match        https://joint.vivo.com.cn/game-subaccount-login*
+// @match        https://*.cloud.huawei.com/*
 ${dev ? '// @match        http://127.0.0.1:17321/dev/*\n' : ''}${update}// @exclude      *://web.sanguosha.com/10/*
 // @exclude      *://web.sanguosha.com/10th/*
 // @run-at       document-start
@@ -112,11 +119,37 @@ ${dev ? '// @match        http://127.0.0.1:17321/dev/*\n' : ''}${update}// @excl
 // @sandbox      DOM
 // @grant        GM_xmlhttpRequest
 // @grant        GM.xmlHttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM.getValue
+// @grant        GM.setValue
+// @grant        unsafeWindow
 // @connect      waym.sanguosha.cn
 // @connect      mres.sanguosha.cn
 // @connect      download.sanguosha.cn
 // @connect      gx.95chong.cn
 // @connect      www.sanguosha.com
+// @connect      account.xiaomi.com
+// @connect      sgp.account.xiaomi.com
+// @connect      sgp.lp.account.xiaomi.com
+// @connect      account.migc.g.mi.com
+// @connect      oauth-login.cloud.huawei.com
+// @connect      oauth-login-drcn.platform.dbankcloud.com
+// @connect      id1.cloud.huawei.com
+// @connect      account.cloud.huawei.com
+// @connect      jos-open-api.cloud.huawei.com
+// @connect      hnid-drcn.cloud.honor.com
+// @connect      hnid-drcn.cloud.hihonor.com
+// @connect      hnid-drcn.platform.hihonorcloud.com
+// @connect      hnoauth-login.cloud.hihonor.com
+// @connect      hnoauth-login-drcn.cloud.honor.com
+// @connect      login.platform.hihonorcloud.com
+// @connect      gamecenter-api-drcn.hispace.hihonorcloud.com
+// @connect      passport.vivo.com.cn
+// @connect      joint.vivo.com.cn
+// @connect      gssdk-api.dobest.cn
+// @connect      ol-sdk-login.sanguosha.com
 // ==/UserScript==
 
 `;

@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { JSDOM } from 'jsdom';
 import { createUserSettings } from '../microclient/user-settings.cjs';
+import { createAccessVerifier } from '../microclient/access-host.cjs';
 import { ResourceScope } from '../src/core/resources.js';
+import { verifyRuntime } from '../src/core/access-check.js';
 import { openUserSettings, watchUserSettings } from '../src/core/microclient-user-settings.js';
 
 function fixture(t) {
@@ -13,9 +15,82 @@ function fixture(t) {
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const files = path.join(directory, 'sgs-toolbox-user-settings');
   const restart = () => createUserSettings(() => directory);
-  return { files, restart, ...restart() };
+  return { directory, files, restart, ...restart() };
 }
 const sender = () => ({ send() {}, isDestroyed: () => false });
+
+const verifyAction = { action: 'verify-access', code: '0000000123' };
+const game = () => ({ getURL: () => 'https://web.sanguosha.com/220/h5_2/index.php' });
+const simulatedProtection = async (_, bytes) => Buffer.from(bytes).reverse();
+function checkServer(requests) {
+  return async (url, limit, timeout, { body, headers }) => {
+    assert.equal(url, 'https://redeem.3gs.xyz/toolbox/access');
+    assert.equal(headers.Origin, 'https://web.sanguosha.com');
+    assert.equal(limit, 1024);
+    assert.ok(timeout < 5000);
+    const data = JSON.parse(body);
+    requests.push(data);
+    return Buffer.from(JSON.stringify({ nonce: data.nonce, allowed: data.code === verifyAction.code }));
+  };
+}
+test('access identity is shared by partitions and persists independently of settings', async t => {
+  const f = fixture(t), sent = [];
+  const restart = () => createAccessVerifier(() => f.directory, checkServer(sent), simulatedProtection);
+  const verify = restart();
+  assert.deepEqual(await Promise.all([verify(game(), verifyAction), verify(game(), { ...verifyAction, code: '0000000124' }),
+    restart()(game(), verifyAction)]), [true, false, true]);
+  const token = sent[0].device;
+  assert.match(token, /^[a-f0-9]{64}$/);
+  await restart()(game(), verifyAction);
+  assert.equal(sent[3].device, token);
+  assert.equal(new Set(sent.map(item => item.device)).size, 1);
+  assert.equal(new Set(sent.map(item => item.nonce)).size, 4);
+  assert.ok(sent.every(item => item.client === 'microclient'));
+  assert.throws(() => f.request(sender(), { action: 'access-device' }));
+  await assert.rejects(verify(game(), { ...verifyAction, device: token }));
+  await assert.rejects(verify(game(), { ...verifyAction, code: '123' }));
+  assert.equal(fs.existsSync(f.files), false);
+});
+test('a microclient refusal forwards only public appeal fields and never grants a session', async t => {
+  const f = fixture(t);
+  const notice = {state:'more',ref:'BAN-0123456789ABCDEF',until:1893456000,issue:123,basis:'manual',publicReason:'滥用反馈功能'};
+  const verify = createAccessVerifier(() => f.directory, async (url, limit, timeout, { body, headers }) => {
+    assert.equal(headers.Accept,'application/vnd.sgs.access.v2+json');
+    const {nonce,device} = JSON.parse(body);
+    return Buffer.from(JSON.stringify({nonce,allowed:false,notice:{...notice,device,reason:'private'}}));
+  },simulatedProtection);
+  const win = {__SGS_TOOLBOX_USER_SETTINGS__: request=>verify(game(),request)};
+  assert.deepEqual(await verify(game(),verifyAction),{allowed:false,notice});
+  let seen;
+  assert.equal(await verifyRuntime(win,verifyAction.code,new AbortController().signal,true,null,n=>{seen=n;}),false);
+  assert.deepEqual(seen,notice);
+});
+test('legacy device upgrade preserves namespace, unreadable files and wrong nonce fail closed', async t => {
+  const f = fixture(t), sent = [];
+  const file = path.join(f.directory, 'sgs-toolbox-access-device.json');
+  const token = 'a'.repeat(64);
+  fs.writeFileSync(file, JSON.stringify({ device: token }));
+  const verify = protect => createAccessVerifier(() => f.directory, checkServer(sent), protect)(game(), verifyAction);
+  await verify(simulatedProtection);
+  assert.equal(fs.readFileSync(file, 'utf8').includes(token), false);
+  await verify(simulatedProtection);
+  assert.ok(sent.every(item => item.device === token && !item.client));
+  await assert.rejects(verify(async () => { throw Error('unavailable'); }));
+  const badReply = async () => Buffer.from('{"allowed":true,"nonce":"wrong"}');
+  await assert.rejects(createAccessVerifier(() => f.directory, badReply, simulatedProtection)(game(), verifyAction));
+  fs.writeFileSync(file, '{corrupt}');
+  await assert.rejects(verify(simulatedProtection));
+  assert.equal(fs.readFileSync(file, 'utf8'), '{corrupt}');
+  assert.equal(sent.length, 2);
+});
+test('Windows DPAPI protects a fresh identity across host restarts', { skip: process.platform !== 'win32' }, async t => {
+  const f = fixture(t), sent = [];
+  for (let i = 0; i < 2; i++) await createAccessVerifier(() => f.directory, checkServer(sent))(game(), verifyAction);
+  assert.equal(sent[0].device, sent[1].device);
+  const saved = JSON.parse(fs.readFileSync(path.join(f.directory, 'sgs-toolbox-access-device.json')));
+  assert.equal(saved.device, undefined);
+  assert.equal(Buffer.from(saved.sealed, 'base64').includes(Buffer.from(sent[0].device, 'hex')), false);
+});
 const open = (code, legacy) => ({ action: 'open', code, legacy });
 const set = (profile, key, value) => ({ action: 'set', binding: profile.binding, key: 'sgstoolbox:' + key, value });
 

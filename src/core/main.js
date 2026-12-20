@@ -10,7 +10,7 @@ import { fullPluginPanels, localAppearanceSyncPackage, consolidationDigests } fr
 import { registerBundledPackages } from './register-bundled.js';
 import { startOwnedRuntime } from './runtime-owner.js';
 import { Settings, PackageStore } from './storage.js';
-import { watchUserSettings } from './microclient-user-settings.js';
+import { openUserSettings, watchUserSettings } from './microclient-user-settings.js';
 import { openAccountRecords } from './account-records.js';
 import { MicroclientPackageStore } from './microclient-package-store.js';
 import { SessionJournal, installMessageBridge } from './session.js';
@@ -21,6 +21,8 @@ import { ThemeRegistry } from './themes.js';
 import { THEMES } from './theme-palettes.js';
 import { reconcileConsolidatedPlugins } from './consolidated-plugins.js';
 import { PluginManager } from './plugins.js';
+import { updateGuard } from './update-guard.js';
+import { guardToolbox } from './access-runtime.js';
 import { createGameAdapter } from './game.js';
 import { createSceneWatch } from './scene-watch.js';
 import { createMarketConnection } from './market-connection.js';
@@ -58,15 +60,16 @@ export function boot(win = window, mobileSkinPort) {
   const ready = startOwnedRuntime(win, EDITION, api => {
     ownsPort = true;
     if (mobileSkinPort) api.scope.add(() => { mobileSkinPort.postMessage({ close: true }); mobileSkinPort.close(); });
-    return initialize(win, api, mobileSkinPort);
+    const policy = updateGuard(win);
+    return guardToolbox(win, api, (scope, getLogin, code) =>
+      initialize(win, api, mobileSkinPort, scope, getLogin, code), MICROCLIENT, mobileSkinPort, policy);
   });
   if (!mobileSkinPort) return ready;
   return ready.finally(() => {
     if (!ownsPort) { mobileSkinPort.postMessage({ close: true }); mobileSkinPort.close(); }
   });
 }
-async function initialize(win, api, mobileSkinPort) {
-  const scope = api.scope;
+async function initialize(win, api, mobileSkinPort, scope, getLogin, code) {
   const startup = createStartupDiagnostics(win, scope, CORE_VERSION);
   if (!MICROCLIENT && installRefreshReentry(win, startup?.trace, scope)) return api;
   installGameInputPrivacy(win, scope);
@@ -82,7 +85,7 @@ async function initialize(win, api, mobileSkinPort) {
   Object.assign(api, { version: CORE_VERSION, journal, diagnostics });
   let bridge;
   const game = createGameAdapter(win, scope, mobileSkinPort, { watchScene: false,
-    readLoginAccount: proxy => bridge?.getLoginAccount(proxy) });
+    nativeOnly: !!code, readLoginAccount: proxy => bridge?.getLoginAccount(proxy) ?? getLogin?.(proxy) });
   const sceneWatch = createSceneWatch({ game, scope });
   watchHandDrag(game, scope, sceneWatch, win);
   watchSelectionOwners(game, scope, sceneWatch);
@@ -110,6 +113,19 @@ async function initialize(win, api, mobileSkinPort) {
     onlyPlugin, startup, journal, diagnostics, game, sceneWatch, getAccount, bridge, active });
   if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ &&
       !scheduledMicroclient && typeof win.__SGS_TOOLBOX_USER_SETTINGS__ === 'function') {
+    if (code) {
+      let warning;
+      const report = error => {
+        if (scope.closed) return;
+        warning = '账号设置未能保存到本机，已保留原数据。' + error.message;
+        active.shell?.notify(warning);
+      };
+      const settings = await openUserSettings({ win, scope, local, code, report });
+      if (scope.closed) return null;
+      const result = await mount(scope, settings);
+      if (!scope.closed && warning) active.shell?.notify(warning);
+      return result;
+    }
     return watchUserSettings({ win, scope, local, game, getAccount, journal, sceneWatch, mount });
   }
   return mount(scope, new Settings(local, onlyPlugin ? `sgstoolbox:demo:${onlyPlugin}:` : 'sgstoolbox:'));

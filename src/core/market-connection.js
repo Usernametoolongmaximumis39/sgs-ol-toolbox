@@ -8,8 +8,9 @@ export { LOCAL_MARKET_URL, RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKE
 // Only the canonical market URL is presented to catalog validation and IPC.
 export class PublicMarketClient {
   constructor(fetchImpl = globalThis.fetch, { sources = [GITHUB_MARKET_URL], mirror = '', nativeTransport = false,
-    publicNodes = () => false, ...options } = {}) {
+    publicNodes = () => false, onCatalog, ...options } = {}) {
     this.fetchImpl = fetchImpl;
+    this.onCatalog = onCatalog;
     this.publicNodes = publicNodes;
     this.nativeTransport = nativeTransport;
     const active = [mirror, ...sources].filter(url => url && !isRetiredDownload(new URL(url)));
@@ -38,7 +39,7 @@ export class PublicMarketClient {
   loadCatalog() {
     return this.attempt(client => client.baseUrl === GITHUB_MARKET_URL && !this.nativeTransport
       ? this.read(client, client.baseUrl + '/catalog.json', data => client.validateCatalog(data), false)
-      : client.getCatalog());
+      : client.getCatalog()).then(catalog => { this.onCatalog?.(catalog); return catalog; });
   }
   async getCatalog() {
     const first = this.probe;
@@ -62,17 +63,26 @@ export class PublicMarketClient {
   }
 }
 
-export function createMarketConnection(settings, fetchImpl, onError = () => {}, { development = DEVELOPMENT } = {}) {
+export function createMarketConnection(settings, fetchImpl, onError = () => {}, { development = DEVELOPMENT, onCatalog } = {}) {
   if (!development) {
-    const client = new PublicMarketClient(fetchImpl, { publicNodes: () => settings.get?.('githubDirectNodes', true) !== false, mirror: UPDATE_MIRROR && UPDATE_MIRROR + '/plugins' });
+    const client = new PublicMarketClient(fetchImpl, { onCatalog, publicNodes: () => settings.get?.('githubDirectNodes', true) !== false, mirror: UPDATE_MIRROR && UPDATE_MIRROR + '/plugins' });
     return { get: () => client, start: () => client.start(), set() { throw new Error('公开版自动连接插件市场。'); } };
   }
   const create = baseUrl => {
     if (!baseUrl) return null;
     if (isRetiredDownload(new URL(baseUrl))) throw Error('旧下载服务已关闭。');
     if (baseUrl.replace(/\/+$/, '') === GITHUB_MARKET_URL) return new PublicMarketClient(fetchImpl, {
-      publicNodes: () => settings.get('githubDirectNodes', true) !== false });
-    return new MarketClient({ baseUrl, fetchImpl });
+      onCatalog, publicNodes: () => settings.get('githubDirectNodes', true) !== false });
+    const market = new MarketClient({ baseUrl, fetchImpl });
+    if (onCatalog) {
+      const get = market.getCatalog.bind(market);
+      market.getCatalog = async () => {
+        const catalog = await get();
+        onCatalog(catalog);
+        return catalog;
+      };
+    }
+    return market;
   };
   const resetLocal = () => {
     try { settings.set('marketUrl', LOCAL_MARKET_URL); } catch { /* Read-only frame. Keep this page usable. */ }

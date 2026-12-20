@@ -1,0 +1,243 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { guardToolbox } from '../src/core/access-runtime.js';
+import { ACCESS_KEY, ACCESS_URL, checkAccess, checkEntryDevice, scriptIdentity, verifyRuntime } from '../src/core/access-check.js';
+import { publicNotice } from '../src/core/access-notice.js';
+import { ResourceScope } from '../src/core/resources.js';
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const notice = {state:'open', ref:'BAN-0123456789ABCDEF', until:1893456000, issue:null};
+test('device-only denial can show a public draft before core startup and is removed on navigation', async t => {
+  const {win,pending} = fixture(t);
+  let entered = false;
+  checkEntryDevice(win, ()=>{entered=true;});
+  await tick();
+  assert.equal(pending[0].data.code,'');
+  pending[0].reply(false, undefined, notice);
+  await tick();
+  assert.equal(entered,false);
+  const host = win.document.querySelector('[data-sgs-access]');
+  assert.match(host.shadowRoot.querySelector('a').href, /issues\/new\?/);
+  assert.equal(host.shadowRoot.querySelector('code').textContent, notice.ref);
+  assert.equal(host.shadowRoot.querySelector('#appeal').hidden,true);
+  host.shadowRoot.querySelector('.dismiss').click();
+  assert.equal(host.isConnected,false);
+  assert.equal(entered,false);
+  win.dispatchEvent(new win.Event('pagehide'));
+  assert.equal(host.isConnected,false);
+});
+test('unknown, malformed and final notices cannot authorize appeals', () => {
+  for (const changes of [{state:'unknown'},{ref:notice.ref+'?code=1'},{state:'pending',issue:0},
+    {until:null},{issue:3},{state:'more',issue:'10'}]) assert.equal(publicNotice({...notice,...changes}),null);
+  for (const state of ['permanent','rejected']) assert.deepEqual(publicNotice({...notice,state}),{state});
+  assert.deepEqual(publicNotice({...notice, link:'https://example.invalid', reason:'internal'}),notice);
+  for (const basis of ['device','linked']) assert.deepEqual(
+    publicNotice({...notice, basis, publicReason:'不可转发'}),{...notice,basis});
+  for (const message of ['<span>', '123456789', 'a.com']) assert.deepEqual(
+    publicNotice({...notice, basis:'manual', publicReason:message}),{...notice,basis:'manual'});
+});
+test('close removes all UI without ending verification or reopening after a reconnect', async t => {
+  const f = fixture(t);
+  const current = () => f.win.document.querySelector('[data-sgs-access]');
+  f.start(); f.login(123); await tick();
+  f.pending[0].reply(false,undefined,{...notice,basis:'manual',publicReason:'滥用反馈功能'});
+  await tick();
+  const root = current().shadowRoot;
+  assert.equal(root.querySelector('.reason').textContent,'滥用反馈功能');
+  root.querySelector('.dismiss').click();
+  assert.equal(current(),null);
+  f.win.dispatchEvent(new f.win.Event('offline'));
+  f.renew(); await tick();
+  f.pending[1].reply(false,undefined,notice);
+  await tick();
+  assert.equal(current(),null);
+  assert.equal(f.grants.length,0);
+  f.login(124); await tick();
+  f.pending[2].reply(false);
+  await tick();
+  assert.match(current().shadowRoot.querySelector('.reason').textContent,/黑名单/);
+  assert.equal(current().shadowRoot.querySelector('a,form,nav'),null);
+  assert.equal(f.grants.length,0);
+});
+test('runtime preserves unsent text on an identical denial and clears stale notices on errors and logout', async t => {
+  const f = fixture(t);
+  f.start(); f.login(123);
+  await tick();
+  const current = () => f.win.document.querySelector('[data-sgs-access]');
+  f.pending[0].reply(false,undefined,notice);
+  await tick();
+  const original = current();
+  original.shadowRoot.querySelector('textarea').value = 'test';
+  f.renew(); await tick();
+  f.pending[1].reply(false,undefined,notice);
+  await tick();
+  assert.equal(current().shadowRoot.querySelector('textarea').value,'test');
+  f.renew(); await tick();
+  f.pending[2].reply(false,'bad',notice);
+  await tick();
+  assert.equal(current(),null);
+  f.renew(); await tick();
+  f.pending[3].reply(false,undefined,notice);
+  await tick();
+  assert.ok(current());
+  f.handlers.get('ClientLogoutRep')();
+  assert.equal(current(),null);
+  assert.equal(f.grants.length,0);
+});
+test('script manager identity is independent of site storage and unavailable storage cannot silently downgrade', async t => {
+  const {win, pending} = fixture(t);
+  const manager = new Map();
+  const load = () => scriptIdentity(win, key => manager.get(key), (key, value) => manager.set(key, value));
+  const identity = load();
+  const id = await identity();
+  assert.match(id, /^[0-9a-f]{64}$/);
+  const {signal} = new win.AbortController();
+  for (let i = 0; i < 2; i++) {
+    win.localStorage.clear();
+    const verify = checkAccess(win, '0000000001', signal, load());
+    await tick();
+    assert.equal(pending[i].data.script, id);
+    assert.notEqual(pending[i].data.device, id);
+    pending[i].reply(true);
+    assert.equal(await verify, true);
+  }
+  assert.notEqual(pending[0].data.device, pending[1].data.device);
+  for (const bad of [scriptIdentity(win, () => 'broken', ()=>{}), scriptIdentity(win, ()=>{}, ()=>{}),
+    scriptIdentity(win, async () => { throw Error(); }, ()=>{})]) {
+    await assert.rejects(checkAccess(win, '0000000001', signal, bad));
+  }
+  assert.equal(pending.length,2);
+});
+test('microclient sends only the current code via IPC and refuses a non-boolean response', async t => {
+  const {win, pending} = fixture(t);
+  const {signal} = new win.AbortController();
+  for (const reply of [true, false, 'allowed', {allowed:true}]) {
+    win.__SGS_TOOLBOX_USER_SETTINGS__ = async message => {
+      assert.deepEqual(message, {action:'verify-access', code:'0000000001'});
+      return reply;
+    };
+    const check = verifyRuntime(win, '0000000001', signal, true);
+    if (typeof reply === 'boolean') assert.equal(await check, reply);
+    else await assert.rejects(check);
+  }
+  assert.equal(pending.length,0);
+  assert.equal(win.localStorage.length,0);
+});
+function fixture(t, policy) {
+  const win = new JSDOM('', {url:'https://web.sanguosha.com/220/h5_2/index.php'}).window;
+  const scope = new ResourceScope(), api = { scope }, grants = [], pending = [];
+  const handlers = new Map();
+  win.ServerProxy = { ConnId: 5, ConnectedSucess1: true, event() {},
+    on(type, caller, fn) { handlers.set(type, fn); }, off(type) { handlers.delete(type); } };
+  win.console.warn = () => {};
+  win.fetch = (url, init) => new Promise(resolve => {
+    assert.equal(url, ACCESS_URL);
+    const data = JSON.parse(init.body);
+    pending.push({ data, init, reply: (allowed, nonce=data.nonce, notice) => resolve({status:200,json:async()=>({allowed,nonce,notice})}) });
+  });
+  const start = () => guardToolbox(win, api, (session, getLogin, code) => {
+    grants.push({ code, session });
+    api.manager = {};
+    return api;
+  }, false, undefined, policy);
+  const login = (UserID, extra={}) => handlers.get('ClientLoginRep')({Protocol:{UserID, Id:20202,Result:1,...extra}});
+  t.after(()=>{scope.dispose(); win.close();});
+  return {win, api, pending, grants, start, login, handlers, renew:()=>win.dispatchEvent(new win.Event('online'))};
+}
+
+test('only the native main account can open a runtime and old grants cannot follow a switch', async t => {
+  const f = fixture(t);
+  f.win.__SGS_TOOLBOX_DEMO__ = {self:{ClientId:500}};
+  const ready = f.start();
+  f.login(500, {FromSocket2:true});
+  await tick();
+  assert.equal(f.pending.length,0);
+  f.login(123);
+  await tick();
+  f.login(456);
+  await tick();
+  const [old, current] = f.pending;
+  assert.equal(old.init.signal.aborted,true);
+  assert.equal(old.data.device,current.data.device);
+  old.reply(true);
+  current.reply(true,'wrong');
+  await tick();
+  assert.equal(f.grants.length,0);
+  f.renew();
+  await tick();
+  f.pending[2].reply(true);
+  assert.equal(await ready,f.api);
+  assert.equal(f.grants[0].code,'0000000456');
+  f.handlers.get('ClientLogoutRep')();
+  assert.equal(f.grants[0].session.closed,true);
+  assert.equal(f.api.manager,undefined);
+  f.api.scope.dispose();
+  assert.equal(f.handlers.size,0);
+});
+
+test('denied refresh, storage failure, invalid identity and unmount all fail closed', async t => {
+  const f = fixture(t);
+  f.win.UserData = {self:{ClientId:77}};
+  const ready=f.start();
+  await tick();
+  f.pending[0].reply(true);
+  await ready;
+  f.renew();
+  await tick();
+  f.pending[1].reply(false);
+  await tick();
+  assert.equal(f.grants[0].session.closed,true);
+  f.win.localStorage.setItem(ACCESS_KEY,'invalid');
+  f.renew();
+  await tick();
+  assert.equal(f.pending.length,2);
+  f.win.localStorage.removeItem(ACCESS_KEY);
+  f.win.UserData.self.ClientId=0;
+  f.renew();
+  await tick();
+  assert.equal(f.pending.length,2);
+  f.win.UserData.self.ClientId=88;
+  f.renew();
+  await tick();
+  f.api.scope.dispose();
+  f.pending[2].reply(true);
+  await tick();
+  assert.equal(f.grants.length,1);
+});
+
+test('expiry releases active runtime, records only after authorization and never overrides a denial', async t => {
+  let update;
+  const sessions = [];
+  const f = fixture(t, {
+    watch(scope, change) { update = reason => change(reason, {}); update(''); },
+    record(scope) { sessions.push(scope); }
+  });
+  const ready = f.start();
+  f.login(123);
+  await tick();
+  f.pending[0].reply(true);
+  await ready;
+  update('offline');
+  assert.equal(f.grants[0].session.closed, true);
+  await tick();
+  f.pending[1].reply(true);
+  await tick();
+  assert.equal(sessions.length, 1);
+  assert.equal(f.api.manager, undefined);
+  update('');
+  assert.equal(sessions[0].closed, true);
+  await tick();
+  f.pending[2].reply(true);
+  await tick();
+  assert.equal(f.grants.length, 2);
+  f.win.dispatchEvent(new f.win.Event('offline'));
+  assert.equal(sessions.length, 2);
+  f.renew();
+  await tick();
+  f.pending[3].reply(false);
+  await tick();
+  assert.equal(sessions[1].closed, true);
+  f.win.dispatchEvent(new f.win.Event('offline'));
+  assert.equal(sessions.length, 2);
+});

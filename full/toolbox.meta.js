@@ -1,12 +1,18 @@
 // ==UserScript==
 // @name         三国杀OL工具箱
 // @namespace    sgs-ol-toolbox
-// @version      0.6.559
+// @version      0.6.562
 // @license      MIT
 // @icon         data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20width%3D%2224%22%20height%3D%2224%22%20rx%3D%225%22%20fill%3D%22%23171b1d%22%2F%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23c8ab6a%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%207h18v13H3ZM8%207V4h8v3M3%2012h6M15%2012h6%22%2F%3E%3Cpath%20d%3D%22M12%209l3%203-3%203-3-3Z%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E
 // @description  完整版：工具箱核心与随附官方插件
 // @match        https://web.sanguosha.com/*
 // @match        http://web.sanguosha.com/*
+// @match        http://game.xiaomi.com/oauthcallback/mioauth*
+// @match        https://game.xiaomi.com/oauthcallback/mioauth*
+// @match        https://id.heytap.com/*
+// @match        https://id-cn.heytap.com/*
+// @match        https://joint.vivo.com.cn/game-subaccount-login*
+// @match        https://*.cloud.huawei.com/*
 // @updateURL    https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/full/toolbox.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/full/toolbox.user.js
 // @exclude      *://web.sanguosha.com/10/*
@@ -16,10 +22,36 @@
 // @sandbox      DOM
 // @grant        GM_xmlhttpRequest
 // @grant        GM.xmlHttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM.getValue
+// @grant        GM.setValue
+// @grant        unsafeWindow
 // @connect      waym.sanguosha.cn
 // @connect      mres.sanguosha.cn
 // @connect      download.sanguosha.cn
 // @connect      gx.95chong.cn
 // @connect      www.sanguosha.com
+// @connect      account.xiaomi.com
+// @connect      sgp.account.xiaomi.com
+// @connect      sgp.lp.account.xiaomi.com
+// @connect      account.migc.g.mi.com
+// @connect      oauth-login.cloud.huawei.com
+// @connect      oauth-login-drcn.platform.dbankcloud.com
+// @connect      id1.cloud.huawei.com
+// @connect      account.cloud.huawei.com
+// @connect      jos-open-api.cloud.huawei.com
+// @connect      hnid-drcn.cloud.honor.com
+// @connect      hnid-drcn.cloud.hihonor.com
+// @connect      hnid-drcn.platform.hihonorcloud.com
+// @connect      hnoauth-login.cloud.hihonor.com
+// @connect      hnoauth-login-drcn.cloud.honor.com
+// @connect      login.platform.hihonorcloud.com
+// @connect      gamecenter-api-drcn.hispace.hihonorcloud.com
+// @connect      passport.vivo.com.cn
+// @connect      joint.vivo.com.cn
+// @connect      gssdk-api.dobest.cn
+// @connect      ol-sdk-login.sanguosha.com
 // ==/UserScript==
 

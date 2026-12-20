@@ -10,7 +10,7 @@ import routes from '../src/shared/github-routes.cjs';
 const host = fs.readFileSync('microclient/host.cjs', 'utf8').replace('__SGS_GITHUB_ROOT__', routes.policy.root);
 const source = v => '// 三国杀OL工具箱 · 微端 LITE · ' + v + '\nvoid 0;';
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-function fixture(existingDirectory) {
+function fixture(existingDirectory, hostApi = 1) {
   const dir = existingDirectory || fs.mkdtempSync(path.join(os.tmpdir(), 'sgs-update-')), handlers = {}, requests = [];
   let created;
   let remote = source('1.0.1'), broken = false, offline = false, failWrite = false, githubUp = true;
@@ -29,7 +29,7 @@ function fixture(existingDirectory) {
         return;
       }
       const response = new EventEmitter(); response.statusCode = 200;
-      const data = url.endsWith('update.json') ? JSON.stringify({ format: 'sgs-toolbox-script-v1', hostApi: 1, version: '1.0.1', bytes: Buffer.byteLength(remote), sha256: broken ? '0'.repeat(64) : sha(remote) }) : remote;
+      const data = url.endsWith('update.json') ? JSON.stringify({ format: 'sgs-toolbox-script-v1', hostApi, version: '1.0.1', bytes: Buffer.byteLength(remote), sha256: broken ? '0'.repeat(64) : sha(remote) }) : remote;
       callback(response); response.emit('data', Buffer.from(data)); response.emit('end');
       req.emit('close');
     });
@@ -78,4 +78,13 @@ test('bad downloads and write failures preserve the working script; frame and op
     f.set({ remote: source('1.0.1') }); await f.call('install');
     const file = path.join(f.dir, 'sgs-toolbox-script-update.json'); const data = JSON.parse(fs.readFileSync(file)); data.current.source += 'tamper'; fs.writeFileSync(file, JSON.stringify(data)); assert.equal(f.read(), source('1.0.0'));
   } finally { f.cleanup(); }
+});
+
+test('receipt-aware host accepts API 4 and refuses an unknown API', async () => {
+  const current = fixture(undefined, 4), future = fixture(undefined, 5);
+  try {
+    assert.equal((await current.call('check')).newer, true);
+    await assert.rejects(future.call('check'));
+    assert.equal(future.read(), source('1.0.0'));
+  } finally { current.cleanup(); future.cleanup(); }
 });

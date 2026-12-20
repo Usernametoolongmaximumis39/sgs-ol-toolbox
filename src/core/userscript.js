@@ -1,7 +1,11 @@
 import { mobileSkinPartialLength, mobileSkinResponseBytes, toolboxDownloadRequest } from './mobile-skin-download.js';
 import { PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT, privateHttpRequest } from '../shared/private-sync-http.js';
-import { CLASSIC_ENTRY, isRemasteredPage } from './official-entry-page.js';
+import { CLASSIC_ENTRY, isRemasteredPage, officialEntryPage } from './official-entry-page.js';
+import { checkAccess, checkEntryDevice, scriptIdentity, siteIdentity } from './access-check.js';
+import { installRefreshReentry, requestReentry } from './refresh-reentry.js';
 import { switchToClassic } from './classic-version-switch.js';
+import { installChannelLogin, isChannelExternalHost } from './channel-login.js';
+import { ResourceScope } from './resources.js';
 
 function responseHeader(raw, name) {
   if (typeof raw !== 'string') return null;
@@ -10,20 +14,74 @@ function responseHeader(raw, name) {
   return lines.length ? lines.map(line => line.slice(prefix.length).trim()).join(', ') : null;
 }
 
-function serveDownloads(port, transport, origin, ready) {
+function serveDownloads(port, transport, origin, ready, identity) {
   const requests = new Map();
+  const page = window.document.defaultView ?? window;
+  const gated = page.location.hostname === 'web.sanguosha.com';
+  let channel;
+  function closeChannel() { channel?.dispose(); channel = null; }
+  let grantedUntil = 0, verifying = null;
+  const suspend = () => {
+    grantedUntil = 0;
+    closeChannel();
+    for (const [id, cancel] of requests) {
+      if (id === verifying) continue;
+      cancel();
+      port.postMessage({ id, error: '工具箱已停用' });
+    }
+  };
   port.onmessage = ({ data }) => {
     if (data?.ready === true) { ready(); return; }
+    if (data?.suspend === true && gated) {
+      if (verifying) requests.get(verifying)?.();
+      suspend();
+      return;
+    }
+    if (data?.active === true) {
+      if (!channel && Date.now() < grantedUntil && officialEntryPage(page) === 'game') {
+        channel = new ResourceScope();
+        installChannel(channel, { navigationType: 'navigate' });
+      }
+      return;
+    }
     if (data?.close === true) {
+      closeChannel();
       for (const cancel of requests.values()) cancel();
       port.close();
       return;
     }
     const { id } = data ?? {};
+    if (typeof id === 'string' && /^access:[a-f0-9]{32}$/.test(id)) {
+      if (data.cancel === true) { requests.get(id)?.(); return; }
+      if (requests.has(id)) return;
+      if (verifying || !gated || requests.size > 24 || typeof data.code !== 'string' || !/^[0-9]{10}$/.test(data.code)) {
+        port.postMessage({ id, error: '核验请求无效' });
+        return;
+      }
+      const controller = new AbortController();
+      verifying = id;
+      const timer = setTimeout(() => controller.abort(), 6000);
+      let notice, coreVersion;
+      const finish = allowed => {
+        clearTimeout(timer);
+        if (!requests.delete(id)) return;
+        verifying = null;
+        if (allowed === true) grantedUntil = Date.now() + 36000;
+        else suspend();
+        port.postMessage({ id, allowed, notice, coreVersion });
+      };
+      requests.set(id, () => { verifying = null; requests.delete(id); clearTimeout(timer); controller.abort(); });
+      void checkAccess(window, data.code, controller.signal, identity, value => { notice = value; }, value => { coreVersion = value; }).then(finish, () => finish());
+      return;
+    }
     const sync = typeof id === 'string' && /^sync:[1-9]\d{0,15}$/.test(id);
     if (!sync && (!Number.isSafeInteger(id) || id < 1)) return;
     if (data.cancel === true) { requests.get(id)?.(); return; }
     if (requests.has(id)) return;
+    if (gated && Date.now() >= grantedUntil) {
+      port.postMessage({ id, error: '工具箱未通过核验' });
+      return;
+    }
     if (sync) {
       if (requests.size >= 24) { port.postMessage({ id, error: '同步请求过多' }); return; }
       let request;
@@ -113,7 +171,7 @@ function serveDownloads(port, transport, origin, ready) {
 
 // Serialized along with the main bundle. It runs in the game page, where the
 // native Laya objects, constructors and plugin evaluation share one realm.
-function enterPage(token, startPage) {
+function enterPage(token, startPage, requiresBridge) {
   const origin = window.location.origin;
   const receive = event => {
     if (event.source !== window || event.origin !== origin || event.data?.type !== 'sgs-toolbox-skins-port' ||
@@ -123,7 +181,11 @@ function enterPage(token, startPage) {
     port.postMessage({ ready: true });
     startPage(port);
   };
-  const timeout = window.setTimeout(() => { cleanup(); startPage(); }, 5000);
+  const timeout = window.setTimeout(() => {
+    cleanup();
+    if (!requiresBridge) startPage();
+    else window.console.warn('[三国杀OL工具箱] 脚本核验通道未连接，请刷新重试。');
+  }, 5000);
   function cleanup() {
     window.clearTimeout(timeout);
     window.removeEventListener('message', receive);
@@ -150,9 +212,68 @@ function whenDocumentRoot(document, run) {
   observer.observe(document, { childList: true });
 }
 
-export function runUserscript(startPage, startPokerNotice) {
-  const gm = typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest
+const LOGIN_UNTIL = 'sgs-toolbox-channel-entry-until';
+function transport() {
+  return typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest
     : typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function' ? GM.xmlHttpRequest.bind(GM) : null;
+}
+function installChannel(scope, options) {
+  return installChannelLogin({ ...options, scope, gmRequest: transport(),
+    injectScript: src => whenDocumentRoot(document, () => {
+      if (!scope?.closed) injectScript(document, src);
+    }) });
+}
+
+export function runUserscript(startPage, startPokerNotice) {
+  const page = window.document.defaultView ?? window;
+  // Only a verified login tab can enable an existing callback. Never run a
+  // device check or read a game identity on a channel provider's own site.
+  if (isChannelExternalHost(page.location.hostname)) {
+    try {
+      const remaining = GM_getValue(LOGIN_UNTIL, 0) - Date.now();
+      if (remaining > 0 && remaining <= 36000) installChannel();
+    } catch {}
+    return;
+  }
+  const entry = officialEntryPage(page);
+  const portal = page.location.hostname === 'web.sanguosha.com' && page.location.pathname.startsWith('/login/');
+  let identity = null;
+  if (page.location.hostname === 'web.sanguosha.com') {
+    const gm = typeof GM !== 'undefined' ? GM : null;
+    identity = scriptIdentity(window,
+      typeof GM_getValue === 'function' ? GM_getValue : gm?.getValue?.bind(gm),
+      typeof GM_setValue === 'function' ? GM_setValue : gm?.setValue?.bind(gm));
+    void siteIdentity(window).catch(() => {});
+    if (identity) void identity().catch(() => {});
+  }
+  if (portal) {
+    if (page.top !== page.self) return;
+    let login;
+    try { GM_setValue(LOGIN_UNTIL, 0); } catch {}
+    checkEntryDevice(page, () => {
+      if (login) return;
+      login = new ResourceScope();
+      installChannel(login);
+      if (entry) installRefreshReentry(page, undefined, login);
+    }, identity, allowed => {
+      if (!allowed) { login?.dispose(); login = null; }
+      try { GM_setValue(LOGIN_UNTIL, allowed ? Date.now() + 36000 : 0); } catch {}
+    });
+    return;
+  }
+  const reload = entry === 'game' && page.performance?.getEntriesByType?.('navigation')?.[0]?.type === 'reload';
+  if (isRemasteredPage(page) || reload) {
+    checkEntryDevice(page, () => {
+      if (reload && (requestReentry(page) || installChannel(undefined, { reentryOnly: true }) === 'reentering')) return;
+      enterUserscript(startPage, startPokerNotice, identity);
+    }, identity);
+    return;
+  }
+  enterUserscript(startPage, startPokerNotice, identity);
+}
+
+function enterUserscript(startPage, startPokerNotice, identity) {
+  const gm = transport();
   const { document } = window;
   const page = document.defaultView ?? window;
   if (isRemasteredPage(page)) {
@@ -166,18 +287,24 @@ export function runUserscript(startPage, startPokerNotice) {
     }
     return;
   }
-  if (!gm) { startPage(); return; }
+  if (!gm) {
+    if (!identity || page.location.hostname !== 'web.sanguosha.com') return startPage();
+    const { port1, port2 } = new MessageChannel();
+    serveDownloads(port1, null, page.location.origin, () => {}, identity);
+    startPage(port2);
+    return;
+  }
   const { origin } = page.location;
   const token = [...crypto.getRandomValues(new Uint32Array(4))].join('-');
   whenDocumentRoot(document, () => {
     const { port1, port2 } = new MessageChannel();
     const close = () => { port1.close(); port2.close(); };
     const timeout = page.setTimeout(close, 5500);
-    serveDownloads(port1, gm, origin, () => page.clearTimeout(timeout));
+    serveDownloads(port1, gm, origin, () => page.clearTimeout(timeout), identity);
     // The inline script registers its receiver synchronously. Send from the
     // DOM's WindowProxy so a userscript manager's window facade cannot break
     // the handshake by changing the identity of the reply's event.source.
-    injectScript(document, `(${enterPage})(${JSON.stringify(token)}, ${startPage});`);
+    injectScript(document, `(${enterPage})(${JSON.stringify(token)}, ${startPage}, ${!!identity});`);
     try { page.postMessage({ type: 'sgs-toolbox-skins-port', token }, origin, [port2]); }
     catch { page.clearTimeout(timeout); close(); }
   });

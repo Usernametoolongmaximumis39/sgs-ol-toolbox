@@ -4,6 +4,7 @@ const path = require('path');
 const { fileURLToPath } = require('url');
 const { randomBytes } = require('crypto');
 const { createStore } = require('./accounts-store.cjs');
+const { createAccessVerifier } = require('./access-host.cjs');
 const { createUserSettings } = require('./user-settings.cjs');
 const { loginChannel, entryChannel, channelURL, fitNativeLogin, isBaiduMicroend, ipc, validCredentials, partnerClassicEntry, partnerServerEntry, resumePartnerSession } = require('./account-pages.cjs');
 const managesAccounts = ({ id }) => id === 1 || id === 3;
@@ -25,7 +26,7 @@ function isRemasteredURL(value) {
   } catch (_) { return false; }
 }
 
-function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, screen, ipcMain, session, channelState, shellFile, isGameURL, topFrameURL, downloadNews }) {
+function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, screen, ipcMain, session, channelState, shellFile, isGameURL, topFrameURL, downloadNews, download }) {
   const gamePreload = path.join(path.dirname(shellFile), 'script', 'electron_renderer.js').toLowerCase();
   const shells = new Set();
   const frames = new WeakMap();
@@ -33,6 +34,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
   const freshTabs = new Set();
   const pendingLogins = new Map();
   const store = createStore(() => app.getPath('userData'));
+  const verifyAccess = createAccessVerifier(() => app.getPath('userData'), download);
   const userSettings = createUserSettings(() => app.getPath('userData'));
   const reservationChannel = 'sgs-toolbox:seckill-reservation:v1';
   const reservationResult = 'sgs-toolbox:seckill-reservation-result:v1';
@@ -338,8 +340,9 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
   });
   ipcMain.handle('sgs-toolbox:user-settings:v1', (event, request) => {
     const guest = guests.get(event.sender);
-    if (!guest || guest.closed || guest.runner || !isOpen(guest) || !fromTop(event, guest.frame) ||
+    if (!guest || guest.closed || (guest.runner && request?.action !== 'verify-access') || !isOpen(guest) || !fromTop(event, guest.frame) ||
         !isGameURL(topFrameURL(event)) || !isGameURL(event.sender.getURL())) throw new Error('仅允许当前游戏页访问账号设置');
+    if (request?.action === 'verify-access') return verifyAccess(event.sender, request);
     return userSettings.request(event.sender, request);
   });
   ipcMain.handle(ipc.take, (event, id) => {

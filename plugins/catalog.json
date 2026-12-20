@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.559"
+    "version": "0.6.562"
   },
   "plugins": [
     {
@@ -371,7 +371,7 @@
     {
       "id": "appearances",
       "name": "出框与胜率统计",
-      "version": "0.4.59",
+      "version": "0.4.62",
       "icon": {
         "paths": [
           "M3 20h18",
@@ -388,13 +388,13 @@
       "apiVersion": 1,
       "description": "统计排位、斗地主、单骑出框与胜率",
       "releaseNotes": "调整录像下载间隔，连接暂时不可用时稍后重试，重新绑定后也保留下载间隔。",
-      "packageUrl": "packages/appearances/0.4.59.json",
-      "sha256": "889c43fcaf7821b43e97c9ef6fa78f5db9dcbeba7cc6081cab4ee30b9e72e5af"
+      "packageUrl": "packages/appearances/0.4.62.json",
+      "sha256": "321a48263e8fce851252ad9920a68b6a96467c99814c92ae05044c44b4bcf5fb"
     },
     {
       "id": "ledger",
       "name": "账本",
-      "version": "0.3.32",
+      "version": "0.3.41",
       "icon": {
         "paths": [
           "M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18",
@@ -410,8 +410,8 @@
       "apiVersion": 1,
       "description": "余额收支、祈愿、背包与心愿进度",
       "releaseNotes": "改善离线登录时已同步账本记录的读取，减少与绑定服务器重复传输相同的历史记录。当前账号和日志读取完成后才能导出筛选结果。",
-      "packageUrl": "packages/ledger/0.3.32.json",
-      "sha256": "87bad8fa0078cbe3d1ec5e68906dc602c1c0eb55edff2dc28554f0b27c980ccb"
+      "packageUrl": "packages/ledger/0.3.41.json",
+      "sha256": "34d9cc674d6a6de1bc4e864971534cefbec0ea52bc4353dfeea2a8177a4093de"
     },
     {
       "id": "recharge",

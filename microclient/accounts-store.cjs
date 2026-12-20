@@ -114,4 +114,6 @@ function createStore(getDirectory) {
   };
 }
 
-module.exports = { createStore };
+// Separate DPAPI purpose from the numeric account channels.
+const protectDevice = (operation, bytes) => protect('toolbox-access-device', operation, bytes);
+module.exports = { createStore, protectDevice };

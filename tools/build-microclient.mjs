@@ -264,7 +264,7 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
   const results = {};
   await mkdir(out, { recursive: true });
   await writeFile(resolve(out, 'toolbox.js'), built.lite.source);
-  await writeFile(resolve(out, 'update.json'), JSON.stringify({ format: 'sgs-toolbox-script-v1', hostApi: 2, version: CORE_VERSION, bytes: Buffer.byteLength(built.lite.source), sha256: hash(built.lite.source) }, null, 2) + '\n');
+  await writeFile(resolve(out, 'update.json'), JSON.stringify({ format: 'sgs-toolbox-script-v1', hostApi: 4, version: CORE_VERSION, bytes: Buffer.byteLength(built.lite.source), sha256: hash(built.lite.source) }, null, 2) + '\n');
   await writeFile(resolve(out, runtimeManifest.host.file), runtimeHost);
   await writeFile(resolve(out, runtimeManifest.preload.file), runtimePreload);
   await writeFile(resolve(out, 'runtime-update.json'), JSON.stringify(runtimeManifest, null, 2) + '\n');

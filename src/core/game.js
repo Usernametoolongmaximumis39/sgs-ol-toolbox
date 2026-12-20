@@ -73,7 +73,7 @@ function isReplayScene(scene) {
   return Boolean(read(() => scene?.IsReplay) || read(() => scene?.isReplay) || alive(read(() => scene?.replayBar)));
 }
 
-export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = true, readLoginAccount } = {}) {
+export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = true, readLoginAccount, nativeOnly = false } = {}) {
   const configs = scope ? createConfigData(win, scope) : null;
   let selfClass = null, selfSearchAt = -Infinity;
   let current = null, stage = null, dispatcherOwner = null;
@@ -153,7 +153,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
   function stageScene() {
     if (sceneCycle && 'rendered' in sceneCycle) return sceneCycle.rendered;
     const layer = walk(node => node.name === 'SceneLayer' || node.layerOrder === 2);
-    const scene = layer && (children(layer).filter(node => node !== layer && alive(node) && read(() => node.visible) !== false).at(-1) || null);
+    const scene = layer && (children(layer).filter(node => node !== layer && alive(node) && read(() => node.visible) !== false).slice(-1)[0] || null);
     if (sceneCycle) sceneCycle.rendered = scene;
     return scene;
   }
@@ -169,7 +169,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
 
   function getScene() {
     if (sceneCycle && 'scene' in sceneCycle) return sceneCycle.scene;
-    const demo = read(() => win.__SGS_TOOLBOX_DEMO__.scene);
+    const demo = !nativeOnly && read(() => win.__SGS_TOOLBOX_DEMO__.scene);
     const manager = demo ? null : eventCaller('SWITCH_SCENE', value => 'CurrentScene' in value);
     const managerScene = read(() => manager.CurrentScene);
     // The visible scene layer wins during transitions, including return to hall.
@@ -204,7 +204,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
   }
 
   function getSelf() {
-    const demo = read(() => win.__SGS_TOOLBOX_DEMO__.self);
+    const demo = !nativeOnly && read(() => win.__SGS_TOOLBOX_DEMO__.self);
     if (demo) return demo;
     currentStage();
     const nativeClass = selfClass || getClass('UserData');

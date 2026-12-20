@@ -134,7 +134,7 @@ function download(url, limit, timeout, options) {
 }
 function scriptManifest(bytes) {
   const manifest = JSON.parse(bytes.toString('utf8'));
-  if (manifest?.format !== 'sgs-toolbox-script-v1' || ![1, 2].includes(manifest.hostApi) ||
+  if (manifest?.format !== 'sgs-toolbox-script-v1' || ![1, 2, 3, 4].includes(manifest.hostApi) ||
       typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.version) ||
       typeof manifest.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.sha256) ||
       !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > 12 * 1024 * 1024) {
@@ -462,7 +462,7 @@ ipcMain.on('sgs-toolbox:private-sync-http-cancel:v1', (event, id) => {
 });
 const accounts = typeof MicroclientAccounts === 'undefined' ? null : MicroclientAccounts.register({
   app, BrowserView, BrowserWindow, dialog, globalShortcut, screen, ipcMain, session, channelState,
-  shellFile: path.resolve(__dirname, '..', 'index_wd.html'), isGameURL, topFrameURL,
+  shellFile: path.resolve(__dirname, '..', 'index_wd.html'), isGameURL, topFrameURL, download,
   downloadNews: url => startDownload(url, 2 * 1024 * 1024, 10_000, '官网资讯').promise.then(bytes => bytes.toString('utf8'))
 });
 let contentReads = 0;

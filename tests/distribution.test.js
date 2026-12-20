@@ -169,7 +169,12 @@ test('denied IndexedDB access leaves the core running without activating unverif
     });
     const owner = Symbol.for('sgs.ol.toolbox.core');
     try {
-      Object.assign(win, { TextDecoder, TextEncoder, structuredClone, fetch: async () => { throw new Error('offline'); } });
+      Object.assign(win, { TextDecoder, TextEncoder, structuredClone, UserData: { self: { ClientId: 42 } },
+        fetch: async (url, options) => {
+          if (url === 'https://redeem.3gs.xyz/toolbox/access')
+            return { status: 200, json: async () => ({ allowed: true, nonce: JSON.parse(options.body).nonce }) };
+          throw new Error('offline');
+        } });
       Object.defineProperty(win.crypto, 'subtle', { value: crypto.subtle });
       Object.defineProperty(win, 'indexedDB', { get() {
         const error = new win.DOMException('denied', stage === 'request' ? 'NotAllowedError' : 'SecurityError');

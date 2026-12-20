@@ -168,18 +168,6 @@ export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
       restoreCurrent = () => { if (win.console.log === wrapper) { if (descriptor) Object.defineProperty(win.console, 'log', descriptor); else delete win.console.log; } };
     } catch (error) { consoleError = `日志接入失败：${error.message}`; try { onStatus(consoleError); } catch {} }
   };
-  function readLoginReply(proxy, packet) {
-    try {
-      const data = packet?.Protocol;
-      if (data?.Id !== 20202 || data.FromSocket2) return;
-      const id = data.UserID, connection = proxy.ConnId;
-      if ((data.Result !== 1 && data.Result !== 2) || !Number.isSafeInteger(id) || id <= 0
-        || !Number.isSafeInteger(connection)) return null;
-      const name = data.Nickname;
-      const nickname = typeof name === 'string' && name.length <= 128 && name.trim() ? name : '';
-      return { proxy, connection, account: Object.freeze({ id: String(id), nickname }) };
-    } catch { /* A malformed reply cannot identify the current account. */ }
-  }
   function loginConnectionMatches(identity, proxy) {
     try {
       return !scope.closed && identity && identity.proxy === proxy && proxy.ConnectedSucess1 === true
@@ -254,4 +242,17 @@ export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
   return { check, getLoginAccount, get error() { return native.size ? '' : [consoleError, ...nativeErrors].filter(Boolean).join('；'); },
     flush: () => scope.closed || (!pending.length && !draining) ? Promise.resolve() : new Promise(resolve => { waiters.push(resolve); schedule(); }),
     getStatus: () => ({ ...stats, pending: pending.length, targets: [...native.values()].map(entry => entry.name), errors: [consoleError, ...nativeErrors].filter(Boolean) }) };
+}
+
+export function readLoginReply(proxy, packet) {
+  try {
+    const data = packet?.Protocol;
+    if (data?.Id !== 20202 || data.FromSocket2) return;
+    const id = data.UserID, connection = proxy.ConnId;
+    if ((data.Result !== 1 && data.Result !== 2) || !Number.isSafeInteger(id) || id <= 0
+      || !Number.isSafeInteger(connection)) return null;
+    const name = data.Nickname;
+    const nickname = typeof name === 'string' && name.length <= 128 && name.trim() ? name : '';
+    return { proxy, connection, account: Object.freeze({ id: String(id), nickname }) };
+  } catch { /* A malformed reply cannot identify the current account. */ }
 }
