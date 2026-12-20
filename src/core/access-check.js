@@ -2,6 +2,19 @@ import { feedbackRandomId } from './feedback.js';
 import { accessNotice, publicNotice } from './access-notice.js';
 
 export const ACCESS_KEY = 'sgs-toolbox-access-device-v1';
+// A local denial only requires a fresh server decision before startup.
+export const DENIAL_KEY = 'sgs-toolbox-access-denied-v1';
+export function knownDenial(win) {
+  try { return win.localStorage.getItem(DENIAL_KEY) !== null; }
+  catch { return true; }
+}
+export function rememberDenial(win, denied) {
+  try {
+    if (denied) win.localStorage.setItem(DENIAL_KEY, '1');
+    else win.localStorage.removeItem(DENIAL_KEY);
+  } catch {}
+}
+
 export const ACCESS_URL = 'https://redeem.3gs.xyz/toolbox/access';
 
 const SCRIPT_KEY = 'sgs-toolbox-access-script-v1';
@@ -103,7 +116,7 @@ export async function verifyRuntime(win, code, signal, microclient, port, denied
   });
 }
 
-export function checkEntryDevice(win, enter, scriptIdentity, monitor) {
+export function checkEntryDevice(win, enter, scriptIdentity, monitor, skipInitial = false) {
   let stopped = false, timer, pending;
   const show = accessNotice(win);
   function revoke() {
@@ -116,7 +129,7 @@ export function checkEntryDevice(win, enter, scriptIdentity, monitor) {
   function restart() { if (!stopped) { revoke(); void attempt(); } }
   const stop = () => { stopped = true; revoke(); };
   if (monitor) {
-    win.addEventListener('offline', () => { revoke(); if (!stopped) timer = win.setTimeout(attempt, 5000); });
+    win.addEventListener('offline', () => { revoke(); });
     win.addEventListener('online', restart);
     win.addEventListener('pageshow', event => { if (event.persisted) { stopped = false; restart(); } });
     win.addEventListener('storage', event => { if (!event.key || event.key === ACCESS_KEY) restart(); });
@@ -137,14 +150,15 @@ export function checkEntryDevice(win, enter, scriptIdentity, monitor) {
     pending = null;
     win.clearTimeout(timer);
     if (win.navigator.onLine === false) allowed = undefined;
+    if (allowed === false) rememberDenial(win, true);
     monitor?.(allowed === true);
     show(allowed === false ? notice || { state: 'blocked' } : null);
     if (allowed) {
-      if (monitor) timer = win.setTimeout(attempt, 30000);
-      else win.removeEventListener('pagehide', stop);
+      if (!monitor) win.removeEventListener('pagehide', stop);
       enter();
     }
-    else timer = win.setTimeout(attempt, allowed === false ? 30000 : 5000);
+
   }
-  void attempt();
+  if (skipInitial) enter();
+  else void attempt();
 }

@@ -1,7 +1,7 @@
 import { mobileSkinPartialLength, mobileSkinResponseBytes, toolboxDownloadRequest } from './mobile-skin-download.js';
 import { PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT, privateHttpRequest } from '../shared/private-sync-http.js';
 import { CLASSIC_ENTRY, isRemasteredPage, officialEntryPage } from './official-entry-page.js';
-import { checkAccess, checkEntryDevice, scriptIdentity, siteIdentity } from './access-check.js';
+import { checkAccess, checkEntryDevice, knownDenial, scriptIdentity, siteIdentity } from './access-check.js';
 import { installRefreshReentry, requestReentry } from './refresh-reentry.js';
 import { switchToClassic } from './classic-version-switch.js';
 import { installChannelLogin, isChannelExternalHost } from './channel-login.js';
@@ -20,9 +20,9 @@ function serveDownloads(port, transport, origin, ready, identity) {
   const gated = page.location.hostname === 'web.sanguosha.com';
   let channel;
   function closeChannel() { channel?.dispose(); channel = null; }
-  let grantedUntil = 0, verifying = null;
+  let granted = false, verifying = null;
   const suspend = () => {
-    grantedUntil = 0;
+    granted = false;
     closeChannel();
     for (const [id, cancel] of requests) {
       if (id === verifying) continue;
@@ -38,7 +38,7 @@ function serveDownloads(port, transport, origin, ready, identity) {
       return;
     }
     if (data?.active === true) {
-      if (!channel && Date.now() < grantedUntil && officialEntryPage(page) === 'game') {
+      if (!channel && granted && officialEntryPage(page) === 'game') {
         channel = new ResourceScope();
         installChannel(channel, { navigationType: 'navigate' });
       }
@@ -66,7 +66,7 @@ function serveDownloads(port, transport, origin, ready, identity) {
         clearTimeout(timer);
         if (!requests.delete(id)) return;
         verifying = null;
-        if (allowed === true) grantedUntil = Date.now() + 36000;
+        if (allowed === true) granted = true;
         else suspend();
         port.postMessage({ id, allowed, notice, coreVersion });
       };
@@ -78,7 +78,7 @@ function serveDownloads(port, transport, origin, ready, identity) {
     if (!sync && (!Number.isSafeInteger(id) || id < 1)) return;
     if (data.cancel === true) { requests.get(id)?.(); return; }
     if (requests.has(id)) return;
-    if (gated && Date.now() >= grantedUntil) {
+    if (gated && !granted) {
       port.postMessage({ id, error: '工具箱未通过核验' });
       return;
     }
@@ -226,7 +226,7 @@ function installChannel(scope, options) {
 
 export function runUserscript(startPage, startPokerNotice) {
   const page = window.document.defaultView ?? window;
-  // Only a verified login tab can enable an existing callback. Never run a
+  // Only an active login tab can enable an existing callback. Never run a
   // device check or read a game identity on a channel provider's own site.
   if (isChannelExternalHost(page.location.hostname)) {
     try {
@@ -250,23 +250,29 @@ export function runUserscript(startPage, startPokerNotice) {
     if (page.top !== page.self) return;
     let login;
     try { GM_setValue(LOGIN_UNTIL, 0); } catch {}
-    checkEntryDevice(page, () => {
+    const openLogin = () => {
       if (login) return;
       login = new ResourceScope();
       installChannel(login);
       if (entry) installRefreshReentry(page, undefined, login);
-    }, identity, allowed => {
+      const refresh = () => { try { GM_setValue(LOGIN_UNTIL, Date.now() + 36000); } catch {} };
+      refresh();
+      login.interval(refresh, 30000);
+    };
+    checkEntryDevice(page, openLogin, identity, allowed => {
       if (!allowed) { login?.dispose(); login = null; }
       try { GM_setValue(LOGIN_UNTIL, allowed ? Date.now() + 36000 : 0); } catch {}
-    });
+    }, !knownDenial(page));
     return;
   }
   const reload = entry === 'game' && page.performance?.getEntriesByType?.('navigation')?.[0]?.type === 'reload';
   if (isRemasteredPage(page) || reload) {
-    checkEntryDevice(page, () => {
+    const enter = () => {
       if (reload && (requestReentry(page) || installChannel(undefined, { reentryOnly: true }) === 'reentering')) return;
       enterUserscript(startPage, startPokerNotice, identity);
-    }, identity);
+    };
+    if (knownDenial(page)) checkEntryDevice(page, enter, identity);
+    else enter();
     return;
   }
   enterUserscript(startPage, startPokerNotice, identity);

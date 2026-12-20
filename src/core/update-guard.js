@@ -23,7 +23,7 @@ export function updateGuard(win) {
       const game = createGameAdapter(win, scope, null, { watchScene: false, nativeOnly: true, readLoginAccount: getLogin });
       const reportError = error => { if (error) win.console.warn('[工具箱采集]', error); };
       const message = reason === 'upgrade' ? '发现新版已满30天，请升级工具箱至 ' + state.target + ' 或更高版本并刷新游戏。'
-        : reason === 'offline' ? '连续7天未能检测更新，请恢复工具箱核验服务连接。' : '联网核验失败，正在重试。';
+        : reason === 'offline' ? '连续7天未能检测更新，请恢复工具箱核验服务连接。' : '联网核验失败，请重新登录。';
       try { game.getDispatcher()?.ShowTextPrompt?.(message + ' 工具箱仅保留本地采集。'); } catch {}
       let packages;
       try { packages = loadBundledPackages(); } catch (error) { reportError(error); return; }

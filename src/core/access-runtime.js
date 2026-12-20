@@ -1,4 +1,4 @@
-import { verifyRuntime, ACCESS_KEY } from './access-check.js';
+import { verifyRuntime, ACCESS_KEY, knownDenial, rememberDenial } from './access-check.js';
 import { accessNotice } from './access-notice.js';
 import { createGameAdapter } from './game.js';
 import { readNativeAccount } from './plugin-native.js';
@@ -6,8 +6,6 @@ import { readLoginReply } from './session.js';
 import { publicUserCode } from '../shared/public-sync-account.js';
 import { officialEntryPage } from './official-entry-page.js';
 import { ResourceScope } from './resources.js';
-
-const RENEW = 30000;
 
 // Keep only native identity observation outside the revocable runtime.
 // Do not look at console messages, a viewed player, or saved account lists.
@@ -71,7 +69,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       ['127.0.0.1', 'localhost', '[::1]'].includes(win.location.hostname)) return start(api.scope);
   const scope = api.scope;
   return new Promise((resolve, reject) => {
-    let active, request, due = 0, expires = 0, current = '', status = '', channel, hidden = false;
+    let active, loadedValue, request, checked = false, current = '', status = '', channel, hidden = false;
     let reason = '', state, watching = false, permitted = '', recording;
     function stopRecording() { recording?.dispose(); recording = null; }
     function collect() {
@@ -86,18 +84,20 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       queueMicrotask(poll);
     });
     function suspend() {
-      if (!active) return;
       try { port?.postMessage({ suspend: true }); } catch { /* detached bridge */ }
+      if (!active) return;
       active.dispose();
       active = null;
+      loadedValue = undefined;
       for (const key of Object.keys(api)) if (!ownerKeys.has(key)) delete api[key];
     }
     function reset() {
+      generation++;
       stopRecording();
       show();
       request?.abort();
       request = null;
-      due = expires = 0;
+      checked = false;
       suspend();
     }
     function report(next) {
@@ -106,12 +106,37 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       const wasDenied = status === 'denied';
       status = next;
       if (!next) return;
-      const text = next === 'denied' ? '该账号或设备已被停用，工具箱未加载。' : '工具箱联网核验失败，已暂停，稍后自动重试。';
+      const text = next === 'denied' ? '该账号或设备已被停用，工具箱已停用。' : '工具箱联网核验失败，已暂停，请在网络恢复后重新登录。';
       win.console.warn('[三国杀OL工具箱]', text);
       if (next === 'offline' && !wasDenied && !recording) try { player.prompt(text); } catch {}
     }
     function identify() {
       try { return player.code(); } catch { return ''; }
+    }
+    let generation = 0, preflight = false;
+    async function begin(code) {
+      permitted = '';
+      checked = true;
+      const token = generation;
+      if (policy && !watching) {
+        watching = true;
+        policy.watch(scope, (next, data) => {
+          const changed = state !== undefined;
+          reason = next;
+          state = data;
+          if (changed && (active || recording) && permitted === current && status === '') {
+            suspend();
+            stopRecording();
+            void resume(current);
+          }
+        });
+      }
+      if (!preflight && !knownDenial(win) && !reason) {
+        await resume(code);
+        if (scope.closed || hidden || token !== generation || !active) return;
+        if (code !== identify() || win.navigator.onLine === false) { reset(); poll(); return; }
+      }
+      await verify(code);
     }
     async function verify(code) {
       const controller = request = new win.AbortController();
@@ -120,7 +145,6 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         controller.abort();
         request = null;
         suspend();
-        due = Date.now() + 5000;
         report('offline');
       }, 6000);
       let allowed, notice, coreVersion;
@@ -129,9 +153,8 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       if (scope.closed || request !== controller) return;
       request = null;
       if (code !== identify() || win.navigator.onLine === false) { reset(); poll(); return; }
-      due = Date.now() + (allowed === undefined ? 5000 : RENEW);
       if (!allowed) {
-        if (allowed === false) { permitted = ''; stopRecording(); }
+        if (allowed === false) { rememberDenial(win, true); preflight = true; permitted = ''; stopRecording(); }
         suspend();
         show(allowed === false ? notice || { state: 'blocked' } : null, code);
         if (allowed === false && status !== 'denied') channel?.postMessage('check');
@@ -140,34 +163,33 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       }
       show();
       report('');
-      expires = due + 6000;
+      if (coreVersion) policy?.receipt?.(coreVersion);
+      if (scope.closed || request || code !== current) return;
       permitted = code;
-      if (policy && !watching) {
-        watching = true;
-        policy.watch(scope, (next, data) => {
-          const changed = state !== undefined;
-          reason = next;
-          state = data;
-          if (changed && (active || recording)) { reset(); renew(); }
-        }, coreVersion);
-      } else if (policy && coreVersion) {
-        policy.receipt?.(coreVersion);
-        if (request || scope.closed) return;
-      }
-      if (reason) { collect(); return; }
+      preflight = false;
+      rememberDenial(win, false);
+      await resume(code);
+    }
+    async function resume(code) {
+      if (reason) { suspend(); collect(); return; }
       stopRecording();
-      if (active) return;
-      try { port?.postMessage({ active: true }); } catch {}
+      if (permitted === code && status === '') {
+        try { port?.postMessage({ active: true }); } catch {}
+      }
+      if (active) { resolve(loadedValue); return; }
       const session = active = new ResourceScope();
       try {
         const value = await start(session, player.getLogin, code);
-        if (!session.closed) resolve(value);
+        if (!session.closed) {
+          loadedValue = value;
+          if (permitted === code && status === '') resolve(value);
+        }
       } catch (error) {
         if (session.closed) return;
         reset();
         reject(error);
         win.console.error('[三国杀OL工具箱]', error);
-        due = Date.now() + RENEW;
+        checked = true;
       }
     }
     function poll() {
@@ -176,20 +198,22 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       if (code !== current) { permitted = ''; reset(); current = code; status = ''; }
       if (!code) return;
       if (win.navigator.onLine === false) { if (active || request) reset(); report('offline'); return; }
-      if (active && Date.now() >= expires) suspend();
-      if (!request && Date.now() >= due) void verify(code);
+      if (!request && !checked) void begin(code);
     }
-    function renew() { due = 0; poll(); }
+    function renew() {
+      if (!active && !request && !recording) checked = false;
+      poll();
+    }
     try {
       channel = new win.BroadcastChannel(ACCESS_KEY);
-      channel.onmessage = () => { if (active || request || recording) { permitted = ''; reset(); poll(); } };
+      channel.onmessage = () => { if (active || request || recording) { preflight = true; permitted = ''; reset(); poll(); } };
       scope.add(() => channel.close());
     } catch {}
     scope.add(() => { reset(); resolve(null); });
     scope.listen(win, 'offline', () => { reset(); report('offline'); });
     scope.listen(win, 'online', renew);
     scope.listen(win, 'storage', event => {
-      if (event.key === ACCESS_KEY || event.key === null) { reset(); poll(); }
+      if (event.key === ACCESS_KEY || event.key === null) { preflight = true; reset(); poll(); }
     });
     // Allow the native version choice listener to finish its own pagehide.
     scope.listen(win, 'pagehide', () => {
@@ -197,7 +221,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       scope.timeout(reset, 0);
     });
     scope.listen(win, 'pageshow', event => { if (event.persisted) { hidden = false; renew(); } });
-    scope.listen(win.document, 'visibilitychange', () => { if (!win.document.hidden) renew(); });
+    scope.listen(win.document, 'visibilitychange', () => { if (!win.document.hidden) poll(); });
     scope.interval(poll, 500);
     poll();
   });

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { guardToolbox } from '../src/core/access-runtime.js';
-import { ACCESS_KEY, ACCESS_URL, checkAccess, checkEntryDevice, scriptIdentity, verifyRuntime } from '../src/core/access-check.js';
+import { DENIAL_KEY, ACCESS_KEY, ACCESS_URL, checkAccess, checkEntryDevice, scriptIdentity, verifyRuntime } from '../src/core/access-check.js';
 import { publicNotice } from '../src/core/access-notice.js';
 import { ResourceScope } from '../src/core/resources.js';
 
@@ -39,6 +39,7 @@ test('unknown, malformed and final notices cannot authorize appeals', () => {
 });
 test('close removes all UI without ending verification or reopening after a reconnect', async t => {
   const f = fixture(t);
+  f.win.localStorage.setItem(DENIAL_KEY, '1');
   const current = () => f.win.document.querySelector('[data-sgs-access]');
   f.start(); f.login(123); await tick();
   f.pending[0].reply(false,undefined,{...notice,basis:'manual',publicReason:'滥用反馈功能'});
@@ -62,6 +63,7 @@ test('close removes all UI without ending verification or reopening after a reco
 });
 test('runtime preserves unsent text on an identical denial and clears stale notices on errors and logout', async t => {
   const f = fixture(t);
+  f.win.localStorage.setItem(DENIAL_KEY, '1');
   f.start(); f.login(123);
   await tick();
   const current = () => f.win.document.querySelector('[data-sgs-access]');
@@ -148,6 +150,7 @@ function fixture(t, policy) {
 
 test('only the native main account can open a runtime and old grants cannot follow a switch', async t => {
   const f = fixture(t);
+  f.win.localStorage.setItem(DENIAL_KEY, "1");
   f.win.__SGS_TOOLBOX_DEMO__ = {self:{ClientId:500}};
   const ready = f.start();
   f.login(500, {FromSocket2:true});
@@ -183,7 +186,7 @@ test('denied refresh, storage failure, invalid identity and unmount all fail clo
   await tick();
   f.pending[0].reply(true);
   await ready;
-  f.renew();
+  f.win.dispatchEvent(new f.win.StorageEvent("storage", {key:ACCESS_KEY}));
   await tick();
   f.pending[1].reply(false);
   await tick();
@@ -206,7 +209,7 @@ test('denied refresh, storage failure, invalid identity and unmount all fail clo
   assert.equal(f.grants.length,1);
 });
 
-test('expiry releases active runtime, records only after authorization and never overrides a denial', async t => {
+test('policy change releases active runtime, records only after authorization and never overrides a denial', async t => {
   let update;
   const sessions = [];
   const f = fixture(t, {
@@ -221,23 +224,99 @@ test('expiry releases active runtime, records only after authorization and never
   update('offline');
   assert.equal(f.grants[0].session.closed, true);
   await tick();
-  f.pending[1].reply(true);
-  await tick();
+  assert.equal(f.pending.length, 1);
   assert.equal(sessions.length, 1);
   assert.equal(f.api.manager, undefined);
   update('');
   assert.equal(sessions[0].closed, true);
   await tick();
-  f.pending[2].reply(true);
-  await tick();
+  assert.equal(f.pending.length, 1);
   assert.equal(f.grants.length, 2);
   f.win.dispatchEvent(new f.win.Event('offline'));
   assert.equal(sessions.length, 2);
   f.renew();
   await tick();
-  f.pending[3].reply(false);
+  f.pending[1].reply(false);
   await tick();
   assert.equal(sessions[1].closed, true);
   f.win.dispatchEvent(new f.win.Event('offline'));
   assert.equal(sessions.length, 2);
+});
+
+test('one check per login even after hours and repeated foreground events', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const f = fixture(t);
+  const doc = f.win.document;
+  Object.defineProperty(doc, 'hidden', {value:false});
+  const foreground = () => doc.dispatchEvent(new f.win.Event('visibilitychange'));
+  const ready = f.start();
+  f.login(123);
+  await tick();
+  f.pending[0].reply(true);
+  await ready;
+  for (const delay of [30000,60000,3600000,86400000]) {
+    now += delay;
+    foreground();
+    f.renew();
+    await tick();
+    assert.equal(f.pending.length, 1);
+    assert.equal(f.grants[0].session.closed, false);
+  }
+  f.handlers.get('ClientLogoutRep')();
+  assert.equal(f.grants[0].session.closed, true);
+  f.login(123);
+  await tick();
+  assert.equal(f.pending.length, 2);
+  f.pending[1].reply(true, 'wrong');
+  await tick();
+  now += 3600000;
+  foreground();
+  await tick();
+  assert.equal(f.pending.length, 2);
+  assert.equal(f.grants.length, 2);
+  assert.equal(f.grants[1].session.closed, true);
+  assert.equal(f.api.manager, undefined);
+});
+
+test('new denial tears down loaded plugins and blocks the next start until cleared', async t => {
+  const f = fixture(t);
+  f.start();
+  f.login(123);
+  await tick();
+  assert.ok(f.api.manager);
+  f.pending[0].reply(false, undefined, {...notice,basis:'device'});
+  await tick();
+  assert.equal(f.grants[0].session.closed, true);
+  assert.equal(f.api.manager, undefined);
+  assert.equal(f.win.localStorage.getItem(DENIAL_KEY), '1');
+  f.login(456);
+  await tick();
+  assert.equal(f.grants.length, 1);
+  f.pending[1].reply(true);
+  await tick();
+  assert.equal(f.grants.length, 2);
+  assert.equal(f.win.localStorage.getItem(DENIAL_KEY), null);
+});
+test('switching during initialization never verifies the abandoned account', async t => {
+  const f = fixture(t);
+  const starts = [];
+  const ready = guardToolbox(f.win, f.api, session => new Promise(resolve => {
+    starts.push({session, resolve});
+  }));
+  f.login(123);
+  await tick();
+  assert.equal(f.pending.length, 0);
+  f.login(456);
+  await tick();
+  assert.equal(starts[0].session.closed, true);
+  starts[0].resolve(f.api);
+  await tick();
+  assert.equal(f.pending.length, 0);
+  starts[1].resolve(f.api);
+  await tick();
+  assert.equal(f.pending.length, 1);
+  assert.equal(f.pending[0].data.code, '0000000456');
+  f.pending[0].reply(true);
+  assert.equal(await ready, f.api);
 });
