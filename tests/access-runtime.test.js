@@ -6,7 +6,7 @@ import { DENIAL_KEY, ACCESS_KEY, ACCESS_URL, checkAccess, checkEntryDevice, scri
 import { publicNotice } from '../src/core/access-notice.js';
 import { ResourceScope } from '../src/core/resources.js';
 
-const tick = () => new Promise(resolve => setImmediate(resolve));
+const tick = () => new Promise(resolve => setTimeout(resolve, 30));
 const notice = {state:'open', ref:'BAN-0123456789ABCDEF', until:1893456000, issue:null};
 test('device-only denial can show a public draft before core startup and is removed on navigation', async t => {
   const {win,pending} = fixture(t);
@@ -128,6 +128,7 @@ test('microclient sends only the current code via IPC and refuses a non-boolean 
 });
 function fixture(t, policy) {
   const win = new JSDOM('', {url:'https://web.sanguosha.com/220/h5_2/index.php'}).window;
+  Object.defineProperty(win.crypto, 'subtle', {value:globalThis.crypto.subtle});
   const scope = new ResourceScope(), api = { scope }, grants = [], pending = [];
   const handlers = new Map();
   win.ServerProxy = { ConnId: 5, ConnectedSucess1: true, event() {},

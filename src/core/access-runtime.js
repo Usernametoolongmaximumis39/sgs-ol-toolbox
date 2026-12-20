@@ -1,3 +1,4 @@
+import { offlineDecision, hold, settle } from './access-offline.js';
 import { verifyRuntime, ACCESS_KEY, knownDenial, rememberDenial } from './access-check.js';
 import { accessNotice } from './access-notice.js';
 import { createGameAdapter } from './game.js';
@@ -97,6 +98,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       show();
       request?.abort();
       request = null;
+      deadline = 0;
       checked = false;
       suspend();
     }
@@ -113,11 +115,42 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
     function identify() {
       try { return player.code(); } catch { return ''; }
     }
+    const failures = new Map();
+    const week = 7 * 86400000;
+    let deadline = 0;
+    function readDeadline(code) {
+      try {
+        const time = Number(win.localStorage.getItem('sgs-toolbox-access-failure-v1.' + code));
+        return Number.isFinite(time) && time > 0 ? time + week : 0;
+      } catch { return failures.get(code) || 0; }
+    }
+    function saveDeadline(code, time) {
+      deadline = time ? time + week : 0;
+      failures.set(code, deadline);
+      const key = 'sgs-toolbox-access-failure-v1.' + code;
+      try {
+        if (time) win.localStorage.setItem(key, String(time));
+        else win.localStorage.removeItem(key);
+      } catch {}
+    }
+    function unavailable(code) {
+      if (scope.closed || hidden || code !== current || code !== identify()) return;
+      deadline = readDeadline(code) || deadline;
+      if (!deadline) saveDeadline(code, Date.now());
+      if (!preflight && !knownDenial(win) && Date.now() < deadline) {
+        permitted = code;
+        report('');
+        void resume(code);
+        return;
+      }
+      suspend();
+      report('offline');
+    }
     let generation = 0, preflight = false;
     async function begin(code) {
       permitted = '';
       checked = true;
-      const token = generation;
+      const token = ++generation;
       if (policy && !watching) {
         watching = true;
         policy.watch(scope, (next, data) => {
@@ -131,28 +164,54 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
           }
         });
       }
-      if (!preflight && !knownDenial(win) && !reason) {
+      let hit;
+      try { hit = await offlineDecision(win, code); }
+      catch { preflight = true; }
+      if (scope.closed || hidden || token !== generation || code !== identify()) return;
+      if (hit) {
+        preflight = true;
+        hold(win, hit);
+        rememberDenial(win, true);
+        suspend();
+        stopRecording();
+        if (status !== 'denied') channel?.postMessage('check');
+        report('denied');
+        if (win.navigator.onLine === false) return;
+        return verify(code, hit);
+      }
+      deadline = readDeadline(code);
+      if (!preflight && !knownDenial(win) && !reason && (!deadline || Date.now() < deadline)) {
         await resume(code);
         if (scope.closed || hidden || token !== generation || !active) return;
-        if (code !== identify() || win.navigator.onLine === false) { reset(); poll(); return; }
+        if (code !== identify()) { reset(); poll(); return; }
       }
+      if (win.navigator.onLine === false) return unavailable(code);
       await verify(code);
     }
-    async function verify(code) {
+    async function verify(code, hit) {
       const controller = request = new win.AbortController();
       const timeout = win.setTimeout(() => {
         if (request !== controller) return;
         controller.abort();
         request = null;
-        suspend();
-        report('offline');
+        unavailable(code);
       }, 6000);
       let allowed, notice, coreVersion;
-      try { allowed = await verifyRuntime(win, code, controller.signal, microclient, port, value => { notice = value; }, value => { coreVersion = value; }); } catch {}
+      try { allowed = await verifyRuntime(win, hit?.target ?? code, controller.signal, microclient, port, value => { notice = value; }, value => { coreVersion = value; }); } catch {}
       finally { win.clearTimeout(timeout); }
       if (scope.closed || request !== controller) return;
       request = null;
-      if (code !== identify() || win.navigator.onLine === false) { reset(); poll(); return; }
+      if (code !== identify()) { reset(); poll(); return; }
+      if (typeof allowed !== 'boolean') return unavailable(code);
+      if (hit) {
+        settle(win, hit, allowed);
+        if (allowed && hit.target !== code) {
+          reset();
+          poll();
+          return;
+        }
+      }
+      saveDeadline(code, 0);
       if (!allowed) {
         if (allowed === false) { rememberDenial(win, true); preflight = true; permitted = ''; stopRecording(); }
         suspend();
@@ -197,11 +256,14 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       const code = identify();
       if (code !== current) { permitted = ''; reset(); current = code; status = ''; }
       if (!code) return;
-      if (win.navigator.onLine === false) { if (active || request) reset(); report('offline'); return; }
+      if (deadline && Date.now() >= deadline && !request && status !== 'offline') {
+        suspend();
+        report('offline');
+      }
       if (!request && !checked) void begin(code);
     }
     function renew() {
-      if (!active && !request && !recording) checked = false;
+      if (!request && (deadline || (!active && !recording))) checked = false;
       poll();
     }
     try {
@@ -210,9 +272,16 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       scope.add(() => channel.close());
     } catch {}
     scope.add(() => { reset(); resolve(null); });
-    scope.listen(win, 'offline', () => { reset(); report('offline'); });
+    scope.listen(win, 'offline', poll);
     scope.listen(win, 'online', renew);
+    scope.interval(() => {
+      if (!hidden && current && !request && !active && win.navigator.onLine !== false && status === 'offline' && knownDenial(win)) renew();
+    }, 60000);
     scope.listen(win, 'storage', event => {
+      if (current && event.key === 'sgs-toolbox-access-failure-v1.' + current) {
+        deadline = readDeadline(current);
+        if (!deadline && status === 'offline') renew();
+      }
       if (event.key === ACCESS_KEY || event.key === null) { preflight = true; reset(); poll(); }
     });
     // Allow the native version choice listener to finish its own pagehide.

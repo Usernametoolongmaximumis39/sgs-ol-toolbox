@@ -127,7 +127,7 @@ export function checkEntryDevice(win, enter, scriptIdentity, monitor, skipInitia
     show();
   }
   function restart() { if (!stopped) { revoke(); void attempt(); } }
-  const stop = () => { stopped = true; revoke(); };
+  const stop = () => { stopped = true; if (!monitor) win.removeEventListener('online', restart); revoke(); };
   if (monitor) {
     win.addEventListener('offline', () => { revoke(); });
     win.addEventListener('online', restart);
@@ -139,6 +139,7 @@ export function checkEntryDevice(win, enter, scriptIdentity, monitor, skipInitia
       win.addEventListener('pagehide', () => channel.close(), { once:true });
     } catch {}
   }
+  if (!monitor) win.addEventListener('online', restart);
   win.addEventListener('pagehide', stop, { once: !monitor });
   async function attempt() {
     if (stopped) return;
@@ -154,7 +155,7 @@ export function checkEntryDevice(win, enter, scriptIdentity, monitor, skipInitia
     monitor?.(allowed === true);
     show(allowed === false ? notice || { state: 'blocked' } : null);
     if (allowed) {
-      if (!monitor) win.removeEventListener('pagehide', stop);
+      if (!monitor) { win.removeEventListener('online', restart); win.removeEventListener('pagehide', stop); }
       enter();
     }
 
