@@ -149,6 +149,35 @@ function fixture(t, policy) {
   return {win, api, pending, grants, start, login, handlers, renew:()=>win.dispatchEvent(new win.Event('online'))};
 }
 
+test('a brief loss of the main connection during local checks retries the same login', async t => {
+  const f = fixture(t);
+  // Control the polling boundary so even a busy test runner cannot extend the
+  // temporary disconnect past the next scheduled account observation.
+  let poll;
+  const interval = f.api.scope.interval.bind(f.api.scope);
+  f.api.scope.interval = (fn, ms) => {
+    if (ms === 500) { poll = fn; return; }
+    return interval(fn, ms);
+  };
+  const ready = f.start();
+  f.login(123);
+  await Promise.resolve();
+  f.win.ServerProxy.ConnectedSucess1 = false;
+  await tick();
+  assert.equal(f.pending.length, 0);
+  assert.equal(f.grants.length, 0);
+  f.win.ServerProxy.ConnectedSucess1 = true;
+  poll();
+  await tick();
+  assert.equal(f.pending.length, 1);
+  assert.equal(f.pending[0].data.code, '0000000123');
+  f.pending[0].reply(true);
+  assert.equal(await ready, f.api);
+  poll();
+  assert.equal(f.grants.length, 1);
+  assert.equal(f.pending.length, 1);
+});
+
 test('only the native main account can open a runtime and old grants cannot follow a switch', async t => {
   const f = fixture(t);
   f.win.localStorage.setItem(DENIAL_KEY, "1");

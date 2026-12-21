@@ -587,7 +587,7 @@ async function handleDesktopTools(shellContents, request) {
 }
 
 ipcMain.handle('sgs-toolbox:channel-shell:v1', (event, request) => {
-  if (accounts && typeof request?.action === 'string' && /^(?:accounts|tabs|seckill):/.test(request.action)) return accounts.handle(event, request);
+  if (accounts && typeof request?.action === 'string' && /^(?:accounts|tabs|seckill|android):/.test(request.action)) return accounts.handle(event, request);
   if (typeof request?.action === 'string' && /^(?:core|window|sync|desktop):/.test(request.action)) {
     if (!shells.has(event.sender) || !isShell(event.sender.getURL()) || !isShell(topFrameURL(event))) {
       throw new Error('仅允许微端外壳管理工具箱');
@@ -625,8 +625,8 @@ const waitForGamePreload = '(' + function (channel) {
   }).catch(error => console.error('[工具箱微端]', error));
 }.toString() + ')(' + JSON.stringify(preloadAfterCommit) + ');';
 
-// Electron 10 can report the old renderer's frame IDs during a cross-site
-// redirect. In that case the new preload must wait for the committed IDs.
+// Electron 10 can report the previous renderer's IDs at navigation start,
+// including same-origin login and reload. Only commit confirms the game frame.
 app.on('web-contents-created', function (_, contents) {
   let committedFrame, finishRedirect;
   const observation = contents.getType?.() === 'webview' && typeof MicroclientScriptObservation !== 'undefined'
@@ -650,7 +650,7 @@ app.on('web-contents-created', function (_, contents) {
   contents.on('did-start-navigation', (_, url, inPlace, mainFrame, processId, routingId) => {
     if (!mainFrame) return;
     if (!inPlace) observation?.navigate(url);
-    const wait = !inPlace && needsGamePreload(url) && committedFrame && new URL(committedFrame.url).origin !== new URL(url).origin;
+    const wait = !inPlace && needsGamePreload(url);
     remember(url, processId, routingId, wait);
   });
   const redirect = (_, url, _inPlace, mainFrame, processId, routingId) => {

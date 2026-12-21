@@ -184,6 +184,31 @@ test('microclient excludes dev, browser compatibility implementation and lite pl
   assert(!code.includes('.market-update-actions') && !code.includes('.feedback-form'));
   assert(!code.includes('tipsRollOut'), 'touch previews belong in the browser bundle');
 });
+test('late compatibility install reaches native controls when game globals shadow DOM classes', t => {
+  const w = new JSDOM('', { runScripts: 'outside-only' }).window;
+  t.after(() => w.close());
+  const doc = w.document, button = doc.createElement('button'), fragment = doc.createDocumentFragment();
+  for (const name of ['Element', 'Document', 'DocumentFragment']) delete w[name].prototype.replaceChildren;
+  for (const name of ['Element', 'HTMLElement', 'Document', 'DocumentFragment']) w[name] = class GameClass {};
+  assert.equal(button.replaceChildren, undefined);
+  installMicroAPIs(w);
+  const installed = button.replaceChildren;
+  installMicroAPIs(w);
+  assert.equal(button.replaceChildren, installed);
+  for (const node of [button, fragment, doc.createElement('div').attachShadow({ mode: 'open' })]) {
+    node.append('old');
+    const icon = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    node.replaceChildren(icon);
+    assert.equal(node.childNodes.length, 1);
+    assert.equal(node.firstChild, icon);
+  }
+  assert.equal(typeof doc.replaceChildren, 'function');
+  assert.equal(w.Element.prototype.replaceChildren, undefined);
+  assert.equal(w.HTMLElement.prototype.showPopover, undefined);
+  button.showPopover();
+  assert(button.matches('button') && button.matches(':popover-open'));
+  button.hidePopover();
+});
 test('old Chromium receives the APIs used by unchanged market packages', () => {
   const dom = new JSDOM('', { runScripts: 'outside-only' }), w = dom.window;
   delete w.Object.hasOwn; delete w.Array.prototype.at;

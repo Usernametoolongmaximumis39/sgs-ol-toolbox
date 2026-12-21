@@ -24,7 +24,11 @@ function readTabs(directory, channels) {
     const channelId = entry?.channelId === 7 ? 1 : entry?.channelId;
     if (!entry || !containsChannel(channelId) || typeof entry.id !== 'string' ||
       (entry.id !== MAIN_TAB && !tabId.test(entry.id)) || tabs.some(tab => tab.id === entry.id)) continue;
-    tabs.push({ id: entry.id, channelId, open: entry.open === true || (value.version === 1 && entry.id === MAIN_TAB),
+    // Android channel entry URLs carry short-lived signatures; keep their
+    // profiles recoverable but never auto-open them on startup.
+    const isEphemeralEntry = typeof channelId === 'string';
+    const open = !isEphemeralEntry && (entry.open === true || (value.version === 1 && entry.id === MAIN_TAB));
+    tabs.push({ id: entry.id, channelId, open,
       accountId: entry.channelId === channelId && typeof entry.accountId === 'string' && accountId.test(entry.accountId) ? entry.accountId : null });
   }
   return { tabs, active: tabs.some(tab => tab.id === value.active && tab.open) ? value.active : tabs.find(tab => tab.open)?.id ?? null,
@@ -36,12 +40,12 @@ function createTabs(directory, channels, primaryChannel) {
   const primary = { id: MAIN_TAB, channelId: primaryChannel, open: true, accountId: null };
   const hasPrimary = channels.some(channel => channel.id === primaryChannel);
   let value = readTabs(directory, channels) || {
-    tabs: hasPrimary ? [primary] : [], active: hasPrimary ? MAIN_TAB : null,
-    audioMode: 'first', startupMode: 'restore'
+    tabs: hasPrimary ? [primary] : [], active: null,
+    audioMode: 'first', startupMode: 'blank'
   };
-  if (value.startupMode === 'blank') {
-    value = { ...value, tabs: value.tabs.map(tab => ({ ...tab, open: false })), active: null };
-  }
+  // Always boot into the redesigned Start Page while keeping every saved
+  // session profile, partition, and account link recoverable on demand.
+  value = { ...value, startupMode: 'blank', tabs: value.tabs.map(tab => ({ ...tab, open: false })), active: null };
   function save(tabs, active, settings) {
     const next = { ...value, ...settings, tabs, active };
     writeJSON(file(directory), { version: 2, ...next });
@@ -71,6 +75,13 @@ function createTabs(directory, channels, primaryChannel) {
       const tab = value.tabs.find(entry => entry.id === id);
       if (!tab) throw new Error('标签不存在');
       return id === value.active ? value : change(id, { open: true }, id);
+    },
+    restoreAll() {
+      const restorable = value.tabs.filter(tab => !tab.open && typeof tab.channelId !== 'string');
+      if (!restorable.length) return value;
+      const tabs = value.tabs.map(tab => !tab.open && typeof tab.channelId !== 'string' ? { ...tab, open: true } : tab);
+      const active = value.active ?? restorable[0].id;
+      return save(tabs, active);
     },
     close(id) {
       const index = value.tabs.findIndex(tab => tab.id === id && tab.open);

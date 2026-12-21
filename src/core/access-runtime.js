@@ -164,7 +164,8 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       } catch {}
     }
     function unavailable(code) {
-      if (scope.closed || hidden || code !== current || code !== identify()) return;
+      if (scope.closed || hidden || code !== current) return;
+      if (code !== identify()) { reset(); poll(); return; }
       show();
       deadline = readDeadline(code) || deadline;
       if (!deadline) saveDeadline(code, Date.now());
@@ -199,7 +200,10 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       let hit;
       try { hit = await offlineDecision(win, code); }
       catch { preflight = true; }
-      if (scope.closed || hidden || token !== generation || code !== identify()) return;
+      if (scope.closed || hidden || token !== generation) return;
+      // A brief gap can disappear between polls. Invalidate this attempt so
+      // the same account can start a fresh check when it is visible again.
+      if (code !== identify()) { reset(); poll(); return; }
       if (hit) {
         preflight = true;
         hold(win, hit);

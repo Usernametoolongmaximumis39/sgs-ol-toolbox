@@ -23,12 +23,14 @@ test('retired Feihuo tabs keep their own sessions under the official login witho
     ],
   }));
   const layout = createTabs(directory, channels, 1);
-  assert.equal(layout.current().active, other);
+  assert.equal(layout.current().active, null);
   assert.deepEqual(layout.current().tabs.map(t => [t.channelId, t.accountId, partitionFor(t.id)]),
     [[1, null, ''], [1, null, 'persist:sgs-toolbox-game-' + other]]);
   assert.throws(() => layout.create(7));
   layout.select('primary');
-  assert.deepEqual(createTabs(directory, channels, 1).current(), layout.current());
+  assert.equal(createTabs(directory, channels, 1).current().active, null);
+  assert.deepEqual(createTabs(directory, channels, 1).current().tabs.map(t => [t.id, t.channelId, t.open]),
+    [['primary', 1, false], [other, 1, false]]);
 });
 
 test('a legacy session keeps account links and partitions when reordered, closed and restored', t => {
@@ -41,8 +43,10 @@ test('a legacy session keeps account links and partitions when reordered, closed
     ],
   }));
   const layout = createTabs(directory, channels, 1);
-  assert.equal(layout.current().startupMode, 'restore');
+  assert.equal(layout.current().startupMode, 'blank');
   assert.equal(layout.current().audioMode, 'active');
+  assert.deepEqual(openIds(layout), []);
+  layout.restoreAll();
   assert.deepEqual(openIds(layout), ['primary', other]);
   const last = layout.create(3).active;
   layout.select(other);
@@ -50,14 +54,17 @@ test('a legacy session keeps account links and partitions when reordered, closed
   assert.deepEqual(openIds(layout), [other, last, 'primary']);
   assert.equal(layout.current().active, other);
   assert.throws(() => layout.move(other, 'missing', 'after'), /排序位置无效/);
-  const restored = createTabs(directory, channels, 1);
-  assert.deepEqual(openIds(restored), [other, last, 'primary']);
-  assert.equal(restored.current().active, other);
-  restored.close(other);
-  assert.equal(restored.current().active, last);
-  restored.close('primary');
-  restored.close(last);
-  assert.equal(restored.current().active, null);
+  const restarted = createTabs(directory, channels, 1);
+  assert.deepEqual(openIds(restarted), []);
+  assert.equal(restarted.current().active, null);
+  restarted.restoreAll();
+  assert.deepEqual(openIds(restarted), [other, last, 'primary']);
+  assert.equal(restarted.current().active, other);
+  restarted.close(other);
+  assert.equal(restarted.current().active, last);
+  restarted.close('primary');
+  restarted.close(last);
+  assert.equal(restarted.current().active, null);
   const empty = createTabs(directory, channels, 1);
   assert.deepEqual(openIds(empty), []);
   assert.equal(empty.current().active, null);
@@ -66,23 +73,25 @@ test('a legacy session keeps account links and partitions when reordered, closed
   assert.equal(partitionFor(other), 'persist:sgs-toolbox-game-' + other);
 });
 
-test('blank startup keeps profiles recoverable and only changes the next launch', t => {
+test('startup always opens start page while keeping profiles recoverable', t => {
   const directory = profile(t);
   const layout = createTabs(directory, channels, 1);
+  layout.select('primary');
   const other = layout.create(3).active;
-  layout.setStartupMode('blank');
   assert.deepEqual(openIds(layout), ['primary', other]);
-  const blank = createTabs(directory, channels, 1);
-  assert.deepEqual(openIds(blank), []);
-  assert.equal(blank.current().active, null);
-  assert.equal(blank.current().tabs.length, 2);
-  blank.select(other);
-  assert.throws(() => blank.move(other, 'primary', 'before'), /排序位置无效/);
-  assert.throws(() => blank.setStartupMode('unknown'), /启动方式无效/);
-  blank.setStartupMode('restore');
-  const restored = createTabs(directory, channels, 1);
-  assert.deepEqual(openIds(restored), [other]);
-  assert.equal(restored.current().active, other);
+  const next = createTabs(directory, channels, 1);
+  assert.deepEqual(openIds(next), []);
+  assert.equal(next.current().active, null);
+  assert.equal(next.current().tabs.length, 2);
+  next.select(other);
+  assert.throws(() => next.move(other, 'primary', 'before'), /排序位置无效/);
+  assert.throws(() => next.setStartupMode('unknown'), /启动方式无效/);
+  next.setStartupMode('restore');
+  const restarted = createTabs(directory, channels, 1);
+  assert.deepEqual(openIds(restarted), []);
+  assert.equal(restarted.current().active, null);
+  restarted.restoreAll();
+  assert.deepEqual(openIds(restarted), ['primary', other]);
 });
 
 test('account reuse opens the original channel profile and retires a new empty tab in one write', t => {
@@ -100,8 +109,8 @@ test('account reuse opens the original channel profile and retires a new empty t
   assert.equal(layout.forAccount(3, savedId).id, otherChannel);
   layout.reuse(empty, original, { activate: true, discard: true });
   const restarted = createTabs(directory, channels, 1);
-  assert.equal(restarted.current().active, original);
-  assert.deepEqual(openIds(restarted), ['primary', original, otherChannel]);
+  assert.equal(restarted.current().active, null);
+  assert.deepEqual(openIds(restarted), []);
   assert.ok(!restarted.current().tabs.some(tab => tab.id === empty));
   assert.equal(restarted.forAccount(1, savedId).id, original);
 });

@@ -4,14 +4,16 @@ const path = require('path');
 const { fileURLToPath } = require('url');
 const { randomBytes } = require('crypto');
 const { createStore } = require('./accounts-store.cjs');
-const { createAccessVerifier } = require('./access-host.cjs');
 const { createUserSettings } = require('./user-settings.cjs');
+const { createAccessVerifier } = require('./access-host.cjs');
 const { loginChannel, entryChannel, channelURL, fitNativeLogin, isBaiduMicroend, ipc, validCredentials, partnerClassicEntry, partnerServerEntry, resumePartnerSession } = require('./account-pages.cjs');
 const managesAccounts = ({ id }) => id === 1 || id === 3;
 const { CLASSIC_ENTRY, isRemasteredPage } = require('../src/core/official-entry-page.js');
 const { switchToClassic } = require('../src/core/classic-version-switch.js');
 const { mountAccounts } = require('./accounts-shell.cjs');
+const { mountStartPage } = require('./start-page-shell.cjs');
 const { mountLocalSyncPanel, mountGithubQuality } = require('./local-sync-shell.cjs');
+const { ANDROID_CHANNELS, isAndroidChannel, createAndroidChannels } = require('./android-channels.cjs');
 const { MAIN_TAB, accountId, partitionFor, readTabs, createTabs } = require('./tabs-state.cjs');
 const { roomPlay, createRoomPlay } = require('./room-play-host.cjs');
 const { createSchedule, terminal } = require('./seckill-schedule.cjs');
@@ -33,9 +35,10 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
   const guests = new WeakMap();
   const freshTabs = new Set();
   const pendingLogins = new Map();
+  const pendingEntryUrls = new Map();
   const store = createStore(() => app.getPath('userData'));
-  const verifyAccess = createAccessVerifier(() => app.getPath('userData'), download);
   const userSettings = createUserSettings(() => app.getPath('userData'));
+  const verifyAccess = createAccessVerifier(() => app.getPath('userData'), download);
   const reservationChannel = 'sgs-toolbox:seckill-reservation:v1';
   const reservationResult = 'sgs-toolbox:seckill-reservation-result:v1';
   let schedule, scheduleTimer, mainShell;
@@ -43,7 +46,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
   const tabs = () => {
     if (!profiles) {
       const { channels, running } = channelState();
-      profiles = createTabs(app.getPath('userData'), channels, running);
+      profiles = createTabs(app.getPath('userData'), [...channels, ...ANDROID_CHANNELS], running);
     }
     return profiles;
   };
@@ -73,9 +76,38 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
   function closeTab(id) {
     tabs().close(id);
     pendingLogins.delete(id);
+    pendingEntryUrls.delete(id);
     const guest = state.guests.get(id);
     if (guest) guest.closed = true;
   }
+  function openAndroidGameTab({ channelId, accountId: savedKey, enterUrl }) {
+    if (!isAndroidChannel(channelId) || !isGameURL(enterUrl)) throw new Error('安卓渠道入场地址无效');
+    const layout = tabs();
+    let target = savedKey ? layout.forAccount(channelId, savedKey) : null;
+    if (target) {
+      const existing = state.guests.get(target.id);
+      if (existing && !existing.closed) existing.closed = true;
+      pendingEntryUrls.set(target.id, enterUrl);
+      layout.select(target.id);
+    } else {
+      const created = layout.create(channelId).active;
+      if (savedKey) layout.link(created, savedKey);
+      pendingEntryUrls.set(created, enterUrl);
+      target = { id: created };
+    }
+    syncTabs();
+    tabWindows?.focus(target.id, true);
+    notifyAll({ type: 'tab-opened', tabId: target.id });
+    return target.id;
+  }
+  const androidChannels = createAndroidChannels({
+    getDirectory: () => app.getPath('userData'),
+    BrowserWindow,
+    session,
+    getParentWindow: () => state.window || tabWindows?.main?.() || null,
+    emit: detail => notifyAll(detail),
+    openGameTab: openAndroidGameTab
+  });
   function syncTabs() {
     tabWindows?.sync(tabs().current());
     applyAudio(state);
@@ -285,7 +317,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
         if (!page) mainShell = contents;
         if (page) page.ready = true;
         const pageArgument = tabWindows ? JSON.stringify(page?.id ?? null) : 'undefined';
-        contents.executeJavaScript(`(${mountAccounts.toString()})(${mountLocalSyncPanel.toString()}, ${mountGithubQuality.toString()}, ${mountSeckillSchedule.toString()}, ${pageArgument});`).catch(() => {});
+        contents.executeJavaScript(`(${mountAccounts.toString()})(${mountLocalSyncPanel.toString()}, ${mountGithubQuality.toString()}, ${mountSeckillSchedule.toString()}, ${pageArgument}, ${mountStartPage.toString()});`).catch(() => {});
         if (!page && tabWindows) {
           globalShortcut?.unregister('F11');
           globalShortcut?.register('F11', () => {
@@ -308,10 +340,15 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
       const partition = params.partition || '';
       const tab = availableTabs(state).find(entry => (entry.partition || partitionFor(entry.id)) === partition);
       const allowedHost = !tabWindows || (tab?.partition ? contents === mainShell : tab?.id === tabWindows.page(contents)?.id);
-      if (!tab || !allowedHost || state.guests.has(tab.id) || !hasGamePreload(preferences) || entryChannel(params.src) !== tab.channelId) {
+      const expectedAndroidEntry = isAndroidChannel(tab?.channelId) ? pendingEntryUrls.get(tab.id) : null;
+      const validEntry = expectedAndroidEntry
+        ? params.src === expectedAndroidEntry && isGameURL(params.src)
+        : entryChannel(params.src) === tab?.channelId;
+      if (!tab || !allowedHost || state.guests.has(tab.id) || !hasGamePreload(preferences) || !validEntry) {
         event.preventDefault();
         return;
       }
+      if (expectedAndroidEntry) pendingEntryUrls.delete(tab.id);
       if (!managesAccounts({ id: tab.channelId })) {
         preferences.nodeIntegration = false;
         preferences.enableRemoteModule = false;
@@ -321,7 +358,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     });
     contents.on('did-attach-webview', (_, guest) => attach(contents, guest));
   });
-  app.on('before-quit', () => { clearInterval(scheduleTimer); tabWindows?.dispose(); });
+  app.on('before-quit', () => { clearInterval(scheduleTimer); androidChannels.cancelActive('微端正在退出'); tabWindows?.dispose(); });
   ipcMain.on(ipc.save, (event, value) => {
     const guest = guests.get(event.sender);
     if (!fromLogin(event, guest) || guest.runner || guest.accountSave || !validCredentials(value)) return;
@@ -535,6 +572,16 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     if (!shells.has(shell) || !fromTop(event, frames.get(shell)) || !isShell(shell.getURL()) ||
       (event.senderFrame && !isShell(event.senderFrame.url))) throw new Error('仅允许微端外壳管理游戏标签和账号');
     if (['seckill:list', 'seckill:add', 'seckill:refresh', 'seckill:cancel'].includes(request.action) && downloadNews) return getSchedule().handle(request);
+    if (request.action.startsWith('android:')) {
+      const result = await androidChannels.handle(request);
+      if (request.action === 'android:delete' && result) {
+        tabs().unlink(request.channel, result);
+        notifyAll();
+      } else if (request.action === 'android:rename') {
+        notifyAll();
+      }
+      return result;
+    }
     if (request.action === 'tabs:room-switch') return state.roomPlay.cycle();
     if (request.action === 'tabs:room-mulligan') return state.roomPlay.refreshOtherHand();
     const layout = tabs();
@@ -586,13 +633,22 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
       applyAudio(state);
       return layout.current().audioMode;
     }
-    const changes = ['tabs:create', 'tabs:select', 'tabs:close', 'tabs:move', 'tabs:toggle-window', 'tabs:drop-window'];
-    if (changes.includes(request.action) && request.action !== 'tabs:create' && !canManage(shell, request.tabId)) throw new Error('标签页已移到其他窗口');
+    const changes = ['tabs:create', 'tabs:select', 'tabs:close', 'tabs:move', 'tabs:toggle-window', 'tabs:drop-window', 'tabs:restore-all'];
+    if (changes.includes(request.action) && !['tabs:create', 'tabs:restore-all'].includes(request.action) && !canManage(shell, request.tabId)) throw new Error('标签页已移到其他窗口');
     if (request.action === 'tabs:create') {
+      if (isAndroidChannel(request.channelId)) throw new Error('安卓渠道请通过起始页登录');
       freshTabs.add(layout.create(request.channelId).active);
       if (tabWindows?.page(shell)?.floating) tabWindows.main().show();
     }
+    if (request.action === 'tabs:restore-all') {
+      layout.restoreAll();
+      if (tabWindows?.page(shell)?.floating) tabWindows.main().show();
+    }
     if (request.action === 'tabs:select') {
+      const targetTab = layout.current().tabs.find(entry => entry.id === request.tabId);
+      if (targetTab && isAndroidChannel(targetTab.channelId) && !targetTab.open) {
+        throw new Error('安卓渠道会话已过期，请在起始页重新登录进入');
+      }
       if (!tabWindows?.isFloating(request.tabId)) layout.select(request.tabId);
     }
     if (request.action === 'tabs:close') closeTab(request.tabId);
@@ -609,15 +665,26 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
       }
       const { channels } = channelState();
       const rows = new Map(await Promise.all(channels.filter(managesAccounts).map(async ({ id }) => [id, await store.list(id).catch(() => [])])));
+      const androidAccounts = await androidChannels.store.listPublic().catch(() => []);
       const page = tabWindows?.page(shell);
-      return { active: visibleTab(shell), channels, roomRoster: state.roomPlay.roster(),
+      return { active: visibleTab(shell), channels,
+        androidChannels: ANDROID_CHANNELS.map(({ id, name }) => ({ id, name })),
+        roomRoster: state.roomPlay.roster(),
         floating: page?.floating === true, fullscreen: tabWindows?.windowFor(shell)?.isFullScreen() === true,
         maximized: tabWindows?.windowFor(shell)?.isMaximized() === true,
         retiring: [...state.guests.values()].filter(guest => guest.closed).map(guest => guest.tabId),
         runners: tabWindows && shell !== mainShell ? [] : [...state.runners.values()].map(({ id, channelId, partition }) => ({ id, channelId, partition, open: true })),
         tabs: layout.current().tabs.filter(tab => !tab.open || canManage(shell, tab.id)).map(({ id, channelId, open, accountId: savedId }) => {
-        const account = rows.get(channelId)?.find(entry => entry.id === savedId);
-        return { id, channelId, open, label: account?.name || account?.username || '' };
+        const account = isAndroidChannel(channelId)
+          ? androidAccounts.find(entry => entry.channel === channelId && entry.tabKey === savedId)
+          : rows.get(channelId)?.find(entry => entry.id === savedId);
+        return {
+          id, channelId, open,
+          accountId: savedId || null,
+          androidAccountId: isAndroidChannel(channelId) ? (account?.id || null) : null,
+          entryUrl: open && isAndroidChannel(channelId) ? (pendingEntryUrls.get(id) || '') : '',
+          label: isAndroidChannel(channelId) ? (account?.title || '') : (account?.name || account?.username || '')
+        };
       }) };
     }
     const active = visibleTab(shell);
@@ -641,6 +708,28 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
       return;
     }
     if (request.action === 'accounts:rename') return store.rename(channelId, savedId, request.name);
+    if (request.action === 'accounts:launch') {
+      const credentials = await store.get(channelId, savedId);
+      if (!credentials) throw new Error('此账号已删除或无法读取');
+      const existingTab = layout.forAccount(channelId, savedId);
+      if (existingTab) {
+        const existingGuest = state.guests.get(existingTab.id);
+        if (!existingTab.open || !existingGuest || existingGuest.closed || !isGameURL(existingGuest.contents.getURL())) {
+          pendingLogins.set(existingTab.id, savedId);
+        }
+        selectTab(existingTab.id);
+        notifyAll({ type: 'tab-opened', tabId: existingTab.id });
+        if (existingGuest && !existingGuest.closed) void loginReusedTab(existingGuest);
+        return 'launched';
+      }
+      const created = layout.create(channelId).active;
+      freshTabs.add(created);
+      pendingLogins.set(created, savedId);
+      syncTabs();
+      tabWindows?.focus(created, true);
+      notifyAll({ type: 'tab-opened', tabId: created });
+      return 'launched';
+    }
     if (request.action !== 'accounts:login') throw new Error('未知的账号操作');
     if (request.tabId !== active || tab?.channelId !== channelId) throw new Error('请先切换到同渠道的账号标签');
     if (!login() || guest.login || guest.accountSave) return 'form';

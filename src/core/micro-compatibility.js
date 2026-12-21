@@ -1,7 +1,27 @@
 // Official Windows 1.1.6 embeds Chromium 85. Keep published plugin bytes intact.
 // These standard API shims are intentionally retained for the life of the page.
 export function installMicroAPIs(win) {
-  for (const proto of [win.Element.prototype, win.DocumentFragment.prototype, win.Document.prototype]) if (!proto.replaceChildren) Object.defineProperty(proto, 'replaceChildren', { configurable: true, writable: true, value(...nodes) { while (this.firstChild) this.removeChild(this.firstChild); this.append(...nodes); } });
+  // Login can finish after the page has defined its own global Element.
+  // Resolve DOM prototypes from actual nodes in this document's realm.
+  const doc = win.document, button = doc.createElement('button');
+  function owner(node, method) {
+    for (let proto = Object.getPrototypeOf(node); proto; proto = Object.getPrototypeOf(proto)) {
+      if (Object.prototype.hasOwnProperty.call(proto, method)) return proto;
+    }
+    throw new Error('无法定位微端 DOM 接口 ' + method);
+  }
+  const element = owner(button, 'getAttribute'), html = owner(button, 'click');
+  const fragment = Object.getPrototypeOf(doc.createDocumentFragment());
+  for (const proto of [element, fragment, owner(doc, 'createElement')]) {
+    if (typeof proto.replaceChildren === 'function') continue;
+    Object.defineProperty(proto, 'replaceChildren', {
+      configurable: true, writable: true,
+      value(...nodes) {
+        while (this.firstChild) this.removeChild(this.firstChild);
+        this.append(...nodes);
+      }
+    });
+  }
   if (!win.Object.hasOwn) Object.defineProperty(win.Object, 'hasOwn', { value: (o, k) => win.Object.prototype.hasOwnProperty.call(o, k), configurable: true, writable: true });
   if (!win.Array.prototype.at) Object.defineProperty(win.Array.prototype, 'at', { value(index) {
     const n = Math.trunc(Number(index) || 0), i = n < 0 ? this.length + n : n;
@@ -27,11 +47,11 @@ export function installMicroAPIs(win) {
     };
     return clone(value);
   };
-  if (!win.HTMLElement.prototype.showPopover) {
-    const matches = win.Element.prototype.matches;
-    win.Element.prototype.matches = function(selector) { return selector === ':popover-open' ? this.hasAttribute('data-micro-popover-open') : matches.call(this, selector); };
-    win.HTMLElement.prototype.showPopover = function() { this.setAttribute('data-micro-popover-open', ''); };
-    win.HTMLElement.prototype.hidePopover = function() { this.removeAttribute('data-micro-popover-open'); };
+  if (!html.showPopover) {
+    const matches = element.matches;
+    element.matches = function(selector) { return selector === ':popover-open' ? this.hasAttribute('data-micro-popover-open') : matches.call(this, selector); };
+    html.showPopover = function() { this.setAttribute('data-micro-popover-open', ''); };
+    html.hidePopover = function() { this.removeAttribute('data-micro-popover-open'); };
   }
 }
 
