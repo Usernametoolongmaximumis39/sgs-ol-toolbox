@@ -16,6 +16,24 @@ export async function registerBundledPackages(manager, scope, onlyPlugin) {
     return;
   }
   const replacements = { cards: REPLACED_CARD_PACKAGES, backgrounds: REPLACED_BACKGROUND_PACKAGES,
+    // Pilot Full overlay. Only migrate verified earlier packages once, retaining rollback.
+    'poker-lobby': [
+      'e11ddff6606d76f0b4f618e86332f25988249161cc104db9cabe2a3f2d456705',
+      '3527293f61df87c7fbf0d1888e76ea7c3f427b6631e6eaabeee1e246695b2a41',
+      '3f744abd2ed70e97171a58a8ed8ea4a617e00f3a542aff08a1f443aaecfaa946',
+      '0e1189363de5c1982f55cf5312965e962147a1b2b54e8b893e8afb9fda708e08',
+      'b6ca0e858bc012a32558d4bad377fbafd93edbc3c06f2147177815f6f1c43a30',
+      '0c53bce615440d04f297325e8117465a0dae09b430efc316dc23ec7f61b683c1',
+      '9c17d5d3e6e8c1884335da6c6e964991c8b27a9309b04fa8e82d5bd06dd524fd',
+      '6ccd95c207fa0a9e4a2ef537007dd30a8f51ac1f9253a3331cbcdd5c1cb9e8c0',
+      'c005b6d3daa64a7c039c20ebece545c1dd3fda2fdb2b1d9302be656109545c49',
+      'a8089ef5e48fb5fca00edef16c2a5a99e0efcfa02ed2e168f852bee174c30408',
+      '2f503f1f5c28ff3b2a8a8350bddc7c129d2084b0a33acce40ddaf560743aaad3',
+      '0e76cf1f2f56724e79e30a3d446d9be7bc72861518dfc69b2e03f7d05c1faf56',
+      '14d99f78354486482822b9f1a5ff4b8c03acc37a1747cb2dc48e2418b2afbd1b',
+      '2ffb2a82073386864a830353fb814370c4ccd5b5f0ddbb21b77b9680726af68e',
+      '7c0d51491324f4bc16e7c8eab7c4b12ab6cd98be3d469b9c32f34913bdedd158',
+    ],
     'daily-rewards': REPLACED_REWARD_PACKAGES, effects: REPLACED_EFFECT_PACKAGES, skins: REPLACED_SKIN_PACKAGES,
     shanhetu: REPLACED_SHANHETU_PACKAGES,
     baisheng: REPLACED_BAISHENG_PACKAGES, appearances: REPLACED_APPEARANCE_PACKAGES,

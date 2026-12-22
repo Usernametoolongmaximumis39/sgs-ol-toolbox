@@ -59,7 +59,7 @@ export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode,
       copy.classList.add('poker-tools-copy');
       actions.append(match, table, copy);
       root.append(el('style', '', STYLES), status, actions);
-      if (advisor) mountModelPanel(ctx, scope, panel, advisor);
+
 
       const auto = el('section', 'poker-auto');
       auto.setAttribute('aria-label', '一键托管');
@@ -91,6 +91,11 @@ export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode,
       });
       auto.append(head, schedule, runStatus, metrics);
       root.append(auto);
+      const refreshCloud = advisor && mountModelPanel(ctx, scope, panel, advisor, lobby, getActivityMode, automation);
+      if (advisor) scope.add(advisor.subscribe(() => {
+        const hide = advisor.view().enabled;
+        for (const node of [status,actions,auto]) node.style.display = hide ? 'none' : '';
+      }));
       const count = new Intl.NumberFormat('zh-CN');
       const rate = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
       metrics.title = '洗豆率 = 地主豆收入 ÷ 欢乐豆损失。没有欢乐豆损失时不计算。';
@@ -101,6 +106,7 @@ export function registerPokerToolsPanel(ctx, lobby, automation, getActivityMode,
       function refresh() {
         const state = lobby.actions() || lobby.entry();
         const run = automation.view();
+        refreshCloud?.();
         const { status: message, label } = state;
         update(status, message);
         update(match, label);

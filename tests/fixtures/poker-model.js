@@ -1,13 +1,13 @@
 import { ResourceScope } from '../../src/core/resources.js';
 import { createPokerTransport } from '../../src/plugins/poker-lobby/live/transport.js';
 import { createPokerTableState } from '../../src/plugins/poker-lobby/live/table-state.js';
-import { createPokerAdvisor } from '../../src/plugins/poker-lobby/live/model-advisor.js';
+import { createPokerAdvisor } from '../../src/plugins/poker-lobby/live/training-advisor.js';
 import { tableControls } from '../../src/plugins/poker-lobby/live/model-autoplay.js';
 
 // A synthetic live table. Both browser and node tests go through the plugin's
 // protocol handlers. No credentials, recording, account or game connection.
 export function modelFixture(window, { skill = 2, cards = [10400, 20400, 30700, 41400, 51600], landlord = 0,
-    wild, managed = () => false } = {}) {
+    wild, managed = () => false, createAdvisor = createPokerAdvisor } = {}) {
   const listeners = new Map(), sent = [], messages = [];
   const proxy = {
     ConnId: 3, ConnectedSucess1: true,
@@ -25,7 +25,7 @@ export function modelFixture(window, { skill = 2, cards = [10400, 20400, 30700, 
   const table = new ResourceScope();
   ctx.scope.add(() => table.dispose());
   const state = createPokerTableState(match);
-  const advisor = createPokerAdvisor(ctx, managed);
+  const advisor = createAdvisor(ctx, managed);
   const transport = createPokerTransport(ctx, table, match, (type, data) => {
     state.receive(type, data);
     advisor.onTableEvent(type, data, match.selfSeat);

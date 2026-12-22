@@ -1,143 +1,127 @@
-import { DEFAULT_MODEL_URL } from './live/model-advisor.js';
-
 const STYLES = `
   .sgs-info .poker-advice{margin-top:12px;padding-top:9px;border-top:1px solid var(--sgs-border);font-size:calc(12px + var(--sgs-font-offset,0px));font-variant-numeric:tabular-nums}
   .poker-advice-head,.poker-advice-line{display:flex;align-items:center;gap:6px;min-width:0}
   .poker-advice-head{white-space:nowrap}
   .poker-advice-head strong{font-weight:600;margin-right:auto}
-  .poker-advice-auto{margin-top:8px}
-  .poker-advice-auto[data-running] strong,.sgs-info .poker-advice p[data-running]{color:var(--sgs-accent)}
-  .sgs-info .poker-advice-head button{border-color:transparent;background:transparent;color:var(--sgs-muted);padding:3px 5px}
-  .sgs-info .poker-advice-head button:is(:hover,[aria-expanded=true]){color:var(--sgs-accent)}
-  .sgs-info .poker-advice p,.poker-advice-form label{display:block;margin:5px 0 0;color:var(--sgs-muted);text-wrap:pretty}
+  .sgs-info .poker-advice p{display:block;margin:5px 0 0;color:var(--sgs-muted);text-wrap:pretty}
   .sgs-info .poker-advice p[data-error]{color:var(--sgs-danger)}
-  .sgs-info .poker-advice-form input.sgs-input{margin-top:2px;padding:5px 6px;font-size:inherit;min-height:32px}
+  .poker-advice [hidden]{display:none!important}
+  .poker-advice p{overflow-wrap:anywhere}
   .poker-advice-form{padding-bottom:6px}
   .poker-advice-form button{margin-top:7px}
-  .poker-advice-line{justify-content:space-between;margin-top:4px}
-  .poker-advice-line strong{color:var(--sgs-accent);font-size:1.3em}
-  .poker-advice-line small{font-size:.92em;color:var(--sgs-muted);white-space:nowrap}
-  .poker-advice-list{list-style:none;margin:4px 0;padding:0}
-  .poker-advice-list li{padding:1px 0 3px}
-  .poker-advice-list li+li{border-top:1px solid color-mix(in srgb,var(--sgs-border) 60%,transparent)}
-  .poker-advice-list li:first-child{padding:1px 7px 5px;border-left:2px solid var(--sgs-accent);background:linear-gradient(90deg,color-mix(in srgb,var(--sgs-accent) 10%,transparent),transparent)}
-  .poker-advice-list li:first-child .poker-advice-line{font-weight:600;color:var(--sgs-accent)}
-  .poker-advice-cards{display:flex;gap:0 .4em;flex-wrap:wrap;font-size:1.08em}
-  .poker-advice-cards span{white-space:nowrap}
+  .poker-advice-line{margin-top:8px}
+  .sgs-info .poker-advice-line button{flex:1;min-height:34px;font-size:inherit;font-weight:600}
+  .sgs-info .poker-advice-line button:first-child:enabled{color:var(--sgs-accent);border-color:var(--sgs-accent)}
+  .sgs-info .poker-advice-line button:last-child:enabled{color:var(--sgs-danger);border-color:var(--sgs-danger)}
+  .poker-series{margin-top:10px;padding-top:9px;border-top:1px solid var(--sgs-border);line-height:1.55}
+  .poker-series-top,.poker-series-entry,.poker-series-rate{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 6px}
+  .poker-series-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+  .poker-series-totals span,.poker-series details{color:var(--sgs-muted)}
+  .poker-series strong,.poker-series-totals b{font-weight:600}
+  .poker-series-totals b{display:block;font-size:1.15em;overflow-wrap:anywhere}
+  .poker-series-rate strong,.poker-series [data-income]{color:var(--sgs-accent)}
+  .poker-series summary{cursor:pointer;padding:6px 0;user-select:none}
+  .poker-series-log{max-height:11em;overflow:auto;overscroll-behavior:contain}
+  .poker-series-entry{padding:4px 0;border-top:1px solid var(--sgs-border);overflow-wrap:anywhere}
 `;
-
-export function mountModelPanel(ctx, scope, { root, el, button, input }, advisor) {
+function seriesPanel(el) {
+  const box = el('section','poker-series');
+  box.setAttribute('aria-label','本次战绩');
+  const head = el('div','poker-series-top'), score = el('span');
+  head.append(el('strong','','本次战绩'),score);
+  const totals = el('div','poker-series-totals');
+  const [income,cost] = ['地主豆收入','欢乐豆消耗'].map(label => {
+    const item = el('div'), value = el('b');
+    item.append(el('span','',label),value);
+    totals.append(item);
+    return value;
+  });
+  const rate = el('div','poker-series-rate'), ratio = el('strong');
+  rate.append(el('span','','洗豆率'),ratio);
+  rate.title = '地主豆总收入 ÷ 欢乐豆总消耗。尚无消耗时显示 —。';
+  const details = el('details'), log = el('div','poker-series-log');
+  details.append(el('summary','','逐局流水'),log);
+  box.append(head,totals,rate,details);
+  const count = new Intl.NumberFormat('zh-CN');
+  let last;
+  return { box, render(stats) {
+    box.hidden = !stats;
+    if (stats === last) return;
+    last = stats;
+    log.replaceChildren();
+    if (!stats) return;
+    const n = stats.rows.length;
+    score.textContent = n + ' 局 · ' + stats.wins + ' 胜 ' + (n-stats.wins) + ' 负';
+    income.textContent = count.format(stats.income);
+    cost.textContent = count.format(stats.cost);
+    ratio.textContent = stats.cost ? (stats.income * 100 / stats.cost).toFixed(2) + '%' : '—';
+    details.hidden = !n;
+    for (const row of stats.rows) {
+      const line = el('div','poker-series-entry');
+      const role = row.role === 1 ? '地主 ' : row.role === 3 ? '农民 ' : '';
+      const value = el('span','',(row.beans > 0 ? '地主豆 +' : row.beans < 0 ? '欢乐豆 ' : '') + count.format(row.beans));
+      value.toggleAttribute('data-income',row.beans > 0);
+      line.append(el('span','','第' + row.number + '局 · ' + role + (row.win ? '胜' : '负')),value);
+      log.append(line);
+    }
+  }};
+}
+export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby, mode, automation) {
   const section = el('section', 'poker-advice');
-  section.setAttribute('aria-label', '出牌建议');
+  section.setAttribute('aria-label', '云端玄算');
   const head = el('div', 'poker-advice-head');
   const form = el('div', 'poker-advice-form');
-  form.hidden = true;
-  const settings = button('设置', null, () => {
-    form.hidden = !form.hidden;
-    settings.setAttribute('aria-expanded', String(!form.hidden));
-  });
-  settings.setAttribute('aria-expanded', 'false');
-  settings.setAttribute('aria-label', '模型服务设置');
   const toggle = el('input');
   toggle.type = 'checkbox';
-  toggle.setAttribute('aria-label', '启用出牌建议');
-  head.append(el('strong', '', '出牌建议'), settings, ctx.ui.styleSwitch(toggle));
-
-  const address = input('模型服务地址', 'url');
-  address.placeholder = DEFAULT_MODEL_URL;
-  address.maxLength = 300;
-  const secret = input('配对码（可选）', 'password');
-  secret.placeholder = '本机默认留空';
-  secret.maxLength = 160;
-  const saved = advisor.settings();
-  address.value = saved.url;
-  secret.value = saved.token;
-  for (const [title, field] of [['模型服务地址', address], ['配对码（可选）', secret]]) {
-    const label = el('label', '', title);
-    field.autocomplete = 'off';
-    field.spellcheck = false;
-    label.append(field);
-    form.append(label);
-  }
-  const configure = () => advisor.configure(address.value.trim(), secret.value.trim());
-  scope.listen(address, 'input', () => { secret.value = ''; configure(); });
-  scope.listen(secret, 'input', configure);
-  scope.listen(toggle, 'change', () => {
-    const on = toggle.checked;
-    if (configure() !== false) advisor.enable(on);
+  toggle.setAttribute('aria-label', '启用云端玄算');
+  head.append(el('strong', '', '云端玄算'), ctx.ui.styleSwitch(toggle));
+  scope.listen(toggle, 'change', () => advisor.enable(toggle.checked));
+  const copy = button('复制绑定指令', null, async () => {
+    const command = advisor.view().command;
+    if (!command) return;
+    try {
+      await ctx.window.navigator.clipboard.writeText(command);
+      ctx.notify?.('已复制，请在群里 @魔孙权 发送');
+    } catch { ctx.notify?.('请手动复制下方的云端绑定指令'); }
   });
-  const test = button('测试连接', null, () => { if (configure() !== false) advisor.check(); });
-  form.append(el('p', '', '设置仅本次有效。修改后请重新开启。'), test);
-  const privacy = el('p');
-  const autoHead = el('label', 'poker-advice-head poker-advice-auto');
-  const auto = el('input');
-  auto.type = 'checkbox';
-  auto.setAttribute('aria-label', '模型接管一局');
-  const autoTitle = el('strong');
-  autoHead.append(autoTitle, ctx.ui.styleSwitch(auto));
-  const autoState = el('p');
-  autoState.setAttribute('aria-live', 'polite');
-  const openingRow = el('label', 'poker-advice-head poker-advice-auto');
-  const opening = el('input');
-  opening.type = 'checkbox';
-  opening.setAttribute('aria-label', '自弈开局');
-  openingRow.append(el('strong', '', '自弈开局'), ctx.ui.styleSwitch(opening));
-  const risk = el('p', '', '仅本局接管时生效。模型会选将和叫抢，抢地主可能增加倍数和损失。');
-  risk.hidden = true;
-  let wasTaking = false;
-  scope.listen(opening, 'change', () => { risk.hidden = !opening.checked; });
-  scope.listen(auto, 'change', () => advisor.takeover(auto.checked, opening.checked));
+  const file = el('input');
+  file.type = 'file';
+  file.accept = '.sip';
+  file.hidden = true;
+  const submit = button('补交 .sip 录像', null, () => file.click());
+  scope.listen(file,'change',() => {
+    const replay = file.files?.[0];
+    file.value = '';
+    if (replay) advisor.submitReplay(replay);
+  });
+  form.append(copy, file, submit);
+  const privacy = el('p', '', '开启后自动读取当前用户码，在本机记住该用户码的 QQ 确认。共用设备可向魔孙权发送「云端退出」撤销所有设备。对局期间上传三席用户码、本席手牌、公开操作、匹配分、用卡、余额、结算及整局录像供核验。');
+  const row = el('div','poker-advice-line');
+  const match = button('匹配', null, () => advisor.match(lobby, mode));
+  const stop = button('停止', null, () => advisor.stopMatch());
+  row.append(match, stop);
   const status = el('p');
-  status.setAttribute('role', 'status');
-  const result = el('div');
-  result.setAttribute('aria-live', 'polite');
-  section.append(el('style', '', STYLES), head, form, privacy, openingRow, risk, autoHead, autoState, status, result);
+  status.setAttribute('role','status');
+  const series = seriesPanel(el);
+  section.append(el('style','',STYLES), head, row, status, privacy, form, series.box);
   root.append(section);
-  scope.add(advisor.subscribe(() => {
+  function render() {
     const v = advisor.view();
-    if (v.reset) { address.value = DEFAULT_MODEL_URL; secret.value = ''; }
+    series.render(v.connected ? v.series : null);
     toggle.checked = v.enabled;
-    openingRow.hidden = autoHead.hidden = autoState.hidden = !v.enabled;
-    openingRow.style.display = v.enabled ? '' : 'none';
-    if (!v.enabled || (wasTaking && !v.taking) || v.reset) opening.checked = false;
-    if (v.taking) opening.checked = Boolean(v.learned);
-    opening.disabled = v.taking || !v.canTake;
-    risk.hidden = !v.enabled || !opening.checked;
-    wasTaking = v.taking;
-    autoHead.style.display = v.enabled ? '' : 'none';
-    auto.checked = v.taking;
-    auto.disabled = !v.taking && !v.canTake;
-    autoTitle.textContent = v.taking ? '接管中 · 点击停止' : '模型接管一局';
-    autoHead.toggleAttribute('data-running', v.taking);
-    autoState.toggleAttribute('data-running', v.taking);
-    const record = v.total ? ' · 已提交 ' + v.plays + ' 手，最近操作为' + v.last : '';
-    autoState.textContent = v.takeoverStatus ? v.takeoverStatus + record
-      : '自动选将、叫地主、出牌和处理部分技能。仅一局，正常消耗欢乐豆。需手动匹配。';
-    test.disabled = Boolean(v.busy);
-    test.textContent = v.enabled ? '重新连接' : '测试连接';
-    privacy.hidden = v.enabled && !v.plainLan;
-    privacy.textContent = v.plainLan ? '局域网明文发送配对码、本人手牌和公开局面，仅连接可信设备。'
-      : '开启后将本人手牌和公开局面发给' + (v.remote ? '所选服务' : '本机模型') + '。默认只显示建议。';
-    status.hidden = !v.status;
-    status.textContent = v.status || '';
+    toggle.disabled = !!automation?.view().busy || v.matching || v.continuous || (v.connected && v.inTable);
+    row.hidden = !v.connected;
+    match.disabled = v.matching || v.continuous || v.taking || v.inTable;
+    stop.disabled = !v.matching && !v.taking && !v.continuous;
+    copy.hidden = !v.command;
+    submit.hidden = !v.canUpload;
+    form.hidden = !v.command && !v.canUpload;
+    privacy.hidden = v.enabled;
+    const label = v.inTable && !v.taking && !v.continuous && !v.error && !v.stopped && v.takeoverStatus || v.status || '';
+    status.hidden = !label;
+    if (status.textContent !== label) status.textContent = label;
     status.toggleAttribute('data-error', Boolean(v.error));
-    result.replaceChildren();
-    if (!v.choices) return;
-    const top = el('div', 'poker-advice-line');
-    top.append(el('span', '', '我方预计胜率'), el('strong', '', v.value));
-    const list = el('ol', 'poker-advice-list');
-    for (const option of v.choices) {
-      const item = el('li');
-      const row = el('div', 'poker-advice-line');
-      row.append(el('span', '', option.title), el('small', '', '偏好 ' + option.chance));
-      item.append(row);
-      if (option.cards) {
-        const cards = el('div', 'poker-advice-cards');
-        for (const name of option.cards.split(' ')) cards.append(el('span', '', name));
-        item.append(cards);
-      }
-      list.append(item);
-    }
-    result.append(top, list);
-  }));
+  }
+  scope.add(advisor.subscribe(render));
+  return render;
 }

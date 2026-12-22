@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { modelFixture } from './fixtures/poker-model.js';
-import { modelObservation, DEFAULT_MODEL_URL } from '../src/plugins/poker-lobby/live/model-advisor.js';
+import { modelObservation, DEFAULT_MODEL_URL } from '../src/plugins/poker-lobby/live/training-advisor.js';
 
 const sleep = () => new Promise(resolve => setImmediate(resolve));
 const response = data => Response.json({ ok: true, model: 'test', ...data });

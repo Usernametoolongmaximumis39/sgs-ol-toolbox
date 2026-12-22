@@ -4,7 +4,9 @@ import { JSDOM } from 'jsdom';
 import { ResourceScope } from '../src/core/resources.js';
 import { POKER_REPLAY_ATTRIBUTE } from '../src/shared/poker-replay-mode.js';
 import { canSwitchPokerLiveTable, installPokerLiveTable, openPokerLiveTable, isPokerLiveTableOpen } from '../src/plugins/poker-lobby/live/native-table.js';
-import { createPokerAdvisor } from '../src/plugins/poker-lobby/live/model-advisor.js';
+import { createPokerAdvisor } from '../src/plugins/poker-lobby/live/training-advisor.js';
+import { createPokerAdvisor as cloudAdvisor } from '../src/plugins/poker-lobby/live/model-advisor.js';
+import { createCloudSeries } from '../src/plugins/poker-lobby/live/cloud-series.js';
 import { createPokerTableState } from '../src/plugins/poker-lobby/live/table-state.js';
 import { playPokerBattleStart } from '../src/plugins/poker-lobby/live/native-battle-start.js';
 import { attachPlayAreas } from '../src/plugins/poker-lobby/replay/native-plays.js';
@@ -1327,6 +1329,128 @@ test('the live table displays confirmed settlement and only then offers native e
   f.start();
   assert.deepEqual(f.seatModels.map(seat => seat.constructor), ROSTER.map(() => SeatModel));
   assert.deepEqual(f.nativeRoutes, ['DouDiZhu2023GameScene']);
+});
+
+test('cloud series accounts only for confirmed self results, once per table and game ID', () => {
+  const series=createCloudSeries();
+  const table=()=>({match:{selfSeat:1}});
+  const first=table();
+  const win={settled:true,player:{seat:1,result:0,role:1,beans:300},
+    settlement:{raw:{game_id:'1234567890123456789'}}};
+  series.start();
+  series.settle(first,{...win,settled:false});
+  series.settle(first,{...win,player:{...win.player,seat:0}});
+  series.settle(first,{...win,player:{...win.player,beans:null}});
+  assert.equal(series.view().rows.length,0);
+  series.settle(first,win);
+  series.settle(first,{...win,settlement:null});
+  series.settle(table(),win);
+  const loss=table();
+  const result={settled:true,player:{seat:1,result:1,role:3,beans:-500}};
+  series.settle(loss,result);
+  series.settle(loss,result);
+  assert.deepEqual(series.view(),{income:300,cost:500,wins:1,rows:[
+    {number:2,win:false,role:3,beans:-500},{number:1,win:true,role:1,beans:300}
+  ]});
+  series.start();
+  assert.deepEqual(series.view(),{wins:0,cost:0,income:0,rows:[]});
+  series.clear();
+  assert.equal(series.view(),null);
+});
+
+test('cloud series waits for confirmed settlement and closed room, and can stop throughout return', async t => {
+  t.mock.timers.enable({ apis:['setTimeout'] });
+  const drain = async () => { for (let i=0;i<90;i++) await Promise.resolve(); };
+  for (const scenario of ['timer','panel','continue','stop','late','change','failed','exhausted']) {
+    const f = fixture({activate:false});
+    t.after(()=>f.ctx.scope.dispose());
+    let starts=0, returns=0, finish, access='ok';
+    let windows=0, closed=0;
+    if(scenario==='timer'){
+      const panel = {
+        enterWindow(){this.parent={}; this.myResultData={}; windows++;},
+        Close(){this.parent=null; closed++;}, laterClose(){}, showRewardInfo(){},
+      };
+      const manager={GetWindowData(){},GetWindowByName(){},GetWindow:()=>panel};
+      const klass=f.ctx.game.getClass;
+      class Result { pbToOldProtocol(){this.Players=[{SeatID:0}];} }
+      class Table extends NativeClassicTable {
+        ged={_events:{result:{caller:manager}},A(){panel.enterWindow();},on(){},off(){}};
+      }
+      f.ctx.game.getClass=name=>name==='MsgGameOver'?Result:name==='DouDiZhu2023GameScene'?Table:klass(name);
+      f.ctx.window.Laya.ClassUtils={getClass:name=>name==='GameResultWindow'?Node:null};
+    }
+    const actions = {canStartAutomatic:true,assignedTable:77,automaticPhase:'idle',
+      startAutomatic(allow){ if (!allow()) return false; starts++; this.automaticPhase='queued'; return true; },
+      cancelAutomatic(){ this.automaticPhase='idle'; return true; }};
+    const lobby = {actions:()=>actions,captureTableOrigin:()=>({matchActions:actions}),
+      matchSuccessDeadline:()=>0,restoreAfterTable(){actions.automaticPhase='idle';returns++;}};
+    f.ctx.window.fetch = async (url,init) => {
+      const name=url.split('/').pop(), [,seq,event]=JSON.parse(init.body);
+      const json = {login:{challenge:'a'.repeat(16),poll:'b'.repeat(64),suffix:'0200'},poll:{session:'c'.repeat(64)},
+        status:{self:'0000000200',channel:'official',access,records:[]},wait:{position:0},begin:{id:'test',seq:0},append:{seq}};
+      if(event?.kind==='end') {
+        await new Promise(resolve=>{finish=resolve;});
+        if(scenario==='failed')json.append.seq=0;
+      }
+      return {ok:true,status:200,json:async()=>json[name]};
+    };
+    const advisor=cloudAdvisor(f.ctx);
+    installPokerLiveTable(f.ctx,lobby,undefined,advisor);
+    advisor.enable(true);
+    await drain(); t.mock.timers.tick(2001); await drain();
+    assert.ok(advisor.view().connected);
+    advisor.match(lobby); await drain();
+    assert.equal(starts,1);
+    f.sit();f.start();
+    assert.ok(advisor.view().taking);
+    const emit=(type,d)=>advisor.onTableEvent(type,d,0);
+    const cards=Array.from({length:20},(_,i)=>({id:i+1,rank:3+i%13,suit:1}));
+    emit('general-options',{candidates:[8000,8001,8002].map(id=>({id}))});
+    emit('hand',{cards:cards.slice(0,17)});
+    for(let seat=0;seat<3;seat++)emit('general',{seat,general:8000+seat});
+    for(let seat=0;seat<3;seat++)emit('bid',{seat,bid:seat===0});
+    emit('landlord',{seat:0});emit('bottom',{cards:cards.slice(17)});
+    await drain();
+    f.signal(201022,{});
+    assert.ok(advisor.view().continuous);
+    assert.deepEqual(f.leaves,[]);
+    f.signal(108023,{gamemodel:47,label_model:175,game_id:'1234567890',game_results:[{figure:1,param1:960}]});
+    await drain();
+    assert.equal(typeof finish,'function');
+    assert.equal(advisor.view().series.income,960);
+    assert.equal(advisor.view().series.rows.length,1);
+    if(scenario==='timer'){
+      t.mock.timers.tick(1);
+      assert.equal(windows,1);
+      t.mock.timers.tick(4001);
+      t.mock.timers.tick(1);
+      assert.equal(closed,1);
+      assert.deepEqual(f.leaves,[77]);
+      assert.ok(advisor.view().continuous);
+    }
+    if(scenario==='panel'){
+      // The stock result window closes before the fallback leave timer.
+      // Both the window and the visible return action invoke input.leave.
+      t.mock.timers.tick(4000);
+      f.node('poker-live-leave').click();
+      assert.ok(advisor.view().continuous);
+    }
+    if(scenario==='stop')advisor.stopMatch();
+    t.mock.timers.tick(scenario==='timer'?1999:scenario==='panel'?2001:6001);
+    assert.deepEqual(f.leaves,scenario==='stop'?[]:[77]);
+    if(scenario==='stop')f.node('poker-live-leave').click();
+    f.leftTable(); await drain();
+    assert.equal(returns,1);
+    assert.equal(starts,1);
+    if(scenario==='late')advisor.stopMatch();
+    if(scenario==='change')f.proxy.ConnId++;
+    if(scenario==='exhausted')access='exhausted';
+    finish(); await drain();
+    assert.equal(starts,['timer','panel','continue'].includes(scenario)?2:1,scenario);
+    if(scenario==='exhausted')assert.match(advisor.view().status,/额度已用完/);
+    f.ctx.scope.dispose();
+  }
 });
 
 test('a settled departure uses the native no-reply path when the leave response is missing', t => {

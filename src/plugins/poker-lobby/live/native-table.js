@@ -102,7 +102,7 @@ function readStart(ctx, ticket, data, proxy) {
   return { ...identity, room, selfSeat: own.id, seats };
 }
 
-function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefore, managed, advisor, practice) {
+function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefore, managed, advisor, practice, matchActions) {
   const scope = new ResourceScope();
   if (managed) scope.add(managed.close);
   if (practice) scope.add(practice.close);
@@ -135,7 +135,8 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
       && match.room.TableId === match.tableId && match.room.IsGameStart === true);
     const refreshAdvice = !managed && advisor?.attach(scope,
       () => currentTable() && transport.canAdvise() ? state.view() : null,
-      !fromSnapshot && tableControls(state, () => transport, submit, currentTable));
+      !fromSnapshot && tableControls(state, () => transport, submit, currentTable),
+      !fromSnapshot && !practice ? { match, origin, matchActions } : null);
     const manual = fn => (...args) => { practice?.manual(); advisor?.manual?.(); return fn(...args); };
     const canEscape = () => canAct() && !serverEnded && !surrendered && !transport?.isLandlord()
       && match.room.TableId === match.tableId
@@ -286,6 +287,9 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
           if (!settlement && (managed || practice)) scope.timeout(() => {
             if (managed || practice.canReturn()) leave();
           }, SETTLEMENT_WAIT_MS);
+          if (!settlement && !managed && !practice && advisor?.canReturn?.(match)) scope.timeout(() => {
+            if (advisor.canReturn(match) && !state.leaving) leave();
+          }, SETTLEMENT_WAIT_MS);
           settlement ??= data.settlement;
           managed?.result(data.player);
           if (practice) read(() => practice.result(data.player, data.settlement));
@@ -293,7 +297,7 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
         else waitForResult();
       }
       state.receive(type, data);
-      if (refreshAdvice) read(() => advisor.onTableEvent(type, data, match.selfSeat));
+      if (refreshAdvice) read(() => advisor.onTableEvent(type, data, match.selfSeat, () => state.view()));
       if (managed && !autoFailed && !serverEnded) {
         if (type === 'start' || type === 'phase' || type === 'general-options') {
           autoTrustReady = true;
@@ -345,7 +349,12 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
         toggleTrustee: manual(() => { if (canAct() && transport?.toggleTrustee()) render(); }),
         canEscape,
         escape: manual(() => leave({ escape: true })),
-        leave: manual(leave),
+        // GameResultWindow also invokes this callback on its own timer.
+        // Leaving a settled table must not revoke an active series.
+        leave: () => {
+          if (settlement && advisor?.canReturn?.(match)) return leave();
+          manual(leave)();
+        },
       });
       render();
       read(() => mounted.ged.HideGameStartLoading?.());
@@ -613,7 +622,7 @@ export function installPokerLiveTable(ctx, lobby, automation, advisor, training)
       failedMatch = failed;
       if (ctx.core?.distribution === 'dev') ctx.window.console?.warn('三国斗地主原生牌桌', error);
       ctx.notify(`三国斗地主牌桌创建失败：${error?.message || String(error)}`);
-    }, fromSnapshot, notBefore, managed, advisor, practice);
+    }, fromSnapshot, notBefore, managed, advisor, practice, visit?.matchActions);
     if (!table) return false;
     table.lobbyVisit = visit;
     previousMatch = match;
