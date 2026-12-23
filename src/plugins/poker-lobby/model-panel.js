@@ -5,6 +5,7 @@ const STYLES = `
   .poker-advice-head strong{font-weight:600;margin-right:auto}
   .sgs-info .poker-advice p{display:block;margin:5px 0 0;color:var(--sgs-muted);text-wrap:pretty}
   .sgs-info .poker-advice p[data-error]{color:var(--sgs-danger)}
+  .sgs-info .poker-advice .poker-penalty{color:var(--sgs-accent);text-wrap:balance}
   .poker-advice [hidden]{display:none!important}
   .poker-advice p{overflow-wrap:anywhere}
   .poker-advice-form{padding-bottom:6px}
@@ -96,16 +97,21 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
     file.value = '';
     if (replay) advisor.submitReplay(replay);
   });
-  form.append(copy, file, submit);
-  const privacy = el('p', '', '开启后自动读取当前用户码，在本机记住该用户码的 QQ 确认。共用设备可向魔孙权发送「云端退出」撤销所有设备。对局期间上传三席用户码、本席手牌、公开操作、匹配分、用卡、余额、结算及整局录像供核验。');
+  const history = button('同步历史', null, () => {
+    if (ctx.window.confirm('向云端上传本人三国斗地主地主和农民的武将累计场次、胜场及最多 1000 个历史局号，用于统计和登记待核验录像。是否继续？'))
+      void advisor.syncHistory();
+  });
+  form.append(copy, file, submit, history);
+  const privacy = el('p', '', '开启后自动读取当前用户码，在本机记住该用户码的 QQ 确认。共用设备可向魔孙权发送「云端退出」撤销所有设备。对局期间上传三席用户码、本席手牌、公开操作、匹配分、用卡、余额、结算、整局录像及其官方文件地址供独立核验。');
   const row = el('div','poker-advice-line');
   const match = button('匹配', null, () => advisor.match(lobby, mode));
   const stop = button('停止', null, () => advisor.stopMatch());
   row.append(match, stop);
+  const penalty = el('p', 'poker-penalty');
   const status = el('p');
   status.setAttribute('role','status');
   const series = seriesPanel(el);
-  section.append(el('style','',STYLES), head, row, status, privacy, form, series.box);
+  section.append(el('style','',STYLES), head, row, penalty, status, privacy, form, series.box);
   root.append(section);
   function render() {
     const v = advisor.view();
@@ -115,11 +121,17 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
     toggle.checked = v.enabled;
     toggle.disabled = !!automation?.view().busy || v.matching || v.continuous || (v.connected && v.inTable);
     row.hidden = !v.connected;
-    match.disabled = v.matching || v.continuous || v.taking || v.inTable;
+    const countdown = v.enabled && !v.inTable && lobby?.actions?.()?.penalty || '';
+    penalty.hidden = !countdown;
+    if (penalty.textContent !== countdown) penalty.textContent = countdown;
+    match.disabled = Boolean(countdown) || v.matching || v.continuous || v.taking || v.inTable;
     stop.disabled = !v.matching && !v.taking && !v.continuous;
     copy.hidden = !v.command;
     submit.hidden = !v.canUpload;
-    form.hidden = !v.command && !v.canUpload;
+    history.hidden = !v.connected || v.inTable || v.matching || v.continuous;
+    history.disabled = !!v.importing;
+    history.textContent = v.importing ? '同步中…' : '同步历史';
+    form.hidden = !v.command && !v.canUpload && history.hidden;
     privacy.hidden = v.enabled;
     const label = v.inTable && !v.taking && !v.continuous && !v.error && !v.stopped && v.takeoverStatus || v.status || '';
     status.hidden = !label;

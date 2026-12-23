@@ -1,3 +1,4 @@
+import { mountPokerPenalty } from './penalty.js';
 import { ResourceScope } from '../../core/resources.js';
 import { POKER_TABLE_SCENE } from '../../shared/poker-table-mode.js';
 import { read } from '../../shared/safe-read.js';
@@ -174,6 +175,7 @@ function mountLobby(ctx, scene, Laya, sameSession, stop, mode, log) {
       saveProperty(scope, scene.winStreakView, 'mouseEnabled', false);
     }
     mountArt(scope, Laya, scene);
+    if (matchBound || forced) mountPokerPenalty(scope, scene, Laya, active, actionsForMatch);
     scope.interval(() => { if (!sameSession() || scene.destroyed) stop(); }, 500);
     return { scope, actions: actionsForMatch, active };
   } catch (error) {

@@ -646,6 +646,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         break;
       case 'surrender':
         surrenderNotice = data.waiting ? data.message : undefined;
+        if (data.accepted && data.opponent) append({ type: 'result', text: '对方地主已投降' });
         if (data.accepted) {
           resetTurn();
           setDecision(null);

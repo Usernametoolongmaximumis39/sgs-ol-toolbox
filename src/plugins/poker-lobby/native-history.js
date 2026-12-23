@@ -235,17 +235,37 @@ export function installPokerHistory(ctx, playBytes) {
     scope.patch(prototype, 'updateList', original => function (...args) {
       const state = bind(this);
       if (!state) return Reflect.apply(original, this, args);
-      const manager = state.manager;
+      const pokerTab = this.tab === POKER_HISTORY_TAB;
+      const manager = pokerTab ? state.manager : Number(this.tab) === 0 && recordsManager(ctx);
       const render = new ResourceScope();
-      if (manager && this.tab === POKER_HISTORY_TAB) {
-        // Feed only this synchronous native render. The game's caches stay intact.
+      const originals = new Map();
+      if (manager) {
+        // Classic filters ModeInfo 175,2 even on custom tabs. Its native row
+        // builder reads Labelmodel/Sectionkind. Keep cached packets untouched.
+        const selected = this.tab;
         render.patch(manager, 'GetModeRecordList', stock => function (tab, ...args) {
-          return tab === POKER_HISTORY_TAB ? state.rows : Reflect.apply(stock, this, [tab, ...args]);
+          if (tab !== selected) return Reflect.apply(stock, this, [tab, ...args]);
+          const rows = pokerTab ? state.rows : Reflect.apply(stock, this, [tab, ...args]);
+          if (!Array.isArray(rows)) return rows;
+          return rows.map(row => {
+            if (!pokerRecord(row) || !row.ModeInfo) return row;
+            const item = Object.create(row, {
+              ModeInfo: { value: undefined }, Labelmodel: { value: MODE }, Sectionkind: { value: SECTION },
+            });
+            originals.set(item, row);
+            return item;
+          });
         });
       }
       let result;
       try { result = Reflect.apply(original, this, args); }
-      finally { render.dispose(); }
+      finally {
+        render.dispose();
+        // Details and sharing need the complete native packet, including ModeInfo.
+        for (const item of this.itemList || []) {
+          if (originals.has(item.recordInfo)) item.recordInfo = originals.get(item.recordInfo);
+        }
+      }
       syncRows(this, state);
       return result;
     });

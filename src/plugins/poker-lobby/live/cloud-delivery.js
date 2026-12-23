@@ -24,13 +24,19 @@ async function cache(win, key, bytes) {
   });
 }
 
-async function fetchFile(ctx, game, signal, current) {
+async function fetchFile(ctx, game, signal, current, onLink) {
   const account = read(() => ctx.native.manager('LoginManager','error',m => 'LoginUserName' in m).LoginUserName);
   const area = Number(read(() => ctx.game.getClass('GameContext').ServerID) ??
     read(() => ctx.native.manager('MailManager','decodeClientGetMailNtf',m => 'AreaID' in m).AreaID));
   if (!account || !Number.isSafeInteger(area) || area < 1) return;
-  const transport = {fetch: async (url,options) =>
-    await replayFetch(ctx.window,url,options,new URL(url).hostname === 'ol-video.sanguosha.com',current) || {ok:false}};
+  const transport = {fetch: async (url,options) => {
+    const lookup = new URL(url).hostname === 'ol-video.sanguosha.com';
+    const response = await replayFetch(ctx.window,url,options,lookup,current);
+    if (!lookup && response?.ok && current() && typeof url === 'string' &&
+        /^https:\/\/olgamevideofile\.sanguosha\.com\/[a-f0-9]{4}\/sgs_replay_([1-9]\d{0,19})_\d{10}\.sip$/.exec(url)?.[1] === game)
+      onLink?.(url);
+    return response || {ok:false};
+  }};
   return downloadOfficialReplay(transport,{account,area},game,signal,current);
 }
 
@@ -98,7 +104,11 @@ export function deliveryQueue(ctx, token, identity, channel, valid, notify, fetc
         const download = new AbortController(), stop = () => download.abort();
         const deadline = setTimeout(stop,25000);
         signal.addEventListener('abort',stop,{once:true});
-        try { bytes = await fetchReplay(ctx,item.game,download.signal,current); }
+        // Reuse the URL already obtained for this download. Never send
+        // the lookup query, login name, manual file path or session.
+        try { bytes = await fetchReplay(ctx,item.game,download.signal,current,url => {
+          if (current()) void call('link',[item.id,url]).catch(() => {});
+        }); }
         finally { clearTimeout(deadline); signal.removeEventListener('abort',stop); }
       }
       if (!bytes || !current()) return;

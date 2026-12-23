@@ -15,7 +15,7 @@ test('bridge persists installation identity and forwards only explicit hashed-ac
   const backend = await createRedeemBackend({ stateDir, transport });
   assert.equal(await backend.list(), '已确认口令');
   await assert.rejects(backend.share({ code: 'AB123456' }), /confirmed_account/);
-  await backend.share({ code: 'AB123456', account: 'b'.repeat(64), confirmed: true, coreEdition: 'dev', sourceIp: '47.79.85.253' });
+  await backend.share({ code: 'AB123456', account: 'b'.repeat(64), confirmed: true, coreEdition: 'dev', sourceIp: '192.0.2.85' });
   assert.equal(calls.at(-1).coreEdition, 'dev');
   assert.equal(calls.at(-1).sourceIp, undefined);
   const reloaded = await createRedeemBackend({ stateDir, transport });

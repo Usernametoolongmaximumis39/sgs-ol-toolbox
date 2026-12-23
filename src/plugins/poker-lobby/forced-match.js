@@ -1,3 +1,4 @@
+import { pokerPenalty } from './penalty.js';
 import { matchMethod, readyMethod } from './classic-methods.js';
 import { read } from '../../shared/safe-read.js';
 import { POKER_TABLE_SCENE } from '../../shared/poker-table-mode.js';
@@ -220,7 +221,7 @@ export function mountPokerForcedMatch(ctx, scope, scene, click, active, log = ()
   const showMatchTime = mountNativeMatchTime(ctx, scope, scene);
   const cancelDelay = createMatchCancelDelay(scope, () => { if (active()) applyNative(session.state); });
   const enabled = ({ step, prepared, preparing, table }) => isCurrent() && (
-    !scene.matchSuccess && ['idle', 'failed', 'entered'].includes(step)
+    !scene.matchSuccess && ['idle', 'failed', 'entered'].includes(step) && !pokerPenalty(scene)
       || step === 'queued' && !cancelDelay.locked && !scene.matchSuccess
       || step === 'seated' && room.TableId === table && !prepared && !preparing
   );
@@ -284,7 +285,7 @@ export function mountPokerForcedMatch(ctx, scope, scene, click, active, log = ()
   scope.interval(() => {
     if (!active()) return;
     const next = isCurrent();
-    if (next !== connected) {
+    if (next !== connected || stock.enabled !== enabled(session.state) && matchVisible(session.state)) {
       connected = next;
       applyNative(session.state);
     }
@@ -343,6 +344,12 @@ export function mountPokerForcedMatch(ctx, scope, scene, click, active, log = ()
       return isCurrent() && ['seated', 'started'].includes(step) && table > 0 && table === room.TableId;
     },
     get label() { return forcedMatchLabel(session.state); },
-    get status() { return isCurrent() ? forcedMatchStatus(session.state) : '连接不可用，请重新进入大厅。'; },
+    get penalty() {
+      return isCurrent() && ['idle', 'failed', 'entered'].includes(session.state.step) ? pokerPenalty(scene) : '';
+    },
+    get status() {
+      if (!isCurrent()) return '连接不可用，请重新进入大厅。';
+      return this.penalty || forcedMatchStatus(session.state);
+    },
   };
 }

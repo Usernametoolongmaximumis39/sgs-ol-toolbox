@@ -285,8 +285,11 @@ test('native history adds the poker tab after landlords and adapts only poker re
       this.updateList();
     }
     updateList() {
-      this.itemList = records.GetModeRecordList(this.tab).map(row => ({
+      const hidden = ['175,2', '175,3'];
+      this.itemList = records.GetModeRecordList(this.tab).filter(row =>
+        !row.ModeInfo || !hidden.includes([row.ModeInfo.ModeId, row.ModeInfo.Section].join(','))).map(row => ({
         recordInfo: row,
+        mode: [row.Labelmodel, row.Sectionkind],
         SaveId: 'self_' + row.GameId,
         OnPlayVideo() { calls.push(['stock play', row.GameId]); },
       }));
@@ -334,6 +337,11 @@ test('native history adds the poker tab after landlords and adapts only poker re
   const view = new VideoZhanjiView(2);
   const labels = () => view.tabGroup.btnList.map(button => button.label);
   assert.deepEqual(labels(), ['全部', '斗地主', '三国斗地主', '赛事']);
+  assert.equal(view.itemList[1].recordInfo, all[1]);
+  assert.deepEqual(view.itemList[1].mode, [175, 2]);
+  assert.deepEqual(all[1].ModeInfo, { ModeId: 175, Section: 2 });
+  assert.equal(all[1].Labelmodel, undefined);
+  assert.equal(records.GetModeRecordList(0), all);
   view.itemList[0].OnPlayVideo();
   assert.deepEqual(calls, [['stock play', 'normal']]);
   view.itemList[1].OnPlayVideo();
@@ -355,6 +363,7 @@ test('native history adds the poker tab after landlords and adapts only poker re
   reply(88, 0, 49);
   assert.equal(listeners.size, 0);
   assert.deepEqual(view.itemList.map(row => row.recordInfo.GameId), ['poker-one', 'recent']);
+  assert.equal(view.itemList[1].recordInfo, all[1]);
   view.itemList[0].OnPlayVideo();
   await completePlayback;
   assert.equal(playbackGuard(), true);

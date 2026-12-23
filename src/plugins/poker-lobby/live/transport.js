@@ -263,6 +263,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       if (resetsSeatOrder) bufferedSeatOrder = undefined;
       if (awaitSnapshot && resetsSeatOrder) return;
       const data = protocol.Data?.ProtoObj ?? protocol.ProtoObj;
+      if (surrendering?.accepted && !isResult && id !== PROTOCOL.over) return;
       if (isResult || surrenderReply || id === PROTOCOL.over || id === PROTOCOL.skin || (data && typeof data === 'object')) {
         read(() => handler(data, protocol));
       }
@@ -859,9 +860,22 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     emit('end', {});
   });
   function surrenderReply(data, protocol) {
-    if (!surrendering || surrendering.accepted || (protocol.SeatId ?? data?.seatId ?? 0) !== selfSeat) return;
+    if (ended || surrendering?.accepted) return;
+    // Proto3 omits zero fields, including seat 0 and success. Legacy replies carry both bytes.
+    if (protocol.Id === PROTOCOL.surrenderLegacyReply
+        && ((protocol.SeatId ?? data?.seatId) == null || (protocol.Result ?? data?.result) == null)) return;
+    const seat = protocol.SeatId ?? data?.seatId ?? (data ? 0 : null);
+    if (seat === null || seat !== landlord || seat === selfSeat && !surrendering) return;
     const result = protocol.Result ?? data?.result ?? protocol.errCode ?? (data ? 0 : null);
     if (!Number.isSafeInteger(result)) return;
+    if (seat !== selfSeat) {
+      if (protocol.errCode || result !== 0 || !match.seats?.some(player => player.id === seat)) return;
+      surrendering = { accepted: true };
+      clearPrompt();
+      skillActions.reset();
+      emit('surrender', { seat, opponent: true, accepted: true, waiting: true, message: '对方地主已投降，等待结算' });
+      return;
+    }
     if (result === 0) {
       surrendering.accepted = true;
       clearPrompt();

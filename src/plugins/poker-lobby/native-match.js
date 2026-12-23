@@ -1,3 +1,4 @@
+import { pokerPenalty } from './penalty.js';
 import { matchMethod } from './classic-methods.js';
 import { read } from '../../shared/safe-read.js';
 import { bindMatchButton, confirmPokerMatch, createMatchCancelDelay } from './match-button.js';
@@ -117,7 +118,7 @@ export function mountPokerMatch(ctx, scope, scene, click, mode, active, log = ()
     refresh();
   }
 
-  const canStart = () => phase === 'idle' && !manager.IsMatching && ready() && !scene.matchSuccess;
+  const canStart = () => phase === 'idle' && !manager.IsMatching && ready() && !scene.matchSuccess && !pokerPenalty(scene);
   const cancelLabel = () => ['entering', 'starting', 'matching', 'cancelling'].includes(phase);
   scope.patch(scene, 'UpdateBtnStatus', original => function (...args) {
     if (this !== scene || !active()) return Reflect.apply(original, this, args);
@@ -291,8 +292,11 @@ export function mountPokerMatch(ctx, scope, scene, click, mode, active, log = ()
     get showAction() { return phase !== 'joining' && !scene.matchSuccess; },
     get assigned() { return waitable() && phase === 'joining' && table > 0 && table === room.TableId; },
     get label() { return cancelLabel() ? '取消匹配' : '开始匹配'; },
+    get penalty() { return phase === 'idle' ? pokerPenalty(scene) : ''; },
     get status() {
       if (phase !== 'idle') return MATCH_STATUS[phase];
+      const penalty = pokerPenalty(scene);
+      if (penalty) return penalty;
       if (!ready() || manager.IsMatching || scene.matchSuccess) return '当前无法开始匹配。';
       return mode.GetOpenState() === 0 && mode.IsOpenTime === true ? MATCH_STATUS.idle : '当前时段未开放匹配。';
     },

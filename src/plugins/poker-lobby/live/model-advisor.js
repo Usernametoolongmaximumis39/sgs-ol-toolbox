@@ -3,7 +3,7 @@ import { read } from '../../../shared/safe-read.js';
 import { createModelPilot } from './model-pilot.js';
 import { modelObservation, recordedTurn, describeMove } from './model-view.js';
 export { modelObservation };
-import { cloudCall, openCloudTable } from './cloud-records.js';
+import { cloudCall, openCloudTable, collectCloudHistory } from './cloud-records.js';
 import { deviceLogin } from './cloud-device.js';
 import { createCloudMatch } from './cloud-match.js';
 import { createCloudSeries } from './cloud-series.js';
@@ -45,6 +45,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
     lostLink(round);
     return !!round.link;
   });
+  let importing = false;
   let quota, refreshing = false, missing = false, renewAt = 0;
   async function accountStatus(signal, valid, interactive) {
     const identity = owner;
@@ -432,14 +433,17 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
           if (round?.link) { round.link.needSnapshot = false; round.link.snapshot = true; }
         }
       }
-      if (type === 'end' && round && round === session) {
+      // Mark the round before pilot.stop() notifies subscribers, so an accepted
+      // surrender keeps the same authorization until the actual settlement.
+      const opponentQuit = type === 'surrender' && data.accepted && data.opponent;
+      if ((type === 'end' || opponentQuit) && round && round === session) {
         clearLink(round);
         round.fallback?.close();
-        series.settle(round, data);
+        if (!opponentQuit) series.settle(round, data);
         round.ended = true;
         round.settled ||= !!data.settled;
         stop();
-        publish({status:round.settled ? '本局已结算，即将自动匹配' : '正在等待本局结算'});
+        publish({status:opponentQuit ? data.message : round.settled ? '本局已结算，即将自动匹配' : '正在等待本局结算'});
       }
       if (session?.cloud) {
         if (type === 'end' && data.settled) session.hasResult = true;
@@ -558,11 +562,30 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
         if (live() && generation === activation) ctx.notify?.('额度刷新失败，请稍后重试');
       } finally { refreshing = false; }
     },
+    async syncHistory() {
+      const identity = owner, credential = paired, epoch = activation;
+      const idle = () => live() && ready && enabled && epoch === activation && credential && paired === credential &&
+        owner === identity && identity === read(() => ctx.native.account()?.id) &&
+        !round && !session && !matcher.busy();
+      if (importing || !idle()) return;
+      importing = true;
+      publish(state);
+      try {
+        const status = await cloudCall(ctx,credential,'status',[],ctx.scope.signal,false,idle);
+        if (!status.historySync) throw Error('unsupported');
+        const data = await collectCloudHistory(ctx,idle);
+        if (!idle()) return;
+        const r = await cloudCall(ctx,credential,'history',[data],ctx.scope.signal,false,idle);
+        if (idle()) ctx.notify?.('已同步武将统计，登记历史局号 ' + r.games + ' 条。录像需另行核验。');
+      } catch {
+        if (live() && epoch === activation) ctx.notify?.('历史同步未完成，请确认服务已支持并回到大厅重试');
+      } finally { importing = false; publish(state); }
+    },
     submitReplay(file) {
       if (syncAccount() || !delivery) return ctx.notify?.('请先开启云端玄算，再补交录像');
       void delivery.sync(file);
     },
-    view: () => ({ ...state, enabled, quota, series:series.view(), canUpload: Boolean(delivery && missing), connected: ready && enabled,
+    view: () => ({ ...state, enabled, quota, importing, series:series.view(), canUpload: Boolean(delivery && missing), connected: ready && enabled,
       matching: matcher.busy(), continuous: Boolean(round), inTable: Boolean(session), ...pilot.view() }),
   };
 }

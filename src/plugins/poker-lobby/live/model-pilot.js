@@ -94,6 +94,11 @@ export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect) 
     });
   }
   function event(type, data, seat) {
+    if (type === 'surrender' && data.accepted && data.opponent && active()) {
+      stop(data.message);
+      finished = true;
+      return;
+    }
     if (type === 'end' && (active() || finished)) {
       if (!finished) stop('本局已结束');
       finished = true;

@@ -231,7 +231,7 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
           waitingForResult = false;
           return;
         }
-        if (surrendered) {
+        if (surrendered === 'self') {
           // The server confirmed the surrender. Present the defeat even if it
           // did not send the separate reward packet before the room closed.
           const own = { seat_id: match.selfSeat, figure: 1, result: 1 };
@@ -280,7 +280,7 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
       // play phase, even when the landlord is another seat.
       if (!fromSnapshot && type === 'phase' && data.phase === 202 && !serverEnded) battleReady = true;
       if (type === 'surrender' && data.accepted) {
-        surrendered = true;
+        surrendered = data.opponent ? 'opponent' : 'self';
         waitForResult();
       }
       if (type === 'end') {

@@ -503,6 +503,25 @@ test('明牌加倍 requires the confirmed landlord and respects native bean elig
   ]);
 });
 
+test('only accepted opponent landlord surrender blocks play, including omitted protobuf zero fields', () => {
+  const f = fixture([{ id: 0 }, { id: SELF }, { id: 2 }]);
+  f.receive(108204, {});
+  f.receive(201019, { identities: [{ identity_type: 1 }] });
+  f.receive(108204, { seatId: 2 });
+  f.receive(108204, { result: 7 });
+  f.receive(108204, {}, { errCode: 3 });
+  assert.equal(f.events.some(e => e.type === 'surrender'), false);
+  f.receive(108204, {});
+  f.receive(21289, undefined, { SeatId: 0, Result: 0 });
+  assert.equal(f.events.filter(e => e.type === 'surrender').length, 1);
+  assert.equal(f.events.at(-1).data.opponent, true);
+  assert.equal(f.transport.setTrustee(true), false);
+  assert.deepEqual(f.requests, []);
+  f.receive(108023, { gamemodel: 47, label_model: 175, section: 2, table_id: f.room.TableId,
+    game_results: [{ seat_id: SELF, result: 0, param1: 120 }] });
+  assert.equal(f.events.at(-1).data.player.beans, 120);
+});
+
 test('only the confirmed landlord can submit the native unilateral surrender', () => {
   const f = fixture([{ id: 0 }, { id: SELF }, { id: 2 }]);
   const roles = seat_id => ({ identities: [{ seat_id, identity_type: 1 }] });
