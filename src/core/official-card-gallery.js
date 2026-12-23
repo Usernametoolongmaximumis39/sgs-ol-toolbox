@@ -1,3 +1,5 @@
+import { compactStyle, extendCardList } from './compact-card-list.js';
+import { watchCompactWardrobe } from '../shared/compact-wardrobe.js';
 import { ResourceScope } from './resources.js';
 import { findNativeListenerOwner } from '../shared/native-manager.js';
 import { isNativeNodeMounted } from '../shared/native-tree.js';
@@ -6,11 +8,11 @@ const WINDOW = 'SgxWindow';
 const FACE = 2;
 const BACK = 1;
 
-function choiceFor(view) {
-  const card = view.selectCardVo;
+function choiceFor(view, card = view.selectCardVo) {
   if (!card) return null;
   const type = Number(card.Type);
   const side = type === FACE ? 'face' : type === BACK ? 'back' : null;
+  if (side && compactStyle(card)) return { side, id: compactStyle(card).id };
   const id = typeof card.Id === 'string' && /^\d{1,5}$/.test(card.Id) ? Number(card.Id) : card.Id;
   if (!side || !Number.isInteger(id) || id < 0 || id > 99999) return null;
   return { side, id: `local-official-card-${side}.${id}` };
@@ -115,6 +117,49 @@ function mountAction(view, event, cardStyles, getDispatcher) {
 export function createOfficialCardGallery({ win, game, scope, cardStyles }) {
   let dispatcher, manager, action;
   const getDispatcher = () => game.getDispatcher?.();
+  const compact = watchCompactWardrobe(win, scope, 'cardView', {
+    enabled: () => true,
+    supports: view => typeof view.panel.drawRenderers === 'function' && typeof view.updateSelectState === 'function',
+    items: view => view.panel.CurDrawRenderers,
+    extend: (view, local) => extendCardList(win, cardStyles, view, local),
+    owned: (view, card) => !compactStyle(card) && card.IsUnlock && !card.IsOverTime,
+    clear(view, card) {
+      const choice = choiceFor(view, card);
+      if (choice && card.Type === view.selectedTabVal && cardStyles.selection[choice.side]) {
+        try { cardStyles.selectSide(choice.side, ''); }
+        catch { getDispatcher()?.ShowTextPrompt?.('无法清除本机卡牌外观，请重试。'); }
+      }
+    },
+    apply(view, card) {
+      const choice = choiceFor(view, card);
+      if (!choice || card?.Type !== view.selectedTabVal) return;
+      const { side, id } = choice;
+      try { cardStyles.selectSide(side, cardStyles.selection[side] === id ? '' : id); }
+      catch { getDispatcher()?.ShowTextPrompt?.('无法保存本机卡牌外观，请重试。'); }
+    },
+    mark(view, item) {
+      const choice = choiceFor(view, item.Data);
+      if (!choice) return;
+      if (!compactStyle(item.Data) && !this.owned(view, item.Data)) {
+        if (item.lockSprite) item.lockSprite.visible = false;
+        if (item.timeTxt) {
+          if (typeof item.updateTime === 'function') (win.Laya ?? win.laya)?.timer?.clear(item, item.updateTime);
+          item.timeTxt.text = '本地使用';
+          item.timeTxt.visible = true;
+        }
+      }
+      const local = cardStyles.selection[choice.side];
+      const selected = local ? local === choice.id : item.Data.Id === view.selectCardVo?.Id && item.Data.Type === view.selectCardVo?.Type;
+      item.it?.(selected);
+      if (item.usingIcon) item.usingIcon.visible = selected;
+    },
+    restore(view, item) {
+      if (view.destroyed || !item.Data || compactStyle(item.Data)) return;
+      item.updateUI?.();
+      const selected = view.selectCardVo;
+      item.it?.(item.Data.Id === selected?.Id && item.Data.Type === selected?.Type);
+    },
+  });
   function locate() {
     const windowType = game.getClass?.(WINDOW)?.prototype;
     if (!windowType) return null;
@@ -132,6 +177,7 @@ export function createOfficialCardGallery({ win, game, scope, cardStyles }) {
   }
 
   function refresh() {
+    compact();
     const gallery = locate();
     if (action?.view !== gallery?.view) { action?.dispose(); action = null; }
     const event = win.Laya?.Event?.CLICK;

@@ -177,8 +177,13 @@ function clipRegions(regions, left, top) {
   return `polygon(${points.join(', ')})`;
 }
 
-export function nativeWindowClip(window, game, classNames, left, top) {
-  return clipRegions(visibleWindowRegions(window, game, classNames), left, top);
+export function nativeWindowClip(window, game, classNames, left, top, toolbarBox) {
+  let regions = visibleWindowRegions(window, game, classNames);
+  if (toolbarBox) {
+    regions ??= [{ x: 0, y: 0, right: window.innerWidth, bottom: window.innerHeight }];
+    regions = excludeBox(regions, toolbarBox);
+  }
+  return clipRegions(regions, left, top);
 }
 
 export function revealWindowClip(window, game, bounds, handBox) {

@@ -4,7 +4,8 @@ import { isPokerReplayActive, POKER_REPLAY_ATTRIBUTE } from '../../shared/poker-
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
 import { scopedStyles } from '../../shared/scoped-styles.js';
 import { CARD_MINIATURE_STYLES, CARD_SUITS, colorCardRank, createCardMiniature } from '../../shared/card-miniatures.js';
-import { CARD_OVERLAY_STYLES, SEAT_REVEAL_STYLES, nativeWindowClip } from '../../shared/card-reveals.js';
+import { isNativeNodeVisibleOnStage } from '../../shared/native-tree.js';
+import { CARD_OVERLAY_STYLES, SEAT_REVEAL_STYLES, nativeBox, nativeWindowClip } from '../../shared/card-reveals.js';
 import { panelFits, panelViewport, reportPanelOverflow } from '../../shared/panel-viewport.js';
 import { CARDS_ICON } from '../../ui/plugin-icons.js';
 import { initialState, reduce, CARD_JOURNAL_EVENTS, indexHandCards, observedHandCandidates, handCandidates, zoneKey, metadata, sortCards, queryCardNames, queryCardPreview, deckComposition, wasSeen, yichengDisplayCards, ZONE_NAMES, seatLabel } from './model.js';
@@ -297,7 +298,11 @@ export function activate(ctx) {
     hudActions.toggleAttribute('data-viewport-hidden', actionsOverflow);
     hudList.toggleAttribute('data-viewport-hidden', listOverflow);
     reportHudOverflow(recentOverflow || actionsOverflow || listOverflow);
-    const clip = nativeWindowClip(window, ctx.game, HUD_OCCLUDING_WINDOWS, x, y);
+    // The outfit menu lives in the scene, so WindowLayer clipping misses it.
+    const wardrobe = read(() => view.scene.topMenu.wallPaperUI);
+    const stage = (window.Laya ?? window.laya)?.stage;
+    const box = stage && isNativeNodeVisibleOnStage(wardrobe, stage) && nativeBox(window, wardrobe);
+    const clip = nativeWindowClip(window, ctx.game, HUD_OCCLUDING_WINDOWS, x, y, box);
     if (hud.style.clipPath !== clip) hud.style.clipPath = clip;
   }
   const resizeHud = () => positionHud();
@@ -306,6 +311,10 @@ export function activate(ctx) {
     scope.listen(window.visualViewport, 'resize', resizeHud);
     scope.listen(window.visualViewport, 'scroll', resizeHud);
   }
+  // Recompute after the game's click handler toggles or resizes a toolbar popup.
+  scope.listen(document, 'click', () => {
+    if (read(() => ctx.game.getScene().topMenu.wallPaperUI)) queueMicrotask(resizeHud);
+  }, true);
   scope.interval(positionHud, 180);
   const recentButton = element('button', 'sgs-card-hud-recent'); recentButton.type = 'button';
   recentButton.title = '点击切换本人／当前回合角色的最近用牌';
@@ -1078,8 +1087,8 @@ export function activate(ctx) {
 }
 
 export default {
-  manifest: { id: 'cards', name: '卡牌', version: '0.1.130', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
-    releaseNotes: '调整他人明牌的显示范围，减少对武将头像、手牌、装备和操作按钮的遮挡。明牌较多时可滚动查看。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
+  manifest: { id: 'cards', name: '卡牌', version: '0.1.131', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
+    releaseNotes: '修复牌局中打开装扮菜单时，卡牌信息遮挡菜单的问题。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
     description: '记牌、明牌、牌堆查询与理牌读秒' },
   initialState, reduce, activate,
 };

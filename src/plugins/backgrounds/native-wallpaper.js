@@ -80,7 +80,7 @@ function wallpaperHeightLimit(laya, owner, win, projection) {
       distanceToViewportEdge(left.x, right.x, down.x - left.x, Math.max(rect.left, view.left), Math.min(rect.right, view.right)),
       distanceToViewportEdge(left.y, right.y, down.y - left.y, Math.max(rect.top, view.top), Math.min(rect.bottom, view.bottom)));
   }
-  const tabHeight = Math.max(4, owner.tabGroup?.height ?? 0);
+  const tabHeight = Math.max(4, (owner.mainTabs ?? owner.tabGroup)?.height ?? 0);
   return Math.floor(Math.min((owner.panelHeight ?? Infinity) + 30, visibleHeight - tabHeight));
 }
 
@@ -105,7 +105,10 @@ function attachHistory(ctx, laya, owner, options) {
     restoreToggles();
     if (owner.destroyed || tabs.destroyed) return;
     const inserted = tab ?? tabs.GetButtonByValue(customTab);
-    if (tabs.SelectedValue === customTab) tabs.SelectedValue = lastNativeTab;
+    if (tabs.SelectedValue === customTab) {
+      tabs.SelectedValue = lastNativeTab;
+      if (!backgroundPage()) owner.RefreList?.();
+    }
     const index = tabs.BtnList.indexOf(inserted);
     if (index >= 0) tabs.BtnList.splice(index, 1);
     if (inserted && !inserted.destroyed) inserted.destroy(true);
@@ -113,7 +116,8 @@ function attachHistory(ctx, laya, owner, options) {
     tabs.layout();
   });
   const visible = () => isNativeNodeMounted(owner, stage, 64, true);
-  const current = () => visible() && tabs.SelectedValue === customTab;
+  const backgroundPage = () => !owner.mainTabs || owner.mainTabs.SelectedValue === 0;
+  const current = () => visible() && backgroundPage() && tabs.visible !== false && tabs.SelectedValue === customTab;
   const closeNative = () => {
     if (visible() && toolbar.wallPaperUI === owner) {
       if (typeof toolbar.stageclickHandler === 'function') toolbar.stageclickHandler({ target: stage });
@@ -123,16 +127,18 @@ function attachHistory(ctx, laya, owner, options) {
   };
   function layout() {
     const projection = visible() && clientProjection(laya, ctx.document);
-    if (!projection) { pane.layout(null, null); return; }
+    if (!projection || !backgroundPage() || tabs.visible === false) { pane.layout(null, null); return; }
     const { project } = projection;
     const tabRect = () => project(tab, 0, 0, tab.width, tab.height);
     if (!current()) { pane.layout(tabRect(), null); return; }
     const height = wallpaperHeightLimit(laya, owner, ctx.window, projection);
-    if (height > 0 && height !== owner.height) {
+    if (height > 0 && height !== owner.bg.height) {
       owner.height = owner.bg.height = height;
       owner.onResetTabPos();
     }
-    pane.layout(tabRect(), height > 14 ? project(owner, 5, 6, owner.width - 10, height - 13) : null);
+    // New clients put the background subtabs inside the top of the frame.
+    const top = owner.mainTabs ? Math.max(6, tabs.y + tabs.height + 4) : 6;
+    pane.layout(tabRect(), height > top + 8 ? project(owner, 5, top, owner.width - 10, height - top - 7) : null);
   }
 
   try {
@@ -144,6 +150,18 @@ function attachHistory(ctx, laya, owner, options) {
     pane = createBackgroundPane(ctx, scope, { ...options, closeNative, isCurrent: current,
       selectTab: () => { if (visible() && tabs.SelectedValue !== customTab) tabs.SelectedValue = customTab; } });
     scope.add(ctx.backgrounds.subscribe(() => { if (current()) pane.refresh(); }));
+    if (owner.mainTabs && typeof owner.setBackgroundVisible === 'function') {
+      scope.patch(owner, 'setBackgroundVisible', original => function (show) {
+        const result = Reflect.apply(original, this, arguments);
+        if (!show) pane.layout(null, null);
+        return result;
+      });
+    }
+    if (typeof owner.refreshVisibleSkinBackgrounds === 'function') {
+      scope.patch(owner, 'refreshVisibleSkinBackgrounds', original => function (...args) {
+        return current() ? false : Reflect.apply(original, this, args);
+      });
+    }
     scope.patch(owner, 'initList', original => function (...args) {
       if (tabs.SelectedValue !== customTab) {
         lastNativeTab = tabs.SelectedValue;
@@ -152,10 +170,15 @@ function attachHistory(ctx, laya, owner, options) {
         layout();
         return result;
       }
+      // Switching back from bubbles or cards leaves the background tabs hidden.
+      // The current client owns both its scrolling panel and its tab visibility.
+      if (owner.mainTabs && typeof owner.setBackgroundVisible === 'function') owner.setBackgroundVisible(true);
       for (const node of [owner.allmodeSelectBox, owner.modeSelectTxt]) {
-        if (node && !toggles.has(node)) { toggles.set(node, node.visible); node.visible = false; }
+        if (!node) continue;
+        if (!toggles.has(node)) toggles.set(node, node.visible);
+        node.visible = false;
       }
-      for (const node of [...owner.wallPaperItems, owner.panel, owner.livePanel, owner.noSkinWallSpr, owner.loadMoreBg, owner.loadMoreTxt]) {
+      for (const node of [...owner.wallPaperItems, owner.panel, owner.livePanel, owner.themePanel, owner.noSkinWallSpr, owner.loadMoreBg, owner.loadMoreTxt]) {
         if (node) node.visible = false;
       }
       layout();

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.581"
+    "version": "0.6.582"
   },
   "plugins": [
     {
       "id": "social",
       "name": "好友与聊天",
-      "version": "0.1.44",
+      "version": "0.1.47",
       "icon": {
         "paths": [
           "M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -23,9 +23,9 @@
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
       "description": "好友置顶进房、聊天过滤、快捷台词与本地气泡",
-      "releaseNotes": "新增「过滤出货通知」，可在本机隐藏聊天中的抽奖、开箱等系统喜报。常用表情区显示本地收藏数量。",
-      "packageUrl": "packages/social/0.1.44.json",
-      "sha256": "a1d460e9e02ebe3394b561d34695373412d1d49d9c5f7714bcef28d943a4223c"
+      "releaseNotes": "牌局内的装扮菜单可选用本机聊天气泡，并标明「本地使用」。效果仅自己可见，不改变账号拥有的气泡。",
+      "packageUrl": "packages/social/0.1.47.json",
+      "sha256": "d81dd5b565e180109dfa8feb86cf5e9e2e605bf8049ff2c3b0d04f70fdcdd50c"
     },
     {
       "id": "player-info",
@@ -75,7 +75,7 @@
     {
       "id": "backgrounds",
       "name": "自定义背景",
-      "version": "0.2.26",
+      "version": "0.2.28",
       "icon": {
         "paths": [
           "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -94,9 +94,9 @@
         "skins"
       ],
       "description": "用本地图片、视频或皮肤换背景",
-      "releaseNotes": "配合皮肤管理，可将当前形态的横版原画设为牌局背景。原画可能需要联网加载，仅自己可见。",
-      "packageUrl": "packages/backgrounds/0.2.26.json",
-      "sha256": "a46abe01bfb7e49a4db4cc2f10a3eebb1bc988941c7887972ca91c4232c30ab2"
+      "releaseNotes": "在牌局内打开装扮菜单即可切换自定义背景，修复小窗口中背景列表的布局和切换问题。效果仅自己可见。",
+      "packageUrl": "packages/backgrounds/0.2.28.json",
+      "sha256": "65528ee17d6aa76507c76686e7fd018deace09b4f9e9afbd42dec88437eeebf6"
     },
     {
       "id": "shanhetu",
@@ -124,7 +124,7 @@
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.130",
+      "version": "0.1.131",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,9 +139,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "调整他人明牌的显示范围，减少对武将头像、手牌、装备和操作按钮的遮挡。明牌较多时可滚动查看。",
-      "packageUrl": "packages/cards/0.1.130.json",
-      "sha256": "5bc2a680dc08a290fa5334b3856dbaff5274f2d31a19834733fabbe0ed043d6d"
+      "releaseNotes": "修复牌局中打开装扮菜单时，卡牌信息遮挡菜单的问题。",
+      "packageUrl": "packages/cards/0.1.131.json",
+      "sha256": "f708428bb30c58b5c2dec54089aaa8d5d495588a755cf0fefd4d9bf2a6fd7b39"
     },
     {
       "id": "play-assist",

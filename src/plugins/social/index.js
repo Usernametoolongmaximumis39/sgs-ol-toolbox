@@ -10,8 +10,8 @@ import { createChatBubbles, renderBubblePanel } from './bubbles.js';
 import { renderChatPhrases } from './chat-phrases.js';
 
 export const manifest = {
-  id: 'social', name: '好友与聊天', version: '0.1.44', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "新增「过滤出货通知」，可在本机隐藏聊天中的抽奖、开箱等系统喜报。常用表情区显示本地收藏数量。", minCoreVersion: '0.6.185',
+  id: 'social', name: '好友与聊天', version: '0.1.47', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '牌局内的装扮菜单可选用本机聊天气泡，并标明「本地使用」。效果仅自己可见，不改变账号拥有的气泡。', minCoreVersion: '0.6.185',
   description: '好友置顶进房、聊天过滤、快捷台词与本地气泡',
   journalEvents: ['ClientLoginRep'],
   icon: SOCIAL_ICON,

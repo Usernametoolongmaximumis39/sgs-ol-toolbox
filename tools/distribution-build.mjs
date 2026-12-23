@@ -104,6 +104,7 @@ export function userscriptHeader({ edition, version, toolboxSvg }) {
 // @license      MIT
 // @icon         data:image/svg+xml,${encodeURIComponent(toolboxSvg)}
 // @description  ${label}：${edition === 'lite' ? '独立核心，按需安装插件并沿用已保存的插件' : dev ? '工具箱核心与演练插件' : '工具箱核心与随附官方插件'}
+// @match        https://tools.3gs.xyz/check.html
 // @match        https://web.sanguosha.com/*
 // @match        http://web.sanguosha.com/*
 // @match        http://game.xiaomi.com/oauthcallback/mioauth*

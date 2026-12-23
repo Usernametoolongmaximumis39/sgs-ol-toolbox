@@ -739,6 +739,12 @@ export class CardStyleRegistry {
     catch (error) { this.setStatus('卡牌外观未应用：' + error.message); }
     return card;
   }
+  releaseCard(card) {
+    try { this.bindings.get(card)?.release(); }
+    catch (error) { this.setStatus('卡牌外观清理失败：' + error.message); }
+    this.bindings.delete(card);
+    this.bookFaces.delete(card);
+  }
   hookPool(pool) {
     if (this.pools.has(pool)) return;
     const local = new ResourceScope(), registry = this; this.pools.set(pool, local);
@@ -746,10 +752,7 @@ export class CardStyleRegistry {
       return registry.captureCard(original.apply(this, args));
     });
     if (typeof pool.returnObject === 'function') local.patch(pool, 'returnObject', original => function (card, ...args) {
-      try { registry.bindings.get(card)?.release(); }
-      catch (error) { registry.setStatus('卡牌外观清理失败：' + error.message); }
-      registry.bindings.delete(card);
-      registry.bookFaces.delete(card);
+      registry.releaseCard(card);
       return original.call(this, card, ...args);
     });
   }
@@ -837,6 +840,10 @@ export class CardStyleRegistry {
       // The wardrobe owns its previews. Shanhe map labels contain only text and
       // icons; installing card hooks there makes every map transition more expensive.
       if (node.name === 'SgxWindow' || node.name === SHANHE_MAP_LABEL_LAYER) continue;
+      // The in-battle wardrobe is a toolbar child, outside SgxWindow.
+      // Each tile borrows a real Sha card, even when previewing a back.
+      if ((own(node, 'mainTabs') && own(node.parent, 'wallPaperUI') === node) ||
+          (own(node, 'compactSize') && own(node.parent, 'cardView') === node)) continue;
       seen.add(node);
       if (isCardUI(node)) { onCard(node); continue; }
       this.watchInsertions(node);

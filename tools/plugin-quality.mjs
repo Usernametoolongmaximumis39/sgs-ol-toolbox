@@ -18,6 +18,7 @@ export const pluginQuality = {
       "tools/browser-social-lamps-check.mjs",
       "tools/browser-social-missing-check.mjs",
       "tools/browser-social-bubbles-check.mjs",
+      "tools/browser-compact-wardrobe-check.mjs",
       "tools/browser-social-quick-voice-check.mjs",
       "tools/browser-social-chat-phrases-check.mjs"
     ]
@@ -79,7 +80,8 @@ export const pluginQuality = {
     ],
     "browser": [
       "tools/browser-backgrounds-check.mjs",
-      "tools/browser-background-history-check.mjs"
+      "tools/browser-background-history-check.mjs",
+      "tools/browser-compact-wardrobe-check.mjs"
     ]
   },
   "cards": {

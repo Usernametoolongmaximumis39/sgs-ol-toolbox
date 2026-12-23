@@ -16,8 +16,24 @@ function nativeSlice(start, end) {
   assert.ok(first >= 0 && last > first && last - first < 5000, start);
   return clientSource.slice(first, last);
 }
-const selectContextSource = nativeSlice('class rGt{', 'class ');
-const clickCardSource = nativeSlice('CardUI_Click(t){if(Zni.CanOperationInGame())if(t.CardUi instanceof iei)', 'invalidateLayoutHandCardFlag=!1');
+// The two cached client builds use different minified names for the same
+// controls. Bind each complete set as a unit. Keep the original class and
+// click method intact, and fail on unknown or mismatched native fixtures.
+const variants = [
+  ['rGt', 'nGt', 'Jri', 'Zni', 'j1i', 'iei', 'u2i', 'tei'],
+  ['nGt', 'aGt', 'zri', 'jni', 's2i', 'rei', 'f2i', 'hei'],
+];
+const clickStart = ([, , , operations, , first]) =>
+  `CardUI_Click(t){if(${operations}.CanOperationInGame())if(t.CardUi instanceof ${first})`;
+const variant = variants.find(names=>clientSource.includes(clickStart(names)));
+assert.ok(variant, 'No supported cached native CardUI_Click fixture');
+const [Selection, Purpose, Skill, Operations, Guide, Equipment, Other, Card] = variant;
+const selectContextSource = nativeSlice(`class ${Selection}{`, 'class ');
+const clickCardSource = nativeSlice(clickStart(variant), 'invalidateLayoutHandCardFlag=!1');
+for(const fragment of ['get CardSelector()', 'set SelectResultCallback(', `${Purpose}.NONE`, `${Skill}.I()`])
+  assert.ok(selectContextSource.includes(fragment), fragment);
+for(const fragment of [`instanceof ${Card}`, `instanceof ${Other}`, 'this.selectCardContext', 'this.areChoosingCard',
+  `${Guide}.I().UpdateCardUseGuideNewbieClickCardUI`]) assert.ok(clickCardSource.includes(fragment), fragment);
 const packet = JSON.parse(await readFile(`release/market/packages/cards/${CARDS_VERSION}.json`, 'utf8'));
 const bundle = await build({ stdin: { contents: `export { mountPluginUI } from './src/ui/plugin-ui.js'; export { ResourceScope } from './src/core/resources.js';
   export { createNativeTheme } from './src/ui/native-theme.js'; export { createShell } from './src/ui/shell.js';
@@ -33,16 +49,16 @@ try {
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await page.addScriptTag({ content: `window.NativeCardPlugin = new Function(${JSON.stringify(packet.code)})();` });
   await page.addScriptTag({ content: `(() => {
-    const nGt = { NONE: 'none' };
-    const Jri = { I: () => ({ ID: 0 }) };
-    const Zni = { CanOperationInGame: () => true };
-    const j1i = { I: () => ({ UpdateCardUseGuideYingBianClickCardUI() {}, UpdateCardUseGuideNewbieClickCardUI() {} }) };
-    class iei {}
-    class u2i {}
-    class tei { constructor(Card) { this.Card = Card; this.Activated = true; } }
+    const ${Purpose} = { NONE: 'none' };
+    const ${Skill} = { I: () => ({ ID: 0 }) };
+    const ${Operations} = { CanOperationInGame: () => true };
+    const ${Guide} = { I: () => ({ UpdateCardUseGuideYingBianClickCardUI() {}, UpdateCardUseGuideNewbieClickCardUI() {} }) };
+    class ${Equipment} {}
+    class ${Other} {}
+    class ${Card} { constructor(Card) { this.Card = Card; this.Activated = true; } }
     ${selectContextSource}
     class CachedHand { ${clickCardSource} }
-    window.ShanheNative = { CardUI: tei, Selection: rGt, clickCard: CachedHand.prototype.CardUI_Click };
+    window.ShanheNative = { CardUI: ${Card}, Selection: ${Selection}, clickCard: CachedHand.prototype.CardUI_Click };
   })();` });
   await page.evaluate(() => {
     Laya.init(1100, 800); Laya.stage.bgColor = '#172a24';
@@ -215,6 +231,28 @@ try {
     return document.elementFromPoint(x, y) === host &&
       Boolean(host.shadowRoot.elementFromPoint(x, y)?.closest('.sgs-card-hud-list'));
   }, { x, y });
+  const wardrobeHit = { x: discardPoint.x + discardPoint.width / 2, y: discardPoint.y + discardPoint.height / 2 };
+  await page.evaluate(({x,y}) => {
+    const menu = nativeCheck.scene.topMenu.wallPaperUI = new Laya.Sprite();
+    menu.pos(x - 45, y - 15).size(260, 300);
+    menu.graphics.drawRect(0, 0, 260, 300, '#312a26', '#b5a280', 2);
+    const title = menu.addChild(new Laya.Text());
+    Object.assign(title, { text:'卡面       卡背', color:'#f4dfac', fontSize:16, x:22, y:10 });
+    nativeCheck.wardrobeClicks = 0;
+    menu.on('click', menu, () => nativeCheck.wardrobeClicks++);
+    nativeCheck.gameLayer.addChild(menu);
+  }, wardrobeHit);
+  await page.waitForFunction(({x,y})=>document.elementFromPoint(x,y)===Laya.Render.canvas, wardrobeHit,{timeout:2500});
+  const detail = await pileList.boundingBox();
+  assert.equal(await listHit({x:detail.x+10,y:detail.y+16}),true);
+  assert.equal(await listHit({x:wardrobeHit.x,y:detail.y+16}),false);
+  await page.mouse.click(wardrobeHit.x,wardrobeHit.y);
+  assert.equal(await page.evaluate(()=>nativeCheck.wardrobeClicks),1);
+  await page.screenshot({path:path.join(output,'card-hud-wardrobe.png'),clip:{x:590,y:20,width:420,height:280}});
+  await page.evaluate(()=>{nativeCheck.scene.topMenu.wallPaperUI.visible=false});
+  await page.waitForFunction(()=>!document.querySelector('[data-sgs-cards-overlay]').shadowRoot.querySelector('.sgs-card-hud').style.clipPath);
+  assert.equal(await discard.getAttribute('aria-expanded'),'true');
+  assert.equal(await listHit({x:wardrobeHit.x,y:detail.y+16}),true);
   for (const [index, name, width, height, scale] of [[0, 'activity', 1100, 800, 1], [1, 'task', 960, 640, 0.8]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(240);

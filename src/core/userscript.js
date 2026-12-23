@@ -226,6 +226,12 @@ function installChannel(scope, options) {
 
 export function runUserscript(startPage, startPokerNotice) {
   const page = window.document.defaultView ?? window;
+  if (page.location?.origin === 'https://tools.3gs.xyz') {
+    if (page.top === page.self && page.location.pathname === '/check.html') {
+      whenDocumentRoot(page.document, () => page.document.documentElement.setAttribute('data-sgs-script-check', 'ready'));
+    }
+    return;
+  }
   // Only an active login tab can enable an existing callback. Never run a
   // device check or read a game identity on a channel provider's own site.
   if (isChannelExternalHost(page.location.hostname)) {

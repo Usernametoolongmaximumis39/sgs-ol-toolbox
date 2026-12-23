@@ -270,6 +270,36 @@ try {
     return !check.registry.bindings.has(preview) && preview.bmpFace.texture === check.originals.face;
   }), true, 'active custom styles leave the official wardrobe previews intact');
   await chooseOfficial('face', 10);
+  assert.equal(await page.evaluate(() => {
+    const { registry, originals, officialFixtures } = check;
+    const toolbar = Laya.stage.addChild(new Laya.Sprite());
+    const menu = toolbar.wallPaperUI = new Laya.Sprite();
+    menu.mainTabs = {};
+    toolbar.addChild(menu);
+    const view = menu.cardView = new Laya.Sprite();
+    view.compactSize = { width: 311, height: 450 };
+    menu.addChild(view);
+    const previews = [originals.face, originals.back, officialFixtures.cardBack_5].map(texture => {
+      const ui = new Laya.Sprite();
+      Object.assign(ui, { isNewCardUI: true, theCard: { IsEmpty: false, ResName: 'Sha' },
+        bmpFace: { texture }, SetCardFace() {}, getCardFaceBaseTexture: () => originals.face, updateNewCardFace() {} });
+      view.addChild(ui);
+      return { ui, texture };
+    });
+    registry.refreshNative();
+    registry.selectSide('face', 'card-styles-extra.gold');
+    registry.selectSide('face', 'local-official-card-face.10');
+    const isolated = previews.every(({ ui, texture }) => !registry.bindings.has(ui) && ui.bmpFace.texture === texture);
+    const { ui } = previews[0];
+    check.hand.cardUis.push(ui);
+    ui.removeSelf();
+    registry.refreshNative();
+    const reused = ui.bmpFace.texture === officialFixtures.cardFace_10;
+    check.hand.cardUis.pop();
+    registry.refreshNative();
+    toolbar.destroy(true);
+    return isolated && reused && ui.bmpFace.texture === originals.face;
+  }), true, 'compact wardrobe retains distinct previews after style changes and a recycled preview can rejoin the hand');
   await chooseOfficial('back', 5);
   await page.evaluate(() => {
     const { cards, officialFixtures: textures, gallery } = check;

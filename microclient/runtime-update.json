@@ -5,7 +5,7 @@
   "host": {
     "file": "runtime-host.cjs",
     "bytes": 1643175,
-    "sha256": "cb9049b7fff5d4119bce68ec7177bd80788f68a0115818f67d75287259158686"
+    "sha256": "13a8111ce0fa1b92bb1fbce71cc55459ad9daa5fde32bdcb4a33863e9bd16b1c"
   },
   "preload": {
     "file": "runtime-preload.cjs",

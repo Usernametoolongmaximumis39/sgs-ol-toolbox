@@ -1,3 +1,4 @@
+import { watchCompactWardrobe } from '../../shared/compact-wardrobe.js';
 import { ResourceScope } from '../../core/resources.js';
 import { read } from '../../shared/safe-read.js';
 
@@ -26,6 +27,81 @@ export function installNativeBubbles(ctx, current, enabled, useOfficial) {
     if (item.timeContainer) item.timeContainer.visible = false;
     if (item.tagTex) item.tagTex.visible = Boolean(choice?.bubbleId && item.Data?.bubbleId === choice.bubbleId);
   }
+
+  function markBubbleUsage(view, item) {
+    if (!item.Data || !item.timeTxt || !item.timeContainer || !item.lockContainer) return;
+    if (item.Data.goods && !view.isExpired(item.Data.goods)) return;
+    // Keep the native frame and selection glow around the second line.
+    if (!item.Data.goods) for (const layer of item.cardTextures ?? []) {
+      if (layer.height < 76) layer.height = 76;
+    }
+    item.lockContainer.visible = false;
+    item.timeContainer.visible = true;
+    item.timeTxt.text = '本地使用';
+  }
+
+  const compact = watchCompactWardrobe(ctx.window, scope, 'bubbleView', {
+    enabled: () => Boolean(current()),
+    supports: view => ['renderItems', 'select', 'recycleItem', 'getPreviewGoodsId'].every(key => typeof view[key] === 'function'),
+    items: view => view.itemArr,
+    owned: (view, data) => Boolean(data.goods && !view.isExpired(data.goods)),
+    // A compact bubble without an expiry or a source may have only 61px.
+    // Let the native row layout reserve its normal second text line.
+    needsLayout: (view, item) => item.height < 76 && item.Data && !item.Data.goods && typeof item.SetInfo === 'function',
+    restoreLayout: view => view.renderItems(),
+    bind(view, item, local) {
+      const timer = layaOf(ctx)?.timer;
+      const original = item.updateTimeText;
+      const releaseSize = typeof item.SetInfo === 'function' && local.patch(item, 'SetInfo', set => function (...args) {
+        const result = Reflect.apply(set, this, args);
+        if (this.Data && !this.Data.goods && this.height < 76) this.height = 76;
+        return result;
+      });
+      if (!timer?.clear || !timer.loop || typeof original !== 'function') return releaseSize || undefined;
+      const releaseTime = local.patch(item, 'updateTimeText', update => function (...args) {
+        const result = Reflect.apply(update, this, args);
+        if (current()) markBubbleUsage(view, this);
+        return result;
+      });
+      const patched = item.updateTimeText;
+      if (item.uiReady && item.Data) {
+        timer.clear(item, original);
+        timer.loop(previewRefreshMs, item, patched);
+      }
+      return () => {
+        timer.clear(item, patched);
+        releaseTime();
+        if (releaseSize) releaseSize();
+      };
+    },
+    clear() {
+      if (current()?.record?.choice) useOfficial(null);
+    },
+    apply(view, data) {
+      const state = current();
+      if (!data || !state?.ready || state.busy) return;
+      const bubbleId = Number(data.bubbleId), goodsId = Number(view.getPreviewGoodsId(data));
+      if (state.record?.choice?.bubbleId === bubbleId) return useOfficial(null);
+      if (Number.isSafeInteger(bubbleId) && bubbleId > 0 && Number.isSafeInteger(goodsId) && goodsId > 0) {
+        useOfficial({ bubbleId, goodsId, name: data.title || data.baseInfo?.name || '游戏气泡' });
+      }
+    },
+    mark(view, item) {
+      if (item.timeTxt?.text === '本地使用' && item.Data && this.owned(view, item.Data)) item.updateTimeText?.();
+      else markBubbleUsage(view, item);
+      const choice = current()?.record?.choice;
+      const selected = choice ? choice.bubbleId === item.Data?.bubbleId && !choice.custom
+        : item.Data?.bubbleId === view.selectData?.bubbleId;
+      item.it?.(Boolean(selected));
+      if (item.tagTex) item.tagTex.visible = Boolean(selected);
+      if (item.buyButton) item.buyButton.visible = false;
+    },
+    restore(view, item) {
+      if (view.destroyed || !item.Data) return;
+      if (item.uiReady) item.updateView();
+      item.it?.(item.Data.bubbleId === view.selectData?.bubbleId);
+    },
+  });
 
   function bindItem(item) {
     const timer = layaOf(ctx)?.timer;
@@ -73,6 +149,7 @@ export function installNativeBubbles(ctx, current, enabled, useOfficial) {
   }
 
   function decorate(view) {
+    if (view.compactSize) return;
     const state = current();
     if (!state) return;
     decoratePreview(view, state);
@@ -120,6 +197,7 @@ export function installNativeBubbles(ctx, current, enabled, useOfficial) {
   }
 
   function refreshViews() {
+    compact();
     for (const [view, release] of views) {
       if (view.destroyed) { release(false); views.delete(view); continue; }
       if (current()) { decorate(view); continue; }
@@ -252,6 +330,7 @@ export function installNativeBubbles(ctx, current, enabled, useOfficial) {
   }
 
   function tick() {
+    compact();
     bindGallery();
     bindSeat();
     for (const [view, release] of views) if (view.destroyed) { release(false); views.delete(view); }

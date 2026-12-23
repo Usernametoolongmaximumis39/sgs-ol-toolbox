@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
@@ -15,15 +16,16 @@ const bundle = await build({
   `, resolveDir: process.cwd() },
   bundle: true, write: false, format: 'iife', globalName: 'BubbleCheck',
 });
+const classic = '.tmp/poker-client-inspect/classic/sgsGame_a.sgs';
 const clients = {
-  classic: process.env.SGS_BUBBLE_CLASSIC_SOURCE || '.tmp/poker-client-inspect/classic/sgsGame_a.sgs',
+  classic: process.env.SGS_BUBBLE_CLASSIC_SOURCE || (existsSync(classic) ? classic : 'test-results/reference/client-static/sgsGame_a.js'),
 };
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const report = [];
 try {
   for (const [client, path] of Object.entries(clients)) {
     const source = await readFile(path, 'utf8');
-    const names = { dictionary: /let s=(\w+)\.I\(\)\.N\(t\)/, bubble: 'xM', gallery: 'hFt',
+    const names = { dictionary: /let s=(\w+)\.I\(\)\.N\(t\)/, bubble: source.includes('new HM,this.chatBubleView.zOrder') ? 'HM' : 'xM',
         bg: 'SetBackGround(t,i=!1){', seatEnd: 'addTakeShotBbl(){' };
     const extract = (start, end, offset = 0) => {
       const from = source.indexOf(start, offset), to = source.indexOf(end, from + start.length);
@@ -95,10 +97,12 @@ try {
         ItemShopBigIconUrl() { return ''; }
       }
       const bgGlobals = { YD: styles, xM: { LINE_THRESHOLD: 2 }, rMt: conf, qni: {}, Zni: {}, ZOt: { GetRes: () => initial } };
+      // The reference build uses different minified names for the same native services.
+      Object.assign(bgGlobals, { HM: bgGlobals.xM, lMt: conf, jni: {}, zOt: bgGlobals.ZOt });
       Bubble.prototype.SetBackGround = getOriginal(bg, 'SetBackGround', { ...bgGlobals, [dictionary]: goods });
       const context = { SelfSeatIndex: 1 }, left = { Left: 1 };
       const draw = getOriginal(seat, 'ShowChatBubleView',
-        { xM: Bubble, Dbt: { Lv10: 10 }, PN: { EasyChatMag: t => t.chatMsg }, qni: context, Zni: context, NM: left });
+        { HM: Bubble, bbt: { Lv10: 10 }, jni: context, DM: left, xM: Bubble, Dbt: { Lv10: 10 }, PN: { EasyChatMag: t => t.chatMsg }, qni: context, Zni: context, NM: left });
       function createSeat(index, nickname) {
         const host = { seat: { Index: index, PlayerInfo: { Nickname: nickname } },
           x: index === 1 ? 404 : 179, y: index === 1 ? 180 : 296, width: 200, height: 70,
@@ -147,7 +151,7 @@ try {
         }
       }
       const time = { TimeCountDownDesc: String };
-      GalleryItem.prototype.updateTimeText = getOriginal(countdown, 'updateTimeText', { tMt: time, q: time });
+      GalleryItem.prototype.updateTimeText = getOriginal(countdown, 'updateTimeText', { eMt: time, tMt: time, q: time });
       class Gallery extends Laya.Sprite {
         constructor() {
           super();
@@ -184,7 +188,7 @@ try {
         }
       }
       Gallery.prototype.getPreviewGoodsId = getOriginal(preview, 'getPreviewGoodsId', {});
-      Gallery.prototype.updatePreviewState = getOriginal(previewState, 'updatePreviewState', { tMt: time, q: time });
+      Gallery.prototype.updatePreviewState = getOriginal(previewState, 'updatePreviewState', { eMt: time, tMt: time, q: time });
       class Wardrobe {}
       Wardrobe.prototype.selectOpenTargetView = () => {};
       window.createGallery = () => Laya.stage.addChild(new Gallery());
