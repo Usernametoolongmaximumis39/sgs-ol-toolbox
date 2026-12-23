@@ -920,6 +920,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
   return {
     isSynchronized: () => !awaitSnapshot,
     canAdvise: () => canDispatch('play') && hasCompleteHand(),
+    remainingMs: key => prompt && prompt.key === key && sameTable() ? Math.max(0,prompt.expiresAt - now()) : 0,
     canAutomate(kind, key) {
       return Boolean(key && canDispatch(kind) && prompt.key === key && prompt.expiresAt - now() > 500
         && (kind !== 'play' || hasCompleteHand()));

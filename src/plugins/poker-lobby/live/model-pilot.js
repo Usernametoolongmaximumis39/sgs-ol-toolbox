@@ -8,11 +8,37 @@ const keyOf = s => s.decision?.key ?? s.adviceTurn?.key;
 const dialogKey = s => JSON.stringify([s.selfSeat, s.phase, s.selectionContext, s.decision, s.hand, s.bidding,
   s.completeHand, s.seats.map(p => [p.id, p.count, p.role, p.showSeat, p.generalId])]);
 
-export function createModelPilot(ctx, isManaged, notify, getTurn) {
+export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect) {
+  const continuous = !!onDisconnect;
   let run, pending, table, status = '', last = '', total = 0, plays = 0, submitting = false, finished = false;
   const used = new Set();
   let concealedPasses = 0, recoveries = 0;
   const active = () => Boolean(run && !run.scope.closed && !ctx.scope.closed);
+  // The cloud series keeps its admission, counters and consumed keys even
+  // while the native trustee plays. Training remains a single fail-stop run.
+  function hold(key) {
+    if (!active() || !continuous) return;
+    run.held = true;
+    pending = null;
+    if (key != null) used.add('play/' + key);
+    status = '等待云端恢复';
+    notify();
+  }
+  function resume() {
+    if (!active() || !run.held || !check()) return false;
+    run.held = false;
+    status = '本局接管中';
+    notify();
+    return true;
+  }
+  function discard(reason, unique) {
+    if (!active()) return;
+    if (!continuous) return fail(reason);
+    if (unique) used.add(unique);
+    pending = null;
+    status = reason + '，等待新询问';
+    notify();
+  }
   function stop(reason = '') {
     const previous = run;
     if (!previous) return;
@@ -34,7 +60,8 @@ export function createModelPilot(ctx, isManaged, notify, getTurn) {
         && run.connection === proxy.ConnId && run.account === ctx.native.account()?.id
         && ctx.game.isReplay?.() !== true && !isManaged();
     });
-    if (!connected) fail('账号、连接或托管状态变化');
+    // An action timer may see the disconnect before the next native render.
+    if (!connected && !(continuous && read(() => onDisconnect()) === true)) fail('账号、连接或托管状态变化');
     return Boolean(connected);
   }
   function begin(model, learned = false, passKey, prepareRecovery) {
@@ -44,7 +71,8 @@ export function createModelPilot(ctx, isManaged, notify, getTurn) {
     if (!proxy || !account || !model || (table && !table.controls)) return false;
     const scope = new ResourceScope();
     run = { scope, account, proxy, connection: proxy.ConnId, model, learned: learned === true, passKey, prepareRecovery };
-    total = plays = concealedPasses = recoveries = 0;
+    if (!table?.rejoin) total = plays = concealedPasses = recoveries = 0;
+    else run.held = true;
     finished = false;
     last = '';
     if (!check()) return false;
@@ -53,10 +81,10 @@ export function createModelPilot(ctx, isManaged, notify, getTurn) {
     notify();
     return true;
   }
-  function attach(scope, controls) {
+  function attach(scope, controls, rejoin = false) {
     if (table || !controls) stop('牌桌已改变，接管已停止');
-    const target = table = { controls };
-    used.clear();
+    const target = table = { controls, rejoin };
+    if (!rejoin) used.clear();
     finished = false;
     if (active()) { status = '本局接管中'; notify(); }
     scope.add(() => {
@@ -77,12 +105,16 @@ export function createModelPilot(ctx, isManaged, notify, getTurn) {
       }
       return;
     }
-    if (!active()) return;
-    if (type === 'ack' && !data.accepted) fail('服务器未接受操作');
+    if (!active() || run.held) return;
+    if (type === 'ack' && !data.accepted) discard('服务器未接受操作');
     else if (type === 'trustee' && data.seat === seat && (data.enabled || data.pending)) fail('原生托管冲突');
     else if (type === 'general-options' && data.replacement) fail('选将已变化');
     else if (type === 'ack' && run.submitted?.key === data.optionKey) run.submitted = null;
     else if (type === 'prompt-expired') {
+      if (continuous) {
+        if (!pending || pending.key === data.optionKey) discard('询问已过期',pending?.unique);
+        return;
+      }
       const sent = run.submitted;
       if (!sent || !data.optionKey || data.optionKey !== sent.key || seat !== sent.seat ||
           pending || submitting || plays || !sent.verify || run.waiting || !check()) return fail('询问已过期');
@@ -99,7 +131,7 @@ export function createModelPilot(ctx, isManaged, notify, getTurn) {
     const controls = table.controls;
     const key = keyOf(s), kind = promptType(s), unique = kind + '/' + key;
     if (used.has(unique)) return;
-    if (!plan || !key || !controls.can(kind, key)) return fail('此项需手动操作');
+    if (!plan || !key || !controls.can(kind, key)) return discard('此项需手动操作',unique);
     const recovery = run.waiting;
     if (recovery && (key === recovery.key || read(() => recovery.verify(s)) !== true))
       return fail('未确认新的手牌或询问');
@@ -108,7 +140,7 @@ export function createModelPilot(ctx, isManaged, notify, getTurn) {
       if (pending.stamp !== stamp || pending.unique !== unique) fail('当前询问或手牌已变化');
       return;
     }
-    const task = pending = { stamp, unique };
+    const task = pending = { stamp, unique, key };
     const owner = run;
     status = '即将' + plan.label;
     notify();
@@ -118,7 +150,7 @@ export function createModelPilot(ctx, isManaged, notify, getTurn) {
       const next = read(controls.read);
       if (!next || !playable(next) || selected(next) || keyOf(next) !== key || promptType(next) !== kind
         || !read(() => controls.can(kind, key)) || used.has(unique)
-        || (turn ? getTurn()?.key : dialogKey(next)) !== stamp) return fail('询问已失效');
+        || (turn ? getTurn()?.key : dialogKey(next)) !== stamp) return discard('询问已失效',unique);
       if (owner.waiting !== recovery || (recovery && read(() => recovery.verify(next)) !== true))
         return fail('未确认新的手牌或询问');
       const verify = !turn && owner.learned && !plays && read(() => owner.prepareRecovery?.(next, plan));
@@ -138,29 +170,32 @@ export function createModelPilot(ctx, isManaged, notify, getTurn) {
       last = plan.label;
       if (run === owner) status = '本局接管中';
       notify();
-    }, 850);
+    }, continuous ? Math.max(0,Math.min(850,(controls.remainingMs?.(key) ?? 1600)-700)) : 850);
   }
   function observe() {
-    if (submitting || !check() || !table?.controls) return;
+    if (submitting || !check() || run.held || !table?.controls) return;
     const s = table.controls.read();
     if (!s) {
-      if (pending) fail('牌桌连接已变化');
+      if (pending) discard('牌桌连接已变化',pending.unique);
       return;
     }
     if (s.trustee || s.trusteePending || s.leaving || s.ended) return stop('当前牌桌已停止接管');
     if (!playable(s) || used.has(promptType(s) + '/' + keyOf(s))) return;
     if (selected(s)) return fail('检测到手动选择');
     if (pending && (pending.unique !== promptType(s) + '/' + keyOf(s)
-      || pending.stamp !== (s.decision ? dialogKey(s) : getTurn()?.key))) return fail('当前局面已变化');
+      || pending.stamp !== (s.decision ? dialogKey(s) : getTurn()?.key))) {
+      if (!continuous) return fail('当前局面已变化');
+      pending = null;
+    }
     if (s.decision) queue(s, openingChoice(s, run.learned));
     else if (s.adviceTurn) {
       const turn = getTurn();
       if (turn?.localPass) queue(s, { kind: 'pass', label: '不出' }, turn);
-      else if (!turn?.input) fail('牌面或牌权不明');
+      else if (!turn?.input && !continuous) fail('牌面或牌权不明');
     }
   }
   function play(turn, reply, label) {
-    if (!check() || !table?.controls) return;
+    if (!check() || run.held || !table?.controls) return;
     const s = table.controls.read();
     if (!s || !playable(s) || selected(s) || !s.adviceTurn || getTurn()?.key !== turn.key
       || reply.model !== run.model) return fail('模型或局面已变化');
@@ -169,11 +204,11 @@ export function createModelPilot(ctx, isManaged, notify, getTurn) {
     queue(s, { ...plan, label }, turn);
   }
   return {
-    check, active, begin, attach, event, observe, play, stop, fail,
+    check, active, begin, attach, event, observe, play, stop, fail, hold, resume, discard,
     passKey: s => active() && run.passKey && read(() => run.passKey(s)),
     handled: key => active() && used.has('play/' + key),
     reset() { stop(); status = last = ''; plays = total = concealedPasses = recoveries = 0; finished = false; },
     manual: () => stop('已手动操作，接管已停止'),
-    view: () => ({ taking: active(), learned: active() && run.learned, takeoverStatus: status, last, total, plays, concealedPasses, recoveries }),
+    view: () => ({ taking: active() && !run.held, learned: active() && run.learned, takeoverStatus: status, last, total, plays, concealedPasses, recoveries }),
   };
 }

@@ -120,11 +120,12 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
     let surrendered = false, battleReady = false, battlePlayed = false, skinIntent;
     let autoTrustReady = false, autoTrustSent = false, autoTrustConfirmed = false, autoFailed = false;
     let started = match.room.IsGameStart === true, closedAt;
+    const resultWait = () => advisor?.canReturn?.(match) && !settlement ? 30000 : SETTLEMENT_WAIT_MS;
     const roomLeft = () => match.room.TableId === 0;
     const waitForClosedResult = () => {
       if (!roomLeft() || !started || state.leaving) return false;
       closedAt ??= Date.now();
-      return Date.now() - closedAt < SETTLEMENT_WAIT_MS;
+      return Date.now() - closedAt < resultWait();
     };
     const active = () => !scope.closed && !scene?.destroyed && sameSession(ctx, match)
       && (match.room.TableId === match.tableId || roomLeft() && (settlement || surrendered || waitForClosedResult()));
@@ -133,10 +134,11 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
     const canAct = () => active() && !state.leaving && (!fromSnapshot || transport?.isSynchronized());
     const currentTable = () => Boolean(canAct() && view && transport && !serverEnded && !surrendered
       && match.room.TableId === match.tableId && match.room.IsGameStart === true);
+    const rejoin = fromSnapshot && !practice && !managed && advisor?.canRejoin?.(match);
     const refreshAdvice = !managed && advisor?.attach(scope,
       () => currentTable() && transport.canAdvise() ? state.view() : null,
-      !fromSnapshot && tableControls(state, () => transport, submit, currentTable),
-      !fromSnapshot && !practice ? { match, origin, matchActions } : null);
+      (!fromSnapshot || rejoin) && tableControls(state, () => transport, submit, currentTable),
+      (!fromSnapshot || rejoin) && !practice ? { match, origin, matchActions, rejoin } : null);
     const manual = fn => (...args) => { practice?.manual(); advisor?.manual?.(); return fn(...args); };
     const canEscape = () => canAct() && !serverEnded && !surrendered && !transport?.isLandlord()
       && match.room.TableId === match.tableId
@@ -242,7 +244,7 @@ function openTable(ctx, origin, match, onLeave, onFailure, fromSnapshot, notBefo
         if (!serverEnded) state.receive('end');
         canLeaveWithoutResult = true;
         leave();
-      }, SETTLEMENT_WAIT_MS);
+      }, resultWait());
     }
     function leaveCompleted() {
       if (roomLeft()) {
@@ -446,7 +448,7 @@ export function installPokerLiveTable(ctx, lobby, automation, advisor, training)
     const encoded = isPokerTableId(TableID);
     reconnect = readReconnect({ TableID, TypeID: current?.GetModeType?.() ?? (encoded ? MODE : null),
       GroupID: current?.GetGroupID?.() ?? (encoded ? SECTION : null) }, proxy);
-    if (reconnect) closeTable();
+    if (reconnect) { advisor?.reconnecting?.(reconnect); closeTable(); }
   }
 
   function currentReconnect(attempt = reconnect) {
@@ -612,6 +614,7 @@ export function installPokerLiveTable(ctx, lobby, automation, advisor, training)
     if (table?.match.tableId === match.tableId && table.active()
       && table.match.selfSeat === match.selfSeat && table.match.seats.every(seat =>
         match.seats.some(other => other.id === seat.id && other.clientId === seat.clientId))) return true;
+    if (fromSnapshot) advisor?.reconnecting?.(match);
     closeTable();
     const visit = lobby?.captureTableOrigin(origin, match);
     const notBefore = fromSnapshot || force ? 0 : lobby?.matchSuccessDeadline(visit, match.tableId);
@@ -669,7 +672,7 @@ export function installPokerLiveTable(ctx, lobby, automation, advisor, training)
           }
           if (type === RECONNECT && data?.Id === 21114) {
             const attempt = reconnect = read(() => readReconnect(data, this));
-            if (attempt) closeTable();
+            if (attempt) { advisor?.reconnecting?.(attempt); closeTable(); }
             const restore = attempt && read(() => overridePcReconnectCheck(attempt));
             try { return original.call(this, type, packet, ...rest); }
             finally { restore?.(); }

@@ -72,12 +72,27 @@ function publicRanks(s, p) {
   return cards.size > p.count ? [] : [...cards.values()];
 }
 
-// This is the only wire projection. Never serialize a table, transport event,
-// user, snapshot, skill menu, option key, or even a whole hand-card object.
 export function modelObservation(s) {
   if (!s?.adviceTurn || s.turnSeat !== s.selfSeat || s.phase !== 202 || s.ended || s.pending ||
       s.trustee || s.trusteePending || s.decision || s.leaving) return null;
-  const { selfSeat: seat, hand, canPass, adviceTurn: { reference } } = s;
+  return project(s,s.canPass,s.adviceTurn.reference);
+}
+
+// Only for logging the native turn being delivered right now. The UI correctly
+// hides adviceTurn and disables passing during trustee. Do not turn those
+// permissions back on or infer a missed question from a subsequent play.
+export function recordedTurn(s, prompt) {
+  if (!s?.trustee) return modelObservation(s);
+  if (!s.completeHand || s.turnSeat !== s.selfSeat || s.phase !== 202 || s.ended || s.pending ||
+      s.decision || s.leaving || prompt?.seat !== s.selfSeat || !prompt.optionKey ||
+      prompt.actionable !== true || typeof prompt.canPass !== 'boolean') return null;
+  return project(s,prompt.canPass,prompt.reference);
+}
+
+// This is the only wire projection. Never serialize a table, transport event,
+// user, snapshot, skill menu, option key, or even a whole hand-card object.
+function project(s,canPass,reference) {
+  const { selfSeat: seat, hand } = s;
   const rows = SEATS.map(i => s.seats.find(p => p.id === i));
   if (!SEATS.includes(seat) || rows.some(p => !p || !valid(p.count, 1, 36)) ||
       rows.filter(p => p.role === 1).length !== 1 || rows.filter(p => p.role === 3).length !== 2 ||

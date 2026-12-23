@@ -179,5 +179,9 @@ export function tableControls(state, transport, submit, current) {
     if (['cancel', 'give-card', 'choose'].includes(plan.kind)) return submit(plan.kind, plan.id);
     return false;
   }
-  return { read, can, send };
+  return {
+    read, can, send,
+    remainingMs: key => current() ? transport().remainingMs?.(key) : 0,
+    setTrustee: desired => current() && typeof desired === 'boolean' && transport().setTrustee(desired),
+  };
 }

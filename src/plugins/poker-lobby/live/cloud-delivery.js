@@ -61,11 +61,15 @@ export function deliveryQueue(ctx, token, identity, channel, valid, notify, fetc
       let state = await status();
       const pending = load();
       if (pending && pending.id !== finishing) {
-        if (pending.id === state.current?.id) {
-          await call('append',[pending.id,state.current.seq+1,pending.end]);
+        if (pending.id === state.current?.id && (pending.seq == null || pending.seq === state.current.seq+1)) {
+          const seq = state.current.seq+1;
+          const ack = await call('append',[pending.id,seq,pending.end]);
+          if (ack?.seq !== seq) throw Error('结算序号未确认');
+          clear(pending.id);
           state = await status();
         }
-        clear(pending.id);
+        // A stale status or a different open game is not a receipt.
+        if (state.records.some(r => r.id === pending.id && r.game === pending.end?.game)) clear(pending.id);
       }
       const missing = state.records.filter(r => !['received','review','verified'].includes(r.state));
       const cached = read(() => JSON.parse(win.localStorage.getItem(key + ':cache'))) || [];
@@ -74,7 +78,8 @@ export function deliveryQueue(ctx, token, identity, channel, valid, notify, fetc
           await cache(win,key + ':' + id,null).catch(() => {});
       }
       read(() => win.localStorage.setItem(key + ':cache',JSON.stringify(missing.map(r => r.id))));
-      retry = missing.length > 0 || !!load();
+      const unsent = load();
+      retry = missing.length > 0 || !!unsent && (unsent.id === finishing || unsent.id === state.current?.id);
       onMissing?.(missing.length > 0);
       if (!missing.length) { if (manual) notify('没有待交的录像'); return; }
       let item = missing[rotation++ % missing.length], bytes;
@@ -126,13 +131,15 @@ export function deliveryQueue(ctx, token, identity, channel, valid, notify, fetc
   }
   return {
     sync,
-    save(id,game,result,award,stats) {
+    save(id,game,result,award,stats,final) {
       if (!current()) return;
       finishing = id;
-      read(() => win.localStorage.setItem(key,JSON.stringify({id,end:{kind:'end',reason:'interrupted',game,result,award,stats}})));
+      const data = final || {end:{kind:'end',reason:'interrupted',game,result,award,stats}};
+      read(() => win.localStorage.setItem(key,JSON.stringify({id,...data})));
       schedule(12000);
     },
     settled(id) { finishing = null; clear(id); schedule(500); },
+    discard(id) { if (finishing === id) { finishing = null; clear(id); } },
     failed() { finishing = null; schedule(2000); },
     close() { clearTimeout(timer); controller.abort(); },
   };

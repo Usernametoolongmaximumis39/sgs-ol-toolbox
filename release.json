@@ -1,17 +1,17 @@
 {
-  "version": "0.6.578",
+  "version": "0.6.579",
   "editions": {
     "full": {
-      "bytes": 2336327,
+      "bytes": 2342171,
       "plugins": 20,
-      "sha256": "087756a668a4b09ab476abf5c21ba80b9a718b576c4ac00d1b43d2cf5525f253",
+      "sha256": "bd2eebb8bad41f5cd7f408084c3fcd5b9dda56487f3ced13a9ebac96721b6939",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 848060,
+      "bytes": 847764,
       "plugins": 0,
-      "sha256": "c52c79d590c1544acecb0d7b93d75ac795d7f394fc37dcef619564ffc8823907",
+      "sha256": "081cef3ccd8850213c434b523ce88f4e03ea15aac243a0139f5fbc21949ca32b",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -79,8 +79,8 @@
     },
     {
       "id": "poker-lobby",
-      "version": "0.3.104",
-      "sha256": "d583c845a32ab7c869ec815b98a7a83eed625ebaecc94d7d1288d2bb4960a0ee"
+      "version": "0.3.107",
+      "sha256": "3948187edba5a7b46c4af6d3036c8943719df207b283d71e95ac8c81ccc0a06c"
     },
     {
       "id": "themes-flow",
@@ -1150,58 +1150,58 @@
   ],
   "microclientMax": {
     "file": "sgs-toolbox-microclient-max.exe",
-    "bytes": 118024192,
-    "sha256": "7fe260b03b8c6d49e2dd879c6015392f962fbdc99270fd3c60603f0d86d92791",
+    "bytes": 118038528,
+    "sha256": "23de1e79fef3be3f1c2e0291d17e394f843f10bbe635ad4b301850102753b6a1",
     "parts": [
       {
         "bytes": 33554432,
-        "sha256": "d59ae267f7d8a994f41b44cffa12d9797437ec026100ebeaba1f20a4f2162ad6"
+        "sha256": "372b423ffdc301d8022a494e506ab4ec3d18f37d832011de4c29e4a9de64925a"
       },
       {
         "bytes": 33554432,
-        "sha256": "4099161889c1fe7293ed85f6a77a5da0cd049692134e89627d4afd35efc06821"
+        "sha256": "81ccef5d36fcbb02f27f6d6c84aa3919e130ff4ed19cbcecf2e6f7b7395baedb"
       },
       {
         "bytes": 33554432,
-        "sha256": "9b368e84db69f83c3e0497dd28e74a453138e6f64e2f0a755590d838dffe3285"
+        "sha256": "cc3b390645e125007cacab393f883651014c0603a239c4fc7eb1819c30689a07"
       },
       {
-        "bytes": 17360896,
-        "sha256": "434d998139bcad6f5b2043b1b2cd4e67046657d69d220a9d0e24dbbb712da743"
+        "bytes": 17375232,
+        "sha256": "3ddd2ef3d8840719c1e2e7f2e0dba25eb8090e7f36180f6a6a871af4a6cb76de"
       }
     ]
   },
   "microclients": {
     "full": {
       "file": "sgs-toolbox-microclient-full.exe",
-      "bytes": 4093440,
-      "sha256": "9dc8add8597e3fdc31acdb0dd0ba8d15dbcb024b2d90264322b689998e59eb6e"
+      "bytes": 4100608,
+      "sha256": "3c226c280cd4fa9f2ed8a36c4b04be9d88ebe7f148755067915f6efb92b963b6"
     },
     "lite": {
       "file": "sgs-toolbox-microclient-lite.exe",
       "bytes": 1545216,
-      "sha256": "87902a980784a3a1c0e5da05b81d89e5fdf8a14eb77731be3cef30f7bb15bf74"
+      "sha256": "4c2670092ea953fba308d55874d8c4b41fecb27c316f18f925278aaf3ebbef12"
     },
     "max": {
       "file": "sgs-toolbox-microclient-max.exe",
-      "bytes": 118024192,
-      "sha256": "7fe260b03b8c6d49e2dd879c6015392f962fbdc99270fd3c60603f0d86d92791",
+      "bytes": 118038528,
+      "sha256": "23de1e79fef3be3f1c2e0291d17e394f843f10bbe635ad4b301850102753b6a1",
       "parts": [
         {
           "bytes": 33554432,
-          "sha256": "d59ae267f7d8a994f41b44cffa12d9797437ec026100ebeaba1f20a4f2162ad6"
+          "sha256": "372b423ffdc301d8022a494e506ab4ec3d18f37d832011de4c29e4a9de64925a"
         },
         {
           "bytes": 33554432,
-          "sha256": "4099161889c1fe7293ed85f6a77a5da0cd049692134e89627d4afd35efc06821"
+          "sha256": "81ccef5d36fcbb02f27f6d6c84aa3919e130ff4ed19cbcecf2e6f7b7395baedb"
         },
         {
           "bytes": 33554432,
-          "sha256": "9b368e84db69f83c3e0497dd28e74a453138e6f64e2f0a755590d838dffe3285"
+          "sha256": "cc3b390645e125007cacab393f883651014c0603a239c4fc7eb1819c30689a07"
         },
         {
-          "bytes": 17360896,
-          "sha256": "434d998139bcad6f5b2043b1b2cd4e67046657d69d220a9d0e24dbbb712da743"
+          "bytes": 17375232,
+          "sha256": "3ddd2ef3d8840719c1e2e7f2e0dba25eb8090e7f36180f6a6a871af4a6cb76de"
         }
       ]
     }

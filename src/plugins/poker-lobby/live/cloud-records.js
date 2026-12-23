@@ -3,24 +3,28 @@ import { matchScores } from './match-scores.js';
 import { classify } from './model-moves.js';
 import { settlementId, recentGameIds } from '../recording-id.js';
 import { POKER_ZONE } from '../replay/remaining.js';
+import { pauseCloud, retryCloud } from './cloud-retry.js';
 
 export const CLOUD_ORIGIN = 'https://sgsol.qdbyh.cn';
-export const PLUGIN_VERSION = '0.3.104';
+export const PLUGIN_VERSION = '0.3.107';
 const seats = [0, 1, 2];
 const number = (v, max = 1e10) => Number.isSafeInteger(v) && v >= 0 && v <= max ? v : null;
 const card = c => ({ id: c.id, rank: c.rank, suit: c.suit, ...(c.as && { as: c.as }),
   ...(c.wildSkill && { wildSkill: c.wildSkill }), ...(c.virtual && { virtual: true }) });
 
-export async function cloudCall(ctx, token, route, args, signal, delivery = false) {
+export async function cloudCall(ctx, token, route, args, signal, delivery = false, fresh) {
   // The gateway deduplicates a table, (game, sequence, event) and a decision
   // for the same sequence. Never retry a native game command or a QQ poll.
-  const retry = ['begin','append','decide','status'].includes(route);
+  // The live decision already has an outer deadline-aware backoff. Nesting
+  // retries there would triple the traffic during a worker outage.
+  const retry = ['begin','append','status'].includes(route) || route === 'decide' && !fresh;
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted || ctx.scope?.closed) throw Error('请求已取消');
+    if (fresh && !fresh()) throw Object.assign(Error('局面已变化'),{code:'stale'});
     try { return await request(ctx,token,route,args,signal,delivery); }
     catch (e) {
       if (!retry || !e.transient || signal?.aborted || attempt >= 2) throw e;
-      await new Promise(resolve => setTimeout(resolve,attempt ? 420 : 150));
+      await pauseCloud(attempt ? 420 : 150,signal);
     }
   }
 }
@@ -44,16 +48,19 @@ async function request(ctx, token, route, args, signal, delivery) {
         body: upload ? args[1] : JSON.stringify(args), method: 'POST', signal:timeout.signal, redirect: 'error',
         credentials: 'omit', referrerPolicy: 'no-referrer', mode: 'cors', cache: 'no-store',
       });
-      if ([502,503,504].includes(response.status)) throw Error('gateway');
+      if (response.status === 408 || response.status >= 500) throw Error('gateway');
       data = await response.json();
     } catch {
-      throw Object.assign(Error('云端通信中断'), {transient: !response || response.ok || [502,503,504].includes(response.status)});
+      if (signal?.aborted) throw Error('请求已取消');
+      throw Object.assign(Error('云端通信中断'), {transient: !response || response.ok || response.status === 408 || response.status >= 500});
     }
     if (response.status === 426 || (!delivery && data?.updateRequired)) {
       const v = /^\d+\.\d+\.\d+$/.test(data?.minPluginVersion) ? data.minPluginVersion : '最新版本';
       throw Error('请更新三国斗地主插件至 ' + v + ' 后再使用云端推理');
     }
     if (route === 'begin' && data?.error === 'capacity') throw Object.assign(Error('云端排队中'),{queued:true});
+    if (!response.ok && data?.error === 'busy' && ['decide','wait','begin','append','status'].includes(route))
+      throw Object.assign(Error('云端繁忙'),{transient:true,code:'busy'});
     if (!response.ok) throw Object.assign(Error(({ login: '请重新配对云端服务', exhausted: '额度已用完，已停止连打',
       record_due: '请先补交逾期录像', pending_settlement: '上一局尚待核实', capacity: '暂时没有空闲名额',
       record_mismatch:'录像与本局不符，请核对后补交', unsupported:'录像格式暂不支持', identity:'请确认已登录游戏并重新配对',
@@ -65,7 +72,7 @@ async function request(ctx, token, route, args, signal, delivery) {
 
 // Capture the matching view before the native client reuses the seats. Never
 // include nicknames, chat, the login object or unfiltered protocol payloads.
-export function openCloudTable(ctx, match, origin, channel, send, current, metrics, notify, delivery, live = false) {
+export function openCloudTable(ctx, match, origin, channel, send, current, metrics, notify, delivery, live = false, waiting) {
   const self = match.selfSeat, members = seats.map(i => String(match.seats.find(p => p.id === i)?.clientId));
   if (!seats.includes(self) || members[self] !== String(match.account) || !current()) return;
   const table = { channel, self, first: null, mode: 175, section: 2, tableId: match.tableId, members };
@@ -82,7 +89,25 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
   const order = [0,1,2];
   const nextSeat = seat => order.indexOf((order[seat]+1)%3);
   const valid = () => current() && !ctx.scope.closed;
-  let partial = false, lastView;
+  let partial = false, lastView, trustee = false, trusteeTurn = false;
+  // Keep the original, immutable event at the head until it is acknowledged.
+  // A decision timeout must not cancel or skip an outstanding event. Bound a
+  // single outage below the gateway's five-minute idle lease.
+  const admittedAt = Date.now();
+  let confirmedAt = admittedAt;
+  async function write(name,args) {
+    if (!live) return send(name,args);
+    const startedAt = Date.now();
+    const until = Math.min(confirmedAt + 300000, admittedAt + 7200000);
+    const reserve = name === 'append' ? 10000 : 23000;
+    const remaining = until - startedAt - reserve;
+    if (remaining <= 0) throw Error('本局同步超时');
+    const result = await retryCloud(() => send(name,args),
+      () => valid() && Date.now() + reserve < until,ctx.scope.signal,remaining,
+      () => waiting?.('云端连接中断，正在补传本局记录'));
+    if (name === 'append' || name === 'begin') confirmedAt = startedAt;
+    return result;
+  }
   function report(e) {
     if (failed) return;
     // A missing broadcast is evidence for the reviewer. Do not invalidate
@@ -99,14 +124,15 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
     if (!valid()) return;
     let r;
     while (valid()) {
-      try { r = await send('begin',[table]); break; }
+      try { r = await write('begin',[table]); break; }
       catch(e) {
         if (!e.queued) throw e;
         while (valid() && !done) {
-          const {position} = await send('wait',[true]);
+          const {position} = await write('wait',[true]);
           if (!position) break;
-          notify('云端排队第 ' + position + ' 位，本局请先手动操作');
-          await new Promise(resolve => setTimeout(resolve,3000));
+          if (waiting) waiting('本局正在等待云端名额，排在第 ' + position + ' 位');
+          else notify('云端排队第 ' + position + ' 位，本局请先手动操作');
+          await pauseCloud(3000,ctx.scope.signal);
         }
         if (!valid() || done) {
           if (valid()) await send('wait',[false]);
@@ -123,7 +149,7 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
     const index = ++pending;
     chain = chain.then(async () => {
       if (!valid() || failed || !id) return;
-      const r = await send('append', [id,index,e]);
+      const r = await write('append', [id,index,e]);
       if (r.seq !== index) throw Error('序号不符');
       seq = index;
     }).catch(report);
@@ -250,18 +276,32 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
     lastView = key;
     lastViewIndex = pending;
   }
-  let lastViewIndex;
-  async function finish(data, before) {
-    const p = data.player, finished = Date.now(), v = metrics();
-    if (p?.seat !== self || ![0,1].includes(p.result) || !Number.isSafeInteger(p.beans)) return report();
-    let game = settlementId(data.settlement);
-    if (!game) {
-      const ids = await recentGameIds(ctx, {finished}, ctx.scope.signal, valid);
-      if (ids.length === 1) game = ids[0];
+  let lastViewIndex, closing;
+  async function resolveGame(data) {
+    if (data.game) return data.game;
+    // The converted result and the raw settlement may arrive in either
+    // order. Prefer the exact native ID to a history search. A history
+    // lookup is not a replay-link request and must identify a unique game.
+    for (let attempt = 0; attempt < (live ? 3 : 1) && valid(); attempt++) {
+      if (live) await pauseCloud(attempt ? 1800 : 300,ctx.scope.signal);
+      if (data.game || data.conflict || !valid()) return data.game;
+      let ids;
+      try { ids = await recentGameIds(ctx,data,ctx.scope.signal,valid); }
+      catch { continue; }
+      if (data.game || data.conflict) return data.game;
+      if (ids.length === 1) return ids[0];
+      if (ids.length > 1) break;
     }
+  }
+  async function finish(data, before) {
+    const p = data.player, v = metrics();
+    let game = await resolveGame(data);
+    if (data.conflict) throw Error('本局结算不一致');
     if (game && id && valid()) delivery?.save(id,game,p.result,p.beans);
     await before;
     if (!id || !valid()) return;
+    if (data.conflict) throw Error('本局结算不一致');
+    game = data.game || game;
     if (!game) { await send('suspend',[id]); return report(); }
     const balance = number(read(() => origin.coinOwnCnt));
     const stats = { opened, ddzScore, balance:opened !== null && balance === opened + Math.min(0,p.beans) ? balance : null,
@@ -270,11 +310,12 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
       ...(!manualSwap && started && {swapCards:swapped}) };
     const reason = failed || !live && !revealed ? 'interrupted' : surrendered ? 'surrender' : 'normal';
     const end = {kind:'end',game,result:p.result,award:p.beans,reason,stats,...(partial && {partial:true})};
-    delivery?.save(id,game,p.result,p.beans,stats);
+    delivery?.save(id,game,p.result,p.beans,stats,{seq:seq+1,end});
     let accepted = false;
     try {
-      const reply = await send('append',[id,seq+1,end]);
-      accepted = reply?.seq === seq+1 && reason !== 'interrupted';
+      const reply = await write('append',[id,seq+1,end]);
+      if (reply?.seq !== seq+1) throw Error('结算序号不符');
+      accepted = reason !== 'interrupted';
     }
     catch (e) {
       if (live || !valid() || reason === 'interrupted' || e.code !== 'context') throw e;
@@ -284,14 +325,35 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
     return accepted;
   }
   function event(type, d, input) {
-    if (!valid() || done) return;
+    if (!valid()) return;
     if (type === 'end' && d.settled) {
+      const p = d.player;
+      if (p?.seat !== self || ![0,1].includes(p.result)) return;
+      const game = settlementId(d.settlement);
+      closing ??= {finished:Date.now(),player:{seat:self,result:p.result}};
+      if (closing.player.result !== p.result || game && closing.game && game !== closing.game ||
+          Number.isSafeInteger(p.beans) && closing.player.beans != null && closing.player.beans !== p.beans) {
+        closing.conflict = true;
+        notify('本局结算不一致，已停止连打');
+        return;
+      }
+      if (game) closing.game = game;
+      if (done || !Number.isSafeInteger(p.beans)) return;
+      closing.player.beans = p.beans;
       done = true;
-      chain = finish(d,chain).catch(() => { delivery?.failed(); if (valid()) notify('结算待核实，请保留录像'); });
+      chain = finish(closing,chain).catch(() => {
+        if (closing.conflict) delivery?.discard?.(id);
+        else delivery?.failed();
+        if (valid()) notify('结算待核实，请保留录像');
+      });
       return;
     }
-    if (failed) return;
-    if (type === 'move') movement(d);
+    if (failed || done || closing) return;
+    if (type === 'trustee' && d.seat === self && d.changed != null && !d.pending) {
+      trustee = d.enabled === true;
+      if (trustee && (ownTurn || deferredTurn === self)) trusteeTurn = true;
+    }
+    else if (type === 'move') movement(d);
     else if (type === 'skill-used') skill(d.seat,d.skill,d.targets);
     else if (type === 'multiplier' && revealed) {
       if (d.reason === 2 && effect?.skill === 37 && !effect.rate && d.rate === Math.min(32,rate*2))
@@ -335,12 +397,17 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
     } else if (type === 'landlord') { lord = d.seat; reveal(); }
     else if (type === 'bottom') { bottom = d.cards.map(card); reveal(); }
     else if (type === 'turn') {
+      // Release may be confirmed before the game broadcasts a play for a
+      // trustee-owned prompt. A later pilot state cannot claim that action.
+      trusteeTurn = d.seat === self && trustee;
       // Opponents can use a skill and receive a second prompt before they
       // actually play. Only commit their turn when the broadcast arrives.
       if (d.seat === self && input) turn(self,input);
       else deferredTurn = d.seat;
     }
     else if (type === 'played') {
+      const byTrustee = trusteeTurn || trustee;
+      trusteeTurn = false;
       if (live) { ownTurn = false; deferredTurn = undefined; }
       if (d.hidden || d.cards.length !== d.count) return report();
       if (deferredTurn != null && deferredTurn !== d.seat) return report();
@@ -355,24 +422,54 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
       bombRate = undefined;
       if (playSkill === d.seat && move.type) move.skill = 5;
       playSkill = undefined;
-      push({kind:'play',seat:d.seat,move,source:d.seat === self && metrics().taking ? 'auto':'manual',rate});
+      const source = d.seat !== self ? 'manual' : byTrustee ? 'trustee' : metrics().taking ? 'auto' : 'manual';
+      push({kind:'play',seat:d.seat,move,source,rate});
       counts[d.seat] -= d.count;
       expected = move.skill === 5 ? d.seat : nextSeat(d.seat);
       if (move.type) { previous = move.skill === 5 ? null : move; passes = 0; }
       else if (++passes === 2) previous = null;
       ownTurn = false; turnSeat = undefined;
     } else if (type === 'surrender' && d.accepted) surrendered = true;
-    else if (type === 'sync') report();
+    else if (type === 'sync') {
+      // A native snapshot is a boundary, never evidence of missing plays.
+      // Preserve the event stream and let the next genuine prompt carry its
+      // own complete view; do not reuse a trick or selection across the gap.
+      if (live) {
+        trustee = trusteeTurn = false;
+        turnSeat = deferredTurn = previous = effect = expected = playSkill = bombRate = lastView = undefined;
+        passes = 0;
+        ownTurn = false;
+        skip.clear();
+        if (seats.includes(d.landlord)) lord = d.landlord;
+        if (Number.isSafeInteger(d.rate) && d.rate > 0) rate = d.rate;
+        for (const seat of seats) if (Number.isSafeInteger(d.counts?.[seat])) counts[seat] = d.counts[seat];
+      }
+      report();
+    }
   }
   return {
     event, flush:() => chain,
-    async decide(signal,input) {
+    checkpoint: () => valid() && !failed && !done && id && seq === pending ? {id,seq} : null,
+    async decide(signal,input,budget = 0,onRetry) {
+      const until = Date.now() + budget;
       if (!failed && !done && (live || deferredTurn === self) && input) turn(self,input);
       const index = pending;
       await chain;
       if (failed) throw Error(failure);
-      if (!valid() || done || signal.aborted || !ownTurn || seq !== index || pending !== index) throw Error('局面已变化');
-      return send('decide',[id,index],signal);
+      // All retries refer to one immutable question. A newer event must
+      // invalidate even a successful reply to the previous sequence.
+      const fresh = () => valid() && !failed && !done && !signal.aborted && ownTurn && seq === index && pending === index;
+      const stale = () => Object.assign(Error('局面已变化'),{code:'stale'});
+      if (!fresh()) throw stale();
+      const ask = () => send('decide',[id,index],signal,fresh);
+      try {
+        const action = budget ? await retryCloud(ask,fresh,signal,until-Date.now(),onRetry) : await ask();
+        if (!fresh()) throw stale();
+        return action;
+      } catch (e) {
+        if (!fresh()) throw stale();
+        throw e;
+      }
     },
   };
 }
