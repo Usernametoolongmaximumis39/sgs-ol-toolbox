@@ -38,7 +38,7 @@ export async function deviceLogin(ctx, account, signal, valid, prompt) {
     } catch { throw Error('请允许工具箱使用本机存储后重试'); }
   }
   if (!valid()) return;
-  const {challenge,poll,suffix} = await cloudCall(ctx,null,'login',[proof],signal);
+  const {challenge,poll,suffix,alias} = await cloudCall(ctx,null,'login',[proof],signal);
   if (!valid()) return;
   if (!/^[a-f0-9]{16}$/.test(challenge) || !/^[a-f0-9]{64}$/.test(poll) || suffix !== code.slice(-4))
     throw Error('请核对账号尾号并重新配对');
@@ -61,7 +61,7 @@ export async function deviceLogin(ctx, account, signal, valid, prompt) {
     if (!prompt) throw Error('请重新开启云端玄算并确认设备');
     if (!shown) {
       const time = new Date(Date.now()+28800000).toISOString().slice(11,16);
-      const command = '云端绑定 ' + challenge;
+      const command = '云端绑定 ' + (/^[A-Z]{2}$/.test(alias) ? alias : challenge);
       prompt({busy:true,command,status:'云端登录 · 尾号 ' + suffix + ' · 北京时间 ' + time +
         (key ? '。本机只需确认一次。' : '。当前环境仅支持临时登录。') +
         '仅确认本人申请，两分钟内用本人的 QQ 在群里 @魔孙权 发送「' + command + '」'});

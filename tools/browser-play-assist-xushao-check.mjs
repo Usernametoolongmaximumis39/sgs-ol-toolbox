@@ -6,13 +6,15 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
 // Run from the repository root. SGS_XUSHAO_NATIVE and SGS_LAYA_CORE can
-// point to local copies of the classic 2026-12-02 assets.
+// point to local copies of the classic 2026-12-02 or 2026-12-23 assets.
 // Only the extracted classes and character matcher are evaluated in the browser.
 const nativePath = resolve(process.env.SGS_XUSHAO_NATIVE || process.env.SGS_CLIENT_SOURCE || 'test-results/reference/client-static/sgsGame_a.js');
 const layaPath = resolve(process.env.SGS_LAYA_CORE || '../小抄屏蔽服务器/公告语料整理/临时/laya.core.min.js');
-const output = resolve('test-results/play-assist/xushao-native-report.json');
-await mkdir(resolve('test-results/play-assist'), { recursive: true });
 const nativeSource = await readFile(nativePath, 'utf8');
+const multi = nativeSource.includes('class rDs extends hNs{eggHideEffs');
+const prefix = multi ? 'xushao-multi' : 'xushao';
+const output = resolve(`test-results/play-assist/${prefix}-native-report.json`);
+await mkdir(resolve('test-results/play-assist'), { recursive: true });
 
 function extract(startMarker, nextMarker) {
   const start = nativeSource.indexOf(startMarker);
@@ -21,7 +23,12 @@ function extract(startMarker, nextMarker) {
   return nativeSource.slice(start, end);
 }
 
-const native = [
+const native = multi ? [
+  'class mt {' + extract('static countChars(t)', 'static GetTextWeightedLen(t)') + '}',
+  extract('class hDs{', 'class rDs extends hNs{'),
+  extract('class pdi extends loi{', 'class Sdi extends yai{'),
+  extract('class rDs extends hNs{', 'class '),
+].join('\n') : [
   'class lt {' + extract('static countChars(t)', 'class ot{'),
   extract('class jIs{', 'class $Is extends aTs{'),
   extract('class gai extends oei{', 'class Eai extends Vzt{'),
@@ -70,7 +77,7 @@ try {
   await page.setContent('<body style="margin:0"></body>');
   await page.addScriptTag({ path: layaPath });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  await page.evaluate(({ native, board, randomSamples }) => {
+  await page.evaluate(({ native, board, randomSamples, multi }) => {
     Laya.init(850, 560);
     Laya.stage.bgColor = '#201e1a';
     const scope = new AssistNative.ResourceScope();
@@ -183,8 +190,10 @@ try {
       },
     };
     const getGameContext = { SelfSeatIndex: self.seat.Index, CanOperationInGame: () => true };
-    const names = ['aTs', 'oei', 'Cei', 'j_', '$_', 'Okt', 'zOt', 'aJ', 'Se', 'Qri', 'jni', 'xGt', 'Spi', 'gpi'];
-    const PingJianWindow = new Function(...names, `${native}\nreturn $Is;`)(
+    const names = multi
+      ? ['hNs', 'loi', '_oi', 'Rd', 'Ld', 'EUt', 'WFt', 'JH', 'de', 'Kci', 'Q_i', 'mPt', 'cRi', 'lRi']
+      : ['aTs', 'oei', 'Cei', 'j_', '$_', 'Okt', 'zOt', 'aJ', 'Se', 'Qri', 'jni', 'xGt', 'Spi', 'gpi'];
+    const PingJianWindow = new Function(...names, `${native}\nreturn ${multi ? 'rDs' : '$Is'};`)(
       Panel, CellSkin, Paintable, Paintable, Text, { LISHU: 'serif' }, { GetRes: () => null }, nativeLookup,
       { Init(seed) { this.seed = seed; }, RandomArrSync([filler], size) {
         return this.seed === 1 ? Array.from(board.letters) : Array(size).fill(filler);
@@ -259,18 +268,19 @@ try {
         timeOut: options.conflict ? 9 : 0,
         params: [lines.length, ...lines.flatMap(({ start, end, id }) => [start, end, id, 0]), 0] }];
       win.enterWindow(...win.args);
-      win.initialIds = win.gridSkillIdArr;
+      const ids = win.initialIds = win.gridSkillIdsArr ?? win.gridSkillIdArr;
+      const group = spell => multi ? (spell ? [spell] : []) : spell;
       if (options.invalidLines) {
         win.WordsStr[board.horizontal.end] = '甲';
-        win.gridSkillIdArr[board.vertical.end] = board.horizontal.spell;
-        for (const cell of board.latest.cells) win.gridSkillIdArr[cell] = board.matched.spell;
+        ids[board.vertical.end] = group(board.horizontal.spell);
+        for (const cell of board.latest.cells) ids[cell] = group(board.matched.spell);
         for (const cell of board.last.cells) {
-          win.gridSkillIdArr[cell] = 0;
+          ids[cell] = group(0);
           win.WordsStr[cell] = '甲';
         }
         // The letters have valid group IDs but straddle two rows.
         Array.from(board.last.name, (char, i) => {
-          win.gridSkillIdArr[28 + i] = board.last.spell;
+          ids[28 + i] = group(board.last.spell);
           win.WordsStr[28 + i] = char;
         });
       }
@@ -328,7 +338,9 @@ try {
         const hints = (preview?.graphics.cmds || []).filter(cmd => cmd.cmdID === 'DrawLine' && cmd.lineWidth === 2)
           .map(cmd => [cmd.fromX, cmd.fromY, cmd.toX, cmd.toY]);
         return { randomCalls, timers, gestures, packets, replies, issues, cells: win.items.length,
-          buttons, proxies: document.querySelectorAll('button').length, unchanged: win.initialIds === win.gridSkillIdArr
+          buttons, proxies: document.querySelectorAll('button').length, unchanged: multi
+            ? win.initialIds === win.gridSkillIdsArr && win.gridSkillIdsArr[15].join() === board.crossing.map(line => line.spell).join()
+            : win.initialIds === win.gridSkillIdArr
             && win.gridSkillIdArr[15] === board.crossing[1].spell, watchers: watchers.size,
           hints, preview: !!preview, interactive: preview?.mouseEnabled, patched: Object.hasOwn(win, 'checkSelectIds'),
           ink: preview?.graphics.cmds?.find(cmd => cmd.cmdID === 'DrawLine' && cmd.lineWidth === 2)?.lineColor,
@@ -338,13 +350,13 @@ try {
       resetLayer() { layer.visible = true; },
       dispose() { runtime.dispose(); scope.dispose(); Math.random = originalRandom; window.setTimeout = originalTimeout; },
     };
-  }, { native, board, randomSamples });
+  }, { native, board, randomSamples, multi });
 
   const state = () => page.evaluate(() => fixture.state());
   const open = options => page.evaluate(options => fixture.open(options), options ?? {});
   const advance = ms => page.clock.runFor(ms);
   const checks = {};
-  const screenshot = name => page.screenshot({ path: resolve('test-results/play-assist', `xushao-${name}.png`),
+  const screenshot = name => page.screenshot({ path: resolve('test-results/play-assist', `${prefix}-${name}.png`),
     clip: { x: 134, y: 32, width: 365, height: 317 } });
 
   await open();
@@ -495,7 +507,7 @@ try {
     assert.equal(result.watchers, initial.watchers);
     return result;
   };
-  const conflictShot = name => page.screenshot({ path: resolve('test-results/play-assist', `xushao-${name}.png`),
+  const conflictShot = name => page.screenshot({ path: resolve('test-results/play-assist', `${prefix}-${name}.png`),
     clip: { x: 110, y: 32, width: 620, height: 317 } });
   await open({ conflict: true, pictured: true });
   await advance(4000);

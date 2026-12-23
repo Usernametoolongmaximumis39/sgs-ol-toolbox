@@ -34,7 +34,7 @@ async function fetchFile(ctx, game, signal, current) {
   return downloadOfficialReplay(transport,{account,area},game,signal,current);
 }
 
-export function deliveryQueue(ctx, token, identity, channel, valid, notify, fetchReplay = fetchFile, onMissing) {
+export function deliveryQueue(ctx, token, identity, channel, valid, notify, fetchReplay = fetchFile, onMissing, onQuota) {
   const win = ctx.window, profile = String(identity).padStart(10,'0');
   const key = 'sgs:cloud:end:' + channel + ':' + profile;
   const controller = new AbortController(), signal = controller.signal;
@@ -50,6 +50,7 @@ export function deliveryQueue(ctx, token, identity, channel, valid, notify, fetc
   async function status() {
     const state = await call('status',[]);
     if (!current() || state.self !== profile || state.channel !== channel) throw Error('请核对云端账号');
+    if (Number.isSafeInteger(state.quota)) onQuota?.(state.quota);
     return state;
   }
   async function sync(manual) {

@@ -40,6 +40,24 @@ test('native open and update show the remaining queue for both pools; other wind
   }
 });
 
+test('行蝶按共享队列连续换同一位置两次，重复下标保留，耗尽后清空', t => {
+  for (const diff of [0, 1]) {
+    const f = fixture(t); f.manager.privilege = true;
+    f.open(pool([1, 2, 3]), diff);
+    const view = f.windows.get('RogueSelectGeneralWindow');
+    assert.deepEqual(view.generalUis.map(c => c.count), [2, 1]);
+    assert.equal(f.text(), '下一次：孙权\n再下一次：谋刘备\n后续：曹操');
+    f.update({ ...pool([1, 2]), change_index: [0] });
+    assert.equal(f.text(), '下一次：谋刘备\n再下一次：曹操');
+    f.update({ ...pool([1]), change_index: [0, 0] });
+    assert.deepEqual(view.generalUis.map(c => c.count), [0, 1]);
+    assert.equal(f.text(), '下一次：曹操');
+    f.manager.privilege = false; f.update({ ...pool([1]), change_index: [0, 0] });
+    assert.equal(f.text(), '可换将为：曹操');
+    f.update(pool([])); assert.equal(f.host(), null);
+  }
+});
+
 test('late activation recovers only the visible native window and selected difficulty pool', t => {
   const f = fixture(t, { start: false }); f.open(pool([1, 3]), 1); assert.equal(f.host(), null);
   f.start(); assert.equal(f.text(), '可换将为：孙权, 曹操');

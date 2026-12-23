@@ -3,7 +3,7 @@ import { ResourceScope } from '../../src/core/resources.js';
 import { createGeneralPreview } from '../../src/plugins/shanhetu/general-preview.js';
 import { createNativeTheme } from '../../src/ui/native-theme.js';
 import { BLACK_GOLD } from '../../src/core/themes.js';
-import { dispatcherMethods, selectMethods } from './shanhetu-general-preview-native.js';
+import { dispatcherMethods, selectMethods, nativeRemaining } from './shanhetu-general-preview-native.js';
 
 export function setupGeneralPreview(win, EventDispatcher, { start = true, cachedNames = true } = {}) {
   const scope = new ResourceScope(), dispatcher = new EventDispatcher();
@@ -29,6 +29,15 @@ export function setupGeneralPreview(win, EventDispatcher, { start = true, cached
   const makeWindow = () => {
     const view = { name: 'RogueSelectGeneralWindow', parent: {}, visible: true, seasonId: 6, updates: 0,
       Close() { this.parent = null; }, UpdateGeneralCardUiList() { this.updates++; } };
+    if (manager.privilege) {
+      const client = Function(`return {${nativeRemaining}}`)();
+      view.UpdateWindow = pool => {
+        view.swapPool = pool;
+        view.generalUis = client.GetGeneralSwapRemaining(pool, manager.privilege).map(count =>
+          ({ CanSwap: count > 0, swapCountText: { visible: manager.privilege && count > 0 }, count }));
+      };
+      return view;
+    }
     return Object.assign(view, Function('mQi', `return {${selectMethods}}`)({ I: () => ({ GetSessionInfo: () => ({ canChangeGeneral: true }) }) }));
   };
   const openNative = packet => {

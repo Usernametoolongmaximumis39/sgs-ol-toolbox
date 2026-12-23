@@ -45,7 +45,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
     lostLink(round);
     return !!round.link;
   });
-  let missing = false, renewAt = 0;
+  let quota, refreshing = false, missing = false, renewAt = 0;
   async function accountStatus(signal, valid, interactive) {
     const identity = owner;
     const same = () => valid() && owner === identity && identity === read(() => ctx.native.account()?.id);
@@ -75,12 +75,15 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
       paired = null;
       throw Error('请核对当前游戏账号并重新配对');
     }
+    quota = Number.isSafeInteger(result.quota) ? result.quota : undefined;
     if (!delivery) {
       const credential = paired;
       delivery = deliveryQueue(ctx,credential,identity,result.channel,
         () => live() && paired === credential && identity === read(() => ctx.native.account()?.id),
         message => ctx.notify?.(message), undefined, due => {
           if (paired === credential && missing !== due) { missing = due; publish(state); }
+        }, value => {
+          if (paired === credential && value !== quota) { quota = value; publish(state); }
         });
       missing = result.access === 'record_due';
       void delivery.sync();
@@ -540,11 +543,26 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
       fn();
       return () => listeners.delete(fn);
     },
+    async refreshQuota() {
+      if (syncAccount() || !ready || !enabled || !paired || refreshing) return;
+      const token = paired, generation = activation;
+      refreshing = true;
+      try {
+        const data = await cloudCall(ctx,token,'status',[],ctx.scope.signal);
+        if (live() && paired === token && generation === activation && !syncAccount() &&
+            data.self === String(owner).padStart(10,'0') && Number.isSafeInteger(data.quota)) {
+          quota = data.quota;
+          publish(state);
+        }
+      } catch {
+        if (live() && generation === activation) ctx.notify?.('额度刷新失败，请稍后重试');
+      } finally { refreshing = false; }
+    },
     submitReplay(file) {
       if (syncAccount() || !delivery) return ctx.notify?.('请先开启云端玄算，再补交录像');
       void delivery.sync(file);
     },
-    view: () => ({ ...state, enabled, series:series.view(), canUpload: Boolean(delivery && missing), connected: ready && enabled,
+    view: () => ({ ...state, enabled, quota, series:series.view(), canUpload: Boolean(delivery && missing), connected: ready && enabled,
       matching: matcher.busy(), continuous: Boolean(round), inTable: Boolean(session), ...pilot.view() }),
   };
 }

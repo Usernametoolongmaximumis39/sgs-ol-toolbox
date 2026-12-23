@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.579"
+    "version": "0.6.580"
   },
   "plugins": [
     {
@@ -101,7 +101,7 @@
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.88",
+      "version": "0.2.89",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -117,9 +117,9 @@
       "minCoreVersion": "0.6.469",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "商店会显示「仅可预览」「已开放」或「待同步」。开放前可以查看商品，点击购买会提示商店未开放，开放后购买仍按游戏规则消耗铜钱。",
-      "packageUrl": "packages/shanhetu/0.2.88.json",
-      "sha256": "5eb42cf33c8a74ac05d99f580f6705de00985d392325be4f9e3bf8c520d41a08"
+      "releaseNotes": "有换将特权且游戏显示剩余次数时，按下一次、再下一次和后续顺序显示候选。查看提示不会消耗换将卡。",
+      "packageUrl": "packages/shanhetu/0.2.89.json",
+      "sha256": "874f6585d94dc88647a2dbe0d6bd9886f0a041b01973f9157246f9311beb33fd"
     },
     {
       "id": "cards",
@@ -146,7 +146,7 @@
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.82",
+      "version": "0.2.83",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,9 +162,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "明阵营下，场上仍有敌人但没有存活队友时，界乱击自动取消目标选择。身份不明时保留手选。调整裴秀采风选牌。",
-      "packageUrl": "packages/play-assist/0.2.82.json",
-      "sha256": "096dcf565ae8ff79ed699e5005e505ed1454948b476bd4910a5efe660ea66b95"
+      "releaseNotes": "适配新版许劭「评鉴」字盘，修复两个战功共用一个字时可能漏掉连线的问题。",
+      "packageUrl": "packages/play-assist/0.2.83.json",
+      "sha256": "498434137892cdc4bf60f69f88c20f1d95f39d827c8b05b12bb781a957c1ee05"
     },
     {
       "id": "daily-rewards",
@@ -283,7 +283,7 @@
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.107",
+      "version": "0.3.108",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -298,9 +298,9 @@
       "minCoreVersion": "0.6.272",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "云端玄算连打遇到短暂断线会自动重试。持续无响应且游戏仍在线时临时托管，恢复后自动接回。修复排队、补交录像或结算回报延迟时连打中断的问题。开启后会上传三席用户码、本席手牌、公开操作、匹配分、用卡、余额、结算和整局录像。连打和托管会消耗欢乐豆及额度，可随时停止。",
-      "packageUrl": "packages/poker-lobby/0.3.107.json",
-      "sha256": "3948187edba5a7b46c4af6d3036c8943719df207b283d71e95ac8c81ccc0a06c"
+      "releaseNotes": "云端玄算支持两字母绑定码，可手动联网刷新整数额度。开启云端连打会上传三席用户码、本席手牌、公开操作、匹配分、用卡、余额、结算和整局录像，连打和托管会消耗欢乐豆及额度。",
+      "packageUrl": "packages/poker-lobby/0.3.108.json",
+      "sha256": "fca276577783806655d260ae6dddb08c3c1e62a77286938ced51bba7d28cc1c7"
     },
     {
       "id": "themes-flow",

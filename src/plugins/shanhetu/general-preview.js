@@ -8,6 +8,7 @@ const CSS = `
 .preview{box-sizing:border-box;position:relative;width:520px;max-width:100%;padding:12px 44px 13px 16px;border:1px solid var(--sgs-border);border-radius:10px;background:var(--sgs-surface);box-shadow:0 6px 24px #0003;pointer-events:auto}
 strong{display:block;margin-bottom:4px;color:var(--sgs-accent);font-size:12px;letter-spacing:.06em;font-weight:600}
 p{margin:0;max-height:min(180px,28vh);overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;scrollbar-width:thin}
+@media(min-height:160px){p{max-height:min(180px,max(3.4em,28vh))}}
 button{position:absolute;right:8px;top:8px;display:grid;place-items:center;width:30px;height:30px;padding:6px;border:0;border-radius:6px;background:transparent;color:var(--sgs-muted);cursor:pointer}
 button:hover{background:var(--sgs-raised);color:var(--sgs-text)}button:focus-visible{outline:1px solid var(--sgs-accent);outline-offset:2px}
 `;
@@ -21,6 +22,11 @@ export function generalChangeIds(pool) {
 }
 export const generalChangeText = (ids, names) => '可换将为：' + ids.map(id => names[id] || `Unknown (${id})`).join(', ');
 
+function swapOrderText(ids, names) {
+  const [next, second, ...rest] = ids.map(id => names[id] || `Unknown (${id})`);
+  return ['下一次：' + next, second && '再下一次：' + second, rest.length && '后续：' + rest.join(', ')].filter(Boolean).join('\n');
+}
+
 export function createGeneralPreview(ctx, native) {
   const theme = ctx.ui.nativeTheme;
   const account = () => String(read(() => ctx.game.getSelf()?.ClientId) || '');
@@ -29,7 +35,9 @@ export function createGeneralPreview(ctx, native) {
   let ownerAccount = account(), lastWindow = null, lastSignature = '', recover = true;
 
   function clear() { notice?.scope.dispose(); notice = null; }
-  function paintNames() { if (notice) notice.text.textContent = generalChangeText(notice.ids, names); }
+  function paintNames() {
+    if (notice) notice.text.textContent = (notice.privilege ? swapOrderText : generalChangeText)(notice.ids, names);
+  }
   function loadNames() {
     const cached = ctx.game.getConfigData?.('character');
     if (cached) { names = generalNames(cached); paintNames(); return; }
@@ -38,12 +46,18 @@ export function createGeneralPreview(ctx, native) {
       if (!ctx.scope.signal.aborted) { names = generalNames(data); paintNames(); }
     }).catch(error => { if (!ctx.scope.signal.aborted) ctx.reportError?.(error); }).finally(() => { namesJob = null; });
   }
-  function show(pool, reopen = false) {
+  function show(pool, reopen = false, win = existingWindow()) {
     const nextAccount = account();
     if (nextAccount !== ownerAccount) { clear(); lastSignature = ''; lastWindow = null; ownerAccount = nextAccount; }
     const ids = generalChangeIds(pool), signature = JSON.stringify(ids);
     if (!ids?.length) { clear(); lastSignature = signature; return; }
-    if (!reopen && signature === lastSignature) return;
+    // SetSwapRemaining shows the native count only for the active swap privilege.
+    const privilege = !!read(() => win.swapPool === pool && win.generalUis.some(card =>
+      card.CanSwap && card.swapCountText?.visible));
+    if (!reopen && signature === lastSignature) {
+      if (notice && notice.privilege !== privilege) { notice.privilege = privilege; paintNames(); }
+      return;
+    }
     lastSignature = signature; clear();
     if (ctx.scope.signal.aborted || !ctx.document?.body) return;
     const scope = new ResourceScope(), host = ctx.document.createElement('div'), shadow = host.attachShadow({ mode: 'open' });
@@ -71,7 +85,7 @@ export function createGeneralPreview(ctx, native) {
       for (const [key, value] of Object.entries(geometry)) host.style.setProperty(key, value, 'important');
     };
     position(); scope.listen(ctx.document.defaultView, 'resize', position); scope.interval(position, 250);
-    notice = { scope, host, text, ids }; paintNames();
+    notice = { scope, host, text, ids, privilege }; paintNames();
     scope.add(() => host.remove()); scope.listen(close, 'click', clear);
     scope.add(theme.watch(palette => {
       for (const key of ['surface', 'raised', 'text', 'muted', 'accent', 'border']) host.style.setProperty('--sgs-' + key, palette[key]);
@@ -116,8 +130,8 @@ export function createGeneralPreview(ctx, native) {
     const win = existingWindow();
     if (!win) { if (lastWindow) { clear(); lastSignature = ''; } lastWindow = null; return; }
     if (!recover) return;
-    const pool = read(() => native.manager().GeneralPool);
-    if (pool) show(pool);
+    const pool = read(() => 'swapPool' in win ? win.swapPool : native.manager().GeneralPool);
+    if (pool !== undefined) show(pool, false, win);
     lastWindow = win;
   }
   ctx.scope.add(() => { binding?.dispose(); clear(); dispatcher = binding = null; });

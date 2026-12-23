@@ -1,17 +1,17 @@
 {
-  "version": "0.6.579",
+  "version": "0.6.580",
   "editions": {
     "full": {
-      "bytes": 2342171,
+      "bytes": 2342816,
       "plugins": 20,
-      "sha256": "bd2eebb8bad41f5cd7f408084c3fcd5b9dda56487f3ced13a9ebac96721b6939",
+      "sha256": "819454b5c60c1c004b12c4ddb9e0ba8c742564333859131250542b6bb1e95020",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 847764,
+      "bytes": 847925,
       "plugins": 0,
-      "sha256": "081cef3ccd8850213c434b523ce88f4e03ea15aac243a0139f5fbc21949ca32b",
+      "sha256": "81ed17039a6f12d320ed5103cad7a4e1ede5bc7d07ece2e247fbfd5b9e4e3f6a",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -39,8 +39,8 @@
     },
     {
       "id": "shanhetu",
-      "version": "0.2.88",
-      "sha256": "5eb42cf33c8a74ac05d99f580f6705de00985d392325be4f9e3bf8c520d41a08"
+      "version": "0.2.89",
+      "sha256": "874f6585d94dc88647a2dbe0d6bd9886f0a041b01973f9157246f9311beb33fd"
     },
     {
       "id": "cards",
@@ -49,8 +49,8 @@
     },
     {
       "id": "play-assist",
-      "version": "0.2.82",
-      "sha256": "096dcf565ae8ff79ed699e5005e505ed1454948b476bd4910a5efe660ea66b95"
+      "version": "0.2.83",
+      "sha256": "498434137892cdc4bf60f69f88c20f1d95f39d827c8b05b12bb781a957c1ee05"
     },
     {
       "id": "daily-rewards",
@@ -79,8 +79,8 @@
     },
     {
       "id": "poker-lobby",
-      "version": "0.3.107",
-      "sha256": "3948187edba5a7b46c4af6d3036c8943719df207b283d71e95ac8c81ccc0a06c"
+      "version": "0.3.108",
+      "sha256": "fca276577783806655d260ae6dddb08c3c1e62a77286938ced51bba7d28cc1c7"
     },
     {
       "id": "themes-flow",
@@ -1150,58 +1150,58 @@
   ],
   "microclientMax": {
     "file": "sgs-toolbox-microclient-max.exe",
-    "bytes": 118038528,
-    "sha256": "23de1e79fef3be3f1c2e0291d17e394f843f10bbe635ad4b301850102753b6a1",
+    "bytes": 118041088,
+    "sha256": "281d56118f43a5fa6243c25ba63d6bb66ddd3444be03ebea842a0f9930ab9ab3",
     "parts": [
       {
         "bytes": 33554432,
-        "sha256": "372b423ffdc301d8022a494e506ab4ec3d18f37d832011de4c29e4a9de64925a"
+        "sha256": "8b1b2109de5239f4aff3d52aef909270c6b2084ea93a66f870d6e01547af23af"
       },
       {
         "bytes": 33554432,
-        "sha256": "81ccef5d36fcbb02f27f6d6c84aa3919e130ff4ed19cbcecf2e6f7b7395baedb"
+        "sha256": "a4628a21efaa894bd512f3b1d6467130f45d48b0e28342ab66200015e3841f36"
       },
       {
         "bytes": 33554432,
-        "sha256": "cc3b390645e125007cacab393f883651014c0603a239c4fc7eb1819c30689a07"
+        "sha256": "df8f55372ab8f31625172f07981bcb915b694736ae00c7467b2c1f7ed0582c80"
       },
       {
-        "bytes": 17375232,
-        "sha256": "3ddd2ef3d8840719c1e2e7f2e0dba25eb8090e7f36180f6a6a871af4a6cb76de"
+        "bytes": 17377792,
+        "sha256": "c2987c64acc4ad70e513203a2fb201ae5caad7c5fe099cf2c50b6d65700f9d9d"
       }
     ]
   },
   "microclients": {
     "full": {
       "file": "sgs-toolbox-microclient-full.exe",
-      "bytes": 4100608,
-      "sha256": "3c226c280cd4fa9f2ed8a36c4b04be9d88ebe7f148755067915f6efb92b963b6"
+      "bytes": 4102144,
+      "sha256": "869b959595557e730565448d4abeceb6bbf74dfb45c76221e79f9a7b353154fc"
     },
     "lite": {
       "file": "sgs-toolbox-microclient-lite.exe",
       "bytes": 1545216,
-      "sha256": "4c2670092ea953fba308d55874d8c4b41fecb27c316f18f925278aaf3ebbef12"
+      "sha256": "7f20c3a1c46ab267b9c497fa3cccfb1cbee9f07adad58b1660ff96815f5b589d"
     },
     "max": {
       "file": "sgs-toolbox-microclient-max.exe",
-      "bytes": 118038528,
-      "sha256": "23de1e79fef3be3f1c2e0291d17e394f843f10bbe635ad4b301850102753b6a1",
+      "bytes": 118041088,
+      "sha256": "281d56118f43a5fa6243c25ba63d6bb66ddd3444be03ebea842a0f9930ab9ab3",
       "parts": [
         {
           "bytes": 33554432,
-          "sha256": "372b423ffdc301d8022a494e506ab4ec3d18f37d832011de4c29e4a9de64925a"
+          "sha256": "8b1b2109de5239f4aff3d52aef909270c6b2084ea93a66f870d6e01547af23af"
         },
         {
           "bytes": 33554432,
-          "sha256": "81ccef5d36fcbb02f27f6d6c84aa3919e130ff4ed19cbcecf2e6f7b7395baedb"
+          "sha256": "a4628a21efaa894bd512f3b1d6467130f45d48b0e28342ab66200015e3841f36"
         },
         {
           "bytes": 33554432,
-          "sha256": "cc3b390645e125007cacab393f883651014c0603a239c4fc7eb1819c30689a07"
+          "sha256": "df8f55372ab8f31625172f07981bcb915b694736ae00c7467b2c1f7ed0582c80"
         },
         {
-          "bytes": 17375232,
-          "sha256": "3ddd2ef3d8840719c1e2e7f2e0dba25eb8090e7f36180f6a6a871af4a6cb76de"
+          "bytes": 17377792,
+          "sha256": "c2987c64acc4ad70e513203a2fb201ae5caad7c5fe099cf2c50b6d65700f9d9d"
         }
       ]
     }

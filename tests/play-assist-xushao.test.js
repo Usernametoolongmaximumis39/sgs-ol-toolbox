@@ -250,3 +250,38 @@ test('评鉴不补造候选，未声明、已占用、第三种编号和断开�
     assert.equal(f.overlays.size, 0);
   }
 });
+
+test('新版评鉴按每格技能列表判定共字，不按旧版规则补造缺失的归属', t => {
+  const f = fixture(t);
+  const [horizontal, vertical] = crossing(f);
+  const groups = f.win.gridSkillIdsArr = f.win.gridSkillIdArr.map(id => id ? [id] : []);
+  delete f.win.gridSkillIdArr;
+  groups[15].push(groups[12][0]);
+  f.tick();
+  assert.equal([...f.overlays][0].paths.length, 2);
+  f.advance(3200);
+  assert.deepEqual(f.paths, []);
+  groups[15].pop();
+  f.tick();
+  assert.equal([...f.overlays][0].paths.length, 1);
+  f.advance(1000);
+  assert.deepEqual(f.paths, [vertical]);
+  assert.deepEqual(groups[15], [groups[vertical[1]][0]]);
+  assert.ok(horizontal.includes(15));
+});
+
+test('新版评鉴拒绝未就绪的格子，列表补齐后恢复连线', t => {
+  const f = fixture(t);
+  const entry = XUSHAO_POOL[0];
+  const cells = Array.from(entry.name, (_, i) => i);
+  f.put(entry, cells);
+  const groups = f.win.gridSkillIdsArr = f.win.gridSkillIdArr.map(id => [id]);
+  groups[0] = null;
+  f.tick();
+  f.advance(3000);
+  assert.deepEqual(f.paths, []);
+  groups[0] = [9999, entry.spell];
+  f.tick();
+  f.advance(1000);
+  assert.deepEqual(f.paths, [cells]);
+});

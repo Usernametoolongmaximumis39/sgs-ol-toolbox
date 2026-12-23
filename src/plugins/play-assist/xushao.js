@@ -18,7 +18,7 @@ function ownBoard(ctx, scene) {
   const win = shownBattleWindow(ctx, ctx.window.Laya?.stage, scene, 'PingJianWindow');
   if (!win || win.seat !== seat || win.viewMode || win.hasPicked || win.isTimerEnd || win.countDownEnd || win.mouseEnabled === false
     || Number(win.Skill?.ID ?? win.Skill?.SkillId) !== 3911 || win.row !== SIDE
-    || !fullGrid(win.items) || !fullGrid(win.WordsStr) || !fullGrid(win.gridSkillIdArr)
+    || !fullGrid(win.items) || !fullGrid(win.WordsStr) || !fullGrid(win.gridSkillIdsArr ?? win.gridSkillIdArr)
     || !Array.isArray(win.matchedIds) || !Array.isArray(win.selectIds)
     || typeof win.onItemDragStart !== 'function' || typeof win.onItemMouseIn !== 'function'
     || typeof win.onItemDragEnd !== 'function') return null;
@@ -38,6 +38,7 @@ function declared(params, line) {
 
 function availableLines(win) {
   const lines = [], mixed = [];
+  const groups = win.gridSkillIdsArr;
   // Eggs cover the lettering. The underlying cell is still selectable.
   const available = win.items.map((item, index) =>
     !!item && !item.destroyed && item.type !== 1 && !win.matchedIds.includes(index));
@@ -51,14 +52,19 @@ function availableLines(win) {
         if (end >= CELLS || (step === 1 && Math.floor(start / SIDE) !== Math.floor(end / SIDE))) continue;
         const cells = chars.map((_, i) => start + i * step);
         if (!cells.every((index, i) => available[index] && win.WordsStr[index] === chars[i])) continue;
-        const other = cells.filter(index => win.gridSkillIdArr[index] !== spell);
+        // New grids retain every crossing membership. Only legacy grids
+        // need to reconstruct an overwritten spell from the other line.
+        const other = cells.filter(index => groups
+          ? !Array.isArray(groups[index]) || !groups[index].includes(spell)
+          : win.gridSkillIdArr[index] !== spell);
         const line = { key: `${spell}:${start}:${end}`, cells, entry, shared: other[0] };
         if (!other.length) lines.push(line);
         else if (other.length === 1) mixed.push(line);
       }
     }
   }
-  // initDatas writes one spell per cell, so the later line owns the crossing.
+  if (groups) return lines;
+  // Legacy initDatas writes one spell per cell, so the later line owns the crossing.
   // Never accept an isolated mismatch, a filler or a partial second word.
   const params = win.args?.[1]?.params;
   for (const line of mixed) {
@@ -163,7 +169,7 @@ export function createXushaoAssist(ctx, activeScene) {
         const selected = this.selectIds.slice();
         // Both pointer input and assisted drags use the game's exact-match
         // handler. Only resolve the one ambiguous cell during this check.
-        const line = selected.length >= 4 && ownBoard(ctx, activeScene()) === this
+        const line = !this.gridSkillIdsArr && selected.length >= 4 && ownBoard(ctx, activeScene()) === this
           && availableLines(this).find(candidate => candidate.shared != null && candidate.cells.length === selected.length
             && candidate.cells.every(cell => selected.includes(cell) && (view.automatic || !board.awaiting.has(cell))));
         const ids = this.gridSkillIdArr;

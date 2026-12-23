@@ -74,7 +74,9 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
   const toggle = el('input');
   toggle.type = 'checkbox';
   toggle.setAttribute('aria-label', '启用云端玄算');
-  head.append(el('strong', '', '云端玄算'), ctx.ui.styleSwitch(toggle));
+  const quota = button('剩余额度', null, () => advisor.refreshQuota());
+  quota.title = '点击刷新额度';
+  head.append(el('strong', '', '云端玄算'), quota, ctx.ui.styleSwitch(toggle));
   scope.listen(toggle, 'change', () => advisor.enable(toggle.checked));
   const copy = button('复制绑定指令', null, async () => {
     const command = advisor.view().command;
@@ -108,6 +110,8 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
   function render() {
     const v = advisor.view();
     series.render(v.connected ? v.series : null);
+    quota.hidden = !v.connected || !Number.isSafeInteger(v.quota);
+    quota.textContent = quota.hidden ? '' : (v.quota < 0 ? '欠费 ' : '剩余额度 ') + Math.abs(v.quota);
     toggle.checked = v.enabled;
     toggle.disabled = !!automation?.view().busy || v.matching || v.continuous || (v.connected && v.inTable);
     row.hidden = !v.connected;
