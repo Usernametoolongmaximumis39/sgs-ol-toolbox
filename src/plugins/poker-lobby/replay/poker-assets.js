@@ -33,12 +33,16 @@ export function drawPokerArtwork(Laya, graphics, card, x, y, width, height) {
   const color = card.red ? 'red' : 'black';
   const rank = (isWildCard(card) && texture(Laya, `oringe_${card.face}`)) || texture(Laya, `${color}_${card.face}`);
   const small = texture(Laya, suit);
-  const large = texture(Laya, `${suit}_big`);
-  if (!rank || !small || !large) return null;
+  // Classic preloads poker_club but omits poker_club_big. Scale the native
+  // suit in the centre only, keeping the atlas texture and corner unchanged.
+  const large = texture(Laya, `${suit}_big`) ?? small;
+  if (!rank || !small) return null;
   graphics.drawTexture(background, x, y, width, height);
   drawPart(rank, .05, .025, .42);
-  drawPart(small, .075, .21, .35);
-  drawPart(large, .215, .39, .57);
+  // Leave room for the rank even on the shorter card layout.
+  const corner = Math.max(.21, .025 + .37 * width / height);
+  drawPart(small, .075, corner, .35);
+  drawPart(large, .215, Math.max(.39, corner + .31 * width / height), .57);
   return 'face';
 
   function drawPart(image, left, top, scale) {

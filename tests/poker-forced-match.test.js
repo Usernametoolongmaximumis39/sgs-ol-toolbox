@@ -183,3 +183,23 @@ test('工具箱只在入座后提供准备，开局与错误详情由状态文�
   assert.equal(forcedMatchStatus({ step: 'cancelling' }), '正在取消匹配…');
   assert.equal(forcedMatchStatus({ step: 'failed', error: '匹配失败：禁止匹配' }), '匹配失败：禁止匹配');
 });
+
+test('新版匹配与准备绑定原对象，不重发旧方法', t => {
+  const f = matchFixture();
+  t.after(() => f.scope.dispose());
+  f.manager.Ht = function (...args) {
+    assert.equal(this, f.manager);
+    f.calls.push(['match', ...args]);
+  };
+  f.room.xt = function (value) {
+    assert.equal(this, f.room);
+    f.calls.push(['prepare', value]);
+  };
+  f.match.enter({ autoStart: true });
+  f.reply(20402, { Result: 1, LabelModel: 175, SectionKind: 2 });
+  f.match.cancel();
+  f.reply(20546, { model: 175, opType: 2, result: 1001 });
+  f.reply(20504, { Result: 1, RealModel: 175, GroupID: 2, TableID: 88 });
+  assert.equal(f.match.ready(), true);
+  assert.deepEqual(f.calls, [['enter', 2, 175, 2], ['match', 1, 175, 0, 2], ['match', 2, 175, 0, 2], ['prepare', true]]);
+});

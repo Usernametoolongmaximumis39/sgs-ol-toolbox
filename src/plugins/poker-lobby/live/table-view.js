@@ -192,7 +192,7 @@ export function mountPokerTableView(ctx, scope, scene, names, input) {
   bar.on(event, scope, clickAction);
   scope.add(() => bar.off(event, scope, clickAction));
   const menu = scene.topMenu;
-  const defaultBack = menu?.et;
+  const defaultBack = menu?.ht ?? menu?.et;
   const back = typeof defaultBack === 'function' && menu.backBtn;
   const onBack = () => {
     if (!state || tableExitPrompt()) return;

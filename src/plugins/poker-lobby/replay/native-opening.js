@@ -1,3 +1,4 @@
+import { openWindow } from '../classic-methods.js';
 import { ResourceScope } from '../../../core/resources.js';
 
 const CHOOSE_WINDOW = 'SelectGeneralDdz2023Win';
@@ -225,7 +226,7 @@ export function attachOpening(win, scope, scene, live) {
       dealCharacter: candidates.map(id => ({ uCharacterId: id,
         mark: 1 << Message.ALLOW_MARK | (!live || !command.replaceable.has(id) ? 1 << Message.FIX_MARK : 0) })),
     });
-    const show = () => scene.ged.A(CHOOSE_WINDOW, [data.Datas, data.Timeout, data]);
+    const show = () => openWindow(scene.ged, CHOOSE_WINDOW, [data.Datas, data.Timeout, data]);
     if (live) live.withContext(show);
     else show();
   }

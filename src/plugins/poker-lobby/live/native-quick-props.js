@@ -1,3 +1,4 @@
+import { openWindow } from '../classic-methods.js';
 import { ResourceScope } from '../../../core/resources.js';
 import { replayPopupManager } from '../replay/native-opening.js';
 import { withClassicPokerContext } from './classic-context.js';
@@ -69,7 +70,7 @@ export function attachPokerQuickProps(ctx, scope, scene, input) {
       const y = Math.min(scene.height - height - 24, at.y + (above ? 64 : Math.max(0, ui.ScaledHeight - height) / 2));
       this.pos(beside + width <= right ? beside : Math.max(0, at.x - width - 6), Math.max(28, y));
     });
-    context(() => scene.ged.A(WINDOW, ui));
+    context(() => openWindow(scene.ged, WINDOW, ui));
   }
 
   const container = scene.seatContainer;

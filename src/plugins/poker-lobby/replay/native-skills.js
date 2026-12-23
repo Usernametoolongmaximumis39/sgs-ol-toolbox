@@ -1,3 +1,4 @@
+import { skillMethods } from '../classic-methods.js';
 import { withClassicPokerContext } from '../live/classic-context.js';
 import { label } from './board.js';
 import { playType } from './model.js';
@@ -187,7 +188,7 @@ export function attachNativeSkills(win, scope, scene, seats, names, soundSetting
         if (live) {
           const name = item.name;
           const click = Laya.Event.CLICK;
-          const stock = item.j;
+          const stock = skillMethods(item).click;
           const invoke = () => { if (item.visible && item.Activated) live(skill.ID); };
           if (typeof stock === 'function') item.off(click, item, stock);
           item.name = `poker-live-skill-${skill.ID}`;
@@ -205,7 +206,7 @@ export function attachNativeSkills(win, scope, scene, seats, names, soundSetting
       item.visible = true;
       item.Activated = live ? action?.enabled === true
         : choosing || Boolean(state.playPrompt && skill.IsActive && (seat.skillUses[skill.ID] || 0) < skill.TimeLimitGame);
-      item.$(Boolean(!live && choosing && state.skillChoice.selected.length), true);
+      skillMethods(item).select.call(item, Boolean(!live && choosing && state.skillChoice.selected.length), true);
       item.mouseEnabled = Boolean(live);
       if (live && (self.selfSkillItems.includes(item) || self.extraSKillItems.includes(item))) buttons.set(skill.ID, item);
     }

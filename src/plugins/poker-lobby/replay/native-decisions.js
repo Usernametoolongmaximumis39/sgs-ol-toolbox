@@ -1,3 +1,4 @@
+import { openWindow } from '../classic-methods.js';
 import { ResourceScope } from '../../../core/resources.js';
 import { pokerCardSprite } from './native-card-motion.js';
 import { escapeNativeText, replayPopupManager } from './native-opening.js';
@@ -260,7 +261,7 @@ export function attachNativeCardChoice(win, scope, scene, names, live) {
       if (panel.countdownTimer) panel.countdownTimer.visible = false;
       if (live) updateLive();
     });
-    scene.ged.A(WINDOW, {
+    openWindow(scene.ged, WINDOW, {
       TargetSeat: scene.SelfSeatUi.Seat,
       CardType: 0,
       customCards: topRow,

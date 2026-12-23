@@ -1,3 +1,4 @@
+import { openWindow } from '../classic-methods.js';
 import { ResourceScope } from '../../../core/resources.js';
 import { replayPopupManager } from '../replay/native-opening.js';
 import { POKER_MODE, POKER_SECTION } from '../poker-room.js';
@@ -119,7 +120,7 @@ export function attachClassicPokerSettlement(ctx, scope, scene, leave, repaint) 
       }
     });
     windowScope.patch(panel, 'laterClose', () => function () { this.Close(); });
-    scene.ged.A(RESULT_WINDOW, result);
+    openWindow(scene.ged, RESULT_WINDOW, result);
   }
 
   return {

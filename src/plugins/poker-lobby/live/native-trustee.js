@@ -27,7 +27,8 @@ export function attachPokerTrusteeOverlay(win, scope, scene, input) {
         panel.name = 'poker-live-trustee-overlay';
         const { cancelBtn } = panel;
         cancelBtn.name = 'poker-live-cancel-trustee';
-        cancelBtn.off(click, panel, panel.j);
+        const stock = panel.$ ?? panel.j;
+        if (typeof stock === 'function') cancelBtn.off(click, panel, stock);
         cancelBtn.on(click, scope, input.toggleTrustee);
       }
     }

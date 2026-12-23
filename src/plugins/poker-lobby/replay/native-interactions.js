@@ -76,9 +76,9 @@ export function attachReadOnlyPokerInteractions(Laya, scope, scene) {
     block(self, 'onInteractPropClick', self?.propBtnIn);
     const cancel = self?.cancelTrusteeShip;
     hide(cancel?.cancelBtn);
-    // The classic cancel button invokes j() directly. The named method goes
+    // The classic cancel button invokes its click handler directly. The named method goes
     // through the same callback for keyboard or queued native operations.
-    block(cancel, 'j', cancel?.cancelBtn);
+    block(cancel, typeof cancel?.$ === 'function' ? '$' : 'j', cancel?.cancelBtn);
     block(cancel, 'CancelTruset');
     block(self, 'onTrusteeshipClick');
   }

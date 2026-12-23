@@ -1,3 +1,4 @@
+import { openWindow } from '../classic-methods.js';
 import { pokerCardSprite } from './native-card-motion.js';
 import { escapeNativeText, replayPopupManager } from './native-opening.js';
 import { comparePokerCardsByRank } from './model.js';
@@ -59,7 +60,7 @@ export function attachNativeSkillPile(win, scope, scene, seats, size, names) {
       // card factory is replaced only for this invocation with replay data.
       const restore = scope.patch(target, 'createNormalCard', () => row => addCard(row.card));
       try {
-        scene.ged.A(WINDOW, null, { ID: 0, OutsidePopWinTitle: () => title }, cards.map(card => ({ card })), false);
+        openWindow(scene.ged, WINDOW, null, { ID: 0, OutsidePopWinTitle: () => title }, cards.map(card => ({ card })), false);
       } finally { restore(); }
     } else {
       target.removeCardUI();

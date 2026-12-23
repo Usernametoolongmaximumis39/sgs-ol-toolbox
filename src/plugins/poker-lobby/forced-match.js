@@ -1,3 +1,4 @@
+import { matchMethod, readyMethod } from './classic-methods.js';
 import { read } from '../../shared/safe-read.js';
 import { POKER_TABLE_SCENE } from '../../shared/poker-table-mode.js';
 import { CANCEL_MATCH, mountNativeMatchTime, START_MATCH } from './native-match.js';
@@ -81,7 +82,7 @@ export function createPokerForcedMatchSession({ scope, proxy, manager, room, acc
     log('开始匹配');
     changed();
     schedule(() => { if (step === 'matching') { log('匹配无回包'); fail(`匹配无回包（${MATCH_TIMEOUT / 1000} 秒）`); } }, MATCH_TIMEOUT);
-    try { manager.Bt(START_MATCH, MODE, 0, SECTION); }
+    try { matchMethod(manager).call(manager, START_MATCH, MODE, 0, SECTION); }
     catch (cause) { log('匹配请求发送失败'); fail(`匹配请求发送失败：${cause?.message || cause}`); return false; }
     return true;
   }
@@ -92,23 +93,23 @@ export function createPokerForcedMatchSession({ scope, proxy, manager, room, acc
     log('取消匹配');
     changed();
     schedule(() => { if (step === 'cancelling') { log('取消无回包'); fail(`取消无回包（${CANCEL_TIMEOUT / 1000} 秒）`); } }, CANCEL_TIMEOUT);
-    try { manager.Bt(CANCEL_MATCH, MODE, 0, SECTION); }
+    try { matchMethod(manager).call(manager, CANCEL_MATCH, MODE, 0, SECTION); }
     catch (cause) { log('匹配请求发送失败'); fail(`匹配请求发送失败：${cause?.message || cause}`); return false; }
     return true;
   }
 
   function ready() {
     if (!isCurrent() || step !== 'seated' || prepared || preparing) return false;
-    const send = typeof room?.Ft === 'function' ? room.Ft.bind(room)
-      : typeof room?.Zt === 'function' ? room.Zt.bind(room) : null;
-    if (!send) { log('无法发送准备'); return false; }
+    const send = readyMethod(room);
+
+    if (typeof send !== 'function') { log('无法发送准备'); return false; }
     const retry = message => { clearTimer(); preparing = false; error = message; changed(); };
     preparing = true;
     error = '';
     log('发送准备');
     changed();
     schedule(() => { log('准备无回包'); retry('未收到准备确认，可以重试。'); }, READY_TIMEOUT);
-    try { send(true); }
+    try { send.call(room, true); }
     catch (cause) { retry(`准备请求发送失败：${cause?.message || cause}`); return false; }
     return true;
   }
@@ -207,7 +208,7 @@ export function mountPokerForcedMatch(ctx, scope, scene, click, active, log = ()
   const stock = scene.startBtn;
   const account = String(ctx.native?.account?.().id || '');
   if (!account || !manager || manager.proxy !== proxy || typeof manager.SendEnterPage !== 'function'
-      || typeof manager.Bt !== 'function' || typeof proxy?.AddEventListener !== 'function'
+      || typeof matchMethod(manager) !== 'function' || typeof proxy?.AddEventListener !== 'function'
       || typeof proxy.RemoveEventListener !== 'function' || room?.proxy !== proxy || typeof stock?.on !== 'function'
       || typeof stock.off !== 'function') return false;
 

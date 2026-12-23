@@ -354,6 +354,22 @@ test('paintCard omits opaque theme backing behind native poker textures and avoi
   assert.equal(faceLayer.textures.length, 4);
   assert.equal(faceLayer.rects.length, 0);
 
+  const club = texture('club');
+  resources.set('activityCards/poker_club.png', club);
+  for (const [rank, face] of [[15, '2'], [11, 'J'], [10, '10'], [3, '3']]) {
+    resources.set('activityCards/poker_black_' + face + '.png', texture('black_' + face));
+    const layer = makeLayer();
+    paintCard(makeLaya(true), layer, cardFace(30000 + rank * 100), 0, 0, 93, 130, lightPalette);
+    assert.deepEqual(layer.textures.map(({ img }) => img.name), ['card_bg', 'black_' + face, 'club', 'club']);
+    assert.deepEqual(layer.textures.map(({ x, y, w }) => [x, y, w]), faceLayer.textures.map(({ x, y, w }) => [x, y, w]));
+    assert.equal(layer.rects.length + layer.children.length, 0);
+  }
+  assert.equal(club.width, 93);
+  resources.set('activityCards/poker_club_big.png', texture('club_big'));
+  const fullClub = makeLayer();
+  paintCard(makeLaya(true), fullClub, cardFace(30300), 0, 0, 93, 130, lightPalette);
+  assert.equal(fullClub.textures.at(-1).img.name, 'club_big');
+
   const jokerLayer = makeLayer();
   paintCard(makeLaya(true), jokerLayer, cardFace(51700), 0, 0, 93, 130, lightPalette);
   assert.equal(jokerLayer.textures.length, 1);

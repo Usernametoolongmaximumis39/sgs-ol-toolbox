@@ -1,3 +1,4 @@
+import { matchMethod } from './classic-methods.js';
 import { read } from '../../shared/safe-read.js';
 import { bindMatchButton, confirmPokerMatch, createMatchCancelDelay } from './match-button.js';
 
@@ -72,7 +73,7 @@ export function mountPokerMatch(ctx, scope, scene, click, mode, active, log = ()
   const button = scene.startBtn;
   const supported = () => pokerMatchPlatform(room, mode) === 'classic';
   if (!supported() || !proxy || manager?.proxy !== proxy || room?.proxy !== proxy
-      || typeof manager.SendEnterPage !== 'function' || typeof manager.Bt !== 'function'
+      || typeof manager.SendEnterPage !== 'function' || typeof matchMethod(manager) !== 'function'
       || typeof mode.GetOpenState !== 'function' || typeof scene.UpdateBtnStatus !== 'function'
       || !scene.matchEffect || !scene.MatchTime
       || typeof proxy.AddEventListener !== 'function' || typeof proxy.RemoveEventListener !== 'function') return false;
@@ -81,7 +82,7 @@ export function mountPokerMatch(ctx, scope, scene, click, mode, active, log = ()
   const paintButton = bindMatchButton(scope, scene);
   const cancelDelay = createMatchCancelDelay(scope, refresh);
   const canCancel = () => phase === 'matching' && !cancelDelay.locked && waitable() && !scene.matchSuccess;
-  const sendMatch = manager.Bt.bind(manager);
+  const sendMatch = matchMethod(manager).bind(manager);
   let phase = 'idle';
   let authorizeStart;
   let connection;

@@ -66,7 +66,7 @@ function useWallpaper(win, scope, scene, layer, active) {
     dispatcher.off(event, scene, apply);
     if (image.destroyed || !mounted || !sameSurface(surface(), mounted)) return;
     if (!previous.effect && !previous.liveEffect && (mounted.effect || mounted.liveEffect)) background.RemovebgEffect?.();
-    background.tt(previous.skin, false, isWideBg);
+    (background.st ?? background.tt).call(background, previous.skin, false, isWideBg);
     if (bgRectMask && background.bgRectMask === bgRectMask) bgRectMask.visible = visible;
   });
   withClassicPokerContext(win, scene, () => scene.onWallPaperChange());

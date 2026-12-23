@@ -1,3 +1,4 @@
+import { openWindow } from '../classic-methods.js';
 import { ResourceScope } from '../../../core/resources.js';
 import { replayPopupManager } from '../replay/native-opening.js';
 import { withClassicPokerContext } from './classic-context.js';
@@ -70,7 +71,7 @@ export function attachPokerSkins(ctx, scope, scene, input) {
       }
       return context(() => original.apply(this, args));
     });
-    context(() => scene.ged.A(SKINS, id));
+    context(() => openWindow(scene.ged, SKINS, id));
   }
 
   const openSeatSkin = () => { if (button?.visible) open(owner.seat?.GeneralId); };

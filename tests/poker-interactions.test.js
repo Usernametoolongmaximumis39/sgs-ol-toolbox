@@ -174,3 +174,17 @@ test('classic replay leaves history visible and blocks native action paths until
   assert.deepEqual(calls, ['send click', 'enter', 'purchase', 'quick chat', 'cancel trustee', 'items']);
   for (const node of [chat.bottomButtonBar, items, trust, fast, cancelBtn, directItems, directChat]) assert.equal(node.visible, true);
 });
+
+test('新版录像取消托管回调 $ 在回放期间解绑，离开后恢复', () => {
+  const scope = new ResourceScope(), cancel = {};
+  let clicks = 0;
+  const button = addAction(cancel, 'cancelBtn', '$', () => clicks++);
+  const scene = { replayBar: {}, SelfSeatUi: { cancelTrusteeShip: cancel } };
+  attachReadOnlyPokerInteractions({ Event: { CLICK: 'click' } }, scope, scene)();
+  button.emit('click');
+  cancel.$();
+  assert.equal(clicks, 0);
+  scope.dispose();
+  button.emit('click');
+  assert.equal(clicks, 1);
+});
