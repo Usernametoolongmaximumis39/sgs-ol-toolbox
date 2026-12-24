@@ -77,7 +77,7 @@ export function concealedPassKey(s) {
     hand.map(c => [c.id, c.rank, c.wildSkill]), s.seats.map(p => [p.id, p.count, p.showSeat])]);
 }
 
-export function createPokerTraining(ctx, { lobby, advisor, automation, getActivityMode },
+export function createPokerTraining(ctx, { lobby, advisor, getActivityMode },
   { now = Date.now, download = getPracticeReplay } = {}) {
   const { scope, game } = ctx;
   let channel, session, attempt, blocked = '', generation = '', entering = 0, connecting = 0;
@@ -92,7 +92,7 @@ export function createPokerTraining(ctx, { lobby, advisor, automation, getActivi
     && connected(session.proxy) && session.connection === session.proxy.ConnId;
   const notify = text => read(() => ctx.notify('斗地主训练 · ' + text));
   const enabled = () => same() && !blocked && command?.run === true && now() - authorizedAt < 15000
-    && inHours(now()) && !automation.view().busy && !game.isReplay?.();
+    && inHours(now()) && !game.isReplay?.();
   function stop(reason) {
     if (!blocked) {
       blocked = reason;
@@ -239,7 +239,7 @@ export function createPokerTraining(ctx, { lobby, advisor, automation, getActivi
     if (attempt || blocked !== lostSession || changedAccount || id !== session.id || !connected(p)
         || p.ConnId == null || (scene?.SceneName || scene?.sceneName) !== 'DouDiZhu2023Scene'
         || game.isReplay?.(scene) || game.isInGame?.() || scene.isMatching || scene.adManager?.IsMatching
-        || scene.rc?.TableId > 0 || automation.view().busy || observer().taking) {
+        || scene.rc?.TableId > 0 || observer().taking) {
       reconnect = null;
       return;
     }

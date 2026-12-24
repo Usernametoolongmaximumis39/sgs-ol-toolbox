@@ -7,7 +7,7 @@ import { POKER_ZONE } from '../replay/remaining.js';
 import { pauseCloud, retryCloud } from './cloud-retry.js';
 
 export const CLOUD_ORIGIN = 'https://sgsol.qdbyh.cn';
-export const PLUGIN_VERSION = '0.3.113';
+export const PLUGIN_VERSION = '0.3.114';
 const seats = [0, 1, 2];
 const number = (v, max = 1e10) => Number.isSafeInteger(v) && v >= 0 && v <= max ? v : null;
 const card = c => ({ id: c.id, rank: c.rank, suit: c.suit, ...(c.as && { as: c.as }),
@@ -105,10 +105,10 @@ export async function collectCloudHistory(ctx, current, readPage = readPokerGene
 
 // Capture the matching view before the native client reuses the seats. Never
 // include nicknames, chat, the login object or unfiltered protocol payloads.
-export function openCloudTable(ctx, match, origin, channel, send, current, metrics, notify, delivery, live = false, waiting) {
+export function openCloudTable(ctx, match, origin, channel, send, current, metrics, notify, delivery, live = false, waiting, scheme) {
   const self = match.selfSeat, members = seats.map(i => String(match.seats.find(p => p.id === i)?.clientId));
   if (!seats.includes(self) || members[self] !== String(match.account) || !current()) return;
-  const table = { channel, self, first: null, mode: 175, section: 2, tableId: match.tableId, members };
+  const table = { ...(scheme && { scheme }), channel, self, first: null, mode: 175, section: 2, tableId: match.tableId, members };
   if (live) table.live = true;
   const opened = number(read(() => origin.coinOwnCnt));
   const ddzScore = number(read(() => origin.adManager.PokerDDZData.total_score), 0xffffffff);

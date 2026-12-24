@@ -25,6 +25,7 @@ function consistentHand(previous, current) {
 
 export function createPokerAdvisor(ctx, isManaged = () => false) {
   // A session stays in memory and belongs to the current native account.
+  let scheme = 'B';
   let enabled = false, ready = false, activation = 0;
   let state = {}, session, task, lastKey, owner, model, cloudChannel, delivery, paired;
   const listeners = new Set();
@@ -491,7 +492,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
         target.cloud ??= openCloudTable(ctx, native.match, native.origin, cloudChannel,
           (name,args,signal,fresh) => cloudCall(ctx, credential, name, args, signal || ctx.scope.signal,false,fresh || valid),
           valid, pilot.view, message => { if (valid() && round === target) error(message,false); }, delivery, true,
-          message => { if (!target.fallback?.busy()) status(message); });
+          message => { if (!target.fallback?.busy()) status(message); }, scheme);
         if (auto && controls && target.cloud) {
           target.check = async signal => {
             const before = target.cloud.checkpoint();
@@ -585,7 +586,12 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
       if (syncAccount() || !delivery) return ctx.notify?.('请先开启云端玄算，再补交录像');
       void delivery.sync(file);
     },
-    view: () => ({ ...state, enabled, quota, importing, series:series.view(), canUpload: Boolean(delivery && missing), connected: ready && enabled,
+    selectScheme(value) {
+      if (!['A','B','C'].includes(value) || session || round || matcher.busy() || pilot.active()) return;
+      scheme = value;
+      publish(state);
+    },
+    view: () => ({ ...state, scheme, enabled, quota, importing, series:series.view(), canUpload: Boolean(delivery && missing), connected: ready && enabled,
       matching: matcher.busy(), continuous: Boolean(round), inTable: Boolean(session), ...pilot.view() }),
   };
 }

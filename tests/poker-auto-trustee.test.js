@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPokerAutoTrustee, formatPokerStopTime } from '../src/plugins/poker-lobby/auto-trustee.js';
+import { createPokerAutoTrustee, formatPokerStopTime } from './fixtures/legacy-poker-trustee.js';
 
 function fixture(time = '10:00:00', balance = 100_500, distribution = 'full') {
   const proxy = { ConnId: 3, ConnectedSucess1: true };

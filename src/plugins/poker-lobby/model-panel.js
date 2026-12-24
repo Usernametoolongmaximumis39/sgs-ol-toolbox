@@ -1,6 +1,10 @@
 const STYLES = `
   .sgs-info .poker-advice{margin-top:12px;padding-top:9px;border-top:1px solid var(--sgs-border);font-size:calc(12px + var(--sgs-font-offset,0px));font-variant-numeric:tabular-nums}
   .poker-advice-head,.poker-advice-line{display:flex;align-items:center;gap:6px;min-width:0}
+  .poker-models{display:flex;align-items:center;gap:3px;margin:7px 0;white-space:nowrap}
+  .poker-models span{margin-right:4px;color:var(--sgs-muted)}
+  .sgs-info .poker-models button{flex:1;min-width:0;padding:4px 0;margin:0;font-weight:500}
+  .sgs-info .poker-models button[aria-pressed=true]{background:var(--sgs-raised);color:var(--sgs-accent);box-shadow:inset 0 -2px var(--sgs-accent);font-weight:700}
   .poker-advice-head{white-space:nowrap}
   .poker-advice-head strong{font-weight:600;margin-right:auto}
   .sgs-info .poker-advice p{display:block;margin:5px 0 0;color:var(--sgs-muted);text-wrap:pretty}
@@ -67,7 +71,7 @@ function seriesPanel(el) {
     }
   }};
 }
-export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby, mode, automation) {
+export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby, mode) {
   const section = el('section', 'poker-advice');
   section.setAttribute('aria-label', '云端玄算');
   const head = el('div', 'poker-advice-head');
@@ -103,6 +107,11 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
   });
   form.append(copy, file, submit, history);
   const privacy = el('p', '', '开启后自动读取当前用户码，在本机记住该用户码的 QQ 确认。共用设备可向魔孙权发送「云端退出」撤销所有设备。对局期间上传三席用户码、本席手牌、公开操作、匹配分、用卡、余额、结算、整局录像及其官方文件地址供独立核验。');
+  const models = el('div','poker-models');
+  models.setAttribute('role','group');
+  models.setAttribute('aria-label','推理模型');
+  const choices = ['A','B','C'].map(value => button(value,null,() => advisor.selectScheme(value)));
+  models.append(el('span','','模型'), ...choices);
   const row = el('div','poker-advice-line');
   const match = button('匹配', null, () => advisor.match(lobby, mode));
   const stop = button('停止', null, () => advisor.stopMatch());
@@ -111,15 +120,19 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
   const status = el('p');
   status.setAttribute('role','status');
   const series = seriesPanel(el);
-  section.append(el('style','',STYLES), head, row, penalty, status, privacy, form, series.box);
+  section.append(el('style','',STYLES), head, models, row, penalty, status, privacy, form, series.box);
   root.append(section);
   function render() {
     const v = advisor.view();
     series.render(v.connected ? v.series : null);
     quota.hidden = !v.connected || !Number.isSafeInteger(v.quota);
     quota.textContent = quota.hidden ? '' : (v.quota < 0 ? '欠费 ' : '剩余额度 ') + Math.abs(v.quota);
+    for (const choice of choices) {
+      choice.disabled = !!(v.matching || v.continuous || v.taking || v.inTable);
+      choice.setAttribute('aria-pressed',String(choice.textContent === (v.scheme || 'B')));
+    }
     toggle.checked = v.enabled;
-    toggle.disabled = !!automation?.view().busy || v.matching || v.continuous || (v.connected && v.inTable);
+    toggle.disabled = v.matching || v.continuous || (v.connected && v.inTable);
     row.hidden = !v.connected;
     const countdown = v.enabled && !v.inTable && lobby?.actions?.()?.penalty || '';
     penalty.hidden = !countdown;

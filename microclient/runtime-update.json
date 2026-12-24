@@ -4,8 +4,8 @@
   "version": "1.0.82",
   "host": {
     "file": "runtime-host.cjs",
-    "bytes": 1643175,
-    "sha256": "89fe1ff5213183637552c8f631c911aa65bd43391015d13bf03e88c9976fad40"
+    "bytes": 1643187,
+    "sha256": "e1cdf964adbdb631f755dc214547fc5ee13dfa2300422e546c13484baa85fc65"
   },
   "preload": {
     "file": "runtime-preload.cjs",
