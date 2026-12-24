@@ -504,3 +504,26 @@ test('unbounded malformed input cannot allocate huge card arrays and does not cl
   assert.equal(r.state.moves.length, 0);
   assert.ok(r.state.limitations.some(item => item.code === 'invalid-move'));
 });
+
+test('reshuffle reopens only recycled identities in all groups until observed again', () => {
+  for (const ToZone of [9, 1]) {
+    const r = recording([1, 2, 3, 4]);
+    const move = extra => r.send('PubGsCMoveCard', transfer(extra));
+    move({ ToZone: 2, ToID: 255, CardIDs: [1, 2], CardCount: 2 });
+    move({ CardIDs: [3] });
+    move({ FromZone: 2, ToZone, ToID: 255, CardIDs: [], CardCount: 2, MoveType: 255 });
+    assert.equal(r.state.cards[1].seen, true);
+    for (const group of ['name', 'suit', 'number']) {
+      const table = deckComposition(r.state, group, () => ({name:'闪', suit:2, number:6}));
+      assert.equal(table.complete, true);
+      assert.equal(table.unseen, 3);
+      assert.deepEqual(table.rows[0].seenIds, [3]);
+    }
+    move({ CardIDs: [], ToID: 2 });
+    assert.equal(deckComposition(r.state).seen, 1);
+    r.send('PubGsCUseCard', {SeatID:2, CardID:1});
+    assert.equal(deckComposition(r.state).seen, 2);
+    move({ CardIDs: [2] });
+    assert.equal(deckComposition(r.state).seen, 3);
+  }
+});

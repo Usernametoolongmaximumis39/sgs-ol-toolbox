@@ -102,10 +102,16 @@ export function wasSeen(state, id) {
     state.zones[zoneKey(1)]?.top?.includes(id) || state.zones[zoneKey(1)]?.bottom?.includes(id));
 }
 
+// Whole-game sightings still matter for hand inference after a reshuffle.
+export function seenInCycle(state, id) {
+  return !state.cards[id]?.reshuffled && wasSeen(state, id);
+}
+
 function locate(state, id, key, seq, tag, observed = true) {
   const seen = wasSeen(state, id);
   const item = card(state, id);
   item.seen = seen || observed;
+  if (observed && item.reshuffled) delete item.reshuffled;
   item.locations = [key];
   item.lastSeq = seq;
   if (tag && !item.tags.includes(tag)) item.tags = [...item.tags, tag].slice(-5);
@@ -205,7 +211,11 @@ function snapshot(state, data, seq) {
 
 function recent(state, seatId, ids, observed = true) {
   if (!validSeat(seatId) || !ids.length) return;
-  if (observed) for (const id of ids) card(state, id).seen = true;
+  if (observed) for (const id of ids) {
+    const item = card(state, id);
+    item.seen = true;
+    if (item.reshuffled) delete item.reshuffled;
+  }
   state.recentBySeat[seatId] = ids.at(-1);
   if (Number(seatId) === state.currentSeatId) state.recentCurrent = ids.at(-1);
 }
@@ -645,9 +655,15 @@ function move(state, data, seq) {
     legacyAfterMove(state, data, seq, legacy.suppressReveal ? [] : supplied, legacyHelpers);
     return;
   }
-  if (Number(data.ToZone) === 9 && source.kind === 2 && !zhenhuanReturn) {
+  const fullShuffle = Number(data.ToZone) === 9 ||
+    (target.kind === 1 && moveType === 255 && !skill && count === source.count);
+  if (fullShuffle && source.kind === 2 && !zhenhuanReturn && !zongxuanReturn) {
+    if (count !== source.count) state.seenHistoryComplete = false;
     for (const item of Object.values(state.cards)) {
-      if (item.locations.includes(from)) item.locations = [...new Set(item.locations.map(key => key === from ? to : key))];
+      if (!item.locations.includes(from)) continue;
+      if (item.locations.length !== 1) state.seenHistoryComplete = false;
+      item.reshuffled = true;
+      item.locations = [...new Set(item.locations.map(key => key === from ? to : key))];
     }
     target.count += count;
     source.count = 0; source.order = [];
@@ -1181,7 +1197,7 @@ export function deckComposition(state, groupBy = 'name', getMeta = id => ({ name
     }
   }
   const rows = [...groups.values()].map(row => {
-    const seenIds = row.ids.filter(id => wasSeen(state, id));
+    const seenIds = row.ids.filter(id => seenInCycle(state, id));
     return { ...row, seenIds, total: row.ids.length, seen: seenIds.length, unseen: row.ids.length - seenIds.length };
   });
   const slashRank = key => {
@@ -1194,7 +1210,7 @@ export function deckComposition(state, groupBy = 'name', getMeta = id => ({ name
       (a.cardGroup === 'basic' ? slashRank(a.key) - slashRank(b.key) : 0) ||
       b.total - a.total || a.key.localeCompare(b.key, 'zh-CN');
   });
-  const seen = initial.filter(id => wasSeen(state, id)).length;
+  const seen = initial.filter(id => seenInCycle(state, id)).length;
   return { available: initial.length > 0, total: initial.length, seen, unseen: initial.length - seen,
     complete: state.historyComplete && state.seenHistoryComplete === true, rows };
 }

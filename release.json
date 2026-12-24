@@ -1,17 +1,17 @@
 {
-  "version": "0.6.583",
+  "version": "0.6.584",
   "editions": {
     "full": {
-      "bytes": 2355252,
+      "bytes": 2355509,
       "plugins": 20,
-      "sha256": "b107481f8eb505f7c33677aa23271244f1fff94bc789614e9c31ddcf1ce0bfee",
+      "sha256": "6449727151e8851906c1d0dc95e0d720add739b02d36347624edb7dc799093e7",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 854748,
+      "bytes": 854785,
       "plugins": 0,
-      "sha256": "2a57cc23531be3bad12cc3600b19d57f1c7b42f0c58bee478f09e8b03c969caf",
+      "sha256": "7726e52932e657df78f52857599dbd22f952bc1413568b6129cccdad6c656539",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -44,8 +44,8 @@
     },
     {
       "id": "cards",
-      "version": "0.1.131",
-      "sha256": "f708428bb30c58b5c2dec54089aaa8d5d495588a755cf0fefd4d9bf2a6fd7b39"
+      "version": "0.1.132",
+      "sha256": "7a756050020e0d202da416bacbe501159594e254cf8557fe3fab2ca75964366e"
     },
     {
       "id": "play-assist",
@@ -1150,58 +1150,58 @@
   ],
   "microclientMax": {
     "file": "sgs-toolbox-microclient-max.exe",
-    "bytes": 118073856,
-    "sha256": "474abf0e266d504d5ac2b157df1e9dc9fc4eb47a776b6eef3abfb2784e5b42ee",
+    "bytes": 118074880,
+    "sha256": "e4d9d45c464b33b83c214fbbebd967c84960f240190809ece536f5f1e19f95d9",
     "parts": [
       {
         "bytes": 33554432,
-        "sha256": "9fe7e4d3be971282de24279286af1f21af2870581b69da95a5824c9b7aacc452"
+        "sha256": "7819092a7fb44035d6dd43dee094b87888cf0f8877720437cde1ee6bb6afefa2"
       },
       {
         "bytes": 33554432,
-        "sha256": "dc5a7d0824f56ee16c6ce17beff7568d8463de58be1b0939f8af6fb27f0ce7b8"
+        "sha256": "fb79b9e4e613aa0a028140c74fa87a46bd4e109a637072402eac4bef600c911d"
       },
       {
         "bytes": 33554432,
-        "sha256": "b749ad60ab3c9373412013d55b52f704a2d4f04fa4547efaafc20fb74ba15a58"
+        "sha256": "e259884dad65372e5980464a902a7df721f575e2c8f6f3396f91a1c36d41e7fc"
       },
       {
-        "bytes": 17410560,
-        "sha256": "c07fca05e579c02a8a493652a2aad924ef7535ff89e7d4bb61170d4ca8db3c61"
+        "bytes": 17411584,
+        "sha256": "2ac5aa505ce6f18748ddeec57f6629d120dc3c1a49e083756c459b2e12e3efba"
       }
     ]
   },
   "microclients": {
     "full": {
       "file": "sgs-toolbox-microclient-full.exe",
-      "bytes": 4118528,
-      "sha256": "72d2bbe2ef7b03317249fec0cc36168ef864b022c938d7238c2716d8905f9727"
+      "bytes": 4119040,
+      "sha256": "a70e87fb5084dbbf3781e1fc0b7cdcdbfcfb6b4008d4ec432b44ff23c209eaef"
     },
     "lite": {
       "file": "sgs-toolbox-microclient-lite.exe",
       "bytes": 1550336,
-      "sha256": "75c0e1fb82d4391c2f32370edcbe6aff3308f130f71328791d6ffa8a8dcab59d"
+      "sha256": "ef0733b3abf9170ba8cf6b9ca02d94904e2a240404743b4790c578143421cacd"
     },
     "max": {
       "file": "sgs-toolbox-microclient-max.exe",
-      "bytes": 118073856,
-      "sha256": "474abf0e266d504d5ac2b157df1e9dc9fc4eb47a776b6eef3abfb2784e5b42ee",
+      "bytes": 118074880,
+      "sha256": "e4d9d45c464b33b83c214fbbebd967c84960f240190809ece536f5f1e19f95d9",
       "parts": [
         {
           "bytes": 33554432,
-          "sha256": "9fe7e4d3be971282de24279286af1f21af2870581b69da95a5824c9b7aacc452"
+          "sha256": "7819092a7fb44035d6dd43dee094b87888cf0f8877720437cde1ee6bb6afefa2"
         },
         {
           "bytes": 33554432,
-          "sha256": "dc5a7d0824f56ee16c6ce17beff7568d8463de58be1b0939f8af6fb27f0ce7b8"
+          "sha256": "fb79b9e4e613aa0a028140c74fa87a46bd4e109a637072402eac4bef600c911d"
         },
         {
           "bytes": 33554432,
-          "sha256": "b749ad60ab3c9373412013d55b52f704a2d4f04fa4547efaafc20fb74ba15a58"
+          "sha256": "e259884dad65372e5980464a902a7df721f575e2c8f6f3396f91a1c36d41e7fc"
         },
         {
-          "bytes": 17410560,
-          "sha256": "c07fca05e579c02a8a493652a2aad924ef7535ff89e7d4bb61170d4ca8db3c61"
+          "bytes": 17411584,
+          "sha256": "2ac5aa505ce6f18748ddeec57f6629d120dc3c1a49e083756c459b2e12e3efba"
         }
       ]
     }

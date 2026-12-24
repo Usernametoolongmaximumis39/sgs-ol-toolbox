@@ -471,7 +471,14 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     if (read(() => info.Disabled) === true) return 0;
     if (read(() => info.NoLimit) === true || read(() => targets[4]) === 9999) return Infinity;
     if (targets && typeof targets.length === 'number') {
-      const used = Number(targets[0] || 0), limit = Number(targets[1] || 1);
+      const used = Number(targets[0] || 0);
+      let limit = Number(targets[1] || 1);
+      // DATA_FENGJI_SHA is the recipient's 杀+N badge, separate from the
+      // draw bonus. Never stack it on a limit already raised by the game.
+      if (limit === 1 && read(() => seat.InDealRound) === true) {
+        const bonus = read(() => seat.GetStateValue(321));
+        if (Number.isSafeInteger(bonus) && bonus > 0 && bonus < 255) limit += bonus;
+      }
       return Number.isFinite(used) && Number.isFinite(limit) ? Math.max(0, limit - used) : null;
     }
     if (read(() => seat.ShaNoLimit) === true) return Infinity;

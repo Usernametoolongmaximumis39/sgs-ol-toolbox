@@ -8,7 +8,7 @@ import { isNativeNodeVisibleOnStage } from '../../shared/native-tree.js';
 import { CARD_OVERLAY_STYLES, SEAT_REVEAL_STYLES, nativeBox, nativeWindowClip } from '../../shared/card-reveals.js';
 import { panelFits, panelViewport, reportPanelOverflow } from '../../shared/panel-viewport.js';
 import { CARDS_ICON } from '../../ui/plugin-icons.js';
-import { initialState, reduce, CARD_JOURNAL_EVENTS, indexHandCards, observedHandCandidates, handCandidates, zoneKey, metadata, sortCards, queryCardNames, queryCardPreview, deckComposition, wasSeen, yichengDisplayCards, ZONE_NAMES, seatLabel } from './model.js';
+import { initialState, reduce, CARD_JOURNAL_EVENTS, indexHandCards, observedHandCandidates, handCandidates, zoneKey, metadata, sortCards, queryCardNames, queryCardPreview, deckComposition, seenInCycle, yichengDisplayCards, ZONE_NAMES, seatLabel } from './model.js';
 import { battleSettingsVisible, createNativeEnhancements, REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS, revealColumns, revealOpacity, roundInfoBounds } from './native.js';
 import { skillHints, SKILL_HINT_GROUPS } from './skill-hints.js';
 import { openRevealGuide } from './reveal-guide.js';
@@ -200,7 +200,7 @@ export function activate(ctx) {
   function getDeckComposition(state, group) {
     if (deckStatsState !== state) {
       deckStatsState = state;
-      const key = JSON.stringify([state.historyComplete, state.seenHistoryComplete, state.deckIds.map(id => [id, wasSeen(state, id)])]);
+      const key = JSON.stringify([state.historyComplete, state.seenHistoryComplete, state.deckIds.map(id => [id, seenInCycle(state, id)])]);
       for (const id of unknownDeckMetadata.keys()) resolveDeckMeta(id);
       if (key !== deckStatsKey) deckCompositions.clear();
       deckStatsKey = key;
@@ -1087,8 +1087,8 @@ export function activate(ctx) {
 }
 
 export default {
-  manifest: { id: 'cards', name: '卡牌', version: '0.1.131', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
-    releaseNotes: '修复牌局中打开装扮菜单时，卡牌信息遮挡菜单的问题。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
+  manifest: { id: 'cards', name: '卡牌', version: '0.1.132', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
+    releaseNotes: '修复弃牌洗回牌堆后未见牌数偏少的问题。洗回的牌再次出现时才重新计为已见。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
     description: '记牌、明牌、牌堆查询与理牌读秒' },
   initialState, reduce, activate,
 };
