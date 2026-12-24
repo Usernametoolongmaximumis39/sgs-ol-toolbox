@@ -1,6 +1,6 @@
 import { EDITION } from '../core/distribution.js';
 import { CORE_VERSION } from '../core/version.js';
-import { feedbackAccountId, feedbackRandomId, postFeedback } from '../core/feedback.js';
+import { checkFeedbackVersion, UPDATE_FEEDBACK, feedbackAccountId, feedbackRandomId, postFeedback } from '../core/feedback.js';
 
 export const FEEDBACK_STYLES = `
 .feedback-form{display:grid;gap:7px;min-width:0}
@@ -35,7 +35,7 @@ export function createFeedbackForm(win, doc, scope, getAccount, getReplyToken, {
   const input = form.elements.message;
   const submit = form.querySelector('button');
   const status = form.querySelector('[role=status]');
-  let attempt;
+  let attempt, outdated = false;
 
   const showStatus = (message, error = false) => {
     status.classList.toggle('error', error);
@@ -43,21 +43,30 @@ export function createFeedbackForm(win, doc, scope, getAccount, getReplyToken, {
   };
   input.addEventListener('input', () => {
     if (input.readOnly) return;
+    if (outdated) return;
     submit.disabled = !input.value.trim();
     showStatus('');
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const message = input.value.trim();
-    if (!message || input.readOnly || scope.closed) return;
+    if (!message || outdated || input.readOnly || scope.closed) return;
 
     const account = getAccount();
     const userId = feedbackAccountId(account.id) || null;
     const nickname = userId ? Array.from(account.nickname?.trim() || '').slice(0, 128).join('') || null : null;
     input.readOnly = true;
     submit.disabled = true;
-    showStatus('正在提交…');
+    showStatus('正在核对版本…');
     try {
+      const problem = await checkFeedbackVersion(post, version());
+      if (scope.closed) return;
+      if (problem) {
+        outdated = problem === UPDATE_FEEDBACK;
+        return showStatus(problem, true);
+      }
+      if (feedbackAccountId(getAccount().id) !== (userId || '')) return showStatus('当前游戏账号已切换，请重试。', true);
+      showStatus('正在提交…');
       if (attempt?.message !== message || attempt.userId !== userId || attempt.nickname !== nickname) {
         const id = feedbackRandomId(win, 16);
         const replyToken = await getReplyToken(userId);
@@ -68,7 +77,10 @@ export function createFeedbackForm(win, doc, scope, getAccount, getReplyToken, {
         attempt = { id, message, version: version(), userId, nickname, ...(replyToken && { replyToken }) };
       }
       const { status, body } = await post('', attempt);
-      if (status === 429) {
+      if (status === 412) {
+        outdated = true;
+        showStatus(UPDATE_FEEDBACK, true);
+      } else if (status === 429) {
         showStatus('提交过于频繁，请稍后重试。', true);
       } else if (body?.ok === true) {
         showStatus(attempt.replyToken ? '反馈已收到，感谢提供意见。' : '反馈已收到。当前设备无法保存回复凭据。');
@@ -81,7 +93,7 @@ export function createFeedbackForm(win, doc, scope, getAccount, getReplyToken, {
       if (!scope.closed) showStatus('暂时无法确认送达，内容已保留。请稍后重试。', true);
     } finally {
       input.readOnly = false;
-      submit.disabled = !input.value.trim();
+      submit.disabled = outdated || !input.value.trim();
     }
   });
   return form;

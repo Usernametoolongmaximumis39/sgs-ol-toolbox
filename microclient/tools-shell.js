@@ -186,6 +186,7 @@ function mountTools(slot, win, doc, request) {
     const form = createFeedbackForm(win, doc, scope, getAccount, inbox.tokenFor, {
       version: () => initial.version,
       async post(path, data) {
+        if (path === '' && data === undefined) return post(path, data);
         const account = data.userId || '';
         await run('mail-read', `token:${account || 'guest'}`, null, account);
         return post(path, data);

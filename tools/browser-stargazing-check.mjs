@@ -47,7 +47,7 @@ try {
   page.setDefaultTimeout(7000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const gamePage = 'https://web.sanguosha.com/220/h5_2/index.php';
+  const gamePage = 'http://127.0.0.1:17321/dev/stargazing.html';
   const images = [];
   await page.route('**/*', async route => {
     const url = route.request().url();

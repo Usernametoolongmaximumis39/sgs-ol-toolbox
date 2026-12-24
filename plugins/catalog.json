@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.585"
+    "version": "0.6.586"
   },
   "plugins": [
     {
       "id": "social",
       "name": "好友与聊天",
-      "version": "0.1.47",
+      "version": "0.1.48",
       "icon": {
         "paths": [
           "M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -23,9 +23,9 @@
       "minCoreVersion": "0.6.185",
       "apiVersion": 1,
       "description": "好友置顶进房、聊天过滤、快捷台词与本地气泡",
-      "releaseNotes": "牌局内的装扮菜单可选用本机聊天气泡，并标明「本地使用」。效果仅自己可见，不改变账号拥有的气泡。",
-      "packageUrl": "packages/social/0.1.47.json",
-      "sha256": "d81dd5b565e180109dfa8feb86cf5e9e2e605bf8049ff2c3b0d04f70fdcdd50c"
+      "releaseNotes": "在牌局聊天的游戏台词里可切换到快捷台词或黄豆表情。点选快捷台词会直接发送给牌局中的玩家。",
+      "packageUrl": "packages/social/0.1.48.json",
+      "sha256": "a436fdb4c7fd128a681f5efb07580237b9aca479cf0fb11abfbe1ce01bf80bd1"
     },
     {
       "id": "player-info",
@@ -124,7 +124,7 @@
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.132",
+      "version": "0.1.133",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,9 +139,9 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "修复弃牌洗回牌堆后未见牌数偏少的问题。洗回的牌再次出现时才重新计为已见。",
-      "packageUrl": "packages/cards/0.1.132.json",
-      "sha256": "7a756050020e0d202da416bacbe501159594e254cf8557fe3fab2ca75964366e"
+      "releaseNotes": "修复「观骨」查看牌堆顶后未按顺序记录、后续摸牌时牌顶提示不准的问题。",
+      "packageUrl": "packages/cards/0.1.133.json",
+      "sha256": "c0388491b53d8c8d477d0d44996d56872852d5062453ebf67cee7402fe3bdbf4"
     },
     {
       "id": "play-assist",
@@ -325,7 +325,7 @@
     {
       "id": "stargazing",
       "name": "自助观星",
-      "version": "0.2.9",
+      "version": "0.2.10",
       "icon": {
         "paths": [
           "M3.5 13.5 15.2 6l3 4.8-13 5.2Z",
@@ -342,9 +342,9 @@
       "minCoreVersion": "0.6.555",
       "apiVersion": 1,
       "description": "上线自动观星，发现未公告的新活动时提醒",
-      "releaseNotes": "补充夺宝档期、兑换和宝箱奖励。上线联网核对官网公告，报告标记新增线索，已查看的相同内容不重复提醒。",
-      "packageUrl": "packages/stargazing/0.2.9.json",
-      "sha256": "6f8038e66eb33255b26e767047e2f8bf3d2fb3880ba412c391564d36e34c3b06"
+      "releaseNotes": "点击观星新增提醒或收起栏中的观星条目，可直接打开报告。",
+      "packageUrl": "packages/stargazing/0.2.10.json",
+      "sha256": "d0d741faa5a1fe34a9516805c453a23da5c2d3a8d56558f88408c3bd2923a5da"
     },
     {
       "id": "baisheng",

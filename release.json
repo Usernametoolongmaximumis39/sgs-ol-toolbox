@@ -1,17 +1,17 @@
 {
-  "version": "0.6.585",
+  "version": "0.6.586",
   "editions": {
     "full": {
-      "bytes": 2352687,
+      "bytes": 2354804,
       "plugins": 20,
-      "sha256": "4517602db54fb413de81513e4acef2a1cf4e394c737c2a4522f5e1427d200b88",
+      "sha256": "efc9f135e111976b4e13316ab38b510b66940fdfa0c1314f0901503b6b2d0ae7",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 854719,
+      "bytes": 856240,
       "plugins": 0,
-      "sha256": "c4e045c179ac0db52833695b105e2e2299e66ace89bca0af097350528a0e9720",
+      "sha256": "5d53f574d62f04c54e90c9ec4090c20fb839a9025ab17d2efa27b1c6d5d2de1e",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -19,8 +19,8 @@
   "plugins": [
     {
       "id": "social",
-      "version": "0.1.47",
-      "sha256": "d81dd5b565e180109dfa8feb86cf5e9e2e605bf8049ff2c3b0d04f70fdcdd50c"
+      "version": "0.1.48",
+      "sha256": "a436fdb4c7fd128a681f5efb07580237b9aca479cf0fb11abfbe1ce01bf80bd1"
     },
     {
       "id": "player-info",
@@ -44,8 +44,8 @@
     },
     {
       "id": "cards",
-      "version": "0.1.132",
-      "sha256": "7a756050020e0d202da416bacbe501159594e254cf8557fe3fab2ca75964366e"
+      "version": "0.1.133",
+      "sha256": "c0388491b53d8c8d477d0d44996d56872852d5062453ebf67cee7402fe3bdbf4"
     },
     {
       "id": "play-assist",
@@ -89,8 +89,8 @@
     },
     {
       "id": "stargazing",
-      "version": "0.2.9",
-      "sha256": "6f8038e66eb33255b26e767047e2f8bf3d2fb3880ba412c391564d36e34c3b06"
+      "version": "0.2.10",
+      "sha256": "d0d741faa5a1fe34a9516805c453a23da5c2d3a8d56558f88408c3bd2923a5da"
     },
     {
       "id": "baisheng",
@@ -1150,58 +1150,58 @@
   ],
   "microclientMax": {
     "file": "sgs-toolbox-microclient-max.exe",
-    "bytes": 118065152,
-    "sha256": "5594cf4e267b02d6bf3402f0bce35938fb5d2241826db5f079f75b2227d3dbbe",
+    "bytes": 118070784,
+    "sha256": "020d22074f94aed1a14db2759bd0f516d74466f662373d2549867fdfb68d089f",
     "parts": [
       {
         "bytes": 33554432,
-        "sha256": "8e077fa288bf4b826134bbc23d59879074423bb19ded3826fc6b0d67493f5bdd"
+        "sha256": "31181ba25cbdb491c29b31d72e573bc61ce95e277ca55b1858eb94039df92d37"
       },
       {
         "bytes": 33554432,
-        "sha256": "4f1b910154646b5200a24abff6ed082ab258d8262a39cf95a619c89c21035ffe"
+        "sha256": "2ad77348c381506857ad0187121646e023fea89c1273cd54d8937d16e0a5d436"
       },
       {
         "bytes": 33554432,
-        "sha256": "f8e83e80baa5bdd8bf780f3dccbb468b996b7e97ad860d044248593591e43728"
+        "sha256": "1ecd3866170152292b1b6c71171cfa6cec2fc62398c17f496c5fe0ea020ac0c8"
       },
       {
-        "bytes": 17401856,
-        "sha256": "e0705ded790174c7e102528e4c938c49ae13c95a7a52ffe1572737e6d4c5c467"
+        "bytes": 17407488,
+        "sha256": "4084814e195e4d25b13151877e164c983f549d7670e48f347ce3c35d840c2b93"
       }
     ]
   },
   "microclients": {
     "full": {
       "file": "sgs-toolbox-microclient-full.exe",
-      "bytes": 4113920,
-      "sha256": "6f14a771d2d99486b763475268e5038c5fdf122145878dec9e4625abc78666ff"
+      "bytes": 4116992,
+      "sha256": "3f8e30805c0894c2610ea2064f74b7c6859fe9b1aae9b7f718c6b39bcf26cdcc"
     },
     "lite": {
       "file": "sgs-toolbox-microclient-lite.exe",
-      "bytes": 1550336,
-      "sha256": "fef0c19315ea91c2d97a546d5ea92c75656479a137c42103ac2ed1260297d1c5"
+      "bytes": 1551360,
+      "sha256": "336a3a79bbe9480b1da1c62153a2dcfbf16591631897d36a032da1caa87e4334"
     },
     "max": {
       "file": "sgs-toolbox-microclient-max.exe",
-      "bytes": 118065152,
-      "sha256": "5594cf4e267b02d6bf3402f0bce35938fb5d2241826db5f079f75b2227d3dbbe",
+      "bytes": 118070784,
+      "sha256": "020d22074f94aed1a14db2759bd0f516d74466f662373d2549867fdfb68d089f",
       "parts": [
         {
           "bytes": 33554432,
-          "sha256": "8e077fa288bf4b826134bbc23d59879074423bb19ded3826fc6b0d67493f5bdd"
+          "sha256": "31181ba25cbdb491c29b31d72e573bc61ce95e277ca55b1858eb94039df92d37"
         },
         {
           "bytes": 33554432,
-          "sha256": "4f1b910154646b5200a24abff6ed082ab258d8262a39cf95a619c89c21035ffe"
+          "sha256": "2ad77348c381506857ad0187121646e023fea89c1273cd54d8937d16e0a5d436"
         },
         {
           "bytes": 33554432,
-          "sha256": "f8e83e80baa5bdd8bf780f3dccbb468b996b7e97ad860d044248593591e43728"
+          "sha256": "1ecd3866170152292b1b6c71171cfa6cec2fc62398c17f496c5fe0ea020ac0c8"
         },
         {
-          "bytes": 17401856,
-          "sha256": "e0705ded790174c7e102528e4c938c49ae13c95a7a52ffe1572737e6d4c5c467"
+          "bytes": 17407488,
+          "sha256": "4084814e195e4d25b13151877e164c983f549d7670e48f347ce3c35d840c2b93"
         }
       ]
     }

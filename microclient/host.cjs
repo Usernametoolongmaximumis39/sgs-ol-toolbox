@@ -545,6 +545,11 @@ async function handleDesktopTools(shellContents, request) {
   }
   if (request.action === 'desktop:feedback') {
     if (!['', '/replies'].includes(request.path)) throw new Error('反馈请求无效');
+    if (request.data === undefined && (request.path === '' || request.path === '/beta')) {
+      const headers = { Origin: 'https://web.sanguosha.com', 'Cache-Control': 'no-cache' };
+      const bytes = await startDownload('https://redeem.3gs.xyz/feedback' + request.path, 4096, 9500, '反馈版本', { headers }).promise;
+      return { status: 200, body: JSON.parse(bytes.toString('utf8')) };
+    }
     const body = Buffer.from(JSON.stringify(request.data ?? null));
     if (body.length > 32768) throw new Error('反馈内容过长');
     const headers = { Origin: 'https://web.sanguosha.com', 'Content-Type': 'application/json', 'Content-Length': body.length };

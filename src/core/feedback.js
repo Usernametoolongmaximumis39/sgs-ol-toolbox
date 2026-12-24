@@ -1,3 +1,4 @@
+
 const FEEDBACK_URL = 'https://redeem.3gs.xyz/feedback';
 const TOKEN = /^[a-f0-9]{64}$/;
 
@@ -9,12 +10,25 @@ export function feedbackRandomId(win, size) {
   return Array.from(win.crypto.getRandomValues(new Uint8Array(size)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+export const UPDATE_FEEDBACK = '请先复制反馈内容，更新工具箱至最新版并重新打开游戏后再提交。';
+
+export async function checkFeedbackVersion(post, version) {
+  try {
+    const { body, status } = await post('');
+    if (status === 200 && /^\d+\.\d+\.\d+$/.test(body?.latest)) {
+      return version.split('-')[0] === body.latest ? '' : UPDATE_FEEDBACK;
+    }
+  } catch {}
+  return '暂时无法核对工具箱版本，未提交。请稍后重试。';
+}
+
 export async function postFeedback(win, scope, path, data, controller = new win.AbortController()) {
   const timeout = win.setTimeout(() => controller.abort(), 10000);
   const release = scope.add(() => { win.clearTimeout(timeout); controller.abort(); });
   try {
     const response = await win.fetch(FEEDBACK_URL + path, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+      ...(data === undefined ? { method: 'GET', cache: 'no-store' }
+        : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
       credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: controller.signal,
     });
     return { status: response.status, body: response.ok ? await response.json() : null };
@@ -22,7 +36,8 @@ export async function postFeedback(win, scope, path, data, controller = new win.
 }
 
 export function createFeedbackInbox({ win, settings, scope, getAccount, onChange, onUnread,
-  storage = settings.namespace('feedback-inbox'), post = (path, data, controller) => postFeedback(win, scope, path, data, controller) }) {
+  storage = settings.namespace('feedback-inbox'),
+  post = (path, data, controller) => postFeedback(win, scope, path, data, controller) }) {
   const currentAccount = () => feedbackAccountId(getAccount()?.id);
   const readToken = async (key, account) => {
     const token = await storage.get(`token:${key}`, null, account);

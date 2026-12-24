@@ -34,6 +34,7 @@ const DEFAULT_COMPACT_OPACITY = 80;
 const scaleFonts = css => css.replace(/(font:\s*(?:\d+\s+)?)(\d+)px/g, (_, prefix, size) => `${prefix}calc(${size}px + var(--sgs-font-offset, 0px))`).replace(/font-size:\s*(\d+)px/g, (_, size) => `font-size:calc(${size}px + var(--sgs-font-offset, 0px))`);
 const toastStyle = `
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);max-width:80vw;background:var(--sgs-raised);color:var(--sgs-text);padding:10px 16px;border:1px solid var(--sgs-border);border-radius:8px;box-shadow:0 4px 20px #0008;z-index:2147483647}
+button.toast{pointer-events:auto;cursor:pointer}button.compact-summary-row{background:none;border:0;color:inherit;cursor:pointer;padding:2px 0}button.toast:hover,button.compact-summary-row:hover{color:var(--sgs-accent)}
 .toast[data-position=top]{top:22px;top:calc(22px + env(safe-area-inset-top, 0px));bottom:auto;box-sizing:border-box;max-width:min(36em,calc(100vw - 32px));text-align:center;overflow-wrap:anywhere;pointer-events:none}
 `;
 const style = `
@@ -416,9 +417,9 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   function notify(message, options) {
     shadow.querySelector('.toast')?.remove();
     clearTimeout(toastTimer);
-    const n = el('div', message, 'toast');
+    const action = options?.onClick; const n = typeof action === 'function' ? el('button', options.actionText || message, 'toast') : el('div', message, 'toast');
     if (options?.position === 'top') n.dataset.position = 'top';
-    n.setAttribute('role', 'status');
+    if(typeof action === 'function'){ n.type='button'; n.setAttribute('aria-live','polite'); n.addEventListener('click',()=>{n.remove();action();}); }else n.setAttribute('role', 'status');
     shadow.append(n);
     toastTimer = setTimeout(() => n.remove(), 6000);
     return () => {
@@ -1142,7 +1143,13 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     if (items.length) compactSummaries.set(id, items); else compactSummaries.delete(id);
     const summary = shadow.querySelector('.compact-summary'); summary.replaceChildren();
     for (const rows of compactSummaries.values()) for (const item of rows) {
-      const row = el('div', undefined, 'compact-summary-row');
+      const clickable = typeof item.onClick === 'function';
+      const row = el(clickable ? 'button' : 'div', undefined, 'compact-summary-row');
+      if (clickable) {
+        row.type = 'button';
+        row.addEventListener('click', item.onClick);
+      }
+
       row.title = item.detail || ''; row.append(el('span', item.label), el('b', item.value)); summary.append(row);
     }
   }

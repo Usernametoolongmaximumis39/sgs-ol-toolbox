@@ -47,6 +47,7 @@ try {
   const host = page.locator('[data-sgs-toolbox="core"]');
   await host.locator('[data-category="tools"]').click();
   const group = host.locator('[data-plugin-group="social"]');
+  if (!await group.locator('.sgs-social-phrases').isVisible()) await host.locator('[data-plugin-toggle="social"]').first().evaluate(node => node.click());
   const section = group.locator('.sgs-social-phrases');
   const heading = section.locator('summary');
   const list = section.locator('.phrase-list');

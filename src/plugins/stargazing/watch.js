@@ -30,7 +30,7 @@ export function compareRows(rows, previous) {
   return { snapshot: { keys: keys.sort(), unread: nextUnread.sort() }, added, marked };
 }
 
-export function watchStars(ctx, updateBadge) {
+export function watchStars(ctx, updateBadge, openReport) {
   const { scope, game, storage } = ctx;
   const notices = createNoticeReader(game);
   const account = () => ctx.native.account().id;
@@ -39,7 +39,7 @@ export function watchStars(ctx, updateBadge) {
   const storageKey = () => 'account:' + owner + ':stars-v1';
   function badge(count) {
     updateBadge(count);
-    compact(count ? [{ label: '观星', value: '+' + count, detail: '工具 → 自助观星，新增 ' + count + ' 条' }] : []);
+    compact(count ? [{ label: '观星', value: '+' + count, detail: '打开自助观星，新增 ' + count + ' 条', onClick: openReport }] : []);
     if (!count) { dismiss?.(); dismiss = undefined; }
   }
   function track() {
@@ -60,7 +60,10 @@ export function watchStars(ctx, updateBadge) {
     badge(view ? 0 : marked.size);
     if (!view && added.size) {
       dismiss?.();
-      dismiss = ctx.notify('观星新增 ' + added.size + ' 条，前往「工具 → 自助观星」查看');
+      const message = '观星新增 ' + added.size + ' 条';
+      dismiss = ctx.notify(message + '，前往「工具 → 自助观星」查看', {
+        actionText: message + '，点击查看', onClick: openReport,
+      });
     }
   }
   function schedule() {

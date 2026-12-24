@@ -1,3 +1,4 @@
+import { createChatShortcuts } from './chat-shortcuts.js';
 import { createLocalEmoji } from './emoji.js';
 import { read } from '../../shared/info-runtime.js';
 import { watchNativeWindowEvents } from '../../shared/window-cache.js';
@@ -262,7 +263,7 @@ function robotDataURL(doc, color) {
 }
 
 export function createChatEnhancements(ctx) {
-  const emoji = createLocalEmoji(ctx);
+  const emoji = createLocalEmoji(ctx), shortcuts = createChatShortcuts(ctx);
   let stopped = false, who = '', config = null, configRequested = false, pending = null, submitUntil = 0;
   let configAttempts = 0, configRetryAt = 0, robotColor = '', robotIcon = '';
   let robotGeneration = 0;
@@ -618,7 +619,7 @@ export function createChatEnhancements(ctx) {
     if (!active()) return;
     quickVoiceMute.refresh();
     const accountId = ctx.native.account().id;
-    if (accountId !== who) { emoji.reset(); clear(!accountId); who = accountId; }
+    if (accountId !== who) { shortcuts.reset(); emoji.reset(); clear(!accountId); who = accountId; }
     if (!who) return;
     nativeOfficer=null;
     for(const event of ['ClientOfficerInfoRep','ClientOfficerUpgradeRep','ClientOfficerSimpleInfoRep']){
@@ -648,6 +649,7 @@ export function createChatEnhancements(ctx) {
     const stage = ctx.window.Laya?.stage, scene = read(() => ctx.game.getScene());
     bindDiscoveryEvents(stage ? read(() => ctx.game.getDispatcher?.()) ?? null : null);
     const candidates = discover(stage, scene, forceDiscovery);
+    shortcuts.tick(read(() => scene.chatViewUI));
     try { emoji.tick([...candidates, ...emojiHosts]); } catch (error) { ctx.reportError?.(error); }
     const liveViews = new Map(), liveItems = new Set(), changedItems = new Set(), filteredRows = new Map();
     const profiles = new Map(), rankIcons = new Map();
@@ -734,6 +736,7 @@ export function createChatEnhancements(ctx) {
     clearInterval(poll);
     stopScene?.();
     bindDiscoveryEvents(null);
+    shortcuts.reset();
     quickVoiceMute.dispose();
     clear(!!who && ctx.native.account().id === who);
     robotGeneration++; robotIcon = '';

@@ -6,8 +6,8 @@ import { STYLES } from './styles.js';
 export const manifest = {
   id: 'stargazing',
   name: '自助观星',
-  version: '0.2.9',
-  releaseNotes: '补充夺宝档期、兑换和宝箱奖励。上线联网核对官网公告，报告标记新增线索，已查看的相同内容不重复提醒。',
+  version: '0.2.10',
+  releaseNotes: '点击观星新增提醒或收起栏中的观星条目，可直接打开报告。',
   apiVersion: 1,
   contractVersion: 1,
   minCoreVersion: '0.6.555',
@@ -357,19 +357,21 @@ export function activate(ctx) {
       currentBadge.hidden = !count;
       currentBadge.textContent = count ? '新增 ' + count + ' 条' : '';
     }
-  });
+  }, showReport);
+  function showReport() {
+    if (ctx.scope.signal.aborted) return;
+    const root = currentTrigger?.getRootNode();
+    closeReport ??= openReport(ctx, root?.host ? root : ctx.document.body, () => {
+      closeReport = undefined;
+      if (currentTrigger?.isConnected) currentTrigger.focus();
+    }, watcher);
+  }
   ctx.ui.registerPanel({
     id: 'main',
     category: 'tools',
     render(container) {
       const { root: panel, button, dispose } = ctx.ui.panel(container);
-      const trigger = button('打开观星', manifest.icon, () => {
-        const root = container.getRootNode();
-        closeReport ??= openReport(ctx, root.host ? root : ctx.document.body, () => {
-          closeReport = undefined;
-          if (currentTrigger?.isConnected) currentTrigger.focus();
-        }, watcher);
-      });
+      const trigger = button('打开观星', manifest.icon, showReport);
       trigger.setAttribute('aria-haspopup', 'dialog');
       currentBadge = node(ctx.document, 'span', unread ? '新增 ' + unread + ' 条' : '');
       currentBadge.hidden = !unread;
