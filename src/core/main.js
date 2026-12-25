@@ -84,7 +84,7 @@ async function initialize(win, api, mobileSkinPort, scope, getLogin, code, polic
   const diagnostics = createCardDiagnostics({ journal, scope, version: CORE_VERSION });
   Object.assign(api, { version: CORE_VERSION, journal, diagnostics });
   let bridge;
-  const game = createGameAdapter(win, scope, mobileSkinPort, { watchScene: false,
+  const game = createGameAdapter(win, scope, mobileSkinPort, { watchScene: false, journal,
     nativeOnly: !!code, readLoginAccount: proxy => bridge?.getLoginAccount(proxy) ?? getLogin?.(proxy) });
   const sceneWatch = createSceneWatch({ game, scope });
   watchHandDrag(game, scope, sceneWatch, win);

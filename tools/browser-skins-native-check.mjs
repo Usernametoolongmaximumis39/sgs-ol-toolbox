@@ -710,14 +710,30 @@ try {
   await click('skin-quality-3');
   assert.equal(await page.evaluate(() => skinFixture.owner.panelItem[0].y), 8);
   await page.screenshot({ path: path.join(output, 'quality-no-title.png') });
-  await click('skin-owned'); await click('skin-missing');
+  await click('skin-owned');
+  assert.ok((await snapshot()).ids.length > 0);
+  await click('skin-missing');
+  assert.ok((await snapshot()).ids.length > 0);
+  await click('skin-own-all');
+  // Test unified advanced filter popover, empty state self-rescue, and sort dropdown
+  await click('skin-filter');
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(output, 'advanced-filter-popover.png') });
+  await click('skin-trait-favoriteOnly');
+  await page.mouse.click(10, 10);
   assert.match((await snapshot()).stats, /筛选 0 款/);
   await page.evaluate(() => {
     const panel = skinFixture.owner.skinPanel;
     panel.vScrollBar.value = 500; panel.UpdateDrawContent();
     panel.vScrollBar.value = 0; panel.UpdateDrawContent(); panel.virtualDraw(null);
   });
-  await click('skin-owned'); await click('skin-missing');
+  await click('skin-reset-all');
+  assert.ok((await snapshot()).ids.length > 0, 'one-click reset restores all skins');
+  await click('skin-sort');
+  await click('skin-sort-price');
+  assert.equal(await page.evaluate(() => skinFixture.enhancement.state.sort), 'price');
+  await click('skin-sort');
+  await click('skin-sort-default');
   await click('skin-dynamic');
   await page.waitForTimeout(180);
   await page.screenshot({ path: path.join(output, 'filters.png') });
@@ -748,10 +764,11 @@ try {
   });
   await page.screenshot({ path: path.join(output, 'new.png') });
   const skinIdsForCraft = await page.evaluate(() => skinFixture.skins.filter(s => s.ComfromGoodsInfo).map(s => s.skinID));
-  await click('skin-craft'); await page.screenshot({ path: path.join(output, 'craft-filter.png') });
+  await click('skin-filter'); await page.screenshot({ path: path.join(output, 'craft-filter.png') });
   await click('skin-craft-yes');
+  await page.mouse.click(10, 10);
   assert.ok((await snapshot()).newIds.every(id => skinIdsForCraft.includes(id)));
-  await click('skin-craft'); await click('skin-craft-all');
+  await click('skin-reset-all');
   await page.evaluate(() => {
     const settings = skinFixture.ctx.settings, get = settings.get, set = settings.set;
     skinFixture.receiptReads = 0; skinFixture.receiptWrites = 0;
@@ -778,9 +795,9 @@ try {
       f.accountId = 1001;
     }
   }), [1, null], 'a stale profile window cannot mark either account after switching');
-  await click('skin-missing'); await page.waitForTimeout(40);
+  await click('skin-owned'); await page.waitForTimeout(40);
   assert.ok((await snapshot()).gray.every(([, gray]) => gray === false));
-  await click('skin-missing');
+  await click('skin-own-all');
   await page.evaluate(() => { skinFixture.ready = false; skinFixture.enhancement.check(); });
   assert.match((await snapshot()).stats, /尚未加载完成/);
   await page.evaluate(() => { skinFixture.ready = true; skinFixture.accountId = 2002; skinFixture.inventory.clear(); skinFixture.enhancement.check(); });
@@ -2449,7 +2466,7 @@ try {
   await page.screenshot({ path: path.join(output, 'yjcm-native-entry.png') });
   const picker = page.locator('[data-sgs-yjcm-skins]');
   const crossResults = picker.locator('.results');
-  const query = picker.getByRole('searchbox', { name: '搜索所属武将' });
+  const query = picker.getByRole('searchbox', { name: '搜索武将或皮肤名' });
   const apply = picker.getByRole('button', { name: '使用皮肤' });
   const fullPictures = () => pictureRequests.filter(request => /^(seat\/static|big\/static|maxBig)\//.test(request));
   const windowPictures = () => pictureRequests.filter(request => request.startsWith('window/'));

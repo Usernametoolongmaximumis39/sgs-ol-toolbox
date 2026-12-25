@@ -3,7 +3,7 @@ import { createBackgroundMotion, createSkinBackgroundMotion, createWallpaperMoti
 import { backgroundImageBlob, localBackgroundImage, readLocalBackground, readLocalBackgroundFile } from './background-local.js';
 import { BackgroundHistory, backgroundHistoryId } from './background-history.js';
 import { followOfficialBackground } from './background-official.js';
-import { findBackgroundLayer } from '../shared/background-layer.js';
+import { findBackgroundLayer, backgroundImageMethod } from '../shared/background-layer.js';
 import { read } from '../shared/safe-read.js';
 import { nativeSeat } from './seat.js';
 import { isEmbeddedClassicGamePage } from './official-entry-page.js';
@@ -46,6 +46,17 @@ function watchBattleEnd(binding) {
   scope.add(() => manager.off('GAME_OVER_EVENT', scope, onOver));
 }
 
+function findReplacement(binding, stage) {
+  const layer = findBackgroundLayer(stage);
+  return layer && layer !== binding.layer && layer.displayedInStage !== false;
+}
+
+function globalBackgroundGap(binding, scene, stage) {
+  return binding && binding.stage === stage && !binding.layer.destroyed &&
+    (!scene || binding.layer.displayedInStage === false && canUseGlobalBackground(scene)) &&
+    !findReplacement(binding, stage);
+}
+
 function battleReplaced(binding, scene) {
   if (binding.global) return false;
   if (binding.scene.destroyed) return true;
@@ -55,6 +66,12 @@ function battleReplaced(binding, scene) {
 
 function waitingForShanheWallpaper(scene, registry, binding = registry.binding) {
   if (!isShanheBattle(scene) || settlingBattle(binding, scene)) return false;
+  // Seat and listener readiness gate entry only. A reused scene can go back
+  // to pre-game on the same manager, in which case check readiness again.
+  if (binding && binding === registry.binding && !binding.global && binding.scene === scene && !battleReplaced(binding, scene)) {
+    const manager = read(() => scene.gameManager);
+    if (read(() => manager?.GameStartPlay ?? manager?.gameStartPlay) !== false) return false;
+  }
   const { game, window } = registry;
   // The embedded client can send chapter wallpaper events while constructing
   // the seats. Leave the native callbacks in place through that handoff.
@@ -64,10 +81,18 @@ function waitingForShanheWallpaper(scene, registry, binding = registry.binding) 
   return isShanheWallpaperPending(scene, selection);
 }
 
+function lobby(scene) {
+  return /(?:^|\.)(?:HallScene|ModeScene|ActivityModeScene|LobbyScene)$/.test(scene?.SceneName || scene?.sceneName || scene?.name);
+}
+
 function canUseGlobalBackground(scene) {
   if (!scene || scene.destroyed || scene.initialized === false || isShanheBattle(scene)) return false;
   const name = scene.SceneName || scene.sceneName || scene.name || scene.constructor?.name;
   return Boolean(name && name !== 'Object' && !startupScene.test(name));
+}
+
+function missingTexture(laya, url, texture) {
+  return texture?.destroyed || (laya?.loader?.getRes && !laya.loader.getRes(url));
 }
 
 function fitBackground(width, height, viewportWidth, viewportHeight, scaleFor) {
@@ -373,10 +398,10 @@ export class BackgroundRegistry {
     const b = this.binding; if (!b) return;
     this.binding = null; b.scope.dispose();
     if (b.global) {
-      if (restore && !this.game.isInGame()) {
+      if (restore && (lobby(this.game.getScene()) || !this.game.isInGame())) {
         this.nativeBackground = null;
         if (b.applied && !b.layer.destroyed && b.layer.bg?.skin === b.url) {
-          b.layer.tt(...b.nativeBackground.args);
+          b.layer[b.imageMethod](...b.nativeBackground.args);
           b.layer.updateBgSize();
         }
       }
@@ -423,15 +448,17 @@ export class BackgroundRegistry {
     binding?.dispose(restore);
   }
   officialInBattle() {
-    return this.game.isInGame() || read(() => this.window.GameContext.IsInGame) === true;
+    return !lobby(this.game.getScene()) && (this.game.isInGame() || read(() => this.window.GameContext.IsInGame) === true);
   }
   refreshOfficial() {
-    const eligible = () => !this.current && this.globalBackground && this.providers.has('backgrounds') &&
-      !this.officialInBattle() && canUseGlobalBackground(this.game.getScene());
-    if (!eligible()) { this.detachOfficial(!this.officialInBattle()); return; }
     const stage = this.window.Laya?.stage;
-    const dispatcher = this.game.getDispatcher?.();
     const previous = this.officialBinding;
+    const enabled = () => !this.current && this.globalBackground && this.providers.has('backgrounds');
+    const eligible = () => enabled() && !this.officialInBattle() && canUseGlobalBackground(this.game.getScene());
+    const scene = this.game.getScene();
+    if (enabled() && globalBackgroundGap(previous, scene, stage) && (!scene || !this.officialInBattle())) return true;
+    if (!eligible()) { this.detachOfficial(!this.officialInBattle()); return; }
+    const dispatcher = this.game.getDispatcher?.();
     if (previous && previous.stage === stage && previous.dispatcher === dispatcher &&
         !previous.layer.destroyed && previous.layer.displayedInStage !== false) return true;
     const layer = findBackgroundLayer(stage);
@@ -447,8 +474,39 @@ export class BackgroundRegistry {
     catch (error) { this.detachOfficial(true); throw error; }
     return true;
   }
+  syncStartBackground(url) {
+    const win = this.window, send = win.__SGS_TOOLBOX_USER_SETTINGS__;
+    if (typeof send !== 'function' || typeof win.Image !== 'function' || this.startUrl === url || this.scope.closed) return;
+    this.startUrl = url;
+    const publish = image => {
+      if (!this.scope.closed && this.startUrl === url) {
+        Promise.resolve().then(() => send({ action: 'start-background', image })).catch(() => {});
+      }
+    };
+    if (!url) return publish('');
+    // Export only the selected artwork. Never capture the game canvas or UI.
+    const img = new win.Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (this.scope.closed || this.startUrl !== url) return;
+      try {
+        const canvas = win.document.createElement('canvas');
+        const scale = Math.min(1, 1600 / img.naturalWidth, 1000 / img.naturalHeight);
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        publish(canvas.toDataURL('image/jpeg', 0.86));
+      } catch { publish(''); }
+    };
+    img.onerror = () => publish('');
+    try { img.src = this.localImage?.objectUrl || win.Laya?.URL?.formatURL?.(url) || url; }
+    catch { publish(''); }
+  }
   refreshReady(restoreShanhe) {
     let choice = this.current;
+    if (!this.globalBackground || !choice || !this.providers.has(choice.owner)) {
+      if (this.providers.has('backgrounds') || this.startUrl) this.syncStartBackground('');
+    }
     if (!choice || !this.providers.has(choice.owner)) {
       this.ticket++; this.ready = this.loading = null;
       try { this.detach(true); } finally { this.nativeBackground = null; this.dropLocalImage(); }
@@ -469,7 +527,12 @@ export class BackgroundRegistry {
     if (previous && (previous.layer.destroyed || previous.stage !== laya?.stage || battleReplaced(previous, scene))) this.detach(false);
     if (this.binding && !previous.global && !previous.manager && previous.scene === scene) watchBattleEnd(previous);
     const settling = settlingBattle(this.binding, scene);
-    if (settling && (!scene || previous.layer.displayedInStage === false)) {
+    if (this.binding?.global && this.globalBackground && globalBackgroundGap(previous, scene, laya?.stage) &&
+        (!scene || lobby(scene) || !this.game.isInGame())) return true;
+    // Result events can arrive after the stage has already been hidden.
+    // Retain a live table through this gap, but release on a real replacement.
+    if (this.binding && !previous.global && (!scene || scene === previous.scene && previous.layer.displayedInStage === false)
+        && !findReplacement(previous, laya.stage)) {
       previous.syncAttackSeat?.(false);
       return true;
     }
@@ -484,7 +547,7 @@ export class BackgroundRegistry {
     // Seat teardown can precede GAME_OVER_EVENT. The mounted table still
     // owns its background, but cannot start a new one without a live game.
     const sameTable = this.binding && !previous.global && previous.scene === scene;
-    const inGame = settling || shanhe || sameTable || this.game.isInGame();
+    const inGame = settling || shanhe || sameTable || !lobby(scene) && this.game.isInGame();
     const battle = inGame && !scene?.destroyed && battleWallpaperMethods.every(k => typeof scene?.[k] === 'function');
     const global = !inGame && this.globalBackground && canUseGlobalBackground(scene);
     const preloadOnMap = !global && !inGame && SHANHE_MAP_SCENES.has(scene?.SceneName || scene?.sceneName || scene?.name);
@@ -499,7 +562,14 @@ export class BackgroundRegistry {
       choice = { ...choice, url };
       if (choice.localVideo) choice.dynamic = this.localImage.video;
     }
+    if (this.globalBackground) this.syncStartBackground(choice.url);
     const wallpaper = choice.officialWallpaper && choice.wallpaperMotion;
+    // The native layer can evict an unused skin while a skill or another
+    // scene owns the screen. Keep the binding and reload through the same ticket.
+    if (!wallpaper && this.ready === choice.url && this.loading !== choice.url &&
+        missingTexture(laya, choice.url, this.imageTexture)) {
+      this.ready = this.imageTexture = null;
+    }
     if (!wallpaper && this.ready !== choice.url) {
       if (this.loading === choice.url) return true;
       if (!laya?.loader?.load || !laya.Handler?.create) { this.state('等待游戏图片加载器'); return; }
@@ -518,12 +588,14 @@ export class BackgroundRegistry {
             if (asset && this.localImage !== asset) asset.loader.clearRes?.(choice.url);
             return;
           }
-          this.loading = null;
-          if (!texture) { imageFailed('背景加载失败'); return; }
+          if (!texture || texture.destroyed) { imageFailed('背景加载失败'); return; }
           this.loadAttempts = 0; this.retryAt = 0;
           this.imageSize = { width: texture.sourceWidth || texture.width, height: texture.sourceHeight || texture.height };
           this.imageTexture = texture;
-          this.ready = choice.url; this.refresh();
+          // Keep the load marked through its own refresh. A freshly returned
+          // texture need not be cached, and must not recursively start a load.
+          this.ready = choice.url; this.refresh(shanhe);
+          if (ticket === this.ticket) this.loading = null;
         }), null, laya.Loader?.IMAGE || 'image');
       } catch (error) { imageFailed('背景加载失败：' + error.message); }
       return this.loading === choice.url || (this.ready === choice.url && !this.retryAt);
@@ -537,14 +609,14 @@ export class BackgroundRegistry {
     if (!this.binding) {
       const layer = findBackgroundLayer(laya?.stage);
       const viewport = layer && backgroundViewport(layer, this.window);
-      if (!laya?.Sprite || !laya.Rectangle || !(viewport?.width > 0 && viewport.height > 0) || global && typeof layer.tt !== 'function') {
+      if (!laya?.Sprite || !laya.Rectangle || !(viewport?.width > 0 && viewport.height > 0) || global && typeof layer[backgroundImageMethod(layer)] !== 'function') {
         this.state('等待游戏背景层与布局就绪'); return true;
       }
       const local = new ResourceScope(), b = { scene, layer, stage: laya.stage, scope: local, skinQuality, global, wallpaper,
         url: choice.url, applied: false, yielded: !global && this.yieldedScene === scene, writing: false };
       this.binding = b;
       const registry = this;
-      const currentScene = () => read(() => global ? !registry.game.isInGame() && canUseGlobalBackground(registry.game.getScene())
+      const currentScene = () => read(() => global ? (lobby(registry.game.getScene()) || !registry.game.isInGame()) && canUseGlobalBackground(registry.game.getScene())
         : registry.game.getScene() === scene);
       const eligible = () => !local.closed && currentScene() &&
         (global || !scene.currentWeatherWallPaper && !b.yielded && !waitingForShanheWallpaper(scene, registry));
@@ -557,11 +629,13 @@ export class BackgroundRegistry {
         }
         b.nativeBackground = this.nativeBackground;
       }
-      const imageMethod = typeof layer.tt === 'function' ? 'tt' : 'O';
+      const imageMethod = b.imageMethod = backgroundImageMethod(layer);
       if (!wallpaper && typeof layer[imageMethod] === 'function') local.patch(layer, imageMethod, original => function (...args) {
         if (!b.writing && !b.nativeBattleWrite) {
           const current = read(() => registry.game.getScene());
-          const ending = settlingBattle(b, current);
+          // Native room art may precede both the result packet and the next scene.
+          const ending = settlingBattle(b, current) || !global && !scene.destroyed &&
+            (!current || current === scene && (layer.displayedInStage === false || read(() => !registry.game.isInGame())));
           if (ending && b.applied && !b.yielded && !scene.currentWeatherWallPaper && layer.bg?.skin === b.url) {
             b.handoffArgs = args;
             b.deferredImage = imageMethod;
@@ -569,7 +643,7 @@ export class BackgroundRegistry {
           }
           b.deferredImage = null;
           if (!read(() => registry.globalBackground)) return Reflect.apply(original, this, args);
-          if (!ending && read(() => !registry.game.isInGame() && canUseGlobalBackground(current))) {
+          if (!ending && read(() => (lobby(current) || !registry.game.isInGame()) && canUseGlobalBackground(current))) {
             const background = registry.nativeBackground;
             if (background?.layer === layer) background.args = args;
             else registry.nativeBackground = { layer, args };
@@ -631,9 +705,10 @@ export class BackgroundRegistry {
         const soften = new laya.Sprite(); soften.mouseEnabled = false; fill.addChild(soften);
         if (laya.BlurFilter && !choice.skinKey) soften.filters = [new laya.BlurFilter(18)];
         b.hideFill = () => { fill.visible = false; showMotion(false); };
-        let fillKey = '';
+        let fillKey = '', fillTexture;
         afterLayout(function () {
-          const customBackground = eligible() && this.bg?.skin === choice.url;
+          const texture = registry.imageTexture;
+          const customBackground = eligible() && this.bg?.skin === choice.url && texture && !texture.destroyed;
           fill.visible = customBackground && !choice.skinKey;
           if (!customBackground) { b.syncMotion(); return; }
           const size = registry.imageSize;
@@ -641,13 +716,14 @@ export class BackgroundRegistry {
           const fit = fitBackground(size?.width, size?.height, w, h, choice.skinKey ? Math.max : Math.min);
           if (!fit) { fill.visible = false; return; }
           const key = `${w}:${h}`;
-          if (fill.visible && key !== fillKey) {
+          if (fill.visible && (key !== fillKey || texture !== fillTexture)) {
             fillKey = key;
+            fillTexture = texture;
             const scale = Math.max(w / fit.width, h / fit.height);
             const dw = fit.width * scale, dh = fit.height * scale;
             fill.size(w, h); fill.scrollRect = new laya.Rectangle(0, 0, w, h);
             soften.graphics.clear();
-            soften.graphics.drawTexture(registry.imageTexture, (w - dw) / 2, (h - dh) / 2, dw, dh);
+            soften.graphics.drawTexture(texture, (w - dw) / 2, (h - dh) / 2, dw, dh);
             soften.graphics.drawRect(0, 0, w, h, 'rgba(0,0,0,0.28)');
           }
           this.bg.size(fit.width, fit.height);
@@ -672,13 +748,13 @@ export class BackgroundRegistry {
         try {
           if (global) {
             b.applied = true;
-            layer.tt(choice.url);
+            layer[imageMethod](choice.url);
           } else {
             const size = this.imageSize, wideSize = layer.wideSize;
             // Older saved selections only have the URL. Match the native wide canvas in that case.
             const wide = choice.officialWallpaper && (choice.officialWallpaperWide
               ?? (!choice.wallpaperMotion && size && wideSize && size.width * wideSize.height === size.height * wideSize.width));
-            const setNativeImage = layer.tt ?? layer.O;
+            const setNativeImage = layer[imageMethod];
             if (wide && typeof setNativeImage === 'function') Reflect.apply(setNativeImage, layer, [choice.url, false, true]);
             else scene.SetWallPaperByUrl(choice.url);
             b.applied = true;
@@ -687,11 +763,9 @@ export class BackgroundRegistry {
         }
         finally { b.writing = false; }
       };
-      if (global) { if (!wallpaper) apply(); }
-      else {
-        if (!wallpaper && (choice.officialWallpaper || isShanheBattle(scene))) b.reapply = apply;
-        this.bindBattle(b, wallpaper ? null : apply, eligible);
-      }
+      if (!wallpaper) b.reapply = apply;
+      if (global) b.reapply?.();
+      else this.bindBattle(b, b.reapply, eligible);
       if (this.binding !== b) return;
       const playSkinMotion = choice.skinMotion && !this.window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       if (choice.localVideo && choice.animated !== false && !choice.dynamic) b.motionError = '本地视频数据已丢失，请重新选择';
@@ -725,7 +799,7 @@ export class BackgroundRegistry {
     if (overridden) b.hideFill?.();
     else {
       // Native scene startup can write directly to the shared layer after binding.
-      if (b.reapply && (choice.officialWallpaper || restoreShanhe) && !b.writing &&
+      if (b.reapply && (!shanhe || choice.officialWallpaper || restoreShanhe) && !b.writing &&
           b.layer.bg && b.layer.bg.skin !== b.url) b.reapply();
       if (this.binding !== b) return;
       b.syncMotion();
@@ -758,10 +832,16 @@ export class BackgroundRegistry {
       catch (error) { registry.bindingFailed(b, error); }
       return !local.closed;
     };
+    const restore = () => {
+      // A normal wallpaper event can beat the first poll after eviction.
+      if (b.applied && (registry.ready !== b.url || missingTexture(registry.window.Laya, b.url, registry.imageTexture))) {
+        registry.refresh(true);
+      } else apply();
+    };
     const replaceNormal = (original, receiver, args) => {
       // A chapter wallpaper can be dispatched from UPDATE_ROGUE_INFO, before
       // other seats receive the same fight data. Always allow that event to finish.
-      if (apply && !b.writing && eligible() && tryCustom(apply)) return;
+      if (apply && !b.writing && eligible() && tryCustom(restore)) return;
       const result = callNative(original, receiver, args);
       if (b.wallpaper) tryCustom(b.syncMotion);
       return result;
@@ -780,9 +860,11 @@ export class BackgroundRegistry {
       finally { updatingChapter = prior; }
     });
     local.patch(scene, 'SetWallPaperByUrl', original => function (...args) {
-      if (updatingChapter && scene.waitFightId === true && !b.writing && !b.yielded &&
-          !scene.currentWeatherWallPaper && settlingBattle(b, read(() => registry.game.getScene()))) return;
-      if (!b.writing && read(() => registry.game.getScene() === scene) && !waitingForShanheWallpaper(scene, registry)) {
+      const current = !b.writing && read(() => registry.game.getScene());
+      const chapter = updatingChapter && scene.waitFightId === true;
+      if (chapter && !b.writing && settlingBattle(b, current)) return;
+      if (current === scene && !waitingForShanheWallpaper(scene, registry)) {
+        if (chapter) return;
         b.yielded = true; registry.yieldedScene = scene;
         if (tryCustom(b.hideFill)) registry.state('技能背景优先');
       }

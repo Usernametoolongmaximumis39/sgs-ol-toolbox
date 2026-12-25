@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nativeSkinState, matchesSkin, skinTotals, readCrystalCatalogue, readDynamicMaterials, emptyDynamicFilters } from '../src/plugins/skins/native-model.js';
+import {
+  FILTER_PRESETS, activeFilterCount, createFilterState, emptyDynamicFilters, hasFilters, matchesSkin, nativeSkinState,
+  panelFilterCount, readCrystalCatalogue, readDynamicMaterials, resetFilters, resolveOwnership, setOwnership,
+  skinTotals, sortSkinRows,
+} from '../src/plugins/skins/native-model.js';
 import { bindVoicesInOrder, configuredCardSkills, createCrossVoice, DEATH_VOICE, NATIVE_VOICE, remapVoiceBindings, resolveVoiceBindings, withDerivedSkills } from '../src/plugins/skins/cross-voice.js';
 import { createYjcmIndex, yjcmVoiceReference } from '../src/plugins/skins/yjcm.js';
 import { buildYjcmData } from '../src/plugins/skins/yjcm-data.js';
@@ -428,3 +432,118 @@ test('statistics de-duplicate skins, exclude original art and count innate owned
     assert.equal(matchesSkin(row(skin), status, { ...filter({}), craft: 'no' }, () => true), !expected);
   }
  });
+
+test('3-way ownership, cross-axis quality, traits, presets, reset and unknown safety work without reading cinnabar balance', () => {
+  let balanceReads = 0;
+  const makeRuntime = (entries = [], crystals = [], favorites = []) => ({
+    ready: true,
+    favorites: new Set(favorites),
+    skinManager: { GetSkinListBySkinID: () => entries },
+    goodsManager: {
+      GetGoodsNumByBaseID() { balanceReads++; throw Error('must not read cinnabar balance'); },
+      GetGoodsListByType: () => crystals,
+    },
+    crystalCatalogue: { ready: true, skinIds: new Set([10101, 10201]) },
+  });
+
+  const duplicateOwned = [{ ID: 1, Count: 2, IsUpgrade: 0, IsForever: true }];
+  const tempOwned = [{ ID: 2, Count: 1, IsUpgrade: 0, IsForever: false }];
+  const skinA = feeSkin(150);
+  Object.assign(skinA, { skinID: 10101, skinlevel1: () => 4, Is169: true, IsManyStateDyskin: true, IsQBan: false,
+    ComfromGoodsInfo: { ItemID: 112101, ItemNum: 400 }, IsInComposeTime: true });
+  const skinB = vo({ skinID: 10201, skinlevel1: () => 1, IsQBan: true,
+    ComfromGoodsInfo: { ItemID: 112101, ItemNum: 120 }, IsInComposeTime: true });
+
+  const statusA = nativeSkinState(skinA, makeRuntime(duplicateOwned, [crystal(10101)], [10101]));
+  const statusB = nativeSkinState(skinB, makeRuntime(tempOwned, [], []));
+  const statusUnknown = nativeSkinState(skinA, { ready: false });
+
+  assert.equal(statusA.duplicate, true);
+  assert.equal(statusA.favorite, true);
+  assert.equal(statusA.multiForm, true);
+  assert.equal(statusA.qban, false);
+  assert.equal(statusA.craftPrice, 400);
+  assert.equal(statusB.temporary, true);
+  assert.equal(statusB.qban, true);
+  assert.equal(statusUnknown.duplicate, null);
+  assert.equal(statusUnknown.temporary, null);
+
+  // 3-way ownership
+  const st = createFilterState();
+  assert.equal(resolveOwnership(st), 'all');
+  setOwnership(st, 'owned');
+  assert.deepEqual([st.ownership, st.owned, st.missing], ['owned', true, false]);
+  assert.equal(matchesSkin(row(skinA), statusA, st, () => true), true);
+  assert.equal(matchesSkin(row(skinA), statusUnknown, st, () => true), false);
+  setOwnership(st, 'missing');
+  assert.deepEqual([st.ownership, st.owned, st.missing], ['missing', false, true]);
+  assert.equal(matchesSkin(row(skinA), statusA, st, () => true), false);
+  resetFilters(st);
+  assert.equal(hasFilters(st), false);
+
+  // Cross-axis quality filter in country mode vs quality mode
+  st.qualities = [3, 4];
+  assert.equal(panelFilterCount(st), 2);
+  assert.equal(matchesSkin(row(skinA), statusA, st, () => true), true);
+  assert.equal(matchesSkin(row(skinB), statusB, st, () => true), false);
+  st.group = 'quality';
+  assert.equal(panelFilterCount(st), 0);
+  assert.equal(matchesSkin(row(skinB), statusB, st, () => true), true);
+  st.group = 'country';
+  resetFilters(st);
+
+  // Trait filters & unknown safety
+  for (const [field, expectedA, expectedB] of [
+    ['duplicateOnly', true, false],
+    ['temporaryOnly', false, true],
+    ['favoriteOnly', true, false],
+    ['multiFormOnly', true, false],
+    ['qbanOnly', false, true],
+  ]) {
+    resetFilters(st);
+    st[field] = true;
+    assert.equal(matchesSkin(row(skinA), statusA, st, () => true), expectedA, field + ' on A');
+    assert.equal(matchesSkin(row(skinB), statusB, st, () => true), expectedB, field + ' on B');
+    if (field === 'duplicateOnly' || field === 'temporaryOnly') {
+      assert.equal(matchesSkin(row(skinA), statusUnknown, st, () => true), false, field + ' rejects unknown');
+    }
+  }
+
+  // Presets toggle on & off
+  for (const preset of FILTER_PRESETS) {
+    resetFilters(st);
+    assert.equal(preset.isActive(st), false);
+    preset.toggle(st);
+    assert.equal(preset.isActive(st), true);
+    assert.ok(activeFilterCount(st) > 0);
+    preset.toggle(st);
+    assert.equal(preset.isActive(st), false);
+  }
+  const crystalPreset = FILTER_PRESETS.find(p => p.id === 'crystalReady');
+  crystalPreset.toggle(st);
+  assert.equal(matchesSkin(row(skinA), statusA, st, () => true), true);
+  assert.equal(matchesSkin(row(skinB), statusB, st, () => true), false);
+  assert.equal(balanceReads, 0);
+});
+
+test('sortSkinRows orders by quality, favorite, count, and craftPrice with stable tie-breaking', () => {
+  const rows = [
+    { skinBaseVo: { skinID: 1 } },
+    { skinBaseVo: { skinID: 2 } },
+    { skinBaseVo: { skinID: 3 } },
+  ];
+  const map = new Map([
+    [1, { quality: 1, count: 1, craftPrice: 500 }],
+    [2, { quality: 4, count: 3, craftPrice: null }],
+    [3, { quality: 4, count: 2, craftPrice: 120 }],
+  ]);
+  const statusFn = vo => map.get(vo.skinID);
+  const favRank = new Map([[3, 0], [1, 1]]);
+  const ids = list => list.map(r => r.skinBaseVo.skinID);
+
+  assert.deepEqual(ids(sortSkinRows(rows, 'default', statusFn, favRank)), [1, 2, 3]);
+  assert.deepEqual(ids(sortSkinRows(rows, 'quality', statusFn, favRank)), [2, 3, 1]);
+  assert.deepEqual(ids(sortSkinRows(rows, 'favorite', statusFn, favRank)), [3, 1, 2]);
+  assert.deepEqual(ids(sortSkinRows(rows, 'count', statusFn, favRank)), [2, 3, 1]);
+  assert.deepEqual(ids(sortSkinRows(rows, 'price', statusFn, favRank)), [3, 1, 2]);
+});

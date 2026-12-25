@@ -1,3 +1,4 @@
+import { backgroundBoneMethod } from '../shared/background-layer.js';
 import { ResourceScope } from './resources.js';
 
 const matteColor = '#242635';
@@ -97,7 +98,7 @@ export function createSkinBackgroundMotion({ window, layer, scope, load, ready, 
 // weather/skill effect is needed, including after refreshing inside a battle.
 function nativeEffect(layer, spine) {
   // The bone factory was renamed in the 2026111702 game script.
-  const method = spine ? layer.SetBgLiveEffect : layer.Ci ?? layer.wt;
+  const method = spine ? layer.SetBgLiveEffect : layer[backgroundBoneMethod(layer)];
   if (typeof method !== 'function') throw new Error('游戏动画加载器尚未就绪');
   let effect, init, play;
   const host = {

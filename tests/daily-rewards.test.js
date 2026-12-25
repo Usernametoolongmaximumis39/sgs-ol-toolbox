@@ -51,6 +51,81 @@ function fixture(t, change = {}) {
 // Drive one scheduled cycle without waiting for a real minute.
 const enable = controller => { controller.options({ automatic: true }); return controller; };
 
+function onlineRewards(t) {
+  const f = fixture(t, { timeout: 100 });
+  f.controller.options({ automatic: true, sign: false, mail: false, tasks: true, activities: false, welfare: false, codes: false });
+  f.ranked.NewPWDailyRewardId = 2;
+  f.tasks.allTasks = [];
+  const online = [600, 900, 1200].map((seconds, i) => ({
+    id: 55602 + i, IsNewQusetType: true, HasServerData: true, IsFromServer: true, completeTimes: 0,
+    baseVo: { name: '在线奖励·' + '一二三'[i], maxComplete: 1, HaveSelectReward: false, CanOneReceive: false, prevTask: i ? 55601 + i : 0 },
+    TaskConditions: [{ reqId: 1, reqType: 6, MaxCount: seconds }],
+    CanAward: true, CanRewardCount: 1, HasAward: false,
+  }));
+  const manager = f.classes.ActivityQuestManager = {
+    allTasks: online, GetServerTaskDataByTaskID: id => online.find(task => task.id === id),
+    getTaskListFromServer() { f.proxy.event('decodeUserQuestInfoRep', { Protocol: { Data: { ProtoObj: { info: f.info } } } }); },
+    UpTaskState(ids) { f.sent.push(['query', ...ids]); },
+  };
+  f.tasks.RequestTaskAward = (...args) => { f.sent.push(['claim', ...args]); };
+  return Object.assign(f, { online, manager, info: online.map(task => ({
+    quest_id: task.id, condition_data: [{ condition_id: 0, condition_cnt: task.TaskConditions[0].MaxCount }],
+  })) });
+}
+
+test('online rewards wait for the server threshold, then query a lost receipt and follow the chain', async t => {
+  const f = onlineRewards(t);
+  const progress = f.info[0].condition_data[0];
+  progress.condition_cnt = 599;
+  const refresh = f.manager.getTaskListFromServer;
+  f.manager.getTaskListFromServer = () => { refresh(); progress.condition_cnt++; };
+  await f.controller.run();
+  assert.deepEqual(f.sent, [], 'a local second after the reply cannot unlock the first or later tiers');
+  assert.deepEqual(f.controller.snapshot().issues, []);
+  f.manager.UpTaskState = ([id]) => {
+    f.sent.push(['query', id]);
+    Object.assign(f.manager.GetServerTaskDataByTaskID(id), { HasAward: true, completeTimes: 1 });
+  };
+  await f.controller.run();
+  assert.deepEqual(f.sent, [55602, 55603, 55604].flatMap(id => [['claim', id, 0, 0], ['query', id]]));
+  assert.equal(f.controller.snapshot().confirmed, 3);
+  assert.deepEqual(f.controller.snapshot().issues, []);
+});
+
+test('reloaded online attempts require matching server evidence and never reissue a claim', async t => {
+  const f = onlineRewards(t), storageKey = 'account:41:attempts';
+  f.settings.set(storageKey, { day: f.adapter.day(), items: {
+    'quest:55602:0': { status: 'unconfirmed', label: '在线奖励·一（任务 55602）' },
+    'quest:7003:163': { status: 'interrupted' },
+  } });
+  f.info.push({ quest_id: 7003, complete_cnt: 163 });
+  f.info[1].rewarded = true;
+  await f.controller.run();
+  assert.equal(f.controller.snapshot().issues.length, 2);
+  f.info[0].rewarded = true;
+  f.info.at(-1).complete_cnt++;
+  await f.controller.run();
+  assert.deepEqual(f.controller.snapshot().issues, []);
+  assert.deepEqual(Object.values(f.settings.get(storageKey).items).map(item => item.status), ['confirmed', 'confirmed']);
+  assert.deepEqual(f.sent, []);
+});
+
+test('online claims skip unrelated or missing progress and never treat a query as a receipt', async t => {
+  const f = onlineRewards(t), first = f.info.shift();
+  await f.controller.run();
+  f.info.push({ quest_id: first.quest_id, condition_data: [{ condition_id: 1, condition_cnt: 600 }] });
+  await f.controller.run();
+  assert.deepEqual(f.sent, []);
+  f.info.pop();
+  f.info.push(first);
+  await f.controller.run();
+  await f.controller.run();
+  assert.deepEqual(f.sent, [['claim', 55602, 0, 0], ['query', 55602]]);
+  assert.deepEqual(f.controller.snapshot().issues.map(item => item.key), ['quest:55602:0']);
+  assert.equal(f.proxy._events.decodeUserQuestInfoRep.length, 0);
+  assert.equal(f.proxy._events.decodeUserQuestOpRep.length, 0);
+});
+
 test('officer tasks reserve quest IDs and only confirm on explicit point zero, even with exclusions', async t => {
   const f = fixture(t); f.self.OfficerLevel = 2;
   const points = new Map([[601, 20], [602, 15]]);

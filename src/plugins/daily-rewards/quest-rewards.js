@@ -25,13 +25,26 @@ export async function prepareActivityQuests(adapter, selected) {
   if (!selected.tasks || adapter.signal?.aborted || adapter.valid?.() === false) return;
   const manager = adapter.manager('ActivityQuestManager'), proxy = adapter.proxy?.();
   if (typeof manager?.getTaskListFromServer !== 'function') return;
-  await new Promise((resolve, reject) => {
+  return new Promise(resolve => {
     const caller = {}; let timer;
-    const finish = () => {
+    const finish = event => {
       clearTimeout(timer);
       for (const event of ['decodeUserQuestInfoRep', 107009]) proxy?.off?.(event, caller, finish);
       adapter.signal?.removeEventListener('abort', finish);
-      resolve();
+      const info = event?.Protocol?.Data?.ProtoObj?.info;
+      if (!Array.isArray(info) || adapter.signal?.aborted || adapter.valid?.() === false) return resolve();
+      // The client reuses the packet's condition objects and increments online
+      // time every second. Freeze the server counts before that first tick.
+      const records = new Map();
+      for (const item of info) {
+        if (!Number.isSafeInteger(item?.quest_id) || item.quest_id <= 0) continue;
+        const counts = new Map();
+        if (Array.isArray(item.condition_data)) for (const row of item.condition_data) {
+          if (Number.isSafeInteger(row?.condition_cnt)) counts.set(row.condition_id ?? 0, row.condition_cnt);
+        }
+        records.set(item.quest_id, { rewarded: item.rewarded === true, completed: item.complete_cnt, counts });
+      }
+      resolve(id => adapter.manager('ActivityQuestManager') === manager && !manager.destroyed ? records.get(id) : undefined);
     };
     for (const event of ['decodeUserQuestInfoRep', 107009]) proxy?.on?.(event, caller, finish);
     adapter.signal?.addEventListener('abort', finish, { once: true });
@@ -42,7 +55,22 @@ export async function prepareActivityQuests(adapter, selected) {
   });
 }
 
-export function planActivityQuests(adapter, selected, { rows, nativeMethod, taskSkipReason, reservedIds = [] }) {
+export function confirmedQuestAttempt(questInfo, key) {
+  const match = /^quest:(\d+):(\d+)$/.exec(key);
+  if (!match || !questInfo) return false;
+  const record = questInfo(Number(match[1]));
+  return record?.rewarded === true || (Number.isSafeInteger(record?.completed) && record.completed > Number(match[2]));
+}
+
+// Single online rewards (e.g. 55602–55604) can look ready locally before
+// the server agrees. Never spend an attempt on the timer alone.
+function onlineCondition(task) {
+  const conditions = task?.TaskConditions || task?.taskConditions;
+  if (task?.IsNewQusetType === true && Number(task.baseVo?.maxComplete ?? task.baseVo?._maxComplete) === 1 &&
+      conditions?.length === 1 && conditionType(conditions[0]) === 6) return conditions[0];
+}
+
+export function planActivityQuests(adapter, selected, { rows, nativeMethod, taskSkipReason, reservedIds = [], questInfo }) {
   if (!selected.tasks) return { actions: [], notes: [] };
   const manager = read(() => adapter.manager('ActivityQuestManager'));
   if (!manager) return { actions: [], notes: [] };
@@ -65,6 +93,7 @@ export function planActivityQuests(adapter, selected, { rows, nativeMethod, task
     const before = Number(read(() => initial?.completeTimes));
     if (!Number.isSafeInteger(before) || before < 0) continue;
     const refineQuest = read(() => isRefineQuest(initial)) === true;
+    const online = read(() => onlineCondition(initial));
     // LW.CanAward honors alternative conditions, while CanRewardCount returns
     // zero as soon as ANY condition is unfinished. The daily UI uses J(id)
     // (count=0) for a single claim. Keep repeat/batch tasks on their old gate.
@@ -75,6 +104,12 @@ export function planActivityQuests(adapter, selected, { rows, nativeMethod, task
       const value = current(), available = Number(value?.CanRewardCount);
       if (!live() || !value || value.HasServerData !== true || value.IsFromServer === false ||
           !Number.isSafeInteger(available) || (available < 1 && !nativeSingle(value))) return false;
+      if (online) {
+        const condition = onlineCondition(value), record = questInfo?.(id);
+        const target = Number(condition?.MaxCount), seconds = record?.counts.get(Number(condition?.reqId ?? 1) - 1);
+        if (!record || record.rewarded || (record.completed ?? 0) !== before ||
+            !Number.isSafeInteger(target) || target <= 0 || !(seconds >= target)) return false;
+      }
       if (refineQuest) {
         // The native success handler increments completeTimes before its
         // quest-info request replaces condition_data with the remaining progress.
@@ -107,6 +142,7 @@ export function planActivityQuests(adapter, selected, { rows, nativeMethod, task
       rewards: () => current()?.baseVo?.TaskRewardItem ?? current()?.baseVo?.taskRewardItem ?? current()?.TaskRewardItem,
       eligible,
       done: () => live() && read(() => current()?.HasAward === true || Number(current()?.completeTimes) > before) === true,
+      refreshClaimState: () => { if (live()) manager.UpTaskState?.([id]); },
       send: () => {
         if (!eligible()) return false;
         const value = current();
@@ -114,7 +150,7 @@ export function planActivityQuests(adapter, selected, { rows, nativeMethod, task
           refineClaimProgress.set(value, value.condition_data);
           return request(id, 0, value.baseVo.CanOneReceive ? 1 : 0);
         }
-        return request(id, 0, nativeSingle(value) ? 0 : 1);
+        return request(id, 0, nativeSingle(value) || (online && value.baseVo.CanOneReceive === false) ? 0 : 1);
       },
       confirmations: proxy ? [{ manager: proxy, event: 'decodeUserQuestOpRep', accept: event => matches(event)?.result === 0 }] : [],
       rejections: proxy ? [{ manager: proxy, event: 'decodeUserQuestOpRep', accept: event => { const result = matches(event)?.result; return Number.isInteger(result) && result > 0; } }] : [],

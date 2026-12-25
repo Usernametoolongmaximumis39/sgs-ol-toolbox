@@ -41,6 +41,14 @@ export async function registerBundledPackages(manager, scope, onlyPlugin) {
       '8089902eff8bd8e4183cf34db7841decc849f1debb33b2ca2003467787a6e8cd'],
       social: ['eedafdde424b6459a73f1ace3733ea2be8113980ece70b3b402dc37dcb2335da'],
       ledger: ['149155e68884c22eb027d41cb5ce46829d3441bd8365567515b9a00d86837542'] }) };
+  replacements['poker-lobby'] = [...(replacements['poker-lobby'] || []), 'c6e913cac719fc6f3589242181001317895750355229b48043cdbf466a8feb7f'];
+  replacements['player-info'] = [...(replacements['player-info'] || []), '0626d334a3bfd3060f00b758e032ed96de5fb751bc72b58a6fe7a423f3412558'];
+  replacements['skins'] = [...(replacements['skins'] || []), '800d581f746fb5daffef31b04010fbae43a975ccfe826183a4a405c582c51e77'];
+  replacements['cards'] = [...(replacements['cards'] || []), 'c0388491b53d8c8d477d0d44996d56872852d5062453ebf67cee7402fe3bdbf4'];
+  replacements['daily-rewards'] = [...(replacements['daily-rewards'] || []), '644cfa450492b5772c331d729c069256ce27272d85ced5de9959570e64a6d0e0'];
+  replacements['backgrounds'] = [...(replacements['backgrounds'] || []), '65528ee17d6aa76507c76686e7fd018deace09b4f9e9afbd42dec88437eeebf6'];
+  replacements['play-assist'] = [...(replacements['play-assist'] || []), '498434137892cdc4bf60f69f88c20f1d95f39d827c8b05b12bb781a957c1ee05'];
+  replacements['gaizhu'] = [...(replacements['gaizhu'] || []), 'f375c6d745d5cfd1c6f59e9f2a89a386eec50549a32d93ffd6663a8ba6be1a29'];
   if (DEVELOPMENT) replacements['daily-rewards'] = [...REPLACED_REWARD_PACKAGES,
     '3c02adc767664fed1fc943d94cdd4599e6c7c8f94bcfef978016d9d36bc653c5'];
   if (DEVELOPMENT) replacements.appearances = [...replacements.appearances,

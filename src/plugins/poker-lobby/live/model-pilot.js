@@ -1,3 +1,4 @@
+import { activeChoice } from './model-skills.js';
 import { ResourceScope } from '../../../core/resources.js';
 import { read } from '../../../shared/safe-read.js';
 import { checkedModelPlay, openingChoice, promptType } from './model-autoplay.js';
@@ -145,7 +146,7 @@ export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect) 
       if (pending.stamp !== stamp || pending.unique !== unique) fail('当前询问或手牌已变化');
       return;
     }
-    const task = pending = { stamp, unique, key };
+    const task = pending = { stamp, unique, key, independent: plan.kind === 'active' };
     const owner = run;
     status = '即将' + plan.label;
     notify();
@@ -158,6 +159,10 @@ export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect) 
         || (turn ? getTurn()?.key : dialogKey(next)) !== stamp) return discard('询问已失效',unique);
       if (owner.waiting !== recovery || (recovery && read(() => recovery.verify(next)) !== true))
         return fail('未确认新的手牌或询问');
+      if (task.independent) {
+        const checked = read(() => activeChoice(next, getTurn()?.input, controls.preview));
+        if (JSON.stringify(checked) !== JSON.stringify(plan)) return discard('技能选项已变化', unique);
+      }
       const verify = !turn && owner.learned && !plays && read(() => owner.prepareRecovery?.(next, plan));
       owner.submitted = typeof verify === 'function' ? { key, seat: next.selfSeat, verify } : null;
       owner.waiting = null;
@@ -175,7 +180,7 @@ export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect) 
       last = plan.label;
       if (run === owner) status = '本局接管中';
       notify();
-    }, continuous ? Math.max(0,Math.min(850,(controls.remainingMs?.(key) ?? 1600)-700)) : 850);
+    }, continuous ? Math.max(0,Math.min(task.independent ? 350 : 850,(controls.remainingMs?.(key) ?? 1600)-700)) : 850);
   }
   function observe() {
     if (submitting || !check() || run.held || !table?.controls) return;
@@ -188,14 +193,17 @@ export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect) 
     if (!playable(s) || used.has(promptType(s) + '/' + keyOf(s))) return;
     if (selected(s)) return fail('检测到手动选择');
     if (pending && (pending.unique !== promptType(s) + '/' + keyOf(s)
-      || pending.stamp !== (s.decision ? dialogKey(s) : getTurn()?.key))) {
+      || pending.stamp !== (s.decision || pending.independent ? dialogKey(s) : getTurn()?.key))) {
       if (!continuous) return fail('当前局面已变化');
       pending = null;
     }
-    if (s.decision) queue(s, openingChoice(s, run.learned));
+    if (s.decision) queue(s, openingChoice(s, run.learned, continuous));
     else if (s.adviceTurn) {
+      if (pending) return;
       const turn = getTurn();
-      if (turn?.localPass) queue(s, { kind: 'pass', label: '不出' }, turn);
+      const skill = continuous && read(() => activeChoice(s, turn?.input, table.controls.preview));
+      if (skill) queue(s, skill);
+      else if (turn?.localPass) queue(s, { kind: 'pass', label: '不出' }, turn);
       else if (!turn?.input && !continuous) fail('牌面或牌权不明');
     }
   }
@@ -209,7 +217,7 @@ export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect) 
     queue(s, { ...plan, label }, turn);
   }
   return {
-    check, active, begin, attach, event, observe, play, stop, fail, hold, resume, discard,
+    check, active, begin, attach, event, observe, play, skillPending: () => !!pending?.independent || submitting, stop, fail, hold, resume, discard,
     passKey: s => active() && run.passKey && read(() => run.passKey(s)),
     handled: key => active() && used.has('play/' + key),
     reset() { stop(); status = last = ''; plays = total = concealedPasses = recoveries = 0; finished = false; },

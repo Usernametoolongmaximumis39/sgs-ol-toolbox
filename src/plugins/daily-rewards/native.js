@@ -143,7 +143,8 @@ export function createNativeAdapter(ctx, ready = () => true) {
         selected.tasks && manager('OfficerManager')?.TaskStatusDic && !config('h5_officer.sgs') ? adapter.loadConfig('h5_officer') : null,
         prepareActivities(preparation, selected), prepareActivityQuests(preparation, selected),
       ]);
-      return { dailyFreeGiftCount: results[0].value, treeReady: results[1].value === true, incomplete: results.some(result => result.status === 'rejected') };
+      return { dailyFreeGiftCount: results[0].value, treeReady: results[1].value === true, questInfo: results.at(-1).value,
+        incomplete: results.some(result => result.status === 'rejected') };
     },
   };
   return adapter;
@@ -180,7 +181,7 @@ export function taskSkipReason(task, { allowSelection = false, allowRepeat = fal
   return '';
 }
 
-export function planRewards(adapter, selected = {}, { welfareValid } = {}) {
+export function planRewards(adapter, selected = {}, { welfareValid, questInfo } = {}) {
   const actions = [], notes = [], cycle = adapter.day();
   const reservedIds = currentTavernTaskIds(adapter);
   const note = (category, text) => notes.push({ category, text });
@@ -248,7 +249,9 @@ export function planRewards(adapter, selected = {}, { welfareValid } = {}) {
         seen.add(id);
         const current = () => manager.GetServerTaskDataByTaskID?.(id);
         const initial = current();
-        if (!initial) continue;
+        // A modern quest exposed in both lists must not bypass the quest
+        // progress check or acquire a second, independent ledger key.
+        if (!initial || initial.IsNewQusetType === true) continue;
         const reason = taskSkipReason(initial);
         if (reason) {
           if (initial.CanAward === true && initial.HasAward !== true) note('tasks', `${taskLabel(initial, id)}：${reason}`);
@@ -290,7 +293,7 @@ export function planRewards(adapter, selected = {}, { welfareValid } = {}) {
     }
     catch { note(category, '数据读取异常，请稍后重新检查'); }
   }
-  const quests = planActivityQuests(adapter, selected, { rows, nativeMethod, taskSkipReason, reservedIds });
+  const quests = planActivityQuests(adapter, selected, { rows, nativeMethod, taskSkipReason, reservedIds, questInfo });
   actions.push(...quests.actions); notes.push(...quests.notes);
   const exclusionsEnabled = rewardExclusions.some(([key]) => selected[key]);
   const allowed = action => {

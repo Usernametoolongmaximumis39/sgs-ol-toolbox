@@ -7,6 +7,7 @@ import { POKER_ZONE } from '../replay/remaining.js';
 import { publicSkillPileName } from '../replay/skill-piles.js';
 import { DUAN_LIANG, GU_HUO, PUBLIC_PLAY_RETURNS, TU_XI } from '../replay/skill-states.js';
 import { createPokerSkillActions, GUAN_XING } from './skill-actions.js';
+import { createGuHuoTracker, isGuHuoBroadcast } from './gu-huo.js';
 
 const { BOTTOM, HAND, PLAYED, OUTSIDE, DISCARD } = POKER_ZONE;
 const GENERAL_PHASE = 101;
@@ -148,6 +149,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
   const lastOptions = new Map();
   const replacedGeneralOptions = new Set();
   const visiblePlayed = new Map();
+  const guHuo = createGuHuoTracker();
   const discarded = new Set();
   let hand = new Map();
   let expectedHandCount = null;
@@ -179,6 +181,13 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     getHand: () => [...hand.values()],
     getSeats: () => match.seats || [],
     getSkill: id => pokerSkill(ctx, id),
+    publicPlayedCard(id) {
+      for (const play of visiblePlayed.values()) {
+        if (!play.complete || play.hiddenCount || !play.remainingIds.has(id)) continue;
+        const card = play.publicCards.find(c => c.id === id && !c.virtual);
+        if (card) return card;
+      }
+    },
     getCurrentOption: () => prompt && now() < prompt.expiresAt ? { kind: prompt.kind, optionKey: prompt.key } : null,
   });
   scope.add(() => skillActions.reset());
@@ -420,6 +429,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     if (ended) return;
     hand.clear();
     visiblePlayed.clear();
+    guHuo.reset();
     discarded.clear();
     expectedHandCount = 0;
     phase = null;
@@ -480,6 +490,28 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
         ...(cardId(skin.RealGeneralID) && { realGeneral: skin.RealGeneralID }) });
     }
   });
+  // A final vote can arrive while a local pass is queued. Refresh
+  // only this offer's evidence, never its option key, deadline or send slot.
+  function refreshCoveredTurn() {
+    const slot = prompt?.covered;
+    if (!slot || pending || ended || now() >= prompt.expiresAt) return;
+    const { turn, seat, signature, type, score, count } = slot;
+    const play = visiblePlayed.get(seat);
+    const proof = guHuo.target(seat, play, signature, type, score);
+    if (slot.ready === Boolean(proof)) return;
+    slot.ready = Boolean(proof);
+    const reference = proof?.guHuo === 'carried' ? { seat, type, score, size: count, guHuo: 'carried' } : proof || undefined;
+    const challenge = proof ? null : { seat, count, cards: [], cardType: type, ...(play?.guHuo && { guHuo: true }) };
+    const index = prompt.index;
+    emit('turn', { ...turn, canPass: true, challenge, reference });
+    // Skill eligibility must use the verified faces too. In particular, the
+    // prompt must not be able to substitute a rank or suit for a covered card.
+    const cards = proof?.cards.map(c => ({ card_id: c.id, suit: c.suit, num: c.rank, wild_num: c.wild }));
+    skillActions.accept(PROTOCOL.turn, { Id: PROTOCOL.turn, ProtoObj: {
+      opt_index: index, opt_seat: turn.seat, predecessor_typ: type,
+      predecessor_cards: cards ?? Array(count).fill({})
+    } });
+  }
   receiveWithSkill(PROTOCOL.turn, data => {
     if (ended) return false;
     const predecessorCards = cardsFrom(data.predecessor_cards);
@@ -487,16 +519,26 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     const turn = offer('play', data, { canPass });
     if (!turn) return false;
     observedTarget = null;
-    if (!canPass) visiblePlayed.clear();
+    if (!canPass) {
+      visiblePlayed.clear();
+      guHuo.reset();
+    }
     const predecessorSeat = seatId(data.predecessor_seat_id);
     let challenge = null;
     let reference;
     const type = integer(data.predecessor_typ);
     const score = integer(data.predecessor_score);
+    const previous = visiblePlayed.get(predecessorSeat);
+    const signature = playSignature(predecessorCards);
+    guHuo.turn(turn.seat, previous, signature, type, score);
     if (!canPass && !type && !score && !data.predecessor_seat_id) reference = null;
     if (turn.actionable && canPass && predecessorSeat !== null) {
-      const previous = visiblePlayed.get(predecessorSeat);
-      const matches = previous?.signature === playSignature(predecessorCards);
+      if (previous?.hiddenCount || previous?.guHuo) {
+        prompt.covered = { turn, seat: predecessorSeat, signature, type, score, count: predecessorCards.length };
+        refreshCoveredTurn();
+        return false;
+      }
+      const matches = previous?.signature === signature;
       // Use only faces from a public play, even if a prompt contains raw
       // concealed ids. An absent reference means insufficient information.
       const recovered = previous?.publicReturn && previous.type === type && previous.score === score;
@@ -521,6 +563,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       || (countdown?.kind === 'play' && next === PLAY_PHASE && seat === countdown.seat)
       || (countdown?.kind === 'skill' && (phase === null || phase === next));
     phase = next;
+    if (phase === 201 || phase === 280) guHuo.reset();
     if (!valid) clearPrompt();
     emit('phase', { seat, phase });
   });
@@ -561,11 +604,16 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
         // A public return (e.g. 遗计) empties the desk but need not end
         // the trick. Only an unbroken chain of verified public moves can
         // keep the original 201004 as the reference. Never use prompt faces.
-        played.publicReturn = !!((played.complete || played.publicReturn) && publicPlayReturn &&
-          !played.hiddenCount && played.publicCards?.length && known.length === count &&
-          cards.length === count && removedPlayedIds.length === count);
+        const verifiedReturn = publicPlayReturn && match.seats.some(s => s.id === to.seat) &&
+          known.length === count && cards.length === count && removedPlayedIds.length === count;
+        played.publicReturn = !!((played.complete || played.publicReturn) && verifiedReturn &&
+          !played.hiddenCount && played.publicCards?.length);
         played.complete = false;
-        if (played.hiddenCount) played.hiddenCount = Math.max(0, played.hiddenCount - count);
+        if (played.hiddenCount || played.guHuo) {
+          guHuo.remove(played, count, verifiedReturn);
+          played.hiddenCount = Math.max(0, played.hiddenCount - count);
+          refreshCoveredTurn();
+        }
       }
     }
     if (fromSelf) {
@@ -647,6 +695,8 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       const play = visiblePlayed.get(place.seat);
       if (play?.hiddenCount > 0) {
         const cards = cardsFrom(data.card_ids);
+        guHuo.reveal(place.seat, cards, data);
+        refreshCoveredTurn();
         const ids = new Set(cards.filter(card => cardId(card.id) && !card.virtual).map(card => card.id));
         if (ids.size === cards.length && ids.size === play.hiddenCount && publicCount(data, cards) === ids.size) play.unveiledIds = ids;
       }
@@ -681,6 +731,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     visiblePlayed.set(seat, { publicCards: hidden ? [] : shown, complete, signature: complete ? playSignature(shown) : null,
       type: integer(data.put_typ), score: integer(data.put_score),
       remainingIds: new Set(shown.map(card => card.id).filter(cardId)), ...(hidden && { hiddenCount: count }) });
+    guHuo.played(seat, visiblePlayed.get(seat), count);
     emit('played', { seat, cards: shown, count,
       cardType: integer(data.put_typ), score: integer(data.put_score), hidden });
   });
@@ -770,6 +821,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     // is_use is absent on many confirmed triggered and locked skills. The
     // native client plays the voice from the activation broadcast itself.
     if (!ended && seat !== null && match.seats?.some(player => player.id === seat) && cardId(data.spell_id)) {
+      if (data.spell_id === GU_HUO && data.is_use !== false) guHuo.use(seat);
       const targets = values(data.targets, 8).filter(id => Number.isInteger(id) && seatId(id) !== null);
       if (seat === selfSeat && data.spell_id === GUAN_XING && data.is_use !== false) {
         observedTarget = observationTarget(targets) ?? observedTarget;
@@ -781,7 +833,19 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       acknowledge(PROTOCOL.skillUse, {}, {});
     }
   });
-  receiveWithSkill(PROTOCOL.skillChoiceReply, (data, protocol) => acknowledge(PROTOCOL.skillChoice, data, protocol));
+  receiveWithSkill(PROTOCOL.skillChoiceReply, (data, protocol) => {
+    if (!isGuHuoBroadcast(data, protocol.errCode)) return acknowledge(PROTOCOL.skillChoice, data, protocol);
+    const open = guHuo.notice(data.options);
+    if (open) {
+      const play = visiblePlayed.get(open.seat);
+      if (play?.guHuo && play.hiddenCount === open.cards.length) {
+        play.remainingIds = new Set(open.cards.map(c => c.id));
+        emit('play-revealed', open);
+      }
+    }
+    refreshCoveredTurn();
+    return false;
+  });
   receiveWithSkill(PROTOCOL.skillData);
   receiveWithSkill(PROTOCOL.roleUpdate);
   receive(PROTOCOL.playerState, updateTrustees);
@@ -809,6 +873,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     lastOptions.clear();
     replacedGeneralOptions.clear();
     visiblePlayed.clear();
+    guHuo.reset();
     discarded.clear();
     phase = integer(base.phase);
     landlord = landlordSeat(data.role_data);
@@ -982,6 +1047,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       if (typeof value !== 'boolean') return false;
       return dispatch('bid', 'bid', PROTOCOL.bid, ({ index }) => ({ opt_index: index, grab: value ? 1 : 0 }));
     },
+    previewSkill: id => canDispatch('play') && hasCompleteHand() ? skillActions.previewSkill(id) : null,
     activateSkill: id => skillActions.activateSkill(id),
     submitSkillChoice: choice => skillActions.submitSkillChoice(choice),
   };

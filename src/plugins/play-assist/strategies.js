@@ -29,13 +29,16 @@ export function selectionMatches(ui, selector, value = true) {
   const cards = selector?.SelectedCards;
   return !card || card.IsVirtualCard || !Array.isArray(cards) || cards.includes(card) === value;
 }
+export function cardSelectionMethod(card) {
+  return card?.it ?? card?.$ ?? card?.G;
+}
 export function select(ui, value = true, hand) {
   if (!available(ui)) return false;
   const card = ui.Card, context = hand?.SelectContext ?? hand?.selectCardContext, selector = context?.CardSelector;
   if (selected(ui) === value) return selectionMatches(ui, selector, value);
   if (typeof ui.CardUI_Click === 'function') ui.CardUI_Click(null);
   else if (typeof hand?.CardUI_Click === 'function') hand.CardUI_Click({ CardUi:ui, Card:card });
-  else if (typeof card?.G === 'function') card.G(value);
+  else if (typeof cardSelectionMethod(card) === 'function') cardSelectionMethod(card).call(card, value);
   else if (card?.Selected == null && typeof ui.setSelected === 'function') ui.setSelected(value);
   else return false;
   // The click can synchronously finish a prompt or recycle the face. A

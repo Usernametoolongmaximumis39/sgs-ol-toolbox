@@ -1,5 +1,8 @@
 import { resolveSkinRuntime } from './runtime.js';
-import { read, nativeSkinState, matchesSkin, skinTotals, emptyDynamicFilters, readCrystalCatalogue, readDynamicMaterials } from './native-model.js';
+import {
+  activeFilterCount, createFilterState, hasFilters, matchesSkin, nativeSkinState, read, readCrystalCatalogue,
+  readDynamicMaterials, resetFilters, skinTotals, sortSkinRows, SORT_OPTIONS,
+} from './native-model.js';
 import { bindOlAssets, markOlCard, olRows } from './ol-variants.js';
 import { createSkinControls, sectionTitle, textNode } from './controls.js';
 import { skinWindowInk } from './game-chrome.js';
@@ -67,12 +70,16 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
   const required = ['showGeneralSkinNew', 'onClearPanelItems', 'clearLineBackItem', 'ShowNewView', 'changeView', 'onSearchChange', 'refreshNewSkinEntryState'];
   if (!required.every(key => typeof owner[key] === 'function') || typeof owner.searchView?.on !== 'function') throw new Error('当前皮肤管理接口不兼容');
   const releases = [], decorations = [], itemPatches = [];
-  const state = { group: ctx.settings.get('nativeGroup', 'country') === 'quality' ? 'quality' : 'country',
-    quality: 0, lastCountry: owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE ? 1 : owner.tabGroup.SelectedValue,
-    owned: true, missing: true, craft: 'all', backgroundOnly: false, dynamic: emptyDynamicFilters(), query: '', searchOpen: false };
+  const savedSort = ctx.settings.get('nativeSort', 'default');
+  const validSort = SORT_OPTIONS.some(([key]) => key === savedSort) ? savedSort : 'default';
+  const state = createFilterState({
+    group: ctx.settings.get('nativeGroup', 'country') === 'quality' ? 'quality' : 'country',
+    sort: validSort,
+    lastCountry: owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE ? 1 : owner.tabGroup.SelectedValue,
+  });
   let running = false, disposed = false, runtime, controls, lastRuntime, pending = false, sourceKey = null, wasVisible = true;
   let watchedGoods, releaseGoods;
-  let refreshReceipts;
+  let refreshReceipts, favoriteRank = new Map();
   let backgroundInstalled = ctx.backgrounds?.isInstalled?.() === true;
   let crystalCatalogue = readCrystalCatalogue(null), catalogueSource = null, catalogueAttempted = false;
   const GOODS_CONFIG = 'sys_gs_dbs_fs_goodsbaseinfo';
@@ -99,7 +106,15 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
   const newPage = () => owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE;
   const statuses = new Map();
   const status = vo => {
-    if (vo.olOriginal) return { owned: null, craftable: false, capable: true, innate: true, dynamicType: 'innate', dynamicOwned: null };
+    if (vo.olOriginal) {
+      const q = read(() => vo.skinlevel1());
+      return {
+        owned: null, count: null, temporary: null, upgrade: null, craftable: false, craftPrice: null,
+        quality: Number.isInteger(q) ? q : null, background: Boolean(read(() => vo.Is169 || vo.IsBanner)),
+        multiForm: false, qban: false, duplicate: null, favorite: favoriteRank.has(vo.skinID),
+        capable: true, innate: true, dynamicType: 'innate', dynamicOwned: null,
+      };
+    }
     if (!statuses.has(vo.skinID)) statuses.set(vo.skinID, nativeSkinState(vo, runtime));
     return statuses.get(vo.skinID);
   };
@@ -118,14 +133,29 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
   function emptyHint(panel, x, y, width, height, size = 12) {
     const node = virtualNode(textNode(laya, '暂无符合条件的皮肤', x, y, width, height, skinWindowInk.muted, size));
     node.stroke = 1; node.strokeColor = skinWindowInk.shadow;
-    panel.addChild(node); decorations.push(node); return node;
+    panel.addChild(node); decorations.push(node);
+    if (hasFilters(state)) {
+      const btn = virtualNode(new laya.Sprite());
+      btn.name = 'skin-empty-reset';
+      btn.size(96, 28);
+      btn.pos(x + Math.round((width - 96) / 2), y + height + 10);
+      btn.mouseEnabled = true;
+      btn.graphics.drawRect(0.5, 0.5, 95, 27, '#2c251d', skinWindowInk.accent, 1);
+      const label = textNode(laya, '重置筛选', 0, 0, 96, 28, skinWindowInk.accent, 12);
+      btn.addChild(label);
+      btn.on('click', controls.root, event => { event?.stopPropagation?.(); resetAll(); });
+      panel.addChild(btn); decorations.push(btn);
+    }
+    return node;
   }
   function totals(rows) {
     const t = skinTotals(rows.filter(row => !row.skinBaseVo?.olOriginal), status);
     const localCount = rows.filter(row => row.skinBaseVo?.olOriginal).length;
-    controls.stats.text = runtime.ready ? `筛选 ${t.total} 款 · 已有 ${t.owned} 款　　动态 ${t.dynamic} 款 · 已有 ${t.dynamicOwned} 款${t.unknown ? `　· ${t.unknown} 款未知` : ''}`
+    const fCount = activeFilterCount(state);
+    controls.stats.text = runtime.ready
+      ? `筛选 ${t.total} 款 · 已有 ${t.owned} 款 · 动态 ${t.dynamic} 款 · 已有 ${t.dynamicOwned} 款${t.unknown ? ` · ${t.unknown} 未知` : ''}${fCount ? ` (${fCount}项条件)` : ''}`
       : runtime.message;
-    if (runtime.ready && localCount) controls.stats.text += ` · 本地 ${localCount} 款`;
+    if (runtime.ready && localCount) controls.stats.text += ` · 本地 ${localCount}`;
   }
   function layout() {
     owner.typeRadioBtn.visible = false; owner.ownRadioBtn.visible = false;
@@ -149,7 +179,8 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
   }
   function renderQuality(source) {
     owner.onClearPanelItems(); owner.clearLineBackItem(owner.lineItemUIs?.length || 0);
-    const rows = source.filter(row => !row.isGeneral && read(() => row.skinBaseVo.skinlevel1()) === state.quality);
+    const filtered = source.filter(row => !row.isGeneral && read(() => row.skinBaseVo.skinlevel1()) === state.quality);
+    const rows = sortSkinRows(filtered, state.sort, status, favoriteRank);
     if (rows.length) sectionRows(rows, owner.skinPanel, 8);
     else emptyHint(owner.skinPanel, 25, 16, 790, 30);
     owner.skinPanel.UpdateDrawContent();
@@ -222,12 +253,16 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     try {
       for (let i = 0; i < lists.length; i++) {
         const seen = new Set();
-        const vos = lists[i].filter(vo => {
-          if (seen.has(vo.skinID)) return false; seen.add(vo.skinID);
+        const section = [];
+        for (const vo of lists[i]) {
+          if (seen.has(vo.skinID)) continue; seen.add(vo.skinID);
           const row = { isGeneral: false, generalID: vo.generalID, skinBaseVo: vo };
-          if (i === 1 && status(vo).owned !== true || !matches(row)) return false;
-          rows.push(row); return true;
-        });
+          if (i === 1 && status(vo).owned !== true || !matches(row)) continue;
+          section.push(row);
+        }
+        const sorted = sortSkinRows(section, state.sort, status, favoriteRank);
+        rows.push(...sorted);
+        const vos = sorted.map(row => row.skinBaseVo);
         if (!vos.length) continue;
         view.initItems(vos, i, i === 2, 123, y);
         let bottom = y;
@@ -283,8 +318,11 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     const source = groups();
     if (newPage()) renderNew(source);
     else {
-      const selected = source.map(([key, rows]) => [key, olRows(rows).filter(row => matches(row)
-        && (state.group !== 'quality' || read(() => row.skinBaseVo.skinlevel1()) === state.quality))]).filter(([, rows]) => rows.length);
+      const selected = source.map(([key, rows]) => {
+        const filtered = olRows(rows).filter(row => matches(row)
+          && (state.group !== 'quality' || read(() => row.skinBaseVo.skinlevel1()) === state.quality));
+        return [key, state.group === 'country' ? sortSkinRows(filtered, state.sort, status, favoriteRank) : filtered];
+      }).filter(([, rows]) => rows.length);
       const rows = flatten(selected); totals(rows);
       if (state.group === 'quality') renderQuality(rows);
       else {
@@ -304,7 +342,10 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       if (config && config !== catalogueSource) { catalogueSource = config; crystalCatalogue = readCrystalCatalogue(config); }
       const current = resolveSkinRuntime(ctx.game);
       bindGoods(current.goodsManager);
-      runtime = { ...current, crystalCatalogue, dynamicMaterials: readDynamicMaterials(current) };
+      const savedFavs = current.accountId ? ctx.settings.get('cardFavorites:' + current.accountId, []) : [];
+      const favIds = Array.isArray(savedFavs) ? savedFavs.filter(Number.isSafeInteger) : [];
+      favoriteRank = new Map(favIds.map((id, i) => [id, i]));
+      runtime = { ...current, crystalCatalogue, dynamicMaterials: readDynamicMaterials(current), favorites: new Set(favIds) };
       lastRuntime = runtime; statuses.clear();
       if (runtime.ready) {
         const activeIds = activeRecent();
@@ -330,8 +371,17 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       layout();
     } finally { refreshReceipts = undefined; running = false; }
   }
-  function changed() { ctx.settings.set('nativeGroup', state.group); refresh(false); }
-  controls = createSkinControls(ctx, owner, state, changed, () => markRead());
+  function resetAll() {
+    resetFilters(state);
+    if (alive(owner.searchView)) owner.searchView.text = '';
+    changed();
+  }
+  function changed() {
+    ctx.settings.set('nativeGroup', state.group);
+    ctx.settings.set('nativeSort', state.sort);
+    refresh(false);
+  }
+  controls = createSkinControls(ctx, owner, state, changed, () => markRead(), resetAll);
   patch(owner, 'selectGenerals', function (value) {
     const all = state.group === 'quality' || newPage(), sources = [Reflect.apply(original.selectGenerals, this, [all ? 0 : value])];
     // Native ALL loops countries 1..5; its OTHER branch also includes Jin.

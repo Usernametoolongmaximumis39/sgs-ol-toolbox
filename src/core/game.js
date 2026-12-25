@@ -4,6 +4,7 @@ import { createConfigData } from './config-data.js';
 import { createGameAssetDownloads } from './mobile-skin-download.js';
 import { cardFrameName } from './card-atlas.js';
 import { nativeSeat, nativeSeatId, nativeSeatOccupied, nativeSeatPosition } from './seat.js';
+import { hasStableAttack, trackStableAttack } from './stable-attack.js';
 import { isPokerReplayActive } from '../shared/poker-replay-mode.js';
 import { isNativePokerTable } from '../shared/poker-table-mode.js';
 const GAME_SCENE = /(?:^|\.)(?:GameScene|TableScene|HallScene)$/;
@@ -73,7 +74,7 @@ function isReplayScene(scene) {
   return Boolean(read(() => scene?.IsReplay) || read(() => scene?.isReplay) || alive(read(() => scene?.replayBar)));
 }
 
-export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = true, readLoginAccount, nativeOnly = false } = {}) {
+export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = true, readLoginAccount, nativeOnly = false, journal } = {}) {
   const configs = scope ? createConfigData(win, scope) : null;
   let selfClass = null, selfSearchAt = -Infinity;
   let current = null, stage = null, dispatcherOwner = null;
@@ -459,16 +460,18 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     return value === undefined ? null : Math.max(0, value);
   }
 
+  const stableAttack = journal && trackStableAttack(journal, scope, getCardMeta);
   function getRemainingSlash() {
     const scene = getScene();
     if (!isGameScene(scene) || isNativePokerTable(scene)) return null;
-    const seat = seatData(selfUI(scene));
+    const self = selfUI(scene), seat = seatData(self);
     if (!seat || read(() => seat.IsDead) === true) return null;
     // Official DATA_CANNOT_USE_SHA (1): [used, limit, ..., ..., unlimited].
     // Same fields used by updateShaCnt / shaInfo.RefreshCount; no skill activation calls.
     const targets = read(() => seat.GetSeatState(1).Targets);
     const info = read(() => seat.shaInfo);
     if (read(() => info.Disabled) === true) return 0;
+    if (hasStableAttack(self, seat)) return stableAttack?.(seatId(self)) ?? null;
     if (read(() => info.NoLimit) === true || read(() => targets[4]) === 9999) return Infinity;
     if (targets && typeof targets.length === 'number') {
       const used = Number(targets[0] || 0);

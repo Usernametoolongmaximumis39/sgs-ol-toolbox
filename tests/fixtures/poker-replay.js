@@ -47,7 +47,7 @@ export function appearanceFixture({ gameId, mode = 148, section = 3, seat = 2, c
 }
 
 export function pokerFixture({ mode = 175, zip = true, compression = 0, opening = false, tableActions = false,
-  virtualPlay = false, skillPiles = false, skillChoice = false, clientIds = [] } = {}) {
+  virtualPlay = false, skillPiles = false, skillChoice = false, clientIds = [], gameId } = {}) {
   const seats = [0, 1, 2];
   const names = ['东席', '南席', '西席'];
   const metadata = concat(val(3, 47), val(4, mode), val(5, 2), ...seats.map(seat =>
@@ -131,7 +131,7 @@ export function pokerFixture({ mode = 175, zip = true, compression = 0, opening 
     ...table,
     frame(6000, 7, 201004, card(2, skillChoice ? 30500 : 30800), val(3, 1), val(5, 1)),
     frame(6000, 7, 201005, val(1, 14), zone(2, 0), zone(3, 0, 204), card(6, skillChoice ? 30500 : 30800), val(7, 1)),
-    frame(7000, 7, 108023, val(1, 47), msg(5, val(2, 1), val(8, 100)),
+    frame(7000, 7, 108023, val(1, 47), ...(gameId ? [val(14, gameId), val(15, mode), val(16, 2)] : []), msg(5, val(2, 1), val(8, 100)),
       msg(5, val(1, 1), val(2, 3), val(4, 1), val(8, -50)),
       msg(5, val(1, 2), val(2, 3), val(4, 1), val(8, -50))));
   return zip ? zipSync({ 'sgs_replay_fixtureclient.db.sgs': data }, { level: compression }) : new Uint8Array(data);

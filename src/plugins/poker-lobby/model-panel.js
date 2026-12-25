@@ -91,22 +91,14 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
       ctx.notify?.('已复制，请在群里 @魔孙权 发送');
     } catch { ctx.notify?.('请手动复制下方的云端绑定指令'); }
   });
-  const file = el('input');
-  file.type = 'file';
-  file.accept = '.sip';
-  file.hidden = true;
-  const submit = button('补交 .sip 录像', null, () => file.click());
-  scope.listen(file,'change',() => {
-    const replay = file.files?.[0];
-    file.value = '';
-    if (replay) advisor.submitReplay(replay);
-  });
+  const delivery = el('p', 'poker-delivery');
+  delivery.setAttribute('aria-live','polite');
   const history = button('同步历史', null, () => {
     if (ctx.window.confirm('向云端上传本人三国斗地主地主和农民的武将累计场次、胜场及最多 1000 个历史局号，用于统计和登记待核验录像。是否继续？'))
       void advisor.syncHistory();
   });
-  form.append(copy, file, submit, history);
-  const privacy = el('p', '', '开启后自动读取当前用户码，在本机记住该用户码的 QQ 确认。共用设备可向魔孙权发送「云端退出」撤销所有设备。对局期间上传三席用户码、本席手牌、公开操作、匹配分、用卡、余额、结算、整局录像及其官方文件地址供独立核验。');
+  form.append(copy, history);
+  const privacy = el('p', '', '开启后自动读取当前用户码，在本机记住该用户码的 QQ 确认。共用设备可向魔孙权发送「云端退出」撤销所有设备。对局期间上传三席用户码、本席手牌、公开操作、匹配分、用卡、余额、结算、整局录像及其官方文件地址供独立核验。待交录像会从本账号游戏缓存或官方服务自动补交。');
   const models = el('div','poker-models');
   models.setAttribute('role','group');
   models.setAttribute('aria-label','推理模型');
@@ -120,7 +112,7 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
   const status = el('p');
   status.setAttribute('role','status');
   const series = seriesPanel(el);
-  section.append(el('style','',STYLES), head, models, row, penalty, status, privacy, form, series.box);
+  section.append(el('style','',STYLES), head, models, row, penalty, status, delivery, privacy, form, series.box);
   root.append(section);
   function render() {
     const v = advisor.view();
@@ -140,11 +132,12 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
     match.disabled = Boolean(countdown) || v.matching || v.continuous || v.taking || v.inTable;
     stop.disabled = !v.matching && !v.taking && !v.continuous;
     copy.hidden = !v.command;
-    submit.hidden = !v.canUpload;
+    delivery.hidden = !v.deliveryStatus;
+    if (delivery.textContent !== (v.deliveryStatus || '')) delivery.textContent = v.deliveryStatus || '';
     history.hidden = !v.connected || v.inTable || v.matching || v.continuous;
     history.disabled = !!v.importing;
     history.textContent = v.importing ? '同步中…' : '同步历史';
-    form.hidden = !v.command && !v.canUpload && history.hidden;
+    form.hidden = !v.command && history.hidden;
     privacy.hidden = v.enabled;
     const label = v.inTable && !v.taking && !v.continuous && !v.error && !v.stopped && v.takeoverStatus || v.status || '';
     status.hidden = !label;

@@ -137,7 +137,7 @@ function qiMouCards(cards, turn) {
   });
 }
 
-export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlord, getHand, getSeats, getSkill, getCurrentOption }) {
+export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlord, getHand, getSeats, getSkill, getCurrentOption, publicPlayedCard }) {
   const assignments = new Map();
   const usage = new Map();
   const buffs = new Map();
@@ -176,13 +176,13 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
     const used = usage.get(seat)?.get(id) ?? 0;
     const limit = usageLimit(native);
     if (limit !== null && used >= limit) return null;
-    if (read(() => native.NeedHasDealCardRight) === true && turn.predecessorCount) return null;
+    if ((read(() => native.NeedHasDealCardRight) ?? (id === 1 || id === 7)) && turn.predecessorCount) return null;
     const hand = ownHand();
     const targets = profile.targets ? targetSeats(id) : [];
     if (profile.targets && !targets.length) return null;
     if ((id === 1 || id === 7 || id === 8 || id === 29) && hand.length < 2) return null;
     const rankBoost = id === WU_SHUANG || id === SHUANG_XIONG;
-    const increase = rankBoost ? read(() => native.SkillParam1) : null;
+    const increase = rankBoost ? (read(() => native.SkillParam1) ?? (id === WU_SHUANG ? 8 : 6)) : null;
     const comparedType = id === WU_SHUANG ? 1 : 2;
     if (rankBoost && (!positive(increase) || (turn.predecessorCount
       && (turn.predecessorType !== comparedType || turn.predecessorMainRank === null)))) return null;
@@ -378,6 +378,10 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
       let nextOpaque = 1;
       return candidates.map(card => {
         if (!supplied.includes(card) || hideFaces === false || (hideFaces !== true && own.has(card.id))) return card;
+        if (hideFaces == null && type === 1 && [15,16,26].includes(skill)) {
+          const shown = publicPlayedCard?.(card.id);
+          if (shown && shown.rank === card.rank && shown.suit === card.suit) return shown;
+        }
         while (occupied.has(nextOpaque)) nextOpaque += 1;
         return { id: nextOpaque++, hidden: true, face: '暗牌' };
       });
@@ -622,7 +626,14 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
     projectState();
   }
 
-  return { accept, activateSkill, submitSkillChoice, clearPrompt, reset() {
+  function previewSkill(id) {
+    if (pending || menu || !REGULAR.has(id)) return null;
+    const plan = regularPlan(id, getSkill?.(id));
+    if (!plan) return null;
+    const { cards, targets, choices } = plan;
+    return { key:turn.optionKey, cards, targets, choices };
+  }
+  return { accept, activateSkill, previewSkill, submitSkillChoice, clearPrompt, reset() {
     assignments.clear();
     usage.clear();
     buffs.clear();

@@ -32,7 +32,8 @@ export function inspectHostRoom(ctx, scene, force = false) {
     BuildHandCard: false, CanDianJiang: true };
   if (Object.entries(patch).every(([key, value]) => rule[key] === value)) return { rc, password };
   const proxy = read(() => ctx.game.getServerProxy());
-  if (typeof proto?.createModifyRuleMsg !== 'function' || typeof proxy?.L !== 'function'
+  const send = proxy?.U ?? proxy?.G ?? proxy?.L;
+  if (typeof proto?.createModifyRuleMsg !== 'function' || typeof send !== 'function'
     || typeof rc.on !== 'function' || typeof rc.off !== 'function') return { rc, error: '房间设置提交接口不可用，已停止' };
   return { rc, password, submit() {
     const clone = () => Object.assign(Object.create(Object.getPrototypeOf(rule)), rule);
@@ -41,6 +42,6 @@ export function inspectHostRoom(ctx, scene, force = false) {
     if (!packet) throw new Error('无法构造房间设置请求');
     packet.ModifyRule = Object.assign(clone(), patch);
     packet.TableId = rule.TableID;
-    proxy.L(packet);
+    send.call(proxy, packet);
   } };
 }

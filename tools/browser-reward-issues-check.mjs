@@ -205,6 +205,51 @@ try {
     return [demo.sent, demo.refineTask.completeTimes, api.settings.namespace('daily-rewards').get('account:41:attempts').items['quest:7003:163'].status];
   }), [[[7003, 0, 0]], 164, 'confirmed']);
   await host.screenshot({ path: 'test-results/reward-issues/five-star-main-quest.png' });
+  await host.evaluate(node => { node.style.maxHeight = '800px'; });
+  await page.evaluate(async () => {
+    const api = window[Symbol.for('sgs.ol.toolbox.core')], demo = window.__SGS_TOOLBOX_DEMO__;
+    const settings = api.settings.namespace('daily-rewards');
+    const quests = window.Laya.ClassUtils.getClass('ActivityQuestManager');
+    const tiers = [600, 900].map((seconds, i) => ({
+      id: 55602 + i, IsNewQusetType: true, HasServerData: true, IsFromServer: true,
+      completeTimes: 0, CanRewardCount: 1, CanAward: true, HasAward: false,
+      TaskConditions: [{ reqType: 6, reqId: 1, MaxCount: seconds }],
+      baseVo: { name: i ? '在线奖励·二' : '在线奖励·一', prevTask: i ? 55602 : 0, maxComplete: 1,
+        CanOneReceive: false, HaveSelectReward: false, TaskRewardItem: [{ ItemID: 11981101, ItemNum: 10 }] },
+    }));
+    quests.allTasks = tiers;
+    quests.GetServerTaskDataByTaskID = id => tiers.find(task => task.id === id);
+    quests.getTaskListFromServer = () => {
+      if (demo.onlineClaimed) tiers[0].HasAward = true;
+      const info = tiers.map(task => ({ quest_id: task.id, rewarded: task.HasAward,
+        condition_data: [{ condition_id: 0, condition_cnt: task.TaskConditions[0].MaxCount }] }));
+      demo.scene.proxy.event('decodeUserQuestInfoRep', { Protocol: { Data: { ProtoObj: { info } } } });
+    };
+    demo.sent.length = 0;
+    demo.tasks.RequestTaskAward = (...args) => {
+      demo.sent.push(args);
+      quests.GetServerTaskDataByTaskID(args[0]).HasAward = true;
+    };
+    settings.set('account:41:attempts', { day: '2026-11-13', items: {
+      'quest:55602:0': { status: 'unconfirmed', label: '在线奖励·一（任务 55602）', workflowGroup: 'quest:55602' },
+    } });
+    await api.manager.reload('daily-rewards');
+  });
+  await status.filter({ hasText: '本轮已确认 0 项，另有 1 项待核对' }).waitFor();
+  assert.equal(await pending.innerText(), '待核对 · 在线奖励·一（任务 55602）');
+  assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.sent), []);
+  await pending.scrollIntoViewIfNeeded();
+  await host.screenshot({ path: 'test-results/reward-issues/online-pending.png' });
+  await page.evaluate(async () => {
+    window.__SGS_TOOLBOX_DEMO__.onlineClaimed = true;
+    await window[Symbol.for('sgs.ol.toolbox.core')].manager.reload('daily-rewards');
+  });
+  await status.filter({ hasText: '本轮完成，已确认领取 1 项' }).waitFor();
+  assert.equal(await pending.isHidden(), true);
+  assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.sent), [[55603, 0, 0]]);
+  await status.scrollIntoViewIfNeeded();
+  await host.screenshot({ path: 'test-results/reward-issues/online-reconciled.png' });
+  await host.evaluate(node => { node.style.maxHeight = '480px'; });
   await page.evaluate(async () => {
     const api = window[Symbol.for('sgs.ol.toolbox.core')], demo = window.__SGS_TOOLBOX_DEMO__;
     const settings = api.settings.namespace('daily-rewards');
@@ -423,5 +468,5 @@ try {
   await host.screenshot({ path: 'test-results/reward-issues/tree-purchase.png' });
   await writeFile('test-results/reward-issues/tree-purchase.json', JSON.stringify({ version: rewardPackage.manifest.version, firstStatus, status: await status.innerText(), ...tree }, null, 2));
   assert.deepEqual(errors, []);
-  console.log('PASS: daily reward issues, Jieyue tier, Judian empty tier, five-star quest, mail recovery, weekly card renewal, Shanhe Codex popup scope, tree purchase recovery, and automatic tree encounters.');
+  console.log('PASS: daily reward issues, Jieyue tier, Judian empty tier, five-star quest, online quest reconciliation, mail recovery, weekly card renewal, Shanhe Codex popup scope, tree purchase recovery, and automatic tree encounters.');
 } finally { await browser.close(); await market.close(); }

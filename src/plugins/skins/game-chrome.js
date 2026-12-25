@@ -13,9 +13,10 @@ const grid = [5, 5, 5, 5, 0];
 const searchGrid = [8, 10, 8, 10, 0];
 const comboGrid = [1, 24, 1, 15, 0];
 
-export function createSkinGameChrome(win, owner) {
+export function createSkinGameChrome(win, owner, getPalette = () => DEFAULT_NATIVE_PALETTE) {
   const laya = win.Laya ?? win.laya, drawn = new WeakMap(), comboFrames = new Map();
   const textures = new Map();
+  const palette = () => getPalette?.() || DEFAULT_NATIVE_PALETTE;
 
   function getTexture(key) {
     if (!key) return null;
@@ -45,7 +46,7 @@ export function createSkinGameChrome(win, owner) {
   return {
     begin() { textures.clear(); },
     surface(node, kind, selected = false, hover = false) {
-      const p = DEFAULT_NATIVE_PALETTE;
+      const p = palette();
       if (kind === 'panel') {
         draw(node, getTexture('cmn_combox_openBg') || getTexture('window_content_bg2'),
           { slice: grid, fill: p.bg, border: p.borderSoft });
@@ -73,7 +74,7 @@ export function createSkinGameChrome(win, owner) {
           return true;
         }
       }
-      const p = DEFAULT_NATIVE_PALETTE;
+      const p = palette();
       draw(node, getTexture('search_bg9'), { slice: searchGrid, fill: selected ? p.selected : p.surface,
         border: selected ? p.accent : p.borderSoft });
       return false;
@@ -84,7 +85,7 @@ export function createSkinGameChrome(win, owner) {
       const artwork = getTexture(skins?.[index]) || getTexture(skins?.[0]);
       const texture = artwork || getTexture(tabSkins[selected ? 2 : hover ? 1 : 0]) || getTexture(tabSkins[0]);
       const y = selected || hover ? 0 : 6;
-      const p = DEFAULT_NATIVE_PALETTE;
+      const p = palette();
       draw(node, texture, { y, height: node.height - y, fill: selected ? p.selected : hover ? p.hover : p.surface,
         border: selected ? p.accent : p.borderSoft });
       return Boolean(artwork);

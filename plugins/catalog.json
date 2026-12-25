@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.586"
+    "version": "0.6.587"
   },
   "plugins": [
     {
@@ -30,7 +30,7 @@
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.56",
+      "version": "0.4.64",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -46,9 +46,9 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "修复斗地主选将时资料卡和将灯被选将窗口挡住的问题。选将结束后，资料卡会回到牌桌原位。",
-      "packageUrl": "packages/player-info/0.4.56.json",
-      "sha256": "0626d334a3bfd3060f00b758e032ed96de5fb751bc72b58a6fe7a423f3412558"
+      "releaseNotes": "武将列表可按势力、前缀、品质、体力和技能类型等组合筛选，并查看武将预览。默认开启，可在资料与将池中关闭「增强武将筛选」。",
+      "packageUrl": "packages/player-info/0.4.64.json",
+      "sha256": "a116be2ff40733681f7bdcc09eac2ed3a249e92b8fbf590664e4e63520369300"
     },
     {
       "id": "card-styles-extra",
@@ -75,7 +75,7 @@
     {
       "id": "backgrounds",
       "name": "自定义背景",
-      "version": "0.2.28",
+      "version": "0.2.29",
       "icon": {
         "paths": [
           "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -94,9 +94,9 @@
         "skins"
       ],
       "description": "用本地图片、视频或皮肤换背景",
-      "releaseNotes": "在牌局内打开装扮菜单即可切换自定义背景，修复小窗口中背景列表的布局和切换问题。效果仅自己可见。",
-      "packageUrl": "packages/backgrounds/0.2.28.json",
-      "sha256": "65528ee17d6aa76507c76686e7fd018deace09b4f9e9afbd42dec88437eeebf6"
+      "releaseNotes": "适配新版装扮窗口，修复场景切换时自定义背景可能消失的问题。背景仅自己可见。",
+      "packageUrl": "packages/backgrounds/0.2.29.json",
+      "sha256": "f34582d4f43dea24c69817039908b55b2f57b1ea2d971fd535e8fb877ff9d8e2"
     },
     {
       "id": "shanhetu",
@@ -124,7 +124,7 @@
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.133",
+      "version": "0.1.134",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -139,14 +139,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
-      "releaseNotes": "修复「观骨」查看牌堆顶后未按顺序记录、后续摸牌时牌顶提示不准的问题。",
-      "packageUrl": "packages/cards/0.1.133.json",
-      "sha256": "c0388491b53d8c8d477d0d44996d56872852d5062453ebf67cee7402fe3bdbf4"
+      "releaseNotes": "修复界钟会「排异」使用次数可能漏记的问题。",
+      "packageUrl": "packages/cards/0.1.134.json",
+      "sha256": "4074305e3958393f14fabdd888bbd9a393ac3fb767cda495d00d37384302be4b"
     },
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.83",
+      "version": "0.2.84",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -162,14 +162,14 @@
       "minCoreVersion": "0.6.87",
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
-      "releaseNotes": "适配新版许劭「评鉴」字盘，修复两个战功共用一个字时可能漏掉连线的问题。",
-      "packageUrl": "packages/play-assist/0.2.83.json",
-      "sha256": "498434137892cdc4bf60f69f88c20f1d95f39d827c8b05b12bb781a957c1ee05"
+      "releaseNotes": "适配新版游戏的选牌方式，修复部分辅助选牌操作可能不生效的问题。",
+      "packageUrl": "packages/play-assist/0.2.84.json",
+      "sha256": "3f2f0ad16b801d2ecf8a28b74ce0efb9ec6aff17bb5bb114f15184d7496ac0a1"
     },
     {
       "id": "daily-rewards",
       "name": "日常领奖",
-      "version": "0.7.61",
+      "version": "0.7.62",
       "icon": {
         "paths": [
           "M3 8h18v4H3ZM5 12v9h14v-9M12 8v13",
@@ -184,9 +184,9 @@
       "minCoreVersion": "0.6.38",
       "apiVersion": 1,
       "description": "签到、任务、邮件与活动自动领奖",
-      "releaseNotes": "单独开启任务领奖时也会检查官阶任务，改进帅点领取。",
-      "packageUrl": "packages/daily-rewards/0.7.61.json",
-      "sha256": "644cfa450492b5772c331d729c069256ce27272d85ced5de9959570e64a6d0e0"
+      "releaseNotes": "修复部分在线奖励领取后一直显示待确认的问题。根据游戏返回的进度和奖励记录核对领取结果。",
+      "packageUrl": "packages/daily-rewards/0.7.62.json",
+      "sha256": "9b62c8feb7595ca86cc852804bde7bcf1466a05de559d322ad7e3c48d1e02256"
     },
     {
       "id": "seckill",
@@ -213,7 +213,7 @@
     {
       "id": "gaizhu",
       "name": "盖主速刷",
-      "version": "0.2.20",
+      "version": "0.2.21",
       "icon": {
         "paths": [
           "M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3",
@@ -232,9 +232,9 @@
         "baisheng"
       ],
       "description": "双人盖主速刷，身份国战单骑挂机",
-      "releaseNotes": "新增官阶任务模式，按武将专精点将并自动领取帅点，缺将或未解锁时停止。点将可能消耗点将卡。",
-      "packageUrl": "packages/gaizhu/0.2.20.json",
-      "sha256": "f375c6d745d5cfd1c6f59e9f2a89a386eec50549a32d93ffd6663a8ba6be1a29"
+      "releaseNotes": "适配新版游戏的房间设置，修复自动修改房间规则可能不生效的问题。",
+      "packageUrl": "packages/gaizhu/0.2.21.json",
+      "sha256": "45468d3212a794d8b176b8719167673caefa055005e6ea627e5b5d0c500accda"
     },
     {
       "id": "effects",
@@ -261,7 +261,7 @@
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.160",
+      "version": "0.4.164",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -276,14 +276,14 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "可在武将详情中预览曹金玉「水殿香来」和界夏侯氏「浮瓜沉李」的未和谐版。开启本地换肤后按账号记住选择，下次对局仅自己可见。缺少图片或动皮时按需联网加载。",
-      "packageUrl": "packages/skins/0.4.160.json",
-      "sha256": "800d581f746fb5daffef31b04010fbae43a975ccfe826183a4a405c582c51e77"
+      "releaseNotes": "可筛选收藏、限时、多形态等皮肤，按品质、持有数或朱砂价格排序。跨服皮肤可按皮肤名搜索、筛选动态和多形态。预览可能联网加载素材，本地换肤仅自己可见。",
+      "packageUrl": "packages/skins/0.4.164.json",
+      "sha256": "2d42e95d12ad2cb4e59212da05c2fd466cd344579bbc82ccc97beb834c3dd1c2"
     },
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.114",
+      "version": "0.3.120",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -298,9 +298,9 @@
       "minCoreVersion": "0.6.272",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "移除一键托管。云端玄算可在匹配前选择 A、B、C 模型，默认 B。累计刷豆满 1 万，每日签到可领 50 额度，在线刷豆也计入，原高档保留。开启后会上传对局信息和录像，连打会消耗欢乐豆和额度。",
-      "packageUrl": "packages/poker-lobby/0.3.114.json",
-      "sha256": "c6e913cac719fc6f3589242181001317895750355229b48043cdbf466a8feb7f"
+      "releaseNotes": "云端连打改进蛊惑、节命、丰姿、严整等技能处理。待交录像会从本账号游戏缓存或官方服务自动补交，可查看进度，无需手选文件。云端推理需更新到 0.3.120，启用后会上传对局信息和完整录像，连打会消耗欢乐豆和额度。",
+      "packageUrl": "packages/poker-lobby/0.3.120.json",
+      "sha256": "a144d60dcf408b2994f949f93f25976420192894b4b2219097fa4e2e8cad0aa3"
     },
     {
       "id": "themes-flow",

@@ -1,5 +1,8 @@
 import { read } from '../../shared/safe-read.js';
+import { concealedPassKey } from './live/gu-huo.js';
 import { getPracticeReplay, settlementId } from './training-replay.js';
+
+export { concealedPassKey };
 
 const HOURS = 3600000;
 const inHours = time => (time + 8 * HOURS) % (24 * HOURS) >= 10 * HOURS;
@@ -56,25 +59,6 @@ export function prepareExchangeRecovery(s, plan) {
       && !!next.adviceTurn?.key && next.adviceTurn.key !== d.key && next.adviceTurn.reference === null
       && openingHand(next, 20) && next.hand.every(c => c.id !== card.id && before.get(c.id) === c.rank);
   };
-}
-
-// Only a fully concealed Gu Huo play with a native pass action. Use the
-// original public event and its count. Never infer card faces from the prompt.
-export function concealedPassKey(s) {
-  const { selfSeat, challenge, adviceTurn, hand } = s;
-  if (!adviceTurn?.key || adviceTurn.reference !== undefined || !s.canPass || s.phase !== 202
-      || s.turnSeat !== selfSeat || !s.completeHand || s.leaving || s.ended || s.pending
-      || s.trustee || s.trusteePending || s.decision || s.hintPending || s.selected?.size
-      || !challenge || ![0, 1, 2].includes(challenge.seat) || challenge.seat === selfSeat
-      || challenge.cards?.length !== 0 || !Number.isSafeInteger(challenge.count) || challenge.count < 1
-      || challenge.count > 28 || !hand?.length || hand.length !== s.seats.find(p => p.id === selfSeat)?.count
-      || !hand.every(c => !c.hidden && !c.virtual && Number.isSafeInteger(c.id) && c.id > 0 && c.rank >= 3 && c.rank <= 17)
-      || new Set(hand.map(c => c.id)).size !== hand.length) return null;
-  const last = s.history.findLast(e => e.type === 'play');
-  if (last?.hidden !== true || last.seat !== challenge.seat || last.cards?.length !== 0
-      || last.count !== challenge.count || s.seats.find(p => p.id === last.seat)?.generalId !== 8028) return null;
-  return JSON.stringify(['concealed-pass', selfSeat, adviceTurn.key, last.seat, last.count, s.history.length,
-    hand.map(c => [c.id, c.rank, c.wildSkill]), s.seats.map(p => [p.id, p.count, p.showSeat])]);
 }
 
 export function createPokerTraining(ctx, { lobby, advisor, getActivityMode },

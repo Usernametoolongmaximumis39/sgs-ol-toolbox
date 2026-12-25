@@ -48,6 +48,19 @@ test('Jie Jiang Wei displays the second Tiao Xin only when the native use state 
   tiaoxin.Seat.InDealRound = false;
   assert.equal(skillCount(tiaoxin), null);
 });
+test('Jie Zhong Hui Pai Yi counts from one and follows the native phase allowance', () => {
+  const paiyi = skill({ SkillId: 3915, SpecialModeDesc: '出牌阶段限一次，本阶段此技能改为限两次。' });
+  const seen = new Set();
+  for (const [limit, used, expected] of [[1, 0, 1], [1, 1, 0], [2, 1, 1], [2, 2, 0], [1, 0, 1],
+    [undefined, 0, null], [1, undefined, null]]) {
+    paiyi.TimelimitRound = limit;
+    paiyi.GetSkillUseCountInRound = () => used;
+    assert.equal(skillCount(paiyi, seen).remaining, expected);
+  }
+  paiyi.Seat.InDealRound = false;
+  assert.equal(skillCount(paiyi, seen), null);
+  assert.equal(skillCount(skill({ SkillId: 440, SpecialModeDesc: '出牌阶段限一次，你可以移去一张“权”。' })), null);
+});
 test('RenChe displays the native play-phase limit from the first use, even at one', () => {
   let limit = 1, used = 0;
   const renChe = { ...skill({ SkillId: 4009, SpecialModeDesc: '出牌阶段限X次，你可弃置X张牌。' }),

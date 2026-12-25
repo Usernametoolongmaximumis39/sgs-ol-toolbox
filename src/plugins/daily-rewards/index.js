@@ -25,8 +25,8 @@ function rewardSceneReady(ctx) {
 }
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.61', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '单独开启任务领奖时也会检查官阶任务，改进帅点领取。', minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.62', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '修复部分在线奖励领取后一直显示待确认的问题。根据游戏返回的进度和奖励记录核对领取结果。', minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));

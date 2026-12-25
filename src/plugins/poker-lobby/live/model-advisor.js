@@ -1,5 +1,6 @@
 import { ResourceScope } from '../../../core/resources.js';
 import { read } from '../../../shared/safe-read.js';
+import { concealedPassKey } from './gu-huo.js';
 import { createModelPilot } from './model-pilot.js';
 import { modelObservation, recordedTurn, describeMove } from './model-view.js';
 export { modelObservation };
@@ -47,7 +48,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
     return !!round.link;
   });
   let importing = false;
-  let quota, refreshing = false, missing = false, renewAt = 0;
+  let quota, refreshing = false, deliveryStatus = '', renewAt = 0;
   async function accountStatus(signal, valid, interactive) {
     const identity = owner;
     const same = () => valid() && owner === identity && identity === read(() => ctx.native.account()?.id);
@@ -82,12 +83,12 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
       const credential = paired;
       delivery = deliveryQueue(ctx,credential,identity,result.channel,
         () => live() && paired === credential && identity === read(() => ctx.native.account()?.id),
-        message => ctx.notify?.(message), undefined, due => {
-          if (paired === credential && missing !== due) { missing = due; publish(state); }
+        message => ctx.notify?.(message), undefined, message => {
+          if (paired === credential && deliveryStatus !== message) { deliveryStatus = message; publish(state); }
         }, value => {
           if (paired === credential && value !== quota) { quota = value; publish(state); }
         });
-      missing = result.access === 'record_due';
+      deliveryStatus = '';
       void delivery.sync();
     }
     return result;
@@ -106,6 +107,14 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
         releasing = cloudCall(ctx,token,'wait',[value],ctx.scope.signal).catch(() => {});
       return releasing;
     };
+    const waitForFilm = async () => {
+      if (queued) await release();
+      if (!valid()) return false;
+      delivery?.wake();
+      publish({ status:'等待录像确认，收件后自动匹配' });
+      await pauseCloud(2000,signal);
+      return false;
+    };
     const waitForCloud = run => retryCloud(run,valid,signal,7200000,
       () => publish({ status:'云端连接中断，恢复后自动匹配' }));
     try {
@@ -119,14 +128,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
           token = paired;
           if (check.current || check.pending) throw Error('上一局尚未结算，已停止连打');
           if (check.access === 'exhausted') throw Error('额度已用完，已停止连打');
-          if (check.access === 'record_due') {
-            if (queued) await release();
-            if (!valid()) return false;
-            missing = true;
-            publish({ status:'正在等候补交录像，收件后自动匹配' });
-            await pauseCloud(2000,signal);
-            return false;
-          }
+          if (check.access === 'record_due') return waitForFilm();
           if (!['ok','capacity'].includes(check.access)) throw Error('云端暂不可用，已停止连打');
           if (check.inferenceReady === false) {
             if (queued) await release();
@@ -160,6 +162,10 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
           if (ack.position !== 0 || !Number.isSafeInteger(ack.remainingMs) || ack.remainingMs > 300000)
             throw Error('云端名额未确认');
           return {release,until:start + ack.remainingMs - 10000};
+        }).catch(e => {
+          // A film can become overdue between status and the seat reservation.
+          if (e.code === 'record_due' && valid()) return waitForFilm();
+          throw e;
         });
         if (valid() && granted) { queued = false; return granted; }
       }
@@ -286,7 +292,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
       if (hand) session.lastHand = hand;
     }
     pilot.observe();
-    if (!pilot.active()) return stop();
+    if (!pilot.active() || pilot.skillPending()) return stop();
     const turn = current();
     if (!turn?.input) { stop(); return; }
     if (turn.key === lastKey) return;
@@ -376,7 +382,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
     session?.fallback?.stop();
     round = null;
     matcher.stop();
-    missing = false;
+    deliveryStatus = '';
     delivery?.close();
     delivery = null;
     pilot.reset();
@@ -517,7 +523,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
         }
       }
       if (auto) {
-        if (target.cloud && controls && pilot.begin(model,true)) {
+        if (target.cloud && controls && pilot.begin(model,true,concealedPassKey)) {
           if (!rejoin && !auto.continuing) series.start();
           round = target;
           publish({status:rejoin ? '正在核实重连牌桌' : '自动连打中'});
@@ -582,16 +588,12 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
         if (live() && epoch === activation) ctx.notify?.('历史同步未完成，请确认服务已支持并回到大厅重试');
       } finally { importing = false; publish(state); }
     },
-    submitReplay(file) {
-      if (syncAccount() || !delivery) return ctx.notify?.('请先开启云端玄算，再补交录像');
-      void delivery.sync(file);
-    },
     selectScheme(value) {
       if (!['A','B','C'].includes(value) || session || round || matcher.busy() || pilot.active()) return;
       scheme = value;
       publish(state);
     },
-    view: () => ({ ...state, scheme, enabled, quota, importing, series:series.view(), canUpload: Boolean(delivery && missing), connected: ready && enabled,
+    view: () => ({ ...state, scheme, enabled, quota, importing, series:series.view(), deliveryStatus, connected: ready && enabled,
       matching: matcher.busy(), continuous: Boolean(round), inTable: Boolean(session), ...pilot.view() }),
   };
 }

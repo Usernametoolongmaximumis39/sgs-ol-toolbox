@@ -9,3 +9,8 @@ export function findBackgroundLayer(stage) {
   }
   return null;
 }
+
+export const backgroundImageMethod = layer => typeof layer.st === 'function' ? 'st'
+  : typeof layer.tt === 'function' ? 'tt' : 'O';
+export const backgroundBoneMethod = layer => typeof layer.Li === 'function' ? 'Li'
+  : typeof layer.Ci === 'function' ? 'Ci' : 'wt';

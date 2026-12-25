@@ -18,9 +18,9 @@ import { cachedNativeWindow, watchNativeWindowEvents } from '../../shared/window
 const BATTLE_EVENTS = new Set(['toolbox:gap', 'MsgGamePlayCardNtf', 'MsgReconnectGame',
   'MsgReconnectGameHand', 'SmsgGameSetCharacter', 'GsCGuoZhanSetCharacter', 'ClientLeavetableRep', 'ClientLoginRep']);
 export const manifest = {
-  id: 'player-info', name: '资料与将池', version: '0.4.56', apiVersion: 1, contractVersion: 1,
+  id: 'player-info', name: '资料与将池', version: '0.4.64', apiVersion: 1, contractVersion: 1,
   journalEvents: ['toolbox:snapshot', ...BATTLE_EVENTS],
-  releaseNotes: '修复斗地主选将时资料卡和将灯被选将窗口挡住的问题。选将结束后，资料卡会回到牌桌原位。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
+  releaseNotes: '武将列表可按势力、前缀、品质、体力和技能类型等组合筛选，并查看武将预览。默认开启，可在资料与将池中关闭「增强武将筛选」。', minCoreVersion: '0.6.297', description: '玩家资料、将灯人机提示与将池方案',
   icon: PLAYER_INFO_ICON,
   priority: 30200, categories: ['game'],
 };
@@ -89,11 +89,20 @@ export function activate(ctx) {
     set(enabled) { ctx.settings.set('generalPools', enabled); updateGeneralPools(); },
   };
   const trialCards = createTrialCardShield(ctx);
-  ctx.ui?.registerPanel({ id: 'settings', category: 'game', render: container => renderPlayerSettings(ctx, container, settings, lamps, pools, trialCards) });
+  const enhancedGeneralFilterEnabled = () => ctx.settings?.get('enhancedGeneralFilter', true) !== false;
+  let syncGeneralLists;
+  const generalFilter = ctx.settings && {
+    enabled: enhancedGeneralFilterEnabled,
+    set(enabled) {
+      ctx.settings.set('enhancedGeneralFilter', Boolean(enabled));
+      queueProfiles();
+    },
+  };
+  ctx.ui?.registerPanel({ id: 'settings', category: 'game', render: container => renderPlayerSettings(ctx, container, settings, lamps, pools, trialCards, generalFilter) });
   let banner = null, account, battle = null, announced = false, profiles = new Map();
   let battleQueued = false, profileQueued = false, pendingSnapshot;
-  const syncGeneralLists = createGeneralLists(ctx);
-  const bindWindows = watchNativeWindowEvents(scope, [...PROFILE_WINDOWS, ...GENERAL_LIST_WINDOWS], queueProfiles);
+  syncGeneralLists = createGeneralLists(ctx, { isEnhancedEnabled: enhancedGeneralFilterEnabled });
+  const bindWindows = watchNativeWindowEvents(scope, [...PROFILE_WINDOWS, ...GENERAL_LIST_WINDOWS, 'GeneralFilterWin'], queueProfiles);
   const cycle = fn => ctx.game.withSceneCycle ? ctx.game.withSceneCycle(fn) : fn();
   function clear() { banner?.remove(); banner = null; }
   function theme() {

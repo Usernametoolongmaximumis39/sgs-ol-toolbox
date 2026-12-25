@@ -29,7 +29,13 @@ export async function downloadOfficialReplay(win, connection, gameId, signal, cu
   if (!metadata || !current()) return null;
   const reply = JSON.parse(new TextDecoder().decode(metadata));
   if (reply?.code !== 0 && reply?.code !== '0' || typeof reply.data?.record_url !== 'string') return null;
-  const replay = new URL(reply.data.record_url);
+  return downloadReplayFile(win,reply.data.record_url,signal,current);
+}
+
+export async function downloadReplayFile(win, address, signal, current) {
+  if (signal?.aborted || !current()) return null;
+  const options = { signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' };
+  const replay = new URL(address);
   if (replay.origin !== 'https://olgamevideofile.sanguosha.com' || replay.username || replay.password) return null;
   return responseBytes(await win.fetch(replay.href, options), MAX_FILE_BYTES);
 }

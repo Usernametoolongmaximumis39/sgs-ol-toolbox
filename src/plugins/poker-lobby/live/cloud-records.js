@@ -1,3 +1,4 @@
+import { independentSkill } from './model-skills.js';
 import { read } from '../../../shared/safe-read.js';
 import { GENERAL_PAGE_SIZE, readPokerGeneralPage } from '../general-stats.js';
 import { matchScores } from './match-scores.js';
@@ -7,7 +8,7 @@ import { POKER_ZONE } from '../replay/remaining.js';
 import { pauseCloud, retryCloud } from './cloud-retry.js';
 
 export const CLOUD_ORIGIN = 'https://sgsol.qdbyh.cn';
-export const PLUGIN_VERSION = '0.3.114';
+export const PLUGIN_VERSION = '0.3.120';
 const seats = [0, 1, 2];
 const number = (v, max = 1e10) => Number.isSafeInteger(v) && v >= 0 && v <= max ? v : null;
 const card = c => ({ id: c.id, rank: c.rank, suit: c.suit, ...(c.as && { as: c.as }),
@@ -34,7 +35,7 @@ async function request(ctx, token, route, args, signal, delivery) {
   const login = route === 'login' || route === 'poll', upload = route === 'upload';
   if (!login && !/^[0-9a-f]{64}$/.test(token)) throw Error('请在工具箱重新配对云端服务');
   if (!login && !upload && !['status','wait','begin','append','decide','suspend','history','link'].includes(route)) throw Error('接口无效');
-  if (upload && (!(args[1] instanceof Uint8Array) || !args[1].length || args[1].length > 12582912)) throw Error('请提交有效的 .sip 录像');
+  if (upload && (!(args[1] instanceof Uint8Array) || !args[1].length || args[1].length > 12582912)) throw Error('录像文件无效');
   const timeout = new AbortController();
   const abort = () => timeout.abort();
   if (signal?.aborted) abort();
@@ -63,8 +64,8 @@ async function request(ctx, token, route, args, signal, delivery) {
     if (!response.ok && data?.error === 'busy' && ['decide','wait','begin','append','status'].includes(route))
       throw Object.assign(Error('云端繁忙'),{transient:true,code:'busy'});
     if (!response.ok) throw Object.assign(Error(({ login: '请重新配对云端服务', exhausted: '额度已用完，已停止连打',
-      record_due: '请先补交逾期录像', pending_settlement: '上一局尚待核实', capacity: '暂时没有空闲名额',
-      record_mismatch:'录像与本局不符，请核对后补交', unsupported:'录像格式暂不支持', identity:'请确认已登录游戏并重新配对',
+      record_due: '录像待自动补交', pending_settlement: '上一局尚待核实', capacity: '暂时没有空闲名额',
+      record_mismatch:'录像与本局不符', unsupported:'录像格式暂不支持', identity:'请确认已登录游戏并重新配对',
       challenge:'云端配对已过期，请重新配对',owner:'请使用绑定当前用户码的 QQ 确认',
       context: '本次牌桌数据无效' })[data?.error] || '云端暂不可用'),{code:data?.error});
     return data;
@@ -116,6 +117,7 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
   const generals = [null,null,null], counts = [17,17,17];
   let id, seq = 0, pending = 0, failed = false, done = false, offered, hero, hand, bottom, lord;
   let previous, passes = 0, bids = 0, grabs = 0, revealed = false, ownTurn = false, started = false;
+  let beforeSkill;
   let bidSeat, turnSeat, rate = 1, surrendered = false, swapped = 0, manualSwap = false;
   let effect, failure, deferredTurn, earlySeat, bombRate, playSkill, expected;
   const skip = new Set();
@@ -261,6 +263,7 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
       return;
     }
     if (!revealed || !seats.includes(seat) || !(generals[seat] === 7999 + id || id === 100 && lord === seat)) return;
+    if (seat === self && independentSkill(id)) beforeSkill = undefined;
     if (id === 5) { playSkill = seat; return; }
     if (id === 43 && live) {
       expected = seat;
@@ -340,7 +343,7 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
       seat: input.seat, landlord: input.landlord, heroes: input.heroes,
       hand: input.hand.map(c => ({...card(c), ...(c.yiji && {yiji:true})})),
       previous: input.previous && {type:input.previous.type,rank:input.previous.rank,
-        score:input.previous.score,size:input.previous.cards.length},
+        score:input.previous.score,size:input.previous.cards?.length ?? input.previous.size},
       previousSeat: input.previousSeat, next: input.next, skillUses: input.skillUses,
       remaining: input.remaining, visibleRanks: input.visibleRanks,
       history: input.history?.slice(-96).map(({seat,type,rank,size,ranks}) => ({seat,type,rank,size,ranks})),
@@ -462,7 +465,7 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
       chain = finish(closing,chain).catch(() => {
         if (closing.conflict) delivery?.discard?.(id);
         else delivery?.failed();
-        if (valid()) notify('结算待核实，请保留录像');
+        if (valid()) notify('结算待核实，将自动重试');
       });
       return;
     }
@@ -524,10 +527,18 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
       trusteeTurn = d.seat === self && trustee;
       // Opponents can use a skill and receive a second prompt before they
       // actually play. Only commit their turn when the broadcast arrives.
-      if (d.seat === self && input) turn(self,input);
+      // An independent skill can consume this prompt. Keep the original
+      // view for a manual play, but commit only the post-skill view to decide.
+      beforeSkill = undefined;
+      if (live && d.seat === self && input && !trustee && independentSkill(input.skill) && metrics().taking) {
+        beforeSkill = input;
+        deferredTurn = self;
+      } else if (d.seat === self && input) turn(self,input);
       else deferredTurn = d.seat;
     }
     else if (type === 'played') {
+      if (d.seat === self && beforeSkill) turn(self,beforeSkill);
+      beforeSkill = undefined;
       const byTrustee = trusteeTurn || trustee;
       trusteeTurn = false;
       if (live) { ownTurn = false; deferredTurn = undefined; }
@@ -564,6 +575,7 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
       // Preserve the event stream and let the next genuine prompt carry its
       // own complete view; do not reuse a trick or selection across the gap.
       if (live) {
+        beforeSkill = undefined;
         trustee = trusteeTurn = false;
         turnSeat = deferredTurn = previous = effect = expected = playSkill = bombRate = lastView = undefined;
         passes = 0;
@@ -581,7 +593,10 @@ export function openCloudTable(ctx, match, origin, channel, send, current, metri
     checkpoint: () => valid() && !failed && !done && id && seq === pending ? {id,seq} : null,
     async decide(signal,input,budget = 0,onRetry) {
       const until = Date.now() + budget;
-      if (!failed && !done && (live || deferredTurn === self) && input) turn(self,input);
+      if (!failed && !done && (live || deferredTurn === self) && input) {
+        beforeSkill = undefined;
+        turn(self,input);
+      }
       const index = pending;
       await chain;
       if (failed) throw Error(failure);

@@ -13,8 +13,8 @@ import { createWallpaperPreview } from './wallpaper-preview.js';
 const nativeSkinShortcut = { code: 'KeyK', ctrl: true, alt: true };
 
 export const manifest = {
-  id: 'backgrounds', name: '自定义背景', version: '0.2.28', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '在牌局内打开装扮菜单即可切换自定义背景，修复小窗口中背景列表的布局和切换问题。效果仅自己可见。', minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
+  id: 'backgrounds', name: '自定义背景', version: '0.2.29', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '适配新版装扮窗口，修复场景切换时自定义背景可能消失的问题。背景仅自己可见。', minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
   icon: BACKGROUNDS_ICON,
   description: '用本地图片、视频或皮肤换背景',
 };

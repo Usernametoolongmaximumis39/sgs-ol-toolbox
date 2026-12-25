@@ -85,14 +85,16 @@ function createIndex(rows, win, signal) {
     const entry = entries.get(id);
     if (entry?.general === general) return entry;
   }
-  function searchSkins(query) {
+  function searchSkins(query, { includeName = false } = {}) {
     const categories = new Map(), all = [];
     const phrase = normalize(query);
     if (!phrase) return { all, categories };
     const base = phrase.replace(/^界[·・\s]?/, '');
     for (const entry of entries.values()) {
       const general = normalize(entry.general);
-      if (!general.includes(phrase) && (!base || !general.includes(base))) continue;
+      const matchGeneral = general.includes(phrase) || (Boolean(base) && general.includes(base));
+      const matchName = includeName && (normalize(entry.name).includes(phrase) || String(entry.id).includes(phrase));
+      if (!matchGeneral && !matchName) continue;
       all.push(entry);
       if (!categories.has(entry.general)) categories.set(entry.general, []);
       categories.get(entry.general).push(entry);

@@ -17,11 +17,42 @@ export async function olSkinNames(game) {
   return names;
 }
 
-export function filterCrossSkins(entries, names, hideMatches, hideClassic) {
+export function isCrossDynamic(entry) {
+  return Boolean(entry?.motion || (entry?.mobileMotion && !entry?.mobileForm) || entry?.isDynamic || entry?.dynamicId);
+}
+
+export function filterCrossSkins(entries, names, hideMatches, hideClassic, extra = null) {
   return entries.filter(entry => {
     const key = title(entry.name);
-    return entry.classic || classic.test(key) ? !hideClassic : !hideMatches || !names.has(key);
+    const keepBase = entry.classic || classic.test(key) ? !hideClassic : !hideMatches || !names.has(key);
+    if (!keepBase) return false;
+    if (!extra) return true;
+    if (extra.dynamicOnly && !isCrossDynamic(entry)) return false;
+    if (extra.multiFormOnly && !extra.isMultiForm?.(entry)) return false;
+    if (extra.effectsOnly && !entry.effects) return false;
+    if (extra.voicedOnly && !extra.hasVoices?.(entry)) return false;
+    if (extra.favoriteOnly && !extra.favorites?.has(crossCardId(entry))) return false;
+    return true;
   });
+}
+
+export function sortCrossSkins(entries, sort = 'default', favorites = []) {
+  const rank = new Map(favorites.map((id, index) => [id, index]));
+  const favOrder = entry => rank.get(crossCardId(entry)) ?? favorites.length;
+  const indexed = entries.map((entry, index) => ({ entry, index }));
+  indexed.sort((a, b) => {
+    const favDiff = favOrder(a.entry) - favOrder(b.entry);
+    if (favDiff) return favDiff;
+    if (sort === 'dynamic') {
+      const dynDiff = Number(isCrossDynamic(b.entry)) - Number(isCrossDynamic(a.entry));
+      if (dynDiff) return dynDiff;
+    } else if (sort === 'name') {
+      const nameDiff = String(a.entry.name || '').localeCompare(String(b.entry.name || ''), 'zh-CN');
+      if (nameDiff) return nameDiff;
+    }
+    return a.index - b.index;
+  });
+  return indexed.map(item => item.entry);
 }
 
 export const crossCardId = entry => JSON.stringify([entry.general, entry.id]);
@@ -57,6 +88,17 @@ export function drawCardActions(ctx, group, actions) {
 export const CROSS_CARD_STYLES = `
 .card-filters{display:flex;align-items:center;flex-wrap:wrap;gap:.4em 1em;min-width:0}
 .card-filters label{display:inline-flex;align-items:center;gap:.45em;white-space:nowrap;cursor:pointer;font-size:.92em;min-height:30px}
+.cross-filter-bar{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:.4em .65em;min-width:0}
+.cross-chips{display:flex;align-items:center;flex-wrap:wrap;gap:.35em;min-width:0}
+.cross-chips button{flex:0 0 auto;min-height:30px;padding:3px .65em;white-space:nowrap;font-size:.88em;border-radius:6px}
+.cross-chips button[aria-pressed=true]{color:var(--sgs-accent,#dbba70);border-color:var(--sgs-accent,#dbba70);background:var(--sgs-raised,#332d23);box-shadow:inset 2px 0 var(--sgs-accent,#dbba70)}
+.cross-filter-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.4em;min-width:0;margin-left:auto}
+.cross-sort{flex:0 0 auto}
+.cross-sort>button{flex:0 0 auto;min-height:30px;padding:3px .55em;white-space:nowrap;font-size:.86em}
+.cross-filter-reset{flex:0 0 auto;min-height:30px;padding:3px .6em;white-space:nowrap;font-size:.86em;color:var(--sgs-accent,#dbba70)}
+:host([data-native-panel]) .cross-filter-bar{padding:4px 4px 2px;gap:4px;border-bottom:1px solid var(--sgs-border,#665b42);background:var(--sgs-bg,#201e1a)}
+:host([data-native-panel]) .cross-chips{gap:3px}
+:host([data-native-panel]) .cross-chips button,:host([data-native-panel]) .cross-sort>button,:host([data-native-panel]) .cross-filter-reset{min-height:24px;padding:2px 6px;font-size:calc(11px + var(--sgs-font-offset,0px));border-radius:3px}
 .results{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:12px;align-content:start;min-width:0;padding:2px}
 .skin-card{position:relative;width:100%;max-width:178px;min-width:0;justify-self:center}
 .results>[data-more]{grid-column:1/-1}

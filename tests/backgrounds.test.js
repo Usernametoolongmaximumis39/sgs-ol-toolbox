@@ -400,6 +400,62 @@ test('a game-over event between polls keeps the player through victory, MVP and 
   assert.ok(f.effects.every(effect => effect.destroyed));
 });
 
+test('a gap before the result preserves the player and defers an early native room write', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.changeScene(f.battle);
+  f.select(); f.finish();
+  const binding = f.registry.binding;
+  f.layer.displayedInStage = false;
+  f.registry.refresh();
+  assert.equal(f.registry.binding, binding);
+  f.changeScene(null);
+  f.layer.displayedInStage = true;
+  f.layer.tt('res/early.png', true, false);
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/skin.png');
+  f.changeScene(f.battle);
+  f.registry.refresh();
+  assert.equal(f.registry.binding, binding);
+  f.scene('RoomScene');
+  f.registry.refresh();
+  assert.deepEqual(f.writes.at(-1), ['res/early.png', true, false]);
+  assert.ok(binding.scope.closed);
+});
+
+test('hall overrides stale game flags and supports the native O setter', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.registry.game.isInGame = () => true;
+  f.layer.O = f.layer.tt;
+  delete f.layer.tt;
+  f.scene('HallScene');
+  f.enable(true);
+  f.select(); f.finish();
+  assert.equal(f.skin.skin, 'res/skin.png');
+  f.layer.O('res/new.png');
+  f.skin.skin = 'res/race.png';
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/skin.png');
+  f.enable(false);
+  assert.equal(f.skin.skin, 'res/new.png');
+});
+
+test('start page receives only the latest global image and clears on opt-out', async t => {
+  const f = globalFixture(), images = [], sent = [];
+  t.after(() => f.scope.dispose());
+  Object.assign(f.registry.window, {
+    Image: class { constructor() { images.push(this); } },
+    document: { createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => 'jpeg' }) },
+    __SGS_TOOLBOX_USER_SETTINGS__: data => sent.push(data.image),
+  });
+  f.enable(true); f.select(); f.select('res/new.png');
+  images[1].onload(); images[0].onload();
+  f.enable(false);
+  await Promise.resolve();
+  assert.deepEqual(sent, ['', 'jpeg', '']);
+});
+
 test('late shared-layer writes wait for exit and never replace a newer room background', t => {
   for (const exit of ['switch', 'destroy', 'newer']) {
     const f = globalFixture();
@@ -463,6 +519,78 @@ test('settlement stays in battle mode until the global background can take over 
   assert.equal(f.registry.status, '静态全局背景已启用');
   f.enable(false);
   assert.deepEqual(f.writes.at(-1), ['res/next-hall.png', true, false]);
+});
+
+test('mounted Shanhe keeps its wallpaper when seats and listeners disappear before GAME_OVER_EVENT', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const manager = Object.assign(new f.Seat(), { GameStartPlay: true });
+  const scene = Object.assign(f.battle, { SceneName: 'RogueLikeGameScene', gameManager: manager, waitFightId: false });
+  const ui = scene.SelfSeatUi;
+  ui.seat.General = {};
+  ui.seatAvatar = { generalCard: ui.seat.General };
+  const events = f.registry.game.getDispatcher()._events;
+  events.BACKGROUND_USEDID_GOT = { caller: scene, method: scene.SetWallPaperById };
+  events.SELECT_WALLPAPER = { caller: scene, method: scene.OnNormalWallPaperChange };
+  f.changeScene(scene);
+  f.select(); f.finish(undefined, { width: 1600, height: 900 });
+  const binding = f.registry.binding;
+  assert.ok(binding);
+  delete events.BACKGROUND_USEDID_GOT;
+  delete events.SELECT_WALLPAPER;
+  ui.seatAvatar.generalCard = null;
+  f.registry.refresh();
+  assert.equal(f.registry.binding, binding);
+  scene.SelfSeatUi = null;
+  scene.initialized = false;
+  f.registry.game.isInGame = () => false;
+  f.registry.refresh();
+  f.layer.updateBgSize();
+  assert.equal(f.registry.binding, binding);
+  assert.equal(f.fills[0].visible, true);
+  assert.equal(f.skin.skin, 'res/skin.png');
+  manager.event('GAME_OVER_EVENT');
+  assert.equal(binding.settling, true);
+  f.scene('RogueSmallMapScene');
+  f.registry.refresh();
+  assert.ok(binding.scope.closed);
+});
+
+test('a nested Shanhe city fallback neither yields like a skill nor blocks a reused fight', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const scene = Object.assign(f.battle, {
+    SceneName: 'RogueLikeGameScene', gameManager: { GameStartPlay: true, chooseGeneralComplete: true },
+    onWallPaperChange() { this.waitFightId = true; this.SetWallPaperByUrl('res/city.png'); },
+  });
+  const events = f.registry.game.getDispatcher()._events;
+  events.BACKGROUND_USEDID_GOT = { caller: scene, method: scene.SetWallPaperById };
+  events.SELECT_WALLPAPER = { caller: scene, method: scene.OnNormalWallPaperChange };
+  f.changeScene(scene);
+  f.select(); f.finish(undefined, { width: 1600, height: 900 });
+  const binding = f.registry.binding;
+  scene.onWallPaperChange();
+  assert.equal(binding.yielded, false);
+  assert.equal(f.fills[0].visible, true);
+  assert.equal(f.skin.skin, 'res/skin.png');
+  scene.currentWeatherWallPaper = 1;
+  f.layer.tt('res/weather.png');
+  scene.onWallPaperChange();
+  assert.equal(binding.yielded, false);
+  assert.equal(f.skin.skin, 'res/weather.png');
+  scene.currentWeatherWallPaper = 0;
+  scene.OnNormalWallPaperChange();
+  scene.SetWallPaperByUrl('res/skill.png');
+  scene.onWallPaperChange();
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/skill.png');
+  scene.OnNormalWallPaperChange();
+  assert.equal(f.skin.skin, 'res/skin.png');
+  scene.gameManager.GameStartPlay = scene.gameManager.chooseGeneralComplete = false;
+  scene.onWallPaperChange();
+  f.registry.refresh();
+  assert.equal(f.registry.binding, null);
+  assert.equal(f.skin.skin, 'res/city.png');
 });
 
 test('Shanhe settlement keeps the current wallpaper through layout and native callbacks, without claiming a new fight', t => {
@@ -690,6 +818,79 @@ test('a failed background overlay layout still lets the game finish the native i
   assert.match(f.registry.status, /layout failed/);
 });
 
+test('an evicted local texture reloads once without losing the binding or backing off', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const url = 'blob:null/evicted#://';
+  f.registry.window.URL = { revokeObjectURL() {} };
+  f.registry.settings.set('battleBackground', { name: '本地', owner: 'backgrounds', localImageId: 7 });
+  f.registry.localImage = { id: 7, url, objectUrl: url };
+  let cached = { width: 1600, height: 900 };
+  f.registry.window.Laya.loader.getRes = key => key === url && cached;
+  f.changeScene(f.battle);
+  f.registry.refresh(); f.finish(undefined, cached);
+  const binding = f.registry.binding;
+  const drawn = [];
+  f.fills[0].children[0].graphics.drawTexture = texture => drawn.push(texture);
+  f.battle.SetWallPaperByUrl('res/skill.png');
+  cached = null;
+  f.registry.refresh(); f.registry.refresh();
+  assert.equal(f.pending.length, 2);
+  assert.equal(f.pending[1].url, url);
+  assert.equal(f.registry.ready, null);
+  assert.equal(f.registry.imageTexture, null);
+  assert.equal(f.skin.skin, 'res/skill.png');
+  cached = { width: 1600, height: 900 };
+  f.finish(undefined, cached);
+  assert.equal(f.skin.skin, 'res/skill.png');
+  f.battle.OnNormalWallPaperChange();
+  assert.equal(f.registry.binding, binding);
+  assert.equal(f.skin.skin, url);
+  assert.equal(f.registry.imageTexture, cached);
+  assert.equal(drawn.at(-1), cached);
+  assert.equal(f.registry.retryAt, 0);
+  assert.equal(f.registry.loadAttempts, 0);
+});
+
+test('Shanhe restores an evicted texture when the skill ends before the next poll', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const scene = Object.assign(f.battle, { SceneName: 'RogueLikeGameScene', gameManager: { GameStartPlay: true } });
+  scene.SelfSeatUi.seat.General = {};
+  f.changeScene(scene);
+  f.select(); f.finish(undefined, { width: 1600, height: 900 });
+  const binding = f.registry.binding;
+  scene.SetWallPaperByUrl('res/skill.png');
+  f.registry.imageTexture.destroyed = true;
+  scene.OnNormalWallPaperChange();
+  assert.equal(f.pending.length, 2);
+  assert.equal(f.registry.binding, binding);
+  f.finish(undefined, { width: 1600, height: 900 });
+  assert.equal(f.skin.skin, 'res/skin.png');
+  assert.equal(f.registry.retryAt, 0);
+});
+
+test('a destroyed texture is reloaded on battle re-entry even if the loader still returns it', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  let texture = { width: 1600, height: 900 };
+  f.registry.window.Laya.loader.getRes = () => texture;
+  f.changeScene(f.battle);
+  f.select(); f.finish(undefined, texture);
+  f.scene('RoomScene'); f.registry.refresh();
+  f.layer.tt('res/room.png');
+  texture.destroyed = true;
+  f.changeScene(f.battle); f.registry.refresh();
+  assert.equal(f.pending.length, 2);
+  assert.equal(f.registry.binding, null);
+  assert.equal(f.skin.skin, 'res/room.png');
+  texture = { width: 1600, height: 900 };
+  f.finish(undefined, texture);
+  assert.equal(f.registry.imageTexture, texture);
+  assert.equal(f.skin.skin, 'res/skin.png');
+  assert.equal(f.registry.retryAt, 0);
+});
+
 test('a local texture missing from the Laya cache cannot recursively re-enter loading', t => {
   const f = globalFixture();
   t.after(() => f.scope.dispose());
@@ -710,6 +911,28 @@ test('a local texture missing from the Laya cache cannot recursively re-enter lo
   f.registry.retryAt = 0;
   f.registry.refresh();
   assert.equal(f.skin.skin, url);
+});
+
+test('ordinary custom battles repair direct layer writes but yield to skills and weather', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.changeScene(f.battle);
+  f.select(); f.finish(undefined, { width: 1600, height: 900 });
+  f.layer.tt('res/late.png');
+  f.registry.refresh(); f.registry.refresh();
+  assert.deepEqual(f.writes, [['res/skin.png'], ['res/late.png'], ['res/skin.png']]);
+  f.battle.SetWallPaperByUrl('res/skill.png');
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/skill.png');
+  f.battle.OnNormalWallPaperChange();
+  assert.equal(f.skin.skin, 'res/skin.png');
+  f.battle.currentWeatherWallPaper = 1;
+  f.layer.tt('res/weather.png');
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/weather.png');
+  f.battle.currentWeatherWallPaper = 0;
+  f.registry.refresh();
+  assert.equal(f.skin.skin, 'res/skin.png');
 });
 
 test('a saved official wallpaper recovers from a late native reset in the next battle', t => {
@@ -751,6 +974,43 @@ test('a saved official wallpaper recovers from a late native reset in the next b
   f.registry.select('backgrounds', null);
   f.registry.refresh();
   assert.equal(f.skin.skin, 'res/battle-7.png');
+});
+
+test('global custom and official bindings survive missing scenes and hidden layers until disabled', t => {
+  for (const official of [false, true]) {
+    const f = globalFixture();
+    t.after(() => f.scope.dispose());
+    const dispatcher = new f.Seat();
+    f.registry.game.getDispatcher = () => dispatcher;
+    f.registry.game.getClass = () => class {
+      OnNormalWallPaperChange() { dispatcher.event('BACKGROUND_USEDID_GOT', 11); }
+      SetWallPaperById(id) { f.layer.tt(`res/official-${id}.png`); }
+    };
+    if (!official) f.select();
+    f.enable(true);
+    if (!official) f.finish();
+    const key = official ? 'officialBinding' : 'binding';
+    const binding = f.registry[key];
+    const url = official ? 'res/official-11.png' : 'res/skin.png';
+    assert.ok(binding);
+    f.changeScene(null);
+    f.registry.refresh();
+    assert.equal(f.registry[key], binding);
+    f.layer.displayedInStage = false;
+    f.registry.refresh();
+    f.scene('RoomScene');
+    f.registry.refresh();
+    assert.equal(f.registry[key], binding);
+    f.layer.displayedInStage = true;
+    f.registry.refresh();
+    assert.equal(f.registry[key], binding);
+    assert.deepEqual(f.writes, [[url]]);
+    f.changeScene(null);
+    f.enable(false);
+    assert.equal(f.registry[key], null);
+    assert.equal(f.skin.skin, 'res/hall.png');
+    assert.equal(dispatcher.events.size, 0);
+  }
 });
 
 test('global mode follows the official preference without saving a toolbox selection', t => {

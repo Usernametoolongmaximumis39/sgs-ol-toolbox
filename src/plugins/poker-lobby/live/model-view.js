@@ -12,8 +12,11 @@ const safeCard = c => ({ id: c.id, rank: c.rank, suit: c.suit,
 function publicPlay(previous) {
   const { type, score, cards } = previous;
   const main = point(type, score);
-  if (!valid(type, 1, 9999) || !valid(score, 1, 1000000) || !rank(main) ||
-      !cards?.length || !cards.every(known)) return null;
+  if (!valid(type, 1, 9999) || !valid(score, 1, 1000000) || !rank(main)) return null;
+  // A carried declaration describes the target, never the covering player's cards.
+  if (previous.guHuo === 'carried' && !cards && valid(previous.size, 1, 36))
+    return { type, rank: main, score, size: previous.size };
+  if (!cards?.length || !cards.every(known)) return null;
   return { type, rank: main, score, cards: cards.map(c => ({ ...safeCard(c),
     ...(rank(c.wild) && { as: c.wild }), ...(c.virtual && { virtual: true }) })) };
 }
@@ -152,6 +155,6 @@ export function describeMove(row, input) {
     cards.push(declared === held.rank ? from : from + '→' + cardFace(0, 0, declared).face);
   }
   if (input.requiredCardId && !seen.has(input.requiredCardId)) return null;
-  const title = (m.skill ? SKILLS[m.skill] + ' · ' : '') + playType(m.type, m.cards.length);
+  const title = (m.skill ? SKILLS[m.skill] + (m.bluff ? '虚报' : '') + ' · ' : '') + playType(m.type, m.cards.length);
   return { title, cards: cards.join(' ') };
 }

@@ -22,3 +22,13 @@ test('room settings: empty, literal 1, malformed and oversized passwords are rep
     assert.equal(rc.TableSetting.Password, Password); assert.equal(packet.TableId, 42);
   }
 });
+
+test('房间设置只调用当前代理的对象发送方法一次', () => {
+  for (const key of ['U', 'G', 'L']) {
+    let sent = 0;
+    const proxy = { [key](packet) { assert.equal(this, proxy); assert.equal(packet.TableId, 42); sent++; } };
+    const rc = { MasterIsSelf: true, on() {}, off() {}, TableSetting: { ...validRoomRule(), Password: '' } };
+    inspectHostRoom({ game: { getClass: () => RoomSettingsWindow, getServerProxy: () => proxy } }, { startUI: { rc } }).submit();
+    assert.equal(sent, 1);
+  }
+});

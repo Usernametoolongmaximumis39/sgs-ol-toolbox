@@ -445,6 +445,18 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         activeSeat = null;
         break;
       }
+      case 'play-revealed': {
+        // A full public reveal and affirmative verdict resolve the old play.
+        // No extra turn, hand debit, or second history entry is created.
+        const old = played.get(data.seat);
+        if (!old?.hidden || leadingSeat !== data.seat || old.count !== data.cards.length) break;
+        const cards = data.cards.map(displayCard);
+        const resolved = { ...old, hidden: false, guHuoRevealed: true, cards, combination: data.cardType, score: data.score };
+        played.set(data.seat, resolved);
+        history = history.map(item => item === old ? resolved : item);
+        remaining.play(cards);
+        break;
+      }
       case 'ack':
         if (pending?.kind !== data.action || (data.optionKey != null && pending.optionKey !== data.optionKey)) break;
         if (!data.accepted) {

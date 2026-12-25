@@ -17,7 +17,7 @@ export function createPlayerSettings(ctx, changed) {
     catch (error) { ctx.reportError?.(error); }
   } };
 }
-export function renderPlayerSettings(ctx, container, options, lamps, pools, trialCards) {
+export function renderPlayerSettings(ctx, container, options, lamps, pools, trialCards, generalFilter) {
   const { root, el, listen, segments, input, dispose } = ctx.ui.panel(container);
   root.dataset.playerSettings = '';
   const style = el('style', '', `
@@ -49,7 +49,7 @@ export function renderPlayerSettings(ctx, container, options, lamps, pools, tria
   trusteeship.type = 'checkbox';
   trusteeRow.append(el('span', 'pi-toggle-title', '显示托管'), trusteeship);
   root.append(trusteeRow);
-  for (const [control, title] of [[pools, '拓展将池'], [trialCards, '自动禁用体验卡']]) {
+  for (const [control, title] of [[pools, '拓展将池'], [trialCards, '自动禁用体验卡'], [generalFilter, '增强武将筛选']]) {
     if (!control) continue;
     const group = el('label', 'pi-toggle'), toggle = ctx.ui.styleSwitch(el('input'));
     toggle.type = 'checkbox';

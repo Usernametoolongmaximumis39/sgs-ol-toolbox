@@ -3,8 +3,8 @@ import { durationOf } from './model.js';
 import { createGaiZhu } from './runtime.js';
 
 export const manifest = {
-  id: 'gaizhu', name: '盖主速刷', version: '0.2.20', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '新增官阶任务模式，按武将专精点将并自动领取帅点，缺将或未解锁时停止。点将可能消耗点将卡。',
+  id: 'gaizhu', name: '盖主速刷', version: '0.2.21', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '适配新版游戏的房间设置，修复自动修改房间规则可能不生效的问题。',
   minCoreVersion: '0.6.555', dependencies: ['baisheng'], description: '双人盖主速刷，身份国战单骑挂机',
   icon: GAIZHU_ICON, priority: 21000, categories: ['automation'],
 };

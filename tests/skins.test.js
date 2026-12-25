@@ -9,7 +9,7 @@ import { OL_FILES, OL_ROOT } from '../src/plugins/skins/ol-assets.js';
 import { mountPluginUI } from '../src/ui/plugin-ui.js';
 import { readCatalogue, readInventory, collectSkins, summarizeSkins, filterSkins } from '../src/plugins/skins/model.js';
 import { createSkinCollection, resolveSkinRuntime } from '../src/plugins/skins/runtime.js';
-import { crossMotionKey, filterCrossSkins, olSkinNames } from '../src/plugins/skins/cross-cards.js';
+import { crossCardId, crossMotionKey, filterCrossSkins, olSkinNames, sortCrossSkins } from '../src/plugins/skins/cross-cards.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { isNativeNodeMounted, isNativeNodeVisibleOnStage } from '../src/shared/native-tree.js';
 import { createNativeSkins, openNativeSkinWindow } from '../src/plugins/skins/native.js';
@@ -2201,4 +2201,41 @@ test('other seat skin button opens via ShowWindowAfterCloseOther or OPEN_WINDOW 
     assert.equal(avatar.skinItemID, 0);
     assert.deepEqual(sent, []);
   } finally { h.close(); }
+});
+
+
+test('cross-server capability filters, skin-name search, and sorting keep favorites pinned first', () => {
+  const entries = [
+    { id: 10, general: '曹操', name: '青梅煮酒', motion: 'm1', effects: { actions: [] } },
+    { id: 20, general: '曹操', name: '雄姿英发', isDynamic: false },
+    { id: 30, general: '曹操', name: '傲视群雄', dynamicId: 930 },
+  ];
+  const favs = [crossCardId(entries[1])];
+  const extra = {
+    dynamicOnly: true,
+    multiFormOnly: false,
+    effectsOnly: false,
+    voicedOnly: false,
+    favoriteOnly: false,
+    isMultiForm: entry => entry.id === 30,
+    hasVoices: entry => entry.id !== 20,
+    favorites: new Set(favs),
+  };
+  assert.deepEqual(filterCrossSkins(entries, new Set(), false, false, extra).map(e => e.id), [10, 30]);
+  assert.deepEqual(filterCrossSkins(entries, new Set(), false, false, { ...extra, dynamicOnly: false, multiFormOnly: true }).map(e => e.id), [30]);
+  assert.deepEqual(filterCrossSkins(entries, new Set(), false, false, { ...extra, dynamicOnly: false, effectsOnly: true }).map(e => e.id), [10]);
+  assert.deepEqual(filterCrossSkins(entries, new Set(), false, false, { ...extra, dynamicOnly: false, voicedOnly: true }).map(e => e.id), [10, 30]);
+  assert.deepEqual(filterCrossSkins(entries, new Set(), false, false, { ...extra, dynamicOnly: false, favoriteOnly: true }).map(e => e.id), [20]);
+
+  assert.deepEqual(sortCrossSkins(entries, 'default', favs).map(e => e.id), [20, 10, 30]);
+  assert.deepEqual(sortCrossSkins(entries, 'dynamic', favs).map(e => e.id), [20, 10, 30]);
+  assert.deepEqual(sortCrossSkins(entries, 'dynamic', []).map(e => e.id), [10, 30, 20]);
+  assert.deepEqual(sortCrossSkins(entries, 'name', favs).map(e => e.id), [20, 30, 10]);
+
+  // Opt-in skin name & ID search on Yjcm index while preserving default general-only contract
+  assert.deepEqual(searchYjcmSkins('青梅煮酒').all, []);
+  const byId = searchYjcmSkins('２００１０２', { includeName: true });
+  assert.ok(byId.all.some(entry => entry.id === 200102));
+  const liuBeiSkin = byId.all.find(entry => entry.id === 200102);
+  assert.ok(searchYjcmSkins(liuBeiSkin.name, { includeName: true }).all.some(entry => entry.id === 200102));
 });

@@ -7,9 +7,129 @@ export const DYNAMIC_GROUPS = [
   { id: 'method', title: '解锁方式', options: [['cinnabar', '可朱砂升级'], ['crystalOnly', '仅水晶升级']] },
   { id: 'materials', title: '水晶准备', options: [['crystalReady', '已有水晶'], ['crystalMissing', '缺少水晶']] },
 ];
+export const OWNERSHIP_OPTIONS = [['all', '全部'], ['owned', '已拥有'], ['missing', '未拥有']];
+export const CRAFT_OPTIONS = [['all', '全部'], ['yes', '可朱砂制作'], ['no', '不可制作']];
+export const TRAIT_OPTIONS = [
+  ['duplicateOnly', '多余可分解'],
+  ['temporaryOnly', '限时皮肤'],
+  ['favoriteOnly', '已收藏'],
+  ['multiFormOnly', '多形态'],
+  ['qbanOnly', 'Q版'],
+];
+export const SORT_OPTIONS = [
+  ['default', '默认顺序', '默认'],
+  ['quality', '品质高→低', '品质↓'],
+  ['favorite', '收藏优先', '收藏↑'],
+  ['count', '持有数多→少', '数量↓'],
+  ['price', '朱砂价低→高', '价低↑'],
+];
 export const read = fn => { try { return fn(); } catch { return undefined; } };
 export const emptyDynamicFilters = () => Object.fromEntries(DYNAMIC_GROUPS.map(group => [group.id, []]));
 export const dynamicFilterCount = filters => DYNAMIC_GROUPS.reduce((n, group) => n + (filters?.[group.id]?.length || 0), 0);
+
+export function createFilterState(overrides = {}) {
+  return {
+    group: 'country', quality: 0, lastCountry: 1, sort: 'default',
+    ownership: 'all', owned: true, missing: true, qualities: [], craft: 'all',
+    backgroundOnly: false, duplicateOnly: false, temporaryOnly: false, favoriteOnly: false,
+    multiFormOnly: false, qbanOnly: false,
+    dynamic: emptyDynamicFilters(), query: '', searchOpen: false,
+    ...overrides,
+  };
+}
+
+export function setOwnership(state, ownership) {
+  const value = ownership === 'owned' || ownership === 'missing' ? ownership : 'all';
+  state.ownership = value;
+  state.owned = value !== 'missing';
+  state.missing = value !== 'owned';
+  return state;
+}
+
+export function resolveOwnership(state) {
+  if (state?.ownership === 'owned' || state?.ownership === 'missing' || state?.ownership === 'all') return state.ownership;
+  if (state?.owned === true && state?.missing === false) return 'owned';
+  if (state?.owned === false && state?.missing === true) return 'missing';
+  if (state?.owned === false && state?.missing === false) return 'none';
+  return 'all';
+}
+
+export function resetFilters(state) {
+  setOwnership(state, 'all');
+  state.qualities = [];
+  state.craft = 'all';
+  state.backgroundOnly = false;
+  state.duplicateOnly = false;
+  state.temporaryOnly = false;
+  state.favoriteOnly = false;
+  state.multiFormOnly = false;
+  state.qbanOnly = false;
+  state.dynamic = emptyDynamicFilters();
+  state.query = '';
+  return state;
+}
+
+export const FILTER_PRESETS = [
+  {
+    id: 'crystalReady', label: '可水晶升动',
+    isActive: state => resolveOwnership(state) === 'owned'
+      && state.dynamic?.ownership?.length === 1 && state.dynamic.ownership[0] === 'missing'
+      && state.dynamic?.materials?.length === 1 && state.dynamic.materials[0] === 'crystalReady',
+    toggle(state) {
+      if (this.isActive(state)) {
+        setOwnership(state, 'all');
+        state.dynamic.ownership = [];
+        state.dynamic.materials = [];
+      } else {
+        resetFilters(state);
+        setOwnership(state, 'owned');
+        state.dynamic.ownership = ['missing'];
+        state.dynamic.materials = ['crystalReady'];
+      }
+    },
+  },
+  {
+    id: 'craftMissing', label: '可朱砂合成',
+    isActive: state => resolveOwnership(state) === 'missing' && state.craft === 'yes',
+    toggle(state) {
+      if (this.isActive(state)) {
+        setOwnership(state, 'all');
+        state.craft = 'all';
+      } else {
+        resetFilters(state);
+        setOwnership(state, 'missing');
+        state.craft = 'yes';
+      }
+    },
+  },
+  {
+    id: 'duplicates', label: '多余可分解',
+    isActive: state => state.duplicateOnly === true,
+    toggle(state) {
+      const next = !state.duplicateOnly;
+      if (next) resetFilters(state);
+      state.duplicateOnly = next;
+    },
+  },
+  {
+    id: 'favorites', label: '已收藏',
+    isActive: state => state.favoriteOnly === true,
+    toggle(state) {
+      const next = !state.favoriteOnly;
+      if (next) resetFilters(state);
+      state.favoriteOnly = next;
+    },
+  },
+  {
+    id: 'background', label: '横版背景', needsBackground: true,
+    isActive: state => state.backgroundOnly === true,
+    toggle(state) {
+      const next = !state.backgroundOnly;
+      if (next) resetFilters(state);
+      state.backgroundOnly = next;
+    },
+  },
+];
 
 // Public type-124 goods metadata is independent of account inventory. A skin can
 // support BOTH cinnabar and its matching crystal even when no crystal is owned.
@@ -53,8 +173,16 @@ export function nativeSkinState(vo, runtime) {
   const compose = read(() => vo.ComfromGoodsInfo), composeCost = Number(read(() => compose.ItemNum));
   const craftable = compose && Number(read(() => compose.ItemID)) === 112101 && Number.isFinite(composeCost) && composeCost > 0 && composeCost < 999999 && read(() => vo.IsInComposeTime) === true ? true
     : !compose || read(() => vo.IsInComposeTime) === false || Number.isFinite(composeCost) ? false : null;
+  const craftPrice = craftable === true ? composeCost : null;
+  const rawQuality = read(() => vo.skinlevel1());
+  const quality = Number.isInteger(rawQuality) ? rawQuality : null;
+  const background = Boolean(read(() => vo.Is169 || vo.IsBanner));
+  const multiForm = read(() => vo.IsManyStateDyskin) === true;
+  const qban = read(() => vo.IsQBan) === true;
   const entries = runtime?.ready ? read(() => runtime.skinManager.GetSkinListBySkinID(vo.skinID)) : undefined;
-  const inv = runtime?.ready ? readInventory(entries) : { owned: null, upgrade: null, count: null };
+  const inv = runtime?.ready ? readInventory(entries) : { owned: null, upgrade: null, count: null, temporary: null };
+  const duplicate = inv.count === null ? null : inv.count > 1;
+  const favorite = runtime?.favorites instanceof Set ? runtime.favorites.has(vo.skinID) : false;
   const price = read(() => vo.UpdateInfo), rawUpdate = read(() => vo.update);
   const judge = read(() => vo.NewSkinJudge) ?? read(() => vo.newSkinJudge);
   const auto = read(() => vo.ResType) === 3 && [1, 2, 3, 100, 103].includes(judge) && Boolean(rawUpdate);
@@ -82,15 +210,33 @@ export function nativeSkinState(vo, runtime) {
     : supportsCinnabar || supportsCrystal === true || inv.upgrade === true ? 'unlock' : 'unknown';
   const dynamicOwned = capable !== true ? null : inv.owned === null ? null : !inv.owned ? false : innate || trialDynamic ? true : inv.upgrade;
   const pending = capable === true && dynamicOwned === false;
-  return { ...inv, craftable, capable, innate, dynamicType, dynamicOwned, cinnabarKnown, supportsCinnabar, supportsCrystal, crystalCount,
+  return { ...inv, craftable, craftPrice, quality, background, multiForm, qban, duplicate, favorite,
+    capable, innate, dynamicType, dynamicOwned, cinnabarKnown, supportsCinnabar, supportsCrystal, crystalCount,
     methodUnknown: capable === true && !innate && (!cinnabarKnown || !supportsCinnabar && supportsCrystal !== true),
     crystalReady: pending && supportsCrystal === true && crystalCount > 0,
     crystalMissing: pending && supportsCrystal === true && crystalCount === 0 };
 }
 
-export function hasFilters(state) {
-  return Boolean(state.backgroundOnly || state.query.trim() || !state.owned || !state.missing || state.craft && state.craft !== 'all' || dynamicFilterCount(state.dynamic));
+export function panelFilterCount(state) {
+  if (!state) return 0;
+  return (state.group !== 'quality' ? (state.qualities?.length || 0) : 0)
+    + Number(Boolean(state.craft && state.craft !== 'all'))
+    + TRAIT_OPTIONS.reduce((n, [key]) => n + Number(Boolean(state[key])), 0);
 }
+
+export function activeFilterCount(state) {
+  if (!state) return 0;
+  return Number(resolveOwnership(state) !== 'all')
+    + panelFilterCount(state)
+    + dynamicFilterCount(state.dynamic)
+    + Number(Boolean(state.backgroundOnly))
+    + Number(Boolean(state.query?.trim()));
+}
+
+export function hasFilters(state) {
+  return activeFilterCount(state) > 0;
+}
+
 function matchesDynamic(group, key, status) {
   if (group === 'type') return status.dynamicType === key;
   if (group === 'ownership') return key === 'unknown' ? status.capable !== false && status.dynamicOwned === null
@@ -99,17 +245,55 @@ function matchesDynamic(group, key, status) {
     : key === 'cinnabar' ? status.supportsCinnabar : status.cinnabarKnown === true && !status.supportsCinnabar && status.supportsCrystal === true);
   return status[key] === true;
 }
+
 export function matchesSkin(row, status, state, search) {
   if (row.isGeneral) return state.group === 'country' && !hasFilters(state);
   if (!row.skinBaseVo) return false;
-  if (state.backgroundOnly && !read(() => row.skinBaseVo.Is169 || row.skinBaseVo.IsBanner)) return false;
-  if (status.owned === true && !state.owned || status.owned === false && !state.missing) return false;
-  if (status.owned === null && (!state.owned || !state.missing)) return false;
+  if (state.backgroundOnly && !(status.background ?? read(() => row.skinBaseVo.Is169 || row.skinBaseVo.IsBanner))) return false;
+  const ownership = resolveOwnership(state);
+  if (ownership === 'none') return false;
+  if (ownership === 'owned' && status.owned !== true) return false;
+  if (ownership === 'missing' && status.owned !== false) return false;
+  if (state.group !== 'quality' && state.qualities?.length) {
+    const q = status.quality ?? read(() => row.skinBaseVo.skinlevel1());
+    if (!state.qualities.includes(q)) return false;
+  }
   if (state.craft && state.craft !== 'all' && status.craftable !== (state.craft === 'yes')) return false;
-  if (state.query.trim() && !search(row, state.query.trim())) return false;
+  if (state.duplicateOnly && status.duplicate !== true) return false;
+  if (state.temporaryOnly && status.temporary !== true) return false;
+  if (state.favoriteOnly && status.favorite !== true) return false;
+  if (state.multiFormOnly && status.multiForm !== true) return false;
+  if (state.qbanOnly && status.qban !== true) return false;
+  if (state.query?.trim() && !search(row, state.query.trim())) return false;
   return DYNAMIC_GROUPS.every(group => !state.dynamic?.[group.id]?.length
     || state.dynamic[group.id].some(key => matchesDynamic(group.id, key, status)));
 }
+
+export function sortSkinRows(rows, sort, statusFn, favoriteRank) {
+  if (!Array.isArray(rows) || rows.length < 2 || !sort || sort === 'default') return rows;
+  const items = rows.map((row, index) => ({
+    row, index,
+    status: row.skinBaseVo ? statusFn(row.skinBaseVo) : null,
+  }));
+  const fav = item => {
+    const id = item.row.skinBaseVo?.skinID;
+    return favoriteRank?.has(id) ? favoriteRank.get(id) : Number.MAX_SAFE_INTEGER;
+  };
+  items.sort((a, b) => {
+    if (a.row.isGeneral !== b.row.isGeneral) return a.row.isGeneral ? -1 : 1;
+    let diff = 0;
+    if (sort === 'quality') diff = (b.status?.quality ?? -1) - (a.status?.quality ?? -1);
+    else if (sort === 'favorite') diff = fav(a) - fav(b);
+    else if (sort === 'count') diff = (b.status?.count ?? -1) - (a.status?.count ?? -1);
+    else if (sort === 'price') {
+      const ap = a.status?.craftPrice ?? Infinity, bp = b.status?.craftPrice ?? Infinity;
+      diff = ap - bp;
+    }
+    return diff || a.index - b.index;
+  });
+  return items.map(item => item.row);
+}
+
 export function skinTotals(rows, status) {
   const seen = new Set(), result = { total: 0, owned: 0, dynamic: 0, dynamicOwned: 0, unknown: 0 };
   for (const row of rows) {

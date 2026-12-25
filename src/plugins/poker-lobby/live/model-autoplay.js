@@ -1,9 +1,10 @@
+import { responseChoice } from './model-skills.js';
 import { openingBid, pickOpening } from './opening-model.js';
 import { classify } from './model-moves.js';
 
 const limits = new Map([[5, 2], [13, 4], [18, 2], [21, 6], [24, 2], [29, 2], [34, 5]]);
 const valid = (x, min, max) => Number.isSafeInteger(x) && x >= min && x <= max;
-const moveKeys = ['type', 'rank', 'score', 'skill', 'cards'];
+const moveKeys = ['type', 'rank', 'score', 'skill', 'cards', 'bluff'];
 const cardKeys = ['id', 'rank', 'suit', 'as', 'virtual', 'sourceRank', 'wildSkill'];
 const only = (object, keys) => Boolean(object && typeof object === 'object' && !Array.isArray(object)
   && Object.keys(object).every(key => keys.includes(key)));
@@ -15,6 +16,7 @@ export function checkedModelPlay(input, move) {
   if (!input?.hand?.length || !only(move, moveKeys) || !Array.isArray(move.cards)
       || move.cards.length > input.hand.length + 1 || Boolean(input.previous) !== input.canPass) return null;
   const { type, rank, score, cards, skill } = move;
+  if ('bluff' in move && (move.bluff !== true || skill !== 29 || !type)) return null;
   if (type === 0) return input.canPass && score === 0 && rank === 0 && !('skill' in move)
     && !cards.length && !input.requiredCardId ? { kind: 'pass', ids: [] } : null;
   if (!cards.length || !valid(type, 1, 9999) || !valid(rank, 3, 17) || !valid(score, 1, 1000000)) return null;
@@ -56,9 +58,17 @@ export function checkedModelPlay(input, move) {
   if (skill === 13 && (type !== 1005 || !virtualRank || ids.length !== 4)) return null;
   if (skill === 21 && type !== 1 || skill === 34 && (type !== 2 || hand.get(ids[0]).rank !== hand.get(ids[1])?.rank)) return null;
   if (skill === 24 && (input.previous?.type !== type || ![1, 2, 30, 31, 32].includes(type))) return null;
-  if (skill === 29 && (input.previous?.type !== type || type >= 9000 || ids.length !== input.previous.cards.length
+  if (skill === 29 && (input.previous?.type !== type || type >= 9000 || ids.length !== (input.previous.cards?.length ?? input.previous.size)
     || ids.length >= hand.size)) return null;
   const actual = classify(rebuilt, skill === 24 ? null : input.previous);
+  if (move.bluff) {
+    const p = input.previous;
+    if (actual || rank !== p.rank || score !== p.score || !valid(input.previousSeat,0,2) ||
+        !valid(input.seat,0,2) || !valid(input.landlord,0,2) ||
+        (input.seat === input.landlord) === (input.previousSeat === input.landlord) ||
+        rebuilt.some(c => c.wildSkill || c.rank > 11)) return null;
+    return { kind:'skill', ids, skill, boost, bluff:true };
+  }
   if (!actual || actual.type !== type || actual.rank !== rank || actual.score !== score) return null;
   return skill ? { kind: 'skill', ids, skill, boost, virtualRank } : { kind: 'play', ids, wildRank };
 }
@@ -72,7 +82,7 @@ function discardValue(card, hand) {
 
 // Local, deterministic choices for the native non-play dialogs. The server
 // never receives these menus, and a response cannot select a dialog action.
-export function openingChoice(s, learned = false) {
+export function openingChoice(s, learned = false, cloud = false) {
   const d = s?.decision;
   if (!d?.key || d.local || d.selected?.size || d.selectedOptions?.size || s.pending || s.ended
       || s.leaving || s.trustee || s.trusteePending || !valid(s.selfSeat, 0, 2)) return null;
@@ -104,6 +114,11 @@ export function openingChoice(s, learned = false) {
   if (d.kind !== 'skill-choice') return null;
   const k = d.skill;
   const cancel = d.canCancel ? { kind: 'cancel', label: '跳过可选技能' } : null;
+  if (cloud && s.completeHand && (d.mode === 'targets' && d.targetChoices && k === 44 ||
+      d.mode === 'confirm' && [4, 17, 23, 26, 27, 29, 39, 46].includes(k) ||
+      d.mode === 'cards' && [3, 15, 16, 17, 26].includes(k))) {
+    return responseChoice(s, d, options, cancel);
+  }
   if (d.mode === 'choices' && d.revealChoice && options.some(o => o.id === 0)) {
     return { kind: 'choose', id: 0, label: '不明牌' };
   }
@@ -127,8 +142,13 @@ export function openingChoice(s, learned = false) {
   const cards = (d.cards || []).filter(c => !c.disabled && !c.hidden && valid(c.rank, 3, 17)
     && (!d.fromHand || s.hand.some(h => h.id === c.id && h.rank === c.rank)));
   const n = d.min;
-  if (!valid(n, 1, d.max) || cards.length < n) return cancel;
+  if (!valid(n, 1, d.max)) return cancel;
   cards.sort((a, b) => d.fromHand ? discardValue(a, s.hand) - discardValue(b, s.hand) : b.rank - a.rank);
+  // Mandatory remote picks can be submitted by opaque slot. Never look
+  // through the mask or substitute a hidden ID for a hand card.
+  if (cloud && !d.canCancel && !d.fromHand && [3,11,17,45].includes(k) && cards.length < n)
+    cards.push(...(d.cards || []).filter(c => c.hidden && !c.disabled));
+  if (cards.length < n) return cancel;
   const ids = cards.slice(0, n).map(c => c.id);
   if (d.giveFromHand) return k === 100 && n === 1 ? { kind: 'give-card', id: ids[0], label: '强易还牌' } : null;
   return { kind: 'cards', ids, label: '技能选牌' };
@@ -162,6 +182,18 @@ export function tableControls(state, transport, submit, current) {
       if (state.begin('play') || read()?.decision?.kind !== 'wild') return false;
       return can(kind, key) && submit('choose', plan.wildRank);
     }
+    if (plan.kind === 'active') {
+      if (kind !== 'play' || !s.skills.some(x => x.id === plan.skill && x.enabled)
+        || !submit('skill', plan.skill)) return false;
+      if ([10,20,37].includes(plan.skill)) return true;
+      const menu = read()?.decision;
+      if (!menu?.local || menu.skill !== plan.skill || menu.key !== key || !can(kind,key)) return false;
+      if (plan.option != null) return menu.mode === 'choices' && submit('choose',plan.option);
+      if (!plan.ids.every(id => state.toggleChoiceCard(id))) return false;
+      if (plan.target != null && (!menu.targetChoices || state.begin('choose',plan.target)
+        || !read()?.decision?.selectedOptions.has(plan.target))) return false;
+      return confirm();
+    }
     if (plan.kind === 'skill') {
       if (!submit('skill', plan.skill)) return false;
       const menu = read()?.decision;
@@ -181,6 +213,7 @@ export function tableControls(state, transport, submit, current) {
   }
   return {
     read, can, send,
+    preview: id => current() ? transport().previewSkill?.(id) : null,
     remainingMs: key => current() ? transport().remainingMs?.(key) : 0,
     setTrustee: desired => current() && typeof desired === 'boolean' && transport().setTrustee(desired),
   };

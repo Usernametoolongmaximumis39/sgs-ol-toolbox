@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ResourceScope } from '../src/core/resources.js';
 import { createPluginNative } from '../src/core/plugin-native.js';
+import { previewPortrait } from '../src/plugins/player-info/general-preview-cards.js';
 import { createGeneralLists } from '../src/plugins/player-info/general-list.js';
 
 function fixture(t) {
@@ -97,4 +98,125 @@ test('native listener recycling, window detach and plugin disposal restore only 
   assert.equal(officer.run, later);
   assert.equal(buy.runWith, original.buy);
   assert.equal(view.filter, original.filter);
+});
+
+test('unreleased generals use native lamp membership only while grouping, including numeric general manager events', t => {
+  const { scope, view, sync, dispatcher } = fixture(t);
+  view.parent = null;
+  sync(dispatcher);
+  const sample = (Id, ExType, GeneralItemType, more) => ({
+    Id, ItemName: '将' + Id, ExType, GeneralItemType, GeneralEnable: false, GeneralLampEnable: true,
+    IsBanAndShow: () => false, ...more,
+  });
+  const sp = sample(1, 256, 1), hidden = sample(2, 2 ** 50, 65), banned = sample(3, 256, 1, { IsBanAndShow: () => true });
+  const disabled = sample(4, 2 ** 50, 66), mystery = sample(5, 256, 1, { ItemName: '神秘武将' });
+  const countryChild = sample(6, 0, 129, { IsContryWar: true, ParentId: 1 });
+  const countryGeneral = sample(7, 2 ** 20, 129, { IsContryWar: true });
+  const lookup = new Map([hidden, disabled, mystery].map(g => [g.Id, g]));
+  const lamps = {
+    originData: { GeneralSeries: [{ series: 64, generalList: '2' }] },
+    GetGeneralInfosByTwoId(id) { return this.GetLevelTwoLampInfoById(id).ShowGeneralList.map(i => lookup.get(i)).filter(Boolean); },
+    GetBigLampTypeByGeneralId() { return 0; },
+  };
+  const manager = {
+    getGeneralListByExType: () => [sp, hidden, banned, mystery, countryChild, countryGeneral], IsBelongShenFenAll: () => true,
+    getAllTabGeneralList: () => [], GeneralIsCCXH: () => false,
+    matchGeneralBySearchState(rows, g) { rows.push(g); },
+  };
+  const original = manager.getAllTabGeneralList, big = lamps.GetBigLampTypeByGeneralId;
+  const table = {
+    abbreviation: { field: [{ Short: 'a', Long: 'id' }, { Short: 'b', Long: 'GeneralEnable' },
+      { Short: 'c', Long: 'DianJiangEnable' }] },
+    GameCharacters: { character: [{ a: 4, b: '0', c: 'true' }] },
+  };
+  const ctx = { scope, game: { getServerProxy: () => ({ _events: { 21421: { caller: manager } } }),
+    getConfigData: () => table, getClass: name => name === 'NewGenShareWindowBase' ? { prototype: { lampConfiger: lamps } } : null } };
+  ctx.native = createPluginNative(ctx);
+  Object.assign(view, {
+    currentItemList: [], firstFilterFlag: 1, ownStateFlag: 1, parent: {},
+    clearPanel() { assert.equal(manager.getAllTabGeneralList, original); assert.equal(lamps.GetBigLampTypeByGeneralId, big); },
+    filter() {
+      const rows = manager.getAllTabGeneralList('', 1);
+      this.parentLamp = lamps.GetBigLampTypeByGeneralId(1);
+      if (this.fail) throw Error('interrupted');
+      this.clearPanel();
+      this.currentItemList = rows.map(generalInfo => ({ generalInfo }));
+      this.updatePanelView();
+    },
+  });
+  createGeneralLists(ctx)(dispatcher);
+  assert.equal(view.parentLamp, 11);
+  assert.deepEqual(view.currentItemList.map(({ generalInfo: g }) => [g.Id, g.GeneralItemType, g.ShowState]),
+    [[1, 1, 1], [2, 64, 1], [4, 66, 1]]);
+  assert.equal(hidden.GeneralItemType, 65);
+  assert.equal(sp.ShowState, undefined);
+  view.fail = true;
+  assert.throws(() => view.filter(), /interrupted/);
+  assert.equal(manager.getAllTabGeneralList, original);
+  assert.equal(lamps.GetBigLampTypeByGeneralId, big);
+  view.fail = false;
+  scope.dispose();
+  assert.deepEqual(view.currentItemList, []);
+});
+
+test('a late native silhouette never covers loaded art or a recycled or detached card', () => {
+  const pending = [];
+  const Laya = { loader: { getRes: () => null, load: (name, cb) => pending.push([name, cb]) },
+    Handler: { create: (_, cb) => cb }, Loader: { IMAGE: 'image' } };
+  const scope = new ResourceScope();
+  class General {
+    static GeneralDefaultUrlCardWinPC(gender) { return 'default/' + gender; }
+    Gender = 2;
+    GeneralCardImg = 'portrait';
+  }
+  const image = { on() {}, off() {}, defalutTex: {} };
+  const ui = {
+    generalSkin: image, generalInfo: new General(),
+    addChild() { assert.fail('portrait should not receive an extra label'); },
+    loadSkin(skin) { image.skin = skin || this.generalInfo.GeneralCardImg; image.texture = image.defalutTex; },
+  };
+  previewPortrait({ window: { Laya } }, scope, { itemUI: ui }, new Map());
+  ui.loadSkin();
+  assert.equal(pending[0][0], 'default/2');
+  const art = image.texture = { url: 'portrait' };
+  pending.shift()[1]({ url: 'default/2' });
+  assert.equal(image.texture, art);
+  ui.loadSkin();
+  ui.generalInfo = new General();
+  pending.shift()[1]({ url: 'default/2' });
+  assert.equal(image.texture, image.defalutTex);
+  ui.loadSkin('equipped-skin');
+  assert.equal(pending.length, 0);
+  ui.loadSkin();
+  scope.dispose();
+  pending.shift()[1]({ url: 'default/2' });
+  assert.equal(image.texture, image.defalutTex);
+});
+
+test('enhanced general filter never intercepts showFilterWin and restores onResetFilterGeneral on dispose', t => {
+  const { scope, view, sync, dispatcher } = fixture(t);
+  let nativeOpened = 0;
+  view.showFilterWin = function () { nativeOpened++; };
+  view.onResetFilterGeneral = () => {};
+  const origShow = view.showFilterWin, origReset = view.onResetFilterGeneral;
+  view.parent = null;
+  sync(dispatcher);
+
+  const scope2 = new ResourceScope();
+  t.after(() => scope2.dispose());
+  const ctx2 = {
+    scope: scope2,
+    game: { getServerProxy: () => ({ _events: {} }) },
+    native: createPluginNative({ scope: scope2, game: { getServerProxy: () => ({ _events: {} }) } }),
+  };
+  view.parent = {};
+  const sync2 = createGeneralLists(ctx2, { isEnhancedEnabled: () => true });
+  sync2(dispatcher);
+  assert.equal(view.showFilterWin, origShow);
+  view.showFilterWin();
+  assert.equal(nativeOpened, 1);
+
+  scope2.dispose();
+  assert.equal(view.showFilterWin, origShow);
+  assert.equal(view.onResetFilterGeneral, origReset);
 });

@@ -6,7 +6,7 @@ import { previewSeatMotion, previewYjcmMotion } from './yjcm-motion.js';
 import { createYjcmEffectPicker, EFFECT_PICKER_STYLES } from './yjcm-effect-picker.js';
 import { loadMobileArtwork, loadMobileAudio, loadMobileCard, loadMobileMotion, loadMobilePreview } from './mobile-skins.js';
 import { formLabel } from './form-label.js';
-import { CROSS_CARD_STYLES, crossCardId, crossMotionKey, drawCardActions, filterCrossSkins, olSkinNames } from './cross-cards.js';
+import { CROSS_CARD_STYLES, crossCardId, crossMotionKey, drawCardActions, filterCrossSkins, olSkinNames, sortCrossSkins } from './cross-cards.js';
 import { isYjcmSkillEffect, listYjcmEffects } from './yjcm-effects.js';
 
 const pageSize = 36;
@@ -196,12 +196,29 @@ export function createYjcmPicker(ctx, local, openForms) {
             <button type="button" data-source="cross" aria-pressed="${!mobile}">一将成名</button>
             <button type="button" data-source="mobile" aria-pressed="${mobile}">移动版</button>
           </div>` : ''}
-          <input class="sgs-input" type="search" aria-label="搜索所属武将" placeholder="搜索所属武将" maxlength="80">
+          <input class="sgs-input" type="search" aria-label="搜索武将或皮肤名" placeholder="搜索武将或皮肤名" maxlength="80">
           <div class="browse-options">
             <div class="purpose sgs-segments" role="group" aria-label="皮肤选择用途" hidden>
               <button type="button" aria-pressed="true">选立绘</button><button type="button" aria-pressed="false" disabled>选配音</button>
             </div>
             <p class="count" role="status"></p>
+          </div>
+        </div>
+        <div class="cross-filter-bar">
+          <div class="cross-chips" role="group" aria-label="按皮肤特性筛选">
+            <button type="button" data-filter="dynamicOnly" aria-pressed="false">仅动态</button>
+            <button type="button" data-filter="multiFormOnly" aria-pressed="false">多形态</button>
+            <button type="button" data-filter="effectsOnly" aria-pressed="false"${mobile ? ' hidden' : ''}>有特效</button>
+            <button type="button" data-filter="voicedOnly" aria-pressed="false">有配音</button>
+            <button type="button" data-filter="favoriteOnly" aria-pressed="false"${accountId ? '' : ' hidden'}>仅收藏</button>
+          </div>
+          <div class="cross-filter-tools">
+            <div class="cross-sort sgs-segments" role="group" aria-label="皮肤排序">
+              <button type="button" data-sort="default" aria-pressed="true">默认</button>
+              <button type="button" data-sort="dynamic" aria-pressed="false">动态优先</button>
+              <button type="button" data-sort="name" aria-pressed="false">名称</button>
+            </div>
+            <button type="button" class="cross-filter-reset" hidden>重置</button>
           </div>
         </div>
         <button class="index-retry" type="button" hidden>重试加载</button>
@@ -261,6 +278,12 @@ export function createYjcmPicker(ctx, local, openForms) {
     const moving = entry => ctx.settings.get(motionKey(entry), true) !== false && !win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const retryIndex = dialog.querySelector('.index-retry');
     const categories = dialog.querySelector('.categories');
+    const crossFilterBar = dialog.querySelector('.cross-filter-bar');
+    const crossChips = [...crossFilterBar.querySelectorAll('.cross-chips button')];
+    const crossSortButtons = [...crossFilterBar.querySelectorAll('.cross-sort button')];
+    const crossFilterReset = crossFilterBar.querySelector('.cross-filter-reset');
+    const crossFilters = { dynamicOnly: false, multiFormOnly: false, effectsOnly: false, voicedOnly: false, favoriteOnly: false };
+    let crossSort = 'default', nativeFilterButton;
     const sources = dialog.querySelector('.skin-sources');
     const purpose = dialog.querySelector('.purpose');
     const [pickArt, pickVoice] = purpose.querySelectorAll('button');
@@ -431,22 +454,25 @@ export function createYjcmPicker(ctx, local, openForms) {
     if (mountPanel) {
       const bar = dialog.querySelector('.browse-top'), options = dialog.querySelector('.browse-options');
       const filters = dialog.querySelector('.browse-meta'), filterButton = doc.createElement('button');
+      nativeFilterButton = filterButton;
       filterButton.type = 'button';
       filterButton.textContent = '筛选';
-      filterButton.title = '过滤 OL 同款、过滤原皮';
+      filterButton.title = '过滤 OL 同款、过滤原皮与特性筛选';
       filterButton.setAttribute('aria-expanded', 'false');
       filters.append(bar.querySelector('.card-filters'));
       filters.hidden = true;
+      crossFilterBar.hidden = true;
       options.append(jump, restore, apply);
       bar.append(input, filters, filterButton, options);
       body.before(bar);
       apply.title = idleNote;
       purpose.hidden = apply.hidden = footer.hidden = true;
       listen(filterButton, 'click', () => {
-        filters.hidden = !filters.hidden;
-        input.hidden = !filters.hidden;
-        filterButton.textContent = filters.hidden ? '筛选' : '收起';
-        filterButton.setAttribute('aria-expanded', String(!filters.hidden));
+        const open = filters.hidden;
+        filters.hidden = !open;
+        crossFilterBar.hidden = !open;
+        input.hidden = open;
+        syncCrossFilters();
       });
       // Fit two complete rows in the stock panel at the game's own scale.
       const resize = new win.ResizeObserver(() => {
@@ -783,14 +809,36 @@ export function createYjcmPicker(ctx, local, openForms) {
         results.append(more);
       }
     }
+    function crossFilterCount() {
+      return Object.values(crossFilters).filter(Boolean).length + Number(crossSort !== 'default');
+    }
+    function syncCrossFilters() {
+      for (const chip of crossChips) chip.setAttribute('aria-pressed', String(Boolean(crossFilters[chip.dataset.filter])));
+      for (const btn of crossSortButtons) btn.setAttribute('aria-pressed', String(btn.dataset.sort === crossSort));
+      const countActive = crossFilterCount();
+      crossFilterReset.hidden = countActive === 0 && hideOl.checked && !hideClassic.checked;
+      if (nativeFilterButton) {
+        const open = !crossFilterBar.hidden;
+        nativeFilterButton.textContent = open ? '收起' : countActive ? `筛选(${countActive})` : '筛选';
+        nativeFilterButton.setAttribute('aria-expanded', String(open));
+      }
+    }
+    function extraFilterOptions() {
+      const hasAny = Object.values(crossFilters).some(Boolean);
+      if (!hasAny) return null;
+      return {
+        ...crossFilters,
+        isMultiForm: entry => (catalogue?.skinForms?.(entry)?.length ?? 1) > 1,
+        hasVoices: entry => Boolean(catalogue?.hasVoices?.(entry) ?? catalogue?.skinVoices?.(entry)?.length),
+        favorites: new Set(favorites),
+      };
+    }
     function sortCards(entries) {
-      const rank = new Map(favorites.map((id, index) => [id, index]));
-      const order = entry => rank.get(crossCardId(entry)) ?? favorites.length;
-      return entries.sort((a, b) => order(a) - order(b));
+      return sortCrossSkins(entries, crossSort, favorites);
     }
     function filterMatches() {
       return filterCrossSkins(searchResult.categories.get(chosenCategory) ?? searchResult.all, olNames,
-        hideOl.checked, hideClassic.checked);
+        hideOl.checked, hideClassic.checked, extraFilterOptions());
     }
     function showMatches(preferredEntry) {
       selected = null;
@@ -803,16 +851,17 @@ export function createYjcmPicker(ctx, local, openForms) {
       const previous = selected && matches[selected.dataset.result];
       clearThumbnails();
       matches = filterMatches();
-      if (preferredEntry && filterCrossSkins([preferredEntry], olNames, hideOl.checked, hideClassic.checked).length) {
+      if (preferredEntry && filterCrossSkins([preferredEntry], olNames, hideOl.checked, hideClassic.checked, extraFilterOptions()).length) {
         const key = skinKeyForDraft(preferredEntry);
         matches = [preferredEntry, ...matches.filter(entry => skinKeyForDraft(entry) !== key)];
       }
-      sortCards(matches);
-      count.textContent = !mobile && !input.value.trim() ? '输入武将名搜索' :
+      matches = sortCards(matches);
+      count.textContent = !mobile && !input.value.trim() ? '输入武将或皮肤名搜索' :
         matches.length ? `${matches.length} 款皮肤` : '未找到匹配的皮肤';
       if (catalogue.configStatus === 'cached') count.textContent += ' · 使用缓存';
       if (catalogue.configStatus === 'fallback') count.textContent += ' · 官方名称暂未更新';
       count.title = count.textContent;
+      syncCrossFilters();
       results.replaceChildren();
       listPosition = body.scrollTop = 0;
       appendResults(0);
@@ -833,12 +882,35 @@ export function createYjcmPicker(ctx, local, openForms) {
         results.insertBefore(row.parentElement, more);
       }
       const row = cards.get(entry);
+      if (!row) { renderMatches(); return; }
       cardActions(row, entry);
       row.nextElementSibling.querySelector('[data-action=favorite]')?.focus({ preventScroll: true });
       if (!saved) body.scrollTop = 0;
     }
     for (const toggle of [hideOl, hideClassic]) listen(toggle, 'change', () => {
       ctx.settings.set(toggle === hideOl ? 'crossHideOl' : 'crossHideClassic', toggle.checked);
+      syncCrossFilters();
+      if (searchResult) renderMatches();
+    });
+    for (const chip of crossChips) listen(chip, 'click', () => {
+      const key = chip.dataset.filter;
+      crossFilters[key] = !crossFilters[key];
+      syncCrossFilters();
+      if (searchResult) renderMatches();
+    });
+    for (const btn of crossSortButtons) listen(btn, 'click', () => {
+      crossSort = btn.dataset.sort;
+      syncCrossFilters();
+      if (searchResult) renderMatches();
+    });
+    listen(crossFilterReset, 'click', () => {
+      for (const key of Object.keys(crossFilters)) crossFilters[key] = false;
+      crossSort = 'default';
+      hideOl.checked = true;
+      hideClassic.checked = false;
+      ctx.settings.set('crossHideOl', true);
+      ctx.settings.set('crossHideClassic', false);
+      syncCrossFilters();
       if (searchResult) renderMatches();
     });
     function markResult(row) {
@@ -1236,7 +1308,7 @@ export function createYjcmPicker(ctx, local, openForms) {
     });
     function search(category, preferredEntry) {
       if (!catalogue) return;
-      searchResult = catalogue.searchSkins(input.value);
+      searchResult = catalogue.searchSkins(input.value, { includeName: true });
       chosenCategory = searchResult.categories.has(category) ? category : '';
       categories.hidden = searchResult.categories.size < 2;
       categories.replaceChildren();

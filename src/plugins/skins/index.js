@@ -10,8 +10,8 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.160', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '可在武将详情中预览曹金玉「水殿香来」和界夏侯氏「浮瓜沉李」的未和谐版。开启本地换肤后按账号记住选择，下次对局仅自己可见。缺少图片或动皮时按需联网加载。',
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.164', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '可筛选收藏、限时、多形态等皮肤，按品质、持有数或朱砂价格排序。跨服皮肤可按皮肤名搜索、筛选动态和多形态。预览可能联网加载素材，本地换肤仅自己可见。',
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },
   activate(ctx) {

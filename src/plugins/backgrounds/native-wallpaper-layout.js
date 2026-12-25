@@ -5,7 +5,7 @@ const footerGap = 3;
 export function fitNativeThemeList(laya, owner, scope, visible, heightLimit) {
   const resetTabs = owner.onResetTabPos;
   const footer = [owner.allmodeSelectBox, owner.modeSelectTxt];
-  if (!laya.VScrollBar || typeof resetTabs !== 'function' || footer.some(node => !node)) {
+  if (owner.mainTabs && typeof owner.setBackgroundVisible === 'function' || !laya.VScrollBar || typeof resetTabs !== 'function' || footer.some(node => !node)) {
     return { layout() {}, deferThemeClick: () => false, allowThemeClick: () => false };
   }
 

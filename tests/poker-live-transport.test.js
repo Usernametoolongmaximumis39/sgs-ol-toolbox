@@ -707,6 +707,21 @@ test('an active skill uses the same authoritative play option without consuming 
   assert.equal(f.transport.play([OWN_CARD]), true);
 });
 
+test('蛊惑的公开质疑和裁决不能确认本席尚未收到回执的技能选择', () => {
+  const f = fixture();
+  f.deal();
+  const opt_index = token(70);
+  f.receive(201030, { opt_seat: SELF, opt_index, opt_time: 10, opt_type: 3, spell_id: 29, spell_seat: 2 });
+  assert.equal(f.transport.submitSkillChoice({ optionKey: '5:70', option: 1 }), true);
+  assert.equal(f.requests.at(-1).id, 201031);
+  for (const options of [[1, 1, SELF, 2], [2, 1, 2, SELF]]) {
+    f.receive(201032, { opt_skill: 29, options });
+    assert.equal(f.events.some(e => e.type === 'ack'), false);
+  }
+  f.receive(201032, { req_msg: { opt_index } });
+  assert.equal(f.events.filter(e => e.type === 'ack').length, 1);
+});
+
 test('skill response and cancellation require the own current server option', () => {
   const f = fixture();
   f.deal();

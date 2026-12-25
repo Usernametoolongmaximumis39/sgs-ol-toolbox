@@ -1,4 +1,5 @@
 import { isReturnTask } from './return-tasks.js';
+import { confirmedQuestAttempt } from './quest-rewards.js';
 import { planRewards, rows, nativeMethod, taskSkipReason } from './native.js';
 import { planChoiceRewards } from './choice-rewards.js';
 import { syncMilitaryLists } from './military-rewards.js';
@@ -396,7 +397,8 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
         }
         for (const [actionKey, entry] of Object.entries(ledger.items)) {
           if (treeStep(actionKey) || !uncertainStatuses.has(entry?.status)) continue;
-          if (safely(() => adapter.confirmedAttempt?.(actionKey, entry, militaryLists.get('jd'))) === true) {
+          if (safely(() => confirmedQuestAttempt(planContext.questInfo, actionKey) ||
+              adapter.confirmedAttempt?.(actionKey, entry, militaryLists.get('jd'))) === true) {
             ledger.items[actionKey] = { ...entry, status: 'confirmed', at: now() }; reconciled = true;
           }
         }
@@ -436,6 +438,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
         if (valid()) {
           giftCheckedAt = now();
           const prepared = await adapter.prepare?.(selection(), { signal, valid });
+          planContext.questInfo = prepared?.questInfo;
           dailyFreeGiftCount = prepared?.dailyFreeGiftCount;
           treeReady = prepared?.treeReady !== false;
           if (prepared?.incomplete) log('system', '部分奖励配置加载失败，仍检查已就绪的领取项目');
@@ -521,7 +524,8 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
           ? `正在兑换 ${++codeAttempted}/${codeTotal}：${action.code}`
           : `正在领取：${action.label}`; emit();
         const needsWelfare = isDailyGift || isTree;
-        const result = await awaitClaim(action, { signal, valid: () => valid() && (needsWelfare ? enabled('welfare') : action.category === 'codes' || ordinaryRewards()), timeout, poll });
+        const result = await awaitClaim(action, { signal, valid: () => valid() && (needsWelfare ? enabled('welfare') :
+          action.category === 'tasks' ? enabled('tasks') : action.category === 'codes' || ordinaryRewards()), timeout, poll });
         if (result.status === 'not-sent') {
           if (prior) records[action.key] = prior;
           else delete records[action.key];

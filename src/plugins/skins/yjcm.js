@@ -159,7 +159,7 @@ export function createYjcmIndex({ skins, generals, alternateSkinAssets, voiceFil
     return withVoice.concat(withoutVoice);
   }
 
-  function searchYjcmSkins(query) {
+  function searchYjcmSkins(query, { includeName = false } = {}) {
     const phrase = normalize(query);
     const categories = new Map();
     if (!phrase) return { all: [], categories };
@@ -170,6 +170,15 @@ export function createYjcmIndex({ skins, generals, alternateSkinAssets, voiceFil
       if (!results.has(entry.id)) results.set(entry.id, entry);
       if (!byGeneral.has(entry.general)) byGeneral.set(entry.general, new Map());
       byGeneral.get(entry.general).set(entry.id, entry);
+    }
+    if (includeName && !exact.size && !partial.size) {
+      for (const entry of searchIndex()) {
+        const hay = `${entry.search} ${normalize(entry.name)} ${entry.id}${entry.dynamicId ? ' ' + entry.dynamicId : ''}`;
+        if (!words.every(word => hay.includes(word))) continue;
+        if (!partial.has(entry.id)) partial.set(entry.id, entry);
+        if (!byGeneral.has(entry.general)) byGeneral.set(entry.general, new Map());
+        byGeneral.get(entry.general).set(entry.id, entry);
+      }
     }
     const previouslyShown = [...exact.values(), ...[...partial.values()].filter(entry => !exact.has(entry.id))];
     const generals = [...byGeneral.keys()].reverse().sort((a, b) =>

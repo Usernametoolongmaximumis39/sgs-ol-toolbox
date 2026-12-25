@@ -20,19 +20,23 @@ function recordsManager(ctx) {
   return ctx.native.manager('UserInfoManger', REPLY, candidate => typeof candidate.GetModeRecordList === 'function');
 }
 
-function readSavedReplay(indexedDB, key) {
+export function readSavedReplay(indexedDB, key, signal) {
+  let unavailable;
   return new Promise((resolve, reject) => {
-    const unavailable = () => reject(new Error('未找到已下载的录像，请稍后重试。'));
-    if (!indexedDB || !key) return unavailable();
+    unavailable = () => reject(new Error('未找到已下载的录像，请稍后重试。'));
+    if (!indexedDB || !key || signal?.aborted) return unavailable();
     const open = indexedDB.open('localVideo');
     open.onupgradeneeded = () => open.transaction.abort();
-    open.onerror = unavailable;
+    open.onblocked = open.onerror = unavailable;
+    signal?.addEventListener('abort', unavailable, { once: true });
     open.onsuccess = () => {
       const db = open.result;
+      if (signal?.aborted) { db.close(); return unavailable(); }
       try {
         const tx = db.transaction('videoData', 'readonly');
         const request = tx.objectStore('videoData').get(key);
-        tx.oncomplete = tx.onabort = () => db.close();
+        tx.oncomplete = () => db.close();
+        tx.onabort = () => { db.close(); unavailable(); };
         request.onerror = unavailable;
         request.onsuccess = () => {
           const data = request.result?.data;
@@ -42,7 +46,7 @@ function readSavedReplay(indexedDB, key) {
         };
       } catch { db.close(); unavailable(); }
     };
-  });
+  }).finally(() => signal?.removeEventListener('abort', unavailable));
 }
 
 function visibleHistory(ctx) {
