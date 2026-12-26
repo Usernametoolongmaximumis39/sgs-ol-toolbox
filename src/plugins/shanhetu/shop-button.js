@@ -1,5 +1,6 @@
 import { MAP_SCENES } from './model.js';
 import { read } from '../../shared/safe-read.js';
+import { requestNative } from '../../shared/request-native.js';
 
 // Own only the map's existing button; keep server shop flags and click handling intact.
 export function createShopButtonReveal(ctx) {
@@ -34,11 +35,22 @@ export function createShopButtonReveal(ctx) {
 
 export function createShopPurchaseGuard(ctx, canBuy) {
   const clicks = new Map();
-  let owner, releaseSend;
+  let owner, releaseSend, requesting = false;
   const guard = original => function (...args) {
-    if (canBuy()) return original.apply(this, args);
+    const open = canBuy();
+    if (open && (ctx.permissions == null || ctx.permissions.has?.('spend') === true)) return original.apply(this, args);
     const ged = read(() => ctx.game.getDispatcher?.()) || read(() => ctx.game.getScene().ged);
-    ged?.ShowTextPrompt?.('商店未开放');
+    if (!open) return ged?.ShowTextPrompt?.('商店未开放');
+    // Laya recycles purchase handlers, and the target or price may change
+    // during consent. Never replay a click or a send after a permission dialog.
+    if (requesting) return;
+    requesting = true;
+    const manager = owner;
+    Promise.resolve(requestNative(ctx, 'spend', '山河商店购买会消耗局内铜钱，应用加点方案还可消耗图册。授权后请再次点击购买。', () => true))
+      .then(ok => {
+        if (!ctx.scope.signal.aborted && owner === manager && canBuy())
+          ged?.ShowTextPrompt?.(ok ? '已授权，请核对商品后再次点击购买' : '未获得消费与道具权限，未购买');
+      }).catch(error => ctx.reportError?.(error)).finally(() => { requesting = false; });
   };
   return (manager, win) => {
     // A confirmation can outlive the card. Recheck at the actual native send.

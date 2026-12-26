@@ -1,4 +1,5 @@
 import { ResourceScope } from '../../../core/resources.js';
+import { requestNative } from '../../../shared/request-native.js';
 import { read } from '../../../shared/safe-read.js';
 import { concealedPassKey } from './gu-huo.js';
 import { createModelPilot } from './model-pilot.js';
@@ -544,10 +545,25 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
       });
       return () => { if (session === target && target.mount === scope && !scope.closed) refresh(); };
     },
-    enable(on) {
+    async enable(on, panel) {
       if (syncAccount()) return;
       disable();
-      if (on && live() && !isManaged()) { enabled = true; void call(); }
+      if (!on || !live() || isManaged()) return;
+      const epoch = activation, identity = owner, table = session;
+      const current = () => live() && epoch === activation && !panel?.closed && !isManaged()
+        && owner === identity && identity === read(() => ctx.native.account()?.id) && session === table;
+      const denied = () => { if (current()) publish({ status:'未允许上传数据，云端玄算未开启。', error:true }); };
+      try {
+        const accepted = await requestNative(ctx, 'upload',
+          '云端玄算需发送用户码、手牌、操作、余额、结算和整局录像及其官方地址。手动同步还会上传武将统计和历史局号。',
+          () => {
+            if (!current()) return false;
+            enabled = true;
+            void call();
+            return true;
+          });
+        if (!accepted) denied();
+      } catch { denied(); }
     },
     subscribe(fn) {
       listeners.add(fn);

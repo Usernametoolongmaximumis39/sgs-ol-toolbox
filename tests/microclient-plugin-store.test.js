@@ -6,16 +6,20 @@ import { join } from 'node:path';
 import { PACKAGE_FORMAT, packageDigest } from '../src/core/packages.js';
 import pluginStore from '../microclient/plugin-store.cjs';
 
+// These synthetic packages stand in for native releases in this fixture only.
+const nativePins = {};
 async function makePackage(id, version = '1.0.0', dependencies = []) {
   const manifest = { id, name: id, version, apiVersion: 1, categories: [], minCoreVersion: '0.5.62', dependencies };
   const code = `return { manifest: ${JSON.stringify(manifest)}, activate() {} };`;
-  return { format: PACKAGE_FORMAT, manifest, code, sha256: await packageDigest(manifest, code) };
+  const sha256 = await packageDigest(manifest, code);
+  (nativePins[id] ??= []).push(sha256);
+  return { format: PACKAGE_FORMAT, manifest, code, sha256 };
 }
 
 async function fixture(t, bundled = []) {
   const directory = await mkdtemp(join(tmpdir(), 'sgs-plugin-store-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const open = () => pluginStore.createPluginStore(() => directory, () => bundled);
+  const open = () => pluginStore.createPluginStore(() => directory, () => bundled, nativePins);
   return { open, store: open() };
 }
 

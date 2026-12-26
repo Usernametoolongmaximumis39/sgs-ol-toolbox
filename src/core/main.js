@@ -194,6 +194,13 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
     ? new MicroclientPackageStore({ window: win, scope, local: localPackages, settings, notify: shell.notify }) : null;
   const store = scheduledMicroclient ? {
     list: async () => (await (sharedPackages || localPackages).list()).filter(record => record.id === 'seckill'),
+    // The scheduled window is read-only and has no permission prompt.
+    ...(sharedPackages && {
+      authorizedDigest: id => sharedPackages.authorizedDigest(id),
+      permissionStates: (id, digest) => sharedPackages.permissionStates(id, digest),
+      requestPluginPermission: async () => 'dismiss',
+    }),
+    get trustedAutoAllow() { return sharedPackages?.trustedAutoAllow; },
   } : sharedPackages || localPackages;
   const manager = new PluginManager({ journal, store, settings, persistActivationFallback: !sharedPackages && !scheduledMicroclient,
     context: { core: Object.freeze({ version: CORE_VERSION, distribution: EDITION, platform: MICROCLIENT ? 'microclient' : 'browser' }), window: win, document: win.document, game, ui: shell, themes, cardStyles, backgrounds, audioSchemes,

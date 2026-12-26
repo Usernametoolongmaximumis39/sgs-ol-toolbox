@@ -30,9 +30,6 @@ const WINDOWS = {
 const PROB_WINDOWS = ['GetPropSpecialWindow', 'GetNewGeneralWindow', 'SkinNewGetWin', 'GetPropXianDingWindow'];
 const RECRUIT_VIEWS = ['GeneralOpenWindow', 'GeneralOpenNewbieView'];
 const RECRUIT_EFFECT = /^res\/assets\/animate\/hall\/generalopen\/zhaomuchaibao0[1-3]\.sk$/;
-const SKIN_NODES = ['outAvatarEffect', 'outAvatarEffect2', 'playingNewSpEffect', 'newFullScreenEffect'];
-const YEHUO_SKIN_ID = 75001;
-const SKIN_ACTION_TYPES = [1, 2, 3, 5]; // Interaction, skill, attack, second skill. Form changes have their own lifecycle.
 const HALL_AD_BADGES = [10049, 10307]; // Bottom_Notice, Bottom_Calendar
 const HALL_AD_MANAGERS = [
   ['decodeSyncGameDataEvent', 'NoticeRed'],
@@ -354,36 +351,22 @@ export function createExtendedEffects(ctx, api) {
       probStates.set(target, { name }); hideProb(target); finishProb(target);
     }
   }
-  const skinSeat = ui => read(() => ui.seat) || read(() => ui.Seat);
-  function skinCategory(seat, type, general = false) {
-    const own = read(() => seat.IsSelf);
-    // Unknown ownership must not be treated as an opponent.
-    const side = own === true ? 'selfSkin' : own === false ? 'otherSkin' : '';
-    if (enabled(side)) return side;
-    return enabled('skill') && (general || [2, 4, 5].includes(type)) ? 'skill' : '';
-  }
-  function skinNodes(self, category) {
-    if (!category) return;
-    for (const key of SKIN_NODES) mask(read(() => self[key]), category);
+  function killNodes(target) {
+    for (const entry of items(read(() => target.killEffectDict), 32)) {
+      mask(read(() => entry.killEffect1), 'kill');
+      mask(read(() => entry.killEffect2), 'kill');
+    }
   }
   function seat(target) {
     if (!alive(target)) return;
-    for (const method of ['playGeneralSpEffect', 'onPlayNewSpEffect']) wrap(target, method,
-      ['selfSkin', 'otherSkin', 'skill'], (self, args, invoke) => {
-        const general = method === 'playGeneralSpEffect';
-        const seat = skinSeat(self);
-        const category = skinCategory(seat, args[0], general);
-        // 业火淬魂's optional out-of-seat action also launches the secondary
-        // visuals. Skip that presentation before it hides the idle portrait or
-        // schedules any follow-ups. Native card/skill resolution is upstream.
-        if (!general && category && !args[3] && SKIN_ACTION_TYPES.includes(args[0])
-          && Number(read(() => seat.SkinItemID)) === YEHUO_SKIN_ID) {
-          hit(category);
-          return;
-        }
-        const result = invoke(); skinNodes(self, category); return result;
-      });
-    skinNodes(target, skinCategory(skinSeat(target)));
+    if (enabled('kill')) {
+      // A queued skin load can finish after a mid-game toggle. Preserve the
+      // caller's numeric result and the START/STOPPED queue and texture cleanup.
+      for (const method of ['PlayKillEffect', 'playLegendKillEffect', 'limitKillEffectStart']) {
+        if (patch(propertyOwner(target, method), method, killNodes)) ready('kill');
+      }
+      killNodes(target);
+    }
     const top = read(() => target.otherTopManager);
     skip(target, 'ShowBigFace', 'emotion', self => read(() => self.seat.IsSelf) === false);
     skip(top, 'ShowBigFace', 'emotion', self => read(() => self.seat.IsSelf) === false);

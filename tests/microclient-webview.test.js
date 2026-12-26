@@ -27,7 +27,7 @@ test('login webviews require the exact game preload in both Electron preference 
   shell.executeJavaScript = () => Promise.resolve();
   app.emit('web-contents-created', {}, shell);
   shell.emit('did-finish-load');
-  await host.handle({ sender: shell, senderFrame: { url: shell.getURL(), parent: null } }, { action: 'tabs:select', tabId: 'primary' });
+  await host.handle({ sender: shell, senderFrame: { url: shell.getURL(), parent: null } }, { action: 'tabs:create', channelId: 1 });
   function accepted(fields, params = {}) {
     let blocked = false;
     const preferences = { ...fields };

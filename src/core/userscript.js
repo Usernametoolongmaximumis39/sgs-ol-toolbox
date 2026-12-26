@@ -1,4 +1,4 @@
-import { mobileSkinPartialLength, mobileSkinResponseBytes, toolboxDownloadRequest } from './mobile-skin-download.js';
+import { isOlNewsUrl, mobileSkinPartialLength, mobileSkinResponseBytes, toolboxDownloadRequest } from './mobile-skin-download.js';
 import { PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT, privateHttpRequest } from '../shared/private-sync-http.js';
 import { CLASSIC_ENTRY, isRemasteredPage, officialEntryPage } from './official-entry-page.js';
 import { checkAccess, checkEntryDevice, knownDenial, scriptIdentity, siteIdentity } from './access-check.js';
@@ -21,11 +21,11 @@ function serveDownloads(port, transport, origin, ready, identity) {
   let channel;
   function closeChannel() { channel?.dispose(); channel = null; }
   let granted = false, verifying = null;
-  const suspend = () => {
+  const suspend = (keepNews = false) => {
     granted = false;
     closeChannel();
     for (const [id, cancel] of requests) {
-      if (id === verifying) continue;
+      if (id === verifying || (keepNews && cancel.publicNews)) continue;
       cancel();
       port.postMessage({ id, error: '工具箱已停用' });
     }
@@ -67,7 +67,7 @@ function serveDownloads(port, transport, origin, ready, identity) {
         if (!requests.delete(id)) return;
         verifying = null;
         if (allowed === true) granted = true;
-        else suspend();
+        else suspend(true);
         port.postMessage({ id, allowed, notice, coreVersion, invalid });
       };
       requests.set(id, () => { verifying = null; requests.delete(id); clearTimeout(timer); controller.abort(); });
@@ -78,7 +78,8 @@ function serveDownloads(port, transport, origin, ready, identity) {
     if (!sync && (!Number.isSafeInteger(id) || id < 1)) return;
     if (data.cancel === true) { requests.get(id)?.(); return; }
     if (requests.has(id)) return;
-    if (gated && !granted) {
+    const publicNews = !sync && isOlNewsUrl(data.url);
+    if (gated && !granted && !publicNews) {
       port.postMessage({ id, error: '工具箱未通过核验' });
       return;
     }
@@ -129,6 +130,7 @@ function serveDownloads(port, transport, origin, ready, identity) {
       else requests.delete(id);
       transportRequest?.abort?.();
     };
+    cancel.publicNews = publicNews;
     requests.set(id, cancel);
     const responseLength = result => {
       if (!request.range) {
@@ -170,7 +172,7 @@ function serveDownloads(port, transport, origin, ready, identity) {
 }
 
 // Serialized along with the main bundle. It runs in the game page, where the
-// native Laya objects, constructors and plugin evaluation share one realm.
+// native Laya objects and pinned page plugins share one realm.
 function enterPage(token, startPage, requiresBridge) {
   const origin = window.location.origin;
   const receive = event => {

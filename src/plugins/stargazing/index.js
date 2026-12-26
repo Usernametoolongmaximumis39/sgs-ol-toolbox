@@ -1,13 +1,15 @@
 import { STARGAZING_ICON } from '../../ui/plugin-icons.js';
-import { beijing, compareSections, describe, findEntries } from './report.js';
+import { requestNative } from '../../shared/request-native.js';
+import { beijing, compareSections, describe, findEntries, rewardsOf } from './report.js';
+import { collection } from './collection.js';
 import { watchStars } from './watch.js';
 import { STYLES } from './styles.js';
 
 export const manifest = {
   id: 'stargazing',
   name: '自助观星',
-  version: '0.2.10',
-  releaseNotes: '点击观星新增提醒或收起栏中的观星条目，可直接打开报告。',
+  version: '0.3.3',
+  releaseNotes: '新增官网公告提醒。打开官网新闻前检查打开页面权限。查看公告需要联网。',
   apiVersion: 1,
   contractVersion: 1,
   minCoreVersion: '0.6.555',
@@ -42,6 +44,39 @@ function artUrl(ctx, item, large) {
 function period(row) {
   const format = ms => beijing(ms).slice(5, 16).replace('T', ' ').replace('-', '/');
   return format(row.start) + (row.end ? ' – ' + format(row.end) : ' 起');
+}
+
+export function bindNewsLink(ctx, link, dialog) {
+  const url = 'https://www.sanguosha.com/news';
+  const granted = () => ctx.permissions == null || ctx.permissions.has?.('navigation') === true;
+  const enable = () => {
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+  };
+  // An unapproved href can also be opened via the context menu or middle click.
+  if (granted()) enable();
+  else {
+    link.tabIndex = 0;
+    link.setAttribute('role', 'link');
+    link.style.cursor = 'pointer';
+    link.style.textDecoration = 'underline';
+  }
+  let pending = false;
+  const visit = event => {
+    if (event.type === 'keydown' && event.key !== 'Enter' || event.type === 'auxclick' && event.button !== 1) return;
+    if (link.href && granted()) return;
+    event.preventDefault();
+    if (pending || !dialog.open) return;
+    pending = true;
+    const done = () => { pending = false; };
+    Promise.resolve(requestNative(ctx, 'navigation', '在新窗口打开三国杀官网公告列表。', () => {
+      if (!dialog.open || !link.isConnected) return;
+      enable();
+      ctx.window.open(url, '_blank', 'noopener,noreferrer');
+    })).catch(error => ctx.reportError?.(error)).finally(done);
+  };
+  return ['click', 'auxclick', 'keydown'].map(type => ctx.scope.listen(link, type, visit));
 }
 
 function openReport(ctx, overlayRoot, onClose, watcher) {
@@ -88,7 +123,20 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
   const jump = el('select', 'sgs-select jump');
   jump.setAttribute('aria-label', '跳转到分区');
   jump.disabled = true;
-  header.append(heading, filters, status, jump);
+  const segment = el('div', 'sgs-segments collection');
+  segment.setAttribute('role', 'group');
+  segment.setAttribute('aria-label', '按上新和拥有状态筛选');
+  let selectedState = '全部', labels;
+  const states = ['上新', '未拥有', '已拥有', '待确认'];
+  for (const value of ['全部', ...states.slice(0, 3)]) {
+    const button = el('button', '', value);
+    button.type = 'button';
+    button.value = value;
+    button.setAttribute('aria-pressed', String(value === selectedState));
+    if (value === '上新') button.title = '配置显示在活动开场当天或开场前 24 小时内开放';
+    segment.append(button);
+  }
+  header.append(heading, filters, segment, status, jump);
   const content = el('div', 'content');
   const error = el('p', 'error');
   error.setAttribute('role', 'alert');
@@ -97,9 +145,6 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
   content.append(error, results);
   const footer = el('footer');
   const link = el('a', '', '官网公告');
-  link.href = 'https://www.sanguosha.com/news';
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
   footer.append('来自游戏配置 · 北京时间 · 仅供参考，以', link, '为准');
   const preview = el('dialog', 'preview');
   const back = iconButton('close', '关闭详情');
@@ -126,6 +171,27 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     return frame;
   }
   const cost = row => row.costs?.map(x => describe(x) + (x.count === 1 ? ' ×1' : '')).join(' + ') || '';
+  function badges(items, button) {
+    const counts = new Map();
+    for (const item of items) for (const label of labels(item)) counts.set(label, (counts.get(label) || 0) + 1);
+    const line = el('span', 'badges');
+    for (const label of states) {
+      if (!counts.has(label)) continue;
+      const text = label + (items.length > 1 ? ' ' + counts.get(label) : '');
+      const badge = el('span', 'badge', text);
+      badge.dataset.state = label;
+      line.append(badge);
+      if (button) button.setAttribute('aria-label', button.getAttribute('aria-label') + ' · ' + text);
+    }
+    return line;
+  }
+  function itemStatus(item) {
+    const line = badges([item]);
+    if (item.launch) line.append(el('span', 'meta', (item.kind === '动态水晶' ? '动态开放 ' : '开放 ') +
+      beijing(item.launch).slice(0, 16).replace('T', ' ')));
+    if (item.kind === '动态水晶') line.append(el('span', 'meta', '按背包内的水晶判断'));
+    return line;
+  }
   function showDetail(row) {
     const label = row.category === '兑换' || row.category === '商城' ? '消耗' : '';
     preview.setAttribute('aria-label', row.name + '详情');
@@ -134,13 +200,22 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     if (cost(row)) detail.append(el('p', 'price', label + ' ' + cost(row)));
     if (row.limit) detail.append(el('p', '', row.limit));
     if (row.detail) detail.append(el('p', '', row.detail));
-    if (!isPrize(row) && row.contents?.length) detail.append(el('p', '', '内含 ' + row.contents.map(describe).join('、')));
+    if (!isPrize(row) && row.contents?.length) {
+      const contents = el('div', 'contents');
+      contents.append(el('strong', '', '内含'));
+      for (const item of row.contents) {
+        const part = el('div', 'part', describe(item));
+        part.append(itemStatus(item));
+        contents.append(part);
+      }
+      detail.append(contents);
+    }
     if (row.choice) detail.append(el('p', 'meta', '可选内容以活动界面为准'));
     const gallery = el('div', 'gallery');
     for (const item of row.items) {
       const figure = el('figure');
-      figure.append(picture(item, !!item.hero));
       if (row.name !== describe(item)) figure.append(el('figcaption', '', (isPrize(row) ? prizeLabel(row, item) + ' · ' : '') + describe(item).replace('*', ' · ')));
+      figure.append(itemStatus(item), picture(item, !!item.hero));
       gallery.append(figure);
     }
     detail.append(gallery);
@@ -150,6 +225,7 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
   const isPrize = row => row.group === '祈愿台' || row.group === '寻宝阁';
   const prizeLabel = (row, item) => row.group === '祈愿台' && item.kind === '武将'
     ? (row.mainHero === item.hero ? '主奖' : '陪跑') : item.kind;
+  const matches = item => selectedState === '全部' || labels(item).includes(selectedState);
   function pool(row) {
     const line = el('div', 'pool');
     line.setAttribute('role', 'group');
@@ -160,10 +236,11 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
       icon.title = row.token.name;
       heading.prepend(icon);
     }
-    if (marked?.has(row)) heading.prepend(el('span', 'new', '新增'));
+    if (marked?.has(row)) heading.prepend(el('span', 'new', '新线索'));
     const avatars = el('div', 'avatars');
-    avatars.style.gridTemplateColumns = 'repeat(' + row.items.length + ',minmax(0,1fr))';
-    for (const item of row.items) {
+    const items = row.items.filter(matches);
+    avatars.style.setProperty('--columns', items.length);
+    for (const item of items) {
       const role = prizeLabel(row, item);
       const title = describe(item).replace('*', ' · ');
       const button = el('button', 'entry');
@@ -176,7 +253,7 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
         const [skin, general] = title.split(' · ');
         name.replaceChildren(skin, el('span', 'skin-owner', general));
       }
-      copy.append(name, el('span', 'price', role));
+      copy.append(name, el('span', 'price', role), badges([item], button));
       button.append(picture(item), copy);
       cards.set(button, { ...row, items: [item] });
       avatars.append(button);
@@ -190,14 +267,17 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     btn.setAttribute('aria-haspopup', 'dialog');
     btn.setAttribute('aria-label', '查看' + row.name + '详情');
     const copy = el('span', 'copy');
+    const first = row.items.find(matches) || row.items[0];
     const crystals = row.category === '兑换' && row.items.every(x => x.kind === '动态水晶');
+    const choices = row.choice && row.items.length > 1;
     const main = crystals ? (row.items.length > 1 ? '动态水晶 · ' + row.items.length + ' 项' : row.items[0].name)
-      : row.choice && row.items.length > 1 ? row.items[0].name + ' 等 ' + row.items.length + ' 项' : row.name;
+      : choices ? first.name : row.name;
     const title = main.replace('*', ' · ');
     const name = el('strong', '', title);
+    const thumb = picture(first);
     if (marked?.has(row)) {
-      name.prepend(el('span', 'new', '新增'));
-      btn.setAttribute('aria-label', '新增 · 查看' + row.name + '详情');
+      thumb.append(el('span', 'new', '新线索'));
+      btn.setAttribute('aria-label', '新线索 · 查看' + row.name + '详情');
     }
     copy.append(name);
     const extra = isPrize(row) ? '' : [row.route, cost(row)].filter(Boolean).join(' · ') || (row.items.length && row.name !== describe(row.items[0])
@@ -209,9 +289,10 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     }
     if (isPrize(row)) copy.append(el('span', 'limit', '奖品待游戏下发'));
     if (!isPrize(row) && row.contents?.length) copy.append(el('span', 'limit', '内含 ' + row.contents.map(describe).join('、')));
-    const label = row.choice ? '多项可选' : crystals ? '动态水晶' : '';
+    const label = choices ? row.items.length + ' 项可选' : row.choice ? '多项可选' : crystals ? '动态水晶' : '';
     if (row.limit || label) copy.append(el('span', 'limit', [label, row.limit].filter(Boolean).join(' · ')));
-    btn.append(picture(row.items[0]), copy);
+    copy.append(badges(rewardsOf(row), btn));
+    btn.append(thumb, copy);
     return btn;
   }
 
@@ -230,7 +311,9 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
   function draw() {
     if (!checked) return;
     const showingPrizes = category.value === '本期奖品';
-    const entries = findEntries(showingPrizes ? prizes : rows, category.value, search.value);
+    labels = collection(ctx.native);
+    const source = showingPrizes ? prizes : rows;
+    const entries = findEntries(source, category.value, search.value, selectedState === '全部' ? undefined : matches);
     const groups = new Map();
     for (const row of entries) {
       const key = [row.start, row.end, row.category, row.group].join('|');
@@ -270,7 +353,13 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
       region.append(bar, grid);
       results.append(region);
     }
-    if (!entries.length) results.append(el('p', 'message', showingPrizes || rows.length ? '没有符合关键词的条目' : '暂无尚未开场且未见公告的活动'));
+    if (!entries.length) {
+      const pending = ['已拥有', '未拥有'].includes(selectedState) &&
+        findEntries(source, category.value, search.value, x => labels(x).includes('待确认')).length;
+      results.append(el('p', 'message', pending ? '未找到匹配项，部分收藏待确认。请在登录并加载背包后刷新。'
+        : selectedState !== '全部' ? '没有符合当前筛选条件的条目'
+        : showingPrizes || rows.length ? '没有符合关键词的条目' : '暂无尚未开场且未见公告的活动'));
+    }
     content.scrollTop = 0;
   }
   function render(state) {
@@ -283,6 +372,8 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     rows = state.rows || [];
     prizes = state.prizes || [];
     marked = state.marked;
+    labels = undefined;
+    for (const button of segment.children) button.disabled = !checked;
     preview.close();
     detail.replaceChildren();
     results.replaceChildren();
@@ -304,9 +395,17 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
 
   const scope = ctx.scope;
   const stop = [
+    ...bindNewsLink(ctx, link, dialog),
     scope.listen(narrow, 'change', setPlaceholder),
     scope.listen(refresh, 'click', watcher.refresh),
     scope.listen(search, 'input', draw),
+    scope.listen(segment, 'click', e => {
+      const button = e.target.closest('button');
+      if (!button || button.value === selectedState) return;
+      selectedState = button.value;
+      for (const option of segment.children) option.setAttribute('aria-pressed', String(option === button));
+      draw();
+    }),
     scope.listen(jump, 'change', () => {
       const section = results.children[jump.selectedIndex - 1];
       jump.selectedIndex = 0;

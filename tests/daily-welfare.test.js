@@ -321,7 +321,42 @@ test('tree continues cutting in the same check when the refreshed tree allows it
   assert.deepEqual(treeOperations(f), expected);
 });
 
-test('tree paid tool is always included, capped at 200, matches current tree price and rejects changed messages', () => {
+test('paid trees require account opt-in before cutting and again when submitting a purchase', async t => {
+  const f = createWelfareFixture(), scope = new ResourceScope();
+  t.after(() => scope.dispose());
+  f.configs['ff_jubaopen.sgs'].root.award[0].needMoney = 100;
+  f.configs['sys_gs_dbs_fs_goodsbaseinfo.sgs'].root.goodslist.goods[0].yb = 100;
+  f.adapter.self = () => ({ TotalYuanBao: 200 });
+  const key = 'account:fixture-account:options';
+  const map = new Map([[key, { schemaVersion: 2, automatic: true, welfare: true, codes: false, activities: false }]]);
+  const settings = { get: (k, fallback) => map.get(k) ?? fallback, set: (k, v) => map.set(k, structuredClone(v)) };
+  const controller = createRewardsController({ adapter: f.adapter, settings, scope, timeout: 30, poll: 1 });
+  for (const treePaid of [undefined, 'true', 1, false]) {
+    map.get(key).treePaid = treePaid;
+    assert.equal(controller.snapshot().config.treePaid, false);
+    await controller.run();
+    assert.deepEqual(treeOperations(f), []);
+  }
+  f.welfare.JbpUserData.Status = 1;
+  await controller.run();
+  assert.deepEqual(treeOperations(f), []);
+  controller.options({ treePaid: true });
+  const shop = f.managers.GameShopManager, build = shop.GetBuyMsg;
+  shop.GetBuyMsg = function (...args) {
+    const message = build.apply(this, args);
+    settings.set(key, { ...map.get(key), treePaid: false }); // another window revoked consent
+    return message;
+  };
+  await controller.run();
+  assert.ok(f.calls.some(call => call[0] === 'build'));
+  assert.deepEqual(treeOperations(f), []);
+  assert.equal(controller.snapshot().config.treePaid, false);
+  f.managers.GameGoodsManager.count = 1;
+  await controller.run();
+  assert.deepEqual(treeOperations(f), ['tree-claim']);
+});
+
+test('tree paid tool requires opt-in, is capped at 200, matches current tree price and rejects changed messages', () => {
   const setup = () => {
     const f = createWelfareFixture(); f.welfare.JbpUserData.Status = 1;
     f.configs['ff_jubaopen.sgs'].root.award[0].needMoney = 200;
@@ -329,8 +364,8 @@ test('tree paid tool is always included, capped at 200, matches current tree pri
     f.adapter.self = () => ({ TotalYuanBao: 500 });
     return f;
   };
-  const paid = f => planWelfare(f.adapter, { welfare: true }).actions.find(x => x.key === 'welfare:tree:item');
-  const f = setup(); assert.ok(action(f, 'tree:item'));
+  const paid = f => planWelfare(f.adapter, { welfare: true, treePaid: true }).actions.find(x => x.key === 'welfare:tree:item');
+  const f = setup(); assert.equal(action(f, 'tree:item'), undefined);
   const item = paid(f); assert.ok(item); item.send();
   assert.equal(f.calls.find(x => x[0] === 'tree-buy')[1].GoodsList[0].PriceYuanBao, 200);
   for (const mutate of [
@@ -366,7 +401,7 @@ test('a shop reply followed by a delayed inventory update still buys and claims 
   f.welfare.ReqJbpAwd = function (id) { original.call(this, id); balance += 280; };
   const map = new Map(), settings = { get: (k, d) => map.get(k) ?? d, set: (k, v) => map.set(k, structuredClone(v)) };
   const controller = createRewardsController({ adapter: f.adapter, settings, scope, timeout: 40, poll: 1 });
-  controller.options({ automatic: true, sign: false, tasks: false, mail: false, activities: false, codes: false, welfare: true, excludeCoupon: true, excludeTrial: true });
+  controller.options({ automatic: true, sign: false, tasks: false, mail: false, activities: false, codes: false, welfare: true, treePaid: true, excludeCoupon: true, excludeTrial: true });
   await controller.run();
   assert.deepEqual(f.calls.filter(x => x === 'tree-start' || ['tree-buy', 'tree-claim'].includes(x[0]))
     .map(x => Array.isArray(x) ? x[0] : x), ['tree-start', 'tree-buy', 'tree-claim']);
@@ -385,7 +420,7 @@ test('tree checks the configured balance before cutting; pickup continues after 
   f.configs['ff_jubaopen.sgs'].root.award[0].needMoney = 200;
   f.configs['sys_gs_dbs_fs_goodsbaseinfo.sgs'].root.goodslist.goods[0].yb = 200;
   let balance = 199; f.adapter.self = () => ({ TotalYuanBao: balance });
-  const plan = () => planWelfare(f.adapter, { welfare: true });
+  const plan = () => planWelfare(f.adapter, { welfare: true, treePaid: true });
   assert.equal(plan().actions.some(x => x.key.startsWith('welfare:tree:')), false);
   balance = 200; assert.ok(plan().actions.find(x => x.key === 'welfare:tree:start'));
   f.managers.BlessManager.FreeBlessItemEnough = false;
@@ -471,7 +506,7 @@ test('the next fresh tree check resumes a paid purchase after either a rejection
     };
     const map = new Map(), settings = { get: (key, fallback) => map.get(key) ?? fallback, set: (key, value) => map.set(key, structuredClone(value)) };
     const controller = createRewardsController({ adapter: f.adapter, settings, scope, timeout: 20, poll: 2 });
-    controller.options({ automatic: true, sign: false, mail: false, tasks: false, welfare: true, activities: false, codes: false, excludeRecruit: false, excludeCoupon: false, excludeTrial: false });
+    controller.options({ automatic: true, sign: false, mail: false, tasks: false, welfare: true, treePaid: true, activities: false, codes: false, excludeRecruit: false, excludeCoupon: false, excludeTrial: false });
     await controller.run();
     const items = () => map.get('account:fixture-account:attempts').items;
     assert.equal(items()['welfare:tree:item'].status, rejected ? 'rejected' : 'unconfirmed');
@@ -500,7 +535,7 @@ test('reloading with a matching old paid-tool record follows fresh tree and bag 
     } }]]);
     const settings = { get: (k, fallback) => map.get(k) ?? fallback, set: (k, value) => map.set(k, structuredClone(value)) };
     const controller = createRewardsController({ adapter: f.adapter, settings, scope, timeout: 80, poll: 2 });
-    controller.options({ automatic: true, sign: false, mail: false, tasks: false, welfare: true, activities: false, codes: false, excludeRecruit: false, excludeCoupon: false, excludeTrial: false });
+    controller.options({ automatic: true, sign: false, mail: false, tasks: false, welfare: true, treePaid: true, activities: false, codes: false, excludeRecruit: false, excludeCoupon: false, excludeTrial: false });
     await controller.run();
     assert.equal(f.calls.some(call => ['tree-buy', 'tree-claim'].includes(call[0])), false);
     fresh = true;

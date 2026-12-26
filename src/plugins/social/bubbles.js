@@ -1,4 +1,5 @@
 import { ResourceScope } from '../../core/resources.js';
+import { nativeFilePicker } from '../../shared/native-file-picker.js';
 import { LOCAL_IMAGE_ACCEPT, localImageTransaction, withLocalImage } from '../../shared/local-images.js';
 import { installNativeBubbles, openBubbleGallery } from './bubbles-native.js';
 
@@ -199,7 +200,12 @@ export function renderBubblePanel(ctx, container, runtime) {
   file.accept = LOCAL_IMAGE_ACCEPT;
   file.hidden = true;
   const open = button('打开个性化', () => runtime.open());
-  const upload = button('导入图片', () => file.click());
+  const picker = nativeFilePicker(ctx, file, '读取你选择的聊天气泡图片，仅保存在本机。', () => {
+    if (scope.closed) return null;
+    const { id, enabled, ready, busy } = runtime.state();
+    return enabled && ready && !busy ? id : null;
+  });
+  const upload = button('导入图片', picker.open);
   upload.title = 'PNG、JPG、WebP 或 BMP 静态图片，最大 20 MB。';
   const use = button('用自定义', () => { void runtime.useImage(); });
   const restore = button('恢复游戏气泡', () => { void runtime.restore(); });
@@ -235,8 +241,7 @@ export function renderBubblePanel(ctx, container, runtime) {
   preview.hidden = true;
   scope.listen(toggle, 'change', () => runtime.toggle(toggle.checked));
   scope.listen(file, 'change', () => {
-    const selected = file.files?.[0];
-    file.value = '';
+    const selected = picker.take();
     if (selected) void runtime.importImage(selected);
   });
   scope.add(runtime.subscribe(render));

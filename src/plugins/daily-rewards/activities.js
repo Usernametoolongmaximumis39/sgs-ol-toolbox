@@ -1,5 +1,6 @@
 import { read } from '../../shared/safe-read.js';
 import { isReturnTask } from './return-tasks.js';
+import { nativeMethod } from './native-method.js';
 // Reconstructed from static client evidence; only already-owned reward rights.
 // This module does not import another plugin or execute the old userscript.
 import { planMilitaryRewards, planShanheRewards, syncShanheRewards } from './military-rewards.js';
@@ -95,25 +96,48 @@ function entries(value) {
 }
 const rows = value => entries(value).map(([, item]) => item);
 const idOf = (value, fallback) => Number(value?.id ?? value?.ID ?? fallback);
-const lookup = (dictionary, id) => read(() => dictionary.getNumberKey(id)) ?? read(() => dictionary.get(id)) ?? read(() => dictionary._maps[id]);
+const lookup = (dictionary, id) => Array.isArray(dictionary) ? dictionary.find((item, index) => idOf(item, index) === id) :
+  read(() => dictionary.getNumberKey(id)) ?? read(() => dictionary.get(id)) ?? read(() => dictionary._maps[id]);
 const protocol = event => {
   const p = event?.Protocol ?? event;
   if (!p || p.errCode) return null;
   return p.Data?.ProtoObj ?? p;
 };
 function taskRequest(manager) {
-  if (method(manager, 'RequestTaskAward')) return (...args) => manager.RequestTaskAward(...args);
-  const owner = manager && Object.getPrototypeOf(manager), found = Object.getOwnPropertyNames(owner ?? {}).slice(0, 512).flatMap(key => {
-    if (key === 'constructor') return [];
-    const fn = Object.getOwnPropertyDescriptor(owner, key)?.value;
-    return typeof fn === 'function' && Function.prototype.toString.call(fn).includes('TaskRewardSelectWindow') ? [fn] : [];
-  });
-  return found.length === 1 ? (...args) => Reflect.apply(found[0], manager, args) : null;
+  return nativeMethod(manager, 'RequestTaskAward', ['TaskRewardSelectWindow']);
 }
 function safeTask(item, tavern = false) {
   const base = item?.baseVo;
+  if (!base || isReturnTask(item) || item.CanAward !== true || item.HasAward === true || item.HasExpired === true ||
+      item.hasExpired === true || base.EffectClientTime === false || base.IsEffectServerTimeStart === false) return false;
+  if (item.TaskCompeleMax === true && !(tavern && base.IsRepect === true)) return false;
+  // Modern quests also cache ordinary items as selectable display rows.
+  const ordinaryModern = item.IsNewQusetType === true && base.HaveSelectReward === false;
+  if (item.HaveSelectReward || base.HaveSelectReward || base.haveSelectReward ||
+      (!ordinaryModern && (rows(base.TaskSelectReward).length || rows(base.taskSelectReward).length || rows(item.taskSelectReward).length))) return false;
   const description = [base?.name, base?.Name, base?._name, base?.desc, base?.Desc, base?._desc].filter(value => typeof value === 'string').join(' ');
-  return !!base && !isReturnTask(item) && item.CanAward === true && item.HasAward !== true && item.HasExpired !== true && item.hasExpired !== true && (item.TaskCompeleMax !== true || (tavern && base.IsRepect === true)) && base.EffectClientTime !== false && base.IsEffectServerTimeStart !== false && !item.HaveSelectReward && !base.HaveSelectReward && !base.haveSelectReward && !rows(base.taskSelectReward).length && !rows(item.taskSelectReward).length && !item.IsBuyTask && !base.IsBuyTask && (tavern || (Number(item.CanRewardCount ?? 1) <= 1 && Number(base.maxComplete ?? base._maxComplete ?? 1) <= 1)) && !/兑换|兑取|换取|消耗|扣除|购买|合成|盲盒/.test(description) && !rows(item.TaskConditions ?? item.taskConditions).some(value => Number(value?.reqType ?? value?._reqType) === 30);
+  return !item.IsBuyTask && !base.IsBuyTask &&
+    (tavern || (Number(item.CanRewardCount ?? 1) <= 1 && Number(base.maxComplete ?? base._maxComplete ?? 1) <= 1)) &&
+    !/兑换|兑取|换取|消耗|扣除|购买|合成|盲盒/.test(description) &&
+    !rows(item.TaskConditions ?? item.taskConditions).some(value => Number(value?.reqType ?? value?._reqType) === 30);
+}
+const replies = (manager, events, accept, text) => manager ? events.map(event => ({ manager, event, accept, text })) : [];
+function signReplies(adapter, activity, events, matches, fixedDate = false) {
+  const proxy = adapter.proxy?.();
+  const result = event => {
+    const p = protocol(event);
+    return p && adapter.manager('ActivityManager') === activity && !activity.destroyed && matches(p) ? p.result : undefined;
+  };
+  return {
+    confirmations: replies(proxy, events, event => {
+      const code = result(event);
+      return code === 0 || (fixedDate && code === 'ERes_OK');
+    }),
+    rejections: replies(proxy, events, event => {
+      const code = result(event);
+      return (Number.isInteger(code) && code > 0) || (fixedDate && typeof code === 'string' && code.startsWith('ERes_') && code !== 'ERes_OK');
+    }),
+  };
 }
 function latestHistory(manager) {
   const history = manager?.NewParWeiOriData?.historyDataDic;
@@ -139,14 +163,49 @@ function seasonRewards(adapter, manager, round) {
 
 export const managerSpecs = {
   WelfareManger: { events: ['decodeClientTavernInfoRep', 180004], guard: value => method(value, 'ReqJgqyInfo') && method(value, 'JgqyHasRedNew') },
-  ActivityManager: { events: ['ClientFestivalSignDataNtf', 'decodeFestivalSignConfigDataRep', 'decodeClientInviteLoginInfoRep', 'decodeClientNewJDInfoNtf', 'decodeClientShanhePassInfoRep', 29297, 120010, 170299, 102120], guard: value => method(value, 'GetFestivalSignData') || method(value, 'SendDDZTLLAwardReq') || method(value, 'SendGetRogueBPRwdReq') && method(value, 'ReqRogueBPInfo') },
+  ActivityManager: { events: ['ClientFestivalSignDataNtf', 'decodeFestivalSignConfigDataRep', 'decodeFestivalSignFixedDayConfigDataRep', 'decodeFestivalSignCumulativeDayConfigDataRep', 'decodeClientInviteLoginInfoRep', 'decodeClientNewJDInfoNtf', 'decodeClientShanhePassInfoRep', 29297, 120010, 200001, 200093, 170013, 170299, 102120], guard: value => method(value, 'GetFestivalSignData') || method(value, 'SendReqInviteLoginGetCoin') || method(value, 'SendDDZTLLAwardReq') || method(value, 'SendGetRogueBPRwdReq') && method(value, 'ReqRogueBPInfo') },
   NewFuLiManager: { events: ['decodeSetOutGiftInfoResp', 'decodeSetOutGiftRewardResp', 200018, 200020], guard: value => method(value, 'GetPassData') && method(value, 'SendSetOutRewardReq') },
   OfficerManager: { events: ['ClientOfficerGetWeekRewardRep', 'decodeUserOfficerGetDayRewardRep', 'ClientGJTaskPointNtf', 23969, 190082, 23973, 23975, 23978], guard: value => method(value, 'CanGetOfficerWeekReward') || method(value, 'SendClientGJGetTaskPointReq') },
-  GameGeneralManager: { events: ['ClientUserDataCounterNtf', 'decodeClientGeneralAtlasResp', 'decodeClientGeneralAtlasLightResp', 195002, 195006], guard: value => method(value, 'LampRewardReq') || method(value, 'CanFreeOpenGeneral') },
-  TianTiManager: { events: ['ClientTTLevelAwardRep', 'ClientTTSeasonAwardRep'], guard: value => method(value, 'RequestLevelAward') },
-  TaskManager: { events: ['decodeClientGetJdCalcQuestAwardRep', 'decodeClientJdCalcQuestAwardInfoNtf', 170036, 170037], guard: value => method(value, 'HasRewardQuest') && method(value, 'SendGetJdCalcQuestRewardReq') },
+  GameGeneralManager: { events: ['ClientUserDataCounterNtf', 'decodeClientGeneralAtlasResp', 'decodeClientGeneralAtlasLightResp', 21471, 195002, 195006], guard: value => method(value, 'LampRewardReq') || method(value, 'CanFreeOpenGeneral') },
+  TianTiManager: { events: ['ClientTTLevelAwardRep', 'ClientTTSeasonAwardRep', 23041, 23043], guard: value => method(value, 'RequestLevelAward') },
+  TaskManager: { events: ['decodeClientGetJdCalcQuestAwardRep', 'decodeClientJdCalcQuestAwardInfoNtf', 'decodeClientMainChapterInfoRep', 170036, 170037, 107050], guard: value => method(value, 'HasRewardQuest') && method(value, 'SendGetJdCalcQuestRewardReq') || method(value, 'IsGetChapterReward') && method(value, 'OnMainChapterRewardReq') },
   ActivityGameDataManager: { events: ['ClientGetWeekFreeBeanRep', 'decodeClientGetWeekFreeBeanRep', 'ClientDDZ2023StreakWinAwardRep', 'decodeUser1v1RogueStreakRewardRep', 190007, 29260, 23934, 200084], guard: value => method(value, 'SendClientGetWeekFreeBeanReq') || method(value, 'SendDDZ2023StreakWinAwardReq') || method(value, 'Sendrogue1v1StreakWinAwardReq') },
 };
+
+function chapterReady(task) {
+  return task?.mainRewardInfo != null && positive(task.MainTaskExp) && method(task, 'IsGetChapterReward') &&
+    method(task, 'OnMainChapterRewardReq') && task.CheckShowMainChapterRed?.() === true;
+}
+
+// The main task page grants a single fixed item directly. The advance/try-card
+// button is separate, and is never dispatched from this planner.
+function planChapters(adapter, actions, notes) {
+  const task = adapter.manager('TaskManager');
+  if (!chapterReady(task)) return;
+  const levels = () => adapter.config('sys_h5_task_main.sgs')?.root?.LevelReward;
+  const config = levels();
+  if (!Array.isArray(config)) return notes.push({ category: 'tasks', text: '主线章节奖励配置尚未就绪' });
+  const live = () => adapter.manager('TaskManager') === task && !task.destroyed && task.mainRewardInfo != null;
+  for (const row of config) {
+    const chapter = Number(row?.chapter), exp = Number(row?.needExp), rank = Number(row?.officialRank ?? 0);
+    const reward = row?.reward;
+    if (!positive(chapter) || chapter > 63 || !positive(exp) || !Number.isSafeInteger(rank) || rank < 0 ||
+        typeof reward !== 'string' || !/^\d+,\d+;?$/.test(reward) || !reward.replace(/;$/, '').split(',').every(positive)) continue;
+    const eligible = () => {
+      const officer = Number(adapter.self?.()?.OfficerLevel);
+      if (!live() || !positive(officer) || officer < rank || task.MainTaskExp < exp ||
+          task.IsGetChapterReward(chapter) !== false || !chapterReady(task)) return false;
+      const current = levels()?.find(value => Number(value?.chapter) === chapter);
+      return current?.reward === reward && Number(current.needExp) === exp && Number(current.officialRank ?? 0) === rank;
+    };
+    if (read(eligible) !== true) continue;
+    actions.push({ key: `main-chapter:${chapter}`, category: 'tasks', label: `主线第 ${chapter} 章基础奖励`, manager: task,
+      rewards: reward, eligible, done: () => live() && task.IsGetChapterReward(chapter) === true,
+      send: () => eligible() ? task.OnMainChapterRewardReq(chapter, 'chapter_award_type_base') : false,
+      refreshClaimState: () => { if (live()) task.OnMainChapterInfoReq?.(); },
+    });
+  }
+}
 
 async function prepareOfficer(adapter) {
   const manager = adapter.manager('OfficerManager'), proxy = adapter.proxy?.();
@@ -169,14 +228,17 @@ async function prepareOfficer(adapter) {
 
 export async function prepareActivities(adapter, selected = {}) {
   if (adapter.signal?.aborted || adapter.valid?.() === false) return;
+  const needChapters = selected.tasks && read(() => chapterReady(adapter.manager('TaskManager')) && !adapter.config('sys_h5_task_main.sgs'));
   if (!selected.activities) {
     if (selected.tasks && adapter.manager('OfficerManager')?.TaskStatusDic) await prepareOfficer(adapter);
+    if (needChapters && !adapter.signal?.aborted && adapter.valid?.() !== false) await adapter.loadConfig?.('sys_h5_task_main');
     return;
   }
   const general = adapter.manager('GameGeneralManager');
   const task = adapter.manager('TaskManager'), ranked = adapter.manager('TianTiManager'), loads = [];
   const tavernRefresh = refreshTavernProgress(adapter, task);
   const officerRefresh = prepareOfficer(adapter);
+  if (needChapters) loads.push('sys_h5_task_main');
   if (method(adapter.manager('OfficerManager'), 'CanGetOfficerWeekReward') && !adapter.config('h5_officer.sgs')) loads.push('h5_officer');
   if (method(general, 'LampRewardReq') && !adapter.config('cha_dbs_general_series.sgs')) loads.push('cha_dbs_general_series');
   if (!selected.excludeRecruit && method(general, 'SendClientUseGeneralDrawCardReq') && !adapter.config('ff_general_chest_info_config.sgs')) loads.push('ff_general_chest_info_config');
@@ -192,13 +254,18 @@ export async function prepareActivities(adapter, selected = {}) {
 
 export function planActivities(adapter, selected = {}) {
   const actions = [], notes = [];
+  if (selected.tasks) {
+    try { planChapters(adapter, actions, notes); }
+    catch { notes.push({ category: 'tasks', text: '主线章节数据未就绪' }); }
+  }
   if (!selected.activities) return { actions, notes };
   const note = text => notes.push({ category: 'activities', text });
   const add = action => {
     if (read(action.eligible) === true) actions.push({ category: 'activities', ...action });
   };
   const group = (label, fn) => { try { fn(); } catch { note(`${label}数据未就绪`); } };
-  const activity = adapter.manager('ActivityManager');
+  const activity = read(() => adapter.manager('ActivityManager'));
+  const liveActivity = () => activity && !activity.destroyed && adapter.manager('ActivityManager') === activity;
 
   group('节日签到', () => {
     if (!activity) return note('活动数据尚未就绪；请先打开游戏福利页');
@@ -209,30 +276,38 @@ export function planActivities(adapter, selected = {}) {
       for (const reward of rows(config.awards)) {
         const day = Number(reward?.days);
         if (!positive(day) || day > 7) continue;
+        const grant = () => rows(lookup(activity.FestivalSignConfigDic, id)?.awards).find(item => Number(item?.days) === day);
+        const eligible = () => liveActivity() && !!grant() && activity.FestivalSignNeedShow(id) === true && current()?.AwardCanGet(day) === true;
         add({ key: `festival:${id}:${day}`, label: `节日签到 ${id} 第 ${day} 天`, manager: activity,
-          rewards: () => reward,
-          eligible: () => activity.FestivalSignNeedShow(id) === true && current()?.AwardCanGet(day) === true,
-          done: () => current()?.AwardHadGet(day) === true,
-          send: () => activity.SendClientFestivalSignGetRewardReq(id, day),
-          confirmations: adapter.proxy?.() ? [{ manager: adapter.proxy(), event: 'ClientFestivalSignGetRewardRep', accept: event => { const p = protocol(event); return p?.result === 0 && Number(p.xId) === id && Number(p.days) === day; } }] : [],
+          rewards: grant, eligible,
+          done: () => liveActivity() && current()?.AwardHadGet(day) === true,
+          send: () => eligible() ? activity.SendClientFestivalSignGetRewardReq(id, day) : false,
+          ...signReplies(adapter, activity, ['ClientFestivalSignGetRewardRep', 29299], p => Number(p.xId) === id && Number(p.days) === day),
         });
       }
     }
+  });
+  group('节日日期签到', () => {
     if (method(activity, 'SendNewClientFestivalSignGetRewardReq')) for (const [key, data] of entries(activity.NewFestivalSignDataDic)) {
       const id = idOf(data, key);
       if (!positive(id)) continue;
       for (const reward of rows(data.awards)) {
-        const date = Number(reward?.date);
-        if (!positive(date)) continue;
-        const current = () => rows(activity.GetNewFestivalSignData(id)?.awards).find(item => Number(item?.date) === date);
+        // The native 200002 encoder writes date as a string. A number has
+        // no length and is silently encoded as an empty date.
+        const date = reward?.date;
+        if (!positive(date) || !/^\d{8}$/.test(String(date))) continue;
+        const current = () => rows(activity.GetNewFestivalSignData(id)?.awards).find(item => item?.date === date);
+        const eligible = () => liveActivity() && activity.NewFestivalSignNeedShow(id) === true && !!current() && activity.GetFesSignAwdState(current()) === 2;
         add({ key: `festival-new:${id}:${date}`, label: `节日日期签到 ${id} / ${date}`, manager: activity,
-          rewards: () => current(),
-          eligible: () => activity.NewFestivalSignNeedShow(id) === true && !!current() && activity.GetFesSignAwdState(current()) === 2,
-          done: () => current()?.stat === true || current()?.stat === 1,
-          send: () => activity.SendNewClientFestivalSignGetRewardReq(id, date),
+          rewards: current, eligible,
+          done: () => liveActivity() && (current()?.stat === true || current()?.stat === 1),
+          send: () => eligible() ? activity.SendNewClientFestivalSignGetRewardReq(id, date) : false,
+          ...signReplies(adapter, activity, ['decodeFestivalSignFixedDayGetRewardResp', 200003], p => Number(p.signId) === id && p.date === date, true),
         });
       }
     }
+  });
+  group('累计登录', () => {
     if (method(activity, 'SendNewClientAccumlateSignGetRewardReq')) for (const [key, config] of entries(activity.AccumlateSignConfigDic)) {
       const id = idOf(config, key);
       if (!positive(id)) continue;
@@ -240,11 +315,12 @@ export function planActivities(adapter, selected = {}) {
         const day = Number(reward?.day);
         if (!positive(day)) continue;
         const current = () => rows(lookup(activity.AccumlateSignConfigDic, id)?.awards).find(item => Number(item?.day) === day);
+        const eligible = () => liveActivity() && activity.AccumlateSignNeedShow(id) === true && !!current() && activity.GetAccumlateAwdState(id, current()) === 2;
         add({ key: `accum-sign:${id}:${day}`, label: `累计登录 ${id} / ${day} 天`, manager: activity,
-          rewards: () => current(),
-          eligible: () => activity.AccumlateSignNeedShow(id) === true && !!current() && activity.GetAccumlateAwdState(id, current()) === 2,
-          done: () => current()?.stat === true || current()?.stat === 1,
-          send: () => activity.SendNewClientAccumlateSignGetRewardReq(id, day),
+          rewards: current, eligible,
+          done: () => liveActivity() && (current()?.stat === true || current()?.stat === 1),
+          send: () => eligible() ? activity.SendNewClientAccumlateSignGetRewardReq(id, day) : false,
+          ...signReplies(adapter, activity, ['decodeFestivalSignCumulativeDayGetRewardResp', 200095], p => Number(p.signId) === id && Number(p.day) === day),
         });
       }
     }
@@ -276,7 +352,7 @@ export function planActivities(adapter, selected = {}) {
 
   group('新福利军令', () => {
     const manager = adapter.manager('NewFuLiManager');
-    if (!manager) return;
+    if (!manager || manager.IsClosed?.() === true) return;
     for (const [key, data] of entries(manager.PassdataDic ?? manager.passDataDic)) {
       const vo = data?.VO ?? data?.vo, id = idOf(vo, key);
       if (!positive(id) || vo?.IsInOpenTime === false) continue;
@@ -284,11 +360,24 @@ export function planActivities(adapter, selected = {}) {
         const rewardId = Number(reward?.ID);
         if (!positive(rewardId) || !(high ? reward.FFItemInfo : reward.ItemInfo)) continue;
         const current = () => manager.GetPassData(id);
+        const tier = () => {
+          const value = current();
+          const list = (value?.VO ?? value?.vo)?.RewardList;
+          if (Number(list?.[rewardId]?.ID) === rewardId) return list[rewardId];
+          return rows(list).find(item => Number(item?.ID) === rewardId);
+        };
+        const items = () => high ? tier()?.FFItemInfo : tier()?.ItemInfo;
+        const eligible = () => {
+          const value = current();
+          return adapter.manager('NewFuLiManager') === manager && !manager.destroyed && manager.IsClosed?.() !== true &&
+            !!value && !!items() && Array.isArray(high ? value.awardsHigh : value.awardsLow) &&
+            (value.VO ?? value.vo)?.IsInOpenTime === true && Number(value.CurPoints) >= Number(tier()?.Point) &&
+            (!high || value.IsFF === true) && !value.HasGetReward(rewardId, high);
+        };
         add({ key: `pass:${id}:${rewardId}:${Number(high)}`, label: `军令 ${id} 第 ${rewardId} 档${high ? '已解锁高级' : ''}奖励`, manager,
-          rewards: () => high ? reward.FFItemInfo : reward.ItemInfo,
-          eligible: () => { const value = current(); return !!value && Array.isArray(high ? value.awardsHigh : value.awardsLow) && (value.VO ?? value.vo)?.IsInOpenTime === true && Number(value.CurPoints) >= Number(reward.Point) && (!high || value.IsFF === true) && !value.HasGetReward(rewardId, high); },
+          rewards: items, eligible,
           done: () => current()?.HasGetReward(rewardId, high) === true,
-          send: () => manager.SendSetOutRewardReq(id, rewardId, high),
+          send: () => eligible() ? manager.SendSetOutRewardReq(id, rewardId, high) : false,
         });
       }
     }
@@ -334,10 +423,10 @@ export function planActivities(adapter, selected = {}) {
       eligible: () => (manager.FreeOpenGeneralPackTime === 0 || manager.CanFreeOpenGeneral() === true) && !manager.reservePool?.Value && freeGeneralId(adapter) === freeId,
       done: () => Number(manager.FreeOpenGeneralPackTime) > before,
       send: () => manager.SendClientUseGeneralDrawCardReq(freeId, 3),
-      confirmations: adapter.proxy?.() ? [{ manager: adapter.proxy(), event: 'CcUserUsingGoodsRep', accept: event => {
+      confirmations: replies(adapter.proxy?.(), ['CcUserUsingGoodsRep', 20812], event => {
         const p = event?.Protocol, selfId = Number(adapter.self?.()?.ClientId);
-        return selfId > 0 && p?.Result === 1 && Number(p?.GoodsBaseID) === freeId && Number(p?.UserClientID) === selfId && [1, 2].includes(p?.Type);
-      } }] : [],
+        return selfId > 0 && !p?.errCode && p?.Result === 1 && Number(p?.GoodsBaseID) === freeId && Number(p?.UserClientID) === selfId && [1, 2].includes(p?.Type);
+      }),
     });
     else if (!selected.excludeRecruit && method(manager, 'SendClientUseGeneralDrawCardReq') && !positive(freeId)) note('免费招募配置尚未就绪');
   });
@@ -414,7 +503,7 @@ export function planActivities(adapter, selected = {}) {
           eligible: () => sameSeason() && award()?.seasonAwardState === false && sorted.some(item => Number(item.Level) <= Number(record()?.maxLevel?.level)),
           done: () => award()?.seasonAwardState === true,
           send: () => manager.RequestSeasonAward(round),
-          confirmations: adapter.proxy?.() ? [{ manager: adapter.proxy(), event: 'ClientTTSeasonAwardRep', accept: event => { const p = protocol(event); return p?.result === 1 && Number(p.cycId) === round; } }] : [],
+          confirmations: replies(adapter.proxy?.(), ['ClientTTSeasonAwardRep', 23043], event => { const p = protocol(event); return p?.result === 1 && Number(p.cycId) === round; }),
         });
         return;
       }
@@ -423,18 +512,42 @@ export function planActivities(adapter, selected = {}) {
   });
 
   group('邀请助力', () => {
-    if (!method(activity, 'SendReqInviteLoginGetCoin') || !adapter.proxy?.()) return;
+    const proxy = adapter.proxy?.();
+    if (!method(activity, 'SendReqInviteLoginGetCoin') || !proxy) return;
     const round = Number(activity.InviteLoginCfg?.roundId);
     if (!positive(round)) return;
-    for (const item of rows(activity.InviteLoginInfo?.assistList)) {
-      const id = Number(item?.id);
-      if (!positive(id)) continue;
-      const current = () => rows(activity.InviteLoginInfo?.assistList).find(value => Number(value?.id) === id);
+    const same = () => liveActivity() && Number(activity.InviteLoginCfg?.roundId) === round;
+    const events = ['decodeClientInviteLoginGetCoinRep', 170011];
+    const list = () => activity.InviteLoginInfo?.assistList;
+    for (const item of rows(list())) {
+      const id = Number(item?.id), type = Number(item?.type ?? 0);
+      if (!positive(id) || ![0, 1, 2, 3].includes(type)) continue;
+      const current = () => {
+        const value = list();
+        return (Array.isArray(value) ? value : rows(value)).find(row => Number(row?.id) === id);
+      };
+      // The login row's count can be zero. The native page displays the
+      // configured daily grant only on dated entries, never tomorrow's preview.
+      const count = value => Number(type === 2 ? activity.InviteLoginCfg?.dailyLoginNum : value?.count);
+      const eligible = () => {
+        const value = current();
+        return same() && !!value && Number(value.type ?? 0) === type && positive(count(value)) &&
+          (type !== 2 || positive(value.time)) && (type !== 3 || value.state === true || value.state === 1);
+      };
+      const reply = event => {
+        const p = protocol(event);
+        return same() && Number(p?.id) === id ? p : null;
+      };
       add({ key: `invite-coin:${round}:${id}`, label: `邀请活动助力币 ${id}`, manager: activity,
-        eligible: () => { const value = current(); return Number(activity.InviteLoginCfg?.roundId) === round && !!value && Number(value.count) > 0 && (Number(value.type) !== 3 || value.state === true || value.state === 1); },
+        rewards: () => {
+          const coin = Number(activity.InviteLoginCfg?.priceId);
+          return positive(coin) && eligible() ? [{ ItemID: coin, ItemNum: count(current()) }] : null;
+        },
+        eligible,
         done: () => false, // Native UI emits success-looking events even when result != 0.
-        send: () => activity.SendReqInviteLoginGetCoin(id, round),
-        confirmations: [{ manager: adapter.proxy(), event: 'decodeClientInviteLoginGetCoinRep', accept: event => { const p = protocol(event); return p?.result === 0 && Number(p.id) === id && Number(activity.InviteLoginCfg?.roundId) === round; } }],
+        send: () => eligible() ? activity.SendReqInviteLoginGetCoin(id, round) : false,
+        confirmations: replies(proxy, events, event => reply(event)?.result === 0),
+        rejections: replies(proxy, events, event => { const code = reply(event)?.result; return Number.isInteger(code) && code > 0; }),
       });
     }
   });
@@ -461,8 +574,8 @@ export function planActivities(adapter, selected = {}) {
         send: () => ready() ? (route === 'ddz' ? manager.SendDDZ2023StreakWinAwardReq(id) : manager.Sendrogue1v1StreakWinAwardReq({ id })) : false,
         // Single-rider UI emits an update even without a proven success code.
         // Confirm this route only from the synchronized claimed-ID state.
-        confirmations: proxy && route === 'ddz' ? [{ manager: proxy, event: 'ClientDDZ2023StreakWinAwardRep', accept: event => same() && reply(event)?.result === 1 }] : [],
-        rejections: proxy && route === 'ddz' ? [{ manager: proxy, event: 'ClientDDZ2023StreakWinAwardRep', accept: event => same() && [2, 3, 4].includes(reply(event)?.result), text: event => `斗地主连胜奖励领取失败（游戏错误码 ${reply(event).result}），请在游戏内核对` }] : [],
+        confirmations: route === 'ddz' ? replies(proxy, ['ClientDDZ2023StreakWinAwardRep', 29260], event => same() && reply(event)?.result === 1) : [],
+        rejections: route === 'ddz' ? replies(proxy, ['ClientDDZ2023StreakWinAwardRep', 29260], event => same() && [2, 3, 4].includes(reply(event)?.result), event => `斗地主连胜奖励领取失败（游戏错误码 ${reply(event).result}），请在游戏内核对`) : [],
       });
     }
   });
@@ -492,8 +605,10 @@ export function planActivities(adapter, selected = {}) {
       const owner = modern ? quests : manager;
       const current = () => owner.GetServerTaskDataByTaskID(id);
       if (!current()) { note(`酒馆任务 ${id} 进度尚未同步，请稍后重试`); continue; }
-      const same = () => currentTavernTaskIds(adapter).includes(id) && tavernConfig(adapter)?.Round === round;
-      const safe = () => same() && adapter.manager(modern ? 'ActivityQuestManager' : 'TaskManager') === owner &&
+      const same = () => adapter.manager('TaskManager') === manager && !manager.destroyed &&
+        (!modern || (adapter.manager('ActivityQuestManager') === owner && !owner.destroyed)) &&
+        currentTavernTaskIds(adapter).includes(id) && tavernConfig(adapter)?.Round === round;
+      const safe = () => same() &&
         (!modern || (current()?.HasServerData === true && current()?.IsFromServer !== false)) && safeTask(current(), true);
       const before = Number(current()?.completeTimes);
       const slot = tavernSlots.find(([field]) => Number(config?.[field]) === id);
@@ -511,17 +626,17 @@ export function planActivities(adapter, selected = {}) {
           return same() && positive(active?.SaveWineGood) && positive(count) ? [{ ItemID: Number(active.SaveWineGood), ItemNum: count }] : items;
         },
         done: () => same() && (current()?.HasAward === true || (Number.isSafeInteger(before) && before >= 0 && Number(current()?.completeTimes) > before)),
-        // Native tavern clicks call J(id), whose default count is 0 (single claim).
+        // Native tavern clicks use the default count of 0 (single claim).
         send: () => safe() ? request(id, 0, 0) : false,
-        confirmations: proxy ? (modern ? [{ manager: proxy, event: 'decodeUserQuestOpRep', accept: event => questReply(event)?.result === 0 }] : [{ manager: proxy, event: 'SmsgClientTaskRewardResponse', accept: event => {
+        confirmations: modern ? replies(proxy, ['decodeUserQuestOpRep', 107014], event => questReply(event)?.result === 0) : replies(proxy, ['SmsgClientTaskRewardResponse', 22010], event => {
           const p = event?.Protocol;
           return same() && !!p && !p.errCode && Number(p.TaskID) === id && Number.isInteger(p.CompleteTimes) && p.CompleteTimes >= 0;
-        } }]) : [],
-        rejections: proxy ? (modern ? [{ manager: proxy, event: 'decodeUserQuestOpRep', accept: event => Number.isInteger(questReply(event)?.result) && questReply(event).result > 0,
-          text: event => `酒馆任务领取失败（游戏错误码 ${questReply(event).result}），请在游戏内核对` }] : [{ manager: proxy, event: 'SmsgTaskFailed', accept: event => Number(event?.Protocol?.TaskID) === id && Number.isInteger(event?.Protocol?.ErrorCode),
-          text: event => `酒馆任务领取失败（游戏错误码 ${event.Protocol.ErrorCode}），请在游戏内核对` }]) : [],
+        }),
+        rejections: modern ? replies(proxy, ['decodeUserQuestOpRep', 107014], event => Number.isInteger(questReply(event)?.result) && questReply(event).result > 0,
+          event => `酒馆任务领取失败（游戏错误码 ${questReply(event).result}），请在游戏内核对`) : replies(proxy, ['SmsgTaskFailed', 22007], event => same() && Number(event?.Protocol?.TaskID) === id && Number.isInteger(event?.Protocol?.ErrorCode),
+          event => `酒馆任务领取失败（游戏错误码 ${event.Protocol.ErrorCode}），请在游戏内核对`),
       });
     }
   });
-  return { actions: [...new Map(actions.map(action => [action.key, action])).values()].slice(0, 200), notes };
+  return { actions: [...new Map(actions.map(action => [action.key, action])).values()], notes };
 }

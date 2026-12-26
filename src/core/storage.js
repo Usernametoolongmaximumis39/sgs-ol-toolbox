@@ -2,12 +2,21 @@ export class Settings {
   constructor(storage, prefix = 'sgstoolbox:', listeners = new Set(), temporary = new Map()) {
     this.storage = storage; this.prefix = prefix; this.listeners = listeners; this.temporary = temporary;
   }
-  get(key, fallback) {
+  get(key, fallback, onError = undefined) {
     const fullKey = this.prefix + key;
     if (this.records?.owns(fullKey)) return this.records.get(fullKey, fallback);
     if (this.temporary.has(fullKey)) return this.temporary.get(fullKey);
-    try { const raw = this.storage?.getItem(fullKey); return raw === null || raw === undefined ? fallback : JSON.parse(raw); }
-    catch { return fallback; }
+    // Let an opt-in reader distinguish an absent key from an inaccessible one.
+    // Account records keep their own error contract and pending-write view.
+    if (!this.storage) {
+      if (typeof onError === 'function') onError(new Error('浏览器未提供本机存储'));
+      return fallback;
+    }
+    try { const raw = this.storage.getItem(fullKey); return raw === null || raw === undefined ? fallback : JSON.parse(raw); }
+    catch (error) {
+      if (typeof onError === 'function') onError(error);
+      return fallback;
+    }
   }
   set(key, value, temporaryFallback = false) {
     const fullKey = this.prefix + key;
@@ -110,6 +119,57 @@ export class PackageStore {
     });
   }
   async delete(id) { const db = await this.open(); return new Promise((resolve, reject) => { const tx = db.transaction(PACKAGE_STORE, 'readwrite'); tx.objectStore(PACKAGE_STORE).delete(id); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); }); }
+}
+
+// Keep the old core's runnable package and rollback pair in place. A stable
+// core skips the overlay as an uninstall tombstone. Only the two incompatible
+// packages have an overlay, and their enabled/uninstalled choices are shared.
+export const betaPluginKey = id => '@beta/0.7/' + id;
+export function betaPackageStore(base) {
+  const separate = new Set(['cards','ledger']);
+  return {
+    async list() {
+      const all = await base.list();
+      const records = new Map(all.filter(row => !String(row.id).startsWith('@beta/')).map(row => [row.id,row]));
+      for (const row of all) {
+        const pkg = row.profile, id = pkg?.id;
+        if (!separate.has(id) || row.id !== betaPluginKey(id)) continue;
+        const shared = records.get(id);
+        if (shared?.uninstalled) continue;
+        records.set(id, {...pkg, enabled:shared?.enabled ?? pkg.enabled});
+      }
+      return [...records.values()];
+    },
+    put(row) { return this.putMany([row]); },
+    async putMany(rows) {
+      if (!rows.some(row => separate.has(row.id))) return base.putMany(rows);
+      const db = await base.open();
+      return new Promise((resolve,reject) => {
+        const tx = db.transaction(PACKAGE_STORE,'readwrite');
+        const store = tx.objectStore(PACKAGE_STORE);
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error || Error('插件保存已中止'));
+        try {
+          for (const row of rows) {
+            const key = betaPluginKey(row.id);
+            if (!separate.has(row.id) || row.uninstalled) {
+              store.put(row);
+              if (separate.has(row.id)) store.delete(key);
+              continue;
+            }
+            store.put({id:key, uninstalled:true, profile:row});
+            const current = store.get(row.id);
+            current.onsuccess = () => {
+              const old = current.result;
+              if (old?.enabled !== row.enabled || old?.uninstalled) {
+                store.put({...old,id:row.id,enabled:row.enabled,uninstalled:false});
+              }
+            };
+          }
+        } catch (error) { tx.abort(); reject(error); }
+      });
+    },
+  };
 }
 
 export function packageInstallationKey(record) {

@@ -3,6 +3,7 @@ import { nativeSeat, nativeSeatPosition } from '../../core/seat.js';
 import { RED_REASONS, WARNING_ACCEPT, WARNING_REASONS } from '../../shared/report-replay.js';
 import { read } from '../../shared/safe-read.js';
 import { roomController } from './identity.js';
+import { canUpload, warningPermission } from './report-permission.js';
 
 const endpoint = 'https://report.3gs.xyz/api/reports/warnings';
 const openingWindow = 10000;
@@ -72,7 +73,7 @@ function message(marked) {
   return parts.length ? '玩家举报提醒 · ' + parts.join(' · ') : '';
 }
 
-export function createReportWarnings(ctx, refresh) {
+export function createReportWarnings(ctx, refresh, permit = warningPermission(ctx)) {
   let pending, marks = [];
   const now = ctx.now ?? Date.now;
   function cancel() { pending?.scope.dispose(); pending = null; }
@@ -105,6 +106,7 @@ export function createReportWarnings(ctx, refresh) {
     }
     const targets = await Promise.all(rows.map(row => hashCode(ctx.window.crypto.subtle, row.code)));
     if (!current() || new Set(targets).size !== rows.length) return;
+    if (!canUpload(ctx) && (!await permit() || !current() || !canUpload(ctx))) return;
     const response = await ctx.window.fetch(endpoint, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: WARNING_ACCEPT }, body: JSON.stringify({ targets }), signal,
       credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',

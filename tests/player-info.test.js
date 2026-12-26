@@ -86,15 +86,18 @@ test('identity refuses other modes, incomplete, duplicate, stale, reconnect and 
 });
 test('identity requires an Identity Practice mode and an explicit custom-identity rule', () => {
   const f = fixture();
-  const setting = { RandMode: 5, isHiddenCurrents: true };
-  for (const modeId of [73, 74]) {
+  for (const modeId of [73, 74]) for (const RandMode of [5, 6, 7]) {
+    const setting = { RandMode, isHiddenCurrents: false };
     assert.deepEqual(inferIdentities({ ...f, modeId, setting }).map(row => row.role), [3, 1, 4, 2, 3, 2, 3, 3]);
-    for (const inactive of [undefined, {}, { RandMode: 1 }, { ...setting, IsChooseFigure: false }]) {
+    for (const inactive of [undefined, {}, { RandMode: 1 }, { ...setting, IsChooseFigure: false },
+      { RandMode: 1, IsChooseFigure: true }, { RandMode: 8, IsChooseFigure: true },
+      { RandMode, isHiddenCurrents: true }, { RandMode, IsChooseFigure: true, IsHiddenCurrents: true },
+      { IsChooseFigure: true, isHiddenCurrents: true }, { RandMode, get isHiddenCurrents() { throw Error(); } }]) {
       assert.deepEqual(inferIdentities({ ...f, modeId, setting: inactive }), []);
     }
-  }
-  for (const modeId of [22, 26, 85, undefined]) {
-    assert.deepEqual(inferIdentities({ ...f, modeId, setting }), []);
+    for (const other of [22, 26, 85, undefined]) {
+      assert.deepEqual(inferIdentities({ ...f, modeId: other, setting }), []);
+    }
   }
 });
 test('closed-over controller is found via existing native proxy handler and mode via table ID', () => {
@@ -148,7 +151,7 @@ test('native opening refresh restores an unknown icon and preserves an official 
 test('custom Identity Practice writes only base roles and preserves existing and later sub-figures', () => {
   const f = fixture(), scope = new ResourceScope();
   f.rc.TableId = 307400001;
-  f.setting.isHiddenCurrents = true;
+  f.setting.isHiddenCurrents = false;
   for (const { figureManager } of f.seats) {
     figureManager.SetFigure = function (figure, subFigure = 0) {
       this.Figure = figure;
@@ -180,12 +183,15 @@ test('native hints clear when the table, mode or custom-identity rule can no lon
     (rc, snapshot) => { snapshot.modeId = 22; },
     rc => { rc.TableSetting = undefined; },
     rc => { rc.TableSetting = { RandMode: 1 }; },
+    rc => { rc.TableSetting.isHiddenCurrents = true; },
+    rc => { rc.TableSetting.RandMode = 2; },
+    (rc, snapshot) => { rc.TableId = 0; snapshot.modeId = 74; },
     rc => { rc.TableId = 0; },
   ]) {
     const f = fixture(), scope = new ResourceScope();
     const { rc, seats } = f;
     rc.TableId = 307400001;
-    rc.TableSetting.isHiddenCurrents = true;
+    rc.TableSetting.isHiddenCurrents = false;
     const runtime = createIdentityHints({ scope }), snapshot = { inGame: true };
     const refresh = seats[0].figureManager, revealed = seats[1].figureManager;
     const original = refresh.SetFigure;
@@ -193,15 +199,32 @@ test('native hints clear when the table, mode or custom-identity rule can no lon
     assert.equal(refresh.Figure, 3);
     revealed.SetFigure(2);
     leaveEligibility(rc, snapshot);
-    // Snapshot changes arrive via update. Native table and rule changes can
-    // also arrive before the next update, while the original hook is installed.
-    if (snapshot.modeId !== 22) {
-      refresh.SetFigure(0);
-      assert.equal(refresh.Figure, 0);
-    }
+    // The original hook is still installed until the next update.
+    refresh.SetFigure(0);
+    assert.equal(refresh.Figure, 0);
     runtime.update(snapshot, false, seats, rc);
     assert.deepEqual(seats.map(ui => ui.figureManager.Figure), [0, 2, 0, 0, 0, 0, 0, 0]);
     assert.equal(refresh.SetFigure, original);
+    scope.dispose();
+  }
+});
+test('live native mode and Dark Currents override stale practice data even before the next tick', () => {
+  for (const change of [game => { game.IsSpecialFigure = true; }, game => { game.mode.ModeID = 22; },
+    game => { game.scene.ModeID = 22; }, game => { game.rc = { ...game.rc, TableSetting: { RandMode: 1 } }; }]) {
+    const { rc, seats } = fixture(), scope = new ResourceScope();
+    rc.TableId = 307400001;
+    rc.TableSetting = { RandMode: 6, isHiddenCurrents: false };
+    const game = { rc, scene: {}, mode: { ModeID: 74 }, GetModeVO() { return this.mode; }, IsSpecialFigure: false };
+    const runtime = createIdentityHints({ scope, native: { manager: () => game.rc },
+      game: { getClass: () => game, getScene: () => game.scene } });
+    const refresh = () => runtime.update({ modeId: 74, inGame: true }, false, seats);
+    refresh();
+    assert.equal(seats[0].figureManager.Figure, 3);
+    change(game);
+    seats[0].figureManager.SetFigure(0);
+    assert.equal(seats[0].figureManager.Figure, 0);
+    refresh();
+    assert.deepEqual(seats.map(ui => ui.figureManager.Figure), Array(8).fill(0));
     scope.dispose();
   }
 });

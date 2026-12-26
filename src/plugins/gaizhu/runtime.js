@@ -1,4 +1,5 @@
 import { read, generalNames, field } from '../../shared/info-runtime.js';
+import { requestNative } from '../../shared/request-native.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
 import { cleanOptions, definitions, evaluate, chooseGeneral, chooseOffer, isPreferred, bannedGeneral, durationOf } from './model.js';
 import { projectBattleGuard } from './battle-guards.js';
@@ -33,6 +34,13 @@ const waitInfo = ui => read(() => ui.WaitInfo) || read(() => ui.waitInfo);
 const playerId = info => String(read(() => info.ClientId) ?? read(() => info.clientId) ?? '');
 const firstRebelSeat = scene => read(() => scene.startUI.rc.TableSetting.DoubleNeiJian) ? 5 : 4;
 
+function spendReason(role, { autoMode, pick }) {
+  if (role === 'host') return '盖主速刷会自动点将黄盖，可能每局消耗点将卡等资源。';
+  if (role === 'auto' && autoMode === 'training') return '单骑挂机会自动在商店购买符合条件的商品，可能多次消耗局内货币。';
+  if (pick !== 'off' && (role === 'rebel' || role === 'auto' && autoMode === 'identity'))
+    return '按当前选将设置自动点将，可能每局消耗点将卡等资源。';
+}
+
 // Port of the extension 2.6.8 state machines. A single, cancellable heartbeat
 // owns all business actions; opening/collapsing the panel never starts a run.
 export function createGaiZhu(ctx) {
@@ -43,7 +51,7 @@ export function createGaiZhu(ctx) {
   let roomCheck = null, roomPassword = '', settingsRelease = null;
   let roomRetry = null;
   let seq = 0, phaseSeq = 0, round = {}, rounds = 0, log = [], general = null;
-  let run = null, inLobby = false;
+  let run = null, inLobby = false, starting;
   let defs = [], names = {}, progress = null, pendingAch = null, configLoading = false, lastQuery = -Infinity;
   let startBan = null;
   let poolCheck = null;
@@ -66,6 +74,7 @@ export function createGaiZhu(ctx) {
   function state(text) { if (status === text) return; status = text; notify(); }
   function cancelRun() {
     seq++;
+    starting = undefined;
     read(() => run?.officer?.dispose());
     if (run?.ban) {
       const ban = run.ban;
@@ -377,6 +386,7 @@ export function createGaiZhu(ctx) {
     return true;
   }
   function beginDj(id, slot, keepSlot = false) {
+    if (!canSpend()) { stopClean('消费与道具权限已收回，未点将 · 已停止'); return; }
     const context = native.dj();
     if (!context) {
       if (round.djContextAt == null) round.djContextAt = now();
@@ -410,6 +420,7 @@ export function createGaiZhu(ctx) {
     }
     // Despite its name, this native view method calls manager.sendDianJiang();
     // it does not open a window. No point-card UI is needed for this request.
+    if (!canSpend()) { stopClean('消费与道具权限已收回，未提交点将 · 已停止'); return; }
     view.onOpenDJClick();
     state(`正在点将：${general?.name || names[id] || id}`);
   }
@@ -806,6 +817,7 @@ export function createGaiZhu(ctx) {
         if (round.shopBought.has(item) || typeof item?.Requestbuy !== 'function') continue;
         if (!(select?.length || Number(item.hufuNum) === 0 || TRAINING_SHOP_IDS.has(Number(item.Id)))) continue;
         if (read(() => item.lbPriceUnEnough.visible) === true) continue;
+        if (!canSpend()) { stopClean('消费与道具权限已收回，未购买 · 已停止'); return true; }
         round.shopBought.add(item); item.Requestbuy(); state('单骑人机：已按原选购规则请求购买'); return true;
       }
       if (now() - round.shopAt >= 3000 && typeof shop.LeftHide === 'function') shop.LeftHide();
@@ -1046,7 +1058,34 @@ export function createGaiZhu(ctx) {
       }
     } catch (e) { fail(e); }
   }
-  function setOptions(value = {}) {
+  function canSpend() {
+    return !ctx.scope.signal.aborted && (ctx.permissions == null || ctx.permissions.has?.('spend') === true);
+  }
+  // Ask when starting a mode that can spend, before creating a room or
+  // starting an unattended run. Never resume a stale heartbeat after a dialog.
+  async function requestStart(value, panelCurrent, reason) {
+    if (starting) return;
+    const ticket = starting = {};
+    const scene = read(() => ctx.game.getScene()), room = roomNumberOf(scene);
+    const proxy = read(() => ctx.game.getServerProxy()), connection = proxy?.ConnId;
+    const account = who.id, nickname = who.nickname, mode = nodeName(scene);
+    const start = { ...value };
+    let granted = false;
+    try {
+      granted = await requestNative(ctx, 'spend', reason, canSpend);
+    } catch { /* Leave the controller idle if the prompt cannot be shown. */ }
+    if (starting !== ticket || stopped || ctx.scope.signal.aborted) return;
+    starting = undefined;
+    sync();
+    if (role !== 'off' || who.id !== account || who.nickname !== nickname || panelCurrent?.() === false) return;
+    if (scene !== read(() => ctx.game.getScene()) || nodeName(scene) !== mode || roomNumberOf(scene) !== room
+      || proxy !== read(() => ctx.game.getServerProxy()) || proxy?.ConnId !== connection || proxy?.ConnectedSucess1 === false) {
+      state('房间或连接已变化，请重新开始。'); return;
+    }
+    if (!granted || !canSpend()) { state('未获消费与道具权限，未启动。'); return; }
+    setOptions(start, panelCurrent);
+  }
+  function setOptions(value = {}, panelCurrent) {
     if (stopped || ctx.scope.signal.aborted) return;
     sync();
     try {
@@ -1054,15 +1093,22 @@ export function createGaiZhu(ctx) {
       const next = cleanOptions({ ...options, ...value });
       if (Object.keys(next).some(key => next[key] !== options[key])) {
         if (role !== 'off' && Object.keys(next).some(key => key !== 'wait' && next[key] !== options[key])) throw new Error('请先停止再更换运行设置');
+        starting = undefined;
         if (who.id) ctx.settings.set(`account:${who.id}:options-v1`, next);
         options = next;
       }
       if ('role' in value) {
         if (!['off', 'host', 'rebel', 'auto'].includes(value.role)) throw new Error('无效的运行角色');
+        if (value.role === 'off') starting = undefined;
         if (value.role !== role) {
           updateRoomRetry();
           const retry = roomRetry?.role === value.role && roomRetry.autoMode === options.autoMode ? roomRetry : null;
           if ((value.force && !retry) || retry?.seconds) return;
+          const reason = spendReason(value.role, options);
+          if (who.id && reason && !canSpend()) {
+            if (role !== 'off') stopClean('已停止');
+            return requestStart(value, panelCurrent, reason);
+          }
           roomRetry = null;
           if (value.role === 'off') { stopClean('已停止'); return; }
           cancelRun(); role = value.role; error = ''; rounds = 0; log = []; status = '正在启动';
@@ -1094,7 +1140,10 @@ export function createGaiZhu(ctx) {
     } catch (e) { fail(e); }
   }
   const projectGuardEvent = packet => ({ ...projectBattleGuard(packet), run: seq });
-  const messageGap = () => { if (role !== 'off') fail('原生消息连接发生变化或消息有缺口，已停止，请重新核对当前房间后启动'); };
+  const messageGap = () => {
+    starting = undefined;
+    if (role !== 'off') fail('原生消息连接发生变化或消息有缺口，已停止，请重新核对当前房间后启动');
+  };
   achievements.subscribe((snapshot, id) => {
     const account = ctx.native.account();
     if (role === 'off' || account.id !== who.id || account.nickname !== who.nickname
@@ -1107,6 +1156,7 @@ export function createGaiZhu(ctx) {
     MsgGameTurnNtf: projectGuardEvent, PubGsCMoveCard: projectGuardEvent, PubGsCUseSpell: projectGuardEvent,
     close: projectDisconnect, error: projectDisconnect }, (type, data, sender) => {
     if (type === 'close' || type === 'error') {
+      if (data.run === seq && sender.id === who.id) starting = undefined;
       if (role !== 'off' && data.run === seq && sender.id === who.id) stopClean('游戏连接已断开 · 已停止');
       return;
     }

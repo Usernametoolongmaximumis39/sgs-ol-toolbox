@@ -67,8 +67,14 @@ test('startup presets use physical pixels, save for next launch and adapt to ano
   assert.ok(prefs.owns(first.webContents));
   assert.equal(prefs.owns(main().webContents), false);
   assert.throws(() => prefs.handle({ action: 'window:set-startup-size', mode: '5120x2880' }), /不适用/);
-  assert.throws(() => prefs.handle({ action: 'window:set-startup-size', mode: '1921x1081' }), /不适用/);
-  assert.throws(() => prefs.handle({ action: 'window:set-startup-size', mode: '960x540' }), /不适用/);
+  for (const mode of ['1921x1081','960x540']) {
+    const custom = prefs.handle({ action: 'window:set-startup-size', mode });
+    assert.equal(custom.selected, mode);
+    assert.ok(custom.presets.some(p => p.id === mode));
+  }
+  for (const mode of ['0639x540','639x480','640x479','abc','960x540.5','960x540x2']) {
+    assert.throws(() => prefs.handle({ action: 'window:set-startup-size', mode }), /不适用/);
+  }
   assert.equal(prefs.handle({ action: 'window:set-startup-size', mode: '1920x1080' }).selected, '1920x1080');
   assert.deepEqual(calls, [[1280, 720], 'center']);
 

@@ -1,3 +1,4 @@
+import { BETA } from './distribution.js';
 
 const FEEDBACK_URL = 'https://redeem.3gs.xyz/feedback';
 const TOKEN = /^[a-f0-9]{64}$/;
@@ -23,7 +24,7 @@ export async function checkFeedbackVersion(post, version) {
 }
 
 export async function postFeedback(win, scope, path, data, controller = new win.AbortController()) {
-  const timeout = win.setTimeout(() => controller.abort(), 10000);
+  const timeout = win.setTimeout(() => controller.abort(), BETA && data?.files?.length ? 120000 : 10000);
   const release = scope.add(() => { win.clearTimeout(timeout); controller.abort(); });
   try {
     const response = await win.fetch(FEEDBACK_URL + path, {
@@ -36,8 +37,8 @@ export async function postFeedback(win, scope, path, data, controller = new win.
 }
 
 export function createFeedbackInbox({ win, settings, scope, getAccount, onChange, onUnread,
-  storage = settings.namespace('feedback-inbox'),
-  post = (path, data, controller) => postFeedback(win, scope, path, data, controller) }) {
+  storage = settings.namespace(BETA ? 'feedback-inbox-beta' : 'feedback-inbox'),
+  post = (path, data, controller) => postFeedback(win, scope, BETA ? '/beta'+path : path, data, controller) }) {
   const currentAccount = () => feedbackAccountId(getAccount()?.id);
   const readToken = async (key, account) => {
     const token = await storage.get(`token:${key}`, null, account);

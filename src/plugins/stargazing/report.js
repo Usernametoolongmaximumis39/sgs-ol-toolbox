@@ -73,7 +73,7 @@ function catalogue(data) {
     if (!id || !name) continue;
     if (positive(get('fragment'))) fragments.set(id, +get('fragment'));
     const hero = type === 25 ? pic * 100 : type === 36 ? pic : type === 124 ? positive(get('usedeffect')) : 0;
-    items.set(id, { id, name, pic, hero, kind: ({ 25: '武将', 36: '皮肤', 124: '动态水晶' })[type] || '' });
+    items.set(id, { id, name, pic, hero, kind: ({ 25: '武将', 36: '皮肤', 37: '表情', 124: '动态水晶' })[type] || '' });
     if (get('SellTime')) offers.push({ id, get });
   }
   if (!items.size) throw new Error('游戏道具配置尚未就绪，请进入大厅后重试');
@@ -99,6 +99,31 @@ function catalogue(data) {
 }
 
 export const describe = x => x.name + (x.kind === '动态水晶' ? '（动态水晶）' : '') + (x.count > 1 ? ' ×' + x.count : '');
+export const rewardsOf = row => row.group === '寻宝阁' ? row.items : [...row.items, ...row.contents || []];
+
+// Use the character / skin catalogue dates, never a returning exchange's SellTime.
+// A Friday release can first be offered in Saturday's midnight rotation.
+function markLaunches(rows, characters, skins) {
+  const dates = new Map();
+  function remember(kind, hero, time) {
+    if (!hero || !time) return;
+    const key = kind + hero;
+    if (time > 0 && time < (dates.get(key) ?? Infinity)) dates.set(key, time);
+  }
+  for (const c of characters) remember('武将', positive(c.a) * 100, stamp(c.q));
+  for (const skin of skins) {
+    const id = positive(skin.skinID);
+    remember('皮肤', id, schedule(skin.SellTime, 0)?.start);
+    remember('动态水晶', id, stamp(/^2;(\d{8}T\d{6});/.exec(skin.UpdateTime)?.[1]));
+  }
+  for (const row of rows) {
+    const day = beijing(row.start).slice(0, 10);
+    for (const item of rewardsOf(row)) {
+      const time = dates.get(item.kind + item.hero);
+      if (time && (beijing(time).startsWith(day) || (time < row.start && row.start - time <= 86400000))) item.launch = time;
+    }
+  }
+}
 const eventIn = text => text?.match(/「活动[·-]([^」]+)」/)?.[1];
 const rewardText = row => row.items.map(describe).join(row.choice ? ' / ' : '、');
 
@@ -279,7 +304,8 @@ export function project(data, now, { treasure, prayer, prizes = [] } = {}) {
     });
     sales.add(id + '/' + period.start);
   }
-  for (const skin of list(data.cha_gs_dbs_fs_skininfo?.root?.manu?.item)) {
+  const skins = list(data.cha_gs_dbs_fs_skininfo?.root?.manu?.item);
+  for (const skin of skins) {
     const period = schedule(skin.SellTime, now);
     if (!period || sales.has(skin.baseID + '/' + period.start) || !skin.name) continue;
     add(period, '皮肤', '皮肤图鉴', { items: [{ ...item(skin.baseID), name: clean(skin.name), hero: positive(skin.skinID), kind: '皮肤' }] });
@@ -374,16 +400,26 @@ export function project(data, now, { treasure, prayer, prizes = [] } = {}) {
   for (const row of rows.values()) {
     if (row.tabOrder != null) row.sectionOrder = anchors.get(row.tabOrder) ?? row.tabOrder;
   }
-  return [...rows.values()].sort((a, b) => a.start - b.start);
+  const result = [...rows.values()].sort((a, b) => a.start - b.start);
+  markLaunches([...result, ...prizes], characters, skins);
+  return result;
 }
 
-export function findEntries(rows, category, query) {
+export function findEntries(rows, category, query, matches) {
   const words = query.trim().toLowerCase().split(/\s+/);
   return rows.filter(row => {
     if (category && row.category !== category) return false;
-    const contents = row.group === '寻宝阁' ? [] : row.contents || [];
-    const text = [row.category, row.group, row.event, row.name, row.route, row.token?.name, row.token?.name === '秘钥' ? '密钥' : '', row.detail, row.limit, beijing(row.start).slice(0, 10),
-      ...[...row.items, ...row.costs || [], ...contents].flatMap(x => [describe(x), x.kind, x.id])].join(' ').toLowerCase();
-    return words.every(word => text.includes(word));
+    const all = rewardsOf(row);
+    const rewards = matches ? all.filter(matches) : all;
+    if (matches && !rewards.length) return false;
+    // A choice of A / B must not match "missing A" just because B is missing.
+    const names = items => items.flatMap(x => [describe(x), x.kind, x.id]).join(' ').toLowerCase();
+    const eligible = names(rewards);
+    const excluded = rewards.length < all.length ? names(all.filter(x => !rewards.includes(x))) : '';
+    const context = [row.category, row.group, row.event, row.route, row.token?.name, row.token?.name === '秘钥' ? '密钥' : '',
+      row.limit, beijing(row.start).slice(0, 10), names(row.costs || [])].join(' ').toLowerCase();
+    const description = [row.name, row.detail].join(' ').toLowerCase();
+    return words.every(word => eligible.includes(word) || context.includes(word) ||
+      (description.includes(word) && !excluded.includes(word)));
   });
 }

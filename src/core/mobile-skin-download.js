@@ -80,9 +80,13 @@ export function mobileSkinRequest(value, requestedLimit, range) {
 const stargazingRequest = Object.freeze({ url: STARGAZING_REPORT, limit: MiB, timeout: 25000, label: '观星数据' });
 
 const newsRoot = 'https://www.sanguosha.com/news';
+export function isOlNewsUrl(url) {
+  return typeof url === 'string' && /^https:\/\/www\.sanguosha\.com\/news(?:\?page=[2-5]|\/(?:activity|notice|information|\d{8}_\d{4}_\d{4}))?$/.test(url);
+}
+
 // Both privileged transports revalidate the exact public listing and article paths.
 export function toolboxDownloadRequest(url, limit, range) {
-  if (typeof url === 'string' && /^https:\/\/www\.sanguosha\.com\/news(?:\?page=[2-5]|\/(?:activity|notice|information|\d{8}_\d{4}_\d{4}))?$/.test(url)) {
+  if (isOlNewsUrl(url)) {
     if (range !== undefined || (limit !== undefined && limit !== 4 * MiB)) throw new Error('官网公告只支持完整读取');
     return { url, limit: 4 * MiB, timeout: 16000, label: '官网公告' };
   }

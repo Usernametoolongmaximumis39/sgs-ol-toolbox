@@ -11,7 +11,7 @@ const presets = [
 const byId = new Map(presets.map(preset => [preset.id, preset]));
 
 function savedSize(id) {
-  const match = typeof id === 'string' && /^(\d{3,4})x(\d{3,4})$/.exec(id);
+  const match = typeof id === 'string' && /^([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(id);
   if (!match) return null;
   const width = Number(match[1]), height = Number(match[2]);
   // Older builds offered a larger list. Keep a saved size from that range usable.
@@ -69,7 +69,7 @@ function createWindowPreferences({ app, screen }) {
     if (request.action !== 'window:set-startup-size') throw new Error('未知的窗口设置');
     const { mode } = request;
     if (mode === selected().mode) return state();
-    if (mode !== 'auto' && mode !== 'screen' && !fits(byId.get(mode), dimensions().size)) {
+    if (mode !== 'auto' && mode !== 'screen' && !fits(savedSize(mode), dimensions().size)) {
       throw new Error('此分辨率不适用于当前屏幕');
     }
     writeJSON(file(), { startupSize: mode });

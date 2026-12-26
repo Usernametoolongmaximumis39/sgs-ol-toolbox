@@ -22,6 +22,12 @@ export function confirmedJieyueAttempt(adapter, key) {
   const activity = adapter.manager('ActivityManager');
   return has(tier[3] === '1' ? activity?.NewJDHaveRewardList_bp : activity?.NewJDHaveRewardList, Number(tier[2]));
 }
+export function confirmedTunliangAttempt(adapter, key) {
+  const tier = /^activity:ddz-tll:tier:(\d+):(\d+):([01])$/.exec(key);
+  if (!tier || Number(currentSeason(adapter, 'battletask')?.id) !== Number(tier[1])) return false;
+  const activity = adapter.manager('ActivityManager');
+  return has(tier[3] === '1' ? activity?.DDZBattleAwardBpList : activity?.DDZBattleRewardList, Number(tier[2]));
+}
 
 const claimLists = {
   jd: { request: 'SendGetJDInfoReq', event: 'JD_INFO_SUC', free: 'JDHaveRewardList', premium: 'JDHaveRewardList_bp', owned: 'hadBuyJD' },
@@ -180,6 +186,7 @@ export function planShanheRewards(adapter, activity) {
     actions.push({ key: `activity:shanhe:tier:${snapshot.period}:${id}:${Number(paid)}`, category: 'activities',
       label: `山河行牒第 ${id} 档${paid ? '进阶' : '免费'}奖励`, manager: activity, rewards: () => reward, eligible,
       done: () => samePeriod() && has(activity[field], id), skipUnsent: true,
+      refreshClaimState: () => { if (samePeriod()) activity.ReqRogueBPInfo(); },
       send: () => eligible() ? activity.SendGetRogueBPRwdReq(id, paid, false) : false,
     });
   }
@@ -202,7 +209,9 @@ export function planMilitaryRewards(adapter, activity) {
     if (!season) { notes.push({ category: 'activities', text: `${label}当期配置或服务器时间尚未就绪` }); continue; }
     const group = Number(season.reward), seasonId = Number(season.id);
     const sameSeason = () => { const value = currentSeason(adapter, seasons); return adapter.manager('ActivityManager') === activity && Number(value?.id) === seasonId && Number(value?.reward) === group; };
-    const request = claimLists[kind]?.request;
+    // The native DDZ list is updated by the separate info notification, not
+    // by the award reply. Only query it if the claimed tier hasn't appeared.
+    const request = kind === 'ddz-tll' ? 'SendDDZTLLInfoReq' : claimLists[kind]?.request;
     const points = () => Number(read(() => kind === 'ddz-tll' ? activity.DDZBattlePoint : adapter.manager('GameGoodsManager').GetGoodsNumByBaseID(scoreId)));
     for (const row of rewards(adapter, table, group)) for (const high of [false, true]) {
       const id = Number(row.id), field = high ? highList : lowList, rewardField = high ? 'ffitem' : 'item';

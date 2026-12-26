@@ -14,6 +14,30 @@ function recording(deck = [1, 2, 3, 4, 5, 6]) {
 const transfer = (extra = {}) => ({ FromID: 255, FromZone: 1, FromPosition: POSITION.unknown,
   ToID: 1, ToZone: 5, ToPosition: POSITION.unknown, CardIDs: [1], CardCount: 1, MoveType: 1, SpellID: 0, ...extra });
 
+test('role and turn notifications share unchanged cards without mutating earlier snapshots', () => {
+  const r = recording([1, 2]);
+  const before = r.send('toolbox:snapshot', { cardMeta: { 1: { suit: 2, number: 5 }, 3: { suit: 3, number: 5 } } });
+  assert.equal(before.cardMeta[3], undefined);
+  const saved = structuredClone(before);
+  const role = r.send('GsCUpdateRoleDataExNtf', { SeatID: 1, IsSpell: true, DataID: 3652, Datas: [6] });
+  assert.equal(role.pending.legacy.jianzhi[1].mask, 6);
+  assert.equal(role.cards, before.cards);
+  assert.equal(role.cardMeta, before.cardMeta);
+  const turn = r.send('MsgGameTurnNtf', { SeatID: 1, TurnCnt: 2 });
+  assert.equal(turn.cards, before.cards);
+  const updated = r.send('toolbox:snapshot', { cardMeta: { 1: { suit: 3, number: 6 } } });
+  assert.equal(updated.cardMeta[1].number, 6);
+  const moved = r.send('PubGsCMoveCard', transfer());
+  assert.equal(moved.moves.length, 1);
+  assert.equal(updated.moves.length, 0);
+  const qi = r.send('GsCUpdateRoleDataExNtf', { SeatID: 1, IsSpell: true, SpellID: 3730 });
+  assert.notEqual(qi.cards, moved.cards);
+  const used = r.send('PubGsCUseCard', { SeatID: 1, CardID: 2 });
+  assert.equal(used.cards[2].seen, true);
+  assert.equal(qi.cards[2].seen, false);
+  assert.deepEqual(before, saved);
+});
+
 test('a resume notification keeps the card catalogue without treating it as the current pile', () => {
   const r = recording([1, 2, 3, 4]);
   r.send('MsgReconnectGame');
@@ -503,6 +527,68 @@ test('unbounded malformed input cannot allocate huge card arrays and does not cl
   r.send('PubGsCMoveCard', transfer({ CardCount: 1e9 }));
   assert.equal(r.state.moves.length, 0);
   assert.ok(r.state.limitations.some(item => item.code === 'invalid-move'));
+});
+
+const initialShuffle = count => transfer({ FromZone: 2, ToZone: 9, ToID: 255,
+  CardCount: count, CardIDs: [], MoveType: 255, SpellID: 0 });
+
+test('opening full-deck shuffle is not a second transfer from an empty discard pile', () => {
+  for (const size of [161, 32]) {
+    const r = recording(Array.from({ length: size }, (_, i) => i + 1));
+    const before = r.state;
+    const opening = initialShuffle(size);
+    r.send('PubGsCMoveCard', opening);
+    assert.equal(r.state.deckRemaining, size);
+    assert.equal(deckComposition(r.state).complete, true);
+    r.send('PubGsCMoveCard', opening);
+    assert.equal(r.state.deckRemaining, size, 'a repeated announcement remains idempotent');
+    assert.deepEqual(r.state.zones[zoneKey(1)], before.zones[zoneKey(1)]);
+    assert.deepEqual(r.state.cards, before.cards);
+    assert.equal(r.state.moves.length, 0);
+    for (const who of [1, 2, 3]) r.send('PubGsCMoveCard', transfer({ ToID: who, CardCount: 4, CardIDs: [] }));
+    assert.equal(r.state.zones[zoneKey(1)].count, size - 12);
+    assert.equal(r.state.deckRemaining, size - 12);
+    for (const group of ['name', 'suit', 'number']) {
+      const deck = deckComposition(r.state, group, () => ({ name: '闪', suit: 2, number: 8 }));
+      assert.equal(deck.complete, true);
+      assert.equal(deck.unseen, size, 'unidentified draws do not count as observations');
+    }
+  }
+});
+
+test('a later full-size discard reshuffle still reopens seen cards after the initial announcement', () => {
+  const r = recording([1, 2, 3, 4]);
+  r.send('PubGsCMoveCard', initialShuffle(4));
+  r.send('PubGsCMoveCard', transfer({ ToZone: 2, ToID: 255, CardIDs: [1, 2, 3, 4], CardCount: 4 }));
+  assert.equal(deckComposition(r.state).unseen, 0);
+  r.send('PubGsCMoveCard', initialShuffle(4));
+  assert.equal(deckComposition(r.state).complete, true);
+  assert.equal(deckComposition(r.state).unseen, 4);
+  assert.equal(r.state.zones[zoneKey(2)].count, 0);
+  assert.equal(r.state.zones[zoneKey(1)].count, 4);
+  assert.equal(r.state.deckRemaining, 4);
+});
+
+test('a startup-looking shuffle never repairs lost coverage or conceals inconsistent moves', () => {
+  for (const setup of [
+    r => r.send('toolbox:gap', { replayOnly: true }),
+    r => r.send('toolbox:gap'),
+    r => r.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3, 4], IsResume: true }),
+    r => r.send('MsgReconnectGame'),
+    r => r.send('MsgGameTurnNtf', { SeatID: 1, TurnCnt: 1 }),
+    r => r.send('PubGsCUseCard', { SeatID: 1, CardID: 1 }),
+    r => r.send('PubGsCMoveCard', transfer({ CardIDs: [] })),
+  ]) {
+    const r = recording([1, 2, 3, 4]);
+    setup(r);
+    r.send('PubGsCMoveCard', initialShuffle(4));
+    assert.equal(deckComposition(r.state).complete, false);
+  }
+  for (const extra of [{ CardCount: 3 }, { CardIDs: [1] }, { SpellID: 101 }, { MoveType: 15 }]) {
+    const r = recording([1, 2, 3, 4]);
+    r.send('PubGsCMoveCard', { ...initialShuffle(4), ...extra });
+    assert.equal(deckComposition(r.state).complete, false);
+  }
 });
 
 test('reshuffle reopens only recycled identities in all groups until observed again', () => {

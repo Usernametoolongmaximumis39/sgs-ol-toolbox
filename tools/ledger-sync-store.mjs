@@ -7,8 +7,8 @@ import { EMPTY_LEDGER as EMPTY, ledgerDownload, mergeLedgerUpload, visibleBalanc
 import { filterRecords, totals } from '../src/plugins/ledger/model.js';
 import { MODES } from '../src/plugins/appearances/model.js';
 import { sideOf, sideName } from '../src/plugins/appearances/groups.js';
+import { orderRecords, playedGenerals, summarizeBattles } from '../src/shared/record-preview.js';
 
-const PAGE_SIZE = 30;
 const MATCH_RESULTS = { win: 0, loss: 1, draw: 255 };
 
 async function replaceJson(file, value) {
@@ -65,7 +65,7 @@ export async function openLedgerSyncStore(file, history) {
       .sort((a, b) => Math.max(b.at || 0, b.latestMatch) - Math.max(a.at || 0, a.latestMatch));
   }
 
-  function preview(matchesByAccount, { account, accountQuery, stream, page, query, from, to, period, kind, allRows, battle, previewAccount, allowPreviewAccount }, catalogue) {
+  function preview(matchesByAccount, { account, accountQuery, stream, page, pageSize = 30, order, query, from, to, period, kind, allRows, battle, previewAccount, allowPreviewAccount }, catalogue) {
     const accounts = listAccounts(matchesByAccount, previewAccount ? '' : accountQuery.toLocaleLowerCase('zh-CN'))
       .filter(row => (!previewAccount || row.key === previewAccount) && allowPreviewAccount(row.key));
     const selected = account ? accounts.find(entry => entry.key === account) : accounts[0];
@@ -78,7 +78,8 @@ export async function openLedgerSyncStore(file, history) {
       const general = catalogue?.get(id);
       return { id, name: generalName(id), avatarUrl: general?.avatarUrl ?? null, portraitUrl: general?.portraitUrl ?? null };
     };
-    const matchesGeneral = id => String(id) === text || generalName(id).toLocaleLowerCase('zh-CN').includes(text)
+    const aliases = new Set(text && stream === 'matches' ? catalogue?.findGenerals?.(text).map(row => row.id) : []);
+    const matchesGeneral = id => aliases.has(id) || String(id) === text || generalName(id).toLocaleLowerCase('zh-CN').includes(text)
       || entry.names[id]?.toLocaleLowerCase('zh-CN').includes(text);
     const history = stream === 'matches'
       ? matches.filter(row => row.endedAt >= from && row.endedAt <= to
@@ -86,31 +87,32 @@ export async function openLedgerSyncStore(file, history) {
         && (battle.side === 'all' || sideOf(row) === battle.side)
         && (battle.result === 'all' || row.result === MATCH_RESULTS[battle.result])
         && (battle.frame === 'all' || Boolean(row.frame) === (battle.frame === 'with'))
-        && (!text || MODES[row.mode].includes(text)
+        && (!text || MODES[row.mode].includes(text) || row.gameId === text
           || (row.frame?.general ?? row.general).some(matchesGeneral)))
-        .sort((a, b) => b.endedAt - a.endedAt)
       : filterRecords(stream === 'review' ? events.filter(row => row.review) : confirmed, {
         from, to, item: query, kind, session: period === 'session' ? entry.profile?.session.id || 'no-synced-login' : '',
       });
-    const summarizedMatches = stream === 'matches' ? history : matches;
-    const summary = { events: confirmed.length, review: events.length - confirmed.length, matches: summarizedMatches.length,
-      frames: summarizedMatches.filter(row => row.frame).length, wins: summarizedMatches.filter(row => row.result === 0).length,
-      losses: summarizedMatches.filter(row => row.result === 1).length, draws: summarizedMatches.filter(row => row.result === 255).length };
+    orderRecords(history, order);
+    const summary = { events: confirmed.length, review: events.length - confirmed.length,
+      ...summarizeBattles(stream === 'matches' ? history : matches) };
+    const statistics = stream === 'matches' ? playedGenerals(history, { mode: id => MODES[id], name: generalName }) : [];
     let amounts = [];
     if (stream === 'events') {
       const names = new Map(history.flatMap(row => row.items.map(({ id, name }) => [id, name])));
       amounts = [...totals(history)].map(([id, total]) => ({ id, name: names.get(id), ...total }));
     }
-    const pages = Math.max(1, Math.ceil(history.length / PAGE_SIZE)), shownPage = Math.min(page, pages);
-    const rows = (allRows ? history : history.slice((shownPage - 1) * PAGE_SIZE, shownPage * PAGE_SIZE)).map(row => stream === 'matches'
-      ? { mode: MODES[row.mode], side: sideName(row.mode, sideOf(row)), endedAt: row.endedAt, duration: row.duration, result: row.result,
+    const pages = Math.max(1, Math.ceil(history.length / pageSize)), shownPage = Math.min(page, pages);
+    const rows = (allRows ? history : history.slice((shownPage - 1) * pageSize, shownPage * pageSize)).map(row => stream === 'matches'
+      ? { gameId: row.gameId, mode: MODES[row.mode], side: sideName(row.mode, sideOf(row)), position: row.position,
+        endedAt: row.endedAt, duration: row.duration, result: row.result, frameAt: row.frame?.time,
+        generalIds: row.general, frameIds: row.frame?.general ?? null,
         generals: row.general.map(generalName), frame: row.frame?.general.map(generalName) ?? null,
         ...(!allRows && { generalDetails: row.general.map(generalDetails), frameDetails: row.frame?.general.map(generalDetails) ?? null }) }
       : { id: row.id, at: row.at, items: row.items, prayer: row.prayer, type: row.type, source: row.source });
     const profile = selected?.userCode ? { userCode: selected.userCode, name: selected.name } : null;
-    if (allRows) return { account: profile, stream, rows, amounts, ...(stream === 'matches' ? { summary } : {}) };
+    if (allRows) return { account: profile, stream, rows, amounts, ...(stream === 'matches' ? { summary, statistics } : {}) };
     return { accounts: accounts.map(({ key, label }) => ({ key, label })), account: key ?? null, profile, updatedAt: entry.updatedAt,
-      balances: visibleBalances(entry), summary, rows, amounts, count: history.length, latestLogin: entry.profile?.session.at ?? null, page: shownPage, pages };
+      balances: visibleBalances(entry), summary, statistics, rows, amounts, count: history.length, latestLogin: entry.profile?.session.at ?? null, page: shownPage, pages };
   }
   return { exchange, saveNames, preview, listAccounts, entries: () => ledger.entries(),
     hasAccount: key => ledger.has(key), snapshot: key => ledger.get(key) ?? EMPTY,

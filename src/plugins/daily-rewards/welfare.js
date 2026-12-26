@@ -1,5 +1,6 @@
 import { read } from '../../shared/safe-read.js';
 import { treeEventReward } from './exclusions.js';
+import { prayerTierClaimed } from './free-welfare.js';
 import { purchaseReplies, purchaseSender } from './native-method.js';
 
 // Native welfare APIs, audited against the shipped client. No Xiaochao runtime.
@@ -13,10 +14,51 @@ function cardPeriodStart(cards, id) {
   return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 0;
 }
 
+// The old weekly and monthly views look up a gift by (day, type). The
+// monthly view also displays FirstReward from card_content for ordinary days.
+function cardRewards(adapter, type, day, cumulative) {
+  const root = read(() => adapter.config('ff_dbs_pay_gift.sgs').root);
+  const gift = list(root?.card_gift?.gift_content).find(row => Number(row?.ID) === day && Number(row?.type) === type);
+  const items = [gift?.reward_n, gift?.reward_spe].filter(Boolean);
+  if (!items.length) return null;
+  if (type !== 2 && !cumulative) {
+    const card = list(root?.card?.card_content).find(row => Number(row?.type) === type);
+    if (card?.reward_m) items.push(card.reward_m.split(';')[0]);
+  }
+  return items.every(item => typeof item === 'string' && item.trim()) ? items : null;
+}
+
+function drumConsumed(guild, id, before) {
+  if (!guild || !positive(id) || Number(guild.GuildID) !== id || !positive(before) || before > 20) return false;
+  const left = guild.LeftFreeDrumTimes;
+  if (!Number.isSafeInteger(left) || left < 0 || left >= before) return false;
+  // The native getter also returns zero when the guild data is missing.
+  const info = guild.SelfGuildDetailInfo2 ?? guild.selfGuildInfo2;
+  if (info) return Number(info.guildid) === id && positive(info.donateTimes1);
+  return !('SelfGuildDetailInfo2' in guild || 'selfGuildInfo2' in guild) &&
+    Object.getOwnPropertyDescriptor(guild, 'LeftFreeDrumTimes')?.value === left;
+}
+
+export function confirmedWelfareAttempt(adapter, key) {
+  if (!key.startsWith('welfare:')) return false;
+  return read(() => {
+    const drum = /^welfare:drum:(\d+):(\d+)$/.exec(key);
+    if (drum) return drumConsumed(adapter.manager('GuildManager'), Number(drum[1]), Number(drum[2]));
+    const tier = /^welfare:bless-tier:(\d+):(\d+)$/.exec(key);
+    if (tier) return prayerTierClaimed(adapter.manager('NewBlessManager'), Number(tier[1]), Number(tier[2]));
+    const card = /^welfare:card:([123]):(\d+)$/.exec(key);
+    if (card) return adapter.manager('WelfareManger').GetCardDataByType(Number(card[1])).HasGetAward(Number(card[2]));
+    const current = /^welfare:new-card:(\d+):(\d+)$/.exec(key);
+    if (!current || !positive(current[2])) return false;
+    const manager = adapter.manager('NewPrivilegeCardManager'), id = Number(current[1]);
+    return cardPeriodStart(manager, id) === Number(current[2]) && manager.IsClaimedToday(id);
+  }) === true;
+}
+
 export const managerSpecs = {
-  WelfareManger: { events: ['ClientLotteryRep', 'decodeClientChopTreeInfoRep'], guard: value => typeof value.ReqJbpInfo === 'function' },
+  WelfareManger: { events: ['ClientLotteryRep', 'decodeClientChopTreeInfoRep', 'ClientPrivilegeDataRep', 190001, 29230, 170250], guard: value => typeof value.ReqJbpInfo === 'function' },
   NewPrivilegeCardManager: { events: ['decodeServerNewPrivilegeCardDataResp', 'decodeServerNewPrivilegeCardDailyRewardResp', 160119, 160121, 160122], guard: value => typeof value.IsCardActive === 'function' && typeof value.SendNewPrivilegeCardDailyRewardReq === 'function' },
-  GuildManager: { events: ['ClientGuildInfoRep', 'ClientGuildMyGuildRep', 'ClientGuildDonateRep', 22517, 22529, 22553], guard: value => typeof value.SendGuildDonate === 'function' },
+  GuildManager: { events: ['ClientGuildInfoRep', 'ClientGuildMyGuildRep', 'ClientGuildDonateRep', 'ClientUserGuildInfoRep', 22513, 22517, 22529, 22553], guard: value => typeof value.SendGuildDonate === 'function' },
   GameGoodsManager: { events: ['DbsCcMovegoodsRep'], guard: value => typeof value.GetGoodsNumByBaseID === 'function' },
   GameShopManager: { events: ['CcGoodsPriceRep'], guard: value => typeof value.GetBuyMsg === 'function' },
   BlessManager: { events: ['ClientQifuRankRep'], guard: value => 'FreeBlessItemEnough' in value },
@@ -122,9 +164,10 @@ export function planWelfare(adapter, selected) {
   if (!welfare && !guild && !cards) notes.push('福利管理器尚未就绪');
   if (guild) {
     const remaining = Number(read(() => guild.LeftFreeDrumTimes)), guildId = read(() => guild.GuildID);
-    const canDrum = () => guild.GuildID === guildId && guild.CanDrum === true && Number(guild.LeftFreeDrumTimes) === remaining;
+    const sameGuild = () => valid(adapter) && adapter.manager('GuildManager') === guild && guild.GuildID === guildId;
+    const canDrum = () => sameGuild() && guild.CanDrum === true && Number(guild.LeftFreeDrumTimes) === remaining;
     if (guildId && positive(remaining) && remaining <= 20 && canDrum()) add(`drum:${guildId}:${remaining}`, '公会免费敲鼓', guild, canDrum,
-      () => guild.GuildID === guildId && Number(guild.LeftFreeDrumTimes) < remaining,
+      () => sameGuild() && drumConsumed(guild, Number(guildId), remaining),
       () => guild.SendGuildDonate(), [], {
         // The free donate endpoint awards guild money/honor, not item bundles.
         rewards: [],
@@ -156,6 +199,10 @@ export function planWelfare(adapter, selected) {
       if (sameManager()) welfare.ReqJbpInfo();
     };
     const unlocked = () => adapter.manager('BlessManager') === bless && bless?.FreeBlessItemEnough === true;
+    // Require both the original selection and the current account's permission.
+    // The latter can change after planning, even while building a shop message.
+    const allowPrice = cost => cost === 0 || (cost > 0 && selected.treePaid === true &&
+      (!adapter.treePaidEnabled || adapter.treePaidEnabled() === true));
     const price = () => {
       if (!positive(itemId) || !unlocked()) return null;
       const row = rawGoods(adapter, itemId);
@@ -178,8 +225,9 @@ export function planWelfare(adapter, selected) {
       const cost = tool ? null : price();
       if (!unlocked()) notes.push('发财树已跳过：需首充解锁');
       else if (!tool && cost === null) notes.push('发财树已跳过：余额不足或道具价格未确认');
+      else if (!tool && !allowPrice(cost)) notes.push('发财树已跳过：缺少砍树道具，未允许元宝购买');
       else if (current.Status === 0 && typeof welfare.ReqJbpTreeUsing === 'function') {
-        add('tree:start', '砍发财树', welfare, () => sameTree(0) && unlocked() && (ownedTool() || price() !== null),
+        add('tree:start', '砍发财树', welfare, () => sameTree(0) && unlocked() && (ownedTool() || allowPrice(price())),
           () => sameManager() && (tree()?.Status === 1 || tree()?.Status === 2 || Number(tree()?.Count) > count),
           () => welfare.ReqJbpTreeUsing(), [], { rewards: [], refreshClaimState: refreshTree, rejections: reject('decodeClientChopTreeUsingRep', 'err') });
       } else if (current.Status === 1 && tool && typeof welfare.ReqJbpAwd === 'function') {
@@ -212,8 +260,8 @@ export function planWelfare(adapter, selected) {
         const transport = shop?.proxy;
         if (typeof shop?.GetBuyMsg === 'function' && purchaseSender(transport)) {
           const sameShop = () => valid(adapter) && adapter.manager('GameShopManager') === shop && shop.proxy === transport;
-          const eligible = () => sameShop() && sameTree(1) && sameBag() &&
-            goods?.SelfBagFinished !== false && treeItemCount(goods, itemId) === 0 && !ownedTool() && price() === cost;
+          const eligible = () => sameShop() && transport.cacheStarted !== true && sameTree(1) && sameBag() &&
+            goods?.SelfBagFinished !== false && treeItemCount(goods, itemId) === 0 && !ownedTool() && price() === cost && allowPrice(cost);
           const receiver = typeof transport.on === 'function' && typeof transport.off === 'function' ? transport : adapter.proxy?.();
           const replies = purchaseReplies(shop, receiver, itemId, sameShop);
           add('tree:item', cost ? `获取砍树道具（${cost}元宝）` : '兑换免费砍树道具', shop,
@@ -228,50 +276,70 @@ export function planWelfare(adapter, selected) {
         } else notes.push('发财树道具商店未就绪，稍后再检查');
       }
     }
-    for (const type of [2, 3]) {
+    for (const type of [1, 2, 3]) {
       const card = () => read(() => welfare.GetCardDataByType(type));
       const value = card();
       const rewards = [];
-      if (value?.bActive && value.bReward && positive(value.rewardDays)) rewards.push({ day: Number(value.rewardDays), test: () => card()?.bActive && card()?.bReward && Number(card()?.rewardDays) === Number(value.rewardDays) });
-      if (type === 3 && value?.bActive) list(read(() => value.AddAwardsCanAwardList())).slice(0, 4).forEach((available, index) => {
-        if (available === true && positive(Number(value.days) + index + 1)) rewards.push({ day: Number(value.days) + index + 1, test: () => card()?.bActive && card()?.AddAwardsCanAwardList()?.[index] === true });
+      const day = Number(value?.rewardDays), days = Number(value?.days);
+      if (value?.bActive && value.bReward && positive(day)) rewards.push({ day, test: current => current.bReward && Number(current.rewardDays) === day });
+      if (type !== 2 && value?.bActive && positive(days)) list(read(() => value.AddAwardsCanAwardList())).slice(0, 4).forEach((available, index) => {
+        if (available === true) rewards.push({ day: days + index + 1, cumulative: true, test: current => Number(current.days) === days && current.AddAwardsCanAwardList()?.[index] === true });
       });
-      for (const reward of rewards) if (typeof welfare.SendClientPrivilegeRewardReq === 'function') add(`card:${type}:${reward.day}`, `${type === 2 ? '周' : '月'}卡奖励 ${reward.day}`, welfare, reward.test,
-        () => card()?.HasGetAward?.(reward.day) === true,
-        () => welfare.SendClientPrivilegeRewardReq(reward.day, type), [{ manager: welfare.proxy || adapter.proxy?.(), event: 'ClientPrivilegeRewardRep', accept: packet => {
-          const response = packet?.Protocol;
-          return response?.code === 0 && Number(response.type) === type && Number(response.rewardId) === reward.day;
-        } }]);
+      const proxy = welfare.proxy || adapter.proxy?.();
+      for (const reward of rewards) {
+        if (typeof welfare.SendClientPrivilegeRewardReq !== 'function') break;
+        const eligible = () => {
+          const current = card();
+          return sameManager() && current?.bActive && current.HasGetAward?.(reward.day) !== true && reward.test(current);
+        };
+        if (!read(eligible)) continue;
+        const matches = packet => sameManager() && Number(packet?.Protocol?.type) === type && Number(packet.Protocol.rewardId) === reward.day;
+        const replies = ['ClientPrivilegeRewardRep', 29232];
+        add(`card:${type}:${reward.day}`, `${type === 2 ? '周' : '月'}卡奖励 ${reward.day}`, welfare, eligible,
+          () => sameManager() && card()?.HasGetAward?.(reward.day) === true,
+          () => welfare.SendClientPrivilegeRewardReq(reward.day, type),
+          replies.map(event => ({ manager: proxy, event, accept: packet => matches(packet) && packet.Protocol.code === 0 })),
+          { rewards: () => cardRewards(adapter, type, reward.day, reward.cumulative),
+            rejections: replies.map(event => ({ manager: proxy, event, accept: packet => matches(packet) && positive(packet.Protocol.code) })) });
+      }
+      // Silver has one weekly and one monthly endpoint. The two monthly
+      // subscriptions share the type-3 silver entry.
+      if (type === 1) continue;
       let refreshedSilver = false;
+      const refreshSilver = () => {
+        if (refreshedSilver || !sameManager()) return;
+        refreshedSilver = true;
+        welfare.PrivilegeCardDaliyRewardInfoReq?.();
+      };
       if (read(() => welfare.CanShowPrivilegeDaliyReward(type)) === true && typeof welfare.PrivilegeCardDaliyRewardReq === 'function') add(`silver:${type}`, `${type === 2 ? '周' : '月'}卡每日银两`, welfare,
-        () => welfare.CanShowPrivilegeDaliyReward(type) === true,
-        () => welfare.CanShowPrivilegeDaliyReward(type) === false,
-        () => welfare.PrivilegeCardDaliyRewardReq(type), [{ manager: welfare.proxy || adapter.proxy?.(), event: 'decodeClientGetWeekAndMonthSilverResp', accept: packet => {
+        () => sameManager() && welfare.CanShowPrivilegeDaliyReward(type) === true,
+        () => sameManager() && welfare.CanShowPrivilegeDaliyReward(type) === false,
+        () => welfare.PrivilegeCardDaliyRewardReq(type), ['decodeClientGetWeekAndMonthSilverResp', 170247].map(event => ({ manager: proxy, event, accept: packet => {
           const response = packet?.Protocol?.Data?.ProtoObj;
-          if (response && !response.result && !refreshedSilver && valid(adapter)) { refreshedSilver = true; welfare.PrivilegeCardDaliyRewardInfoReq?.(); }
+          if (response && !response.result) refreshSilver();
           return false; // Response has no card type: require the specific card's state.
-        } }]);
+        } })), { rewards: [{ ItemID: 100011, ItemName: '银两' }], refreshClaimState: refreshSilver });
     }
   }
   if (cards) {
     const config = list(read(() => adapter.config('ff_dbs_pay_gift.sgs').root.new_card.new_card_content));
     if (!config.length) notes.push('新权益卡配置尚未就绪');
     for (const row of config.slice(0, 128)) {
-      const id = Number(row.ID);
-      if (!positive(id) || ![1, 2].includes(Number(row.type)) || Number(row.open) !== 1 || !row.reward_e) continue;
-      const current = () => list(read(() => adapter.config('ff_dbs_pay_gift.sgs').root.new_card.new_card_content)).find(value => Number(value.ID) === id);
+      const id = Number(row?.ID), type = Number(row?.type);
+      if (!positive(id) || ![1, 2, 3].includes(type) || Number(row.open) !== 1 || !row.reward_e) continue;
+      const current = () => list(read(() => adapter.config('ff_dbs_pay_gift.sgs').root.new_card.new_card_content)).find(value => Number(value?.ID) === id && Number(value.type) === type);
       const start = cardPeriodStart(cards, id);
-      const samePeriod = () => cardPeriodStart(cards, id) === start;
+      const samePeriod = () => valid(adapter) && adapter.manager('NewPrivilegeCardManager') === cards && cardPeriodStart(cards, id) === start;
       const eligible = () => samePeriod() && Number(current()?.open) === 1 && !!current()?.reward_e && cards.IsCardActive(id) === true && cards.IsClaimedToday(id) === false;
       const proxy = cards.proxy || adapter.proxy?.();
       const reply = packet => packet?.Protocol?.Data?.ProtoObj;
-      const matches = packet => Number(reply(packet)?.card_id) === id;
+      const matches = packet => samePeriod() && Number(reply(packet)?.card_id) === id;
       const events = ['decodeServerNewPrivilegeCardDailyRewardResp', 160121];
       // An extension can move the expiry without starting another term.
       const key = start ? `new-card:${id}:${start}` : `new-card:${id}`;
-      if (read(eligible)) add(key, `新${Number(row.type) === 2 ? '周' : '月'}卡每日奖励`, cards, eligible,
+      if (read(eligible)) add(key, `${type === 3 ? '祈福卡' : type === 2 ? '新周卡' : '新月卡'}每日奖励`, cards, eligible,
         () => samePeriod() && cards.IsClaimedToday(id) === true, () => cards.SendNewPrivilegeCardDailyRewardReq(id),
-        [{ event: 'UPDATE_NEW_PRIVILEGE_CARD_DAILY_REWARD', accept: value => Number(Array.isArray(value) ? value[0] : value) === id },
+        [{ event: 'UPDATE_NEW_PRIVILEGE_CARD_DAILY_REWARD', accept: value => samePeriod() && Number(Array.isArray(value) ? value[0] : value) === id },
           ...events.map(event => ({ manager: proxy, event, accept: packet => matches(packet) && reply(packet).result === 1 }))],
         { rewards: () => current()?.reward_e,
           rejections: events.map(event => ({ manager: proxy, event,

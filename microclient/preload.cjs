@@ -143,7 +143,8 @@
           if (event.data.error) reject(new Error(event.data.error));
           else resolve(event.data.result);
         };
-        const timer = setTimeout(() => { finish(); reject(new Error(error)); }, timeout);
+        const timer = setTimeout(() => { finish(); reject(new Error(error)); },
+          type === 'sgs-toolbox-shared-plugins' && request?.action === 'permission-request' ? 125000 : timeout);
         window.addEventListener('message', receive);
         window.postMessage({ type: type + '-request', id, request }, location.origin);
       });

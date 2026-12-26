@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { bundleCore, configuredUpdateMirror } from '../tools/distribution-build.mjs';
 import { PluginManager } from '../src/core/plugins.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { SessionJournal } from '../src/core/session.js';
 import { Settings } from '../src/core/storage.js';
 import { packageDigest, compilePackage, canonical } from '../src/core/packages.js';
@@ -40,18 +41,210 @@ test('lite builds omit bundled-plugin replacement hashes retained in dev', async
   }
 });
 
+const { nativePins, pin } = createFixturePins();
 async function packet(version = '1.0.0', fields = {}) {
   const manifest = { id: 'example', name: '示例', version, apiVersion: 1, categories: [], ...fields };
   const code = `return { manifest: ${JSON.stringify(manifest)}, activate(ctx) { ctx.settings.set('starts', ctx.settings.get('starts', 0) + 1); } };`;
-  return { format: 'sgs-toolbox-plugin-v1', manifest, code, sha256: await packageDigest(manifest, code) };
+  return pin({ format: 'sgs-toolbox-plugin-v1', manifest, code, sha256: await packageDigest(manifest, code) });
 }
 function fixtures(rows = []) {
   const records = new Map(rows.map(row => [row.id, structuredClone(row)])), data = new Map();
   const settings = new Settings({ getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) });
   const store = { async list() { return [...records.values()].map(row => structuredClone(row)); }, async put(row) { records.set(row.id, structuredClone(row)); } };
-  const create = () => new PluginManager({ journal: new SessionJournal(), store, settings, context: { ui: {}, themes: {} } });
+  const create = () => new PluginManager({ nativePins, journal: new SessionJournal(), store, settings, context: { ui: {}, themes: {} } });
   return { records, settings, store, create };
 }
+
+test('initial load consumes an identical verified bundle once and keeps restores independent', async t => {
+  const active = await packet();
+  const f = fixtures([{ id: 'example', enabled: true, active, previous: null }]);
+  const manager = f.create(); t.after(() => manager.dispose());
+  await manager.registerBundled(active);
+  const original = manager.builtins.get('example').activate;
+  await manager.init();
+  assert.equal(manager.slots.get('example').module.activate, original);
+  assert.equal(f.settings.namespace('example').get('starts'), 1);
+  await manager.restoreBuiltin('example');
+  assert.notEqual(manager.slots.get('example').module.activate, original);
+  assert.equal(f.settings.namespace('example').get('starts'), 2);
+  const restored = manager.slots.get('example').module;
+  await manager.refreshShared(new Set(['example']));
+  assert.notEqual(manager.slots.get('example').module.activate, restored.activate);
+});
+
+test('a consumed bundle gets fresh closures after a failed activation and never masks altered saved bytes', async t => {
+  const { format, manifest } = await packet();
+  const code = `let used = false; return {manifest: ${JSON.stringify(manifest)}, activate(ctx) {
+    if (used) throw Error('shared closure');
+    used = true;
+    if (!ctx.settings.get('failed')) { ctx.settings.set('failed', true); throw Error('first failure'); }
+    ctx.settings.set('recovered', true);
+  }};`;
+  const active = pin({ format, manifest, code, sha256: await packageDigest(manifest, code) });
+  const f = fixtures([{ id: 'example', active, enabled: true }]);
+  const manager = f.create(); t.after(() => manager.dispose());
+  await manager.registerBundled(active);
+  await manager.init();
+  assert.equal(f.settings.namespace('example').get('recovered'), true);
+  assert.equal(manager.slots.get('example').active, true);
+  const bad = fixtures([{ id: 'example', active: { ...active, code: code + ' ' }, enabled: false }]).create();
+  t.after(() => bad.dispose());
+  await bad.registerBundled(active);
+  await bad.init();
+  assert.match(bad.loadIssues.get('example').message, /校验失败/);
+});
+
+test('reload does not invent a rollback to the current package, including legacy rows', async t => {
+  const active = await packet();
+  for (const previous of [null, undefined]) {
+    const f = fixtures([{ id: 'example', enabled: true, active, previous }]);
+    const manager = f.create(); t.after(() => manager.dispose());
+    await manager.init();
+    await manager.reload('example');
+    assert.equal(manager.list()[0].hasPrevious, false);
+    assert.equal(f.records.get('example').previous, null);
+    await assert.rejects(manager.rollback('example'), /没有可回退/);
+    await manager.install(await packet('1.1.0'));
+    await manager.reload('example');
+    assert.deepEqual(f.records.get('example').previous, active);
+  }
+});
+
+test('saved packages and interrupted migrations must match their installation ID', async t => {
+  const other = await packet('2.0.0', { id: 'other' }), good = await packet();
+  for (const [active, previous] of [[other, good], [null, other]]) {
+    const row = { id: 'example', active, previous, enabled: true };
+    const f = fixtures([row]), manager = f.create(); t.after(() => manager.dispose());
+    await manager.init();
+    assert.equal(f.settings.namespace('other').get('starts'), undefined);
+    assert.deepEqual(manager.list().map(p => p.id), active ? ['example'] : []);
+    assert.match(manager.loadIssues.get('example')?.message ?? '', /ID/);
+    assert.deepEqual(f.records.get('example'), row);
+  }
+});
+
+test('manual and activation rollback both reject a different plugin without replacing the stored pair', async t => {
+  const previous = await packet('1.0.0', { id: 'other' });
+  for (const failed of [false, true]) {
+    const active = await packet('2.0.0');
+    if (failed) {
+      active.code = active.code.replace('activate(ctx) {', 'activate(ctx) { throw Error("activation failed");');
+      active.sha256 = await packageDigest(active.manifest, active.code);
+      pin(active);
+    }
+    const row = { id: 'example', active, previous, enabled: true };
+    const f = fixtures([row]), manager = f.create(); t.after(() => manager.dispose());
+    await manager.init();
+    if (!failed) await assert.rejects(manager.rollback('example'), /ID/);
+    assert.equal(manager.list()[0].id, 'example');
+    assert.equal(manager.list()[0].active, !failed);
+    assert.equal(f.settings.namespace('other').get('starts'), undefined);
+    assert.deepEqual(f.records.get('example'), row);
+  }
+});
+
+test('a different plugin in the saved pair cannot pin updates or become a rollback point after repair', async t => {
+  const active = await packet(), other = await packet('4.0.0', { id: 'other' });
+  for (const wrongActive of [false, true]) {
+    const row = { id: 'example', enabled: true, active: wrongActive ? other : active, previous: wrongActive ? active : other };
+    const f = fixtures([row]), manager = f.create(); t.after(() => manager.dispose());
+    await manager.init();
+    assert.deepEqual(f.records.get('example'), row);
+    if (wrongActive) {
+      await manager.rollback('example');
+      assert.equal(f.records.get('example').previous, null);
+    }
+    assert.equal(manager.list()[0].rolledBack, false);
+    assert.equal(manager.list()[0].hasPrevious, false);
+  }
+  const f = fixtures([{ id: 'example', enabled: true, active, previous: other }]);
+  const manager = f.create(); t.after(() => manager.dispose());
+  await manager.registerBundled(await packet('1.2.0'), [active.sha256]);
+  await manager.init();
+  assert.equal(manager.list()[0].version, '1.2.0');
+  assert.deepEqual(f.records.get('example').previous, active);
+});
+
+test('a plugin failing initial state or replay cannot block unrelated startup or destroy the recovery copy', async t => {
+  const good = await packet(), next = await packet('1.1.0', { id: 'healthy' });
+  for (const hook of ['initialState', 'reduce']) for (const previous of [null, good]) {
+    const active = await packet('2.0.0');
+    active.code = active.code.replace('activate(ctx)', hook + '() { throw Error("broken hook"); }, activate(ctx)');
+    active.sha256 = await packageDigest(active.manifest, active.code);
+    pin(active);
+    const row = { id: 'example', enabled: true, active, previous };
+    const f = fixtures([row, { id: 'healthy', enabled: true, active: next }]);
+    const manager = f.create(); t.after(() => manager.dispose());
+    manager.journal.push('recorded', {});
+    await manager.init();
+    assert.equal(f.settings.namespace('healthy').get('starts'), 1);
+    assert.match(manager.loadIssues.get('example')?.message ?? '', /broken hook/);
+    assert.equal(manager.list().find(p => p.id === 'example')?.version, previous?.manifest.version);
+    assert.deepEqual(f.records.get('example'), row);
+    await manager.install(await packet('3.0.0'));
+    assert.equal(manager.loadIssues.size, 0);
+    if (previous) assert.deepEqual(f.records.get('example').previous, previous);
+  }
+});
+
+test('a successful uninstall clears a failed bundled transfer warning only after commit', async t => {
+  const f = fixtures(), manager = f.create(); t.after(() => manager.dispose());
+  const write = f.store.put;
+  f.store.put = async () => { throw Error('disk full'); };
+  await manager.registerBundled(await packet());
+  await manager.init();
+  await assert.rejects(manager.uninstall('example'), /disk full/);
+  assert.equal(manager.bundledInstallIssues.has('example'), true);
+  f.store.put = write;
+  await manager.uninstall('example');
+  assert.equal(manager.list().length, 0);
+  assert.equal(manager.bundledInstallIssues.has('example'), false);
+});
+
+test('startup tries a bundled copy if the saved recovery package loads but cannot activate', async t => {
+  const active = await packet('2.0.0'), previous = await packet(), bundled = await packet('1.1.0');
+  active.code = active.code.replace('activate(ctx)', 'initialState(){throw Error("broken state")}, activate(ctx)');
+  previous.code = previous.code.replace('activate(ctx) {', 'activate(ctx) { throw Error("broken recovery");');
+  for (const pkg of [active, previous]) {
+    pkg.sha256 = await packageDigest(pkg.manifest, pkg.code);
+    pin(pkg);
+  }
+  const row = { id: 'example', enabled: true, active, previous };
+  const f = fixtures([row]), manager = f.create(); t.after(() => manager.dispose());
+  await manager.registerBundled(bundled);
+  await manager.init();
+  assert.equal(manager.list()[0].active, true);
+  assert.equal(manager.list()[0].version, '1.1.0');
+  assert.deepEqual(manager.loadIssues.get('example').fallback, bundled);
+  assert.match(manager.loadIssues.get('example').message, /broken state/);
+  assert.deepEqual(f.records.get('example'), row);
+  await manager.install(await packet('3.0.0'));
+  assert.deepEqual(f.records.get('example').previous, bundled);
+});
+
+test('a one-time bundled repair preserves manual downgrades even without a migration marker', async () => {
+  const old = await packet('1.0.0'), newer = await packet('1.1.0'), current = await packet('1.2.0');
+  for (const previous of [null, newer, { builtin: true }]) {
+    const f = fixtures([{ id: 'example', active: old, previous, enabled: false, uninstalled: false }]);
+    const manager = f.create();
+    try {
+      await manager.registerBundled(current, [old.sha256]);
+      await manager.init();
+      const selected = f.records.get('example');
+      assert.equal(selected.enabled, false);
+      assert.equal(selected.active.sha256, previous ? old.sha256 : current.sha256);
+      assert.equal(manager.list()[0].version, previous ? '1.0.0' : '1.2.0');
+      if (previous) {
+        assert.equal(manager.list()[0].rolledBack, true);
+        await manager.rollback('example');
+        assert.equal(manager.list()[0].version, previous.builtin ? '1.2.0' : '1.1.0');
+      } else {
+        assert.deepEqual(selected.appliedBuiltinMigrations, [old.sha256]);
+        assert.equal(selected.previous.sha256, old.sha256);
+      }
+    } finally { manager.dispose(); }
+  }
+});
 
 test('package verification in an insecure frame hashes the canonical manifest and exact UTF-8 source', async () => {
   const { manifest, code, sha256 } = await packet('1.2.3', { name: '测试 🎴' });
@@ -171,8 +364,9 @@ test('denied IndexedDB access leaves the core running without activating unverif
     try {
       Object.assign(win, { TextDecoder, TextEncoder, structuredClone, UserData: { self: { ClientId: 42 } },
         fetch: async (url, options) => {
-          if (url === 'https://redeem.3gs.xyz/toolbox/access')
+          if (url === 'https://redeem.3gs.xyz/toolbox/access') {
             return { status: 200, json: async () => ({ allowed: true, nonce: JSON.parse(options.body).nonce }) };
+          }
           throw new Error('offline');
         } });
       Object.defineProperty(win.crypto, 'subtle', { value: crypto.subtle });

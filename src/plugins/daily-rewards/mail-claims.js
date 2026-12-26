@@ -1,14 +1,22 @@
 import { read } from '../../shared/safe-read.js';
 import { mailRewardItems } from './mail-rewards.js';
 const sameId = (a, b) => a !== undefined && b !== undefined && String(a) !== '' && String(a) === String(b);
+const alreadyRead = mail => mail?.read === 1 || mail?.read === true;
+const autoDelete = opt => opt === 'sys' || (Array.isArray(opt) && opt.includes('sys'));
+const attachment = (mail, key) => read(() => mail.attachment.getStringKey(key));
 const proxyFor = (adapter, manager) => {
   const own = read(() => manager.proxy);
   return typeof own?.on === 'function' && typeof own?.off === 'function' ? own : adapter.proxy?.();
 };
 export function confirmedMailAttempt(adapter, actionKey) {
-  if (!actionKey.startsWith('mail:')) return false;
-  const id = actionKey.slice(5), manager = read(() => adapter.manager('MailManager'));
-  return [...(manager?.systemMailList || []), ...(manager?.friendMailList || [])].some(mail => sameId(mail?.mid, id) && mail.Geted === true);
+  // After reload the old read action is gone, but its shared readMailID group
+  // still blocks all unread mail. A native read flag settles only a normal read.
+  // A legacy repair started on an already-read mail needs its fresh ACK.
+  const key = /^(mail|mail-read):(.+)$/.exec(actionKey) ?? /^(mail-read-v[23]):(.+):\d+$/.exec(actionKey);
+  if (!key) return false;
+  const manager = read(() => adapter.manager('MailManager'));
+  return [manager?.systemMailList, manager?.friendMailList].some(list => Array.isArray(list) &&
+    list.some(mail => sameId(mail?.mid, key[2]) && (mail.Geted === true || (key[1] === 'mail-read' && alreadyRead(mail)))));
 }
 export function planMailClaims(adapter, selected, rows) {
   const actions = [], notes = [];
@@ -23,11 +31,17 @@ export function planMailClaims(adapter, selected, rows) {
     if (!id || seen.has(id) || !mail.hasAttachMent || mail.Geted) continue;
     seen.add(id);
     if (mail.IsBirthdayMail) { note('生日邮件保留手动处理'); continue; }
-    const value = key => read(() => mail.attachment.getStringKey(key)?.[0]);
-    const token = value('key'), opt = read(() => mail.attachment.getStringKey('opt')), type = Number(mail.AttachmentType);
-    if (opt === 'sys' || (Array.isArray(opt) && opt.includes('sys'))) { note('领取后会被游戏自动删除的特殊邮件已跳过'); continue; }
+    const token = attachment(mail, 'key')?.[0], type = Number(mail.AttachmentType);
+    const giftId = type === 1 ? Number(attachment(mail, 'id')?.[0]) : null;
+    if (autoDelete(attachment(mail, 'opt'))) { note('领取后会被游戏自动删除的特殊邮件已跳过'); continue; }
     const current = () => all().find(item => sameId(item?.mid, id));
-    const live = () => adapter.manager('MailManager') === manager && manager.destroyed !== true && current()?.hasAttachMent && !current()?.Geted && !current()?.IsBirthdayMail;
+    const live = () => {
+      const value = current();
+      return adapter.manager('MailManager') === manager && manager.destroyed !== true && value?.hasAttachMent &&
+        !value.Geted && !value.IsBirthdayMail && Number(value.AttachmentType) === type &&
+        !autoDelete(attachment(value, 'opt')) && attachment(value, 'key')?.[0] === token &&
+        (type !== 1 || Number(attachment(value, 'id')?.[0]) === giftId);
+    };
     let send, confirmations = [], rejections = [];
     if (type === 2 && typeof token === 'string' && token && typeof manager.SendClientDbsGetgmawardReq === 'function') {
       const sender = mail.fromUserName && mail.fromUserName !== '系统未知好友' ? mail.fromUserName : '';
@@ -39,8 +53,7 @@ export function planMailClaims(adapter, selected, rows) {
           const result = matches(event)?.result; return Number.isInteger(result) && result !== 0 && result !== 2;
         }, text: event => `邮件物品领取失败（游戏错误码 ${matches(event)?.result}）` }];
       }
-    } else if (type === 1 && Number(value('id')) > 0 && typeof gift?.SendMySingleGift === 'function') {
-      const giftId = Number(value('id'));
+    } else if (type === 1 && Number.isSafeInteger(giftId) && giftId > 0 && typeof gift?.SendMySingleGift === 'function') {
       send = () => adapter.manager('GiftManager') === gift && gift.destroyed !== true ? gift.SendMySingleGift(giftId, typeof token === 'string' ? token : '', mail.mid) : false;
       const proxy = proxyFor(adapter, gift), matches = event => {
         const p = event?.Protocol;
@@ -57,7 +70,7 @@ export function planMailClaims(adapter, selected, rows) {
     }
     if (!send) { note('部分邮件领取入口不可用或附件类型不支持'); continue; }
     const isUnread = () => current()?.read === 0 || current()?.read === false;
-    const isRead = () => current()?.read === 1 || current()?.read === true;
+    const isRead = () => alreadyRead(current());
     const unread = isUnread(), actionKey = `mail:${id}`;
     const previous = selected.recoverableMailAttempts?.[actionKey];
     const keyed = typeof token === 'string' && token.length > 0;
@@ -71,16 +84,17 @@ export function planMailClaims(adapter, selected, rows) {
     if (unread || legacy) {
       if (typeof manager.ReadMail !== 'function') { note('邮件尚未读，等待原生读信接口就绪'); continue; }
       // ReadMail is a prerequisite, not a reward. Its private readMailID is
-      // global, so the controller's sequential queue must await each read.
+      // global. A manual read may already own it before our queue starts.
+      const canRead = () => live() && !manager.readMailID && (legacy || isUnread());
       actions.push({ key: readKey, category: 'mail', workflowGroup: 'mail-read', label: `读取邮件 ${seen.size}`, manager, flowVersion: 3, auxiliary: true,
         rewards: () => mailRewardItems(adapter, current()),
-        eligible: () => live() && (legacy || isUnread()),
+        eligible: canRead,
         done: () => current()?.Geted === true || (readSent && (!legacy || readAcked) && isRead()),
         confirmations: [{ manager, event: 'READ_MAIL_SUCCESS', accept: value => {
           if (!sameId(value?.mid, id) || !isRead()) return false;
           readAcked = true; return true;
         } }],
-        send: () => { if (!live()) return false; readSent = true; return manager.ReadMail(mail.mid); },
+        send: () => { if (!canRead()) return false; readSent = true; return manager.ReadMail(mail.mid); },
       });
     }
     const eligible = () => live() && (resume ? isRead() && current()?.Geted === false : !isUnread());

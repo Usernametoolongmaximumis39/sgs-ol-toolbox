@@ -51,11 +51,11 @@ test('recognizes regular and elemental slashes by name or their native skill id'
 test('keeps suit, rank and name distinct and never reuses a card on one route', () => {
   const picks = planPicks([1, 1, 3, 3, 2], [...hand, hand[2]]);
   assert.deepEqual(ids(picks), [12, 11, 13, null, 14]);
-  assert.deepEqual(picks.map(pick => pick.label), ['♥9火杀', '♥7桃', '♠10雷杀', '♠缺', '♦A闪']);
+  assert.deepEqual(picks.map(pick => pick.label), ['♥9火杀', '♥7桃', '♠10雷杀', '♠', '♦A闪']);
   assert.deepEqual(picks[2], { suit: 3, symbol: '♠', rank: '10', name: '雷电杀', shortName: '雷杀', number: 10,
     id: 13, missing: false, label: '♠10雷杀', aria: '黑桃10雷电杀' });
   assert.deepEqual(picks[3], { suit: 3, symbol: '♠', rank: '', name: '', shortName: '', number: 0,
-    id: null, missing: true, label: '♠缺', aria: '缺黑桃' });
+    id: null, missing: true, label: '♠', aria: '缺黑桃' });
   assert.equal(playable(picks), false);
 });
 
@@ -145,6 +145,9 @@ test('presents route status, first cards and missing slots even without cards in
   assert.ok(routes.querySelector('ol').hasAttribute('data-has-playable'));
   assert.deepEqual(rows.map(row => row.querySelector('.route-no').textContent), ['1', '2', '3']);
   assert.deepEqual(rows.map(row => row.querySelector('.route-status').textContent), ['可走', '缺1', '缺2']);
+  assert.deepEqual(rows.map(row => row.querySelector('.route-need')?.textContent), [undefined, '♣', '♣×2']);
+  assert.match(rows[2].querySelector('.route-head').title, /梅花×2/);
+  assert.match(rows[2].querySelector('.route-head').getAttribute('aria-label'), /缺2 梅花×2/);
   assert.deepEqual(rows.map(row => row.hasAttribute('data-playable')), [true, false, false]);
   assert.equal(rows[0].getAttribute('aria-label'), '路线1（可走）：红桃9火杀、黑桃10雷电杀');
   const first = rows[0].querySelector('.slot[data-first-step]');
@@ -161,7 +164,8 @@ test('presents route status, first cards and missing slots even without cards in
   assert.equal(rows[0].querySelector('.step-sep').getAttribute('aria-hidden'), 'true');
   assert.equal(rows[1].querySelector('.slot.missing').title, '缺梅花');
   assert.equal(rows[2].querySelector('.slot[data-first-step]'), null);
-  assert.deepEqual([...rows[2].querySelectorAll('.slot-miss')].map(slot => slot.textContent), ['缺', '缺']);
+  assert.deepEqual([...rows[2].querySelectorAll('.slot.missing')].map(slot => slot.textContent), ['♣', '♣']);
+  assert.ok([...rows[2].querySelectorAll('.slot.missing')].every(slot => slot.getAttribute('aria-label').includes('缺梅花')));
 
   const list = routes.querySelector('ol');
   const slots = rows.map(row => row.querySelector('.slot'));
@@ -187,6 +191,20 @@ test('presents route status, first cards and missing slots even without cards in
   assert.equal(list.hasAttribute('data-has-hit'), false);
   assert.equal(routes.querySelector('[data-hit]'), null);
 
+  const auto = routes.querySelector('.route-auto');
+  const current = () => routes.querySelector('li[data-current]');
+  assert.equal(auto.getAttribute('aria-pressed'), 'true');
+  rows[0].querySelector('.route-head').click();
+  assert.equal(auto.getAttribute('aria-pressed'), 'false', 'pinning the first route is distinct from following the hand');
+  assertFocus([14], [2], [false, true, false]);
+  assert.equal(current(), rows[0]);
+  auto.click();
+  assert.equal(current(), rows[1], 'automatic mode immediately follows an already focused hand card');
+  update(picks, null);
+  assert.equal(current(), rows[0]);
+  rows[0].querySelector('.slot-name').click();
+  assert.equal(current().querySelector('.route-mode').textContent, '已选');
+  assert.equal(current().querySelector('[data-preview]').dataset.step, '0');
   const renamedHand = hand.map(card => card.id === 13 ? { ...card, name: '雷杀' } : card);
   update(planRoutePicks(paths, renamedHand));
   assert.equal(routes.querySelectorAll('li:first-child .slot')[1].title, '黑桃10雷杀', 'a new full name refreshes the tooltip');
@@ -199,5 +217,14 @@ test('presents route status, first cards and missing slots even without cards in
   update(planRoutePicks(paths, []), { ids: new Set([12]), suits: new Set([1]) });
   assert.equal(routes.querySelector('[data-hit], [data-has-hit]'), null);
   assert.equal(routes.querySelector('li').getAttribute('aria-label'), '路线1（缺2）：缺梅花、缺梅花');
-  assert.deepEqual([...routes.querySelectorAll('li:first-child .slot')].map(slot => slot.textContent), ['♣缺', '♣缺']);
+  assert.deepEqual([...routes.querySelectorAll('li:first-child .slot')].map(slot => slot.textContent), ['♣', '♣']);
+  assert.equal(current().querySelector('.route-no').textContent, '2', 'the same selected path moved down with the empty hand');
+  assert.equal(current().querySelector('.route-need').textContent, '♥♠');
+  assert.deepEqual([...current().querySelectorAll('.need-suit')].map(icon => icon.classList.contains('red')), [true, false]);
+  assert.match(current().querySelector('.route-head').title, /红桃 黑桃/);
+  assert.equal(current().querySelector('.route-head').getAttribute('aria-pressed'), 'true');
+  assert.equal(routes.querySelector('.route-picker [aria-pressed=true]').textContent, '2');
+  routes.querySelector('.route-auto').click();
+  assert.equal(current(), routes.querySelector('li'));
+  assert.equal(routes.hasAttribute('data-manual'), false);
 });

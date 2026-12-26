@@ -196,6 +196,10 @@ function choiceGain(config, choice) {
       return rewardDetail(config, id, count);
   }
 }
+// A native snapshot keeps an empty array even before the inventory arrives.
+function inventoryOf(game) {
+  return game?.itemListReady !== false && Array.isArray(game?.itemId) ? game.itemId : null;
+}
 export function choiceLoss(config, choice, location, s) {
   const category = /^(\d+),(\d+)$/.exec(String(choice?.lostitem ?? ''));
   if (!category || !itemTypes[category[1]]) return null;
@@ -211,9 +215,10 @@ export function choiceLoss(config, choice, location, s) {
   const count = num(choice.lostnum) ?? 1, quality = Number(category[2]), type = Number(category[1]);
   // Legacy evidence establishes only a single known-quality first match.
   // Missing definitions might hide an earlier match; do not skip them.
-  if (count !== 1 || quality < 1 || quality > 4 || !Array.isArray(s.gameData?.itemId)) return {source:'unknown',items:[]};
+  const inventory = inventoryOf(s.gameData);
+  if (count !== 1 || quality < 1 || quality > 4 || !inventory) return {source:'unknown',items:[]};
   const types = type === 5 ? [5,6,7] : [type];
-  for (const id of s.gameData.itemId) {
+  for (const id of inventory) {
     const entry = config.items.get(String(id));
     if (!entry) return {source:'unknown',items:[]};
     if (num(entry.type)===null || (types.includes(Number(entry.type)) && !(Number.isInteger(num(entry.level)) && Number(entry.level)>=1 && Number(entry.level)<=4))) return {source:'unknown',items:[]};
@@ -269,22 +274,29 @@ export function nodePreview(config, location, s, showOptionImpact = true) {
 }
 export function shopPreview(config, s) {
   const shop = s.shopData; if (!shop) return null;
-  let discount = 1, priceKnown = Array.isArray(s.gameData?.itemId);
-  for (const id of [2091, 2145]) if (list(s.gameData?.itemId).includes(id)) { const value = config.items.get(String(id))?.pra1; if (value == null) priceKnown = false; else discount *= 1 - value / 100; }
+  const inventory = inventoryOf(s.gameData);
+  let discount = 1, priceKnown = inventory !== null;
+  for (const id of ['2091', '2145']) {
+    if (!inventory?.some(owned => String(owned) === id)) continue;
+    const value = config.items.get(id)?.pra1;
+    if (value == null) priceKnown = false;
+    else discount *= 1 - value / 100;
+  }
   const moneyKeys = { 2: shop, 3: shop.spellMoney, 4: shop.cardMoney, 5: shop.equipMoney };
   return { open: typeof shop.bShow === 'boolean' ? shop.bShow : null, id: shop.id,
     goods: list(shop.itemId, 128).map((id, i) => {
       const definition = item(config, id), type = num(shop.itemType?.[i]) ?? definition.type, source = moneyKeys[type];
-      const extra = type === 2 ? num(source?.exCurMoney) : num(source?.exCurMoney);
+      const extra = num(source?.exCurMoney);
       const bought = s.nativeShop?.find(row => row.id === id && row.type === type)?.bought ?? (i < 32 && num(shop.boughtIdx) !== null ? ((Number(shop.boughtIdx) >>> i) & 1) === 1 : null);
       return { ...definition, id, type, bought, price: priceKnown && extra !== null && definition.money !== null ? Math.ceil((definition.money + extra) * discount) : null };
     }) };
 }
 export function buildView(config, s, showOptionImpact = true) {
-  const chap = chapter(config, s), diff = difficulty(config, s);
+  const chap = chapter(config, s), diff = difficulty(config, s), inventory = inventoryOf(s.gameData);
   return { chapter: config.text(chap?.chaptername || chap?.cityName) || (s.chapterData?.chapterId ? `章节 #${s.chapterData.chapterId}` : '等待章节'),
     difficulty: config.text(diff?.sdifname || diff?.bdifname) || (s.seasonData?.difficulty ? `难度 ${s.seasonData.difficulty}` : '待同步'),
     nodes: list(s.chapterData?.locations, 256).map(location => nodePreview(config, location, s, showOptionImpact)), shop: shopPreview(config, s),
-    owned: list(s.gameData?.itemId, 512).map(id => item(config, id)).filter(item => item.type === 2),
-    schools: schoolProgress(config.schools, config.tactics, s.gameData?.itemListReady === false ? null : s.gameData?.itemId, s.seasonData?.seasonId), snapshot: s };
+    inventoryReady: inventory !== null,
+    owned: list(inventory, 512).map(id => item(config, id)).filter(item => item.type === 2),
+    schools: schoolProgress(config.schools, config.tactics, inventory, s.seasonData?.seasonId), snapshot: s };
 }

@@ -1,8 +1,8 @@
 import { EFFECTS_ICON } from '../../ui/plugin-icons.js';
 import { OPTIONS, OTHER_OPTIONS, OPTION_GROUPS, EFFECT_LEVELS, createEffectController } from './native.js';
 
-export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.24', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '修复开启「过场结算」屏蔽时，可能误关已切换到战斗或入侵提示的山河图窗口。', minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
+export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.26', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '修复部分皮肤动作、技能和形态切换特效未按设置屏蔽的问题，保留待机和预览。', minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
     description: '按需屏蔽对局特效与界面提醒' };
 export function activate(ctx) {
   const panels = new Set();
@@ -101,23 +101,27 @@ export function activate(ctx) {
       for (const [key, field] of fields) {
         const count = field.members.filter(member => state.flags[member]).length;
         const pressed = count === field.members.length ? 'true' : count ? 'mixed' : 'false';
+        const waiting = pressed !== 'false' && !field.members.some(member => ready.has(member));
+        if (field.pressed === pressed && field.waiting === waiting) continue;
+        field.pressed = pressed; field.waiting = waiting;
         field.button.setAttribute('aria-pressed', pressed);
         const stateLabel = pressed === 'mixed' ? '部分屏蔽' : pressed === 'true' ? '已屏蔽' : '未屏蔽';
         const action = pressed === 'true' ? '点击恢复显示' : pressed === 'mixed' ? '点击全部屏蔽' : '点击屏蔽';
-        field.stateText.textContent = stateLabel;
+        if (field.stateText.textContent !== stateLabel) field.stateText.textContent = stateLabel;
         field.button.setAttribute('aria-label', `${field.name}：${stateLabel}，${action}`);
-        field.button.title = `${field.detail}\n${stateLabel} · ${action}${pressed !== 'false' && !field.members.some(member => ready.has(member)) ? '\n屏蔽规则已启用，等待对应界面' : ''}`;
+        field.button.title = `${field.detail}\n${stateLabel} · ${action}${waiting ? '\n屏蔽规则已启用，等待对应界面' : ''}`;
       }
       const battleKeys = OPTION_GROUPS[0].keys, count = battleKeys.filter(key => state.flags[key]).length;
       const exact = EFFECT_LEVELS.findIndex(level => battleKeys.every(key => state.flags[key] === level.keys.includes(key)));
       // Show a custom combination honestly; rendering must never rewrite it.
       const nearest = exact >= 0 ? exact : EFFECT_LEVELS.reduce((best, level, index) => Math.abs(level.keys.length - count) < Math.abs(EFFECT_LEVELS[best].keys.length - count) ? index : best, 0);
-      slider.value = String(nearest);
+      if (slider.value !== String(nearest)) slider.value = String(nearest);
       slider.style.setProperty('--effects-fill', `${nearest / (EFFECT_LEVELS.length - 1) * 100}%`);
       const label = exact < 0 ? `自定义 · ${count}/12` : `${exact} · ${EFFECT_LEVELS[exact].name}`;
       if (levelText.textContent !== label) levelText.textContent = label;
-      slider.setAttribute('aria-valuetext', levelText.textContent);
-      status.hidden = !state.warning; status.textContent = state.warning;
+      if (slider.getAttribute('aria-valuetext') !== label) slider.setAttribute('aria-valuetext', label);
+      if (status.hidden !== !state.warning) status.hidden = !state.warning;
+      if (status.textContent !== state.warning) status.textContent = state.warning;
     };
     panels.add(update); update(); return () => { panels.delete(update); root.remove(); };
   } });

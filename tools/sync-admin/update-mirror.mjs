@@ -5,7 +5,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Script } from 'node:vm';
 import { GITHUB_MARKET_URL } from '../../src/core/distribution.js';
-import { verifyPackage } from '../../src/core/packages.js';
+import { verifyPackage } from '../../src/core/package-integrity.js';
 import { MarketClient } from '../../src/market/client.js';
 import { compareVersions } from '../../src/market/updates.js';
 
@@ -203,7 +203,7 @@ export async function openUpdateMirror({ dataDir, enabled, auto, pollInterval = 
     let microVersion = current?.microVersion;
     const manifestBytes = await download(microPath, 16384, { optional: true, verify: bytes => {
       const manifest = JSON.parse(bytes);
-      if (manifest.format !== 'sgs-toolbox-script-v1' || ![1, 2, 3, 4].includes(manifest.hostApi) || !versionFormat.test(manifest.version)
+      if (manifest.format !== 'sgs-toolbox-script-v1' || ![1, 2].includes(manifest.hostApi) || !versionFormat.test(manifest.version)
         || microVersion && compareVersions(manifest.version, microVersion) < 0 || !digestFormat.test(manifest.sha256)
         || !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > MAX_SCRIPT) throw new Error('微端更新清单无效或回退');
     } });

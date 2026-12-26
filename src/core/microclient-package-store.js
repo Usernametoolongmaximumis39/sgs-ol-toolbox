@@ -9,18 +9,68 @@ export class MicroclientPackageStore {
     this.request = window.__SGS_TOOLBOX_SHARED_PLUGINS__;
     this.notify = notify;
     this.entries = new Map();
+    this.permissionRequests = new Set();
     this.enabled = null;
     this.pendingChange = false;
     this.globalEnabled = false;
+    this.trustedAutoAllow = true;
     scope.listen(window, 'message', event => {
       if (event.source !== window || event.origin !== window.location.origin || event.data?.type !== 'sgs-toolbox-shared-plugins-changed') return;
-      if (this.listener) this.listener(typeof event.data.reloadId === 'string' ? event.data.reloadId : undefined);
+      const id = typeof event.data.reloadId === 'string' ? event.data.reloadId : undefined;
+      // Block new worker actions immediately, including while the core is
+      // coalescing refreshes. Only a new host snapshot can restore access.
+      const previous = this.entries.get(id);
+      if (previous?.authorizedDigest) this.entries.set(id, { ...previous, authorizedDigest: null });
+      for (const pending of this.permissionRequests) if (pending.id === id) pending.cancel();
+      if (this.listener) this.listener(id);
       else this.pendingChange = true;
     });
   }
   onChange(listener) {
     this.listener = listener;
     if (this.pendingChange) { this.pendingChange = false; listener(); }
+  }
+  authorizedDigest(id) {
+    const value = this.entries.get(id)?.authorizedDigest;
+    return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) ? value : null;
+  }
+  permissionStates(id, sha256) {
+    const entry = this.entries.get(id);
+    return sha256 && (this.authorizedDigest(id) === sha256 || entry?.trustedDigest === sha256)
+      ? { ...entry.permissionStates } : { ...entry?.fallbackPermissions?.[sha256] };
+  }
+  async requestPluginPermission({ manifest, sha256, name, reason, signal, trusted = false }) {
+    const id = manifest.id;
+    const matches = () => !!sha256 && (trusted ? this.entries.get(id)?.trustedDigest : this.authorizedDigest(id)) === sha256;
+    if (signal?.aborted || !matches()) return 'dismiss';
+    const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+    let finish;
+    const cancelled = new Promise(resolve => { finish = resolve; });
+    const pending = { id, trusted, cancel: () => {
+      if (!this.permissionRequests.delete(pending)) return;
+      finish(null);
+      void this.request({ action: 'permission-cancel', requestId }).catch(() => {});
+    } };
+    this.permissionRequests.add(pending);
+    signal?.addEventListener('abort', pending.cancel, { once: true });
+    try {
+      const message = { action: 'permission-request', requestId, id, sha256, name, reason };
+      const result = await Promise.race([this.request(message), cancelled]);
+      const current = this.entries.get(id);
+      if (!this.permissionRequests.has(pending) || !matches() ||
+          !Number.isSafeInteger(result?.revision) || result.revision < current.revision ||
+          !['once', 'allow', 'deny'].includes(result.decision)) return 'dismiss';
+      // Synchronize the host decision before resuming the suspended guest.
+      const permissionStates = { ...result.permissionStates };
+      const automatic = trusted && result.decision === 'allow' && result.trustedAutoAllow === true && !permissionStates[name];
+      if (!automatic && result.decision !== 'once' && permissionStates[name] !== result.decision) return 'dismiss';
+      if (typeof result.trustedAutoAllow === 'boolean') this.trustedAutoAllow = result.trustedAutoAllow;
+      this.entries.set(id, { ...current, revision: result.revision, permissionStates });
+      return result.decision;
+    } finally {
+      this.permissionRequests.delete(pending);
+      signal?.removeEventListener('abort', pending.cancel);
+    }
   }
   async list() {
     let snapshot;
@@ -43,6 +93,10 @@ export class MicroclientPackageStore {
         marketOnlyUninstalled: this.settings.get('marketOnlyUninstalled')
       } });
       this.globalEnabled = true;
+    }
+    if (this.trustedAutoAllow !== (snapshot.trustedAutoAllow !== false)) {
+      this.trustedAutoAllow = snapshot.trustedAutoAllow !== false;
+      for (const pending of this.permissionRequests) if (pending.trusted) pending.cancel();
     }
     this.entries = new Map(snapshot.entries.map(entry => [entry.record.id, entry]));
     return snapshot.entries.map(({ record }) => ({

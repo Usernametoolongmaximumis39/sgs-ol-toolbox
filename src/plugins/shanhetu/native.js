@@ -36,7 +36,8 @@ export function projectSnapshot(data, manager) {
   }
   const gameData = fields(rawGame, ['money', 'accDamage', 'maxDamage', 'maxDealCard']);
   if (gameData) gameData.money ??= 0;
-  if (gameData) Object.assign(gameData, { itemId: array(read(() => rawGame.itemId), 2048), itemListReady: Array.isArray(read(() => rawGame.itemId)), passChapter: array(read(() => rawGame.passChapter), 128),
+  const inventory = read(() => rawGame?.itemId);
+  if (gameData) Object.assign(gameData, { itemId: array(inventory, 2048), itemListReady: Array.isArray(inventory), passChapter: array(read(() => rawGame.passChapter), 128),
     myGeneral: fields(read(() => rawGame.myGeneral), ['uGeneralId', 'uMaxHp', 'uInitHp', 'uInitCardNum', 'uArmor', 'uDrawNum', 'uExUseShaNum']),
     attrInfo: fields(read(() => rawGame.attrInfo), ['rep', 'tro', 'wis', 'mar', 'loy', 'sex', 'ass', 'cha']),
     seedData: { seedItem: array(read(() => rawGame.seedData.seedItem), 256, row => fields(row, ['type', 'attrType', 'goal', 'sub', 'value'])).filter(Boolean) } });

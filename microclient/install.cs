@@ -198,6 +198,9 @@ internal sealed class Installer
             Find<Border>("AdministratorNotice").Visibility = Visibility.Visible;
         }
 
+#if TOOLBOX_BETA
+        window.Title = "BETA · " + window.Title;
+#endif
         bool isMaintenance = InstallerPackage.IsMaintenance;
         if (isMaintenance)
         {
@@ -209,6 +212,9 @@ internal sealed class Installer
         else
         {
             string bundle = InstallerPackage.BundleLabel();
+#if TOOLBOX_BETA
+            bundle = "BETA · " + bundle;
+#endif
             Find<TextBlock>("EditionBadgeText").Text = bundle;
             Find<TextBlock>("ClientBundleLabel").Text = "内置 " + bundle;
         }
@@ -366,7 +372,11 @@ internal sealed class Installer
     {
         bool bundled = editionLite.IsChecked == true ? hasLiteScript : hasFullScript;
         Find<TextBlock>("BrowserSourceHint").Text = !bundled
+#if TOOLBOX_BETA
+            ? "此版本未随包附带，将从公测站下载。"
+#else
             ? "此版本未随包附带，将在线加速下载。"
+#endif
             : sourceOnline.IsChecked == true ? "优先下载最新版。网络不可用时使用内置脚本。"
             : "使用随包脚本，无需下载。若内置脚本损坏，将尝试在线下载。";
     }

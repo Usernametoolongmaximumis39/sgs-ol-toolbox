@@ -1,11 +1,14 @@
 import { CORE_VERSION } from './version.js';
 import { isIconSpec } from '../ui/icons.js';
 import { validReleaseNotes } from '../shared/plugin-release-notes.js';
+import { validPluginPermissions, requiresPanelAction } from '../shared/plugin-permissions.js';
 
 export const DEFAULT_PLUGIN_PRIORITY = 32768;
 export const PANEL_CATEGORIES = Object.freeze(['game', 'automation', 'tools', 'manage', 'info', 'appearance']);
 const localId = /^[a-z][a-z0-9.-]{0,63}$/;
 const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const isolatedFields = new Set(['id', 'name', 'description', 'version', 'contractVersion', 'minCoreVersion',
+  'apiVersion', 'icon', 'priority', 'categories', 'dependencies', 'journalEvents', 'author', 'releaseNotes', 'permissions']);
 export const validPriority = value => Number.isInteger(value) && value >= 0 && value <= 65535;
 function requirePriority(value) { if (!validPriority(value)) throw new Error('排序优先级必须是 0–65535 的整数。'); }
 const text = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\r\n\u0000-\u001f]/.test(value);
@@ -35,6 +38,24 @@ export function validatePluginPresentation(manifest, { requireContract = false, 
     if (typeof m.minCoreVersion !== 'string' || m.minCoreVersion.length > 48 || !stableVersion.test(m.minCoreVersion)) throw new Error('minCoreVersion 必须是 x.y.z 格式的稳定核心版本。');
     if (strict && compareVersions(m.minCoreVersion, '0.5.0') < 0) throw new Error('插件开发约定 v1 要求 minCoreVersion 至少为 0.5.0。');
     if (checkCompatibility && compareVersions(m.minCoreVersion, CORE_VERSION) > 0) throw new Error(`插件需要核心 ${m.minCoreVersion} 或更新版本，当前为 ${CORE_VERSION}。`);
+  }
+  if (m.permissions !== undefined) {
+    if (!strict || compareVersions(m.minCoreVersion, '0.7.77') < 0) throw new Error('隔离插件须声明完整契约，最低核心至少为 0.7.77。');
+    const requested = m.permissions;
+    if (!validPluginPermissions(requested, m.minCoreVersion)) {
+      if (Array.isArray(requested) && !requested.includes('panel') && requested.some(requiresPanelAction))
+        throw new Error('此操作需要同时声明 panel 权限。消费还需要 actions，发送插件反馈还需要 network。');
+      throw new Error('插件权限无效、重复或在声明的最低核心版本中尚未开放。');
+    }
+    if (Object.keys(m).some(key => !isolatedFields.has(key))) throw new Error('隔离插件清单含未支持的字段。');
+    if (m.author !== undefined && !text(typeof m.author === 'string' ? m.author : m.author?.name, 80))
+      throw new Error('隔离插件的作者名称无效。');
+    if (JSON.stringify(m).length > 16384) throw new Error('隔离插件清单过大。');
+    if (m.dependencies?.length) throw new Error('隔离插件不能依赖或启动其他插件。');
+    if (m.journalEvents && !requested.includes('events')) throw new Error('订阅牌局事件需要 events 权限。');
+    if (requested.includes('panel') && (m.categories.length !== 1 || !['tools', 'game', 'info'].includes(m.categories[0])))
+      throw new Error('隔离面板须选择工具、牌局或信息中的一个分类。');
+    if (m.version.length > 80 || /[\u202a-\u202e\u2066-\u2069]/.test(m.name + m.description)) throw new Error('隔离插件的名称、简介或版本无效。');
   }
   return m;
 }

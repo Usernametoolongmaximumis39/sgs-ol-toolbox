@@ -104,6 +104,22 @@ test('pending clipboard is ignored after opt-out, stop, account switch or dispos
   }
 });
 
+test('pending server codes are discarded when another window disables the server source', async t => {
+  const request = Promise.withResolvers();
+  const f = fixture(t, { readServer: () => request.promise });
+  f.controller.options({ codes: true, serverCodes: true, codeText: '' });
+  const pending = f.controller.run();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.controller.snapshot().sourceLoading, true);
+  const saved = { ...f.settings.get('account:A:options'), serverCodes: false, codeText: 'MANUAL' };
+  f.settings.set('account:A:options', saved);
+  request.resolve('SERVER');
+  await pending;
+  assert.deepEqual(f.sent, ['MANUAL']);
+  assert.deepEqual(f.settings.get('account:A:options'), saved);
+  assert.doesNotMatch(f.controller.snapshot().sourceStatus, /正在读取/);
+});
+
 test('source errors preserve manual input and server opt-out performs no network read', async t => {
   const f = fixture(t, { readServer: async () => { throw new Error('server offline'); } });
   f.controller.options({ automatic: true, codeText: 'MANUAL' });

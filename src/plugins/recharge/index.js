@@ -1,11 +1,11 @@
 import { RECHARGE_ICON } from '../../ui/plugin-icons.js';
 import { CARDS, queryCards, validateCard } from './legacy-cards.js';
 export const manifest = {
-  id: 'recharge', name: '旧周月卡', version: '0.1.18', apiVersion: 1, contractVersion: 1,
+  id: 'recharge', name: '旧周月卡', version: '0.1.20', apiVersion: 1, contractVersion: 1,
   minCoreVersion: '0.6.72', categories: ['tools'], priority: 45000,
   icon: RECHARGE_ICON,
   description: '旧周月卡状态查询、到期提醒与直购',
-  releaseNotes: "统一直购页面的提醒开关和状态显示。实际购买仍由用户在游戏中确认。",
+  releaseNotes: '切换账号或重连后重新核对周月卡状态，避免沿用上个账号的操作结果。实际购买仍需在游戏中确认。',
 };
 export function activate(ctx) {
   const riskKey = Symbol.for('sgs.toolbox.recharge.login-risk');
@@ -64,7 +64,7 @@ export function activate(ctx) {
       [data-sgs-recharge] .pay-confirm{padding:10px;background:var(--sgs-raised);border-radius:8px;margin:10px 0}
     `);
     root.append(style);
-    let alive = true, busy = false, pending = null, identity = '';
+    let alive = true, busy = false, pending = null, identity = '', sessionProxy, revision = 0;
     const sentCards = new Set();
     const controller = new AbortController();
     const abort = () => controller.abort(); ctx.scope.signal.addEventListener('abort', abort, { once: true });
@@ -79,9 +79,11 @@ export function activate(ctx) {
     const snapshot = () => String(ctx.game.getSelf()?.ClientId || '');
     function clearPending() { pending = null; confirmation.hidden = true; }
     function readIdentity() {
-      const current = snapshot();
-      if (current === identity) return;
+      const current = snapshot(), proxy = ctx.game.getServerProxy();
+      if (current === identity && proxy === sessionProxy) return;
       identity = current;
+      sessionProxy = proxy;
+      revision++;
       clearPending();
       status.textContent = current ? '请选择旧卡查询状态。' : '请进入游戏大厅后再试。';
     }
@@ -91,16 +93,18 @@ export function activate(ctx) {
     const cardsRow = add('div', '', root, 'pay-row');
     for (const type of [2,3]) button(cardsRow, CARDS[type].name, async () => {
       if (busy) return;
+      readIdentity();
       clearPending();
+      const job = { type, identity, revision, proxy: sessionProxy };
       await run(async () => {
-        if (!snapshot()) throw Error('请进入游戏大厅后再试');
-        const account = snapshot(), proxy = ctx.game.getServerProxy(), welfare = manager('WelfareManger');
+        if (!job.identity) throw Error('请进入游戏大厅后再试');
+        const { identity: account, proxy } = job, welfare = manager('WelfareManger');
         if (!proxy?.on || !proxy?.off || !welfare?.SendClientPrivilegeInfoReq || !welfare?.SendClientPrivilegeDataReq) throw Error('旧卡原生接口尚未就绪');
-        const quote = await queryCards(proxy, welfare, controller.signal); if (!valid(account)) return;
+        const quote = await queryCards(proxy, welfare, controller.signal); if (!valid(job)) return;
         const card = validateCard(type, quote.info, quote.data);
         if (sentCards.has(account + ':' + type)) throw Error('本次已打开过该卡直购，请先在游戏核对订单与卡状态，避免重复购买');
         status.textContent = '';
-        pending = { type, identity: account }; confirmText.textContent = `确认打开${card.name}原生直购 · 商品报价 ${card.price}（最终币种与金额以游戏收银台为准）。`; confirmation.hidden = false;
+        pending = job; confirmText.textContent = `确认打开${card.name}原生直购 · 商品报价 ${card.price}（最终币种与金额以游戏收银台为准）。`; confirmation.hidden = false;
       });
     });
     const reminderLabels = {};
@@ -117,13 +121,24 @@ export function activate(ctx) {
       if (busy || !pending) return;
       const job = pending; clearPending();
       await run(async () => {
-        if (!valid(job.identity)) throw Error('当前账号已变化，请重新核对');
-        const proxy = ctx.game.getServerProxy(), welfare = manager('WelfareManger');
-        const fresh = await queryCards(proxy, welfare, controller.signal); if (!valid(job.identity)) return;
+        if (!valid(job)) return;
+        // Older cores have no permission API. On supported cores require an
+        // explicit positive result, then obtain a fresh quote after the prompt.
+        if (ctx.permissions !== undefined) {
+          let granted = false;
+          try {
+            granted = await ctx.permissions.request('spend', `打开${CARDS[job.type].name}的游戏直购入口，实际付款仍需在游戏中确认。`);
+          } catch { /* A failed request must never open checkout. */ }
+          if (!valid(job)) return;
+          if (granted !== true) { status.textContent = '未获得消费权限，未打开直购。'; return; }
+        }
+        const { proxy } = job, welfare = manager('WelfareManger');
+        const fresh = await queryCards(proxy, welfare, controller.signal); if (!valid(job)) return;
         const card = validateCard(job.type, fresh.info, fresh.data);
         const raw = proxy?._events?.ClientDirectPurchaseRep;
         const buyer = (Array.isArray(raw) ? raw : [raw]).map(x => x?.caller).find(x => typeof x?.WebDirectReq === 'function');
         if (!buyer) throw Error('原生直购入口未就绪，请进入大厅');
+        if (ctx.permissions?.has?.('spend') === false) { status.textContent = '消费权限已收回，未打开直购。'; return; }
         sentCards.add(job.identity + ':' + job.type); buyer.WebDirectReq(card.id, 1);
         status.textContent = '已调用原生直购入口；不代表购买或到账成功，请在游戏核对。';
       });
@@ -139,10 +154,20 @@ export function activate(ctx) {
       for (const event of ['ClientPrivilegeInfoRep','ClientPrivilegeDataRep','ClientLotteryRep']) { const raw = proxy?._events?.[event]; for (const handler of Array.isArray(raw) ? raw.slice(0,32) : [raw]) if (matches(handler?.caller)) return handler.caller; }
       return null;
     };
-    const valid = account => alive && !controller.signal.aborted && account === snapshot();
+    function valid(job) {
+      if (!alive || controller.signal.aborted || !root.isConnected || root.closest('[hidden]')) return false;
+      readIdentity();
+      return revision === job.revision && identity === job.identity && sessionProxy === job.proxy;
+    }
     async function run(fn) {
+      const started = revision;
       busy = true; updateControls(); status.textContent = '正在处理，请稍候…';
-      try { await fn(); } catch (error) { if (alive && !controller.signal.aborted) status.textContent = `操作未确认：${error.message || error}。请先核对游戏与支付记录，再决定是否重试。`; }
+      try { await fn(); } catch (error) {
+        if (alive && !controller.signal.aborted) {
+          readIdentity();
+          if (started === revision) status.textContent = `操作未确认：${error.message || error}。请先核对游戏与支付记录，再决定是否重试。`;
+        }
+      }
       finally { busy = false; if (alive) updateControls(); }
     }
     readIdentity();

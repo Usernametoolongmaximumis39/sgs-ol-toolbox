@@ -448,7 +448,7 @@ export function activate(ctx) {
         root.append(grid);
         appendSchoolProgress(view.schools);
         root.append(el('h4', '', [{icon:'rogue_event_zhanfa0',text:'已有',fallback:'已有战法',full:'已有战法'}]));
-        if (!view.owned.length) root.append(muted(snapshot.gameData ? '暂无战法' : '待同步'));
+        if (!view.owned.length) root.append(muted(view.inventoryReady ? '暂无战法' : '待同步'));
         for (const owned of view.owned) { const fold = details('owned-' + owned.id, 'sh-good'); const summary = el('summary'); summary.append(el('strong', '', owned.name)); fold.append(summary, muted(owned.desc)); root.append(fold); }
       }
       appendOptions();
@@ -463,8 +463,8 @@ export function activate(ctx) {
   ctx.scope.add(() => { offManager?.(); offScene?.(); cancelPending(); listeners.clear(); });
   return () => { offPanel(); labels.clear(); };
 }
-export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.89', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
-    releaseNotes: '有换将特权且游戏显示剩余次数时，按下一次、再下一次和后续顺序显示候选。查看提示不会消耗换将卡。', minCoreVersion: '0.6.469', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
+export default { manifest: { id: 'shanhetu', name: '山河图', version: '0.2.91', apiVersion: 1, contractVersion: 1, journalEvents: TACTIC_JOURNAL_EVENTS,
+    releaseNotes: '调整战法预览和商店提示，区分尚未同步和确实没有战法的情况。', minCoreVersion: '0.6.469', categories: ['game'], icon: SHANHETU_ICON, priority: 11000,
     description: '敌军奇遇预览、战法流派与结局算分' }, initialState, reduce, activate };
 
 

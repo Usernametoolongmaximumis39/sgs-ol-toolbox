@@ -4,12 +4,12 @@ import { createController } from './controller.js';
 import { GENERAL_RULE_LIMIT, ITEMS, TRIAL_PRICE, generalRule, generalRuleKey, normalize, rowLabel, trialKey, trialName } from './model.js';
 
 export default {
-  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.11', apiVersion: 1, contractVersion: 1, releaseNotes: "新增一天武将体验卡选项，默认关闭。可指定武将或选择全部，开启自动购买并符合条件时，每张自动扣除500银两。", minCoreVersion: '0.6.37',
+  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.13', apiVersion: 1, contractVersion: 1, releaseNotes: '下单前复核账号和消费权限。拒绝权限会暂停购买，启用自动秒杀仍会按设置消耗游戏货币。', minCoreVersion: '0.6.37',
     description: '按条件自动抢购武将、武将体验卡和秒杀道具', icon: SECKILL_ICON, priority: 21000, categories: ['automation'] },
   activate(ctx) {
     const reserved = ctx.core?.platform === 'microclient' && ctx.window.__SGS_TOOLBOX_SECKILL_RESERVATION__;
     if (reserved && !reserved.assignment) return;
-    const controller = createController({ adapter: createNativeAdapter(ctx), settings: ctx.settings, scope: ctx.scope,
+    const controller = createController({ adapter: createNativeAdapter(ctx), settings: ctx.settings, scope: ctx.scope, permissions: ctx.permissions,
       reportError: e => ctx.reportError?.(e), notify: ctx.notify, reservation: reserved ? reserved.assignment : undefined });
     if (reserved) {
       let last;

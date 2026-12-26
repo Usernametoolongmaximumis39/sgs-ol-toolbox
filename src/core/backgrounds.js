@@ -2,6 +2,7 @@ import { ResourceScope } from './resources.js';
 import { createBackgroundMotion, createSkinBackgroundMotion, createWallpaperMotion } from './background-motion.js';
 import { backgroundImageBlob, localBackgroundImage, readLocalBackground, readLocalBackgroundFile } from './background-local.js';
 import { BackgroundHistory, backgroundHistoryId } from './background-history.js';
+import { backgroundFraming } from '../shared/background-framing.js';
 import { followOfficialBackground } from './background-official.js';
 import { findBackgroundLayer, backgroundImageMethod } from '../shared/background-layer.js';
 import { read } from '../shared/safe-read.js';
@@ -13,6 +14,7 @@ import { isShanheWallpaperPending, shanheWallpaperSelection } from '../shared/sh
 
 const skinQualitySetting = 'backgrounds:skinQuality';
 const globalBackgroundSetting = 'backgrounds:globalBackground';
+const framingPrefix = 'backgrounds:framing:';
 const startupScene = /(?:^|\.)(?:LoginScene|LoadingScene|CreateUserScene|CreateRoleScene|MainNullScene)$/;
 const battleWallpaperMethods = ['SetWallPaperById', 'SetWallPaperByUrl', 'OnNormalWallPaperChange', 'onWallPaperChange'];
 
@@ -95,10 +97,12 @@ function missingTexture(laya, url, texture) {
   return texture?.destroyed || (laya?.loader?.getRes && !laya.loader.getRes(url));
 }
 
-function fitBackground(width, height, viewportWidth, viewportHeight, scaleFor) {
+function fitBackground(width, height, viewportWidth, viewportHeight, scaleFor, framing) {
   if (![width, height, viewportWidth, viewportHeight].every(n => Number.isFinite(n) && n > 0)) return null;
-  const scale = scaleFor(viewportWidth / width, viewportHeight / height);
-  return { width, height, scale, x: (viewportWidth - width * scale) / 2, y: (viewportHeight - height * scale) / 2 };
+  const scale = scaleFor(viewportWidth / width, viewportHeight / height) * ((framing?.zoom ?? 100) / 100);
+  return { width, height, scale,
+    x: (viewportWidth - width * scale) / 2 + viewportWidth * (framing?.x ?? 0) / 100,
+    y: (viewportHeight - height * scale) / 2 + viewportHeight * (framing?.y ?? 0) / 100 };
 }
 
 export function containBackground(width, height, viewportWidth, viewportHeight) {
@@ -208,14 +212,31 @@ export class BackgroundRegistry {
       if (event.key === settings.prefix + 'battleBackground' || event.key === null) this.selectionChanged();
       if (event.key === settings.prefix + skinQualitySetting) { this.refresh(); this.emit(); }
       if (event.key === settings.prefix + globalBackgroundSetting) this.globalBackgroundChanged();
+      if (event.key === settings.prefix + framingPrefix + this.currentHistoryId) this.framingChanged();
     });
   }
   get current() { return this.settings.get('battleBackground', null); }
   get globalBackground() { return this.settings.get(globalBackgroundSetting, false) === true; }
   get currentHistoryId() { return backgroundHistoryId(this.current); }
+  get framing() {
+    const choice = this.current;
+    const id = !choice?.officialWallpaper && backgroundHistoryId(choice);
+    return id ? backgroundFraming(this.settings.get(framingPrefix + id)) : null;
+  }
+  setFraming(owner, id, value) {
+    if (owner !== 'backgrounds' || !this.providers.has(owner) || !id || id !== this.currentHistoryId || this.current.officialWallpaper) return;
+    this.settings.set(framingPrefix + id, backgroundFraming(value));
+    this.framingChanged();
+  }
+  framingChanged() {
+    // Reposition the existing players. Re-selecting would restart playback,
+    // rewrite history and take the layer back from active skill effects.
+    this.binding?.reframe?.();
+    this.emit('framing');
+  }
   isActive(owner) { return this.providers.has(owner); }
   subscribe(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
-  emit() { for (const fn of this.listeners) { try { fn(); } catch { /* subscriber isolation */ } } }
+  emit(reason) { for (const fn of this.listeners) { try { fn(reason); } catch { /* subscriber isolation */ } } }
   state(text) { if (this.status !== text) { this.status = text; this.emit(); } }
   register(owner) {
     if (this.providers.has(owner)) throw new Error('背景提供方已注册');
@@ -339,22 +360,24 @@ export class BackgroundRegistry {
     if (Number.isSafeInteger(id) && id > 0) void localBackgroundImage(this.window, 'readwrite', store => store.delete(id)).catch(() => {});
   }
   saveSelection(choice, image, archived) {
-    const previousId = this.current?.localImageId;
+    const previous = this.current;
+    const previousId = previous?.localImageId;
     this.settings.set('battleBackground', choice);
     this.history.remember(choice, archived ? null : image, { archived });
-    this.selectionChanged();
+    const picked = !choice?.officialWallpaper && backgroundHistoryId(choice) !== backgroundHistoryId(previous);
+    this.selectionChanged(picked && choice ? 'picked' : undefined);
     if (previousId && previousId !== choice?.localImageId) {
       // Let the history copy finish before releasing a legacy active image.
       void this.history.pending.then(() => this.removeLocalImage(previousId));
     }
   }
-  selectionChanged() {
+  selectionChanged(reason) {
     this.cancelImport();
     this.yieldedScene = this.binding?.yielded ? this.binding.scene : this.yieldedScene;
     this.ticket++; this.ready = this.loading = this.failed = null;
     this.retryAt = 0; this.loadAttempts = 0;
     try { this.detach(true); } catch { /* The scene can disappear during a switch. */ }
-    this.dropLocalImage(); this.refresh(); this.emit();
+    this.dropLocalImage(); this.refresh(); this.emit(reason);
   }
   dropLocalImage() {
     const asset = this.localImage;
@@ -703,18 +726,21 @@ export class BackgroundRegistry {
         fill.zOrder = (layer.bgSprite.zOrder || 0) - 1;
         layer.addChildAt(fill, Math.max(0, layer.getChildIndex(layer.bgSprite)));
         const soften = new laya.Sprite(); soften.mouseEnabled = false; fill.addChild(soften);
-        if (laya.BlurFilter && !choice.skinKey) soften.filters = [new laya.BlurFilter(18)];
+        if (laya.BlurFilter) soften.filters = [new laya.BlurFilter(18)];
         b.hideFill = () => { fill.visible = false; showMotion(false); };
         let fillKey = '', fillTexture;
-        afterLayout(function () {
+        let framing = registry.framing;
+        function layoutImage() {
           const texture = registry.imageTexture;
           const customBackground = eligible() && this.bg?.skin === choice.url && texture && !texture.destroyed;
-          fill.visible = customBackground && !choice.skinKey;
+          fill.visible = false;
           if (!customBackground) { b.syncMotion(); return; }
           const size = registry.imageSize;
           const { width: w, height: h } = backgroundViewport(this, registry.window);
-          const fit = fitBackground(size?.width, size?.height, w, h, choice.skinKey ? Math.max : Math.min);
-          if (!fit) { fill.visible = false; return; }
+          const fit = fitBackground(size?.width, size?.height, w, h, choice.skinKey ? Math.max : Math.min, framing);
+          if (!fit) return;
+          fill.visible = !choice.skinKey || fit.x > 0.5 || fit.y > 0.5 ||
+            fit.x + fit.width * fit.scale < w - 0.5 || fit.y + fit.height * fit.scale < h - 0.5;
           const key = `${w}:${h}`;
           if (fill.visible && (key !== fillKey || texture !== fillTexture)) {
             fillKey = key;
@@ -731,10 +757,18 @@ export class BackgroundRegistry {
           if (typeof this.bg.scale === 'function') this.bg.scale(fit.scale, fit.scale);
           else this.bg.scale = fit.scale;
           this.bg.posInteger(fit.x, fit.y);
-          if (choice.skinMotion) b.motion?.layout(w, h);
-          else if (b.motion) b.motion.layout(containBackground(choice.dynamic.width, choice.dynamic.height, w, h));
+          if (choice.skinMotion) b.motion?.layout(w, h, fitBackground(w, h, w, h, Math.max, framing));
+          else if (b.motion) b.motion.layout(fitBackground(choice.dynamic.width, choice.dynamic.height, w, h, Math.min, framing));
           b.syncMotion();
-        });
+        }
+        afterLayout(layoutImage);
+        b.reframe = () => {
+          framing = registry.framing;
+          if (!local.closed && currentScene() && !layer.destroyed) {
+            try { layoutImage.call(layer); }
+            catch (error) { registry.bindingFailed(b, error); }
+          }
+        };
       }
       const apply = () => {
         if (localId !== undefined && laya.loader.getRes && !laya.loader.getRes(choice.url)) {

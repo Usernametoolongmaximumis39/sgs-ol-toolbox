@@ -1,18 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PluginManager } from '../src/core/plugins.js';
+import { Settings } from '../src/core/storage.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { validateManifest } from '../src/core/packages.js';
 import { bundlePlugin, makePluginPackage } from '../tools/plugin-packages.mjs';
 function setup(t, modules, records = []) {
   const log = [], saved = new Map(records.map(r => [r.id, r]));
-  const manager = new PluginManager({ journal: { events: [], subscribe: () => () => {} },
+  const { nativePins, pin } = createFixturePins();
+  const manager = new PluginManager({ nativePins, journal: { events: [], subscribe: () => () => {} },
     store: { list: async () => [...saved.values()], put: async r => saved.set(r.id, r) },
-    settings: { namespace: () => ({}) }, context: {} });
+    settings: new Settings({ getItem: () => null }), context: {} });
   for (const [id, dependencies = [], fail = false] of modules) manager.registerBuiltin({
     manifest: { id, name: id, version: '1.0.0', apiVersion: 1, categories: [], minCoreVersion: '0.5.62', dependencies },
     activate(ctx) { log.push(id); if (fail) throw new Error('测试失败'); ctx.scope.add(() => log.push('stop:' + id)); }
   });
-  t.after(() => manager.dispose()); return { manager, log, saved };
+  t.after(() => manager.dispose()); return { manager, log, saved, pin };
 }
 test('dependencies activate first regardless of registration order; operations protect enabled dependents', async t => {
   const {manager, log} = setup(t, [['child', ['parent']], ['parent']]); await manager.init();
@@ -43,6 +46,6 @@ test('manifest rejects invalid prerequisites and requires capable core', () => {
 test('gaizhu package declares baisheng and refuses installation without it', async t => {
   const pkg=await makePluginPackage(await bundlePlugin('gaizhu'));
   assert.deepEqual(pkg.manifest.dependencies, ['baisheng']);
-  const {manager,saved}=setup(t,[]); await manager.init();
-  await assert.rejects(manager.install(pkg), /未安装/); assert.equal(saved.size,0); assert.equal(manager.list().length,0);
+  const {manager,saved,pin}=setup(t,[]); await manager.init();
+  await assert.rejects(manager.install(pin(pkg)), /未安装/); assert.equal(saved.size,0); assert.equal(manager.list().length,0);
 });

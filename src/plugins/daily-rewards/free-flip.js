@@ -16,7 +16,8 @@ export function planFreeFlip(adapter, selected = {}) {
   const eligible = () => {
     const current = read(() => manager.TreasureCardVos), state = read(() => manager.TreasureInfoVo);
     return !adapter.signal?.aborted && adapter.valid?.() !== false && manager.destroyed !== true && adapter.manager('ActivityManager') === manager &&
-      bless?.FreeBlessItemEnough === true && manager.TreasureNewCardFreeCard === true && state?.IsCanFreeOpen === true &&
+      adapter.manager('BlessManager') === bless && bless?.destroyed !== true && bless?.FreeBlessItemEnough === true &&
+      manager.TreasureNewCardFreeCard === true && state?.IsCanFreeOpen === true &&
       Number(state.SessionId) === session && Number(state.Time_Next_Free) === freeTime && cardsValid(current) && current.every((card, i) => card.Card === baseline[i]);
   };
   if (read(eligible) !== true) return { actions, notes };

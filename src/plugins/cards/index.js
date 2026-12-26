@@ -94,6 +94,8 @@ ${CARD_OVERLAY_STYLES}
 .sgs-card-hud-list .sgs-card-suit,.sgs-card-hud-list .sgs-card-name{font-size:12px}
 .sgs-card-hud-list .sgs-card-controls{margin-bottom:5px}
 .sgs-card-hud-list .sgs-segments>button{flex:1;min-width:0;padding:3px 1px;font-size:10px}
+.sgs-cards .sgs-card-hud-list .sgs-segments>button{padding-inline:1px;white-space:nowrap}
+@media (any-hover:hover){.sgs-card-hud-list.has-key-room .sgs-segments>button::after{content:attr(aria-keyshortcuts);font-size:10px;margin-left:3px;color:var(--sgs-muted)}}
 .sgs-card-hud-caption,.sgs-card-hud-pile-caption{font-size:10px;color:var(--sgs-muted,#b7aa8c);margin:0 0 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sgs-card-hud-pile-caption{margin-top:4px}
 ${SEAT_REVEAL_STYLES}
@@ -146,6 +148,8 @@ const DECK_LONG_PRESS_SLOP_PX = 8;
 const DECK_CONTEXT_MENU_SUPPRESSION_MS = 800;
 const SLASH_REFRESH_MS = 500;
 const HUD_PAGE_SIZE = 60;
+const DISCARD_ORDERS = [['time', '时间'], ['suit', '花色'], ['type', '类型'], ['number', '点数']];
+const HUD_SHORTCUTS = [{ list: 'top' }, { list: 'bottom' }, ...DISCARD_ORDERS.map(([mode]) => ({ list: 'discard', mode }))];
 const HUD_OCCLUDING_WINDOWS = ['PopUpWindow', 'ActivityWindow', 'TaskWindow', 'WelfareWindow'];
 const QUERY_PREVIEW_LIMIT = 30;
 const HINT_SKILL_IDS = [...new Set(Object.values(SKILL_HINT_GROUPS).flatMap(group => group.ids))];
@@ -155,8 +159,15 @@ export function activate(ctx) {
   const panelRefreshers = new Set();
   const deckPanels = new Set();
   const hintRefreshers = new Set();
-  let disposed = false, native = null, activeHudList = null, hoverHudList = null, heldKey = null;
-  let lastRecentKey, lastHudList, lastHudListKey, hudLimit = HUD_PAGE_SIZE;
+  let disposed = false, native = null, activeHudList = null, hoverHudList = null;
+  let lastRecentKey, lastHudListKey, normalPage, shownPage;
+  // Each held key temporarily covers the previous page, never its pin or saved order.
+  const heldPages = [];
+  function resetHudPages() {
+    heldPages.length = 0;
+    normalPage = shownPage = null;
+    activeHudList = hoverHudList = null;
+  }
   let discardMode = settings.get('discardMode', 'time'), recentMode = settings.get('recentMode', 'player'), deckGroup = settings.get('deckGroup', 'name');
   const pinnedDeckRows = new Set();
   const comparePinned = (group, a, b) => Number(pinnedDeckRows.has(group + ':' + b)) - Number(pinnedDeckRows.has(group + ':' + a));
@@ -277,6 +288,7 @@ export function activate(ctx) {
     const pileWidth = Math.max(60, bounds.width);
     // Enlarge only the expanded list; keep the round-aligned action bar stable.
     const listWidth = Math.max(60, bounds.width + 15);
+    hudList.classList.toggle('has-key-room', listWidth >= 180);
     const columns = Math.max(1, Math.round((listWidth - 12 + 3) / 33));
     const cardWidth = (listWidth - 12 - (columns - 1) * 3) / columns;
     for (const [key, value] of Object.entries({
@@ -322,8 +334,13 @@ export function activate(ctx) {
   const hudButtons = {};
   hud.append(recentButton, hudActions);
   for (const [key, title, shortcut] of [['top', '牌堆顶', '1'], ['bottom', '牌堆底', '2'], ['discard', '弃牌', '3']]) {
-    const button = element('button', '', title); button.type = 'button'; button.title = `点击固定查看；按住 ${shortcut} 临时查看`;
-    scope.listen(button, 'click', () => { heldKey = null; hoverHudList = null; activeHudList = activeHudList === key ? null : key; updateHud(); });
+    const button = element('button', '', title); button.type = 'button';
+    button.setAttribute('aria-keyshortcuts', shortcut);
+    scope.listen(button, 'click', () => {
+      heldPages.length = 0; hoverHudList = null; activeHudList = activeHudList === key ? null : key;
+
+      updateHud();
+    });
     scope.listen(button, 'pointerenter', event => { if (event.pointerType === 'touch') return; hoverHudList = key; updateHud(); });
     hudButtons[key] = button; hudActions.append(button);
   }
@@ -332,9 +349,17 @@ export function activate(ctx) {
   const hudCaption = element('p', 'sgs-card-hud-caption');
   const hudSort = element('div', 'sgs-card-controls sgs-segments');
   hudSort.setAttribute('aria-label', '弃牌排序');
-  const hudSortButtons = Object.entries({ time: '时间', suit: '花色', type: '类型', number: '点数' }).map(([mode, title]) => {
+  const hudSortButtons = DISCARD_ORDERS.map(([mode, title], index) => {
     const button = element('button', '', title); button.type = 'button';
-    scope.listen(button, 'click', () => { discardMode = mode; settings.set('discardMode', mode); updateHud(); });
+    button.setAttribute('aria-label', title);
+    button.setAttribute('aria-keyshortcuts', String(index + 3));
+    button.title = `点击按${title}排序，按住 ${index + 3} 临时查看`;
+    scope.listen(button, 'click', () => {
+      discardMode = mode;
+      if (heldPages.length) shownPage.mode = mode;
+      settings.set('discardMode', mode);
+      updateHud();
+    });
     hudSort.append(button);
     return [mode, button];
   });
@@ -347,7 +372,7 @@ export function activate(ctx) {
   hudScroll.append(hudCards);
   hudList.append(hudCaption, hudSort, hudScroll, hudMore);
   scope.listen(hudMore, 'click', () => {
-    hudLimit += HUD_PAGE_SIZE;
+    shownPage.limit += HUD_PAGE_SIZE;
     updateHud();
     if (hudMore.hidden) hudScroll.focus({ preventScroll: true });
   });
@@ -386,28 +411,42 @@ export function activate(ctx) {
       const count = listIds(state, key).filter(id => id > 0).length;
       const text = includesDisplay ? `展 ${displayed.length}` : `${label} ${count}`;
       const description = key === 'discard' ? '本回合公开弃牌' : `已知牌堆${label}`;
-      const tooltip = `${includesDisplay ? `易城展示 ${displayed.length} 张；` : ''}${description} ${count} 张；悬停查看，点击固定查看`;
+      const pinned = activeHudList === key;
+      const shortcut = button.getAttribute('aria-keyshortcuts');
+      const tooltip = `${includesDisplay ? `易城展示 ${displayed.length} 张；` : ''}${description} ${count} 张；${pinned ? '已固定，点击收起' : '悬停查看，点击固定查看'}；按住 ${shortcut} 临时查看` +
+        (key === 'discard' ? '，4 花色、5 类型、6 点数' : '');
+      if (button.getAttribute('aria-pressed') !== String(pinned)) button.setAttribute('aria-pressed', String(pinned));
       if (button.textContent !== text) button.textContent = text;
       if (button.title !== tooltip) button.title = tooltip;
     }
     if (activeHudList === 'discard' ? !discard : activeHudList && !deck) activeHudList = null;
     if (hoverHudList === 'discard' ? !discard : hoverHudList && !deck) hoverHudList = null;
-    const shownList = activeHudList || hoverHudList;
+    const normalList = activeHudList || hoverHudList;
+    if (normalPage?.list !== normalList) normalPage = { list: normalList, limit: HUD_PAGE_SIZE };
+    for (let i = heldPages.length - 1; i >= 0; i--) {
+      if (hudButtons[heldPages[i].list].hidden) heldPages.splice(i, 1);
+    }
+    const nextPage = heldPages[heldPages.length - 1] || normalPage;
+    const pageChanged = shownPage !== nextPage;
+    if (pageChanged && shownPage) {
+      shownPage.scrollTop = hudScroll.scrollTop;
+      shownPage.focus = hudList.contains(shadow.activeElement) ? shadow.activeElement : null;
+    }
+    shownPage = nextPage;
+    const { list: shownList, mode: order = discardMode, limit: hudLimit } = shownPage;
     for (const [key, button] of Object.entries(hudButtons)) {
       const expanded = String(key === shownList);
       if (button.getAttribute('aria-expanded') !== expanded) button.setAttribute('aria-expanded', expanded);
     }
     if (hudList.hidden !== !shownList) hudList.hidden = !shownList;
-    const listChanged = lastHudList !== shownList;
-    if (listChanged) { lastHudList = shownList; hudLimit = HUD_PAGE_SIZE; hudScroll.scrollTop = 0; }
     if (shownList) {
       const topCaption = '牌堆顶 · 最顶在左';
       const isYicheng = shownList === 'top' && displayed.length > 0;
-      const caption = { top: isYicheng ? '易城展示 · 待结算' : topCaption, bottom: '牌堆底 · 最底在右', discard: `本回合弃牌 · ${discardMode === 'time' ? '新的在右' : { suit: '花色顺序', type: '类型顺序', number: '点数顺序' }[discardMode]}` }[shownList];
+      const caption = { top: isYicheng ? '易城展示 · 待结算' : topCaption, bottom: '牌堆底 · 最底在右', discard: `本回合弃牌 · ${order === 'time' ? '新的在右' : { suit: '花色顺序', type: '类型顺序', number: '点数顺序' }[order]}` }[shownList];
       const isDiscard = shownList === 'discard';
       if (hudSort.hidden === isDiscard) hudSort.hidden = !isDiscard;
       if (isDiscard) for (const [mode, button] of hudSortButtons) {
-        const pressed = String(discardMode === mode);
+        const pressed = String(order === mode);
         if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
       }
       if (hudCaption.textContent !== caption) hudCaption.textContent = caption;
@@ -417,7 +456,7 @@ export function activate(ctx) {
         if (!renderMeta.has(id)) renderMeta.set(id, getMeta(id));
         return renderMeta.get(id);
       };
-      if (isDiscard) ids = sortCards(ids, discardMode, readMeta);
+      if (isDiscard) ids = sortCards(ids, order, readMeta);
       else if (shownList === 'bottom') ids = ids.slice().reverse();
       if (isYicheng) ids = [...displayed, ...ids];
       const displayCount = isYicheng ? Math.min(displayed.length, hudLimit) : 0;
@@ -443,6 +482,11 @@ export function activate(ctx) {
       const more = ids.length - cards.length;
       if (hudMore.hidden !== !more) hudMore.hidden = !more;
       if (more && hudMore.textContent !== `更多（还剩 ${more} 张）`) hudMore.textContent = `更多（还剩 ${more} 张）`;
+      if (pageChanged) {
+        // Restore only after the longer list exists again, or the browser clamps the offset.
+        hudScroll.scrollTop = shownPage.scrollTop || 0;
+        if (document.activeElement === document.body && shownPage.focus?.isConnected) shownPage.focus.focus({ preventScroll: true });
+      }
     }
     positionHud(state, view);
   }
@@ -491,25 +535,38 @@ export function activate(ctx) {
     const state = currentState(), view = readBattleView(state);
     updateHud(state, view); panelRefreshers.forEach(update => update(state, view)); native?.update(false, view.readHands);
   }
-  scope.listen(window, 'keydown', event => {
-    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  function editing(event) {
     const target = event.composedPath?.()[0] ?? event.target;
-    if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || '')) return;
-    const mapping = { '1': ['top'], '2': ['bottom'], '3': ['discard', 'time'], '4': ['discard', 'suit'], '5': ['discard', 'type'], '6': ['discard', 'number'] }[event.key];
-    if (!mapping || !currentState().active || (mapping[0] === 'discard' ? !setting('discard') : !setting('deck'))) return;
-    if (hudActions.hasAttribute('data-viewport-hidden')) return;
+    return target?.isContentEditable || target?.closest?.('input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable="false"])');
+  }
+  scope.listen(window, 'keydown', event => {
+    if (event.repeat || event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+    if (!/^[1-6]$/.test(event.key) || editing(event)) return;
+    const shortcut = HUD_SHORTCUTS[Number(event.key) - 1], key = event.code || event.key;
+    if (hud.hidden || hudActions.hasAttribute('data-viewport-hidden') || heldPages.some(page => page.key === key)) return;
+    if (!currentState().active || !setting(shortcut.list === 'discard' ? 'discard' : 'deck')) return;
     if (battleSettingsVisible(window, ctx.game, read(() => ctx.game.getScene?.()))) return;
     event.preventDefault();
-    heldKey = event.key; activeHudList = mapping[0];
-    if (mapping[1]) discardMode = mapping[1];
+    const sameList = shownPage.list === shortcut.list;
+    const sameOrder = !shortcut.mode || shortcut.mode === (shownPage.mode || discardMode);
+    heldPages.push({ ...shortcut, key, limit: sameList ? shownPage.limit : HUD_PAGE_SIZE,
+      scrollTop: sameList && sameOrder ? hudScroll.scrollTop : 0 });
     updateHud();
   });
-  scope.listen(window, 'keyup', event => { if (event.key === heldKey) { heldKey = null; activeHudList = null; updateHud(); } });
-  scope.listen(window, 'blur', () => {
-    const changed = heldKey || hoverHudList;
-    if (heldKey) { heldKey = null; activeHudList = null; }
+  scope.listen(window, 'keyup', event => {
+    const index = heldPages.findIndex(page => page.key === (event.code || event.key));
+    if (index < 0) return;
+    heldPages.splice(index, 1);
+    if (index === heldPages.length) updateHud();
+  }, true);
+  function endPreview() {
+    const changed = heldPages.length || hoverHudList;
+    heldPages.length = 0;
     hoverHudList = null; if (changed) updateHud();
-  });
+  }
+  scope.listen(window, 'blur', endPreview);
+  scope.listen(window, 'focusin', event => { if (heldPages.length && editing(event)) endPreview(); }, true);
+  scope.listen(document, 'visibilitychange', () => { if (document.hidden) endPreview(); });
 
   let closeGuide;
   function renderPanel(container) {
@@ -1032,7 +1089,7 @@ export function activate(ctx) {
   const unregister = ctx.ui.registerPanel({ id: 'cards', title: '卡牌', category: 'game', priority: 32768, render: renderPanel });
   const refreshPokerMode = () => {
     resetDeckPanelGestures();
-    heldKey = activeHudList = hoverHudList = null;
+    resetHudPages();
     refresh();
     refreshDeck();
   };
@@ -1054,9 +1111,9 @@ export function activate(ctx) {
     const activityChanged = lastRenderedState?.active !== state.active;
     lastRenderedState = state;
     if (gameChanged) {
-      deckUiGame = state.deckStartSeq; pinnedDeckRows.clear(); expandedDeckRow = null; hudLimit = HUD_PAGE_SIZE;
+      deckUiGame = state.deckStartSeq; pinnedDeckRows.clear(); expandedDeckRow = null;
     }
-    if (gameChanged || activityChanged) resetDeckPanelGestures();
+    if (gameChanged || activityChanged) { resetDeckPanelGestures(); resetHudPages(); }
     if (gameChanged || activityChanged || state.lastEvent === 'toolbox:snapshot') {
       deckMetadata.clear(); unknownDeckMetadata.clear(); deckCompositions.clear();
     }
@@ -1087,8 +1144,8 @@ export function activate(ctx) {
 }
 
 export default {
-  manifest: { id: 'cards', name: '卡牌', version: '0.1.134', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
-    releaseNotes: '修复界钟会「排异」使用次数可能漏记的问题。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
+  manifest: { id: 'cards', name: '卡牌', version: '0.1.135', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
+    releaseNotes: '修复部分对局开局洗牌时牌堆数量翻倍的问题，弃牌可按时间、花色、类型或点数排序。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
     description: '记牌、明牌、牌堆查询与理牌读秒' },
   initialState, reduce, activate,
 };

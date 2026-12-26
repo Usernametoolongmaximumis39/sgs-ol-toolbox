@@ -44,7 +44,7 @@ function readPackIndex(directory) {
   return offset && offset <= MAX_BATCH ? entries : null;
 }
 
-function createContentCache({ directory, startDownload, builtInAudio = [], builtIn = {}, bundledDirectory, onChange }) {
+function createContentCache({ directory, startDownload, builtInAudio = [], builtIn = {}, bundledDirectory, onChange, betaOrigin = '' }) {
   const prefs = () => path.join(directory(), 'sgs-toolbox-content-prefs.json');
   const cacheDir = () => path.join(directory(), 'sgs-toolbox-content-cache');
   const enabled = () => readJSON(prefs(), 4096)?.enabled !== false;
@@ -95,7 +95,7 @@ function createContentCache({ directory, startDownload, builtInAudio = [], built
     }
   }
 
-  const manifest = () => path.join(directory(), 'sgs-toolbox-content-manifest.json');
+  const manifest = () => path.join(directory(), betaOrigin ? 'sgs-toolbox-beta-content-manifest.json' : 'sgs-toolbox-content-manifest.json');
   const audioAssets = [], pinned = new Map();
   for (const { url, bytes, sha256 } of builtInAudio) {
     if (typeof url !== 'string' || !url.startsWith(REPOSITORY)) continue;
@@ -111,6 +111,7 @@ function createContentCache({ directory, startDownload, builtInAudio = [], built
   let catalog = {};
   function accept(value, save) {
     const candidate = parseCatalog(value);
+    if (betaOrigin && (!/^0\.7\.\d+$/.test(candidate.version) || candidate.goldenAssets.length)) throw Error('公测素材清单无效');
     const current = catalog.version || base.version;
     if (current && (!candidate.version || compareVersions(candidate.version, current) < 0)) return;
     materialFiles(base, candidate);
@@ -165,7 +166,7 @@ function createContentCache({ directory, startDownload, builtInAudio = [], built
     async function sync() {
       if (update) {
         try {
-          const data = await download(GITHUB + 'release.json', 1024 * 1024, 12000, { validate: releaseAssets });
+          const data = await download(betaOrigin ? betaOrigin + '/release.json' : GITHUB + 'release.json', 1024 * 1024, 12000, { validate: releaseAssets });
           if (!current()) return false;
           accept(releaseAssets(data), true);
         } catch (error) {
@@ -180,7 +181,7 @@ function createContentCache({ directory, startDownload, builtInAudio = [], built
       if (!files.length) return false;
       if (action !== 'check') {
         await fs.mkdir(cacheDir(), { recursive: true });
-        await trim(new Set(files.map(file => file.sha256)));
+        if (!betaOrigin) await trim(new Set(files.map(file => file.sha256)));
       }
       const queue = files.values();
       async function worker() {
@@ -197,7 +198,8 @@ function createContentCache({ directory, startDownload, builtInAudio = [], built
             publish();
             const temp = file + '.tmp';
             let failure;
-            for (const address of pinned.has(sha256) ? [pinned.get(sha256), url] : [url]) {
+            const addresses = pinned.has(sha256) ? [pinned.get(sha256), url] : [url];
+            for (const address of addresses) {
               if (!current()) return;
               try {
                 const data = await download(address, bytes, kind === 'golden' ? 150000 : automatic ? 15000 : 60000, { sha256 });

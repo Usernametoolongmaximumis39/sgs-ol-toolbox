@@ -1,8 +1,10 @@
 import { SOCIAL_ICON } from '../../ui/plugin-icons.js';
 import { createFriendManagement } from './friends.js';
+import { userId } from './model.js';
 import { DROP_NOTICE_FILTER, chatFilterEnabled, createChatEnhancements } from './chat.js';
 import { ResourceScope } from '../../core/resources.js';
 import { downloadJSON } from '../../shared/info-runtime.js';
+import { requestNative } from '../../shared/request-native.js';
 import { createLampTracking, createLampBanner } from './lamps.js';
 import { installRoomFilter } from './room-filter.js';
 import { PREFERENCES_RESTORED } from '../../shared/sync-paths.js';
@@ -10,9 +12,9 @@ import { createChatBubbles, renderBubblePanel } from './bubbles.js';
 import { renderChatPhrases } from './chat-phrases.js';
 
 export const manifest = {
-  id: 'social', name: '好友与聊天', version: '0.1.48', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '在牌局聊天的游戏台词里可切换到快捷台词或黄豆表情。点选快捷台词会直接发送给牌局中的玩家。', minCoreVersion: '0.6.185',
-  description: '好友置顶进房、聊天过滤、快捷台词与本地气泡',
+  id: 'social', name: '好友与聊天', version: '0.1.49', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '导出好友资料和选取本地气泡文件时检查文件权限，切换账号后取消未完成的导出。', minCoreVersion: '0.6.185',
+  description: '好友置顶进房、聊天过滤、快捷台词、黄豆表情与本地气泡',
   journalEvents: ['ClientLoginRep'],
   icon: SOCIAL_ICON,
   priority: 30300, categories: ['tools'],
@@ -94,10 +96,19 @@ export function renderHistory(ctx, container, friends, lamps, chat) {
       row.append(names, detail); history.append(row);
     }
   }
-  local.listen(button, 'click', () => {
-    const data = friends.getRecord(); if (!data.accountId) return;
-    try { downloadJSON(ctx, `好友-${data.accountId}.json`, { ...data, ownedGenerals: lamps?.getRecords() ?? {} }); }
-    catch (error) { ctx.reportError?.(error); }
+  let exporting = false;
+  local.listen(button, 'click', async () => {
+    const id = friends.getRecord().accountId;
+    if (!id || exporting) return;
+    exporting = true;
+    try {
+      await requestNative(ctx, 'files', '将当前账号的好友名单、改名记录和武将记录导出到本机。', () => {
+        if (local.closed || (ctx.native && userId(ctx.native.account().id) !== userId(id))) return;
+        const data = friends.getRecord();
+        if (data.accountId === id) downloadJSON(ctx, `好友-${id}.json`, { ...data, ownedGenerals: lamps?.getRecords() ?? {} });
+      });
+    } catch (error) { if (!local.closed) ctx.reportError?.(error); }
+    finally { exporting = false; }
   });
   local.interval(render, 1000); render();
   return ctx.scope.add(() => { local.dispose(); root.remove(); });

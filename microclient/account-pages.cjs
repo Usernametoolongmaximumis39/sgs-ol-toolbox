@@ -1,7 +1,5 @@
 'use strict';
 
-// Only these two pages have native saved-account adapters. Other channels
-// may open a tab, but cannot use the credential IPC or password hooks.
 const pages = {
   1: 'https://web.sanguosha.com/login/air/client/h5/index',
   3: 'https://my.4399.com/yxsgs/wd-home'
@@ -96,6 +94,8 @@ function fitNativeLogin(channel, entry, matchBaidu) {
 }
 const partnerClassicEntry = pages[3] + '#sgs-toolbox-classic-reentry';
 const ipc = {
+  ready: 'sgs-toolbox:accounts-ready:v1',
+  autoSave: 'sgs-toolbox:accounts-auto-save:v1',
   save: 'sgs-toolbox:accounts-save:v1',
   fill: 'sgs-toolbox:accounts-fill:v1',
   take: 'sgs-toolbox:accounts-take:v1',
@@ -106,6 +106,8 @@ function loginChannel(value) {
   try {
     const url = new URL(value);
     if (url.username || url.password || url.searchParams.has('olCId')) return 0;
+    if (url.searchParams.getAll('t').length === 1 && /^\d+$/.test(url.searchParams.get('t'))) url.searchParams.delete('t');
+    for (const id of [5, 9]) if (url.href === nativeEntries[id]) return id;
     return Object.keys(pages).map(Number).find(id => pages[id] === url.origin + url.pathname) || 0;
   } catch (_) { return 0; }
 }

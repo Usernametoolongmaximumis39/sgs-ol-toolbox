@@ -35,6 +35,11 @@ export async function reconcileConsolidatedPlugins(records, builtins, store, set
     const installed = records.get(target);
     const active = savedPackage(installed);
     const applied = installed?.appliedBuiltinMigrations || [];
+    // With no companion records, only an eligible bundled upgrade can write
+    // anything. Its old bytes still need verification below before replacing.
+    if (!sources.some(id => records.has(id)) &&
+        (!bundled || !active || active.sha256 === bundled.sha256 || installed.uninstalled ||
+         applied.includes(active.sha256))) continue;
     const knownPrevious = active && await verifiedPackage(target, active, knownDigests[target] || []);
     const previousMerged = active && await verifiedPackage(target, active, mergedDigests);
     const mergedInstalled = previousMerged || (active && await verifiedPackage(target, active, [targetDigests[target]]));

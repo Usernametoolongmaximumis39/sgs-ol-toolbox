@@ -20,17 +20,37 @@ function hasNativeFigure(ui) {
   return Number(figure) > 0 || Number(subFigure) > 0;
 }
 const hasShownSubFigure = manager => Number(read(() => manager.subFigureValue)) > 0;
-const chooseFigure = setting => read(() => setting.IsChooseFigure) ?? [5, 6, 7].includes(read(() => setting.RandMode));
 const roomSetting = rc => read(() => rc.TableSetting) ?? read(() => rc.tableSetting);
-const isActiveRoom = rc => read(() => rc.isReconnected) !== true && read(() => rc.IsGameStart) !== false;
 function supportsIdentityHints(modeId, setting) {
   // Native MODEL_YANWU_FIGURE and MODEL_YANWU_JUNZHENG.
-  return (modeId === 73 || modeId === 74) && chooseFigure(setting) === true;
+  if (modeId !== 73 && modeId !== 74) return false;
+  return read(() => {
+    // Dark Currents can be enabled independently of the waiting-room seat rule.
+    if (setting.isHiddenCurrents || setting.IsHiddenCurrents) return false;
+    const { RandMode, IsChooseFigure } = setting;
+    // MODE_FIGURE, MODE_FIGURE_ZZ, MODE_FIGURE_FZ. Reject conflicting signals.
+    if (RandMode === undefined) return IsChooseFigure === true;
+    return [5, 6, 7].includes(RandMode) && (IsChooseFigure === undefined || IsChooseFigure === true);
+  }) === true;
 }
 export function roomMode(tableId) {
   // Native TableSimpleId subtracts 100000 * (1000 * group + mode).
   const n = Number(tableId);
   return Number.isSafeInteger(n) && n >= 100000 ? Math.floor(n / 100000) % 1000 : null;
+}
+function eligibleRoom(ctx, snapshot, rc, setting, tableId) {
+  return read(() => {
+    if (!snapshot.inGame || snapshot.isReplay || rc.isReconnected || rc.IsGameStart === false) return false;
+    const tableMode = roomMode(tableId);
+    const modeId = snapshot.modeId ?? tableMode;
+    if ((rc.TableId !== undefined && tableMode !== modeId) || !supportsIdentityHints(modeId, setting)) return false;
+    const scene = ctx.game?.getScene?.();
+    const sceneMode = scene?.ModeID ?? scene?.modeId;
+    if (sceneMode != null && sceneMode !== modeId) return false;
+    const game = ctx.game?.getClass?.('GameContext');
+    const liveMode = game?.GetModeVO?.()?.ModeID;
+    return !game?.IsSpecialFigure && (liveMode == null || liveMode === modeId);
+  }) === true;
 }
 export function roomController(ctx) {
   const guard = value => (value.TableSetting || value.tableSetting) && (value.TabbleSeatInfos || value.tabbleSeatInfos);
@@ -78,7 +98,7 @@ export function inferIdentities({ modeId, setting, roster, seats, blocked = fals
 }
 export function createIdentityHints(ctx) {
   const entries = new Map();
-  let matchRoles, tableId;
+  let matchRoles, tableId, controller, currentSnapshot;
   const stillApplied = e => e.owned && e.manager.Figure === e.applied && !hasShownSubFigure(e.manager);
   function remove(ui) {
     const e = entries.get(ui); if (!e) return;
@@ -89,18 +109,16 @@ export function createIdentityHints(ctx) {
     } else e.release();
   }
   function clear() {
-    matchRoles = tableId = undefined;
+    matchRoles = tableId = controller = currentSnapshot = undefined;
     for (const ui of [...entries.keys()]) remove(ui);
   }
   ctx.scope.add(clear);
   return { clear, update(snapshot, blocked, seats = read(() => ctx.game.getSeatUIs()) || [], rc = roomController(ctx)) {
     const setting = roomSetting(rc);
     const nextTable = playerId(read(() => rc.TableId));
-    const tableMode = roomMode(nextTable);
-    const modeId = snapshot.modeId ?? tableMode;
-    if (!snapshot.inGame || snapshot.isReplay || blocked || !isActiveRoom(rc)
-      || (tableMode !== null && tableMode !== modeId) || !supportsIdentityHints(modeId, setting)) { clear(); return; }
-    if (tableId !== nextTable) { clear(); tableId = nextTable; }
+    if (blocked || !eligibleRoom(ctx, snapshot, rc, setting, nextTable)) { clear(); return; }
+    if (controller !== rc || tableId !== nextTable) { clear(); controller = rc; tableId = nextTable; }
+    currentSnapshot = snapshot;
     const seatIds = seats.map(seatAccount);
     const occupied = seatIds.filter(id => id !== null);
     const unique = new Set(occupied);
@@ -132,7 +150,8 @@ export function createIdentityHints(ctx) {
           // A native zero refresh during this verified match keeps the public
           // room role steady. Explicit native reveals always take precedence.
           if (e.owned && this === target && args[0] === 0 && !args[1] && !hasShownSubFigure(target)
-            && playerId(read(() => rc.TableId)) === nextTable && isActiveRoom(rc) && chooseFigure(roomSetting(rc)) === true
+            && (!ctx.native?.manager || roomController(ctx) === rc)
+            && playerId(read(() => rc.TableId)) === nextTable && eligibleRoom(ctx, currentSnapshot, rc, roomSetting(rc), nextTable)
             && seatAccount(ui) === id && !hasNativeFigure(ui)) args[0] = role;
           else e.owned = false;
         }

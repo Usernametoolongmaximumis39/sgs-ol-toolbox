@@ -9,7 +9,15 @@ import publishedAudio from '../standalone/audio-schemes/audio-schemes-0.1.9.json
 
 export { pluginReleases };
 
+// The local audio variant stays bundled. Only the independent local packages are opt-in.
+export const optionalLocalPlugins = pluginReleases.filter(spec => spec.localOnly && spec.excludeFromFull);
+const optionalIds = new Set(optionalLocalPlugins.map(spec => spec.id));
+export function devBundledPackages(packages) {
+  return packages.filter(pkg => !optionalIds.has(pkg.manifest.id));
+}
+
 // Full and the public market reuse the exact standalone release, not the local audio build.
+export const publishedAudioDigest = '7541a7b0e08114f843287f00047d6b12e945e0bab233b2b07d42640499a91af4';
 const pinnedPublicPackages = new Map([['audio-schemes', publishedAudio]]);
 export const publicMarketPluginIds = Object.freeze([...new Set([
   ...pluginReleases.filter(spec => !spec.localOnly).map(spec => spec.id), ...pinnedPublicPackages.keys(),
@@ -22,20 +30,33 @@ export function publicMarketPackages(packages) {
 
 export async function validatePinnedPublicPackages() {
   if (publishedAudio.manifest.id !== 'audio-schemes' || publishedAudio.manifest.version !== '0.1.9'
-    || publishedAudio.sha256 !== '7541a7b0e08114f843287f00047d6b12e945e0bab233b2b07d42640499a91af4') {
+    || publishedAudio.sha256 !== publishedAudioDigest) {
     throw new Error('公开音乐包与已核实的发布版本不一致');
   }
   compilePackage(await verifyPackage(publishedAudio, { requireContract: true }));
 }
 
-export function fullBundledPackages(packages) {
+// Explicit beta opt-in, independent of the stable catalog.
+export const betaExtras = Object.freeze(['shanhe-run']);
+export function betaMarketPackages(packages) {
+  const extras = packages.filter(pkg => betaExtras.includes(pkg.manifest.id));
+  if (extras.length !== betaExtras.length || new Set(extras.map(pkg => pkg.manifest.id)).size !== betaExtras.length
+      || betaExtras.some(id => !optionalIds.has(id))) throw new Error('公测扩展包清单不完整或重复');
+  return [...publicMarketPackages(packages), ...extras];
+}
+
+export function fullBundledPackages(packages, beta = false) {
   const selected = new Set(fullPluginIds);
   const official = new Set(publicMarketPluginIds.filter(id => !pluginReleases.some(spec => spec.id === id && spec.excludeFromFull)));
   if (selected.size !== fullPluginIds.length || fullPluginIds.some(id => !official.has(id))) {
     throw new Error('Full 随附名单含重复或不可随附的插件');
   }
+  if (beta) for (const id of betaExtras) {
+    if (selected.has(id) || !optionalIds.has(id)) throw new Error('公测随附插件冲突：' + id);
+    selected.add(id);
+  }
   const available = new Map(packages.map(pkg => [pkg.manifest.id, pkg]));
-  return fullPluginIds.map(id => {
+  return [...selected].map(id => {
     const pkg = pinnedPublicPackages.get(id) ?? available.get(id);
     if (!pkg) throw new Error('Full 缺少随附插件：' + id);
     for (const dependency of pkg.manifest.dependencies || []) {

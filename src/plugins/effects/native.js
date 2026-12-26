@@ -3,6 +3,9 @@
 // Effect animations still run: HitTrigger, EndTrigger and STOPPED keep their
 // native timing. Only the dedicated visual node is made transparent.
 import { createExtendedEffects } from './extended.js';
+import { classifyChain, createChainEffects } from './chain.js';
+import { createSkinEffects } from './skin.js';
+import { listenBattleSkinEffect } from '../../shared/battle-skin-effect.js';
 
 export const OPTIONS = Object.freeze([
   ['selection', '选中特效', '选中目标时的官阶光效'],
@@ -47,9 +50,15 @@ export const EFFECT_LEVELS = Object.freeze([
 const VISUAL_KEYS = ['sha', 'shan', 'trick', 'equip', 'heal', 'skill', 'selection'];
 const TRICK_NAMES = new Set(['juedou', 'juedouSL', 'juedouSB', 'huogong', 'lebusishu02', 'shandian02',
   'nanman', 'nanmanhit', 'wanjianqifa', 'wanjianqifa2', 'wanjianqifaScene', 'wanjianqifaHandCard',
-  'wanjianqifaHit', 'wanjianqifaDodge', 'zjzb', 'yydl', 'chuqibuyi', 'hongyundangtou', 'younantongdang',
+  'wanjianqifaHit', 'wanjianqifaDodge', 'zjzb', 'yydl', 'yjjg', 'chuqibuyi', 'hongyundangtou', 'younantongdang',
   'quanjiu', 'liangleichadao', 'wutianwujie', 'lgzw', 'ssyg', 'ljxs', 'xdqx', 'nswh']);
-const TRICK_PATHS = new Set(['EFF_LBSS', 'EFF_Plot_BLCD', 'EFF_shandian_01', 'OL_PaiJu_FireAttack']);
+const TRICK_PATHS = new Set(['EFF_LBSS', 'EFF_Plot_BLCD', 'EFF_shandian_01', 'OL_PaiJu_FireAttack',
+  'Eff_zjzb', 'Eff_YYDL', 'EFF_YJJG', 'EFF_chuqibuyi', 'FX_MatchGame_hongyundangtou',
+  'FX_MatchGame_younantongdang', 'FX_MatchGame_quanjiu', 'FX_LLCD', 'FX_MatchGame_mosimayi_wtwj',
+  'FX_MatchGame_leigongzhuwo', 'FX_MatchGame_shengsiyugong', 'FX_MatchGame_luojingxiashi',
+  'FX_MatchGame_xiongdiqixin', 'FX_MatchGame_WHLW_jx_nswh']);
+const EQUIP_PATHS = new Set(['EFF_bintieshuangji', 'EFF_qibaodao', 'EFF_huxinjing', 'EFF_TaiGongYngFu',
+  'EFF_sanlue', 'EFF_xishu', 'EFF_qiongshu', 'EFF_jinshu', 'EFF_tianjitu', 'EFF_sichengliangche', 'EFF_tiejixuanyu']);
 // Native EffectData and voice resource manifest.
 // These cues can also play outside the effect controller or without a visual.
 const TRICK_SOUND_CUES = new Set([
@@ -66,20 +75,34 @@ const CONTROLLER_METHODS = ['ShowEffectByData', 'ShowEffectByDataWithJson', 'Sho
 const read = fn => { try { return fn(); } catch { return undefined; } };
 const alive = item => item && (typeof item === 'object' || typeof item === 'function') && read(() => item.destroyed) !== true;
 
-export function classifyEffect(data, name = '') {
-  let path = typeof data === 'string' ? data : read(() => data.EffectPath) || '';
-  path = String(path).split(/[?#]/)[0].replace(/^.*\/animate\/game\/(?:neweffect|effect)\//, '').replace(/\.(?:sk|json)$/, '');
-  if (/^(?:tiesuo0[1-5](?:Back|[HLB])?|jiu(?:0[12]|2)?|FX_PaiJu_card_fengyao)$/.test(name)
-      || /^(?:EFF_jiu|EFF_hejiu)$/.test(path) || path === 'SkillEffect/FX_PaiJu_card_fengyao'
-      || /(?:EF_Plot_tiesuo|Plot_tiesuolianhuan)/.test(path)) return '';
+export function classifyEffect(data, name = '', ani = read(() => data?.AniName), loop = read(() => data?.IsLoop)) {
+  const url = typeof data === 'string' ? data : read(() => data?.EffectPath);
+  const path = typeof url === 'string' ? url.split(/[?#]/, 1)[0]
+    .replace(/^(?:.*\/)?animate\/game\/(?:neweffect|effect)\//, '').replace(/\.(?:sk|json)$/, '') : '';
+  const chain = classifyChain(path, name, ani, loop);
+  if (chain != null) return chain;
+  if (/^(?:jiu(?:0[12]|2)?|FX_PaiJu_card_fengyao)$/.test(name)
+      || /^(?:EFF_jiu|EFF_hejiu)$/.test(path) || path === 'SkillEffect/FX_PaiJu_card_fengyao') return '';
   if (path.startsWith('EF_Basic_Sha_')) return 'sha';
   if (path === 'EFF_shan') return 'shan';
   if (path === 'EFF_tao' || path.startsWith('OtherEffect/FX_MatchGame_huixie_')
       || /^(?:xuanhujishi|xinglinchunman|miaoshouhuichun)$/.test(path)) return 'heal';
-  if (path.startsWith('EF_Equip_')) return 'equip';
+  if (path.startsWith('EF_Equip_') || EQUIP_PATHS.has(path)) return 'equip';
   if (path.startsWith('SkillEffect/') || name === 'OL_FX_MatchGame_mozhangfei') return 'skill';
   if (path === 'Ol_guanjiexuanze') return 'selection';
   if (TRICK_NAMES.has(name) || TRICK_PATHS.has(path) || /^(?:EF_Plot_|Plot_|EF_NanManRuQin|EFF_NanManRuQing)/.test(path)) return 'trick';
+  return '';
+}
+
+// In 2D mode the client assigns a SkillEffect its URL and skill directly,
+// sometimes before attaching it to a discarded card. It never calls InitEffect.
+function cardEffect(node) {
+  if (node.poolName !== 'SkillEffect') return '';
+  const skill = node.skill, id = skill?.ID;
+  if (id === 1) return 'sha';
+  if (id === 2) return 'shan';
+  if (id === 3) return 'heal';
+  if (skill?.IsJinNang === true || (Number.isInteger(id) && (id >= 4 && id <= 15 || id >= 83 && id <= 85))) return 'trick';
   return '';
 }
 
@@ -206,21 +229,55 @@ export function createEffectController(ctx, changed = () => {}) {
       map.set(key, record); return true;
     } catch (error) { warn(error); return false; }
   }
-  const extended = createExtendedEffects(ctx, { enabled, mask, patch, read, alive, items, propertyOwner, warn,
-    ready: key => available.add(key), hit: key => { counts[key]++; } });
-  function inspectEffect(effect, category) {
+  const api = { enabled, mask, unmask, patch, read, alive, items, propertyOwner, warn,
+    ready: key => available.add(key), hit: key => { counts[key]++; } };
+  const extended = createExtendedEffects(ctx, api);
+  const chain = createChainEffects(api), skin = createSkinEffects(ctx, api);
+  const releaseSkinEvent = listenBattleSkinEffect(ctx, (own, kind) =>
+    !!skin.category(own, kind === 'skill' || kind === 'transition'));
+  function applyVisual(effect, category, reset = false) {
+    // A dedicated skin/selection/kill layer can also be a BaseEffect. An
+    // unrecognised URL in the shared pool is not evidence that its mask ended.
+    const previous = masks.get(effect);
+    if (previous && !previous.generic) return;
+    if (enabled(category)) {
+      mask(effect, category);
+      const record = masks.get(effect);
+      if (record) record.generic = true;
+    } else if (previous && reset) unmask(effect);
+  }
+  function inspectEffect(effect, category, playing = false) {
     if (!alive(effect)) return;
-    mask(effect, category || classifyEffect(read(() => effect.EffectData) || read(() => effect.EffectUrl) || read(() => effect.effectUrl), read(() => effect.effectName)));
     const owner = propertyOwner(effect, 'InitEffect');
     if (owner) patchBase(owner);
+    if (skin.inspect(effect) || chain.inspect(effect, playing)) return;
+    if (category === 'selection') { mask(effect, category); return; }
+    const data = read(() => effect.EffectData) || read(() => effect.EffectUrl || effect.effectUrl);
+    const key = category || read(() => cardEffect(effect)) || classifyEffect(data, read(() => effect.effectName),
+      read(() => effect.nameOrIndex), read(() => effect.loop));
+    applyVisual(effect, key, playing || category !== undefined);
   }
   function patchBase(proto) {
     if (patch(proto, 'InitEffect', (self, args) => {
-      const category = classifyEffect(args[0]);
-      // InitEffect also reuses pooled objects. Remove a previous mask when the
-      // object is initialized for a different, unblocked effect.
-      mask(self, category);
-    })) VISUAL_KEYS.forEach(key => available.add(key));
+      if (skin.inspect(self)) return;
+      applyVisual(self, classifyEffect(args[0], read(() => self.effectName), args[1], args[2]), true);
+    })) {
+      VISUAL_KEYS.forEach(key => available.add(key));
+      // SkillEffect and SeatStateEffect also call super.playEffect() directly.
+      patch(proto, 'playEffect', self => inspectEffect(self, undefined, true));
+    }
+  }
+  function stackEffects(stack) {
+    if (!alive(stack)) return;
+    function inspectCard(card) {
+      for (const child of items(read(() => card._children), 32)) {
+        if (read(() => child.poolName) === 'SkillEffect') inspectEffect(child);
+      }
+    }
+    // A 2D card can finish constructing and starting its effect before AddCard
+    // attaches the card itself. Watch only the game's discard stack instance.
+    patch(stack, 'addChild', (_self, [card]) => inspectCard(card));
+    for (const card of items(read(() => stack.stackUis || stack._children), 32)) inspectCard(card);
   }
   function controller(target) {
     if (!alive(target)) return;
@@ -274,6 +331,7 @@ export function createEffectController(ctx, changed = () => {}) {
     for (let index = 0; index < queue.length && index < 512; index++) {
       const node = queue[index]; if (!alive(node) || seen.has(node)) continue; seen.add(node);
       extended.inspect(node);
+      skin.inspect(node);
       const dispatchers = [node, read(() => node.ged)];
       if (flags.notice) {
         noticeManager(node, noticeManagers);
@@ -318,7 +376,15 @@ export function createEffectController(ctx, changed = () => {}) {
   }
   function clear(keepProb = false) {
     for (const map of patches.values()) for (const record of map.values()) releasePatch(record);
-    patches.clear(); for (const node of [...masks.keys()]) unmask(node);
+    patches.clear();
+    // A follow-up may already have left its caster's fields. Retain valid
+    // battle masks across unrelated option changes until the animation ends.
+    for (const [node, record] of masks) {
+      if (keepProb && enabled(record.category) && OPTION_GROUPS[0].keys.includes(record.category)) continue;
+      unmask(node);
+    }
+    if (!keepProb || !enabled('trick')) chain.clear();
+    skin.clear(keepProb);
     try { extended.clear(keepProb); } catch (error) { warn(error); }
   }
   function refresh() {
@@ -346,15 +412,24 @@ export function createEffectController(ctx, changed = () => {}) {
         });
         const base = read(() => ctx.game.getClass('BaseEffect').prototype);
         if (base) patchBase(base);
+        stackEffects(read(() => scene.stackCardContainer));
       }
+      skin.refresh();
       const seats = read(() => ctx.game.getSeatUIs()) || [];
       for (const seat of seats.slice(0, 16)) {
         extended.seat(seat);
+        skin.seat(seat);
+        chain.seat(seat);
+        const layer = read(() => seat.effectSprite);
+        if (hasVisual || flags.selfSkin || flags.otherSkin) {
+          const inspect = child => hasVisual ? inspectEffect(child) : skin.inspect(child);
+          patch(layer, 'addChild', (_self, [child]) => inspect(child));
+          for (const child of items(read(() => layer?._children), 64)) inspect(child);
+        }
         if (hasVisual) {
           controller(read(() => seat.EffectCtrl) || read(() => seat.effectCtrl));
           if (patch(seat, 'OnShowAttackedEffect', self => inspectEffect(read(() => self.allowAttackEffect), 'selection'))) available.add('selection');
           inspectEffect(read(() => seat.allowAttackEffect), 'selection');
-          for (const child of items(read(() => seat.effectSprite._children), 64)) inspectEffect(child);
         }
         if (flags.shake && patch(seat, 'playHurtShake', null, 'shake')) available.add('shake');
       }
@@ -362,15 +437,19 @@ export function createEffectController(ctx, changed = () => {}) {
         if (patch(scene, method, null, 'shake')) available.add('shake');
       }
       if (hasVisual) controller(read(() => scene.effectCtrl));
-      if (enabled('skill')) {
-        // The existing global battle effect manager also handles server-driven
-        // 瞋视 (入魔). Find its controller even when it is outside the scene tree.
+      if (hasVisual) {
+        // Full-screen casts and 瞋视 (入魔) share a detached event manager.
+        // Find it even before the first seat controller becomes available.
         const dispatcher = read(() => ctx.game.getDispatcher()) || read(() => scene.ged);
-        const handlers = read(() => dispatcher._events.SKILL_RUMO_NTF);
-        for (const handler of Array.isArray(handlers) ? handlers.slice(0, 16) : [handlers]) {
-          const manager = read(() => handler.caller);
-          if (typeof read(() => manager.PlayHighQulaliityEffectSYS) === 'function') controller(read(() => manager.effectCtrl));
+        const managers = new Set();
+        for (const [event, method] of [['SKILL_TIESUO_NTF', 'PlayTiesuoEffect'], ['SKILL_RUMO_NTF', 'PlayHighQulaliityEffectSYS']]) {
+          const handlers = read(() => dispatcher._events[event]);
+          for (const handler of Array.isArray(handlers) ? handlers.slice(0, 16) : [handlers]) {
+            const manager = read(() => handler.caller);
+            if (typeof read(() => manager[method]) === 'function') managers.add(manager);
+          }
         }
+        for (const manager of managers) controller(read(() => manager.effectCtrl));
       }
       discovery(scene, hasVisual);
       extended.updateNotices();
@@ -397,7 +476,7 @@ export function createEffectController(ctx, changed = () => {}) {
     // Release and rebuild the owned wrappers immediately on option changes.
     clear(true); refresh();
   }
-  function dispose() { if (closed) return; closed = true; clear(); }
+  function dispose() { if (closed) return; closed = true; releaseSkinEvent?.(); clear(); }
   ctx.scope.add(dispose); ctx.scope.interval(refresh, 750); refresh();
   return { setEnabled, setMany, refresh, dispose, getStatus: () => ({ flags: { ...flags }, counts: { ...counts }, available: [...available], warning, masked: masks.size }) };
 }

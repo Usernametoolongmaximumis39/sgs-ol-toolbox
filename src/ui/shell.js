@@ -2,6 +2,7 @@ import { downloadGithubFile } from '../shared/github-fetch.js';
 import { saveGithubFile } from '../shared/github-save.js';
 import { userErrorMessage } from '../core/market-display.js';
 import { createPluginMarket, MARKET_STYLES } from './plugin-market.js';
+import { createOperationConfirmation, createPluginPermissionRequester, nativePermissionStatus, PERMISSION_DIALOG_STYLES, PERMISSION_STYLES, syncTrustedSetting, trustedPermissionSetting } from './plugin-permissions.js';
 import { mountPanelSwitcher, PANEL_SWITCHER_STYLES } from './panel-switcher.js';
 import { createGameViewport } from './game-viewport.js';
 import { panelViewport, SMALL_VIEWPORT_MESSAGE } from '../shared/panel-viewport.js';
@@ -36,6 +37,13 @@ const toastStyle = `
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);max-width:80vw;background:var(--sgs-raised);color:var(--sgs-text);padding:10px 16px;border:1px solid var(--sgs-border);border-radius:8px;box-shadow:0 4px 20px #0008;z-index:2147483647}
 button.toast{pointer-events:auto;cursor:pointer}button.compact-summary-row{background:none;border:0;color:inherit;cursor:pointer;padding:2px 0}button.toast:hover,button.compact-summary-row:hover{color:var(--sgs-accent)}
 .toast[data-position=top]{top:22px;top:calc(22px + env(safe-area-inset-top, 0px));bottom:auto;box-sizing:border-box;max-width:min(36em,calc(100vw - 32px));text-align:center;overflow-wrap:anywhere;pointer-events:none}
+button.toast,button.toast[data-position=top]{pointer-events:auto;cursor:pointer}
+button.toast:hover,button.compact-summary-row:hover{color:var(--sgs-accent)}
+button.toast:focus-visible,button.compact-summary-row:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+.toast[role=status]{pointer-events:none}
+.toast[role=status],button.toast{box-sizing:border-box;width:max-content;font:13px/1.55 var(--sgs-font,sans-serif);
+  border-radius:12px;text-align:center;overflow-wrap:anywhere;text-wrap:balance;box-shadow:0 7px 26px #0004}
+.toast[popover]::backdrop{pointer-events:none;background:none}
 `;
 const style = `
 .startup-code-fallback{display:block;width:100%;min-width:0;margin-top:8px;padding:7px 9px;resize:vertical;border:1px solid var(--sgs-border);border-radius:7px;background:var(--sgs-bg);color:var(--sgs-text);font:11px/1.5 var(--sgs-font,sans-serif)}.startup-code-fallback[hidden]{display:none}.startup-code-fallback:focus-visible{outline:1px solid var(--sgs-accent);outline-offset:2px}
@@ -49,7 +57,7 @@ const style = `
 @keyframes hud-edge-flow{from{background-position:0 220%}to{background-position:0 -220%}}
 @media(prefers-reduced-motion:reduce){.hud-locator rect{animation:none;stroke-dasharray:none;opacity:.8}:host([data-edge-hidden])::after{animation:none;background:var(--sgs-accent)}}
 
-${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? '' : MARKET_STYLES}
+${typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? PERMISSION_DIALOG_STYLES : MARKET_STYLES + PERMISSION_STYLES}
 .management-tabs{position:sticky;top:-12px;z-index:8;background:var(--sgs-bg)!important;box-shadow:0 5px 8px var(--sgs-bg)!important}
 .tabs.management-tabs button{flex:1 0 auto;min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap}
 .management-tabs [data-claim-pending]{position:relative}
@@ -212,6 +220,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       switchPanel(() => {
         for (const [peer, fold] of pageFolds) fold(peer !== id);
       }, body);
+      handlers.desk?.visited?.(id);
     };
     toggle.onclick = event => {
       if (doubleClick && event.detail > 1) return;
@@ -357,8 +366,10 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   }
   if (!MICROCLIENT) scope.listen(shadow.querySelector('[data-update-hint]'), 'click', () => {
     active = 'manage'; management = 'market'; saveLayout('category', active); render();
+    const batch = handlers.desk?.focusMarketUpdates?.();
     content.scrollTop = 0;
-    const target = content.querySelector('[data-core-upgrade].has-update, .plugin-card.has-update');
+    const target = [content.querySelector('[data-core-upgrade].has-update'), batch, content.querySelector('.plugin-card.has-update')]
+      .find(node => node?.getClientRects().length);
     target?.scrollIntoView({ block: 'nearest' });
     target?.setAttribute('tabindex', '-1'); target?.focus({ preventScroll: true });
   });
@@ -490,6 +501,11 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const first = content.children.length;
     if (typeof __SGS_TOOLBOX_MICROCLIENT__ === 'undefined' || !__SGS_TOOLBOX_MICROCLIENT__) {
       cleanups.push(mountMaterialSettings(content, materials, el));
+      if (typeof handlers.manager?.setTrustedAutoAllow === 'function') {
+        content.append(el('h3', '插件权限'), trustedPermissionSetting({ el, manager: handlers.manager, notify }));
+      }
+    }
+    if (!MICROCLIENT) {
       const networkHeading = el('h3', 'GitHub 下载');
       networkHeading.append(helpTip(doc, '通过浏览器网络尝试 GitHub 和第三方加速节点，仅下载工具箱的公开文件，校验通过后使用。关闭后只请求原地址。'));
       const nodesRow = el('label', undefined, 'row');
@@ -722,7 +738,12 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const installed = handlers.manager?.list() || [], market = marketView?.currentMarketState();
     const failedPlugins = new Set(handlers.manager?.loadIssues?.keys());
     for (const id of handlers.manager?.bundledInstallIssues?.keys() || []) failedPlugins.add(id);
-    for (const item of installed) if (!item.maintenance && (item.error || (item.enabled && !item.active))) failedPlugins.add(item.id);
+    let permissions = 0;
+    for (const item of installed) {
+      if (item.maintenance) continue;
+      if (nativePermissionStatus(item)) permissions++;
+      else if (item.error || (item.enabled && !item.active)) failedPlugins.add(item.id);
+    }
     const failures = failedPlugins.size, storageError = !!handlers.manager?.storageError;
     const upgrades = market?.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter(item => item.status === 'update').length : 0;
     manageButton.querySelector('.nav-alert')?.remove();
@@ -733,8 +754,8 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       updateHint.parentElement.classList.toggle('has-update', !updateHint.hidden);
       updateHint.title = [coreUpgrade && '核心可升级', upgrades && `${upgrades} 个插件可更新`, '点击前往更新'].filter(Boolean).join(' · ');
     }
-    const alerts = [coreUpgrade && '核心可升级', storageError && '插件存储读取失败', failures && `${failures} 个插件异常`, upgrades && `${upgrades} 个插件可更新`].filter(Boolean).join(' · ');
-    if (alerts) { const badge = el('i', storageError ? '!' : String(failures || (upgrades + Number(coreUpgrade))), `nav-alert${failures || storageError ? ' is-error' : ''}`); badge.setAttribute('aria-label', alerts); manageButton.append(badge); }
+    const alerts = [coreUpgrade && '核心可升级', storageError && '插件存储读取失败', failures && `${failures} 个插件异常`, permissions && `${permissions} 个插件需要授权`, upgrades && `${upgrades} 个插件可更新`].filter(Boolean).join(' · ');
+    if (alerts) { const badge = el('i', storageError ? '!' : String(failures || (permissions + upgrades + Number(coreUpgrade))), `nav-alert${failures || storageError ? ' is-error' : ''}`); badge.setAttribute('aria-label', alerts); manageButton.append(badge); }
     return { installed, failedPlugins, storageError };
   }
   function render() {
@@ -1154,7 +1175,10 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     }
   }
   render(); fitHUD();
-  return { host, shadow, setCompactSummary, notify, registerViewportWarning, render, checkFeedbackReplies: browserFeedback?.inbox.check, setGameView(value) {
+  return { host, shadow, setCompactSummary, notify, registerViewportWarning, render,
+    confirmPluginOperation: createOperationConfirmation({ scope, content, el, svgIcon }),
+    requestPluginPermission: createPluginPermissionRequester({ scope, content, el, svgIcon }),
+    findPlugin: MICROCLIENT ? null : openMarketForPlugin, checkFeedbackReplies: browserFeedback?.inbox.check, setGameView(value) {
     const next = value === 'shanhe' || value === 'shanhe-battle' ? value : 'battle';
     if (next === gameView) return;
     gameView = next; if (active === 'game') render();

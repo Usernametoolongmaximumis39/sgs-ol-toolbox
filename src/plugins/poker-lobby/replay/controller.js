@@ -56,6 +56,6 @@ export function createPokerReplay(ctx, { captureOrigin, restoreOrigin } = {}) {
       return false;
     }
   }
-  connectNativeReplay(ctx, (readBytes, _name, fallback) => enqueue(readBytes, { fallback }));
+  connectNativeReplay(ctx, (readBytes, _name, fallback) => enqueue(readBytes, { fallback }), () => importId);
   return { playBytes: enqueue };
 }

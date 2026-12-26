@@ -5,6 +5,7 @@ import { bundlePlugin, makePluginPackage } from '../tools/plugin-packages.mjs';
 import { BackgroundRegistry } from '../src/core/backgrounds.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { PluginManager } from '../src/core/plugins.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { SessionJournal } from '../src/core/session.js';
 import { Settings } from '../src/core/storage.js';
 import { ThemeRegistry } from '../src/core/themes.js';
@@ -16,7 +17,8 @@ test('background package requires enabled skins and preserves static preference 
   const scope = new ResourceScope(), settings = new Settings(dom.window.localStorage), records = new Map();
   const game = { getScene: () => null, isInGame: () => false };
   const backgrounds = new BackgroundRegistry({ window: dom.window, game, settings, scope });
-  const manager = new PluginManager({ journal: new SessionJournal(), settings,
+  const { nativePins, pin } = createFixturePins();
+  const manager = new PluginManager({ nativePins, journal: new SessionJournal(), settings,
     store: { async list() { return []; }, async put(row) { records.set(row.id, structuredClone(row)); } },
     context: { window: dom.window, document: dom.window.document, game, backgrounds, themes: new ThemeRegistry(settings), notify() {},
       ui: { registerPanel(panel) {
@@ -26,19 +28,19 @@ test('background package requires enabled skins and preserves static preference 
     },
   });
   t.after(() => { manager.dispose(); scope.dispose(); dom.window.close(); });
-  const bundle = await bundlePlugin('backgrounds'), pkg = await makePluginPackage(bundle);
+  const bundle = await bundlePlugin('backgrounds'), pkg = pin(await makePluginPackage(bundle));
   await manager.init();
   assert.deepEqual(pkg.manifest.dependencies, ['skins']);
   await assert.rejects(manager.install(pkg), /skins.*未安装/);
   assert.equal(manager.list().length, 0); assert.equal(records.size, 0);
   assert.equal(backgrounds.providers.size, 0);
-  const skinsBundle = await bundlePlugin('skins'), skins = await makePluginPackage(skinsBundle);
+  const skinsBundle = await bundlePlugin('skins'), skins = pin(await makePluginPackage(skinsBundle));
   await manager.install(skins); await manager.disable('skins');
   await assert.rejects(manager.install(pkg), /皮肤管理.*已停用/);
   assert.equal(manager.slots.get('skins').record.enabled, false);
   assert.equal(manager.slots.has('backgrounds'), false);
   await manager.enable('skins'); await manager.install(pkg);
-  await manager.install(await makePluginPackage(skinsBundle, '0.4.8-test.1'));
+  await manager.install(pin(await makePluginPackage(skinsBundle, '0.4.8-test.1')));
   for (const operation of ['disable', 'uninstall', 'reload', 'rollback']) {
     await assert.rejects(manager[operation]('skins'), /请先停用.*自定义背景/);
   }
@@ -72,7 +74,7 @@ test('background package requires enabled skins and preserves static preference 
   };
   check();
   for (let i = 0; i < 3; i++) { await manager.reload('backgrounds'); check(); }
-  await manager.install(await makePluginPackage(bundle, '0.2.2-test.1')); check();
+  await manager.install(pin(await makePluginPackage(bundle, '0.2.2-test.1'))); check();
   await manager.rollback('backgrounds'); check();
   await manager.disable('backgrounds');
   assert.equal(backgrounds.providers.size, 0); assert.equal(backgrounds.listeners.size, 0);

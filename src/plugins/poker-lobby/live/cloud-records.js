@@ -8,7 +8,7 @@ import { POKER_ZONE } from '../replay/remaining.js';
 import { pauseCloud, retryCloud } from './cloud-retry.js';
 
 export const CLOUD_ORIGIN = 'https://sgsol.qdbyh.cn';
-export const PLUGIN_VERSION = '0.3.120';
+export const PLUGIN_VERSION = '0.3.121';
 const seats = [0, 1, 2];
 const number = (v, max = 1e10) => Number.isSafeInteger(v) && v >= 0 && v <= max ? v : null;
 const card = c => ({ id: c.id, rank: c.rank, suit: c.suit, ...(c.as && { as: c.as }),
@@ -22,6 +22,7 @@ export async function cloudCall(ctx, token, route, args, signal, delivery = fals
   const retry = ['begin','append','status'].includes(route) || route === 'decide' && !fresh;
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted || ctx.scope?.closed) throw Error('请求已取消');
+    if (ctx.permissions && !ctx.permissions.has?.('upload')) throw Error('数据上传权限未开放');
     if (fresh && !fresh()) throw Object.assign(Error('局面已变化'),{code:'stale'});
     try { return await request(ctx,token,route,args,signal,delivery); }
     catch (e) {

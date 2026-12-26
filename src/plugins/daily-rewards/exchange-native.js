@@ -36,15 +36,20 @@ export function createExchangeAdapter(ctx, native) {
     if (boundManager?.m === m && boundManager?.proxy === proxy && boundManager?.account === account) return;
     releases.splice(0).forEach(fn => fn()); boundManager = { m, proxy, account }; readyDay = ''; requested = '';
     if (!proxy?.on || !proxy?.off) return;
-    const caller = {};
+    const caller = {}, binding = boundManager;
     for (const event of ['ClientFightLordGoodsLimitInfoRep', 'ClientExchangeFightLordGoodsRep']) {
       const handler = message => {
-        if (ctx.scope.signal.aborted || native.account() !== account) return;
+        const day = native.day();
+        const current = () => !ctx.scope.signal.aborted && binding === boundManager && native.account() === account &&
+          native.day() === day && manager() === m && ctx.game.getServerProxy?.() === proxy;
+        if (!day || !current()) return;
         const p = message?.Protocol || message;
-        if (event === 'ClientFightLordGoodsLimitInfoRep' && p?.Type === 0) readyDay = native.day();
-        // Native listeners update counts first; defer observation to the next task.
+        if (event === 'ClientFightLordGoodsLimitInfoRep' && p?.Type === 0) readyDay = day;
+        // The proxy may reuse its packet as soon as dispatch returns. Copy the
+        // receipt now, but wait for native listeners to update balances.
+        const reply = event === 'ClientExchangeFightLordGoodsRep' ? { id: p?.ItemID, result: p?.Result } : null;
         ctx.scope.timeout(() => {
-          if (native.account() === account) notify(event === 'ClientExchangeFightLordGoodsRep' ? { id: p?.ItemID, result: p?.Result } : null);
+          if (current()) notify(reply);
         }, 0);
       };
       proxy.on(event, caller, handler); releases.push(() => proxy.off(event, caller, handler));
@@ -65,7 +70,7 @@ export function createExchangeAdapter(ctx, native) {
     buy(attempt, beforeSend = () => {}) {
       const current = snapshot(), row = current.rows.find(item => item.id === attempt.id);
       if (!current.ready || current.currency !== LANDLORD_BEAN || !exchangeEligible(row)
-        || row.price !== attempt.price || row.bought !== attempt.bought || row.limit !== attempt.limit
+        || row.price !== attempt.price || row.bought !== attempt.bought || row.limit !== attempt.limit || row.period !== attempt.period
         || current.balance !== attempt.balance || native.day() !== attempt.day
         || attempt.count !== Math.min(row.limit - row.bought, Math.floor(current.balance / row.price))) throw new Error('兑换条件已变化');
       const target = manager();

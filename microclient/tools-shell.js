@@ -1,5 +1,5 @@
 import { CORE_VERSION } from '../src/core/version.js';
-import { UPDATE_MIRROR } from '../src/core/distribution.js';
+import { BETA, UPDATE_MIRROR } from '../src/core/distribution.js';
 import { PublicMarketClient } from '../src/core/market-connection.js';
 import { userErrorMessage } from '../src/core/market-display.js';
 import { createFeedbackInbox } from '../src/core/feedback.js';
@@ -7,8 +7,10 @@ import { ResourceScope } from '../src/core/resources.js';
 import { findPluginUpdates } from '../src/market/updates.js';
 import { CONTROL_STYLES } from '../src/ui/controls.js';
 import { createFeedbackForm, createFeedbackReplies, FEEDBACK_STYLES } from '../src/ui/feedback.js';
+import { createBetaForm, BETA_FEEDBACK_CSS } from '../src/ui/beta-feedback.js';
 import { createIcon } from '../src/ui/icons.js';
 import { createPluginMarket, MARKET_STYLES } from '../src/ui/plugin-market.js';
+import { createPluginPermissionRequester, nativePermissionStatus, PERMISSION_STYLES } from '../src/ui/plugin-permissions.js';
 
 const styles = `
 :host{--sgs-bg:#231e16;--sgs-surface:#2d261b;--sgs-raised:#3a3020;--sgs-text:#f3e5c6;--sgs-muted:#c4b391;--sgs-accent:#edc577;--sgs-border:#675535;--sgs-danger:#ff9b8a;--sgs-font:"Microsoft YaHei",sans-serif;display:flex;gap:4px;color:var(--sgs-text);font:12px/1.55 var(--sgs-font);color-scheme:dark}
@@ -23,11 +25,12 @@ button:hover:not(:disabled),button[aria-expanded=true]{border-color:var(--sgs-ac
 .shade{position:fixed;top:30px;right:0;bottom:48px;left:0;z-index:9800}.panel{position:fixed;right:8px;bottom:49px;width:min(380px,calc(100vw - 16px));max-height:calc(100vh - 86px);z-index:9801;display:flex;flex-direction:column;border:1px solid var(--sgs-border);border-radius:10px;background:var(--sgs-bg);box-shadow:0 14px 40px #0009;overflow:hidden}
 .panel header{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border-bottom:1px solid var(--sgs-border);font-size:14px}.panel header button{min-height:24px;min-width:24px;padding:0;background:none;border-color:transparent;font-size:18px;line-height:1}
 .panel header,.message{flex:none}.content{padding:12px;overflow:auto;min-height:0}.content::-webkit-scrollbar{width:6px}.content::-webkit-scrollbar-thumb{border-radius:4px;background:var(--sgs-border)}
+.content .trusted-permissions details{margin-top:5px}
 .notice,.muted{font-size:11px;color:var(--sgs-muted);overflow-wrap:anywhere}.notice{padding:5px 0}.error{color:var(--sgs-danger)}.message{padding:6px 12px;background:var(--sgs-raised);overflow-wrap:anywhere;white-space:pre-wrap}
 .card{padding:10px;margin:0 0 8px;border:1px solid var(--sgs-border);border-radius:8px;background:var(--sgs-surface)}
 h3{font-size:13px;margin:13px 0 6px}p{margin:5px 0 8px}.actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.row{display:flex;gap:9px;justify-content:space-between;align-items:center;margin:10px 0}
 .plugin-search{border:1px solid var(--sgs-border);border-radius:6px}.plugin-update{background:#3b2e1b}.plugin-error{background:#392520}.plugin-update button{color:#231e16}.ui-icon{width:16px;height:16px;flex:none;vertical-align:middle}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.sgs-help-tip [role=tooltip]{z-index:10}
-${CONTROL_STYLES}${MARKET_STYLES}${FEEDBACK_STYLES}
+${CONTROL_STYLES}${MARKET_STYLES}${PERMISSION_STYLES}${FEEDBACK_STYLES}${BETA ? BETA_FEEDBACK_CSS : ''}
 `;
 
 function mountTools(slot, win, doc, request) {
@@ -54,6 +57,17 @@ function mountTools(slot, win, doc, request) {
     return node;
   };
   const svgIcon = name => createIcon(doc, name, 'ui-icon');
+  const scope = new ResourceScope();
+  const askPermission = createPluginPermissionRequester({ scope, content: body, el, svgIcon });
+  const prompts = new Map();
+  win.__SGS_TOOLBOX_PLUGIN_PERMISSION__ = async ({ token, data, cancel }) => {
+    if (cancel) { prompts.get(token)?.abort(); return; }
+    if (prompts.has(token)) return 'dismiss';
+    const controller = new AbortController();
+    prompts.set(token, controller);
+    try { return await askPermission({ ...data, signal: controller.signal }); }
+    finally { prompts.delete(token); }
+  };
   marketButton.prepend(svgIcon('package'));
   feedbackButton.prepend(svgIcon({ paths: ['M20 16h-8l-5 4v-4H4V4h16z', 'M8 8h8M8 12h6'] }));
   const call = async data => {
@@ -71,10 +85,10 @@ function mountTools(slot, win, doc, request) {
     marketStarted = probing = true;
     void client.start().finally(() => { probing = false; });
   }
-  const post = (path, data) => call({ action: 'desktop:feedback', path, data });
+  const post = (path, data) => call({ action: 'desktop:feedback', path: BETA ? '/beta' + path : path, data });
   const contexts = new Map();
   let page = '', current, refreshing, refreshAgain, noticeTimer;
-  let marketState, marketRefresh, marketSequence = 0, marketApplied = 0;
+  let marketState, marketSignature, marketRefresh, marketSequence = 0, marketApplied = 0;
   const notify = text => {
     clearTimeout(noticeTimer);
     message.textContent = text; message.hidden = false;
@@ -99,7 +113,9 @@ function mountTools(slot, win, doc, request) {
   function setMarketState(next, sequence) {
     if (sequence < marketApplied) return;
     marketApplied = sequence;
-    if (JSON.stringify(next) === JSON.stringify(marketState)) return;
+    const signature = JSON.stringify(next);
+    if (signature === marketSignature) return;
+    marketSignature = signature;
     const first = !marketState?.plugins && next.plugins;
     marketState = next;
     render();
@@ -110,11 +126,22 @@ function mountTools(slot, win, doc, request) {
     const state = await call({ action: 'desktop:plugins', operation, args });
     setMarketState(state, sequence);
   }
+  async function changePackage(operation, key, options, requestPermissions) {
+    if (typeof requestPermissions !== 'function') return mutate(operation, key, options);
+    // The prompt stays in this shell. IPC carries only a request flag and
+    // the digest + revision returned after validation by the desktop host.
+    const sequence = ++marketSequence;
+    const state = await call({ action: 'desktop:plugins', operation, args: [key, { ...options, requestPermissions: true }] });
+    if (!state.permissionRequest) return setMarketState(state, sequence);
+    const { manifest, sha256, revision } = state.permissionRequest;
+    if (await requestPermissions({ manifest, sha256 }) !== true) throw new Error('已取消插件授权。');
+    return mutate(operation, key, { ...options, approvedDigest: sha256, approvedRevision: revision });
+  }
   function refreshMarket() {
     if (marketRefresh) return marketRefresh;
     const sequence = ++marketSequence;
-    marketRefresh = call({ action: 'desktop:plugins', operation: 'snapshot' })
-      .then(state => setMarketState(state, sequence), error => {
+    marketRefresh = call({ action: 'desktop:plugins', operation: 'snapshot', poll: true })
+      .then(state => { if (!state.parked) setMarketState(state, sequence); }, error => {
         setMarketState({ storageError: '无法读取本机插件库。' + userErrorMessage(error) }, sequence);
       }).finally(() => { marketRefresh = null; });
     return marketRefresh;
@@ -136,28 +163,75 @@ function mountTools(slot, win, doc, request) {
     get initializing() { return !marketState; },
     get storageError() { return marketState?.storageError; },
     get builtins() { return new Set(marketState?.builtins); },
-    install: (pkg, { updateOnly = false, expectedVersion } = {}) => mutate('install', pkg, { updateOnly, expectedVersion }),
+    get trustedAutoAllow() { return marketState?.trustedAutoAllow !== false; },
+    setTrustedAutoAllow: enabled => mutate('preference', 'trustedAutoAllow', enabled),
+    async requestPendingPermission(id, sha256) {
+      if (!current?.requestPendingPermission) throw new Error('游戏页尚未就绪，请稍后重试。');
+      const result = await current.requestPendingPermission(id, sha256);
+      await Promise.all([refresh(), refreshMarket()]);
+      return result;
+    },
+    install: (pkg, { updateOnly = false, expectedVersion, requestPermissions } = {}) =>
+      changePackage('install', pkg, { updateOnly, expectedVersion }, requestPermissions),
+    enable: (id, enabled, { requestPermissions } = {}) => changePackage('enable', id, { enabled }, requestPermissions),
+    rollback: (id, { requestPermissions } = {}) => changePackage('rollback', id, {}, requestPermissions),
+    revokePermissions: id => mutate('enable', id, { enabled: false, revoke: true }),
+    setPermission: (id, name, state, sha256) => mutate('permission', id, { name, state, sha256 }),
   };
-  for (const operation of ['enable', 'reload', 'rollback', 'uninstall', 'restoreBuiltin']) {
+  for (const operation of ['reload', 'uninstall', 'restoreBuiltin']) {
     manager[operation] = (...args) => mutate(operation, ...args);
   }
   const handlers = { market: () => client, manager };
-  const market = createPluginMarket({ doc, content: marketBody, settings: marketSettings, scope: new ResourceScope(),
+  const market = createPluginMarket({ doc, content: marketBody, settings: marketSettings, scope, showTrustedSetting: true,
     getHandlers: () => handlers, render, notify: text => { if (page === 'market') notify(text); },
     el, button, svgIcon, iconButton, browseWhileLoading: true, waitingMessage: '正在读取本机插件库…',
     getRuntimePlugin(item) {
-      const runtime = current?.state?.plugins?.find(plugin => plugin.id === item.id && plugin.version === item.version && plugin.enabled === item.enabled);
+      const runtime = current?.state?.plugins?.find(plugin => plugin.id === item.id && plugin.version === item.version &&
+        plugin.enabled === item.enabled && (!item.permissionStates || plugin.sha256 === item.sha256));
       const issue = current?.state?.issues?.find(([id]) => id === item.id)?.[1].message;
       if (!runtime && !issue) return item;
-      return { ...item, active: runtime?.active, runtimePending: false, error: issue || runtime?.error, maintenance: runtime?.maintenance };
+      const permissionStates = item.permissionStates && Object.fromEntries(item.permissions.map(name => {
+        const decision = item.permissionStates[name] ?? (item.trusted ? 'auto' : 'ask');
+        const once = runtime?.permissionStates?.[name] === 'once' && (decision === 'ask' || decision === 'auto');
+        return [name, once ? 'once' : decision];
+      }));
+      return { ...item, permissionStates, active: runtime?.active, runtimePending: false,
+        permissionPending: item.trusted ? runtime?.permissionPending : undefined,
+        permissionDenied: item.trusted ? runtime?.permissionDenied : undefined,
+        error: issue || runtime?.error || item.error, maintenance: runtime?.maintenance };
     }
   });
+  let displayedPackages = new Map();
   function renderMarket() {
     const search = marketBody.querySelector('input[type=search]');
     const selection = search && search === root.activeElement && [search.selectionStart, search.selectionEnd];
+    // Desktop and guest snapshots arrive separately. A redraw between
+    // opening More and choosing Permissions must not hide the controls.
+    // Only carry the menu for the same package, never an uninstall prompt.
+    const opened = new Map();
+    for (const more of marketBody.querySelectorAll('.plugin-more[aria-expanded=true]')) {
+      const card = more.closest('[data-plugin-id]');
+      const id = card?.dataset.pluginId;
+      if (!displayedPackages.has(id) || !card.querySelector('.plugin-manage-permissions')) continue;
+      const focused = card.contains(root.activeElement) && !root.activeElement.closest('.plugin-remove')
+        ? root.activeElement.getAttribute('aria-label') : null;
+      opened.set(id, { key: displayedPackages.get(id), focused });
+    }
+    displayedPackages = new Map(manager.list().filter(item => item.sha256 && item.permissionStates)
+      .map(item => [item.id, [item.sha256, item.authorized, item.enabled].join('/')]));
     const scroll = body.scrollTop;
     marketBody.textContent = '';
     market.renderMarket(); market.filterPlugins();
+    for (const card of marketBody.querySelectorAll('[data-plugin-id]')) {
+      const id = card.dataset.pluginId, previous = opened.get(id);
+      if (!previous || displayedPackages.get(id) !== previous.key || !card.querySelector('.plugin-manage-permissions')) continue;
+      card.querySelector('.plugin-maintenance').hidden = false;
+      card.querySelector('.plugin-more').setAttribute('aria-expanded', 'true');
+      if (previous.focused && !card.hidden) {
+        const button = [...card.querySelectorAll('button')].find(el => el.getAttribute('aria-label') === previous.focused);
+        button?.focus({ preventScroll: true });
+      }
+    }
     body.scrollTop = scroll;
     if (selection) {
       const field = marketBody.querySelector('input[type=search]');
@@ -165,17 +239,20 @@ function mountTools(slot, win, doc, request) {
     }
   }
 
+  const pendingFeedback = () => el('p', '游戏页就绪后可提交反馈并查看回复。', 'notice');
   function makeContext(tabId, initial) {
     const scope = new ResourceScope();
     const feedbackBody = el('div');
-    const { sequence = 0, ...firstState } = initial || {};
-    let latest = sequence;
-    const context = { scope, state: initial ? firstState : null, feedbackBody };
+    const { sequence = 0, ...firstState } = initial;
+    const { session, grant, version } = firstState;
+    let latest = sequence, signature = JSON.stringify(firstState);
+    const context = { scope, state: firstState, feedbackBody };
     const redraw = () => { if (current === context) render(); };
     const run = (operation, ...args) => {
-      if (scope.closed || !initial?.session) return Promise.reject(new Error('游戏页尚未就绪，请稍后重试。'));
-      return call({ action: 'desktop:guest', operation, tabId, session: initial.session, args });
+      if (scope.closed || !session) return Promise.reject(new Error('游戏页尚未就绪，请稍后重试。'));
+      return call({ action: 'desktop:guest', operation, tabId, session, args });
     };
+    context.requestPendingPermission = (id, sha256) => run('requestPendingPermission', id, sha256);
     const getAccount = () => context.state?.account || {};
     const inbox = createFeedbackInbox({ win, scope, getAccount, post,
       storage: { get: (...args) => run('mail-read', ...args), set: (...args) => run('mail-write', ...args) },
@@ -183,41 +260,49 @@ function mountTools(slot, win, doc, request) {
       onUnread() {},
     });
     const replies = createFeedbackReplies(doc, scope, inbox);
-    const form = createFeedbackForm(win, doc, scope, getAccount, inbox.tokenFor, {
-      version: () => initial.version,
+    const transport = {
       async post(path, data) {
         if (path === '' && data === undefined) return post(path, data);
         const account = data.userId || '';
         await run('mail-read', `token:${account || 'guest'}`, null, account);
         return post(path, data);
       },
-    });
-    if (initial) feedbackBody.append(replies.root, form);
-    else feedbackBody.append(el('p', '游戏页就绪后可提交反馈并查看回复。', 'notice'));
+    };
+    const form = BETA ? grant && createBetaForm(win, doc, scope, getAccount, inbox.tokenFor, grant, null,
+      { ...transport, version: version.replace(/-(full|lite)$/, '-beta-$1') })
+      : createFeedbackForm(win, doc, scope, getAccount, inbox.tokenFor, { ...transport, version: () => version });
+    if (form) feedbackBody.append(replies.root, form);
+    else feedbackBody.append(pendingFeedback());
     context.focusFeedback = () => {
+      form?.refreshBeta?.();
       if (context.unread) replies.reveal();
-      else if (initial) form.elements.message.focus({ preventScroll: true });
+      else if (form) form.elements.message.focus({ preventScroll: true });
       else find('header button').focus();
     };
     context.update = ({ sequence: incoming, ...state }) => {
       if (incoming <= latest) return;
       latest = incoming;
-      if (JSON.stringify(context.state) === JSON.stringify(state)) return;
+      const incomingSignature = JSON.stringify(state);
+      if (incomingSignature === signature) return;
+      signature = incomingSignature;
       context.state = state;
       inbox.check(); redraw();
     };
-    if (initial) inbox.check();
+    inbox.check();
     return context;
   }
 
   function updateBadges() {
     const catalog = market.currentMarketState().catalog;
     const upgrades = catalog ? findPluginUpdates(manager.list(), catalog.plugins).filter(item => item.status === 'update').length : 0;
+    const plugins = current?.state?.plugins || [];
+    const permissions = plugins.filter(nativePermissionStatus).length;
     const failed = manager.storageError || current?.state?.storageError || current?.state?.issues?.length || current?.state?.bundledIssues?.length ||
-      current?.state?.plugins?.some(item => !item.maintenance && (item.error || (item.enabled && !item.active)));
-    const marketLabel = failed ? '插件市场，有插件异常' : upgrades ? `插件市场，${upgrades} 个插件可更新` : '插件市场';
+      plugins.some(item => !item.maintenance && !nativePermissionStatus(item) && (item.error || (item.enabled && !item.active)));
+    const marketLabel = failed ? '插件市场，有插件异常' : permissions ? `插件市场，${permissions} 个插件需要授权` :
+      upgrades ? `插件市场，${upgrades} 个插件可更新` : '插件市场';
     const feedbackLabel = current?.unread ? '工具箱反馈，有新回复' : '工具箱反馈';
-    for (const [trigger, label, badge] of [[marketButton, marketLabel, failed ? 'error' : upgrades], [feedbackButton, feedbackLabel, current?.unread]]) {
+    for (const [trigger, label, badge] of [[marketButton, marketLabel, failed ? 'error' : permissions || upgrades], [feedbackButton, feedbackLabel, current?.unread]]) {
       trigger.title = label; trigger.setAttribute('aria-label', label);
       if (badge) trigger.dataset.badge = badge === 'error' ? 'error' : '';
       else delete trigger.dataset.badge;
@@ -230,17 +315,29 @@ function mountTools(slot, win, doc, request) {
     if (body.firstChild !== node) { body.textContent = ''; body.append(node); }
     if (page === 'market') renderMarket();
   }
-  const waiting = makeContext(null, null);
+  const waiting = { feedbackBody: el('div'), focusFeedback: () => find('header button').focus() };
+  waiting.feedbackBody.append(pendingFeedback());
   current = waiting;
+  function releaseContext(id, context) {
+    context.scope.dispose();
+    context.feedbackBody.remove();
+    contexts.delete(id);
+  }
   function refresh() {
     if (refreshing) { refreshAgain = true; return refreshing; }
     refreshing = (async () => {
       try {
-        const { tabId, state } = await call({ action: 'desktop:guest', operation: 'snapshot' });
-        if (refreshAgain) return;
+        const { tabId, state, openTabIds, parked } = await call({ action: 'desktop:guest', operation: 'snapshot', poll: true });
+        if (refreshAgain || parked) return;
+        // Only a fresh host snapshot can distinguish a closed tab from a
+        // background tab whose form and unread state must survive a switch.
+        if (Array.isArray(openTabIds)) {
+          const open = new Set(openTabIds);
+          for (const [id, context] of contexts) if (!open.has(id)) releaseContext(id, context);
+        }
         let next = contexts.get(tabId);
-        if (next?.state.session !== state?.session) {
-          next?.scope.dispose(); contexts.delete(tabId); next = null;
+        if (next && (next.state.session !== state?.session || BETA && next.state.grant?.ticket !== state?.grant?.ticket)) {
+          releaseContext(tabId, next); next = null;
         }
         if (state && !next) {
           next = makeContext(tabId, state); contexts.set(tabId, next);
@@ -288,7 +385,9 @@ function mountTools(slot, win, doc, request) {
   find('header button').addEventListener('click', () => close(true));
   shade.addEventListener('click', () => close(true));
   doc.addEventListener('click', event => { if (!event.composedPath().includes(host)) close(false); }, true);
-  doc.addEventListener('keydown', event => { if (event.key === 'Escape' && page) { event.preventDefault(); close(true); } });
+  doc.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && page && !root.querySelector('dialog[open]')) { event.preventDefault(); close(true); }
+  });
   win.addEventListener('sgs-toolbox-accounts-state', () => void refresh());
   setInterval(() => { if (!refreshing) void refresh(); void refreshMarket(); }, 1200);
   render(); void refresh(); void refreshMarket();

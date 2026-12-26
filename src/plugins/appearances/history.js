@@ -2,20 +2,14 @@ import { field, read } from '../../shared/info-runtime.js';
 import { eligibleMode, rankedPosition, retainedScope } from './battle.js';
 import { ids } from './model.js';
 import { sideOf } from './groups.js';
+import { gameId } from '../../shared/game-id.js';
+
+export { gameId };
 
 export const RANKED_HISTORY_TAB = 1;
 const GAME_HISTORY_ID = 9999;
 export const RANKED_DETAIL_EVENT = 'decodeClientGameOverRecordResp';
 
-export function gameId(value) {
-  if (typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value)) return value;
-  if (Number.isSafeInteger(value) && value > 0) return String(value);
-  if (value && Number.isInteger(value.high) && Number.isInteger(value.low)) {
-    const id = (BigInt(value.high >>> 0) << 32n) + BigInt(value.low >>> 0);
-    return id > 0n ? String(id) : null;
-  }
-  return null;
-}
 function projectRankedRoster(raw) {
   if (!Array.isArray(raw) || raw.length !== 4) return null;
   try {
@@ -120,13 +114,15 @@ export function mergeHistory(records, matches, data, now = Date.now()) {
     const compatible = row => sameRoom(row) && sameGeneral(row.selected ?? row.general ?? [], r.general);
     // Match only a unique local opening close to the official start. Never use seat ID as play order.
     const frames = records.filter(f => near(f, time) && !matchesById.get(f.id)?.gameId && compatible(f));
-    const live = next.filter(m => !m.gameId && compatible(m) && (frames.length === 1 && m.id === frames[0].id
-      || Math.abs(m.endedAt - endedAt) <= 15000 && m.duration === r.duration));
+    // Reject unrelated settlements before sorting and comparing general lists.
+    const live = next.filter(m => !m.gameId && (frames.length === 1 && m.id === frames[0].id
+      || Math.abs(m.endedAt - endedAt) <= 15000 && m.duration === r.duration) && compatible(m));
     let correction = null;
     if (mode === 26 && r.roster) {
       const corrections = records.filter(f => {
+        if (!near(f, time)) return false;
         const match = matchesById.get(f.id);
-        return sameRoom(f) && near(f, time) && !match?.gameId && match?.result == null;
+        return !match?.gameId && match?.result == null && sameRoom(f);
       })
         .map(f => repairRankedFrame(f, r)).filter(Boolean);
       // The official roster must identify both selections, and the match must

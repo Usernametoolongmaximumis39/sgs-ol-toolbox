@@ -105,7 +105,7 @@ test('xiaomi and vivo ciphers, JSON parser, vivo roster, and QR SVG generator wo
   assert.ok(svgUri.startsWith('data:image/svg+xml;base64,'));
 });
 
-test('tabs-state always starts on start page and restoreAll only reopens PC tabs', t => {
+test('tabs-state defaults to the start page and discards unsaved closed profiles', t => {
   const dir = tempDir(t);
   const allChannels = [{ id: 1 }, { id: 3 }, { id: 5 }, { id: 9 }, ...ANDROID_CHANNELS];
   const layout = createTabs(dir, allChannels, 1);
@@ -114,18 +114,14 @@ test('tabs-state always starts on start page and restoreAll only reopens PC tabs
   assert.equal(isAndroidChannel('xiaomi'), true);
   assert.equal(isAndroidChannel(1), false);
 
-  // Restart always boots into Start Page (all tabs closed)
+  // Without the opt-in a restart leaves all tabs closed.
   const restarted = createTabs(dir, allChannels, 1);
   assert.equal(restarted.current().active, null);
   assert.equal(restarted.current().tabs.find(tab => tab.id === 'primary').open, false);
-  assert.equal(restarted.current().tabs.find(tab => tab.id === p4399).open, false);
-  assert.equal(restarted.current().tabs.find(tab => tab.id === mi).open, false);
-
-  // restoreAll() reopens PC tabs only, leaving Android tabs closed
-  restarted.restoreAll();
-  assert.equal(restarted.current().tabs.find(tab => tab.id === 'primary').open, true);
-  assert.equal(restarted.current().tabs.find(tab => tab.id === p4399).open, true);
-  assert.equal(restarted.current().tabs.find(tab => tab.id === mi).open, false);
+  assert.ok(!restarted.current().tabs.some(tab => tab.id === p4399 || tab.id === mi));
+  assert.equal(restarted.restoreAll, undefined);
+  for (let i = 0; i < 72; i++) layout.close(layout.create(5).active);
+  assert.equal(layout.current().tabs.length, 3);
 });
 
 test('mountStartPage serializes cleanly as a standalone function', () => {

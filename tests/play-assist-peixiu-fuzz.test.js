@@ -65,7 +65,7 @@ test('checks six route invariants across 3000 seeded hands and slash limits', ()
       for (const pick of picks) {
         if (pick.missing) {
           assert.equal(pick.id, null, example);
-          assert.equal(pick.label, `${pick.symbol}缺`, example);
+          assert.equal(pick.label, pick.symbol, example);
           assert.equal(pick.aria, `缺${SUIT_NAMES[pick.suit]}`, example);
         } else {
           const { number, name } = hand.find(card => card.id === pick.id);
@@ -137,6 +137,12 @@ test('checks detailed route lists for 300 randomized hands and 300 empty hands',
       assert.deepEqual(slots.map(slot => slot.title), route.map(pick => pick.aria));
       assert.ok([...row.querySelectorAll('.slot-name')].every(node => [...node.textContent].length <= 2));
       assert.equal(row.querySelectorAll('.slot.missing').length, expected.missing);
+      const needed = route.filter(pick => pick.missing).map(pick => pick.symbol);
+      assert.deepEqual([...row.querySelectorAll('.need-group')].map(group => group.textContent),
+        [...new Set(needed)].map(suit => {
+          const count = needed.filter(s => s === suit).length;
+          return suit + (count > 1 ? '×' + count : '');
+        }));
       assert.equal(row.querySelectorAll('[data-first-step]').length, Number(!route[0].missing));
     });
 
@@ -144,7 +150,7 @@ test('checks detailed route lists for 300 randomized hands and 300 empty hands',
     assert.equal(routes.querySelector('[data-has-playable]'), null);
     assert.deepEqual([...routes.querySelectorAll('li')].map(row => [...row.querySelectorAll('.slot.missing')]
       .map(slot => slot.textContent)), paths.slice().sort((a, b) => a.length - b.length)
-      .map(path => path.map(suit => `${SYMBOLS[suit]}缺`)));
+      .map(path => path.map(suit => SYMBOLS[suit])));
   }
 });
 

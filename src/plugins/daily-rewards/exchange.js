@@ -1,3 +1,5 @@
+import { spendReason } from './permissions.js';
+
 // Account-owned opt-ins and a durable send journal. Never infer success from a send.
 export const LANDLORD_BEAN = 9030201;
 export const EXCHANGE_DELAY = 5000;
@@ -7,32 +9,35 @@ export const exchangeEligible = row => !!row && Number.isSafeInteger(row.id) && 
   && natural(row.price) && row.price > 0 && natural(row.bought) && row.bought < row.limit
   && row.owned === false && row.unlocked === true;
 
-export function createExchangeController({ adapter, settings, now = () => Date.now(), enabled = () => true }) {
+export function createExchangeController({ adapter, settings, grants, now = () => Date.now(), enabled = () => true }) {
   let owner = '', day = '', data = {}, countdown = null, status = '在商店商品右上角选择自动兑换', stopped = false;
   const key = () => `account:${owner}:shop-exchange`;
   const save = () => settings.set(key(), data);
-  function sync() {
+  function sync(reload = false) {
     const next = adapter.account(), nextDay = adapter.day();
     if (owner !== next) {
-      owner = next; data = owner ? settings.get(key(), {}) : {};
-      data = { selected: [], wait: {}, journal: {}, ...data };
+      owner = next; reload = true;
       countdown = null; day = ''; adapter.invalidate();
     }
+    // Another window can cancel an opt-in or record a send during our countdown.
+    // Refresh on business operations, not once per rendered shop item.
+    if (reload) data = { selected: [], wait: {}, journal: {}, ...(owner ? settings.get(key(), {}) : {}) };
     if (day !== nextDay) { day = nextDay; countdown = null; adapter.invalidate(); }
     return !!owner && !!day;
   }
   function selected(id) { return sync() && data.selected.includes(id); }
   function toggle(id, value) {
-    if (!sync()) return;
+    if (stopped || !sync(true)) return;
     data.selected = data.selected.filter(item => item !== id);
     if (value) data.selected.push(id);
+    if (value) grants?.retry('spend');
     // Deselecting never erases an unresolved purchase journal.
     delete data.wait[id]; save(); countdown = null;
     adapter.invalidate(); tick();
   }
   function tick() {
-    if (stopped || !sync()) { countdown = null; return; }
-    if (!enabled()) { countdown = null; status = '自动领取已关闭，自动兑换已暂停'; return; }
+    if (stopped || !sync(true)) { countdown = null; return; }
+    if (!enabled()) { countdown = null; status = '商店自动兑换已暂停'; return; }
     if (!data.selected.length) { countdown = null; status = '在商店商品右上角选择自动兑换'; return; }
     const snapshot = adapter.snapshot();
     if (!snapshot?.ready || snapshot.currency !== LANDLORD_BEAN || !natural(snapshot.balance)) {
@@ -64,6 +69,13 @@ export function createExchangeController({ adapter, settings, now = () => Date.n
       candidate = { ...row, count, balance, day }; break;
     }
     if (!candidate) { countdown = null; status = '已兑换至限购上限，或等待地主豆余额变化'; return; }
+    if (grants && !grants.has('spend')) {
+      // The next tick starts a fresh five-second countdown after consent.
+      countdown = null;
+      void grants.request('spend', '商店自动兑换会扣除地主豆。' + spendReason);
+      status = grants.blocked('spend') ? '未获得消费与道具权限，已暂停兑换' : '等待消费与道具权限';
+      return;
+    }
     const fingerprint = row => JSON.stringify([row.id, row.price, row.bought, row.limit, row.period, row.count, row.balance, row.day]);
     if (!countdown || fingerprint(countdown) !== fingerprint(candidate)) {
       countdown = { ...candidate, until: now() + EXCHANGE_DELAY };
@@ -72,10 +84,13 @@ export function createExchangeController({ adapter, settings, now = () => Date.n
     status = `${candidate.name || '所选商品'} ×${candidate.count} · ${seconds} 秒后兑换（消耗 ${candidate.count * candidate.price} 地主豆）`;
     if (seconds) return;
     // Re-read at expiry; adapter.buy also checks identity, currency, price and count.
-    const attempt = { ...candidate };
+    const attempt = { ...candidate }, expectedOwner = owner;
     countdown = null;
     try {
       adapter.buy(attempt, () => {
+        if (stopped || grants?.has('spend') === false || !sync(true) || owner !== expectedOwner || day !== attempt.day ||
+            !enabled() || !data.selected.includes(attempt.id) || Object.keys(data.journal).length ||
+            data.wait[attempt.id]?.balance === attempt.balance) throw new Error('兑换条件已变化');
         data.journal[attempt.id] = attempt;
         try { save(); }
         catch (error) { delete data.journal[attempt.id]; throw error; }
@@ -86,7 +101,9 @@ export function createExchangeController({ adapter, settings, now = () => Date.n
     }
   }
   function reply(id, result) {
-    if (!sync() || !Number.isInteger(result) || !data.journal[id]) return;
+    if (stopped || !natural(id) || !Number.isInteger(result) || !sync(true)) return;
+    const attempt = data.journal[id];
+    if (!attempt || attempt.day !== day || attempt.confirmed) return;
     if (result === 0) {
       data.journal[id].confirmed = true; save();
     } else {

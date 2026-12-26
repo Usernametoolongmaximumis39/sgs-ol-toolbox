@@ -4,11 +4,12 @@ import { modeId, ids, capture } from './model.js';
 import { nativeModeEvidence, needsModeReview, reviewModeEvidence } from './mode-evidence.js';
 import { eligibleMode, nativeSide, projectSettlement, rankedPosition, retainedScope } from './battle.js';
 import { sideOf, knownSides } from './groups.js';
+import { createTodayHistory, dailyBattle } from './daily.js';
 import { RANKED_DETAIL_EVENT, RANKED_HISTORY_TAB, gameId, projectHistory, projectRankedDetail, mergeHistory, officialHistoryRow } from './history.js';
 import { exchangeSyncMatches, mergeSyncMatches } from './match-sync.js';
 import { backfillTarget, firstRecordTime, replayConnection } from './backfill.js';
 import { readAppearanceReplay } from './replay.js';
-import { openAppearanceStore } from './store.js';
+import { openAppearanceStore, restoredStart } from './store.js';
 import { createContribution } from './contribution.js';
 export const BACKUP_FORMAT = 'sgs-toolbox-appearances-v1';
 const HISTORY_MODES = [26, 35, 44];
@@ -20,9 +21,11 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   let who = { id: '' }, records = [], matches = [], startedAt = null, gaps = 0, draft = null, active = null;
   let error = '', names = {}, loading = false, storageBlocked = false, saveFailed = false, reviewing = false, reviewFailed = false, epoch = 0;
   let discardedBaisheng = 0, tableEvidence = null, inTraining = false, restoring = false, pending = null, lastSaved = null;
+  let restoreError = '', retryBackup = null, clearFeedback = null;
   let joinedSeat = null, firstSeat = null, opening = null;
   let captureNotice = '', captureDetail = '', historyRequest = null, historyStatus = '', historyAccount = '', historyLastAt = 0;
   let rankedHistory = null;
+  let todayHistory = createTodayHistory();
   const contribution = !recordOnly && typeof ctx.devBattleContribution === 'function' ? createContribution(ctx) : null;
   let contributionSettled = false, contributionLobbyUntil = 0;
   let rosterSelections = new Map(), rosterOpen = false;
@@ -37,11 +40,18 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   let namesError = '';
   const listeners = new Set(), notify = () => { ctx.reportError?.(error || namesError); for (const fn of [...listeners]) fn(); };
   let namesReady = false, nameAttempts = 0, nextNamesAt = 0;
-  const fail = e => { error = String(e?.stack || e); notify(); };
+  // WebKit can return just function names in Error.stack. Keep the cause as
+  // well as the complete trace for errors reported by the plugin runtime.
+  function errorDetails(problem) {
+    const message = String(problem?.message || problem), stack = String(problem?.stack || '');
+    return !stack ? message : stack.includes(message) ? stack : message + '\n' + stack;
+  }
+  const fail = e => { error = errorDetails(e); notify(); };
   function validateRows(rows, battle = false) {
     if (!Array.isArray(rows)) throw new Error('本机记录格式不支持，未覆盖原数据');
     const seen = new Set();
     return rows.map(row => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('本机记录格式无效，未覆盖原数据');
       const general = ids(row.general), selected = battle ? undefined : row.selected === null ? null : ids(row.selected);
       if (typeof row.id !== 'string' || !row.id || seen.has(row.id) || !modeId(row.mode) || !general.length || !Number.isFinite(row.time)
         || selected?.some(id => !general.includes(id)) || (battle && ![0, 1, 255, null].includes(row.result))) throw new Error('本机记录格式无效，未覆盖原数据');
@@ -52,12 +62,18 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   }
   function validateSnapshot(stored) {
     if (stored?.schema !== 1) throw new Error('本机记录版本不支持，未覆盖原数据');
-    return { records: validateRows(stored.records), matches: validateRows(stored.matches ?? [], true) };
+    return { records: validateRows(stored.records), matches: validateRows(stored.matches === undefined ? [] : stored.matches, true) };
+  }
+  // Early migrated archives can have rows but no header origin. Derive it
+  // for display, export and the next save, without writing on a plain read.
+  function snapshotStart(stored, rows) {
+    if (stored.startedAt != null || !(rows.records.length || rows.matches.length)) return stored.startedAt;
+    return restoredStart(null, null, rows);
   }
   // Embedded recorders may supply their own synchronous storage adapter.
   const archive = ctx.storage.prefix && ('indexedDB' in ctx.window || ctx.core?.distribution)
     ? openAppearanceStore(ctx, validateSnapshot) : null;
-  let accountState, openingStore, saving, queued = [];
+  let accountState, openingStore, saving, lastGapAt, queued = [], transfer = 0;
   function deliverQueued(generation) {
     const waiting = queued;
     queued = [];
@@ -70,11 +86,14 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     resetMatchSync();
     captureNotice = captureDetail = '';
     historyRequest = rankedHistory = null; historyStatus = ''; historyAccount = ''; historyLastAt = 0;
+    todayHistory = createTodayHistory();
     who = next; reset(); pending = lastSaved = null; tableEvidence = null; inTraining = false; epoch++;
     joinedSeat = firstSeat = opening = null;
     error = ''; loading = storageBlocked = saveFailed = reviewing = reviewFailed = restoring = false;
+    restoreError = ''; retryBackup = clearFeedback = null;
     namesReady = false; nameAttempts = 0; nextNamesAt = 0; namesError = '';
     records = []; matches = []; startedAt = null; gaps = discardedBaisheng = 0;
+    lastGapAt = undefined;
     openingStore = saving = accountState = null;
     queued = [];
     if (who.id && archive) {
@@ -84,6 +103,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
         if (generation !== epoch || ctx.scope.signal.aborted || ctx.native.account().id !== id) return;
         accountState = state;
         openingStore = null;
+        clearFeedback = state.retained;
         loadSnapshot(state.saved);
         deliverQueued(generation);
       }).catch(e => {
@@ -98,8 +118,9 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   function loadSnapshot(stored) {
     if (stored) try {
       ({ records, matches } = validateSnapshot(stored));
-      startedAt = stored.startedAt; gaps = stored.gaps || 0; discardedBaisheng = stored.discardedBaisheng || 0;
+      gaps = stored.gaps || 0; discardedBaisheng = stored.discardedBaisheng || 0;
       const cleaned=knownSides(records,matches);
+      startedAt = snapshotStart(stored, cleaned);
       const changed = cleaned.records.length !== records.length || cleaned.matches.length !== matches.length
         || cleaned.records.some((row, i) => row !== records[i] || 'isAiMatch' in stored.records[i])
         || cleaned.matches.some((row, i) => row !== matches[i] || 'isAiMatch' in stored.matches[i]);
@@ -121,6 +142,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       const current = () => saving === work && generation === epoch && !ctx.scope.signal.aborted && ctx.native.account().id === id;
       work.then(() => {
         if (!current()) return;
+        startedAt = next.startedAt; gaps = next.gaps; discardedBaisheng = next.discardedBaisheng;
         saving = null; saveFailed = false; notify();
       }, e => {
         if (!current()) return;
@@ -267,7 +289,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   }
   function gap(detail = {}) {
     sync();
-    if (openingStore) { queued.push(() => gap(detail)); return; }
+    if (openingStore || restoring) { queued.push(() => gap(detail)); return; }
     if (['ClientGameRecordInfoRep', RANKED_DETAIL_EVENT].includes(detail?.type)) {
       if (historyRequest?.silent) { historyRequest = null; return; }
       historyRequest = null; historyStatus = `官方战绩${detail.reason === 'projection' ? '读取' : '合并'}失败：${detail.message || '未知异常'}（${detail.type}）；请稍后刷新`; notify(); return;
@@ -275,7 +297,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     const affected = Boolean(draft || active);
     // Scene/hall proxy replacement is normal when no unfinished game is tracked.
     if (!affected && detail?.reason === 'rebind') return;
-    reset(); firstSeat = opening = null; gaps++;
+    reset(); firstSeat = opening = null; gaps++; lastGapAt = Date.now();
     captureNotice = affected ? '采集中断：本局未完成部分已停止采集；已保存记录保留，可刷新补收战绩。'
       : '曾有消息未能处理；已保存记录保留。';
     captureDetail = [({rebind:'游戏连接切换',projection:'消息读取失败',consume:'消息处理失败',overflow:'消息队列超限'})[detail?.reason] || '采集消息缺口', detail?.type, detail?.message].filter(Boolean).join(' · ');
@@ -349,7 +371,9 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     const savedFrame = records.find(r => r.id === game.frameId);
     const match = { id: savedFrame?.id ?? game.id, mode: game.mode, rawMode: game.rawMode, rawGroup: game.rawGroup, modeEvidence: game.modeEvidence,
       time: savedFrame?.time ?? game.time, endedAt: Date.now(), general: game.selected, seat: game.selfSeat, position:game.position ?? null, figure: own?.figure ?? game.figure ?? null,
-      result, duration: data.duration };
+      result, duration: data.duration,
+      // Keep the live identifier distinct from a verified history link.
+      ...(ctx.core?.distribution === 'dev' && data.gameId && { observedGameId: data.gameId }) };
     const nextMatches = sideOf(match)==='unknown'||matches.some(m => m.id === match.id) ? matches : [...matches, match];
     if (nextMatches !== matches && result !== null) contribution?.captureRoster(data.gameId, match, data.players, selections, starter);
     if (save(nextRecords, nextMatches)) {
@@ -413,6 +437,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       return;
     }
     if (ownRanked && data.rows.length) rankedHistory = data;
+    if (requested && (data.rows.length || !data.issues?.length)) todayHistory.accept(data);
     const added = saveHistory(data);
     if (added === null) return;
     if (!requested) {
@@ -506,7 +531,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   }
   function accept(type, data) {
     sync(); if (!who.id) return;
-    if (openingStore) { queued.push(() => accept(type, data)); return; }
+    if (openingStore || restoring) { queued.push(() => accept(type, data)); return; }
     if (type === 'MsgGameTurnNtf') { rosterOpen = false; return; }
     if (contributionSettled && ['ClientLeavetableRep', 'ClientEnterpageRep'].includes(type)) {
       contributionSettled = false;
@@ -622,7 +647,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     ...(contribution && { MsgGameTurnNtf: () => ({}) }),
     MsgGameOver: p => {
       const seat = projectSeat(), protocol = read(() => p.Protocol) ?? p;
-      const id = contribution ? gameId(field(p, 'GameId') ?? field(p, 'game_id')
+      const id = contribution || ctx.core?.distribution === 'dev' ? gameId(field(p, 'GameId') ?? field(p, 'game_id')
         ?? field(protocol, 'game_id') ?? read(() => protocol.Data.ProtoObj.game_id)) : null;
       return { ...projectSettlement(p, seat.selfSeat), gameId: id, accountSeat: seat.accountSeat, training: trainingRoom(), viewer: viewer() };
     },
@@ -649,7 +674,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
         names = next; namesReady = true; namesError = '';
         if (matches.some(row => row.source === 'official-history' && !row.syncUnverified)) requestMatchSync();
       }
-    } catch (e) { if (!ctx.scope.signal.aborted && ctx.native.account().id === expected && epoch === generation) { namesError = String(e?.stack || e); notify(); } }
+    } catch (e) { if (!ctx.scope.signal.aborted && ctx.native.account().id === expected && epoch === generation) { namesError = errorDetails(e); notify(); } }
     finally { if (!ctx.scope.signal.aborted && ctx.native.account().id === expected && epoch === generation) { loading = false; notify(); } }
   }
   const initialize = () => {
@@ -682,11 +707,138 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       if (event.detail?.includes('matches')) requestMatchSync();
     });
   }
-  ctx.scope.add(() => { listeners.clear(); queued = []; reset(); resetMatchSync(); pending = null; epoch++; });
+  function mergeBackup(old, added, battle = false) {
+    const map = new Map(old.map(row => [row.id, row]));
+    const contents = row => JSON.stringify(row, (key, value) => key === 'syncUnverified' ? undefined : value);
+    for (const row of added) {
+      const current = map.get(row.id);
+      if (current) {
+        if (contents(current) !== contents(row)) throw new Error('备份存在同ID内容冲突，未导入');
+      } else map.set(row.id, battle && row.source === 'official-history' ? { ...row, syncUnverified: true } : row);
+    }
+    return [...map.values()];
+  }
+  // A normal save can append one game without reading other tabs' rows. For
+  // an explicit file operation, use the full committed account and the
+  // revision belonging to that exact snapshot, even after a local append.
+  async function transferSnapshot(owner) {
+    const memory = { records, matches, startedAt, gaps, discardedBaisheng };
+    if (!archive) return memory;
+    const before = accountState.saved;
+    const state = await archive.load(owner), saved = state.saved;
+    if ((before && !saved) || (before?.generation ?? 0) !== (saved?.generation ?? 0))
+      throw Object.assign(new Error('其他页面已清空战绩，请刷新后重试'), { stale: true });
+    if (!saved) return { ...memory, state };
+    const rows = validateSnapshot(saved);
+    return { ...rows, state, startedAt: snapshotStart(saved, rows),
+      gaps: saved.gaps || 0, discardedBaisheng: saved.discardedBaisheng || 0 };
+  }
+  async function exportBackup(live = () => true) {
+    sync();
+    if (!who.id || openingStore || restoring || reviewing || ctx.scope.signal.aborted || !live()) return;
+    const id = who.id, generation = epoch, token = ++transfer;
+    const current = () => token === transfer && generation === epoch && !ctx.scope.signal.aborted && live() && ctx.native.account().id === id;
+    const file = (rows, start, warning = '') => ({
+      data: { format: BACKUP_FORMAT, schema: 1, accountId: id, startedAt: start, records: rows.records, matches: rows.matches }, warning,
+    });
+    try {
+      if (saving) await saving;
+      if (!current()) return;
+      const latest = await transferSnapshot(id);
+      if (!current()) return;
+      if (pending || saveFailed || storageBlocked || reviewFailed) throw new Error('本机记录尚未全部保存。');
+      return file(knownSides(latest.records, latest.matches), latest.startedAt);
+    } catch (problem) {
+      if (!current()) return;
+      if (problem?.stale || (!records.length && !matches.length)) throw problem;
+      return file({ records, matches }, startedAt,
+        '未能核对本机历史。文件仅包含当前窗口已加载的记录，可能缺少其他窗口的战绩。请稍后重新导出。\n' + String(problem?.message || problem));
+    }
+  }
+  async function restore(file, retry) {
+    sync();
+    if (openingStore || !who.id || restoring || reviewing || storageBlocked || ctx.scope.signal.aborted) return;
+    const expected = who.id, generation = epoch;
+    const current = () => generation === epoch && !ctx.scope.signal.aborted && ctx.native.account().id === expected;
+    transfer++;
+    restoring = true; restoreError = ''; retryBackup = null; notify();
+    let writing;
+    try {
+      const value = retry || JSON.parse(await file.text());
+      if (!current()) return;
+      if (value?.format !== BACKUP_FORMAT || value.schema !== 1 || String(value.accountId) !== expected)
+        throw new Error('只接受当前账号的出框与胜率统计工具箱备份');
+      const incoming = validateRows(value.records);
+      const battles = validateRows(value.matches === undefined ? [] : value.matches, true);
+      if (saving) await saving;
+      if (!current()) return;
+      if (pending || saveFailed || reviewFailed) throw new Error('本机记录尚未全部保存，请先重试保存再恢复备份');
+      const latest = await transferSnapshot(expected);
+      if (!current()) return;
+      const rows = knownSides(mergeBackup(latest.records, incoming), mergeBackup(latest.matches, battles, true));
+      const next = { schema: 1, startedAt: restoredStart(latest.startedAt, value.startedAt, rows),
+        gaps: latest.gaps, discardedBaisheng: latest.discardedBaisheng, ...rows };
+      // Hold incoming game events until the transaction commits, just as when clearing the archive.
+      writing = value;
+      if (archive) {
+        const work = openingStore = saving = archive.save(latest.state, next, false, true);
+        try { await work; }
+        finally {
+          if (openingStore === work) openingStore = null;
+          if (saving === work) saving = null;
+        }
+      } else ctx.storage.set(`account:${expected}:records-v1`, next);
+      if (!current()) return;
+      writing = null;
+      if (archive) accountState = latest.state;
+      gaps = next.gaps; discardedBaisheng = next.discardedBaisheng;
+      records = rows.records; matches = rows.matches; startedAt = next.startedAt; error = '';
+      if (records.some(needsModeReview)) await repair(expected, generation);
+    } catch (e) {
+      if (!current()) return;
+      // A bad file or a failed import is recoverable here. A runtime restart would close
+      // the details dialog and discard the pending retry. Re-merge it on the next attempt.
+      // WebKit's stack omits the error message. Keep the reason visible to the player.
+      const reason = String(e?.message || e);
+      if (writing) {
+        const advice = e?.name === 'QuotaExceededError' ? '本机存储空间不足，请腾出空间后重试。' : '备份写入失败，原记录已保留。';
+        restoreError = advice + '\n' + reason;
+      } else restoreError = e?.name === 'SyntaxError' ? '备份文件不完整或格式有误，未导入。' : reason;
+      retryBackup = e?.stale ? null : writing || null;
+    } finally {
+      if (current()) { restoring = false; deliverQueued(generation); notify(); }
+    }
+  }
+  function prepareClear() {
+    sync();
+    if (openingStore || !who.id || reviewing || restoring || ctx.scope.signal.aborted) return;
+    return { owner: who.id, epoch, records, matches, blocked: storageBlocked, legacy: archive?.legacyCopy(accountState) };
+  }
+  ctx.scope.add(() => { listeners.clear(); queued = []; reset(); resetMatchSync(); pending = retryBackup = clearFeedback = null; epoch++; });
   return {
     contribution,
-    view() { sync(); return { who, records, matches, startedAt, gaps, draft, error: error || namesError, captureNotice, captureDetail, canRetrySave: saveFailed || Boolean(pending) || reviewFailed, historyStatus, historyLoading: Boolean(historyRequest && !historyRequest.silent), names, loading, openingStore: Boolean(openingStore), saving: Boolean(saving), storageBlocked, discardedBaisheng, reviewing: reviewing || reviewFailed, restoring, canSyncMatches, syncBound: Boolean(bindingKey()), syncStatus, syncLoading: syncVisible }; },
+    // Consumers waiting for a retry to finish must also wait for its pre-commit read.
+    view() { sync(); return { who, records, matches, startedAt, gaps, draft,
+      error: restoreError || error || namesError || (clearFeedback?.failed ? clearFeedback.message : ''),
+      clearFeedback: clearFeedback && { ...clearFeedback, retry: Boolean(clearFeedback.retry) },
+      captureNotice, captureDetail, canRetrySave: saveFailed || Boolean(pending || retryBackup) || reviewFailed, historyStatus, historyLoading: Boolean(historyRequest && !historyRequest.silent), names, loading, openingStore: Boolean(openingStore), saving: Boolean(saving || restoring), storageBlocked, discardedBaisheng, reviewing: reviewing || reviewFailed, restoring, canSyncMatches, syncBound: Boolean(bindingKey()), syncStatus, syncLoading: syncVisible }; },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    todayExtras() {
+      if (ctx.scope.signal.aborted || !who.id || ctx.native.account().id !== who.id || openingStore || restoring || reviewing || storageBlocked || reviewFailed) return [];
+      return todayHistory.extra(matches);
+    },
+    // Polling a widget must never initialize an account or request history.
+    localArchive(owner) {
+      if (ctx.scope.signal.aborted || !owner || owner !== who.id || ctx.native.account().id !== owner) return null;
+      if (openingStore || restoring || reviewing) return { status: 'loading' };
+      return { owner, matches, records, names, incomplete: !!(storageBlocked || saveFailed || reviewFailed || gaps) };
+    },
+    readBattleOverview() {
+      const owner = ctx.scope.signal.aborted ? '' : ctx.native.account().id;
+      return dailyBattle({ owner: who.id, matches, startedAt, gaps, lastGapAt, history: todayHistory,
+        loading: openingStore || restoring || reviewing, blocked: storageBlocked || reviewFailed,
+        failed: saveFailed || pending }, owner);
+    },
     refreshNames, refreshHistory,
     syncVerifiedMatches() { sync(); requestMatchSync(); },
     async uploadVerifiedMatches(account) {
@@ -696,55 +848,65 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
       if (!await syncMatches(true)) throw new Error('战绩暂不可上传，请在赛后或同步空闲时重试');
     },
     dismissCaptureNotice() { captureNotice = captureDetail = ''; notify(); },
-    async restore(file) { sync(); if (openingStore || !who.id || restoring || reviewing || storageBlocked) return; const expected = who.id, generation = epoch; restoring = true; notify();
-      try {
-        const value = JSON.parse(await file.text());
-        if (generation !== epoch || ctx.scope.signal.aborted || ctx.native.account().id !== expected) return;
-        if (value.format !== BACKUP_FORMAT || value.schema !== 1 || String(value.accountId) !== expected) throw new Error('只接受当前账号的出框与胜率统计工具箱备份');
-        const incoming = validateRows(value.records), battles = validateRows(value.matches || [], true);
-        const merge = (old, added, battle = false) => { const map = new Map(old.map(r => [r.id, r])); for (const r of added) {
-          const current = map.get(r.id);
-          if (current) {
-            const contents = row => JSON.stringify(row, (key, value) => key === 'syncUnverified' ? undefined : value);
-            if (contents(current) !== contents(r)) throw new Error('备份存在同ID内容冲突，未导入');
-          } else map.set(r.id, battle && r.source === 'official-history' ? { ...r, syncUnverified: true } : r);
-        }
-          return [...map.values()]; };
-        const cleaned=knownSides(merge(records, incoming),merge(matches, battles, true));
-        const next=cleaned.records,nextMatches=cleaned.matches;
-        if (save(next, nextMatches)) {
-          records = next; matches = nextMatches; error = '';
-          if (saving) await saving;
-          if (generation === epoch && !ctx.scope.signal.aborted && ctx.native.account().id === expected && records.some(needsModeReview)) await repair(expected, generation);
-        }
-      } catch (e) { if (generation === epoch && !ctx.scope.signal.aborted && ctx.native.account().id === expected) fail(e); }
-      finally { if (generation === epoch && !ctx.scope.signal.aborted && ctx.native.account().id === expected) { restoring = false; notify(); } }
+    dismissClearFeedback(owner) {
+      sync();
+      if (owner !== who.id || ctx.scope.signal.aborted) return;
+      clearFeedback = null; notify();
     },
-    clear() { sync(); if (openingStore || !who.id || reviewing || restoring) return;
+    retryClearCleanup(owner) {
+      sync();
+      if (owner !== who.id || !clearFeedback?.retry || openingStore || restoring || ctx.scope.signal.aborted) return;
+      clearFeedback = clearFeedback.retry() || { done: true, message: '清空后新增的出框和战绩已保留。' };
+      notify();
+    },
+    restore(file) { return restore(file); },
+    exportBackup,
+    prepareClear,
+    clear(request = prepareClear()) {
+      sync();
+      if (!request || request.owner !== who.id || request.epoch !== epoch || openingStore || reviewing || restoring || ctx.scope.signal.aborted) return;
+      if (request.records !== records || request.matches !== matches || request.blocked !== storageBlocked) {
+        clearFeedback = { failed: true, title: '记录已更新', message: '确认期间记录发生变化，本次未清空。请核对后重新确认。' };
+        notify(); return;
+      }
+      transfer++;
+      clearFeedback = null;
+      // Keep recoverable user actions in the current panel. Restarting the
+      // plugin on an aborted clear could re-run legacy import on the old data.
+      const failed = error => {
+        clearFeedback = error?.stale
+          ? { failed: true, title: '已停止清空', stale: true, message: error.message }
+          : { failed: true, message: '已保留原记录，请稍后重试。\n' + String(error?.message || error) };
+      };
       historyRequest = rankedHistory = null; historyStatus = '';
       const next = { schema: 1, startedAt: Date.now(), gaps: 0, discardedBaisheng: 0, records: [], matches: [] };
       function cleared() {
+        todayHistory = createTodayHistory();
         records = []; matches = []; reset(); resetMatchSync(); pending = null; lastSaved = null; error = '';
+        restoreError = captureNotice = captureDetail = ''; retryBackup = null;
         storageBlocked = saveFailed = false; startedAt = next.startedAt; gaps = discardedBaisheng = 0;
+        lastGapAt = undefined;
       }
       if (!archive) {
         try { ctx.storage.set('account:' + who.id + ':records-v1', next); cleared(); }
-        catch (e) { fail(e); }
+        catch (e) { failed(e); }
         notify(); return;
       }
       // Keep the previous view until the delete and its new header both commit.
       const generation = epoch, id = who.id;
-      const done = error => {
+      const done = (error, warning) => {
         if (generation !== epoch || ctx.scope.signal.aborted || ctx.native.account().id !== id) return;
         saving = openingStore = null;
-        if (error) fail(error); else cleared();
+        if (error) failed(error);
+        else { cleared(); clearFeedback = warning; }
         deliverQueued(generation); notify();
       };
-      saving = openingStore = archive.save(accountState, next, true).then(() => done(), done);
+      saving = openingStore = archive.save(accountState, next, request).then(warning => done(null, warning), done);
       notify();
       return saving;
     },
     retry() { sync(); if (reviewFailed) { error = ''; void repair(who.id, epoch); return; }
+      if (retryBackup && !pending && !saveFailed) return restore(null, retryBackup);
       if (pending) { if (save(pending.records, pending.matches)) { records = pending.records; matches = pending.matches; pending = null; error = ''; } }
       else if (save()) { error = ''; commit(); } notify(); },
   };

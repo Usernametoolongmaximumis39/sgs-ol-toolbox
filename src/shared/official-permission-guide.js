@@ -1,0 +1,23 @@
+// Display names and reviewed revisions only. This guide cannot establish trust.
+export const officialPermissionGuide = [
+  ['social', '好友与聊天', '0.1.49'],
+  ['player-info', '资料与将池', '0.4.67'],
+  ['card-styles-extra', '卡面卡背拓展', '0.1.6'],
+  ['backgrounds', '自定义背景', '0.2.32'],
+  ['audio-schemes', '音乐与配音', '0.1.9'],
+  ['shanhetu', '山河图', '0.2.91'],
+  ['cards', '卡牌', '0.1.135'],
+  ['play-assist', '出牌辅助', '0.2.96'],
+  ['daily-rewards', '日常领奖', '0.7.68'],
+  ['seckill', '自动秒杀', '0.1.13'],
+  ['gaizhu', '盖主速刷', '0.2.23'],
+  ['effects', '特效屏蔽', '0.5.26'],
+  ['skins', '皮肤管理', '0.4.167'],
+  ['poker-lobby', '三国斗地主', '0.3.121'],
+  ['themes-flow', '流彩主题包', '0.1.1'],
+  ['stargazing', '自助观星', '0.3.3'],
+  ['baisheng', '百胜战功', '0.1.15'],
+  ['appearances', '出框与胜率统计', '0.4.67'],
+  ['ledger', '账本', '0.3.42'],
+  ['recharge', '旧周月卡', '0.1.20'],
+];

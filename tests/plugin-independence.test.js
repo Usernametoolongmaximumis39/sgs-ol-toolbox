@@ -23,7 +23,7 @@ for (const id of ['play-assist', 'daily-rewards', 'effects', 'skins', 'ledger', 
   const dom = new JSDOM('<main></main>', { url: 'https://example.test/' }); t.after(() => dom.window.close());
   const panels = new Map(), cleanups = new Map(), records = new Map();
   const settings = new Settings(dom.window.localStorage);
-  const manager = new PluginManager({ journal: new SessionJournal(), settings,
+  const manager = new PluginManager({ nativePins: { [id]: [pkg.sha256] }, journal: new SessionJournal(), settings,
     store: { async list() { return []; }, async put(row) { records.set(row.id, structuredClone(row)); } },
     context: { window: dom.window, document: dom.window.document, game: {
       getScene: () => null, getClass: () => null, getSelf: () => null, getSeatUIs: () => [], getServerProxy: () => null,

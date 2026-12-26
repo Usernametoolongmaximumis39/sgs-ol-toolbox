@@ -134,7 +134,7 @@ function planFromCandidates(path, suits, slashLeft) {
     const rank = RANKS[number] || '';
     const shortName = missing ? '' : shortCardName(name);
     return { suit, symbol, rank, name, shortName, number, id, missing,
-      label: missing ? `${symbol}缺` : `${symbol}${rank}${shortName}`,
+      label: missing ? symbol : `${symbol}${rank}${shortName}`,
       aria: missing ? `缺${suitName}` : `${suitName}${rank}${name}`,
     };
   });

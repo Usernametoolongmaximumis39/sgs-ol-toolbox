@@ -209,7 +209,7 @@ test('runtime downloads return to the original after every accelerated route fai
       await turn();
       assert.deepEqual(f.calls.map(req => new URL(req.options.url).hostname), [
         'raw.githubusercontent.com', 'api.github.com', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net',
-        'ghfast.top', 'gh-proxy.com', 'raw.githubusercontent.com'
+        'ghfast.top', 'gh-proxy.com', 'gh.monlor.com', 'raw.githubusercontent.com'
       ]);
       assert(f.calls.every(req => req.follows === 0));
       assert.equal(f.calls.at(-1).options.url, url);
@@ -231,7 +231,7 @@ test('the final origin retry keeps a streaming CDN alive until verification, fai
     t.mock.timers.tick(4400); await turn();
     const retry = f.calls.at(-1);
     assert.equal(retry.options.url, script);
-    assert.equal(f.calls.length, 7);
+    assert.equal(f.calls.length, 8);
     assert(!f.calls[2].aborted);
     assert(f.calls.slice(1, -1).every(req => req === f.calls[2] || req.aborted));
     if (result === 'disabled') {
@@ -283,14 +283,14 @@ test('failed and stalled digest-checked routes cascade to both CDNs and release/
   ]);
   f.calls[1].respond('tampered');
   await wait(45);
-  assert.deepEqual(f.calls.slice(4).map(req => req.options.url), ['https://ghfast.top/' + url, 'https://gh-proxy.com/' + url]);
+  assert.deepEqual(f.calls.slice(4).map(req => req.options.url), ['https://ghfast.top/' + url, 'https://gh-proxy.com/' + url, 'https://gh.monlor.com/' + url]);
   for (const req of f.calls.slice(1)) assert(!req.headers.Origin && !req.headers['Sec-Fetch-Dest']);
   f.calls[4].respond('wrong'); f.calls[5].respond('correct');
   assert.equal((await job.promise).toString(), 'correct'); assert(f.calls.slice(2, 4).every(req => req.aborted));
 
   const release = fixture(), asset = release.start(component, 10, { sha256: hash('release'), assetId: 9 });
   release.calls[0].respond(null, 502); await turn(); release.calls[1].respond(null, 500); await turn();
-  assert.deepEqual(release.calls.slice(2).map(req => req.options.url), ['https://ghfast.top/' + component, 'https://gh-proxy.com/' + component]);
+  assert.deepEqual(release.calls.slice(2).map(req => req.options.url), ['https://ghfast.top/' + component, 'https://gh-proxy.com/' + component, 'https://gh.monlor.com/' + component]);
   release.calls[2].respond('release'); assert.equal((await asset.promise).toString(), 'release');
 });
 test('HTTP failures and size limits on one route cannot override independently validated bytes', async () => {

@@ -7,7 +7,7 @@ const { createStore } = require('./accounts-store.cjs');
 const { createUserSettings } = require('./user-settings.cjs');
 const { createAccessVerifier } = require('./access-host.cjs');
 const { loginChannel, entryChannel, channelURL, fitNativeLogin, isBaiduMicroend, ipc, validCredentials, partnerClassicEntry, partnerServerEntry, resumePartnerSession } = require('./account-pages.cjs');
-const managesAccounts = ({ id }) => id === 1 || id === 3;
+const managesAccounts = ({ id }) => [1, 3, 5, 9].includes(id);
 const { CLASSIC_ENTRY, isRemasteredPage } = require('../src/core/official-entry-page.js');
 const { switchToClassic } = require('../src/core/classic-version-switch.js');
 const { mountAccounts } = require('./accounts-shell.cjs');
@@ -35,8 +35,12 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
   const guests = new WeakMap();
   const freshTabs = new Set();
   const pendingLogins = new Map();
+  const saveErrors = new Map();
   const pendingEntryUrls = new Map();
   const store = createStore(() => app.getPath('userData'));
+  const backgroundFile = () => path.join(app.getPath('userData'), 'sgs-start-background.jpg');
+  const fsBackground = require('fs').promises;
+  let pendingBackground = Promise.resolve();
   const userSettings = createUserSettings(() => app.getPath('userData'));
   const verifyAccess = createAccessVerifier(() => app.getPath('userData'), download);
   const reservationChannel = 'sgs-toolbox:seckill-reservation:v1';
@@ -69,12 +73,13 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
   }
   function selectTab(id) {
     if (!tabWindows?.isFloating(id)) tabs().select(id);
-    tabWindows?.sync(tabs().current());
+    syncViews();
     tabWindows?.focus(id);
     applyAudio(state);
   }
   function closeTab(id) {
     tabs().close(id);
+    freshTabs.delete(id);
     pendingLogins.delete(id);
     pendingEntryUrls.delete(id);
     const guest = state.guests.get(id);
@@ -108,8 +113,15 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     emit: detail => notifyAll(detail),
     openGameTab: openAndroidGameTab
   });
+  function syncViews() {
+    if (!tabWindows) return;
+    const before = tabWindows.visible();
+    tabWindows.sync(tabs().current());
+    // BrowserViews are parked offscreen without a visibilitychange event.
+    if (before && before !== tabWindows.visible()) notify(before, { type: 'tab-hidden' });
+  }
   function syncTabs() {
-    tabWindows?.sync(tabs().current());
+    syncViews();
     applyAudio(state);
     state.roomPlay.refresh();
   }
@@ -142,13 +154,19 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     });
   }
   function fromTop(event, frame) {
-    if (event.senderFrame) return !event.senderFrame.parent;
-    return frame && event.frameId === frame.id && event.sender.getProcessId() === frame.process;
+    if (event.senderFrame) return !event.senderFrame.parent &&
+      (!frame || event.senderFrame.routingId == null || event.senderFrame.routingId === frame.id) &&
+      (!frame || event.senderFrame.processId == null || event.senderFrame.processId === frame.process);
+    return frame && event.frameId === frame.id && (event.processId ?? event.sender.getProcessId()) === frame.process;
   }
   function fromLogin(event, guest) {
     const url = event.senderFrame ? event.senderFrame.url : event.sender.getURL();
-    return guest && !guest.closed && fromTop(event, guest.frame) && loginChannel(url) === guest.channelId &&
-      isOpen(guest);
+    return guest && !guest.closed && guest.frame && fromTop(event, guest.frame) && loginChannel(url) === guest.channelId &&
+      loginChannel(event.sender.getURL()) === guest.channelId && isOpen(guest);
+  }
+  function onLoginPage(guest) {
+    return !!guest && !guest.closed && !guest.contents.isDestroyed() &&
+      loginChannel(guest.contents.getURL()) === guest.channelId;
   }
   function isOpen(guest) {
     return guest.runner ? state.runners.get(guest.tabId) === guest.runner
@@ -224,7 +242,9 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     contents.on('did-start-navigation', (_, _url, inPlace, main, process, id) => {
       if (!main || inPlace) return;
       userSettings.forget(contents);
-      guest.frame = { process, id };
+      guest.frame = null;
+      guest.loginReady = false;
+      guest.attempt = null;
       if (runner?.claimed) runner.reload = true;
       state.roomPlay.clear(guest);
     });
@@ -233,6 +253,8 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
       guest.frame = { process, id };
       if (isGameURL(url)) {
         if (!guest.accountSave) freshTabs.delete(tab.id);
+        pendingLogins.delete(tab.id);
+      } else if (loginChannel(url) !== guest.channelId) {
         pendingLogins.delete(tab.id);
       }
       const remastered = isRemasteredURL(url);
@@ -349,7 +371,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
         return;
       }
       if (expectedAndroidEntry) pendingEntryUrls.delete(tab.id);
-      if (!managesAccounts({ id: tab.channelId })) {
+      if (![1, 3].includes(tab.channelId)) {
         preferences.nodeIntegration = false;
         preferences.enableRemoteModule = false;
         preferences.contextIsolation = true;
@@ -358,27 +380,87 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     });
     contents.on('did-attach-webview', (_, guest) => attach(contents, guest));
   });
-  app.on('before-quit', () => { clearInterval(scheduleTimer); androidChannels.cancelActive('微端正在退出'); tabWindows?.dispose(); });
+  let draining = false;
+  app.on('before-quit', event => {
+    // A native redirect can finish before the DPAPI worker. Let queued writes
+    // settle even when the user closes the client immediately after login.
+    const pending = store.pendingWrites();
+    if (pending && event?.preventDefault) {
+      event.preventDefault();
+      if (!draining) {
+        draining = true;
+        void pending.then(() => { draining = false; app.quit(); });
+      }
+      return;
+    }
+    clearInterval(scheduleTimer);
+    androidChannels.cancelActive('微端正在退出');
+    tabWindows?.dispose();
+  });
+  ipcMain.on(ipc.ready, event => {
+    const guest = guests.get(event.sender);
+    if (!fromLogin(event, guest)) { event.returnValue = false; return; }
+    guest.loginReady = true;
+    event.returnValue = !guest.runner && tabs().autoSave(guest.channelId);
+    // In a restored webview the after-commit loader can finish after did-stop-loading.
+    void loginReusedTab(guest);
+  });
   ipcMain.on(ipc.save, (event, value) => {
     const guest = guests.get(event.sender);
-    if (!fromLogin(event, guest) || guest.runner || guest.accountSave || !validCredentials(value)) return;
+    if (!fromLogin(event, guest) || !guest.loginReady || guest.runner || !tabs().autoSave(guest.channelId) || !validCredentials(value)) {
+      event.returnValue = false;
+      return;
+    }
     const id = guest.channelId;
-    const credentials = { username: id === 3 ? value.username.trim() : value.username, password: value.password };
-    guest.accountSave = store.save(id, credentials).then(saved => {
-      if (guest.closed || !isOpen(guest) || reuseAccountTab(guest, saved.id)) return;
-      tabs().link(guest.tabId, saved.id);
-      freshTabs.delete(guest.tabId);
-      notifyAll(saved.changed ? { type: 'saved', tabId: guest.tabId, channelId: id, id: saved.id, updated: saved.updated } : null);
-    }).catch(() => { notify(guest.shell, { type: 'error', tabId: guest.tabId }); })
+    const credentials = { username: value.username.trim(), password: value.password };
+    guest.attempt = null;
+    pendingLogins.delete(guest.tabId);
+    const work = store.save(id, credentials).then(saved => {
+      saveErrors.delete(id);
+      let tabId = guest.tabId;
+      if (!guest.closed && isOpen(guest) && guest.accountSave === work) {
+        try {
+          if (reuseAccountTab(guest, saved.id)) tabId = tabs().forAccount(id, saved.id).id;
+          else tabs().link(tabId, saved.id);
+          freshTabs.delete(guest.tabId);
+        } catch (_) {
+          notifyAll({ type: 'error', tabId, message: '密码已保存，标签关联失败。可从起始页重新启动。' });
+          return;
+        }
+      }
+      notifyAll(saved.changed ? { type: 'saved', tabId, channelId: id, id: saved.id, updated: saved.updated } : null);
+    }).catch(error => {
+      const message = '密码未保存。' + error.message;
+      saveErrors.set(id, message);
+      notifyAll({ type: 'error', tabId: guest.tabId, message });
+    })
       .finally(() => {
+        if (guest.accountSave !== work) return;
         guest.accountSave = null;
         if (!guest.closed && isGameURL(guest.contents.getURL())) freshTabs.delete(guest.tabId);
       });
+    // Acknowledge only queuing, before the SDK can navigate away. The saved
+    // notification is sent separately, after the encrypted write succeeds.
+    guest.accountSave = work;
+    event.returnValue = true;
   });
   ipcMain.handle('sgs-toolbox:user-settings:v1', (event, request) => {
     const guest = guests.get(event.sender);
     if (!guest || guest.closed || (guest.runner && request?.action !== 'verify-access') || !isOpen(guest) || !fromTop(event, guest.frame) ||
         !isGameURL(topFrameURL(event)) || !isGameURL(event.sender.getURL())) throw new Error('仅允许当前游戏页访问账号设置');
+    if (request?.action === 'start-background') {
+      const image = request.image;
+      if (typeof image !== 'string' || image.length > 2400000 ||
+          image && !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(image)) throw Error('起始页背景无效');
+      const save = async () => {
+        const file = backgroundFile();
+        if (!image) return fsBackground.unlink(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
+        await fsBackground.writeFile(file + '.tmp', Buffer.from(image.slice(23), 'base64'));
+        await fsBackground.rename(file + '.tmp', file);
+      };
+      pendingBackground = pendingBackground.then(save, save);
+      return pendingBackground;
+    }
     if (request?.action === 'verify-access') return verifyAccess(event.sender, request);
     return userSettings.request(event.sender, request);
   });
@@ -396,9 +478,22 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
   });
   ipcMain.on(ipc.authenticated, (event, id) => {
     const guest = guests.get(event.sender);
-    if (!fromLogin(event, guest) || guest.attempt !== id) { event.returnValue = false; return; }
-    if (guest.runner) guest.runner.authenticated = true;
+    if (!fromLogin(event, guest) || !guest.attempt || guest.attempt.id !== id || guest.attempt.until < Date.now()) {
+      event.returnValue = false;
+      return;
+    }
+    const savedId = guest.attempt.savedId;
     guest.attempt = null;
+    if (guest.runner) guest.runner.authenticated = true;
+    else {
+      try {
+        tabs().link(guest.tabId, savedId);
+        freshTabs.delete(guest.tabId);
+        notifyAll();
+      } catch (_) {
+        notifyAll({ type: 'error', tabId: guest.tabId, message: '已登录，标签关联未能保存。' });
+      }
+    }
     event.returnValue = true;
   });
   function reservationGuest(event) {
@@ -440,13 +535,13 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     });
   }
   async function savedAccounts() {
-    const lists = await Promise.all(channelState().channels.filter(managesAccounts).map(async ({ id, name }) => {
+    const lists = await Promise.all(channelState().channels.filter(({ id }) => id === 1 || id === 3).map(async ({ id, name }) => {
       try { return (await store.list(id)).map(account => ({ accountId: account.id, channelId: id, channel: name, accountLabel: account.name || account.username })); }
       catch (_) { return []; }
     }));
     return lists.flat();
   }
-  function beginLogin(guest, { username, password }) {
+  function beginLogin(guest, { id: savedId, username, password }) {
     return new Promise(resolve => {
       const id = randomBytes(16).toString('hex');
       const finish = status => {
@@ -456,7 +551,8 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
         resolve(status);
       };
       const timer = setTimeout(() => finish('form'), 8000);
-      guest.attempt = id;
+      const now = Date.now();
+      guest.attempt = { id, savedId, until: now + 5 * 60 * 1000, retryAt: now + 2000 };
       guest.login = { id, finish, credentials: { username, password } };
       try { guest.contents.send(ipc.fill, id); } catch (_) { finish('form'); }
     });
@@ -465,13 +561,16 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
   async function loginReusedTab(guest) {
     const { tabId, channelId, contents } = guest;
     const savedId = pendingLogins.get(tabId);
-    const isLogin = () => !guest.closed && !contents.isDestroyed() && isOpen(guest) &&
+    const isLogin = () => guest.loginReady && !guest.closed && !contents.isDestroyed() && isOpen(guest) &&
       loginChannel(contents.getURL()) === channelId && !contents.isLoadingMainFrame();
-    if (!savedId || !isLogin()) return;
-    pendingLogins.delete(tabId);
-    if (guest.login) return;
+    if (!savedId || !isLogin() || guest.login || guest.accountSave) return;
     const credentials = await store.get(channelId, savedId).catch(() => null);
-    if (!isLogin() || guest.login || !credentials) return;
+    if (!isLogin() || guest.login || guest.accountSave || pendingLogins.get(tabId) !== savedId) return;
+    pendingLogins.delete(tabId);
+    if (!credentials) {
+      notifyAll({ type: 'login', tabId, status: 'unavailable' });
+      return;
+    }
     const status = await beginLogin(guest, credentials);
     if (status !== 'submitted' && !guest.closed) notifyAll({ type: 'login', tabId, status });
   }
@@ -523,7 +622,7 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
           if (guest && isGameURL(guest.contents.getURL()) && runner.claimed) return finish('plugin-failed', '自动秒杀插件未就绪，请检查是否已安装并更新');
           return finish('login-failed', channelId === 3 ? '4399 未完成账号验证或进入「三国杀OL」服务器' : '未能确认登录游戏，可能需要处理验证码或重新保存账号');
         }
-        if (guest && !submitted && !guest.contents.isLoadingMainFrame() && loginChannel(guest.contents.getURL()) === channelId) {
+        if (guest?.loginReady && !submitted && !guest.contents.isLoadingMainFrame() && loginChannel(guest.contents.getURL()) === channelId) {
           const status = await beginLogin(guest, credentials);
           if (status !== 'submitted' && !runner.authenticated) return finish('login-failed',
             status === 'agreement' ? '登录页协议状态未确认' : '未能提交登录，可能需要处理验证码或重新保存账号');
@@ -571,14 +670,22 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     const shell = event.sender;
     if (!shells.has(shell) || !fromTop(event, frames.get(shell)) || !isShell(shell.getURL()) ||
       (event.senderFrame && !isShell(event.senderFrame.url))) throw new Error('仅允许微端外壳管理游戏标签和账号');
+    if (request.action === 'accounts:background') {
+      await pendingBackground.catch(() => {});
+      try {
+        const file = backgroundFile();
+        if ((await fsBackground.stat(file)).size > 1800000) return '';
+        return 'data:image/jpeg;base64,' + await fsBackground.readFile(file, 'base64');
+      } catch { return ''; }
+    }
     if (['seckill:list', 'seckill:add', 'seckill:refresh', 'seckill:cancel'].includes(request.action) && downloadNews) return getSchedule().handle(request);
     if (request.action.startsWith('android:')) {
       const result = await androidChannels.handle(request);
       if (request.action === 'android:delete' && result) {
         tabs().unlink(request.channel, result);
-        notifyAll();
+        notifyAll({ type: 'accounts-changed' });
       } else if (request.action === 'android:rename') {
-        notifyAll();
+        notifyAll({ type: 'accounts-changed' });
       }
       return result;
     }
@@ -626,28 +733,29 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     if (request.action === 'tabs:startup') return layout.current().startupMode;
     if (request.action === 'tabs:set-startup') {
       layout.setStartupMode(request.mode);
+      notifyAll({ type: 'preferences', startupMode: layout.current().startupMode });
       return layout.current().startupMode;
     }
     if (request.action === 'tabs:set-audio') {
       layout.setAudioMode(request.mode);
       applyAudio(state);
+      notifyAll({ type: 'preferences', audioMode: layout.current().audioMode });
       return layout.current().audioMode;
     }
-    const changes = ['tabs:create', 'tabs:select', 'tabs:close', 'tabs:move', 'tabs:toggle-window', 'tabs:drop-window', 'tabs:restore-all'];
-    if (changes.includes(request.action) && !['tabs:create', 'tabs:restore-all'].includes(request.action) && !canManage(shell, request.tabId)) throw new Error('标签页已移到其他窗口');
+    const changes = ['tabs:create', 'tabs:select', 'tabs:close', 'tabs:move', 'tabs:toggle-window', 'tabs:drop-window'];
+    if (changes.includes(request.action) && request.action !== 'tabs:create' && !canManage(shell, request.tabId)) throw new Error('标签页已移到其他窗口');
     if (request.action === 'tabs:create') {
       if (isAndroidChannel(request.channelId)) throw new Error('安卓渠道请通过起始页登录');
-      freshTabs.add(layout.create(request.channelId).active);
-      if (tabWindows?.page(shell)?.floating) tabWindows.main().show();
-    }
-    if (request.action === 'tabs:restore-all') {
-      layout.restoreAll();
+      const primary = layout.current().tabs.find(tab => tab.id === MAIN_TAB && !tab.open &&
+        !tab.accountId && tab.channelId === request.channelId);
+      if (primary) layout.select(primary.id);
+      else freshTabs.add(layout.create(request.channelId).active);
       if (tabWindows?.page(shell)?.floating) tabWindows.main().show();
     }
     if (request.action === 'tabs:select') {
       const targetTab = layout.current().tabs.find(entry => entry.id === request.tabId);
-      if (targetTab && isAndroidChannel(targetTab.channelId) && !targetTab.open) {
-        throw new Error('安卓渠道会话已过期，请在起始页重新登录进入');
+      if (!targetTab?.open) {
+        throw new Error('标签已关闭，请从起始页重新进入');
       }
       if (!tabWindows?.isFloating(request.tabId)) layout.select(request.tabId);
     }
@@ -668,18 +776,19 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
       const androidAccounts = await androidChannels.store.listPublic().catch(() => []);
       const page = tabWindows?.page(shell);
       return { active: visibleTab(shell), channels,
+        startupMode: layout.current().startupMode, audioMode: layout.current().audioMode,
         androidChannels: ANDROID_CHANNELS.map(({ id, name }) => ({ id, name })),
         roomRoster: state.roomPlay.roster(),
         floating: page?.floating === true, fullscreen: tabWindows?.windowFor(shell)?.isFullScreen() === true,
         maximized: tabWindows?.windowFor(shell)?.isMaximized() === true,
         retiring: [...state.guests.values()].filter(guest => guest.closed).map(guest => guest.tabId),
         runners: tabWindows && shell !== mainShell ? [] : [...state.runners.values()].map(({ id, channelId, partition }) => ({ id, channelId, partition, open: true })),
-        tabs: layout.current().tabs.filter(tab => !tab.open || canManage(shell, tab.id)).map(({ id, channelId, open, accountId: savedId }) => {
+        tabs: layout.current().tabs.filter(tab => tab.open && canManage(shell, tab.id)).map(({ id, channelId, open, accountId: savedId }) => {
         const account = isAndroidChannel(channelId)
           ? androidAccounts.find(entry => entry.channel === channelId && entry.tabKey === savedId)
           : rows.get(channelId)?.find(entry => entry.id === savedId);
         return {
-          id, channelId, open,
+          id, channelId, open, login: open && onLoginPage(state.guests.get(id)),
           accountId: savedId || null,
           androidAccountId: isAndroidChannel(channelId) ? (account?.id || null) : null,
           entryUrl: open && isAndroidChannel(channelId) ? (pendingEntryUrls.get(id) || '') : '',
@@ -690,31 +799,76 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     const active = visibleTab(shell);
     const tab = layout.current().tabs.find(entry => entry.id === active && entry.open);
     const guest = state.guests.get(active);
-    const login = () => tab && guest && !guest.closed && visibleTab(shell) === active && loginChannel(guest.contents.getURL()) === tab.channelId;
+    const login = () => tab && guest?.loginReady && visibleTab(shell) === active && onLoginPage(guest);
     const channels = channelState().channels.filter(managesAccounts);
     if (request.action === 'accounts:list') {
       const groups = await Promise.all(channels.map(async ({ id, name }) => {
-        try { return { id, name, accounts: await store.list(id) }; }
-        catch (_) { return { id, name, accounts: [], unavailable: true }; }
+        const group = { id, name, autoSave: layout.autoSave(id), saveError: saveErrors.get(id) || '' };
+        try { return { ...group, accounts: await store.list(id) }; }
+        catch (_) { return { ...group, accounts: [], unavailable: true }; }
       }));
-      return { active, channelId: tab?.channelId, login: !!login(), groups };
+      return { active, channelId: tab?.channelId, accountId: tab?.accountId, login: !!login(), groups };
     }
     const { channelId, id: savedId } = request;
     if (!channels.some(channel => channel.id === channelId)) throw new Error('账号渠道无效');
+    if (request.action === 'accounts:auto-save') {
+      layout.setAutoSave(channelId, request.enabled);
+      for (const item of state.guests.values()) {
+        if (item.channelId === channelId && !item.closed && !item.runner && item.loginReady) {
+          try { item.contents.send(ipc.autoSave, request.enabled); } catch (_) { /* closing */ }
+        }
+      }
+      notifyAll({ type: 'accounts-changed' });
+      return layout.autoSave(channelId);
+    }
+    if (request.action === 'accounts:add') {
+      const result = await store.add(channelId, request);
+      saveErrors.delete(channelId);
+      notifyAll({ type: 'accounts-changed' });
+      return result;
+    }
     if (typeof savedId !== 'string' || !accountId.test(savedId)) throw new Error('账号标识无效');
     if (request.action === 'accounts:delete') {
       await store.remove(channelId, savedId);
+      for (const entry of layout.current().tabs) {
+        if (entry.channelId !== channelId) continue;
+        if (pendingLogins.get(entry.id) === savedId) pendingLogins.delete(entry.id);
+        const current = state.guests.get(entry.id);
+        if (current?.attempt?.savedId === savedId) {
+          current.attempt = null;
+          current.login?.finish('unavailable');
+        }
+      }
       layout.unlink(channelId, savedId);
+      notifyAll({ type: 'accounts-changed' });
       return;
     }
-    if (request.action === 'accounts:rename') return store.rename(channelId, savedId, request.name);
+    if (request.action === 'accounts:rename' || request.action === 'accounts:edit') {
+      const result = await store.edit(channelId, savedId, request.name, request.action === 'accounts:edit' ? request.password : undefined);
+      if (result.changed && request.password !== undefined) saveErrors.delete(channelId);
+      // Allow an immediate retry after correcting a rejected password. Keep the
+      // failed attempt as a way to find its tab until the new attempt begins.
+      if (result.changed && request.action === 'accounts:edit' && request.password !== undefined) {
+        for (const current of state.guests.values()) {
+          if (current.channelId === channelId && current.attempt?.savedId === savedId) current.attempt.retryAt = 0;
+        }
+      }
+      notifyAll({ type: 'accounts-changed' });
+      return result;
+    }
     if (request.action === 'accounts:launch') {
       const credentials = await store.get(channelId, savedId);
       if (!credentials) throw new Error('此账号已删除或无法读取');
-      const existingTab = layout.forAccount(channelId, savedId);
+      const existingTab = layout.forAccount(channelId, savedId) || layout.current().tabs.find(entry => {
+        if (!entry.open || entry.channelId !== channelId) return false;
+        const attempt = state.guests.get(entry.id)?.attempt;
+        return pendingLogins.get(entry.id) === savedId || (attempt?.savedId === savedId && attempt.until > Date.now());
+      });
       if (existingTab) {
         const existingGuest = state.guests.get(existingTab.id);
-        if (!existingTab.open || !existingGuest || existingGuest.closed || !isGameURL(existingGuest.contents.getURL())) {
+        if (!existingTab.open || !existingGuest || existingGuest.closed ||
+            (onLoginPage(existingGuest) && !existingGuest.login && !existingGuest.accountSave &&
+             !(existingGuest.attempt?.savedId === savedId && existingGuest.attempt.retryAt > Date.now()))) {
           pendingLogins.set(existingTab.id, savedId);
         }
         selectTab(existingTab.id);
@@ -737,15 +891,18 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     const credentials = await store.get(channelId, savedId);
     if (!credentials || !login() || guest.login || guest.accountSave) return 'form';
     if (reuseAccountTab(guest, savedId)) return 'reused';
-    const status = await beginLogin(guest, { username: credentials.username, password: credentials.password });
-    if (status === 'submitted' && !guest.closed) {
-      try { layout.link(tab.id, savedId); } catch (_) { return 'form'; }
-      freshTabs.delete(tab.id);
-      notifyAll();
-    }
-    return status;
+    return beginLogin(guest, credentials);
   }
-  return { handle, pendingAccountSave: contents => guests.get(contents)?.accountSave,
+  // A managed BrowserView keeps its own shell (and draft) when parked, detached
+  // or merged. Only the legacy single shell switches between multiple guests.
+  function toolsVisible(shell) {
+    return !tabWindows || tabWindows.page(shell)?.floating || tabWindows.visible() === shell;
+  }
+  function toolsOpenTabs(shell) {
+    const owner = tabWindows?.page(shell);
+    return tabs().current().tabs.filter(tab => tab.open && (!tabWindows || owner?.id === tab.id)).map(tab => tab.id);
+  }
+  return { handle, toolsVisible, toolsOpenTabs, pendingAccountSave: contents => guests.get(contents)?.accountSave,
     windowFor: shell => tabWindows?.windowFor(shell), toolsGuest(shell, tabId) {
     const layout = tabs().current();
     const id = tabId ?? visibleTab(shell);

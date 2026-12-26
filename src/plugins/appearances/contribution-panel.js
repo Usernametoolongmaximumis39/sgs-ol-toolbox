@@ -1,4 +1,5 @@
 import { BATTLE_LOOKUP_URL, BATTLE_RANKINGS_PAUSED, BATTLE_RANKINGS_URL } from '../../shared/battle-contributions.js';
+import { requestNative } from '../../shared/request-native.js';
 
 export function showContributionPanel(ctx, controller, invitation, viewOwn) {
   const { contribution } = controller;
@@ -96,12 +97,34 @@ h2{font-size:1.34em;line-height:1.35;margin:0 0 6px}
     else error.hidden = false;
   };
   const footer = el('footer', 'panel-footer');
+  let opening = false;
   function webLink(label, url) {
     const link = el('a', 'link', label);
     const arrow = el('span', '', '↗');
     arrow.setAttribute('aria-hidden', 'true');
     link.append(arrow);
-    link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    const granted = () => ctx.permissions == null || ctx.permissions.has?.('navigation') === true;
+    const current = () => host.isConnected && !ctx.scope.closed && ctx.native.account().id === account;
+    link.target = '_blank'; link.rel = 'noopener noreferrer';
+    // Without a grant even the browser's context menu and middle click must
+    // not have an external URL to follow.
+    if (granted()) link.href = url;
+    else { link.setAttribute('role', 'link'); link.tabIndex = 0; }
+    const navigate = async event => {
+      if (event.type === 'keydown' && (event.key !== 'Enter' || link.hasAttribute('href'))) return;
+      if (event.type === 'auxclick' && event.button !== 1) return;
+      if (link.hasAttribute('href') && current() && granted()) return;
+      event.preventDefault();
+      if (opening || !current()) return;
+      opening = true;
+      try {
+        await requestNative(ctx, 'navigation', '在新页面打开「' + label + '」，不会自动上传战绩。', () => {
+          if (current()) ctx.window.open(url, '_blank', 'noopener,noreferrer');
+        });
+      } catch (problem) { if (current()) ctx.reportError?.(problem); }
+      finally { opening = false; }
+    };
+    for (const event of ['click', 'auxclick', 'keydown']) ui.listen(link, event, navigate);
     return link;
   }
   if (BATTLE_RANKINGS_PAUSED) {

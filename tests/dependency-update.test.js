@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PluginManager } from '../src/core/plugins.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { PACKAGE_FORMAT, packageDigest } from '../src/core/packages.js';
 import { SessionJournal } from '../src/core/session.js';
+import { Settings } from '../src/core/storage.js';
 
 const manifest = (id, version = '1.0.0', dependencies = []) => ({
   id, name: id, version, dependencies, apiVersion: 1, contractVersion: 1,
@@ -14,10 +16,11 @@ const moduleFor = (id, dependencies = []) => ({
   reduce: (state, event) => ({ count: state.count + (event.type === 'increment' ? 1 : 0) }),
   activate(ctx) { return ctx.window.run(ctx, id, '1.0.0'); },
 });
+const { nativePins, pin } = createFixturePins();
 async function updatePackage(id = 'parent', { version = '2.0.0', dependencies = [] } = {}) {
   const m = manifest(id, version, dependencies);
   const code = `return { manifest: ${JSON.stringify(m)}, activate(ctx) { return ctx.window.run(ctx, ${JSON.stringify(id)}, ${JSON.stringify(version)}); } };`;
-  return { format: PACKAGE_FORMAT, manifest: m, code, sha256: await packageDigest(m, code) };
+  return pin({ format: PACKAGE_FORMAT, manifest: m, code, sha256: await packageDigest(m, code) });
 }
 function deferred() {
   let resolve;
@@ -48,7 +51,7 @@ async function harness(t, modules, records = []) {
       writes.push(structuredClone(record)); saved.set(record.id, structuredClone(record));
     },
   };
-  const manager = new PluginManager({ journal, store, settings: { namespace: () => ({}) },
+  const manager = new PluginManager({ nativePins, journal, store, settings: new Settings({ getItem: () => null }),
     context: { window: env, notify: message => notices.push(message) } });
   for (const [id, dependencies] of modules) manager.registerBuiltin(moduleFor(id, dependencies));
   t.after(() => manager.dispose());

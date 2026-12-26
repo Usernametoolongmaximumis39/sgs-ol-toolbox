@@ -8,6 +8,7 @@ import { OPTIONS, OTHER_OPTIONS, OPTION_GROUPS, EFFECT_LEVELS, classifyEffect, c
 import { NativeDraw, NativeDictionary, nativeToolbar } from '../dev/effects-native-fixtures.js';
 import { recruitViewFixture, windowFixture } from '../dev/effects-window-fixtures.js';
 import { NativeRedButton, NativeRedTree, nativeRedFixture } from '../dev/effects-red-fixtures.js';
+import { isBattleSkinEffectBlocked } from '../src/shared/battle-skin-effect.js';
 
 function setup(initial = {}) {
   const scope = new ResourceScope(), store = new Map(Object.entries(initial)), classes = new Map();
@@ -183,6 +184,103 @@ test('effects: after native failure the same exception escapes and no fake compl
     assert.throws(() => f.nativeController.ShowEffectByData({ EffectPath: 'EF_Basic_Sha_normal', fail: error }), actual => actual === error);
     assert.equal(f.hits, 0); assert.equal(f.ends, 0);
   } finally { f.dispose(); }
+});
+
+test('effects: full-screen chain casts attach through the detached dispatcher before seats exist', t => {
+  const f = setup();
+  t.after(() => f.dispose());
+  f.classes.clear();
+  f.scene.seatContainer.seatUIs = [];
+  const manager = { effectCtrl: { ShowEffectByData(data) { return { alpha: 1, EffectData: data }; } },
+    PlayTiesuoEffect() { return this.effectCtrl.ShowEffectByData({ EffectPath: 'Plot_tiesuolianhuan' }, 1, 'tiesuo'); } };
+  f.ctx.game.getDispatcher = () => ({ _events: { SKILL_TIESUO_NTF: [null, { caller: manager }] } });
+  f.controller.setEnabled('trick', true);
+  const cast = manager.PlayTiesuoEffect();
+  assert.equal(cast.alpha, 0);
+  f.controller.setEnabled('ad', true);
+  assert.equal(cast.alpha, 0);
+  assert.equal(manager.effectCtrl.ShowEffectByData({ EffectPath: 'EFF_YJJG' }).alpha, 0);
+  assert.equal(manager.effectCtrl.ShowEffectByData({ EffectPath: 'EFF_qibaodao' }).alpha, 1);
+  f.controller.setMany({ trick: false, equip: true });
+  assert.equal(cast.alpha, 1);
+  assert.equal(manager.effectCtrl.ShowEffectByData({ EffectPath: 'EFF_qibaodao' }).alpha, 0);
+  assert.equal(manager.PlayTiesuoEffect().alpha, 1);
+});
+
+test('effects: 2D stack and delayed seat effects are classified without a registered BaseEffect', t => {
+  const f = setup();
+  t.after(() => f.dispose());
+  f.classes.clear();
+  const layer = () => ({ _children: [], addChild(node) { this._children.push(node); return node; } });
+  const stack = f.scene.stackCardContainer = layer();
+  f.seat.effectSprite = layer();
+  class Base {
+    alpha = 0.75;
+    InitEffect(url) { this.effectUrl = url; }
+    playEffect() { return this; }
+  }
+  class Card extends Base {
+    poolName = 'SkillEffect';
+    playEffect(skill) { this.skill = skill; return super.playEffect(); }
+  }
+  f.controller.setEnabled('trick', true);
+  const first = new Card().playEffect({ ID: 85 });
+  const card = stack.addChild({ alpha: 1, _children: [first, { alpha: 1 }] });
+  assert.deepEqual([card.alpha, first.alpha, card._children[1].alpha], [1, 0, 1]);
+  const seat = f.seat.effectSprite.addChild(new Card());
+  assert.equal(seat.playEffect({ ID: 11 }).alpha, 0);
+  assert.equal(seat.playEffect({ ID: 2 }).alpha, 0.75);
+  assert.equal(seat.playEffect({ ID: 3717, IsJinNang: true }).alpha, 0);
+  assert.equal(seat.playEffect({ ID: 82 }).alpha, 0.75);
+  f.controller.setMany({ trick: false, sha: true, heal: true, shan: true });
+  for (const ID of [1, 2, 3]) assert.equal(seat.playEffect({ ID }).alpha, 0);
+  assert.equal(first.alpha, 0.75);
+  assert.equal(seat.playEffect({ ID: 99999 }).alpha, 0.75);
+});
+
+test('effects: a late skin kill keeps native START and cleanup with both layers hidden', t => {
+  const f = setup();
+  t.after(() => f.dispose());
+  const pair = {};
+  let starts = 0;
+  Object.assign(f.seat, {
+    killEffectDict: { _maps: { '1_2': pair } },
+    addGameSceneEffect(effect) { return effect; },
+    PlayKillEffect() { return 1; },
+    limitKillEffectStart() { starts++; pair.killEffect2 = new f.Effect(); },
+  });
+  f.controller.setMany({ kill: true, trick: true });
+  assert.equal(f.seat.PlayKillEffect(), 1);
+  pair.killEffect1 = new f.Effect();
+  f.seat.addGameSceneEffect(pair.killEffect1);
+  pair.killEffect1.InitEffect('dedicated-skin.sk');
+  f.seat.limitKillEffectStart();
+  assert.equal(starts, 1);
+  assert.deepEqual([pair.killEffect1.alpha, pair.killEffect2.alpha], [0, 0]);
+  f.controller.setEnabled('kill', false);
+  assert.deepEqual([pair.killEffect1.alpha, pair.killEffect2.alpha], [0.8, 0.8]);
+});
+
+test('effects: optional local battle skin veto follows side, skill, dual-side and disposal', t => {
+  const f = setup(), dom = new JSDOM('');
+  f.controller.dispose();
+  f.ctx.window = dom.window;
+  const controller = createEffectController(f.ctx);
+  t.after(() => { f.dispose(); dom.window.close(); });
+  const blocked = (own, kind) => isBattleSkinEffectBlocked(f.ctx, own, kind);
+  controller.setEnabled('otherSkin', true);
+  for (const kind of ['enter', 'transition', 'attack', 'dodge', 'skill']) {
+    assert.equal(blocked(false, kind), true);
+    assert.equal(blocked(true, kind), false);
+    assert.equal(blocked(undefined, kind), false);
+  }
+  controller.setEnabled('selfSkin', true);
+  assert.equal(blocked(undefined, 'attack'), true);
+  controller.setMany({ selfSkin: false, otherSkin: false, skill: true });
+  assert.deepEqual(['enter', 'transition', 'attack', 'dodge', 'skill'].map(kind => blocked(true, kind)),
+    [false, true, false, false, true]);
+  controller.dispose();
+  assert.equal(blocked(false, 'skill'), false);
 });
 
 test('effects: alpha writes during a blocked animation are restored to latest requested value', () => {

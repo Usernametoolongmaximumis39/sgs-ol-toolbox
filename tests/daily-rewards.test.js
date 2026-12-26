@@ -51,6 +51,115 @@ function fixture(t, change = {}) {
 // Drive one scheduled cycle without waiting for a real minute.
 const enable = controller => { controller.options({ automatic: true }); return controller; };
 
+test('check-in listeners and existing monthly index work after native configuration has been consumed', async t => {
+  const f = fixture(t);
+  delete f.classes.LoginManager;
+  delete f.classes.TimerManager;
+  f.proxy._events.ClientLoginCheckinInfoRep = { caller: f.login };
+  f.proxy._events[20096] = [{ caller: f.timer }];
+  f.classes.ZongHeConfig_json = class { static instance = { loginPriceDict: new Map([[11, [
+    { Month: 11, LoginDay: 1, Goods: { ItemID: 100016 }, DoubleVipLevel: 2, TotalGoods: { ItemID: 100016 } },
+  ]]]) }; };
+  f.game.getConfigData = () => ({ root: { bigprize: [] } });
+  f.controller.options({ automatic: true, mail: false, tasks: false, activities: false, welfare: false, codes: false, excludeTrial: true });
+  await f.controller.run();
+  assert.deepEqual(f.sent, [['sign', 1, 1], ['sign', 1, 2], ['sign', 1, 5]]);
+});
+
+test('reloaded sign and rank intents unlock only their next tiers with exact native evidence', async t => {
+  const f = fixture(t);
+  f.tasks.allTasks = [];
+  f.controller.options({ automatic: true, mail: false, activities: false, welfare: false, codes: false });
+  f.settings.set('account:41:attempts', { day: f.adapter.day(), items: {
+    'sign:1:1': { status: 'pending' }, 'ranked:1': { status: 'interrupted' },
+  } });
+  f.login.SubCheckGetInfo.push(2);
+  await f.controller.run();
+  assert.deepEqual(f.sent, []);
+  f.login.SubCheckGetInfo.push(1);
+  f.ranked.NewPWDailyRewardId = 1;
+  await f.controller.run();
+  assert.deepEqual(f.sent, [['sign', 1, 2], ['sign', 1, 5], ['ranked', 2]]);
+  assert.deepEqual(f.controller.snapshot().issues, []);
+});
+
+test('historical and precondition-blocked tasks do not starve the tail or count against the send cap', async t => {
+  const f = fixture(t);
+  f.controller.options({ automatic: true, sign: false, mail: false, activities: false, welfare: false, codes: false });
+  f.ranked.NewPWDailyRewardId = 2;
+  const items = {}, all = new Map();
+  for (let id = 1000; id < 3200; id++) {
+    all.set(id, { ...f.task, id, CanAward: id < 1200 || id >= 3198 });
+    if (id < 1200) items['task:' + id] = { status: 'confirmed' };
+  }
+  all.get(3198).baseVo = { ...f.task.baseVo, prevTask: 3199 };
+  f.tasks.allTasks = { _maps: Object.fromEntries(all) };
+  f.tasks.GetServerTaskDataByTaskID = id => all.get(id);
+  f.tasks.RequestTaskAward = id => { f.sent.push(id); all.get(id).HasAward = true; };
+  f.settings.set('account:41:attempts', { day: f.adapter.day(), items });
+  await f.controller.run();
+  assert.deepEqual(f.sent, [3199, 3198]);
+  assert.equal(f.controller.snapshot().confirmed, 2);
+});
+
+test('only completed server use counters can distinguish recruitment and skin milestones from a new cost', () => {
+  for (const [label, item] of [['消耗50个招募令', 8100201], ['累计消耗50个皮肤包', 435401]]) {
+    const task = { CanAward: true, IsNewQusetType: true, completeTimes: 0,
+      baseVo: { name: label, maxComplete: 1, HaveSelectReward: false },
+      TaskConditions: [{ reqId: 1, reqType: 19, Param1: item, MaxCount: 50 }],
+      condition_data: [{ condition_id: 0, condition_cnt: 50 }] };
+    assert.equal(taskSkipReason(task), '');
+    for (const change of [{ condition_data: [] }, { condition_data: [{ condition_cnt: 49 }] },
+      { TaskConditions: [{ ...task.TaskConditions[0], reqType: 30 }] },
+      { TaskConditions: [{ ...task.TaskConditions[0], Param1: 1 }] },
+      { baseVo: { ...task.baseVo, desc: '领取时扣除1张手气卡' } },
+      { baseVo: { ...task.baseVo, HaveSelectReward: true } }]) {
+      assert.notEqual(taskSkipReason({ ...task, ...change }), '');
+    }
+  }
+});
+
+test('legacy single award accepts the matching native response only and releases all listeners', async t => {
+  const f = fixture(t);
+  f.ranked.NewPWDailyRewardId = 2;
+  f.controller.options({ automatic: true, sign: false, mail: false, welfare: false, activities: false, codes: false });
+  f.task.baseVo.CanOneReceive = false;
+  f.tasks.RequestTaskAward = (...args) => {
+    f.sent.push(args);
+    f.proxy.event(22010, { TaskID: 102, CompleteTimes: 1 });
+    f.proxy.event('SmsgClientTaskRewardResponse', { Protocol: { TaskID: 101, errCode: 2, CompleteTimes: 1 } });
+    f.proxy.event('SmsgClientTaskRewardResponse', { Protocol: { TaskID: 101 } });
+    f.proxy.event(22010, { TaskID: 101, CompleteTimes: 0 });
+  };
+  await f.controller.run();
+  assert.deepEqual(f.sent, [[101, 0, 0]]);
+  assert.equal(f.controller.snapshot().confirmed, 1);
+  assert.equal(Object.values(f.proxy._events).flat().length, 0);
+});
+
+test('one unavailable category does not discard unrelated actions or report a complete scan', async t => {
+  const f = fixture(t);
+  f.adapter.signRows = () => { throw new Error('loading'); };
+  f.controller.options({ automatic: true, mail: false, welfare: false, activities: false, codes: false });
+  await f.controller.run();
+  assert.deepEqual(f.sent, [['task', 101, 0, 1], ['ranked', 1], ['ranked', 2]]);
+  assert.match(f.controller.snapshot().status, /部分奖励数据未就绪/);
+});
+
+test('a change after saving the intent cancels before dispatch and leaves the reward available', async t => {
+  const f = fixture(t);
+  f.controller.options({ automatic: true, sign: false, welfare: false, tasks: false, activities: false, codes: false });
+  const unsubscribe = f.controller.subscribe(state => {
+    if (state.config.mail && state.status.startsWith('正在领取：邮件')) f.controller.options({ mail: false });
+  });
+  await f.controller.run(); unsubscribe();
+  assert.deepEqual(f.sent, []);
+  assert.deepEqual(f.settings.get('account:41:attempts').items, {});
+  f.controller.options({ mail: true });
+  await f.controller.run();
+  assert.deepEqual(f.sent.map(row => row[0]), ['mail-item', 'mail-gift']);
+});
+
 function onlineRewards(t) {
   const f = fixture(t, { timeout: 100 });
   f.controller.options({ automatic: true, sign: false, mail: false, tasks: true, activities: false, welfare: false, codes: false });
@@ -262,6 +371,8 @@ for (const rendered of [true, false]) test(`restored automation waits for a moun
     assert.deepEqual(lookups, []);
     assert.equal(f.settings.get('account:41:attempts'), undefined);
     assert.equal(doc.querySelector('[data-reward-option=automatic]').disabled, true);
+    assert.equal(doc.querySelectorAll('[data-reward-exclusions] button:disabled').length, 6);
+    assert.equal(doc.querySelectorAll('[data-tree-paid]:disabled').length, 2);
   }
 
   hall.initialized = true;
@@ -444,6 +555,33 @@ test('account changes interrupt an in-flight request and leave other account set
   assert.equal(f.controller.snapshot().config.automatic, false);
   assert.match(f.controller.snapshot().status, /已停止/);
 });
+test('an old claim cannot replace the next day or reloaded plugin ledgers', async t => {
+  for (const change of ['day', 'dispose']) {
+    const f = fixture(t);
+    const newer = { day: '2026-11-14', items: { 'task:101': { status: 'pending' } } };
+    const permanent = { 'code:ALREADY_SENT': { status: 'confirmed' } };
+    f.login.RequestLoginPrize = () => {
+      f.sent.push('old-sign');
+      if (change === 'day') f.timer.ServerDate = new Date(2026, 10, 14);
+      else { f.scope.dispose(); newer.day = '2026-11-13'; }
+      f.settings.set('account:41:attempts', newer);
+      f.settings.set('account:41:permanent-attempts', permanent);
+    };
+    await enable(f.controller).run();
+    assert.deepEqual(f.sent, ['old-sign']);
+    assert.deepEqual(f.settings.get('account:41:attempts'), newer);
+    assert.deepEqual(f.settings.get('account:41:permanent-attempts'), permanent);
+  }
+});
+test('a simultaneous check does not overwrite another window’s pending claim during preparation', async t => {
+  const f = fixture(t);
+  f.controller.options({ automatic: true, activities: false, welfare: false, mail: false, tasks: false, codes: false });
+  const pending = { day: f.adapter.day(), items: { 'sign:1:1': { status: 'pending', at: 1 } } };
+  f.adapter.prepare = async () => { f.settings.set('account:41:attempts', pending); };
+  await f.controller.run();
+  assert.deepEqual(f.sent, []);
+  assert.deepEqual(f.settings.get('account:41:attempts'), pending);
+});
 
 test('disable interrupts waits, removes native listeners and blocks later sends', async t => {
   const f = fixture(t);
@@ -555,8 +693,30 @@ test('release panel contains six reward cards and three code switches with no ed
   assert.equal(shadow.querySelectorAll('[data-rewards-attention], [data-rewards-code-history], [data-reward-choices]').length, 0);
   assert.equal(shadow.querySelectorAll('input').length, 0);
   const excluded = shadow.querySelector('[data-reward-option=excludeBeans]');
-  assert.ok([...shadow.querySelectorAll('[data-reward-exclusions] button')].every(button => button.disabled));
+  assert.ok([...shadow.querySelectorAll('[data-reward-exclusions] button')].every(button => !button.disabled));
   assert.ok([...shadow.querySelectorAll('[data-reward-code-options] button')].every(button => !button.disabled));
+  assert.match(shadow.querySelector('[data-reward-code-options]').textContent, /独立开关/);
+  const free = shadow.querySelector('[data-tree-paid=false]'), paid = shadow.querySelector('[data-tree-paid=true]');
+  assert.equal(free.getAttribute('aria-pressed'), 'true');
+  assert.equal(paid.getAttribute('aria-pressed'), 'false');
+  assert.match(shadow.querySelector('.reward-tree').textContent, /每次最多 200 元宝/);
+  paid.click();
+  assert.equal(f.controller.snapshot().config.treePaid, true);
+  assert.equal(free.getAttribute('aria-pressed'), 'false');
+  assert.equal(paid.getAttribute('aria-pressed'), 'true');
+  f.game.getSelf().ClientId = 42;
+  paid.click();
+  assert.equal(f.controller.snapshot().config.treePaid, false);
+  assert.equal(f.settings.get('account:42:options'), undefined);
+  f.game.getSelf().ClientId = 41;
+  free.click(); // The old account's panel must refresh before accepting a change.
+  assert.equal(f.controller.snapshot().config.treePaid, true);
+  free.click();
+  assert.equal(f.controller.snapshot().config.treePaid, false);
+  excluded.click();
+  assert.equal(f.controller.snapshot().config.excludeBeans, true);
+  assert.equal(f.controller.snapshot().config.automatic, false);
+  assert.deepEqual(f.sent, []);
   excluded.click();
   assert.equal(f.controller.snapshot().config.excludeBeans, false);
   shadow.querySelector('[data-reward-option=automatic]').click();

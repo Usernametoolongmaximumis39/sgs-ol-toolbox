@@ -1,6 +1,7 @@
 import { read, generalNames } from '../../shared/info-runtime.js';
 import { LAMP_PACKET_LIMIT, ownedLampIds, validLampRows } from '../../shared/lamp-packet.js';
 import { userId } from './model.js';
+import { requestNative } from '../../shared/request-native.js';
 
 const LAMP_CHECK_INTERVAL = 60 * 60 * 1000;
 
@@ -13,7 +14,7 @@ export function projectLamp(packet) {
 }
 
 export function createLampBanner(ctx) {
-  let root;
+  let root, revision = 0;
   const theme = () => {
     const t = ctx.themes?.current?.tokens;
     if (root && t) { root.style.background = t.surface; root.style.color = t.text; root.style.borderColor = t.border; }
@@ -27,9 +28,17 @@ export function createLampBanner(ctx) {
     root.style.left = Math.max(8, Math.min((r?.left || 0) + ((r?.width || ctx.window.innerWidth) - width) / 2, ctx.window.innerWidth - width - 8)) + 'px';
     root.style.top = Math.max(8, (r?.top || 0) + 12) + 'px';
   };
-  function clear() { root?.remove(); root = null; }
+  function clear() { revision++; root?.remove(); root = null; }
   ctx.scope.add(clear); ctx.scope.interval(position, 500);
-  function showMessage(message, closeLabel = '关闭这条好友提醒') {
+  async function showMessage(message, closeLabel = '关闭这条好友提醒') {
+    const account = ctx.native?.account().id, current = revision;
+    try {
+      await requestNative(ctx, 'notify', '在游戏上方提醒你好友资料或置顶好友武将的变化。', () => {
+        if (current === revision && account === ctx.native?.account().id) display(message, closeLabel);
+      });
+    } catch (error) { if (current === revision) ctx.reportError?.(error); }
+  }
+  function display(message, closeLabel) {
     if (!ctx.document.body || ctx.scope.signal.aborted) return;
     if (!root) {
       root = ctx.document.createElement('section'); root.dataset.socialLamps = ''; root.setAttribute('aria-label', '好友变化提醒');

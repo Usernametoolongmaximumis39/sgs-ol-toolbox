@@ -6,6 +6,7 @@ import { Settings, PackageStore } from '../src/core/storage.js';
 import { SessionJournal, installMessageBridge } from '../src/core/session.js';
 import { ThemeRegistry, BLACK_GOLD } from '../src/core/themes.js';
 import { PluginManager } from '../src/core/plugins.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { CARD_JOURNAL_EVENTS, initialState as initialCards, reduce as reduceCards } from '../src/plugins/cards/model.js';
 
 const pause = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -28,6 +29,7 @@ class MemoryPackageStore {
   async delete(id) { this.records.delete(id); }
 }
 
+const { nativePins, pin } = createFixturePins();
 async function pluginPackage(version = '0.1.0', { factor = 1, failActivate = false } = {}) {
   const manifest = { id: 'test.cards', name: '测试卡牌', version, apiVersion: 1, categories: ['game'] };
   const code = `return {
@@ -43,10 +45,10 @@ async function pluginPackage(version = '0.1.0', { factor = 1, failActivate = fal
       if (ctx.window.activationGate) await ctx.window.activationGate;
     }
   };`;
-  return { format: PACKAGE_FORMAT, manifest, code, sha256: await packageDigest(manifest, code) };
+  return pin({ format: PACKAGE_FORMAT, manifest, code, sha256: await packageDigest(manifest, code) });
 }
 
-async function harness(t, { store = new MemoryPackageStore(), journal = new SessionJournal(), settings = new Settings(new MemoryStorage()), builtin } = {}) {
+async function harness(t, { store = new MemoryPackageStore(), journal = new SessionJournal(), settings = new Settings(new MemoryStorage()), builtin, persistActivationFallback } = {}) {
   const metrics = { activations: [], disposals: [], seen: [], notifications: [] };
   const panels = new Map();
   const context = {
@@ -59,7 +61,7 @@ async function harness(t, { store = new MemoryPackageStore(), journal = new Sess
     } },
     themes: new ThemeRegistry(settings),
   };
-  const manager = new PluginManager({ journal, store, settings, context });
+  const manager = new PluginManager({ nativePins, journal, store, settings, context, persistActivationFallback });
   manager.registerBuiltin(builtin || compilePackage(await pluginPackage()));
   await manager.init();
   t.after(() => manager.dispose());
@@ -244,6 +246,77 @@ test('a startup package load failure can use the builtin while retaining the sto
   assert.equal(store.records.get('test.cards').active.code, active.code);
   assert.match(manager.loadIssues.get('test.cards').message, /校验失败/);
   assert.equal(store.records.get('test.cards').enabled, false);
+});
+
+test('repair keeps the working rollback copy through a failed write, restart and explicit rollback', async t => {
+  const id = 'test.cards', previous = await pluginPackage('0.2.0');
+  const good = await pluginPackage('0.3.0');
+  for (const enabled of [true, false]) for (const failure of ['checksum','compilation','activation']) {
+    if (!enabled && failure === 'activation') continue;
+    const active = failure === 'activation' ? await pluginPackage('0.3.0', { failActivate: true }) : { ...good, code: '' };
+    if (failure === 'compilation') {
+      active.sha256 = await packageDigest(active.manifest, active.code);
+      pin(active);
+    }
+    const original = { id, active, previous, enabled, uninstalled: false, appliedBuiltinMigrations: [previous.sha256] };
+    const store = new MemoryPackageStore([original]);
+    const { manager } = await harness(t, { store, persistActivationFallback: false });
+    assert.deepEqual(store.records.get(id), original);
+    assert.equal(manager.list()[0].version, '0.2.0');
+    assert.equal(manager.list()[0].active, enabled);
+    assert(manager.loadIssues.has(id));
+    store.failNextPut = true;
+    await assert.rejects(manager.install(good), /存储失败/);
+    assert.deepEqual(store.records.get(id), original);
+    assert.equal(manager.list()[0].version, '0.2.0');
+    assert.equal(manager.list()[0].active, enabled);
+    assert(manager.loadIssues.has(id));
+    await manager.install(good, { expectedVersion: '0.2.0', updateOnly: true });
+    assert.equal(manager.loadIssues.size, 0);
+    assert.deepEqual(store.records.get(id), { ...original, active: good });
+    manager.dispose();
+    const next = await harness(t, { store });
+    await next.manager.rollback(id);
+    assert.deepEqual(store.records.get(id), { ...original, active: previous, previous: good });
+    assert.equal(next.manager.list()[0].active, enabled);
+    assert.equal(next.manager.list()[0].rolledBack, true);
+  }
+});
+
+test('manual promotion of a fallback keeps the original pair and does not create a duplicate', async t => {
+  const id = 'test.cards', previous = await pluginPackage('0.2.0');
+  const active = { ...await pluginPackage('0.3.0'), code: '' };
+  for (const action of ['rollback','reinstall']) {
+    const store = new MemoryPackageStore([{ id, enabled: true, active, previous }]);
+    const { manager } = await harness(t, { store });
+    if (action === 'rollback') await manager.rollback(id);
+    else await manager.install(clone(previous));
+    assert.equal(manager.loadIssues.size, 0);
+    assert.deepEqual(store.records.get(id).active, previous);
+    assert.deepEqual(store.records.get(id).previous, active);
+    assert.equal(manager.list()[0].rolledBack, true);
+    await assert.rejects(manager.rollback(id), /校验失败/);
+    assert.equal(manager.list()[0].active, true);
+  }
+});
+
+test('if neither stored package loads, a repair can return to the actual bundled fallback', async t => {
+  const id = 'test.cards', bundledPackage = await pluginPackage('0.1.0');
+  const active = { ...await pluginPackage('0.3.0'), code: '' };
+  const previous = { ...await pluginPackage('0.2.0'), code: '' };
+  for (const bundled of [true, false]) {
+    const store = new MemoryPackageStore([{ id, enabled: true, active, previous }]);
+    const builtin = compilePackage(bundledPackage);
+    if (bundled) builtin.bundledPackage = bundledPackage;
+    const { manager } = await harness(t, { store, builtin });
+    assert.equal(manager.list()[0].source, '内置');
+    assert.deepEqual(store.records.get(id).previous, previous);
+    await manager.install(await pluginPackage('0.3.0'));
+    assert.deepEqual(store.records.get(id).previous, bundled ? bundledPackage : { builtin: true });
+    await manager.rollback(id);
+    assert.equal(manager.list()[0].version, '0.1.0');
+    assert.equal(manager.list()[0].active, true);
+  }
 });
 
 test('core upgrade replaces only exact released package digests and preserves disabled state and rollback', async t => {

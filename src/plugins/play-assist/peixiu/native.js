@@ -182,13 +182,14 @@ export function cardBox(window, ui) {
   return flatBox(window, ui.bmpFace) ?? (ui.parent ? nativeBox(window, ui) : null);
 }
 
-export function routeObstacles(window, { scene, self }, bar, cards) {
+export function routeObstacles(window, { scene, self, hand }, bar, cards) {
   const seats = new Set([self, ...items(scene.seatContainer?.seatUIs ?? scene.seatUIs)]);
   const portraits = [...seats].map(ui => {
     const avatar = ui?.seatAvatar ?? ui?.SeatAvatar;
     if (!avatar?.parent || avatar.alpha === 0 || avatar.displayedInStage === false) return null;
     const clip = avatar.scrollRect;
-    return nativeBox(window, avatar, clip?.x, clip?.y, clip?.width, clip?.height);
+    const box = nativeBox(window, avatar, clip?.x, clip?.y, clip?.width, clip?.height);
+    return box && { ...box, portrait: true };
   });
   const controls = [bar, self.spellSelector].filter(node => isShown(node) && node.parent && node.alpha !== 0).flatMap(node => {
     const prompt = node.txtOptMsg;
@@ -197,8 +198,19 @@ export function routeObstacles(window, { scene, self }, bar, cards) {
       ...items(node.btns).map(button => barButtonBox(window, node, button)),
     ];
   });
-  return [...portraits, ...controls, nativeBox(window, self.countdownTimer),
-    ...cards.map(({ ui }) => cardBox(window, ui))].filter(Boolean);
+  const faces = cards.map(({ ui, inHand }) => {
+    const face = ui.bmpFace;
+    // The shortcuts stay fixed while selecting. Reserve the whole lift of a
+    // flat hand card before the first click, using the renderer's own Y values.
+    if (inHand && hand && face?.render === hand && isShown(ui) && face.renderVisible !== false
+      && Number.isFinite(hand.SELECTED_Y) && face.renderY >= hand.SELECTED_Y && face.renderY <= hand.NORMAL_Y) {
+      const lifted = nativeBox(window, hand, face.renderX, hand.SELECTED_Y, face.renderWidth,
+        face.renderHeight + (hand.NORMAL_Y - hand.SELECTED_Y));
+      if (lifted) return lifted;
+    }
+    return cardBox(window, ui);
+  });
+  return [...portraits, ...controls, nativeBox(window, self.countdownTimer), ...faces].filter(Boolean);
 }
 
 export function cardAt(window, { hand, stage }, canvas, x, y) {

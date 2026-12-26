@@ -1,4 +1,4 @@
-import { DEVELOPMENT, MICROCLIENT, GITHUB_UPDATE_URL, LOCAL_MARKET_URL } from './distribution.js';
+import { DEVELOPMENT, BETA, MICROCLIENT, GITHUB_UPDATE_URL, LOCAL_MARKET_URL } from './distribution.js';
 import { Settings } from './storage.js';
 import { cachedMaterial, hasMaterialCache, cacheVerifiedPage } from './material-cache.js';
 import routes from '../shared/github-routes.cjs';
@@ -69,6 +69,10 @@ export function downloadMaterial(win, spec, signal, limit, timeoutMs, label) {
 
 async function downloadFromUrls(win, spec, signal, limit, timeoutMs, label, urls, singleRequest = false) {
   const failures = [];
+  if (BETA) {
+    urls = urls.filter(url => !routes.goldenAsset(url));
+    if (!urls.length) throw Error('测试版仅使用已缓存的外部素材。');
+  }
   // Descriptors restored from older caches can bypass registration.
   for (const url of urls) {
     if (signal.aborted) throw signal.reason || new Error(label + '加载已取消');

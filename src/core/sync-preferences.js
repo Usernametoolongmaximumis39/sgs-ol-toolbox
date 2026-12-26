@@ -106,8 +106,10 @@ function preservePending(remote, local, acknowledged, unionCollections) {
   for (const [group, value] of Object.entries(remote)) {
     if (group === 'toolbox' || group === 'pluginSettings') {
       safe[group] = Object.fromEntries(Object.entries(value).filter(([key]) => {
-        const previous = acknowledged[group]?.[key] ?? (group === 'toolbox' ? defaults[key] : undefined);
-        return JSON.stringify(local[group]?.[key]) === JSON.stringify(previous);
+        // null explicitly clears the screenshot shortcut or unlocks hand sorting.
+        const previous = acknowledged[group]?.[key];
+        const baseline = previous === undefined && group === 'toolbox' ? defaults[key] : previous;
+        return JSON.stringify(local[group]?.[key]) === JSON.stringify(baseline);
       }));
     } else if (unionCollections || JSON.stringify(local[group]) === JSON.stringify(acknowledged[group])) safe[group] = value;
   }
@@ -344,10 +346,12 @@ export function createPreferenceSync({ settings, sync, gameAccountKey, scope, ca
       return state?.account === id && !state.job && !state.error ? state.caughtUp || null : null;
     },
     async history(id) {
+      if (scope.closed) return undefined;
       const state = refresh();
       if (!state || state.account !== id) return undefined;
       if (state.history) return state.history;
       const saved = await cache.get(state.cacheKey);
+      if (scope.closed || refresh() !== state) return undefined;
       if (validHistory(saved)) state.history ??= { matches: saved.matches, ledger: saved.ledger };
       return state.history;
     },

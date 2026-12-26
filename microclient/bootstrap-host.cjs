@@ -55,8 +55,9 @@ function start() {
   let userData;
   try { userData = app.getPath('userData'); }
   catch (_) { userData = process.env.APPDATA ? path.join(process.env.APPDATA, 'SGSOL') : path.join(__dirname, '..'); }
-  const updateFile = path.join(userData, 'sgs-toolbox-runtime-update.json');
-  const bootFile = path.join(userData, 'sgs-toolbox-runtime-boot.json');
+  const beta = typeof __SGS_TOOLBOX_BETA__ !== 'undefined' && __SGS_TOOLBOX_BETA__;
+  const updateFile = path.join(userData, beta ? 'sgs-toolbox-beta-runtime-update.json' : 'sgs-toolbox-runtime-update.json');
+  const bootFile = path.join(userData, beta ? 'sgs-toolbox-beta-runtime-boot.json' : 'sgs-toolbox-runtime-boot.json');
   const cache = readCache(updateFile);
   const baseline = BUNDLED_RUNTIME_VERSION;
   const current = validEntry(cache?.current, baseline) ? cache.current : null;

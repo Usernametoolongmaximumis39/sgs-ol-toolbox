@@ -6,9 +6,10 @@ import { syncMilitaryLists } from './military-rewards.js';
 import { DEFAULT_CODE_SERVER, codeServerUrl, mergeCodeText } from './code-sources.js';
 import { rewardExclusions } from './exclusions.js';
 import { DAILY_FREE_GIFT_KEY, DAILY_FREE_GIFT_LABEL } from './daily-free-gift.js';
+import { spendReason } from './permissions.js';
 import { shareableCode, reportableCode, parseCodes, parseClipboardCodes, codeAttemptLabel, CLIPBOARD_PARSER_VERSION } from './codes.js';
 
-const defaults = { automatic: false, sign: true, mail: true, tasks: true, welfare: true, activities: true, autoFlip: false, codes: true, serverCodes: true, clipboardCodes: false, shareCodes: false, ...Object.fromEntries(rewardExclusions.map(([key]) => [key, key !== 'excludeBeans'])) };
+const defaults = { automatic: false, sign: true, mail: true, tasks: true, welfare: true, treePaid: false, activities: true, autoFlip: false, codes: true, serverCodes: true, clipboardCodes: false, shareCodes: false, ...Object.fromEntries(rewardExclusions.map(([key]) => [key, key !== 'excludeBeans'])) };
 const names = { sign: '签到', mail: '邮件', tasks: '任务', welfare: '福利', activities: '活动', codes: '兑换码' };
 const safely = fn => { try { return fn(); } catch { return undefined; } };
 const uncertainStatuses = new Set(['pending', 'unconfirmed', 'interrupted']);
@@ -131,7 +132,7 @@ export function awaitClaim(action, { signal, valid, timeout = 8000, poll = 100 }
   });
 }
 
-export function createRewardsController({ adapter, settings, scope, sources, timeout = 8000, poll = 100, now = () => Date.now() }) {
+export function createRewardsController({ adapter, settings, scope, sources, grants, timeout = 8000, poll = 100, now = () => Date.now() }) {
   const listeners = new Set();
   const pendingActions = new Map();
   // Shared by plugin activations in the same game page, not by accounts/days.
@@ -150,7 +151,8 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
     return { ...defaults, codeText: '', codeServerUrl: sources?.defaultUrl || DEFAULT_CODE_SERVER, ...saved,
       ...(saved.schemaVersion !== 2 ? { sign: true, mail: true, tasks: true, welfare: true, activities: true, serverCodes: true } : {}),
       ...(saved.codeServerUrl === 'http://127.0.0.1:17321' && sources?.defaultUrl === DEFAULT_CODE_SERVER ? { codeServerUrl: DEFAULT_CODE_SERVER } : {}),
-      schemaVersion: 2, ...(!owner ? { automatic: false } : {}) };
+      // Legacy automation and purchase history do not authorize paid purchases.
+      schemaVersion: 2, treePaid: saved.treePaid === true, ...(!owner ? { automatic: false } : {}) };
   }
   state.status = config().automatic ? '自动领取已开启，等待检查' : state.status;
   const excludedAttempt = (id, entry) => treeStep(id) || /^lamp:/.test(id) ||
@@ -198,9 +200,11 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
     }
     if (change.codeServerUrl !== undefined) verifiedCodes.clear();
     try { settings.set(key(owner) + 'options', next); }
-    catch { state.status = '设置保存失败，未启用自动领取'; emit(); return false; }
+    catch { state.status = '设置保存失败，仍按原设置执行'; emit(); return false; }
     if (change.clipboardCodes === false || change.serverCodes === false || change.codes === false || change.shareCodes === false || change.codeServerUrl !== undefined) sourceAborter?.abort();
-    if (change.clipboardCodes === true) { sources?.resumeClipboard?.(); nextClipboardAt = 0; }
+    if (change.clipboardCodes === true) { grants?.retry('clipboard'); sources?.resumeClipboard?.(); nextClipboardAt = 0; }
+    if (change.shareCodes === true) grants?.retry('upload');
+    if (change.automatic === true || change.treePaid === true || change.autoFlip === true) grants?.retry('spend');
     if (Object.keys(change).some(name => name !== 'codeText')) nextAutoAt = 0;
     if (typeof change.automatic === 'boolean') state.status = change.automatic ? '自动领取已开启，等待检查' : '自动领取已关闭';
     emit(); return true;
@@ -212,18 +216,32 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
     if (!['server', 'clipboard'].includes(kind) || !sources || state.sourceLoading || (running && !duringRun) || scope.signal.aborted) return false;
     const owner = account(), before = config();
     if (!owner || !before.codes || (kind === 'clipboard' && (!before.clipboardCodes || sources.canReadClipboard?.() === false)) || (kind === 'server' && (!before.serverCodes || appliedServer.has(owner)))) return false;
+    if (kind === 'clipboard' && grants?.blocked('clipboard')) return false;
     if (seenAccount !== owner) { seenAccount = owner; logs = []; }
     const control = new AbortController(); sourceAborter = control;
     const cancel = () => control.abort();
     signal?.addEventListener('abort', cancel, { once: true });
     if (signal?.aborted) cancel();
-    const valid = () => !control.signal.aborted && !scope.signal.aborted && account() === owner &&
-      config().codes &&
-      (kind === 'server' ? config().codeServerUrl === before.codeServerUrl : config().clipboardCodes);
+    const valid = () => {
+      if (control.signal.aborted || scope.signal.aborted || account() !== owner) return false;
+      // Another window can disable this source without aborting our local request.
+      const current = config();
+      return current.codes && (kind === 'server'
+        ? current.serverCodes && current.codeServerUrl === before.codeServerUrl
+        : current.clipboardCodes);
+    };
     state.sourceLoading = true; state.sourceStatus = kind === 'server' ? '正在读取服务器兑换码' : '正在读取剪贴板'; emit();
     let timer, abortListener;
     try {
       if (!valid()) return false;
+      if (kind === 'clipboard' && grants && !grants.has('clipboard')) {
+        const allowed = await grants.request('clipboard', '在游戏窗口获得焦点时定期读取剪贴板文字，识别并兑换新口令。');
+        if (!valid() || sources.canReadClipboard?.() === false) return false;
+        if (!allowed || !grants.has('clipboard')) {
+          state.sourceStatus = '未获得剪贴板权限，已跳过读取';
+          return false;
+        }
+      }
       const cancelled = new Promise((_, reject) => {
         abortListener = () => reject(new Error('读取已取消'));
         control.signal.addEventListener('abort', abortListener, { once: true });
@@ -242,12 +260,12 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
       }
       const work = kind === 'server' ? serverSession.promise : sources.readClipboard();
       const incoming = await Promise.race([work, cancelled]);
-      if (!valid()) return false;
+      if (!valid() || kind === 'clipboard' && grants?.has('clipboard') === false) { state.sourceStatus = ''; return false; }
       let fingerprint;
       if (kind === 'clipboard') {
         if (typeof incoming !== 'string' || incoming.length > 16000) throw new Error('剪贴板文本过长或不是文本，已跳过');
         fingerprint = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(incoming)))].map(value => value.toString(16).padStart(2, '0')).join('');
-        if (!valid()) return false;
+        if (!valid() || grants?.has('clipboard') === false) return false;
         if (settings.get(key(owner) + 'last-clipboard', '') === fingerprint && settings.get(key(owner) + 'clipboard-parser-version', 0) === CLIPBOARD_PARSER_VERSION) {
           state.sourceStatus = '剪贴板未变化，已跳过'; return false;
         }
@@ -285,7 +303,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
   function inspect(selected = config(), context) {
     let plan;
     try { plan = adapter.ready?.() === false ? { actions: [], notes: [] } : planRewards(adapter, selected, context); }
-    catch { return { actions: [], notes: [{ category: 'system', text: '读取游戏数据失败，请稍后重试' }] }; }
+    catch { plan = { actions: [], notes: [{ category: 'system', text: '读取游戏数据失败，请稍后重试', incomplete: true }] }; }
     state.pending = plan.actions.length;
     state.capabilities = plan.notes;
     return plan;
@@ -315,14 +333,21 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
     const valid = () => !scope.signal.aborted && !signal.aborted && account() === owner && day() === date;
     state.running = true; state.status = `正在领取：${action.label}`;
     pendingActions.set(action.key, { action, owner, date });
+    const currentChoiceLedger = () => {
+      const latest = valid() && settings.get(storageKey, {});
+      if (latest?.day === date && JSON.stringify(latest.items?.[action.key]) === JSON.stringify(entry)) return latest;
+      pendingActions.delete(action.key);
+      if (valid()) state.status = '领取记录已变化，请在游戏内核对';
+      return null;
+    };
     // Queue into a microtask so running locks both manual clicks and automation
     // before native code can synchronously emit a reply.
     running = Promise.resolve().then(async () => {
+      if (!currentChoiceLedger()) return false;
       const result = await awaitClaim(action, { signal, valid, timeout, poll });
-      if (!scope.signal.aborted) {
-        const latest = settings.get(storageKey, {});
-        if (latest.day === date) settings.set(storageKey, { ...latest, items: { ...latest.items, [action.key]: { ...entry, ...result, at: now() } } });
-      }
+      const latest = currentChoiceLedger();
+      if (!latest) return false;
+      settings.set(storageKey, { ...latest, items: { ...latest.items, [action.key]: { ...entry, ...result, at: now() } } });
       if (!uncertainStatuses.has(result.status)) pendingActions.delete(action.key);
       if (valid()) { state.status = `${action.label}：${result.text}`; log('tasks', state.status, result.status); }
       return result.status === 'confirmed';
@@ -347,7 +372,10 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
     const valid = () => !scope.signal.aborted && !signal.aborted && account() === owner && day() === date;
     const ordinaryRewards = () => source !== 'clipboard' && config().automatic;
     const enabled = category => config()[category] && (category === 'codes' || ordinaryRewards());
-    const planContext = { welfareValid: () => valid() && enabled('welfare') };
+    const planContext = {
+      welfareValid: () => valid() && enabled('welfare'),
+      treePaidEnabled: () => valid() && enabled('welfare') && config().treePaid,
+    };
     const storageKey = key(owner) + 'attempts';
     const previous = settings.get(storageKey, {});
     const ledger = previous?.day === date && previous?.items && typeof previous.items === 'object' ? { day: date, items: { ...previous.items } } : { day: date, items: {} };
@@ -355,14 +383,25 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
     const saved = settings.get(permanentKey, {});
     const permanent = saved && typeof saved === 'object' && !Array.isArray(saved) ? { ...saved } : {};
     const record = action => action.permanent ? permanent : ledger.items;
-    const write = () => { settings.set(storageKey, ledger); settings.set(permanentKey, permanent); };
+    // Preparation and native replies can yield to a second window. Never replace
+    // its newer pending intents with our earlier snapshot, even on the same day.
+    let dailyRevision = JSON.stringify(previous), permanentRevision = JSON.stringify(saved);
+    function persist(storage, value, revision) {
+      if (!valid() || JSON.stringify(settings.get(storage, {})) !== revision) throw new Error('领取记录已变化');
+      settings.set(storage, value);
+      return JSON.stringify(value);
+    }
+    function write(records) {
+      if (!records || records === ledger.items) dailyRevision = persist(storageKey, ledger, dailyRevision);
+      if (!records || records === permanent) permanentRevision = persist(permanentKey, permanent, permanentRevision);
+    }
     let completeRun, failRun;
     const runResult = new Promise((resolve, reject) => { completeRun = resolve; failRun = reject; });
     running = runResult;
     state = { ...state, running: true, sourceError: '', status: '正在检查可领取奖励', confirmed: 0, lastRun: now() }; emit();
     (async () => {
       const noted = new Set(), skipped = new Set(), treeSentThisRun = new Set();
-      let count = 0, unresolved = 0, rejected = 0, lastFailure = '';
+      let count = 0, unresolved = 0, rejected = 0, lastFailure = '', incomplete = false;
       let dailyFreeGiftCount, giftCheckedAt, treeReady = !adapter.prepare, treeWaiting = false;
       const newPermanentUnresolved = new Set();
       const militaryLists = new Map(), waitingForMilitary = new Set();
@@ -441,15 +480,17 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
           planContext.questInfo = prepared?.questInfo;
           dailyFreeGiftCount = prepared?.dailyFreeGiftCount;
           treeReady = prepared?.treeReady !== false;
-          if (prepared?.incomplete) log('system', '部分奖励配置加载失败，仍检查已就绪的领取项目');
+          incomplete = !!prepared?.incomplete;
         }
       }
-      catch { log('system', '部分奖励配置加载失败，仍检查已就绪的领取项目'); }
+      catch { incomplete = true; }
+      if (incomplete && valid()) log('system', '部分奖励配置加载失败，仍检查已就绪的领取项目');
       if (valid()) reconcile();
       const codeTotal = inspect(selection(), planContext).actions.filter(item => item.category === 'codes').length;
       let codeAttempted = 0;
       while (valid() && count < 200) {
-        const plan = inspect(selection(), planContext);
+        const selected = selection();
+        const plan = inspect(selected, planContext);
         const syncKind = enabled('activities') && Object.keys(militaryNames).find(kind => !militaryLists.has(kind) &&
           (plan.actions.some(item => militaryKind(item.key) === kind) || Object.entries(ledger.items).some(([key, entry]) =>
             militaryKind(key) === kind && uncertainStatuses.has(entry?.status) && !excludedAttempt(key, entry))));
@@ -461,6 +502,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
           continue; // Re-plan with the refreshed lists before selecting a tier.
         }
         for (const note of plan.notes) {
+          if (note.incomplete) incomplete = true;
           const id = note.category + note.text;
           if (!noted.has(id)) { noted.add(id); log(note.category, note.text); }
         }
@@ -497,8 +539,14 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
             (!blockedGroups.has(group) || canRecover || canRetryGift) && !blockedMilitaryBatches.has(group) &&
             !(tier && blockedGroups.has(`activity:${tier[1]}`));
         };
+        // A prerequisite can be further down in the native list. Revisit
+        // blocked rows after a real action changes the state, without
+        // spending the 200-send budget or permanently skipping that key.
+        const ready = item => canClaim(item) && safely(item.eligible);
         const gift = plan.actions.find(item => item.key === DAILY_FREE_GIFT_KEY);
-        const action = gift && canClaim(gift) ? gift : plan.actions.find(canClaim);
+        const action = gift && ready(gift) ? gift :
+          plan.actions.find(item => item.category !== 'codes' && !treeStep(item.key) && ready(item)) ||
+          plan.actions.find(ready);
         if (!action) break;
         if (!valid()) break;
         if (!enabled(action.category)) { skipped.add(action.key); continue; }
@@ -506,32 +554,50 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
         const prior = records[action.key];
         const isDailyGift = action.key === DAILY_FREE_GIFT_KEY, isTree = treeStep(action.key);
         const attemptData = isDailyGift ? { attempts: giftAttempts(prior) + 1 } : {};
-        if (!safely(action.eligible)) { skipped.add(action.key); continue; }
-        if (safely(action.done) === true) { records[action.key] = { status: 'confirmed' }; continue; }
+        if (safely(action.done) === true) { skipped.add(action.key); continue; }
+        if (isTree && grants && !grants.has('spend')) {
+          const allowed = await grants.request('spend', action.label + '。' + spendReason);
+          if (!valid()) break;
+          if (!allowed || !grants.has('spend')) {
+            skipped.add(action.key);
+            log(action.category, action.label + '：未获得消费与道具权限，已跳过');
+          }
+          // Re-plan from current game state and settings after any prompt.
+          continue;
+        }
         if (!isTree && Object.keys(records).length >= (action.permanent ? 5000 : 1000)) { state.status = '领取记录已达上限，请手动领取剩余奖励'; break; }
+        let priorKey;
         if (action.mailRecovery) {
           const { previous, readKey } = action.mailRecovery;
-          const priorKey = `mail-legacy:${action.key.slice(5)}:${Number(previous.at) || 0}`;
+          priorKey = `mail-legacy:${action.key.slice(5)}:${Number(previous.at) || 0}`;
           records[priorKey] = { ...previous, priorStatus: previous.status, status: 'superseded', reason: readKey ? 'native-read-first-repair' : 'read-unclaimed-item' };
         }
         // Persist intent before sending. Any permitted recovery must first
         // bring independent, current evidence back from the game.
         records[action.key] = { status: 'pending', at: now(), label: action.label, workflowGroup: rewardWorkflowGroup(action), ...attemptData, ...(action.flowVersion ? { flowVersion: action.flowVersion } : {}) };
-        try { write(); }
+        try { write(records); }
         catch { state.status = '无法保存领取记录，本轮未继续发送请求'; log('system', state.status, 'error'); break; }
         pendingActions.set(action.key, { action, owner, date });
         count++; state.status = action.category === 'codes'
           ? `正在兑换 ${++codeAttempted}/${codeTotal}：${action.code}`
           : `正在领取：${action.label}`; emit();
-        const needsWelfare = isDailyGift || isTree;
-        const result = await awaitClaim(action, { signal, valid: () => valid() && (needsWelfare ? enabled('welfare') :
-          action.category === 'tasks' ? enabled('tasks') : action.category === 'codes' || ordinaryRewards()), timeout, poll });
+        // A settings edit while the intent is being saved/displayed must
+        // not turn a skipped operation into a day-long pending claim.
+        const current = config();
+        const cancelled = !enabled(action.category) || (action.category !== 'codes' &&
+          (rewardExclusions.some(([key]) => current[key] !== selected[key]) ||
+           (action.key.startsWith('free-flip:') && !current.autoFlip) || (isTree && grants?.has('spend') === false)));
+        const result = cancelled || !safely(action.eligible) ? { status: 'not-sent' } :
+          await awaitClaim(action, { signal, valid: () => valid() && (!isTree || grants?.has('spend') !== false) &&
+            (action.category === 'codes' || enabled(action.category)), timeout, poll });
+        if (!valid()) break;
         if (result.status === 'not-sent') {
+          if (priorKey) delete records[priorKey];
           if (prior) records[action.key] = prior;
           else delete records[action.key];
           pendingActions.delete(action.key);
           skipped.add(action.key);
-          if (!scope.signal.aborted && day() === date) write();
+          write(records);
           continue;
         }
         if (isTree) {
@@ -544,7 +610,7 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
         }
         records[action.key] = { status: result.status, at: now(), label: action.label, text: result.text, workflowGroup: rewardWorkflowGroup(action), ...attemptData, ...(action.flowVersion ? { flowVersion: action.flowVersion } : {}) };
         if (!uncertainStatuses.has(result.status)) pendingActions.delete(action.key);
-        try { if (!isDailyGift || (!scope.signal.aborted && day() === date)) write(); }
+        try { write(records); }
         catch { /* A saved pending intent is reconciled on a later run. */ }
         log(action.category, `${action.label}：${result.text}`, result.status);
         if (result.status === 'confirmed') {
@@ -552,7 +618,22 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
           if (action.category === 'codes' && (sources?.communityConfirmations ? reportableCode(action.code) : verifiedCodes.has(action.code) && shareableCode(action.code)) && config().codes && config().shareCodes && sources?.shareCode && valid()) {
             const sharing = new AbortController(); sourceAborter = sharing;
             const cancel = () => sharing.abort(); signal.addEventListener('abort', cancel, { once: true });
-            try { await sources.shareCode(config().codeServerUrl, action.code, { signal: sharing.signal, account: owner }); }
+            const url = config().codeServerUrl;
+            const current = () => {
+              if (!valid() || sharing.signal.aborted || grants?.has('upload') === false) return false;
+              const live = config();
+              return live.codes && live.shareCodes && live.codeServerUrl === url;
+            };
+            try {
+              if (grants && !grants.has('upload')) {
+                const allowed = await grants.request('upload', '共享游戏确认成功的单个兑换码。官方服务会收到账号摘要、共享身份及工具箱版本类型。');
+                if (!allowed) {
+                  if (valid()) log('codes', '未获得上传权限，未共享兑换码');
+                  continue;
+                }
+              }
+              if (current()) await sources.shareCode(url, action.code, { signal: sharing.signal, account: owner, current });
+            }
             catch { log('codes', '共享未完成；本机兑换结果已保存', 'error'); }
             finally { signal.removeEventListener('abort', cancel); if (sourceAborter === sharing) sourceAborter = null; }
           }
@@ -572,10 +653,11 @@ export function createRewardsController({ adapter, settings, scope, sources, tim
       if (valid() && waitingForMilitary.size) state.status += ` 等待游戏同步${[...waitingForMilitary].map(kind => militaryNames[kind]).join('、')}领取记录。`;
       if (valid() && rejected) state.status += `；${rejected} 项失败：${lastFailure}`;
       if (count >= 200) state.status = `本轮已达 200 项上限，已确认 ${state.confirmed} 项`;
+      if (valid() && incomplete) state.status = state.status.replace(/。?$/, '。部分奖励数据未就绪，下轮再检查。');
       return snapshot();
     })().catch(() => { state.status = '读取或领取发生异常，本轮已停止'; log('system', state.status, 'error'); return snapshot(); }).finally(() => {
       state.running = false; running = null; aborter = null;
-      if (source !== 'clipboard') nextAutoAt = now() + 60000;
+      if (source !== 'clipboard') nextAutoAt = valid() ? now() + 60000 : 0;
       nextClipboardAt = now() + 1000; emit();
     }).then(completeRun, failRun);
     return runResult;

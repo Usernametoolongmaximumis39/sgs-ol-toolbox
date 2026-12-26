@@ -168,6 +168,21 @@ internal static class MaintenanceDownload
     internal static byte[] DownloadScript(string edition)
     {
         string name = EditionName(edition);
+#if TOOLBOX_BETA
+        const string beta = "https://update.3gs.xyz/beta/";
+        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+        {
+            byte[] release = Fetch(beta + "release.json", deadline.Token, false, null);
+            string expected = ReleaseDigest(release, name);
+            byte[] bytes = Fetch(beta + name + "/toolbox.user.js", deadline.Token, false, null);
+            VerifyDigest(bytes, expected);
+            ValidateScript(bytes);
+            string header = Encoding.UTF8.GetString(bytes, 0, Math.Min(bytes.Length, 65536)).Split(new[] { "// ==/UserScript==" }, StringSplitOptions.None)[0];
+            if (!header.Contains("// @downloadURL  " + beta + name + "/toolbox.user.js\n"))
+                throw new InvalidDataException("公测脚本更新地址不符。");
+            return bytes;
+        }
+#else
         var original = new Uri(Root, name + "/toolbox.user.js");
         var manifest = new Uri(Root, "release.json");
 
@@ -184,6 +199,7 @@ internal static class MaintenanceDownload
         // Raw is last, but it need not wait for stalled nodes to time out.
         using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
             return ScriptRace(Nodes(original).Concat(new[] { original.AbsoluteUri }).ToArray(), digest, deadline.Token);
+#endif
     }
 
     // The same download path can be exercised against independent loopback HTTP fixtures.

@@ -368,20 +368,21 @@ test('preload bootstrap runs active code once and falls back with older or fault
   for (const reply of [null, new Error('missing handler'), { mode: 'code', source: '' }]) assert.equal(start(reply).rendered, 1);
 });
 
-test('packaged main shell includes the start page, five channel entries and session restore', async t => {
+test('packaged main shell includes the start page, five channel entries without a history menu', async t => {
   const f = fixture(t), boot = f.start();
   const shell = boot.contents(f.shellURL, 'window');
   const sources = [];
   shell.executeJavaScript = async source => { sources.push(source); };
   shell.emit('did-finish-load');
-  assert(sources.some(source => source.includes('sgs-start-page') && source.includes('data-sp-restore-all')
+  assert(sources.some(source => source.includes('sgs-start-page') && !source.includes('data-sp-restore-all')
     && source.includes('data-control="home"')), 'packaged shell must actually mount the start page');
   const sender = { sender: shell, frameId: 4, processId: 7 };
   const result = await boot.core(sender, 'android:list');
   assert.deepEqual(asJSON(result.channels.map(c => c.id)).sort(), ['honor', 'huawei', 'oppo', 'vivo', 'xiaomi']);
   const tabs = await boot.core(sender, 'tabs:list');
   assert.equal(tabs.active, null);
-  await boot.core(sender, 'tabs:restore-all');
+  assert.deepEqual(asJSON(tabs.tabs), []);
+  await assert.rejects(boot.core(sender, 'tabs:restore-all'));
   assert.equal(f.requests.length, 0);
 });
 

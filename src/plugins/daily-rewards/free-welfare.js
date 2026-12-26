@@ -46,12 +46,15 @@ export function freeShopEntries(adapter) {
   const dailyEntries = entries.filter(item => itemId(item) === DAILY_FREE_GIFT_ID);
   const dailyGift = dailyEntries.find(inSellTime) || dailyEntries[0] || configuredDailyFreeGift(adapter)[0];
   if (!dailyEntries.length && dailyGift) entries.push(dailyGift);
-  const seen = new Set();
-  return entries.filter(item => {
+  const byId = new Map();
+  for (const item of entries) {
     const id = itemId(item);
-    if (!positive(id) || seen.has(id) || (id === DAILY_FREE_GIFT_ID && item !== dailyGift)) return false;
-    seen.add(id); return true;
-  });
+    if (!positive(id) || (id === DAILY_FREE_GIFT_ID && item !== dailyGift)) continue;
+    // GetTargetSaleConfigs includes past and future sale periods. Do not let
+    // an expired row hide the currently listed offer for the same item.
+    if (!byId.has(id) || (!inSellTime(byId.get(id)) && inSellTime(item))) byId.set(id, item);
+  }
+  return [...byId.values()];
 }
 
 function zeroCost(item) {
@@ -130,6 +133,53 @@ export async function prepareFreeWelfare(adapter, selected = {}) {
   return giftCount;
 }
 
+// The native cumulative prayer reward is a separate no-cost action. The draw
+// response and the total number of prayers cannot prove that a tier was taken.
+export function prayerTierClaimed(manager, round, tier) {
+  const state = read(() => manager.GetChangeInfoById(round));
+  if (Number(state?.roundId) !== round) return undefined;
+  const ids = state.timesAwardState ?? read(() => manager.GetQiFuCntFinshReward(round));
+  if (!Array.isArray(ids) || !ids.every(positive)) return undefined;
+  const claimed = ids.some(id => Number(id) === tier);
+  const displayed = read(() => manager.GetHasAwardIds?.(round));
+  if (displayed != null && (!Array.isArray(displayed) || displayed.some(id => Number(id) === tier) !== claimed)) return undefined;
+  return claimed;
+}
+
+function prayerTierActions(adapter, manager, round) {
+  if (typeof manager.clientQifuRewardCntReq !== 'function' || typeof manager.GetQiFuCntReward !== 'function') return [];
+  const sameRound = () => valid(adapter) && adapter.manager('NewBlessManager') === manager && manager.destroyed !== true &&
+    Number(read(() => manager.GetChangeInfoById(round).roundId)) === round;
+  const open = () => sameRound() && read(() => manager.IsInBlessTime(round)) === true;
+  if (!open()) return [];
+  const tiers = () => rows(read(() => manager.GetQiFuCntReward(round)), 128);
+  const actions = [];
+  for (const row of tiers()) {
+    const id = Number(row?.id), count = Number(row?.count);
+    if (!positive(id) || !positive(count)) continue;
+    const rewards = () => {
+      const matches = tiers().filter(item => Number(item?.id) === id);
+      if (matches.length !== 1 || Number(matches[0].count) !== count) return null;
+      const items = matches[0].awards;
+      if (!Array.isArray(items) || !items.length || !items.every(item => positive(item?.goodId) && positive(item?.goodCount))) return null;
+      return items.map(item => ({ ItemID: Number(item.goodId), ItemNum: Number(item.goodCount) }));
+    };
+    const eligible = () => {
+      if (!open() || prayerTierClaimed(manager, round, id) !== false) return false;
+      const total = Number(read(() => manager.GetChangeInfoById(round).totalTimes));
+      return Number.isSafeInteger(total) && total >= count && !!rewards();
+    };
+    if (!eligible()) continue;
+    actions.push({
+      key: `welfare:bless-tier:${round}:${id}`, category: 'welfare', label: `祈福累计 ${count} 次奖励`, manager, rewards, eligible,
+      done: () => sameRound() && prayerTierClaimed(manager, round, id) === true,
+      send: () => eligible() ? manager.clientQifuRewardCntReq(round, id) : false,
+      refreshClaimState: () => { if (sameRound()) manager.clientQiFuNewDataReq?.(round); },
+    });
+  }
+  return actions;
+}
+
 export function planFreeWelfare(adapter, selected = {}) {
   const actions = [], notes = [];
   if (!selected.welfare) return { actions, notes };
@@ -150,23 +200,26 @@ export function planFreeWelfare(adapter, selected = {}) {
   const newBless = adapter.manager('NewBlessManager');
   const ids = rows(read(() => newBless.InfoIds), 128).map(Number).filter(positive);
   for (const id of [...new Set(ids)]) {
+    actions.push(...prayerTierActions(adapter, newBless, id));
     const current = () => read(() => newBless.GetChangeInfoById(id));
     const before = Number(current()?.lastFreeTime ?? 0);
-    const eligible = () => valid(adapter) && adapter.manager('NewBlessManager') === newBless && newBless?.destroyed !== true &&
-      Number.isFinite(before) && before >= 0 && !!current() && Number(current()?.lastFreeTime ?? 0) === before &&
+    const sameRound = () => valid(adapter) && adapter.manager('NewBlessManager') === newBless && newBless.destroyed !== true &&
+      Number(current()?.roundId) === id;
+    const eligible = () => sameRound() && Number.isFinite(before) && before >= 0 && Number(current()?.lastFreeTime ?? 0) === before &&
       flag(newBless, 'FreeBlessItemEnough') && read(() => newBless.IsInDrawTime(id)) === true &&
       read(() => newBless.CanFreeBless(id)) === true && typeof newBless.sendQifuDrawReq === 'function';
     if (!eligible()) continue;
     actions.push({
       key: `welfare:free-bless-round:${id}:${before}`, category: 'welfare', label: `免费祈福单抽 ${id}`, manager: newBless,
       workflowGroup: `free-bless:${id}`, exclusionMode: 'free-draw', eligible,
-      done: () => Number(current()?.lastFreeTime ?? 0) > before && read(() => newBless.CanFreeBless(id)) === false,
+      done: () => sameRound() && Number(current()?.lastFreeTime ?? 0) > before && read(() => newBless.CanFreeBless(id)) === false,
       send: () => eligible() ? newBless.sendQifuDrawReq(id, 1) : false,
+      refreshClaimState: () => { if (sameRound()) newBless.clientQiFuNewDataReq?.(id); },
     });
   }
   const shop = adapter.manager('GameShopManager');
   const transport = shop?.proxy;
-  if (typeof shop?.GetBuyMsg !== 'function' || !purchaseSender(transport)) return { actions, notes };
+  if (typeof shop?.GetBuyMsg !== 'function' || !purchaseSender(transport) || transport.cacheStarted === true) return { actions, notes };
   for (const item of freeShopEntries(adapter)) {
     if (!ready(shop, item)) continue;
     const goods = item.goodsinfo, id = itemId(item), before = Number(read(() => shop.GetLimitGoodsBuyCount(id)));
@@ -177,7 +230,7 @@ export function planFreeWelfare(adapter, selected = {}) {
     const current = () => freeShopEntries(adapter).find(entry => itemId(entry) === id);
     const sameShop = () => valid(adapter) && adapter.manager('GameShopManager') === shop && shop.proxy === transport &&
       (!dailyGift || giftCount.current());
-    const eligible = () => sameShop() && (!dailyGift || transport.cacheStarted !== true) &&
+    const eligible = () => sameShop() && transport.cacheStarted !== true &&
       ready(shop, current()) && Number(shop.GetLimitGoodsBuyCount(id)) === before;
     const proxy = adapter.proxy?.() || transport;
     if (dailyGift && !eligible()) continue;

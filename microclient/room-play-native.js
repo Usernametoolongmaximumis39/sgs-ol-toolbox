@@ -42,9 +42,15 @@ function readPrompt(scene, self, seat, popup, inspecting) {
   const selectorSkill = skillId(selector?.spell);
   const isChoice = choices.length > 0;
   const isBar = !!(ok || cancel || discard) && typeof bar.Button_Click === 'function';
-  const covered = inspecting && !isBar && !isChoice && (
-    !!context?.CardSelector && hand.AreChoosingCard !== false && typeof context.SelectResultCallback === 'function' ||
-    list(bar?.resultFuncs).some(fn => typeof fn === 'function') && typeof bar.buttonEnabledFunc === 'function');
+  // Reveal/discard responses can start without an OK bar. A passive display,
+  // a stale deal context or a selector belonging to another seat is not a request.
+  const localSelection = !!context?.CardSelector && (inspecting || context.Purpose !== 'deal') && context.Purpose !== 'pindian' &&
+    !hand.isClear && (!hand.seat || hand.seat === seat) &&
+    (!seat.CurrentCardSelector || seat.CurrentCardSelector === context.CardSelector) &&
+    (hand.AreChoosingCard === true || inspecting && hand.AreChoosingCard !== false) &&
+    typeof context.SelectResultCallback === 'function';
+  const covered = !isBar && !isChoice && (localSelection ||
+    inspecting && list(bar?.resultFuncs).some(fn => typeof fn === 'function') && typeof bar.buttonEnabledFunc === 'function');
   if (!isChoice && !isBar && !isPindian && !covered && !popup) return null;
   const choiceSkillIds = choices.map(button => {
     const trigger = (button.Data ?? button.data)?.callBackParams?.[0];
@@ -68,7 +74,7 @@ function readPrompt(scene, self, seat, popup, inspecting) {
     pass: isWuxie && !popup && (isChoice ? !!selectorCancel : !!cancel),
     cards: isWuxie && isBar && !isChoice && !popup ? cards.map(cardInfo).filter(Boolean) : [],
     refs: isChoice ? [selector, ...choices.map(button => button.Data ?? button.data ?? button)] :
-      isPindian ? [context, context.CardSelector] : popup ? [popup] : [bar, bar?.resultFuncs, context, scene.seatContainer?.selectContext],
+      isPindian || covered && localSelection ? [context, context.CardSelector, context.Skill, context.SpecifySkillId] : popup ? [popup] : [bar, bar?.resultFuncs, context, scene.seatContainer?.selectContext],
     hand: cards, bar, ok, cancel, context, selector, selectorCancel,
   };
 }

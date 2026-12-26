@@ -6,6 +6,14 @@
 function mountStartPage(container, api) {
   const { request, onOpenTab, onReturnToGame, onNotice } = api;
 
+  let backgroundRequest = 0;
+  async function refreshBackground() {
+    const ticket = ++backgroundRequest;
+    const image = await request({ action: 'accounts:background' }).catch(() => '');
+    if (ticket !== backgroundRequest) return;
+    container.style.background = typeof image === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image)
+      ? 'linear-gradient(#16120d66,#100e0b99),url("' + image + '") center / cover no-repeat' : '';
+  }
   const style = document.createElement('style');
   style.textContent = `
     .sgs-start-page {
@@ -32,8 +40,8 @@ function mountStartPage(container, api) {
       background:#8d6e41;
     }
     .sgs-sp-wrap {
-      max-width:1120px; margin:0 auto; padding:20px 22px 26px;
-      display:flex; flex-direction:column; gap:16px;
+      max-width:1480px; margin:0 auto; padding:18px 22px 24px;
+      display:flex; flex-direction:column; gap:14px;
     }
     .sgs-sp-header {
       display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;
@@ -41,7 +49,7 @@ function mountStartPage(container, api) {
     }
     .sgs-sp-brand { display:flex; flex-direction:column; gap:3px; min-width:0 }
     .sgs-sp-title-row { display:flex; align-items:center; gap:9px; flex-wrap:wrap }
-    .sgs-sp-title { margin:0; font-size:18px; font-weight:700; color:#f6e3ba; letter-spacing:.02em }
+    .sgs-sp-title { margin:0; font-size:19px; font-weight:700; color:#f6e3ba; letter-spacing:.02em }
     .sgs-sp-badge {
       display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:999px;
       background:rgba(196, 152, 78, 0.16); border:1px solid rgba(206, 165, 92, 0.42);
@@ -53,7 +61,7 @@ function mountStartPage(container, api) {
       display:inline-flex; align-items:center; gap:2px; padding:2px;
       border-radius:8px; background:#15120e; border:1px solid #4c3d29;
     }
-    .sgs-sp-segment-label { padding:0 7px; color:#b4a182; font-size:11px; white-space:nowrap }
+    .sgs-sp-segment-label { padding:0 7px; color:#c6b497; font-size:12px; white-space:nowrap }
     .sgs-sp-segment button {
       height:26px; padding:0 10px; border:1px solid transparent; border-radius:6px;
       background:transparent; color:#cbb99a; cursor:pointer; font:inherit; white-space:nowrap;
@@ -98,9 +106,9 @@ function mountStartPage(container, api) {
     .sgs-start-page button.sgs-sp-icon-btn svg { width:14px; height:14px }
 
     .sgs-sp-grid {
-      display:grid; grid-template-columns:minmax(0, 1.06fr) minmax(0, 1fr); gap:16px; align-items:start;
+      display:grid; grid-template-columns:minmax(0, 1.06fr) minmax(0, 1fr); gap:14px; align-items:start;
     }
-    .sgs-sp-col { display:flex; flex-direction:column; gap:16px; min-width:0 }
+    .sgs-sp-col { display:flex; flex-direction:column; gap:14px; min-width:0 }
     .sgs-sp-panel {
       background:linear-gradient(180deg, rgba(38, 31, 23, 0.94), rgba(26, 22, 17, 0.96));
       border:1px solid #4a3b28; border-radius:11px; padding:14px 15px;
@@ -116,15 +124,6 @@ function mountStartPage(container, api) {
     .sgs-sp-panel-title svg { width:15px; height:15px; color:#d7b26d; flex:none }
     .sgs-sp-caption { color:#a9987d; font-size:11.5px }
 
-    /* Restorable sessions */
-    .sgs-sp-sessions { display:flex; flex-wrap:wrap; gap:7px; max-height:116px; overflow-y:auto; padding-right:4px }
-    .sgs-start-page button.sgs-sp-session-chip {
-      display:inline-flex; align-items:center; gap:7px; max-width:100%;
-      height:32px; padding:0 10px 0 8px; border-radius:8px;
-      border:1px solid #56442d; background:#241e16; color:#ecd9b6;
-      cursor:pointer; font:inherit; transition:border-color .12s, background .12s;
-    }
-    .sgs-start-page button.sgs-sp-session-chip:hover { background:#352a1d; border-color:#9e7c49; color:#fff0cb }
     .sgs-sp-pill {
       display:inline-flex; align-items:center; height:18px; padding:0 6px; border-radius:4px;
       background:rgba(210, 169, 96, 0.14); border:1px solid rgba(202, 160, 88, 0.34);
@@ -138,17 +137,17 @@ function mountStartPage(container, api) {
       font-size:12px; font-weight:600; color:#d7c39d; padding-top:2px;
     }
     .sgs-sp-divider { height:1px; background:rgba(122, 95, 56, 0.28); margin:2px 0 }
-    .sgs-sp-rows { display:flex; flex-direction:column; gap:5px; max-height:220px; overflow-y:auto }
+    .sgs-sp-rows { display:flex; flex-direction:column; gap:4px; max-height:clamp(162px,calc(100vh - 492px),380px); overflow-y:auto; padding-right:3px }
     .sgs-sp-row {
-      display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px;
-      background:rgba(23, 19, 14, 0.78); border:1px solid #3c3021; min-width:0;
+      display:flex; align-items:center; gap:8px; padding:7px 8px; border-radius:7px; flex:none;
+      background:rgba(23, 19, 14, 0.62); border:1px solid transparent; min-width:0; min-height:47px;
       transition:border-color .12s, background .12s;
     }
     .sgs-sp-row:hover { border-color:#695234; background:#261f17 }
     .sgs-sp-row-info { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px }
     .sgs-sp-row-main { display:flex; align-items:center; gap:6px; min-width:0 }
     .sgs-sp-row-title { font-weight:600; color:#f1dfb9; font-size:12.5px }
-    .sgs-sp-row-sub { color:#a6957b; font-size:11px }
+    .sgs-sp-row-sub { color:#b4a388; font-size:11.5px }
     .sgs-sp-row-actions { display:flex; align-items:center; gap:4px; flex:none }
     .sgs-sp-empty {
       padding:10px 12px; border-radius:8px; border:1px dashed #473927;
@@ -233,12 +232,56 @@ function mountStartPage(container, api) {
       text-align:left;
     }
 
-    /* Inline rename editor & advanced direct login */
-    .sgs-sp-inline-form { display:flex; align-items:center; gap:5px; margin-top:5px; width:100% }
-    .sgs-sp-input {
+    /* Local account editor */
+    .sgs-start-page input.sgs-sp-input {
       flex:1 1 auto; min-width:0; height:28px; padding:0 8px; border-radius:6px;
-      border:1px solid #7d623b; background:#14110d; color:#f2e2c2; font:inherit;
+      border:1px solid #645035; background:#14110d; color:#f2e2c2; font:inherit; user-select:text;
     }
+    .sgs-start-page input.sgs-sp-input::placeholder { color:#99886d }
+    .sgs-start-page input.sgs-sp-input:focus { border-color:#d5a458; outline:none; box-shadow:0 0 0 2px #d9ac5528 }
+    .sgs-start-page button:focus { outline:1px solid #d2ad65; outline-offset:-2px }
+    .sgs-start-page button:focus:not(:focus-visible) { outline:none }
+    .sgs-sp-quick, .sgs-sp-filter, .sgs-sp-auto, .sgs-sp-footer, .sgs-sp-buttons {
+      display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0
+    }
+    .sgs-sp-quick, .sgs-sp-auto, .sgs-sp-footer { justify-content:space-between }
+    .sgs-sp-auto { border-top:1px solid #473923; padding-top:10px; color:#cdbb9e }
+    .sgs-start-page button.sgs-sp-switch { font-size:12px; min-height:28px; padding:0 4px; gap:6px }
+    .sgs-sp-switch::after { content:""; width:30px; height:17px; border:1px solid #72634c; border-radius:9px;
+      background:radial-gradient(circle at 7.5px center,#cebea1 5px,transparent 6px),#16130f }
+    .sgs-sp-switch[aria-checked=true]::after { border-color:#d3ac6a;
+      background:radial-gradient(circle at 20.5px center,#ffe9b3 5px,transparent 6px),#805d2d }
+    .sgs-sp-filter .sgs-sp-segment button { padding:0 8px }
+    .sgs-sp-filter .sgs-sp-find { flex:1 1 128px; min-width:0; position:relative; display:flex; align-items:center }
+    .sgs-sp-find svg { position:absolute; left:8px; width:14px; height:14px; color:#b49a6f }
+    .sgs-sp-find input.sgs-sp-input { width:100%; padding:0 27px; height:32px }
+    .sgs-sp-find button { position:absolute; right:3px }
+    .sgs-start-page .sgs-sp-find button svg { width:13px; height:13px; left:auto; position:static }
+    .sgs-sp-segment button, .sgs-sp-buttons button { flex:none }
+    .sgs-start-page .sgs-sp-buttons > button svg, .sgs-sp-btn svg { width:14px; height:14px; flex:none }
+    .sgs-sp-error { color:#ffb09b; overflow-wrap:anywhere; line-height:1.6 }
+    .sgs-sp-notes { color:#bfae92; font-size:11.5px; line-height:1.55; overflow-wrap:anywhere }
+    .sgs-sp-buttons .sgs-sp-btn, .sgs-sp-row-actions .sgs-sp-btn { max-width:100% }
+    .sgs-sp-quick .sgs-sp-segment { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); min-width:0; flex:1 1 260px }
+    .sgs-sp-quick .sgs-sp-segment button { padding:0 5px }
+    .sgs-sp-quick > span { margin-right:4px }
+    .sgs-sp-overlay { position:fixed; z-index:20; top:30px; bottom:50px; left:0; right:0;
+      overflow:auto; display:flex; padding:14px; background:#0c0a08c9; -webkit-app-region:no-drag }
+    .sgs-sp-dialog { width:min(394px,100%); margin:auto; display:flex; flex-direction:column; gap:13px;
+      border:1px solid #81643b; border-radius:12px; background:linear-gradient(152deg,#30271b,#1c1812 68%);
+      padding:18px; box-shadow:0 18px 54px #000b; overflow-wrap:anywhere }
+    .sgs-sp-dialog label { display:flex; flex-direction:column; gap:5px; color:#e0ca9e }
+    .sgs-sp-dialog input.sgs-sp-input { height:34px; width:100%; padding:0 10px }
+    .sgs-sp-dialog input.sgs-sp-input:read-only { color:#beab88; border-color:#493c2b }
+    .sgs-sp-dialog .sgs-sp-segment { align-self:stretch; display:flex }
+    .sgs-sp-dialog .sgs-sp-segment button { flex:1 1 0 }
+    .sgs-sp-dialog .sgs-sp-footer { justify-content:flex-end; border-top:1px solid #53412a; padding-top:12px }
+    .sgs-start-page .sgs-sp-dialog button[data-danger] { border-color:#94513c; background:#542c22; color:#ffd0bd }
+    .sgs-sp-dialog [data-sp-account-description] { color:#d5c3a3; font-size:12px; line-height:1.65 }
+    .sgs-sp-limit { max-width:100%; white-space:normal }
+    .sgs-sp-ch-tab[aria-selected=true]::after { content:""; position:absolute; bottom:0; width:20px; height:2px; background:#ebc779; border-radius:3px }
+    .sgs-sp-gear .sgs-sp-btn { font-variant-numeric:tabular-nums }
+    .sgs-sp-gear .sgs-sp-btn[data-error] { color:#ffb09b }
     .sgs-start-page button.sgs-sp-adv-toggle {
       align-self:flex-start; height:auto; min-width:auto; background:none; border:0; padding:2px 0; color:#a9967a;
       cursor:pointer; font:inherit; font-size:11.5px; display:inline-flex; align-items:center; gap:5px;
@@ -250,14 +293,74 @@ function mountStartPage(container, api) {
     }
     .sgs-sp-adv-box[hidden] { display:none }
 
-    @media (max-width: 880px) {
+    @media (max-height:760px), (max-width:1020px) {
+      .sgs-sp-wrap { padding:12px 16px 16px; gap:11px }
+      .sgs-sp-header { padding-bottom:10px }
+      .sgs-sp-grid, .sgs-sp-col { gap:11px }
+      .sgs-sp-panel { padding:11px 12px; gap:9px }
+      .sgs-start-page button.sgs-sp-card { min-height:52px; padding:8px; gap:7px }
+      .sgs-sp-android-box { gap:8px; padding:9px }
+    }
+    @media (max-width: 820px) {
       .sgs-sp-grid { grid-template-columns:minmax(0, 1fr) }
+      .sgs-sp-rows { max-height:216px }
     }
     @media (max-width: 540px) {
       .sgs-sp-wrap { padding:14px 12px 20px }
+      .sgs-sp-sub { display:none }
+      .sgs-sp-header, .sgs-sp-header-actions { gap:8px }
+      .sgs-sp-filter .sgs-sp-segment { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); width:100% }
+      .sgs-sp-filter .sgs-sp-segment button { padding:0 3px }
+      .sgs-sp-quick .sgs-sp-segment { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    }
+    @media (max-width: 400px) {
+      .sgs-sp-wrap { padding:9px 7px 14px }
+      .sgs-sp-panel { padding:9px; gap:8px }
+      .sgs-sp-row { flex-wrap:wrap; gap:4px; padding:6px }
+      .sgs-sp-row-info { flex-basis:100% }
+      .sgs-sp-row-actions { margin-left:auto }
       .sgs-sp-pc-grid { grid-template-columns:minmax(0, 1fr) }
       .sgs-sp-ch-tabs { grid-template-columns:repeat(3, minmax(0, 1fr)) }
+      .sgs-sp-dialog { padding:12px }
+      .sgs-sp-segment button { padding:0 5px }
+      .sgs-sp-segment-label { padding:0 3px }
+      .sgs-sp-qr-frame { max-width:100%; height:auto }
+      .sgs-sp-qr-frame img { height:auto }
+      .sgs-sp-qr-meta { min-width:0; flex-basis:100% }
+      .sgs-start-page .sgs-sp-android-box button.sgs-sp-btn { max-width:100%; white-space:normal; height:auto; min-height:28px }
+      .sgs-sp-subhead { flex-wrap:wrap }
     }
+    @media (max-width: 274px) {
+      .sgs-sp-header-actions .sgs-sp-segment-label { display:none }
+    }
+    .sgs-sp-grid { grid-template-columns:minmax(0, 30fr) minmax(0, 45fr) minmax(0, 25fr) }
+    .sgs-sp-panel { background:linear-gradient(145deg,#202025,#17191d); border-color:#454137; box-shadow:0 5px 18px #0003 }
+    .sgs-sp-main .sgs-sp-panel { border-top:2px solid #b99b5b }
+    .sgs-sp-main .sgs-sp-rows { max-height:clamp(210px,calc(100vh - 290px),740px) }
+    .sgs-sp-filter { flex-direction:column; align-items:stretch }
+    .sgs-sp-filter .sgs-sp-find { flex:0 0 auto; order:-1 }
+    .sgs-sp-filter .sgs-sp-segment { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)) }
+    .sgs-sp-filter .sgs-sp-segment button { padding:0 2px }
+    .sgs-sp-auto { border:0; padding:0; font-size:14px; color:#f4e0b5; font-weight:600 }
+    .sgs-sp-auto .sgs-sp-buttons { display:grid; width:100%; grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .sgs-sp-auto + p { border-left:2px solid #967746; padding-left:10px }
+    .sgs-sp-gear .sgs-sp-buttons { width:100% }
+    .sgs-sp-gear .sgs-sp-btn { flex:auto }
+    .sgs-sp-dialog .sgs-sp-segment { flex-wrap:wrap }
+    @media (max-width:1110px) {
+      .sgs-sp-grid { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) }
+      .sgs-sp-main { grid-row:span 2 }
+    }
+    @media (max-width:820px) {
+      .sgs-sp-grid { grid-template-columns:minmax(0,1fr) }
+      .sgs-sp-main { order:-1; grid-row:auto }
+      .sgs-sp-main .sgs-sp-rows { max-height:260px }
+    }
+    @media (max-width:450px) {
+      .sgs-sp-dialog .sgs-sp-segment button { flex-basis:40% }
+      .sgs-sp-filter .sgs-sp-segment { grid-template-columns:repeat(3,minmax(0,1fr)) }
+    }
+    @media (prefers-reduced-motion:reduce) { .sgs-start-page * { transition:none !important; animation:none !important } }
   `;
   document.head.append(style);
 
@@ -265,7 +368,13 @@ function mountStartPage(container, api) {
     `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pathD}</svg>`;
 
   const ICONS = {
-    history: svgIcon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'),
+    accounts: svgIcon('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5a3 3 0 0 1 0 6m2 3a6 6 0 0 1 3.5 5.5"/>'),
+    add: svgIcon('<path d="M5 12h14M12 5v14"/>'),
+    search: svgIcon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>'),
+    sound: svgIcon('<path d="M3 9v6h4l5 4V5L7 9ZM16 9a4 4 0 0 1 0 6M19 5a9 9 0 0 1 0 14"/>'),
+    screen: svgIcon('<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>'),
+    clock: svgIcon('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M5 3 2 6m17-3 3 3"/>'),
+    settings: svgIcon('<path d="M4 6h5m4 0h7M4 12h10m4 0h2M4 18h2m4 0h10"/><circle cx="11" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>'),
     grid: svgIcon('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
     phone: svgIcon('<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18h3"/>'),
     edit: svgIcon('<path d="m4 16-1 5 5-1L20 8l-4-4ZM14 6l4 4"/>'),
@@ -283,10 +392,10 @@ function mountStartPage(container, api) {
   };
 
   const PC_DESC = {
-    1: '官方账号 · 支持密码保存与多开',
-    3: '4399 渠道 · 支持密码保存与多开',
-    5: '快玩渠道 · 原生登录页接入',
-    9: '百度渠道 · 原生登录页接入'
+    1: '可保存密码',
+    3: '可保存密码',
+    5: '可保存密码',
+    9: '可保存密码'
   };
   const PC_ICON = { 1: ICONS.official, 3: ICONS.p4399, 5: ICONS.kuaiwan, 9: ICONS.baidu };
 
@@ -300,73 +409,181 @@ function mountStartPage(container, api) {
             <h1 class="sgs-sp-title">三国杀 OL 起始页</h1>
             <span class="sgs-sp-badge" data-sp-core-badge hidden></span>
           </div>
-          <p class="sgs-sp-sub">恢复上次会话与已保存账号，或选择官服、网页渠道与安卓渠道服启动</p>
+          <p class="sgs-sp-sub" data-sp-summary>选择渠道登录，或从本机账号继续游戏</p>
         </div>
         <div class="sgs-sp-header-actions">
-          <button type="button" class="sgs-sp-btn sgs-sp-btn-primary" data-sp-return hidden>返回当前游戏</button>
+          <div class="sgs-sp-segment" role="group" aria-label="启动方式">
+            <span class="sgs-sp-segment-label">启动时</span>
+            <button type="button" data-sp-startup="blank" disabled title="下次启动先显示起始页">显示起始页</button>
+            <button type="button" data-sp-startup="restore" disabled title="下次启动打开退出时的电脑标签，安卓渠道需重新进入">恢复上次会话</button>
+          </div>
+          <button type="button" class="sgs-sp-btn sgs-sp-btn-primary" data-sp-return hidden>返回游戏</button>
         </div>
       </header>
-
       <div class="sgs-sp-grid">
         <div class="sgs-sp-col">
-          <section class="sgs-sp-panel" aria-label="恢复登录与已保存账号">
-            <div class="sgs-sp-panel-head">
-              <div class="sgs-sp-panel-title">${ICONS.history}<span>恢复登录</span></div>
-              <button type="button" class="sgs-sp-btn sgs-sp-btn-sm" data-sp-restore-all hidden>恢复全部会话</button>
-            </div>
-            <div data-sp-sessions-block hidden>
-              <div class="sgs-sp-subhead"><span>可恢复的历史标签</span><span class="sgs-sp-caption">保留原登录态与分区</span></div>
-              <div class="sgs-sp-sessions" data-sp-sessions style="margin-top:6px"></div>
-              <div class="sgs-sp-divider" style="margin-top:10px"></div>
-            </div>
-            <div class="sgs-sp-subhead">
-              <span>已保存的官服 / 4399 账号</span>
-              <span class="sgs-sp-caption">一键启动并自动填表</span>
-            </div>
-            <div class="sgs-sp-rows" data-sp-pc-accounts></div>
-          </section>
-
           <section class="sgs-sp-panel" aria-label="官服与网页渠道">
             <div class="sgs-sp-panel-head">
-              <div class="sgs-sp-panel-title">${ICONS.grid}<span>官服与网页渠道</span></div>
-              <span class="sgs-sp-caption">点击新建独立游戏标签</span>
+              <div class="sgs-sp-panel-title">${ICONS.grid}<span>选择渠道</span></div>
+              <span class="sgs-sp-caption">新开独立标签</span>
             </div>
+            <p class="sgs-sp-notes">点击服务器，在新标签中登录。开启自动保存后，下次可从本机账号启动。</p>
             <div class="sgs-sp-pc-grid" data-sp-pc-channels></div>
           </section>
-        </div>
-
-        <div class="sgs-sp-col">
           <section class="sgs-sp-panel" aria-label="安卓渠道服登录">
             <div class="sgs-sp-panel-head">
-              <div class="sgs-sp-panel-title">${ICONS.phone}<span>安卓渠道服登录</span></div>
-              <span class="sgs-sp-caption">独立页面登录 · 直连经典版</span>
+              <div class="sgs-sp-panel-title">${ICONS.phone}<span>安卓渠道服</span></div>
+              <span class="sgs-sp-caption">授权登录 · 不存密码</span>
             </div>
             <div class="sgs-sp-ch-tabs" role="tablist" aria-label="选择安卓渠道" data-sp-android-tabs></div>
             <div class="sgs-sp-android-box" data-sp-android-body></div>
           </section>
         </div>
+        <div class="sgs-sp-col sgs-sp-main">
+          <section class="sgs-sp-panel" aria-label="本机账号" data-sp-library>
+            <div class="sgs-sp-panel-head">
+              <div class="sgs-sp-panel-title">${ICONS.accounts}<span>本机账号</span><span class="sgs-sp-caption" data-sp-total></span></div>
+              <button type="button" class="sgs-sp-btn sgs-sp-btn-sm sgs-sp-btn-primary" data-sp-add disabled>${ICONS.add}<span>添加密码</span></button>
+            </div>
+            <p class="sgs-sp-notes">已有账号可直接启动。也可点「添加密码」手动录入，登录时按渠道要求完成验证。</p>
+            <div class="sgs-sp-filter">
+              <div class="sgs-sp-segment" role="group" aria-label="账号渠道筛选" data-sp-filters></div>
+              <div class="sgs-sp-find">${ICONS.search}
+                <input class="sgs-sp-input" data-sp-search type="text" placeholder="搜索账号或备注" aria-label="搜索账号或备注" autocomplete="off" maxlength="128">
+                <button type="button" class="sgs-sp-icon-btn" aria-label="清除搜索" title="清除搜索" data-sp-clear hidden>${ICONS.close}</button>
+              </div>
+            </div>
+            <div class="sgs-sp-error" data-sp-read-error role="alert" hidden></div>
+            <div class="sgs-sp-error" data-sp-save-error role="alert" hidden></div>
+            <div class="sgs-sp-rows" data-sp-pc-accounts aria-label="已保存账号"></div>
+          </section>
+        </div>
+        <div class="sgs-sp-col">
+          <section class="sgs-sp-panel" aria-label="密码设置">
+            <div class="sgs-sp-auto">
+              <span>登录成功后自动保存密码</span>
+              <div class="sgs-sp-buttons" data-sp-autosave></div>
+            </div>
+            <p class="sgs-sp-notes">仅限电脑服密码登录。密码由当前 Windows 用户加密保存，共用此用户的人也能启动账号，公用电脑建议关闭。关闭后已存密码仍保留。</p>
+          </section>
+          <section class="sgs-sp-panel sgs-sp-gear" aria-label="常用设置">
+            <div class="sgs-sp-panel-head">
+              <div class="sgs-sp-panel-title">${ICONS.settings}<span>常用设置</span></div>
+              <div class="sgs-sp-buttons">
+                <button type="button" class="sgs-sp-btn sgs-sp-btn-sm" data-sp-resolution>${ICONS.screen}<span>启动分辨率</span></button>
+                <button type="button" class="sgs-sp-btn sgs-sp-btn-sm" data-sp-seckill>${ICONS.clock}定时秒杀</button>
+              </div>
+            </div>
+            <div class="sgs-sp-quick">
+              <span>声音</span>
+              <div class="sgs-sp-segment" role="group" aria-label="声音播放策略" data-sp-audio></div>
+            </div>
+          </section>
+        </div>
       </div>
+    </div>
+    <div class="sgs-sp-overlay" data-sp-overlay hidden>
+      <form class="sgs-sp-dialog" role="dialog" aria-modal="true" aria-labelledby="sgs-sp-dialog-title" autocomplete="off">
+        <div class="sgs-sp-panel-head">
+          <strong class="sgs-sp-panel-title" id="sgs-sp-dialog-title"></strong>
+          <button type="button" class="sgs-sp-icon-btn" data-sp-dismiss aria-label="关闭" title="关闭">${ICONS.close}</button>
+        </div>
+        <div class="sgs-sp-segment" data-sp-account-channels role="group" aria-label="保存到哪个渠道"></div>
+        <p data-sp-account-description></p>
+        <label>登录账号<input class="sgs-sp-input" data-sp-username maxlength="128" autocomplete="off" spellcheck="false"></label>
+        <label><span data-sp-password-label>登录密码</span><input class="sgs-sp-input" data-sp-password type="password" maxlength="256" autocomplete="new-password"></label>
+        <label>备注<input class="sgs-sp-input" data-sp-name maxlength="64" placeholder="选填，最多 32 个字" autocomplete="off"></label>
+        <div class="sgs-sp-error" role="alert" data-sp-dialog-error hidden></div>
+        <div class="sgs-sp-footer">
+          <button type="button" class="sgs-sp-btn sgs-sp-btn-ghost" data-sp-cancel>取消</button>
+          <button type="submit" class="sgs-sp-btn sgs-sp-btn-primary" data-sp-submit>保存到本机</button>
+        </div>
+      </form>
     </div>
   `;
 
-  const coreBadge = container.querySelector('[data-sp-core-badge]');
-  const returnBtn = container.querySelector('[data-sp-return]');
-  const restoreAllBtn = container.querySelector('[data-sp-restore-all]');
-  const sessionsBlock = container.querySelector('[data-sp-sessions-block]');
-  const sessionsBox = container.querySelector('[data-sp-sessions]');
-  const pcAccountsBox = container.querySelector('[data-sp-pc-accounts]');
-  const pcChannelsBox = container.querySelector('[data-sp-pc-channels]');
-  const androidTabsBox = container.querySelector('[data-sp-android-tabs]');
-  const androidBody = container.querySelector('[data-sp-android-body]');
-
+  const get = key => container.querySelector('[data-sp-' + key + ']');
+  const coreBadge = get('core-badge'), returnBtn = get('return');
+  const pcAccountsBox = get('pc-accounts'), pcChannelsBox = get('pc-channels');
+  const androidTabsBox = get('android-tabs'), androidBody = get('android-body');
+  const search = get('search'), filters = get('filters'), autoBox = get('autosave');
+  const overlay = get('overlay'), editor = overlay.querySelector('form');
+  const username = get('username'), password = get('password'), note = get('name');
+  const submitBtn = get('submit'), addBtn = get('add'), resolution = get('resolution');
   let currentTabs = { active: null, tabs: [], channels: [], androidChannels: [] };
-  let pcAccountGroups = [];
-  let androidChannels = [];
+  let pcAccountGroups = [], androidChannels = [], pcError = false, androidError = false;
   let activeAndroid = 'xiaomi';
   let androidFlow = { channel: '', phase: 'idle', message: '', qrDataUrl: '', qrTip: '', subAccounts: null, error: '' };
-  let editAccount = null; // { kind: 'pc'|'android', channelId, id }
-  let advOpen = false;
-  let loadGeneration = 0;
+  let editing = null, filter = 'all', pendingManage = null;
+  let advOpen = false, loaded = false, loadGeneration = 0, channelKey, openKey;
+  const busyChannels = new Set();
+  function control(text, run, css, title) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    if (css) button.className = css;
+    button.textContent = text;
+    if (title) {
+      button.title = title;
+      button.setAttribute('aria-label', title);
+    }
+    button.addEventListener('click', () => run(button));
+    return button;
+  }
+  function iconButton(icon, title, run) {
+    const button = control('', run, 'sgs-sp-icon-btn', title);
+    button.innerHTML = icon;
+    return button;
+  }
+  function span(css, value) {
+    const node = document.createElement('span');
+    node.className = css;
+    node.textContent = value;
+    return node;
+  }
+  function errorText(target, text) {
+    target.textContent = text;
+    target.hidden = !text;
+  }
+  const startupButtons = Array.from(container.querySelectorAll('[data-sp-startup]'));
+  for (const button of startupButtons) button.addEventListener('click', () => api.onStartup(button.dataset.spStartup));
+  const soundButtons = new Map();
+  for (const [mode, label] of [['first','首个标签'], ['active','活跃窗口'], ['all','全部播放'], ['muted','全部静音']]) {
+    const button = control(label, () => api.onSound(mode), '', api.soundLabels.get(mode));
+    button.dataset.spSound = mode;
+    button.disabled = true;
+    get('audio').append(button);
+    soundButtons.set(mode, button);
+  }
+  const pendingSettings = new Set();
+  function setPreference(key, mode, busy = pendingSettings.has(key)) {
+    if (!mode) return;
+    if (busy) pendingSettings.add(key);
+    else pendingSettings.delete(key);
+    if (key === 'startupMode') {
+      for (const button of startupButtons) {
+        button.setAttribute('aria-pressed', String(mode === button.dataset.spStartup));
+        button.disabled = busy;
+      }
+      get('summary').textContent = mode === 'restore'
+        ? '下次恢复退出时的电脑标签和选中页，安卓渠道需重新进入。'
+        : '首次登录请选择渠道。多开时，回到起始页再启动另一个账号。';
+    } else if (key === 'audioMode') {
+      for (const [id, button] of soundButtons) {
+        button.setAttribute('aria-pressed', String(mode === id));
+        button.disabled = busy;
+      }
+    }
+  }
+  function setResolution(state) {
+    const value = state?.selected;
+    const label = value === 'screen' ? '本机分辨率' : value === 'auto' ? '自动' : value?.replace('x', ' × ');
+    resolution.querySelector('span').textContent = label ? '启动大小 · ' + label : '启动分辨率';
+    resolution.toggleAttribute('data-error', state?.available === false);
+    if (state?.available === false) resolution.querySelector('span').textContent = '超出屏幕 · 暂用自动';
+    resolution.title = (label ? '启动分辨率 ' + label : '调整启动分辨率') + '，下次启动生效';
+  }
+  resolution.addEventListener('click', () => api.onSettings('resolution'));
+  get('seckill').addEventListener('click', () => api.onSettings('seckill'));
 
   function renderCoreBadge(status) {
     const scriptVer = status?.script?.version || '';
@@ -385,162 +602,169 @@ function mountStartPage(container, api) {
   });
 
   returnBtn.addEventListener('click', () => onReturnToGame?.());
-  restoreAllBtn.addEventListener('click', async () => {
-    restoreAllBtn.disabled = true;
-    try {
-      await onOpenTab?.('tabs:restore-all', {});
-    } finally {
-      restoreAllBtn.disabled = false;
-    }
-  });
-
   function channelLabel(id) {
     return currentTabs.channels?.find(c => c.id === id)?.name ||
       currentTabs.androidChannels?.find(c => c.id === id)?.name ||
       androidChannels.find(c => c.id === id)?.name || String(id);
   }
 
-  function renderSessions() {
-    const closedTabs = (currentTabs.tabs || []).filter(t => !t.open);
-    const closedPc = closedTabs.filter(t => typeof t.channelId !== 'string');
-    restoreAllBtn.hidden = closedPc.length === 0;
-    sessionsBlock.hidden = closedTabs.length === 0;
-    sessionsBox.textContent = '';
-    for (const tab of closedTabs) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'sgs-sp-session-chip';
-      const pill = document.createElement('span');
-      pill.className = 'sgs-sp-pill';
-      pill.textContent = channelLabel(tab.channelId);
-      const text = document.createElement('span');
-      text.className = 'sgs-sp-ellipsis';
-      text.textContent = tab.label || (channelLabel(tab.channelId) + '会话');
-      chip.title = '恢复 ' + pill.textContent + ' · ' + text.textContent;
-      chip.append(pill, text);
-      chip.addEventListener('click', () => {
-        if (typeof tab.channelId === 'string') {
-          activeAndroid = tab.channelId;
-          renderAndroid();
-          if (tab.androidAccountId) {
-            void runAndroidAction('android:login-account', { channel: tab.channelId, id: tab.androidAccountId });
-          } else {
-            onNotice?.(`请在右侧「${channelLabel(tab.channelId)}」重新登录进入`);
-          }
-        } else {
-          void onOpenTab?.('tabs:select', { tabId: tab.id });
-        }
-      });
-      sessionsBox.append(chip);
-    }
-  }
-
-  function renderPcAccounts() {
-    pcAccountsBox.textContent = '';
-    const flat = [];
-    for (const group of pcAccountGroups) {
-      for (const acc of group.accounts || []) {
-        flat.push({ channelId: group.id, channelName: group.name, ...acc });
-      }
-    }
-    if (!flat.length) {
-      const empty = document.createElement('div');
-      empty.className = 'sgs-sp-empty';
-      empty.textContent = '尚未保存官服或 4399 账号。点击下方渠道登录一次后会自动保存，下次可直接一键启动。';
-      pcAccountsBox.append(empty);
+  function manage(channel) {
+    if (channel !== undefined && !loaded) {
+      pendingManage = channel;
       return;
     }
-    for (const acc of flat) {
+    filter = pcAccountGroups.some(group => group.id === channel) ? String(channel) : 'all';
+    search.value = '';
+    renderAccounts();
+    get('library').scrollIntoView({ block: 'nearest' });
+    if (channel !== undefined) {
+      if (addBtn.disabled) return onNotice?.('当前无法读取本机密码，请检查 Windows 用户或稍后重试。');
+      openEditor('add', null, channel);
+    } else search.focus();
+  }
+  for (const [id, label] of [['all', '全部'], ['1', '官服'], ['3', '4399'], ['5', '快玩'], ['9', '百度'], ['android', '安卓']]) {
+    const button = control(label, () => {
+      filter = id;
+      renderAccounts();
+    });
+    button.dataset.spFilter = id;
+    filters.append(button);
+  }
+  search.addEventListener('input', () => renderAccounts());
+  get('clear').addEventListener('click', () => { search.value = ''; renderAccounts(); search.focus(); });
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && search.value) { event.stopPropagation(); get('clear').click(); }
+  });
+  addBtn.addEventListener('click', () => {
+    if (filter === 'android') {
+      const selected = androidTabsBox.querySelector('[aria-selected=true]');
+      androidBody.parentElement.scrollIntoView({ block: 'nearest' });
+      selected?.focus({ preventScroll: true });
+    } else openEditor('add', null, Number(filter));
+  });
+  function renderSavingOptions() {
+    const active = document.activeElement?.dataset?.spSave;
+    autoBox.textContent = '';
+    for (const group of pcAccountGroups) {
+      const button = control(group.name, async node => {
+        const enable = group.autoSave === false;
+        const id = group.id;
+        if (busyChannels.has(id)) return;
+        busyChannels.add(id);
+        node.disabled = true;
+        try {
+          const result = await request({ action: 'accounts:auto-save', channelId: id, enabled: enable });
+          if (result !== enable) throw new Error();
+          for (const item of pcAccountGroups) if (item.id === id) item.autoSave = result;
+          onNotice?.(group.name + (enable ? '已开启密码自动保存' : '已关闭自动保存，原有密码保留'));
+        } catch (_) { onNotice?.('自动保存设置未能更改，请重试。'); }
+        finally {
+          busyChannels.delete(id);
+          renderSavingOptions();
+          renderPcChannels();
+          if (document.activeElement === document.body) autoBox.querySelector('[data-sp-save="' + id + '"]')?.focus();
+        }
+      }, 'sgs-sp-switch');
+      button.setAttribute('role', 'switch');
+      button.setAttribute('aria-checked', String(group.autoSave !== false));
+      button.dataset.spSave = String(group.id);
+      button.disabled = busyChannels.has(group.id);
+      button.setAttribute('aria-label', group.name + '登录成功后自动保存密码');
+      button.title = group.name + (group.autoSave !== false ? '已开启' : '已关闭') + '，只对原生密码登录生效';
+      autoBox.append(button);
+      if (active === String(group.id)) button.focus();
+    }
+    autoBox.parentElement.hidden = !pcAccountGroups.length;
+  }
+  function renderAccounts(keepScroll = false) {
+    const scroll = pcAccountsBox.scrollTop;
+    const all = [];
+    const errors = [];
+    const saveErrors = [];
+    if (pcError) errors.push('电脑账号暂时无法读取。');
+    if (androidError) errors.push('安卓账号暂时无法读取。');
+    for (const group of pcAccountGroups) {
+      if (group.unavailable) errors.push(group.name + '密码库无法读取，原文件已保留。请检查 Windows 登录用户。');
+      else if (group.saveError) saveErrors.push(group.name + '上次登录的' + group.saveError);
+      for (const item of group.accounts) all.push({ ...item, title: item.name || item.username,
+        subtitle: item.name ? item.username : '', channelId: group.id, channelName: group.name });
+    }
+    for (const ch of androidChannels) {
+      for (const item of ch.accounts) all.push({ ...item, channelId: ch.id, channelName: ch.name, android: true });
+    }
+    errorText(get('read-error'), errors.join(' '));
+    errorText(get('save-error'), saveErrors.length ? saveErrors.join(' ') + '请再用密码登录或手动添加。' : '');
+    if (errors.length) get('read-error').append(control('重试', refreshData, 'sgs-sp-btn sgs-sp-btn-ghost'));
+    const mobile = filter === 'android';
+    addBtn.querySelector('span').textContent = mobile ? '添加渠道账号' : '添加密码';
+    addBtn.disabled = mobile ? !androidChannels.length :
+      !pcAccountGroups.some(group => !group.unavailable && (filter === 'all' || filter === String(group.id)));
+    addBtn.title = mobile ? '前往安卓渠道服进行授权' :
+      addBtn.disabled ? '请先检查当前渠道的密码库' : '选择电脑服，填写账号和密码';
+    for (const node of filters.children) {
+      const key = node.dataset.spFilter;
+      node.setAttribute('aria-pressed', String(filter === key));
+      node.disabled = key !== 'all' && (key === 'android' ? !androidChannels.length : !pcAccountGroups.some(g => String(g.id) === key));
+    }
+    const query = search.value.trim().toLowerCase();
+    get('clear').hidden = !search.value;
+    const matches = all.filter(acc => (filter === 'all' || filter === (acc.android ? 'android' : String(acc.channelId))) &&
+      (!query || [acc.channelName, acc.title, acc.subtitle, acc.username].join(' ').toLowerCase().includes(query)));
+    get('total').textContent = errors.length && !all.length ? '' : (matches.length === all.length ? all.length : matches.length + ' / ' + all.length) + ' 个';
+    pcAccountsBox.textContent = '';
+    if (!matches.length && (!errors.length || all.length)) {
+      const text = query ? '没找到匹配的账号或备注。' : filter === 'android' ? '请先在安卓渠道服完成登录。' :
+        '暂无保存的账号。可手动添加密码，或开启自动保存后在原登录页使用密码登录。';
+      pcAccountsBox.append(span('sgs-sp-empty', text));
+    }
+    for (const acc of matches) {
       const row = document.createElement('div');
       row.className = 'sgs-sp-row';
-      row.style.flexDirection = 'column';
-      row.style.alignItems = 'stretch';
-
-      const top = document.createElement('div');
-      top.style.display = 'flex';
-      top.style.alignItems = 'center';
-      top.style.gap = '8px';
-
-      const info = document.createElement('div');
-      info.className = 'sgs-sp-row-info';
-      const main = document.createElement('div');
-      main.className = 'sgs-sp-row-main';
-      const pill = document.createElement('span');
-      pill.className = 'sgs-sp-pill';
-      pill.textContent = acc.channelName;
-      const title = document.createElement('span');
-      title.className = 'sgs-sp-row-title sgs-sp-ellipsis';
-      title.textContent = acc.name || acc.username;
-      main.append(pill, title);
+      row.dataset.spAccount = String(acc.channelId);
+      const info = span('sgs-sp-row-info', '');
+      const main = span('sgs-sp-row-main', '');
+      main.append(span('sgs-sp-pill', acc.channelName), span('sgs-sp-row-title sgs-sp-ellipsis', acc.title));
       info.append(main);
-      if (acc.name && acc.username) {
-        const sub = document.createElement('span');
-        sub.className = 'sgs-sp-row-sub sgs-sp-ellipsis';
-        sub.textContent = acc.username;
-        info.append(sub);
-      }
-
-      const actions = document.createElement('div');
-      actions.className = 'sgs-sp-row-actions';
-      const launch = document.createElement('button');
-      launch.type = 'button';
-      launch.className = 'sgs-sp-btn sgs-sp-btn-primary sgs-sp-btn-sm';
-      launch.textContent = '启动';
-      launch.addEventListener('click', async () => {
-        launch.disabled = true;
+      if (acc.subtitle) info.append(span('sgs-sp-row-sub sgs-sp-ellipsis', acc.subtitle));
+      info.title = [acc.channelName, acc.title, acc.subtitle].filter(Boolean).join(' · ');
+      const actions = span('sgs-sp-row-actions', '');
+      const open = currentTabs.tabs.find(tab => tab.channelId === acc.channelId && tab.open &&
+        (acc.android ? tab.androidAccountId : tab.accountId) === acc.id);
+      const label = open ? (open.login && !acc.android ? '登录' : '切换') : acc.channelId === 'vivo' ? '扫码登录' : '启动';
+      const launch = control(label, async node => {
+        node.disabled = true;
         try {
-          await request({ action: 'accounts:launch', channelId: acc.channelId, id: acc.id });
-          onReturnToGame?.();
-        } catch (err) {
-          onNotice?.(err?.message || '启动账号失败');
-        } finally {
-          launch.disabled = false;
-        }
-      });
-
-      const rename = document.createElement('button');
-      rename.type = 'button';
-      rename.className = 'sgs-sp-icon-btn';
-      rename.title = '修改备注';
-      rename.setAttribute('aria-label', '修改备注 ' + (acc.name || acc.username));
-      rename.innerHTML = ICONS.edit;
-      rename.addEventListener('click', () => {
-        editAccount = { kind: 'pc', channelId: acc.channelId, id: acc.id };
-        renderPcAccounts();
-      });
-
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'sgs-sp-icon-btn';
+          if (open && (acc.android || !open.login)) await onOpenTab('tabs:select', { tabId: open.id });
+          else if (acc.android) await enterAndroid(acc.channelId, acc.id);
+          else {
+            await request({ action: 'accounts:launch', channelId: acc.channelId, id: acc.id });
+            onReturnToGame?.();
+          }
+        } catch (err) { onNotice?.(err?.message || '启动账号失败'); }
+        finally { node.disabled = false; }
+      }, 'sgs-sp-btn sgs-sp-btn-sm', label + ' ' + acc.channelName + ' · ' + acc.title);
+      launch.disabled = acc.android && !open && androidBusy();
+      actions.append(launch);
+      if (acc.channelId === 'vivo' && !open) {
+        const web = control('网页', () => enterAndroid(acc.channelId, acc.id, 'web'), 'sgs-sp-btn sgs-sp-btn-sm', '网页确认 ' + acc.title);
+        web.disabled = androidBusy();
+        actions.append(web);
+      }
+      const edit = iconButton(ICONS.edit, (acc.android ? '修改备注 ' : '修改备注或密码 ') + acc.title, () => openEditor('edit', acc));
+      const del = iconButton(ICONS.trash, '删除 ' + acc.title, () => openEditor('delete', acc));
       del.setAttribute('data-danger', '');
-      del.title = '删除账号';
-      del.setAttribute('aria-label', '删除 ' + (acc.name || acc.username));
-      del.innerHTML = ICONS.trash;
-      del.addEventListener('click', async () => {
-        try {
-          await request({ action: 'accounts:delete', channelId: acc.channelId, id: acc.id });
-          await refreshData();
-        } catch (err) {
-          onNotice?.(err?.message || '删除账号失败');
-        }
-      });
-
-      actions.append(launch, rename, del);
-      top.append(info, actions);
-      row.append(top);
-
-      if (editAccount?.kind === 'pc' && editAccount.channelId === acc.channelId && editAccount.id === acc.id) {
-        row.append(createRenameForm(acc.name || '', async value => {
-          await request({ action: 'accounts:rename', channelId: acc.channelId, id: acc.id, name: value });
-          editAccount = null;
-          await refreshData();
-        }));
-      }
+      actions.append(edit, del);
+      row.append(info, actions);
       pcAccountsBox.append(row);
     }
+    pcAccountsBox.scrollTop = keepScroll ? scroll : 0;
   }
 
   function renderPcChannels() {
+    const key = JSON.stringify([currentTabs.channels.map(ch => [ch.id, ch.name]), pcError,
+      pcAccountGroups.map(group => [group.id, group.unavailable, group.autoSave])]);
+    if (key === channelKey) return;
+    channelKey = key;
     pcChannelsBox.textContent = '';
     for (const ch of currentTabs.channels || []) {
       const card = document.createElement('button');
@@ -557,7 +781,10 @@ function mountStartPage(container, api) {
       name.textContent = ch.name;
       const desc = document.createElement('span');
       desc.className = 'sgs-sp-card-desc';
-      desc.textContent = PC_DESC[ch.id] || '打开渠道登录页';
+      const group = pcAccountGroups.find(group => group.id === ch.id);
+      desc.textContent = (group?.unavailable || pcError && [1, 3, 5, 9].includes(ch.id)) ? '本机密码暂不可用'
+        : group?.autoSave === false ? '仅手动保存密码' : PC_DESC[ch.id] || '打开渠道登录页';
+      card.title = ch.name + ' · ' + desc.textContent;
       body.append(name, desc);
       card.append(iconWrap, body);
       card.addEventListener('click', () => {
@@ -567,41 +794,141 @@ function mountStartPage(container, api) {
     }
   }
 
-  function createRenameForm(initial, onSave) {
-    const form = document.createElement('form');
-    form.className = 'sgs-sp-inline-form';
-    const input = document.createElement('input');
-    input.className = 'sgs-sp-input';
-    input.maxLength = 32;
-    input.value = initial;
-    input.placeholder = '输入账号备注（留空清除）';
-    const save = document.createElement('button');
-    save.type = 'submit';
-    save.className = 'sgs-sp-btn sgs-sp-btn-primary sgs-sp-btn-sm';
-    save.textContent = '保存';
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'sgs-sp-icon-btn';
-    cancel.title = '取消';
-    cancel.innerHTML = ICONS.close;
-    cancel.addEventListener('click', () => {
-      editAccount = null;
-      renderPcAccounts();
-      renderAndroid();
-    });
-    form.append(input, save, cancel);
-    form.addEventListener('submit', async event => {
+  function closeEditor(restoreFocus = true) {
+    const previous = editing;
+    editing = null;
+    password.value = username.value = note.value = '';
+    overlay.hidden = true;
+    container.style.overflowY = '';
+    errorText(get('dialog-error'), '');
+    if (restoreFocus && previous) (previous.focus?.isConnected ? previous.focus : addBtn).focus();
+  }
+
+  function openEditor(mode, account, preferred) {
+    const adding = mode === 'add', removing = mode === 'delete';
+    const groups = pcAccountGroups.filter(group => !group.unavailable);
+    if (adding && !groups.length) return;
+    const channelId = account?.channelId || groups.find(g => g.id === preferred)?.id || groups[0].id;
+    editing = { mode, account, channelId, focus: document.activeElement };
+    const name = account?.channelName || channelLabel(channelId);
+    editor.querySelector('strong').textContent = adding ? '添加本机密码' : removing ? '删除本机账号' :
+      account.android ? '修改账号备注' : '修改本机账号';
+    const channels = get('account-channels');
+    channels.hidden = !adding;
+    channels.textContent = '';
+    if (adding) for (const group of groups) {
+      const option = control(group.name, node => {
+        if (editing.channelId !== group.id) {
+          password.value = '';
+          editing.channelId = group.id;
+          errorText(get('dialog-error'), '');
+        }
+        for (const btn of channels.children) btn.setAttribute('aria-pressed', String(node === btn));
+      });
+      option.setAttribute('aria-pressed', String(group.id === channelId));
+      channels.append(option);
+    }
+    get('account-description').textContent = removing ?
+      '从本机删除「' + name + ' · ' + account.title + '」？已打开的游戏不会退出。' +
+        (account.android ? '' : '该账号未执行的定时秒杀将无法使用此密码。') :
+      account?.android ? name + ' · ' + account.title :
+      (adding ? '' : name + ' · ') + '仅保存在当前 Windows 用户下。保存时不验证密码，也不会修改游戏密码。';
+    username.parentElement.hidden = password.parentElement.hidden = !!account?.android || removing;
+    note.parentElement.hidden = removing;
+    username.readOnly = !adding;
+    username.value = account?.username || '';
+    password.value = '';
+    get('password-label').textContent = adding ? '登录密码' : '新密码（留空保留原密码）';
+    note.value = (account?.android ? account.label : account?.name) || '';
+    submitBtn.toggleAttribute('data-danger', removing);
+    submitBtn.textContent = removing ? '确认删除' : adding ? '保存到本机' : '保存修改';
+    errorText(get('dialog-error'), '');
+    for (const field of editor.elements) field.disabled = false;
+    overlay.hidden = false;
+    overlay.scrollTop = 0;
+    container.style.overflowY = 'hidden';
+    const initial = adding && overlay.scrollHeight > overlay.clientHeight
+      ? channels.querySelector('[aria-pressed=true]') : removing ? get('cancel') : adding ? username : note;
+    initial.focus({ preventScroll: true });
+  }
+  for (const name of ['dismiss', 'cancel']) get(name).addEventListener('click', () => closeEditor());
+  editor.addEventListener('input', () => errorText(get('dialog-error'), ''));
+  editor.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' && !submitBtn.disabled) {
       event.preventDefault();
-      save.disabled = true;
-      try {
-        await onSave(input.value);
-      } catch (err) {
-        onNotice?.(err?.message || '保存备注失败');
-        save.disabled = false;
+      event.stopPropagation();
+      closeEditor();
+    } else if (event.key === 'Tab') {
+      const controls = Array.from(editor.elements).filter(el => !el.disabled && el.getClientRects().length);
+      const first = controls[0], last = controls[controls.length - 1];
+      if (event.shiftKey && event.target === first || !event.shiftKey && event.target === last) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
       }
-    });
-    queueMicrotask(() => { input.focus(); input.select(); });
-    return form;
+    }
+  });
+  editor.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!editing || submitBtn.disabled) return;
+    const task = editing;
+    const { account, mode, channelId } = task;
+    const removing = mode === 'delete', adding = mode === 'add';
+    const invalid = (message, field) => {
+      errorText(get('dialog-error'), message);
+      field.focus();
+    };
+    if (adding && !username.value.trim()) return invalid('请输入登录账号。', username);
+    if (adding && !password.value) return invalid('请输入登录密码。', password);
+    if (!removing && [...note.value.trim()].length > 32) return invalid('备注不能超过 32 个字。', note);
+    for (const field of editor.elements) field.disabled = true;
+    const id = account?.id;
+    try {
+      if (account?.android) {
+        await request({ action: removing ? 'android:delete' : 'android:rename', channel: channelId, id, label: note.value.trim() });
+      } else if (removing) {
+        await request({ action: 'accounts:delete', channelId, id });
+      } else {
+        const payload = { action: adding ? 'accounts:add' : 'accounts:edit', channelId, name: note.value.trim() };
+        if (adding) payload.username = username.value.trim();
+        else payload.id = id;
+        if (password.value) payload.password = password.value;
+        const saving = request(payload);
+        password.value = '';
+        await saving;
+      }
+      if (editing !== task) return;
+      if (adding) {
+        search.value = '';
+        filter = String(channelId);
+      }
+      closeEditor();
+      onNotice?.(removing ? '已删除本机账号' : adding ? '密码已加密保存，可从本机账号启动' : '账号修改已保存');
+      await refreshData();
+    } catch (err) {
+      if (editing !== task) return;
+      for (const field of editor.elements) field.disabled = false;
+      password.value = '';
+      const message = String(err?.message || '保存失败，请重试。').replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+      invalid(message, adding ? username : removing ? get('cancel') : note);
+    }
+  });
+
+  const androidBusy = () => !['idle', 'error'].includes(androidFlow.phase);
+  function selectAndroidChannel(channel) {
+    if (channel && channel !== activeAndroid) {
+      if (androidBusy()) void request({ action: 'android:cancel', channel: androidFlow.channel }).catch(() => {});
+      activeAndroid = channel;
+      advOpen = false;
+      androidFlow = { channel, phase: 'idle' };
+    }
+    renderAndroid();
+    androidTabsBox.scrollIntoView({ block: 'nearest' });
+  }
+  async function enterAndroid(channel, id, mode = 'qr') {
+    if (androidBusy()) return onNotice?.('请先完成或取消当前渠道登录。');
+    selectAndroidChannel(channel);
+    await runAndroidAction('android:login-account', { channel, id, mode });
   }
 
   async function runAndroidAction(action, payload) {
@@ -627,11 +954,14 @@ function mountStartPage(container, api) {
   function renderAndroid() {
     androidTabsBox.textContent = '';
     if (!androidChannels.length) {
-      androidBody.innerHTML = '<div class="sgs-sp-empty">正在读取安卓渠道配置…</div>';
+      androidBody.textContent = '';
+      androidBody.append(span(androidError ? 'sgs-sp-error' : 'sgs-sp-empty',
+        androidError ? '暂时无法读取安卓渠道，请重试。' : '正在读取安卓渠道配置…'));
+      if (androidError) androidBody.append(control('重试', refreshData, 'sgs-sp-btn'));
       return;
     }
     if (!androidChannels.some(c => c.id === activeAndroid)) activeAndroid = androidChannels[0].id;
-    const busy = androidFlow.phase !== 'idle' && androidFlow.phase !== 'error';
+    const busy = androidBusy();
 
     for (const ch of androidChannels) {
       const tab = document.createElement('button');
@@ -640,7 +970,8 @@ function mountStartPage(container, api) {
       tab.setAttribute('role', 'tab');
       tab.dataset.spAndroid = ch.id;
       tab.setAttribute('aria-selected', String(ch.id === activeAndroid));
-      tab.innerHTML = (ICONS[ch.id] || ICONS.phone) + `<span>${ch.name}</span>`;
+      tab.innerHTML = ICONS[ch.id] || ICONS.phone;
+      tab.append(span('', ch.name));
       if (ch.accounts?.length) {
         const badge = document.createElement('span');
         badge.className = 'sgs-sp-ch-count';
@@ -649,13 +980,8 @@ function mountStartPage(container, api) {
       }
       tab.addEventListener('click', () => {
         if (activeAndroid === ch.id) return;
-        if (busy) void request({ action: 'android:cancel', channel: androidFlow.channel }).catch(() => {});
-        activeAndroid = ch.id;
-        advOpen = false;
-        if (androidFlow.channel !== ch.id) {
-          androidFlow = { channel: ch.id, phase: 'idle', message: '', qrDataUrl: '', qrTip: '', subAccounts: null, error: '' };
-        }
-        renderAndroid();
+        selectAndroidChannel(ch.id);
+        androidTabsBox.querySelector('[aria-selected=true]')?.focus({ preventScroll: true });
       });
       androidTabsBox.append(tab);
     }
@@ -785,104 +1111,17 @@ function mountStartPage(container, api) {
       androidBody.append(stage);
     }
 
-    // Saved accounts for this Android channel
-    const listHead = document.createElement('div');
-    listHead.className = 'sgs-sp-subhead';
-    listHead.innerHTML = `<span>已保存的${ch.name}${ch.accountNoun}</span><span class="sgs-sp-caption">${ch.id === 'vivo' ? '每次登录需重新确认' : '点击即可直接进入'}</span>`;
-    androidBody.append(listHead);
-
-    const rows = document.createElement('div');
-    rows.className = 'sgs-sp-rows';
-    if (!ch.accounts.length) {
-      const empty = document.createElement('div');
-      empty.className = 'sgs-sp-empty';
-      empty.textContent = `暂无已保存的${ch.name}${ch.accountNoun}，使用上方登录入口完成后将自动保存。`;
-      rows.append(empty);
-    } else {
-      for (const acc of ch.accounts) {
-        const row = document.createElement('div');
-        row.className = 'sgs-sp-row';
-        row.style.flexDirection = 'column';
-        row.style.alignItems = 'stretch';
-
-        const top = document.createElement('div');
-        top.style.display = 'flex';
-        top.style.alignItems = 'center';
-        top.style.gap = '8px';
-
-        const info = document.createElement('div');
-        info.className = 'sgs-sp-row-info';
-        const title = document.createElement('span');
-        title.className = 'sgs-sp-row-title sgs-sp-ellipsis';
-        title.textContent = acc.title;
-        const sub = document.createElement('span');
-        sub.className = 'sgs-sp-row-sub sgs-sp-ellipsis';
-        sub.textContent = acc.subtitle;
-        info.append(title, sub);
-
-        const acts = document.createElement('div');
-        acts.className = 'sgs-sp-row-actions';
-        const enter = document.createElement('button');
-        enter.type = 'button';
-        enter.className = 'sgs-sp-btn sgs-sp-btn-primary sgs-sp-btn-sm';
-        enter.disabled = busy;
-        enter.textContent = ch.id === 'vivo' ? '扫码登录' : '进入';
-        enter.addEventListener('click', () => void runAndroidAction('android:login-account', { channel: ch.id, id: acc.id, mode: 'qr' }));
-        acts.append(enter);
-
-        if (ch.id === 'vivo') {
-          const webEnter = document.createElement('button');
-          webEnter.type = 'button';
-          webEnter.className = 'sgs-sp-btn sgs-sp-btn-sm';
-          webEnter.disabled = busy;
-          webEnter.textContent = '网页';
-          webEnter.title = '通过 vivo 官方页确认此小号';
-          webEnter.addEventListener('click', () => void runAndroidAction('android:login-account', { channel: ch.id, id: acc.id, mode: 'web' }));
-          acts.append(webEnter);
-        }
-
-        const rename = document.createElement('button');
-        rename.type = 'button';
-        rename.className = 'sgs-sp-icon-btn';
-        rename.title = '修改备注';
-        rename.setAttribute('aria-label', '修改备注 ' + acc.title);
-        rename.innerHTML = ICONS.edit;
-        rename.addEventListener('click', () => {
-          editAccount = { kind: 'android', channelId: ch.id, id: acc.id };
-          renderAndroid();
-        });
-
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'sgs-sp-icon-btn';
-        del.setAttribute('data-danger', '');
-        del.title = '删除账号';
-        del.setAttribute('aria-label', '删除 ' + acc.title);
-        del.innerHTML = ICONS.trash;
-        del.addEventListener('click', async () => {
-          try {
-            await request({ action: 'android:delete', channel: ch.id, id: acc.id });
-            await refreshData();
-          } catch (err) {
-            onNotice?.(err?.message || '删除账号失败');
-          }
-        });
-
-        acts.append(rename, del);
-        top.append(info, acts);
-        row.append(top);
-
-        if (editAccount?.kind === 'android' && editAccount.channelId === ch.id && editAccount.id === acc.id) {
-          row.append(createRenameForm(acc.label || '', async value => {
-            await request({ action: 'android:rename', channel: ch.id, id: acc.id, label: value });
-            editAccount = null;
-            await refreshData();
-          }));
-        }
-        rows.append(row);
-      }
+    if (ch.accounts.length) {
+      const show = control('查看已存' + ch.accountNoun + ' · ' + ch.accounts.length, () => {
+        filter = 'android';
+        search.value = ch.name;
+        renderAccounts();
+        get('library').scrollIntoView({ block: 'nearest' });
+        search.focus();
+        search.select();
+      }, 'sgs-sp-btn sgs-sp-btn-ghost', '查看已保存的' + ch.name + ch.accountNoun);
+      actionsRow.append(show);
     }
-    androidBody.append(rows);
 
     // Optional advanced direct login
     if (ch.directMode) {
@@ -898,6 +1137,8 @@ function mountStartPage(container, api) {
       advBox.hidden = !advOpen;
       const input = document.createElement('input');
       input.className = 'sgs-sp-input';
+      input.autocomplete = 'off';
+      input.setAttribute('aria-label', ch.name + '渠道登录资料');
       input.placeholder = ch.directMode === 'xiaomi-json'
         ? '粘贴包含 uuid/st 或 uid/session 的 JSON'
         : ch.directMode === 'huawei-uid' ? '输入华为 playerId 或 user_id' : '输入荣耀 user_id 或 openId';
@@ -922,31 +1163,55 @@ function mountStartPage(container, api) {
 
   async function refreshData() {
     const gen = ++loadGeneration;
-    const [accState, androidState, coreState] = await Promise.all([
-      request({ action: 'accounts:list' }).catch(() => ({ groups: [] })),
-      request({ action: 'android:list' }).catch(() => ({ channels: [] })),
-      request({ action: 'core:status' }).catch(() => null)
+    const [accState, androidState, coreState, size] = await Promise.all([
+      request({ action: 'accounts:list' }).catch(() => null),
+      request({ action: 'android:list' }).catch(() => null),
+      request({ action: 'core:status' }).catch(() => null),
+      request({ action: 'window:settings' }).catch(() => null)
     ]);
-    if (gen !== loadGeneration) return;
-    pcAccountGroups = accState?.groups || [];
-    androidChannels = androidState?.channels || [];
+    if (gen !== loadGeneration || container.hidden) return;
+    pcError = !Array.isArray(accState?.groups);
+    androidError = !Array.isArray(androidState?.channels);
+    loaded = true;
+    pcAccountGroups = pcError ? [] : accState.groups;
+    androidChannels = androidError ? [] : androidState.channels;
     if (coreState) renderCoreBadge(coreState);
-    renderSessions();
-    renderPcAccounts();
+    setResolution(size);
+    renderSavingOptions();
+    renderAccounts(true);
     renderPcChannels();
     renderAndroid();
+    if (pendingManage !== null) {
+      const channel = pendingManage;
+      pendingManage = null;
+      manage(channel);
+    }
   }
 
   return {
     updateTabs(nextTabs, hasOpenTabs) {
       currentTabs = nextTabs || currentTabs;
       returnBtn.hidden = !hasOpenTabs;
-      renderSessions();
+      if (container.hidden) return;
+      setPreference('startupMode', currentTabs.startupMode);
+      setPreference('audioMode', currentTabs.audioMode);
       renderPcChannels();
+      const open = JSON.stringify(currentTabs.tabs.filter(tab => tab.open).map(tab => [tab.id, tab.accountId, tab.androidAccountId, tab.login]));
+      if (openKey !== open) {
+        openKey = open;
+        renderAccounts(true);
+      }
     },
-    refresh() {
-      void refreshData();
+    refresh() { void refreshBackground(); void refreshData(); },
+    hide() {
+      ++backgroundRequest;
+      ++loadGeneration;
+      loaded = false;
+      pendingManage = null;
+      closeEditor(false);
+      if (advOpen) { advOpen = false; renderAndroid(); }
     },
+    manage, setResolution, setPreference,
     onAndroidEvent(detail) {
       androidFlow = {
         channel: detail.channel || activeAndroid,
@@ -957,16 +1222,13 @@ function mountStartPage(container, api) {
         subAccounts: detail.subAccounts || null,
         error: detail.error || ''
       };
-      if (detail.channel && androidChannels.some(c => c.id === detail.channel)) {
-        activeAndroid = detail.channel;
-      }
+      if (detail.channel && detail.phase !== 'idle' && androidChannels.some(c => c.id === detail.channel)) activeAndroid = detail.channel;
+      if (container.hidden) return;
       renderAndroid();
+      renderAccounts(true);
       if (detail.phase === 'entering' || detail.phase === 'idle') void refreshData();
     },
-    selectAndroidChannel(channelId) {
-      if (channelId) activeAndroid = channelId;
-      renderAndroid();
-    }
+    selectAndroidChannel
   };
 }
 

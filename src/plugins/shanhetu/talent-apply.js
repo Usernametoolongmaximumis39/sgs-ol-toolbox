@@ -119,7 +119,7 @@ function waitForSave(manager, signal, operation, send, saved) {
   });
 }
 
-export function createTalentApplication(owner, manager, Picker, levels, current, signal) {
+export function createTalentApplication(owner, manager, Picker, levels, current, signal, canSpend = () => true) {
   const enabled = () => manager && typeof owner.onTabBoxClick === 'function' && owner.unlockMask &&
     ['GetHistroyNodeWithOutParam', 'GetTalentTreePLotBylevel', 'IsRogueGaming', 'on', 'off',
       'clientRogueLikeTalentTreeUnlockReq', 'clientRogueLikePlotSlotReplaceReq'].every(key => typeof manager[key] === 'function');
@@ -170,6 +170,7 @@ export function createTalentApplication(owner, manager, Picker, levels, current,
         const live = history(), paid = new Set(live.talentTree);
         if (paid.has(id)) continue;
         const node = plan.nodes.get(id);
+        if (node.Cost > 0 && !canSpend()) throw new Error('消费与道具权限已收回');
         if (missingTalentPoints(plan, live) > (live.talentPoint || 0)
           || ![...node.Preposition, ...node.Precondition].every(parent => paid.has(parent))) {
           throw new Error('图册余额或已点节点发生变化，请重新应用');

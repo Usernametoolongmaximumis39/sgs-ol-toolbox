@@ -1,15 +1,15 @@
 export const DIRECTIONS = [
-  { suit: 1, name: '红桃', symbol: '♥', dx: -1, dy: 0 },
-  { suit: 2, name: '方片', symbol: '♦', dx: 0, dy: -1 },
-  { suit: 3, name: '黑桃', symbol: '♠', dx: 1, dy: 0 },
-  { suit: 4, name: '梅花', symbol: '♣', dx: 0, dy: 1 },
+  { suit: 1, name: '红桃', symbol: '♥', arrow: '←', compass: '西', dx: -1, dy: 0 },
+  { suit: 2, name: '方片', symbol: '♦', arrow: '↑', compass: '北', dx: 0, dy: -1 },
+  { suit: 3, name: '黑桃', symbol: '♠', arrow: '→', compass: '东', dx: 1, dy: 0 },
+  { suit: 4, name: '梅花', symbol: '♣', arrow: '↓', compass: '南', dx: 0, dy: 1 },
 ];
 
 const SIZE = 5;
 const cellBit = cell => 1 << (cell - 1);
 const isCell = cell => Number.isInteger(cell) && cell >= 1 && cell <= SIZE * SIZE;
 
-function onBoard(value, cells) {
+export function onBoard(value, cells) {
   const cell = Number(value);
   if (cells.has(cell)) return cell;
   const row = Math.floor(cell / 10), col = cell % 10;
@@ -35,7 +35,7 @@ export function readBoard({ mapConfig: config, currentPos, drawnCells } = {}) {
     const cell = onBoard(CellID, cells);
     const direction = DIRECTIONS[Number(Param1) - 1], distance = Number(Param2);
     if (cell && !drawn.has(cell) && Number(EffectID) === 3 && direction && Number.isInteger(distance) && distance > 0) {
-      arrows.set(cell, { direction, distance });
+      arrows.set(cell, { cell, direction, distance });
       targets |= cellBit(cell);
     }
   }
@@ -51,29 +51,69 @@ export function readBoard({ mapConfig: config, currentPos, drawnCells } = {}) {
   return { start, neighbors, arrows, targets, cityMask, count: bitCount(cityMask) };
 }
 
-function move(board, { cell, drawn }, direction) {
+function move(board, { cell, drawn }, direction, segments) {
   const pending = [];
-  function slide({ suit }, distance) {
+  function slide({ suit }, distance, arrow = null) {
+    // Only the displayed paths need a trace. The planner explores many more moves.
+    const segment = segments && { suit, from: cell, arrow, cells: [], cities: [] };
     for (let i = 0; i < distance; i++) {
       const next = board.neighbors.get(cell)[suit - 1];
       if (!next) break;
       cell = next;
+      if (segment) segment.cells.push(cell);
       const bit = cellBit(cell);
       if (drawn & bit) continue;
+      if (segment && (board.cityMask & bit)) segment.cities.push(cell);
       drawn |= board.targets & bit;
-      const arrow = board.arrows.get(cell);
-      if (arrow) pending.push(arrow);
+      const effect = board.arrows.get(cell);
+      if (effect) pending.push(effect);
     }
+    if (segment) segments.push({ ...segment, to: cell });
   }
   slide(direction, SIZE - 1);
   // Cities crossed on the paid move are drawn in order. Arrow cities
   // move from the end of that slide and can draw further unused cities.
-  for (const arrow of pending) slide(arrow.direction, arrow.distance);
+  for (const arrow of pending) slide(arrow.direction, arrow.distance, arrow.cell);
   return { cell, drawn };
+}
+
+export function traceRoute(board, path) {
+  if (!board?.neighbors?.has(board.start) || !Array.isArray(path)) return [];
+  let state = { cell: board.start, drawn: 0 };
+  const steps = [];
+  for (const suit of path) {
+    const direction = DIRECTIONS[suit - 1];
+    if (!direction || direction.suit !== suit) return [];
+    const from = state.cell, segments = [];
+    state = move(board, state, direction, segments);
+    if (!segments[0].cells.length) return [];
+    steps.push({ suit, from, to: state.cell, segments,
+      cells: segments.flatMap(segment => segment.cells), cities: segments.flatMap(segment => segment.cities) });
+  }
+  return steps;
 }
 
 const MAX_ROUTES = 3;
 const MAX_VISITS = 12000;
+
+// New hands can reorder the recommendations. After an actual move keep only
+// the suffix whose starting tile, outstanding rewards and slides still agree.
+export function continueRoute(board, plan, trace) {
+  if (!trace?.length || !board?.count || board.count !== plan.covered) return null;
+  const index = trace.findIndex((step, i) => step.from === board.start &&
+    trace.slice(i).reduce((mask, next) => next.cities.reduce((m, cell) => m | cellBit(cell), mask), 0) === board.cityMask);
+  if (index < 0) return null;
+  const tail = trace.slice(index);
+  const path = tail.map(step => step.suit);
+  const steps = traceRoute(board, path);
+  if (steps.length !== tail.length || steps.some((step, i) => step.cells.join() !== tail[i].cells.join()
+    || step.cities.join() !== tail[i].cities.join())) return null;
+  const match = plan.paths.find(option => option.join() === path.join());
+  if (match) return match;
+  // The planner keeps at most three alternatives, even if more are legal.
+  plan.paths[Math.min(plan.paths.length, MAX_ROUTES - 1)] = path;
+  return path;
+}
 
 function bitCount(bits) {
   let count = 0;

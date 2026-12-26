@@ -1,7 +1,7 @@
 import githubRoutes from '../src/shared/github-routes.cjs';
-import { PUBLIC_UPDATE_URL } from '../src/core/distribution.js';
+import { BETA_UPDATE_URL, PUBLIC_UPDATE_URL } from '../src/core/distribution.js';
 import { mkdir, readFile, writeFile, readdir, unlink, mkdtemp, rm, rmdir } from 'node:fs/promises';
-import { posix, resolve, relative, join } from 'node:path';
+import { posix, resolve, relative, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -12,6 +12,7 @@ import { build } from 'esbuild';
 import { bundleCore, configuredUpdateMirror, toolboxSvg, userscriptHeader } from './distribution-build.mjs';
 import { validateRepositoryPlugins } from './plugin-validation.mjs';
 import { fullBundledPackages } from './plugin-packages.mjs';
+import { buildPackagePins, releaseUpdateKeys } from './plugin-trust.mjs';
 import { builtInAudioAssets } from './public-audio-assets.mjs';
 import { buildMaxAssets, cardAssetPath, materialCatalog, olSkinAssets, goldenAssets, publicCardAssets, readPublicCardFile } from './microclient-max-assets.mjs';
 import { CORE_VERSION } from '../src/core/version.js';
@@ -56,7 +57,8 @@ export async function microclientSyncFiles(root) {
   if (unexpected) throw new Error('Unexpected bundled sync server source: ' + unexpected);
 
   // Preserve the worker's module layout for relative imports and private ledger previews.
-  const assets = ['LICENSE', 'tools/ledger-preview/index.html', 'tools/ledger-preview/preview.css', 'tools/ledger-preview/preview.js',
+  const assets = ['LICENSE', 'tools/ledger-preview/index.html', 'tools/ledger-preview/preview.js',
+    'src/shared/records/desk.js', 'src/shared/records/excel.js', 'src/shared/records/workbook.js',
     'tools/sync-admin/qrcode-license.txt', 'node_modules/qrcode-generator/package.json'];
   for (const name of ['core', 'common']) {
     assets.push('node_modules/@hpke/' + name + '/package.json', 'node_modules/@hpke/' + name + '/LICENSE');
@@ -74,8 +76,10 @@ export async function buildMicroclientSyncPayload(root) {
   return { version, files: gzipSync(JSON.stringify(files), { level: 9 }).toString('base64') };
 }
 
-export async function buildMicroclientRuntimeHost(root) {
-  const mirror = configuredUpdateMirror();
+export async function buildMicroclientRuntimeHost(root, beta = false) {
+  const mirror = beta ? '' : configuredUpdateMirror();
+  const channel = { __SGS_TOOLBOX_BETA__: String(beta) };
+  const pins = await buildPackagePins({ edition: 'lite', beta });
   const localSyncModule = buildMicroclientSyncPayload(root).then(payload => build({
     absWorkingDir: root, entryPoints: ['microclient/local-sync.cjs'], bundle: true,
     platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientLocalSync', write: false,
@@ -86,9 +90,11 @@ export async function buildMicroclientRuntimeHost(root) {
       contents: `export { toolboxDownloadRequest, mobileSkinPartialLength } from './src/core/mobile-skin-download.js';
         export { privateHttpRequest, PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT } from './src/shared/private-sync-http.js';`, resolveDir: root,
     }, bundle: true, format: 'iife', target: 'node12', globalName: 'MobileSkinSecurity', write: false }),
-    build({ absWorkingDir: root, entryPoints: ['microclient/accounts-host.cjs'], bundle: true,
+    build({ absWorkingDir: root, entryPoints: ['microclient/accounts-host.cjs'], bundle: true, define: channel,
       platform: 'node', external: ['electron'], format: 'iife', target: 'node12', globalName: 'MicroclientAccounts', write: false }),
     build({ absWorkingDir: root, entryPoints: ['microclient/plugin-store.cjs'], bundle: true,
+      define: { ...channel, __SGS_TOOLBOX_DESKTOP_PINS__: JSON.stringify(pins),
+        __SGS_TOOLBOX_NATIVE_PUBLIC_KEY__: JSON.stringify(releaseUpdateKeys[beta ? 'beta' : 'stable']) },
       platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientPluginStore', write: false }),
     build({ absWorkingDir: root, entryPoints: ['microclient/topbar-shell.cjs'], bundle: true,
       format: 'iife', target: 'chrome85', globalName: 'MicroclientTopbar', write: false }),
@@ -106,15 +112,16 @@ export async function buildMicroclientRuntimeHost(root) {
     builtInAudioAssets(root),
     build({ absWorkingDir: root, entryPoints: ['microclient/tools-shell.js'], bundle: true,
       format: 'iife', target: 'chrome85', write: false,
-      define: { __SGS_TOOLBOX_UPDATE_MIRROR__: JSON.stringify(mirror || '') } }),
+      define: { ...channel, __SGS_TOOLBOX_UPDATE_MIRROR__: JSON.stringify(mirror || '') } }),
     readFile(resolve(root, 'microclient/host.cjs'), 'utf8'),
     runtimeVersion(root)
   ]);
   const source = mirror ? host.replace('const UPDATE_SOURCES = [', `const UPDATE_SOURCES = [\n  ${JSON.stringify(mirror + '/microclient/')},`) : host;
   const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, github, scriptObservation].map(result => result.outputFiles[0].text).join('\n');
-  const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\nconst MICROCLIENT_BUILT_IN_AUDIO = ${JSON.stringify(audio)};\nconst MICROCLIENT_MATERIALS = ${JSON.stringify({ assets: publicCardAssets, olSkinAssets, goldenAssets, version: CORE_VERSION })};\n`;
-  return Buffer.from(source.replace('__SGS_GITHUB_ROOT__', githubRoutes.policy.root)
-    .replace('__SGS_PUBLIC_UPDATE_ORIGIN__', mirror ? '' : PUBLIC_UPDATE_URL)
+  const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\nconst MICROCLIENT_BUILT_IN_AUDIO = ${JSON.stringify(audio)};\nconst MICROCLIENT_MATERIALS = ${JSON.stringify({ assets: publicCardAssets, olSkinAssets, goldenAssets: beta ? [] : goldenAssets, version: CORE_VERSION })};\n`;
+  return Buffer.from(source.replace('__SGS_BETA_ORIGIN__', beta ? BETA_UPDATE_URL : '')
+    .replace('__SGS_GITHUB_ROOT__', beta ? BETA_UPDATE_URL + '/' : githubRoutes.policy.root)
+    .replace('__SGS_PUBLIC_UPDATE_ORIGIN__', beta || mirror ? '' : PUBLIC_UPDATE_URL)
     .replace("'use strict';", () => "'use strict';\n// Microclient runtime " + version + '\n' + modules + toolsSource));
 }
 
@@ -134,11 +141,12 @@ export async function buildMicroclientRuntimePreload(root) {
   return Buffer.from(roomBridge.outputFiles[0].text + '\n' + preload + '\n' + accounts.outputFiles[0].text);
 }
 
-async function wrapHost(root, host, preload, version) {
+async function wrapHost(root, host, preload, version, beta = false) {
   const result = await build({
     absWorkingDir: root, entryPoints: ['microclient/bootstrap-host.cjs'], bundle: true, write: false,
     platform: 'node', external: ['electron'], format: 'cjs', target: 'node12',
     define: {
+      __SGS_TOOLBOX_BETA__: String(beta),
       BUNDLED_RUNTIME_VERSION: JSON.stringify(version),
       bundledHostSource: JSON.stringify(host.toString('utf8')),
       bundledPreloadSource: JSON.stringify(preload.toString('utf8'))
@@ -164,7 +172,7 @@ export async function buildMicroclientPreload(root) {
   return wrapPreload(root, await buildMicroclientRuntimePreload(root));
 }
 
-export async function buildMicroclientInstaller(root, { archive, maintenance } = {}) {
+export async function buildMicroclientInstaller(root, { archive, maintenance, beta = false } = {}) {
   if (process.platform !== 'win32') throw new Error('Building the microclient installer requires Windows');
   const framework = join(process.env.SystemRoot || 'C:\\Windows', 'Microsoft.NET', 'Framework', 'v4.0.30319');
   const compiler = join(framework, 'csc.exe');
@@ -190,6 +198,7 @@ export async function buildMicroclientInstaller(root, { archive, maintenance } =
       '/reference:System.Web.Extensions.dll',
       `/resource:${resolve(root, 'microclient/install.xaml')},InstallerWindow.xaml`,
       `/resource:${resolve(root, 'src/shared/github-policy.json')},GithubPolicy.json`,
+      ...(beta ? ['/define:TOOLBOX_BETA'] : []),
       ...embedded, `/out:${executable}`, resolve(root, 'microclient/install.cs'), resolve(root, 'microclient/install-package.cs'),
       ...['browser', 'check', 'scripts', 'leveldb', 'download'].map(name => resolve(root, 'microclient/maintenance-' + name + '.cs')),
     ], { windowsHide: true });
@@ -202,15 +211,18 @@ export async function buildMicroclientInstaller(root, { archive, maintenance } =
   }
 }
 
-export async function buildMicroclient({ root = resolve(import.meta.dirname, '..'), out = resolve(root, 'release/microclient'), editions = MICROCLIENT_EDITIONS } = {}) {
+export async function buildMicroclient({ root = resolve(import.meta.dirname, '..'), out = resolve(root, 'release/microclient'), editions = MICROCLIENT_EDITIONS, betaCandidate } = {}) {
+  const beta = Boolean(betaCandidate);
+  if (beta && !resolve(out).startsWith(resolve(root, 'release/beta-work') + sep))
+    throw Error('公测微端仅允许写入本机 beta-work 目录');
   if (!editions.length || editions.some(edition => !MICROCLIENT_EDITIONS.includes(edition))) throw new Error('Microclient builds support full/lite/max only');
-  const { packages } = await validateRepositoryPlugins({ root });
+  const { packages } = betaCandidate || await validateRepositoryPlugins({ root });
   const [runtimeHost, runtimePreload, { version, bootstrapApi }, maxAssets] = await Promise.all([
-    buildMicroclientRuntimeHost(root), buildMicroclientRuntimePreload(root), runtimeVersion(root),
+    buildMicroclientRuntimeHost(root, beta), buildMicroclientRuntimePreload(root), runtimeVersion(root),
     editions.includes('max') ? buildMaxAssets(root) : null
   ]);
   const [host, preload] = await Promise.all([
-    wrapHost(root, runtimeHost, runtimePreload, version), wrapPreload(root, runtimePreload)
+    wrapHost(root, runtimeHost, runtimePreload, version, beta), wrapPreload(root, runtimePreload)
   ]);
   const readme = await readFile(resolve(root, 'public-docs/microclient/README.txt'), 'utf8').catch(error => {
     if (error.code !== 'ENOENT') throw error;
@@ -223,7 +235,7 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
     return { file, bytes: data.length, sha256: hash(data) };
   };
   const runtimeManifest = {
-    format: runtimeCache.FORMAT, bootstrapApi, version, host: manifestFile('host', runtimeHost),
+    format: runtimeCache.FORMAT, ...(beta && {channel:'beta'}), bootstrapApi, version, host: manifestFile('host', runtimeHost),
     preload: manifestFile('preload', runtimePreload)
   };
   async function installerText(name) {
@@ -243,20 +255,20 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
   }
   const packedOfficialWindows = JSON.stringify(packOfficialWindows(officialWindows)) + '\n';
   const browserFiles = [];
-  const materials = await materialCatalog(root);
+  const materials = betaCandidate?.materials || await materialCatalog(root);
   for (const edition of ['full', 'lite']) {
-    built[edition] = await bundleCore({ root, edition, packages, microclient: true });
+    built[edition] = await bundleCore({ root, edition, packages, microclient: true, beta });
     if (edition === 'lite' || editions.some(target => target !== 'lite')) {
-      const { code } = await bundleCore({ root, edition, packages, materials });
+      const { code } = await bundleCore({ root, edition, packages, materials, beta });
       browserFiles.push({ path: 'browser/' + edition + '.user.js',
-        data: Buffer.from(userscriptHeader({ edition, version: CORE_VERSION, toolboxSvg }) + code) });
+        data: Buffer.from(userscriptHeader({ edition, version: CORE_VERSION, toolboxSvg, beta }) + code) });
     }
   }
   if (maxAssets) built.max = { ...built.full };
   for (const edition of Object.keys(built)) {
     const header = '// 三国杀OL工具箱 · 微端 ' + edition.toUpperCase() + ' · ' + CORE_VERSION + '\n';
     const contentIndexSha256 = edition === 'max' ? hash(maxAssets.index) : null;
-    built[edition].source = header + (contentIndexSha256 ? `// Max content SHA-256 index: ${contentIndexSha256}\n` : '') + built[edition].code;
+    built[edition].source = header + (beta ? '// BETA 0.7\n' : '') + (contentIndexSha256 ? `// Max content SHA-256 index: ${contentIndexSha256}\n` : '') + built[edition].code;
     const entry = { version: CORE_VERSION, edition, toolboxSha256: hash(built[edition].source), hostSha256: hash(host), preloadSha256: hash(preload) };
     if (edition === 'max') {
       entry.contentIndexSha256 = contentIndexSha256;
@@ -267,7 +279,7 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
   const results = {};
   await mkdir(out, { recursive: true });
   await writeFile(resolve(out, 'toolbox.js'), built.lite.source);
-  await writeFile(resolve(out, 'update.json'), JSON.stringify({ format: 'sgs-toolbox-script-v1', hostApi: 4, version: CORE_VERSION, bytes: Buffer.byteLength(built.lite.source), sha256: hash(built.lite.source) }, null, 2) + '\n');
+  await writeFile(resolve(out, 'update.json'), JSON.stringify({ format: 'sgs-toolbox-script-v1', ...(beta && {channel:'beta'}), hostApi: 4, version: CORE_VERSION, bytes: Buffer.byteLength(built.lite.source), sha256: hash(built.lite.source) }, null, 2) + '\n');
   await writeFile(resolve(out, runtimeManifest.host.file), runtimeHost);
   await writeFile(resolve(out, runtimeManifest.preload.file), runtimePreload);
   await writeFile(resolve(out, 'runtime-update.json'), JSON.stringify(runtimeManifest, null, 2) + '\n');
@@ -279,7 +291,7 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
   ];
   const detectorDir = resolve(out, 'detector');
   await mkdir(detectorDir, { recursive: true });
-  await writeFile(resolve(detectorDir, 'install.exe'), await buildMicroclientInstaller(root, { archive: zipFiles(sharedInstallerFiles) }));
+  await writeFile(resolve(detectorDir, 'install.exe'), await buildMicroclientInstaller(root, { beta, archive: zipFiles(sharedInstallerFiles) }));
   // Full and Lite retain themselves. Max retains Full without the large media cache.
   let fullInstaller;
   for (const edition of editions) {
@@ -307,20 +319,20 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
       const contents = await readFile(obsolete, 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; });
       if (contents === await installerText(name)) await unlink(obsolete);
     }
-    await put('安装说明.txt', `三国杀OL工具箱 微端 ${edition.toUpperCase()} ${CORE_VERSION}\r\n\r\n` + readme);
-    const manifest = { format: 'sgs-toolbox-microclient-v1', version: CORE_VERSION, edition, plugins: edition === 'lite' ? 0 : fullBundledPackages(packages).length,
+    await put('安装说明.txt', `三国杀OL工具箱 ${beta ? 'BETA ' : ''}微端 ${edition.toUpperCase()} ${CORE_VERSION}\r\n\r\n` + readme);
+    const manifest = { format: 'sgs-toolbox-microclient-v1', version: CORE_VERSION, edition, plugins: edition === 'lite' ? 0 : fullBundledPackages(packages, beta).length,
       files: files.filter(f => f.path.startsWith('payload/')).map(f => ({ path: f.path.slice(8), sha256: createHash('sha256').update(f.data).digest('hex') })) };
     await put('payload.json', JSON.stringify(manifest, null, 2) + '\n');
     if (edition === 'max' && !fullInstaller) {
       const payload = ['toolbox.js', 'host.cjs', 'preload.cjs'].map((name, i) =>
         ({ path: 'payload/' + name, data: [Buffer.from(built.full.source), host, preload][i] }));
       const full = { ...manifest, edition: 'full', files: payload.map(f => ({ path: f.path.slice(8), sha256: hash(f.data) })) };
-      fullInstaller = await buildMicroclientInstaller(root, { archive: zipFiles([...sharedInstallerFiles, ...browserFiles, ...payload,
+      fullInstaller = await buildMicroclientInstaller(root, { beta, archive: zipFiles([...sharedInstallerFiles, ...browserFiles, ...payload,
         { path: 'payload.json', data: Buffer.from(JSON.stringify(full)) },
         { path: '安装说明.txt', data: Buffer.from(readme) }]) });
     }
     const installer = await buildMicroclientInstaller(root, {
-      archive: zipFiles(files.toSorted((a, b) => a.path.localeCompare(b.path))), maintenance: edition === 'max' ? fullInstaller : null,
+      beta, archive: zipFiles(files.toSorted((a, b) => a.path.localeCompare(b.path))), maintenance: edition === 'max' ? fullInstaller : null,
     });
     if (edition === 'full') fullInstaller = installer;
     await put('install.exe', installer);

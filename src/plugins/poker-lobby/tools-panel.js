@@ -1,5 +1,6 @@
 import { ResourceScope } from '../../core/resources.js';
 import { mountModelPanel } from './model-panel.js';
+import { copyPokerText } from './copy.js';
 
 const STYLES = `
   .poker-tools-status{margin:0 0 8px;color:var(--sgs-muted);overflow-wrap:anywhere}
@@ -28,16 +29,8 @@ export function registerPokerToolsPanel(ctx, lobby, getActivityMode, advisor) {
       });
       match.classList.add('poker-tools-primary');
       const table = button('切换牌桌', null, () => { lobby.switchTable(); refresh(); });
-      const copy = button('复制日志', null, async () => {
-        const log = lobby.matchLog();
-        if (!log) return;
-        try {
-          await ctx.window.navigator.clipboard.writeText(log);
-          if (!scope.closed) ctx.notify('匹配日志已复制。');
-        } catch {
-          if (!scope.closed) ctx.notify('无法复制匹配日志，请检查剪贴板权限。');
-        }
-      });
+      const copy = button('复制日志', null, copyPokerText(ctx, scope, () => lobby.matchLog(),
+        '将本次大厅的匹配日志写入剪贴板。', '匹配日志已复制。', '无法复制匹配日志，请检查剪贴板权限。'));
       copy.classList.add('poker-tools-copy');
       actions.append(match, table, copy);
       root.append(el('style', '', STYLES), status, actions);

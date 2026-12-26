@@ -2,8 +2,8 @@ import { BAISHENG_ICON } from '../../ui/plugin-icons.js';
 import { read, field, generalNames, downloadJSON } from '../../shared/info-runtime.js';
 import { definitions, evaluate, validSnapshot } from './model.js';
 import { achievementExport } from './export.js';
-export const manifest = { id: 'baisheng', name: '百胜战功', version: '0.1.14', apiVersion: 1, contractVersion: 1,
-  releaseNotes: "修复断线或重新登录时刷新战功可能报错的问题。连接恢复前仍可查看和导出当前账号已保存的进度，连接就绪后自动恢复查询。已完成的战功按完成时间从新到旧排列。", minCoreVersion: '0.6.222', categories: ['info'], icon: BAISHENG_ICON, priority: 31000,
+export const manifest = { id: 'baisheng', name: '百胜战功', version: '0.1.15', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '导出本机战功时检查文件权限，避免重复导出并显示操作结果。', minCoreVersion: '0.6.222', categories: ['info'], icon: BAISHENG_ICON, priority: 31000,
   description: '本机记录百胜进度、日期与技能战功' };
 
 export function createController(ctx) {
@@ -122,21 +122,53 @@ export function activate(ctx) {
   const controller = createController(ctx);
   ctx.ui.registerPanel({ id: 'main', category: 'info', render(container) {
     const ui = ctx.ui.panel(container), { root, el, listen, input, button, segments } = ui;
-    let status = 'all', owned = 'owned', search = '', alive = true;
+    let status = 'all', owned = 'owned', search = '', alive = true, exporting = false;
     const note = el('p', 'muted', '官方战功进度 · 本机快照'), summary = el('div', 'stat'), bar = el('div', 'bar');
     const refresh = button('刷新战功', 'refresh', () => controller.refresh()); refresh.className = 'primary';
-    const exportButton = button('导出', 'download', () => { const v = controller.view(); downloadJSON(ctx, `百胜战功-${v.who.id}.json`, achievementExport(v, { pluginVersion: manifest.version })); });
+    const exportNote = el('p', 'muted');
+    exportNote.setAttribute('role', 'status');
+    let noticeFor;
+    const mounted = () => alive && root.isConnected && !ctx.scope.signal.aborted;
+    const exportButton = button('导出', 'download', async () => {
+      if (!mounted() || exporting) return;
+      const v = controller.view();
+      if (!v.who.id || !v.snapshot) return;
+      exportNote.hidden = true;
+      const message = text => {
+        if (!mounted() || controller.view().snapshot !== v.snapshot) return;
+        noticeFor = v.snapshot;
+        exportNote.textContent = text;
+        exportNote.hidden = false;
+      };
+      exporting = exportButton.disabled = true;
+      try {
+        if (ctx.permissions != null) {
+          const scene = ctx.game.getScene();
+          const allowed = await ctx.permissions.request('files', '将当前账号的百胜进度和完整战功快照保存为本机文件。');
+          if (!mounted() || scene !== ctx.game.getScene()) return;
+          const current = controller.view();
+          if (v.who !== current.who || v.snapshot !== current.snapshot) return;
+          if (allowed !== true) return message('未获导出权限，仍可查看和刷新战功。');
+        }
+        downloadJSON(ctx, `百胜战功-${v.who.id}.json`, achievementExport(v, { pluginVersion: manifest.version }));
+      } catch { message('未能导出战功，请稍后重试。'); }
+      finally {
+        exporting = false;
+        if (mounted()) exportButton.disabled = !controller.view().snapshot;
+      }
+    });
     bar.append(refresh, exportButton);
     const find = input('搜索武将或战功'); listen(find, 'input', () => { search = find.value.trim(); draw(); });
     const stateFilter = segments([['all', '全部'], ['unfinished', '未完成'], ['complete', '已完成']], status, value => { status = value; draw(); });
     const ownFilter = segments([['owned', '已拥有'], ['all', '全部武将']], owned, value => { owned = value; draw(); });
     const meta = el('p', 'muted'), error = el('details', 'error'), errTitle = el('summary', '', '数据异常 · 查看详情'), errText = el('p'); error.append(errTitle, errText);
     const list = el('div', 'list'); list.setAttribute('aria-label', '百胜战功列表');
-    root.append(note, summary, bar, find, stateFilter, ownFilter, meta, error, list);
+    root.append(note, summary, bar, exportNote, find, stateFilter, ownFilter, meta, error, list);
     function draw() {
       if (!alive || ctx.scope.signal.aborted) return;
       const v = controller.view(), snapshot = v.snapshot;
-      refresh.disabled = !v.ready || v.loading; refresh.lastChild.textContent = v.loading ? '查询中…' : '刷新战功'; exportButton.disabled = !snapshot;
+      if (noticeFor !== snapshot) { exportNote.hidden = true; noticeFor = null; }
+      refresh.disabled = !v.ready || v.loading; refresh.lastChild.textContent = v.loading ? '查询中…' : '刷新战功'; exportButton.disabled = exporting || !snapshot;
       note.hidden = v.ready;
       note.textContent = !v.who.id ? '等待登录当前账号' : !v.who.nickname ? '等待角色资料' : '等待战功接口就绪';
       const ownedUnknown = v.rows.some(row => row.owned === null);

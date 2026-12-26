@@ -1,4 +1,5 @@
 import { validReleaseNotes } from '../shared/plugin-release-notes.js';
+import { validPluginPermissions } from '../shared/plugin-permissions.js';
 
 const PACKAGE_FORMAT = 'sgs-toolbox-plugin-v1';
 const ID = /^[a-z][a-z0-9._-]{0,95}$/;
@@ -24,10 +25,20 @@ function validIdentity(value) {
     && typeof value.version === 'string' && value.version.length <= 80 && VERSION.test(value.version);
 }
 
+// Cards and dependency planning consume the catalog before a package is
+// available for the plugin manager's full manifest checks.
+function validDependencies({ id, dependencies }) {
+  return dependencies === undefined || (Array.isArray(dependencies) && dependencies.length <= 64
+    && dependencies.every(dep => typeof dep === 'string' && /^[a-z][a-z0-9.-]{0,63}$/.test(dep) && dep !== id)
+    && new Set(dependencies).size === dependencies.length);
+}
+
 function validEntry(entry) {
   return validIdentity(entry) && typeof entry.name === 'string' && entry.name.trim().length > 0
     && typeof entry.description === 'string' && typeof entry.packageUrl === 'string'
-    && validReleaseNotes(entry.releaseNotes)
+    && validDependencies(entry) && validReleaseNotes(entry.releaseNotes)
+    && (entry.permissions === undefined || entry.minCoreVersion !== undefined &&
+      validPluginPermissions(entry.permissions, entry.minCoreVersion))
     && typeof entry.sha256 === 'string' && DIGEST.test(entry.sha256);
 }
 
@@ -149,7 +160,7 @@ export class MarketClient {
     if (!validEntry(entry)) throw new MarketError('BAD_SCHEMA', '插件目录条目无效。');
     if (!isObject(pkg) || pkg.format !== PACKAGE_FORMAT || !validIdentity(pkg.manifest)
       || typeof pkg.manifest.name !== 'string' || !pkg.manifest.name.trim()
-      || !validReleaseNotes(pkg.manifest.releaseNotes)
+      || !validDependencies(pkg.manifest) || !validReleaseNotes(pkg.manifest.releaseNotes)
       || !Number.isInteger(pkg.manifest.apiVersion) || pkg.manifest.apiVersion < 1
       || !Array.isArray(pkg.manifest.categories) || pkg.manifest.categories.some((v) => typeof v !== 'string')
       || typeof pkg.code !== 'string' || !pkg.code.trim()
@@ -162,8 +173,25 @@ export class MarketClient {
     if (pkg.sha256.toLowerCase() !== entry.sha256.toLowerCase()) {
       throw new MarketError('CATALOG_DIGEST_MISMATCH', '插件包摘要与目录不一致，请刷新市场目录后重试。');
     }
+    const declared = pkg.manifest.dependencies ?? [], advertised = entry.dependencies ?? [];
+    if (declared.length !== advertised.length || declared.some(id => !advertised.includes(id))) {
+      throw new MarketError('DEPENDENCIES_MISMATCH', '插件前置与目录不一致，请刷新市场目录后重试。');
+    }
     if (entry.releaseNotes !== undefined && entry.releaseNotes !== pkg.manifest.releaseNotes) {
       throw new MarketError('RELEASE_NOTES_MISMATCH', '插件更新内容与目录不一致，请刷新市场目录后重试。');
+    }
+    if (entry.permissions !== undefined || pkg.manifest.permissions !== undefined) {
+      const permissions = pkg.manifest.permissions;
+      if (entry.minCoreVersion !== pkg.manifest.minCoreVersion || !validPluginPermissions(permissions, pkg.manifest.minCoreVersion) ||
+        entry.permissions?.length !== permissions.length ||
+        !permissions.every(key => entry.permissions.includes(key))) {
+        throw new MarketError('PERMISSIONS_MISMATCH', '插件权限与目录不一致，请刷新市场目录后重试。');
+      }
+    }
+    // A detached signature keeps versioned package files immutable. It is
+    // evidence only. The execution host verifies it with its own key.
+    if (entry.nativeSignature !== undefined && pkg.manifest.permissions === undefined) {
+      return { ...pkg, nativeSignature: entry.nativeSignature };
     }
     return pkg;
   }

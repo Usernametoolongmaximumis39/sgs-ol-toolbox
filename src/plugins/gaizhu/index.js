@@ -3,8 +3,8 @@ import { durationOf } from './model.js';
 import { createGaiZhu } from './runtime.js';
 
 export const manifest = {
-  id: 'gaizhu', name: '盖主速刷', version: '0.2.21', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '适配新版游戏的房间设置，修复自动修改房间规则可能不生效的问题。',
+  id: 'gaizhu', name: '盖主速刷', version: '0.2.23', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '自动操作和复制内容时检查相应权限，复制失败会提示原因。实战可能消耗游戏道具或次数。',
   minCoreVersion: '0.6.555', dependencies: ['baisheng'], description: '双人盖主速刷，身份国战单骑挂机',
   icon: GAIZHU_ICON, priority: 21000, categories: ['automation'],
 };
@@ -55,7 +55,7 @@ const PANEL_STYLE = `
   [data-gaizhu] .gz-password{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:5px;font-variant-numeric:tabular-nums}
   [data-gaizhu] .gz-password>span{min-width:0;overflow-wrap:anywhere;user-select:text}
   [data-gaizhu] .gz-password>button{flex:none;padding:3px 6px;min-height:28px;font-size:11px;white-space:nowrap}
-  [data-gaizhu] .gz-companion{margin-top:6px;color:var(--sgs-muted);font-size:11px}
+  [data-gaizhu] .gz-companion,[data-gaizhu] .gz-copy-status{margin-top:6px;color:var(--sgs-muted);font-size:11px}
   [data-gaizhu] .gz-meta{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:7px;color:var(--sgs-muted);font-size:10px;font-variant-numeric:tabular-nums}
   [data-gaizhu] .gz-meta>span:first-child{min-width:0;overflow-wrap:anywhere}
   [data-gaizhu] .gz-meta>span:last-child{flex:none;white-space:nowrap}
@@ -172,25 +172,46 @@ export function renderPanel(ctx, controller, container) {
   const passwordRow = el('div', undefined, 'gz-password'), passwordText = el('span'), copyPassword = el('button', '复制密码', 'sgs-btn');
   passwordRow.dataset.roomPassword = ''; copyPassword.type = 'button'; copyPassword.title = '复制房间密码（保留前导零）';
   passwordRow.append(passwordText, copyPassword);
+  const copyStatus = el('p', '', 'gz-copy-status');
+  copyStatus.setAttribute('role', 'status');
+  copyStatus.hidden = true;
+  let copying = false;
   listen(copyPassword, 'click', async () => {
+    if (copying || !mounted || !root.isConnected || ctx.scope.signal.aborted) return;
     const { account, roomNumber, roomPassword } = controller.snapshot();
-    if (!roomPassword) return;
+    if (!account || !roomPassword) return;
+    const scene = ctx.game?.getScene?.();
     const write = ++clipboardWrite;
     const current = () => {
-      if (!mounted || write !== clipboardWrite) return false;
+      if (!mounted || !root.isConnected || ctx.scope.signal.aborted || write !== clipboardWrite || scene !== ctx.game?.getScene?.()) return false;
       const s = controller.snapshot();
       return s.account === account && s.roomNumber === roomNumber && s.roomPassword === roomPassword;
     };
+    copying = copyPassword.disabled = true;
+    copyStatus.hidden = true;
     try {
+      if (ctx.permissions != null) {
+        const allowed = await ctx.permissions.request('clipboard', '把当前房间密码复制到剪贴板，方便粘贴给同伴。');
+        if (!current()) return;
+        if (allowed !== true) {
+          copyStatus.textContent = '未获剪贴板权限，可手动选取密码。';
+          copyStatus.hidden = false;
+          return;
+        }
+      }
       await (ctx.window || doc.defaultView).navigator.clipboard.writeText(roomPassword);
       if (current()) copyPassword.textContent = '已复制';
     } catch { if (current()) copyPassword.textContent = '请选取密码'; }
+    finally {
+      copying = false;
+      if (mounted && root.isConnected && !ctx.scope.signal.aborted) redraw();
+    }
   });
   const companion = el('p', undefined, 'gz-companion');
   companion.setAttribute('role', 'status');
   const confirmation = action('确认并开始速刷', 'check');
   listen(confirmation.button, 'click', () => controller.confirm());
-  invite.append(roomLine, passwordRow, companion, confirmation.button);
+  invite.append(roomLine, passwordRow, copyStatus, companion, confirmation.button);
   const primary = action('开始速刷', 'play');
   const finish = action('打完本局停止', 'check');
   listen(finish.button, 'click', () => controller.finishRound());
@@ -205,7 +226,7 @@ export function renderPanel(ctx, controller, container) {
     const start = { role: draftRole };
     if (draftRole === 'host' && s.inLobby) start.create = true;
     else if (s.retryRole === draftRole && (draftRole !== 'auto' || s.autoMode === 'identity')) start.force = true;
-    controller.setOptions(start);
+    controller.setOptions(start, () => mounted && root.isConnected && draftRole === start.role);
   });
 
   const meta = el('div', undefined, 'gz-meta'), general = el('span'), rounds = el('span'); meta.append(general, rounds);
@@ -284,11 +305,12 @@ export function renderPanel(ctx, controller, container) {
     invite.hidden = !confirming && !hasPassword;
     roomLine.hidden = !s.roomNumber;
     roomNumber.textContent = String(s.roomNumber || '').slice(-5);
-    passwordRow.hidden = !hasPassword; copyPassword.disabled = !s.account || !hasPassword;
+    passwordRow.hidden = !hasPassword; copyPassword.disabled = copying || !s.account || !hasPassword;
     passwordText.textContent = hasPassword ? '密码 ' + s.roomPassword : '';
     const key = [s.account, s.roomNumber, s.roomPassword].join('|');
     if (key !== lastClipboardKey) {
       clipboardWrite++;
+      copyStatus.hidden = true;
       copyPassword.textContent = '复制密码';
       lastClipboardKey = key;
     }

@@ -330,6 +330,47 @@ function globalFixture() {
   return { ...f, battle, writes, fills, skin, original, scene, enable: value => f.registry.setGlobalBackground('backgrounds', value) };
 }
 
+test('framing is per picture and resizes in place without overriding a skill or replaying a wallpaper', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.changeScene(f.battle);
+  f.select();
+  f.finish(undefined, { width: 1000, height: 800 });
+  const id = f.registry.currentHistoryId;
+  const adjust = frame => f.registry.setFraming('backgrounds', id, frame);
+  const writes = f.writes.length;
+  assert.deepEqual(f.skin.position, [0, 0]);
+  adjust({ y: 15 });
+  assert.deepEqual(f.skin.position, [0, 120]);
+  assert.equal(f.skin.zoom, 1);
+  assert.equal(f.writes.length, writes);
+  assert.equal(f.pending.length, 1);
+  f.layer.scrollRect = { width: 500, height: 400 };
+  f.layer.updateBgSize();
+  assert.deepEqual(f.skin.position, [0, 60]);
+  f.battle.SetWallPaperByUrl('res/skill.png');
+  const before = f.skin.position;
+  adjust({ x: -10, y: 20, zoom: 120 });
+  assert.equal(f.skin.skin, 'res/skill.png');
+  assert.equal(f.skin.position, before);
+  f.battle.onWallPaperChange();
+  assert.deepEqual(f.skin.position, [-100, 40]);
+  assert.equal(f.skin.zoom, .6);
+  f.select('res/different.png');
+  adjust({ y: 30 });
+  assert.deepEqual(f.registry.framing, { x: 0, y: 0, zoom: 100 });
+  f.select();
+  assert.deepEqual(f.registry.framing, { x: -10, y: 20, zoom: 120 });
+  f.registry.setFraming('skins', id, null);
+  assert.equal(f.registry.framing.y, 20);
+  adjust({ x: NaN, y: -100, zoom: 999 });
+  assert.deepEqual(f.registry.framing, { x: 0, y: -30, zoom: 160 });
+  adjust(null);
+  assert.deepEqual(f.registry.framing, { x: 0, y: 0, zoom: 100 });
+  f.registry.select('backgrounds', { name: '官方背景', url: 'res/skin.png', officialWallpaper: true });
+  assert.equal(f.registry.framing, null);
+});
+
 test('battle backgrounds outlive the seats and a missing scene between settlement windows', t => {
   const f = globalFixture();
   t.after(() => f.scope.dispose());

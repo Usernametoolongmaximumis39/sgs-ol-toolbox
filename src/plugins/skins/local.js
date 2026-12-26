@@ -15,10 +15,10 @@ import { createMobileMvpVoice } from './mobile-mvp-voice.js';
 import { loadYjcmWindow } from './yjcm.js';
 import { fitYjcmMotion, playYjcmSeatMotion, yjcmSeatTransform } from './yjcm-motion.js';
 import { createSeatIdleRate } from './seat-idle-rate.js';
-import { allowsSkinEffects, createYjcmEffects, normalizeYjcmEffectBindings, resolveYjcmEffect, skinEffectVolume, yjcmBattleEvents } from './yjcm-effects.js';
+import { allowsSkinEffects, createYjcmEffects, normalizeYjcmEffectBindings, resolveYjcmEffect, yjcmBattleEvents } from './yjcm-effects.js';
 import { createYjcmCatalogue } from './yjcm-catalogue.js';
 import { createMobileCatalogue, loadMobileAudio, loadMobileMotion, loadMobilePreview, resizeMobileArtwork } from './mobile-skins.js';
-import { mobileBattleViewport } from './mobile-effects.js';
+import { playMobileBattleEffect } from './mobile-effects.js';
 import { mobileArtworkGuide, mobileCardPreview, mobileSeatLayout, nativeMobilePortraitFocus, staticMobilePlacement } from './mobile-portrait-layout.js';
 import { mobileClipOffset } from './mobile-seat-framing.js';
 import { createPortraitCache } from './portrait-cache.js';
@@ -805,7 +805,7 @@ export function createLocalSkins(ctx) {
         if (allowsPortrait(target)) {
           choice.portrait.refresh();
           choice.effects?.refresh();
-          if (choice.kind === 'mobile' && !allowsSkinEffects(ctx)) choice.portrait.stopMobileEffect();
+          if (choice.kind === 'mobile' && !allowsSkinEffects(ctx, target, choice.mobileEffectKind)) choice.portrait.stopMobileEffect();
           if (choice.progress) syncPortraitForm(choice);
         }
         else restore(key, target);
@@ -1323,20 +1323,18 @@ export function createLocalSkins(ctx) {
       const spec = effectSpec();
       const form = choice.formControl?.current ?? initial;
       const skillName = name || skills?.find(item => item.id === skill)?.name;
-      const plan = kind === 'enter' || kind === 'transition' ? spec?.[kind] : resolveYjcmEffect(spec, skill, skillName, effectRules, form, skills)?.plan;
+      const plan = kind === 'enter' || kind === 'transition' ? spec?.[effects ? kind : 'enter'] : resolveYjcmEffect(spec, skill, skillName, effectRules, form, skills)?.plan;
       if (effects) return effects.play(spec, plan, kind, choice.portrait, targets);
-      if (!plan || !allowsSkinEffects(ctx)) return false;
-      const viewport = plan.key === 'mobile:attack' ? mobileBattleViewport(ctx, target.avatar) : undefined;
-      return choice.portrait.playMobileEffect(plan, { kind, viewport, volume: () => skinEffectVolume(ctx) });
+      return playMobileBattleEffect(ctx, choice, plan, kind);
     };
-    function playIdle(form, entering = false) {
+    function playIdle(form, action) {
       if (ctx.settings.get(crossMotionKey(accountId, kind, entry), true) === false) return;
       choice.portrait.animate(ctx.window, form, () => {
-        if (entering && kind === 'mobile' && active()) choice.playYjcmEffect('enter');
+        if (action && kind === 'mobile' && active()) choice.playYjcmEffect(action);
         refreshBattleChrome();
       });
     }
-    playIdle(latestForm(initial - 1), true);
+    playIdle(latestForm(initial - 1), 'enter');
     if (kind === 'cross') choice.playYjcmEffect('enter');
     effects?.warm(effectSpec());
     if (source.needsRefresh) void source.load().then(() => {
@@ -1389,7 +1387,7 @@ export function createLocalSkins(ctx) {
           previousPortrait.dispose();
           portrait.refresh();
           effects?.updatePortrait(portrait);
-          playIdle(latestForm(next - 1), true);
+          playIdle(latestForm(next - 1), 'transition');
           if (kind === 'cross') choice.playYjcmEffect('transition');
           effects?.warm(effectSpec());
           seatPreview?.portrait?.refresh();

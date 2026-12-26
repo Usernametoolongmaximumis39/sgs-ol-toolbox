@@ -112,6 +112,26 @@ test('profile file keys normalize OL user codes, survive restart and merge indiv
   assert.throws(() => request(b, set(third, 'fontSize', '"large"')));
 });
 
+test('the first populated legacy import reaches already open tabs of the same account', t => {
+  const { request, forget } = fixture(t);
+  const changes = [];
+  const peer = () => ({ ...sender(), send: (channel, change) => changes.push({ channel, ...change }) });
+  const current = peer(), closed = peer();
+  const { binding } = request(current, open('42', {}));
+  request(peer(), open('43'));
+  request(closed, open('42'));
+  forget(closed);
+  const legacy = { 'sgstoolbox:theme': '"gold"', 'sgstoolbox:fontSize': '"large"' };
+  assert.throws(() => request(peer(), open('42', { ...legacy, 'sgstoolbox:invalid': 'true' })));
+  assert.deepEqual(changes, []);
+  const imported = request(peer(), open('0000000042', legacy));
+  assert.deepEqual(imported.values, legacy);
+  request(peer(), open('42', { 'sgstoolbox:theme': '"silver"' }));
+  assert.deepEqual(changes, Object.entries(legacy).map(([key, value]) => ({
+    channel: 'sgs-toolbox:user-settings-changed:v1', binding, key, value
+  })));
+});
+
 test('only active bindings may write preferences, never credentials, records, or a different user’s keys', t => {
   const { request, forget, files } = fixture(t), a = sender();
   for (const bad of ['0', '0000000000', '4294967296', '../12', 42, '', null]) {

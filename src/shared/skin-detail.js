@@ -17,7 +17,7 @@ export function watchSkinDetail(scope, owner, hide) {
 }
 export function isSkinDetail(node) {
   return typeof node?.showMaxSkinWindow === 'function' && typeof node.updateSkinInfo === 'function'
-    && Boolean(node.skinData?.skinBaseVo && node.skinImg);
+    && Boolean(node.skinImg && (node.skinData?.skinBaseVo || (node.skinData?.isGeneral && node.generalinfo)));
 }
 
 export function findSkinDetail(stage) {

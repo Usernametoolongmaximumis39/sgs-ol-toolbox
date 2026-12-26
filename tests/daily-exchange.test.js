@@ -23,6 +23,12 @@ test('6000 beans buys two, then waits durably for landlord balance changes', () 
   f.state.happyBeans = 999999; reloaded.tick(); assert.equal(f.sent.length, 1);
   f.state.balance = 3500; f.controller.tick(); f.advance(); assert.equal(f.sent.length, 2); assert.equal(f.sent[1].count, 1);
 });
+test('paused shop exchange is distinct from independent redeem codes', () => {
+  const f = fixture();
+  f.enable(false); f.controller.tick();
+  assert.match(f.controller.view().status, /商店自动兑换已暂停/);
+  assert.equal(f.sent.length, 0);
+});
 test('cancel, disable, account change and price change cancel the current countdown', () => {
   for (const action of [f => f.controller.toggle(1001, false), f => f.enable(false), f => f.account('42')]) {
     const f = fixture(); f.controller.toggle(1001, true); action(f); f.advance(); assert.equal(f.sent.length, 0);
@@ -39,6 +45,56 @@ test('unknown result remains locked across reload; failure waits for balance cha
   const f = fixture(); f.controller.toggle(1001, true); f.advance(); const reload = f.make(); reload.tick(); f.advance(60000); reload.tick();
   assert.equal(f.sent.length, 1); f.controller.reply(1001, 7); f.advance(60000); assert.equal(f.sent.length, 1);
   f.state.balance = 6500; f.controller.tick(); f.advance(); assert.equal(f.sent.length, 2);
+});
+test('another shop window can cancel the countdown or reserve a purchase before it expires', () => {
+  for (const cancel of [true, false]) {
+    const f = fixture();
+    f.controller.toggle(f.row.id, true);
+    const other = f.make();
+    other.tick();
+    if (cancel) other.toggle(f.row.id, false);
+    f.advance();
+    other.tick();
+    assert.equal(f.sent.length, cancel ? 0 : 1);
+    assert.equal(f.controller.selected(f.row.id), !cancel);
+  }
+});
+test('a contradictory failure cannot unlock a success awaiting native stock and balance', () => {
+  const f = fixture(); f.controller.toggle(f.row.id, true); f.advance();
+  f.controller.reply(f.row.id, 0);
+  f.controller.reply(f.row.id, 7);
+  f.state.balance += 500;
+  f.controller.tick(); f.advance();
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.store.get('account:41:shop-exchange').journal[f.row.id].confirmed, true);
+});
+test('exchange stops if the game switches accounts during final preflight', () => {
+  const f = fixture(); f.controller.toggle(f.row.id, true);
+  const buy = f.adapter.buy;
+  f.adapter.buy = (...args) => { f.account('42'); buy(...args); };
+  f.advance();
+  assert.deepEqual(f.sent, []);
+  assert.deepEqual(f.store.get('account:41:shop-exchange').journal, {});
+});
+test('deferred shop replies retain original fields and expire across server day, manager and proxy changes', () => {
+  let day = '2026-11-17', manager = {};
+  const events = new Map(), deferred = [], received = [];
+  let proxy = { on: (event, caller, handler) => events.set(event, handler), off() {} };
+  const adapter = createExchangeAdapter({
+    game: { getServerProxy: () => proxy },
+    scope: { signal: {}, add() {}, timeout: fn => deferred.push(fn) },
+  }, { account: () => '41', day: () => day, manager: () => manager });
+  const bind = () => adapter.bind(value => received.push(value));
+  bind();
+  const packet = { Protocol: { ItemID: 1001, Result: 0 } };
+  const receive = () => events.get('ClientExchangeFightLordGoodsRep')(packet);
+  receive();
+  Object.assign(packet.Protocol, { ItemID: 1002, Result: 7 });
+  deferred.shift()();
+  receive(); day = '2026-11-18'; deferred.shift()();
+  receive(); manager = {}; bind(); deferred.shift()();
+  receive(); proxy = {}; deferred.shift()(); // Reconnected before the next bind tick.
+  assert.deepEqual(received, [{ id: 1001, result: 0 }]);
 });
 test('preflight failure leaves no intent and a confirmed disappearing item releases the queue', () => {
   const f = fixture(), send = f.adapter.buy, key = 'account:41:shop-exchange';
@@ -72,10 +128,13 @@ test('native adapter reads only landlord bean four-ID and validates latest purch
     GetDdzHasBuyCountByItemID: () => 0, isGoodsOwned: () => false, DdzExchange: (...args) => calls.push(args) };
   const native = { account: () => '41', day: () => '2026-11-17', goods: () => ({ name: '祈福灯', TypeID: 1 }), config: () => ({ Root: { par: [{ VicBean: 1, BeanChange: LANDLORD_BEAN }] } }),
     manager: name => ({ ActivityGameDataManager: m, TimerManager: { ServerDate: date }, GameGoodsManager: { GetGoodsNumByFourID(id) { assert.equal(id, 90302); return 6000; } } })[name] };
-  const adapter = createExchangeAdapter({ game: { getServerProxy: () => ({ on: (e, c, f) => listeners.set(e, f), off() {} }) }, scope: { signal: {}, add() {}, timeout: fn => fn() } }, native);
+  const proxy = { on: (e, c, f) => listeners.set(e, f), off() {} };
+  const adapter = createExchangeAdapter({ game: { getServerProxy: () => proxy }, scope: { signal: {}, add() {}, timeout: fn => fn() } }, native);
   adapter.bind(() => {}); listeners.get('ClientFightLordGoodsLimitInfoRep')({ Protocol: { Type: 0 } });
   assert.equal(adapter.snapshot().ready, true);
   const attempt = { ...adapter.snapshot().rows[0], count: 2, balance: 6000, day: native.day() };
   adapter.buy(attempt); assert.deepEqual(calls, [[1, 2500, 2]]);
+  row.MaxBuyType = 2; assert.throws(() => adapter.buy(attempt));
+  row.MaxBuyType = 1;
   row.Price = 3000; assert.throws(() => adapter.buy(attempt));
 });

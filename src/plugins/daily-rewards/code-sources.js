@@ -93,15 +93,15 @@ export function createCodeSources(win, { core } = {}) {
       if (typeof win.navigator?.clipboard?.readText !== 'function') { clipboardDenied = true; return Promise.reject(new Error('浏览器不支持读取剪贴板，可在游戏兑换入口粘贴')); }
       return win.navigator.clipboard.readText().catch(() => { clipboardDenied = true; throw new Error('剪贴板读取未获允许，允许后重新开启剪贴板选项'); });
     },
-    async shareCode(baseUrl, code, { signal, account } = {}) {
+    async shareCode(baseUrl, code, { signal, account, current = () => true } = {}) {
       const direct = codeServerUrl(baseUrl) === DEFAULT_CODE_SERVER;
       const community = direct || serverSession.communityConfirmations;
-      if (!(community ? reportableCode(code) : shareableCode(code)) || signal?.aborted) return false;
+      if (!(community ? reportableCode(code) : shareableCode(code)) || signal?.aborted || !current()) return false;
       let report = { code };
       if (community) {
         if (!account) return false;
         const accountHash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('redeem.3gs.xyz:v1:' + account)))].map(value => value.toString(16).padStart(2, '0')).join('');
-        if (signal?.aborted) return false;
+        if (signal?.aborted || !current()) return false;
         report = { code, account: accountHash, confirmed: true };
         const edition = core?.distribution;
         if (['dev', 'full', 'lite'].includes(edition)) report.coreEdition = edition;
@@ -122,6 +122,7 @@ export function createCodeSources(win, { core } = {}) {
             });
             if (!response.ok) throw new Error('兑换码共享身份注册失败');
             const result = await response.json();
+            if (control.signal.aborted || !current()) return false;
             if (!result.ok || !/^[a-f0-9]{64}$/.test(result.token || '')) throw new Error('兑换码共享身份响应无效');
             identity = { client, token: result.token };
             if (!win.localStorage) throw new Error('无法保存兑换码共享身份');
@@ -130,6 +131,7 @@ export function createCodeSources(win, { core } = {}) {
           if (signal?.aborted || control.signal.aborted) return false;
           report = { ...report, ...identity };
         }
+        if (control.signal.aborted || !current()) return false;
         const response = await win.fetch(codeServerUrl(baseUrl) + '/reward-codes/share', {
           method: 'POST', credentials: 'omit', redirect: 'error', signal: control.signal,
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report),

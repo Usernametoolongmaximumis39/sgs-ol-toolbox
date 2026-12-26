@@ -28,6 +28,15 @@ function createUserSettings(directory) {
     if (Buffer.byteLength(JSON.stringify(saved)) > limit) throw new Error('账号设置超过存储上限');
     writeJSON(file, saved);
   }
+  function notifyPeers(sender, code, changes) {
+    for (const [peer, profile] of bindings) {
+      if (profile.code !== code || peer === sender || peer.isDestroyed()) continue;
+      for (const [key, value] of changes) {
+        try { peer.send('sgs-toolbox:user-settings-changed:v1', { binding: profile.binding, key, value }); }
+        catch { break; } // The tab closed during delivery.
+      }
+    }
+  }
   function request(sender, message) {
     if (message?.action === 'open') {
       const code = publicUserCode(message.code);
@@ -40,7 +49,12 @@ function createUserSettings(directory) {
           checkValue(owns, key, value);
           saved.values[key] = value;
         }
-        if (Object.keys(saved.values).length) commit(file, saved);
+        // Another partition may already be using this profile with no settings.
+        const changes = Object.entries(saved.values);
+        if (changes.length) {
+          commit(file, saved);
+          notifyPeers(sender, code, changes);
+        }
       }
       const binding = randomBytes(16).toString('hex');
       bindings.set(sender, { code, binding });
@@ -57,10 +71,7 @@ function createUserSettings(directory) {
     if (value === null) delete saved.values[key];
     else saved.values[key] = value;
     commit(file, saved);
-    for (const [peer, { code, binding }] of bindings) {
-      if (code !== current.code || peer === sender || peer.isDestroyed()) continue;
-      try { peer.send('sgs-toolbox:user-settings-changed:v1', { binding, key, value }); } catch { /* closing */ }
-    }
+    notifyPeers(sender, current.code, [[key, value]]);
   }
   return { request, forget: sender => bindings.delete(sender) };
 }

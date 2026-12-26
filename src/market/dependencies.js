@@ -17,6 +17,9 @@ export function planDependencies(target, installed, catalog) {
       const current = existing.get(id);
       if (current) {
         if (!current.enabled || (!current.active && !current.runtimePending) || current.error) throw new Error('前置插件「' + current.name + '」已安装但未正常运行，请先在已安装插件中启用或修复。');
+        // A new dependency can lead back to the target via its installed
+        // version. Check the live graph before offering any downloads.
+        visit(current);
         continue;
       }
       const dependency = latest.get(id);
@@ -24,7 +27,7 @@ export function planDependencies(target, installed, catalog) {
       visit(dependency);
     }
     visiting.delete(item.id); done.add(item.id);
-    if (item !== target) result.push(item);
+    if (item !== target && !existing.has(item.id)) result.push(item);
   }
   visit(target); return result;
 }

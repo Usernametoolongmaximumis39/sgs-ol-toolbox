@@ -21,6 +21,10 @@ export function connectMicroclientTools({ win, scope, manager, settings, getAcco
         preferences: Object.fromEntries(marketKeys.map(name => [name, settings.get(name, true)])) };
     }
     if (operation === 'install') { await manager.install(key, { updateOnly: value === true }); return; }
+    if (operation === 'requestPendingPermission' && typeof key === 'string' && validId.test(key) &&
+        typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)) {
+      return manager.requestPendingPermission(key, value);
+    }
     if (pluginActions.includes(operation) && typeof key === 'string' && validId.test(key)) {
       await manager[operation](key, value === true); return;
     }

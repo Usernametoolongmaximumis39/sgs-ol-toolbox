@@ -340,7 +340,7 @@ export function createReportButton(ctx, L, parent, blacklist = false) {
       const current = () => account && account === read(() => ctx.native.account().id) && (!target.shanhe || target.key === report?.key);
       pendingKey = target.key; paint();
       try {
-        const message = await target.submit(reasons);
+        const message = await target.submit(reasons, () => target.key === report?.key && !sprite.destroyed && sprite.visible);
         if (current()) {
           prompt(ctx, message);
           if (target.key === report?.key && !ctx.scope.signal.aborted) alsoBlock?.run();

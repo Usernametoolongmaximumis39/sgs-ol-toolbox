@@ -14,8 +14,9 @@ import { vaultRecords } from '../../src/core/sync-vault-records.js';
 import { syncAccountSeed } from '../../src/core/dev-appearance-sync.js';
 import { publicUserCode } from '../../src/shared/public-sync-account.js';
 import { publicSharePath, publicViewPath } from '../../src/shared/public-sync-view.js';
+import { recordStyles } from '../../src/shared/records/styles.js';
 import { PUBLIC_INVITE_PATH, publicBindingTarget, publicInviteCode } from '../../src/shared/public-sync-invite.js';
-import { EXISTING_SYNC_FILE, openAppearanceSyncData, readJson, send, syncOrigins } from '../appearance-sync.mjs';
+import { EXISTING_SYNC_FILE, openAppearanceSyncData, previewResource, readJson, send, syncOrigins } from '../appearance-sync.mjs';
 import { equal, hash, isDigest, isToken, openState, PRIVATE_ACCOUNT_LIMIT, requireValue, SyncError, token } from './state.mjs';
 import { pairingQrImage } from './qr-pairing.mjs';
 import { openPublicVaults, VAULT_BYTES } from './public-vault.mjs';
@@ -40,9 +41,11 @@ const settings = { requestTimeout: 10000, headersTimeout: 5000, keepAliveTimeout
 const assets = { '/admin/': ['index.html', 'text/html'], '/admin/app.js': ['app.js', 'text/javascript'], '/admin/style.css': ['style.css', 'text/css'] };
 const shareAssets = new Map([
   [publicSharePath, ['../ledger-preview/share.html', 'text/html']],
-  [publicSharePath + 'preview.css', ['../ledger-preview/preview.css', 'text/css']],
+  [publicSharePath + 'preview.css', [null, 'text/css']],
   [publicSharePath + 'share.js', ['../ledger-preview/share.js', 'text/javascript']],
-  ...['public-sync-view.js', 'base64url.js', 'match-sync-records.js'].map(file =>
+  ...['desk.js', 'excel.js', 'workbook.js', 'local-data.js'].map(file =>
+    [publicSharePath + file, ['../../src/shared/records/' + file, 'text/javascript']]),
+  ...['public-sync-view.js', 'base64url.js', 'match-sync-records.js', 'ledger-sync-records.js', 'record-preview.js'].map(file =>
     [publicSharePath + file, ['../../src/shared/' + file, 'text/javascript']]),
 ]);
 const pairingPaths = new Set(['/v1/proof', '/v1/bind', '/v1/recover', '/v1/confirm', '/v1/unbind',
@@ -323,7 +326,7 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
       }
       if (current.tls && publicMode() && request.method === 'GET' && shareAssets.has(request.url)) {
         const [file, type] = shareAssets.get(request.url);
-        const asset = await readFile(new URL(file, import.meta.url), 'utf8');
+        const asset = file === null ? recordStyles : await readFile(new URL(file, import.meta.url), 'utf8');
         const disabled = request.url === publicSharePath && !canPreview();
         response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
         response.writeHead(disabled ? 403 : 200, { 'Content-Type': type + '; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow' });
@@ -341,7 +344,7 @@ export async function startManagedSync({ dataDir, dataFile, catalogue, legacy = 
               allowPreviewAccount: key => store.privatePreview(view) === key });
           }
         }
-        if (['/ledger/preview.css', '/ledger/preview.js'].includes(request.url)) return data.handle(request, response, { preview: true });
+        if (previewResource(request.url)) return data.handle(request, response, { preview: true });
         const compatibility = current.port === legacyPort && !request.headers.authorization;
         if (compatibility && request.method === 'GET' && request.url === '/ledger/' && admin?.listening) {
           return response.writeHead(302, { Location: httpUrl(admin.address().port) + '/admin/' }).end();

@@ -47,7 +47,25 @@ const list = values => values && typeof values === 'object' && Number.isInteger(
   ? Array.from(values) : [];
 export const cardIds = values => [...new Set(list(values).map(value => int(value?.CardId ?? value?.CardID ?? value?.cardId ?? value?.cardID ?? value?.id ?? value)).filter(value => value > 0))];
 const validSeat = value => int(value) !== null && Number(value) >= 0 && Number(value) < 255;
-const clone = value => JSON.parse(JSON.stringify(value));
+// Only these notifications leave card locations, tags and visibility untouched.
+// The legacy qi handler can still claim cards on a skill-bearing notification.
+const CARD_READ_ONLY = new Set(['GsCUpdateRoleDataExNtf', 'MsgClientOperateInGameNtf',
+  'MsgGameRoundNtf', 'GsCGamephaseNtf', 'MsgGameTurnNtf', 'SmsgGameSetCharacter',
+  'GsCGuoZhanSetCharacter', 'SmsgGamePlayerDead', 'MsgGameOver']);
+
+function copyForEvent(previous, type, data) {
+  const { deckIds, cardMeta, moves, ...mutable } = previous;
+  const shareCards = CARD_READ_ONLY.has(type) && ![3730, 3731].includes(Number(data.SpellID));
+  if (shareCards) delete mutable.cards;
+  const state = JSON.parse(JSON.stringify(mutable));
+  if (shareCards) state.cards = previous.cards;
+  state.deckIds = deckIds;
+  state.cardMeta = type === 'toolbox:snapshot' ? { ...cardMeta } : cardMeta;
+  // move() appends and evicts entries. Later evidence replaces the affected
+  // entry without changing any move in the preceding snapshot.
+  state.moves = type === 'PubGsCMoveCard' ? moves.slice() : moves;
+  return state;
+}
 
 function orderedWenguaMove(data) {
   if (Number(data.SpellID) !== WENGUA) return false;
@@ -166,9 +184,9 @@ function reveal(state, ids, key, seq, count, authoritative = false) {
 }
 
 function snapshot(state, data, seq) {
-  state.cardMeta ||= {};
+  const deck = data.cardMeta && new Set(state.deckIds);
   for (const [id, value] of Object.entries(data.cardMeta || {}).slice(0, 2048)) {
-    if (!state.deckIds.includes(Number(id)) || !value || typeof value !== 'object') continue;
+    if (!deck.has(Number(id)) || !value || typeof value !== 'object') continue;
     if (Number.isInteger(value.suit) && value.suit >= 1 && value.suit <= 4 && Number.isInteger(value.number) && value.number >= 1 && value.number <= 13)
       state.cardMeta[id] = { suit: value.suit, number: value.number, type: Number.isInteger(value.type) ? value.type : 0 };
   }
@@ -502,7 +520,24 @@ function confirmQiaozhiGain(state, source, actor, discarded, seq) {
   locate(state, gained, hand, seq, ZONE_NAMES[source.kind]);
   addOrder(state.zones[hand], [gained], 1, POSITION.unknown);
   source.order = source.order.filter(id => id !== gained);
-  gain.ids = [gained];
+  state.moves[state.moves.length - 1] = { ...gain, ids: [gained] };
+}
+
+// Some tables announce the initial shuffle as a full discard-to-shuffle
+// move right after CardList has already seeded the pile. Only an untouched
+// catalogue can confirm this. A later reshuffle must still consume discards.
+function isOpeningShuffle(state, data, count, source, pile) {
+  if (source.kind !== 2 || int(data.ToZone) !== 9 || int(data.MoveType) !== 255 ||
+      int(data.SpellID) !== 0 || data.CardIDs?.length !== 0 || source.count !== 0 ||
+      !state.active || !state.historyComplete || !state.seenHistoryComplete ||
+      state.moves.length || state.deckCycleCompleted || state.turn !== 0 ||
+      count !== state.deckIds.length || count !== state.deckRemaining || count !== pile.count ||
+      pile.top.length || pile.bottom.length) return false;
+  return state.deckIds.every(id => {
+    const item = state.cards[id];
+    return item?.lastSeq === state.deckStartSeq && item.seen === false &&
+      item.locations.length === 1 && item.locations[0] === pile.key;
+  });
 }
 
 function move(state, data, seq) {
@@ -519,6 +554,7 @@ function move(state, data, seq) {
   const from = zoneKey(data.FromZone, data.FromID, data.FromZoneParam);
   const to = zoneKey(data.ToZone, data.ToID, data.ToZoneParam);
   const source = zone(state, from), target = zone(state, to);
+  if (isOpeningShuffle(state, data, count, source, target)) return;
   const skill = Number(data.SpellID) || 0, moveType = int(data.MoveType);
   const zuilunLift = skill === ZUILUN && source.kind === 1 && zuilunDisplayZone(target.kind) && count <= 3;
   const zuilunReturn = skill === ZUILUN && zuilunDisplayZone(source.kind) && target.kind === 1;
@@ -938,7 +974,7 @@ export function reduce(previous, event) {
   const seq = Number(event.seq) || previous.lastSeq + 1;
   const changedSession = previous.sessionId !== null && event.sessionId != null && event.sessionId !== previous.sessionId;
   if (!changedSession && seq <= previous.lastSeq) return previous;
-  let state = changedSession ? initialState() : clone(previous);
+  let state = changedSession ? initialState() : copyForEvent(previous, event.type, data);
   state.sessionId = event.sessionId ?? state.sessionId;
   state.lastSeq = seq;
   state.lastEvent = event.type;

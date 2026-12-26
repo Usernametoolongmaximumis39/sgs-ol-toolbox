@@ -1,4 +1,6 @@
 import { backgroundFileAccept, backgroundFileHint } from '../../shared/background-files.js';
+import { nativeFilePicker } from '../../shared/native-file-picker.js';
+import { createFraming, framingStyles } from './framing.js';
 
 const styles = `
   :host{position:fixed;inset:0;z-index:2147482950;pointer-events:none}
@@ -20,6 +22,8 @@ const styles = `
   .sources button:not(:disabled):hover{color:var(--sgs-accent);border-color:var(--sgs-accent)}
   .sources .upload{border-color:var(--sgs-border);color:var(--sgs-accent)}
   .upload svg{width:14px;height:14px;flex:none}
+  ${framingStyles}
+  .bg-framing{margin-top:8px}
   .heading{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;margin:10px 0 6px;white-space:nowrap}
   .heading strong{font-weight:600}
   .heading button{flex:none;min-height:30px;padding:2px 4px;border:0;border-radius:4px;background:transparent;color:var(--sgs-muted)}
@@ -88,7 +92,8 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
   error.append(element('summary', '', '查看错误详情'), errorText);
   error.hidden = true;
   const grid = element('div', 'history');
-  pane.append(sources, heading, status, error, grid, file);
+  const framing = createFraming(ctx, scope, { hideInactive: true });
+  pane.append(sources, framing.root, heading, status, error, grid, file);
   shadow.append(style, tabKey, pane);
   (doc.body || doc.documentElement).append(host);
   scope.add(() => host.remove());
@@ -104,6 +109,7 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
   const current = () => !scope.closed && !pane.hidden && isCurrent();
 
   function update() {
+    framing.update(busy !== null);
     const failure = problem || listError || backgrounds.historyError;
     errorText.textContent = failure || '';
     error.hidden = !failure;
@@ -229,10 +235,11 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
     event.stopPropagation();
     closeNative();
   });
-  scope.listen(upload, 'click', () => { if (current()) file.click(); });
+  const picker = nativeFilePicker(ctx, file, '读取你选择的背景图片或视频，仅保存在本机。',
+    () => current() && !busy ? generation : null);
+  scope.listen(upload, 'click', picker.open);
   scope.listen(file, 'change', () => {
-    const picked = file.files?.[0];
-    file.value = '';
+    const picked = picker.take();
     if (picked) void run('正在导入文件…', valid => backgrounds.selectLocal(picked, valid));
   });
   scope.listen(reset, 'click', () => void run('正在恢复…', () => backgrounds.select(null)));
@@ -264,7 +271,7 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
   }
   scope.add(() => setOpen(false));
   return {
-    refresh() { update(); void readHistory(); },
+    refresh(reason) { update(); if (reason !== 'framing') void readHistory(); },
     layout(tabRect, paneRect) {
       host.hidden = !tabRect;
       if (tabRect) position(tabKey, tabRect);

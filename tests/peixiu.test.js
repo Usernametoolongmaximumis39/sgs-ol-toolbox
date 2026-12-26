@@ -231,7 +231,8 @@ test('Peixiu keeps detailed hand advice during play, settlement and other card s
   handEquip.Activated = false;
   remaining = 0;
   refresh();
-  assert.equal(suggested(), '♠缺', 'disabled cards and equipped cards cannot fill the step');
+  assert.equal(suggested(), '♠', 'disabled cards and equipped cards cannot fill the step');
+  assert.equal(routes.querySelector('.slot.missing').title, '缺黑桃');
   assert.equal(routes.querySelector('.route-status').textContent, '缺1');
   for (remaining of [undefined, NaN, '0']) {
     refresh();
@@ -296,7 +297,8 @@ test('Peixiu keeps detailed hand advice during play, settlement and other card s
   map.mapState.currentPos = 1;
   remaining = 0;
   refresh();
-  assert.equal(suggested(), '♠缺', 'an updated quota applies when the map moves during settlement');
+  assert.equal(suggested(), '♠', 'an updated quota applies when the map moves during settlement');
+  assert.equal(routes.querySelector('.slot.missing').title, '缺黑桃');
   slash.Activated = true;
 
   for (const context of [
@@ -344,7 +346,8 @@ test('Peixiu keeps detailed hand advice during play, settlement and other card s
   assert.equal(routes.querySelector('[data-hit]'), null);
   hand.CardUis = [];
   refresh();
-  assert.equal(suggested(), '♠缺', 'an empty hand during Caifeng still shows each missing step');
+  assert.equal(suggested(), '♠', 'an empty hand during Caifeng still shows each missing step');
+  assert.equal(routes.querySelector('.slot.missing').title, '缺黑桃');
 });
 
 function trickTable(t) {

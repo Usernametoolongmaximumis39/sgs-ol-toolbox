@@ -247,6 +247,29 @@ test('catalog rejects duplicates, malformed items and foreign package URLs', asy
   assert.equal(new MarketClient({ baseUrl: 'https://example.com/repo/market/' }).baseUrl, 'https://example.com/repo/market');
 });
 
+test('market validates dependency lists before rendering or planning installs', async () => {
+  const client = new MarketClient();
+  const validate = dependencies => client.validateCatalog({ ...catalog, plugins: [{ ...entry, dependencies }] });
+  for (const dependencies of ['skins', null, { length: 1 }, [7], ['bad id'], ['cards'],
+    ['skins', 'skins'], Array.from({ length: 65 }, (_, i) => 'plugin' + i)]) {
+    assert.throws(() => validate(dependencies), { code: 'BAD_SCHEMA' });
+  }
+  assert.deepEqual(validate(['skins']).plugins[0].dependencies, ['skins']);
+});
+
+test('market requires the package and catalog to describe the same prerequisites', () => {
+  const client = new MarketClient();
+  const packet = dependencies => ({ ...pkg, manifest: { ...pkg.manifest, dependencies } });
+  const advertised = { ...entry, dependencies: ['skins', 'themes'] };
+  assert.throws(() => client.validatePackage(advertised, packet('skins')), { code: 'BAD_SCHEMA' });
+  assert.throws(() => client.validatePackage(advertised, pkg), { code: 'DEPENDENCIES_MISMATCH' });
+  assert.throws(() => client.validatePackage(entry, packet(['skins'])), { code: 'DEPENDENCIES_MISMATCH' });
+  assert.throws(() => client.validatePackage(advertised, packet(['skins', 'base'])), { code: 'DEPENDENCIES_MISMATCH' });
+  assert.doesNotThrow(() => client.validatePackage(advertised, packet(['themes', 'skins'])));
+  assert.doesNotThrow(() => client.validatePackage(entry, packet([])));
+  assert.doesNotThrow(() => client.validatePackage({ ...entry, dependencies: [] }, pkg));
+});
+
 test('package identity and advertised digest must match the selected catalog entry', async () => {
   const request = (value) => new MarketClient({ fetchImpl: async () => new Response(JSON.stringify(value)) });
   await assert.rejects(request({ ...pkg, manifest: { ...pkg.manifest, id: 'other' } }).getPackage(entry), { code: 'PACKAGE_ID_MISMATCH' });

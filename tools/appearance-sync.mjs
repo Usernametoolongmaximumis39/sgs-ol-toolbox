@@ -6,16 +6,23 @@ import { LEDGER_PREVIEW_PATH as previewPath, LEDGER_SYNC_PATH as ledgerEndpoint,
 import { MATCH_SYNC_BYTES, projectSyncMatch, sameSyncMatch } from '../src/plugins/appearances/match-sync.js';
 import { LEDGER_SYNC_BATCH, LEDGER_SYNC_BYTES } from '../src/plugins/ledger/sync-model.js';
 import { openLedgerSyncStore, readBattleFilters, readLedgerUpload } from './ledger-sync-store.mjs';
-import { openGeneralCatalogue } from './general-catalogue.mjs';
+import { olCatalogue, openGeneralCatalogue } from './general-catalogue.mjs';
+import { orders, sizes } from '../src/shared/record-preview.js';
+import { recordStyles } from '../src/shared/records/styles.js';
 
 export const syncOrigins = new Set(['https://web.sanguosha.com', 'http://web.sanguosha.com', 'http://127.0.0.1:17321']);
 const accountPattern = /^[a-f0-9]{64}$/;
 export const EXISTING_SYNC_FILE = fileURLToPath(new URL('../test-results/local-appearance-sync/store.json', import.meta.url));
 const previewAssets = {
-  [previewPath]: ['index.html', 'text/html'],
-  [previewPath + 'preview.css']: ['preview.css', 'text/css'],
-  [previewPath + 'preview.js']: ['preview.js', 'text/javascript'],
+  [previewPath]: ['./ledger-preview/index.html', 'text/html'],
+  [previewPath + 'preview.css']: [null, 'text/css'],
+  [previewPath + 'preview.js']: ['./ledger-preview/preview.js', 'text/javascript'],
+  [previewPath + 'desk.js']: ['../src/shared/records/desk.js', 'text/javascript'],
+  [previewPath + 'excel.js']: ['../src/shared/records/excel.js', 'text/javascript'],
+  [previewPath + 'workbook.js']: ['../src/shared/records/workbook.js', 'text/javascript'],
+  [previewPath + 'record-preview.js']: ['../src/shared/record-preview.js', 'text/javascript'],
 };
+export const previewResource = url => url !== previewPath && Object.hasOwn(previewAssets, url);
 
 export function send(response, status, body) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -52,7 +59,7 @@ export async function readJson(request, limit) {
 }
 
 export async function openAppearanceSyncData({ file = EXISTING_SYNC_FILE, ledgerFile = `${file}.ledger`, catalogue, history } = {}) {
-  const generals = catalogue ?? (file === EXISTING_SYNC_FILE ? await openGeneralCatalogue(`${file}.generals.json`) : null);
+  const generals = catalogue ?? olCatalogue ?? (file === EXISTING_SYNC_FILE ? await openGeneralCatalogue(`${file}.generals.json`) : null);
   const readLegacy = async () => JSON.parse(await readFile(file, 'utf8').catch(error => { if (error.code === 'ENOENT') return '{}'; throw error; }));
   const saved = history?.matches ?? await readLegacy();
   const accounts = new Map(Object.entries(saved).map(([key, rows]) => {
@@ -112,7 +119,7 @@ export async function openAppearanceSyncData({ file = EXISTING_SYNC_FILE, ledger
       if (asset) {
         const [name, type] = asset;
         try {
-          const data = await readFile(new URL('./ledger-preview/' + name, import.meta.url));
+          const data = name === null ? recordStyles : await readFile(new URL(name, import.meta.url));
           response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src https://web.sanguosha.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
           response.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` });
           response.end(data);
@@ -120,14 +127,15 @@ export async function openAppearanceSyncData({ file = EXISTING_SYNC_FILE, ledger
       } else {
         if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) return send(response, 415, { error: 'invalid_type' });
         try {
-          const { account, accountQuery = '', page = 1, stream = 'events', query = '', from = 0, to = 8640000000000000,
+          const { account, accountQuery = '', page = 1, pageSize = 30, order = 'newest', stream = 'events', query = '', from = 0, to = 8640000000000000,
             kind = 'all', period = 'all', export: allRows = false, battle } = await readJson(request, 4096);
           if (account !== undefined && (typeof account !== 'string' || !accountPattern.test(account))
             || !['events', 'review', 'matches'].includes(stream) || !Number.isSafeInteger(page) || page < 1
+            || !sizes.includes(pageSize) || !orders.includes(order)
             || typeof query !== 'string' || query.length > 80 || typeof accountQuery !== 'string' || accountQuery.length > 100
             || !['all', 'goods', 'prayer'].includes(kind) || !['all', 'session'].includes(period) || typeof allRows !== 'boolean'
             || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from || to > 8640000000000000) throw new Error('invalid_view');
-          send(response, 200, ledger.preview(accounts, { account: previewAccount ?? account, accountQuery: accountQuery.trim(), page, stream, query: query.trim(),
+          send(response, 200, ledger.preview(accounts, { account: previewAccount ?? account, accountQuery: accountQuery.trim(), page, pageSize, order, stream, query: query.trim(),
             from, to, kind, period, allRows, battle: readBattleFilters(battle), previewAccount, allowPreviewAccount }, generals));
         } catch { if (!response.destroyed) send(response, 400, { error: 'invalid_preview_request' }); }
       }
@@ -178,7 +186,7 @@ export async function openAppearanceSyncData({ file = EXISTING_SYNC_FILE, ledger
     try { const { status, body } = await work; send(response, status, body); }
     catch { send(response, 500, { error: 'storage_error' }); }
   }
-  generals?.start();
+  if (generals !== olCatalogue) generals?.start?.();
   return {
     handle, hasAccount, listAccounts: () => ledger.listAccounts(accounts),
     snapshot: key => ({ matches: [...(accounts.get(key)?.values() ?? [])], ledger: ledger.snapshot(key) }),
@@ -203,7 +211,7 @@ export async function openAppearanceSyncData({ file = EXISTING_SYNC_FILE, ledger
       history?.clear();
       accounts.clear();
     },
-    async close() { await writes; await generals?.stop(); },
+    async close() { await writes; if (generals !== olCatalogue) await generals?.stop?.(); },
   };
 }
 

@@ -2,6 +2,7 @@ import { openMobileZip } from './mobile-cloud.js';
 import { createMobileMotion, readMobileMotionEffects } from './mobile-dynamic.js';
 import { mobileHeadReference } from './mobile-motion-reference.js';
 import { read } from './native-model.js';
+import { allowsSkinEffects, blocksBattleEffect, skinEffectVolume } from './yjcm-effects.js';
 
 const sources = new WeakMap();
 const descriptions = new WeakMap();
@@ -121,6 +122,22 @@ export function mobileBattleViewport(ctx, avatar) {
   const origin = toScene(avatar, (clip?.x ?? 0) + (clip?.width ?? avatar.width) / 2,
     (clip?.y ?? 0) + (clip?.height ?? avatar.height) / 2);
   return { host, x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y, origin };
+}
+
+export function playMobileBattleEffect(ctx, choice, plan, kind) {
+  const { target } = choice;
+  // Treat a canceled skill as handled so a virtual Slash cannot replay it.
+  if (blocksBattleEffect(ctx, target, kind)) return true;
+  if (!plan || !allowsSkinEffects(ctx)) return false;
+  const viewport = plan.key === 'mobile:attack' ? mobileBattleViewport(ctx, target.avatar) : undefined;
+  const played = choice.portrait.playMobileEffect(plan, {
+    // Mobile forms reuse the entrance clip with its original low priority.
+    kind: kind === 'transition' ? 'enter' : kind, viewport,
+    volume: () => allowsSkinEffects(ctx, target, kind) ? skinEffectVolume(ctx) : 0,
+    onFinish() { choice.mobileEffectKind = undefined; },
+  });
+  if (played) choice.mobileEffectKind = kind;
+  return played;
 }
 
 export async function previewMobileEffect(win, canvas, entry, plan, signal, onStart) {

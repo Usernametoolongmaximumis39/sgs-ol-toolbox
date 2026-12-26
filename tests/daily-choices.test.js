@@ -46,6 +46,15 @@ test('choice approval removes only selection gate; consumption, return, expiry a
     const f = fixture(t); change(f); assert.equal(f.plan()[0].action(91), null); assert.deepEqual(f.sent, []);
   }
 });
+test('an expired choice cannot send after its pending entry was superseded before dispatch', async t => {
+  const f = fixture(t), click = f.click();
+  const request = f.controller.claimChoice(click);
+  const newer = { day: 'today', items: { [click.key]: { status: 'confirmed', optionId: 7 } } };
+  f.settings.set('account:a:attempts', newer);
+  assert.equal(await request, false);
+  assert.deepEqual(f.sent, []);
+  assert.deepEqual(f.settings.get('account:a:attempts'), newer);
+});
 test('malformed/duplicate option IDs and missing or ownership-sensitive goods cannot be sent', t => {
   for (const mutate of [f => f.task.baseVo.TaskSelectReward[1].Id = 7, f => f.task.baseVo.TaskSelectReward[1].ItemNum = -1]) {
     const f = fixture(t); mutate(f); assert.equal(f.plan().length, 0);

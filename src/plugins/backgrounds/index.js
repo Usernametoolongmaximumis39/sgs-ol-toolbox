@@ -7,14 +7,16 @@ import { isTyping, matchesShortcut, shortcutLabel } from '../../shared/keyboard-
 import { isNativeNodeMounted } from '../../shared/native-tree.js';
 import { cachedNativeWindow } from '../../shared/window-cache.js';
 import { backgroundFileAccept, backgroundFileHint } from '../../shared/background-files.js';
+import { nativeFilePicker } from '../../shared/native-file-picker.js';
 import { createNativeWallpaper } from './native-wallpaper.js';
 import { createWallpaperPreview } from './wallpaper-preview.js';
+import { createFraming, framingStyles } from './framing.js';
 
 const nativeSkinShortcut = { code: 'KeyK', ctrl: true, alt: true };
 
 export const manifest = {
-  id: 'backgrounds', name: '自定义背景', version: '0.2.29', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '适配新版装扮窗口，修复场景切换时自定义背景可能消失的问题。背景仅自己可见。', minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
+  id: 'backgrounds', name: '自定义背景', version: '0.2.32', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '导入本机背景时可调整取景，改善不同窗口比例下的显示。选择本机文件受文件权限控制，仅自己可见。', minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
   icon: BACKGROUNDS_ICON,
   description: '用本地图片、视频或皮肤换背景',
 };
@@ -27,7 +29,7 @@ const STYLES = `
 [data-sgs-backgrounds] p{margin:5px 0 12px;overflow-wrap:anywhere}
 [data-sgs-backgrounds] .bg-note{color:var(--sgs-muted)}
 [data-sgs-backgrounds] .bg-error{color:var(--sgs-danger,var(--sgs-text))}
-[data-sgs-backgrounds] .bg-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+${framingStyles}
 [data-sgs-backgrounds] .bg-mode{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:6px;margin:10px 0 8px;font-size:calc(12px + var(--sgs-font-offset,0px))}
 [data-sgs-backgrounds] .bg-mode-label{display:inline-flex;align-items:center;gap:6px;min-inline-size:calc(4em + 30px);color:var(--sgs-muted);white-space:nowrap}
 [data-sgs-backgrounds] .bg-switch-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;min-height:30px;color:var(--sgs-muted);font-size:calc(12px + var(--sgs-font-offset,0px));cursor:pointer}
@@ -170,7 +172,7 @@ export function activate(ctx) {
   ctx.ui.registerPanel({ id: 'main', category: 'appearance', render(container) {
     const root = element('div'); root.dataset.sgsBackgrounds = '';
     mountStyle(container);
-    const name = element('div', '', 'bg-name'), status = element('p', '', 'bg-note'); status.setAttribute('role', 'status');
+    const status = element('p', '', 'bg-note'); status.setAttribute('role', 'status');
     const mode = element('div', '', 'bg-mode');
     const segments = element('div', '', 'sgs-segments'); segments.setAttribute('role', 'group'); segments.setAttribute('aria-label', '背景播放');
     const dynamic = element('button', '动态'), still = element('button', '静态');
@@ -186,6 +188,7 @@ export function activate(ctx) {
     const high = element('button', '高'), low = element('button', '低');
     high.type = low.type = 'button'; qualitySegments.append(high, low); qualityRow.append(qualityLabel, qualitySegments);
     const panelScope = new ResourceScope();
+    const framing = createFraming(ctx, panelScope);
     const globalBackground = ctx.ui.styleSwitch(element('input'));
     globalBackground.type = 'checkbox';
     const globalRow = element('label', '', 'bg-switch-row bg-global');
@@ -238,7 +241,7 @@ export function activate(ctx) {
       const local = Boolean(current?.localImageId);
       const skinMotion = current?.skinMotion === true;
       const localVideo = current?.localVideo === true;
-      name.textContent = current?.name || '尚未选择背景'; name.title = name.textContent;
+      framing.update(importing);
       status.textContent = ctx.backgrounds.status; reset.disabled = !current || importing;
       globalBackground.checked = ctx.backgrounds.globalBackground === true;
       picker.disabled = importing; pickerLabel.textContent = importing ? '正在读取文件…' : '选择本地文件';
@@ -267,10 +270,10 @@ export function activate(ctx) {
       ctx.backgrounds.setAttackEffects(attack.checked);
     };
     const click = () => { importError = ''; ctx.backgrounds.select(null); refreshButton(); };
-    const openFile = () => input.click();
+    const { open: openFile, take } = nativeFilePicker(ctx, input, '读取你选择的背景图片或视频，仅保存在本机。',
+      () => panelScope.closed || importing ? null : panelScope);
     const importFile = async () => {
-      const file = input.files?.[0];
-      input.value = '';
+      const file = take();
       if (!file || importing) return;
       importing = true; importError = ''; update();
       try {
@@ -289,7 +292,7 @@ export function activate(ctx) {
     attack.addEventListener('change', changeAttack);
     updatePanel = update;
     const release = ctx.backgrounds.subscribe(update); update();
-    root.append(name, status, globalRow, mode, qualityRow, attackRow, capability, skinLinks, actions, localNote, error); container.append(root);
+    root.append(framing.root, status, globalRow, mode, qualityRow, attackRow, capability, skinLinks, actions, localNote, error); container.append(root);
     return () => {
       if (updatePanel === update) updatePanel = null;
       panelScope.dispose();

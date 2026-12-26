@@ -5,9 +5,16 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { randomBytes } = require('crypto');
 const { validCredentials } = require('./account-pages.cjs');
+const fileLimit = 1024 * 1024;
+const accountKey = value => value.trim().toLowerCase();
 
 function validAccountName(value) {
   return typeof value === 'string' && [...value].length <= 32 && !/[\p{Cc}\p{Cf}]/u.test(value);
+}
+
+function checkedName(value) {
+  if (!validAccountName(value)) throw new Error('账号备注最多为 32 字，请去掉控制字符。');
+  return value.trim();
 }
 
 function protect(channel, operation, input) {
@@ -41,8 +48,9 @@ function protect(channel, operation, input) {
   });
 }
 
-function createStore(getDirectory) {
+function createStore(getDirectory, crypt = protect) {
   const queues = new Map();
+  const writes = new Set();
   const cache = new Map();
   const location = channel => path.join(getDirectory(), `sgs-toolbox-accounts-${channel}.dpapi`);
   async function read(channel) {
@@ -53,8 +61,8 @@ function createStore(getDirectory) {
     });
     let entries = [];
     if (encrypted) {
-      if (encrypted.length > 1024 * 1024) throw new Error('账号存储文件异常');
-      const plain = await protect(channel, 'Unprotect', encrypted);
+      if (!encrypted.length || encrypted.length > fileLimit) throw new Error('账号存储文件异常');
+      const plain = await crypt(channel, 'Unprotect', encrypted);
       try {
         const value = JSON.parse(plain.toString('utf8'));
         if (value.version !== 1 || !Array.isArray(value.entries) ||
@@ -63,7 +71,8 @@ function createStore(getDirectory) {
           throw new Error('账号存储文件异常');
         }
         entries = value.entries;
-      } finally { plain.fill(0); }
+      } catch (_) { throw new Error('账号存储文件异常'); }
+      finally { plain.fill(0); }
     }
     cache.set(channel, entries);
     return entries;
@@ -73,7 +82,10 @@ function createStore(getDirectory) {
     const temp = file + '.' + randomBytes(8).toString('hex') + '.tmp';
     const plain = Buffer.from(JSON.stringify({ version: 1, entries }));
     try {
-      const encrypted = await protect(channel, 'Protect', plain);
+      let encrypted;
+      try { encrypted = await crypt(channel, 'Protect', plain); }
+      catch (_) { throw new Error('Windows 用户加密不可用，未覆盖原文件。'); }
+      if (!encrypted.length || encrypted.length > fileLimit) throw new Error('加密账号文件超过容量限制，未覆盖原文件。');
       await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.writeFile(temp, encrypted, { mode: 0o600, flag: 'wx' });
       await fs.rename(temp, file);
@@ -83,34 +95,63 @@ function createStore(getDirectory) {
       await fs.unlink(temp).catch(() => {});
     }
   }
-  function enqueue(channel, action) {
-    if (channel !== 1 && channel !== 3) throw new Error('当前渠道不支持账号管理');
-    const work = (queues.get(channel) || Promise.resolve()).then(async () => action(await read(channel)));
-    queues.set(channel, work.catch(() => {}));
+  function enqueue(channel, action, writing = true) {
+    if (![1, 3, 5, 9].includes(channel)) throw new Error('当前渠道不支持账号管理');
+    const work = (queues.get(channel) || Promise.resolve()).then(async () => {
+      const entries = await read(channel).catch(() => { throw new Error('无法读取本机密码，请检查 Windows 用户和账号文件。原文件已保留。'); });
+      try { return await action(entries); }
+      catch (error) {
+        if (error.code) throw new Error('账号文件写入失败，请检查可用空间和写入权限。');
+        throw error;
+      }
+    });
+    const settled = work.catch(() => {});
+    queues.set(channel, settled);
+    if (writing) {
+      writes.add(settled);
+      void settled.then(() => writes.delete(settled));
+    }
     return work;
   }
+  function edit(channel, id, name, password) {
+    return enqueue(channel, async entries => {
+      const entry = entries.find(item => item.id === id);
+      if (!entry) throw new Error('此账号已删除。');
+      const updated = { ...entry, name: checkedName(name) };
+      if (password !== undefined) {
+        if (!validCredentials({ username: entry.username, password })) throw new Error('请输入 1 至 256 位密码。');
+        updated.password = password;
+      }
+      if (updated.name === (entry.name || '') && updated.password === entry.password) return { id, changed: false };
+      await write(channel, entries.map(item => item === entry ? updated : item));
+      return { id, changed: true };
+    });
+  }
+  function save(channel, credentials, addOnly = false) {
+    return enqueue(channel, async entries => {
+      if (!validCredentials(credentials)) throw new Error('请输入有效的账号和密码，账号最多 128 字，密码最多 256 位。');
+      const username = credentials.username.trim(), password = credentials.password;
+      const previous = entries.find(entry => accountKey(entry.username) === accountKey(username));
+      if (previous && addOnly) throw new Error('此渠道已保存这个账号，请在已有账号中修改密码。');
+      if (previous && previous.password === password) return { id: previous.id, changed: false };
+      const name = addOnly ? checkedName(credentials.name ?? '') : previous?.name;
+      const id = previous ? previous.id : randomBytes(12).toString('hex');
+      await write(channel, [{ id, username, password, ...(name ? { name } : {}) }, ...entries.filter(entry => entry.id !== id)]);
+      return { id, changed: true, updated: !!previous };
+    });
+  }
   return {
-    list: channel => enqueue(channel, entries => entries.map(({ id, username, name }) => ({ id, username, name: name || '' }))),
-    get: (channel, id) => enqueue(channel, entries => entries.find(entry => entry.id === id)),
+    pendingWrites: () => writes.size ? Promise.all([...writes]) : null,
+    list: channel => enqueue(channel, entries => entries.map(({ id, username, name }) => ({ id, username, name: name || '' })), false),
+    get: (channel, id) => enqueue(channel, entries => entries.find(entry => entry.id === id), false),
     remove: (channel, id) => enqueue(channel, async entries => {
       const remaining = entries.filter(entry => entry.id !== id);
       if (remaining.length !== entries.length) await write(channel, remaining);
     }),
-    rename: (channel, id, value) => enqueue(channel, async entries => {
-      if (!validAccountName(value)) throw new Error('账号名称最多为 32 字，请去掉控制字符。');
-      const entry = entries.find(item => item.id === id);
-      if (!entry) throw new Error('此账号已删除。');
-      const name = value.trim();
-      if (name !== (entry.name || '')) await write(channel, entries.map(item => item === entry ? { ...entry, name } : item));
-    }),
-    save: (channel, credentials) => enqueue(channel, async entries => {
-      const { username, password } = credentials;
-      const previous = entries.find(entry => entry.username.toLowerCase() === username.toLowerCase());
-      if (previous && previous.password === password) return { id: previous.id, changed: false };
-      const id = previous ? previous.id : randomBytes(12).toString('hex');
-      await write(channel, [{ id, username, password, ...(previous?.name ? { name: previous.name } : {}) }, ...entries.filter(entry => entry.id !== id)]);
-      return { id, changed: true, updated: !!previous };
-    })
+    rename: (channel, id, name) => edit(channel, id, name),
+    edit,
+    add: (channel, credentials) => save(channel, credentials, true),
+    save
   };
 }
 

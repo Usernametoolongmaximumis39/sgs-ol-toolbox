@@ -1,15 +1,15 @@
 {
   "format": "sgs-toolbox-runtime-v1",
   "bootstrapApi": 1,
-  "version": "1.0.82",
+  "version": "1.0.84",
   "host": {
     "file": "runtime-host.cjs",
-    "bytes": 1645200,
-    "sha256": "f52ef02b914c1bf35fcaa7d715d4067644436213a959e234387dbd83322018ec"
+    "bytes": 1964834,
+    "sha256": "ebf5301d3c97e81cef5dd38262facd412c7f9e0ed5104ba8d22a71fe6074d65b"
   },
   "preload": {
     "file": "runtime-preload.cjs",
-    "bytes": 94155,
-    "sha256": "a844f3737b5cc97e738bc6221cbc022ee8d48d429cc61a7f2ffa2467624ce3b0"
+    "bytes": 101231,
+    "sha256": "efc8f0c737b6cea7f2e952a935f5dd2680acd9c97a3ffba28a3ffa201a279804"
   }
 }

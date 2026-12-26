@@ -282,6 +282,45 @@ function bindList(ctx, view, scope, missing, isEnhancedEnabled) {
   };
 }
 
+// GeneralFilterWin is a sibling of the list. Native Remove unbinds the
+// confirm handler before undisplay, so remember ownership while both are open.
+function trackListFilter(dispatcher, view, scope) {
+  let current;
+  function release() {
+    current?.off?.('undisplay', scope, release);
+    current = null;
+  }
+  function ownsFilter() {
+    const handlers = dispatcher._events?.GENERAL_FILTERWIN_CLOSE;
+    if (!handlers) return undefined;
+    return (Array.isArray(handlers) ? handlers : [handlers]).some(h =>
+      h?.caller === view && typeof h.method === 'function' && h.method === view.onRefreshFilterGeneral);
+  }
+  function close() {
+    const popup = current;
+    release();
+    if (!popup?.parent || popup.destroyed || popup.closeing ||
+        cachedNativeWindow(dispatcher, 'GeneralFilterWin') !== popup || ownsFilter() === false) return;
+    popup.Close?.(true);
+  }
+  view.on?.('undisplay', scope, close);
+  scope.add(() => {
+    view.off?.('undisplay', scope, close);
+    release();
+  });
+  function sync(popup) {
+    if (view.visible === false || view.closeing) return close();
+    if (!popup?.parent || popup.destroyed || popup.closeing) return release();
+    const owned = ownsFilter();
+    if (current === popup && owned !== false) return;
+    release();
+    if (!owned) return;
+    current = popup;
+    popup.on?.('undisplay', scope, release);
+  }
+  return { close, sync };
+}
+
 export function createGeneralLists(ctx, options = {}) {
   const isEnhancedEnabled = options.isEnhancedEnabled || (() => ctx.settings?.get('enhancedGeneralFilter', true) !== false);
   const active = new Map(), missing = new Map();
@@ -291,6 +330,7 @@ export function createGeneralLists(ctx, options = {}) {
       const view = cachedNativeWindow(dispatcher, name);
       let entry = active.get(name);
       if (entry && (entry.view !== view || view.destroyed || !view.parent)) {
+        if (!entry.view.parent || entry.view.destroyed) entry.filter.close();
         entry.scope.dispose();
         active.delete(name);
         entry = null;
@@ -299,10 +339,13 @@ export function createGeneralLists(ctx, options = {}) {
           typeof view.updatePanelView !== 'function' || typeof view.setNewGeneralContent !== 'function') continue;
       if (!entry) {
         const scope = new ResourceScope();
-        entry = { view, scope, sync: bindList(ctx, view, scope, missing, isEnhancedEnabled) };
+        entry = { view, scope, filter: trackListFilter(dispatcher, view, scope),
+          sync: bindList(ctx, view, scope, missing, isEnhancedEnabled) };
         active.set(name, entry);
       }
-      entry.sync(cachedNativeWindow(dispatcher, 'GeneralFilterWin'));
+      const popup = cachedNativeWindow(dispatcher, 'GeneralFilterWin');
+      entry.filter.sync(popup);
+      entry.sync(popup);
     }
   };
 }

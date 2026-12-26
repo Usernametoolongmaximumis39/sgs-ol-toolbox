@@ -6,6 +6,7 @@ import { matchesReportReplay, readReportReplay, validReport, validReportGameId }
 import { createReportEvidence, downloadReportReplay } from './report-evidence.js';
 import { createReportWarnings, hashCode } from './report-warnings.js';
 import { createBlacklist } from './report-blacklist.js';
+import { canUpload, permitReport, warningPermission } from './report-permission.js';
 
 const endpoint = 'https://report.3gs.xyz/api/reports';
 const received = '举报和本局录像已收齐';
@@ -59,7 +60,7 @@ async function post(win, scope, body, upload, path = upload ? '/replay' : '') {
 
 // The other human in a Shanhe expedition has one immediate receipt. Never create a
 // pending replay job or include it in normal table warning queries.
-function createShanheReports(ctx, evidence, refresh, blacklist) {
+function createShanheReports(ctx, evidence, refresh, blacklist, permitWarnings) {
   let entry;
   const current = item => entry === item && !item.scope.closed && !ctx.scope.signal.aborted
     && ctx.window.location?.hostname === 'web.sanguosha.com' && evidence.shanheTarget()?.key === item.key;
@@ -69,6 +70,7 @@ function createShanheReports(ctx, evidence, refresh, blacklist) {
   async function lookup(item, scope) {
     const key = await hashCode(ctx.window.crypto.subtle, item.body.target, SHANHE_REPORT_PREFIX);
     if (scope.closed || !current(item)) return;
+    if (!canUpload(ctx) && (!await permitWarnings() || scope.closed || !current(item) || !canUpload(ctx))) return;
     const body = JSON.stringify({ scope: 'shanhe', targets: [key] });
     const { status, receipt } = await post(ctx.window, scope, body, null, '/warnings');
     if (scope.closed || !current(item) || item.red || status !== 200 || receipt?.ok !== true
@@ -78,12 +80,16 @@ function createShanheReports(ctx, evidence, refresh, blacklist) {
     refresh?.();
     read(() => ctx.game.getDispatcher().ShowTextPrompt('山河图 · 本局扮演者已被多人举报，仅供参考'));
   }
-  async function submit(item) {
+  async function submit(item, visible) {
     const changed = '本局或扮演者已变化，请重新确认。';
     if (!current(item)) throw new Error(changed);
     if (item.status) throw new Error('请勿重复举报。');
     item.status = 'sending';
     try {
+      if (!canUpload(ctx)) {
+        await permitReport(ctx, '向举报服务提交双方用户码及扮演者战法。开启提醒时还会发送同桌玩家的用户码摘要。');
+        if (!current(item) || visible?.() === false || !canUpload(ctx)) throw new Error(changed);
+      }
       // The native role snapshot often arrives after the button is mounted.
       const actor = evidence.shanheTarget(true);
       if (actor?.key !== item.key) throw new Error(changed);
@@ -104,7 +110,7 @@ function createShanheReports(ctx, evidence, refresh, blacklist) {
     if (entry?.key !== actor.key) {
       clear();
       const item = entry = { key: actor.key, body: actor.body, scope: new ResourceScope(), status: '', red: false };
-      item.report = { key: item.key, shanhe: true, reasons: [], submit: () => submit(item),
+      item.report = { key: item.key, shanhe: true, reasons: [], submit: (_, visible) => submit(item, visible),
         get status() { return item.status; }, get red() { return item.red; } };
     }
     if (!warningsEnabled) entry.cancelLookup?.();
@@ -134,14 +140,18 @@ function checkReceipt({ status, receipt }, upload) {
 
 export function createPlayerReports(ctx, refresh) {
   const jobs = new Map(), downloads = new Map(), complete = new Map();
-  const warnings = createReportWarnings(ctx, refresh);
+  const permitWarnings = warningPermission(ctx);
+  const warnings = createReportWarnings(ctx, refresh, permitWarnings);
   const evidence = createReportEvidence(ctx, settle, refresh, warnings);
   const blacklist = createBlacklist(ctx, refresh);
-  const updateShanhe = createShanheReports(ctx, evidence, refresh, blacklist);
+  const updateShanhe = createShanheReports(ctx, evidence, refresh, blacklist, permitWarnings);
   const account = () => publicUserCode(String(read(() => ctx.native.account().id)));
   const current = job => !ctx.scope.signal.aborted && !job.scope.closed && jobs.get(job.key) === job
     && account() === job.report.reporter.userCode;
-  function ensure(job) { if (!current(job)) throw new Error(changed); }
+  function ensure(job) {
+    if (!current(job)) throw new Error(changed);
+    if (!canUpload(ctx)) throw new Error('数据上传权限已收回，未能确认举报。');
+  }
   function release(job) {
     if (jobs.get(job.key) === job) jobs.delete(job.key);
     job.scope.dispose();
@@ -212,7 +222,7 @@ export function createPlayerReports(ctx, refresh) {
     const job = jobs.get(key);
     return job?.token ? job.report.reasons : complete.get(key) ?? [];
   }
-  async function submit(ui, key, reasons) {
+  async function submit(ui, key, reasons, visible) {
     const value = evidence.target(ui);
     if (!value || identity(value) !== key || account() !== value.reporter.userCode || ctx.scope.signal.aborted) throw new Error(changed);
     const report = application(value, reasons);
@@ -231,6 +241,14 @@ export function createPlayerReports(ctx, refresh) {
     try {
       // Keep the prior receipt usable until the server accepts its replacement.
       try {
+        if (!canUpload(ctx)) {
+          await permitReport(ctx, '向举报服务提交双方资料、原因及本局录像。开启提醒时还会发送同桌玩家的用户码摘要。');
+          ensure(job);
+          const live = evidence.target(ui);
+          if (!live || identity(live) !== key || visible?.() === false || (!job.replay && job.end)
+            || !report.reasons.every(reason => live.reasons.includes(reason))
+            || JSON.stringify(application(live, report.reasons)) !== JSON.stringify(report)) throw new Error(changed);
+        }
         const result = await post(ctx.window, job.scope, JSON.stringify(report));
         ensure(job);
         job.token = checkReceipt(result, false);
@@ -283,7 +301,7 @@ export function createPlayerReports(ctx, refresh) {
           const job = jobs.get(key);
           return job ? job.registering || job.end ? 'sending' : 'pending' : complete.has(key) ? 'received' : '';
         },
-        submit: reasons => submit(ui, key, reasons) };
+        submit: (reasons, visible) => submit(ui, key, reasons, visible) };
     },
   };
 }

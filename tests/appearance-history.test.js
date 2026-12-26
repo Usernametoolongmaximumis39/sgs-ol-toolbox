@@ -37,6 +37,21 @@ test('history: filters excluded modes, missing side, unknown result, invalid ids
  for(const r of [{...row,label:14804},{...row,label:13203},{...row,result:null},{...row,gameId:null},{...row,ended:1}])
    assert.equal(mergeHistory([],[],{mode:r.label===13203?26:35,rows:[r]},now).matches.length,0);
 });
+test('history: checks generals only for possible settlements and keeps the full ambiguity check', () => {
+  const frame = { id: 'opening', mode: 35, figure: 3, selected: [1], time: endedAt - 310000 };
+  const linked = { id: frame.id, mode: 35, figure: 3, general: [1], endedAt: endedAt - 90000, duration: 3 };
+  const timed = { ...linked, id: 'by-time', endedAt: endedAt + 15000, duration: row.duration };
+  let reads = 0;
+  const unrelated = Array.from({ length: 100 }, (_, i) => ({
+    ...timed, id: 'unrelated-' + i, endedAt: endedAt + 15001 + i, get general() { reads++; return [1]; },
+  }));
+  const match = candidates => mergeHistory([frame], [...unrelated, ...candidates], data([row]), now);
+  assert.equal(match([linked]).matches.at(-1).gameId, row.gameId, 'a unique opening ID can match beyond the time window');
+  assert.equal(match([timed]).matches.at(-1).gameId, row.gameId);
+  assert.equal(match([linked, timed]).skipped, 1, 'the ID and time candidates conflict');
+  assert.equal(match([linked, { ...timed, duration: 299 }]).skipped, 0);
+  assert.equal(reads, 0);
+});
 test('history: copies native and protobuf packets, including lossless long id', () => {
  const p=projectHistory({Protocol:{Uuid:41,Tab:0,RecordId:35,RecordItems:[{GameId:{high:1,low:2},Label:14803,UsedGenerals:[1],GameResult:0}]}});
  assert.equal(p.rows[0].gameId,'4294967298'); assert.equal(p.account,'41');

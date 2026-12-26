@@ -1,13 +1,14 @@
 import { isNativeNodeMounted } from '../../../shared/native-tree.js';
+import { cachedNativeWindow, watchNativeWindowEvents } from '../../../shared/window-cache.js';
+import { ResourceScope } from '../../../core/resources.js';
 
 // Ported from the local 2.6.8 implementation; never sends draw requests.
 export function createWishProgress(ctx) {
 const labels = new Map(), theme = ctx.ui.nativeTheme; let lastAccount = null;
 var views = new Map();
-var wrappers = new WeakMap();
+const windows = new Map();
 var managers = {};
 var lastScan = 0;
-var watched = new WeakSet();
 var specs = {
     general: { view: 'GeneralWishWindow', read: 'GetCurUpGeneralDataByRound',
         send: 'OnSendDrawUpGeneralReq', data: 'onServerGeneralWishPoolDataResp',
@@ -23,27 +24,23 @@ function visible(v) {
     return isNativeNodeMounted(v, ctx.window.Laya?.stage);
 }
 function observe(fn) { try { fn(); } catch (e) { ctx.reportError?.(e); } }
-function hook(o, name, before, after) {
+function hook(scope, o, name, before, after, handlers) {
  if (!o || typeof o[name] !== 'function') return;
- let patched = wrappers.get(o);
- if (!patched) wrappers.set(o, patched = new Set());
- // Another wrapper can sit above ours. Rescanning must not wrap it again.
- if (patched.has(name)) return;
  const original = o[name];
- ctx.scope.patch(o, name, old => function (...args) {
+ scope.patch(o, name, old => function (...args) {
    if (before) observe(() => before(this, args));
    const result = old.apply(this, args);
    if (after) observe(() => after(this, args));
    return result;
  });
- const wrapped = o[name]; patched.add(name);
- const events = ctx.game.getServerProxy()?._events;
- if (events) for (const raw of Object.values(events)) for (const h of (Array.isArray(raw) ? raw : [raw])) {
-   if (h?.caller === o && h.method === original) ctx.scope.patch(h, 'method', () => wrapped);
+ // ServerProxy can already have captured the original method.
+ const wrapped = o[name];
+ if (handlers) for (const h of handlers) {
+   if (h.method === original) scope.patch(h, 'method', () => wrapped);
  }
 }
 function snapshot(kind, v) {
-    var m = managers[kind], sp = specs[kind];
+    var m = managers[kind]?.owner, sp = specs[kind];
     if (!m || !v.vo) return null;
     var d = m[sp.read](v.vo.RoundID);
     if (!d || typeof d.ratio !== 'number' || !Number.isFinite(d.ratio) || d.ratio < 0 || d.ratio > 10000) return null;
@@ -67,12 +64,6 @@ function releaseLabel(v) {
 function reset(v) { views.delete(v); releaseLabel(v); }
 function render(kind, v) {
     if (!visible(v)) { reset(v); return; }
-    if (!watched.has(v) && typeof v.on === 'function' && ctx.window.Laya && ctx.window.Laya.Event) {
-        watched.add(v);
-        const event = ctx.window.Laya.Event.UNDISPLAY || 'undisplay';
-        const clear = () => reset(v); v.on(event, v, clear);
-        ctx.scope.add(() => v.off?.(event, v, clear));
-    }
     var d = snapshot(kind, v), label = v.proBar?.LabelField ?? v.proBar?.label;
     if (!label || label.destroyed || !d) { reset(v); return; }
     var state = views.get(v);
@@ -118,11 +109,20 @@ function each(kind, fn) {
         if (state.kind === kind) fn(state, v);
     });
 }
-function attachManager(kind, m) {
+function attachManager(kind, proxy, m, handlers) {
+    const prior = managers[kind];
+    if (prior?.owner === m && prior?.proxy === proxy) return;
+    if (prior) {
+        delete managers[kind];
+        prior.scope.dispose();
+        each(kind, (_, v) => reset(v));
+    }
+    if (!m) return;
     var sp = specs[kind];
-    if (!m || typeof m[sp.read] !== 'function' || typeof m.GetSelectVoByRound !== 'function') return;
-    managers[kind] = m;
-    hook(m, sp.send, function (_, args) {
+    const scope = new ResourceScope();
+    managers[kind] = { owner: m, scope, proxy };
+    const bind = (name, before, after) => hook(scope, m, name, before, after, handlers);
+    bind(sp.send, function (_, args) {
         each(kind, function (s, v) {
             render(kind, v);
             s = views.get(v);
@@ -131,7 +131,7 @@ function attachManager(kind, m) {
             }
         });
     });
-    hook(m, sp.data, null, function (_, args) {
+    bind(sp.data, null, function (_, args) {
         var data = args[0] && args[0].Protocol && args[0].Protocol.Data;
         var body = data && data.ProtoObj;
         if (!body || body.result || !Array.isArray(body.list)) return;
@@ -143,7 +143,7 @@ function attachManager(kind, m) {
             render(kind, v);
         });
     });
-    hook(m, sp.result, null, function (_, args) {
+    bind(sp.result, null, function (_, args) {
         var data = args[0] && args[0].Protocol && args[0].Protocol.Data;
         var body = data && data.ProtoObj;
         each(kind, function (s, v) {
@@ -153,51 +153,107 @@ function attachManager(kind, m) {
             render(kind, v);
         });
     });
-    hook(m, sp.change, function () {
+    bind(sp.change, function () {
         each(kind, function (s) { s.pending = null; s.delta = null; });
     });
 }
-function attachView(kind, proto) {
-    if (!proto) return;
-    hook(proto, specs[kind].update, null, function (v) { render(kind, v); });
-    hook(proto, 'updateProgress', null, function (v) { render(kind, v); });
+function detachView(v) {
+    const scope = windows.get(v);
+    windows.delete(v);
+    scope?.dispose();
+    reset(v);
+}
+function attachView(kind, v) {
+    // A third party may wrap our patched methods. Never wrap them again on a rescan.
+    if (windows.has(v)) return;
+    const scope = new ResourceScope();
+    windows.set(v, scope);
+    if (typeof v.on === 'function' && ctx.window.Laya.Event) {
+        const event = ctx.window.Laya.Event.UNDISPLAY || 'undisplay';
+        const clear = () => {
+            reset(v);
+            // Laya may reparent the same window synchronously during a refresh.
+            queueMicrotask(() => {
+                if (windows.get(v) === scope && !visible(v)) detachView(v);
+            });
+        };
+        v.on(event, v, clear);
+        scope.add(() => v.off?.(event, v, clear));
+    }
+    hook(scope, v, specs[kind].update, null, target => render(kind, target));
+    hook(scope, v, 'updateProgress', null, target => render(kind, target));
     ['Reset', 'Remove', 'Clear'].forEach(function (name) {
-        hook(proto, name, function (v) { reset(v); });
+        hook(scope, v, name, reset);
     });
 }
+const kinds = Object.keys(specs);
+function findViews(stage, dispatcher) {
+    // Clients without the dispatcher cache still need the bounded stage walk.
+    const cached = dispatcher && kinds.map(kind => cachedNativeWindow(dispatcher, specs[kind].view));
+    const queue = !cached || cached.includes(undefined) ? [stage] : cached.filter(v => v && visible(v));
+    const found = new Map(), seen = new Set();
+    for (let i = 0; i < queue.length; i++) {
+        const v = queue[i];
+        if (!v || seen.has(v) || v.visible === false || v.destroyed) continue;
+        seen.add(v);
+        if (v.proBar && v.vo && typeof v.updateProgress === 'function') {
+            const kind = kinds.find(k => typeof v[specs[k].update] === 'function');
+            if (kind && visible(v)) { found.set(v, kind); continue; }
+        }
+        const children = v._children;
+        if (children) for (let j = 0; j < children.length && queue.length < 5000; j++) queue.push(children[j]);
+    }
+    return found;
+}
+function syncManagers(found) {
+    const active = new Set(found.values());
+    const proxy = active.size ? ctx.game.getServerProxy() : null;
+    const candidates = {};
+    const collect = h => {
+        const owner = h?.caller;
+        if (typeof owner?.GetSelectVoByRound !== 'function') return;
+        for (const kind of active) {
+            if (typeof owner[specs[kind].read] !== 'function') continue;
+            if (candidates[kind]?.owner !== owner) candidates[kind] = { owner, handlers: [] };
+            candidates[kind].handlers.push(h);
+        }
+    };
+    for (const raw of Object.values(proxy?._events ?? {})) {
+        if (Array.isArray(raw)) raw.forEach(collect);
+        else collect(raw);
+    }
+    for (const kind of kinds) attachManager(kind, proxy, candidates[kind]?.owner, candidates[kind]?.handlers);
+}
+let queued = false;
+const bindWindows = watchNativeWindowEvents(ctx.scope, kinds.map(k => specs[k].view), () => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => { queued = false; lastScan = 0; observe(tick); });
+});
 function tick() {
     if (ctx.scope.signal.aborted) return;
     const self = ctx.game.getSelf?.(), id = self?.ClientId ?? self?.clientId ?? null;
     if (id !== lastAccount) { for (const v of views.keys()) reset(v); lastAccount = id; }
     if (Date.now() - lastScan < 1000) return;
     lastScan = Date.now();
-    var L = ctx.window.Laya;
-    if (!L || !L.stage) return;
-    // Only wrap confirmed window instances; no global prototype changes.
-    var proxy = ctx.game.getServerProxy(), events = proxy && proxy._events;
-    if (events) Object.keys(events).forEach(function (key) {
-        var handlers = Array.isArray(events[key]) ? events[key] : [events[key]];
-        handlers.forEach(function (h) {
-            var m = h && h.caller;
-            if (!m) return;
-            Object.keys(specs).forEach(function (kind) { attachManager(kind, m); });
-        });
-    });
-    var queue = [L.stage], seen = new Set(), guard = 0;
-    while (queue.length && guard++ < 5000) {
-        var v = queue.shift();
-        if (!v || seen.has(v) || v.visible === false || v.destroyed) continue;
-        seen.add(v);
-        if (v.proBar && v.vo && typeof v.updateProgress === 'function') {
-            var kind = typeof v.updateGeneralItem === 'function' ? 'general'
-                : typeof v.updateSkinItem === 'function' ? 'skin' : null;
-            if (kind) { attachView(kind, v); render(kind, v); }
-        }
-        if (v._children) queue.push.apply(queue, v._children);
-    }
-    views.forEach(function (_, v) { if (!seen.has(v) || !visible(v)) reset(v); });
+    const stage = ctx.window.Laya?.stage;
+    const dispatcher = ctx.game.getDispatcher?.();
+    bindWindows(dispatcher);
+    const found = stage ? findViews(stage, dispatcher) : new Map();
+    for (const v of windows.keys()) if (!found.has(v)) detachView(v);
+    syncManagers(found);
+    for (const [v, kind] of found) { attachView(kind, v); render(kind, v); }
 }
-ctx.scope.add(() => { for (const v of views.keys()) reset(v); });
+ctx.scope.add(() => {
+    for (const v of windows.keys()) detachView(v);
+    for (const manager of Object.values(managers)) manager.scope.dispose();
+});
 ctx.scope.interval(() => observe(tick),1000); observe(tick);
-return { tick };
+return { tick, current(owner) {
+    if (!owner || String(lastAccount) !== String(owner)) return null;
+    for (const [v, state] of views) if (visible(v) && state.current) {
+        return { kind: state.kind, ...state.current };
+    }
+    return null;
+} };
 }

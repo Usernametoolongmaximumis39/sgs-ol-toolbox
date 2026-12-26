@@ -217,13 +217,17 @@ try {
       baseVo: { name: i ? '在线奖励·二' : '在线奖励·一', prevTask: i ? 55602 : 0, maxComplete: 1,
         CanOneReceive: false, HaveSelectReward: false, TaskRewardItem: [{ ItemID: 11981101, ItemNum: 10 }] },
     }));
-    quests.allTasks = tiers;
+    // Receiving the dependent tier first must not delay it until the next
+    // minute. A tavern-only packet must not finish the daily list either.
+    quests.allTasks = [...tiers].reverse();
     quests.GetServerTaskDataByTaskID = id => tiers.find(task => task.id === id);
     quests.getTaskListFromServer = () => {
       if (demo.onlineClaimed) tiers[0].HasAward = true;
       const info = tiers.map(task => ({ quest_id: task.id, rewarded: task.HasAward,
         condition_data: [{ condition_id: 0, condition_cnt: task.TaskConditions[0].MaxCount }] }));
-      demo.scene.proxy.event('decodeUserQuestInfoRep', { Protocol: { Data: { ProtoObj: { info } } } });
+      for (const part of [[{ quest_id: 161114 }], ...info.map(row => [row])]) {
+        demo.scene.proxy.event('decodeUserQuestInfoRep', { Protocol: { Data: { ProtoObj: { info: part } } } });
+      }
     };
     demo.sent.length = 0;
     demo.tasks.RequestTaskAward = (...args) => {
@@ -444,6 +448,14 @@ try {
     settings.set('account:41:options', { schemaVersion: 2, automatic: true, welfare: true, sign: false, mail: false, tasks: false, activities: false, codes: false });
     await api.manager.reload('daily-rewards');
   });
+  const freeTree = host.locator('[data-tree-paid=false]'), paidTree = host.locator('[data-tree-paid=true]');
+  assert.equal(await freeTree.getAttribute('aria-pressed'), 'true');
+  assert.match(await host.locator('.reward-tree-title').innerText(), /每次最多 200 元宝/);
+  await page.clock.fastForward(3000);
+  await status.filter({ hasText: '本轮完成，已确认领取 0 项' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.sent), [], 'old attempts are not purchase consent');
+  await paidTree.press('Enter');
+  assert.equal(await paidTree.getAttribute('aria-pressed'), 'true');
   await page.waitForFunction(() => window.__SGS_TOOLBOX_DEMO__.sent.some(call => call[0] === '购买无回执'));
   await page.clock.fastForward(8500);
   await status.filter({ hasText: '发财树本轮未收到确认，下轮会按游戏状态继续' }).waitFor();

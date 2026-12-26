@@ -142,8 +142,6 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     #sgs-game-tabs .sgs-tab-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px }
     #sgs-game-tabs .sgs-tab-choices button { background:#3a2d1d; border-color:#6a5234; height:30px; white-space:nowrap }
     #sgs-game-tabs .sgs-tab-choices button:hover, #sgs-game-tabs .sgs-tab-choices button:focus-visible { background:#51402a; border-color:#b69359 }
-    #sgs-game-tabs .sgs-tab-closed { display:grid; gap:3px; margin-top:8px; padding-top:6px; border-top:1px solid #483a28 }
-    #sgs-game-tabs .sgs-tab-closed button { justify-content:flex-start }
     #sgs-game-tabs .sgs-account-groups { display:grid; gap:8px }
     #sgs-game-tabs .sgs-account-group + .sgs-account-group { border-top:1px solid #483a28; padding-top:7px }
     #sgs-game-tabs .sgs-account-rows { display:grid; gap:3px }
@@ -151,6 +149,12 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     #sgs-game-tabs .sgs-account-row button:first-child { justify-content:flex-start }
     #sgs-game-tabs .sgs-account-display { padding:0 8px; line-height:26px }
     #sgs-game-tabs .sgs-account-row button { min-width:0 }
+    #sgs-game-tabs .sgs-account-open { margin-left:auto; color:#d3b172; font-size:11px; flex:none }
+    #sgs-game-tabs .sgs-account-shortcuts { display:flex; justify-content:space-between; gap:5px; margin-bottom:6px }
+    #sgs-game-tabs .sgs-account-shortcuts button { border-color:#684f32; color:#f1dbab }
+    #sgs-game-tabs .sgs-account-confirm { grid-column:1/-1; display:flex; align-items:center; gap:4px;
+      padding:6px; border-radius:5px; background:#39231e; color:#ffc5af; flex-wrap:wrap }
+    #sgs-game-tabs .sgs-account-confirm button { color:#ffd4b6; border-color:#965844 }
     #sgs-game-tabs .sgs-account-row button[aria-label^="删除"] { color:#e1a79a }
     #sgs-game-tabs .sgs-account-editor { display:flex; gap:4px; grid-column:1 / -1; padding:4px 0 }
     #sgs-game-tabs .sgs-account-editor input {
@@ -161,9 +165,9 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     #sgs-game-tabs .sgs-tab-status {
       position:absolute; top:30px; right:0; max-width:calc(100vw - 18px); width:max-content;
       padding:5px 9px; border:1px solid #6b5333; border-radius:7px; background:#2b2319;
-      color:#f1ddb1; box-shadow:0 6px 16px #0008; overflow-wrap:anywhere;
+      color:#f1ddb1; box-shadow:0 6px 16px #0008; overflow-wrap:anywhere; pointer-events:none;
     }
-    #sgs-game-tabs .sgs-tab-status button { margin-left:4px; color:#ffe0a3 }
+    #sgs-game-tabs .sgs-tab-status button { margin-left:4px; color:#ffe0a3; pointer-events:auto }
     #sgs-window-tools .sgs-startup-options {
       display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px;
     }
@@ -204,7 +208,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     #sgs-window-tools [data-panel=settings] *::-webkit-scrollbar-thumb { border-radius:4px; background:#6b5333 }
     #sgs-window-tools [data-panel=settings]::-webkit-scrollbar-thumb:hover,
     #sgs-window-tools [data-panel=settings] *::-webkit-scrollbar-thumb:hover { background:#947241 }
-    #sgs-window-tools .sgs-setting-sections { display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+    #sgs-window-tools .sgs-setting-sections { display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
       padding:2px; gap:2px; border:1px solid #50402b; border-radius:7px; background:#1a1611; margin-bottom:9px }
     #sgs-window-tools .sgs-setting-sections button { padding:0 3px }
     #sgs-window-tools .sgs-setting-sections button[aria-pressed=true] { color:#ffe1a0; background:#49351e; font-weight:600 }
@@ -226,6 +230,9 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     #sgs-window-tools .sgs-schedule-book { justify-self:end; color:#ffe5aa; border-color:#987545; background:#4b361c }
     #sgs-window-tools [data-panel=seckill] [data-notice]:empty { display:none }
     #sgs-window-tools [data-panel=seckill] [data-notice][data-error] { color:#f2ab9e; overflow-wrap:anywhere }
+    #sgs-window-tools [data-custom-size] { display:flex; flex-wrap:wrap; align-items:center; gap:6px; color:#d6c4a6 }
+    #sgs-window-tools [data-custom-size] input { min-width:44px; width:56px; flex:1; font:inherit; color:#f5e1bc; background:#161514; border:1px solid #665138; border-radius:5px; padding:6px; text-align:center }
+    #sgs-window-tools [data-custom-size] input:focus { outline:1px solid #ddb373 }
     #sgs-window-tools .sgs-schedule-history { max-height:215px; overflow:auto; border-top:1px solid #4f3e2b; padding-top:3px }
     #sgs-window-tools .sgs-schedule-job { display:flex; align-items:center; gap:6px; padding:6px 0; border-bottom:1px solid #3e3122 }
     #sgs-window-tools .sgs-schedule-job > div { flex:1; min-width:0; overflow-wrap:anywhere }
@@ -235,15 +242,17 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     @media(max-width:560px) {
       html[data-sgs-game-tabs] #topDiv #WDVerSion { display:none }
       #sgs-game-tabs { left:33px; gap:3px }
-      #sgs-game-tabs .sgs-game-tab { max-width:calc(100vw - 184px) }
+      #sgs-game-tabs .sgs-game-tab { max-width:calc(100vw - 224px) }
       #sgs-game-tabs [data-control=accounts] span { display:none }
       #sgs-game-tabs [data-panel=accounts], #sgs-game-tabs .sgs-tab-status { position:fixed; right:8px }
       #sgs-window-tools { right:8px }
     }
-    @media(max-width:320px) {
+    @media(max-width:350px) {
       html[data-sgs-game-tabs] #topDiv img[src$="smallicon.png"] { display:none }
       #sgs-game-tabs { left:0; right:68px }
-      #sgs-game-tabs .sgs-game-tab { max-width:calc(100vw - 134px) }
+      #sgs-game-tabs .sgs-game-tab { max-width:calc(100vw - 164px) }
+      #sgs-game-tabs .sgs-tab-channel { display:none }
+      #sgs-game-tabs [role=tab] { padding:0 3px }
       #sgs-game-tabs [data-panel=create] { left:8px }
       #sgs-game-tabs > [data-control] { width:26px; padding:0 }
       #sgs-window-tools { gap:4px }
@@ -263,9 +272,12 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     <button type="button" data-control="merge" aria-label="合并回主窗口" title="合并回主窗口" hidden></button>
     <button type="button" data-control="accounts" aria-controls="sgs-game-tab-accounts" aria-expanded="false" aria-label="管理已保存的账号" title="管理已保存的账号"></button>
     <section id="sgs-game-tab-create" class="sgs-tab-panel" data-panel="create" aria-label="新建或重新打开游戏标签" hidden>
-      <strong class="sgs-tab-heading">新建游戏标签</strong><div class="sgs-tab-choices"></div><div class="sgs-tab-closed" hidden></div>
+      <strong class="sgs-tab-heading">新建游戏标签</strong><div class="sgs-tab-choices"></div>
     </section>
     <section id="sgs-game-tab-accounts" class="sgs-tab-panel" data-panel="accounts" aria-label="已保存的账号" hidden>
+      <div class="sgs-account-shortcuts" hidden>
+        <button type="button" data-account-manage>全部账号</button><button type="button" data-account-add>添加密码</button>
+      </div>
       <div class="sgs-account-groups"><span class="sgs-tab-message">正在读取账号…</span></div>
     </section>
     <div class="sgs-tab-status" hidden><span role="status"></span><button type="button" hidden>命名</button></div>
@@ -283,6 +295,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
         <button type="button" data-control="seckill" aria-controls="sgs-game-window-seckill" aria-pressed="true">定时秒杀</button>
         <button type="button" data-control="sound" aria-controls="sgs-game-window-sound" aria-pressed="false">声音</button>
         <button type="button" data-control="resolution" aria-controls="sgs-game-window-resolution" aria-pressed="false">分辨率</button>
+        <button type="button" data-control="startup" aria-controls="sgs-game-window-startup" aria-pressed="false">启动</button>
       </div>
       <section id="sgs-game-window-seckill" data-panel="seckill" aria-label="定时秒杀"></section>
       <section id="sgs-game-window-sound" data-panel="sound" aria-label="声音设置" hidden>
@@ -292,7 +305,19 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
       <section id="sgs-game-window-resolution" data-panel="resolution" aria-label="启动分辨率" hidden>
         <div class="sgs-startup-options" data-startup-special role="group" aria-label="启动大小模式"></div>
         <div class="sgs-startup-options" data-startup-presets role="group" aria-label="分辨率预设" hidden></div>
+        <form data-custom-size>
+          <span>自定义</span><input aria-label="宽度（像素）" placeholder="宽" inputmode="numeric" maxlength="4" autocomplete="off">
+          × <input aria-label="高度（像素）" placeholder="高" inputmode="numeric" maxlength="4" autocomplete="off">
+          <button type="submit">保存</button>
+        </form>
         <span data-startup-status role="status"></span>
+      </section>
+      <section id="sgs-game-window-startup" data-panel="startup" aria-label="启动方式" hidden>
+        <div class="sgs-startup-options" role="group" aria-label="微端启动时">
+          <button type="button" data-boot-mode="blank" disabled>显示起始页</button>
+          <button type="button" data-boot-mode="restore" disabled>恢复上次会话</button>
+        </div>
+        <span class="sgs-tab-message" data-boot-status role="status"></span>
       </section>
     </section>
     <section id="sgs-microclient-sync" class="sgs-tab-panel" data-panel="sync" aria-label="私有同步服务器" hidden></section>
@@ -300,15 +325,17 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
   document.body.append(bar, windowTools);
   const [tablist, create, home, merge, accounts, createPanel, accountsPanel, status] = bar.children;
   const [settings, syncControl, coreMount, settingsPanel, syncPanel] = windowTools.children;
-  const [sectionBar, seckillPanel, soundPanel, resolutionPanel] = settingsPanel.children;
-  const [seckillControl, sound, resolution] = sectionBar.children;
+  const [sectionBar, seckillPanel, soundPanel, resolutionPanel, startupPanel] = settingsPanel.children;
+  const [seckillControl, sound, resolution, startupControl] = sectionBar.children;
+  const bootButtons = Array.from(startupPanel.querySelectorAll('[data-boot-mode]'));
+  const bootStatus = startupPanel.querySelector('[data-boot-status]');
+  let startupBusy = false;
   const refreshSchedule = mountSeckillSchedule?.(seckillPanel, request);
   let selectedSection = seckillControl;
   const coreBar = document.getElementById('sgs-toolbox-core-bar');
   if (coreBar) coreMount.append(coreBar);
   const [message, nameSaved] = status.children;
   const choices = createPanel.querySelector('.sgs-tab-choices');
-  const closed = createPanel.querySelector('.sgs-tab-closed');
   const accountGroups = accountsPanel.querySelector('.sgs-account-groups');
   const soundStatus = soundPanel.querySelector('[data-sound-status]');
   const startupSpecial = resolutionPanel.querySelector('[data-startup-special]');
@@ -380,7 +407,17 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
         showActiveTab(false);
       }
     },
-    onNotice: text => notice(text)
+    onNotice: text => notice(text),
+    onStartup: mode => updateStartup(mode),
+    onSound: mode => updateSound(mode),
+    soundLabels,
+    onSettings: section => {
+      closePanels();
+      panelOpen(settingsPanel, settings, true);
+      const control = section === 'resolution' ? resolution : seckillControl;
+      showSection(control);
+      control.focus();
+    }
   }) : null;
   if (!startPage) {
     placeholder.innerHTML = '<strong>没有打开的游戏标签</strong>';
@@ -666,9 +703,16 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     if (startPage) {
       startPage.updateTabs(tabs, tabs.active !== null);
       if (showStart && wasHidden) startPage.refresh();
+      if (!showStart && !wasHidden) startPage.hide();
     }
-    if (nextView) nextView.id = 'wb';
-    if (recharge) recharge.disabled = !nextView;
+    accountsPanel.querySelector('.sgs-account-shortcuts').hidden = !!tabs.floating || !startPage;
+    if (nextView) {
+      nextView.id = 'wb';
+      nextView.tabIndex = showStart ? -1 : 0;
+      nextView.setAttribute('aria-hidden', String(showStart));
+      if (showStart && document.activeElement === nextView) home.focus();
+    }
+    if (recharge) recharge.disabled = !nextView || showStart;
     shownView = nextView;
     if (previousView !== nextView) {
       // Align active-only audio with the page actually shown by the shell.
@@ -722,7 +766,6 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     startPageOpen = true;
     if (androidChannel) startPage.selectAndroidChannel(androidChannel);
     showActiveTab(false);
-    startPage.refresh();
   }
   function renderCreate() {
     choices.textContent = '';
@@ -732,7 +775,6 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
         startPageOpen = false;
         void changeTabs('tabs:create', { channelId: id }, true).then(ok => { if (ok) items.get(tabs.active)?.select.focus(); });
       });
-      if (id !== 1 && id !== 3) choice.title = '使用' + name + '原生登录页，工具箱不保存此渠道密码';
       choices.append(choice);
     }
     if (startPage) {
@@ -741,24 +783,6 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
       androidBtn.title = '在起始页登录小米 / OPPO / vivo / 华为 / 荣耀渠道服';
       choices.append(androidBtn);
     }
-    const entries = tabs.tabs.filter(tab => !tab.open);
-    closed.hidden = !entries.length;
-    const label = document.createElement('strong');
-    label.className = 'sgs-tab-heading';
-    label.textContent = '重新打开标签';
-    closed.textContent = '';
-    closed.append(label, ...entries.map(tab => {
-      const open = button(tabTitle(tab), () => {
-        if (typeof tab.channelId === 'string') openStartPage(tab.channelId);
-        else switchTab(tab.id);
-      });
-      const text = document.createElement('span');
-      text.className = 'sgs-tab-label';
-      text.textContent = open.textContent;
-      open.textContent = '';
-      open.append(text);
-      return open;
-    }));
   }
   function accountMessage(container, text) {
     const label = document.createElement('span');
@@ -770,14 +794,18 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
   function loginNotice(status) {
     const messages = {
       agreement: '请在原登录页确认协议后继续', 'signed-in': '请先退出当前账号，或新建同渠道标签',
-      'different-account': '当前标签已有账号，请切到另一个标签或新建标签。', form: '请在账号密码登录页重试'
+      'different-account': '当前标签已有账号，请切到另一个标签或新建标签。', form: '登录页尚未就绪，请使用原生账号密码登录或稍后重试。',
+      unavailable: '无法读取保存的账号，请在起始页检查本机密码。'
     };
     notice(messages[status] || '');
   }
   async function accountAction(action, channelId, id, fields = {}) {
     try {
       const result = await request({ action: 'accounts:' + action, channelId, id, ...fields });
-      if (action === 'login') {
+      if (action === 'launch') {
+        startPageOpen = false;
+        void changeTabs();
+      } else if (action === 'login') {
         loginNotice(result);
       } else {
         editTarget = null;
@@ -810,22 +838,39 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
       const label = name || username;
       const row = document.createElement('div');
       row.className = 'sgs-account-row';
-      const display = canLogin ? button('登录 ' + label, () => {
+      const here = canLogin && (!state.accountId || state.accountId === id);
+      const display = button((here ? '登录 ' : '启动 ') + label, () => {
         closePanels();
-        void accountAction('login', channelId, id, { tabId: state.active });
-      }) : document.createElement('span');
-      if (!canLogin) display.className = 'sgs-account-display sgs-tab-label';
+        void accountAction(here ? 'login' : 'launch', channelId, id, { tabId: state.active });
+      });
       display.title = name ? label + ' · ' + username : label;
-      if (!canLogin) display.title += '（可在同渠道的登录页使用）';
+      if (!here) display.title += '（切换到原标签，或在此渠道启动）';
       const nameLabel = document.createElement('span');
       nameLabel.className = 'sgs-tab-label';
       nameLabel.textContent = label;
       display.textContent = '';
       display.append(nameLabel);
+      if (!here) {
+        const action = document.createElement('span');
+        action.className = 'sgs-account-open';
+        action.textContent = tabs.tabs.some(tab => tab.open && tab.accountId === id && tab.channelId === channelId) ? '切换' : '启动';
+        display.append(action);
+      }
       const rename = button('命名 ' + label, () => { editTarget = { channelId, id }; void showAccounts(true); }, editIcon);
-      const remove = button('删除 ' + label, () => { void accountAction('delete', channelId, id); }, deleteIcon);
+      const remove = button('删除 ' + label, () => { editTarget = { channelId, id, remove: true }; void showAccounts(true); }, deleteIcon);
       row.append(display, rename, remove);
-      if (editTarget?.channelId === channelId && editTarget.id === id) {
+      if (editTarget?.channelId === channelId && editTarget.id === id && editTarget.remove) {
+        const confirm = document.createElement('div');
+        confirm.className = 'sgs-account-confirm';
+        const cancel = button('取消', () => { editTarget = null; void showAccounts(); });
+        const del = button('确认删除', async () => {
+          del.disabled = true;
+          if (!await accountAction('delete', channelId, id)) del.disabled = false;
+        });
+        confirm.append('删除本机密码？', cancel, del);
+        row.append(confirm);
+        if (focusEditor) queueMicrotask(() => cancel.focus());
+      } else if (editTarget?.channelId === channelId && editTarget.id === id) {
         const form = document.createElement('form');
         form.className = 'sgs-account-editor';
         const input = document.createElement('input');
@@ -861,9 +906,26 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
       if (current === accountGeneration) accountMessage(accountGroups, '暂时无法读取保存的账号。');
     }
   }
+  const custom = resolutionPanel.querySelector('[data-custom-size]');
+  const sizeInputs = [...custom.querySelectorAll('input')];
+  custom.addEventListener('submit', event => {
+    event.preventDefault();
+    if (custom.querySelector('button').disabled) return;
+    const values = sizeInputs.map(input => input.value.trim());
+    if (!values.every(v => /^[1-9]\d{2,3}$/.test(v)) || +values[0] < 640 || +values[1] < 480 ||
+        +values[0] > 7680 || +values[1] > 4320) {
+      startupStatus.setAttribute('data-error', '');
+      startupStatus.textContent = '请输入整数像素，宽 640–7680，高 480–4320，且不能超过当前屏幕。';
+      return;
+    }
+    void showStartupSizes(values.join('x'));
+  });
   function renderStartupSizes(state, focusMode) {
+    startPage?.setResolution(state);
     const format = ({ width, height }) => width + ' × ' + height;
     const screen = format(state.screen);
+    const selectedSize = state.selected.includes('x') ? state.selected.split('x') : [];
+    sizeInputs.forEach((input, i) => { input.value = selectedSize[i] || ''; });
     const scroll = startupPresets.scrollTop;
     function option(mode, label, description) {
       const node = button(label, () => void showStartupSizes(mode));
@@ -908,10 +970,48 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
       if (current === resolutionGeneration) for (const node of resolutionPanel.querySelectorAll('button')) node.disabled = false;
     }
   }
+  function paintStartup(mode) {
+    if (!['blank', 'restore'].includes(mode)) return;
+    tabs.startupMode = mode;
+    for (const node of bootButtons) {
+      node.disabled = startupBusy;
+      node.setAttribute('aria-pressed', String(node.dataset.bootMode === mode));
+    }
+    bootStatus.textContent = mode === 'restore'
+      ? '下次打开上次退出时的电脑标签，保留顺序和选中页。安卓渠道需重新进入。'
+      : '启动时显示起始页，从账号或渠道进入游戏。';
+    startPage?.setPreference('startupMode', mode, startupBusy);
+  }
+  async function updateStartup(mode) {
+    if (startupBusy || (mode && mode === tabs.startupMode)) return;
+    const focus = document.activeElement;
+    startupBusy = true;
+    paintStartup(tabs.startupMode);
+    try {
+      const value = await request(mode ? { action: 'tabs:set-startup', mode } : { action: 'tabs:startup' });
+      if (!['blank', 'restore'].includes(value)) throw new Error('启动方式无效');
+      tabs.startupMode = value;
+    } catch (_) {
+      notice(mode ? '启动方式未能保存，请重试。' : '无法读取启动方式，请重试。');
+    } finally {
+      startupBusy = false;
+      paintStartup(tabs.startupMode);
+      if ((startupPanel.contains(focus) || placeholder.contains(focus)) && document.activeElement === document.body) focus.focus();
+    }
+  }
+  for (const node of bootButtons) node.addEventListener('click', () => void updateStartup(node.dataset.bootMode));
+  function paintSound(selected) {
+    if (!soundLabels.has(selected)) return;
+    tabs.audioMode = soundMode = selected;
+    for (const [key, node] of soundButtons) node.setAttribute('aria-pressed', String(key === selected));
+    sound.title = '声音 · ' + soundLabels.get(selected);
+    startPage?.setPreference('audioMode', selected, soundBusy);
+  }
   async function updateSound(mode) {
     if (soundBusy || (mode && mode === soundMode)) return;
     soundBusy = true;
     const focus = document.activeElement;
+    paintSound(soundMode);
     soundStatus.hidden = Boolean(mode);
     soundStatus.removeAttribute('data-error');
     soundStatus.textContent = mode ? '' : '正在读取声音设置…';
@@ -919,18 +1019,18 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     try {
       const selected = await request(mode ? { action: 'tabs:set-audio', mode } : { action: 'tabs:audio' });
       if (!soundLabels.has(selected)) throw new Error('声音策略无效');
-      soundMode = selected;
-      for (const [key, node] of soundButtons) node.setAttribute('aria-pressed', String(key === selected));
-      sound.title = '声音 · ' + soundLabels.get(selected);
+      paintSound(selected);
       soundStatus.hidden = true;
     } catch (_) {
       soundStatus.setAttribute('data-error', '');
       soundStatus.textContent = mode ? '保存失败，请重试。' : '读取失败，请重新打开声音设置。';
       soundStatus.hidden = false;
+      if (soundPanel.hidden) notice(soundStatus.textContent);
     } finally {
       soundBusy = false;
+      paintSound(soundMode);
       for (const node of soundButtons.values()) node.disabled = !soundMode;
-      if (!soundPanel.hidden && soundPanel.contains(focus) && document.activeElement === document.body) focus.focus();
+      if ((soundPanel.contains(focus) || placeholder.contains(focus)) && document.activeElement === document.body) focus.focus();
     }
   }
   create.addEventListener('click', () => {
@@ -949,7 +1049,14 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     }
     startPageOpen = !startPageOpen;
     showActiveTab(false);
-    if (startPageOpen) startPage.refresh();
+  });
+  accountsPanel.querySelector('[data-account-manage]').addEventListener('click', () => {
+    openStartPage();
+    startPage?.manage();
+  });
+  accountsPanel.querySelector('[data-account-add]').addEventListener('click', () => {
+    openStartPage();
+    startPage?.manage(tabs.tabs.find(tab => tab.id === tabs.active)?.channelId || 1);
   });
   merge.addEventListener('click', () => { closePanels(); void changeTabs('tabs:toggle-window', { tabId: pageTab }, true); });
   accounts.addEventListener('click', () => {
@@ -968,6 +1075,7 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     if (control === seckillControl) void refreshSchedule?.();
     if (control === resolution) void showStartupSizes();
     if (control === sound) void updateSound();
+    if (control === startupControl) void updateStartup();
   }
   for (const control of sectionBar.children) control.addEventListener('click', () => showSection(control));
   settings.addEventListener('click', () => {
@@ -1177,6 +1285,20 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
   }, { passive: false });
   window.addEventListener('sgs-toolbox-accounts-state', event => {
     const detail = event.detail;
+    if (detail?.type === 'tab-hidden') {
+      startPageOpen = false;
+      closePanels();
+      if (!placeholder.hidden) {
+        startPage?.hide();
+        placeholder.hidden = true;
+      }
+      return;
+    }
+    if (detail?.type === 'preferences') {
+      if (detail.audioMode) paintSound(detail.audioMode);
+      if (detail.startupMode) paintStartup(detail.startupMode);
+      return;
+    }
     if (detail?.type === 'android-login') {
       startPage?.onAndroidEvent(detail);
       return;
@@ -1201,10 +1323,11 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
       }
     }
     void changeTabs();
+    if (!placeholder.hidden && ['accounts-changed', 'saved', 'error'].includes(detail?.type)) startPage?.refresh();
     if (!accountsPanel.hidden && !editTarget) void showAccounts();
-    if (detail?.tabId !== tabs.active) return;
+    if (!detail || detail.tabId !== tabs.active) return;
     if (detail.type === 'saved' && accountsPanel.hidden) notice(detail.updated ? '密码已更新' : '密码已保存', detail);
-    if (detail.type === 'error') notice('保存账号失败，请重试');
+    if (detail.type === 'error') notice(detail.message || '保存账号失败，请重试');
     if (detail.type === 'login') loginNotice(detail.status);
   });
   void changeTabs('tabs:list', {}, true);

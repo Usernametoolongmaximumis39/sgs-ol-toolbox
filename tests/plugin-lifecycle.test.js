@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { pluginReleases, bundlePlugin, makePluginPackage } from '../tools/plugin-packages.mjs';
 import { PluginManager } from '../src/core/plugins.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { Settings } from '../src/core/storage.js';
 import { SessionJournal } from '../src/core/session.js';
 import { ResourceScope } from '../src/core/resources.js';
@@ -94,7 +95,8 @@ for (const { id } of pluginReleases) test(`${id}: package lifecycle and panel cl
     const row = { spec, remount() { cleanup(); cleanup(); container.replaceChildren(); mount(); } }; panels.set(spec.id, row);
     return () => { cleanup(); cleanup(); container.remove(); panels.delete(spec.id); };
   } };
-  const manager = new PluginManager({ journal, settings, store: { list: async () => [], put: async row => records.set(row.id, structuredClone(row)) },
+  const { nativePins, pin } = createFixturePins();
+  const manager = new PluginManager({ nativePins, journal, settings, store: { list: async () => [], put: async row => records.set(row.id, structuredClone(row)) },
     context: { ...context, themes, cardStyles, backgrounds, audioSchemes, ui, notify() {} } });
   t.after(() => { manager.dispose(); coreScope.dispose(); dom.window.close(); });
   await manager.init();
@@ -103,7 +105,7 @@ for (const { id } of pluginReleases) test(`${id}: package lifecycle and panel cl
     if (bundles.has(target)) return;
     const bundle = await bundlePlugin(target); bundles.set(target, bundle);
     for (const dependency of bundle.manifest.dependencies || []) await install(dependency);
-    await manager.install(await makePluginPackage(bundle));
+    await manager.install(pin(await makePluginPackage(bundle)));
   }
   await install(id);
   const bundle = bundles.get(id), count = () => [...panels.values()].filter(row => row.spec.pluginId === id).length;
@@ -123,7 +125,7 @@ for (const { id } of pluginReleases) test(`${id}: package lifecycle and panel cl
     await manager.enable(id); ready();
   }
   await manager.reload(id); ready();
-  await manager.install(await makePluginPackage(bundle, '999.0.0-lifecycle')); ready();
+  await manager.install(pin(await makePluginPackage(bundle, '999.0.0-lifecycle'))); ready();
   await manager.rollback(id); ready(); assert.equal(manager.list().find(row => row.id === id).version, bundle.manifest.version);
   const lastScope = manager.slots.get(id).scope;
   await manager.uninstall(id); assert.equal(lastScope.cleanups.length, 0); assert.equal(count(), 0); assert.equal(manager.slots.has(id), false);

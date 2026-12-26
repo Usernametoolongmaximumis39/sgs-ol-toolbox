@@ -129,12 +129,21 @@ export function openPublicVaults(store, now, changes = openSyncChanges(store)) {
   const viewRead = db.prepare("SELECT kind, record_id AS id, ciphertext FROM vault_records WHERE vault = ? AND kind IN ('event', 'match') ORDER BY rowid");
   const upsert = db.prepare(`INSERT INTO vault_records VALUES (?, ?, ?, ?)
     ON CONFLICT (vault, kind, record_id) DO UPDATE SET ciphertext = excluded.ciphertext`);
+  // validateRecords only allows ASCII ciphertext. UTF-8 SQLite can count
+  // its bytes from the record header without reading every overflow page.
+  // Retain the character count on older engines and UTF-16 databases.
+  const length = db.prepare('PRAGMA encoding').get().encoding === 'UTF-8'
+    && db.prepare("SELECT 1 FROM pragma_function_list WHERE name='octet_length' AND builtin=1").get()
+    ? 'octet_length' : 'length';
+  const usage = db.prepare(`SELECT COALESCE(sum(${length}(ciphertext) + length(record_id) + 24), 0) AS bytes
+    FROM vault_records WHERE vault = ?`);
+  const revise = db.prepare('UPDATE vaults SET revision = revision + 1, bytes = ? WHERE id = ?');
   const readRecords = (statement, vault) => statement.all(vault).map(row => [row.kind, row.id, row.ciphertext]);
   const saveRecords = (vault, records) => {
     for (const item of records) upsert.run(vault, ...item);
-    const { bytes } = db.prepare('SELECT COALESCE(sum(length(ciphertext) + length(record_id) + 24), 0) AS bytes FROM vault_records WHERE vault = ?').get(vault);
+    const { bytes } = usage.get(vault);
     requireValue(bytes < VAULT_BYTES, 'vault_limit', 413);
-    db.prepare('UPDATE vaults SET revision = revision + 1, bytes = ? WHERE id = ?').run(bytes, vault);
+    revise.run(bytes, vault);
     changes.record('public:' + vault, records.map(([kind, id]) => [kind, id, true]));
   };
   function clearVault(id) {

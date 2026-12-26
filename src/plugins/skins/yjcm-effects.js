@@ -1,4 +1,5 @@
 import { read } from './native-model.js';
+import { isBattleSkinEffectBlocked } from '../../shared/battle-skin-effect.js';
 import { yjcmEffectSoundFile, yjcmSkillName } from './yjcm-effect-data.js';
 import { createEffectArmature, loadYjcmEffectTemplate } from './yjcm-motion.js';
 
@@ -66,9 +67,15 @@ function effectVolume(ctx, scene, laya) {
   return Math.min(100, Number(setting('MainVol') ?? (mobile ? 70 : 100)), Number(setting('OtherVol') ?? (mobile ? 70 : 60))) / 100;
 }
 
-export function allowsSkinEffects(ctx) {
+export function blocksBattleEffect(ctx, target, kind) {
+  const side = read(() => target.seat.IsSelf);
+  return isBattleSkinEffectBlocked(ctx, target.isSelf === true ? true : side, kind);
+}
+
+export function allowsSkinEffects(ctx, target, kind) {
   return !ctx.window.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
-    read(() => ctx.game.getClass('GameContext').ShowGameSkinEffects) !== false;
+    read(() => ctx.game.getClass('GameContext').ShowGameSkinEffects) !== false &&
+    (!kind || !blocksBattleEffect(ctx, target, kind));
 }
 
 export function skinEffectVolume(ctx) {
@@ -163,8 +170,8 @@ export function createYjcmEffects(ctx, target, active) {
   const controller = new win.AbortController();
   let current, warmTimer, round;
 
-  function canPlay() {
-    return !controller.signal.aborted && active() && allowsSkinEffects(ctx);
+  function canPlay(kind) {
+    return !controller.signal.aborted && active() && allowsSkinEffects(ctx, target, kind);
   }
 
   function getAsset(spec, clip, shared = false) {
@@ -199,6 +206,9 @@ export function createYjcmEffects(ctx, target, active) {
   }
 
   function play(spec, plan, kind, portrait, targetIds) {
+    // A veto consumes the action, including a converted Slash with no skill
+    // clip. Returning false would request an attack or deputy fallback.
+    if (blocksBattleEffect(ctx, target, kind)) return true;
     if (!plan || !canPlay()) return false;
     if (kind === 'transition' && current?.kind === 'skill') {
       current.after = () => play(spec, plan, kind, portrait, targetIds);
@@ -313,7 +323,7 @@ export function createYjcmEffects(ctx, target, active) {
         if (response.ok && !(Number(response.headers.get('content-length')) > soundLimit)) return response.blob();
       }).then(data => {
         const volume = effectVolume(ctx, scene, laya);
-        if (!data?.size || data.size > soundLimit || signal.aborted || !canPlay() || !(volume > 0)) return;
+        if (!data?.size || data.size > soundLimit || signal.aborted || !canPlay(kind) || !(volume > 0)) return;
         const audio = new win.Audio();
         const url = win.URL.createObjectURL(data);
         const release = () => {
@@ -337,7 +347,7 @@ export function createYjcmEffects(ctx, target, active) {
     void Promise.race([ready, deadline]).then(() => {
       if (disposed) return;
       win.clearTimeout(timer);
-      if (!canPlay() || ctx.game.getScene?.() !== scene) return finish();
+      if (!canPlay(kind) || ctx.game.getScene?.() !== scene) return finish();
       const origin = anchor(target.avatar);
       if (!origin.scale || !Number.isFinite(origin.x + origin.y)) return finish();
       const seatPosition = portrait.effectAnchor(scene) ?? origin;
@@ -369,7 +379,7 @@ export function createYjcmEffects(ctx, target, active) {
       let backgroundActor, reacted = false;
       const complete = () => { if (remaining === 0 && mainRemaining === 0) finish(); };
       const hit = (info, record, pos, rotation, onLabel) => {
-        if (!info) return;
+        if (!info || !canPlay(kind)) return;
         const position = { x: pos.x + info.x * pos.scale, y: pos.y + info.y * pos.scale, scale: pos.scale * info.scale, rotation };
         const actor = spawn(info, record?.asset, position, false, onLabel, () => {
           onLabel?.();
@@ -434,7 +444,7 @@ export function createYjcmEffects(ctx, target, active) {
   }
 
   return { play, warm, updatePortrait(portrait) { current?.updatePortrait(portrait); }, refresh() {
-    if (current && !canPlay()) current.dispose();
+    if (current && !canPlay(current.kind)) current.dispose();
   }, dispose() {
     controller.abort();
     win.clearTimeout(warmTimer);

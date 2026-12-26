@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { Settings } from '../src/core/storage.js';
 import { PluginManager } from '../src/core/plugins.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { SessionJournal } from '../src/core/session.js';
 import { CardStyleRegistry } from '../src/core/card-styles.js';
 import { ResourceScope } from '../src/core/resources.js';
@@ -74,13 +75,14 @@ test('dafeiyu installs offline and preserves independent selections across the c
   settings.set('cardFaceStyle', ''); settings.set('cardBackStyle', 'local-official-card-back.0'); settings.set('cardStyleScope', 'self');
   dom.window.fetch = () => assert.fail('installing or enabling a card pack must not download art');
   const registry = new CardStyleRegistry({ window: dom.window, document: dom.window.document, game: {}, settings, scope });
-  const manager = new PluginManager({ journal: new SessionJournal(), settings,
+  const { nativePins, pin } = createFixturePins();
+  const manager = new PluginManager({ nativePins, journal: new SessionJournal(), settings,
     store: { async list() { return [...rows.values()]; }, async put(row) { rows.set(row.id, structuredClone(row)); } },
     context: { window: dom.window, document: dom.window.document, cardStyles: registry, ui: {} },
   });
   t.after(() => { manager.dispose(); scope.dispose(); dom.window.close(); });
   await manager.init();
-  const packet = await makePluginPackage(await bundlePlugin('card-styles-extra'));
+  const packet = pin(await makePluginPackage(await bundlePlugin('card-styles-extra')));
   await manager.install(packet);
   assert.equal(registry.list().length, 6); assert.equal(registry.atlases.size, 0);
   assert.deepEqual(registry.selection, { face: '', back: 'local-official-card-back.0', scope: 'self' });

@@ -1,3 +1,4 @@
+import { requestNative } from '../../shared/request-native.js';
 import { downloadJSON } from '../../shared/info-runtime.js';
 import { JADE_SEAL, filterRecords, totals, canAlert } from './model.js';
 const detailPanels = new WeakMap();
@@ -139,9 +140,11 @@ export function openDetails(ctx, controller) {
   const kindControl = ui.segments([['all', '全部日志'], ['goods', '物品流水'], ['prayer', '祈愿台']], kind, v => { kind = v; page = 0; draw(); });
   const bar = el('div', 'bar'), count = el('p', 'muted'), summary = el('div', 'summary-items'), logs = el('div', 'list'), error = errorBlock(ui), nav = el('div', 'bar');
   const prev = ui.button('上一页', null, () => { page--; draw(); }), next = ui.button('下一页', null, () => { page++; draw(); }), pageText = el('span', 'muted'); nav.append(prev, pageText, next);
-  const exportButton = ui.button('导出筛选日志', 'download', () => {
+  const exportButton = ui.button('导出筛选日志', 'download', async () => {
     const v = controller.view();
     if (v.loading || !v.who.id) return;
+    if (!await requestNative(ctx, 'files', '将当前账号筛选出的账本流水导出到本机。', () => true)) return;
+    if (ctx.scope.signal.aborted || controller.view().who.id !== v.who.id || !exportButton.isConnected) return;
     downloadJSON(child, `账本-${v.who.id}.json`, { schema: 1, account: v.who, exportedAt: new Date().toISOString(), records: selected(v) });
   });
   bar.append(exportButton,

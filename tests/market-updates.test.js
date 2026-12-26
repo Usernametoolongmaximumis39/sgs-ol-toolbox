@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { compareVersions, findPluginUpdates } from '../src/market/updates.js';
+import { compareVersions, findPluginUpdates, isRolledBack, DEFERRED_UPDATE } from '../src/market/updates.js';
 import { updateInstalledPlugins } from '../src/market/bulk-updates.js';
 import { officialPluginIds } from '../src/market/official.js';
 import { createShell } from '../src/ui/shell.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { Settings } from '../src/core/storage.js';
 import { PluginManager } from '../src/core/plugins.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { SessionJournal } from '../src/core/session.js';
 import { compilePackage, packageDigest, PACKAGE_FORMAT } from '../src/core/packages.js';
 
@@ -35,10 +36,11 @@ test('detects latest stable release per installed ID without suggesting demo pac
   assert.deepEqual(findPluginUpdates([], entries), []);
 });
 
+const { nativePins, pin } = createFixturePins();
 async function makePackage(version, releaseNotes) {
   const manifest = { id: 'cards', name: '卡牌', version, apiVersion: 1, categories: ['game'], ...(releaseNotes === undefined ? {} : { releaseNotes }) };
   const code = `return { manifest: ${JSON.stringify(manifest)}, activate() {} };`;
-  return { format: PACKAGE_FORMAT, manifest, code, sha256: await packageDigest(manifest, code) };
+  return pin({ format: PACKAGE_FORMAT, manifest, code, sha256: await packageDigest(manifest, code) });
 }
 
 async function harness(t, releaseNotes) {
@@ -51,7 +53,7 @@ async function harness(t, releaseNotes) {
   });
   const shell = createShell({ window: dom.window, document: dom.window.document, scope, settings });
   const store = { records: new Map(), async list() { return []; }, async put(record) { this.records.set(record.id, record); } };
-  manager = new PluginManager({ journal: new SessionJournal(), store, settings, context: { ui: shell }, onChange: shell.render });
+  manager = new PluginManager({ nativePins, journal: new SessionJournal(), store, settings, context: { ui: shell }, onChange: shell.render });
   manager.registerBuiltin(compilePackage(await makePackage('0.1.9')));
   await manager.init();
   const pkg = await makePackage('0.1.10', releaseNotes);
@@ -138,6 +140,98 @@ test('bulk refresh respects a rollback performed while a newer package is being 
   assert.equal(result.updated, 0);
   assert.deepEqual(writes, []);
   assert.match(result.failures[0].error.message, /安装状态已改变/);
+});
+
+test('only a manual batch can offer an isolated update, cancellation keeps the old copy and other updates proceed', async () => {
+  const installed = [{ id: 'guest', isolation: 'isolated', version: '1.0.0' }, { id: 'cards', version: '1.0.0' }];
+  const catalog = installed.map(({ id }) => ({ id, name: id, version: '1.0.1', ...(id === 'guest' && { permissions: [] }) }));
+  const downloads = [], installs = [], prompts = [];
+  const params = {
+    catalog, checkCurrent() {}, onProgress() {},
+    client: { getPackage(entry) { downloads.push(entry.id); return { manifest: entry }; } },
+    manager: {
+      list: () => installed,
+      async install({ manifest }, options) {
+        assert.equal(options.updateOnly, true);
+        assert.equal(options.expectedVersion, '1.0.0');
+        if (manifest.permissions && !await options.requestPermissions({ manifest })) throw Error('已取消插件授权。');
+        installs.push(manifest.id);
+      },
+    },
+    requestPermissions({ manifest }) { prompts.push(manifest.id); return false; },
+  };
+  assert.deepEqual(await updateInstalledPlugins({ ...params, startup: true }), { updated: 1, failures: [] });
+  assert.deepEqual(downloads, ['cards']);
+  assert.deepEqual(prompts, []);
+  const cancelled = await updateInstalledPlugins(params);
+  assert.equal(cancelled.updated, 1);
+  assert.match(cancelled.failures[0].error.message, /取消/);
+  assert.deepEqual(prompts, ['guest']);
+  assert.deepEqual(installs, ['cards', 'cards']);
+  assert.deepEqual(await updateInstalledPlugins({ ...params, requestPermissions: () => true }), { updated: 2, failures: [] });
+  assert.deepEqual(installs.slice(2), ['guest', 'cards']);
+});
+
+test('startup respects a rollback and manual update still replaces the old package', async t => {
+  const h = await harness(t);
+  await h.manager.install(await makePackage('0.1.10'));
+  await h.manager.rollback('cards');
+  assert.equal(h.manager.list()[0].rolledBack, true);
+  const downloads = [];
+  const params = { manager: h.manager, catalog: [entry('0.1.11')], checkCurrent() {}, onProgress() {},
+    client: { getPackage(p) { downloads.push(p.version); return makePackage(p.version); } } };
+  const auto = await updateInstalledPlugins({ ...params, startup: true });
+  assert.deepEqual(auto, { updated: 0, failures: [] });
+  assert.deepEqual(downloads, []);
+  assert.equal(h.manager.list()[0].version, '0.1.9');
+  const manual = await updateInstalledPlugins(params);
+  assert.deepEqual(manual, { updated: 1, failures: [] });
+  assert.deepEqual(downloads, ['0.1.11']);
+  assert.equal(h.manager.list()[0].version, '0.1.11');
+  assert.equal(h.manager.list()[0].rolledBack, false);
+});
+
+test('a protected previous version is checked again after downloading and never blocks other updates', async () => {
+  assert.equal(isRolledBack('0.1.8', { builtin: true }, '0.1.9'), true);
+  assert.equal(isRolledBack('0.1.8', { manifest: { version: '0.1.7' } }), false);
+  assert.equal(isRolledBack('0.1.8', null), false);
+  assert.equal(isRolledBack('0.1.8', { manifest: { version: 'bad' } }), false);
+  const list = [entry('0.1.9'), entry('0.1.9', 'other')];
+  const writes = [];
+  const result = await updateInstalledPlugins({
+    manager: { list: () => list, install(pkg) { writes.push(pkg.id); } },
+    client: { async getPackage(pkg) { list[0].rolledBack = true; return pkg; } },
+    catalog: [entry('0.1.10'), entry('0.1.10', 'other')], startup: true, checkCurrent() {}, onProgress() {},
+  });
+  assert.deepEqual(writes, ['other']);
+  assert.deepEqual(result, { updated: 1, failures: [] });
+});
+
+test('bulk update protects temporary fallbacks before download, after download and inside the install queue', async () => {
+  for (const startup of [true, false]) for (const phase of ['start','download','queue']) {
+    const loadIssues = new Map(), downloads = [], writes = [], views = [];
+    const fail = () => loadIssues.set('cards', { message: '校验失败' });
+    if (phase === 'start') fail();
+    const list = [entry('0.1.9'), entry('0.1.9', 'other')];
+    const manager = { list: () => list, loadIssues, install(pkg, options) {
+      if (phase === 'queue' && pkg.id === 'cards') fail();
+      if (!options.backgroundReady()) return DEFERRED_UPDATE;
+      writes.push(pkg.id);
+    } };
+    const result = await updateInstalledPlugins({
+      manager, startup, catalog: list.map(item => entry('0.1.10', item.id)), checkCurrent() {}, onProgress() {},
+      activity: { busy: () => false, wait: assert.fail, preserve: id => { views.push(id); } },
+      client: { async getPackage(item) {
+        downloads.push(item.id);
+        if (phase === 'download' && item.id === 'cards') fail();
+        return item;
+      } },
+    });
+    assert.deepEqual(downloads, phase === 'start' ? ['other'] : ['cards', 'other']);
+    assert.deepEqual(writes, ['other']);
+    assert.deepEqual(views, startup ? ['other'] : []);
+    assert.deepEqual(result, { updated: 1, failures: [] });
+  }
 });
 
 test('a catalog download cannot replace a newer installation from another tab', async t => {
@@ -251,6 +345,25 @@ test('bulk update follows transitive prerequisites and keeps processing independ
   assert.deepEqual(downloads, ['parent', 'child', 'broken', 'independent']);
   assert.equal(result.updated, 3);
   assert.deepEqual(result.failures.map(({ entry }) => entry.id), ['broken-child', 'broken']);
+});
+
+test('a failed former prerequisite does not block an update which drops all dependencies', async () => {
+  const installed = [
+    { ...entry('1.0.0', 'child'), enabled: true, active: true, dependencies: ['base'] },
+    { ...entry('1.0.0', 'base'), enabled: true, active: true },
+  ];
+  const updates = [];
+  const result = await updateInstalledPlugins({
+    manager: { list: () => installed, async install(pkg) { updates.push(pkg.id); } },
+    client: { async getPackage(item) {
+      if (item.id === 'base') throw new Error('模拟下载失败');
+      return item;
+    } },
+    catalog: [entry('2.0.0', 'child'), entry('2.0.0', 'base')], checkCurrent() {}, onProgress() {},
+  });
+  assert.deepEqual(updates, ['child']);
+  assert.equal(result.updated, 1);
+  assert.deepEqual(result.failures.map(({ entry }) => entry.id), ['base']);
 });
 
 test('latest update notes render as text before update, survive installation and show legacy fallback', async t => {

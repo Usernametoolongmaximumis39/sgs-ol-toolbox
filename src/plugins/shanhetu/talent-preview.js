@@ -2,6 +2,7 @@ import { createTalentPlan } from './talent-plan.js';
 import { createTalentApplication, missingTalentPoints } from './talent-apply.js';
 import { createShanheShare } from './share-plan.js';
 import { nativeConfirmLayer, nativeTipManager, nativeWindow } from './native-windows.js';
+import { requestNative } from '../../shared/request-native.js';
 
 const WINDOW = 'RogueSeaconLevelWindow';
 const codec = createShanheShare();
@@ -51,7 +52,7 @@ function shareData(plan, book, group, selection) {
 // Reuse the client's grid, card/tactic faces, scrolling, edge layout and
 // slot picker. Only Init is run on the private tree. The real window stays
 // mounted behind it and continues to receive its own server updates.
-export function createTalentPreview(owner, Picker, exit, current, share, laya, getTables, manager) {
+export function createTalentPreview(owner, Picker, exit, current, share, laya, getTables, manager, ctx = {}) {
   const levels = owner.AddNodes.map(slot => slot.data);
   let plan = accountPlan(owner, levels);
   const Vertex = owner.treeAwards[0].constructor;
@@ -64,7 +65,8 @@ export function createTalentPreview(owner, Picker, exit, current, share, laya, g
   const lifetime = new AbortController();
   const canOperate = () => current() && !lifetime.signal.aborted && !applying;
   const canEdit = () => canOperate() && !nativeConfirmLayer(owner.ged)?.ConfirmWin?.parent;
-  const application = createTalentApplication(owner, manager, Picker, levels, current, lifetime.signal);
+  const canSpend = () => ctx.permissions == null || ctx.permissions.has?.('spend') === true;
+  const application = createTalentApplication(owner, manager, Picker, levels, current, lifetime.signal, canSpend);
   const originalScroll = owner.treePanel.hScrollBar?.value || 0;
   const prompt = message => owner.ged?.ShowTextPrompt?.(message);
   const catalogue = (candidate = plan) => candidate.catalogue(owner.SeasonData, getTables());
@@ -81,9 +83,14 @@ export function createTalentPreview(owner, Picker, exit, current, share, laya, g
   async function applyConfirmed(candidate, batch, skipped, exitAfter = false) {
     if (!canOperate() || plan !== candidate) return;
     try {
+      applying = true;
+      if (batch.cost > 0 && !canSpend()) {
+        const allowed = await requestNative(ctx, 'spend', '应用已确认的加点方案，消耗 ' + batch.cost + ' 图册。该权限也允许在山河商店购买时消耗局内铜钱。', () => true);
+        if (!current() || lifetime.signal.aborted || plan !== candidate) return;
+        if (!allowed) return prompt('未获得消费与道具权限，未应用方案');
+      }
       const fresh = application.prepare(plan);
       if (JSON.stringify(batch) !== JSON.stringify(fresh)) return prompt('加点或装备已变化，请重新确认应用');
-      applying = true;
       applyButton.enabled = false;
       applyButton.label = '应用中…';
       choices.visible = false;
@@ -475,6 +482,35 @@ export function createTalentPreview(owner, Picker, exit, current, share, laya, g
   } catch (error) { view.destroy(); throw error; }
 }
 
+export async function shareTalentLink(ctx, url, current, prompt) {
+  // A user may allow only one operation. Keep both synchronous on trusted
+  // packages so opening a tab does not consume the clipboard gesture.
+  let copy, opened = false;
+  const clipboard = requestNative(ctx, 'clipboard', '将山河册加点及所选装备方案链接复制到剪贴板。', () => {
+    if (!current()) return false;
+    try { copy = ctx.window.navigator?.clipboard?.writeText(url)?.then(() => true, () => false); }
+    catch { /* An embedded host may not support writing the clipboard. */ }
+    return true;
+  });
+  const canCopy = typeof clipboard === 'boolean' ? clipboard : await clipboard;
+  if (!current()) return;
+  const navigation = requestNative(ctx, 'navigation', '在新页面打开山河图 Toy，并通过链接传入本次分享的方案。', () => {
+    if (!current()) return false;
+    try {
+      const popup = ctx.window.open('about:blank', '_blank');
+      if (popup) { popup.opener = null; popup.location.replace(url); opened = true; }
+    } catch { /* Copying is still useful when a popup is blocked. */ }
+    return true;
+  });
+  if (typeof navigation !== 'boolean') await navigation;
+  if (!current() || !canCopy) return;
+  if (copy && await copy) {
+    if (current()) prompt(opened ? 'Toy 方案链接已复制' : '方案链接已复制，可粘贴到浏览器打开');
+  } else if (current() && ctx.permissions?.has?.('clipboard') !== false) {
+    ctx.window.prompt('复制方案链接，可在工具箱或 Toy 中粘贴', url);
+  }
+}
+
 export function createTalentSimulation(ctx, native, getTables = () => ctx.game.getConfigData?.('hd_roguelike')?.Root) {
   let owner, entry, shareEntry, preview, account, season, round, enter, restoreNativeClose;
   const stage = () => ctx.window?.Laya?.stage;
@@ -500,27 +536,16 @@ export function createTalentSimulation(ctx, native, getTables = () => ctx.game.g
     return owner && !owner.destroyed && nativeWindow(ctx.game, stage(), WINDOW) === owner
       && native.account() === account && owner.SeasonData?.seasonId === season && owner.SeasonData?.roundId === round;
   }
+  let sharing = false;
   function share(data) {
+    if (sharing) return;
     const url = codec.write(data);
     const source = preview ?? shareEntry;
-    const sameSource = () => current() && source === (preview ?? shareEntry);
-    // Request the copy while the game still has focus, then open the tab
-    // in the same click, without waiting for clipboard permission.
-    let copy;
-    try { copy = ctx.window.navigator?.clipboard?.writeText(url); }
-    catch { /* Some embedded hosts deny clipboard access synchronously. */ }
-    let opened = false;
-    try {
-      const popup = ctx.window.open('about:blank', '_blank');
-      if (popup) { popup.opener = null; popup.location.replace(url); opened = true; }
-    } catch { /* Embedded browsers may allow only the clipboard path. */ }
-    const manualCopy = () => {
-      if (sameSource()) ctx.window.prompt('复制方案链接，可在工具箱或 Toy 中粘贴', url);
-    };
-    if (!copy) { manualCopy(); return; }
-    copy.then(() => {
-      if (sameSource()) owner.ged?.ShowTextPrompt?.(opened ? 'Toy 方案链接已复制' : '方案链接已复制，可粘贴到浏览器打开');
-    }, manualCopy);
+    const sameSource = () => !ctx.scope.signal.aborted && current() && source === (preview ?? shareEntry);
+    sharing = ctx.permissions != null && !(ctx.permissions.has?.('clipboard') && ctx.permissions.has?.('navigation'));
+    shareTalentLink(ctx, url, sameSource, text => owner.ged?.ShowTextPrompt?.(text))
+      .catch(error => { if (sameSource()) ctx.reportError?.(error); })
+      .finally(() => { sharing = false; });
   }
   function loadTables() {
     const tables = getTables();
@@ -546,7 +571,7 @@ export function createTalentSimulation(ctx, native, getTables = () => ctx.game.g
         if (owner.tabBox?._isOpen) owner.tabBox.isOpen = false;
         owner.onMouseDownPanel(); // Dismiss any pinned real unlock action.
         loadTables();
-        preview = createTalentPreview(owner, Picker, exit, current, share, ctx.window.Laya, getTables, native.manager?.());
+        preview = createTalentPreview(owner, Picker, exit, current, share, ctx.window.Laya, getTables, native.manager?.(), ctx);
         owner.addChild(preview);
         owner.contentSprite.visible = false;
         const close = owner.closeBtn;

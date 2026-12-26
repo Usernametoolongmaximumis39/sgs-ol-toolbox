@@ -1,8 +1,12 @@
+import { betaOrigin } from '../src/core/stats/config.js';
+import { origin as defaultOrigin, requireStatsDomain } from '../src/core/stats/endpoint.js';
 import { build, transform } from 'esbuild';
 import { resolve } from 'node:path';
 import zstd from '@bokuweb/zstd-wasm';
 import { fullBundledPackages } from './plugin-packages.mjs';
-import { PUBLIC_UPDATE_URL, isRetiredDownload } from '../src/core/distribution.js';
+import { buildPackagePins, releaseUpdateKeys } from './plugin-trust.mjs';
+import { isolationWorkerSource } from './plugin-isolation-build.mjs';
+import { BETA_UPDATE_URL, PUBLIC_UPDATE_URL, isRetiredDownload } from '../src/core/distribution.js';
 import { TOOLBOX_ICON } from '../src/ui/plugin-icons.js';
 
 export const toolboxSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#171b1d"/><g fill="none" stroke="#c8ab6a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${TOOLBOX_ICON.paths.map(d => `<path d="${d}"/>`).join('')}</g></svg>`;
@@ -38,29 +42,45 @@ function bundledPackageSource(archive, microclient) {
     }`;
 }
 
-export async function bundleCore({ root, edition, packages, panelSources = edition === 'dev' ? [] : packages, microclient = false, localAppearanceSyncPackage = null, materials = {} }) {
+export async function bundleCore({ root, edition, packages, panelSources = edition === 'dev' ? [] : packages, microclient = false, localAppearanceSyncPackage = null, materials = {}, beta = false, devUpdateKey = '' }) {
+  const statsOrigin = beta ? betaOrigin : defaultOrigin;
+  if (statsOrigin) requireStatsDomain(statsOrigin);
+  if (beta && edition === 'dev') throw Error('公测构建仅接受 Full / Lite 核心');
   if (!['dev', 'full', 'lite'].includes(edition)) throw new Error('Unknown edition');
   if (microclient && edition === 'dev') throw new Error('Microclient builds support full/lite only');
   if (localAppearanceSyncPackage && (!microclient || edition !== 'lite' || localAppearanceSyncPackage.manifest?.id !== 'appearances'))
     throw new Error('Local appearance sync requires a microclient Lite build and the appearances package');
-  const injected = edition === 'lite' ? [] : edition === 'full' ? fullBundledPackages(packages) : packages;
+  const injected = edition === 'lite' ? [] : edition === 'full' ? fullBundledPackages(packages, beta) : packages;
+  const pins = await buildPackagePins({ edition, beta, injected: localAppearanceSyncPackage ? [localAppearanceSyncPackage] : injected });
   const fullPluginPanels = !microclient && panelSources.length
-    ? fullBundledPackages(panelSources).flatMap(({ manifest: { id, name, icon, priority, categories } }) =>
+    ? fullBundledPackages(panelSources, beta).flatMap(({ manifest: { id, name, icon, priority, categories } }) =>
       categories.map(category => ({ id: id + ':market-placeholder', category, pluginId: id, pluginName: name, pluginIcon: icon,
         pluginPriority: priority, ...(id === 'shanhetu' && { gameView: 'shanhe' }) }))) : [];
   const consolidationDigests = Object.fromEntries(packages
-    .filter(({ manifest }) => ['shanhetu', 'player-info', 'appearances', 'ledger', 'card-styles-extra'].includes(manifest.id))
+    .filter(({ manifest, sha256 }) => ['shanhetu', 'player-info', 'appearances', 'ledger', 'card-styles-extra'].includes(manifest.id)
+      && pins[manifest.id]?.includes(sha256))
     .map(({ manifest, sha256 }) => [manifest.id, sha256]));
   const archive = await bundledArchive(injected);
   const packageSource = bundledPackageSource(archive, microclient);
   const releaseOptions = { minifySyntax: true, minifyWhitespace: true, minifyIdentifiers: edition !== 'dev', charset: 'utf8', legalComments: 'inline' };
   const result = await build({ absWorkingDir: root, entryPoints: [resolve(root, 'src/core/main.js')], bundle: true,
+    loader: { '.css': 'text' },
     format: 'iife', target: microclient ? 'chrome85' : 'es2022', write: false, metafile: true, ...releaseOptions,
     define: { __SGS_TOOLBOX_DEVELOPMENT__: String(edition === 'dev'), __SGS_TOOLBOX_EDITION__: JSON.stringify(edition),
       __SGS_TOOLBOX_MICROCLIENT__: String(microclient), __SGS_TOOLBOX_LOCAL_APPEARANCE_SYNC__: String(Boolean(localAppearanceSyncPackage)),
       __SGS_TOOLBOX_MATERIALS__: JSON.stringify(materials),
-      __SGS_TOOLBOX_UPDATE_MIRROR__: JSON.stringify(edition === 'dev' ? '' : configuredUpdateMirror()) },
+      __SGS_TOOLBOX_PACKAGE_PINS__: JSON.stringify(Buffer.from(JSON.stringify(pins)).toString('base64')),
+      __SGS_TOOLBOX_NATIVE_PUBLIC_KEY__: JSON.stringify(edition === 'dev' ? devUpdateKey : releaseUpdateKeys[beta ? 'beta' : 'stable']),
+      __SGS_TOOLBOX_ISOLATION_WORKER__: JSON.stringify(await isolationWorkerSource(root)),
+      __SGS_TOOLBOX_BETA__: String(beta),
+      __SGS_TOOLBOX_UPDATE_MIRROR__: JSON.stringify(edition === 'dev' || beta ? '' : configuredUpdateMirror()) },
     plugins: [{ name: 'bundled-plugin-packages', setup(api) {
+      if (beta) api.onLoad({ filter: /[\\/]core[\\/]stats[\\/]config\.js$/ }, () => ({
+        contents: 'export const origin = ' + JSON.stringify(statsOrigin) + ';', loader: 'js',
+      }));
+      if (!statsOrigin) api.onLoad({ filter: /[\\/]core[\\/]stats[\\/]index\.js$/ }, () => ({
+        contents: 'export function startCoreStats() { return null; }', loader: 'js',
+      }));
       if (microclient) api.onLoad({ filter: /[\\/]core[\\/]refresh-reentry\.js$/ }, () => ({ contents: 'export function installRefreshReentry() { return false; }', loader: 'js' }));
       api.onLoad({ filter: /[\\/]core[\\/]bundled-plugins\.js$/ }, () => ({
         contents: `${packageSource}\nexport const fullPluginPanels = ${JSON.stringify(fullPluginPanels)};\nexport const localAppearanceSyncPackage = ${JSON.stringify(localAppearanceSyncPackage)};\nexport const consolidationDigests = ${JSON.stringify(consolidationDigests)};`, loader: 'js',
@@ -78,7 +98,7 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
     const browserBundle = { absWorkingDir: root, bundle: true, format: 'iife', target: 'es2022', write: false, metafile: true, ...releaseOptions };
     const [loader, notice] = await Promise.all([
       build({ ...browserBundle, entryPoints: ['src/core/userscript.js'], globalName: 'Userscript',
-        define: { __SGS_TOOLBOX_DEVELOPMENT__: String(edition === 'dev'), __SGS_TOOLBOX_EDITION__: JSON.stringify(edition) } }),
+        define: { __SGS_TOOLBOX_BETA__: String(beta), __SGS_TOOLBOX_DEVELOPMENT__: String(edition === 'dev'), __SGS_TOOLBOX_EDITION__: JSON.stringify(edition) } }),
       build({ ...browserBundle, entryPoints: ['src/core/poker-classic-notice.js'],
         define: { __SGS_TOOLBOX_POKER_BUNDLED__: String(injected.some(pkg => pkg.manifest.id === 'poker-lobby')) } }),
     ]);
@@ -86,6 +106,9 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
     code = `(() => {\n${loader.outputFiles[0].text}\nUserscript.runUserscript(function (sgsToolboxMobileSkinPort) {\n${pageCode}\n}, function () {\n${notice.outputFiles[0].text}\n});\n})();\n`;
   }
   if (edition === 'lite' && [...inputs].some(file => /(?:^|\/)src\/plugins\//.test(file))) throw new Error('Lite imports a plugin implementation');
+  if (!statsOrigin && /data-shr-offer|data-shr-stats/.test(code)) throw Error('未配置域名，禁止打包云端统计');
+  if (beta && statsOrigin && ![statsOrigin, 'data-shr-offer', 'data-shr-stats'].every(part => code.includes(part)))
+    throw Error('公测核心缺少统计域名、授权或撤回界面');
   return { code, inputs: [...inputs] };
 }
 

@@ -1,3 +1,4 @@
+import { routeFixturePackages } from './browser-package-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, relative, extname } from 'node:path';
@@ -21,6 +22,7 @@ try {
   });
   const page = demoPage = await context.newPage(); page.on('pageerror', e => errors.push(e.message));
   page.setDefaultTimeout(12000);
+  await routeFixturePackages(context, server.url, [await makePluginPackage(await bundlePlugin('gaizhu'), '0.1.5-local')]);
   await page.clock.install();
   await page.goto(`${server.url}/dev/gaizhu.html`);
   await page.waitForFunction(() => window[Symbol.for('sgs.ol.toolbox.core')]?.manager);
@@ -1030,3 +1032,4 @@ try {
   throw e;
 }
 finally { await browser?.close(); await server.close(); }
+

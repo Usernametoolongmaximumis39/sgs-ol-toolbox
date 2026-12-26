@@ -23,6 +23,7 @@ ALLOWED.add('gn_dbs_coupon_cfg');
 ALLOWED.add('ff_exchange_new');
 // Dated activity tabs, quest rewards and prize previews for 自助观星.
 ALLOWED.add('sys_h5_task');
+ALLOWED.add('sys_h5_task_main');
 ALLOWED.add('sys_h5_quest');
 ALLOWED.add('gn_dbs_quest');
 ALLOWED.add('ff_chess');
@@ -34,6 +35,7 @@ ALLOWED.add('sys_treasure_chest');
 ALLOWED.add('hd_fight_lord_config');
 ALLOWED.add('sys_ss_gamelabel_config');
 ALLOWED.add('sys_h5_music');
+ALLOWED.add('cha_spellextend');
 ALLOWED.add('gn_WallPaper');
 const YJCM_SKINS = 'yjcm-skins';
 ALLOWED.add(YJCM_SKINS);
@@ -194,6 +196,9 @@ export function createConfigData(win, scope) {
       if (!data || typeof data !== 'object') continue;
       // The native sound manager empties heromusic in place after indexing it.
       if (name === 'sys_h5_music' && !(data.root ?? data).heromusic?.length) continue;
+      // Both native sign-in indexes consume bigprize in place (pop/shift).
+      // An emptied table must not mask the intact archive or our cached copy.
+      if (name === 'gn_zonghe' && Array.isArray(data.root?.bigprize) && !data.root.bigprize.length) continue;
       return data;
     }
     return cache.get(name) || null;

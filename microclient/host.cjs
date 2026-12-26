@@ -62,6 +62,8 @@ const scriptObservations = new WeakMap();
 const crypto = require('crypto');
 const https = require('https');
 const PUBLIC_UPDATE_FALLBACK = '__SGS_PUBLIC_UPDATE_ORIGIN__';
+const BETA_ORIGIN = '__SGS_BETA_ORIGIN__';
+const isBeta = BETA_ORIGIN.startsWith('https://');
 const UPDATE_SOURCES = [
   '__SGS_GITHUB_ROOT__microclient/',
   ...(PUBLIC_UPDATE_FALLBACK.startsWith('https://') ? [PUBLIC_UPDATE_FALLBACK + '/microclient/'] : [])
@@ -70,8 +72,8 @@ const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const versionOf = source => { const match = /^\/\/ 三国杀OL工具箱 · 微端 (?:LITE|FULL|MAX) · (\d+\.\d+\.\d+)\r?\n/.exec(source); return match && match[1]; };
 const maxInstalled = code.startsWith('// 三国杀OL工具箱 · 微端 MAX · ');
 const compare = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i] ? 1 : -1; return 0; };
-function updateFile() { return path.join(app.getPath('userData'), 'sgs-toolbox-script-update.json'); }
-function valid(entry) { return entry && typeof entry.source === 'string' && Buffer.byteLength(entry.source) <= 12 * 1024 * 1024 && versionOf(entry.source) === entry.version && hash(entry.source) === entry.sha256; }
+function updateFile() { return path.join(app.getPath('userData'), isBeta ? 'sgs-toolbox-beta-script-update.json' : 'sgs-toolbox-script-update.json'); }
+function valid(entry) { return entry && typeof entry.source === 'string' && Buffer.byteLength(entry.source) <= 12 * 1024 * 1024 && versionOf(entry.source) === entry.version && (!isBeta || /^0\.7\.\d+$/.test(entry.version) && entry.source.split('\n', 2)[1] === '// BETA 0.7') && hash(entry.source) === entry.sha256; }
 function loadUpdate() {
   try { const value = JSON.parse(fs.readFileSync(updateFile(), 'utf8')); return valid(value.current) && compare(value.current.version, versionOf(code) || '0.0.0') > 0 ? value : null; }
   catch (_) { return null; }
@@ -138,7 +140,7 @@ function download(url, limit, timeout, options) {
 }
 function scriptManifest(bytes) {
   const manifest = JSON.parse(bytes.toString('utf8'));
-  if (manifest?.format !== 'sgs-toolbox-script-v1' || ![1, 2, 3, 4].includes(manifest.hostApi) ||
+  if (manifest?.format !== 'sgs-toolbox-script-v1' || (isBeta && (manifest.channel !== 'beta' || !/^0\.7\.\d+$/.test(manifest.version))) || ![1, 2, 3, 4].includes(manifest.hostApi) ||
       typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.version) ||
       typeof manifest.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.sha256) ||
       !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > 12 * 1024 * 1024) {
@@ -148,7 +150,7 @@ function scriptManifest(bytes) {
 }
 const contentCache = typeof MicroclientContentCache === 'undefined' ? null : MicroclientContentCache.createContentCache({
   directory: () => app.getPath('userData'), startDownload, builtInAudio: MICROCLIENT_BUILT_IN_AUDIO,
-  builtIn: MICROCLIENT_MATERIALS, onChange: value => publishShellState('sgs-toolbox-material-state', value),
+  builtIn: MICROCLIENT_MATERIALS, betaOrigin: isBeta ? BETA_ORIGIN : '', onChange: value => publishShellState('sgs-toolbox-material-state', value),
   bundledDirectory: maxInstalled ? __dirname : undefined
 });
 if (contentCache) {
@@ -165,7 +167,7 @@ async function updateScript(action) {
   }
   const errors = [];
   const read = (base, file, limit, timeout, options) => base ? download(base + file, limit, timeout, options) : localSync.cache('microclient/' + file, limit);
-  for (const base of [...(localSync ? [null] : []), ...UPDATE_SOURCES]) {
+  for (const base of [...(!isBeta && localSync ? [null] : []), ...UPDATE_SOURCES]) {
     try {
       const metadata = await read(base, 'update.json', 16384, 10000, { validate: scriptManifest });
       if (!metadata) continue;
@@ -198,7 +200,7 @@ function allowed(event) { return isGameURL(topFrameURL(event)); }
 
 const boot = typeof bootstrap === 'undefined' ? null : bootstrap;
 const runtimeTools = typeof MicroclientRuntimeUpdate === 'undefined' ? null : MicroclientRuntimeUpdate;
-const runtime = boot && runtimeTools?.createRuntimeUpdater({ bootstrap: boot, sources: UPDATE_SOURCES, download });
+const runtime = boot && runtimeTools?.createRuntimeUpdater({ bootstrap: boot, sources: UPDATE_SOURCES, download, beta: isBeta });
 const shellFile = typeof path.resolve === 'function' ? path.resolve(boot?.installDir || __dirname, '..', 'index_wd.html') : null;
 const shells = new Set();
 let runningScript = null, scriptCheck = null, scriptError = null, busy = null, revision = 0;
@@ -346,9 +348,15 @@ async function installAvailable(operations, auto = false) {
 async function startupSync() {
   // If the user already started a manual operation, check once that operation finishes.
   while (coreOperationDone) await coreOperationDone;
+  const file = isBeta && path.join(app.getPath('userData'), 'sgs-toolbox-beta-check.json');
+  if (file) {
+    const age = Date.now() - corePrefsIO().readJSON(file, 4096)?.checked;
+    if (age >= 0 && age < 48 * 3600000) return;
+  }
   await runCoreOperation('check', async operations => {
     await checkUpdates(operations);
     await installAvailable(operations, true);
+    if (file && !scriptError && !coreStatus().runtime.error) corePrefsIO().writeJSON(file, { checked: Date.now() });
   }, true);
 }
 
@@ -419,7 +427,8 @@ ipcMain.handle('sgs-toolbox:mobile-skin:v1', async (event, message) => {
   let jobs = mobileSkinJobs.get(event.sender);
   if (!jobs) mobileSkinJobs.set(event.sender, jobs = new Map());
   if (jobs.has(id) || jobs.size >= 24) throw new Error(`${label}下载请求过多，请稍后重试`);
-  const job = startDownload(request.url, request.limit, request.timeout, label, request);
+  const address = request.url;
+  const job = startDownload(address, request.limit, request.timeout, label, request);
   jobs.set(id, job);
   try {
     const bytes = await job.promise;
@@ -510,12 +519,61 @@ function notifyPluginClients(sender, reloadId) {
     try { contents.send('sgs-toolbox:shared-plugins-changed:v1', reloadId); } catch (_) {}
   }
 }
+// The game renderer may ask, but cannot supply the decision. Route the
+// verified manifest only to the trusted desktop shell showing that game.
+const permissionJobs = new WeakMap();
+async function askPluginPermission(event, request, primary) {
+  const sender = event.sender, frame = mainFrames.get(sender);
+  const requestId = request.requestId;
+  if (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/.test(requestId)) throw new Error('无效的权限请求');
+  let jobs = permissionJobs.get(sender);
+  if (request.action === 'permission-cancel') {
+    jobs?.get(requestId)?.();
+    return {};
+  }
+  if (!jobs) permissionJobs.set(sender, jobs = new Map());
+  if (jobs.has(requestId) || jobs.size >= 8) return { decision: 'dismiss' };
+  const token = crypto.randomBytes(16).toString('hex');
+  // A parked shell may also point to the active guest. Never put the
+  // permission prompt on a hidden page or accept a newly hidden reply.
+  const visible = shell => !sender.isDestroyed() && mainFrames.get(sender) === frame &&
+    !shell.isDestroyed() && shells.has(shell) && isShell(shell.getURL()) &&
+    accounts.toolsVisible(shell) && accounts.toolsGuest(shell).contents === sender;
+  const invoke = (shell, message) => shell.executeJavaScript(
+    'window.__SGS_TOOLBOX_PLUGIN_PERMISSION__?.(JSON.parse(' + JSON.stringify(JSON.stringify(message)) + '))');
+  let target, finish;
+  const cancelled = new Promise(resolve => { finish = resolve; });
+  const cancel = () => {
+    if (jobs.get(requestId) !== cancel) return;
+    jobs.delete(requestId);
+    finish('dismiss');
+    if (target && !target.isDestroyed() && shells.has(target) && isShell(target.getURL())) {
+      void invoke(target, { token, cancel: true }).catch(() => {});
+    }
+  };
+  jobs.set(requestId, cancel);
+  const timer = setTimeout(cancel, 120000);
+  try {
+    return await sharedPlugins.request(request, primary, async data => {
+      if (jobs.get(requestId) !== cancel) return 'dismiss';
+      target = [...shells].find(visible);
+      if (!target) return 'dismiss';
+      const decision = await Promise.race([invoke(target, { token, data }), cancelled]);
+      return jobs.get(requestId) === cancel && visible(target) ? decision : 'dismiss';
+    });
+  } finally {
+    clearTimeout(timer);
+    if (jobs.get(requestId) === cancel) jobs.delete(requestId);
+  }
+}
 ipcMain.handle('sgs-toolbox:shared-plugins:v1', async (event, request) => {
   const tabId = accounts?.tabId(event.sender);
   if (!sharedPlugins || !tabId || !allowed(event)) throw new Error('共享插件库仅供微端游戏页访问');
   pluginClients.add(event.sender);
-  const { changed, ...result } = await sharedPlugins.request(request, tabId === 'primary');
-  if (changed?.length) notifyPluginClients(event.sender);
+  const { changed, reloadId, ...result } = request?.action === 'permission-request' || request?.action === 'permission-cancel'
+    ? await askPluginPermission(event, request, tabId === 'primary')
+    : await sharedPlugins.request(request, tabId === 'primary');
+  if (changed?.length) notifyPluginClients(event.sender, reloadId);
   return result;
 });
 
@@ -523,10 +581,14 @@ const readMarket = typeof MicroclientPluginStore === 'undefined' ? null : Microc
 async function handleDesktopTools(shellContents, request) {
   if (request.action === 'desktop:plugins') {
     const { operation, args } = request;
-    if (!sharedPlugins || !['snapshot', 'install', 'enable', 'reload', 'rollback', 'uninstall', 'restoreBuiltin', 'preference'].includes(operation) ||
+    if (!sharedPlugins || !['snapshot', 'install', 'enable', 'reload', 'rollback', 'uninstall', 'restoreBuiltin', 'preference', 'permission'].includes(operation) ||
       (args !== undefined && (!Array.isArray(args) || args.length > 2))) throw new Error('插件管理请求无效');
-    const { state, changed, reloadId } = await sharedPlugins.desktop(request, scriptIdentity(loadUpdate()?.current.source || code).version);
-    if (changed?.length || reloadId) notifyPluginClients(null, reloadId);
+    if (operation === 'snapshot' && request.poll && accounts && !accounts.toolsVisible(shellContents)) return { parked: true };
+    // A read-only snapshot never validates a package against the installed core.
+    // Keep the full update-file check on mutations without doing it on every poll.
+    const coreVersion = operation === 'snapshot' ? undefined : scriptIdentity(loadUpdate()?.current.source || code).version;
+    const { state, changed, reloadId, policyChanged } = await sharedPlugins.desktop(request, coreVersion);
+    if (changed?.length || reloadId || policyChanged) notifyPluginClients(null, reloadId);
     return { ...state, running: Array.from(pluginClients).some(contents => !contents.isDestroyed() && accounts.tabId(contents) && isGameURL(contents.getURL())) };
   }
   if (request.action === 'desktop:market') {
@@ -544,17 +606,18 @@ async function handleDesktopTools(shellContents, request) {
       startDownload(url, limit, request.probe === true ? 2400 : 9500, '插件市场', options).promise);
   }
   if (request.action === 'desktop:feedback') {
-    if (!['', '/replies'].includes(request.path)) throw new Error('反馈请求无效');
+    if (!(isBeta ? ['/beta', '/beta/status', '/beta/replies'] : ['', '/replies']).includes(request.path)) throw new Error('反馈请求无效');
     if (request.data === undefined && (request.path === '' || request.path === '/beta')) {
       const headers = { Origin: 'https://web.sanguosha.com', 'Cache-Control': 'no-cache' };
       const bytes = await startDownload('https://redeem.3gs.xyz/feedback' + request.path, 4096, 9500, '反馈版本', { headers }).promise;
       return { status: 200, body: JSON.parse(bytes.toString('utf8')) };
     }
     const body = Buffer.from(JSON.stringify(request.data ?? null));
-    if (body.length > 32768) throw new Error('反馈内容过长');
+    const upload = isBeta && request.path === '/beta';
+    if (body.length > (upload ? 14 * 1024 * 1024 : 32768)) throw new Error('反馈内容过长');
     const headers = { Origin: 'https://web.sanguosha.com', 'Content-Type': 'application/json', 'Content-Length': body.length };
     try {
-      const bytes = await startDownload('https://redeem.3gs.xyz/feedback' + request.path, 512 * 1024, 9500, '反馈', { headers, body }).promise;
+      const bytes = await startDownload('https://redeem.3gs.xyz/feedback' + request.path, 512 * 1024, upload ? 60000 : 9500, '反馈', { headers, body }).promise;
       return { status: 200, body: JSON.parse(bytes.toString('utf8')) };
     } catch (error) {
       if (error.statusCode) return { status: error.statusCode, body: null };
@@ -564,13 +627,16 @@ async function handleDesktopTools(shellContents, request) {
   if (request.action !== 'desktop:guest' || !accounts) throw new Error('未知的微端管理操作');
   const { operation, session, args, tabId } = request;
   const snapshot = operation === 'snapshot';
-  if (!['snapshot', 'install', 'enable', 'reload', 'rollback', 'uninstall', 'restoreBuiltin', 'preference', 'mail-read', 'mail-write'].includes(operation) ||
+  if (!['snapshot', 'install', 'enable', 'reload', 'rollback', 'uninstall', 'restoreBuiltin', 'requestPendingPermission',
+      'preference', 'mail-read', 'mail-write'].includes(operation) ||
       (!snapshot && (typeof tabId !== 'string' || !/^[a-f0-9]{32}$/.test(session ?? ''))) ||
       (args !== undefined && (!Array.isArray(args) || args.length > 3))) throw new Error('游戏页管理请求无效');
+  const parked = () => snapshot && request.poll && !accounts.toolsVisible(shellContents);
+  if (parked()) return { parked: true };
   const { id, contents } = accounts.toolsGuest(shellContents, tabId);
-  const wait = { tabId: id, state: null };
+  const snapshotState = (tabId, state) => ({ tabId, state, openTabIds: accounts.toolsOpenTabs(shellContents) });
   if (!contents) {
-    if (snapshot) return wait;
+    if (snapshot) return snapshotState(id, null);
     throw new Error('游戏页尚未就绪，请稍后重试。');
   }
   const url = contents.getURL();
@@ -583,12 +649,14 @@ async function handleDesktopTools(shellContents, request) {
     catch (error) { return { error: String(error?.message || error) }; }
   }})(${JSON.stringify(url)},${JSON.stringify(payload)});`;
   const result = await contents.executeJavaScript(command);
-  if (accounts.toolsGuest(shellContents, tabId).contents !== contents || contents.getURL() !== url || !result) {
-    if (snapshot) return wait;
+  if (parked()) return { parked: true };
+  const current = accounts.toolsGuest(shellContents, tabId);
+  if (current.contents !== contents || contents.getURL() !== url || !result) {
+    if (snapshot) return snapshotState(current.id === id ? id : null, null);
     throw new Error('游戏页已切换，请重试。');
   }
   if (result.error) throw new Error(result.error);
-  return snapshot ? { tabId: id, state: result.result } : result.result;
+  return snapshot ? snapshotState(id, result.result) : result.result;
 }
 
 ipcMain.handle('sgs-toolbox:channel-shell:v1', (event, request) => {
@@ -631,7 +699,9 @@ const waitForGamePreload = '(' + function (channel) {
 }.toString() + ')(' + JSON.stringify(preloadAfterCommit) + ');';
 
 // Electron 10 can report the previous renderer's IDs at navigation start,
-// including same-origin login and reload. Only commit confirms the game frame.
+// including same-origin login and reload. Only commit confirms the new frame.
+const needsRuntime = url => isGameURL(url) ||
+  (typeof MicroclientAccounts !== 'undefined' && MicroclientAccounts.loginChannel(url) > 0);
 app.on('web-contents-created', function (_, contents) {
   let committedFrame, finishRedirect;
   const observation = contents.getType?.() === 'webview' && typeof MicroclientScriptObservation !== 'undefined'
@@ -651,17 +721,17 @@ app.on('web-contents-created', function (_, contents) {
     if (!deferPreload) releasePreload();
     return frame;
   }
-  const needsGamePreload = url => !!boot?.activePreloadSource && contents.getType?.() === 'webview' && isGameURL(url);
+  const needsPreload = url => !!boot?.activePreloadSource && contents.getType?.() === 'webview' && needsRuntime(url);
   contents.on('did-start-navigation', (_, url, inPlace, mainFrame, processId, routingId) => {
     if (!mainFrame) return;
     if (!inPlace) observation?.navigate(url);
-    const wait = !inPlace && needsGamePreload(url);
+    const wait = !inPlace && needsPreload(url);
     remember(url, processId, routingId, wait);
   });
   const redirect = (_, url, _inPlace, mainFrame, processId, routingId) => {
     if (mainFrame) {
       observation?.redirect(url);
-      remember(url, processId, routingId, needsGamePreload(url));
+      remember(url, processId, routingId, needsPreload(url));
     }
   };
   contents.on('will-redirect', redirect);
@@ -680,11 +750,12 @@ app.on('web-contents-created', function (_, contents) {
     releasePreload();
   });
   const cancelSkinJobs = () => { for (const job of mobileSkinJobs.get(contents)?.values() ?? []) job.cancel(); };
+  const cancelPermissions = () => { for (const cancel of permissionJobs.get(contents)?.values() ?? []) cancel(); };
   const cancelPrivateSyncJobs = () => {
     for (const request of privateSyncJobs.get(contents)?.values() ?? []) request.destroy(new Error('私有同步页面已关闭'));
   };
   contents.on('did-start-navigation', (_, _url, inPlace, mainFrame) => {
-    if (mainFrame && !inPlace) { cancelSkinJobs(); cancelPrivateSyncJobs(); }
+    if (mainFrame && !inPlace) { cancelSkinJobs(); cancelPrivateSyncJobs(); cancelPermissions(); }
   });
   if (shellFile && ['window', 'browserView'].includes(contents.getType?.())) {
     contents.on('did-finish-load', () => {
@@ -700,7 +771,7 @@ app.on('web-contents-created', function (_, contents) {
     });
   }
   contents.once('destroyed', function () {
-    cancelSkinJobs(); cancelPrivateSyncJobs(); mainFrames.delete(contents); shells.delete(contents); pluginClients.delete(contents);
+    cancelSkinJobs(); cancelPrivateSyncJobs(); cancelPermissions(); mainFrames.delete(contents); shells.delete(contents); pluginClients.delete(contents);
     observation?.dispose();
     releasePreload();
   });
@@ -746,8 +817,7 @@ ipcMain.on('sgs-toolbox:preload:v1', event => {
     return;
   }
   const url = topFrameURL(event);
-  const isLogin = typeof MicroclientAccounts !== 'undefined' && MicroclientAccounts.loginChannel(url) > 0;
-  event.returnValue = isGameURL(url) || isLogin
+  event.returnValue = needsRuntime(url)
     ? (boot?.activePreloadSource ? { mode: 'code', source: boot.activePreloadSource } : null)
     : { mode: 'skip' };
 });
@@ -757,7 +827,7 @@ ipcMain.handle(preloadAfterCommit, async event => {
   await mainFrames.get(sender)?.waitForCommit;
   if (sender.isDestroyed?.()) return { mode: 'skip' };
   const url = topFrameURL(event);
-  return isGameURL(url) && url === sender.getURL()
+  return needsRuntime(url) && url === sender.getURL()
     ? { mode: 'code', source: boot.activePreloadSource }
     : { mode: 'skip' };
 });

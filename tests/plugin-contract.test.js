@@ -8,6 +8,7 @@ import { DEFAULT_PLUGIN_PRIORITY, normalizePanel, comparePluginOrder, comparePan
 import { createIcon, isIconSpec } from '../src/ui/icons.js';
 import { CORE_VERSION } from '../src/core/version.js';
 import { PluginManager } from '../src/core/plugins.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { SessionJournal } from '../src/core/session.js';
 import { Settings } from '../src/core/storage.js';
 import { ResourceScope } from '../src/core/resources.js';
@@ -119,12 +120,13 @@ function harness(t) {
   const scope = new ResourceScope(), settings = new Settings(dom.window.localStorage), themes = new ThemeRegistry(settings), records = new Map();
   settings.set('category', 'tools');
   const shell = createShell({ window: dom.window, document: dom.window.document, settings, scope });
-  const manager = new PluginManager({ journal: new SessionJournal(), settings,
+  const { nativePins, pin } = createFixturePins();
+  const manager = new PluginManager({ nativePins, journal: new SessionJournal(), settings,
     store: { async list() { return [...records.values()]; }, async put(row) { records.set(row.id, structuredClone(row)); } },
     context: { window: dom.window, document: dom.window.document, themes, ui: shell, notify() {} }, onChange: () => shell.render() });
   shell.setHandlers({ manager, themes, market: () => ({ baseUrl: 'http://127.0.0.1:17321' }), compat: {} });
   t.after(() => { manager.dispose(); scope.dispose(); dom.window.close(); });
-  return { dom, scope, settings, themes, records, shell, manager };
+  return { dom, scope, settings, themes, records, shell, manager, pin };
 }
 function groupOrder(shell) {
   const groups = [...shell.shadow.querySelectorAll('[data-plugin-group]')];
@@ -190,8 +192,8 @@ test('plugin contract: real manager and shell keep order and collapse through re
   assert.ok(h.shell.shadow.querySelector('.tabs')); assert.deepEqual(groupOrder(h.shell), ['placement']);
   assert.ok(h.shell.shadow.querySelector('[data-contract-panel=main]'));
   h.shell.shadow.querySelector('[data-category=info]').click();
-  assert.deepEqual(groupOrder(h.shell), !DEVELOPMENT && hasChangelog ? ['placement', 'core:connections', 'core:changelog'] : ['placement', 'core:connections']);
-  assert.equal(h.shell.shadow.querySelector('[data-panel-id="core:connections"] button').textContent, '开始检测');
+  assert.deepEqual(groupOrder(h.shell), ['placement', 'core:connections', ...(!DEVELOPMENT && hasChangelog ? ['core:changelog'] : [])]);
+  assert.match(h.shell.shadow.querySelector('[data-plugin-group="core:connections"]').textContent, /服务连接开始检测.*联网校验未执行/);
   assert.ok(h.shell.shadow.querySelector('[data-contract-panel=help]'));
 });
 
@@ -200,7 +202,7 @@ test('plugin contract: invalid package metadata cannot replace a running install
   h.manager.registerBuiltin(moduleFor(m)); await h.manager.init(); const old = h.manager.slots.get(m.id);
   const broken = { ...m, version: '1.0.1', priority: 65536 }, code = 'throw new Error("This code must not execute");';
   const pkg = { format: PACKAGE_FORMAT, manifest: broken, code, sha256: await packageDigest(broken, code) };
-  await assert.rejects(h.manager.install(pkg));
+  await assert.rejects(h.manager.install(h.pin(pkg)), /排序优先级/);
   assert.equal(h.manager.slots.get(m.id), old); assert.equal(h.manager.list()[0].version, '1.0.0');
   assert.equal(h.manager.list()[0].active, true); assert.deepEqual(groupOrder(h.shell), [m.id]);
 });
@@ -211,7 +213,7 @@ test('plugin contract: an undeclared panel category rolls back installation with
   const replacement = { ...m, version: '1.0.1' };
   const code = `return {manifest:${JSON.stringify(replacement)}, activate(ctx) {ctx.ui.registerPanel({id:'wrong',category:'manage',render(node){node.textContent='unexpected';}})}};`;
   const pkg = { format: PACKAGE_FORMAT, manifest: replacement, code, sha256: await packageDigest(replacement, code) };
-  await assert.rejects(h.manager.install(pkg));
+  await assert.rejects(h.manager.install(h.pin(pkg)), /面板分类/);
   assert.equal(h.manager.list()[0].version, '1.0.0'); assert.equal(h.manager.list()[0].active, true);
   assert.deepEqual(groupOrder(h.shell), [m.id]); assert.equal(h.records.size, 0, 'failed installation never persists a replacement');
   h.shell.shadow.querySelector('[data-category=manage]').click(); assert.deepEqual(groupOrder(h.shell), []);

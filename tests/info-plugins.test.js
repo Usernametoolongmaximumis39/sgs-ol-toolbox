@@ -9,10 +9,11 @@ import { ThemeRegistry } from '../src/core/themes.js';
 import { definitions, evaluate } from '../src/plugins/baisheng/model.js';
 import { projectAchievementReply } from '../src/core/native-achievements.js';
 import { createController as achievements, activate as activateAchievements } from '../src/plugins/baisheng/index.js';
-import { createController as appearances } from '../src/plugins/appearances/index.js';
+import { createController as appearances, activate as activateAppearances } from '../src/plugins/appearances/index.js';
 import { modeId, statistics, capture } from '../src/plugins/appearances/model.js';
 import { bundlePlugin, makePluginPackage } from '../tools/plugin-packages.mjs';
 import { PluginManager } from '../src/core/plugins.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { SessionJournal } from '../src/core/session.js';
 import { verifyPackage } from '../src/core/packages.js';
 import { eligibleMode, projectSettlement, winSummary, winStatistics, retainedScope } from '../src/plugins/appearances/battle.js';
@@ -474,17 +475,18 @@ test('recoverable plugin errors survive activation, clear explicitly, and ignore
   await m.disable('error-demo'); savedContext.reportError('expired'); assert.equal(m.list()[0].error, '');
 });
 for (const id of ['baisheng', 'appearances']) test(`${id}: standalone package install, disable, reload, upgrade, rollback, uninstall`, async t => {
-  const f = fixture(t, id), pkg = await makePluginPackage(await bundlePlugin(id)); await verifyPackage(pkg);
+  const { nativePins, pin } = createFixturePins();
+  const f = fixture(t, id), pkg = pin(await makePluginPackage(await bundlePlugin(id))); await verifyPackage(pkg);
   assert.doesNotMatch(pkg.code, /Uc1cryZVg|VIiR0YfvE4s|\bfetch\s*\(|\bWebSocket\s*\(/);
   if (id === 'appearances') assert.doesNotMatch(pkg.code, /SGS_TRACKER_DB|GAME_ANALYSIS_USER_KEYS|modeID\s*\?\?/);
   const mounted = new Map(), store = new Map();
-  const m = new PluginManager({ journal: new SessionJournal(), settings: new Settings(f.ctx.window.localStorage),
+  const m = new PluginManager({ nativePins, journal: new SessionJournal(), settings: new Settings(f.ctx.window.localStorage),
     store: { async list() { return []; }, async put(row) { store.set(row.id, row); } },
     context: { ...f.ctx, themes: new ThemeRegistry(new Settings(f.ctx.window.localStorage)), ui: { registerPanel(panel) { const node = f.ctx.document.createElement('div'); f.ctx.document.body.append(node); const off = panel.render(node); mounted.set(panel.id, node); return () => { off(); node.remove(); mounted.delete(panel.id); }; } } },
   }); t.after(() => m.dispose()); await m.init(); await m.install(pkg); assert.equal(mounted.size, 1);
   const scope = m.slots.get(id).scope; await m.disable(id); assert.equal(scope.closed, true); assert.equal(mounted.size, 0);
   await m.enable(id); await m.reload(id); assert.equal(mounted.size, 1);
-  await m.install(await makePluginPackage(await bundlePlugin(id), '0.1.2-local')); await m.rollback(id); assert.equal(m.list()[0].version, pkg.manifest.version);
+  await m.install(pin(await makePluginPackage(await bundlePlugin(id), '0.1.2-local'))); await m.rollback(id); assert.equal(m.list()[0].version, pkg.manifest.version);
   await m.uninstall(id); assert.equal(mounted.size, 0); assert.equal(m.list().length, 0);
 });
 
@@ -675,6 +677,376 @@ test('old account data and restored backups discard the retired flag while prese
 });
 
 
+const backupTime = Date.UTC(2024, 4, 10);
+const backupFrame = { id: 'a', mode: 35, figure: 3, general: [1, 2], selected: [1], time: backupTime + 120000 };
+const backupBattle = { ...backupFrame, result: 1, endedAt: backupFrame.time + 60000 };
+const appearanceBackup = (fields = {}) => ({ text: async () => JSON.stringify({
+  format: BACKUP_FORMAT, schema: 1, accountId: '41', startedAt: backupTime,
+  records: [backupFrame], matches: [backupBattle], ...fields,
+}) });
+
+test('a failed clear keeps loaded history and offers account-bound feedback without restarting the plugin', async t => {
+  const f = fixture(t, 'appearances'), errors = [];
+  f.ctx.reportError = value => { if (value) errors.push(value); };
+  const c = appearances(f.ctx), key = 'account:41:records-v1';
+  await c.restore(appearanceBackup());
+  const before = f.ctx.storage.get(key), set = f.ctx.storage.set;
+  f.ctx.storage.set = () => { throw new Error('fixture clear failure'); };
+  c.clear();
+  assert.match(c.view().error, /fixture clear failure/);
+  assert.equal(c.view().clearFeedback.failed, true);
+  assert.equal(c.view().clearFeedback.retry, false);
+  assert.deepEqual(c.view().records, before.records);
+  assert.deepEqual(c.view().matches, before.matches);
+  assert.equal(c.view().startedAt, before.startedAt);
+  assert.deepEqual(f.ctx.storage.get(key), before);
+  c.dismissClearFeedback('42');
+  assert.ok(c.view().clearFeedback);
+  c.dismissClearFeedback('41');
+  assert.equal(c.view().clearFeedback, null);
+  assert.equal(c.view().error, '');
+  c.clear();
+  f.account(42);
+  assert.equal(c.view().clearFeedback, null);
+  assert.equal(c.view().error, '');
+  assert.deepEqual(f.ctx.storage.get(key), before);
+  f.ctx.storage.set = set;
+  f.account(41);
+  c.clear();
+  assert.equal(c.view().clearFeedback, null);
+  assert.equal(c.view().error, '');
+  assert.deepEqual(c.view().records, []);
+  assert.deepEqual(c.view().matches, []);
+  assert.deepEqual(errors, []);
+});
+
+test('confirming an earlier clear cannot remove games added while waiting or act after an account switch', async t => {
+  const f = fixture(t, 'appearances'), c = appearances(f.ctx);
+  await c.restore(appearanceBackup());
+  const pending = c.prepareClear();
+  await c.restore(appearanceBackup({ records: [{ ...backupFrame, id: 'later' }], matches: [] }));
+  const latest = f.ctx.storage.get('account:41:records-v1');
+  assert.equal(latest.records.length, 2);
+  c.clear(pending);
+  assert.match(c.view().clearFeedback.message, /确认期间记录发生变化/);
+  assert.deepEqual(f.ctx.storage.get('account:41:records-v1'), latest);
+  const next = c.prepareClear();
+  f.account(42);
+  c.clear(next);
+  assert.equal(f.ctx.storage.get('account:42:records-v1', null), null);
+  f.account(41);
+  c.clear(next);
+  assert.deepEqual(f.ctx.storage.get('account:41:records-v1'), latest);
+  c.clear(c.prepareClear());
+  assert.deepEqual(c.view().records, []);
+  assert.deepEqual(c.view().matches, []);
+});
+
+test('appearance restore commits the earliest valid origin, including identical rows with an earlier start', async t => {
+  const f = fixture(t, 'appearances'), c = appearances(f.ctx), key = 'account:41:records-v1';
+  for (const delta of [0, 1000, -60000, 0]) {
+    const before = c.view().startedAt;
+    const fileStart = backupTime + delta, expected = Math.min(before ?? fileStart, fileStart);
+    await c.restore(appearanceBackup({ startedAt: fileStart }));
+    assert.equal(c.view().error, '');
+    assert.equal(c.view().startedAt, expected);
+    assert.equal(f.ctx.storage.get(key).startedAt, expected);
+    assert.deepEqual(c.view().records, [backupFrame]);
+    assert.deepEqual(c.view().matches, [backupBattle]);
+  }
+  f.account(42); assert.equal(c.view().startedAt, null);
+  f.account(41); assert.equal(c.view().startedAt, backupTime - 60000);
+  c.clear(); await c.restore(appearanceBackup());
+  assert.equal(c.view().startedAt, backupTime);
+  assert.equal(f.ctx.storage.get(key).startedAt, backupTime);
+});
+
+test('appearance restore reads older files without matches or start and excludes invalid origins', async t => {
+  const f = fixture(t, 'appearances'), c = appearances(f.ctx);
+  const earlier = { ...backupFrame, id: 'earlier', time: backupTime + 1 };
+  const cases = [undefined, null, 0, -1, 3.8, '1', Number.MAX_SAFE_INTEGER, Date.now() + 86400000];
+  for (const [i, startedAt] of cases.entries()) {
+    const accountId = String(41 + i);
+    f.account(Number(accountId));
+    await c.restore(appearanceBackup({ accountId, startedAt, records: [backupFrame, earlier], matches: undefined }));
+    assert.equal(c.view().error, '');
+    assert.equal(c.view().startedAt, earlier.time);
+    assert.deepEqual(c.view().matches, []);
+    assert.deepEqual(f.ctx.storage.get('account:' + accountId + ':records-v1').records, [backupFrame, earlier]);
+  }
+  f.account(99);
+  await c.restore(appearanceBackup({ accountId: '99', startedAt: null, records: [] }));
+  assert.equal(c.view().startedAt, backupBattle.time);
+});
+
+test('archives without an origin use their earliest retained row immediately and persist only on the next save', async t => {
+  const f = fixture(t, 'appearances'), key = 'account:41:records-v1';
+  const first = { ...backupBattle, time: backupTime - 60000 };
+  const old = { schema: 1, records: [backupFrame], matches: [first] };
+  f.ctx.storage.set(key, old);
+  const c = appearances(f.ctx);
+  assert.equal(c.view().startedAt, first.time);
+  assert.equal((await c.exportBackup()).data.startedAt, first.time);
+  assert.deepEqual(f.ctx.storage.get(key), old);
+  f.proxy.event('GsCModifyUserseatNtf', { Protocol: { IsGameStart: true, Infos: null } });
+  await flush();
+  assert.equal(f.ctx.storage.get(key).startedAt, first.time);
+});
+
+test('malformed on-device battle arrays are preserved without treating explicit null as an empty archive', async t => {
+  const f = fixture(t, 'appearances'), c = appearances(f.ctx);
+  for (const [i, matches] of [null, false, 0, '', {}, [null]].entries()) {
+    const id = 50 + i, key = 'account:' + id + ':records-v1';
+    const old = { schema: 1, records: [backupFrame], matches };
+    f.ctx.storage.set(key, old);
+    f.account(id);
+    assert.equal(c.view().storageBlocked, true);
+    assert.match(c.view().error, /未覆盖原数据/);
+    await c.restore(appearanceBackup({ accountId: String(id) }));
+    assert.deepEqual(f.ctx.storage.get(key), old);
+  }
+});
+
+test('appearance restore validates the complete backup before writing or changing the origin', async t => {
+  const f = fixture(t, 'appearances'), reports = [], key = 'account:41:records-v1';
+  f.ctx.reportError = value => { if (value) reports.push(value); };
+  const c = appearances(f.ctx);
+  await c.restore(appearanceBackup());
+  const baseline = f.ctx.storage.get(key), saved = f.ctx.storage.set;
+  let writes = 0;
+  f.ctx.storage.set = (...args) => { writes++; return saved.apply(f.ctx.storage, args); };
+  const extra = { ...backupFrame, id: 'new' };
+  const bad = [
+    { accountId: '42' }, { format: 'unsupported' }, { schema: 2 },
+    { records: [extra, extra] }, { records: [extra, { ...backupFrame, selected: [2] }] },
+    { matches: [backupBattle, { ...backupBattle, id: 'bad', result: -1 }] },
+    ...[null, false, 0, '', {}].map(matches => ({ matches })),
+  ];
+  for (const fields of bad) {
+    await c.restore(appearanceBackup({ records: [extra], startedAt: backupTime - 60000, ...fields }));
+    assert.ok(c.view().error);
+    assert.equal(c.view().canRetrySave, false);
+    assert.equal(c.view().startedAt, baseline.startedAt);
+    assert.deepEqual(c.view().records, baseline.records);
+    assert.deepEqual(c.view().matches, baseline.matches);
+  }
+  assert.equal(writes, 0);
+  assert.deepEqual(reports, [], 'recoverable file errors must not restart the plugin');
+  assert.deepEqual(f.ctx.storage.get(key), baseline);
+  await c.restore(appearanceBackup());
+  assert.equal(c.view().error, '');
+});
+
+test('appearance restore keeps the saved view on failure, re-merges on retry and releases retries on account change', async t => {
+  const f = fixture(t, 'appearances'), key = 'account:41:records-v1';
+  const stored = { schema: 1, startedAt: backupTime + 5000, records: [], matches: [], gaps: 2, discardedBaisheng: 3 };
+  f.ctx.storage.set(key, stored);
+  const c = appearances(f.ctx);
+  const saved = f.ctx.storage.set;
+  const refuse = () => { throw Error('quota'); };
+  f.ctx.storage.set = refuse;
+  await c.restore(appearanceBackup());
+  await c.retry();
+  assert.match(c.view().error, /quota/); assert.ok(c.view().canRetrySave);
+  assert.equal(c.view().startedAt, stored.startedAt);
+  assert.deepEqual(c.view().records, []); assert.deepEqual(c.view().matches, []);
+  assert.deepEqual(f.ctx.storage.get(key), stored);
+  f.ctx.storage.set = saved;
+  const retry = c.retry();
+  assert.equal(c.view().saving, true, 'retry remains busy while preparing the latest snapshot');
+  await retry;
+  assert.equal(c.view().saving, false);
+  assert.equal(c.view().error, ''); assert.equal(c.view().canRetrySave, false);
+  assert.deepEqual(f.ctx.storage.get(key), { ...stored, startedAt: backupTime, records: [backupFrame], matches: [backupBattle] });
+  f.ctx.storage.set = refuse;
+  await c.restore(appearanceBackup({ startedAt: backupTime - 60000 }));
+  assert.ok(c.view().canRetrySave);
+  f.ctx.storage.set = saved;
+  f.account(42); assert.equal(c.view().canRetrySave, false);
+  assert.equal(c.view().error, ''); assert.equal(c.view().startedAt, null);
+  assert.deepEqual(c.view().records, []);
+  f.account(41); assert.equal(c.view().startedAt, backupTime); assert.equal(c.view().canRetrySave, false);
+});
+
+test('appearance restore drops deferred reads after an account round trip or disposal', async t => {
+  const f = fixture(t, 'appearances'), c = appearances(f.ctx);
+  for (const action of ['switch', 'dispose']) {
+    let resume;
+    const reading = c.restore({ text: () => new Promise(resolve => { resume = resolve; }) });
+    assert.ok(c.view().restoring);
+    await c.restore(appearanceBackup());
+    if (action === 'switch') {
+      f.account(42); assert.equal(c.view().restoring, false);
+      f.account(41); assert.equal(c.view().restoring, false);
+    } else f.scope.dispose();
+    resume(await appearanceBackup().text());
+    await reading;
+    assert.equal(f.ctx.storage.get('account:41:records-v1', null), null);
+    assert.equal(f.ctx.storage.get('account:42:records-v1', null), null);
+  }
+});
+
+test('appearance export captures the owning account and cancels on close, switch, clear or disposal', async t => {
+  const f = fixture(t, 'appearances'), c = appearances(f.ctx);
+  await c.restore(appearanceBackup());
+  const expected = JSON.parse(await appearanceBackup().text());
+  assert.deepEqual(await c.exportBackup(), { data: expected, warning: '' });
+  let visible = true;
+  const closed = c.exportBackup(() => visible);
+  visible = false;
+  assert.equal(await closed, undefined);
+  const switched = c.exportBackup();
+  f.account(42);
+  assert.deepEqual(c.view().records, []);
+  f.account(41);
+  assert.equal(c.view().records.length, 1);
+  assert.equal(await switched, undefined);
+  const cleared = c.exportBackup();
+  c.clear();
+  assert.equal(await cleared, undefined);
+  assert.deepEqual((await c.exportBackup()).data.records, []);
+  const disposed = c.exportBackup();
+  f.scope.dispose();
+  assert.equal(await disposed, undefined);
+});
+
+test('appearance recovery queues native notifications during the file read and applies them after commit', async t => {
+  const f = fixture(t, 'appearances'), c = appearances(f.ctx);
+  let release;
+  const restore = c.restore({ text: () => new Promise(resolve => { release = resolve; }) });
+  f.proxy.event('GsCModifyUserseatNtf', { Protocol: { IsGameStart: true, Infos: null } });
+  assert.equal(c.view().gaps, 0);
+  assert.equal(await c.exportBackup(), undefined);
+  release(await appearanceBackup().text());
+  await restore;
+  await flush();
+  assert.equal(c.view().gaps, 1);
+  const saved = f.ctx.storage.get('account:41:records-v1');
+  assert.equal(saved.gaps, 1);
+  assert.equal(saved.startedAt, backupTime);
+  assert.deepEqual(saved.records, [backupFrame]);
+  assert.deepEqual(saved.matches, [backupBattle]);
+});
+
+test('battle overview reads only the current local account, tolerates reentrant subscribers and ends with its scope', async t => {
+  const f = fixture(t, 'appearances');
+  const time = Date.UTC(2026, 11, 19, 4, 0);
+  t.mock.method(Date, 'now', () => time);
+  const ticks = [];
+  f.ctx.scope.interval = fn => { ticks.push(fn); return () => {}; };
+  for (const id of [41, 42]) {
+    const row = { ...backupBattle, time: time - 1000, result: id === 41 ? 0 : 1 };
+    f.ctx.storage.set('account:' + id + ':records-v1', { schema: 1, records: [], matches: [row] });
+  }
+  let source, panel, calls = 0;
+  f.ctx.ui = { ...mountPluginUI(f.ctx, () => f.ctx),
+    registerPanel(value) { panel = value; },
+    registerInfoSource() { assert.fail('the old core only accepts the cards and ledger plugins'); },
+    registerBattleOverview(value) {
+      source = value;
+      return () => { calls++; assert.ok(calls < 100); source.read(); };
+    },
+  };
+  activateAppearances(f.ctx);
+  assert.ok(panel);
+  await flush();
+  assert.ok(calls > 0);
+  const before = calls, requests = [...f.requests];
+  const get = f.ctx.storage.get, set = f.ctx.storage.set, config = f.ctx.game.loadConfigData;
+  f.ctx.storage.get = f.ctx.storage.set = f.ctx.game.loadConfigData = () => assert.fail('a read must not touch storage or load config');
+  for (let i = 0; i < 30; i++) assert.deepEqual(source.read().last, [0]);
+  assert.equal(source.details('42'), false);
+  assert.equal(f.ctx.document.querySelector('[data-sgs-toolbox="appearance-details"]'), null);
+  f.account(42);
+  assert.equal(source.details('41'), false);
+  assert.equal(source.details('42'), false);
+  assert.deepEqual(source.read().last, []);
+  assert.equal(calls, before);
+  assert.deepEqual(f.requests, requests);
+  f.ctx.storage.get = get; f.ctx.storage.set = set; f.ctx.game.loadConfigData = config;
+  ticks.forEach(fn => fn()); await flush();
+  assert.deepEqual(source.read().last, [1]);
+  assert.equal(source.details('42'), true);
+  const selector = '[data-sgs-toolbox="appearance-details"]';
+  const detail = f.ctx.document.querySelector(selector).shadowRoot;
+  const pressed = [...detail.querySelectorAll('button[aria-pressed=true]')].map(button => button.textContent);
+  assert.ok(pressed.includes('对局历史') && pressed.includes('全部'));
+  assert.match(detail.querySelector('.list').textContent, /失败/);
+  assert.equal(source.details('42'), true);
+  assert.equal(f.ctx.document.querySelectorAll(selector).length, 1);
+  f.scope.dispose();
+  assert.equal(f.ctx.document.querySelector(selector), null);
+  assert.equal(source.read().status, 'unknown');
+  assert.equal(source.details('42'), false);
+});
+
+test('battle overview is optional on a legacy core and never falls back to registerInfoSource', async t => {
+  const f = fixture(t, 'appearances');
+  let registered = 0;
+  f.ctx.ui = {
+    registerInfoSource() { assert.fail('unexpected registration on 0.7.0'); },
+    registerPanel() { registered++; }
+  };
+  activateAppearances(f.ctx);
+  await flush();
+  assert.equal(registered, 1);
+});
+
+test('battle overview records a real gap for today, ignores old cumulative gaps and resets on explicit clear', async t => {
+  const f = fixture(t, 'appearances');
+  let now = Date.UTC(2026, 11, 19, 4, 0);
+  t.mock.method(Date, 'now', () => now);
+  f.ctx.storage.set('account:41:records-v1', { schema: 1, startedAt: backupTime, records: [], matches: [], gaps: 2 });
+  const c = appearances(f.ctx);
+  await flush();
+  assert.equal(c.readBattleOverview().status, 'empty');
+  const gap = () => f.proxy.event('GsCModifyUserseatNtf', { Protocol: { IsGameStart: true, Infos: null } });
+  gap(); await flush();
+  assert.equal(c.readBattleOverview().status, 'incomplete');
+  c.dismissCaptureNotice();
+  assert.equal(c.readBattleOverview().partial, true);
+  now += 86400000;
+  assert.equal(c.readBattleOverview().status, 'empty');
+  gap(); await flush();
+  assert.equal(c.readBattleOverview().partial, true);
+  c.clear();
+  assert.equal(c.readBattleOverview().status, 'empty');
+});
+
+test('今日战绩展示本号官方回包，未采集开局的结果不进入出框库、同步或导出', async t => {
+  let now = Date.UTC(2026, 11, 19, 4);
+  t.mock.method(Date, 'now', () => now);
+  const f = fixture(t, 'appearances'), calls = [];
+  f.classes.UserInfoManger = { SendClientGameRecordInfoReq: (...args) => calls.push(args) };
+  const c = appearances(f.ctx);
+  await flush();
+  const ended = now / 1000 + 28800 - 30;
+  const row = { Label: 13203, GameId: '123', GameResult: 0, GameOverTime: ended, GameTime: 150, UsedGenerals: [1] };
+  const reply = (Uuid, RecordId, RecordItems) => f.proxy.event('ClientGameRecordInfoRep', { Protocol: { Uuid, RecordId, RecordItems } });
+  reply(42, 26, [row]); await flush();
+  assert.equal(c.todayExtras().length, 0);
+  reply(41, 26, [row, row, { ...row, GameId: '456', GameOverTime: ended - 86400 }]);
+  reply(41, 35, [{ ...row, GameId: '789', GameResult: 1, Label: 14803, Figure: 3 }]);
+  reply(41, 44, [{ ...row, GameId: '111', Label: 16003 }]);
+  await flush();
+  const summary = c.readBattleOverview();
+  assert.equal(summary.played, 2); assert.equal(summary.rate, 0.5);
+  assert.equal(summary.officialOnly, 2);
+  assert.equal(c.todayExtras().length, 2);
+  assert.deepEqual(c.view().matches, []);
+  assert.deepEqual((await c.exportBackup()).data.matches, []);
+  assert.doesNotMatch(JSON.stringify(summary), /gameId|general|account/);
+  const before = calls.length;
+  for (let n = 0; n < 10; n++) c.readBattleOverview();
+  assert.equal(calls.length, before);
+  now += 86400000;
+  assert.equal(c.readBattleOverview().status, 'empty');
+  f.account(42);
+  assert.deepEqual(c.todayExtras(), []);
+  assert.equal(c.readBattleOverview().status, 'loading');
+  c.view(); assert.equal(c.readBattleOverview().status, 'empty');
+});
+
 test('side capture persists real play order across selection/start/settlement and backups',async t=>{
   const f=fixture(t,'appearances'),c=appearances(f.ctx);let position=0,figure=0;
   f.ctx.game.getClass('GameContext').GetSeat=()=>({FixedViewId:position,Figure:figure,IsRobot:false});
@@ -832,6 +1204,53 @@ for (const early of [true, false]) test(`single-rider native table seat and ${ea
   await emit('MsgGameOver', { ...over, Players: [{ SeatID: 0, Result: 1, isRobot: true }, over.Players[1]] });
   assert.equal(c.view().matches.length, 2); assert.equal(c.view().records.length, 2);
   assert.equal(c.view().matches[1].result, 0);
+});
+
+test('百胜只在导出时申请文件权限，拒绝不妨碍查询，迟到的同意不能导出新快照或其他账号', async t => {
+  const f = fixture(t, 'baisheng');
+  let panel, scene = {}, resolve;
+  const decisions = [], files = [];
+  f.ctx.game.getScene = () => scene;
+  f.ctx.permissions = { request: (...args) => new Promise(done => { decisions.push(args); resolve = done; }) };
+  f.ctx.ui = { ...mountPluginUI(f.ctx, () => f.ctx), registerPanel(spec) { panel = spec; } };
+  f.ctx.window.URL.createObjectURL = () => 'blob:demo';
+  f.ctx.window.URL.revokeObjectURL = () => {};
+  f.ctx.window.HTMLAnchorElement.prototype.click = function () { files.push(this.download); };
+  activateAchievements(f.ctx);
+  const root = f.ctx.document.querySelector('main');
+  const dispose = panel.render(root);
+  const [refresh, save] = root.querySelectorAll('.bar button');
+  const reply = async value => {
+    f.proxy.event('ClientDbsGetuserachinfoRep', { requestType: 0, NickName: '甲', Achs: [{ ID: 100, type: 2, detailInfo: value }] });
+    await flush();
+  };
+  await flush(); await reply(17);
+  assert.deepEqual(decisions, []);
+  for (const denied of [false, null, 'allow']) {
+    save.click(); save.click(); resolve(denied); await flush();
+    assert.equal(save.disabled, false);
+    assert.deepEqual(files, []);
+  }
+  assert.equal(decisions.length, 3);
+  assert.ok(decisions.every(([name, reason]) => name === 'files' && /战功/.test(reason)));
+  assert.match(root.querySelector('[role=status]').textContent, /未获导出权限/);
+  refresh.click(); await flush();
+  assert.equal(f.requests.length, 2);
+  await reply(18);
+  assert.equal(root.querySelector('[role=status]').hidden, true);
+  save.click(); await reply(19); resolve(true); await flush();
+  save.click(); scene = {}; resolve(true); await flush();
+  save.click(); f.account(42); resolve(true); await flush();
+  assert.deepEqual(files, []);
+  f.account(41); await reply(20);
+  save.click(); resolve(true); await flush();
+  assert.deepEqual(files, ['百胜战功-41.json']);
+  save.click(); dispose(); resolve(true); await flush();
+  assert.equal(files.length, 1);
+  delete f.ctx.permissions;
+  panel.render(root);
+  root.querySelector('.bar button:last-child').click();
+  assert.deepEqual(files, ['百胜战功-41.json', '百胜战功-41.json']);
 });
 
 test('achievement initializes without a mounted panel and remount does not query again', async t => {

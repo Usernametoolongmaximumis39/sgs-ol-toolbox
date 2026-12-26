@@ -6,6 +6,7 @@ import { setupGeneralPreview } from './fixtures/shanhetu-general-preview.js';
 import { legacyPreview } from './fixtures/shanhetu-general-preview-native.js';
 import { bundlePlugin, makePluginPackage } from '../tools/plugin-packages.mjs';
 import { PluginManager } from '../src/core/plugins.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { SessionJournal } from '../src/core/session.js';
 import { Settings } from '../src/core/storage.js';
 
@@ -100,16 +101,17 @@ test('standalone package disable, enable, reload, update, rollback and uninstall
   const f = setupGeneralPreview(dom.window, Events, { start: false });
   // Exercise the real package lifecycle; no map model/config is needed here.
   f.ctx.game.getScene = () => ({ SceneName: 'HallScene' });
-  const manager = new PluginManager({ journal: new SessionJournal(), settings: new Settings(dom.window.localStorage),
+  const { nativePins, pin } = createFixturePins();
+  const manager = new PluginManager({ nativePins, journal: new SessionJournal(), settings: new Settings(dom.window.localStorage),
     store: { async list() { return []; }, async put() {} },
     context: { ...f.ctx, ui: { registerPanel: () => () => {} } } });
   t.after(() => { manager.dispose(); f.scope.dispose(); dom.window.close(); });
-  const bundle = await bundlePlugin('shanhetu'), pkg = await makePluginPackage(bundle);
+  const bundle = await bundlePlugin('shanhetu'), pkg = pin(await makePluginPackage(bundle));
   await manager.init(); await manager.install(pkg);
   const show = () => { f.open(pool([1, 2])); assert.equal(f.text(), '可换将为：谋刘备, 曹操'); assert.equal(f.dispatcher._events.OPEN_WINDOW.length, 2); };
   show(); await manager.disable('shanhetu'); assert.equal(f.host(), null); assert.equal(f.dispatcher._events.OPEN_WINDOW.length, 1);
   await manager.enable('shanhetu'); show(); await manager.reload('shanhetu'); assert.equal(f.host(), null); show();
-  await manager.install(await makePluginPackage(bundle, '9.9.9-local')); assert.equal(f.host(), null); show();
+  await manager.install(pin(await makePluginPackage(bundle, '9.9.9-local'))); assert.equal(f.host(), null); show();
   await manager.rollback('shanhetu'); assert.equal(f.host(), null); show();
   await manager.uninstall('shanhetu'); assert.equal(f.host(), null); assert.equal(f.dispatcher._events.OPEN_WINDOW.length, 1);
 });

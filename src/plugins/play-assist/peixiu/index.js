@@ -6,8 +6,10 @@ import {
   openMap, ownedCards, readBattle, routeObstacles, selectSuit, setSelection, suitGeometry,
 } from './native.js';
 import { createOverlay, mapBoxes } from './overlay.js';
+import { cityGuide } from './cities.js';
+import { createForecast } from './forecast.js';
 import { isSlashCard, planRoutePicks, readCard } from './plays.js';
-import { planRoutes, readBoard } from './routes.js';
+import { continueRoute, planRoutes, readBoard, traceRoute } from './routes.js';
 import { hasTrickTarget, targetSeats } from './targets.js';
 
 const HOLD_MS = 500;
@@ -30,7 +32,19 @@ function bindBattle(ctx, battle, createPresentation) {
   const { document, scope, window } = ctx;
   const locked = new Set();
   const overlay = createPresentation(ctx, onSuit, battle);
-  let previousMap, previousConfig, previousState, plan, cityCount = 0;
+  let previousMap, previousConfig, previousState, previousId, plan, cityCount = 0;
+  const forecast = createForecast();
+  function resetTurn() {
+    forecast.reset();
+    previousMap = null;
+  }
+  // The local seat can take consecutive turns. A map closing, a modal or
+  // switching to Caifeng within the same turn must not erase earlier maps.
+  const dispatcher = read(() => ctx.game.getDispatcher?.());
+  if (dispatcher?.on && dispatcher.off) {
+    dispatcher.on('ROUND_STATE_INIT', forecast, resetTurn);
+    scope.add(() => dispatcher.off('ROUND_STATE_INIT', forecast, resetTurn));
+  }
   const unavailableIds = new Set();
   let slashLeft = Infinity;
   let focusRefresh = null;
@@ -55,6 +69,7 @@ function bindBattle(ctx, battle, createPresentation) {
     const purpose = read(() => cardContext?.Purpose);
     const ownTurn = state.ownTurn || purpose === 'deal';
     if (!ownTurn) {
+      if (state.gameContext?.CurrentRoundPlayerSeat && state.gameContext.CurrentRoundPlayerSeat !== state.seat) resetTurn();
       unavailableIds.clear();
       slashLeft = Infinity;
     }
@@ -64,12 +79,22 @@ function bindBattle(ctx, battle, createPresentation) {
       const drawn = Array.isArray(info.drawnCells) ? info.drawnCells : [];
       const key = [info.mapId, info.currentPos, ...drawn].join(',');
       if (map !== previousMap || info.mapConfig !== previousConfig || key !== previousState) {
+        const pinned = map === previousMap && info.mapId === previousId && overlay.chosenTrace?.();
+        previousId = info.mapId;
         previousMap = map; previousConfig = info.mapConfig; previousState = key;
         const board = readBoard(info);
         plan = planRoutes(board);
         cityCount = board?.count ?? 0;
+        if (board) {
+          plan.guide = cityGuide(ctx, info, board);
+          plan.guide.candidates = forecast.observe(plan.guide, info.mapId);
+        }
+        if (cityCount && plan.covered === cityCount) {
+          plan.preferred = continueRoute(board, plan, pinned);
+          plan.traces = plan.paths.map(path => traceRoute(board, path));
+        }
       }
-    } else previousMap = null;
+    } else if (!state.modal) previousMap = null;
     const picking = active && caifengContext(state.hand);
     const bar = map || picking ? actionBar(state.self) : null;
     const confirm = picking && confirmButton(bar);

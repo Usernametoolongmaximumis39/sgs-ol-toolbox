@@ -1,4 +1,5 @@
 import { createQuandaoDisplay } from './quandao.js';
+import { createWangmingshanDisplay } from './wangmingshan.js';
 import { read, field } from '../../shared/info-runtime.js';
 import { targetContexts } from '../../shared/native-selection.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
@@ -12,6 +13,7 @@ import { createZhuohunDisplay } from './zhuohun.js';
 import { createPeixiuDisplay } from './peixiu/index.js';
 import { isPeixiuSkill } from './peixiu/native.js';
 import { createXushaoAssist } from './xushao.js';
+import { bindCailianEquipment, createCailianDisplay, DANGMO, HUAGUANG, onlyDangmoOption, selectorSkill } from './sunhanhua.js';
 
 // Static baseline: 小抄 1.6.75 uO/uE. Conditional judgement skills need 洛神 / 界洛神.
 const JIZHI_STANDARD = 39;
@@ -126,6 +128,8 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
   const quandao = createQuandaoDisplay(), jiyu = createJiyuDisplay(ctx.game, seatUIs);
   const tianshu = createTianshuDisplay(ctx), quanyu = createQuanyuDisplay(ctx), zhuohun = createZhuohunDisplay(ctx);
   const peixiu = createPeixiuDisplay(ctx);
+  const cailian = createCailianDisplay();
+  const wangmingshan = createWangmingshanDisplay();
   let state = null, disposed = false, proxy = null, proxyCleanup = [], ended = false, currentSeat = null, sourceCard = null, wuxie = null, judgementFlower = null;
   let endedScene;
   const xushao = createXushaoAssist(ctx, () => getSettings().xushaoAssist && alive()
@@ -179,6 +183,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
   function hasActions(options, scene, priorityOnly = false) {
     const sceneName = scene.SceneName || scene.sceneName || scene.name;
     return options.skillLock && locks.size > 0 || options.fireAttack || options.skipTao || options.skipAssist
+      || options.sunhanhuaAssist && selectorSkill(scene.SelfSeatUi?.spellSelector) === DANGMO
       || options.skipWuxie && sceneName === SHANHE_BATTLE_SCENE || !priorityOnly && options.autoConfirm;
   }
   function schedule(s, options) {
@@ -275,7 +280,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     return {id, canLock, label, rapid, dispose:ctx.scope.add(() => { cancel(); rapidRestore?.(); clean.reverse().forEach(fn => fn()); })};
   }
   function clear() {
-    quandao.clear(); jiyu.clear();
+    quandao.clear(); jiyu.clear(); cailian.clear(); wangmingshan.clear();
     tianshu.clear(); quanyu.clear(); zhuohun.clear(); peixiu.clear(); xushao.clear();
     if (!state) return;
     for (const b of state.bindings.values()) b.dispose();
@@ -303,7 +308,20 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     }
     const patch = (target,key,fn) => { if (typeof target?.[key] === 'function') s.clean.push(ctx.scope.patch(target,key,original => function(...args) { const result = original.apply(this,args); fn(...args); schedule(s); return result; })); };
     syncBar(s);
-    patch(self.spellSelector,'Show',() => s.selector++); patch(self.spellSelector,'UpdateBtnState',() => {});
+    const releaseEquip = bindCailianEquipment(ctx.scope, self, () => getSettings().sunhanhuaAssist && alive(s));
+    if (releaseEquip) s.clean.push(releaseEquip);
+    const updateCailian = () => {
+      if (s !== state || selectorSkill(self.spellSelector) !== HUAGUANG) return;
+      cailian.update(getSettings().sunhanhuaAssist && alive(s) ? self : null);
+    };
+    patch(self.spellSelector,'Show',() => { s.selector++; updateCailian(); });
+    patch(self.spellSelector,'UpdateBtnState',updateCailian);
+    // A manual click may get there first, while the selector is still visible.
+    const selector = self.spellSelector;
+    if (typeof selector?.btnClick === 'function') s.clean.push(ctx.scope.patch(selector, 'btnClick', original => function(btn, ...args) {
+      if (selectorSkill(this) === DANGMO && enabled(btn) && this.btnList?.includes(btn)) s.submittedSelector = s.selector;
+      return original.call(this, btn, ...args);
+    }));
     patch(self,'StartSelectSkillItem',(_trigger, skill) => { s.askedSkillId = Number(skill?.SkillId ?? skill?.ID); });
     if (ctx.ui.nativeTheme?.watch) s.clean.push(ctx.ui.nativeTheme.watch(() => paint()));
   }
@@ -392,12 +410,15 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     bar.Button_Click(btn);
     return true;
   }
-  function choice(s,predicate) {
+  function choice(s,predicate, viaTouch = false) {
     const selector = s.self.spellSelector;
     if (!alive(s) || !visible(selector) || s.submittedSelector === s.selector) return false;
     const btn = list(selector.btnList).find(b => enabled(b) && predicate(b.data || b.Data || {},b));
     if (!btn || typeof selector.btnClick !== 'function') return false;
-    s.submittedSelector = s.selector; selector.btnClick(btn); return true;
+    s.submittedSelector = s.selector;
+    if (viaTouch && typeof selector.onTouch === 'function') selector.onTouch({target:btn});
+    else selector.btnClick(btn);
+    return true;
   }
   function cancel(s) { return s.self.spellSelector?.visible ? choice(s,d => Number(d.sendData) === 255 || Number(d.sendData) === 0 && !d.callBack) : button(s,'btnCancel'); }
   function jizhiAction(s, context) {
@@ -558,9 +579,15 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
   }
   function run(s, context, priorityOnly, opt) {
     const self = s.self, gc = gameContext();
+    const selection = selectorSkill(self.spellSelector);
+    if (opt.sunhanhuaAssist && selection === HUAGUANG) return false;
+    if (opt.sunhanhuaAssist && selection === DANGMO) {
+      const only = onlyDangmoOption(self.spellSelector, s.seat);
+      return !!only && choice(s, (_, button) => button === only, true);
+    }
     const barMessage = buttonBar(self)?.txtOptMsg?._innerHTML;
     const message = String(context?.message || context?.Message || barMessage || '').replace(/<[^>]*>/g,'');
-    const specify = Number(context?.SpecifySkillId), skill = Number(context?.Skill?.SkillId ?? context?.Skill?.ID), selection = self.spellSelector?.visible ? Number(self.spellSelector.spell?.SkillId) : 0;
+    const specify = Number(context?.SpecifySkillId), skill = Number(context?.Skill?.SkillId ?? context?.Skill?.ID);
     if ([specify, skill, context?.Skill?.ID, selection].some(isPeixiuSkill)) return false;
     // A card prompt can arrive before the old target selector and skill buttons
     // disappear. TouchSkillItem would end the new selection, even on a discard.
@@ -692,7 +719,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     bind('ClientLoginRep',() => { roomMode = undefined; });
     bind('ClientLeavetableRep',() => { roomMode = undefined; finishRound(); notify(); });
     bind('MsgGamePlayCardNtf',beginRound);
-    bind('MsgReconnectGame',() => { beginRound(); jiyu.reset(); quanyu.clear(); zhuohun.clear(); });
+    bind('MsgReconnectGame',() => { beginRound(); jiyu.reset(); quanyu.clear(); zhuohun.clear(); wangmingshan.clear(); });
     bind('MsgGameTurnNtf',packet => {
       if (field(packet,'IsResume')) beginRound();
       const id = Number(field(packet,'SeatID'));
@@ -790,6 +817,8 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       const options = getSettings();
       // Pause/temporary operation restrictions suspend execution, not this round's configuration.
       quandao.update(self, Boolean(options.quandaoCount) && live);
+      wangmingshan.update(live && options.wangmingshanAssist ? self : null);
+      cailian.update(live && options.sunhanhuaAssist ? self : null);
       jiyu.update(scene, self, options.jiyuAssist && (live || alive(s, scene, false, { allowTrusteeship: true, allowDead: true })));
       tianshu.update(scene, self, Boolean(options.tianshuAssist) && live);
       xushao.update(live && options.xushaoAssist ? scene : null);

@@ -23,7 +23,7 @@ const root = resolve(import.meta.dirname, '..'), sha = data => createHash('sha25
 const OFFICIAL_MAIN_TEXT = 'const package = require("./package.json");\r\nglobal.PackageId = package.packageId;\r\n';
 const SHELL_HTML = '<!doctype html>\r\n<html><head><meta charset="utf-8"></head><body><div id="eBottomDiv"></div></body></html>\r\n';
 const FRAME_TEXT = 'const { ipcRenderer, remote } = require("electron");\r\n';
-test('native login tabs are scoped to OL and never become saved-account pages', () => {
+test('native login tabs are scoped to OL and allow passwords only on exact native entries', () => {
   const { entryChannel, channelURL, loginChannel } = accountPages;
   const kuaiwan = 'http://web.kuaiwan.com/kwsgsn/index.html';
   const urls = [
@@ -36,8 +36,9 @@ test('native login tabs are scoped to OL and never become saved-account pages', 
     url.searchParams.append('t', '123456789');
     assert.equal(entryChannel(url.href), id);
     assert.equal(channelURL(1, href), null);
-    assert.equal(loginChannel(url.href), 0);
+    assert.equal(loginChannel(url.href), id);
     url.searchParams.append('t', '123');
+    assert.equal(loginChannel(url.href), 0);
     assert.equal(entryChannel(url.href), 0);
   }
   for (const href of [kuaiwan, urls[0][1].replace('8268000','9496000'), 'https://web.sanguosha.com/login/air/feihuo/client/index', urls[0][1] + '/other',

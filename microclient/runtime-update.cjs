@@ -3,7 +3,7 @@
 const vm = require('vm');
 const { FORMAT, files, hash, SHA256, validVersion, compareVersions, validEntry, readCache, writeCache, readJSON, writeJSON } = require('./runtime-cache.cjs');
 
-function createRuntimeUpdater({ bootstrap, sources, download }) {
+function createRuntimeUpdater({ bootstrap, sources, download, beta = false }) {
   const { activeRuntimeVersion: version, bundledRuntimeVersion: baseline, bootstrapApi, activeRuntimeEntry, runtimeUpdateFile } = bootstrap;
   const file = runtimeUpdateFile();
   const active = activeRuntimeEntry;
@@ -28,7 +28,7 @@ function createRuntimeUpdater({ bootstrap, sources, download }) {
 
   function readManifest(bytes) {
     const value = JSON.parse(bytes.toString('utf8'));
-    if (value?.format !== FORMAT || !validVersion(value.version) ||
+    if (value?.format !== FORMAT || (beta && value.channel !== 'beta') || !validVersion(value.version) ||
         !Number.isSafeInteger(value.bootstrapApi) || value.bootstrapApi < bootstrapApi ||
         !Object.entries(files).every(([name, { file, limit }]) => {
           const item = value[name];

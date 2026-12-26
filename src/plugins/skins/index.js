@@ -10,8 +10,8 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.164', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '可筛选收藏、限时、多形态等皮肤，按品质、持有数或朱砂价格排序。跨服皮肤可按皮肤名搜索、筛选动态和多形态。预览可能联网加载素材，本地换肤仅自己可见。',
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.167', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '手杀和一将成名皮肤在对局中遵循特效屏蔽设置。导入本机文件时检查文件权限，线上素材仍需联网下载，本地换肤仅自己可见。',
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },
   activate(ctx) {

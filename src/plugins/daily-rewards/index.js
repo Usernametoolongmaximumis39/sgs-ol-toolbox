@@ -9,6 +9,7 @@ import { createExchangeController } from './exchange.js';
 import { createExchangeAdapter } from './exchange-native.js';
 import { createExchangeUI } from './exchange-ui.js';
 import { DAILY_FREE_GIFT_KEY } from './daily-free-gift.js';
+import { createRewardPermissions } from './permissions.js';
 
 const startupScene = /(?:^|\.)(?:MainNullScene|LoadingScene|LoginScene|CreateUserScene|CreateRoleScene)$/;
 
@@ -19,20 +20,21 @@ function rewardSceneReady(ctx) {
   const rendered = !demo && typeof game.getRenderedScene === 'function';
   const scene = read(() => rendered ? game.getRenderedScene() : game.getScene());
   const name = read(() => scene.SceneName || scene.sceneName);
-  return typeof name === 'string' && name.length > 0 && !startupScene.test(name)
+  return typeof name === 'string' && name.length > 0 && !startupScene.test(name) && !read(() => game.isReplay?.(scene))
     && read(() => scene.initialized) !== false && read(() => scene.visible) !== false && read(() => scene.destroyed) !== true
     && (rendered || !!demo || read(() => isNativeNodeMounted(scene, (win.Laya ?? win.laya)?.stage, 64)) === true);
 }
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.62', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '修复部分在线奖励领取后一直显示待确认的问题。根据游戏返回的进度和奖励记录核对领取结果。', minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.68', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '修复在线奖励、邮件和部分活动漏领，增加主线章节基础奖励和累计祈福达标奖励。根据设置申请剪贴板、上传或消费权限。发财树代购开启后缺少道具时每次最多消耗 200 元宝。', minCoreVersion: '0.6.38', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));
-    const controller = createRewardsController({ adapter: native, settings: ctx.settings, scope: ctx.scope, sources: createCodeSources(ctx.window, { core: ctx.core }) });
+    const grants = createRewardPermissions(ctx);
+    const controller = createRewardsController({ adapter: native, settings: ctx.settings, scope: ctx.scope, grants, sources: createCodeSources(ctx.window, { core: ctx.core }) });
     const exchangeAdapter = createExchangeAdapter(ctx, native);
-    const exchange = createExchangeController({ adapter: exchangeAdapter, settings: ctx.settings, enabled: controller.automaticEnabled });
+    const exchange = createExchangeController({ adapter: exchangeAdapter, settings: ctx.settings, grants, enabled: controller.automaticEnabled });
     const exchangeUI = createExchangeUI(ctx, exchange, exchangeAdapter);
     const exchangeLabels = new Set();
     function onExchangeUpdate(reply) {
@@ -80,7 +82,14 @@ export default {
         [data-daily-rewards] .is-excluded .reward-name{text-decoration:line-through;text-decoration-thickness:1px}
         [data-daily-rewards] .is-excluded .reward-mark{color:inherit}
         [data-daily-rewards] .reward-card:hover:not(:disabled){border-color:var(--sgs-accent)}
-        [data-daily-rewards] [data-reward-code-options]{display:flex;align-items:center;gap:5px;margin:6px 0}
+        [data-daily-rewards] .reward-tree{margin:8px 0 10px}
+        [data-daily-rewards] .reward-tree-title{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 5px;margin:0 0 5px;font-size:11px;line-height:1.5;white-space:nowrap;color:var(--sgs-text)}
+        [data-daily-rewards] .reward-tree-title span:last-child{color:var(--sgs-accent)}
+        [data-daily-rewards] .reward-tree-options{display:grid;grid-template-columns:1fr 1fr;gap:3px;background:var(--sgs-surface);padding:3px;border-radius:8px}
+        [data-daily-rewards] .reward-tree-options button{font-size:11px;min-width:0;min-height:29px;border:0;border-radius:6px;white-space:nowrap;background:transparent;box-shadow:none;color:var(--sgs-muted);padding:4px}
+        [data-daily-rewards] .reward-tree-options button:hover:enabled{color:var(--sgs-text)}
+        [data-daily-rewards] .reward-tree-options button[aria-pressed=true]{color:var(--sgs-accent);font-weight:600;background:var(--sgs-raised);box-shadow:inset 0 -2px var(--sgs-accent)}
+        [data-daily-rewards] [data-reward-code-options]{display:grid;gap:5px;margin:6px 0}
         [data-daily-rewards] [data-reward-code-options]>.muted{font-size:10px;margin:0;white-space:nowrap}
         [data-daily-rewards] .reward-code-toggles{display:grid;grid-template-columns:1fr minmax(max-content,1.25fr) 1fr;flex:1;gap:2px;padding:2px;border-radius:7px;background:#0002;background:color-mix(in srgb,var(--sgs-border) 16%,var(--sgs-surface));box-shadow:inset 0 1px 3px #0002}
         [data-daily-rewards] .reward-code-toggles button{min-height:28px}
@@ -91,6 +100,12 @@ export default {
         @media(prefers-reduced-motion:reduce){[data-daily-rewards] .reward-card,[data-daily-rewards] .reward-rail:after{transition:none}}
       `;
       const inputs = {};
+      let displayedAccount;
+      function setOption(key, value) {
+        const state = controller.snapshot();
+        if (state.account !== displayedAccount || !state.accountReady || value === state.config[key]) return render(state);
+        controller.options({ [key]: value ?? !state.config[key] });
+      }
       const option = (key, label, { exclusion = false, inverted = false, switchRail = false, accessibleLabel = label } = {}) => {
         const button = el('button', undefined, exclusion ? 'reward-card' : `reward-toggle${switchRail ? ' reward-switch' : ''}`);
         button.type = 'button'; button.dataset.rewardOption = key;
@@ -101,7 +116,7 @@ export default {
         if (['codes', 'clipboardCodes', 'shareCodes'].includes(key)) button.append(ctx.ui.icon(({ codes: 'gift', clipboardCodes: 'clipboard', shareCodes: 'share' })[key]));
         const name = el('span', label, 'reward-name'); button.append(name);
         if (exclusion) { const mark = el('span', '领取', 'reward-mark'); mark.setAttribute('aria-hidden', 'true'); button.append(mark); }
-        button.addEventListener('click', () => controller.options({ [key]: !controller.snapshot().config[key] })); inputs[key] = button;
+        button.addEventListener('click', () => setOption(key)); inputs[key] = button;
         return button;
       };
       const heading = el('div', undefined, 'reward-heading'); heading.append(el('h3', '自动领取'), option('automatic', '已关闭', { switchRail: true, accessibleLabel: '自动领取' }));
@@ -109,29 +124,48 @@ export default {
       const excluded = el('div'); excluded.dataset.rewardExclusions = ''; excluded.setAttribute('role', 'group'); excluded.setAttribute('aria-label', '点按排除不领取的奖励');
       excluded.append(...rewardExclusions.map(([key, name]) => option(key, name, { exclusion: true, accessibleLabel: `不领取${name}` })));
       excluded.append(option('mail', '邮件', { exclusion: true, inverted: true, accessibleLabel: '不领取邮件' }), option('autoFlip', '免费翻翻', { exclusion: true, inverted: true, accessibleLabel: '不自动免费翻翻' }));
-      excluded.title = '点击划掉不领取的奖励，再点一次恢复领取。';
+      excluded.title = '可先选好领取范围，再开启自动领取。划掉的奖励会跳过。';
+      const tree = el('div', undefined, 'reward-tree');
+      const treeTitle = el('div', undefined, 'reward-tree-title');
+      treeTitle.append(el('span', '发财树缺道具时'), el('span', '每次最多 200 元宝'));
+      const treeOptions = el('div', undefined, 'reward-tree-options');
+      treeOptions.setAttribute('role', 'group');
+      treeOptions.setAttribute('aria-label', '发财树缺少砍树道具时，每次购买最多消耗 200 元宝');
+      for (const paid of [false, true]) {
+        const button = el('button', paid ? '允许元宝购买' : '仅免费');
+        button.type = 'button'; button.dataset.treePaid = String(paid);
+        button.title = paid ? '缺少砍树道具时可自动购买，每次最多消耗 200 元宝。仅对本机当前账号生效。' : '优先使用已有砍树道具，缺少时仅兑换免费道具。';
+        button.addEventListener('click', () => setOption('treePaid', paid));
+        treeOptions.append(button);
+      }
+      tree.append(treeTitle, treeOptions);
       const codes = el('div'); codes.dataset.rewardCodeOptions = '';
       codes.setAttribute('role', 'group'); codes.setAttribute('aria-label', '兑换码');
       const codeToggles = el('div', undefined, 'reward-code-toggles');
       codeToggles.append(option('codes', '领取', { accessibleLabel: '领取兑换码' }), option('clipboardCodes', '剪贴板', { accessibleLabel: '读取剪贴板' }), option('shareCodes', '共享', { accessibleLabel: '共享兑换码' }));
-      codes.append(el('span', '兑换码', 'muted'), codeToggles);
+      codes.append(el('span', '兑换码 · 独立开关', 'muted'), codeToggles);
       codes.title = '自动检查完整序列号及4–8字中文短口令，可夹带少量英文数字；中文口令每行一个，无法识别的行会跳过并继续处理其他行。特殊口令可标注“兑换码：口令”。只兑换未尝试的新码；共享默认关闭，开启后仅上报游戏确认成功的单个码。';
       const status = el('p', undefined, 'muted reward-status'); status.setAttribute('role', 'status'); status.dataset.rewardsStatus = '';
       const pending = el('div', undefined, 'reward-pending'); pending.dataset.rewardsUnconfirmed = ''; pending.hidden = true;
       pending.setAttribute('aria-label', '领取状态待核对的项目');
       const pendingStyle = el('style'); pendingStyle.textContent = '.reward-pending{margin:4px 0 10px;padding-left:9px;border-left:2px solid var(--sgs-border);font-size:11px;line-height:1.7;color:var(--sgs-muted)}.reward-pending p{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}.reward-pending[hidden]{display:none}';
-      root.append(style, pendingStyle, heading, excluded, codes, status, pending);
+      root.append(style, pendingStyle, heading, excluded, tree, codes, status, pending);
       container.append(root);
       const render = state => {
+        displayedAccount = state.account;
+        for (const button of treeOptions.children) {
+          button.disabled = !state.accountReady;
+          button.setAttribute('aria-pressed', String(button.dataset.treePaid === String(state.config.treePaid)));
+        }
         for (const [key, input] of Object.entries(inputs)) {
           const checked = !!state.config[key], exclusion = input.classList.contains('reward-card');
           const excluded = input.hasAttribute('data-reward-inverted') ? !checked : checked;
           input.setAttribute(exclusion ? 'aria-pressed' : 'aria-checked', String(exclusion ? excluded : checked));
-          input.disabled = !state.accountReady || (exclusion && !state.config.automatic);
+          input.disabled = !state.accountReady;
           if (exclusion) {
             input.classList.toggle('is-excluded', excluded);
             input.querySelector('.reward-mark').textContent = excluded ? '跳过' : '领取';
-            input.title = !state.config.automatic ? '开启自动领取后可调整' : key === 'autoFlip' ? `${checked ? '已开启' : '默认关闭'}：只续翻用户已开始轮次中的免费一张，五张全未翻时不操作` : `${excluded ? '已排除，点击恢复领取' : '将会领取，点击排除'}${input.querySelector('.reward-name').textContent}`;
+            input.title = !state.accountReady ? '登录后可调整' : key === 'autoFlip' ? `${checked ? '已选择' : '已跳过'}：只续翻用户已开始轮次中的免费一张，五张全未翻时不操作` : `${state.config.automatic ? '' : '开启自动领取后生效。'}${excluded ? '已排除，点击恢复领取' : '已选择，点击排除'}${input.querySelector('.reward-name').textContent}`;
           }
         }
         inputs.automatic.querySelector('.reward-name').textContent = state.config.automatic ? '已开启' : '已关闭';

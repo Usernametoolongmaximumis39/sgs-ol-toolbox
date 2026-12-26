@@ -33,22 +33,29 @@ function readTabs(directory, channels) {
   }
   return { tabs, active: tabs.some(tab => tab.id === value.active && tab.open) ? value.active : tabs.find(tab => tab.open)?.id ?? null,
     audioMode: audioModes.has(value.audioMode) ? value.audioMode : 'first',
-    startupMode: value.version === 2 && startupModes.has(value.startupMode) ? value.startupMode : 'restore' };
+    startupMode: value.version === 2 && startupModes.has(value.startupMode) ? value.startupMode : 'blank',
+    noAutoSave: [1, 3, 5, 9].filter(id => Array.isArray(value.noAutoSave) && value.noAutoSave.includes(id)) };
 }
 
 function createTabs(directory, channels, primaryChannel) {
-  const primary = { id: MAIN_TAB, channelId: primaryChannel, open: true, accountId: null };
+  const primary = { id: MAIN_TAB, channelId: primaryChannel, open: false, accountId: null };
   const hasPrimary = channels.some(channel => channel.id === primaryChannel);
   let value = readTabs(directory, channels) || {
     tabs: hasPrimary ? [primary] : [], active: null,
-    audioMode: 'first', startupMode: 'blank'
+    audioMode: 'first', startupMode: 'blank', noAutoSave: []
   };
-  // Always boot into the redesigned Start Page while keeping every saved
-  // session profile, partition, and account link recoverable on demand.
-  value = { ...value, startupMode: 'blank', tabs: value.tabs.map(tab => ({ ...tab, open: false })), active: null };
+  // Closed account profiles keep their isolated storage, never a reopen list.
+  const retained = tab => tab.open || tab.accountId || tab.id === MAIN_TAB;
+  if (value.startupMode === 'blank') {
+    value = { ...value, active: null, tabs: value.tabs.map(tab => ({ ...tab, open: false })) };
+  }
+  value.tabs = value.tabs.filter(retained);
   function save(tabs, active, settings) {
-    const next = { ...value, ...settings, tabs, active };
-    writeJSON(file(directory), { version: 2, ...next });
+    const next = { ...value, ...settings, tabs: tabs.filter(retained), active };
+    const stored = next.startupMode === 'restore' ? next : {
+      ...next, active: null, tabs: next.tabs.map(tab => ({ ...tab, open: false })).filter(retained)
+    };
+    writeJSON(file(directory), { version: 2, ...stored });
     return (value = next);
   }
   function change(id, changes, active = value.active) {
@@ -57,6 +64,13 @@ function createTabs(directory, channels, primaryChannel) {
   }
   return {
     current: () => value,
+    autoSave: id => !value.noAutoSave.includes(id),
+    setAutoSave(id, enabled) {
+      if (![1, 3, 5, 9].includes(id) || typeof enabled !== 'boolean') throw new Error('密码保存设置无效');
+      if (value.noAutoSave.includes(id) === enabled) {
+        save(value.tabs, value.active, { noAutoSave: enabled ? value.noAutoSave.filter(item => item !== id) : [...value.noAutoSave, id] });
+      }
+    },
     setAudioMode(mode) {
       if (!audioModes.has(mode)) throw new Error('声音策略无效');
       if (mode !== value.audioMode) save(value.tabs, value.active, { audioMode: mode });
@@ -67,7 +81,7 @@ function createTabs(directory, channels, primaryChannel) {
     },
     create(channelId) {
       if (!channels.some(channel => channel.id === channelId)) throw new Error('当前微端不支持此渠道');
-      if (value.tabs.length >= maxProfiles) throw new Error('已达到会话数量上限，可从新建菜单重新打开已有会话。');
+      if (value.tabs.length >= maxProfiles) throw new Error('已达到标签和账号分区上限，请先关闭不用的标签或清理本机账号。');
       const id = randomBytes(16).toString('hex');
       return save([...value.tabs, { id, channelId, open: true, accountId: null }], id);
     },
@@ -75,13 +89,6 @@ function createTabs(directory, channels, primaryChannel) {
       const tab = value.tabs.find(entry => entry.id === id);
       if (!tab) throw new Error('标签不存在');
       return id === value.active ? value : change(id, { open: true }, id);
-    },
-    restoreAll() {
-      const restorable = value.tabs.filter(tab => !tab.open && typeof tab.channelId !== 'string');
-      if (!restorable.length) return value;
-      const tabs = value.tabs.map(tab => !tab.open && typeof tab.channelId !== 'string' ? { ...tab, open: true } : tab);
-      const active = value.active ?? restorable[0].id;
-      return save(tabs, active);
     },
     close(id) {
       const index = value.tabs.findIndex(tab => tab.id === id && tab.open);
@@ -92,7 +99,10 @@ function createTabs(directory, channels, primaryChannel) {
     },
     forAccount(channelId, savedId) {
       const matches = value.tabs.filter(tab => tab.channelId === channelId && tab.accountId === savedId);
-      return matches.find(tab => tab.id === MAIN_TAB) ?? matches[0];
+      // After a manual account switch more than one profile can refer to the
+      // same login. Reuse an open tab before reopening an old partition.
+      const primary = matches.find(tab => tab.id === MAIN_TAB);
+      return primary?.open ? primary : matches.find(tab => tab.open) ?? primary ?? matches[0];
     },
     reuse(sourceId, targetId, { activate, discard }) {
       const tabs = value.tabs.filter(tab => !discard || tab.id !== sourceId).map(tab => {

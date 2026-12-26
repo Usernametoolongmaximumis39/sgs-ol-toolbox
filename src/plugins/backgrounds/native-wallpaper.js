@@ -149,7 +149,7 @@ function attachHistory(ctx, laya, owner, options) {
     tab.name = 'ChangeBgSkinBtn';
     pane = createBackgroundPane(ctx, scope, { ...options, closeNative, isCurrent: current,
       selectTab: () => { if (visible() && tabs.SelectedValue !== customTab) tabs.SelectedValue = customTab; } });
-    scope.add(ctx.backgrounds.subscribe(() => { if (current()) pane.refresh(); }));
+    scope.add(ctx.backgrounds.subscribe(reason => { if (current()) pane.refresh(reason); }));
     if (owner.mainTabs && typeof owner.setBackgroundVisible === 'function') {
       scope.patch(owner, 'setBackgroundVisible', original => function (show) {
         const result = Reflect.apply(original, this, arguments);

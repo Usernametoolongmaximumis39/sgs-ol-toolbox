@@ -1,3 +1,5 @@
+import { copyPokerText } from './copy.js';
+
 const STYLES = `
   .sgs-info .poker-advice{margin-top:12px;padding-top:9px;border-top:1px solid var(--sgs-border);font-size:calc(12px + var(--sgs-font-offset,0px));font-variant-numeric:tabular-nums}
   .poker-advice-head,.poker-advice-line{display:flex;align-items:center;gap:6px;min-width:0}
@@ -82,15 +84,9 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
   const quota = button('剩余额度', null, () => advisor.refreshQuota());
   quota.title = '点击刷新额度';
   head.append(el('strong', '', '云端玄算'), quota, ctx.ui.styleSwitch(toggle));
-  scope.listen(toggle, 'change', () => advisor.enable(toggle.checked));
-  const copy = button('复制绑定指令', null, async () => {
-    const command = advisor.view().command;
-    if (!command) return;
-    try {
-      await ctx.window.navigator.clipboard.writeText(command);
-      ctx.notify?.('已复制，请在群里 @魔孙权 发送');
-    } catch { ctx.notify?.('请手动复制下方的云端绑定指令'); }
-  });
+  scope.listen(toggle, 'change', () => advisor.enable(toggle.checked, scope));
+  const copy = button('复制绑定指令', null, copyPokerText(ctx, scope, () => advisor.view().command,
+    '将当前账号的云端绑定指令写入剪贴板。', '已复制，请在群里 @魔孙权 发送', '请手动复制下方的云端绑定指令'));
   const delivery = el('p', 'poker-delivery');
   delivery.setAttribute('aria-live','polite');
   const history = button('同步历史', null, () => {

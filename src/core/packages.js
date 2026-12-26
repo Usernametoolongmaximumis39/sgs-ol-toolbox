@@ -1,29 +1,50 @@
-import { validatePluginPresentation } from './plugin-contract.js';
-import { contentSha256 } from '../shared/content-digest.js';
-export const PACKAGE_FORMAT = 'sgs-toolbox-plugin-v1';
-export function canonical(value) {
-  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
-  if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
-  return JSON.stringify(value);
+import { canonical } from './package-integrity.js';
+import { hasNativeSignature, isNativeSignature } from '../shared/native-signature.js';
+export { canonical, packageDigest, PACKAGE_FORMAT, validateManifest, verifyPackage } from './package-integrity.js';
+const pins = typeof __SGS_TOOLBOX_PACKAGE_PINS__ === 'undefined' ? {} : JSON.parse(atob(__SGS_TOOLBOX_PACKAGE_PINS__));
+const updateKey = typeof __SGS_TOOLBOX_NATIVE_PUBLIC_KEY__ === 'undefined' ? '' : __SGS_TOOLBOX_NATIVE_PUBLIC_KEY__;
+const internalIds = new Set(['core', 'sgs-player-stats', 'general-pools', 'shanhetu-beta', 'wish-progress',
+  'native-cards', 'gold-cards', 'yjcm-cards', 'dafeiyu-cards', 'themes']);
+
+// Only call after checking the *same* manifest and code against the digest.
+// Catalogs, local files and persisted records never supply pins or keys.
+export function classifyPackage(pkg, nativePins = pins) {
+  const { manifest, sha256 } = pkg;
+  const id = manifest.id;
+  const reserved = Object.prototype.hasOwnProperty.call(nativePins, id);
+  if (manifest.permissions !== undefined) {
+    if (reserved || internalIds.has(id) || id in Object.prototype) throw new Error('隔离插件不能占用保留的插件 ID。');
+    return 'isolated';
+  }
+  if (reserved && (nativePins[id].includes(sha256.toLowerCase()) || hasNativeSignature(pkg, updateKey))) return 'native';
+  throw new Error('此版本未经核心核对，已阻止页面执行。请更新核心，或使用声明权限的隔离插件包。');
 }
-export async function packageDigest(manifest, code, cryptoImpl = globalThis.crypto) {
-  const bytes = new TextEncoder().encode(canonical(manifest) + '\n' + code);
-  return contentSha256(bytes, cryptoImpl);
+
+// Do not let an await during verification/confirmation change the bytes that
+// will eventually run, or copy caller-provided installation/approval flags.
+export function snapshotPackage(pkg) {
+  const { format, manifest, code, sha256, nativeSignature } = pkg || {};
+  if (typeof sha256 !== 'string' || !manifest || typeof manifest !== 'object') throw new Error('插件包格式不正确。');
+  return Object.freeze({ format, manifest: freezeData(JSON.parse(JSON.stringify(manifest))), code, sha256: sha256.toLowerCase(),
+    ...(manifest.permissions === undefined && isNativeSignature(nativeSignature) && { nativeSignature }) });
 }
-export function validateManifest(m, options) {
-  if (!m || !/^[a-z][a-z0-9.-]{0,63}$/.test(m.id) || typeof m.name !== 'string' || !m.name.trim() || !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(m.version)) throw new Error('插件名称、ID 或版本无效。');
-  if (m.apiVersion !== 1) throw new Error('插件需要不兼容的核心 API。');
-  validatePluginPresentation(m, options);
+function freezeData(data, depth = 0) {
+  if (data && typeof data === 'object') {
+    if (depth > 16) throw new Error('插件清单嵌套过深。');
+    for (const value of Object.values(data)) freezeData(value, depth + 1);
+    Object.freeze(data);
+  }
+  return data;
 }
-export async function verifyPackage(pkg, options) {
-  if (pkg?.format !== PACKAGE_FORMAT || typeof pkg.code !== 'string' || pkg.code.length > 10 * 1024 * 1024) throw new Error('插件包格式不正确或超过 10 MB。');
-  validateManifest(pkg.manifest, options);
-  if (await packageDigest(pkg.manifest, pkg.code) !== String(pkg.sha256).toLowerCase()) throw new Error('插件包校验失败，文件可能损坏。');
-  return pkg;
-}
+// Runtime-only provenance. A saved record can still point at a newer package
+// while the active module was compiled from its verified fallback.
+const compiledDigests = new WeakMap();
+export const compiledDigest = module => compiledDigests.get(module);
 export function compilePackage(pkg) {
+  if (pkg.manifest.permissions !== undefined) throw new Error('隔离插件禁止在页面编译。');
   let module;
   try { module = new Function('"use strict";\n' + pkg.code)(); } catch (e) { throw new Error('插件代码加载失败（可能受页面 CSP 限制）：' + e.message); }
   if (!module || canonical(module.manifest) !== canonical(pkg.manifest) || typeof module.activate !== 'function') throw new Error('插件代码与清单不匹配。');
+  compiledDigests.set(module,pkg.sha256);
   return module;
 }

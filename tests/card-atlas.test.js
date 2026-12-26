@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { Settings } from '../src/core/storage.js';
 import { PluginManager } from '../src/core/plugins.js';
+import { createFixturePins } from './helpers/plugin-pins.js';
 import { SessionJournal } from '../src/core/session.js';
 import { CardStyleRegistry } from '../src/core/card-styles.js';
 import { ResourceScope } from '../src/core/resources.js';
@@ -197,9 +198,10 @@ test('yjcm package is standalone and declares two sourced, pinned face-only styl
 test('yjcm real plugin manager install/disable/enable/reload/update/rollback/uninstall', async t => {
   const dom=new JSDOM('',{url:'https://example.test/'}),scope=new ResourceScope(),settings=new Settings(dom.window.localStorage),rows=new Map();
   const registry=new CardStyleRegistry({window:dom.window,document:dom.window.document,game:{},settings,scope});
-  const manager=new PluginManager({journal:new SessionJournal(),settings,store:{async list(){return [...rows.values()];},async put(r){rows.set(r.id,structuredClone(r));}},context:{window:dom.window,document:dom.window.document,cardStyles:registry,ui:{}}});
+  const { nativePins, pin } = createFixturePins();
+  const manager=new PluginManager({nativePins,journal:new SessionJournal(),settings,store:{async list(){return [...rows.values()];},async put(r){rows.set(r.id,structuredClone(r));}},context:{window:dom.window,document:dom.window.document,cardStyles:registry,ui:{}}});
   t.after(()=>{manager.dispose();scope.dispose();dom.window.close();});
-  await manager.init();const packet=await makePluginPackage(await bundlePlugin('card-styles-extra'));await manager.install(packet);
+  await manager.init();const packet=pin(await makePluginPackage(await bundlePlugin('card-styles-extra')));await manager.install(packet);
   assert.equal(registry.list().length,6);assert.equal(registry.atlases.size,0,'installation is offline');
   await manager.disable('card-styles-extra');assert.equal(registry.list().length,0);
   await manager.enable('card-styles-extra');await manager.reload('card-styles-extra');assert.equal(registry.list().length,6);

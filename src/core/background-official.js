@@ -1,3 +1,4 @@
+import { backgroundImageMethod, backgroundBoneMethod } from '../shared/background-layer.js';
 import { ResourceScope } from './resources.js';
 import { read } from '../shared/safe-read.js';
 
@@ -7,8 +8,8 @@ export function followOfficialBackground({ game, layer, dispatcher, eligible, on
   const scene = game.getClass?.('TableGameScene')?.prototype;
   if (typeof scene?.OnNormalWallPaperChange !== 'function' || typeof scene.SetWallPaperById !== 'function' ||
       typeof dispatcher?.on !== 'function' || typeof dispatcher.off !== 'function') return null;
-  const image = typeof layer.tt === 'function' ? 'tt' : 'O';
-  const bone = typeof layer.Ci === 'function' ? 'Ci' : 'wt';
+  const image = backgroundImageMethod(layer);
+  const bone = backgroundBoneMethod(layer);
   const spine = 'SetBgLiveEffect';
   if (typeof layer[image] !== 'function') return null;
 

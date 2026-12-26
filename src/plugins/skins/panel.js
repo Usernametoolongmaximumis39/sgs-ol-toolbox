@@ -1,3 +1,5 @@
+import { nativeFilePicker } from '../../shared/native-file-picker.js';
+
 const options = [
   ['advanced', '高级皮肤整理', true],
   ['quickDownload', '快速下载原图', true, 'advanced'],
@@ -101,7 +103,7 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _o
   actions.append(importButton, reset);
   picker.append(waiting, seatField, actions, message, file);
   root.append(children, localOptions, style);
-  let selected, seatSignature, importing = false, disposed = false, closeCatalogue;
+  let selected, seatSignature, importing = false, disposed = false, closeCatalogue, portraitTarget;
   const cross = target => toggles.get('crossServer').checked && (target.isSelf || toggles.get('otherPlayers').checked);
   function setMessage(text, error = false) {
     message.textContent = text; message.classList.toggle('skin-error', error); message.hidden = !text;
@@ -125,14 +127,17 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _o
     if (localHint.textContent !== hint) localHint.textContent = hint;
     showHint.hidden = !toggles.get('localShow').checked;
     unlockHint.hidden = !toggles.get('unlockSkin').checked;
-    if (!toggles.get('crossServer').checked) { picker.remove(); selected = undefined; return; }
+    if (!toggles.get('crossServer').checked) { picker.remove(); portraitTarget = selected = undefined; return; }
     if (!picker.parentElement) root.insertBefore(picker, style);
     const targets = local.refresh().filter(target => cross(target) && (local.allowsPortrait?.(target) ?? true));
     const seats = targets.map(target => [target.key, target.label]);
     const visibleSeats = JSON.stringify(seats);
     if (visibleSeats !== seatSignature) { setSelect(seat, seats); seatSignature = visibleSeats; }
     const next = targets.find(target => target.key === seat.value);
-    const changed = selected?.general !== next?.general || selected?.seat !== next?.seat;
+    // Native seat objects can be reused for a different general or game.
+    const changed = ['key', 'id', 'general', 'seat', 'scene', 'avatar', 'deputy', 'isSelf']
+      .some(key => portraitTarget?.[key] !== next?.[key]);
+    if (changed) portraitTarget = next && { ...next };
     selected = next;
     seatField.hidden = !selected;
     importButton.hidden = !selected || !cross(selected);
@@ -149,10 +154,16 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _o
     catch (error) { setMessage(error.message, true); }
     update();
   });
-  listen(importButton, 'click', () => file.click());
+  const portrait = nativeFilePicker(ctx, file, '读取你选择的武将图片，仅在本机替换立绘。', () => {
+    if (disposed || importing) return null;
+    update();
+    return selected && cross(selected) ? portraitTarget : null;
+  });
+  listen(importButton, 'click', portrait.open);
   listen(file, 'change', async () => {
-    if (!selected || !file.files?.[0] || importing) return;
-    const target = selected, image = file.files[0]; importing = true; file.value = ''; update();
+    const image = portrait.take();
+    if (!image) return;
+    const target = selected; importing = true; update();
     const keep = target.isSelf && ctx.native.account().id;
     try {
       if (await local.importPortrait(target, image) && !disposed) {
