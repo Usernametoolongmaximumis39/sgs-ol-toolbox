@@ -86,6 +86,8 @@ test('desktop keeps open drafts across switches and parked or stale results, rel
   const { window } = new JSDOM('<body><div id="sgs-window-core"></div></body>',
     { runScripts: 'outside-only', url: 'http://localhost' });
   t.after(() => window.close());
+  // The stock Windows 1.1.6 shell runs Chromium 85 before the game core loads.
+  delete window.Object.hasOwn;
   Object.assign(window, { TextDecoder, TextEncoder, Response });
   let sequence = 0;
   const snapshot = (tabId, openTabIds, session = tabId) => ({

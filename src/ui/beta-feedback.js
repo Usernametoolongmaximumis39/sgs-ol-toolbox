@@ -62,7 +62,7 @@ export function createBetaForm(win, doc, scope, account, getToken, grant, resume
   };
   const draw = () => {
     attempt = null;
-    list.replaceChildren();
+    list.textContent = '';
     list.hidden = !files.length;
     get('[data-total]').textContent = size(files.reduce((sum,f)=>sum+f.size,0))+' / 10 MB';
     files.forEach((f,i)=>{
@@ -79,7 +79,7 @@ export function createBetaForm(win, doc, scope, account, getToken, grant, resume
   };
   function render(term) {
     get('.beta-term').textContent = term.seconds ? '公测有效至 '+time(term.until) : '公测资格已到期';
-    get('[data-result]').textContent = '最近建议 · '+(Object.hasOwn(states,term.last) ? states[term.last] : '状态未知');
+    get('[data-result]').textContent = '最近建议 · '+(Object.prototype.hasOwnProperty.call(states, term.last) ? states[term.last] : '状态未知');
     if (term.seconds && resume) resume();
   }
   async function progress(remaining=0) {

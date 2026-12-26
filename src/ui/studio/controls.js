@@ -36,7 +36,7 @@ export const shapes = {
   expense:'M5 19L19 5M8 5h11v11',
   more:'M5 12a.8.8 0 110 .01M12 12a.8.8 0 110 .01M19 12a.8.8 0 110 .01'
 };
-export const symbol = name=>Object.hasOwn(shapes,name)?{paths:[shapes[name]]}:name;
+export const symbol = name=>Object.prototype.hasOwnProperty.call(shapes,name)?{paths:[shapes[name]]}:name;
 export function label(node,text) {
   if(node.title!==text)node.title=text;
   attr(node,'aria-label',text);

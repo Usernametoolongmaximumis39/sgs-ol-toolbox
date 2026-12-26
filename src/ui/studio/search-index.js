@@ -94,7 +94,7 @@ const partTerms={
 const pluginIndex=new Map(),partIndex=new Map(),named=new Map(),sections=new Map();
 for(const [id,words] of Object.entries(pluginTerms)){
   pluginIndex.set(id,searchText(words));
-  if(!Object.hasOwn(pluginNames,id))continue;
+  if(!Object.prototype.hasOwnProperty.call(pluginNames,id))continue;
   for(const key of [id,pluginNames[id],...words.split(' ')])named.set(key,id);
 }
 for(const part of catalog){
@@ -129,7 +129,7 @@ export function indexedFeature(q,installed=[]){
   const part=sections.get(term);
   if(part)return {kind:'part',plugin:part.id,key:part.key};
   const id=named.get(term)||installed.find(item=>normalize(item.id)===term||normalize(item.name)===term||
-    !Object.hasOwn(pluginNames,item.id)&&pluginKeywords(item.id).split(' ').includes(term))?.id;
+    !Object.prototype.hasOwnProperty.call(pluginNames,item.id)&&pluginKeywords(item.id).split(' ').includes(term))?.id;
   if(id)return {kind:'plugin',id};
 }
 
