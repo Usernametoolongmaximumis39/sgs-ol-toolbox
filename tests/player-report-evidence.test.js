@@ -387,17 +387,18 @@ test('official replay downloader bounds the lookup, respects account changes and
   const { ctx, state } = setup(t);
   const urls = [], signal = ctx.scope.signal;
   let change = false, host = 'olgamevideofile.sanguosha.com';
+  ctx.game.getServerProxy()._events = { error: { caller: { RequestRecord(id, caller, callback) {
+    urls.push('native');
+    assert.equal(id, maxId);
+    if (change) state.account = 55;
+    callback.call(caller, { code: 0, data: { record_url: 'https://' + host + '/record.zip' } }, id);
+  } } } };
   ctx.window.fetch = async (url, options) => {
     const value = new URL(url);
     urls.push(value.hostname);
     assert.equal(options.credentials, 'omit'); assert.equal(options.redirect, 'error');
-    if (value.hostname === 'ol-video.sanguosha.com') {
-      assert.equal(value.searchParams.get('account'), 'test-account');
-      assert.equal(value.searchParams.get('area'), '23');
-      assert.equal(value.searchParams.get('gameid'), maxId);
-      if (change) state.account = 55;
-      return Response.json({ code: 0, data: { record_url: 'https://' + host + '/record.zip' } });
-    }
+    assert.equal(value.hostname, 'olgamevideofile.sanguosha.com');
+    assert.equal(value.search, '');
     return new Response(Uint8Array.of(1, 2));
   };
   const get = () => downloadReportReplay(ctx, maxId, signal);

@@ -9,6 +9,41 @@ export function createCloudMatch(ctx, allowed, permit, publish) {
     && a.proxy.ConnId === a.connection && !ctx.game.isReplay?.();
   const same = a => bound(a) && a.proxy.ConnectedSucess1 && !a.proxy.IsOffline;
   const current = a => pending === a && !a.stopping && same(a);
+  const balance = a => read(() => a.lobby.happyBeans());
+  function checkBeans(a, actions) {
+    const amount = balance(a);
+    if (amount > 0) {
+      if (a.refill) a.refill.complete = true;
+      a.unknownAt = null;
+      return true;
+    }
+    const now = Date.now();
+    if (amount !== 0) {
+      a.unknownAt ??= now;
+      if (now - a.unknownAt >= 3000) finish(a, '无法确认欢乐豆余额，已停止连打');
+      return false;
+    }
+    a.unknownAt = null;
+    if (a.refill) {
+      if (a.refill.complete || a.refill.actions !== actions || now >= a.refill.until)
+        finish(a, '欢乐豆为 0，已停止连打');
+      return false;
+    }
+    // No cloud reservation while collecting. Poll the native wallet even
+    // after the claim replies, since inventory can arrive separately.
+    const refill = a.refill = { actions, until: now + 12000 };
+    const needed = () => !refill.complete && current(a) && !a.actions && Date.now() < refill.until &&
+      a.lobby.actions() === actions && actions.canStartAutomatic && balance(a) === 0;
+    publish('欢乐豆为 0，正在自动领取');
+    const settled = () => { refill.until = Math.min(refill.until, Date.now() + 1600); };
+    try {
+      if (!needed()) return false;
+      const scan = ctx.requestPokerBeans?.(a.owner, needed);
+      if (scan) Promise.resolve(scan).then(settled, settled);
+      else if (!a.lobby.claimFreeBeans?.()) settled();
+    } catch { settled(); }
+    return false;
+  }
   function finish(a, status, claimed = false) {
     if (pending !== a) return;
     pending = null;
@@ -57,21 +92,31 @@ export function createCloudMatch(ctx, allowed, permit, publish) {
       const grant = await permit(signal, () => current(a) && !signal.aborted, a.continuing);
       if (!current(a) || signal.aborted) {
         grant?.release?.();
+        if (a.walletChanged) return;
         if (a.offlineAt != null || offline(a)) return;
         return finish(a,'匹配已取消');
       }
       a.release = grant?.release;
       if (a.lobby.actions() !== actions || !actions.canStartAutomatic)
         return finish(a,'大厅状态已变化，未发起匹配');
+      if (!(balance(a) > 0)) { a.walletChanged = true; return; }
       a.actions = actions;
       a.at = Date.now();
       a.until = grant?.until ?? a.at + 290000;
       // The native entry and match requests can be separated by a callback
       // or a user confirmation. Both must still belong to this attempt.
-      if (!actions.startAutomatic(() => current(a) && Date.now() < a.until))
-        return finish(a, '未开始匹配');
+      if (!actions.startAutomatic(() => {
+        if (!current(a) || Date.now() >= a.until) return false;
+        if (balance(a) > 0) return true;
+        a.walletChanged = true;
+        return false;
+      })) {
+        if (!a.walletChanged) return finish(a, '未开始匹配');
+        return;
+      }
       if (pending === a && !a.stopping) publish('匹配中，入桌后自动连打');
     } catch (e) {
+      if (a.walletChanged) return;
       if (!a.actions && (a.offlineAt != null || !current(a) && offline(a))) return;
       if (a.actions && pending === a) stop('匹配状态待核实');
       else finish(a, e.message || '云端暂不可用');
@@ -84,7 +129,22 @@ export function createCloudMatch(ctx, allowed, permit, publish) {
       if (!offline(a)) stop('账号或连接已变化');
       return;
     }
-    if (a.admitting) return;
+    if (a.admitting) {
+      if (!a.actions && balance(a) === 0) {
+        a.walletChanged = true;
+        a.controller.abort();
+      }
+      return;
+    }
+    if (a.walletChanged) {
+      // The entry callback declined to send, or the cloud wait was
+      // interrupted. Release this seat before making a fresh attempt.
+      a.release?.();
+      a.release = a.actions = a.phase = null;
+      a.walletChanged = false;
+      a.controller = new AbortController();
+      a.at = Date.now();
+    }
     if (a.offlineAt != null) {
       // No new start after an uncertain native dispatch. Resume observing
       // the same attempt, or reacquire a seat if nothing was sent.
@@ -104,7 +164,9 @@ export function createCloudMatch(ctx, allowed, permit, publish) {
         }
         return;
       }
-      if (!actions.canStartAutomatic) return;
+      if (a.refill && (actions !== a.refill.actions || !actions.canStartAutomatic))
+        return finish(a, '大厅状态已变化，已停止连打');
+      if (!actions.canStartAutomatic || !checkBeans(a, actions)) return;
       void admit(a,actions);
       return;
     }

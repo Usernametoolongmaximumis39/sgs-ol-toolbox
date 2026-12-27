@@ -5,6 +5,9 @@ import { JSDOM } from 'jsdom';
 import { createGameAdapter } from '../src/core/game.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { Settings } from '../src/core/storage.js';
+import { PluginManager } from '../src/core/plugins.js';
+import { SessionJournal } from '../src/core/session.js';
+import { ThemeRegistry } from '../src/core/themes.js';
 import plugin from '../src/plugins/daily-rewards/index.js';
 import { createNativeAdapter, nativeMethod, planRewards, taskSkipReason } from '../src/plugins/daily-rewards/native.js';
 import { awaitClaim, createRewardsController, rewardWorkflowGroup } from '../src/plugins/daily-rewards/controller.js';
@@ -50,6 +53,88 @@ function fixture(t, change = {}) {
 
 // Drive one scheduled cycle without waiting for a real minute.
 const enable = controller => { controller.options({ automatic: true }); return controller; };
+
+test('只有斗地主可以通过核心触发本账号补领，停用领奖插件释放入口', async t => {
+  const f = fixture(t);
+  Object.assign(f.game.getScene(), { SceneName:'DouDiZhu2023Scene', adManager:{
+    proxy:f.proxy, DdzFreeBeanCount:0, CanGetDdzFreeBean:true,
+    SendClientGetWeekFreeBeanReq() { f.sent.push(++this.DdzFreeBeanCount); },
+  } });
+  const records = new Map(), { window } = new JSDOM('<main></main>', { url:'https://example.test/' });
+  const manager = new PluginManager({ settings:f.settings, journal:new SessionJournal(),
+    store:{ list:async()=>[...records.values()], put:async r=>records.set(r.id,r) },
+    context:{ window, document:window.document, game:f.game, themes:new ThemeRegistry(f.settings),
+      ui:{registerPanel:()=>()=>{}} } });
+  t.after(()=>{manager.dispose(); window.close();});
+  let poker, other;
+  manager.registerBuiltin(plugin);
+  for (const id of ['poker-lobby','unrelated']) manager.registerBuiltin({
+    manifest:{id,name:id,version:'1.0.0',apiVersion:1,categories:[]},
+    activate(ctx) { if (id === 'poker-lobby') poker = ctx; else other = ctx; },
+  });
+  await manager.init();
+  assert.ok(manager.list().find(p=>p.id==='daily-rewards')?.active,manager.errors.join());
+  assert.equal(other.requestPokerBeans,undefined);
+  assert.equal(poker.registerPokerBeanClaim,undefined);
+  assert.equal(await poker.requestPokerBeans('41',()=>true),undefined);
+  assert.deepEqual(f.sent,[1]);
+  await manager.disable('daily-rewards');
+  assert.equal(poker.requestPokerBeans('41',()=>true),null);
+  await manager.enable('daily-rewards');
+  await poker.requestPokerBeans('41',()=>true);
+  assert.deepEqual(f.sent,[1,2]);
+});
+
+test('云端补领复用账号日账，每次只取一份低保，两份用完后仍能领任务豆', async t => {
+  const f = fixture(t);
+  const beans = f.classes.ActivityGameDataManager = {
+    CanGetDdzFreeBean: true, DdzFreeBeanCount: 0,
+    SendClientGetWeekFreeBeanReq() { f.sent.push(['free', this.DdzFreeBeanCount++]); },
+  };
+  f.controller.options({ codes: false });
+  const claim = () => f.controller.claimBeans('41', () => true);
+  await claim();
+  assert.deepEqual(f.sent, [['free', 0]]);
+  await claim();
+  await claim();
+  assert.deepEqual(f.sent, [['free', 0], ['free', 1]]);
+  assert.equal(beans.DdzFreeBeanCount, 2);
+  f.task.baseVo.TaskRewardItem = [{ ItemID: 9020101, ItemNum: 50 }];
+  await claim();
+  assert.deepEqual(f.sent, [['free', 0], ['free', 1], ['task', 101, 0, 1]]);
+  assert.equal(f.controller.automaticEnabled(), false);
+  const entries = f.settings.get('account:41:attempts').items;
+  assert.equal(entries['free-beans:1'].status, 'confirmed');
+  beans.DdzFreeBeanCount = 0;
+  await claim();
+  assert.equal(f.sent.length, 3);
+  f.timer.ServerDate.setDate(14);
+  await claim();
+  assert.deepEqual(f.sent.at(-1), ['free', 0]);
+});
+
+test('补领遵守排除和取消，定时领取在途时不重复发同一份低保', async t => {
+  const f = fixture(t);
+  const beans = f.classes.ActivityGameDataManager = {
+    CanGetDdzFreeBean: true, DdzFreeBeanCount: 0,
+    SendClientGetWeekFreeBeanReq() { f.sent.push('free'); },
+  };
+  f.controller.options({ excludeBeans: true, codes: false });
+  await f.controller.claimBeans('41', () => true);
+  f.controller.options({ excludeBeans: false });
+  await f.controller.claimBeans('42', () => true);
+  await f.controller.claimBeans('41', () => false);
+  assert.deepEqual(f.sent, []);
+  f.controller.options({ automatic: true, mail: false, tasks: false, sign: false, welfare: false });
+  const run = f.controller.run();
+  const topUp = f.controller.claimBeans('41', () => beans.DdzFreeBeanCount === 0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(f.sent, ['free']);
+  beans.CanGetDdzFreeBean = false;
+  beans.DdzFreeBeanCount++;
+  await Promise.all([run, topUp]);
+  assert.deepEqual(f.sent, ['free']);
+});
 
 test('check-in listeners and existing monthly index work after native configuration has been consumed', async t => {
   const f = fixture(t);
@@ -372,7 +457,7 @@ for (const rendered of [true, false]) test(`restored automation waits for a moun
     assert.equal(f.settings.get('account:41:attempts'), undefined);
     assert.equal(doc.querySelector('[data-reward-option=automatic]').disabled, true);
     assert.equal(doc.querySelectorAll('[data-reward-exclusions] button:disabled').length, 6);
-    assert.equal(doc.querySelectorAll('[data-tree-paid]:disabled').length, 2);
+    assert.equal(doc.querySelectorAll('[data-tree-paid]').length, 0);
   }
 
   hall.initialized = true;
@@ -696,23 +781,13 @@ test('release panel contains six reward cards and three code switches with no ed
   assert.ok([...shadow.querySelectorAll('[data-reward-exclusions] button')].every(button => !button.disabled));
   assert.ok([...shadow.querySelectorAll('[data-reward-code-options] button')].every(button => !button.disabled));
   assert.match(shadow.querySelector('[data-reward-code-options]').textContent, /独立开关/);
-  const free = shadow.querySelector('[data-tree-paid=false]'), paid = shadow.querySelector('[data-tree-paid=true]');
-  assert.equal(free.getAttribute('aria-pressed'), 'true');
-  assert.equal(paid.getAttribute('aria-pressed'), 'false');
-  assert.match(shadow.querySelector('.reward-tree').textContent, /每次最多 200 元宝/);
-  paid.click();
-  assert.equal(f.controller.snapshot().config.treePaid, true);
-  assert.equal(free.getAttribute('aria-pressed'), 'false');
-  assert.equal(paid.getAttribute('aria-pressed'), 'true');
+  assert.equal(shadow.querySelector('[data-tree-paid], .reward-tree'), null);
   f.game.getSelf().ClientId = 42;
-  paid.click();
-  assert.equal(f.controller.snapshot().config.treePaid, false);
+  excluded.click();
   assert.equal(f.settings.get('account:42:options'), undefined);
   f.game.getSelf().ClientId = 41;
-  free.click(); // The old account's panel must refresh before accepting a change.
-  assert.equal(f.controller.snapshot().config.treePaid, true);
-  free.click();
-  assert.equal(f.controller.snapshot().config.treePaid, false);
+  excluded.click();
+  assert.equal(f.controller.snapshot().config.excludeBeans, false);
   excluded.click();
   assert.equal(f.controller.snapshot().config.excludeBeans, true);
   assert.equal(f.controller.snapshot().config.automatic, false);

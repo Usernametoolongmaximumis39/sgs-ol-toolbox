@@ -4,7 +4,7 @@ import { recordingId } from '../recording-id.js';
 import { readSavedReplay } from '../native-history.js';
 import { readReplay, number } from '../replay/reader.js';
 import { cloudCall } from './cloud-records.js';
-import { nextReplayDelay, replayWait } from './replay-clock.js';
+import { nextReplayDelay, replayWait } from '../../../shared/replay-clock.js';
 
 // Only the final event and an unacknowledged file are retained. Never persist a
 // session, login name, replay URL or other seats' game identifiers as metadata.

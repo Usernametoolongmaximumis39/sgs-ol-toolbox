@@ -74,19 +74,25 @@ const panelOperations = new Map([
 const userActions = new Map([
   ['social@0.1.49', ['files']],
   ['player-info@0.4.67', ['upload']],
+  ['player-info@0.4.68', ['upload']],
   ['backgrounds@0.2.32', ['files']],
   ['shanhetu@0.2.91', ['spend', 'clipboard', 'navigation']],
   ['daily-rewards@0.7.67', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.68', ['spend', 'upload', 'clipboard']],
+  ['daily-rewards@0.7.69', ['spend', 'upload', 'clipboard']],
+  ['daily-rewards@0.7.70', ['spend', 'upload', 'clipboard']],
   ['seckill@0.1.13', ['spend']],
   ['skins@0.4.167', ['files']],
   ['skins@0.4.168', ['files']],
   ['poker-lobby@0.3.121', ['upload', 'files', 'clipboard']],
+  ['poker-lobby@0.3.122', ['upload', 'files', 'clipboard']],
+  ['poker-lobby@0.3.123', ['upload', 'files', 'clipboard']],
   ['stargazing@0.3.3', ['navigation']],
   ['ledger@0.3.42', ['files']],
   ['stargazing@0.3.2', ['navigation']],
   ['appearances@0.4.67', ['files', 'navigation']],
   ['appearances@0.4.68', ['files', 'navigation']],
+  ['appearances@0.4.69', ['files', 'navigation']],
   ['ledger@0.3.47', ['files']],
   ['ledger@0.3.48', ['files']],
   ['recharge@0.1.19', ['spend']],
@@ -103,7 +109,7 @@ export function nativeTiming(id, version, name) {
   if (name === 'notify' && mediatedNotifications.has(id)) {
     // Old ledger alerts and contribution invitations rendered their own UI.
     if ((id === 'ledger' && !['0.3.47', '0.3.48'].includes(version)) ||
-        (id === 'appearances' && !['0.4.67', '0.4.68'].includes(version))) return 'startup';
+        (id === 'appearances' && !['0.4.67', '0.4.68', '0.4.69'].includes(version))) return 'startup';
     return 'notify';
   }
   if (userActions.get(id + '@' + version)?.includes(name)) return 'action';

@@ -21,15 +21,7 @@ export async function downloadReportReplay(ctx, gameId, signal, current = () => 
   const expected = accountCode(ctx);
   const active = () => !signal?.aborted && !ctx.scope.signal.aborted && accountCode(ctx) === expected && current();
   if (!expected || !validReportGameId(gameId) || !active()) return null;
-  const login = ctx.native.manager('LoginManager', 'error', item => 'LoginUserName' in item);
-  const account = read(() => login.LoginUserName);
-  // Classic's mail manager exposes the current ServerID even on builds that
-  // do not register GameContext in ClassUtils.
-  const area = Number(context(ctx)?.ServerID ?? read(() =>
-    ctx.native.manager('MailManager', 'decodeClientGetMailNtf', item => 'AreaID' in item).AreaID));
-  if (typeof account !== 'string' || !account.trim() || !Number.isSafeInteger(area) || area < 1) return null;
-  const bytes = await downloadOfficialReplay(ctx.window, { account, area }, gameId, signal, active);
-  return active() ? bytes : null;
+  return downloadOfficialReplay(ctx, gameId, signal, active);
 }
 
 function matchId(value) {

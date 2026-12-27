@@ -1,4 +1,5 @@
 import { isReturnTask } from './return-tasks.js';
+import { freeBeanClaim } from '../../shared/free-beans.js';
 import { confirmedQuestAttempt } from './quest-rewards.js';
 import { planRewards, rows, nativeMethod, taskSkipReason } from './native.js';
 import { planChoiceRewards } from './choice-rewards.js';
@@ -9,7 +10,7 @@ import { DAILY_FREE_GIFT_KEY, DAILY_FREE_GIFT_LABEL } from './daily-free-gift.js
 import { spendReason } from './permissions.js';
 import { shareableCode, reportableCode, parseCodes, parseClipboardCodes, codeAttemptLabel, CLIPBOARD_PARSER_VERSION } from './codes.js';
 
-const defaults = { automatic: false, sign: true, mail: true, tasks: true, welfare: true, treePaid: false, activities: true, autoFlip: false, codes: true, serverCodes: true, clipboardCodes: false, shareCodes: false, ...Object.fromEntries(rewardExclusions.map(([key]) => [key, key !== 'excludeBeans'])) };
+const defaults = { automatic: false, sign: true, mail: true, tasks: true, welfare: true, activities: true, autoFlip: false, codes: true, serverCodes: true, clipboardCodes: false, shareCodes: false, ...Object.fromEntries(rewardExclusions.map(([key]) => [key, key !== 'excludeBeans'])) };
 const names = { sign: '签到', mail: '邮件', tasks: '任务', welfare: '福利', activities: '活动', codes: '兑换码' };
 const safely = fn => { try { return fn(); } catch { return undefined; } };
 const uncertainStatuses = new Set(['pending', 'unconfirmed', 'interrupted']);
@@ -151,8 +152,7 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
     return { ...defaults, codeText: '', codeServerUrl: sources?.defaultUrl || DEFAULT_CODE_SERVER, ...saved,
       ...(saved.schemaVersion !== 2 ? { sign: true, mail: true, tasks: true, welfare: true, activities: true, serverCodes: true } : {}),
       ...(saved.codeServerUrl === 'http://127.0.0.1:17321' && sources?.defaultUrl === DEFAULT_CODE_SERVER ? { codeServerUrl: DEFAULT_CODE_SERVER } : {}),
-      // Legacy automation and purchase history do not authorize paid purchases.
-      schemaVersion: 2, treePaid: saved.treePaid === true, ...(!owner ? { automatic: false } : {}) };
+      schemaVersion: 2, ...(!owner ? { automatic: false } : {}) };
   }
   state.status = config().automatic ? '自动领取已开启，等待检查' : state.status;
   const excludedAttempt = (id, entry) => treeStep(id) || /^lamp:/.test(id) ||
@@ -204,7 +204,7 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
     if (change.clipboardCodes === false || change.serverCodes === false || change.codes === false || change.shareCodes === false || change.codeServerUrl !== undefined) sourceAborter?.abort();
     if (change.clipboardCodes === true) { grants?.retry('clipboard'); sources?.resumeClipboard?.(); nextClipboardAt = 0; }
     if (change.shareCodes === true) grants?.retry('upload');
-    if (change.automatic === true || change.treePaid === true || change.autoFlip === true) grants?.retry('spend');
+    if (change.automatic === true || change.autoFlip === true) grants?.retry('spend');
     if (Object.keys(change).some(name => name !== 'codeText')) nextAutoAt = 0;
     if (typeof change.automatic === 'boolean') state.status = change.automatic ? '自动领取已开启，等待检查' : '自动领取已关闭';
     emit(); return true;
@@ -355,26 +355,43 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
       .finally(() => { running = null; aborter = null; state.running = false; if (!scope.signal.aborted) emit(); });
     emit(); return running;
   }
-  function run(source = 'automatic') {
+  // A one-shot scan shares the daily ledger and never enables the timer.
+  // Let an in-flight scan finish first, including a codes-only scan.
+  async function claimBeans(owner, needed) {
+    const date = day();
+    if (!date || account() !== owner || config().excludeBeans) return;
+    if (running) {
+      const count = safely(() => adapter.manager('ActivityGameDataManager').DdzFreeBeanCount);
+      await running;
+      // The counter may update before the wallet. Don't consume the next
+      // allowance if the overlapping cycle just obtained one.
+      if (safely(() => adapter.manager('ActivityGameDataManager').DdzFreeBeanCount) > count) return;
+    }
+    if (!needed() || account() !== owner || date !== day() || config().excludeBeans) return;
+    await run('beans', needed);
+  }
+  function run(source = 'automatic', needed) {
+    const beansOnly = source === 'beans';
     if (running) return running;
-    if (state.sourceLoading) return Promise.resolve(snapshot());
+    if (state.sourceLoading && !beansOnly) return Promise.resolve(snapshot());
     const owner = account(), date = day();
     if (!owner || !date || scope.signal.aborted) {
       state.status = !owner ? '等待登录账号就绪' : !date ? '等待游戏服务器日期就绪' : '插件已停用'; emit(); return Promise.resolve(snapshot());
     }
     const initial = config();
-    if (!initial.automatic && !initial.codes) return Promise.resolve(snapshot());
+    if (!beansOnly && !initial.automatic && !initial.codes) return Promise.resolve(snapshot());
     // A first run can start before the account monitor's first tick.
     // Adopt its owner now so that tick cannot abort this same-account run.
     if (seenAccount !== owner) { seenAccount = owner; logs = []; }
     aborter = new AbortController();
     const signal = aborter.signal;
     const valid = () => !scope.signal.aborted && !signal.aborted && account() === owner && day() === date;
-    const ordinaryRewards = () => source !== 'clipboard' && config().automatic;
+    const ordinaryRewards = () => beansOnly || source !== 'clipboard' && config().automatic;
     const enabled = category => config()[category] && (category === 'codes' || ordinaryRewards());
     const planContext = {
+      beansOnly,
       welfareValid: () => valid() && enabled('welfare'),
-      treePaidEnabled: () => valid() && enabled('welfare') && config().treePaid,
+      treeAuthorized: () => !grants || grants.has('spend'),
     };
     const storageKey = key(owner) + 'attempts';
     const previous = settings.get(storageKey, {});
@@ -458,6 +475,7 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
       }
       const selection = () => {
         const selected = config();
+        if (beansOnly) Object.assign(selected, { codes: false, autoFlip: false });
         if (!ordinaryRewards()) Object.assign(selected, { sign: false, mail: false, tasks: false, welfare: false, activities: false, autoFlip: false });
         // Pre-fix clipboard queues lack provenance and may contain private prose.
         // Preserve their stored value until import, but never send that old queue.
@@ -474,9 +492,12 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
       if (source !== 'clipboard' && valid() && selection().codes && selection().clipboardCodes && sources && sources.canReadClipboard?.() !== false) await importCodes('clipboard', { duringRun: true, signal });
       if (valid() && selection().codes && selection().serverCodes && sources) await importCodes('server', { duringRun: true, signal });
       try {
-        if (valid()) {
+        // Native relief already has all the eligibility data it needs.
+        // Don't delay that claim on unrelated configuration or list replies.
+        const relief = beansOnly && initial.activities && safely(() => freeBeanClaim(adapter.manager('ActivityGameDataManager')));
+        if (valid() && !(relief && !ledger.items[relief.key] && safely(relief.eligible))) {
           giftCheckedAt = now();
-          const prepared = await adapter.prepare?.(selection(), { signal, valid });
+          const prepared = await adapter.prepare?.(selection(), { signal, valid: beansOnly ? () => valid() && needed() : valid });
           planContext.questInfo = prepared?.questInfo;
           dailyFreeGiftCount = prepared?.dailyFreeGiftCount;
           treeReady = prepared?.treeReady !== false;
@@ -488,12 +509,13 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
       if (valid()) reconcile();
       const codeTotal = inspect(selection(), planContext).actions.filter(item => item.category === 'codes').length;
       let codeAttempted = 0;
-      while (valid() && count < 200) {
+      let freeBeanSent = false;
+      while (valid() && count < 200 && (!beansOnly || needed())) {
         const selected = selection();
         const plan = inspect(selected, planContext);
         const syncKind = enabled('activities') && Object.keys(militaryNames).find(kind => !militaryLists.has(kind) &&
           (plan.actions.some(item => militaryKind(item.key) === kind) || Object.entries(ledger.items).some(([key, entry]) =>
-            militaryKind(key) === kind && uncertainStatuses.has(entry?.status) && !excludedAttempt(key, entry))));
+            !beansOnly && militaryKind(key) === kind && uncertainStatuses.has(entry?.status) && !excludedAttempt(key, entry))));
         if (syncKind) {
           const lists = await syncMilitaryLists(adapter, syncKind, { signal, valid: () => valid() && enabled('activities'), timeout: Math.min(timeout, 2500) });
           if (!valid()) break;
@@ -516,6 +538,7 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
         }
         unresolved = Object.entries(ledger.items).filter(([id, entry]) => !excludedAttempt(id, entry) && uncertainStatuses.has(entry?.status)).length + newPermanentUnresolved.size;
         const canClaim = item => {
+          if (beansOnly && freeBeanSent && item.key.startsWith('free-beans:')) return false;
           if (treeStep(item.key)) {
             // Plan each step from the current tree and bag, including after a reload.
             return treeReady && !treeSentThisRun.has('welfare:tree:claim') && !treeSentThisRun.has(item.key) && !skipped.has(item.key);
@@ -544,9 +567,10 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
         // spending the 200-send budget or permanently skipping that key.
         const ready = item => canClaim(item) && safely(item.eligible);
         const gift = plan.actions.find(item => item.key === DAILY_FREE_GIFT_KEY);
-        const action = gift && ready(gift) ? gift :
+        const low = beansOnly && plan.actions.find(item => item.key.startsWith('free-beans:') && ready(item));
+        const action = low || (gift && ready(gift) ? gift :
           plan.actions.find(item => item.category !== 'codes' && !treeStep(item.key) && ready(item)) ||
-          plan.actions.find(ready);
+          plan.actions.find(ready));
         if (!action) break;
         if (!valid()) break;
         if (!enabled(action.category)) { skipped.add(action.key); continue; }
@@ -584,7 +608,7 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
         // A settings edit while the intent is being saved/displayed must
         // not turn a skipped operation into a day-long pending claim.
         const current = config();
-        const cancelled = !enabled(action.category) || (action.category !== 'codes' &&
+        const cancelled = beansOnly && !needed() || !enabled(action.category) || (action.category !== 'codes' &&
           (rewardExclusions.some(([key]) => current[key] !== selected[key]) ||
            (action.key.startsWith('free-flip:') && !current.autoFlip) || (isTree && grants?.has('spend') === false)));
         const result = cancelled || !safely(action.eligible) ? { status: 'not-sent' } :
@@ -600,6 +624,7 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
           write(records);
           continue;
         }
+        if (action.key.startsWith('free-beans:')) freeBeanSent = true;
         if (isTree) {
           if (action.key === 'welfare:tree:claim' && result.status === 'confirmed') {
             // The refreshed tree may expose another cut or another pending reward.
@@ -657,7 +682,7 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
       return snapshot();
     })().catch(() => { state.status = '读取或领取发生异常，本轮已停止'; log('system', state.status, 'error'); return snapshot(); }).finally(() => {
       state.running = false; running = null; aborter = null;
-      if (source !== 'clipboard') nextAutoAt = valid() ? now() + 60000 : 0;
+      if (source !== 'clipboard' && !beansOnly) nextAutoAt = valid() ? now() + 60000 : 0;
       nextClipboardAt = now() + 1000; emit();
     }).then(completeRun, failRun);
     return runResult;
@@ -674,7 +699,7 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
       void importCodes('clipboard').then(changed => { if (changed && config().codes) void run('clipboard'); });
     }
   }, 2000);
-  return { snapshot, automaticEnabled: () => config().automatic, options, run, stop, refresh, refreshChoices, claimChoice, importCodes,
+  return { snapshot, automaticEnabled: () => config().automatic, options, run, claimBeans, stop, refresh, refreshChoices, claimChoice, importCodes,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
 }
 

@@ -3,7 +3,9 @@ import { mkdir, mkdtemp, writeFile, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import { createMarketServer } from './market-server.mjs';
+import { routeFixturePackages } from './browser-package-fixture.mjs';
 import { appearanceFixtureStore } from './browser-appearance-store-fixture.mjs';
+import { selectInfoPlugin } from './browser-info-select.mjs';
 import { bundlePlugin, makePluginPackage } from './plugin-packages.mjs';
 import { startManagedSync } from './sync-admin/server.mjs';
 import { openSyncAdmin, pairPrivateSync } from './browser-sync-fixture.mjs';
@@ -39,10 +41,15 @@ try {
     return route.abort();
   };
   await context.route('**/*', routeFixture);
+  const fixtures = await Promise.all(['baisheng', 'appearances'].map(async id => {
+    const bundle = await bundlePlugin(id), baseVersion = bundle.manifest.version;
+    const [major, minor, patch] = baseVersion.split('.').map(Number);
+    return { id, baseVersion, upgrade: await makePluginPackage(bundle, `${major}.${minor}.${patch + 1}-local`) };
+  }));
+  await routeFixturePackages(context, server.url, fixtures.map(item => item.upgrade));
   const admin = await openSyncAdmin(context, syncServer);
   const page = await context.newPage(); page.on('pageerror', e => errors.push(e.message));
-  for (const id of ['baisheng', 'appearances']) {
-    const baseVersion = (await bundlePlugin(id)).manifest.version;
+  for (const { id, baseVersion, upgrade } of fixtures) {
     await page.goto(`${server.url}/dev/info.html?plugin=${id}${id === 'appearances' ? '&sync=managed' : '&reconnect=1'}`);
     await page.waitForFunction(() => window[Symbol.for('sgs.ol.toolbox.core')]?.manager);
     const host = page.locator('[data-sgs-toolbox="core"]'), root = host.locator('.sgs-info');
@@ -372,6 +379,7 @@ try {
       await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.disable('appearances'));
       assert.equal(await detailHost.count(),0);
       await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.enable('appearances'));
+      await selectInfoPlugin(host, 'appearances');
       checks.push('appearances: built-in detail, JSON import entry, no external popup, sorts, search, 248/280/420px, close, Escape and disable cleanup');
       await page.evaluate(() => {
         const d=window.__SGS_TOOLBOX_DEMO__, realNow=Date.now;
@@ -500,8 +508,6 @@ try {
       checks.push('appearances: unbound account makes no request, pairing starts automatic sync, verified repair uploads, paired tab restores an empty store, manual retry is idempotent');
 
     }
-    const [major, minor, patch] = baseVersion.split('.').map(Number);
-    const upgrade = await makePluginPackage(await bundlePlugin(id), `${major}.${minor}.${patch + 1}-local`);
     await page.evaluate(async ({ id, upgrade }) => { const m = window[Symbol.for('sgs.ol.toolbox.core')].manager; await m.disable(id); await m.enable(id); await m.reload(id); await m.install(upgrade); await m.rollback(id); }, { id, upgrade });
     assert.equal(await page.evaluate(id => window[Symbol.for('sgs.ol.toolbox.core')].manager.list().find(row => row.id === id).version, id), baseVersion);
     await page.evaluate(id => window[Symbol.for('sgs.ol.toolbox.core')].manager.uninstall(id), id); assert.equal(await root.count(), 0);

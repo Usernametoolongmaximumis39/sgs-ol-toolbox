@@ -2,6 +2,7 @@ import { mountPokerPenalty } from './penalty.js';
 import { ResourceScope } from '../../core/resources.js';
 import { POKER_TABLE_SCENE } from '../../shared/poker-table-mode.js';
 import { read } from '../../shared/safe-read.js';
+import { freeBeanClaim } from '../../shared/free-beans.js';
 import { mountPokerMatch, pokerMatchPlatform } from './native-match.js';
 import { mountPokerForcedMatch } from './forced-match.js';
 import { bindMatchButton } from './match-button.js';
@@ -277,6 +278,9 @@ export function createNativeLobby(ctx) {
         expectedScene.matchEffect.visible = false;
       }
       expectedScene.matchResultError?.();
+      // Refresh from the native wallet even if the hidden lobby missed
+      // the inventory event during settlement.
+      read(() => expectedScene.updateCoinInfo?.());
       tryMount(expectedScene, visit);
     }
     returning.interval(finish, 35);
@@ -295,6 +299,11 @@ export function createNativeLobby(ctx) {
       // DouDiZhu2023Scene fills this from the native spendable 欢乐豆 balance.
       const count = current?.active?.() && read(() => current.scene.coinOwnCnt);
       return Number.isSafeInteger(count) ? Math.max(0, count) : null;
+    },
+    claimFreeBeans() {
+      if (!current?.active() || this.happyBeans() !== 0) return false;
+      const claim = freeBeanClaim(current.scene.adManager);
+      return !!claim && claim.send() !== false;
     },
     canSwitchTable,
     switchTable() {

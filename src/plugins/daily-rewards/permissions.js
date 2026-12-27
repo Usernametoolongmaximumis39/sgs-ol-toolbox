@@ -22,4 +22,4 @@ export function createRewardPermissions(ctx) {
   return { has, blocked, request, retry: name => dismissed.delete(name) };
 }
 
-export const spendReason = '按当前设置使用砍树道具或消耗地主豆。仅在允许发财树代购时，缺少道具可每次最多花费 200 元宝。';
+export const spendReason = '福利领奖会使用已有斧子，缺少时按游戏定价自动购买一把，可能消耗元宝。商店兑换按设置消耗地主豆。';

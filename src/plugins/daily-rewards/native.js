@@ -65,6 +65,11 @@ export function createNativeAdapter(ctx, ready = () => true) {
     const validate = value => live(value) && typeof value === 'object' && read(() => guards[name](value));
     const type = read(() => ctx.game.getClass(name));
     if (validate(type)) return type;
+    if (name === 'ActivityGameDataManager') {
+      const scene = read(() => ctx.game.getScene());
+      if (scene?.SceneName === 'DouDiZhu2023Scene' && validate(scene.adManager) &&
+          scene.adManager.proxy === ctx.game.getServerProxy?.()) return scene.adManager;
+    }
     for (const key of ['instance', '_instance', 's_instance', 'Instance']) {
       const d = type && Object.getOwnPropertyDescriptor(type, key);
       if (d && 'value' in d && validate(d.value)) return d.value;
@@ -237,7 +242,7 @@ export function taskSkipReason(task, { allowSelection = false, allowRepeat = fal
   return '';
 }
 
-export function planRewards(adapter, selected = {}, { welfareValid, treePaidEnabled, questInfo } = {}) {
+export function planRewards(adapter, selected = {}, { welfareValid, treeAuthorized, questInfo, beansOnly } = {}) {
   const actions = [], notes = [], cycle = adapter.day();
   const reservedIds = currentTavernTaskIds(adapter);
   const note = (category, text) => notes.push({ category, text });
@@ -362,7 +367,7 @@ export function planRewards(adapter, selected = {}, { welfareValid, treePaidEnab
   for (const [category, plan] of [['welfare', planWelfare], ['welfare', planFreeWelfare], ['activities', planActivities], ['activities', planFreeFlip], ['codes', planCodes]]) {
     try {
       const scopedAdapter = plan === planWelfare && welfareValid
-        ? { ...adapter, treePaidEnabled, valid: () => welfareValid() && adapter.valid?.() !== false }
+        ? { ...adapter, treeAuthorized, valid: () => welfareValid() && adapter.valid?.() !== false }
         : adapter;
       const extra = plan(scopedAdapter, selected);
       actions.push(...extra.actions); notes.push(...extra.notes);
@@ -375,6 +380,12 @@ export function planRewards(adapter, selected = {}, { welfareValid, treePaidEnab
   });
   const exclusionsEnabled = rewardExclusions.some(([key]) => selected[key]);
   const allowed = action => {
+    if (beansOnly) {
+      if (selected.excludeBeans || action.category === 'codes' || action.key.startsWith('welfare:tree:') ||
+          action.exclusionMode === 'free-draw') return false;
+      const items = read(() => typeof action.rewards === 'function' ? action.rewards() : action.rewards);
+      if (read(() => excludedReward(adapter, { excludeBeans: true }, items)) !== '欢乐豆') return false;
+    }
     if (!exclusionsEnabled || action.category === 'codes' || action.exclusionMode === 'free-draw') return true;
     if (action.key === 'free-general-pack') return !selected.excludeRecruit;
     if ((action.key.startsWith('free-beans:') || action.key.startsWith('activity:ddz-tll:') || action.key === 'officer:day') && selected.excludeBeans) return false;

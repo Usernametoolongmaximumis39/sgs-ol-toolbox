@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.589"
+    "version": "0.6.590"
   },
   "plugins": [
     {
@@ -31,7 +31,7 @@
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.67",
+      "version": "0.4.68",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -47,10 +47,10 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "改善武将列表筛选，举报和风险提示查询受上传权限控制。联网查询涉及玩家标识，提交举报还会发送所选材料。",
-      "packageUrl": "packages/player-info/0.4.67.json",
-      "sha256": "26e51d921cf1fbd09b8461fc89d6ec2afb8b6b013c7d07663f420f71a6c4b682",
-      "nativeSignature": "07c6fe91bed0694c25a8380176a0a75093ccacd9fe9afb43c9d89aa5c7ced6df3e5552c1de256a7143be3bfaaa2be76057cb55feb168e8ccf9381f3d47da4800"
+      "releaseNotes": "举报取证改用游戏战绩查询缺少的录像。查询需联网，提交举报仍会上传举报材料。",
+      "packageUrl": "packages/player-info/0.4.68.json",
+      "sha256": "a19ffec44972cedaadd1e984f64efecf7d5e599ed9fdc38cb8a4d09b179847a5",
+      "nativeSignature": "74d9fdf829868393534d4fee1f90c2c66d0ad85173e8bcc2eb693c270edfcb84fc6afb61789678ef0d5716ce5cd9375b8be84be348140d3c1e13c9f7ea419c05"
     },
     {
       "id": "card-styles-extra",
@@ -176,7 +176,7 @@
     {
       "id": "daily-rewards",
       "name": "日常领奖",
-      "version": "0.7.68",
+      "version": "0.7.70",
       "icon": {
         "paths": [
           "M3 8h18v4H3ZM5 12v9h14v-9M12 8v13",
@@ -188,13 +188,13 @@
         "automation"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.38",
+      "minCoreVersion": "0.6.590",
       "apiVersion": 1,
       "description": "签到、任务、邮件与活动自动领奖",
-      "releaseNotes": "修复在线奖励、邮件和部分活动漏领，增加主线章节基础奖励和累计祈福达标奖励。根据设置申请剪贴板、上传或消费权限。发财树代购开启后缺少道具时每次最多消耗 200 元宝。",
-      "packageUrl": "packages/daily-rewards/0.7.68.json",
-      "sha256": "46fa079d96974e21a94faf87187031595cf5507abdb17531f4fdfd9a0e520c63",
-      "nativeSignature": "5d4838120e5f785f2364f97f6830c7829c20b7bba52334360db892731785eda65248a89de147c22c850c175d381365dd374e432cef15802f602878db4acbdd0b"
+      "releaseNotes": "开启福利领奖并授权消费后，发财树缺斧时会按游戏当前价格自动购买一把。改善欢乐豆免费领取状态和次数检查。",
+      "packageUrl": "packages/daily-rewards/0.7.70.json",
+      "sha256": "67c7c0e1cad9d4118ee44faac42a509a46cc30113a2248fb8875489b9352809c",
+      "nativeSignature": "2b30f2737afeea2e8c10c1e71951a8ccb02bcf84d6e1301891665506101bb6ae32d20e02edef5e8e9d5f11ba582c595205dab4401bd1ca4c5a5ccaaa79f46005"
     },
     {
       "id": "seckill",
@@ -295,7 +295,7 @@
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.121",
+      "version": "0.3.123",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -307,13 +307,13 @@
         "tools"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.272",
+      "minCoreVersion": "0.6.590",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "复制、读取录像和云端操作增加权限检查。启用云端后会上传对局资料和录像，连打会消耗欢乐豆和额度。",
-      "packageUrl": "packages/poker-lobby/0.3.121.json",
-      "sha256": "bed74f57bf7f19f32542786b4b70f11e7cefaf6cb7ca5234863b14eea3c3a8eb",
-      "nativeSignature": "a2cd1eb4473e54f59989c2ce7a9943cc5d9c952e51e302f19f7f8584f009774528089b665b6e0978b36f25d951a1029534d6d52b0f64b3dbfee5ffe23e379f02"
+      "releaseNotes": "玄算连打在欢乐豆为零时会尝试领取免费欢乐豆。日常领奖插件启用时遵循它的领奖和排除设置。仍为零或无法读取余额时停止连打。云端补交改用游戏战绩的录像查询，仍会向云端上传对局和录像资料。",
+      "packageUrl": "packages/poker-lobby/0.3.123.json",
+      "sha256": "b188a3b27f8b8d92cfe8ac0c97ecb87049bdd8a8d4898b557dc131f2b436bce5",
+      "nativeSignature": "af19a09157268e2b1866e833dbcadae8cbc5c5da89264dff3b15b52593a0e1bfce6ecde80da5f20e4414d6ed2373052c252b58b1a3bee7fc759d840d06ee070d"
     },
     {
       "id": "themes-flow",
@@ -387,7 +387,7 @@
     {
       "id": "appearances",
       "name": "出框与胜率统计",
-      "version": "0.4.67",
+      "version": "0.4.69",
       "icon": {
         "paths": [
           "M3 20h18",
@@ -403,10 +403,10 @@
       "minCoreVersion": "0.6.346",
       "apiVersion": 1,
       "description": "统计排位、斗地主、单骑出框与胜率",
-      "releaseNotes": "支持查看同场记录和设置武将胜场目标。改善战绩查看与导出，导出包含当前账号全部本机记录。参与战绩贡献时会向服务器上传对局资料，受上传权限控制。",
-      "packageUrl": "packages/appearances/0.4.67.json",
-      "sha256": "a65d09b49b5593fe25fc06b6000a67bf9fdcec15aa09770c981f5f117f8767e4",
-      "nativeSignature": "473f1d847c8a853dbdf40578598cf2f020131f56a645f00083247399b93b2356c9dc29dcf12eaf2d9a8fdaa147b3cc717bbe3995c942af57dce068c591951207"
+      "releaseNotes": "空闲补收改用游戏战绩查询缺少的录像。查询需联网，主动参与战绩贡献时仍会向服务器上传对局资料。",
+      "packageUrl": "packages/appearances/0.4.69.json",
+      "sha256": "b548de65738ae87797cb62da2864767a486d7ca120b626f657c1539657bf4002",
+      "nativeSignature": "b0831eddcc648f65985d7fb9badc6f9cec81f3fc3d9143cc2cb64accd3d8cca46d39825aae9e649c545f67ef57c78a728ffd9c2543dcba0967e2dd6bc8fb2a06"
     },
     {
       "id": "ledger",

@@ -19,7 +19,7 @@ import { verifyPackage } from '../src/core/packages.js';
 import { eligibleMode, projectSettlement, winSummary, winStatistics, retainedScope } from '../src/plugins/appearances/battle.js';
 import { BACKUP_FORMAT } from '../src/plugins/appearances/controller.js';
 import { appearanceFixture } from './fixtures/poker-replay.js';
-import { downloadAppearanceReplay } from '../src/core/appearance-replay-download.js';
+import { createDevAppearanceSync } from '../src/core/dev-appearance-sync.js';
 
 const projectAchievements = packet => projectAchievementReply(packet)?.snapshot ?? null;
 const ach = { AchievementAll: { Achievement: [
@@ -319,17 +319,16 @@ test('appearances: replay backfill waits for successful sync, skips older and sy
   const transport = (_account, _records, _signal) => new Promise((resolve, reject) => exchanges.push({ resolve, reject }));
   transport.available = () => true;
   transport.backfillReady = () => round;
-  transport.readReplay = (...args) => downloadAppearanceReplay(f.ctx.window, ...args);
+  transport.readOfficialReplay = createDevAppearanceSync(f.ctx.window, {}, {}).readOfficialReplay;
   f.ctx.devAppearanceSync = transport;
   let downloadGameId;
+  f.proxy._events.close = [{ caller: { RequestRecord(id, caller, callback) {
+    downloadGameId = id;
+    downloads.push('native');
+    callback.call(caller, { code: 0, data: { record_url: 'https://olgamevideofile.sanguosha.com/record.zip' } }, id);
+  } } }];
   f.ctx.window.fetch = async url => {
-    const location = new URL(url);
-    downloads.push(location.hostname);
-    if (location.hostname === 'ol-video.sanguosha.com') {
-      downloadGameId = location.searchParams.get('gameid');
-      assert.equal(location.searchParams.get('account'), 'test-account');
-      return Response.json({ code: 0, data: { record_url: 'https://olgamevideofile.sanguosha.com/record.zip' } });
-    }
+    downloads.push(new URL(url).hostname);
     if (downloadGameId === '1004') return new Response(null, { status: 503 });
     return new Response(appearanceFixture({ gameId: downloadGameId }));
   };
@@ -366,7 +365,7 @@ test('appearances: replay backfill waits for successful sync, skips older and sy
   await flush(); tick();
   for (let i = 0; i < 20 && controller.view().matches.length < 2; i++) await flush();
   assert.equal(downloadGameId, '1003');
-  assert.deepEqual(downloads, ['ol-video.sanguosha.com', 'olgamevideofile.sanguosha.com']);
+  assert.deepEqual(downloads, ['native', 'olgamevideofile.sanguosha.com']);
   assert.deepEqual(controller.view().matches.map(match => match.gameId), ['1002', '1003']);
   assert.deepEqual(controller.view().records.at(-1).general, [1, 2, 3, 4]);
   assert.equal(controller.view().historyStatus, status);

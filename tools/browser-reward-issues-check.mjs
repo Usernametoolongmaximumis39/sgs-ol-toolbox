@@ -448,14 +448,8 @@ try {
     settings.set('account:41:options', { schemaVersion: 2, automatic: true, welfare: true, sign: false, mail: false, tasks: false, activities: false, codes: false });
     await api.manager.reload('daily-rewards');
   });
-  const freeTree = host.locator('[data-tree-paid=false]'), paidTree = host.locator('[data-tree-paid=true]');
-  assert.equal(await freeTree.getAttribute('aria-pressed'), 'true');
-  assert.match(await host.locator('.reward-tree-title').innerText(), /每次最多 200 元宝/);
+  assert.equal(await host.locator('[data-tree-paid], .reward-tree').count(), 0);
   await page.clock.fastForward(3000);
-  await status.filter({ hasText: '本轮完成，已确认领取 0 项' }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.sent), [], 'old attempts are not purchase consent');
-  await paidTree.press('Enter');
-  assert.equal(await paidTree.getAttribute('aria-pressed'), 'true');
   await page.waitForFunction(() => window.__SGS_TOOLBOX_DEMO__.sent.some(call => call[0] === '购买无回执'));
   await page.clock.fastForward(8500);
   await status.filter({ hasText: '发财树本轮未收到确认，下轮会按游戏状态继续' }).waitFor();

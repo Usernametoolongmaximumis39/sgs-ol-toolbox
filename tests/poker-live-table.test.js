@@ -7,6 +7,7 @@ import { canSwitchPokerLiveTable, installPokerLiveTable, openPokerLiveTable, isP
 import { createPokerAdvisor } from '../src/plugins/poker-lobby/live/training-advisor.js';
 import { createPokerAdvisor as cloudAdvisor } from '../src/plugins/poker-lobby/live/model-advisor.js';
 import { createCloudSeries } from '../src/plugins/poker-lobby/live/cloud-series.js';
+import { createCloudMatch } from '../src/plugins/poker-lobby/live/cloud-match.js';
 import { createPokerTableState } from '../src/plugins/poker-lobby/live/table-state.js';
 import { playPokerBattleStart } from '../src/plugins/poker-lobby/live/native-battle-start.js';
 import { attachPlayAreas } from '../src/plugins/poker-lobby/replay/native-plays.js';
@@ -1358,6 +1359,75 @@ test('cloud series accounts only for confirmed self results, once per table and 
   assert.equal(series.view(),null);
 });
 
+test('云端只按原生欢乐豆实额续打，领取和名额都绑定当前匹配', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'] });
+  const advance = async ms => { t.mock.timers.tick(ms); await Promise.resolve(); await Promise.resolve(); };
+  for (const scenario of ['one','delayed','empty','stop','switch','timeout','unknown','queue','entry','fallback']) {
+    const scope = new ResourceScope();
+    const proxy = { ConnectedSucess1:true, ConnId:7 };
+    let owner = '41', amount = ['one','queue','entry'].includes(scenario) ? 1 : scenario === 'unknown' ? null : 0;
+    let starts = 0, scans = 0, permits = 0, releases = 0, needed, authorize, status;
+    const ctx = { scope, native:{account:()=>({id:owner})}, game:{getServerProxy:()=>proxy},
+      requestPokerBeans: scenario === 'fallback' ? undefined : async (_, valid) => {
+        scans++;
+        needed = valid;
+        if (scenario === 'timeout') await new Promise(()=>{});
+      } };
+    const actions = { canStartAutomatic:true, automaticPhase:'idle',
+      startAutomatic(fn) {
+        authorize = fn;
+        if (!fn()) return false;
+        starts++;
+        this.automaticPhase = 'entering';
+        return true;
+      } };
+    const lobby = { actions:()=>actions, happyBeans:()=>amount, claimFreeBeans() { scans++; return true; } };
+    const m = createCloudMatch(ctx, ()=>true, async signal=>{
+      permits++;
+      if (scenario === 'queue' && permits === 1)
+        await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+      return { release:()=>releases++ };
+    }, text=>{status=text});
+    m.start(lobby, undefined, true);
+    await advance(0);
+    if (scenario === 'one') {
+      assert.deepEqual([scans,permits,starts],[0,1,1]);
+    } else if (scenario === 'unknown') {
+      await advance(3200);
+      assert.deepEqual([scans,permits,starts,m.busy()],[0,0,0,false]);
+      assert.match(status,/无法确认/);
+    } else {
+      if (scenario === 'entry' || scenario === 'queue') {
+        amount = 0;
+        if (scenario === 'entry') { assert.equal(authorize(),false); actions.automaticPhase='idle'; }
+        await advance(200);
+        await advance(200);
+        assert.equal(releases,1);
+      } else assert.equal(permits,0);
+      assert.equal(scans,1,scenario);
+      if (scenario === 'stop') m.stop();
+      if (scenario === 'switch') owner = '42';
+      await advance(600);
+      if (['stop','switch','timeout','empty'].includes(scenario)) {
+        await advance(scenario === 'timeout' ? 12000 : 1800);
+        assert.equal(m.busy(),false,scenario);
+        assert.equal(needed(),false);
+        if (scenario === 'empty') assert.match(status,/欢乐豆为 0，已停止/);
+        amount = 1;
+        await advance(400);
+        assert.equal(permits,0);
+      } else {
+        assert.equal(m.busy(),true);
+        amount = 1;
+        await advance(200);
+        assert.equal(starts,scenario === 'entry' ? 2 : 1,scenario);
+      }
+      assert.equal(scans,1);
+    }
+    scope.dispose();
+  }
+});
+
 test('cloud series waits for confirmed settlement and closed room, and can stop throughout return', async t => {
   t.mock.timers.enable({ apis:['setTimeout'] });
   const drain = async () => { for (let i=0;i<90;i++) await Promise.resolve(); };
@@ -1383,7 +1453,7 @@ test('cloud series waits for confirmed settlement and closed room, and can stop 
     const actions = {canStartAutomatic:true,assignedTable:77,automaticPhase:'idle',
       startAutomatic(allow){ if (!allow()) return false; starts++; this.automaticPhase='queued'; return true; },
       cancelAutomatic(){ this.automaticPhase='idle'; return true; }};
-    const lobby = {actions:()=>actions,captureTableOrigin:()=>({matchActions:actions}),
+    const lobby = {actions:()=>actions,happyBeans:()=>1,captureTableOrigin:()=>({matchActions:actions}),
       matchSuccessDeadline:()=>0,restoreAfterTable(){actions.automaticPhase='idle';returns++;}};
     f.ctx.window.fetch = async (url,init) => {
       const name=url.split('/').pop(), [,seq,event]=JSON.parse(init.body);

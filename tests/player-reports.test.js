@@ -31,6 +31,10 @@ function setup(t, replay = false) {
       Data: { Data: { buffer: new Uint8Array(state.bytes).buffer, length: state.bytes.length } } } : null,
   };
   const proxy = {
+    _events: { close: { caller: { RequestRecord(id, caller, callback) {
+      requests.push({ url: 'native', id });
+      callback.call(caller, { code: 0, data: { record_url: fileUrl } }, id);
+    } } } },
     on(type, owner, fn) { listeners.set(type, fn); }, off(type) { listeners.delete(type); },
   };
   const ctx = { scope: new ResourceScope(), game: {
@@ -41,8 +45,6 @@ function setup(t, replay = false) {
     requests.push({ url, ...options });
     if (url === post) return state.begin ? state.begin(options) : Response.json(pending, { status: 201 });
     if (url === post + '/replay') return state.upload ? state.upload(options) : Response.json(received);
-    if (url.startsWith('https://ol-video.sanguosha.com/api/video/getRecord?'))
-      return Response.json({ code: 0, data: { record_url: fileUrl } });
     if (url === fileUrl) return new Response(state.bytes);
     throw new Error('Unknown route');
   } } };
@@ -81,14 +83,14 @@ test('reporting sends only the confirmed choice and public identifiers, waits fo
   assert.equal(f.requests.length, 4);
   const [start, lookup, file, finish] = f.requests;
   assert.equal(start.url, post);
-  assert.equal(new URL(lookup.url).searchParams.get('account'), 'only-for-game');
-  assert.equal(new URL(lookup.url).searchParams.get('gameid'), gameId);
+  assert.deepEqual(lookup, { url: 'native', id: gameId });
+  assert.ok(f.requests.every(r => !r.url.includes('only-for-game')));
   assert.equal(file.url, fileUrl);
   assert.equal(finish.url, post + '/replay');
   assert.equal(finish.headers.Authorization, 'Bearer ' + pending.token);
   assert.equal(finish.headers['X-Game-Id'], gameId);
   assert.deepEqual(finish.body, f.state.bytes);
-  for (const item of f.requests) {
+  for (const item of [start, file, finish]) {
     assert.equal(item.credentials, 'omit');
     assert.equal(item.redirect, 'error');
     assert.equal(item.referrerPolicy, 'no-referrer');

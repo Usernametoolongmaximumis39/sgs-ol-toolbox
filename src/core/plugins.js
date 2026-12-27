@@ -28,6 +28,7 @@ function rollbackCopy(id, pkg) {
 }
 
 export class PluginManager {
+  #pokerBeanClaim;
   #nativePins;
   #bundled = new WeakMap();
   #verified = new WeakMap();
@@ -391,6 +392,20 @@ export class PluginManager {
         registerQuickVoice: spec => { if (!scope.closed) return scope.add(audioSchemes.register(id, 'voice', spec)); },
       },
       ...(id === 'ledger' && devLedgerSync ? { devLedgerSync } : {}),
+      // Only the two native plugins participate. Never hand out reward
+      // settings, the controller, or the result of its account scan.
+      ...(id === 'daily-rewards' && { registerPokerBeanClaim: claim => {
+        if (scope.closed) return;
+        this.#pokerBeanClaim = claim;
+        scope.add(() => { if (this.#pokerBeanClaim === claim) this.#pokerBeanClaim = undefined; });
+      } }),
+      ...(id === 'poker-lobby' && { requestPokerBeans: (owner, needed) => {
+        if (scope.closed) return;
+        const claim = this.#pokerBeanClaim;
+        if (!claim) return null;
+        return Promise.resolve(claim(owner, () => !scope.closed && this.#pokerBeanClaim === claim && needed()))
+          .then(() => undefined);
+      } }),
       ...(id === 'poker-lobby' && { pokerTableCards: {
         getSetting: (key, fallback) => scope.closed ? fallback : this.pokerTableCards.getSetting(key, fallback),
         open: scene => {

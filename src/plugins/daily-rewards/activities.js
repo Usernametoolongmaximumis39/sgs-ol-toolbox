@@ -1,4 +1,5 @@
 import { read } from '../../shared/safe-read.js';
+import { freeBeanClaim } from '../../shared/free-beans.js';
 import { isReturnTask } from './return-tasks.js';
 import { nativeMethod } from './native-method.js';
 // Reconstructed from static client evidence; only already-owned reward rights.
@@ -581,15 +582,9 @@ export function planActivities(adapter, selected = {}) {
   });
 
   group('免费低保豆', () => {
-    const manager = adapter.manager('ActivityGameDataManager');
-    if (!method(manager, 'SendClientGetWeekFreeBeanReq')) return;
-    const before = Number(manager.DdzFreeBeanCount);
-    if (!Number.isInteger(before) || before < 0) return;
-    add({ key: `free-beans:${before}`, label: '斗地主免费低保豆', manager,
+    const claim = freeBeanClaim(adapter.manager('ActivityGameDataManager'));
+    if (claim) add({ ...claim, label: '斗地主免费低保豆',
       rewards: () => [{ ItemID: 9020101, ItemName: '欢乐豆' }],
-      eligible: () => manager.CanGetDdzFreeBean === true && Number(manager.DdzFreeBeanCount) === before,
-      done: () => Number(manager.DdzFreeBeanCount) > before,
-      send: () => manager.SendClientGetWeekFreeBeanReq(),
     });
   });
 

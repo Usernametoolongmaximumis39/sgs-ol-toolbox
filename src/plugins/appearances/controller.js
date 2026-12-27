@@ -7,7 +7,8 @@ import { sideOf, knownSides } from './groups.js';
 import { createTodayHistory, dailyBattle } from './daily.js';
 import { RANKED_DETAIL_EVENT, RANKED_HISTORY_TAB, gameId, projectHistory, projectRankedDetail, mergeHistory, officialHistoryRow } from './history.js';
 import { exchangeSyncMatches, mergeSyncMatches } from './match-sync.js';
-import { backfillTarget, firstRecordTime, replayConnection } from './backfill.js';
+import { backfillTarget, firstRecordTime } from './backfill.js';
+import { recordManager } from '../../shared/official-replay-download.js';
 import { readAppearanceReplay } from './replay.js';
 import { openAppearanceStore, restoredStart } from './store.js';
 import { createContribution } from './contribution.js';
@@ -36,7 +37,7 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   let syncRequested = false, syncQuiet = false, syncWork = null, syncVisible = false, syncStatus = '';
   let cloudRound, replaySynced, replayWork, nextReplayAt = 0, nextReplayScan = 0;
   const replayQueue = new Map();
-  const replayCloud = () => matchBinding && transport?.readReplay && transport.backfillReady?.(who.id);
+  const replayCloud = () => matchBinding && transport?.readOfficialReplay && transport.backfillReady?.(who.id);
   let namesError = '';
   const listeners = new Set(), notify = () => { ctx.reportError?.(error || namesError); for (const fn of [...listeners]) fn(); };
   let namesReady = false, nameAttempts = 0, nextNamesAt = 0;
@@ -463,13 +464,13 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
   function deferReplayScan() {
     if (historyRequest?.silent) { historyRequest = null; nextReplayScan = 0; }
   }
-  async function backfillOne(official, connection) {
+  async function backfillOne(official) {
     const job = replayWork = new AbortController(), expected = who.id, round = replaySynced;
     const timer = setTimeout(() => job.abort(), 15000);
     const current = () => replayWork === job && !job.signal.aborted && who.id === expected
       && replaySynced === round && canBackfill();
     try {
-      const bytes = await transport.readReplay(connection, official.gameId, job.signal, current);
+      const bytes = await transport.readOfficialReplay(ctx, official.gameId, job.signal, current);
       if (!bytes || !current()) return;
       const opening = await readAppearanceReplay(bytes, expected, official, job.signal);
       if (!opening || !current()) return;
@@ -497,11 +498,10 @@ export function createController(ctx, { onContributionInvite, canOfferContributi
     if (!replayWork && !historyRequest?.silent && !replayQueue.size && now < nextReplayScan) return;
     if (!canBackfill()) { deferReplayScan(); replayWork?.abort(); return; }
     if (replayWork || now < nextReplayAt) return;
-    const connection = replayConnection(ctx);
-    if (!connection) { nextReplayAt = now + CONNECTION_RETRY_MS; return; }
+    if (!recordManager(ctx)) { nextReplayAt = now + CONNECTION_RETRY_MS; return; }
     for (const [id, official] of replayQueue) {
       if (now - official.endedAt <= 8 * 86400000 && backfillTarget(official, records, matches)) {
-        void backfillOne(official, connection);
+        void backfillOne(official);
         return;
       }
       replayQueue.delete(id);

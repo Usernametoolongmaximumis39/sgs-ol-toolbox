@@ -1,5 +1,4 @@
 import { downloadOfficialReplay } from '../../shared/official-replay-download.js';
-import { read } from '../../shared/safe-read.js';
 import { readReplay, messages, number, signed } from './replay/reader.js';
 
 import { recordingId, recentGameIds as recent } from './recording-id.js';
@@ -19,18 +18,10 @@ export async function getPracticeReplay(ctx, match, signal, current) {
   if (!active()) return;
   const ids = match.gameId ? [match.gameId] : await recent(ctx, match, signal, current);
   if (!active() || !ids.length) { match.issue = 'no-id'; return; }
-  const login = ctx.native.manager('LoginManager', 'error', item => 'LoginUserName' in item);
-  const account = read(() => login.LoginUserName);
-  const area = Number(read(() => ctx.game.getClass('GameContext').ServerID) ?? read(() =>
-    ctx.native.manager('MailManager', 'decodeClientGetMailNtf', item => 'AreaID' in item).AreaID));
-  if (typeof account !== 'string' || !account.trim() || !Number.isSafeInteger(area) || area < 1) {
-    match.issue = 'no-area';
-    return;
-  }
   for (const id of ids) {
     if (!active()) return;
     match.issue = 'fetch';
-    const bytes = await downloadOfficialReplay(ctx.window, { account, area }, id, signal, active);
+    const bytes = await downloadOfficialReplay(ctx, id, signal, active);
     if (!active() || !bytes?.length) continue;
     match.issue = 'parse';
     const replay = await readReplay(bytes, signal);
