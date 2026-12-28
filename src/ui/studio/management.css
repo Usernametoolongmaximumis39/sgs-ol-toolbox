@@ -1,0 +1,30 @@
+.content .settings-group.st-preference{padding:0;margin:0;border:none;border-bottom:1px solid var(--line)}
+.content .settings-group.st-preference>h3{margin:0;display:flex;align-items:center;gap:5px;padding:0}
+.content .settings-group.st-preference>h3:before{display:none}
+.st-preference button.st-accordion{display:flex;flex:1;align-items:center;gap:10px;padding:12px 3px;background:none;box-shadow:none;min-width:0;text-align:left;border:0;white-space:normal;color:var(--txt)}
+.st-preference .st-accordion svg{width:18px;height:18px;flex:none;color:var(--low)}
+.st-preference .st-accordion>span{min-width:0;display:flex;align-items:center;flex:1;gap:5px}
+.st-accordion strong{font-size:calc(13px + var(--sgs-font-offset,0px));font-weight:600}
+.st-accordion small{margin-left:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--sm);line-height:1.5;color:var(--low);font-weight:400}
+.st-accordion strong{flex:none}
+.st-preference .st-accordion svg:last-child{width:13px;height:13px;margin-left:auto}
+.st-accordion[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.st-preference .st-accordion[aria-expanded=true],.st-preference .st-accordion:hover{color:var(--gold)}
+.st-preference .st-accordion[aria-expanded=true] svg,.st-preference .st-accordion:hover svg{color:var(--gold)}
+.st-settings-body{padding:3px 1px 14px}
+.st-settings-body[hidden]{display:none!important}
+.content .management-tabs{padding:4px 0;border:0;gap:3px;margin-bottom:6px}
+.content .management-tabs button{display:flex;align-items:center;justify-content:center;gap:4px;background:none;color:var(--low);box-shadow:none;font-size:var(--md);border:none;border-radius:9px;min-height:33px}
+.content .management-tabs button>svg{flex:none;width:15px;height:15px;pointer-events:none}
+@container(max-width:310px){
+  .content .management-tabs[data-many] button>svg{display:none}
+  .content .management-tabs[data-many] button{font-size:var(--sm)}
+}
+/* The side rail can leave less than 200px for the management tabs. */
+@container(max-width:210px){
+  .content .management-tabs button>svg{display:none}
+  .content .tabs.management-tabs button{padding-inline:2px}
+}
+.content .management-tabs button.active{background:var(--hint);color:var(--gold);box-shadow:none;font-weight:600}
+.shell>.content:has(>.management-tabs){--st-manage-tabs:45px;padding-top:0;scroll-padding-top:calc(8px + var(--st-manage-tabs))}
+.shell>.content>.management-tabs{position:sticky;top:0;padding:7px 0 5px;min-height:var(--st-manage-tabs);margin:0;z-index:5}

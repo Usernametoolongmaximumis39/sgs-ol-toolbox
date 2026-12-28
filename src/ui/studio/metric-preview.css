@@ -1,0 +1,46 @@
+/* Drag a single live counter from the details, independent of the window. */
+.st-digits{margin:2px 0 6px;background:var(--layer);border-radius:12px;overflow:hidden}
+.st-digits-tip,.st-digits-pager{display:flex;align-items:center;gap:4px}
+.st-digits-tip{padding:3px 5px 0 11px;min-height:31px;justify-content:space-between;color:var(--low);font-size:var(--sm)}
+.st-digits-tip>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-digits-pager{font:12px/1.4 Arial,sans-serif;flex:none;gap:1px;white-space:nowrap}
+.st-digits-pager span{font-variant-numeric:tabular-nums;min-width:34px;text-align:center}
+.st-digits-pager .qd-icon{width:28px;height:28px;padding:6px}
+.st-digits-line{display:grid;grid-template-columns:repeat(var(--digits,3),minmax(0,1fr));padding:0 3px 5px;gap:2px}
+.st-workspace .st-digits button.st-digit{
+  box-sizing:border-box;display:flex;gap:1px;flex-direction:column;justify-content:center;align-items:flex-start;
+  position:relative;min-width:0;min-height:calc(52px + var(--sgs-font-offset,0px)*2);border:none;box-shadow:none;
+  background:none;color:var(--txt);padding:3px 6px 4px 8px;border-radius:9px;text-align:left;outline-offset:-2px;
+  font-size:var(--md);user-select:none;-webkit-user-select:none;touch-action:pan-y;cursor:grab
+}
+.st-workspace .st-digits .st-digit+.st-digit:before{
+ content:"";position:absolute;top:18%;height:64%;left:-2px;width:1px;background:var(--line)
+}
+.st-workspace .st-digits .st-digit:is(:hover,:focus-visible){background:var(--sheet)}
+.st-workspace .st-digits .st-digit:active{background:var(--hint);cursor:grabbing}
+.st-workspace .st-digits .st-digit>*{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-digit span{font-size:var(--sm);color:var(--low);line-height:1.55}
+.st-workspace .st-digits .st-digit>svg{
+ display:none;position:absolute;right:6px;top:8px;width:13px;height:13px;pointer-events:none;color:var(--cool)
+}
+.st-workspace .st-digits .st-digit[data-standalone]>svg{display:block}
+.st-workspace .st-digits .st-digit[data-standalone]>span{max-width:calc(100% - 14px)}
+.st-digit b{font-size:calc(18px + var(--sgs-font-offset,0px));font-weight:630;line-height:1.35;font-variant-numeric:tabular-nums}
+.st-digit[data-tone=plus] b{color:var(--cool)}
+.st-digit[data-tone=minus] b{color:var(--sgs-danger)}
+.st-digit[data-font=middle] b{font-size:calc(15px + var(--sgs-font-offset,0px)/2)}
+.st-digit[data-font=small] b{font-size:13px}
+.st-digit[data-font=long] b{font-size:11px}
+.st-digits-empty{min-height:83px;display:grid;align-items:center;justify-content:center;font-size:var(--md);color:var(--low);padding:7px 10px}
+.st-digits-empty:has(.st-digits-prep:not([hidden])){justify-items:center;align-content:center;gap:4px}
+.st-workspace .st-digits button.st-digits-prep{font-size:var(--md);min-height:34px;color:var(--gold);background:var(--hint);padding-inline:12px}
+@container (max-width:243px){
+  .st-digits-tip{font-size:12px;padding-inline:8px 4px}
+  .st-workspace .st-digits button.st-digit{padding-inline:5px 3px}
+  .st-digit[data-font=middle] b{font-size:14px}
+  .st-digit[data-font=small] b{font-size:12px}
+}
+@media(pointer:coarse){
+ .st-digits-pager .qd-icon{width:31px;height:31px}
+ .st-digits-tip{min-height:34px}
+}

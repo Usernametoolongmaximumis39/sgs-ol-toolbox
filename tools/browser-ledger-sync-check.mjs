@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { selectInfoPlugin } from './browser-info-select.mjs';
+import { setLedgerWidth } from './browser-ledger-width.mjs';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { strFromU8, unzipSync } from 'fflate';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { LEDGER_PREVIEW_PATH, LEDGER_SYNC_PATH, SYNC_CHANGES_PATH } from '../src/shared/sync-paths.js';
@@ -105,6 +108,8 @@ try {
   const host = game.locator('[data-sgs-toolbox="core"]');
   await host.locator('[data-category=info]').click();
   const root = host.locator('.sgs-ledger');
+  const selectLedger = () => selectInfoPlugin(host, 'ledger');
+  await selectLedger();
   await root.getByText('在「管理 → 云同步」绑定当前账号', { exact: true }).waitFor();
   assert.ok(await root.getByRole('button', { name: '同步账本', exact: true }).isDisabled());
   await game.clock.runFor(1500);
@@ -149,6 +154,21 @@ try {
     return images.length === 8 && images.every(img => urls.includes(img.src) && img.complete && img.naturalWidth > 0)
       && new Set(images.map(img => img.src)).size === urls.length;
   }, itemIconUrls);
+  await preview.setViewportSize({ width: 1920, height: 1080 });
+  await preview.locator('#grid tbody tr').first().waitFor();
+  await preview.waitForFunction(() => document.querySelectorAll('.balance-row').length === 1);
+  const downloadBalance = preview.waitForEvent('download');
+  await preview.getByRole('button', { name: '余额 Excel' }).click();
+  const balanceFile = await downloadBalance;
+  const balanceSheet = strFromU8(unzipSync(await readFile(await balanceFile.path()))['xl/worksheets/sheet1.xml']);
+  assert.match(balanceSheet, /A1:G9/);
+  assert.match(balanceSheet, /0000000041/);
+  assert.match(balanceSheet, /传世玉玺/);
+  assert.doesNotMatch(balanceSheet, /13412001|0000000042/);
+  await preview.screenshot({ path: resolve(out, 'preview-wide.png') });
+  await preview.getByRole('button', { name: '收起余额' }).click();
+  assert.ok(await preview.locator('#balances').isHidden());
+  await preview.getByRole('button', { name: '展开余额' }).click();
   for (const [width, expected] of [[1200, [4, 4]], [500, [3, 3, 2]], [340, [2, 2, 2, 2]], [1200, [4, 4]]]) {
     await preview.setViewportSize({ width, height: 850 });
     await preview.waitForFunction(expected => {
@@ -214,8 +234,9 @@ try {
     await host.getByRole('button', { name: '外观', exact: true }).click();
     await host.locator(`[data-font-size=${font}]`).click();
     await host.locator('[data-category=info]').click();
+    await selectLedger();
     for (const width of [248, 280, 420]) {
-      await host.evaluate((node, width) => { node.style.width = width + 'px'; }, width);
+      await setLedgerWidth(host, width);
       assert.ok(await root.evaluate(node => node.scrollWidth <= node.clientWidth + 1), `${font} ${width}`);
       const buttons = root.locator('.ledger-sync button');
       for (const button of await buttons.all()) {
@@ -227,7 +248,7 @@ try {
       }
     }
   }
-  await host.evaluate(node => { node.style.width = '248px'; });
+  await setLedgerWidth(host, 248);
   await root.locator('.ledger-sync').screenshot({ path: resolve(out, 'panel-248-dark.png') });
 
   await game.evaluate(() => {
@@ -270,6 +291,7 @@ try {
   rejectGameSync = true;
   await game.reload();
   await host.locator('[data-category=info]').click();
+  await selectLedger();
   await root.getByText('账本同步失败', { exact: true }).waitFor();
   await root.getByRole('button', { name: '详细账本' }).click();
   await details.getByText('祈福灯 +11', { exact: true }).waitFor();

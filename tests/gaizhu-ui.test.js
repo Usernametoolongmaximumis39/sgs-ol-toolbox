@@ -22,7 +22,7 @@ function fixture(t, state = {}) {
   t.after(() => coreScope.dispose());
   const cleanup = renderPanel(ctx, controller, container);
   t.after(() => { scope.dispose(); dom.window.close(); });
-  return { dom, scope, root: container.querySelector('[data-gaizhu]'), cleanup, changes, listeners,
+  return { ctx, dom, scope, root: container.querySelector('[data-gaizhu]'), cleanup, changes, listeners,
     update(options) { current = { ...current, ...options }; for (const listener of listeners) listener(); },
     button(text) { return [...container.querySelectorAll('button')].find(node => node.textContent === text || node.getAttribute('aria-label') === text); },
   };
@@ -116,6 +116,55 @@ test('gaizhu UI: creating a room provides a separate confirmation with an occupi
   f.button('确认并开始速刷').click();
   f.button('取消速刷').click();
   assert.deepEqual(f.changes, [{ role: 'host', create: true }, 'confirm', { role: 'off' }]);
+});
+
+test('gaizhu asks solely on copy, keeps passwords out of prompts and requires an explicit grant', async t => {
+  const f = fixture(t, { roomNumber: '407400149', roomPassword: '0149', role: 'host' });
+  const calls = [], writes = [];
+  Object.defineProperty(f.dom.window.navigator, 'clipboard', { value: { writeText: async value => writes.push(value) } });
+  let decision;
+  f.ctx.permissions = { request: async (...args) => { calls.push(args); return decision; } };
+  f.update({ canConfirm: true });
+  assert.equal(calls.length, 0);
+  const copy = f.button('复制密码');
+  for (decision of [false, null, 'granted', undefined]) {
+    copy.click(); copy.click();
+    await Promise.resolve();
+    assert.equal(f.root.querySelector('.gz-copy-status').hidden, false);
+    assert.deepEqual(writes, []);
+  }
+  assert.equal(calls.length, 4);
+  assert.deepEqual(f.changes, []);
+  for (const [name, reason] of calls) {
+    assert.equal(name, 'clipboard');
+    assert.doesNotMatch(reason, /0149/);
+  }
+  decision = true;
+  copy.click(); await Promise.resolve(); await Promise.resolve();
+  assert.equal(copy.textContent, '已复制');
+  assert.deepEqual(writes, ['0149']);
+  delete f.ctx.permissions;
+  copy.click(); await Promise.resolve();
+  assert.deepEqual(writes, ['0149', '0149'], 'older hosts have no permission API');
+});
+
+test('gaizhu discards a delayed grant after account, room, password, scene or panel changes', async t => {
+  const f = fixture(t, { roomNumber: '1001', roomPassword: '0031', role: 'host' });
+  const writes = [];
+  Object.defineProperty(f.dom.window.navigator, 'clipboard', { value: { writeText: async value => writes.push(value) } });
+  let scene = {}, resolve;
+  f.ctx.game = { getScene: () => scene };
+  f.ctx.permissions = { request: () => new Promise(done => { resolve = done; }) };
+  const copy = f.button('复制密码');
+  for (const change of [() => f.update({ account: '43' }), () => f.update({ roomNumber: '1002' }),
+    () => f.update({ roomPassword: '0007' }), () => { scene = {}; }, f.cleanup]) {
+    copy.click();
+    assert.equal(copy.disabled, true);
+    change();
+    resolve(true);
+    await Promise.resolve();
+    assert.deepEqual(writes, []);
+  }
 });
 
 test('gaizhu UI: auto mode and stop choices are exclusive and fractional hours can start', t => {

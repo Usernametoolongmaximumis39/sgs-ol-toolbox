@@ -1,11 +1,17 @@
+import { CORE_VERSION } from './version.js';
+import { inflateSync } from 'fflate';
+import { BETA, EDITION } from './distribution.js';
 import { isOlNewsUrl, mobileSkinPartialLength, mobileSkinResponseBytes, toolboxDownloadRequest } from './mobile-skin-download.js';
 import { PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT, privateHttpRequest } from '../shared/private-sync-http.js';
-import { CLASSIC_ENTRY, isRemasteredPage, officialEntryPage } from './official-entry-page.js';
+import { CLASSIC_ENTRY, isEmbeddedClassicGamePage, isRemasteredPage, officialEntryPage } from './official-entry-page.js';
 import { checkAccess, checkEntryDevice, knownDenial, scriptIdentity, siteIdentity } from './access-check.js';
-import { installRefreshReentry, requestReentry } from './refresh-reentry.js';
+import { ACCESS_TIMEOUT_MS } from '../shared/access-timeout.js';
+import { requestReentry } from './refresh-reentry.js';
 import { switchToClassic } from './classic-version-switch.js';
-import { installChannelLogin, isChannelExternalHost } from './channel-login.js';
-import { ResourceScope } from './resources.js';
+import { installOlEntry } from './ol-entry.js';
+import { preferClassicClient } from './classic-entry-params.js';
+import { traceOlEntry } from './ol-entry-trace.js';
+import { installChannelLoginPortal, installChannelPayGuard, isChannelCallbackHost, runChannelCallbackPage } from './android-channel-login.js';
 
 function responseHeader(raw, name) {
   if (typeof raw !== 'string') return null;
@@ -17,13 +23,10 @@ function responseHeader(raw, name) {
 function serveDownloads(port, transport, origin, ready, identity) {
   const requests = new Map();
   const page = window.document.defaultView ?? window;
-  const gated = page.location.hostname === 'web.sanguosha.com';
-  let channel;
-  function closeChannel() { channel?.dispose(); channel = null; }
-  let granted = false, verifying = null;
+  const gated = officialEntryPage(page) === 'game' || isEmbeddedClassicGamePage(page);
+  let grantedUntil = 0, verifying = null;
   const suspend = (keepNews = false) => {
-    granted = false;
-    closeChannel();
+    grantedUntil = 0;
     for (const [id, cancel] of requests) {
       if (id === verifying || (keepNews && cancel.publicNews)) continue;
       cancel();
@@ -37,15 +40,7 @@ function serveDownloads(port, transport, origin, ready, identity) {
       suspend();
       return;
     }
-    if (data?.active === true) {
-      if (!channel && granted && officialEntryPage(page) === 'game') {
-        channel = new ResourceScope();
-        installChannel(channel, { navigationType: 'navigate' });
-      }
-      return;
-    }
     if (data?.close === true) {
-      closeChannel();
       for (const cancel of requests.values()) cancel();
       port.close();
       return;
@@ -60,18 +55,20 @@ function serveDownloads(port, transport, origin, ready, identity) {
       }
       const controller = new AbortController();
       verifying = id;
-      const timer = setTimeout(() => controller.abort(), 6000);
-      let notice, coreVersion;
-      const finish = (allowed, invalid = false) => {
+      const timer = setTimeout(() => controller.abort(), ACCESS_TIMEOUT_MS);
+      let notice;
+      const finish = allowed => {
         clearTimeout(timer);
         if (!requests.delete(id)) return;
         verifying = null;
-        if (allowed === true) granted = true;
+        if (allowed === true || allowed?.beta === 'active') grantedUntil = Date.now() + Math.min(36000,(allowed?.seconds ?? 36)*1000);
+        // A failed check can leave the toolbox running in temporary mode.
+        // Only explicit suspension or disposal should cancel public news reads.
         else suspend(true);
-        port.postMessage({ id, allowed, notice, coreVersion, invalid });
+        port.postMessage({ id, allowed, notice });
       };
       requests.set(id, () => { verifying = null; requests.delete(id); clearTimeout(timer); controller.abort(); });
-      void checkAccess(window, data.code, controller.signal, identity, value => { notice = value; }, value => { coreVersion = value; }).then(finish, error => finish(undefined, error?.code === 'INVALID_RECEIPT'));
+      void checkAccess(window, data.code, controller.signal, identity, value => { notice = value; }, data.poll === true).then(finish, () => finish());
       return;
     }
     const sync = typeof id === 'string' && /^sync:[1-9]\d{0,15}$/.test(id);
@@ -79,7 +76,7 @@ function serveDownloads(port, transport, origin, ready, identity) {
     if (data.cancel === true) { requests.get(id)?.(); return; }
     if (requests.has(id)) return;
     const publicNews = !sync && isOlNewsUrl(data.url);
-    if (gated && !granted && !publicNews) {
+    if (gated && !publicNews && Date.now() >= grantedUntil) {
       port.postMessage({ id, error: '工具箱未通过核验' });
       return;
     }
@@ -214,95 +211,88 @@ function whenDocumentRoot(document, run) {
   observer.observe(document, { childList: true });
 }
 
-const LOGIN_UNTIL = 'sgs-toolbox-channel-entry-until';
-function transport() {
-  return typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest
-    : typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function' ? GM.xmlHttpRequest.bind(GM) : null;
-}
-function installChannel(scope, options) {
-  return installChannelLogin({ ...options, scope, gmRequest: transport(),
-    injectScript: src => whenDocumentRoot(document, () => {
-      if (!scope?.closed) injectScript(document, src);
-    }) });
+// Only expand the local page bundle when injecting the game. Login redirects,
+// callback pages and the feedback site do not need to parse the core.
+export function packedPage([encoded, ...assets]) {
+  return { toString() {
+    const binary = atob(encoded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+    const parts = new TextDecoder('utf-8', { fatal: true }).decode(inflateSync(bytes)).split('\0');
+    if (parts.length !== assets.length + 1) throw Error('工具箱核心资源不完整。');
+    return parts.reduce((text, part, i) => text + assets[i - 1] + part);
+  } };
 }
 
 export function runUserscript(startPage, startPokerNotice) {
   const page = window.document.defaultView ?? window;
   if (page.location?.origin === 'https://tools.3gs.xyz') {
-    if (page.top === page.self && page.location.pathname === '/check.html') {
-      whenDocumentRoot(page.document, () => page.document.documentElement.setAttribute('data-sgs-script-check', 'ready'));
+    if (page.top === page.self && ['/check.html', '/feedback.html'].includes(page.location.pathname)) {
+      whenDocumentRoot(page.document, () => {
+        const data = page.document.documentElement.dataset;
+        if (data.sgsEdition === 'dev') return;
+        data.sgsEdition = BETA ? 'beta-' + EDITION : EDITION;
+        data.sgsScriptVersion = CORE_VERSION;
+        data.sgsScriptCheck = 'ready';
+      });
     }
     return;
   }
-  // Only an active login tab can enable an existing callback. Never run a
-  // device check or read a game identity on a channel provider's own site.
-  if (isChannelExternalHost(page.location.hostname)) {
-    try {
-      const remaining = GM_getValue(LOGIN_UNTIL, 0) - Date.now();
-      if (remaining > 0 && remaining <= 36000) installChannel();
-    } catch {}
+  if (isChannelCallbackHost(page.location?.hostname)) {
+    runChannelCallbackPage(page, source => whenDocumentRoot(window.document, () => injectScript(window.document, source)));
     return;
   }
   const entry = officialEntryPage(page);
-  const portal = page.location.hostname === 'web.sanguosha.com' && page.location.pathname.startsWith('/login/');
   let identity = null;
-  if (page.location.hostname === 'web.sanguosha.com') {
+  if (entry || isEmbeddedClassicGamePage(page) || isRemasteredPage(page)) {
     const gm = typeof GM !== 'undefined' ? GM : null;
     identity = scriptIdentity(window,
       typeof GM_getValue === 'function' ? GM_getValue : gm?.getValue?.bind(gm),
       typeof GM_setValue === 'function' ? GM_setValue : gm?.setValue?.bind(gm));
+    // Prepare both identifiers before login. No request until the entry or
+    // account check. The actual check retries storage failures and fails closed.
     void siteIdentity(window).catch(() => {});
     if (identity) void identity().catch(() => {});
   }
-  if (portal) {
-    if (page.top !== page.self) return;
-    let login;
-    try { GM_setValue(LOGIN_UNTIL, 0); } catch {}
-    const openLogin = () => {
-      if (login) return;
-      login = new ResourceScope();
-      installChannel(login);
-      if (entry) installRefreshReentry(page, undefined, login);
-      const refresh = () => { try { GM_setValue(LOGIN_UNTIL, Date.now() + 36000); } catch {} };
-      refresh();
-      login.interval(refresh, 30000);
-    };
-    checkEntryDevice(page, openLogin, identity, allowed => {
-      if (!allowed) { login?.dispose(); login = null; }
-      try { GM_setValue(LOGIN_UNTIL, allowed ? Date.now() + 36000 : 0); } catch {}
-    }, !knownDenial(page));
-    return;
-  }
   const reload = entry === 'game' && page.performance?.getEntriesByType?.('navigation')?.[0]?.type === 'reload';
-  if (isRemasteredPage(page) || reload) {
+  if (entry === 'portal' || entry === 'classicPortal' || isRemasteredPage(page) || reload) {
+    const early = page.document.readyState === 'loading';
     const enter = () => {
-      if (reload && (requestReentry(page) || installChannel(undefined, { reentryOnly: true }) === 'reentering')) return;
-      enterUserscript(startPage, startPokerNotice, identity);
+      if (reload && requestReentry(page)) return;
+      enterUserscript(startPage, startPokerNotice, early, identity);
     };
     if (knownDenial(page)) checkEntryDevice(page, enter, identity);
     else enter();
     return;
   }
-  enterUserscript(startPage, startPokerNotice, identity);
+  enterUserscript(startPage, startPokerNotice, undefined, identity);
 }
 
-function enterUserscript(startPage, startPokerNotice, identity) {
-  const gm = transport();
+function enterUserscript(startPage, startPokerNotice, early, identity) {
+  const gm = typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest
+    : typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function' ? GM.xmlHttpRequest.bind(GM) : null;
   const { document } = window;
   const page = document.defaultView ?? window;
+  const trace = typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__ ? traceOlEntry : undefined;
+  const entry = installOlEntry(page, trace, early);
+  if (entry === 'leaving') return;
+  installChannelLoginPortal(page);
   if (isRemasteredPage(page)) {
     if (page.top !== page.self) return;
     if (!gm) {
-      switchToClassic(page, CLASSIC_ENTRY);
+      if (entry !== 'manual') switchToClassic(page, CLASSIC_ENTRY, undefined, trace);
       startPokerNotice?.();
     } else {
       const notice = startPokerNotice ? `(${startPokerNotice})();` : '';
-      whenDocumentRoot(document, () => injectScript(document, `(${switchToClassic})(window,${JSON.stringify(CLASSIC_ENTRY)});${notice}`));
+      const automatic = entry === 'manual' ? '' : `(${switchToClassic})(window,${JSON.stringify(CLASSIC_ENTRY)},undefined,${trace});`;
+      whenDocumentRoot(document, () => injectScript(document, automatic + notice));
     }
     return;
   }
-  if (!gm) {
-    if (!identity || page.location.hostname !== 'web.sanguosha.com') return startPage();
+  if (!gm && typeof startPage === 'function') {
+    if (entry === 'prefer-classic') preferClassicClient(page, trace);
+    installChannelPayGuard(page);
+    if (!identity) return startPage();
     const { port1, port2 } = new MessageChannel();
     serveDownloads(port1, null, page.location.origin, () => {}, identity);
     startPage(port2);
@@ -311,6 +301,9 @@ function enterUserscript(startPage, startPokerNotice, identity) {
   const { origin } = page.location;
   const token = [...crypto.getRandomValues(new Uint32Array(4))].join('-');
   whenDocumentRoot(document, () => {
+    installChannelPayGuard(page, source => injectScript(document, source));
+    const preference = entry === 'prefer-classic' ? `(${preferClassicClient})(window,${trace});` : '';
+    if (!gm && !identity) return injectScript(document, preference + `(${startPage})();`);
     const { port1, port2 } = new MessageChannel();
     const close = () => { port1.close(); port2.close(); };
     const timeout = page.setTimeout(close, 5500);
@@ -318,7 +311,7 @@ function enterUserscript(startPage, startPokerNotice, identity) {
     // The inline script registers its receiver synchronously. Send from the
     // DOM's WindowProxy so a userscript manager's window facade cannot break
     // the handshake by changing the identity of the reply's event.source.
-    injectScript(document, `(${enterPage})(${JSON.stringify(token)}, ${startPage}, ${!!identity});`);
+    injectScript(document, preference + `(${enterPage})(${JSON.stringify(token)}, ${startPage}, ${!!identity});`);
     try { page.postMessage({ type: 'sgs-toolbox-skins-port', token }, origin, [port2]); }
     catch { page.clearTimeout(timeout); close(); }
   });

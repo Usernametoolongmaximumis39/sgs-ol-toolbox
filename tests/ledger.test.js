@@ -28,7 +28,13 @@ function fixture(t, savedSettings = new Map()) {
   const store = { async list(id) { await flush(); return [...db.values()].filter(r=>r.account===id).map(r=>structuredClone(r)); }, async put(row) { db.set(row.id, structuredClone(row)); } };
   const controller = createController(ctx, { store });
   t.after(()=>{scope.dispose();dom.window.close();});
-  const emit = async (type, data) => { for (const r of [...(events.get(type)||[])]) r.f.call(r.c, { Protocol: data }); await flush(); };
+  const emit = async (type, data) => {
+    for (const r of [...(events.get(type) || [])]) r.f.call(r.c, { Protocol: data });
+    // Native observations are queued with timeout(0). A pending 15ms history
+    // timer can drain the fixture's entire 15ms timer group first after a stall.
+    // Queue a fence behind the observer, alongside the history flush.
+    await Promise.all([new Promise(done => setTimeout(done, 0)), flush()]);
+  };
   return { controller, emit, scope, self, gm, events, db, ctx, store };
 }
 test('如意结按当期余额加已兑换成本，零次和未就绪不显示虚假比例', t => {
@@ -93,6 +99,101 @@ test('controller baseline, gross currency, instance zero/delete and two-order de
   assert.equal(totals(c.view().records).get(21223901).income,30);
   await f.emit('DbsCcUserDelgoodsNtf',{Result:2,DelList:[{PropID:9}]});assert.equal(totals(c.view().records).get(21223901).expense,100);
   await f.emit('DbsCcUserDelgoodsNtf',{Result:1,DelList:[{PropID:9}]});assert.equal(totals(c.view().records).get(21223901).expense,130);
+});
+test('今日元宝逐包读取三类余额，处理零变动字段、字段缺失和重复通知，不重复计算提示', async t => {
+  const f = fixture(t), c = f.controller;
+  await flush();
+  assert.equal(c.daily().balance, 500);
+  const packet = { Protocol: {} }, type = 'DbsCUpdatauserYaunbaoNtf';
+  const send = fields => {
+    packet.Protocol = fields;
+    for (const r of f.events.get(type)) r.f.call(r.c, packet);
+  };
+  send({ DwGold: 500, SgsYuanBao: 1, BindYuanBao: 50, GiftYuanBao: 10, ChangeYB: 0 });
+  send({ DwGold: 0, SgsYuanBao: 500, BindYuanBao: 20, GiftYuanBao: 0 });
+  send({ SgsYuanBao: 500, BindYuanBao: 20, GiftYuanBao: 0, ChangeYB: -40 });
+  send({ SgsYuanBao: 480, BindYuanBao: 20, GiftYuanBao: 0, ChangeYB: -20 });
+  Object.assign(f.self, { YuanBao: 480, BindYuanBao: 20 });
+  await f.emit('DbsCcUserGoodshintNtf', { GoodsList: [{ GoodsBaseID: 100016, ChangeCount: -20 }] });
+  assert.deepEqual(c.view().records.map(row => row.items[0].delta), [60, -40, -20]);
+  assert.equal(c.daily().expense, 60);
+  assert.equal(c.daily().income, 60);
+  assert.equal(c.daily().partial, false);
+  await f.emit(type, { ChangeYB: -10 });
+  await f.emit(type, { SgsYuanBao: 470, BindYuanBao: 20, GiftYuanBao: 0 });
+  assert.equal(c.daily().expense, 70);
+});
+
+test('背包缺失与祈愿异常不污染今日元宝，元宝消息异常重建基线且次日不沿用缺口', async t => {
+  let now = Date.UTC(2026, 11, 19, 15, 58);
+  t.mock.method(Date, 'now', () => now);
+  const f = fixture(t), c = f.controller;
+  await f.emit('DbsCcUpdategoodsAttribNtf', { GoodsID: 505, Count: 8 });
+  await f.emit('DbsCcUserDelgoodsNtf', { Result: 1, DelList: [{ PropID: 506 }] });
+  await f.emit('decodeClientSecretExploreRep', { result: 0 });
+  assert.equal(c.view().session.incomplete, true);
+  assert.equal(c.daily().status, 'empty');
+  const type = 'DbsCUpdatauserYaunbaoNtf';
+  await f.emit(type, { SgsYuanBao: 499, BindYuanBao: 0, GiftYuanBao: 0 });
+  assert.equal(c.daily().expense, 1);
+  assert.equal(c.daily().partial, false);
+  await f.emit(type, {});
+  assert.equal(c.daily().partial, true);
+  await f.emit(type, { SgsYuanBao: 450, BindYuanBao: 0, GiftYuanBao: 0 });
+  assert.equal(c.daily().expense, 1);
+  now += 120000;
+  assert.equal(c.daily().status, 'empty');
+  await f.emit(type, { SgsYuanBao: 440, BindYuanBao: 0, GiftYuanBao: 0 });
+  assert.equal(c.daily().expense, 10);
+  assert.equal(c.daily().partial, false);
+});
+
+test('切号和登录分批加载时不将余额作为流水，稳定后首笔完整通知正常记账', async t => {
+  let now = Date.UTC(2026, 11, 19, 4);
+  t.mock.method(Date, 'now', () => now);
+  const f = fixture(t), c = f.controller;
+  f.self.ClientId = 42;
+  await f.emit('ClientLoginRep', { userID: 42 });
+  assert.equal(c.daily().balance, undefined);
+  const wallet = async paid => {
+    f.self.YuanBao = paid;
+    await f.emit('DbsCUpdatauserYaunbaoNtf', { SgsYuanBao: paid, BindYuanBao: 0, GiftYuanBao: 0, ChangeYB: 0 });
+  };
+  await wallet(0);
+  await f.emit('DbsCcUserGoodslistRep', { GoodsList: [] });
+  await wallet(13000);
+  now += 2100; c.view();
+  assert.equal(c.daily().balance, 13000);
+  assert.equal(c.daily().status, 'empty');
+  await wallet(12990);
+  assert.equal(c.daily().income, 0);
+  assert.equal(c.daily().expense, 10);
+  assert.equal(c.daily().count, 1);
+});
+test('背包未就绪时只接受当前账号完整通知与稳定余额，限时元宝显式为空需原生合计确认', async t => {
+  let now = Date.UTC(2026, 11, 19, 4);
+  t.mock.method(Date, 'now', () => now);
+  const f = fixture(t), c = f.controller;
+  f.gm.selfBagFinished = false;
+  f.self.ClientId = 42;
+  await f.emit('ClientLoginRep', { userID: 42 });
+  now += 3000;
+  assert.equal(c.view().items[0].count, null);
+  const wallet = async paid => {
+    Object.assign(f.self, { YuanBao: paid, FreeLimitYuanBaoNum: null, TotalYuanBao: paid });
+    await f.emit('DbsCUpdatauserYaunbaoNtf', { SgsYuanBao: paid, BindYuanBao: 0, GiftYuanBao: null, ChangeYB: 0 });
+  };
+  await wallet(4200);
+  assert.equal(c.daily().balance, undefined);
+  now += 2100;
+  assert.equal(c.view().items[0].count, 4200);
+  assert.equal(c.daily().balance, 4200);
+  assert.equal(c.daily().status, 'empty');
+  await wallet(4150);
+  assert.equal(c.daily().expense, 50);
+  assert.equal(c.daily().income, 0);
+  f.self.TotalYuanBao++;
+  assert.equal(c.view().items[0].count, null);
 });
 test('ledger tracks the main jade seal ID and ignores same-name historical exchanges', async t => {
   const now = Date.now();

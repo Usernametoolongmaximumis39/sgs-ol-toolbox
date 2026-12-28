@@ -1,0 +1,177 @@
+/* A template is a sandboxed preview. A fixed action row and equal heights
+   keep choices under the pointer when the user tries different layouts. */
+dialog.st-starters{
+  --plan-gap:18px;
+  isolation:isolate;position:fixed;inset:0;margin:auto;padding:0;overflow:hidden;box-sizing:border-box;
+  width:min(780px,94vw);height:min(calc(548px + 10 * var(--sgs-font-offset,0px)),92vh);height:min(calc(548px + 10 * var(--sgs-font-offset,0px)),92dvh);
+  max-width:none;max-height:none;border-radius:21px;border:1px solid var(--line);
+  color:var(--txt);background:var(--base);box-shadow:0 30px 90px #0006,0 4px 16px #0002;
+  font:400 var(--lg)/1.5 var(--sgs-font);text-align:left;pointer-events:auto;
+}
+.st-starters[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.st-starters:not([open]),.st-starters [hidden]{display:none!important}
+.st-starters::backdrop{background:rgb(5 10 14/.63);backdrop-filter:blur(5px)}
+.st-starters *{box-sizing:border-box;min-width:0}
+.st-starters button{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;margin:0;
+  border:0;border-radius:10px;padding:7px 10px;appearance:none;background:none;color:inherit;
+  line-height:1.4;font:inherit;cursor:pointer;white-space:nowrap;text-align:left;
+  box-shadow:none;user-select:none;-webkit-user-select:none;
+}
+.st-starters svg{width:17px;height:17px;flex:none}
+.st-starters button:disabled{opacity:.46;cursor:default}
+.st-starters button:focus-visible,.st-starters input:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.st-plan-head,.st-plan-foot,.st-plan-points,.st-plan-foot label{display:flex;align-items:center;gap:10px}
+.st-plan-head{padding:11px var(--plan-gap);border-bottom:1px solid var(--line)}
+.st-plan-head>svg{color:var(--gold);width:21px;height:21px}
+.st-plan-head h2{margin:0;font-size:1.19em;white-space:nowrap}
+.st-plan-head>span{font-size:var(--md);color:var(--low);text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.st-plan-head .qd-icon{width:36px;flex:none;padding:0;color:var(--low);margin-left:auto}
+.st-plan-body{display:grid;grid-template-columns:min(29%,212px) minmax(0,1fr);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.st-plan-list,.st-plan-work{padding:var(--plan-gap)}
+.st-plan-list{display:grid;gap:6px;align-content:start;padding-right:0}
+.st-plan-list button{justify-content:flex-start;gap:11px;padding:15px 11px;line-height:1.65;width:100%}
+.st-plan-list button svg{color:var(--low);width:19px;height:19px}
+.st-plan-list button>span{display:grid;gap:2px}
+.st-plan-list button small,.st-plan-points span{font-size:var(--md);color:var(--low)}
+.st-plan-list button small{white-space:normal}
+.st-plan-list button[aria-pressed=true]{background:var(--hint);box-shadow:inset 2px 0 var(--gold)}
+.st-plan-list button[aria-pressed=true],.st-plan-list button[aria-pressed=true] svg{color:var(--gold)}
+.st-plan-work{display:grid;align-content:start;gap:12px}
+.st-plan-setup{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.st-plan-setup .qd-segments{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:3px;gap:1px;background:var(--layer);border-radius:11px}
+.st-plan-setup button{border-radius:8px;padding:4px 7px;min-height:32px;color:var(--low)}
+.st-plan-setup button[aria-pressed=true]{background:var(--sheet);color:var(--gold);font-weight:600}
+.st-plan-points{gap:5px;justify-content:space-between;margin:2px 0 -3px}
+.st-plan-points strong{flex:none}
+.st-plan-points span{text-align:right}
+.st-plan-select{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.st-plan-select button{color:var(--low);background:var(--layer);padding:6px 4px}
+.st-plan-select button[aria-pressed=true]{color:var(--cool);background:color-mix(in srgb,var(--cool) 10%,transparent);box-shadow:inset 0 -2px var(--cool)}
+.st-plan-select button[aria-pressed=true][aria-disabled=true]{cursor:default}
+.st-plan-foot{border-top:1px solid var(--line);padding:13px var(--plan-gap);background:color-mix(in srgb,var(--layer) 40%,transparent)}
+.st-plan-foot p,.st-plan-foot label{font-size:var(--md);color:var(--low)}
+.st-plan-foot label span{flex:none}
+.st-plan-foot p{margin:0;line-height:1.55}
+.st-plan-foot input{background:var(--base);color:var(--txt);font:400 var(--lg)/1.4 var(--sgs-font);border:1px solid var(--line);border-radius:9px;width:15em;padding:8px 10px}
+.st-plan-foot input[aria-invalid=true]{border-color:var(--warm)}
+.st-plan-foot:has([aria-invalid=true]) p{color:var(--warm)}
+.st-plan-foot .st-plan-save{padding:9px 16px;margin-left:auto;background:var(--gold);color:var(--base);font-weight:650;flex:none}
+@media(hover:hover){
+  .st-starters button:not(:disabled):not([aria-disabled=true]):not([aria-pressed=true]):hover{color:var(--gold);background:var(--sheet)}
+  .st-plan-foot button.st-plan-save:not(:disabled):hover{color:var(--base);background:color-mix(in srgb,var(--gold) 88%,var(--txt))}
+}
+/* The dashed oval represents the free play area, with the actual HUD
+   side shown in gray. The center stays quiet when space gets tight. */
+.st-plan-stage{
+  container-type:inline-size;position:relative;isolation:isolate;height:202px;border-radius:15px;
+  color:var(--low);font-size:var(--md);overflow:hidden;background-color:var(--layer);
+  background-image:radial-gradient(ellipse at 50% 30%,color-mix(in srgb,var(--cool) 8%,transparent),transparent 72%),
+    radial-gradient(circle,var(--line) .65px,transparent .8px);
+  background-size:auto,13px 13px;box-shadow:inset 0 0 0 1px var(--line);
+}
+.st-plan-center{position:absolute;inset:14% 21%;border-radius:100%;border:1px dashed var(--line);display:flex;flex-direction:column;gap:5px;justify-content:center;align-items:center;color:var(--low);font-size:var(--sm)}
+.st-plan-center svg{width:19px;height:19px;opacity:.8}
+.st-plan-hud{position:absolute;top:16%;bottom:16%;width:11%;padding:9px;display:flex;align-items:center;flex-direction:column;gap:9px;background:var(--line);border-radius:8px;opacity:.64}
+.st-plan-hud i{height:3px;width:100%;background:var(--low);opacity:.48;border-radius:9px}
+.st-plan-hud i:last-child{margin-top:auto}
+.st-plan-stage[data-hud=left] .st-plan-hud{left:3%}
+.st-plan-stage[data-hud=right] .st-plan-hud{right:3%}
+.st-plan-sample{position:absolute;top:6%;bottom:6%;display:flex;flex-direction:column;justify-content:space-between;width:min(42%,172px);font-variant-numeric:tabular-nums}
+.st-plan-stage[data-side=left] .st-plan-sample{left:3%}
+.st-plan-stage[data-side=right] .st-plan-sample{right:3%}
+.st-plan-tile{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;
+  color:var(--txt);background:var(--base);padding:10px 9px;border-radius:10px;box-shadow:var(--float)}
+.st-plan-tile span,.st-plan-tile b{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.st-plan-tile svg{color:var(--gold);width:14px;height:14px}
+.st-plan-tile b{max-width:7em;color:var(--gold);font-size:var(--lg);line-height:1.25}
+.st-plan-tile[data-long] b{font-size:var(--md)}
+.st-plan-stage:is([data-kind=battle],[data-kind=spending]):not([data-brief]) .st-plan-tile:after{
+  content:"";grid-column:1/-1;height:12px;margin:5px 0 3px;border-radius:4px;
+  background:linear-gradient(to right,var(--line) 28%,transparent 28% 34%,var(--line) 34% 65%,transparent 65% 71%,var(--line) 71%)}
+.st-plan-stage[data-kind=edges] .st-plan-sample{top:3%;bottom:3%;justify-content:space-around}
+.st-plan-stage[data-kind=edges][data-titles] .st-plan-sample{width:118px}
+.st-plan-stage[data-titles] .st-plan-tile b{display:none}
+.st-plan-stage[data-kind=edges][data-side=left] .st-plan-sample{left:0}
+.st-plan-stage[data-kind=edges][data-side=right] .st-plan-sample{right:0}
+.st-plan-stage[data-kind=edges] .st-plan-tile{padding-block:6px;border-inline-start:2px solid var(--gold);border-radius:0 10px 10px 0}
+.st-plan-stage[data-kind=edges][data-side=right] .st-plan-tile{border-radius:10px 0 0 10px;border-inline-start:0;border-inline-end:2px solid var(--gold)}
+.st-plan-stage[data-kind=edges]:not([data-titles]) .st-plan-sample{width:calc(4em + 22px)}
+.st-plan-stage[data-kind=edges]:not([data-titles]) .st-plan-tile{
+  display:grid;justify-items:center;grid-template-columns:minmax(0,1fr);gap:1px;
+  padding:2px 3px;box-shadow:0 4px 12px #0002;border-inline-color:var(--badge,var(--gold))}
+.st-plan-stage[data-kind=edges]:not([data-titles]) .st-plan-tile svg{display:none}
+.st-plan-stage[data-kind=edges] .st-plan-tile span{font-size:var(--sm);color:var(--low);line-height:1.15}
+.st-plan-stage[data-kind=edges] .st-plan-tile b{font-size:var(--md);color:var(--badge,var(--gold));line-height:1.15}
+.st-plan-stage [data-readout=results]{--badge:color-mix(in srgb,#9a90f2 65%,var(--txt))}
+.st-plan-stage [data-readout=assets]{--badge:color-mix(in srgb,#83bad6 70%,var(--txt))}
+.st-plan-stage [data-readout=ledger]{--badge:var(--warm)}
+.st-plan-stage[data-kind=strip] .st-plan-sample{
+  top:7%;bottom:auto;width:fit-content;max-width:94%;display:grid;grid-template-columns:repeat(var(--amount),minmax(0,1fr));gap:2px;
+  background:var(--base);padding:5px 6px;border-radius:10px;box-shadow:var(--float)}
+.st-plan-stage[data-kind=strip][data-bottom] .st-plan-sample{top:auto;bottom:7%}
+.st-plan-stage[data-kind=strip] .st-plan-tile{
+  width:clamp(53px,14cqw,74px);max-width:100%;display:flex;flex-direction:column;align-items:stretch;
+  gap:2px;padding:0 3px;background:none;box-shadow:none;border-radius:0;text-align:center}
+.st-plan-stage[data-kind=strip] .st-plan-tile+.st-plan-tile{border-left:1px solid var(--line)}
+.st-plan-stage[data-kind=strip] .st-plan-tile span{color:var(--low);font-size:var(--sm)}
+@container (max-width:430px){
+  .st-plan-center span{display:none}
+  .st-plan-tile{gap:4px;padding:9px 7px}
+  .st-plan-tile svg{display:none}
+  .st-plan-stage:not([data-kind=strip]) .st-plan-sample{width:min(70%,150px)}
+  .st-plan-stage:not([data-kind=strip]) .st-plan-tile{grid-template-columns:minmax(0,1fr) auto}
+  .st-plan-stage[data-kind=strip] .st-plan-sample{grid-template-columns:repeat(min(3,var(--amount)),minmax(0,1fr));row-gap:7px}
+  .st-plan-stage[data-kind=strip] .st-plan-tile{width:clamp(46px,27cqw,78px)}
+  .st-plan-stage[data-kind=strip] .st-plan-tile:nth-child(4){border-left:none}
+}
+@container (max-width:350px){
+  .st-plan-center svg{display:none}
+  .st-plan-hud{padding:6px 4px}
+  .st-plan-stage:not([data-kind=strip]) .st-plan-sample{width:min(82%,192px)}
+}
+@media(max-width:750px){
+  dialog.st-starters{--plan-gap:13px}
+  .st-plan-list button{padding:12px 8px;gap:8px}
+  .st-plan-list button svg{width:16px;height:16px}
+}
+@media(max-width:630px){
+  .st-plan-body{grid-template-columns:minmax(0,1fr);align-content:start}
+  .st-plan-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding-right:var(--plan-gap);padding-bottom:0}
+  .st-plan-list button{padding:8px;justify-content:center;font-size:var(--md)}
+  .st-plan-list button small{display:none}
+  .st-plan-work{gap:10px}
+  .st-plan-stage{height:178px}
+  .st-plan-foot{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 9px;padding-block:10px}
+  .st-plan-foot p{grid-row:2;grid-column:1/-1;min-height:1.55em}
+  .st-plan-foot label span{display:none}
+  .st-plan-foot input{width:100%}
+  .st-plan-foot .st-plan-save{padding-inline:12px}
+  .st-plan-setup{gap:8px}
+  .st-plan-select button{font-size:var(--md)}
+}
+@media(max-width:420px){
+  dialog.st-starters{--plan-gap:11px;width:96vw;height:min(680px,96dvh);border-radius:16px}
+  .st-plan-head{padding-block:6px}
+  .st-plan-list button,.st-plan-points{font-size:var(--md)}
+  .st-plan-points span{font-size:var(--sm)}
+  .st-plan-select{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .st-plan-setup button{font-size:var(--md);padding-inline:4px}
+}
+@media(max-width:315px){
+  .st-plan-head>svg,.st-plan-list button svg,.st-plan-foot .st-plan-save svg{display:none}
+  .st-plan-list button{padding-inline:2px}
+  .st-plan-foot .st-plan-save{padding-inline:7px;font-size:var(--md)}
+  .st-plan-select button{padding-inline:2px}
+}
+@media(max-height:480px){
+  dialog.st-starters{--plan-gap:11px;max-height:98dvh;height:98dvh;border-radius:15px}
+  .st-plan-head,.st-plan-foot{padding-block:5px}
+  .st-plan-list button{padding-block:8px}
+  .st-plan-work{gap:8px}
+  .st-plan-stage{height:173px}
+}
+@media(max-height:240px){
+  .st-starters[open]{overflow-y:auto;display:block;overscroll-behavior:contain}
+  .st-plan-body{overflow:visible}
+}

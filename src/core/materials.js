@@ -1,5 +1,7 @@
 import catalogFiles from '../shared/material-files.cjs';
 import routes from '../shared/github-routes.cjs';
+import { BETA, PUBLIC_UPDATE_URL } from './distribution.js';
+import { MarketClient } from '../market/client.js';
 import { downloadGithubFile } from '../shared/github-fetch.js';
 import { compareVersions } from '../market/updates.js';
 import { CORE_VERSION } from './version.js';
@@ -8,7 +10,7 @@ import { downloadMaterial, olArtSource } from './verified-resource.js';
 
 const embedded = typeof __SGS_TOOLBOX_MATERIALS__ !== 'undefined' ? __SGS_TOOLBOX_MATERIALS__ : {};
 const root = routes.policy.root;
-const invalid = () => { throw Error('GitHub 素材清单无效'); };
+const invalid = () => { throw Error('素材清单无效'); };
 
 export const { materialFiles } = catalogFiles;
 
@@ -16,7 +18,8 @@ function readRelease(value) {
   const { version, assets, audioAssets, olSkinAssets, goldenAssets } = value ?? {};
   if (typeof version !== 'string' || version.length > 64 || !Array.isArray(assets) || !Array.isArray(audioAssets)) invalid();
   compareVersions(version, CORE_VERSION);
-  const catalog = { version, assets, audioAssets, olSkinAssets, goldenAssets };
+  if (BETA && !/^0\.7\.\d{1,8}$/.test(version)) invalid();
+  const catalog = { version, assets, audioAssets, olSkinAssets, goldenAssets: BETA ? [] : goldenAssets };
   if (!materialFiles(catalog).length) invalid();
   return catalog;
 }
@@ -48,7 +51,8 @@ export function createMaterialManager(win, scope, settings, base = embedded) {
     state = { ...summary(files), busy: true, action, phase: action === 'update' ? 'update' : 'check' };
     emit();
     try {
-      const record = await store.get('release');
+      const key = BETA ? 'beta-release' : 'release';
+      const record = await store.get(key);
       if (signal.aborted) return;
       const adopt = catalog => {
         if (catalog && compareVersions(catalog.version, version) >= 0) {
@@ -62,14 +66,16 @@ export function createMaterialManager(win, scope, settings, base = embedded) {
         try { adopt(readRelease(record)); } catch {}
       }
       if (action === 'update') {
-        const latest = await downloadGithubFile(win.fetch.bind(win), root + 'release.json', {
+        const latest = BETA ? readRelease(await new MarketClient({ baseUrl: PUBLIC_UPDATE_URL, maxBytes: 1024 * 1024,
+          fetchImpl: (url, options) => win.fetch(url, { ...options, signal: win.AbortSignal.any?.([signal, options.signal]) ?? options.signal })
+        }).requestJson(PUBLIC_UPDATE_URL + '/release.json')) : await downloadGithubFile(win.fetch.bind(win), root + 'release.json', {
           signal, limit: 1024 * 1024, publicNodes: settings.get('githubDirectNodes', true) !== false,
           verify: data => readRelease(JSON.parse(new TextDecoder().decode(data)))
         });
         if (signal.aborted) return;
         if (compareVersions(latest.version, version) >= 0) {
           adopt(latest);
-          await store.put('release', latest);
+          await store.put(key, latest);
         }
         state.release = latest.version;
       }
@@ -90,7 +96,7 @@ export function createMaterialManager(win, scope, settings, base = embedded) {
             emit();
             const source = kind === 'skin' ? olArtSource(url) : url;
             try {
-              const data = kind === 'golden'
+              const data = kind === 'golden' && !BETA
                 ? await downloadGithubFile(win.fetch.bind(win), url, { signal, limit: bytes, sha256, crypto: win.crypto,
                     timeout: 150000, publicNodes: settings.get('githubDirectNodes', true) !== false, allowRanges: false })
                 : await downloadMaterial(win, { url: source, sha256 }, signal, bytes, 60000, '素材');

@@ -121,28 +121,59 @@ export class PackageStore {
   async delete(id) { const db = await this.open(); return new Promise((resolve, reject) => { const tx = db.transaction(PACKAGE_STORE, 'readwrite'); tx.objectStore(PACKAGE_STORE).delete(id); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); }); }
 }
 
-// Keep the old core's runnable package and rollback pair in place. A stable
-// core skips the overlay as an uninstall tombstone. Only the two incompatible
-// packages have an overlay, and their enabled/uninstalled choices are shared.
+// Keep the old core's runnable package and rollback pair in place. A 0.6
+// core skips the overlay as an uninstall tombstone. Keep the new runner out of 0.6 as well: that
+// core predates its trust receipt. Enabled/uninstalled choices are shared.
 export const betaPluginKey = id => '@beta/0.7/' + id;
-export function betaPackageStore(base) {
-  const separate = new Set(['cards','ledger']);
+export function betaPackageStore(base, loadRollback = () => []) {
+  // The 0.7 release keeps the existing beta namespace. No copy or conversion
+  // of the active/previous pair, no 0.7-only package in the 0.6 slot.
+  let rollback;
+  const fallback = id => id === 'shanhe-run' || id === 'studio' ? undefined : (rollback ??= new Map(loadRollback().map(pkg => [pkg.manifest.id, pkg]))).get(id);
+  const separate = new Set(['cards','ledger','shanhe-run','studio']);
+  // A beta-first installation may have only an enabled flag in the old slot.
+  // Recheck both records in a write transaction, including concurrent removals.
+  async function seedLegacy(ids) {
+    const db = await base.open();
+    return new Promise((resolve,reject) => {
+      const tx = db.transaction(PACKAGE_STORE, 'readwrite');
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error || Error('旧版回退包未保存'));
+      const store = tx.objectStore(PACKAGE_STORE);
+      for (const id of ids) {
+        const overlay = store.get(betaPluginKey(id)), shared = store.get(id);
+        shared.onsuccess = () => {
+          const old = shared.result, profile = overlay.result?.profile;
+          if (profile?.id !== id || !profile.active || profile.uninstalled ||
+              old?.uninstalled || old?.active || old?.previous) return;
+          store.put({id, enabled:profile.enabled, ...old, active:fallback(id)});
+        };
+      }
+    });
+  }
   return {
     async list() {
       const all = await base.list();
       const records = new Map(all.filter(row => !String(row.id).startsWith('@beta/')).map(row => [row.id,row]));
+      const seeds = [];
       for (const row of all) {
         const pkg = row.profile, id = pkg?.id;
         if (!separate.has(id) || row.id !== betaPluginKey(id)) continue;
         const shared = records.get(id);
         if (shared?.uninstalled) continue;
+        if (!shared?.active && !shared?.previous && pkg.active && fallback(id)) seeds.push(id);
         records.set(id, {...pkg, enabled:shared?.enabled ?? pkg.enabled});
       }
+      if (seeds.length) await seedLegacy(seeds);
       return [...records.values()];
     },
     put(row) { return this.putMany([row]); },
     async putMany(rows) {
       if (!rows.some(row => separate.has(row.id))) return base.putMany(rows);
+      const backups = new Map();
+      for (const row of rows) {
+        if (separate.has(row.id) && !row.uninstalled) backups.set(row.id, fallback(row.id));
+      }
       const db = await base.open();
       return new Promise((resolve,reject) => {
         const tx = db.transaction(PACKAGE_STORE,'readwrite');
@@ -161,8 +192,9 @@ export function betaPackageStore(base) {
             const current = store.get(row.id);
             current.onsuccess = () => {
               const old = current.result;
-              if (old?.enabled !== row.enabled || old?.uninstalled) {
-                store.put({...old,id:row.id,enabled:row.enabled,uninstalled:false});
+              const active = !old?.active && !old?.previous && backups.get(row.id);
+              if (active || old?.enabled !== row.enabled || old?.uninstalled) {
+                store.put({...old, ...(active && {active}), id:row.id,enabled:row.enabled,uninstalled:false});
               }
             };
           }

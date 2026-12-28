@@ -1,6 +1,9 @@
 import { createNative } from './native.js';
-import { openLedgerStore, openLedgerSyncCache } from './store.js';
+import { assetOverview } from './assets.js';
+import { LEDGER_DATABASE, openLedgerStore, openLedgerSyncCache } from './store.js';
+import { watchArchive } from './archive-watch.js';
 import { createLedgerSync } from './sync.js';
+import { todayRange, dailyYuanbao, itemGaps } from './daily.js';
 import { BACKUP_RESTORED, SYNC_HISTORY_UPDATED } from '../../shared/sync-paths.js';
 import { projectLedgerBalance, projectLedgerProfile } from './sync-model.js';
 import { read } from '../../shared/info-runtime.js';
@@ -8,10 +11,15 @@ import { YUANBAO, JADE_SEAL, JADE_SHARDS, canAlert, defaultThreshold, integer, g
   importantItems, totals, prayerSummary, createReconciler } from './model.js';
 const uid = win => win.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const noAlerts = Object.freeze([]);
+const validThreshold = (id, value) => Number.isFinite(value) && value >= 0 && (id === JADE_SEAL
+  ? Number.isSafeInteger(Math.round(value * 10)) && Math.abs(value * 10 - Math.round(value * 10)) < 1e-8
+  : Number.isSafeInteger(value));
 export function createController(ctx, options = {}) {
-  const { recordOnly = false, database, getItemName, refreshCachedConfig = false } = options;
+  const { recordOnly = false, database = LEDGER_DATABASE, getItemName, refreshCachedConfig = false } = options;
   let who = { id: '', nickname: '' }, records = [], instances = new Map(), session = null, loading = false, error = '', configError = '';
   let sessionRecords = [], historyRequested = false;
+  const localWrites = new WeakSet();
+  let archiveRevision = 0, archiveError = '';
   let defs = new Map(), qifu = null, prayer = null, generation = 0, loadedConfig = false;
   let trackedItems = importantItems(defs);
   function setGoods(config) {
@@ -27,44 +35,65 @@ export function createController(ctx, options = {}) {
   const runtime = ctx.window[runtimeKey] ||= { account: '', session: null };
   let lastAccount = runtime.account, inventoryReady = true, currencyReady = true;
   let currencyPending = false, currencySample = null, currencySampleAt = 0;
+  let wallet = null;
   function beginCurrencyBaseline() {
+    wallet = null;
     currencyReady = false; currencyPending = true; currencySample = null; currencySampleAt = 0;
   }
   function settleCurrencyBaseline() {
     if (!currencyPending) return;
     const count = native.yuanbao(), now = Date.now();
-    if (!inventoryReady || !native.inventoryComplete() || count === null) { currencySample = null; currencySampleAt = now; return; }
+    // A complete post-login wallet notification confirmed by Self is enough
+    // even if the bag is still loading or its initial response was missed.
+    if (count === null || (wallet !== count && (!inventoryReady || !native.inventoryComplete()))) {
+      currencySample = null; currencySampleAt = now; return;
+    }
     if (currencySample !== count) { currencySample = count; currencySampleAt = now; return; }
     // Login populates the wallet in stages. Never persist or compare a partial
     // wallet merely because the unrelated bag response has already arrived.
     if (now - currencySampleAt >= 2000) {
+      wallet = count;
       currencyReady = true; currencyPending = false;
       ledgerSync?.requestLogin();
     }
   }
+  // reportError can restart the plugin. A temporary local read failure is
+  // shown by the ledger and daily reading, keeping the loaded rows intact.
   const notify = () => { if (ctx.scope.signal.aborted) return; ctx.reportError?.(error || configError); for (const fn of [...listeners]) fn(); };
   const fail = e => { if (ctx.scope.signal.aborted) return; error = String(e?.stack || e); notify(); };
   const store = options.store || openLedgerStore(ctx.window, ctx.scope, fail, database);
+  const archive = recordOnly ? null : watchArchive(ctx, database, (owner, alive) => refreshLocal(owner, alive, true));
   const transport = !recordOnly && typeof ctx.devLedgerSync?.available === 'function' ? ctx.devLedgerSync : null;
   const syncCache = options.syncCache ?? (transport && !transport.readHistory && !options.store ? openLedgerSyncCache(ctx.window, ctx.scope, fail) : undefined);
   const ledgerSync = transport && createLedgerSync(ctx, () => native.account().id, notify, syncCache);
   const bindingKey = id => transport?.cacheKey?.(id);
-  let ledgerBinding, bindingCache;
+  let ledgerBinding, bindingCache, releaseInitialCache;
+  function resetBinding() {
+    // Keep the local archive scan, but let it finish without an obsolete
+    // binding's cache read. A rebind starts its own cache lookup below.
+    releaseInitialCache?.();
+    releaseInitialCache = null;
+    bindingCache = null;
+    ledgerSync?.reset();
+  }
+  // A read can precede the next sync tick after disconnecting or rebinding.
+  const currentCloud = () => ledgerSync && bindingKey(who.id) === ledgerBinding ? ledgerSync : undefined;
   function checkSyncBinding() {
     const key = bindingKey(who.id);
     if (key === ledgerBinding) return;
     ledgerBinding = key;
-    bindingCache = null;
-    ledgerSync?.reset();
+    resetBinding();
     if (!key || !ledgerSync) return;
     if (!historyRequested) { readHistory(); return; }
     for (const row of records) ledgerSync.queue(row, true);
-    if (transport.readHistory) void ledgerSync.readCloud(who.id)?.catch(fail);
-    if (!syncCache) return;
-    const lookup = bindingCache = syncCache.get(key);
-    void lookup.then(cached => {
-      if (bindingCache === lookup && !ctx.scope.signal.aborted) ledgerSync.restore(cached);
-    }, error => { if (bindingCache === lookup) fail(error); }).finally(() => {
+    const readCache = transport.readHistory ? ledgerSync.readCloud(who.id) : syncCache?.get(key);
+    if (!readCache) return;
+    const lookup = bindingCache = {};
+    const current = () => bindingCache === lookup && !ctx.scope.signal.aborted &&
+      native.account().id === who.id && bindingKey(who.id) === key;
+    void readCache.then(cached => {
+      if (cached && current()) ledgerSync.restore(cached);
+    }, error => { if (current()) fail(error); }).finally(() => {
       if (bindingCache !== lookup || ctx.scope.signal.aborted) return;
       bindingCache = null;
       notify();
@@ -72,8 +101,12 @@ export function createController(ctx, options = {}) {
     });
   }
   function persist(row) {
+    localWrites.add(row);
     ledgerSync?.queue(row);
-    store.put(structuredClone(row)).catch(fail);
+    const current = archiveGuard(row.account, () => true);
+    store.put(structuredClone(row)).then(() => {
+      if (current()) archive?.committed(row.account);
+    }, problem => { if (current()) fail(problem); });
   }
   function add(data) {
     if (!who.id || ctx.scope.signal.aborted) return null;
@@ -82,12 +115,30 @@ export function createController(ctx, options = {}) {
   }
   function newSession() {
     sessionRecords = [];
-    session = { id: uid(ctx.window), at: Date.now(), incomplete: false };
+    session = { id: uid(ctx.window), at: Date.now(), incomplete: false, currencyGapAt: 0 };
     runtime.account = who.id; runtime.session = session;
     reconcile.reset(); waiting.length = rewards.length = 0;
   }
+  // Keep only values confirmed during this account's current login. A read
+  // failure can show that value, but must never authorize a new warning.
+  const thresholds = new Map();
+  let thresholdRevision = 0;
   function threshold(id) {
-    return ctx.settings?.get('threshold:' + who.id + ':' + id, defaultThreshold(id, defs.get(Number(id))?.name)) ?? defaultThreshold(id, defs.get(Number(id))?.name);
+    id = Number(id);
+    const name = defs.get(id)?.name, fallback = defaultThreshold(id, name);
+    if (!who.id || !canAlert(id, name)) return { threshold: fallback };
+    const previous = thresholds.get(id);
+    let unavailable = false, value;
+    try {
+      value = ctx.settings?.get('threshold:' + who.id + ':' + id, fallback, () => { unavailable = true; });
+    } catch { unavailable = true; }
+    unavailable ||= !validThreshold(id, value);
+    if (unavailable) value = previous?.threshold ?? null;
+    if (previous?.threshold === value && previous.thresholdUnavailable === unavailable) return previous;
+    const state = { threshold: value, thresholdUnavailable: unavailable };
+    thresholds.set(id, state);
+    thresholdRevision++;
+    return state;
   }
   const downloadStatus = () => transport?.downloadStatus?.(who.id) ?? (transport?.available(who.id) ? 'synced' : 'unbound');
   function showAlerts(count, status) {
@@ -99,7 +150,7 @@ export function createController(ctx, options = {}) {
     for (const message of messages) ctx.notify?.(message);
   }
   function checkAssets() {
-    if (recordOnly || !who.id || !session || !ctx.settings) return;
+    if (recordOnly || !who.id || !session || !ctx.settings || native.account().id !== who.id) return;
     settleCurrencyBaseline();
     if (watch?.session !== session.id) {
       let saved;
@@ -128,7 +179,9 @@ export function createController(ctx, options = {}) {
     watch.combined = combined;
     for (const row of rows) {
       const id = Number(row.ID); if (!canAlert(id, row.name)) continue;
-      const change = id === JADE_SEAL ? combined : watch.changes[id], limit = threshold(id);
+      const { threshold: limit, thresholdUnavailable } = threshold(id);
+      if (thresholdUnavailable) continue;
+      const change = id === JADE_SEAL ? combined : watch.changes[id];
       const fresh = change && Number.isFinite(change.at) && now >= change.at && now - change.at <= 7 * 86400000;
       if (fresh && Number.isFinite(limit) && limit > 0 && -change.delta >= limit && !watch.warned[id]) {
         watch.warned[id] = true;
@@ -166,10 +219,11 @@ export function createController(ctx, options = {}) {
   function sync() {
     const next = native.account();
     if (next.id === who.id) { who = next; return; }
-    ledgerSync?.reset();
-    bindingCache = null;
+    resetBinding();
+    thresholds.clear();
     who = next; watch = null; records = []; instances.clear(); waiting.length = rewards.length = 0; reconcile.reset(); loading = false; error = ''; generation++;
-    sessionRecords = []; historyRequested = false;
+    sessionRecords = []; historyRequested = false; archiveError = '';
+    archive?.reset(who.id);
     ledgerBinding = bindingKey(who.id);
     if (!who.id) { session = null; runtime.account = ''; runtime.session = null; notify(); return; }
     // A changed account cannot reuse the previous account's still-mounted bag
@@ -178,6 +232,7 @@ export function createController(ctx, options = {}) {
     if (requireBaseline) { inventoryReady = false; beginCurrencyBaseline(); }
     else if (!lastAccount) inventoryReady = currencyReady = true;
     if (!native.inventoryComplete()) beginCurrencyBaseline();
+    wallet = currencyReady ? native.yuanbao() : null;
     lastAccount = who.id;
     const resume = runtime.account === who.id && runtime.session;
     if (resume) session = runtime.session; else newSession();
@@ -190,21 +245,97 @@ export function createController(ctx, options = {}) {
   function readHistory() {
     if (historyRequested || !who.id) return;
     historyRequested = true;
+    archive?.start();
     const expected = generation, id = who.id, cacheKey = bindingKey(id); loading = true;
     // Read the last committed download even if the first network request fails.
     const local = cacheKey && (transport.readHistory ? ledgerSync.readCloud(id) : syncCache?.get(cacheKey));
-    Promise.allSettled([store.list(id), local]).then(([saved, cached]) => {
-      if (ctx.scope.signal.aborted || generation !== expected || native.account().id !== id) return;
-      const merged = new Map((saved.value || []).map(r => [r.id, r])); for (const r of records) merged.set(r.id, r);
+    const released = local && new Promise(resolve => { releaseInitialCache = resolve; });
+    const initial = releaseInitialCache;
+    const cache = local && Promise.race([local, released]);
+    Promise.allSettled([store.list(id), cache]).then(([saved, cached]) => {
+      if (ctx.scope.signal.aborted || generation !== expected) return;
+      // Observe the transition now. Otherwise a short logout between ticks
+      // leaves the original account stuck waiting for a discarded read.
+      if (native.account().id !== id) { sync(); return; }
+      const merged = new Map((saved.value || []).filter(row => row.account === id).map(r => [r.id, r])); for (const r of records) merged.set(r.id, r);
       records = [...merged.values()].sort((a, b) => a.at - b.at); loading = false;
       sessionRecords = records.filter(row => row.session === session.id);
-      if (ledgerSync && (cacheKey || !transport.cacheKey)) for (const row of records) ledgerSync.queue(row, true);
-      if (cached.value && cacheKey === bindingKey(id)) ledgerSync?.restore(cached.value);
-      const failure = saved.reason || cached.reason;
-      if (failure) fail(failure);
+      // Binding can finish while the initial archive scan is still pending.
+      if (ledgerSync && (ledgerBinding || !transport.cacheKey)) for (const row of records) ledgerSync.queue(row, true);
+      const current = initial === releaseInitialCache && cacheKey === bindingKey(id);
+      releaseInitialCache = null;
+      if (current && cached.value) ledgerSync?.restore(cached.value);
+      archiveError = saved.status === 'rejected' ? readError(saved.reason) : '';
+      archive?.loaded();
+      if (current && cached.reason) fail(cached.reason);
       else notify();
       syncLedger();
     }).catch(e => { if (generation === expected) { loading = false; fail(e); } });
+  }
+  function archiveGuard(owner, alive) {
+    const stamp = generation;
+    return () => !ctx.scope.signal.aborted && alive() && !!owner && owner === who.id &&
+      generation === stamp && native.account().id === owner;
+  }
+  function readError(problem) {
+    return '未能重新读取本机账本，当前页面可能缺少其他窗口的流水。请稍后再打开。\n' + (problem?.stack || String(problem));
+  }
+  // Re-read committed rows for this account while keeping live in-memory
+  // observations, including those whose writes are still pending.
+  function mergeLocal(snapshot, owner) {
+    const merged = new Map(records.map(row => [row.id, row]));
+    let changed = false;
+    for (const row of snapshot) {
+      if (row.account !== owner) continue;
+      const current = merged.get(row.id);
+      // A reconciliation may update an old row without changing its id.
+      if (current && (localWrites.has(current) || JSON.stringify(current) === JSON.stringify(row))) continue;
+      merged.set(row.id, row);
+      changed = true;
+    }
+    if (!changed) return false;
+    records = [...merged.values()].sort((a, b) => a.at - b.at);
+    sessionRecords = records.filter(row => row.session === session?.id);
+    return true;
+  }
+  async function refreshLocal(owner, alive, background = false) {
+    const current = archiveGuard(owner, alive), revision = archiveRevision;
+    if (!current() || loading || !historyRequested) return false;
+    let snapshot;
+    try { snapshot = await store.list(owner); }
+    catch (problem) {
+      if (!background) throw problem;
+      if (current() && revision === archiveRevision) {
+        const message = readError(problem);
+        if (archiveError !== message) { archiveError = message; notify(); }
+      }
+      return false;
+    }
+    if (!current() || revision !== archiveRevision || !snapshot) return false;
+    if (!background) archiveRevision++;
+    const changed = mergeLocal(snapshot, owner), recovered = !!archiveError;
+    archiveError = '';
+    if (changed || recovered) notify();
+    return true;
+  }
+  async function restoreLocal({ owner, rows }, alive) {
+    const current = archiveGuard(owner, alive);
+    if (!current() || loading || !historyRequested || !store.insertMissing ||
+      rows.some(row => row.account !== owner || row.restoredLocally !== true))
+      throw Error('请等待本号账本读取完成。');
+    const known = new Set(records.map(row => row.id));
+    for (const row of currentCloud()?.events() || []) known.add(row.id);
+    archiveRevision++;
+    const result = await store.insertMissing(rows.filter(row => !known.has(row.id)), owner, current);
+    if (!result?.snapshot) throw Error('账本已关闭。');
+    archiveRevision++;
+    if (current()) {
+      mergeLocal(result.snapshot, owner);
+      archiveError = '';
+      if (result.inserted) archive?.committed(owner);
+      notify();
+    }
+    return result.inserted;
   }
   const itemName = id => defs.get(Number(id))?.name || getItemName?.(id);
   function metadata(id) { return { id, name: itemName(id) || (id === YUANBAO ? '元宝' : `物品 ${id}`) }; }
@@ -213,7 +344,7 @@ export function createController(ctx, options = {}) {
     if (!items.every(i => integer(i.id) && i.id > 0 && Number.isSafeInteger(i.delta))) throw new Error('物品变动字段无效，账本可能有缺口');
     const tracked = items.filter(canRecordItem);
     if (items.length && !tracked.length) return null;
-    // Currency has its own authoritative ChangeYB stream.
+    // Only wallet notifications can record currency. Ignore duplicate item hints.
     items = tracked.filter(i => i.delta && (source === 'DbsCUpdatauserYaunbaoNtf' || i.id !== YUANBAO));
     const id = uid(ctx.window), at = Date.now(), result = source === 'DbsCUpdatauserYaunbaoNtf' ? { items, changes: [] } : reconcile.accept(stream, items, at, id);
     for (const correction of result.changes) {
@@ -227,8 +358,12 @@ export function createController(ctx, options = {}) {
     if (!result.items.length && !extra.prayerReward) return null;
     return add({ id, at, kind: 'goods', source, ...extra, items: result.items.map(i => ({ ...metadata(i.id), delta: i.delta })) });
   }
-  function gap(message = '消息有缺口，期间收入与消耗无法恢复。') {
+  function gap(message = '消息有缺口，期间收入与消耗无法恢复。', affectsWallet = true) {
     sync(); if (!session) return;
+    if (affectsWallet) {
+      session.currencyGapAt = Date.now();
+      wallet = null;
+    }
     session.incomplete = true; reconcile.reset(); seed();
     add({ kind: 'notice', source: '记录缺口', note: message }); notify();
   }
@@ -260,29 +395,45 @@ export function createController(ctx, options = {}) {
       if (!integer(data.id) || !integer(data.count)) throw new Error('实例数量无效');
       const old = instances.get(data.id);
       if (old) { changes(type, 'instance', [{ id: old.base, delta: data.count - old.count }]); instances.set(data.id, { ...old, count: data.count }); }
-      else gap('收到未知物品实例的数量变动，无法计算该次收支；已重新读取背包基线。');
+      else gap(itemGaps.count, false);
     } else if (type === 'DbsCcUserDelgoodsNtf') {
       if (data.result !== 1) return;
       const removed = [];
       let missing = false;
       for (const id of data.ids) { const old = instances.get(id); if (old) { removed.push({ id: old.base, delta: -old.count }); instances.delete(id); } else missing = true; }
       changes(type, 'instance', removed);
-      if (missing) gap('移除通知包含未观察到基线的物品实例，无法还原其消耗数量。');
+      if (missing) gap(itemGaps.remove, false);
     } else if (type === 'DbsCUpdatauserYaunbaoNtf') {
-      if (!Number.isSafeInteger(data.delta)) throw new Error('元宝变动字段无效');
-      if (!currencyPending) currencyReady = true;
-      changes(type, 'currency', [{ id: YUANBAO, delta: data.delta }], { type: data.why });
+      // Each complete packet describes the new wallet, including bound and
+      // time-limited currency. Never also book ChangeYB for the same packet.
+      let delta = data.delta;
+      if (integer(data.total)) {
+        if (currencyPending) delta = wallet !== null && data.total - wallet === delta ? delta : 0;
+        else if (wallet !== null) delta = data.total - wallet;
+        else if (!Number.isSafeInteger(delta)) delta = 0;
+        wallet = data.total;
+      } else {
+        if (!Number.isSafeInteger(delta)) throw new Error('元宝变动字段无效');
+        wallet = wallet !== null && integer(wallet + delta) ? wallet + delta : null;
+      }
+      if (delta) changes(type, 'currency', [{ id: YUANBAO, delta }], { type: data.why });
     } else if (type === 'decodeClientSecretExploreRep') {
       if (data.result !== 0) { add({ kind: 'notice', source: type, note: `祈愿台请求失败，错误码 ${data.result}，不计入次数。` }); }
       else if (integer(data.secId) && data.secId > 0 && integer(data.times) && data.times > 0) {
         const config = prayer?.root?.Common?.find(r => Number(r.Id) === data.secId), itemId = Number(String(config?.Itemid || '').split(',')[0]) || null;
         const row = add({ kind: 'prayer', source: type, prayer: { secId: data.secId, times: data.times, itemId,
           name: config?.Name || `龙珠（活动 ${data.secId}）`, matched: false }, rewards: [] }); waiting.push(row); pair();
-      } else gap('祈愿台成功回包缺少活动或次数，未推算次数。');
+      } else gap(itemGaps.prayer, false);
     }
     checkAssets(); notify();
   }
-  const native = createNative(ctx, accept, () => gap());
+  const native = createNative(ctx, accept, detail => {
+    // A projection failure or overflow discards the entire observer batch,
+    // whereas a failed consumer only loses that particular notification.
+    if (detail?.reason === 'consume' && (detail.type?.startsWith('DbsCc') || detail.type === 'decodeClientSecretExploreRep'))
+      gap(itemGaps.invalid, false);
+    else gap();
+  });
   let cachedGoods;
   function readCachedGoods() {
     const goods = read(() => ctx.game.getConfigData('sys_gs_dbs_fs_goodsbaseinfo'));
@@ -329,9 +480,9 @@ export function createController(ctx, options = {}) {
   ctx.scope.interval(() => {
     sync();
     if (recordOnly || refreshCachedConfig) readCachedGoods();
-    if (recordOnly) return;
+    if (recordOnly) { settleCurrencyBaseline(); return; }
     checkAssets(); const knots = native.knots(qifu), next = JSON.stringify([who.id, currencyReady, inventoryReady, native.yuanbao(), [...knots.active], knots.known,
-      visibleItems(knots).map(row => [row.ID, native.count(Number(row.ID))]), watch?.alerts]);
+      visibleItems(knots).map(row => [row.ID, native.count(Number(row.ID))]), watch?.alerts, thresholdRevision]);
     if (metrics !== next) { metrics = next; notify(); }
     syncLedger();
   }, 1000);
@@ -342,7 +493,10 @@ export function createController(ctx, options = {}) {
   if (transport?.readHistory) ctx.scope.listen(ctx.window, SYNC_HISTORY_UPDATED, event => {
     if (event.detail?.includes('ledger')) void ledgerSync.readCloud(who.id)?.catch(fail);
   });
-  ctx.scope.add(() => { if (session) session.incomplete = true; listeners.clear(); });
+  ctx.scope.add(() => {
+    if (session) { session.incomplete = true; session.currencyGapAt = Date.now(); }
+    listeners.clear(); thresholds.clear();
+  });
   async function load(force = false) {
     if (ctx.scope.signal.aborted || loadedConfig && !force || loadingConfig) return;
     if (configRetry) { configRetry(); configRetry = null; }
@@ -363,15 +517,59 @@ export function createController(ctx, options = {}) {
   }
   let loadingConfig = false;
   function balances(knots) {
+    const cloud = currentCloud();
     return visibleItems(knots).map(row => ({ ...row, count: !who.id ? null : row.ID === YUANBAO
       ? currencyReady ? native.yuanbao() : null : inventoryReady ? native.count(Number(row.ID)) : null,
-    syncedBalance: ledgerSync?.balance(Number(row.ID)), comparison: watch?.changes[row.ID] || null, threshold: threshold(row.ID),
+    syncedBalance: cloud?.balance(Number(row.ID)), comparison: watch?.changes[row.ID] || null, ...threshold(row.ID),
     icon: native.icon(Number(row.ID), row.PicID) }));
   }
+  // A read request must never start a sync, migration or alert.
+  async function localArchive(owner) {
+    const current = archiveGuard(owner, () => true);
+    if (!current()) return null;
+    const index = new Map();
+    let incomplete = false;
+    try {
+      for (const row of await store.list(owner)) if (row.account === owner) index.set(row.id, row);
+    } catch { incomplete = true; }
+    if (!current()) return null;
+    for (const row of records) if (row.account === owner) index.set(row.id, row);
+    for (const row of currentCloud()?.events() || []) {
+      if (!index.has(row.id) && (!row.account || row.account === owner)) index.set(row.id, { ...row, account: owner, synced: true });
+    }
+    return { owner, records: [...index.values()], incomplete, defs };
+  }
+  function namedItems(items) {
+    return (items || []).filter(canRecordItem).map(i => ({ ...i, name: defs.get(i.id)?.name || i.name || metadata(i.id).name }));
+  }
+  function hydrateRows(rows) {
+    const hydrated = [];
+    for (const row of rows) {
+      const items = namedItems(row.items);
+      if (row.kind === 'goods' && row.items?.length && !items.length) continue;
+      const record = { ...row, items };
+      if (row.prayer) {
+        const config = prayer?.root?.Common?.find(c => Number(c.Id) === row.prayer.secId);
+        record.rewards = namedItems(row.rewards);
+        record.prayer = { ...row.prayer, name: config?.Name || row.prayer.name,
+          itemId: Number(String(config?.Itemid || '').split(',')[0]) || row.prayer.itemId };
+      }
+      hydrated.push(record);
+    }
+    return hydrated;
+  }
   return {
-    setThreshold(id, value) {
-      if (!who.id || !canAlert(id, defs.get(Number(id))?.name) || !(id === JADE_SEAL ? Number.isSafeInteger(Math.round(value * 10)) && Math.abs(value * 10 - Math.round(value * 10)) < 1e-8 : Number.isSafeInteger(value)) || value < 0 || id === JADE_SHARDS) return false;
-      ctx.settings?.set('threshold:' + who.id + ':' + id, value); checkAssets(); notify(); return true;
+    readThreshold(id, owner) {
+      if (!owner || ctx.scope.signal.aborted || owner !== who.id || native.account().id !== owner) return null;
+      return threshold(id).threshold;
+    },
+    setThreshold(id, value, owner = who.id) {
+      if (ctx.scope.signal.aborted || owner !== who.id || native.account().id !== owner) return false;
+      if (!who.id || !canAlert(id, defs.get(Number(id))?.name) || !validThreshold(id, value) || id === JADE_SHARDS) return false;
+      ctx.settings.set('threshold:' + who.id + ':' + id, value);
+      if (who.id !== owner || native.account().id !== owner || ctx.scope.signal.aborted) return false;
+      thresholds.set(Number(id), { threshold: value, thresholdUnavailable: false });
+      checkAssets(); notify(); return true;
     },
     getAlerts() { return watch?.alerts || noAlerts; },
     syncLedger() { sync(); checkAssets(); syncLedger(true); },
@@ -393,27 +591,53 @@ export function createController(ctx, options = {}) {
     },
     dismissAlerts() { if (watch) watch.alerts = noAlerts; notify(); },
     load, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    restoreLocal, refreshLocal,
+    refreshOnOpen() { archive?.open(); },
+    assets() {
+      return assetOverview(native, who.id, inventoryReady, currencyReady, () => visibleItems(native.knots(qifu)));
+    },
+    localArchive,
+    async screenSnapshot(owner, alive) {
+      const current = archiveGuard(owner, alive);
+      const snapshot = await localArchive(owner);
+      if (!snapshot || !current()) return null;
+      const knots = native.knots(qifu), at = Date.now(), amounts = [];
+      for (const { ID, name, count, syncedBalance } of balances(knots)) {
+        const id = Number(ID);
+        if (integer(count)) amounts.push({ id, name, count, at, expiresAt: knots.expires.get(id) });
+        else if (integer(syncedBalance?.count)) amounts.push({ ...syncedBalance, id, name });
+      }
+      const warning = [snapshot.incomplete && '未能重新读取本机历史，仅显示当前已加载的流水。',
+        session?.incomplete && '本次登录记录曾中断，收支可能不完整。', error].filter(Boolean).join('\n');
+      return { records: hydrateRows(snapshot.records).filter(row => row.kind !== 'goods' || row.items.length || row.prayerReward || row.type === 2010),
+        balances: amounts, warning };
+    },
+    inventorySize() {
+      if (!who.id || native.account().id !== who.id || !inventoryReady || !native.inventoryComplete()) return { status: 'unknown' };
+      const snap = native.snapshot();
+      if (!snap.complete || native.account().id !== who.id) return { status: 'unknown' };
+      const present = snap.instances.filter(entry => entry.count > 0);
+      return { status: 'ok', types: new Set(present.map(entry => entry.base)).size, stacks: present.length };
+    },
+    daily() {
+      sync(); readHistory();
+      const now = Date.now(), { from } = todayRange(now);
+      const today = records.filter(row => row.at >= from && row.at <= now);
+      for (const row of currentCloud()?.events() || []) {
+        if (row.at >= from && row.at <= now) today.push({ ...row, account: who.id });
+      }
+      const result = dailyYuanbao({ who, session, loading, error: error || archiveError, records: today }, native.account().id, now);
+      if (currencyReady && (result.status === 'empty' || result.status === 'incomplete')) result.balance = native.yuanbao();
+      return result;
+    },
     summary() {
       sync(); checkAssets();
-      return { who, alerts: watch?.alerts || noAlerts, items: balances(native.knots(qifu)), loading, error: error || configError };
+      return { who, alerts: watch?.alerts || noAlerts, items: balances(native.knots(qifu)), loading, error: error || archiveError || configError };
     },
     view({ currentOnly = false } = {}) {
       sync(); checkAssets(); checkSyncBinding();
       if (!currentOnly) readHistory();
-      const namedItems = items => (items || []).filter(canRecordItem).map(i => ({ ...i, name: defs.get(i.id)?.name || i.name || metadata(i.id).name }));
-      const hydrated = [];
-      for (const row of currentOnly ? sessionRecords : records) {
-        const items = namedItems(row.items);
-        if (row.kind === 'goods' && row.items?.length && !items.length) continue;
-        const record = { ...row, items };
-        if (row.prayer) {
-          const config = prayer?.root?.Common?.find(c => Number(c.Id) === row.prayer.secId);
-          record.rewards = namedItems(row.rewards);
-          record.prayer = { ...row.prayer, name: config?.Name || row.prayer.name,
-            itemId: Number(String(config?.Itemid || '').split(',')[0]) || row.prayer.itemId };
-        }
-        hydrated.push(record);
-      }
+      const hydrated = hydrateRows(currentOnly ? sessionRecords : records);
       const current = currentOnly ? hydrated : hydrated.filter(r => r.session === session?.id);
       const sum = totals(current), knots = native.knots(qifu);
       if (!currentOnly && ledgerSync) {
@@ -427,7 +651,7 @@ export function createController(ctx, options = {}) {
         }
       }
       return { who, session, records: hydrated, alerts: watch?.alerts || noAlerts, jadeComparison: watch?.combined || null,
-        loading, loadingConfig, error: error || configError, knotsKnown: knots.known,
+        loading, loadingConfig, error: error || archiveError || configError, archiveUnavailable: !!archiveError, knotsKnown: knots.known,
         sync: ledgerSync ? { ...ledgerSync.view(), bound: Boolean(who.id && transport.available(who.id)) } : undefined,
         items: balances(knots).map(row => ({ ...row, ...(sum.get(Number(row.ID)) || { income: 0, expense: 0 }) })),
         prayers: prayerSummary(current), unmatched: current.filter(r => r.prayerReward && !r.linkedPrayer),

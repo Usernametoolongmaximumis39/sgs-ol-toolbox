@@ -902,7 +902,8 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     const owner = tabWindows?.page(shell);
     return tabs().current().tabs.filter(tab => tab.open && (!tabWindows || owner?.id === tab.id)).map(tab => tab.id);
   }
-  return { handle, toolsVisible, toolsOpenTabs, pendingAccountSave: contents => guests.get(contents)?.accountSave,
+  return { handle, toolsVisible, toolsOpenTabs,
+    toolsMain: shell => !tabWindows?.page(shell)?.floating, pendingAccountSave: contents => guests.get(contents)?.accountSave,
     windowFor: shell => tabWindows?.windowFor(shell), toolsGuest(shell, tabId) {
     const layout = tabs().current();
     const id = tabId ?? visibleTab(shell);

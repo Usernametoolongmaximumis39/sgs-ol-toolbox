@@ -1,0 +1,83 @@
+.st-workspace .st-bars button.st-new{width:100%;background:var(--hint);color:var(--gold);min-height:38px;margin:8px 0;font-weight:620;font-size:var(--md)}
+.st-bar-head,.st-bar-submit,.st-bar-quick,.st-bar-line,.st-field-controls,.st-bars .qd-segments,.st-bar-draft{display:flex;align-items:center;gap:4px}
+.st-bar-head,.st-field-controls{margin:6px 0;justify-content:space-between}
+.st-bar-head strong,.st-field-controls span{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-bar-line{padding:8px 0;border-bottom:1px solid var(--line)}
+.st-bars button.st-bar-edit{display:grid;flex:1;min-width:0;text-align:left;padding:5px 0;color:var(--txt);gap:5px}
+.st-bar-edit strong,.st-bar-edit small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.st-bar-edit small{color:var(--gold);font-size:var(--md);font-variant-numeric:tabular-nums}
+.st-bars .st-bar-quick{margin:10px 0}
+.st-bars .st-bar-quick button{flex:1}
+.st-bars .qd-segments{margin:7px 0;background:var(--layer);padding:3px;border-radius:10px}
+.st-bars .qd-segments button{flex:1;font-size:var(--sm);padding:5px 2px;white-space:nowrap}
+.st-bars .qd-segments button[aria-pressed=true]{background:var(--sheet);color:var(--gold)}
+.st-bars .st-metric-groups{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px}
+.st-bars .st-metric-groups button{padding-inline:0;min-width:0}
+.st-bars .st-bar-arrange button{display:flex;align-items:center;justify-content:center;gap:4px}
+.st-bar-arrange button:before{content:"";width:16px;height:12px;border-radius:1px;background:linear-gradient(90deg,currentColor 0 25%,transparent 25% 37.5%,currentColor 37.5% 62.5%,transparent 62.5% 75%,currentColor 75%);opacity:.8}
+.st-bar-arrange button:nth-child(2):before{height:7px}
+.st-bar-arrange button:nth-child(3):before{width:13px;height:14px;transform:rotate(90deg)}
+@container(max-width:202px){.st-bars .st-metric-groups{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.st-bars .st-field-choices{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:var(--row);align-content:start;
+  gap:4px;margin:9px 0 12px;--row:34px;height:calc(3 * var(--row) + 8px);overflow:auto;
+  overscroll-behavior-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent
+}
+.st-bars .st-field-choices[data-group=assets]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.st-bars .st-field-choices[data-group=name]{grid-template-columns:repeat(auto-fit,minmax(min(100%,7.2em),1fr))}
+.st-field-choices p{grid-column:1/-1;grid-row:span 3;align-self:center;text-align:center;text-wrap:balance}
+.st-bars .st-field-choices button{background:var(--layer);border-radius:8px;padding:4px;color:var(--txt);font-size:var(--md);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.st-workspace .st-bars .st-field-choices button[aria-pressed=true]{box-shadow:inset 2px 0 var(--gold);background:var(--hint);color:var(--gold)}
+.st-bar-draft{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,46px);gap:3px;background:var(--layer);border-radius:12px;padding:4px}
+.st-bars .st-bar-draft button,.st-draft-slot{display:flex;align-items:center;gap:2px;justify-content:center;flex-direction:column;font-size:var(--sm);min-width:0;width:100%;height:100%;padding:2px;line-height:1.25;container-type:inline-size}
+.st-bars .st-bar-draft button{color:var(--txt);border-radius:8px;background:var(--sheet);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.st-bars .st-bar-draft button[aria-pressed=true]{background:var(--hint);color:var(--gold);box-shadow:inset 0 -2px var(--gold)}
+.st-bar-draft button span{max-width:100%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.st-draft-slot{font-variant-numeric:tabular-nums;color:var(--low);opacity:.48}
+.st-bar-draft b{color:var(--gold);font:600 clamp(10px,calc(116cqw / var(--digits,1)),var(--lg))/1.18 system-ui;font-variant-numeric:tabular-nums}
+.st-bar-draft [data-moving]{opacity:.5;cursor:grabbing}
+.st-bars .st-bar-draft [data-drop]{outline:2px solid var(--gold);outline-offset:-2px;background:var(--hint)}
+.st-field-controls span{white-space:nowrap;overflow:hidden;min-width:0;text-overflow:ellipsis}
+.st-field-controls small{flex:none;font:inherit;color:var(--gold);font-variant-numeric:tabular-nums}
+.st-field-controls{font-size:var(--sm);color:var(--low)}
+.st-field-controls button:disabled{opacity:.27;cursor:default}
+.st-bars .st-draft-warning{color:var(--gold);text-wrap:pretty}
+.st-bars .st-bar-submit button:first-child{flex:1}
+.st-bars .st-bar-submit button+button{color:var(--warm)}
+.st-bar-submit{padding:8px 0 0;gap:8px;border-top:1px solid var(--line);flex:none}
+.st-bars .st-bar-submit .qd-primary{display:flex;align-items:center;justify-content:center;gap:7px;min-height:35px;white-space:nowrap;padding-inline:4px}
+.st-bars .st-bar-submit .qd-primary:after{content:attr(data-count) "/6";font-size:var(--sm);opacity:.75;font-weight:500;font-variant-numeric:tabular-nums}
+.st-bars .st-bar-submit .qd-primary:disabled{opacity:.45;cursor:default}
+.st-builder-layout{color:var(--low);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--sm)}
+.st-builder .st-bar-head strong{flex:none;font-variant-numeric:tabular-nums}
+.st-builder-body{scrollbar-width:thin;scrollbar-color:var(--line) transparent;overflow-anchor:none}
+/* The action row has its own space. A sticky button over the scroll area
+   would cover the last visible choice, especially at a custom HUD height. */
+@supports selector(:has(*)){
+ .qd-page:has(.st-bars:not([hidden]) .st-builder:not([hidden])){display:flex;flex-direction:column;scrollbar-gutter:auto;overflow:hidden}
+ .qd-page:has(.st-bars:not([hidden]) .st-builder:not([hidden]))>.qd-title{flex:none}
+ .st-workspace:has(.st-bars:not([hidden]) .st-builder:not([hidden]))>.st-board{display:none}
+ .st-workspace:has(.st-bars:not([hidden]) .st-builder:not([hidden])),
+ .st-bars:not([hidden]):has(.st-builder:not([hidden])),.st-builder:not([hidden]){
+   min-height:0;flex:1;display:flex;flex-direction:column
+ }
+ .st-builder-body{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;container:st-bar-view/size}
+ .st-builder-body .st-bar-head{margin-top:0}
+}
+/* A short viewport can be filled by these two rows. Leave room for
+   vertical scrolling even if every available slot has been selected. */
+@container st-bar-view (max-height:166px){
+ .st-bars .st-bar-draft button{touch-action:pan-y}
+}
+.st-bars .st-bar-screens{display:flex;align-items:center;gap:5px;border-top:1px solid var(--line);margin-top:5px;padding-top:10px}
+.st-bars .st-bar-screens button.st-action{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding-inline:4px;white-space:nowrap;background:var(--layer)}
+.st-bars :is(.st-bar-screens button,.st-bar-line [data-monitor])[aria-pressed=true]{color:var(--gold);background:var(--hint)}
+.st-bars .st-bar-line{gap:3px}
+.st-bars .st-bar-line .st-toggle{padding-inline:2px}
+.st-bars>p:last-child{margin-top:13px}
+@container(max-width:248px){.st-bars .st-field-choices button{padding-inline:2px;font-size:var(--sm)}}
+@media(pointer:coarse){
+ .st-bars .st-field-choices{--row:39px}
+ .st-field-controls .qd-icon,.st-bars .st-bar-submit .qd-primary{min-height:38px}
+ @container(max-width:242px){.st-bars .st-metric-groups{grid-template-columns:repeat(3,minmax(0,1fr))}}
+}

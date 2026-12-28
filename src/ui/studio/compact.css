@@ -1,0 +1,45 @@
+:host([data-studio][data-collapsed]) .compact{padding:0 5px 0 7px;height:40px}
+:host([data-studio][data-collapsed]) .compact .slash{gap:3px}
+:host([data-studio][data-collapsed]) .compact .slash-seal{width:21px;font-size:18px}
+:host([data-studio][data-collapsed]) .compact .slash-reading{min-width:27px}
+:host([data-studio][data-collapsed]) .compact-actions{padding-left:3px;margin-left:1px;gap:0}
+.compact-actions [data-quick-dock] svg{width:16px;height:16px}
+.compact-actions [data-quick-dock][aria-expanded=true]{background:var(--hint);color:var(--gold)}
+.st-dock[hidden],:host(:not([data-collapsed])) .st-dock{display:none!important}
+.st-dock{position:fixed;z-index:16;border-radius:16px;background:var(--base);color:var(--txt);width:min(242px,calc(100vw - 10px));overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;box-shadow:var(--float);padding:8px;border:1px solid var(--line);font-size:var(--md);overscroll-behavior:contain}
+.st-dock-head,.st-dock-windows,.st-dock-foot{display:flex;align-items:center;gap:5px}
+.st-dock-head{padding-left:5px;margin-bottom:6px}
+.st-dock-head strong{margin-right:auto;font-size:var(--lg)}
+.st-dock button{display:flex;align-items:center;gap:5px;background:none;border:0;box-shadow:none;color:var(--low);font-size:var(--md);min-height:30px;padding:5px;border-radius:9px;min-width:0}
+.st-dock .qd-icon{justify-content:center;width:30px}
+.st-dock button svg{width:15px;height:15px;flex:none}
+.st-dock .st-dock-windows button{display:grid;flex:1;grid-template-columns:auto minmax(0,1fr);align-items:center;text-align:left;padding:9px 6px;gap:5px 6px;background:var(--layer)}
+.st-dock-windows svg{grid-row:1/-1}
+.st-dock-windows small{grid-column:2}
+.st-dock .st-dock-windows:has(>button:nth-child(3)){gap:4px}
+.st-dock .st-dock-windows:has(>button:nth-child(3)) button{display:flex;flex-direction:column;gap:3px;padding-inline:2px}
+.st-dock .st-dock-windows:has(>button:nth-child(3)) button svg{width:16px;height:16px}
+.st-dock .st-dock-windows:has(>button:nth-child(4)){display:grid;grid-template-columns:1fr 1fr}
+.st-dock .st-dock-windows:has(>button:nth-child(4)) button{display:grid;grid-template-columns:auto minmax(0,1fr);text-align:left;gap:3px 6px;padding:6px 8px}
+.st-dock .st-dock-windows:has(>button:nth-child(4)) svg{grid-row:1/span 2}
+.st-dock .st-dock-windows button span{font-size:var(--sm)}
+.st-dock button span{color:var(--txt);text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.st-dock button small{color:var(--low);font-size:var(--sm)}
+.st-dock button[aria-pressed=true] :is(svg,small){color:var(--gold)}
+.st-dock :is(.st-dock-bars,.st-dock-shortcuts):not(:empty){margin-top:6px;padding-block:3px;border-top:1px solid var(--line)}
+.st-dock :is(.st-dock-bars,.st-dock-shortcuts) button{width:100%;gap:7px}
+.st-dock :is(.st-dock-bars,.st-dock-shortcuts) small{margin-left:auto}
+.st-dock .st-dock-foot{margin-top:6px;padding-top:5px;border-top:1px solid var(--line);justify-content:space-between;gap:1px}
+.st-dock .st-dock-foot button{padding-inline:3px}
+.st-dock button:hover:not(:disabled){background:var(--sheet);color:var(--gold)}
+@media(pointer:coarse){.st-dock button{min-height:38px}}
+
+/* Preserve the chosen opacity. A pale, translucent strip on a dark table
+   needs darker ink, especially for the small remaining-count label. */
+:host([data-studio][data-theme-scheme=light][data-collapsed]) .compact .slash-label{font-size:10px;line-height:11px}
+@supports (color:color-mix(in srgb,black,white)){
+  :host([data-studio][data-theme-scheme=light][data-collapsed]) .compact{
+    --sgs-muted:color-mix(in srgb,var(--sgs-text) 80%,#000);
+    --sgs-accent:color-mix(in srgb,var(--gold) 26%,#071824)
+  }
+}

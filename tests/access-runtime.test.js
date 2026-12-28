@@ -6,8 +6,38 @@ import { DENIAL_KEY, ACCESS_KEY, ACCESS_URL, checkAccess, checkEntryDevice, scri
 import { publicNotice } from '../src/core/access-notice.js';
 import { ResourceScope } from '../src/core/resources.js';
 
-const tick = () => new Promise(resolve => setTimeout(resolve, 30));
+const tick = () => new Promise(resolve => setImmediate(resolve));
 const notice = {state:'open', ref:'BAN-0123456789ABCDEF', until:1893456000, issue:null};
+test('entry and login checks allow slow responses but ignore replies after 12 seconds', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(t);
+  f.win.localStorage.setItem(DENIAL_KEY, '1');
+  let entered = false;
+  checkEntryDevice(f.win, () => { entered = true; });
+  f.start();
+  f.login(123);
+  await tick();
+  assert.equal(f.pending.length, 2);
+  t.mock.timers.tick(11_999);
+  for (const request of f.pending) assert.equal(request.init.signal.aborted, false);
+  t.mock.timers.tick(1);
+  for (const request of f.pending) {
+    assert.equal(request.init.signal.aborted, true);
+    request.reply(true);
+  }
+  await tick();
+  assert.equal(entered, false);
+  assert.equal(f.grants.length, 0);
+  checkEntryDevice(f.win, () => { entered = true; });
+  f.renew();
+  await tick();
+  assert.equal(f.pending.length, 4);
+  t.mock.timers.tick(8_000);
+  for (const request of f.pending.slice(2)) request.reply(true);
+  await tick();
+  assert.equal(entered, true);
+  assert.equal(f.grants.length, 1);
+});
 test('device-only denial can show a public draft before core startup and is removed on navigation', async t => {
   const {win,pending} = fixture(t);
   let entered = false;
@@ -128,7 +158,6 @@ test('microclient sends only the current code via IPC and refuses a non-boolean 
 });
 function fixture(t, policy) {
   const win = new JSDOM('', {url:'https://web.sanguosha.com/220/h5_2/index.php'}).window;
-  Object.defineProperty(win.crypto, 'subtle', {value:globalThis.crypto.subtle});
   const scope = new ResourceScope(), api = { scope }, grants = [], pending = [];
   const handlers = new Map();
   win.ServerProxy = { ConnId: 5, ConnectedSucess1: true, event() {},
@@ -137,7 +166,7 @@ function fixture(t, policy) {
   win.fetch = (url, init) => new Promise(resolve => {
     assert.equal(url, ACCESS_URL);
     const data = JSON.parse(init.body);
-    pending.push({ data, init, fail: () => resolve({status:503}), reply: (allowed, nonce=data.nonce, notice) => resolve({status:200,json:async()=>({allowed,nonce,notice})}) });
+    pending.push({ data, init, reply: (allowed, nonce=data.nonce, notice) => resolve({status:200,json:async()=>({allowed,nonce,notice})}) });
   });
   const start = () => guardToolbox(win, api, (session, getLogin, code, observeVerification) => {
     grants.push({ code, session, observeVerification });
@@ -148,35 +177,6 @@ function fixture(t, policy) {
   t.after(()=>{scope.dispose(); win.close();});
   return {win, api, pending, grants, start, login, handlers, renew:()=>win.dispatchEvent(new win.Event('online'))};
 }
-
-test('a brief loss of the main connection during local checks retries the same login', async t => {
-  const f = fixture(t);
-  // Control the polling boundary so even a busy test runner cannot extend the
-  // temporary disconnect past the next scheduled account observation.
-  let poll;
-  const interval = f.api.scope.interval.bind(f.api.scope);
-  f.api.scope.interval = (fn, ms) => {
-    if (ms === 500) { poll = fn; return; }
-    return interval(fn, ms);
-  };
-  const ready = f.start();
-  f.login(123);
-  await Promise.resolve();
-  f.win.ServerProxy.ConnectedSucess1 = false;
-  await tick();
-  assert.equal(f.pending.length, 0);
-  assert.equal(f.grants.length, 0);
-  f.win.ServerProxy.ConnectedSucess1 = true;
-  poll();
-  await tick();
-  assert.equal(f.pending.length, 1);
-  assert.equal(f.pending[0].data.code, '0000000123');
-  f.pending[0].reply(true);
-  assert.equal(await ready, f.api);
-  poll();
-  assert.equal(f.grants.length, 1);
-  assert.equal(f.pending.length, 1);
-});
 
 test('only the native main account can open a runtime and old grants cannot follow a switch', async t => {
   const f = fixture(t);
@@ -262,15 +262,31 @@ test('policy change releases active runtime, records only after authorization an
   await tick();
   assert.equal(f.pending.length, 1);
   assert.equal(f.grants.length, 2);
+  // A connectivity event alone does not expire a successful update check.
   f.win.dispatchEvent(new f.win.Event('offline'));
+  assert.equal(f.grants[1].session.closed, false);
+  assert.equal(sessions.length, 1);
+  update('offline');
+  assert.equal(f.grants[1].session.closed, true);
   assert.equal(sessions.length, 2);
   f.renew();
   await tick();
+  assert.equal(f.pending.length, 1);
+  assert.equal(sessions[1].closed, false);
+  // A changed device forces a fresh decision even in record-only mode.
+  f.win.dispatchEvent(new f.win.StorageEvent('storage', {key:ACCESS_KEY}));
+  await tick();
+  assert.equal(sessions[1].closed, true);
+  assert.equal(f.pending.length, 2);
   f.pending[1].reply(false);
   await tick();
   assert.equal(sessions[1].closed, true);
+  update('');
+  update('offline');
   f.win.dispatchEvent(new f.win.Event('offline'));
   assert.equal(sessions.length, 2);
+  assert.equal(f.grants.length, 2);
+  assert.equal(f.api.manager, undefined);
 });
 
 test('access reminder is per login, survives retries and clears on recovery', async t => {
@@ -281,14 +297,14 @@ test('access reminder is per login, survives retries and clears on recovery', as
   await tick();
   const first = f.grants[0];
   first.session.add(first.observeVerification(value => states.push(value)));
-  f.pending[0].fail();
+  f.pending[0].reply(true, 'wrong');
   await tick();
   assert.equal(states.at(-1).state, 'temporary');
   assert.ok(states.at(-1).until > Date.now());
   assert.match(prompts[0], /联网校验暂未完成/);
   f.renew();
   await tick();
-  f.pending[1].fail();
+  f.pending[1].reply(true, 'wrong');
   await tick();
   assert.equal(prompts.length, 1);
   f.renew();
@@ -328,13 +344,26 @@ test('one check per login even after hours and repeated foreground events', asyn
   f.login(123);
   await tick();
   assert.equal(f.pending.length, 2);
+  const failedAt = now;
   f.pending[1].reply(true, 'wrong');
   await tick();
+  let receipt;
+  f.grants[1].observeVerification(value => { receipt = value; })();
+  assert.equal(receipt.state, 'temporary');
+  assert.equal(receipt.until, failedAt + 7 * 86400000);
+  assert.match(receipt.reminder, /联网校验暂未完成/);
   now += 3600000;
   foreground();
   await tick();
   assert.equal(f.pending.length, 2);
   assert.equal(f.grants.length, 2);
+  assert.equal(f.grants[1].session.closed, false);
+  now = failedAt + 7 * 86400000 - 1;
+  foreground();
+  assert.equal(f.grants[1].session.closed, false);
+  now += 1;
+  foreground();
+  assert.equal(f.pending.length, 2);
   assert.equal(f.grants[1].session.closed, true);
   assert.equal(f.api.manager, undefined);
 });

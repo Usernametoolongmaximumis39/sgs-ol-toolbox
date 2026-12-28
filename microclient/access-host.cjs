@@ -6,6 +6,7 @@ const { randomBytes } = require('crypto');
 const { protectDevice } = require('./accounts-store.cjs');
 const { readJSON, writeJSON } = require('./runtime-cache.cjs');
 const { publicUserCode } = require('../src/shared/public-sync-account.js');
+const { ACCESS_TIMEOUT_MS } = require('../src/shared/access-timeout.js');
 
 // The installation value never crosses IPC. Concurrent windows wait on one
 // initialization. On first use only one process can claim the file. A short
@@ -50,17 +51,19 @@ async function installation(directory, protect) {
 function createAccessVerifier(directory, download, protect = protectDevice) {
   let ready;
   const pending = new WeakSet();
+  const beta = typeof __SGS_TOOLBOX_BETA__ !== 'undefined' && __SGS_TOOLBOX_BETA__;
   return async function verify(sender, request) {
     const code = request.code;
-    if (!code || publicUserCode(code) !== code || Object.keys(request).length !== 2 ||
+    if (!code || publicUserCode(code) !== code || Object.keys(request).length !== (beta ? 3 : 2) ||
+        (beta && !['request', 'poll'].includes(request.beta)) ||
         request.action !== 'verify-access' || pending.has(sender)) throw Error('无效的微端核验请求');
     pending.add(sender);
     try {
       if (!ready) ready = installation(directory(), protect).catch(error => { ready = null; throw error; });
       const { device, legacy } = await ready;
       const nonce = randomBytes(16).toString('hex');
-      const body = Buffer.from(JSON.stringify({ code, device, nonce, client: legacy ? undefined : 'microclient' }));
-      const bytes = await download('https://redeem.3gs.xyz/toolbox/access', 1024, 4000, { body,
+      const body = Buffer.from(JSON.stringify({ code, device, nonce, ...(beta && { beta: request.beta }), client: legacy ? undefined : 'microclient' }));
+      const bytes = await download('https://redeem.3gs.xyz/toolbox/access', 1024, ACCESS_TIMEOUT_MS, { body,
         headers: { Origin: new URL(sender.getURL()).origin, Accept: 'application/vnd.sgs.access.v2+json',
           'Content-Type': 'application/json', 'Content-Length': body.length } });
       const result = JSON.parse(bytes.toString('utf8'));
@@ -69,8 +72,12 @@ function createAccessVerifier(directory, download, protect = protectDevice) {
         const { state, ref, until, issue, basis, publicReason } = result.notice;
         return { allowed:false, notice:{ state, ref, until, issue, ...(basis ? { basis, publicReason } : {}) } };
       }
-      if (result.allowed && typeof result.coreVersion === 'string' && /^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(result.coreVersion)) {
-        return { allowed: true, coreVersion: result.coreVersion };
+      if (beta) {
+        if (result.allowed !== (result.beta === 'active')) throw Error();
+        if (result.beta) {
+          const { beta, token, ticket, seconds, until, last } = result;
+          return { beta, token, ticket, seconds, until, last };
+        }
       }
       return result.allowed;
     } catch {

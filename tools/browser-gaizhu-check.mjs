@@ -1,9 +1,9 @@
-import { routeFixturePackages } from './browser-package-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, relative, extname } from 'node:path';
 import { chromium } from 'playwright';
 import { createMarketServer } from './market-server.mjs';
+import { routeFixturePackages } from './browser-package-fixture.mjs';
 import { bundlePlugin, makePluginPackage } from './plugin-packages.mjs';
 
 const output = resolve('test-results/gaizhu-browser'); await mkdir(output, { recursive: true });
@@ -20,12 +20,22 @@ try {
     try { await route.fulfill({ body: await readFile(file), contentType: ({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json' })[extname(file)] }); }
     catch { await route.fulfill({ status: 404, body: 'not found' }); }
   });
+  const bundle = await bundlePlugin('gaizhu');
+  const pkg = await makePluginPackage(bundle), upgrade = await makePluginPackage(bundle, '0.1.5-local');
+  await routeFixturePackages(context, server.url, [upgrade]);
   const page = demoPage = await context.newPage(); page.on('pageerror', e => errors.push(e.message));
   page.setDefaultTimeout(12000);
-  await routeFixturePackages(context, server.url, [await makePluginPackage(await bundlePlugin('gaizhu'), '0.1.5-local')]);
   await page.clock.install();
+  // The workspace rejects clicks spanning a scene change. After a scripted
+  // scene transition, let the scene watcher and the layout finish syncing.
+  const settleScene = () => page.clock.runFor(1000);
   await page.goto(`${server.url}/dev/gaizhu.html`);
   await page.waitForFunction(() => window[Symbol.for('sgs.ol.toolbox.core')]?.manager);
+  await page.evaluate(async () => {
+    const manager = window[Symbol.for('sgs.ol.toolbox.core')].manager;
+    const row = manager.list().find(p => p.id === 'gaizhu');
+    await manager.setPermission(row.id, 'clipboard', 'ask', row.sha256);
+  });
   const host = page.locator('[data-sgs-toolbox="core"]'), root = host.locator('[data-gaizhu]');
   await host.locator('[data-category=automation]').click(); await root.waitFor();
   const requestCount = type => page.evaluate(type => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === type).length, type);
@@ -178,8 +188,19 @@ try {
   }), true, 'selection keeps a detached visible cache to exercise native window discovery');
   await root.locator('[data-room-password]').filter({ hasText: '01' }).waitFor();
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const clipboard = host.locator('dialog.plugin-runtime-permission[data-trusted][data-permission=clipboard]');
+  assert.equal(await clipboard.count(), 0);
   await root.getByRole('button', { name: '复制密码', exact: true }).click();
+  await clipboard.waitFor();
+  const clipShot = resolve(output, 'clipboard-permission.png');
+  await clipboard.screenshot({ path: clipShot, animations: 'disabled' }); screenshots.push(clipShot);
+  await clipboard.locator('[data-decision=dismiss]').click();
+  await root.getByText('未获剪贴板权限，可手动选取密码。', { exact: true }).waitFor();
+  await root.getByRole('button', { name: '复制密码', exact: true }).click();
+  await clipboard.locator('[data-decision=once]').click();
+  await panelButton('已复制').waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '01');
+  checks.push('only Copy Password asks for clipboard access; dismiss leaves manual selection available, retry with a one-time grant preserves leading zeros');
   for (const width of [248, 280, 420]) {
     await host.evaluate((node, width) => { node.style.width = width + 'px'; }, width);
     assert.equal(await root.evaluate(node => node.scrollWidth > node.clientWidth + 1), false);
@@ -303,6 +324,7 @@ try {
     classes.getClass = name => name === 'GameShieldGeneralManager' ? shield : getClass(name);
     d.finishSoloFixture = () => { classes.getClass = getClass; achievement.sendGetAchInfo = query; delete d.finishSoloFixture; };
   });
+  await settleScene();
   await panelButton('自动挂机').click();
   await panelButton('身份').click();
   await root.getByRole('button', { name: '不点将', exact: true }).click();
@@ -393,6 +415,7 @@ try {
     self.Ai.btns[0].onClick = () => { d.requests.push(['cancel']); self.Ai.visible = false; };
     self.CurStepHelpData = { buttonName: 'btnCancel' };
   });
+  await settleScene();
   await panelButton('单骑').click();
   assert.equal(await root.getByRole('switch', { name: '取消无懈', exact: true, includeHidden: true }).count(), 0);
   const pointBeforeTraining = await requestCount('point');
@@ -788,6 +811,7 @@ try {
   });
   const preIdentity = await requestCount('create-room');
   const beforeIdentityActions = await readPairedCounts();
+  await settleScene();
   await panelButton('开始挂机').click();
   await waitCount('create-room', preIdentity);
   assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'hall-mode').at(-1)), ['hall-mode', 74, 4]);
@@ -804,6 +828,7 @@ try {
   });
   await hasRequest('sit-confirm', 7);
   await waitCount('start', beforeIdentityActions[2]);
+  await settleScene();
   await panelButton('停止挂机').click();
   checks.push('identity auto-created room requests the eighth seat, waits for the native seat update before pointing, filling or starting, then starts from the rebel seat');
 
@@ -814,6 +839,7 @@ try {
   const beforeTimeoutCreate = await requestCount('create-room');
   const beforeTimeoutSit = await requestCount('sit');
   const beforeTimeoutActions = await readPairedCounts();
+  await settleScene();
   await panelButton('开始挂机').click();
   await waitCount('create-room', beforeTimeoutCreate);
   await page.evaluate(() => {
@@ -845,6 +871,7 @@ try {
   const preNation = await requestCount('create-room');
   const beforeNationStart = await requestCount('nation-start');
   const beforeNationCancel = await requestCount('cancel');
+  await settleScene();
   await panelButton('开始挂机').click();
   await waitCount('create-room', preNation);
   assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'hall-mode').at(-1)), ['hall-mode', 28, 4]);
@@ -855,6 +882,7 @@ try {
   await waitCount('cancel', beforeNationCancel);
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.settle());
   await waitCount('nation-start', beforeNationStart + 1);
+  await settleScene();
   await panelButton('停止挂机').click();
 
   await panelButton('单骑').click(); await panelButton('定时').click();
@@ -865,6 +893,7 @@ try {
   await setTheme(themes.dark);
   const preTraining = await requestCount('training-entry');
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.hall());
+  await settleScene();
   await panelButton('开始挂机').click();
   await waitCount('training-entry', preTraining);
   assert.deepEqual(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'switch-scene').at(-1)), ['switch-scene', 'RogueLike1v1Scene']);
@@ -885,6 +914,7 @@ try {
 
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.room('rebel'));
   await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.reload('gaizhu'));
+  await settleScene();
   await panelButton('自动挂机').click();
   await panelButton('身份').click();
   await captureStates(['host', 'rebel', 'officer', 'rebel-point', 'auto']);
@@ -926,8 +956,6 @@ try {
   checks.push('officer claim blocks point and ready until zero points, then exact specialization and keyboard stop after settlement');
   await panelButton('盖主小号').click();
   assert.equal(await root.getByRole('switch', { name: '等1分钟', exact: true }).evaluate(node => getComputedStyle(node).appearance), 'none');
-  const pkg = await makePluginPackage(await bundlePlugin('gaizhu'));
-  const upgrade = await makePluginPackage(await bundlePlugin('gaizhu'), '0.1.5-local');
   await page.evaluate(async ({ pkg, upgrade }) => { const m = window[Symbol.for('sgs.ol.toolbox.core')].manager;
     await m.install(pkg); await m.disable('gaizhu'); await m.enable('gaizhu'); await m.reload('gaizhu'); await m.install(upgrade); await m.rollback('gaizhu'); }, { pkg, upgrade });
   assert.equal(await root.getByRole('button', { name: '开始速刷', exact: true }).count(), 1);
@@ -935,6 +963,7 @@ try {
   assert.equal(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.proxy._events.MsgGameOver?.length), 1);
   assert.equal(await root.getByRole('switch', { name: '等1分钟', exact: true }).isChecked(), true, 'account preference retained');
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.room('host'));
+  await settleScene();
   await root.getByRole('button', { name: '开始速刷', exact: true }).click();
   await root.getByRole('button', { name: '停止速刷', exact: true }).waitFor();
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.switchAccount());
@@ -999,6 +1028,7 @@ try {
 
   // A host selection without Huang Gai must stop and preserve actionable details.
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.selection(true));
+  await settleScene();
   await root.getByRole('button', { name: '开始速刷', exact: true }).click();
   await root.getByRole('button', { name: '停止速刷', exact: true }).waitFor();
   await root.getByText('等待选择黄盖', { exact: true }).waitFor();
@@ -1032,4 +1062,3 @@ try {
   throw e;
 }
 finally { await browser?.close(); await server.close(); }
-

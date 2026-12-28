@@ -1,7 +1,9 @@
 import { feedbackRandomId, postFeedback } from './feedback.js';
 import { CORE_VERSION } from './version.js';
-import { EDITION } from './distribution.js';
+import { BETA, EDITION, MICROCLIENT, STABLE_UPDATE_URL } from './distribution.js';
 import { ResourceScope } from './resources.js';
+import { createBetaForm, BETA_FEEDBACK_CSS } from '../ui/beta-feedback.js';
+import { FEEDBACK_STYLES } from '../ui/feedback.js';
 
 const issues = 'https://github.com/Usernametoolongmaximumis39/sgs-ol-toolbox/issues/';
 
@@ -92,7 +94,7 @@ function mount(win, notice, dismiss) {
   }
   add(root, 'style', css);
   const card = add(root, 'section'), header = add(card, 'header');
-  add(header, 'strong', notice.state === 'permanent' ? '工具箱已永久封禁' : '工具箱已停用');
+  add(header, 'strong', BETA && notice.state === 'beta' ? '工具箱 · 测试版验证' : notice.state === 'permanent' ? '工具箱已永久封禁' : '工具箱已停用');
   const close = add(header, 'button', '', 'dismiss');
   close.type = 'button';
   close.title = '关闭提示，继续玩原版';
@@ -105,6 +107,12 @@ function mount(win, notice, dismiss) {
       dismiss();
     }
   });
+  if (typeof __SGS_TOOLBOX_BETA__ !== 'undefined' && __SGS_TOOLBOX_BETA__ && notice.state === 'beta') {
+    renderBeta(win, scope, card, notice, add);
+    (doc.body || doc.documentElement).append(host);
+    scope.add(() => host.remove());
+    return { host, dispose: () => scope.dispose() };
+  }
   const reason = notice.publicReason || explanations.get(notice.basis) || '此账号或安装环境命中工具箱黑名单。';
   const message = add(card, 'p', reason, 'reason');
   message.setAttribute('role', 'status');
@@ -127,6 +135,77 @@ function mount(win, notice, dismiss) {
   (doc.body || doc.documentElement).append(host);
   scope.add(() => host.remove());
   return { host, dispose: () => scope.dispose() };
+}
+
+function renderBeta(win, scope, card, { code, challenge, retry }, add) {
+  const { token, seconds, beta } = challenge;
+  add(card, 'small', '当前用户码 ' + code);
+  const action = add(card, 'div');
+  const status = add(card, 'output');
+  status.setAttribute('role', 'status');
+  if (token) {
+    const guide = add(action, 'p', '在工具箱 QQ 群里 ');
+    add(guide, 'span', '@大肥龙').style.whiteSpace = 'nowrap';
+    guide.append('，发送下方指令。');
+    const command = add(action, 'code', '测试码 ' + token);
+    command.style.cssText = 'font-size:1.25em;letter-spacing:.06em;text-align:center;padding:10px 0;margin:10px 0;background:#151411;border-radius:7px;color:#ffda96;user-select:all';
+    const copy = add(action, 'button', '复制指令', 'main');
+    copy.style.width = '100%';
+    copy.onclick = async () => {
+      try {
+        await win.navigator.clipboard.writeText(command.textContent);
+        status.textContent = '已复制，请回群粘贴发送。';
+      } catch {
+        const range = win.document.createRange();
+        range.selectNodeContents(command);
+        const selection = win.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        status.textContent = '请手动复制上方指令。';
+      }
+    };
+    const end = Date.now() + seconds * 1000;
+    const remaining = add(action, 'small');
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      remaining.textContent = '等待验证 · ' + Math.floor(left / 60) + ' 分 ' + String(left % 60).padStart(2,'0') + ' 秒后失效';
+      copy.disabled = !left;
+    };
+    tick();
+    scope.interval(tick, 1000);
+    add(card, 'p', '首次领取可用 48 小时。请在群里 @大肥龙 发送「公测建议」和具体内容，或用游戏内反馈。每次通过智谱 GLM 审核后，所有绑定账号重新计时 48 小时，逾期暂停公测。');
+    add(card, 'small', '每个 QQ 最多绑定 3 个账号，共享期限。请只发本人的指令，换设备免填。');
+    add(card, 'small', '核验服务保存用户码和群成员标识摘要，异常申请会送后台人工复核。');
+  } else if (beta === 'lapsed') {
+    add(card, 'style', FEEDBACK_STYLES + BETA_FEEDBACK_CSS + '.beta-form{--sgs-surface:#151411;--sgs-border:#786448;--sgs-text:#f5ead5;--sgs-muted:#c8bdad;--sgs-accent:#e3c087;--sgs-danger:#ffaaa1}');
+    card.append(createBetaForm(win,win.document,scope,()=>({id:String(Number(code))}),async()=>null,challenge,retry));
+  } else {
+    add(action, 'p', beta === 'expired' ? '测试码已过期，请重新获取。' : beta === 'limited'
+      ? '申请过于频繁，请在 15 分钟后重试。' : '暂时无法连接测试服，工具箱已暂停。');
+  }
+  const links = add(card, 'nav');
+  const check = add(links, 'button', token ? '我已发送' : beta === 'expired' ? '重新获取' : beta === 'lapsed' ? '重新核验' : '重试');
+  check.onclick = retry;
+  if (MICROCLIENT) {
+    add(card, 'p', '如需回退，请退出微端，用 BETA 安装器恢复原版后再运行正式版安装器。');
+    return;
+  }
+  const back = add(links, 'a', '回退稳定版 ↗');
+  Object.assign(back, {href:STABLE_UPDATE_URL + '/full/toolbox.user.js',target:'_blank',rel:'noopener noreferrer'});
+}
+
+export function betaNotice(win) {
+  let current, key;
+  return (code, challenge, retry, close) => {
+    const next = challenge && [code,challenge.beta,challenge.token].join('/');
+    if (current?.host.isConnected && key === next) return;
+    current?.dispose();
+    current = null;
+    key = next;
+    if (!challenge) return;
+    current = mount(win, {state:'beta', code, challenge, retry}, close);
+    current.host.dataset.sgsAccess = 'beta';
+  };
 }
 
 function appeal(win, scope, panel, { ref, until, issue, state }, add) {

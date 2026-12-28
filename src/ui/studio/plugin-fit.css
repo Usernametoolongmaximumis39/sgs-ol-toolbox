@@ -1,0 +1,128 @@
+/* Scope each rule to a registered panel, whether mounted in the main
+   shell or an independent window. The host owns its width and scrolling. */
+
+/* The old-card warning and the complete acknowledgement must fit together. */
+.plugin-body [data-panel-id="recharge:main"] .pay-risk-box{padding-inline:9px}
+.plugin-body [data-panel-id="recharge:main"] .pay-risk-box button{
+  max-width:100%;padding-inline:3px;white-space:normal;text-wrap:balance
+}
+
+/* Opening the conditions replaces a 16-character caution with a 28-character
+   one above the same gear. Reserve its second line only on narrow panels. */
+.plugin-body:not([data-st-parts]) [data-panel-id="seckill:main"] [data-seckill]{container-type:inline-size}
+@container (max-width:24em){
+  .plugin-body:not([data-st-parts]) [data-panel-id="seckill:main"] [data-seckill]>.sk-note{min-block-size:3.2em}
+}
+
+/* The six reward choices and the three independent code permissions are
+   separate groups. Keep the name and its skip/claim state apart. */
+.plugin-body [data-panel-id="daily-rewards:main"] [data-daily-rewards]{container-type:inline-size}
+.plugin-body [data-panel-id="daily-rewards:main"] [data-reward-exclusions]{
+  grid-template-columns:repeat(2,minmax(max-content,1fr));gap:6px;margin:9px 0 12px
+}
+.plugin-body [data-panel-id="daily-rewards:main"] button.reward-card{gap:6px;padding-inline:8px 6px}
+.plugin-body [data-panel-id="daily-rewards:main"] [data-reward-code-options]{display:grid;gap:5px;margin:0 0 8px}
+.plugin-body [data-panel-id="daily-rewards:main"] [data-reward-code-options]>.muted{
+  font-size:var(--md);font-weight:600;color:var(--txt)
+}
+.plugin-body [data-panel-id="daily-rewards:main"] .reward-code-toggles{
+  grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0;background:none;box-shadow:none
+}
+.plugin-body [data-panel-id="daily-rewards:main"] .reward-code-toggles button.reward-toggle{
+  display:grid;grid-template-columns:auto auto;align-content:center;gap:4px;min-height:51px;
+  min-width:0;background:var(--layer);color:var(--low);border-radius:10px;box-shadow:none
+}
+.plugin-body [data-panel-id="daily-rewards:main"] .reward-code-toggles button.reward-toggle[aria-checked=true]{
+  color:var(--gold);background:var(--hint)
+}
+.plugin-body [data-panel-id="daily-rewards:main"] .reward-code-toggles button.reward-toggle::after{
+  content:"";grid-column:1/-1;justify-self:center;width:23px;height:12px;border-radius:20px;
+  background:radial-gradient(circle at 6px 50%,currentColor 3px,transparent 3.6px),var(--base);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 51%,transparent)
+}
+.plugin-body [data-panel-id="daily-rewards:main"] .reward-code-toggles button[aria-checked=true]::after{
+  background:radial-gradient(circle at 17px 50%,var(--base) 3px,transparent 3.6px),var(--gold)
+}
+.plugin-body [data-panel-id="daily-rewards:main"] .reward-code-toggles button:enabled:hover{
+  background:var(--sheet);color:var(--gold)
+}
+@container (min-width:235px){
+  .plugin-body [data-panel-id="daily-rewards:main"] button.reward-card,
+  .plugin-body [data-panel-id="daily-rewards:main"] .reward-code-toggles button{font-size:var(--md)}
+  .plugin-body [data-panel-id="daily-rewards:main"] .reward-mark{font-size:var(--sm)}
+}
+@container (max-width:210px){
+  .plugin-body [data-panel-id="daily-rewards:main"] button.reward-card{padding-inline:5px 3px}
+}
+@container (max-width:199px){
+  .plugin-body [data-panel-id="daily-rewards:main"] [data-reward-exclusions]{grid-template-columns:1fr}
+}
+@media(pointer:coarse){
+  .plugin-body [data-panel-id="daily-rewards:main"] button.reward-card{min-height:40px}
+}
+
+/* Preserve the plugin grid. Refresh and export share equal tracks, details
+   spans the row, and the sync and contribution entries never trade places. */
+.plugin-body [data-panel-id="appearances:main"] .sgs-info>.bar>button{
+  background:var(--layer);border:0;box-shadow:none;gap:4px;border-radius:9px;padding-inline:4px
+}
+.plugin-body [data-panel-id="appearances:main"] .sgs-info>.bar>button:nth-child(3){
+  color:var(--gold);background:var(--hint)
+}
+.plugin-body [data-panel-id="appearances:main"] .sgs-info>.bar>button:enabled:hover{
+  background:var(--sheet);color:var(--gold)
+}
+.plugin-body [data-panel-id="appearances:main"] .sgs-info>.sgs-fold>summary:focus-visible{
+  outline-offset:-2px;border-radius:7px
+}
+
+/* Leave large balances, their item IDs and long amounts intact. Extra
+   density comes from trimming the gaps and only at wide sizes adding a
+   third column. Preserve the full-width single-asset treatment. */
+.plugin-body [data-panel-id="ledger:main"] .sgs-ledger{container-type:inline-size}
+.plugin-body [data-panel-id="ledger:main"] .sgs-ledger .assets{margin-block:8px}
+.plugin-body [data-panel-id="ledger:main"] .sgs-ledger .asset:not(:only-child){padding:7px}
+.plugin-body [data-panel-id="ledger:main"] .sgs-ledger .asset:not(:only-child) .asset-head{line-height:1.35}
+.plugin-body [data-panel-id="ledger:main"] .sgs-ledger .asset:not(:only-child) .balance{
+  line-height:1.3;margin-bottom:3px
+}
+.plugin-body [data-panel-id="ledger:main"] .sgs-ledger .asset:not(:only-child) .flow{
+  gap:1px 6px;line-height:1.4
+}
+.plugin-body [data-panel-id="ledger:main"] .sgs-ledger .alert-settings summary:focus-visible{
+  outline-offset:-1px;border-radius:6px
+}
+/* Keep ten digits clear of the unit without shrinking or replacing the
+   original numeric field. The left track still fits the four-character label. */
+.plugin-body [data-panel-id="ledger:main"] .sgs-ledger .threshold{
+  grid-template-columns:minmax(0,1fr) min(148px,67%)
+}
+/* WebKit reveals only the number's caret, leaving the lower 8px and the
+   unit under the next bar. Keep the whole editor above the resize grip.
+   The small-height legacy rule resets top scroll padding with !important. */
+.shell>.content:has(.plugin-body:not([hidden]) [data-panel-id="ledger:main"] .alert-settings[open]){
+  scroll-padding-bottom:14px
+}
+:host([data-float-id=ledger]) .st-float-content:has(.alert-settings[open]){
+  scroll-padding-top:14px!important;
+  /* The mouse grip is 18px tall, touch uses 32px. Excess clearance scrolls
+     a fully visible last field and shifts the disclosure when it closes. */
+  scroll-padding-bottom:clamp(14px,100% - 52px,var(--st-ledger-clearance,24px))
+}
+/* Keep the disclosure and its first four fields in the same viewport when
+   the floating window was sized to the collapsed panel. Preserve the size
+   of the inputs, the ID captions and the explanation below them. */
+:host([data-float-id=ledger]) .plugin-body:not([data-st-parts]) .sgs-ledger .alert-settings>p.muted{
+  margin-block:0;line-height:1.4
+}
+:host([data-float-id=ledger]) .plugin-body:not([data-st-parts]) .sgs-ledger .threshold{
+  margin-top:4px
+}
+@media(pointer:coarse){
+  :host([data-float-id=ledger]) .st-float-content{--st-ledger-clearance:44px}
+}
+@container (min-width:356px){
+  .plugin-body [data-panel-id="ledger:main"] .sgs-ledger .assets:has(>.asset:nth-child(5)){
+    grid-template-columns:repeat(3,minmax(0,1fr))
+  }
+}

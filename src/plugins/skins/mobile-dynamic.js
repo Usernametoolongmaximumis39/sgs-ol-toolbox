@@ -5,6 +5,8 @@ import { spineIdleRate } from './seat-idle-rate.js';
 import { measureMobileSeatFace, mobileSeatCandidates } from './mobile-seat-framing.js';
 import { resizeAtlasPage, seatAtlasScales } from './motion-atlas.js';
 import { foregroundSearchGuide, locateMobileHead } from './mobile-motion-reference.js';
+import { createMobileOverhang, mobileOverflowRatio } from './mobile-overhang.js';
+import { read } from '../../shared/safe-read.js';
 
 const backgroundClips = ['beijing', 'background', 'play', 'daiji'];
 const idleClips = ['daiji', 'idle', 'standby', 'play'];
@@ -15,8 +17,6 @@ const archiveForms = new WeakMap();
 // Reference portrait height when adapting the mobile composition to an OL seat.
 const seatDesignHeight = 410;
 const mobileWideWidth = 1534, mobileWideHeight = 750;
-// Only character art is allowed to project into the space just above the seat.
-const seatOverflowRatio = .28;
 const minimumSeatCoverage = .84;
 const maxEffectTime = 12000;
 const mobileSoundName = /^effect_dynamicSkin_[1-9]\d{0,11}(?:#\d{1,3})?(?:_[A-Za-z0-9-]{1,30})?$/i;
@@ -214,35 +214,6 @@ function backdropCoverage(frame, placement, width, height) {
   const overlapX = Math.min(x + halfWidth, frame.x + frame.width) - Math.max(x - halfWidth, frame.x);
   const overlapY = Math.min(y + halfHeight, frame.y + frame.height) - Math.max(y - halfHeight, frame.y);
   return Math.max(0, overlapX) * Math.max(0, overlapY) * scale * scale / (width * height);
-}
-
-function createBackdropOverflow(laya, source, textures) {
-  if (!laya.GraphicsSpine || !laya.SpineSkeletonRenderer) return;
-  const { skeleton } = source;
-  // Some rigs put an animated companion on the scenery track. Its named
-  // head and ears distinguish the figure from the painted background plate.
-  const parts = new Set(skeleton.slots.map(slot => slot.data.name.toLowerCase()));
-  const prefixes = [...parts].flatMap(name => {
-    const head = /^(.+[-_])(?:tou|head)$/.exec(name);
-    return head && [...parts].some(part => part.startsWith(head[1] + 'erduo') || part.startsWith(head[1] + 'ear')) ? [head[1]] : [];
-  });
-  const slots = new Set(skeleton.slots.filter(slot => prefixes.some(prefix => slot.data.name.toLowerCase().startsWith(prefix))));
-  if (!slots.size) return;
-  const sprite = new laya.Sprite();
-  sprite.graphics = new laya.GraphicsSpine();
-  const renderer = new laya.SpineSkeletonRenderer(false);
-  const pose = { color: skeleton.color, drawOrder: [] };
-  return { render(context) {
-    if (!source.visible) return;
-    pose.drawOrder.length = 0;
-    for (const slot of skeleton.drawOrder) if (slots.has(slot)) pose.drawOrder.push(slot);
-    sprite.graphics.clear();
-    renderer.draw(pose, -1, -1, sprite, textures);
-    sprite.pos(source.x, source.y);
-    sprite.scale(source.scaleX, source.scaleY);
-    sprite.rotation = source.rotation;
-    sprite.render(context, 0, 0);
-  }, dispose() { sprite.destroy(true); } };
 }
 
 async function loadLayer(win, laya, archive, stem, backdrop, signal, rotation, reference, backgroundQuality) {
@@ -448,13 +419,13 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
   const reference = layout && { x: -layout.offsetX / layout.scale, y: layout.offsetY / layout.scale,
     scale: layout.scale * 172 / seatDesignHeight };
   const layers = [];
-  let actor, effect, backdropOverflow, backdropSample, compositeSample, subjectSample, disposed = false;
+  let actor, effect, overhang, selectedParts, backdropSample, compositeSample, subjectSample, disposed = false;
   function dispose() {
     if (disposed) return;
     disposed = true;
     signal.removeEventListener('abort', dispose);
     effect?.finish(false);
-    backdropOverflow?.dispose();
+    overhang?.dispose();
     backdropSample?.dispose();
     compositeSample?.dispose();
     subjectSample?.dispose();
@@ -496,7 +467,7 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
         width: mobileWideWidth, height: mobileWideHeight };
       return { actor, dispose, setPlaying, rotation, subject, preferredFrame };
     }
-    backdropOverflow = createBackdropOverflow(laya, layers[0].actor, layers[0].textures);
+    overhang = read(() => createMobileOverhang(laya, spine, layers, rotation));
     const guide = reference ?? layers[1].guide;
     if (!measuredFace?.named && headReference) {
       compositeSample = createIdleSample(laya, spine, layers, rotation);
@@ -613,7 +584,7 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
         y: authored?.y ?? frame.y + frame.height / 2,
         scale: baseScale,
       };
-      const candidates = mobileSeatCandidates(frame, width, height, preferred, face, authored, Boolean(backdropOverflow));
+      const candidates = mobileSeatCandidates(frame, width, height, preferred, face, authored, overhang?.companion);
       if (!candidates.length) return;
       if (effect && !verifySubject) return candidates[0];
       function showsSubject(candidate) {
@@ -644,7 +615,15 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
         } else if (!(sampleSeat(candidate, width, height, 'background') >= .999)) return false;
         return showsSubject(candidate);
       }
-      if (check(candidates[0])) return candidates[0];
+      if (check(candidates[0])) {
+        const best = candidates[0];
+        const lift = overhang && !overhang.companion && overhang.plan(face, best, width, height).lift;
+        if (Math.abs(lift) > 1) {
+          const shifted = { ...best, y: best.y + lift / best.scale };
+          if (check(shifted)) return shifted;
+        }
+        return best;
+      }
       const foreground = layers[1].actor, visible = foreground.visible;
       let losses;
       try {
@@ -691,19 +670,21 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
       let seatPlacement = seatPlacements.get(size);
       if (!seatPlacements.has(size)) {
         seatPlacement = planSeat(width, height);
+        if (seatPlacement && overhang) seatPlacement.parts = overhang.plan(face, seatPlacement, width, height).selected;
         if (!effect) {
           if (seatPlacements.size === 4) seatPlacements.delete(seatPlacements.keys().next().value);
           seatPlacements.set(size, seatPlacement);
         }
       }
       seatCore = undefined;
+      selectedParts = seatPlacement?.parts;
       if (!seatPlacement) return;
       const { x: centerX, y: centerY, scale } = seatPlacement;
       const originX = width / 2 - centerX * scale, originY = height / 2 - centerY * scale;
       seatCore = { left: originX + face.left * scale, right: originX + face.right * scale,
         top: originY + face.top * scale, bottom: originY + face.bottom * scale };
       positionLayers(originX + x, originY + y, scale);
-      return height * seatOverflowRatio;
+      return selectedParts?.size ? height * mobileOverflowRatio : 0;
     }
     return { actor, dispose, effects, playEffect, fit, getSeatCore: () => seatCore, stopEffect: () => effect?.finish(false),
       setSmoothIdle: setCharacterRate && (smooth => { smoothIdle = smooth; syncIdleRate(); }),
@@ -711,8 +692,7 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
       renderOverhang(context) {
         // Keep in-seat effects out of the narrow idle overhang.
         if (effect || disposed) return;
-        backdropOverflow?.render(context);
-        layers[1].actor.render(context, 0, 0);
+        overhang?.render(context, selectedParts);
       },
     };
   } catch (error) {

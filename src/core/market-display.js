@@ -4,6 +4,7 @@ import { RETIRED_MARKET_URL, GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_
 const servers = [GITHUB_MARKET_URL, HANGZHOU_MARKET_URL, OSS_MARKET_URL, PUBLIC_UPDATE_URL + '/plugins'];
 const download = new URL(RETIRED_MARKET_URL).hostname;
 export function marketServerLabel(baseUrl) {
+  if (baseUrl === 'https://update.3gs.xyz/beta/plugins') return '公测更新服务';
   if (String(baseUrl).replace(/\/+$/, '') === RETIRED_MARKET_URL) return '已停用的下载服务器';
   if (UPDATE_MIRROR && baseUrl === UPDATE_MIRROR + '/plugins') return '更新镜像';
   const index = servers.indexOf(String(baseUrl).replace(/\/+$/, ''));

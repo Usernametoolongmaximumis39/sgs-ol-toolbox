@@ -1,3 +1,4 @@
+import { gameId } from '../shared/game-id.js';
 import { cardFieldNames, cardPacketWrappers } from '../shared/card-packet-fields.js';
 
 // Only these public packet fields may cross into the observation journal.
@@ -93,6 +94,15 @@ export function projectMessage(type, payload) {
       result[key] = projected; break outer;
     }
     if (!(key in result) && empty) result[key] = empty;
+  }
+  // The development recorder may learn the game number only at settlement.
+  // Keep other versions and login packets on their existing field lists.
+  if (typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__ && type === 'MsgGameOver') {
+    for (const source of sources) {
+      const id = get(source, 'GameId') ?? get(source, 'game_id') ?? get(source, 'GameID');
+      const value = gameId(id && typeof id === 'object' ? { high: get(id, 'high'), low: get(id, 'low') } : id);
+      if (value) { result.GameId = value; break; }
+    }
   }
   if (type === 'SmsgGamePlayerDead') {
     const pb = sources.map(source => get(source, 'ProtoObj')).find(value => value && typeof value === 'object');

@@ -1,15 +1,14 @@
-import { CLASSIC_ENTRY, officialEntryPage } from './official-entry-page.js';
+import { CLASSIC_ENTRY, REENTRY_KEY as KEY, officialEntryPage, prepareOfficialReentry } from './official-entry-page.js';
 import { isTyping, matchesShortcut } from '../shared/keyboard-shortcut.js';
 
 // Refreshing the game reuses its single-use entry URL. Return through the
 // official SSO page instead; only that page may issue a fresh entry credential.
-const KEY = 'sgstoolbox:refresh-reentry:v1';
 const MAX_AGE = 60_000;
 const INSTALLED = Symbol.for('sgs.ol.toolbox.refresh-reentry');
 
 export function installRefreshReentry(win, trace, scope) {
   if (win[INSTALLED] !== undefined) return win[INSTALLED];
-  const handled = install(win, trace, scope);
+  const handled = install(win, trace);
   win[INSTALLED] = handled;
   if (!handled && scope && officialEntryPage(win) === 'game') {
     // A normal shortcut can leave the old entry URL before the browser requests it.
@@ -33,7 +32,7 @@ function record(trace, step) {
   try { trace?.(step); } catch {}
 }
 
-function install(win, trace, scope) {
+function install(win, trace) {
   const page = officialEntryPage(win);
   if (!page) return false;
   if (page === 'game') {
@@ -81,7 +80,6 @@ function install(win, trace, scope) {
       button.click();
     };
     timer = win.setInterval(tick, 250);
-    scope?.add(stop);
     win.addEventListener('pagehide', stop, { once: true });
     win.document.addEventListener('pointerdown', cancel, true);
     win.document.addEventListener('keydown', cancel, true);
@@ -94,15 +92,14 @@ export function requestReentry(win, trace) {
   if (officialEntryPage(win) !== 'game') return false;
   try {
     if (win.localStorage.getItem('sgstoolbox:refreshReentryEnabled') === 'false') return false;
-    // Do not carry unknown embedded/partner channels or Android channel accounts through the official site.
+    // Do not carry unknown embedded/partner channels through the official site.
     const params = new URLSearchParams(win.location.search);
     if (params.has('logout_url') || params.has('cmFlag')) return false;
-    if (/^(xiaomi|oppo|vivo|huawei|m?honor)_/i.test(params.get('account') || '')) return false;
     const client = params.get('client');
     if (client && !['1100', '110074', '210000'].includes(client)) return false;
     // A real new reload is a new user request, even if an earlier attempt left
     // a short-lived marker. Fresh game navigations above already break loops.
-    win.sessionStorage.setItem(KEY, JSON.stringify({ version: 1, at: Date.now() }));
+    prepareOfficialReentry(win);
     record(trace, 'R10');
     win.location.replace(CLASSIC_ENTRY);
     return true;

@@ -16,7 +16,7 @@ export const releaseUpdateKeys = Object.freeze({
 // Dev entries match the fixed receipts in dev-identity and stage-previous.
 // Extend this file from verified releases, never from a market or a user's DB.
 const standalone = ['battle-chronicle', 'caster-overlay', 'focus-cockpit', 'skill-sandbox'];
-const maintained = new Set([...officialPluginIds, ...standalone, 'shanhe-run']);
+const maintained = new Set([...officialPluginIds, ...standalone]);
 
 function pin(pins, id, digest) {
   if (typeof id !== 'string' || !/^[a-z][a-z0-9.-]{0,63}$/.test(id)

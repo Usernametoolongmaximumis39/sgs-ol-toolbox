@@ -5,6 +5,17 @@ import { ResourceScope } from '../src/core/resources.js';
 import { updateGuard } from '../src/core/update-guard.js';
 import { GITHUB_MARKET_URL, PUBLIC_UPDATE_URL } from '../src/core/distribution.js';
 
+test('beta rechecks at 48 hours without shortening the offline or upgrade grace periods', () => {
+  const hour = 3600000, now = 1800000000000, current = '0.7.22';
+  const saved = {checked:now,first:now,target:'0.7.23',since:now};
+  assert.equal(updateState(saved,current,now+48*hour-1,undefined,true).due,false);
+  assert.equal(updateState(saved,current,now+48*hour,undefined,true).due,true);
+  assert.equal(updateState(saved,current,now+48*hour,undefined,true).reason,'');
+  assert.equal(updateState(saved,current,now+48*hour).due,false);
+  assert.equal(updateState(saved,current,now+7*24*hour,undefined,true).reason,'offline');
+  assert.equal(updateState(saved,current,now+30*24*hour,'0.7.25',true).reason,'upgrade');
+});
+
 for (const fallback of [false, true]) test('offline guard recovers before mounting via ' + (fallback ? 'GitHub fallback' : 'plain version'), async t => {
   const scope = new ResourceScope(), win = new EventTarget(), changes = [], calls = [];
   t.after(() => scope.dispose());

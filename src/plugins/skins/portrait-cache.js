@@ -4,6 +4,7 @@ import { createSkinCacheStore } from './cache-store.js';
 
 const keyFor = entry => JSON.stringify(entry.source === 'mobile' ? ['mobile', ...entry.assets] : entry.assets);
 const diskEntries = 6, diskBytes = 24 * 1024 * 1024;
+const recordBytes = record => record.blob.size + (record.seat?.blob?.size ?? 0);
 
 export function createPortraitCache(win, scope) {
   const images = new Map(), loading = new Map();
@@ -18,7 +19,7 @@ export function createPortraitCache(win, scope) {
     images.set(key, entry);
     if (images.size > 3) images.delete(images.keys().next().value);
   }
-  async function decode(record, signal) {
+  async function decodeImage(record, signal) {
     if (!record?.blob || signal.aborted) return;
     const url = win.URL.createObjectURL(record.blob);
     try {
@@ -27,6 +28,11 @@ export function createPortraitCache(win, scope) {
       await image.decode();
       if (!signal.aborted) return { image, seatBounds: record.seatBounds, focus: record.focus, mobileFramed: record.mobileFramed };
     } finally { win.URL.revokeObjectURL(url); }
+  }
+  async function decode(record, signal) {
+    const [art, seat] = await Promise.all([decodeImage(record, signal),
+      record?.seat && decodeImage(record.seat, signal).catch(() => null)]);
+    if (art && !signal.aborted) return seat ? { ...art, seat } : art;
   }
   function readRecent() {
     return transaction('readonly', store => store.get('recent')).catch(() => null);
@@ -47,9 +53,9 @@ export function createPortraitCache(win, scope) {
         const legacy = previous.result;
         if (!request.result && legacy?.blob && legacy.key !== record.key) {
           store.put(legacy, legacy.key);
-          history.push({ key: legacy.key, size: legacy.blob.size });
+          history.push({ key: legacy.key, size: recordBytes(legacy) });
         }
-        history.push({ key: record.key, size: record.blob.size });
+        history.push({ key: record.key, size: recordBytes(record) });
         let bytes = history.reduce((total, item) => total + item.size, 0);
         while (history.length > diskEntries || bytes > diskBytes) {
           const { key, size } = history.shift();
@@ -88,7 +94,8 @@ export function createPortraitCache(win, scope) {
     const { blob, cacheable = true, ...artwork } = result;
     retain(key, artwork);
     if (cacheable && (!cached || artwork.mobileFramed)) {
-      write({ key, blob, seatBounds: artwork.seatBounds, focus: artwork.focus, mobileFramed: artwork.mobileFramed });
+      const seat = artwork.seat && { blob: artwork.seat.blob, seatBounds: artwork.seat.seatBounds };
+      write({ key, blob, seat, seatBounds: artwork.seatBounds, focus: artwork.focus, mobileFramed: artwork.mobileFramed });
     }
     return artwork;
   }

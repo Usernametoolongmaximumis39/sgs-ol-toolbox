@@ -34,6 +34,11 @@ export async function recordFixtureVideo(page, mimeType, width = 320, height = 1
     canvas.remove();
     return [...new Uint8Array(await new Blob(chunks).arrayBuffer())];
   }, { mimeType, width, height });
+  // On a cold Chrome start WebM can contain only its container header.
+  // Retry that fixture once with an explicit encoder, still requiring real frames.
+  if (mimeType === 'video/webm' && bytes.length <= 200) {
+    return recordFixtureVideo(page, 'video/webm;codecs=vp9', width, height);
+  }
   return Buffer.from(bytes);
 }
 

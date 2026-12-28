@@ -405,14 +405,16 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     };
   }
 
-  function getCardMeta(id) {
+  function getCardMeta(id, view) {
     id = number(id);
     if (!Number.isInteger(id) || id <= 0) return { id, name: '未知牌', unknown: true };
     const scene = getScene(), demo = read(() => win.__SGS_TOOLBOX_DEMO__?.cards?.[id]);
     if (demo) return { ...demo, id };
     let card;
-    for (const observed of ownCardModels(selfUI(scene))) if (cardId(observed) === id) card = observed;
-    card ||= getProviderCard(id);
+    if (!view?.publicOnly) {
+      for (const observed of ownCardModels(selfUI(scene))) if (cardId(observed) === id) card = observed;
+      card ||= getProviderCard(id);
+    }
     const definition = getCardDefinition(id);
     if (!card && !definition) return { id, name: `牌 #${id}`, unknown: true };
     const name = getCardName(card, definition);
@@ -489,10 +491,13 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     return count === undefined ? null : Math.max(0, count);
   }
 
-  function getSnapshot(deckIds) {
+  function getSnapshot(deckIds, view) {
     const scene = getScene(), self = selfUI(scene), selfSeatId = seatId(self);
-    const ownModels = ownHand(self);
-    const handCardIds = Array.isArray(ownModels) ? cardIds(ownModels) : cardIds(handUIs(self).map(model));
+    // During spectating or an account mismatch the self UI can still point
+    // at an old seat or a player being followed. Do not touch that hand.
+    const ownModels = view?.publicOnly ? [] : ownHand(self);
+    const ownCards = Array.isArray(ownModels) ? ownModels : handUIs(self).map(model);
+    const handCardIds = cardIds(view?.visibleOnly ? ownCards.filter(c => !read(() => c.IsHide || c.isHide)) : ownCards);
     const mode = read(() => getClass('GameContext').GetModeVO());
     const countdown = read(() => self.countdownTimer) || read(() => scene.countdownTimer);
     const remaining = alive(countdown) ? number(read(() => countdown.RemainValue)) : undefined;
@@ -520,7 +525,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
         return result;
       }).filter(item => item.seatId !== undefined),
     };
-    if (Array.isArray(deckIds) && deckIds.length) snapshot.cardMeta = getDeckCardMeta(deckIds, self, ownModels ?? null);
+    if (!view?.publicOnly && Array.isArray(deckIds) && deckIds.length) snapshot.cardMeta = getDeckCardMeta(deckIds, self, ownModels ?? null);
     return snapshot;
   }
 

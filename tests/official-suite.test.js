@@ -4,6 +4,20 @@ import { officialPluginIds, planOfficialPlugins } from '../src/market/official.j
 import { fullBundledPackages, publicMarketPackages, publicMarketPluginIds, validatePinnedPublicPackages } from '../tools/plugin-packages.mjs';
 import { compilePackage } from '../src/core/packages.js';
 import microclientFull from '../microclient/bundled-plugins.json' with { type: 'json' };
+import { betaMarketPackages, pluginReleases } from '../tools/plugin-packages.mjs';
+test('正式和公测市场、Full 均随附山河图挂机，四款独立插件留在本地', () => {
+  const local = pluginReleases.map(({ id }) => ({ manifest: { id } }));
+  const ids = packages => packages.map(pkg => pkg.manifest.id).sort();
+  const expected = [...microclientFull].sort();
+  assert.equal(expected.length, 22);
+  assert.ok(expected.includes('studio'));
+  assert.ok(expected.includes('shanhe-run'));
+  assert.deepEqual(ids(publicMarketPackages(local)), expected);
+  assert.deepEqual(ids(betaMarketPackages(local)), expected);
+  assert.deepEqual(ids(fullBundledPackages(local, true)), expected);
+  assert.deepEqual(ids(fullBundledPackages(betaMarketPackages(local), true)), expected);
+  assert.deepEqual(ids(fullBundledPackages(local)), [...microclientFull].sort());
+});
 const catalog = () => officialPluginIds.map(id => ({ id, name: id, version: '1.0.0', ...(id === 'gaizhu' ? { dependencies: ['baisheng'] } : {}) }));
 test('official suite matches maintainer release identities and orders prerequisites', () => {
   assert.deepEqual([...officialPluginIds].sort(), [...publicMarketPluginIds].sort());

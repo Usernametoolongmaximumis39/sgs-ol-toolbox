@@ -303,6 +303,8 @@ try {
               }
             }
             const popup = filterPopup = new Laya.Sprite();
+            popup.closeCalls = 0;
+            popup.Close = () => { popup.closeCalls++; popup.removeSelf(); };
             popup.pos(290, 95); popup.size(435, 312); Laya.stage.addChild(popup);
             const bg = popup.windowBg = new Laya.Sprite();
             const repaintBg = () => {
@@ -394,12 +396,26 @@ try {
           };
           this.confirm = () => {
             dispatcher.event('GENERAL_FILTERWIN_CLOSE', [[false,false], [], [], [false], [false,false], [false], [false]]);
-            filterPopup.event('undisplay');
-            filterPopup.removeSelf();
+            filterPopup.Close();
             dispatcher.off('GENERAL_FILTERWIN_CLOSE', view, view.onRefreshFilterGeneral);
             const filtered = cells();
             view.onResetFilterGeneral();
             return { filtered, reset: cells() };
+          };
+          this.closeList = () => {
+            const popup = filterPopup;
+            const overlay = popup.contentSprite.getChildByName('toolbox-general-filter-native');
+            overlay.getChildByName('toolbox-gf-upgradable').event('click');
+            // Native Remove unbinds the list before Laya detaches it.
+            dispatcher.off('GENERAL_FILTERWIN_CLOSE', view, view.onRefreshFilterGeneral);
+            view.removeSelf();
+            dispatcher.event('CLOSE_WINDOW', name);
+            return () => ({ attached: !!popup.parent, calls: popup.closeCalls,
+              restored: overlay.destroyed && popup.width === 435 && popup.height === 312 });
+          };
+          this.reopenList = () => {
+            Laya.stage.addChild(view);
+            dispatcher.event('OPENED_WINDOW', name);
           };
           this.illustrations = () => {
             const saved = [items[3], items[5]].map(g => ({ ...g }));
@@ -610,12 +626,19 @@ try {
     assert.equal(enhanced.bottomClear, true);
     assert.equal(enhanced.headerAligned, true);
     await page.screenshot({ path: resolve(out, name + '-filter-enhanced.png') });
-    await page.evaluate(() => testList.confirm());
+    await page.evaluate(() => { testList.closedState = testList.closeList(); });
+    await page.screenshot({ path: resolve(out, name + '-list-closed.png') });
+    const closed = await page.evaluate(() => testList.closedState());
+    assert.deepEqual(closed, { attached: false, calls: 1, restored: true });
+    await page.evaluate(() => { testList.reopenList(); testList.openFilter(); });
+    await page.waitForFunction(() => Laya.stage._children.some(n => n.contentSprite?.getChildByName?.('toolbox-general-filter-native')));
+    const reopened = await page.evaluate(() => testList.confirm());
+    assert.deepEqual(reopened.filtered, reopened.reset);
 
     const end = await page.evaluate(() => testList.end());
     assert.deepEqual(end, { released: [[3,null],[4,mark],[5,null],[6,mark]], after: [[3,null],[5,null]], shared: false });
     assert.deepEqual(errors, []);
-    results[name] = { baseline, before, after, again, lastPage, manual, preview, filterResult, art, enhanced, end };
+    results[name] = { baseline, before, after, again, lastPage, manual, preview, filterResult, art, enhanced, closed, reopened, end };
     await page.close();
   }
   await writeFile(resolve(out, 'browser.json'), JSON.stringify(results, null, 2));

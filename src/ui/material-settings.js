@@ -1,5 +1,5 @@
 import { controlIcon, helpTip } from './controls.js';
-import { DEVELOPMENT } from '../core/distribution.js';
+import { BETA, DEVELOPMENT } from '../core/distribution.js';
 
 export const MATERIAL_STYLES = `
 .materials{display:grid;gap:7px;font-size:11px;min-width:0;font-variant-numeric:tabular-nums}
@@ -23,7 +23,7 @@ const labels = { card: '高清卡面', golden: '黄金卡牌', audio: '音乐与
 export function mountMaterialSettings(content, manager, el) {
   const doc = content.ownerDocument;
   const title = el('h3', '素材检查');
-  title.append(helpTip(doc, '检查完整性只读取本机。下载会补齐缺失或损坏的文件，更新会先联网获取 GitHub 最新清单再补齐。黄金卡牌含两套卡面、预览和祥云卡背，由 dafeiyu-6668 在 GitHub 独立托管。下载不会自动换装。清除站点数据后需重新下载。' +
+  title.append(helpTip(doc, BETA ? '测试版从公测更新服务获取清单并补齐缺失或损坏的素材。黄金卡牌仅使用本机缓存。' : '检查完整性只读取本机。下载会补齐缺失或损坏的文件，更新会先联网获取 GitHub 最新清单再补齐。黄金卡牌含两套卡面、预览和祥云卡背，由 dafeiyu-6668 在 GitHub 独立托管。下载不会自动换装。清除站点数据后需重新下载。' +
     (DEVELOPMENT ? '开发版的 OL 皮肤从本机测试市场读取。' : '')));
   const root = el('div', undefined, 'materials');
   const info = el('div', undefined, 'material-stat');
@@ -79,6 +79,7 @@ export function mountMaterialSettings(content, manager, el) {
       : finished ? (state.release ? '已核对 GitHub ' + state.release + '。' : '') +
         (saved ? '已保存 ' + saved + ' 份。' : '全部通过校验。')
       : phase === 'update' ? '正在读取 GitHub 最新清单。' : '已通过 ' + ready + ' 份，已下载 ' + saved + ' 份。';
+    if (BETA) note.textContent = note.textContent.replace('GitHub', '公测更新服务');
     errors.hidden = !state.errors.length;
     if (state.errors.length) {
       summary.textContent = '查看失败详情（' + state.errors.length + '）';

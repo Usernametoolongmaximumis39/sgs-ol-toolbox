@@ -7,6 +7,22 @@ import { createGameAdapter } from '../src/core/game.js';
 import { createShell } from '../src/ui/shell.js';
 import { DEFAULT_SCREENSHOT_SHORTCUT, matchesShortcut, shortcutFromEvent, hideNativeOverlays, captureNative, createScreenshotController } from '../src/core/screenshot.js';
 
+test('Fengji uses the recipient’s current slash bonus only in their play phase', () => {
+  let bonus = 1;
+  const state = { Targets: [] };
+  const seat = { InDealRound: true, GetSeatState: () => state, GetStateValue: id => id === 321 ? bonus : 99, shaInfo: {} };
+  const demo = { scene: { SceneName: 'GameScene', SelfSeatUi: { Seat: seat } } };
+  const game = createGameAdapter({ __SGS_TOOLBOX_DEMO__: demo });
+  assert.equal(game.getRemainingSlash(), 2);
+  state.Targets = [1, 1]; assert.equal(game.getRemainingSlash(), 1);
+  state.Targets = [1, 2]; assert.equal(game.getRemainingSlash(), 1);
+  state.Targets = [2, 2]; assert.equal(game.getRemainingSlash(), 0);
+  state.Targets = [0, 1]; bonus = 0; assert.equal(game.getRemainingSlash(), 1);
+  bonus = 2; assert.equal(game.getRemainingSlash(), 3);
+  seat.shaInfo.Disabled = true; assert.equal(game.getRemainingSlash(), 0);
+  seat.shaInfo.Disabled = false; seat.InDealRound = false; assert.equal(game.getRemainingSlash(), 1);
+});
+
 test('remaining slash uses native state including zero, extra uses and unlimited; no stale lobby values', () => {
   let targets = [1, 3], disabled = false, unlimited = false;
   const seat = { GetSeatState: id => { assert.equal(id, 1); return { Targets: targets }; }, shaInfo: { get Disabled() { return disabled; }, get NoLimit() { return unlimited; } } };

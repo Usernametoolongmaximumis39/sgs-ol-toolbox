@@ -1,0 +1,154 @@
+.st-market-options[hidden],.st-market-filters[hidden],.st-directory[hidden],.st-market-empty[hidden],.st-market-field .qd-icon[hidden],.content .plugin-card[data-filtered],.st-search-source,.content:has(.st-market)>h3[hidden]{display:none!important}
+.st-market{margin:0 0 2px}
+.shell>.content:has(.st-market-toolbar){scroll-padding-top:calc(121px + var(--st-manage-tabs))}
+.st-market:has(.st-market-options[hidden]){position:sticky;top:var(--st-manage-tabs);background:var(--base);z-index:4}
+.st-market-toolbar{padding:6px 0 4px;background:var(--base)}
+.st-market .st-market-head,.st-market .st-market-field,.st-market .st-library-nav,.st-market .st-library-tab{display:flex;align-items:center;gap:6px;min-width:0}
+.st-market .st-market-field{flex:1;border-radius:10px;background:var(--layer);border:1px solid transparent;padding-inline:9px 2px;gap:5px;color:var(--low)}
+.st-market-field>svg{width:15px;height:15px;flex:none}
+.st-market .st-market-field:focus-within{border-color:var(--gold);color:var(--gold)}
+.st-market .st-market-head input.plugin-search{appearance:none;-webkit-appearance:none;flex:1;min-width:0;margin:0;padding:5px 2px;font-size:var(--md);background:none;border:none;box-shadow:none;outline:none;min-height:32px;color:var(--txt)}
+.st-market-head input.plugin-search::placeholder{font-size:var(--md);color:var(--low);opacity:1}
+.st-market-field input::-webkit-search-cancel-button{-webkit-appearance:none}
+.st-market-head .qd-icon{display:grid;place-items:center;flex:none;width:32px;height:34px;padding:4px;color:var(--low);box-shadow:none;border:0;background:none;border-radius:8px}
+.st-market-head .qd-icon svg{width:18px;height:18px}
+.st-market-field .qd-icon{height:28px;width:28px}
+.st-market-field .qd-icon svg{width:14px;height:14px}
+.st-market-head .qd-icon:hover,.st-market-head .qd-icon[aria-pressed=true]{background:var(--layer);color:var(--gold)}
+.st-market-field .qd-icon:hover{background:var(--sheet)}
+.st-market .st-library-nav{gap:clamp(13px,7cqw,28px);margin-top:3px;border-bottom:1px solid var(--line)}
+.st-market .st-library-tab{border:0;background:none;box-shadow:none;padding:4px 1px 6px;position:relative;white-space:nowrap;color:var(--low);font-size:var(--md);min-height:32px}
+.st-market .st-library-tab[aria-pressed=true]{color:var(--txt);font-weight:630}
+.st-market .st-library-tab[aria-pressed=true]:after{content:'';position:absolute;bottom:-1px;height:2px;background:var(--gold);inset-inline:0}
+.st-library-tab small{color:var(--low);font-size:var(--sm);font-weight:400;font-variant-numeric:tabular-nums;min-width:2ch;text-align:start}
+.st-library-tab[data-read=error] small{color:var(--warm)}
+.st-market .st-library-tab svg{width:15px;height:15px;flex:none}
+.st-market .st-library-tab:where(:hover,:focus-visible){color:var(--gold)}
+.st-library-tab[aria-pressed=false]:hover small{color:inherit}
+.st-market-options{padding:8px 0 3px}
+.st-market-options .card{border:none;box-shadow:none;background:var(--layer);border-radius:12px;padding:10px;margin:8px 0}
+.st-market-tools .market-update-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.st-market-tools .market-update-actions button{justify-content:center;white-space:normal;min-width:0;font-size:var(--md);padding:6px 4px;min-height:35px}
+.st-market-tools .market-update-actions button:first-child{background:var(--hint);color:var(--gold);border:1px solid color-mix(in srgb,var(--gold) 30%,transparent)}
+.st-market-tools .market-update-actions button.st-glyph-only,.st-directory .market-install-actions button.st-glyph-only{flex:0 0 36px;width:36px;height:36px;padding:0;background:var(--layer);border:0;color:var(--low)}
+.st-market-tools .market-update-actions button:not(:disabled):hover{background:var(--sheet);color:var(--gold)}
+.st-market-tools .market-update-actions button svg,.st-directory .market-install-actions button svg,.st-market-options .market-official-action svg,.content .plugin-card :is(.plugin-remove,.plugin-bottom,.st-version-change) button svg{width:15px;height:15px;flex:none;margin:0}
+.st-market-options .market-official-action,.st-directory .market-install-actions button,.content .plugin-card[data-catalog-key] .plugin-bottom button{display:inline-flex;gap:5px;align-items:center;justify-content:center}
+.st-market-tools .market-update-actions button.st-glyph-only svg,.st-directory .market-install-actions button.st-glyph-only svg{width:17px;height:17px}
+.content>.st-market-tools{padding:6px 0;border-bottom:1px solid var(--line)}
+.content>.st-market-tools .market-auto-update{margin-block:6px}
+.st-market-tools .st-batch-scope{font-size:var(--sm);color:var(--low);line-height:1.6}
+.content .update-summary{font-size:var(--sm);color:var(--low);line-height:1.6;text-wrap:balance}
+.content .update-summary time{display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums;font-weight:400;white-space:nowrap}
+.content .update-summary time svg{width:14px;height:14px;flex:none;margin:0;align-self:center}
+.st-market-filters .qd-segments{display:flex;align-items:center;width:100%;gap:3px;padding:5px 0 0}
+.st-market-filters .qd-segments button{min-width:0;display:flex;align-items:center;justify-content:center;gap:3px;flex:1;padding:4px 0;background:none;border:none;box-shadow:none;min-height:28px;color:var(--low);font-size:var(--md);border-radius:8px}
+.st-market-filters .qd-segments button[aria-pressed=true]{background:var(--hint);font-weight:600;color:var(--gold)}
+.st-market-filters .qd-segments button:hover:not(:disabled){background:var(--layer)}
+.st-market-filters small{font:600 var(--sm) system-ui;color:var(--gold)}
+.st-market-filters [data-attention=failed] small{color:var(--warm)}
+.st-market-empty{font-size:var(--md);color:var(--low);text-align:center;margin:18px auto;line-height:1.75;max-width:20em;text-wrap:pretty}
+.st-market-empty strong{display:block;color:var(--txt);font-weight:600}
+.st-market-empty span{font-size:var(--sm)}
+.content .st-market-empty .st-show-packages{margin:8px auto 0;min-height:32px;border:0;border-radius:8px;padding:5px 10px;font-size:var(--md);background:var(--hint);color:var(--gold)}
+.content .st-market-empty .st-show-packages[hidden]{display:none}
+.st-directory{padding-top:3px;overflow-wrap:anywhere}
+.st-directory>.muted{font-size:var(--sm);color:var(--low)}
+.st-directory .market-install-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-block:7px}
+.st-directory .market-install-actions button{flex:1;min-width:max-content;padding:6px 6px;min-height:36px;background:var(--layer);border:none;color:var(--txt);border-radius:9px;font-size:var(--md)}
+.st-directory .market-install-actions button:not(:disabled):hover{color:var(--gold);background:var(--sheet)}
+.st-directory .market-install-actions button:last-child{background:var(--hint);color:var(--gold)}
+.st-catalog-filter{display:flex;align-items:center;justify-content:space-between;gap:5px;min-height:34px}
+.st-catalog-filter .plugin-catalog-count{font-size:var(--sm);color:var(--low);white-space:nowrap;font-variant-numeric:tabular-nums}
+.st-catalog-filter .row[data-market-list-filter]{gap:10px;margin:0;min-height:32px;font-size:var(--md);cursor:pointer}
+
+/* Two quiet lines on a regular panel. The top line keeps the state and
+   identity together. Actions share a separate hit area with the summary. */
+.content .plugin-card.card:is([data-plugin-id],[data-catalog-key]){padding:6px 3px 5px;margin:0;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;min-width:0}
+.content .plugin-card.card:where([data-plugin-id],[data-catalog-key]):focus-within{background:color-mix(in srgb,var(--layer) 60%,transparent)}
+.content .plugin-card.card.has-update[data-plugin-id],.content .plugin-card.card.has-error[data-plugin-id]{box-shadow:inset 2px 0 var(--gold);padding-inline-start:8px}
+.content .plugin-card.card.has-error[data-plugin-id]{box-shadow:inset 2px 0 var(--warm)}
+.st-market-lead,.st-market-state{display:flex;align-items:center;min-width:0;gap:5px}
+.st-market-state{flex:none}
+.content .plugin-card .plugin-heading{flex:1;gap:5px}
+.content .plugin-card .plugin-symbol{width:23px;height:23px;color:var(--gold);background:var(--hint);border-radius:7px}
+.content .plugin-card .plugin-symbol svg{width:16px;height:16px}
+.content .plugin-card .plugin-name{font-size:calc(13px + var(--sgs-font-offset,0px));font-weight:620;color:var(--txt);line-height:1.4}
+.st-market-lead .plugin-name{flex:0 1 auto}
+.content .plugin-card .plugin-version{font-size:var(--sm);color:var(--low)}
+.content .plugin-card:is([data-plugin-id],[data-catalog-key]) .plugin-description{flex:1;min-width:0;margin:0;font-size:var(--sm);color:var(--low);line-height:1.55}
+.content .plugin-card .plugin-author,.content .plugin-card .plugin-prerequisites{margin:2px 0 0;color:var(--low);font-size:var(--sm);line-height:1.6}
+.content .plugin-card .plugin-author{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.content .plugin-card .plugin-bottom{margin:1px 0 0;gap:7px}
+.content .plugin-card[data-market-current]{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:5px}
+.content .plugin-card[data-market-current]>*{grid-column:1/-1;min-width:0}
+.content .plugin-card[data-market-current] .plugin-description{grid-column:1;grid-row:2;align-self:center}
+.content .plugin-card[data-market-current] .plugin-bottom{grid-column:2;grid-row:2}
+.content .plugin-card[data-market-current] .plugin-bottom button{display:flex;align-items:center;gap:4px;padding-inline:3px}
+.content .plugin-card[data-market-current] .plugin-bottom button svg{width:14px;height:14px;color:var(--cool)}
+.content .plugin-card[data-market-current] .plugin-status[hidden]{display:none}
+.content .plugin-card .plugin-status{font-size:var(--sm);line-height:1.5;color:var(--low)}
+.content .plugin-card .plugin-status.is-running{color:var(--cool)}
+.content .plugin-card .plugin-status.is-error{color:var(--warm)}
+.content .plugin-card .plugin-current{color:var(--low);margin:0}
+.content .plugin-card .plugin-current svg{width:12px;height:12px}
+.content .plugin-card .plugin-tools{gap:2px}
+.content .plugin-card .plugin-tools button{border:none;background:none;box-shadow:none;border-radius:7px;width:28px;height:28px;min-height:28px;color:var(--low);padding:4px}
+.content .plugin-card .plugin-tools .is-enable{color:var(--cool);background:color-mix(in srgb,var(--cool) 9%,transparent)}
+.content .plugin-card .plugin-tools .plugin-more[aria-expanded=true]{background:var(--hint);color:var(--gold)}
+.content .plugin-card :is(.plugin-maintenance,.plugin-remove){background:var(--layer);color:var(--txt)}
+.content .plugin-card :is(.plugin-maintenance,.plugin-remove) button{font-size:var(--md);color:var(--txt)}
+.content .plugin-card :is(.plugin-maintenance,.plugin-remove) .is-destructive{color:var(--warm)}
+.content .plugin-card .plugin-maintenance .st-glyph-only{flex:0 0 36px}
+.content .plugin-card .plugin-maintenance .st-glyph-only svg{width:16px;height:16px;margin:0}
+.content .plugin-card .plugin-maintenance:has(+.plugin-remove:not([hidden])){display:none}
+.content .plugin-card .plugin-tools button:not(:disabled):is(:hover,:focus-visible){color:var(--gold);background:var(--sheet)}
+.content .plugin-card[data-catalog-key] .plugin-bottom{min-height:32px}
+.content .plugin-card[data-catalog-key] .plugin-bottom button{padding-block:5px;min-height:31px;color:var(--gold);background:var(--hint);border:0;border-radius:8px;font-size:var(--md)}
+.content .plugin-card[data-catalog-key] .plugin-bottom button:disabled{color:var(--low);background:none;cursor:default;opacity:.85}
+.content .plugin-card .plugin-error{padding:3px 7px;color:var(--warm);margin-top:3px}
+.content .plugin-card .plugin-error summary{min-height:31px}
+.content .plugin-card .plugin-error pre{padding-bottom:5px;overflow-wrap:anywhere;text-wrap:balance}
+.content .plugin-card .plugin-update{margin-top:4px;background:var(--hint);color:var(--gold)}
+.content .plugin-card .plugin-repair{background:none;color:var(--low);font-size:var(--sm);padding:1px 0;line-height:1.65;overflow-wrap:anywhere;text-wrap:balance}
+.content .plugin-card .plugin-update button{border-color:transparent;background:var(--gold);color:var(--base);min-height:30px;font-size:var(--md)}
+.content .plugin-card .st-version-change{display:flex;align-items:center;flex-wrap:wrap;padding:5px 6px;gap:4px 6px}
+.content .plugin-card .st-version-change>.plugin-update-info{flex:1 1 104px;min-width:0;font-size:var(--sm);line-height:1.5;text-wrap:balance}
+.content .plugin-card .st-version-change>:is(small,details){flex:1 1 100%;margin:0}
+.content .plugin-card .st-version-change>button{width:auto;flex:none;margin:0 0 0 auto;padding:4px 8px;white-space:nowrap}
+.content .plugin-card .st-version-change:has(details)>.plugin-update-info{flex-basis:100%}
+.content .plugin-card .st-version-change:has(details)>button{width:100%}
+.content .plugin-card .plugin-update[data-dependency-prompt] button:last-child{background:transparent;color:var(--txt)}
+@container(max-width:297px){
+ .content .plugin-card[data-plugin-id]{display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:2px}
+ .content .plugin-card[data-plugin-id]>*{grid-column:1/-1;min-width:0}
+ .content .plugin-card[data-plugin-id] :is(.st-market-lead,.plugin-bottom){display:contents}
+ .content .plugin-card[data-plugin-id] .plugin-heading{grid-column:1/-1;grid-row:1}
+ .content .plugin-card[data-plugin-id] .plugin-description{grid-column:1/-1;grid-row:2}
+ .content .plugin-card[data-plugin-id] .st-market-state{grid-column:1;grid-row:3}
+ .content .plugin-card[data-plugin-id] .plugin-tools{grid-column:2;grid-row:3}
+ .content .plugin-card .plugin-name{flex:1}
+ .content .plugin-card[aria-busy=true] .plugin-status{white-space:normal;text-wrap:balance}
+}
+@container(min-width:320px){.st-market-lead .plugin-version{margin-left:3px}}
+:host([data-st-short]) .st-market:has(.st-market-options[hidden]){position:static}
+:host([data-st-short]) .content>.st-market-empty{min-height:5em}
+:host([data-st-short]) .shell>.content:has(.st-market-toolbar){scroll-padding-top:calc(8px + var(--st-manage-tabs))}
+@container(max-width:260px){
+ .st-catalog-filter .row[data-market-list-filter]{gap:5px;font-size:var(--sm)}
+ .st-market .st-library-nav{gap:11px}
+ .st-market .st-library-tab{gap:4px}
+ .st-market .st-library-tab svg{display:none}
+ .st-market-tools .market-update-actions button{font-size:var(--sm)}
+ .st-directory .market-install-actions button{font-size:var(--sm)}
+}
+@media(pointer:coarse){
+ .content .plugin-card .plugin-tools button,.st-market-filters .qd-segments button,.st-market .st-library-tab,.st-market-head .qd-icon{min-height:36px}
+ .content .plugin-card .plugin-tools button{width:34px}
+ .st-market .st-market-field .qd-icon{height:32px;min-height:32px;width:32px}
+}
+@media(max-height:620px){
+ .shell>.content:has(.st-market-toolbar){scroll-padding-top:calc(8px + var(--st-manage-tabs))}
+ .st-market:has(.st-market-options[hidden]){position:static}
+ .content>.st-market-empty{min-height:5em}
+}

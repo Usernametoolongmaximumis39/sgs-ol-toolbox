@@ -422,8 +422,10 @@ export async function loadYjcmPortrait(win, entry, signal) {
         if (!seat) return artwork;
         const pixels = portraitPixels(win.document, image, 128);
         const crop = matchSeatCrop(seat.pixels, seat.panel, pixels);
-        if (crop) return { image, blob, seatBounds: sourceBounds(image, pixels, crop) };
-        fallback ??= artwork;
+        // Keep the authored seat silhouette alongside the illustration. The
+        // two can differ in framing and even in individual foreground objects.
+        if (crop) return { image, blob, seatBounds: sourceBounds(image, pixels, crop), seat: seat.artwork };
+        fallback ??= { ...artwork, seat: seat.artwork };
       } catch (error) {
         failures.push(urlFor(asset) + ' · ' + error.message);
       }

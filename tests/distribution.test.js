@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { JSDOM } from 'jsdom';
-import { bundleCore, configuredUpdateMirror } from '../tools/distribution-build.mjs';
+import { bundleCore, configuredUpdateMirror, inspectBrowserCode } from '../tools/distribution-build.mjs';
 import { PluginManager } from '../src/core/plugins.js';
 import { createFixturePins } from './helpers/plugin-pins.js';
 import { SessionJournal } from '../src/core/session.js';
@@ -19,7 +19,9 @@ test('the retired download host cannot be reintroduced as a configured update mi
 });
 
 test('browser lite keeps the browser UI and drops microclient-only runtime code', async () => {
-  const { code } = await bundleCore({ root: resolve(import.meta.dirname, '..'), edition: 'lite', packages: [] });
+  const { code: script } = await bundleCore({ root: resolve(import.meta.dirname, '..'), edition: 'lite', packages: [] });
+  assert.match(script, /Userscript\.packedPage\(/);
+  const code = inspectBrowserCode(script);
   assert(code.includes('.market-update-actions') && code.includes('.feedback-form'));
   assert(code.includes('tipsRollOut'));
   assert(!code.includes('data-micro-popover-open') && !code.includes('microclientPluginEnabledV1'));
@@ -34,8 +36,10 @@ test('lite builds omit bundled-plugin replacement hashes retained in dev', async
     bundleCore({ root, edition: 'lite', packages: [], microclient: true }),
   ]);
   const [dev, browser, microclient] = builds;
+  const unpacked = inspectBrowserCode(browser.code);
   for (const hash of REPLACED_REWARD_PACKAGES) {
     assert(dev.code.includes(hash));
+    assert(!unpacked.includes(hash));
     assert(!browser.code.includes(hash));
     assert(!microclient.code.includes(hash));
   }

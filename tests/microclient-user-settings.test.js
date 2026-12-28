@@ -27,7 +27,7 @@ function checkServer(requests) {
     assert.equal(url, 'https://redeem.3gs.xyz/toolbox/access');
     assert.equal(headers.Origin, 'https://web.sanguosha.com');
     assert.equal(limit, 1024);
-    assert.ok(timeout < 5000);
+    assert.equal(timeout, 12_000);
     const data = JSON.parse(body);
     requests.push(data);
     return Buffer.from(JSON.stringify({ nonce: data.nonce, allowed: data.code === verifyAction.code }));

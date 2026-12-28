@@ -1,4 +1,4 @@
-import { compareVersions } from '../market/updates.js';
+import { compareVersions } from '../shared/version-order.js';
 
 const seenKey = 'backgrounds:framingGuideSeen';
 const selector = '[data-sgs-backgrounds] button.bg-tune';

@@ -1,4 +1,5 @@
 import { downloadGithubFile } from '../shared/github-fetch.js';
+import { BETA } from './distribution.js';
 import { marketServerLabel, userErrorMessage } from './market-display.js';
 import { MarketClient } from '../market/client.js';
 import { verifyPackage } from './packages.js';
@@ -16,7 +17,7 @@ export function createVersionProbe(fetchImpl) {
     recent = undefined;
     pending = probe.requestDocument(PUBLIC_UPDATE_URL + '/version.txt').then(({ raw, response }) => {
       const version = raw.trim();
-      if (!/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(version)) return;
+      if (!/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(version) || BETA && !version.startsWith('0.7.')) return;
       recent = { version, response };
       until = Date.now() + 10000;
       return recent;
@@ -31,6 +32,11 @@ export class PublicMarketClient {
     publicNodes = () => false, onCatalog, fallback = false, ...options } = {}) {
     this.fetchImpl = fetchImpl;
     this.onCatalog = onCatalog;
+    if (BETA) {
+      sources = [PUBLIC_UPDATE_URL + '/plugins'];
+      mirror = '';
+      fallback = false;
+    }
     this.publicNodes = publicNodes;
     this.nativeTransport = nativeTransport;
     const active = [mirror, ...sources].filter(url => url && !isRetiredDownload(new URL(url)));
@@ -59,12 +65,20 @@ export class PublicMarketClient {
   }
   read(client, url, validate, authenticated) {
     return downloadGithubFile(this.fetchImpl, url, { limit: client.maxBytes, timeout: client.timeoutMs,
-      publicNodes: this.publicNodes(), authenticated, verify: bytes => validate(JSON.parse(new TextDecoder().decode(bytes))) });
+      publicNodes: this.publicNodes(), authenticated, verify: (bytes, response) => validate(JSON.parse(new TextDecoder().decode(bytes)), response) });
   }
   loadCatalog() {
     return this.attempt(client => client.baseUrl === GITHUB_MARKET_URL && !this.nativeTransport
-      ? this.read(client, client.baseUrl + '/catalog.json', data => client.validateCatalog(data), false)
-      : client.getCatalog()).then(catalog => { this.onCatalog?.(catalog); return catalog; });
+      ? this.read(client, client.baseUrl + '/catalog.json', (data, response) => {
+        const catalog = client.validateCatalog(data);
+        this.onCatalog?.(catalog, response);
+        return catalog;
+      }, false)
+      : client.getCatalog().then(catalog => {
+        if (BETA && !/^0\.7\.\d{1,8}$/.test(catalog?.core?.version)) throw Error('不是 0.7 测试版目录');
+        if (BETA || client === this.fallback) this.onCatalog?.(catalog);
+        return catalog;
+      }));
   }
   async getCatalog() {
     const first = this.probe;
@@ -89,9 +103,9 @@ export class PublicMarketClient {
 }
 
 export function createMarketConnection(settings, fetchImpl, onError = () => {}, { development = DEVELOPMENT, onCatalog, probe, onVersion } = {}) {
-  if (!development) {
+  if (BETA || !development) {
     const client = new PublicMarketClient(fetchImpl, { onCatalog, fallback: !UPDATE_MIRROR,
-      publicNodes: () => settings.get?.('githubDirectNodes', true) !== false, mirror: UPDATE_MIRROR && UPDATE_MIRROR + '/plugins' });
+      publicNodes: () => BETA || settings.get?.('githubDirectNodes', true) !== false, mirror: UPDATE_MIRROR && UPDATE_MIRROR + '/plugins' });
     if (!UPDATE_MIRROR) {
       const read = probe || createVersionProbe(fetchImpl);
       client.checkCore = async options => {
@@ -109,7 +123,7 @@ export function createMarketConnection(settings, fetchImpl, onError = () => {}, 
     if (!baseUrl) return null;
     if (isRetiredDownload(new URL(baseUrl))) throw Error('旧下载服务已关闭。');
     if (baseUrl.replace(/\/+$/, '') === GITHUB_MARKET_URL) return new PublicMarketClient(fetchImpl, {
-      onCatalog, publicNodes: () => settings.get('githubDirectNodes', true) !== false });
+      publicNodes: () => settings.get('githubDirectNodes', true) !== false });
     const market = new MarketClient({ baseUrl, fetchImpl });
     if (onCatalog) {
       const get = market.getCatalog.bind(market);

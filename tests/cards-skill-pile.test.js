@@ -24,6 +24,24 @@ function stackedPile() {
 }
 const choices = (r, Params) => r.send('GsCRoleOptTargetNtf', { SpellID: SIQI, SrcSeatID: 0, Type: 28, Params });
 
+test('GuanGu records the viewed top in order and tracks the next hidden draw', () => {
+  const r = recording();
+  r.send('toolbox:snapshot', { selfSeatId: 0 });
+  const show = (Params, TargetSeatID = 255) => r.send('GsCRoleOptTargetNtf', {
+    SpellID: 3266, Type: 29, Param: 0, SrcSeatID: 0, TargetSeatID, Params,
+  });
+  show([0,9,1,0,6,3,0,8,1,0,7,4,0]);
+  assert.deepEqual(r.pile.top, [9,6,8,7]);
+  show([0,9,1,0]);
+  show([0,5,1,0], 2);
+  show([0,4,1,0,0,3,0]);
+  assert.deepEqual(r.pile.top, [9,6,8,7]);
+  assert.deepEqual(r.state.cards[5].locations, [zoneKey(5, 2)]);
+  transfer(r, 0, 1, 5, 1, { FromPosition: POSITION.top, ToID: 1, MoveType: 1 });
+  assert.deepEqual(r.pile.top, [6,8,7]);
+  assert.deepEqual(r.state.cards[9].locations, [zoneKey(5, 1)]);
+});
+
 test('Qieyi records the displayed top two and follows their later movement', () => {
   const r = stackedPile();
   const show = ids => transfer(r, 3652, 1, 1, ids.length, { FromPosition: 0, CardIDs: ids, MoveType: 21 });
@@ -197,8 +215,10 @@ test('Qiaozhi records the publicly identifiable card gained by another seat', ()
       if (discardFirst) discard();
       transfer(r, QIAOZHI, 8, 5, 1, { ...window, ToID: 2, CardIDs });
       if (!discardFirst) {
+        const beforeDiscard = r.state;
         assert.deepEqual(r.state.moves.at(-1).ids, []);
         discard();
+        assert.deepEqual(beforeDiscard.moves.at(-1).ids, []);
       }
       assert.deepEqual(r.state.cards[5].locations, [zoneKey(5,2)]);
       assert.equal(r.state.zones[zoneKey(5,2)].count, 1);

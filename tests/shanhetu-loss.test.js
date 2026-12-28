@@ -24,6 +24,19 @@ test('loss prediction preserves original inventory order, not ID order, and pres
   choice.lostnum=1;choice.lostitem='2,0';assert.equal(read().source,'unknown');
 });
 
+test('a projected inventory stays unknown until received, without hiding a confirmed loss',()=>{
+  const {c,s,choice,location}=setup(),read=()=>choiceLoss(c,choice,location,projectSnapshot(s));
+  delete s.gameData.itemId;
+  assert.equal(read().source,'unknown');
+  s.chapterData.curEventData={eventId:choice.effectID,eventType:4,loseData:[{id:2091,num:1}]};
+  assert.equal(read().source,'server');
+  delete s.chapterData.curEventData;
+  s.gameData.itemId=[];
+  assert.equal(read().source,'unavailable');
+  s.gameData.itemId=['2091'];
+  assert.equal(read().source,'predicted');
+});
+
 test('equipment exchanges distinguish missing quality from unknown inventory and accept all native equipment subtypes',()=>{
   const files=fixtureConfig(),s=fixtureData(),location=s.chapterData.locations[1];
   for(let isequip=0;isequip<=6;isequip++)files.hd_roguelike.Root.Card.push({id:9500+isequip,cardid:1,isequip,level:2});

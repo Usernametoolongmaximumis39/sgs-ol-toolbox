@@ -221,6 +221,63 @@ test('seckill: matching result alone confirms success; unrelated and malformed r
   f.response({ baseId: 11, result: 1 }); assert.equal(f.controller.snapshot().rows[0].state, '本场已抢到');
   f.advance(2999); assert.equal(buys(f).length, 1); f.advance(1); assert.equal(buys(f).length, 2);
 });
+test('seckill: a missing reply leaves the next distinct item eligible on the next poll, even within one activity', async t => {
+  const f = fixture(t), endMs = product().startMs + 1600;
+  const first = product({ name: '功勋', endMs }), second = product({ name: '皮肤包', itemId: 1002, baseId: 12, endMs });
+  f.setRows([first, second]);
+  await f.enable({});
+  f.controller.refresh(); f.advance(299);
+  assert.deepEqual(buys(f), [['buy', first.key]]);
+  f.advance(1);
+  assert.deepEqual(buys(f), [['buy', first.key], ['buy', second.key]]);
+  f.response({ baseId: second.baseId, result: 1 });
+  f.advance(900);
+  assert.match(f.controller.snapshot().rows[0].state, /未确认/);
+  assert.equal(f.controller.snapshot().rows[1].state, '本场已抢到');
+  assert.equal(f.sent.filter(([type, key]) => type === 'stock' && key === first.key).length, 2);
+  f.response({ baseId: first.baseId, result: 1 });
+  f.advance(31000);
+  assert.deepEqual(f.controller.snapshot().rows.map(row => row.state), ['本场已抢到', '本场已抢到']);
+  assert.equal(buys(f).length, 2);
+});
+test('seckill: a failed first item lets a new item through before retrying', async t => {
+  const f = fixture(t), first = product(), second = product({ itemId: 1002, baseId: 12 });
+  f.setRows([first, second]); await f.enable();
+  f.response({ baseId: first.baseId, result: 0 });
+  f.advance(300);
+  assert.deepEqual(buys(f), [['buy', first.key], ['buy', second.key]]);
+  f.advance(300);
+  assert.deepEqual(buys(f).at(-1), ['buy', first.key]);
+  assert.equal(f.storage.get('account:41').records[first.key].attempts, 2);
+});
+test('seckill: stock recheck errors do not block an unrelated offer or release an uncertain debit', async t => {
+  const f = fixture(t), first = product(), duplicate = product({ actId: 3, itemId: 1002 });
+  const other = product({ actId: 4, itemId: 1003, baseId: 12, startMs: first.startMs + 2200 });
+  f.setRows([first, duplicate, other]); await f.enable();
+  const stock = f.adapter.stock;
+  f.adapter.stock = row => { if (row.key === first.key) throw new Error('first stock unavailable'); stock(row); };
+  f.advance(1200);
+  assert.deepEqual(buys(f), [['buy', first.key], ['buy', other.key]]);
+  assert.ok(f.errors.some(message => message.includes('first stock unavailable')));
+  assert.match(f.controller.snapshot().rows[1].state, /同一物品.*未确认/);
+  f.advance(31000);
+  assert.equal(buys(f).length, 2);
+});
+test('seckill: two reservations keep separate results if the first never replies', async t => {
+  const first = trial(21, '孙翎鸾'), second = trial(22, '谋张星彩');
+  const targets = [first, second].map(row => ({ id: String(row.baseId), name: row.name, count: row.count,
+    price: row.price, currency: row.currency, startsAt: row.startMs }));
+  const f = fixture(t, new Map(), { id: 'pair', targets, deadline: first.startMs + 2000 });
+  f.setRows([first, second]); await flush();
+  f.advance(300);
+  assert.deepEqual(buys(f), [['buy', first.key], ['buy', second.key]]);
+  second.bought++;
+  f.advance(300);
+  assert.deepEqual(f.controller.reservationResult().results.map(row => row.id), ['22']);
+  f.advance(1600);
+  assert.deepEqual(f.controller.reservationResult().results.map(row => [row.id, row.status]), [['21', 'unconfirmed'], ['22', 'success']]);
+  assert.equal(buys(f).length, 2);
+});
 test('seckill: explicit failures use three attempts per round, wait 30 seconds, cap nine even after reload', async t => {
   const f = fixture(t); await f.enable();
   for (let i = 1; i <= 9; i++) {

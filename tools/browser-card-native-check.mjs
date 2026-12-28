@@ -300,6 +300,19 @@ try {
     await page.waitForFunction(remaining => nativeCheck.self._children.filter(n => n.name === 'sgs-toolbox-skill-count').at(-1)?.text === remaining, remaining);
   }
   await page.evaluate(() => {
+    const item = nativeCheck.self.skillItems.at(-1);
+    item.getChildAt(0).text = '排异';
+    item.Skill = { SkillId: 3915, Seat: nativeCheck.self.seat, TimelimitRound: 1,
+      SpecialModeDesc: '出牌阶段限一次，本阶段此技能改为限两次。', GetSkillUseCountInRound() { return this.used; } };
+  });
+  for (const [limit, used, expected] of [[1, 0, '1'], [1, 1, '0'], [2, 1, '1'], [2, 2, '0']]) {
+    await page.evaluate(({ limit, used }) => Object.assign(nativeCheck.self.skillItems.at(-1).Skill,
+      { TimelimitRound: limit, used }), { limit, used });
+    await page.waitForFunction(value => nativeCheck.self._children.filter(n => n.name === 'sgs-toolbox-skill-count').at(-1)?.text === value, expected);
+    if (limit === 1 && !used) await page.screenshot({ path: path.join(output, 'card-paiyi.png') });
+  }
+  await page.evaluate(() => {
+    nativeCheck.self.skillItems.at(-1).getChildAt(0).text = '挑衅';
     nativeCheck.tiaoxin = { used: 0, settled: 0 };
     nativeCheck.self.skillItems.at(-1).Skill = {
       SkillId: 985, TimelimitRound: 2, GetSkillUseCountInRound: () => nativeCheck.tiaoxin.used,
@@ -630,8 +643,14 @@ try {
     return !root.visible && nativeCheck.self.sortCardBtn.alpha === 1;
   });
   await warning.waitFor({ state: 'visible' });
+  await warning.getByRole('button', { name: '关闭，本次会话不再提示' }).tap();
+  await warning.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => nativeCheck.hand.getChildByName('sgs-toolbox-hand-sort').visible), false);
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.waitForFunction(() => nativeCheck.hand.getChildByName('sgs-toolbox-hand-sort').visible);
+  await page.evaluate(() => extraOverflow(true));
+  assert.equal(await warning.isVisible(), false, 'another overflow stays silent after dismissal');
+  await page.evaluate(() => extraOverflow(false));
   assert.deepEqual(await measure(), bottomRight, 'the sort bar restores its saved coordinates on resize');
   const topLeft = await dragSort(5, 5);
   assert.ok(topLeft.x >= 0 && topLeft.x <= 10, 'the bar reaches the left edge of the canvas');

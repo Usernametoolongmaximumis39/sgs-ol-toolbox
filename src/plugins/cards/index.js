@@ -1,3 +1,4 @@
+import { cardHelpers } from './helpers.js';
 import { singleRiderShopVisible } from '../../shared/native-shop.js';
 import { read } from '../../shared/safe-read.js';
 import { isPokerReplayActive, POKER_REPLAY_ATTRIBUTE } from '../../shared/poker-replay-mode.js';
@@ -12,6 +13,8 @@ import { initialState, reduce, CARD_JOURNAL_EVENTS, indexHandCards, observedHand
 import { battleSettingsVisible, createNativeEnhancements, REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS, revealColumns, revealOpacity, roundInfoBounds } from './native.js';
 import { skillHints, SKILL_HINT_GROUPS } from './skill-hints.js';
 import { openRevealGuide } from './reveal-guide.js';
+import { cardNotes, createSourceReader } from './source-description.js';
+import { createDeckReader, DECK_READER_STYLES } from './deck-reader.js';
 
 export { initialState, reduce } from './model.js';
 
@@ -36,6 +39,7 @@ const STYLES = `
 ${CARD_MINIATURE_STYLES}
 .sgs-card-suit{font-size:14px;letter-spacing:-.03em}.sgs-card-name{overflow:hidden;text-overflow:ellipsis;max-width:110px}.sgs-card-tag{font-size:10px;color:var(--sgs-muted,#b7aa8c);margin-left:3px}
 .sgs-card-setting-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin:10px 0}.sgs-card-setting{display:flex;gap:6px;align-items:center;font-size:12px}.sgs-card-setting input{accent-color:var(--sgs-accent,#dbba70)}
+.sgs-cards.sgs-card-large .sgs-card-chip,.sgs-cards.sgs-card-large .sgs-card-suit,.sgs-cards.sgs-card-large .sgs-card-trail{font-size:17px!important;line-height:1.45;background:#141925;color:#fff;font-weight:700}
 .sgs-card-settings>summary{cursor:pointer;color:var(--sgs-muted,#b7aa8c);font-size:12px;padding:5px 0}
 .sgs-card-controls{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}.sgs-card-controls button.is-active{border-color:var(--sgs-accent,#dbba70);color:var(--sgs-accent,#dbba70)}
 .sgs-card-query-section>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--sgs-accent,#dbba70)}.sgs-card-query-section[open]>summary{margin-bottom:9px}
@@ -73,6 +77,7 @@ ${CARD_MINIATURE_STYLES}
 .sgs-card-composition.has-four-colors [data-card-category="suit:4"] .sgs-card-cat-suit{color:color-mix(in srgb,#54ac7e 65%,var(--sgs-text,#eee3cc))}
 .sgs-card-category-detail{grid-column:1/-1;min-width:0;border-top:1px solid var(--sgs-accent,#dbba70);padding-top:3px}
 .sgs-card-category-detail-title{margin:0;color:var(--sgs-muted,#b7aa8c);font-size:calc(11px + var(--sgs-font-offset,0px));overflow-wrap:anywhere}
+${DECK_READER_STYLES}
 .sgs-card-category-cards{display:flex;flex-wrap:wrap;gap:5px;padding:4px 0}.sgs-card-catalog-item{display:flex;flex-direction:column;align-items:center}.sgs-card-catalog-item.is-seen .sgs-card-mini{opacity:.45}
 .sgs-card-possibilities>summary{cursor:pointer;font-size:11px;color:var(--sgs-muted,#b7aa8c);margin:5px 0}.sgs-card-reason{margin:5px 0;font-size:11px;color:var(--sgs-muted,#b7aa8c)}
 ${CARD_OVERLAY_STYLES}
@@ -101,7 +106,19 @@ ${CARD_OVERLAY_STYLES}
 ${SEAT_REVEAL_STYLES}
 .sgs-card-seat-reveal .sgs-card-mini.is-possible .sgs-card-suit,.sgs-card-seat-reveal .sgs-card-mini.is-possible .sgs-card-name{font-size:calc(14px * var(--sgs-reveal-scale))}
 .sgs-card-possible-count,.sgs-card-overflow{font-size:10px;color:var(--sgs-muted,#b7aa8c);padding:2px}
-.sgs-card-source-label{position:absolute;background:var(--sgs-bg,#201e1a);border:1px solid var(--sgs-border,#665b42);border-radius:3px;padding:1px 4px;font-size:10px;max-width:90px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sgs-card-label-layer{position:absolute;inset:0;pointer-events:none}
+.sgs-card-source-label[data-source-arrow]::before{content:'←'}
+.sgs-card-source-label{position:absolute;box-sizing:border-box;pointer-events:none;background:#19292bd1;color:#c2ded9;border-radius:3px;padding:0 2px;font:11px/1.3 var(--sgs-font,"Microsoft YaHei",sans-serif);max-width:108px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sgs-card-source-title{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.sgs-card-source-title label{cursor:pointer}
+.sgs-cards .sgs-card-mini.has-origin{grid-template-rows:1fr 13px 1fr}
+.sgs-card-mini.has-origin>.sgs-card-name{grid-row:3}
+.sgs-card-mini.has-origin>.sgs-card-suit{border-bottom:none}
+.sgs-card-origin-strip{grid-row:2;display:grid;place-items:center;background:#203637;color:#b8f5ed;font:clamp(10px,calc(11px + var(--sgs-font-offset,0px)),11.5px)/13px "Microsoft YaHei",sans-serif;white-space:nowrap}
+.sgs-card-mini.has-origin>.sgs-help-tip{position:absolute;inset:0}
+.sgs-cards .sgs-card-mini.has-origin button:focus-visible{outline-offset:-2px}
+.sgs-card-catalog-item.is-seen .sgs-card-mini.has-origin{opacity:.68}
+.sgs-card-catalog-item.is-seen .sgs-card-mini.has-origin:is(:hover,:focus-within){opacity:1}
 .sgs-card-skill-hint{padding:7px 0;border-bottom:1px solid color-mix(in srgb,var(--sgs-border) 30%,transparent);overflow-wrap:anywhere}.sgs-card-skill-hint:last-child{border-bottom:0}.sgs-card-skill-hint strong{display:block;color:var(--sgs-accent);font-size:12px;margin-bottom:3px}.sgs-card-skill-hint p{margin:0;color:var(--sgs-text);font-size:12px;line-height:1.65}
 
 .sgs-card-setting-grid{grid-template-columns:1fr;gap:0;margin:4px 0 0}.sgs-card-setting{justify-content:space-between;gap:12px;min-height:37px;padding:7px 2px;border-bottom:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 35%,transparent);font-size:12px;cursor:pointer}.sgs-card-setting:last-child{border:0}.sgs-card-setting span{min-width:0;color:var(--sgs-text,#eee3cc)}.sgs-card-settings{padding:0 clamp(4px,calc(50% - 100px),10px);margin-top:10px;border-radius:9px;background:linear-gradient(140deg,color-mix(in srgb,var(--sgs-accent,#dbba70) 5%,transparent),#00000018);border:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 40%,transparent)}.sgs-cards .sgs-fold>summary{padding:10px 0}.sgs-cards .sgs-segments{flex-wrap:nowrap;gap:2px}.sgs-cards .sgs-segments>button{border:0;background:transparent;font-size:11px;border-radius:5px;padding:4px 6px;color:var(--sgs-muted,#b7aa8c)}.sgs-cards .sgs-segments>button.is-active,.sgs-cards .sgs-segments>button[aria-pressed=true]{background:linear-gradient(color-mix(in srgb,var(--sgs-accent,#dbba70) 18%,transparent),color-mix(in srgb,var(--sgs-accent,#dbba70) 7%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-accent,#dbba70) 14%,transparent);color:var(--sgs-accent,#dbba70)}.sgs-cards select.sgs-select{padding:5px 27px 5px 9px;background-color:var(--sgs-bg,#201e1a);border-color:color-mix(in srgb,var(--sgs-border,#665b42) 60%,transparent);font-size:11px}.sgs-card-section{border-bottom-color:color-mix(in srgb,var(--sgs-border,#665b42) 45%,transparent)}.sgs-card-hud .sgs-card-hud-recent{background:linear-gradient(140deg,color-mix(in srgb,var(--sgs-raised,#383327) 93%,transparent),color-mix(in srgb,var(--sgs-bg,#201e1a) 93%,transparent));border-color:color-mix(in srgb,var(--sgs-border,#665b42) 75%,transparent);border-radius:8px;box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text,#eee3cc) 8%,transparent),0 3px 9px #0003}.sgs-card-hud-actions{gap:3px;padding:2px;border:1px solid color-mix(in srgb,var(--sgs-border,#665b42) 60%,transparent);border-radius:7px;background:linear-gradient(color-mix(in srgb,var(--sgs-surface,#2c2922) 93%,transparent),color-mix(in srgb,var(--sgs-bg,#201e1a) 93%,transparent));box-shadow:inset 0 1px color-mix(in srgb,var(--sgs-text,#eee3cc) 8%,transparent),0 3px 9px #0003}.sgs-card-hud-actions>button{border:0;background:transparent;padding:0 3px;font-size:14px;color:var(--sgs-muted,#b7aa8c)}.sgs-card-hud-actions>button[aria-expanded=true]{color:var(--sgs-accent,#dbba70);background:color-mix(in srgb,var(--sgs-accent,#dbba70) 10%,transparent);box-shadow:inset 0 -1px color-mix(in srgb,var(--sgs-accent,#dbba70) 50%,transparent)}.sgs-card-hud-list{border-color:color-mix(in srgb,var(--sgs-border,#665b42) 75%,transparent);border-radius:8px;box-shadow:0 8px 24px #0004}
@@ -138,7 +155,8 @@ function deckCategoryTitle(group, rowKey) {
 }
 const QUERY_PRIORITY = ['桃', '闪', '无懈可击', '酒', '乐不思蜀', '兵粮寸断', '无中生有', '顺手牵羊', '过河拆桥',
   '杀', '普通杀', '火杀', '雷杀', '冰杀', '红杀', '黑杀', '决斗', '南蛮入侵', '万箭齐发', '铁索连环', '诸葛连弩'];
-const SETTINGS = [['recent', '最近用牌', true], ['deck', '牌堆顶底', true], ['discard', '本回合弃牌', true],
+const SETTINGS = [['large','大字高对比',false], ['trail','花色轨迹',false],
+  ['notes','手动顶底备忘',false], ['peek','按住 F8 速览使用与入弃',false], ['recent', '最近用牌', true], ['deck', '牌堆顶底', true], ['discard', '本回合弃牌', true],
   ['reveals', '他人明牌', true], ['labels', '来源标签', true], ['fourColors', '四色花色', false],
   ['handSort', '扩展理牌', true], ['countdown', '出牌读秒', true], ['skillCounts', '显示技能次数', true], ['skillHints', '技能提示', true]];
 const DECK_REFRESH_MS = 250;
@@ -153,6 +171,7 @@ const HUD_SHORTCUTS = [{ list: 'top' }, { list: 'bottom' }, ...DISCARD_ORDERS.ma
 const HUD_OCCLUDING_WINDOWS = ['PopUpWindow', 'ActivityWindow', 'TaskWindow', 'WelfareWindow'];
 const QUERY_PREVIEW_LIMIT = 30;
 const HINT_SKILL_IDS = [...new Set(Object.values(SKILL_HINT_GROUPS).flatMap(group => group.ids))];
+let sourceSwitchId = 0;
 
 export function activate(ctx) {
   const { document, window, scope, settings } = ctx;
@@ -182,10 +201,12 @@ export function activate(ctx) {
   };
   const getMeta = id => metadata(ctx.game, id);
   const setting = (key, fallback = true) => settings.get(key, fallback);
+  const readSource = createSourceReader(ctx, SHORT_NAMES);
   const idleState = initialState();
   const initialScene = ctx.game.getScene?.();
   let nativePokerTable = isNativePokerTable(initialScene);
-  const currentState = () => nativePokerTable || isPokerReplayActive(document) ? idleState : ctx.getState() || idleState;
+  let deckCurrent = true, viewReady = false;
+  const currentState = () => !deckCurrent || nativePokerTable || isPokerReplayActive(document) ? idleState : ctx.getState() || idleState;
   function readBattleView(state) {
     if (!state.active) return {};
     const scene = read(() => ctx.game.getScene?.());
@@ -219,10 +240,52 @@ export function activate(ctx) {
     if (!deckCompositions.has(group)) deckCompositions.set(group, deckComposition(state, group, getDeckMeta));
     return deckCompositions.get(group);
   }
-  function cardDetails(id, state, possible, readMeta) {
+  // Expose a snapshot of observed cards only. Clone the ID arrays so an
+  // independent display cannot change a cached composition in the panel.
+  const infoChanged = ctx.ui.registerInfoSource?.({ setDeckCurrent(value) {
+    if (disposed || deckCurrent === value) return;
+    deckCurrent = value;
+    if (!viewReady) return;
+    for (const panel of deckPanels) panel.resetReader?.();
+    if (!value) {
+      for (const panel of deckPanels) panel.retire();
+      lastRecentKey = lastHudListKey = null;
+      hudCards.replaceChildren();
+      recentButton.replaceChildren();
+      hudCaption.textContent = '';
+      for (const button of Object.values(hudButtons)) {
+        button.textContent = '';
+        button.removeAttribute('title');
+        button.removeAttribute('aria-label');
+      }
+    }
+    expandedDeckRow = null;
+    pinnedDeckRows.clear();
+    resetDeckPanelGestures();
+    resetHudPages();
+    refresh();
+    refreshDeck();
+  }, read(group = 'name') {
+    const state = currentState();
+    if (!setting('deck')) return { status: 'disabled' };
+    if (!state.active || !state.deckIds.length) return { status: 'unknown' };
+    if (!['name', 'suit', 'number'].includes(group)) throw Error('牌堆分组无效');
+    const composition = getDeckComposition(state, group);
+    const ids = [...new Set(state.deckIds)].sort((a, b) => a - b);
+    return { status: 'ok', seq: state.deckStartSeq, session: state.sessionId, seat: state.selfSeatId,
+      complete: composition.complete, connected: state.connected, ids, seen: ids.filter(id => seenInCycle(state, id)),
+      identity: ids.map(id => {
+        const info = getDeckMeta(id);
+        return [id, info.name, info.suit, info.number];
+      }),
+      rows: composition.rows.map(row => ({ label: deckCategoryTitle(group, row.key), ids: row.ids.slice(), subgroup: !!row.subgroup })) };
+  } });
+  function cardDetails(id, state, possible, readMeta, inCatalog = false) {
     if (!id) return null;
     const { name, suit, number } = readMeta(id);
-    const pip = number > 10 ? ({ 11: 'J', 12: 'Q', 13: 'K' }[number] || number) : number || '';
+    // Match the A in the two panel filters. Existing in-game seat and HUD
+    // labels keep the game's numeric 1, including old replay descriptions.
+    const pip = inCatalog || number > 10 ? DECK_RANKS[number] || number || '' : number || '';
     const rank = `${CARD_SUITS[suit] || ''}${pip}`;
     const record = state.cards[id];
     const locations = record?.locations?.map(key => {
@@ -230,12 +293,14 @@ export function activate(ctx) {
       const [zone, owner] = key.split(':').map(Number);
       return `${ZONE_NAMES[zone] || '牌区'}${owner < 255 ? ` · ${seatLabel(state, owner)}` : ''}`;
     }) || [];
-    const description = `${name} ${rank} · #${id}${possible ? ' · 可能有（非确定）' : ''}${locations.length ? ' · ' + locations.join(' / ') : ''}${record?.tags?.length ? ' · ' + record.tags.join(' / ') : ''}`;
-    return { id, name, suit, rank, description, tag: record?.tags?.at(-1) };
+    const notes = cardNotes(record), source = readSource(state, id, possible);
+    const description = [`${name} ${rank} · #${id}`, possible && '可能有（非确定）', locations.join(' / '),
+      notes, source?.detail].filter(Boolean).join(' · ');
+    return { id, name, suit, rank, description, source };
   }
   function drawCard(card, possible = false, compact = false, miniature = false, fourColors = setting('fourColors', false)) {
     if (!card) return element('span', 'sgs-card-chip is-possible', '？');
-    const { id, name, suit, rank, description, tag } = card;
+    const { id, name, suit, rank, description, source } = card;
     const chip = miniature ? createCardMiniature(document, { id, suit, rank, name: miniatureName(name), description, possible, compact, fourColors })
       : element('span', `sgs-card-chip${possible ? ' is-possible' : ''}${compact ? ' is-compact' : ''}${suit === 1 || suit === 2 ? ' is-red' : ''}`);
     if (!miniature) {
@@ -247,7 +312,21 @@ export function activate(ctx) {
       chip.title = description; chip.setAttribute('aria-label', description);
     }
     if (possible) chip.append(element('small', 'sgs-card-certainty', '可能'));
-    if (!miniature && !compact && setting('labels') && tag !== undefined) chip.append(element('small', 'sgs-card-tag', tag));
+    if (source && !compact) {
+      if (!miniature) chip.append(element('small', 'sgs-card-tag', '←' + source.text));
+      else if (ctx.ui.helpTip) {
+        // Keep the same 40×58 face and target. The name and rank retain
+        // their original font size, even when the source has a long name.
+        const tip = ctx.ui.helpTip(source.detail, name + ' ' + rank + '的来源');
+        const button = tip.querySelector('button');
+        const brief = source.brief.length <= 2 ? source.brief : source.compact;
+        button.replaceChildren();
+        button.title = '';
+        Object.assign(button.style, { width:'100%', height:'100%', borderRadius:'3px', cursor:'pointer' });
+        chip.classList.add('has-origin');
+        chip.append(element('span', 'sgs-card-origin-strip', '←' + (brief && brief.length <= 2 ? brief : '来源')), tip);
+      }
+    }
     return chip;
   }
   function makeCard(id, possible = false, compact = false, miniature = false, getCardMeta = getMeta) {
@@ -328,6 +407,7 @@ export function activate(ctx) {
     if (read(() => ctx.game.getScene().topMenu.wallPaperUI)) queueMicrotask(resizeHud);
   }, true);
   scope.interval(positionHud, 180);
+  const helpers = cardHelpers(ctx, overlay, element, getMeta);
   const recentButton = element('button', 'sgs-card-hud-recent'); recentButton.type = 'button';
   recentButton.title = '点击切换本人／当前回合角色的最近用牌';
   const hudActions = element('div', 'sgs-card-hud-actions');
@@ -338,7 +418,7 @@ export function activate(ctx) {
     button.setAttribute('aria-keyshortcuts', shortcut);
     scope.listen(button, 'click', () => {
       heldPages.length = 0; hoverHudList = null; activeHudList = activeHudList === key ? null : key;
-
+      if (activeHudList && key !== 'discard') infoChanged?.('opened');
       updateHud();
     });
     scope.listen(button, 'pointerenter', event => { if (event.pointerType === 'touch') return; hoverHudList = key; updateHud(); });
@@ -570,6 +650,12 @@ export function activate(ctx) {
 
   let closeGuide;
   function renderPanel(container) {
+    function hidden(node, value) {
+      if (node.hidden !== !!value) node.hidden = !!value;
+    }
+    function flag(node, key, value) {
+      if (node.getAttribute(key) !== String(value)) node.setAttribute(key, String(value));
+    }
     const root = element('section', 'sgs-cards');
     mountStyle(container);
     const slash = element('div', 'sgs-card-slash');
@@ -599,7 +685,7 @@ export function activate(ctx) {
       });
       row.append(element('span', '', title), options);
       return { row, update(current) {
-        for (const [value, button] of buttons) button.setAttribute('aria-pressed', String(value === current));
+        for (const [value, button] of buttons) flag(button, 'aria-pressed', value === current);
       } };
     }
     const opacity = revealSetting('revealOpacity', '不透明度', '明牌不透明度', REVEAL_OPACITY_LEVELS, value => `${value}%`);
@@ -617,13 +703,24 @@ export function activate(ctx) {
     });
     const inputs = [];
     for (const [key, title, fallback] of SETTINGS) {
-      const label = element('label', 'sgs-card-setting');
+      const label = element(key === 'labels' ? 'div' : 'label', 'sgs-card-setting');
       const input = element('input'); input.type = 'checkbox'; ctx.ui.styleSwitch(input); input.checked = setting(key, fallback); input.dataset.setting = key;
       input.addEventListener('change', () => {
         settings.set(key, input.checked); refresh();
-        if (key === 'deck' || key === 'fourColors') refreshDeck();
+        if (key === 'deck' || key === 'fourColors') { refreshDeck(); infoChanged?.(); }
+        if (key === 'labels' || key === 'reveals') refreshDeck();
       });
-      label.append(element('span', '', title), input); settingsGrid.append(label); inputs.push([key, fallback, input]);
+      const caption = element('span');
+      if (key === 'labels') {
+        const text = element('label', '', title);
+        input.id = text.htmlFor = 'sgs-card-source-' + ++sourceSwitchId;
+        caption.className = 'sgs-card-source-title';
+        caption.append(text);
+        const help = '浅青色箭头后的武将名表示这张牌从谁手里拿到。武将未亮出或名字放不下时，优先显示座次。火攻展示、五谷丰登等公开牌只标原因。\n随机摸牌（包括无中生有）不标。\n手牌重叠时可能只显示“←”。在组合查询里点带箭头的牌可查看来历。';
+        if (ctx.ui.helpTip) caption.append(ctx.ui.helpTip(help, '来源标签说明'));
+        else text.title = help;
+      } else caption.textContent = title;
+      label.append(caption, input); settingsGrid.append(label); inputs.push([key, fallback, input]);
       if (key === 'reveals') settingsGrid.append(opacity.row, size.row, guide);
     }
     settingsBox.append(settingsGrid);
@@ -644,7 +741,7 @@ export function activate(ctx) {
       const button = element('button', '', title); button.type = 'button';
       button.addEventListener('click', () => {
         resetDeckPanelGestures();
-        deckGroup = value; settings.set('deckGroup', value); refreshDeck();
+        deckGroup = value; settings.set('deckGroup', value); refreshDeck(); infoChanged?.('opened');
       });
       deckGroupButtons.push([value, button]); deckControls.append(button);
     }
@@ -661,7 +758,7 @@ export function activate(ctx) {
         if (inferenceSection.body.hasChildNodes()) inferenceSection.body.replaceChildren();
         inferenceSession = state.sessionId; inferenceGame = state.deckStartSeq;
       }
-      if (!state.active || !setting('reveals')) { inferenceSection.wrap.hidden = true; return; }
+      if (!state.active || !setting('reveals')) { hidden(inferenceSection.wrap, true); return; }
 
       const hands = view.readHands(state), fourColors = setting('fourColors', false);
       const details = new Map(), displayed = new Set();
@@ -704,7 +801,7 @@ export function activate(ctx) {
         row.root.remove();
         inferenceRows.delete(seatId);
       }
-      inferenceSection.wrap.hidden = !displayed.size;
+      hidden(inferenceSection.wrap, !displayed.size);
     }
     const hintSection = section('技能提示');
     hintSection.wrap.dataset.cardSkillHints = 'true';
@@ -730,7 +827,7 @@ export function activate(ctx) {
         } catch { /* Scene transitions may remove a seat between reads. */ }
       }
       const rows = allowed ? skillHints(state, { skills, getMeta }) : [];
-      hintSection.wrap.hidden = !rows.length;
+      hidden(hintSection.wrap, !rows.length);
       const signature = JSON.stringify(rows);
       if (signature === hintSignature) return;
       hintSignature = signature; hintSection.body.replaceChildren();
@@ -751,8 +848,32 @@ export function activate(ctx) {
     const queryOptions = new Map();
     queryForm.append(nameSelect);
     const queryResults = element('div'), queryCount = element('p', 'sgs-card-muted');
+    // A player may be reading a card's source while another card changes
+    // hands. Retain the actual focused control (including its open popover)
+    // only as long as its face, location, source and game still match.
+    const faceLists = new WeakMap();
+    function updateFaces(list, cards, state, fourColors, seen) {
+      const before = faceLists.get(list), next = new Map();
+      const nodes = cards.map(({ card, possible }) => {
+        const key = JSON.stringify([state.sessionId, state.deckStartSeq, fourColors, possible, card]);
+        let node = before?.get(key);
+        if (!node) {
+          const face = drawCard(card, possible, false, true, fourColors);
+          node = seen ? element('div', 'sgs-card-catalog-item') : face;
+          if (seen) node.append(face);
+        }
+        if (seen) {
+          node.classList.toggle('is-seen', seen.has(card.id));
+          if (!node.hasAttribute('data-suit')) node.dataset.suit = CARD_SUITS[card.suit] ? card.suit : 0;
+        }
+        next.set(key, node);
+        return node;
+      });
+      orderCells(list, nodes);
+      faceLists.set(list, next);
+    }
     function updateQuery(state = currentState(), view) {
-      if (!visible()) return;
+      if (state.active && !visible()) return;
       if (!state.active || !querySection.open || (view ?? readBattleView(state)).shopVisible) {
         if (queryResults.hasChildNodes()) queryResults.replaceChildren();
         if (queryCount.textContent) queryCount.textContent = '';
@@ -786,18 +907,19 @@ export function activate(ctx) {
       const cards = ids.map(id => {
         const { locations } = state.cards[id];
         const possible = locations.length !== 1 || locations[0] === '?';
-        return { possible, card: cardDetails(id, state, possible, readMeta) };
+        return { possible, card: cardDetails(id, state, possible, readMeta, true) };
       });
-      const key = JSON.stringify([setting('fourColors', false), total, cards]);
+      const fourColors = setting('fourColors', false);
+      const key = JSON.stringify([state.sessionId, state.deckStartSeq, fourColors, total, cards]);
       if (key === queryKey) return;
       queryKey = key;
       queryCount.textContent = `符合条件 ${total} 张`;
-      queryResults.replaceChildren();
-      const grid = element('div', 'sgs-card-grid');
-      for (const { card, possible } of cards) grid.append(drawCard(card, possible, false, true));
-      queryResults.append(grid);
-      if (!total) queryResults.append(element('div', 'sgs-card-empty', '暂无符合条件的卡牌'));
-      if (total > QUERY_PREVIEW_LIMIT) queryResults.append(element('p', 'sgs-card-muted', `显示前 ${QUERY_PREVIEW_LIMIT} 张`));
+      const grid = queryResults.firstElementChild || element('div', 'sgs-card-grid');
+      updateFaces(grid, cards, state, fourColors);
+      const children = [grid];
+      if (!total) children.push(element('div', 'sgs-card-empty', '暂无符合条件的卡牌'));
+      if (total > QUERY_PREVIEW_LIMIT) children.push(element('p', 'sgs-card-muted', `显示前 ${QUERY_PREVIEW_LIMIT} 张`));
+      orderCells(queryResults, children);
     }
     nameSelect.addEventListener('change', () => { criteria.name = nameSelect.value; updateQuery(); });
     querySection.addEventListener('toggle', () => {
@@ -822,6 +944,7 @@ export function activate(ctx) {
     querySection.append(queryForm, queryCount, queryResults);
     const diagnostics = element('details', 'sgs-card-possibilities sgs-fold'); diagnostics.append(element('summary', '', '记录状态'));
     const diagnosticBody = element('div'); diagnostics.append(diagnosticBody); root.append(diagnostics, settingsBox);
+    const updateHelpers = helpers.panel(root, settingsBox);
     container.append(root);
     const panelBody = container.closest('.plugin-body');
     const content = container.closest('.content');
@@ -843,6 +966,14 @@ export function activate(ctx) {
     let suppressNextClick = false, longPressContextMenu = null;
     const canUseDeck = (state = currentState()) => !disposed && visible() && state.active && setting('deck');
     const deckCell = event => event.target?.closest?.('button.sgs-card-cat-cell');
+    const reader = createDeckReader({
+      win: window, element, section: compositionSection.wrap, grid: compositionGrid, icon: name => ctx.ui.icon(name),
+      select(key) {
+        resetGestures();
+        expandedDeckRow = key;
+        updateDeck(currentState());
+      }
+    });
     function cancelPendingClick() {
       if (pendingClickTimer !== null) window.clearTimeout(pendingClickTimer);
       pendingClickTimer = null;
@@ -861,9 +992,9 @@ export function activate(ctx) {
     function toggleDetails(key) {
       const state = currentState();
       if (!canUseDeck(state)) return;
-      expandedDeckRow = expandedDeckRow === key ? null : key;
+      expandedDeckRow = !reader?.active && expandedDeckRow === key ? null : key;
       updateDeck(state);
-      if (expandedDeckRow) {
+      if (expandedDeckRow && !reader?.active) {
         compositionGrid.querySelector('.sgs-card-category-detail')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
       }
     }
@@ -889,7 +1020,10 @@ export function activate(ctx) {
       cancelPendingClick();
       if (!canUseDeck() || event.detail >= 2) return;
       const key = cell.dataset.cardCategory;
-      if (event.detail === 0) {
+      // Inline expansion needs a short delay to disambiguate double-clicks.
+      // A side selection doesn't change cell geometry, so it is safe to show
+      // it immediately. A following double-click can still pin the same cell.
+      if (event.detail === 0 || reader?.active) {
         cancelLongPress();
         toggleDetails(key);
         return;
@@ -956,7 +1090,17 @@ export function activate(ctx) {
       if (event.target === pressOrigin?.cell || event.target === compositionGrid) endLongPress(event);
     }, true);
 
-    let renderedComposition, renderedControls, renderedLimitations;
+    let renderedComposition, renderedControls, renderedLimitations, renderedHand, detailView;
+    let displayedCells = new Map(), displayedGroups = new Map();
+    // Reconcile the order only on a structural change. An updated count
+    // must not disconnect the button currently being read or held.
+    function orderCells(parent, wanted) {
+      const keep = new Set(wanted);
+      for (const node of [...parent.children]) if (!keep.has(node)) node.remove();
+      for (const [index, node] of wanted.entries()) {
+        if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] || null);
+      }
+    }
     function updateDeck(state) {
       if (!canUseDeck(state)) return;
       if (pendingClickTimer !== null || longPressTimer !== null) {
@@ -966,23 +1110,34 @@ export function activate(ctx) {
       }
       const composition = getDeckComposition(state, deckGroup);
       const keyFor = row => deckGroup + ':' + row.key;
+      reader?.setAvailable(composition.available && composition.rows.length > 0);
+      if (reader?.active && !composition.rows.some(row => keyFor(row) === expandedDeckRow)) {
+        const first = composition.rows.find(row => pinnedDeckRows.has(keyFor(row))) ||
+          composition.rows.find(row => row.unseen > 0) || composition.rows[0];
+        expandedDeckRow = keyFor(first);
+      }
       const expanded = composition.rows.find(row => keyFor(row) === expandedDeckRow);
-      const details = expanded?.ids.map(id => state.cards[id]?.lastSeq);
+      const faces = expanded?.ids.map(id => ({ card: cardDetails(id, state, false, getDeckMeta, true), possible: false }));
       const fourColors = setting('fourColors', false);
-      const controls = JSON.stringify([deckGroup, expandedDeckRow, [...pinnedDeckRows], fourColors, details]);
-      if (composition === renderedComposition && controls === renderedControls) return;
+      const controls = JSON.stringify([deckGroup, expandedDeckRow, reader?.active, [...pinnedDeckRows], fourColors, faces]);
+      const hand = JSON.stringify([state.sessionId, state.deckStartSeq, deckGroup]);
+      if (hand !== renderedHand) {
+        displayedCells.clear(); displayedGroups.clear(); renderedHand = hand;
+        detailView = null;
+      } else if (composition === renderedComposition && controls === renderedControls) return;
+      if (!expanded) detailView = null;
       renderedComposition = composition; renderedControls = controls;
       const summary = composition.available ? `已见 ${composition.seen} · 开局 ${composition.total}` : '开局牌表未知';
       if (deckSummary.textContent !== summary) deckSummary.textContent = summary;
       deckGroupButtons.forEach(([value, button]) => {
         button.classList.toggle('is-active', value === deckGroup);
-        button.setAttribute('aria-pressed', String(value === deckGroup));
+        flag(button, 'aria-pressed', value === deckGroup);
       });
 
       const scrollTop = content?.scrollTop;
       const activeCell = root.getRootNode().activeElement;
       let nextFocus;
-      const cells = document.createDocumentFragment();
+      const cells = [], nextCells = new Map(), nextGroups = new Map();
       const grouped = deckGroup === 'name';
       const rowGroups = new Map();
       for (const row of composition.rows) {
@@ -991,78 +1146,106 @@ export function activate(ctx) {
         rowGroups.get(group).push(row);
       }
       for (const [group, rows] of rowGroups) {
-        const grid = grouped ? element('div', 'sgs-card-group') : cells;
+        const grid = grouped ? displayedGroups.get(group) || element('div', 'sgs-card-group') : compositionGrid;
+        const section = grouped ? [] : cells;
         if (grouped) {
-          grid.dataset.cardGroup = group;
-          cells.append(grid);
+          if (grid.dataset.cardGroup !== group) grid.dataset.cardGroup = group;
+          nextGroups.set(group, grid);
+          cells.push(grid);
         }
         for (const row of rows.sort((a, b) => comparePinned(deckGroup, a.key, b.key))) {
           const key = keyFor(row), pinned = pinnedDeckRows.has(key), isExpanded = key === expandedDeckRow;
           const label = deckCategoryLabel(deckGroup, row.key), title = deckCategoryTitle(deckGroup, row.key);
-          const cell = element('button', 'sgs-card-cat-cell sgs-card-pin');
-          cell.type = 'button';
+          let cell = displayedCells.get(key);
+          if (!cell) {
+            cell = element('button', 'sgs-card-cat-cell sgs-card-pin');
+            cell.type = 'button';
+            cell.dataset.cardCategory = key;
+            cell.setAttribute('aria-label', '查看类别 ' + title);
+            cell.setAttribute('aria-keyshortcuts', 'Shift+Enter');
+            const name = element('span', 'sgs-card-cat-name', label);
+            if (deckGroup === 'suit' && CARD_SUITS[row.key]) {
+              const symbol = element('span', 'sgs-card-cat-suit', label[0]);
+              symbol.classList.toggle('is-red', row.key === '1' || row.key === '2');
+              name.replaceChildren(symbol, label.slice(1));
+            }
+            cell.append(name, element('span', 'sgs-card-cat-count'));
+          }
+          nextCells.set(key, cell);
           cell.classList.toggle('is-empty', row.unseen === 0);
           cell.classList.toggle('is-subgroup', !!row.subgroup);
           cell.classList.toggle('is-horse', grouped && isHorseCategory(row.key));
           cell.classList.toggle('is-pinned', pinned);
           cell.classList.toggle('is-expanded', isExpanded);
           cell.classList.toggle('is-wide', row.unseen >= 100 || (deckGroup !== 'name' && label === '未知'));
-          cell.dataset.cardCategory = key;
-          cell.setAttribute('aria-label', '查看类别 ' + title);
-          cell.setAttribute('aria-pressed', String(pinned));
-          cell.setAttribute('aria-expanded', String(isExpanded));
-          cell.setAttribute('aria-keyshortcuts', 'Shift+Enter');
-          cell.title = `${title} · 未见 ${row.unseen} / 开局 ${row.total}\n左键${isExpanded ? '收起' : '查看'}详情，双击、长按或右键${pinned ? '取消关注' : '关注'}`;
-
-          const name = element('span', 'sgs-card-cat-name', label);
-          if (deckGroup === 'suit' && CARD_SUITS[row.key]) {
-            const symbol = element('span', 'sgs-card-cat-suit', label[0]);
-            symbol.classList.toggle('is-red', row.key === '1' || row.key === '2');
-            name.replaceChildren(symbol, label.slice(1));
-          }
-          cell.append(name, element('span', 'sgs-card-cat-count', String(row.unseen)));
-
-
-          grid.append(cell);
+          flag(cell, 'aria-pressed', pinned);
+          flag(cell, 'aria-expanded', isExpanded);
+          const gesture = reader?.active ? '点击或用方向键切换侧看' : '左键' + (isExpanded ? '收起' : '查看') + '详情';
+          const hint = `${title} · 未见 ${composition.complete ? '' : '≤'}${row.unseen} / 开局 ${row.total}\n${gesture}，双击、长按或右键${pinned ? '取消关注' : '关注'}`;
+          if (cell.title !== hint) cell.title = hint;
+          if (cell.lastChild.textContent !== String(row.unseen)) cell.lastChild.textContent = String(row.unseen);
+          section.push(cell);
           if (activeCell && compositionGrid.contains(activeCell) && activeCell.dataset.cardCategory === key) nextFocus = cell;
 
           if (isExpanded) {
-            const detail = element('div', 'sgs-card-category-detail');
-            const heading = element('p', 'sgs-card-category-detail-title', `${title} · ${row.unseen}/${row.total}`);
-            const list = element('div', 'sgs-card-category-cards'); list.setAttribute('aria-label', title + '类别牌');
-            const seenIds = new Set(row.seenIds);
-            for (const id of row.ids) {
-              const item = element('div', 'sgs-card-catalog-item' + (seenIds.has(id) ? ' is-seen' : ''));
-              item.append(makeCard(id, false, false, true, getDeckMeta)); list.append(item);
+            if (detailView?.key !== key) {
+              const detail = element('div', 'sgs-card-category-detail');
+              const heading = element('p', 'sgs-card-category-detail-title');
+              const list = element('div', 'sgs-card-category-cards');
+              list.setAttribute('aria-label', title + '类别牌');
+              detail.append(heading, list);
+              detailView = { key, detail, heading, list };
             }
-            detail.append(heading, list); grid.append(detail);
+            const count = `${title} · ${composition.complete ? '' : '未见 ≤'}${row.unseen}/${row.total}`;
+            if (detailView.heading.textContent !== count) detailView.heading.textContent = count;
+            updateFaces(detailView.list, faces, state, fourColors, new Set(row.seenIds));
+            if (reader?.active) reader.update(detailView, title, row, fourColors, deckGroup, composition.complete);
+            else section.push(detailView.detail);
           }
         }
+        if (grouped) orderCells(grid, section);
       }
       compositionGrid.classList.toggle('is-grouped', grouped);
       compositionGrid.classList.toggle('is-suit', deckGroup === 'suit');
       compositionGrid.classList.toggle('is-number', deckGroup === 'number');
       compositionGrid.classList.toggle('has-four-colors', fourColors);
-      compositionGrid.replaceChildren(cells);
-      compositionScroll.hidden = !composition.available;
-      nextFocus?.focus({ preventScroll: true });
+      orderCells(compositionGrid, cells);
+      displayedCells = nextCells; displayedGroups = nextGroups;
+      hidden(compositionScroll, !composition.available);
+      if (nextFocus && nextFocus !== root.getRootNode().activeElement) nextFocus.focus({ preventScroll: true });
       if (content && content.scrollTop !== scrollTop) content.scrollTop = scrollTop;
     }
     function update(state = currentState(), view) {
+      updateHelpers(state);
       if (disposed) return;
       updateSlash(state);
       if (!visible()) return;
       view ??= readBattleView(state);
       updateHints(state, view);
-      inputs.forEach(([key, fallback, input]) => { input.checked = setting(key, fallback); });
+      inputs.forEach(([key, fallback, input]) => {
+        const checked = Boolean(setting(key, fallback));
+        if (input.checked !== checked) input.checked = checked;
+      });
       opacity.update(revealOpacity(settings));
       size.update(revealColumns(settings));
-      querySection.hidden = !state.active;
-      compositionSection.wrap.hidden = !state.active || !setting('deck');
-      if (compositionSection.wrap.hidden) resetGestures();
+      hidden(querySection, !state.active);
+      hidden(compositionSection.wrap, !state.active || !setting('deck'));
+      if (compositionSection.wrap.hidden) {
+        resetGestures();
+        if (reader?.active) {
+          reader.reset();
+          expandedDeckRow = null;
+        }
+        // No hidden tooltip or old possession should survive a disabled deck.
+        // Keep the category choice so returning restores its up-to-date faces.
+        if (detailView) {
+          detailView.detail.remove();
+          detailView = renderedControls = null;
+        }
+      }
       updateInference(state, view);
       const limitations = state.active ? state.limitations.map(item => item.detail) : [];
-      diagnostics.hidden = !limitations.length;
+      hidden(diagnostics, !limitations.length);
       const limitationKey = JSON.stringify(limitations);
       if (limitationKey !== renderedLimitations) {
         renderedLimitations = limitationKey;
@@ -1070,7 +1253,23 @@ export function activate(ctx) {
       }
       updateQuery(state, view);
     }
-    const deckPanel = { visible, update: updateDeck, updateSlash, resetGestures };
+    // Also clear inactive tabs and a collapsed HUD. Their regular refresh
+    // deliberately skips hidden panels to avoid work between turns.
+    function retire() {
+      updateQuery(idleState);
+      updateInference(idleState);
+      compositionGrid.replaceChildren();
+      deckSummary.textContent = '';
+      displayedCells.clear(); displayedGroups.clear();
+      renderedComposition = renderedControls = renderedHand = detailView = null;
+      renderedLimitations = hintSignature = '';
+      diagnosticBody.replaceChildren();
+      hintSection.body.replaceChildren();
+      slashCount.textContent = '';
+      slash.removeAttribute('aria-label');
+      for (const node of [querySection, compositionSection.wrap, diagnostics, hintSection.wrap, slash]) hidden(node, true);
+    }
+    const deckPanel = { visible, update: updateDeck, updateSlash, resetGestures, resetReader: reader?.reset, retire };
     const visibilityObserver = new window.MutationObserver(() => {
       if (!visible()) { resetGestures(); return; }
       update(); updateDeck(currentState());
@@ -1082,12 +1281,14 @@ export function activate(ctx) {
     return () => {
       stopGuide();
       resetGestures();
+      reader?.reset();
       visibilityObserver.disconnect(); deckPanels.delete(deckPanel); panelRefreshers.delete(update);
       hintRefreshers.delete(updateHints); root.remove();
     };
   }
   const unregister = ctx.ui.registerPanel({ id: 'cards', title: '卡牌', category: 'game', priority: 32768, render: renderPanel });
   const refreshPokerMode = () => {
+    infoChanged?.();
     resetDeckPanelGestures();
     resetHudPages();
     refresh();
@@ -1103,14 +1304,20 @@ export function activate(ctx) {
   const pokerMode = new window.MutationObserver(refreshPokerMode);
   pokerMode.observe(document.documentElement, { attributes: true, attributeFilter: [POKER_REPLAY_ATTRIBUTE] });
   scope.add(() => pokerMode.disconnect());
-  native = createNativeEnhancements(ctx, overlay, makeCard, refresh, currentState, { initialScene });
+  native = createNativeEnhancements(ctx, overlay, makeCard, refresh, currentState, { initialScene, readSource });
   let lastRenderedState = ctx.getState();
-  const unsubscribe = ctx.subscribe(state => {
-    if (state === lastRenderedState) return;
+  const unsubscribe = ctx.subscribe((state, event) => {
+    helpers.observe(state, event);
+    if (state === lastRenderedState) {
+      if (event?.type === 'PubGsCMoveCard' && setting('notes', false)) refresh();
+      return;
+    }
     const gameChanged = deckUiGame !== state.deckStartSeq;
     const activityChanged = lastRenderedState?.active !== state.active;
     lastRenderedState = state;
+    infoChanged?.();
     if (gameChanged) {
+      for (const panel of deckPanels) panel.resetReader?.();
       deckUiGame = state.deckStartSeq; pinnedDeckRows.clear(); expandedDeckRow = null;
     }
     if (gameChanged || activityChanged) { resetDeckPanelGestures(); resetHudPages(); }
@@ -1135,6 +1342,7 @@ export function activate(ctx) {
     const state = currentState(), view = readBattleView(state);
     updateHud(state, view); hintRefreshers.forEach(update => update(state, view));
   }, 1000);
+  viewReady = true;
   refresh();
   return () => {
     if (disposed) return;
@@ -1144,8 +1352,8 @@ export function activate(ctx) {
 }
 
 export default {
-  manifest: { id: 'cards', name: '卡牌', version: '0.1.135', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
-    releaseNotes: '修复部分对局开局洗牌时牌堆数量翻倍的问题，弃牌可按时间、花色、类型或点数排序。', minCoreVersion: '0.6.87', categories: ['game'], icon: CARDS_ICON, priority: 10000,
+  manifest: { id: 'cards', name: '卡牌', version: '0.1.146', apiVersion: 1, contractVersion: 1, journalEvents: CARD_JOURNAL_EVENTS,
+    releaseNotes: '修复部分对局开局洗牌时牌堆数量翻倍的问题，弃牌可按时间、花色、类型或点数排序。', minCoreVersion: '0.7.0', categories: ['game'], icon: CARDS_ICON, priority: 10000,
     description: '记牌、明牌、牌堆查询与理牌读秒' },
   initialState, reduce, activate,
 };

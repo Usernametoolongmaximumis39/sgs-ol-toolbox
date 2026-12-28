@@ -1,7 +1,11 @@
 import { feedbackRandomId } from './feedback.js';
 import { accessNotice, publicNotice } from './access-notice.js';
+import { BETA } from './distribution.js';
+import { ACCESS_TIMEOUT_MS } from '../shared/access-timeout.js';
 
 export const ACCESS_KEY = 'sgs-toolbox-access-device-v1';
+export const ACCESS_URL = 'https://redeem.3gs.xyz/toolbox/access';
+
 // A local denial only requires a fresh server decision before startup.
 export const DENIAL_KEY = 'sgs-toolbox-access-denied-v1';
 export function knownDenial(win) {
@@ -14,8 +18,6 @@ export function rememberDenial(win, denied) {
     else win.localStorage.removeItem(DENIAL_KEY);
   } catch {}
 }
-
-export const ACCESS_URL = 'https://redeem.3gs.xyz/toolbox/access';
 
 const SCRIPT_KEY = 'sgs-toolbox-access-script-v1';
 const valid = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -56,51 +58,67 @@ export async function siteIdentity(win) {
   return load();
 }
 
-function invalidReceipt() {
-  return Object.assign(Error('核验回执无效'), { code: 'INVALID_RECEIPT' });
+// Never persist a feedback ticket. A device-only check authorizes pre-login navigation
+// only. The core always asks again with the current native player.
+function betaChallenge(value) {
+  if (['active','lapsed'].includes(value?.beta) && valid(value.ticket)
+      && Number.isSafeInteger(value.until) && value.until > 0 && value.until <= 253402300799
+      && Number.isInteger(value.seconds) && value.seconds >= 0 && value.seconds <= 172800
+      && (value.beta === 'active') === (value.seconds > 0)) {
+    const { beta, ticket, seconds, until, last } = value;
+    return { beta, ticket, seconds, until, last };
+  }
+  if (value?.beta === 'expired' || value?.beta === 'limited') return { beta:value.beta };
+  if (value?.beta === 'pending' && typeof value.token === 'string' &&
+      /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/.test(value.token) && /\d/.test(value.token) && /[A-Z]/.test(value.token) &&
+      Number.isInteger(value.seconds) && value.seconds > 0 && value.seconds <= 600) {
+    return { beta:'pending', token:value.token, seconds:value.seconds };
+  }
+  throw Error('测试版核验回执无效');
 }
 
-// Never cache a grant. A device-only check authorizes pre-login navigation
-// only. The core always asks again with the current native player.
-export async function checkAccess(win, code, signal, scriptIdentity, denied, version) {
+export async function checkAccess(win, code, signal, scriptIdentity, denied, poll = false) {
   const [device, script] = await Promise.all([siteIdentity(win), scriptIdentity?.()]);
   if (signal.aborted || !valid(device) || (scriptIdentity && !valid(script))) throw Error('设备校验失败');
   const nonce = feedbackRandomId(win, 16);
   const reply = await win.fetch(ACCESS_URL, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept:'application/vnd.sgs.access.v2+json' },
     credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
-    signal, body: JSON.stringify({ device, script, code, nonce }),
+    signal, body: JSON.stringify({ device, script, code, nonce, ...(BETA && code && { beta:poll ? 'poll' : 'request' }) }),
   });
   if (reply.status !== 200) throw Error('工具箱核验不可用');
-  const result = await reply.json().catch(() => { throw invalidReceipt(); });
-  if (signal.aborted || result?.nonce !== nonce || typeof result.allowed !== 'boolean') throw invalidReceipt();
+  const result = await reply.json();
+  if (signal.aborted || result?.nonce !== nonce || typeof result.allowed !== 'boolean') throw Error('核验回执无效');
+  if (BETA && code) {
+    if (result.allowed !== (result.beta === 'active')) throw Error('缺少测试版资格');
+    if (result.beta) return betaChallenge(result);
+  }
   if (!result.allowed) denied?.(publicNotice(result.notice));
-  if (result.allowed && code) version?.(result.coreVersion);
   return result.allowed;
 }
 
-export async function verifyRuntime(win, code, signal, microclient, port, denied, version) {
+export async function verifyRuntime(win, code, signal, microclient, port, denied, poll = false) {
   if (microclient) {
-    const allowed = await win.__SGS_TOOLBOX_USER_SETTINGS__({ action: 'verify-access', code });
+    const allowed = await win.__SGS_TOOLBOX_USER_SETTINGS__({ action: 'verify-access', code, ...(BETA && {beta:poll ? 'poll' : 'request'}) });
     if (!signal.aborted && allowed?.allowed === false && allowed.notice) {
       denied?.(publicNotice(allowed.notice));
       return false;
     }
-    if (!signal.aborted && allowed?.allowed === true && typeof allowed.coreVersion === 'string' && /^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(allowed.coreVersion)) {
-      version?.(allowed.coreVersion);
-      return true;
-    }
-    if (signal.aborted || typeof allowed !== 'boolean') throw invalidReceipt();
+    if (!signal.aborted && BETA && allowed?.beta) return betaChallenge(allowed);
+    if (signal.aborted || typeof allowed !== 'boolean' || BETA && allowed) throw Error('微端核验失败');
     return allowed;
   }
-  if (!port) return checkAccess(win, code, signal, null, denied, version);
+  if (!port) return checkAccess(win, code, signal, null, denied, poll);
   const id = 'access:' + feedbackRandomId(win, 16);
   return new Promise((resolve, reject) => {
-    function finish(allowed, invalid) {
+    function finish(allowed) {
       signal.removeEventListener('abort', cancel);
       port.removeEventListener('message', receive);
-      if (typeof allowed === 'boolean') resolve(allowed);
-      else reject(invalid ? invalidReceipt() : Error('脚本核验失败'));
+      if (typeof allowed === 'boolean' && !(BETA && allowed)) resolve(allowed);
+      else if (BETA && allowed?.beta) {
+        try { resolve(betaChallenge(allowed)); } catch (error) { reject(error); }
+      }
+      else reject(Error('脚本核验失败'));
     }
     function cancel() {
       finish();
@@ -109,61 +127,32 @@ export async function verifyRuntime(win, code, signal, microclient, port, denied
     function receive({ data }) {
       if (data?.id !== id) return;
       if (data.allowed === false) denied?.(publicNotice(data.notice));
-      if (data.allowed === true) version?.(data.coreVersion);
-      finish(data.allowed, data.invalid);
+      finish(data.allowed);
     }
     if (signal.aborted) return finish();
     signal.addEventListener('abort', cancel, { once: true });
     port.addEventListener('message', receive);
     port.start();
-    port.postMessage({ id, code });
+    port.postMessage({ id, code, ...(BETA && poll && { poll:true }) });
   });
 }
 
-export function checkEntryDevice(win, enter, scriptIdentity, monitor, skipInitial = false) {
+export function checkEntryDevice(win, enter, scriptIdentity) {
   let stopped = false, timer, pending;
   const show = accessNotice(win);
-  function revoke() {
-    win.clearTimeout(timer);
-    pending?.abort();
-    pending = null;
-    monitor?.(false);
-    show();
-  }
-  function restart() { if (!stopped) { revoke(); void attempt(); } }
-  const stop = () => { stopped = true; if (!monitor) win.removeEventListener('online', restart); revoke(); };
-  if (monitor) {
-    win.addEventListener('offline', () => { revoke(); });
-    win.addEventListener('online', restart);
-    win.addEventListener('pageshow', event => { if (event.persisted) { stopped = false; restart(); } });
-    win.addEventListener('storage', event => { if (!event.key || event.key === ACCESS_KEY) restart(); });
-    try {
-      const channel = new win.BroadcastChannel(ACCESS_KEY);
-      channel.onmessage = restart;
-      win.addEventListener('pagehide', () => channel.close(), { once:true });
-    } catch {}
-  }
-  if (!monitor) win.addEventListener('online', restart);
-  win.addEventListener('pagehide', stop, { once: !monitor });
+  const stop = () => { stopped = true; win.clearTimeout(timer); pending?.abort(); show(); };
+  win.addEventListener('pagehide', stop, { once: true });
   async function attempt() {
-    if (stopped) return;
-    const request = pending = new win.AbortController();
-    timer = win.setTimeout(() => request.abort(), 6000);
+    pending = new win.AbortController();
+    timer = win.setTimeout(() => pending.abort(), ACCESS_TIMEOUT_MS);
     let allowed, notice;
     try { allowed = await checkAccess(win, '', pending.signal, scriptIdentity, value => { notice = value; }); } catch {}
-    if (pending !== request || stopped) return;
-    pending = null;
     win.clearTimeout(timer);
-    if (win.navigator.onLine === false) allowed = undefined;
+    if (stopped) return;
     if (allowed === false) rememberDenial(win, true);
-    monitor?.(allowed === true);
     show(allowed === false ? notice || { state: 'blocked' } : null);
-    if (allowed) {
-      if (!monitor) { win.removeEventListener('online', restart); win.removeEventListener('pagehide', stop); }
-      enter();
-    }
+    if (allowed) { win.removeEventListener('pagehide', stop); enter(); }
 
   }
-  if (skipInitial) enter();
-  else void attempt();
+  void attempt();
 }

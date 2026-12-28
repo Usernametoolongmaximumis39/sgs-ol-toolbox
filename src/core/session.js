@@ -3,6 +3,19 @@ import { isObservedMessage, projectMessage } from './protocol.js';
 import { cardPacketWrappers } from '../shared/card-packet-fields.js';
 const WRAPPERS = new Set(cardPacketWrappers);
 const HISTORY_LIMIT = 2048;
+
+export function readLoginReply(proxy, packet) {
+  try {
+    const data = packet?.Protocol;
+    if (data?.Id !== 20202 || data.FromSocket2) return;
+    const id = data.UserID, connection = proxy.ConnId;
+    if ((data.Result !== 1 && data.Result !== 2) || !Number.isSafeInteger(id) || id <= 0
+      || !Number.isSafeInteger(connection)) return null;
+    const name = data.Nickname;
+    const nickname = typeof name === 'string' && name.length <= 128 && name.trim() ? name : '';
+    return { proxy, connection, account: Object.freeze({ id: String(id), nickname }) };
+  } catch { /* A malformed reply cannot identify the current account. */ }
+}
 function packetBody(payload) {
   const queue = [payload], seen = new Set(), body = {};
   for (let i = 0; i < queue.length && i < 32; i++) {
@@ -88,7 +101,7 @@ export class SessionJournal {
   snapshot() { return { sessionId: this.sessionId, seq: this.seq, incomplete: this.incomplete, omittedEvents: this.#omitted, events: this.events }; }
 }
 export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
-  getTargets = () => [], observeType = () => {}, observeStartupDispatch, shanheDiagnostics, sceneWatch,
+  getTargets = () => [], observeType = () => {}, observeStartupDispatch, shanheDiagnostics, sceneWatch, deckEvents,
 } = {}) {
   let activeWrapper, restoreCurrent, depth = 0, consoleError = '', nativeErrors = [];
   let loginIdentity, loginEpoch = 0;
@@ -104,7 +117,10 @@ export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
     // Yield a task between batches so input, layout and login handlers progress.
     while (pending.length && count++ < 16 && performance.now() - started < 4) {
       const event = pending.shift();
-      try { journal.push(event.type, event.payload, event.at); } catch { stats.rejected++; }
+      try {
+        if (deckEvents) deckEvents.push(event);
+        else journal.push(event.type, event.payload, event.at);
+      } catch { stats.rejected++; }
     }
     draining = false;
     if (pending.length) schedule(); else for (const resolve of waiters.splice(0)) resolve();
@@ -113,7 +129,7 @@ export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
     if (pending.length >= 512) {
       stats.dropped += pending.length + 1; pending.length = 0;
       pending.push({ type: 'toolbox:gap', payload: { reason: '消息突发超过处理上限，已停止追补该批记录' }, at });
-    } else pending.push({ type, payload, at });
+    } else pending.push({ type, payload, at, sender: deckEvents?.capture(type) });
     schedule();
   }
   function receive(type, data, source) {
@@ -242,17 +258,4 @@ export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
   return { check, getLoginAccount, get error() { return native.size ? '' : [consoleError, ...nativeErrors].filter(Boolean).join('；'); },
     flush: () => scope.closed || (!pending.length && !draining) ? Promise.resolve() : new Promise(resolve => { waiters.push(resolve); schedule(); }),
     getStatus: () => ({ ...stats, pending: pending.length, targets: [...native.values()].map(entry => entry.name), errors: [consoleError, ...nativeErrors].filter(Boolean) }) };
-}
-
-export function readLoginReply(proxy, packet) {
-  try {
-    const data = packet?.Protocol;
-    if (data?.Id !== 20202 || data.FromSocket2) return;
-    const id = data.UserID, connection = proxy.ConnId;
-    if ((data.Result !== 1 && data.Result !== 2) || !Number.isSafeInteger(id) || id <= 0
-      || !Number.isSafeInteger(connection)) return null;
-    const name = data.Nickname;
-    const nickname = typeof name === 'string' && name.length <= 128 && name.trim() ? name : '';
-    return { proxy, connection, account: Object.freeze({ id: String(id), nickname }) };
-  } catch { /* A malformed reply cannot identify the current account. */ }
 }

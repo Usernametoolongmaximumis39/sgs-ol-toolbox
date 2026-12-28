@@ -6,6 +6,24 @@ const list = (value, limit = 4096) => {
   return value;
 };
 const number = value => value === undefined || value === null ? null : Number(value);
+function walletTotal(paid, bound, gift) {
+  if (![paid, bound, gift].every(integer)) return null;
+  const total = paid + bound + gift;
+  return integer(total) ? total : null;
+}
+// Mirror UpdateUserCurrency before the client reuses the notification. By
+// the time the observer queue drains, Self may already show the last packet.
+function projectWallet(packet, self) {
+  const gold = number(field(packet, 'DwGold'));
+  const paid = gold > 0 ? gold : number(field(packet, 'SgsYuanBao'));
+  const bound = number(field(packet, 'BindYuanBao'));
+  let gift = number(field(packet, 'GiftYuanBao'));
+  // Outside the limited-currency event the native field can explicitly be
+  // null. Only use zero when the game's own total confirms that interpretation.
+  if (gift === null && read(() => (packet.Protocol ?? packet).GiftYuanBao) === null &&
+      read(() => self.FreeLimitYuanBaoNum) === null && read(() => self.TotalYuanBao) === paid + bound) gift = 0;
+  return { total: walletTotal(paid, bound, gift), delta: number(field(packet, 'ChangeYB')), why: number(field(packet, 'Why')) };
+}
 function drawEnd(value) {
   const end = typeof value === 'string' ? value.split(',')[1] : null;
   const date = /^(\d{4})(\d{2})(\d{2}).(\d{2})(\d{2})(\d{2})$/.exec(end ?? '');
@@ -32,7 +50,7 @@ export function createNative(ctx, consume, gap) {
     DbsCcUserGoodslistRep: packet => ({ instances: list(field(packet, 'GoodsList')).map(projectInstance).filter(Boolean) }),
     DbsCcUpdategoodsAttribNtf: packet => ({ id: number(field(packet, 'GoodsID')), count: number(field(packet, 'Count')) }),
     DbsCcUserDelgoodsNtf: packet => ({ result: number(field(packet, 'Result')), ids: list(field(packet, 'DelList')).map(row => number(row.PropID)) }),
-    DbsCUpdatauserYaunbaoNtf: packet => ({ delta: number(field(packet, 'ChangeYB')), why: number(field(packet, 'Why')) }),
+    DbsCUpdatauserYaunbaoNtf: packet => projectWallet(packet, read(() => ctx.game.getSelf())),
     decodeClientSecretExploreRep: packet => { const p = protobuf(packet); return { secId: number(p.secId), times: number(p.times), result: Number(p.result || 0) }; },
     ClientLoginRep: packet => ({ id: String(field(packet, 'userID') || '') }),
   }, (type, data, sender) => consume(type, data, sender), gap);
@@ -40,9 +58,12 @@ export function createNative(ctx, consume, gap) {
     account: () => ctx.native.account(), inventoryComplete, snapshot,
     count(id) { const gm = goodsManager(); if (read(() => gm.selfBagFinished) !== true) return null;
       const n = number(read(() => gm.GetGoodsNumByBaseID(id))); return integer(n) ? n : null; },
-    yuanbao() { const self = read(() => ctx.game.getSelf()); const values = ['YuanBao', 'BindYuanBao', 'FreeLimitYuanBaoNum'].map(key => number(read(() => self[key])));
-      if (!values.every(integer)) return null;
-      const total = values.reduce((sum, value) => sum + value, 0); return integer(total) ? total : null; },
+    yuanbao() {
+      const self = read(() => ctx.game.getSelf());
+      const paid = number(read(() => self.YuanBao)), bound = number(read(() => self.BindYuanBao));
+      const gift = read(() => self.FreeLimitYuanBaoNum);
+      return walletTotal(paid, bound, gift === null && read(() => self.TotalYuanBao) === paid + bound ? 0 : number(gift));
+    },
     knots(config) {
       const active = new Set(), expires = new Map(), rows = config?.root?.Common;
       const mgr = Array.isArray(rows) && blessManager();

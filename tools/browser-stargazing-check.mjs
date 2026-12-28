@@ -47,15 +47,18 @@ try {
   page.setDefaultTimeout(7000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  // Synthetic accounts belong on the offline dev host. Keep the isolated
+  // userscript bridge and the official announcement / artwork URLs intact.
   const gamePage = 'http://127.0.0.1:17321/dev/stargazing.html';
   const images = [];
+  let collectionDemo = false;
   await page.route('**/*', async route => {
     const url = route.request().url();
     if (url === gamePage) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="background:#393127"></body>' });
     if (url.startsWith('https://web.sanguosha.com/220/h5_2/res/runtime/pc/')) {
       images.push(url);
-      if (replay) {
-        const file = resolve(dir, url.split('h5_2/')[1].replaceAll('/', '_'));
+      if (replay || collectionDemo) {
+        const file = resolve(root, 'test-results/stargazing/official', url.split('h5_2/')[1].replaceAll('/', '_'));
         const bytes = await readFile(file).catch(() => null);
         if (bytes) return route.fulfill({ body: bytes, contentType: 'image/png' });
       }
@@ -107,6 +110,7 @@ try {
   const ready = () => dialog.getByRole('status').filter({ hasText: '已核对' }).waitFor();
   await ready();
   const cards = dialog.locator('.entry');
+  const filter = name => dialog.getByRole('group', { name: '按上新和拥有状态筛选' }).getByRole('button', { name, exact: true });
   assert.equal(await cards.count(), replay ? 37 : 39);
   const jump = dialog.getByRole('combobox', { name: '跳转到分区' });
   await jump.selectOption({ index: 2 });
@@ -148,6 +152,7 @@ try {
     ['desktop-dark', 1280, 850, 280, 0, 'core.black-gold'],
     ['desktop-light', 1280, 850, 420, 2, 'themes.ricepaper'],
     ['ipad-portrait', 768, 1024, 248, -2, 'themes.ricepaper'],
+    ['ipad-landscape', 1024, 768, 280, 2, 'core.black-gold'],
     ['ipad-split', 375, 540, 280, -1, 'core.black-gold'],
     ['narrow-low', 300, 310, 248, 2, 'core.black-gold'],
   ]) {
@@ -164,7 +169,12 @@ try {
       const content = element.querySelector('.content');
       const footer = element.querySelector('footer');
       const hud = element.getRootNode().host.getRootNode().host;
+      const header = element.querySelector('header');
+      const options = [...header.querySelectorAll('.collection button')];
       return {
+        headerFits: header.scrollHeight <= header.clientHeight + 1 && header.scrollWidth <= header.clientWidth + 1,
+        buttonsFit: options.length === 4 && options.every(b => b.clientHeight >= 26 && b.scrollWidth <= b.clientWidth + 1
+          && b.offsetTop === options[0].offsetTop && parseFloat(getComputedStyle(b).lineHeight) * 2 > b.clientHeight),
         x: rect.x, y: rect.y, right: rect.right, bottom: rect.bottom,
         contentHeight: content.clientHeight, contentWidth: content.clientWidth, scrollWidth: content.scrollWidth,
         footerBottom: footer.getBoundingClientRect().bottom, font: getComputedStyle(element).fontSize,
@@ -174,6 +184,7 @@ try {
     });
     assert.ok(layout.x >= 0 && layout.y >= 0 && layout.right <= width && layout.bottom <= height, name);
     assert.ok(layout.contentHeight > 40 && layout.scrolls && layout.scrollWidth <= layout.contentWidth, name);
+    assert.ok(layout.headerFits && layout.buttonsFit, JSON.stringify({ name, ...layout }));
     assert.ok(layout.footerBottom <= layout.bottom && layout.bottom - layout.footerBottom <= 2, name);
     assert.equal(layout.font, `${(width >= 900 ? 15 : 13) + size}px`, name);
     assert.ok(Math.abs(layout.hudWidth - hudWidth) <= 2 && layout.innerWidth <= hudWidth, name);
@@ -211,6 +222,8 @@ try {
       return v?.keys.length === size && v.unread.length === unread;
     }, { id, size, unread });
     const toast = page.locator('.toast').filter({ hasText: '观星新增' });
+    await login(43);
+    await baseline(43, 39, 0);
     await login(41);
     await baseline(41, 39, 0);
     assert.equal(await dialog.count(), 0);
@@ -228,6 +241,21 @@ try {
         ID: 17, name: '锦盒玉筹', PicID: 213609, SellTime: '2;20261219T000100;20261231T235959',
       });
     });
+    await page.getByRole('tab', { name: '管理' }).click();
+    await login(43);
+    await baseline(43, 29, 1);
+    await page.getByRole('button', { name: '折叠面板' }).click();
+    await page.screenshot({ path: resolve(output, 'reminder.png') });
+    const calls = await isolate('calls.length');
+    await toast.click();
+    await ready();
+    assert.equal(await isolate('calls.length'), calls);
+    await baseline(43, 29, 0);
+    assert.equal(await toast.count(), 0);
+    assert.equal(await page.locator('button.compact-summary-row').count(), 0);
+    await dialog.getByRole('button', { name: '关闭自助观星' }).click();
+    await page.getByRole('button', { name: '放大面板' }).click();
+    await page.getByRole('tab', { name: '工具' }).click();
     await login(41);
     await baseline(41, 29, 1);
     assert.match(await toast.innerText(), /新增 1 条/);
@@ -240,7 +268,8 @@ try {
     await trigger.filter({ hasText: '新增 1 条' }).waitFor();
     assert.equal(await toast.count(), 0, 'same content does not notify again on login');
     const beforeOpen = await isolate('calls.length');
-    await trigger.click();
+    await page.getByRole('button', { name: '折叠面板' }).click();
+    await page.locator('button.compact-summary-row').filter({ hasText: '观星' }).click();
     await ready();
     assert.equal(await isolate('calls.length'), beforeOpen);
     await baseline(41, 29, 0);
@@ -248,7 +277,71 @@ try {
     await search.fill('锦盒玉筹');
     await cards.first().locator('.missing').waitFor();
     await page.screenshot({ path: resolve(output, 'new.png') });
+    collectionDemo = true;
+    await search.fill('');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.evaluate(start => {
+      const data = window.CtrUtil.AllDatas;
+      window.GameGeneralManager = { HasGeneral: id => id === 73 };
+      window.GeneralSkinManager = { GetSkinListBySkinID: id => id === 30504 && window.__SGS_TOOLBOX_DEMO__.self?.ClientId === 41 ? [{ Count: 1 }] : [] };
+      window.GameGoodsManager = { selfBagFinished: true, GetGoodsNumByBaseID: () => 0 };
+      data.character = { GameCharacters: { character: [{ a: 631, b: '蔡瑁', q: '20261218T180000' }, { a: 73, b: '刘协', q: '1' }] } };
+      data.cha_gs_dbs_fs_skininfo = { root: { manu: { item: [{ skinID: 31505, name: '武动乾坤*界许褚', baseID: 20,
+        SellTime: '20261219T000000;20301231T235959' }] } } };
+      data.sys_gs_dbs_fs_goodsbaseinfo.root.goodslist.goods.push(
+        { ID: 18, name: '蔡瑁', TypeID: 25, PicID: 631 }, { ID: 19, name: '刘协', TypeID: 25, PicID: 73 },
+        { ID: 20, name: '武动乾坤*界许褚', TypeID: 36, PicID: 31505 },
+        { ID: 21, name: '武动乾坤*界张辽', TypeID: 36, PicID: 31405 },
+        { ID: 22, name: '武动乾坤*界甘宁', TypeID: 124, usedeffect: 30504 },
+        { ID: 23, name: '武将礼包', SellTime: '2;20261219T000200;20261231T235959', returngoods: '18,1;19,1' });
+      data.ff_exchange_new.root.Common[0].goods = ['18', '19', '11', '20', '21', '22', '11;20'].map(Id2 => ({
+        Id2, counts: '1;1', exchangecount1: 1000, limitcounts: 1,
+      }));
+      data.ff_tiangong = { root: { Common: [{ Id: 1, Duration2: start, Name: '冬至龙珠', bigrewards: 73 }] } };
+    }, start);
+    await refresh.click();
+    await ready();
+    await category.selectOption('兑换');
+    assert.equal(await cards.count(), 7);
+    assert.equal(await cards.locator('[data-state="上新"]').count(), 3);
+    assert.match(await cards.last().innerText(), /未拥有 1.*已拥有 1/s);
+    await cards.first().locator('img,.missing').first().waitFor();
+    await page.screenshot({ path: resolve(output, 'collection.png') });
+    await page.setViewportSize({ width: 375, height: 740 });
+    await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].themes.select('themes.ricepaper'));
+    await page.screenshot({ path: resolve(output, 'collection-narrow.png') });
+    assert.ok(await dialog.locator('.badges').evaluateAll(lines => lines.every(line => line.scrollWidth <= line.clientWidth + 1)));
+    await filter('上新').press('Enter');
+    assert.equal(await cards.count(), 3);
+    await page.screenshot({ path: resolve(output, 'launch.png') });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await cards.first().press('Enter');
+    assert.match(await preview.innerText(), /开放 2026-12-18 18:00/);
+    await page.keyboard.press('Escape');
+    await filter('未拥有').click();
+    assert.equal(await cards.count(), 5);
+    await search.fill('界甘宁');
+    assert.equal(await cards.count(), 1);
+    assert.match(await cards.first().innerText(), /动态水晶/);
+    await filter('已拥有').click();
+    assert.equal(await cards.count(), 2);
+    await search.fill('');
+    await category.selectOption('本期奖品');
+    assert.match(await cards.first().innerText(), /刘协.*已拥有/s);
+    await category.selectOption('商城');
+    await cards.first().click();
+    assert.equal(await preview.locator('.part .badge').count(), 3);
+    await page.screenshot({ path: resolve(output, 'bundle.png') });
+    await page.keyboard.press('Escape');
+    await category.selectOption('兑换');
+    await search.fill('界甘宁');
+    await login(42);
+    await ready();
+    assert.equal(await cards.count(), 0, 'stale ownership must not survive a change of account');
+    await filter('全部').click();
+    assert.equal(await cards.locator('[data-state="已拥有"]').count(), 0);
     await dialog.getByRole('button', { name: '关闭自助观星' }).click();
+    await page.getByRole('button', { name: '放大面板' }).click();
     assert.doesNotMatch(await trigger.innerText(), /新增/);
     await login(0);
     await isolate("responseMode = 'slow'");

@@ -179,6 +179,18 @@ test('rewards preserve counts, unknown IDs and specified reward distinction', ()
   assert.equal(nodePreview(c, s.chapterData.locations[1], s).options[0].gain, '特定稀有战法');
   assert.equal(c.items.get('3001').id, 3001);
 });
+test('shop waits for inventory and applies each discount once for string or numeric IDs', () => {
+  const c = config(), data = fixtureData();
+  const price = () => shopPreview(c, projectSnapshot(data)).goods[0].price;
+  delete data.gameData.itemId;
+  assert.equal(price(), null);
+  data.gameData.itemId = [];
+  assert.equal(price(), 300);
+  data.gameData.itemId = ['2091', '2100'];
+  assert.equal(price(), 240);
+  data.gameData.itemId.push(2091);
+  assert.equal(price(), 240);
+});
 test('shop distinguishes zero price, dynamic surcharge/discount, unknown data and bought updates', () => {
   const c = config(), s = projectSnapshot(fixtureData());
   let shop = shopPreview(c, s); assert.equal(shop.open, false); assert.equal(shop.goods[0].price, 240); assert.equal(shop.goods[3].price, 0);
@@ -251,6 +263,21 @@ function harness(t, data = fixtureData()) {
   scope.add(activate(ctx));
   return { dom, ctx, manager, scope, configs, scene, get opened() { return opened; }, get panel() { return panel; }, tick() { pulses.forEach(fn => fn()); }, account(id) { account = id; this.tick(); }, switch(name) { scene.SceneName = name; sceneListeners.forEach(fn => fn()); }, async ready() { await new Promise(resolve => setTimeout(resolve, 5)); } };
 }
+test('run overview distinguishes pending inventory from an empty tactics list across syncs', async t => {
+  const data = fixtureData();
+  delete data.gameData.itemId;
+  const h = harness(t, data); await h.ready();
+  const root = h.dom.window.document.querySelector('main');
+  root.querySelector('[data-key=run]').click();
+  const owned = () => [...root.querySelectorAll('h4')].at(-1).nextElementSibling.textContent;
+  assert.equal(owned(), '待同步');
+  data.gameData.itemId = [];
+  h.manager.event('CLIENT_ROGUE_ALL_DATA_REP'); await h.ready();
+  assert.equal(owned(), '暂无战法');
+  data.gameData.itemId = ['2091'];
+  h.manager.event('CLIENT_ROGUE_ALL_DATA_REP'); await h.ready();
+  assert.match(owned(), /能说会道/);
+});
 test('plugin rebuilds from existing snapshot and survives battle/return without journal coupling', async t => {
   const h = harness(t); await h.ready(); const root = h.dom.window.document.querySelector('main');
   assert.match(root.textContent, /北伐/); assert.equal(h.manager.requests.length, 0);

@@ -1,5 +1,6 @@
 import { isEmbeddedClassicGamePage, officialEntryPage } from './official-entry-page.js';
 import { read } from '../shared/safe-read.js';
+import { traceOlEntry } from './ol-entry-trace.js';
 
 const HANDOFF = 'sgstoolbox:dev:startup-handoff:v1';
 const MAX_HANDOFF_AGE = 60_000;
@@ -59,6 +60,8 @@ export function createStartupDiagnostics(win, scope, version) {
   const embedded = isEmbeddedClassicGamePage(win);
   const page = embedded ? 'game' : officialEntryPage(win);
   if (!page) return null;
+  const entryTrace = typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__
+    && !embedded && page === 'game' ? traceOlEntry(win) : [];
   const navigationType = win.performance?.getEntriesByType?.('navigation')?.[0]?.type;
   const navigation = ['navigate', 'reload', 'back_forward'].includes(navigationType) ? navigationType : 'unknown';
   const now = () => win.performance.now();
@@ -171,7 +174,7 @@ export function createStartupDiagnostics(win, scope, version) {
     ] : [];
     return {
       summary,
-      code: [`SGS-START/1 ${version}`, summary, `入口 ${route} (${navigation})`, duration, ...signals,
+      code: [`SGS-START/1 ${version}`, summary, `入口 ${route} (${navigation})`, duration, ...entryTrace, ...signals,
         `脚本加载错误 ${scriptErrors}`, `页面异常 ${pageErrors}`,
         ...(firstError ? [`异常线索 ${loginError || firstError}`] : [])].join(' | '),
     };

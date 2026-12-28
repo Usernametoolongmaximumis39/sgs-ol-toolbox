@@ -1,0 +1,9 @@
+/* Shadows and outlines keep the original control and its neighbours in place. */
+.st-float-content .plugin-body [data-quick-target]{outline:2px solid var(--sgs-accent);outline-offset:1px}
+.plugin-body :is(h3,legend,summary,.stat,.pa-heading,.pa-support>p,.asset-head,.alert-settings>p.muted,.threshold-caption,[role=status])[data-quick-target]{
+  background:var(--hint);border-radius:6px;box-shadow:0 0 0 3px var(--hint);
+  outline:1px solid color-mix(in srgb,var(--gold) 70%,transparent);outline-offset:2px
+}
+.plugin-body :is(h3,legend,summary,.stat,.pa-heading,.pa-support>p,.asset-head,.alert-settings>p.muted,.threshold-caption,[role=status])[data-quick-target]:focus-visible{
+  outline:2px solid var(--gold)
+}

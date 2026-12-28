@@ -74,7 +74,7 @@ export async function captureGameImage(win, game, { hideUI = true, stampScreensh
   const layerOrder = host => Math.max(Number(win.getComputedStyle(host).zIndex) || 0,
     ...[...(host.shadowRoot?.children || [])].filter(child => !child.classList.contains('toast')).map(child => Number(win.getComputedStyle(child).zIndex) || 0));
   const hosts = [...win.document.querySelectorAll('[data-sgs-toolbox]')]
-    .filter(host => !(hideUI && (host.dataset.sgsToolbox === 'core' || inGame)))
+    .filter(host => !(hideUI && (host.dataset.sgsToolbox === 'core' || /^(?:floating|bar|rail|widget)-/.test(host.dataset.sgsToolbox) || inGame)))
     .sort((a, b) => layerOrder(a) - layerOrder(b));
   for (const host of hosts) {
     const css = win.getComputedStyle(host);

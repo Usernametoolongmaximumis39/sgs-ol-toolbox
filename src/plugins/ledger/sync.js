@@ -9,7 +9,7 @@ export function createLedgerSync(ctx, account, notify, cache) {
   if (!transport) return null;
   const pending = new Map();
   let request = null, nextAt = 0, previousBalances = '', status = '', error = '';
-  let downloaded = EMPTY, balancesById = new Map();
+  let downloaded = EMPTY, balancesById = new Map(), readRevision = 0;
   function restore(snapshot, incremental = false) {
     // Only the core's local backup cache issues page cursors. A legacy server
     // download must still provide an ordinary ledger version.
@@ -20,6 +20,7 @@ export function createLedgerSync(ctx, account, notify, cache) {
     balancesById = new Map(snapshot.balances.map(row => [row.id, row]));
   }
   function reset() {
+    readRevision++;
     request?.abort();
     request = null;
     pending.clear();
@@ -30,17 +31,21 @@ export function createLedgerSync(ctx, account, notify, cache) {
   const due = () => !request && Date.now() >= nextAt;
   function readCloud(expected) {
     if (!transport.readHistory || !expected || !transport.available(expected)) return;
-    const key = transport.cacheKey?.(expected);
+    const key = transport.cacheKey?.(expected), revision = ++readRevision;
+    const current = () => revision === readRevision && !ctx.scope.signal.aborted
+      && account() === expected && transport.cacheKey?.(expected) === key;
     return transport.readHistory(expected).then(snapshot => {
-      if (ctx.scope.signal.aborted || account() !== expected || transport.cacheKey?.(expected) !== key) return;
+      if (!current()) return;
       restore({ ...snapshot, balances: snapshot.balances.filter(row => !row.review).map(projectLedgerBalance).filter(Boolean),
         events: snapshot.events.map(projectLedgerEvent).filter(Boolean) }, true);
       notify();
-    });
+    }, reason => { if (current()) throw reason; });
   }
 
   function queue(row, historical = false) {
-    if (historical && pending.has(row.id)) return;
+    // A manual import is for the local archive only, including after a
+    // restart, rebinding, or a later request to synchronize full history.
+    if (row.restoredLocally === true || historical && pending.has(row.id)) return;
     const event = projectLedgerEvent(row);
     if (!event) return;
     const settle = !transport.localBackup || row.source === 'DbsCcUpdategoodsAttribNtf' || row.source === 'DbsCcUserDelgoodsNtf';

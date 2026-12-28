@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { manifest } from '../src/plugins/play-assist/index.js';
 
-const output = resolve('test-results/peixiu');
+const output = resolve('test-results/peixiu/subtle');
 const client = await readFile(process.env.SGS_CLASSIC_SOURCE || 'test-results/reference/client-static/sgsGame_a.js', 'utf8');
 const hitStart = client.indexOf('getTextureByPosition(t,i){let s=null');
 const hitEnd = client.indexOf('UpdateTweenPos(t)', hitStart);
@@ -83,7 +83,8 @@ async function setup(options, jizhou = false, classic = false, qinzhou = false) 
       SpecialCells: (qinzhou ? [[11, 1, 1], [15, 1, 2]]
         : jizhou ? [[17, 3, 2, 1], [11, 1, 1], [19, 2, 1], [9, 1, 2]] : [[4, 3, 4, 3], [12, 2, 1], [8, 1, 1], [20, 1, 2]])
         .map(([CellID, EffectID, Param1, Param2]) => ({ CellID, EffectID, Param1, Param2 })),
-      RewardCells: (qinzhou ? [11, 15] : jizhou ? [9, 11, 17, 19, 26] : [4, 8, 12, 20, 26]).map(CellID => ({ CellID })),
+      RewardCells: (qinzhou ? [[11], [15]] : jizhou ? [[9, 16], [11, 48], [17, 17], [19, 15], [26, 18]]
+        : [[4, 42], [8, 22], [12, 45], [20, 46], [26, 43]]).map(([CellID, RewardID]) => ({ CellID, RewardID })),
     };
     map.boardCellSlots = Array.from({ length: 25 }, (_, index) => {
       const node = sprite(map.boardRoot, 'cell-' + (index + 1),
@@ -203,6 +204,7 @@ async function setup(options, jizhou = false, classic = false, qinzhou = false) 
     const scope = new PeixiuFixture.ResourceScope();
     const themeListeners = new Set();
     const preferences = new Map([['autoConfirm', true]]);
+    const dispatcher = new Laya.EventDispatcher();
     const themes = { current: { tokens: {} },
       subscribe(callback) { themeListeners.add(callback); return () => themeListeners.delete(callback); } };
     const context = { window, document, scope };
@@ -218,12 +220,12 @@ async function setup(options, jizhou = false, classic = false, qinzhou = false) 
     };
     scope.add(PeixiuFixture.plugin.activate({ ...context, ui,
       settings: { get: (key, fallback) => preferences.get(key) ?? fallback, set: (key, value) => preferences.set(key, value) },
-      game: { getScene: () => currentScene, getSnapshot: () => ({ inGame: !!currentScene, isReplay: replay }),
+      game: { getScene: () => currentScene, getDispatcher: () => dispatcher, getSnapshot: () => ({ inGame: !!currentScene, isReplay: replay }),
         getClass: () => ({ IsViewerOrReplay: () => replay }), isReplay: () => replay,
         getRemainingSlash: () => slashLeft, getCardMeta: id => cardMeta.get(id) },
     }));
     window.fixture = {
-      map, updateMap, hand, ok, bar, scene, self, scope, windowLayer, hiddenPanels,
+      map, updateMap, hand, ok, bar, scene, self, scope, windowLayer, hiddenPanels, dispatcher,
       get confirms() { return confirms; },
       boardY,
       mapLayerYs: () => mapLayers.map(root => root.y),
@@ -383,7 +385,14 @@ async function detailedLayout(page, offset = 0, { above = false, centered = fals
         return { label: slot.textContent, styled, aligned, fits: fitsAcross(box, rect) && box.left >= headRect.right,
           firstStep, missing, title: slot.title, nameLength: [...(name?.textContent ?? '')].length };
       });
-      return { index: number.textContent, status: status.textContent, opacity: getComputedStyle(row).opacity,
+      const needs = [...head.querySelectorAll('.need-group')].map(group => {
+        const icon = group.querySelector('.need-suit'), symbol = icon.textContent;
+        const color = getComputedStyle(icon).color;
+        return { text: group.textContent, visible: icon.offsetWidth > 0 && fitsAcross(group.getBoundingClientRect(), headRect),
+          correctColor: (color !== textColor) === '♥♦'.includes(symbol) };
+      });
+      return { index: number.textContent, status: status.textContent, needs, title: head.title,
+        opacity: getComputedStyle(row).opacity,
         aria: row.getAttribute('aria-label'), playable: row.hasAttribute('data-playable'), labels,
         layout: fitsAcross(headRect, rect) && headRect.right < steps.getBoundingClientRect().left
           && Math.max(...tops) - Math.min(...tops) <= 2
@@ -403,6 +412,14 @@ async function detailedLayout(page, offset = 0, { above = false, centered = fals
     lastMissing = missing;
     assert.equal(row.index, String(index + 1));
     assert.equal(row.status, missing ? `缺${missing}` : '可走');
+    const gaps = row.labels.filter(slot => slot.missing).map(slot => slot.label);
+    assert.ok(row.needs.every(group => group.visible && group.correctColor));
+    assert.deepEqual(row.needs.map(group => group.text), [...new Set(gaps)].map(suit => {
+      assert.match(suit, /^[♠♥♦♣]$/u);
+      const count = gaps.filter(name => name === suit).length;
+      return suit + (count > 1 ? '×' + count : '');
+    }));
+    for (const slot of row.labels.filter(slot => slot.missing)) assert.ok(row.title.includes(slot.title.slice(1)));
     assert.equal(row.playable, missing === 0);
     assert.equal(row.opacity, rows.hasPlayable && missing ? '0.72' : '1');
     assert.equal(row.aria, `路线${index + 1}（${row.status}）：${row.labels.map(slot => slot.title).join('、')}`);
@@ -417,17 +434,116 @@ async function detailedLayout(page, offset = 0, { above = false, centered = fals
   }
   return rows.rows;
 }
-async function detailedOrHidden(page, offset) {
+async function smallLayout(page, offset, routeCount = 3) {
   const routes = page.locator('.routes');
   await routes.locator('.slot').first().waitFor({ state: 'attached' });
   await setFont(page, offset);
-  if (await routes.isVisible()) {
-    await detailedLayout(page, offset, { above: true, centered: true });
-    return true;
+  const mode = await routes.getAttribute('data-mode');
+  assert.ok(await routes.isVisible(), `visible routes at ${JSON.stringify(page.viewportSize())} offset ${offset}`);
+  if (!mode) await detailedLayout(page, offset, { above: true, routeCount });
+  const result = await routes.evaluate(node => {
+    const { table, board, obstacles } = fixture.routeGeometry();
+    const box = node.getBoundingClientRect();
+    const suits = node.getRootNode().querySelector('.suits');
+    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const clear = r => r.top >= 0 && r.bottom <= innerHeight && r.left >= table.left - .5 && r.right <= table.right + .5
+      && ![board, ...obstacles].some(b => overlaps(r, b));
+    const visible = row => getComputedStyle(row).visibility !== 'hidden';
+    const rows = [...node.querySelectorAll('li')].filter(visible);
+    const inside = child => {
+      const b = child.getBoundingClientRect();
+      return b.width > 0 && b.height > 0 && b.left >= box.left - .5 && b.right <= box.right + .5
+        && b.top >= box.top - .5 && b.bottom <= box.bottom + .5;
+    };
+    const path = fixture.map.boardRoot.getChildByName('sgs-peixiu-path');
+    const arrows = path?.graphics.cmds?.filter(cmd => cmd.cmdID === 'DrawPoly') || [];
+    const active = node.querySelector('li[data-current]');
+    const direction = cmd => {
+      const [x,y,a,b,c,d] = cmd.points;
+      return Math.abs(a+c-2*x) > Math.abs(b+d-2*y) ? (a+c > 2*x ? '♥' : '♠') : (b+d > 2*y ? '♦' : '♣');
+    };
+    const buttons = [...node.querySelectorAll('button'), ...suits.querySelectorAll('button')]
+      .filter(button => visible(button) && button.offsetWidth);
+    return {
+      count: rows.length, warnings: fixture.hiddenPanels.size, clear: clear(box),
+      fits: node.scrollWidth <= node.clientWidth + 1 && rows.every(row =>
+        [...row.querySelectorAll('.slot,.route-head,.slot-suit')].every(inside)) && inside(node.querySelector('.forecast-button')),
+      arrows: path?.visible && !path.mouseEnabled && path.mouseThrough && path.parent === fixture.map.boardRoot
+        && arrows.length > 0 && direction(arrows[0]) === active.querySelector('.slot-suit').textContent
+        && !path.graphics.cmds.some(cmd => cmd.cmdID === 'DrawCircle' || cmd.cmdID === 'FillText')
+        && !/[←↑→↓]/.test(node.innerText) && !node.querySelector('[data-dir]'),
+      suits: suits.hidden || (clear(suits.getBoundingClientRect()) && !overlaps(box, suits.getBoundingClientRect())),
+      buttons: buttons.every(button => {
+        const b = button.getBoundingClientRect();
+        return b.width >= 24 && b.height >= 24 && button.contains(node.getRootNode().elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+      }),
+    };
+  });
+  assert.deepEqual(result, { count: mode === 'page' ? 1 : routeCount, warnings: 0, clear: true,
+    fits: true, arrows: true, suits: true, buttons: true }, JSON.stringify({ mode, offset, ...page.viewportSize(), result }));
+  return mode || 'full';
+}
+
+async function assertGuideClear(page) {
+  const result = await page.locator('.city-guide').evaluate(node => {
+    const { board, obstacles } = fixture.routeGeometry();
+    const root = node.getRootNode(), b = node.getBoundingClientRect();
+    const reserved = [board, ...obstacles.slice(fixture.scene.seatContainer.seatUIs.filter(ui => ui.seatAvatar.visible).length),
+      ...[...root.querySelectorAll('.routes,.suits,.city-overview')].filter(el => !el.hidden).map(el => el.getBoundingClientRect())];
+    const clash = reserved.filter(r => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top);
+    const outer = node.querySelector('header'), body = node.querySelector('.city-scroll');
+    return { clash, fits: b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight
+      && outer.scrollWidth <= outer.clientWidth + 1 && body.clientHeight > 30 && body.scrollWidth <= body.clientWidth + 1 };
+  });
+  assert.deepEqual(result, { clash: [], fits: true }, JSON.stringify({ ...page.viewportSize(), result }));
+}
+
+async function checkGuide(page, name, touch = false) {
+  const trigger = page.locator('.routes .forecast-button');
+  const guide = page.locator('.city-guide');
+  const cardState = await selected(page);
+  if (touch) await trigger.tap();
+  else await trigger.press('Enter');
+  await guide.waitFor({ timeout: 2500 });
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+  const { header, labels, fits } = await guide.evaluate(node => {
+    const b = node.getBoundingClientRect();
+    const body = node.querySelector('.city-scroll');
+    return { header: node.querySelector('strong').textContent,
+      labels: [...node.querySelectorAll('.city-skill')].map(item => item.textContent),
+      fits: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight
+        && body.clientHeight > 30 && body.scrollWidth <= body.clientWidth + 1 };
+  });
+  assert.ok(fits);
+  await assertGuideClear(page);
+  assert.match(header, /回合末/);
+  assert.equal(await guide.locator('.unlocked .city-skill:visible').count(), 1);
+  assert.equal(await guide.locator('.upcoming').isVisible(), false);
+  assert.equal(labels.length, 5);
+  assert.match(labels[0], /^本州/);
+  if (labels[0].includes('梁州')) {
+    assert.ok(labels.some(line => /汉中绘制时向南移3格.*交换手牌/.test(line)));
+    assert.match(labels[0], /梁州.*成为【杀】的目标/);
   }
-  assert.equal(await page.evaluate(() => fixture.hiddenPanels.size > 0), true);
-  assert.equal(await routes.getAttribute('data-scroll'), null, 'the route panel has no compact fallback');
-  return false;
+  await take(page, name);
+  await guide.getByRole('button', { name: '继续绘制' }).click();
+  assert.equal(await guide.locator('.upcoming .city-skill:visible').count(), 4);
+  assert.match(await guide.locator('.upcoming .forecast-summary').innerText(), /第\d+步起随机出 3 项/);
+  assert.equal(await guide.locator('.unlocked').isVisible(), false);
+  await assertGuideClear(page);
+  await take(page, name + '-future');
+  await guide.locator('.city-scroll').evaluate(body => { body.scrollTop = body.scrollHeight; });
+  assert.ok(await guide.locator('.city-skill').last().evaluate(item =>
+    item.getBoundingClientRect().bottom <= item.closest('.city-scroll').getBoundingClientRect().bottom + 1));
+  await guide.getByRole('button', { name: '现在结束' }).click();
+  assert.equal(await guide.locator('.unlocked').isVisible(), true);
+  assert.equal(await guide.locator('.upcoming').isVisible(), false);
+  if (touch) await guide.getByRole('button', { name: '收起回合末预览' }).tap();
+  else await page.keyboard.press('Escape');
+  assert.equal(await guide.isVisible(), false);
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(await selected(page), cardState);
+  assert.equal(await page.evaluate(() => fixture.confirms), 0);
 }
 const take = (page, name) => page.screenshot({ path: resolve(output, name + '.png') });
 async function clickFireSlash(page) {
@@ -463,6 +579,64 @@ try {
   await page.evaluate(() => fixture.showOptions(false));
   checks.push('出牌辅助开关可启停裴秀路线和花色按钮，重新开启只挂载一套');
   const { suits: fixedSuits } = await layout(page);
+  const signature = () => page.evaluate(() => {
+    const root = fixture.map.boardRoot;
+    const path = root.getChildByName('sgs-peixiu-path');
+    if (!path) return undefined;
+    let opacity = 1;
+    const stack = [], arrows = [];
+    for (const c of path.graphics.cmds) {
+      if (c.cmdID === 'Save') stack.push(opacity);
+      if (c.cmdID === 'Alpha') opacity *= c.alpha;
+      if (c.cmdID === 'Restore') opacity = stack.pop();
+      if (c.cmdID === 'DrawPoly') arrows.push({ shape: [c.x, c.y, ...c.points], ink: c.fillColor, opacity });
+    }
+    if (opacity !== 1 || stack.length) throw new Error('unbalanced preview transparency');
+    return arrows;
+  });
+  const initialPath = await signature();
+  assert.equal(initialPath.filter(c => c.opacity === 1).length, 1, 'only the first slide from 13 to 12 is bright');
+  assert.deepEqual(initialPath.map(c => c.opacity), [1, .58, .36, .36], 'one step north and two cells east fade with distance');
+  assert.ok(initialPath.slice(1).every(c => c.ink !== initialPath[0].ink));
+  await take(page, 'liangzhou-map');
+  await page.locator('.route-head').nth(2).press('Enter');
+  assert.notDeepEqual(await signature(), initialPath);
+  await page.locator('.route-head').first().click();
+  assert.deepEqual(await signature(), initialPath);
+  const auto = page.locator('.route-auto');
+  assert.equal(await auto.getAttribute('aria-pressed'), 'false', 'the first plan can be pinned');
+  await page.locator('.routes .slot').nth(3).hover();
+  const fourth = await signature();
+  const main = fourth.filter(c => c.opacity === 1);
+  assert.equal(main.length, 4, 'one northward step and the three triggered southward slides');
+  assert.equal(main[0].ink, initialPath[0].ink);
+  assert.ok(main.slice(1).every(cmd => cmd.ink !== initialPath[0].ink));
+  assert.ok(fourth.slice(4).every(c => c.opacity > 0 && c.opacity < main[0].opacity));
+  await take(page, 'liangzhou-turn');
+  await page.mouse.move(1, 1);
+  assert.deepEqual(await signature(), initialPath);
+  await page.locator('.routes .slot').first().focus();
+  await page.keyboard.press('ArrowRight');
+  assert.notDeepEqual(await signature(), initialPath);
+  await page.keyboard.press('Home');
+  assert.deepEqual(await signature(), initialPath);
+  await auto.click();
+  assert.equal(await auto.getAttribute('aria-pressed'), 'true');
+  await page.evaluate(() => { fixture.map.isPlayingMoveTween = true; });
+  await page.waitForFunction(() => !fixture.map.boardRoot.getChildByName('sgs-peixiu-path'));
+  await page.evaluate(() => { fixture.map.isPlayingMoveTween = false; });
+  await page.waitForFunction(() => !!fixture.map.boardRoot.getChildByName('sgs-peixiu-path'));
+  assert.deepEqual(await signature(), initialPath);
+  checks.push('地图原生层突出当前一步及其自动转向，后两步逐级淡化，随方案、悬停和键盘预览更新，移动时隐藏');
+  await checkGuide(page, 'liangzhou-guide');
+  await page.locator('.forecast-button').click();
+  await page.getByRole('button', { name: '继续绘制' }).click();
+  await page.locator('.route-head').nth(1).click();
+  await assertGuideClear(page);
+  assert.match(await page.locator('.upcoming:visible .forecast-summary').innerText(), /^路线 2/);
+  await take(page, 'manual-skills');
+  await page.keyboard.press('Escape');
+  await auto.click();
   assert.ok(await page.locator('.routes li').count() >= 2);
   await page.evaluate(() => {
     fixture.bar.pos(68, -35);
@@ -514,11 +688,48 @@ try {
   await page.evaluate(() => { for (const card of fixture.hand.cardUis) card.Activated = true; });
   checks.push('手牌与装备可按花色叠加、取消、补齐和反选，只有装备可选时也能批选，锁定和手动确定照常');
 
+  await page.locator('.route-head').nth(1).click();
+  const expectedTail = (await page.locator('li[data-current] .slot-suit').allTextContents()).slice(1);
   await page.evaluate(() => fixture.updateMap(12, [12]));
   await page.waitForFunction(value => document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.routes').innerText !== value, before);
+  await page.waitForFunction(length => document.querySelector('[data-sgs-peixiu]').shadowRoot
+    .querySelectorAll('li[data-current] .slot-suit').length === length, expectedTail.length);
+  assert.deepEqual(await page.locator('li[data-current] .slot-suit').allTextContents(), expectedTail);
+  assert.equal(await auto.getAttribute('aria-pressed'), 'false');
+  await page.evaluate(() => fixture.updateMap(9, [12, 8]));
+  await page.locator('.forecast-button[title*="3 选 1"]').click();
+  assert.equal(await auto.getAttribute('aria-pressed'), 'true', 'a different landing restores automatic suggestions');
+  assert.equal(await page.locator('.city-guide .unlocked .city-skill').count(), 3);
+  assert.match(await page.locator('.city-guide .threshold').innerText(), /再绘一城/);
+  await take(page, 'liangzhou-stop');
+  await page.getByRole('button', { name: '继续绘制' }).click();
+  assert.match(await page.locator('.upcoming .forecast-summary').innerText(), /第1步起随机/);
+  await take(page, 'liangzhou-continue');
   await page.evaluate(() => fixture.updateMap(7, [4, 12, 20]));
   await page.locator('.routes li[aria-label="路线1（可走）：黑桃4过河拆桥"]').waitFor();
   assert.equal(await page.locator('.routes li').count(), 1);
+  await page.locator('.forecast-button').click();
+  assert.match(await page.locator('.unlocked .forecast-summary').innerText(), /4 项中随机出 3/);
+  const entries = await page.locator('.unlocked .city-skill').allTextContents();
+  assert.equal(await page.locator('.unlocked .instant').count(), 0);
+  assert.match(await page.locator('.upcoming .city-skill').textContent(), /^第1步巴西/);
+  assert.equal(entries.filter(line => line.startsWith('已绘')).length, 3);
+  assert.equal(await page.evaluate(() => fixture.confirms), 0);
+  await page.evaluate(() => {
+    fixture.updateMap(13, []);
+    const state = fixture.map.mapState;
+    state.mapId = 3;
+    state.mapConfig = { ...state.mapConfig, name: '冀州',
+      Cells: [7,8,9,11,12,13,14,17,18,19,20,23],
+      RewardCells: [[9,16],[11,48],[17,17],[19,15],[26,18]].map(([CellID,RewardID]) => ({ CellID, RewardID })),
+      SpecialCells: [{ CellID: 17, EffectID: 3, Param1: 2, Param2: 1 }] };
+  });
+  await page.locator('.forecast-button[title*="6 项"]').click();
+  assert.equal(await page.locator('.unlocked .city-skill').count(), 6);
+  assert.ok((await page.locator('.unlocked .city-skill').allTextContents()).some(s => s.startsWith('推测巴西')));
+  await page.evaluate(() => { fixture.dispatcher.event('ROUND_STATE_INIT'); fixture.updateMap(13, []); });
+  await page.locator('.forecast-button[title*="1 项"]').waitFor();
+  checks.push('回合末区分已解锁、未绘和前图推测，三项到四项提示抽选，连续回合重置');
   await page.evaluate(() => {
     fixture.updateMap(7, [4, 12, 20]);
     fixture.map.mapState.mapConfig = {
@@ -526,8 +737,35 @@ try {
     };
   });
   await page.locator('.routes').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.city-guide').isVisible(), false);
+  // From Liangzhou's starting cell a southward slide lands on 18. The
+  // remaining cities no longer admit a complete route.
+  await page.evaluate(() => fixture.updateMap(18, []));
+  const overview = page.locator('.city-overview');
+  await overview.filter({ hasText: '未绘 4' }).waitFor();
+  assert.equal(await page.locator('.routes').isVisible(), false);
+  assert.equal(await signature(), undefined);
+  await overview.press('Enter');
+  await page.getByText('回合末 · 茂著', { exact: true }).waitFor();
+  await assertGuideClear(page);
+  assert.equal(await page.locator('.city-skill:visible').count(), 1);
+  await page.getByRole('button', { name: '继续绘制' }).click();
+  assert.equal(await page.locator('.city-skill:visible').count(), 4);
+  await assertGuideClear(page);
+  assert.equal(await page.locator('.city-skill small').allTextContents().then(labels => labels.join(',')), '本州,未绘,未绘,未绘,未绘');
+  assert.equal(await page.evaluate(() => fixture.confirms), 0);
+  await take(page, 'liangzhou-overview');
+  await overview.click();
+  assert.equal(await page.locator('.city-guide').isVisible(), false);
+  await overview.click();
   await page.evaluate(() => fixture.updateMap(13, []));
   await page.locator('.routes').waitFor();
+  assert.equal(await overview.isVisible(), false);
+  assert.equal(await page.locator('.city-guide').isVisible(), false);
+  await page.locator('.forecast-button').click();
+  assert.equal(await page.locator('.city-guide .views').isVisible(), true);
+  await page.keyboard.press('Escape');
+  checks.push('无法全绘时可单独查城池技能，不推荐残缺路线，回到可全绘局面后恢复走向');
   await page.evaluate(() => { fixture.map.isScrollDisappearPlaying = true; });
   await page.locator('.routes').waitFor({ state: 'hidden' });
   assert.deepEqual(await page.locator('.suits').boundingBox(), fixedSuits);
@@ -737,12 +975,22 @@ try {
   const portraitY = await practicePage.evaluate(() => fixture.scene.seatContainer.seatUIs[1].seatAvatar.y);
   await take(practicePage, 'jizhou-route-position');
   await practicePage.evaluate(() => fixture.moveMiddlePortrait(103));
+  await practicePage.locator('.routes[data-mode]').waitFor();
+  await layout(practicePage);
+  await practicePage.evaluate(() => {
+    const portrait = fixture.scene.seatContainer.seatUIs[1].seatAvatar;
+    portrait.y = -90;
+    portrait.height = 420;
+  });
   await practicePage.locator('.routes').waitFor({ state: 'hidden' });
   assert.deepEqual(await practicePage.evaluate(() => fixture.mapLayerYs()), nativeYs);
   assert.deepEqual(await practicePage.locator('.suits').boundingBox(), initialPlacement.suits);
   assert.equal(await practicePage.evaluate(() => fixture.hiddenPanels.size), 1);
   await take(practicePage, 'jizhou-route-hidden');
-  await practicePage.evaluate(y => fixture.moveMiddlePortrait(y), portraitY);
+  await practicePage.evaluate(y => {
+    fixture.scene.seatContainer.seatUIs[1].seatAvatar.height = 184;
+    fixture.moveMiddlePortrait(y);
+  }, portraitY);
   await practicePage.locator('.routes').waitFor();
   assert.deepEqual((await layout(practicePage)).routes, initialPlacement.routes);
   assert.equal(await practicePage.evaluate(() => fixture.hiddenPanels.size), 0);
@@ -833,33 +1081,42 @@ try {
   assert.equal(await touchPage.evaluate(() => fixture.confirms), 0);
   checks.push('移动端长按锁定、解除及反选，普通轻点仍由游戏处理，拖动不触发锁定');
   await touchPage.evaluate(() => fixture.startDeal());
-  let hiddenLayouts = 0, visibleLayouts = 0;
+  const layouts = [];
   for (const offset of [-2, -1, 0, 2]) {
-    if (await detailedOrHidden(touchPage, offset)) visibleLayouts++;
-    else hiddenLayouts++;
+    layouts.push(await smallLayout(touchPage, offset));
     if (offset === 0) await take(touchPage, 'mobile-deal-landscape');
   }
   await mobile.context.close();
-  for (const [width, height, name, jizhou] of [[390, 844, 'mobile-portrait', false], [1180, 820, 'tablet-landscape', false],
-    [768, 1024, 'tablet-portrait', true], [540, 820, 'tablet-split', true]]) {
-    const sized = await setup({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, jizhou);
+  for (const [width, height, name, jizhou, qinzhou] of [[390, 844, 'mobile-portrait', false], [1180, 820, 'tablet-landscape', false],
+    [768, 1024, 'tablet-portrait', true], [540, 820, 'tablet-split', true], [960, 540, 'small-desktop', true],
+    [844, 390, 'mobile-eight', true], [640, 360, 'compact-eight', true], [640, 360, 'compact-qin', false, true],
+    [1024, 576, 'small-eight', true]]) {
+    const sized = await setup({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, jizhou, false, qinzhou);
     const suitRow = sized.page.locator('.suits');
-    if (name !== 'tablet-split') await suitRow.waitFor();
-    else await sized.page.waitForFunction(() => {
-      const suits = document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.suits');
-      return !suits.hidden || fixture.hiddenPanels.size > 0;
-    });
+    await suitRow.waitFor({ timeout: 4000 });
     const fixed = await suitRow.boundingBox();
-    if (!fixed) {
-      assert.equal(name, 'tablet-split');
-      assert.ok(await sized.page.evaluate(() => fixture.hiddenPanels.size), 'the clipped shortcuts contribute to the top warning');
-    }
+    assert.ok(fixed, name);
+    if (name === 'tablet-split') assert.ok(fixed.y >= await sized.page.evaluate(() => fixture.routeGeometry().table.bottom));
     for (const offset of [-2, -1, 0, 2]) {
-      if (await detailedOrHidden(sized.page, offset)) visibleLayouts++;
-      else hiddenLayouts++;
+      layouts.push(await smallLayout(sized.page, offset, qinzhou ? 2 : 3));
       assert.deepEqual(await suitRow.boundingBox(), fixed);
       if (offset === 0) await take(sized.page, name);
+      if (!qinzhou && offset === 0) await checkGuide(sized.page, name + '-guide', true);
+      else {
+        await sized.page.locator('.forecast-button').tap();
+        await assertGuideClear(sized.page);
+        await sized.page.locator('.city-guide .views button').last().tap();
+        await assertGuideClear(sized.page);
+        await sized.page.keyboard.press('Escape');
+      }
     }
+    await button(sized.page, 1).tap();
+    assert.deepEqual(await selected(sized.page), [10, 11, 12, 20]);
+    assert.deepEqual(await suitRow.boundingBox(), fixed);
+    assert.ok((await sized.page.evaluate(() => fixture.routeGeometry().obstacles)).every(box => !intersects(fixed, box)),
+      `${name} keeps the raised cards clear of the shortcuts`);
+    await button(sized.page, 1).tap();
+    assert.deepEqual(await selected(sized.page), []);
     await sized.page.evaluate(() => {
       fixture.bar.pos(68, -35);
       fixture.hand.cardUis[0].CardUI_Click();
@@ -879,17 +1136,68 @@ try {
       return !suits.hidden === expected && (expected || fixture.hiddenPanels.size > 0);
     }, Boolean(fixed));
     assert.deepEqual(await suitRow.boundingBox(), fixed);
-    await sized.page.evaluate(() => fixture.startDeal());
+    await sized.page.evaluate(() => { fixture.startDeal(); fixture.light(); });
+    await suitRow.waitFor({ state: 'hidden' });
     for (const offset of [-2, -1, 0, 2]) {
-      if (await detailedOrHidden(sized.page, offset)) visibleLayouts++;
-      else hiddenLayouts++;
+      layouts.push(await smallLayout(sized.page, offset, qinzhou ? 2 : 3));
       if (offset === 0 && name === 'tablet-portrait') await take(sized.page, 'tablet-deal-portrait');
     }
+    if (name === 'mobile-eight') {
+      const pg = sized.page, strip = pg.locator('.routes'), pick = pg.locator('.route-picker button');
+      const original = await strip.boundingBox();
+      await pick.nth(1).tap();
+      assert.equal(await pg.locator('li:visible .route-no').textContent(), '2');
+      await pick.nth(2).press('Enter');
+      assert.equal(await pg.locator('li:visible .route-no').textContent(), '3');
+      await checkGuide(pg, 'mobile-eight-light', true);
+      await pg.evaluate(() => { fixture.hand.cardUis[0].RollOvered = true; });
+      await pg.locator('li[data-hit]').first().waitFor({ state: 'attached', timeout: 2500 });
+      assert.equal(await pg.locator('li[data-current] .route-no').textContent(), '3');
+      assert.equal(await pg.locator('li[data-current]').evaluate(row => getComputedStyle(row).opacity), '1');
+      await pg.locator('.route-auto').tap();
+      await pg.locator('li[data-current][data-hit]').waitFor({ timeout: 2500 });
+      await pg.evaluate(() => { fixture.hand.cardUis[0].RollOvered = false; });
+      await pg.locator('li[data-current]').getByText('1', { exact: true }).waitFor({ state: 'attached' });
+      assert.deepEqual(await strip.boundingBox(), original);
+      await pg.locator('.forecast-button').click();
+      await pg.locator('.city-guide').waitFor();
+      await pg.evaluate(() => { fixture.map.isScrollDisappearPlaying = true; });
+      await pg.locator('.city-guide').waitFor({ state: 'hidden' });
+      assert.equal(await pg.evaluate(() => fixture.confirms), 0);
+      await pg.evaluate(() => { fixture.map.isScrollDisappearPlaying = false; });
+      await strip.waitFor();
+    }
+    const pg = sized.page;
+    await pg.evaluate(() => {
+      for (const ui of fixture.hand.cardUis) ui.CanBeSelected = ui.Activated = false;
+    });
+    await pg.waitForFunction(() => !document.querySelector('[data-sgs-peixiu]').shadowRoot.querySelector('.slot:not(.missing)'));
+    const missing = await pg.locator('.routes').evaluate(node => {
+      const b = node.getBoundingClientRect(), { board, obstacles } = fixture.routeGeometry();
+      const active = node.querySelector('li[data-current]');
+      const needs = [...active.querySelectorAll('.slot.missing .slot-suit')].map(el => el.textContent);
+      const summary = active.querySelector('.route-need');
+      const groups = [...summary.querySelectorAll('.need-group')];
+      return { visible: !node.hidden && b.width > 0 && node.scrollWidth <= node.clientWidth + 1
+          && ![board, ...obstacles].some(r => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top),
+        summary: summary.offsetWidth > 0 && needs.length > 0 && groups.length === new Set(needs).size && needs.every(suit => {
+          const count = needs.filter(other => suit === other).length, suffix = count > 1 ? '×' + count : '';
+          return groups.some(group => group.offsetWidth > 0 && group.textContent === suit + suffix);
+        }),
+        taps: [...active.querySelectorAll('.slot')].every(slot => slot.offsetWidth >= 24 && slot.offsetHeight >= 24) };
+    });
+    assert.deepEqual(missing, { visible: true, summary: true, taps: true }, JSON.stringify({ name, missing }));
+    await pg.locator('.forecast-button').tap();
+    await assertGuideClear(pg);
+    await take(pg, name + '-missing');
     await sized.context.close();
   }
-  assert.ok(visibleLayouts > 0 && hiddenLayouts > 0, 'the mobile and tablet matrix exercises both fitting and clipped routes');
+  assert.equal(layouts.length, 76);
+  for (const kind of ['full', 'compact', 'page', 'wrap']) assert.ok(layouts.includes(kind), kind);
   checks.push('花色按钮落在用户截图中「确定」左侧、手牌上方的空位，移动原生按钮栏、选牌、收卷和下次采风时坐标一致');
-  checks.push('手机和平板四档字号：放得下时逐步显示单行路线，空间不足时整块隐藏，未受影响的花色按钮保持固定');
+  checks.push('76 组横屏、竖屏及分屏布局，四档字号均显示路线，花色按钮避让原生控件和抬起的手牌，完整遮挡时仍单独告警');
+  checks.push('地图路径、回合末候选及后续解锁，键盘、触摸、分页、手牌高亮、收卷复位与手动确定');
+  checks.push('手选方案保留到下个落点，偏航回到自动，预览时可切换方案，窄屏无可用手牌仍展示缺少的花色和张数');
   assert.deepEqual(errors, []);
   console.log(checks.join('\n'));
 } finally {

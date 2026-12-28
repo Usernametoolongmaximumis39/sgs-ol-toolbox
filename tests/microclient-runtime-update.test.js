@@ -386,6 +386,30 @@ test('packaged main shell includes the start page, five channel entries without 
   assert.equal(f.requests.length, 0);
 });
 
+test('both password pages wait for committed top-frame IDs and cannot obtain game code', async t => {
+  const boot = fixture(t).start();
+  for (const url of [login, partner]) {
+    const guest = boot.contents('about:blank');
+    guest.emit('did-start-navigation', null, url, false, true, 7, 4);
+    const event = { sender: guest, processId: 8, frameId: 6 };
+    const channel = 'sgs-toolbox:preload-after-commit:v1';
+    assert.match(boot.sync('sgs-toolbox:preload:v1', { ...event }).source, /preload-after-commit/);
+    const waiting = boot.invoke(channel, event);
+    const denied = boot.invoke(channel, { sender: guest, processId: 7, frameId: 4 });
+    guest.getURL = () => url;
+    guest.emit('did-frame-navigate', null, url, 200, '', true, 8, 6);
+    assert.match((await waiting).source, /sgs-toolbox:accounts-ready/);
+    assert.equal((await denied).mode, 'skip');
+    assert.equal((await boot.invoke(channel, { ...event, senderFrame: { url, parent: {} } })).mode, 'skip');
+    assert.equal(boot.sync('sgs-toolbox:source:v1', { ...event }), '');
+    guest.emit('did-start-navigation', null, url, false, true, 8, 6);
+    const redirect = boot.invoke(channel, event);
+    guest.getURL = () => pay;
+    guest.emit('did-frame-navigate', null, pay, 200, '', true, 8, 6);
+    assert.equal((await redirect).mode, 'skip');
+  }
+});
+
 test('official login and reload wait for the actual game renderer even without a redirect', async t => {
   const boot = fixture(t).start();
   for (const from of ['about:blank', login, game]) {

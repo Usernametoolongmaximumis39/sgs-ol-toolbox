@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { FLOW_THEMES } from '../src/plugins/themes-flow/palettes.js';
+import { BUILTIN_THEMES, WHALE_THEMES } from '../src/core/theme-palettes.js';
 import { createMarketServer } from './market-server.mjs';
 
 const output = path.resolve('test-results/themes-flow');
 await mkdir(output, { recursive: true });
 const expectedCoreVersion = JSON.parse(await readFile('package.json', 'utf8')).version;
-const market = await createMarketServer({ port: 0 });
+const rootDir = existsSync('release/market/dev/index.html') ? 'release/market' : 'dist/market';
+const market = await createMarketServer({ rootDir: path.resolve(rootDir), port: 0 });
 let browser;
 const errors = [], checks = [], captures = [];
 const flowIds = FLOW_THEMES.map(theme => theme.id);
@@ -28,9 +31,23 @@ try {
   const ready = () => page.waitForFunction(() => window[Symbol.for('sgs.ol.toolbox.core')]?.manager && !window[Symbol.for('sgs.ol.toolbox.core')].manager.initializing);
   const current = () => api(() => window[Symbol.for('sgs.ol.toolbox.core')].themes.current.id);
   const position = () => host.evaluate(node => { node.style.top = '20px'; node.style.left = '30px'; node.style.right = 'auto'; });
+  const openSection = async id => {
+    const section = host.locator('#' + id);
+    if (!await section.isVisible()) {
+      const all = host.locator('[data-style-link=palette]');
+      if (id === 'core-theme-workshop' && await all.isVisible()) await all.click();
+      else {
+        const chooser = host.locator('.st-choose');
+        if (await chooser.isVisible()) await chooser.click();
+        await host.locator(`[aria-controls="${id}"]`).click();
+      }
+    }
+    await section.waitFor({state:'visible'});
+  };
   const appearanceTab = async () => {
     await host.locator('[data-category=manage]').click();
     await host.getByRole('button', { name: '外观', exact: true }).click();
+    await openSection('core-theme-workshop');
   };
   const choose = async id => {
     const card = host.locator(`[data-theme-id="${id}"]`);
@@ -57,8 +74,9 @@ try {
 
   await appearanceTab();
   const totalCount = await host.locator('[data-theme-id]').count();
-  assert.equal(totalCount, 9 + FLOW_THEMES.length, 'core 9 + 8 non-solid themes');
-  assert.equal(await host.locator('[data-theme-id][data-theme-textured]').count(), FLOW_THEMES.length);
+  assert.equal(totalCount, 1 + BUILTIN_THEMES.length + FLOW_THEMES.length, 'black gold + built-ins + flow');
+  assert.equal(await host.locator('[data-theme-id][data-theme-textured]').count(), WHALE_THEMES.length + FLOW_THEMES.length);
+  for (const id of flowIds) assert.equal(await host.locator(`[data-theme-id="${id}"][data-theme-textured]`).count(), 1);
   checks.push(`主题工坊共展示 ${totalCount} 套主题，流彩主题包 8 套非纯色主题全部带独立纹理预览`);
 
   // Check widths 248 / 280 / 420 across all 8 themes and capture gallery views.
@@ -81,17 +99,13 @@ try {
   // Check four font sizes at 280px width on a textured theme.
   await host.evaluate(node => { node.style.width = '280px'; });
   await choose('themes-flow.jinduan');
-  if (!await host.locator('#core-font-settings').isVisible()) {
-    await host.getByRole('button', { name: '展开界面字号', exact: true }).click();
-  }
+  await openSection('core-font-settings');
   for (const size of ['tiny', 'small', 'standard', 'large']) {
     await host.locator(`[data-font-size="${size}"]`).click();
     assert.equal(await host.locator('.content').evaluate(node => node.scrollWidth <= node.clientWidth), true, `font ${size}: no overflow`);
   }
   await host.locator('[data-font-size="standard"]').click();
-  if (!await host.locator('#core-theme-workshop').isVisible()) {
-    await host.getByRole('button', { name: '展开主题工坊', exact: true }).click();
-  }
+  await openSection('core-theme-workshop');
   checks.push('四档字号（特小/小/标准/大）下非纯色主题面板无横向溢出');
 
   // Capture expanded theme views for all 8 non-solid themes + verify colorScheme.

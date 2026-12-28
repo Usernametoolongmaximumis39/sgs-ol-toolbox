@@ -127,7 +127,10 @@ function checkDependencies(entries, manifest, enabled) {
 function createPluginStore(getDirectory, readBundled = () => [], nativePins = desktopPins) {
   const beta = typeof __SGS_TOOLBOX_BETA__ !== 'undefined' && __SGS_TOOLBOX_BETA__;
   const stable = () => path.join(getDirectory(), 'sgs-toolbox-plugins.json');
-  const filename = () => beta ? path.join(getDirectory(), 'sgs-toolbox-beta-plugins.json') : stable();
+  const preview = () => path.join(getDirectory(), 'sgs-toolbox-beta-plugins.json');
+  // Keep both predecessor files intact so a downgraded host never opens a
+  // library containing packages that require 0.7.
+  const filename = () => beta ? preview() : path.join(getDirectory(), 'sgs-toolbox-plugins-0.7.json');
   let records, tail = Promise.resolve(), migrated = false, preferences = {};
   // This table is owned by the desktop host. A page can write installation
   // records, but cannot replace a denial by removing and re-importing one.
@@ -176,12 +179,9 @@ function createPluginStore(getDirectory, readBundled = () => [], nativePins = de
     }
     return { ...data, ...retainedGrant(entry, pkg) };
   }
-  async function read() {
-    if (records) return records;
-    const stat = file => fs.stat(file).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
-    let file = filename(), info = await stat(file);
-    // Seed the first BETA library from the user's stable packages and disabled states.
-    if (beta && !info) { file = stable(); info = await stat(file); }
+  async function readFile(file) {
+    const info = await fs.stat(file).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    if (!info) return null;
     if (info?.size > fileLimit) throw new Error('共享插件库文件过大');
     const value = info ? JSON.parse(await fs.readFile(file, 'utf8')) : { version: 1, entries: [] };
     if (value?.version !== 1 || !Array.isArray(value.entries)) throw new Error('共享插件库格式无效');
@@ -195,10 +195,47 @@ function createPluginStore(getDirectory, readBundled = () => [], nativePins = de
       next.set(record.id, { revision: entry.revision, source: entry.source, record, ...retainedGrant(entry, installed(record)),
         ...(entry.enabledManaged === true && { enabledManaged: true }) });
     }
-    migrated = value.enabledMigrated === true;
-    preferences = Object.fromEntries([...marketKeys, 'trustedAutoAllow']
+    const preferences = Object.fromEntries([...marketKeys, 'trustedAutoAllow']
       .filter(key => typeof value.preferences?.[key] === 'boolean').map(key => [key, value.preferences[key]]));
-    trustedPermissions = Object.fromEntries(Object.entries(value.trustedPermissions || {}).filter(([digest]) => validHash(digest)));
+    const permissions = Object.fromEntries(Object.entries(value.trustedPermissions || {}).filter(([digest]) => validHash(digest)));
+    return { entries: next, migrated: value.enabledMigrated === true, preferences, permissions };
+  }
+  async function read() {
+    if (records) return records;
+    let library = await readFile(filename());
+    const seed = !library && !beta;
+    if (!library) {
+      library = await readFile(stable());
+      const trial = !beta && await readFile(preview());
+      if (!library) library = trial;
+      else if (trial) {
+        // Versions and revisions in different files are not comparable.
+        // Keep the stable rollback pair on conflict, with an explicit stop
+        // or uninstall in either library taking precedence over auto-start.
+        for (const [id, entry] of trial.entries) {
+          const old = library.entries.get(id);
+          if (!old || (!old.record.uninstalled && entry.record.uninstalled)) library.entries.set(id, entry);
+          else if (!entry.record.enabled && !old.record.uninstalled) old.record.enabled = false;
+        }
+        library.preferences = { ...trial.preferences, ...library.preferences };
+        if (trial.preferences.trustedAutoAllow === false) library.preferences.trustedAutoAllow = false;
+        for (const [digest, states] of Object.entries(trial.permissions)) {
+          if (library.permissions[digest] == null) library.permissions[digest] = {};
+          const saved = library.permissions[digest];
+          for (const [key, state] of Object.entries(states || {})) {
+            if (state === 'deny' || (state === 'ask' && saved[key] !== 'deny')) saved[key] = state;
+          }
+        }
+      }
+    }
+    const next = library?.entries || new Map();
+    if (seed && library) for (const entry of next.values()) {
+      entry.source = 'write';
+      entry.enabledManaged = true;
+    }
+    migrated = library?.migrated ?? false;
+    preferences = library?.preferences || {};
+    trustedPermissions = library?.permissions || {};
     for (const [id, pkg] of builtins()) {
       const existing = next.get(id);
       if (!existing) next.set(id, { record: checkedRecord({ id, enabled: true, active: pkg }), revision: 1, source: 'other' });
@@ -207,6 +244,7 @@ function createPluginStore(getDirectory, readBundled = () => [], nativePins = de
           previous: existing.record.previous?.builtin ? pkg : existing.record.previous };
       }
     }
+    if (seed && library) await save(next);
     return (records = next);
   }
   async function save(next, enabledMigrated = migrated, nextPreferences = preferences, nextTrusted = trustedPermissions) {

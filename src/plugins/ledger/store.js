@@ -19,21 +19,57 @@ function openStore(win, scope, fail, database, table, schema) {
     await ready; if (disposed || scope.signal.aborted) return null;
     if (!db) throw new Error('本机账本数据库未就绪');
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(table, mode), request = action(tx.objectStore(table));
+      const tx = db.transaction(table, mode);
+      let request;
+      try { request = action(tx.objectStore(table)); }
+      catch (error) { try { tx.abort(); } catch {} reject(error); return; }
       tx.oncomplete = () => resolve(request?.result);
-      tx.onabort = tx.onerror = () => reject(tx.error || request?.error || new Error('账本数据库操作失败'));
+      tx.onabort = () => reject(tx.error || request?.error || new Error('账本数据库操作未完成'));
     });
   }
   return transaction;
 }
 
 // Keep the original archive readable by older installed or rolled-back packages.
-export function openLedgerStore(win, scope, fail, database = 'sgs-toolbox-ledger-v1') {
+export const LEDGER_DATABASE = 'sgs-toolbox-ledger-v1';
+export function openLedgerStore(win, scope, fail, database = LEDGER_DATABASE) {
   const transaction = openStore(win, scope, fail, database, 'records', db => {
     db.createObjectStore('records', { keyPath: 'id' }).createIndex('account', 'account');
   });
   return { list: id => transaction('readonly', store => store.index('account').getAll(id)),
-    put: row => transaction('readwrite', store => store.put(row)) };
+    put: row => transaction('readwrite', store => store.put(row)),
+    insertMissing: (rows, owner, current) => transaction('readwrite', store => {
+      let index = 0;
+      const result = { inserted: 0, snapshot: null };
+      // Batches limit outstanding requests. The lookup, adds and final read
+      // still share one transaction, so a cancelled restore cannot be partial.
+      function batch() {
+        if (!current()) { store.transaction.abort(); return; }
+        if (index === rows.length) {
+          const read = store.index('account').getAll(owner);
+          read.onsuccess = () => {
+            if (!current()) { store.transaction.abort(); return; }
+            result.snapshot = read.result;
+          };
+          return;
+        }
+        const end = Math.min(index + 64, rows.length);
+        let remaining = end - index;
+        const complete = () => { if (--remaining === 0) batch(); };
+        for (; index < end; index++) {
+          const row = rows[index];
+          if (row.account !== owner || row.restoredLocally !== true) { store.transaction.abort(); return; }
+          const existing = store.getKey(row.id);
+          existing.onsuccess = () => {
+            if (existing.result !== undefined) { complete(); return; }
+            const writing = store.add(row);
+            writing.onsuccess = () => { result.inserted++; complete(); };
+          };
+        }
+      }
+      batch();
+      return { result };
+    }) };
 }
 
 export function openLedgerSyncCache(win, scope, fail) {

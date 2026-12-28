@@ -767,6 +767,12 @@ function mountAccounts(mountLocalSyncPanel, mountGithubQuality, mountSeckillSche
     if (androidChannel) startPage.selectAndroidChannel(androidChannel);
     showActiveTab(false);
   }
+  window.addEventListener('sgs-open-start-feedback', event => {
+    if (!startPage || tabs.floating) return;
+    openStartPage();
+    startPage.openFeedback();
+    event.preventDefault();
+  });
   function renderCreate() {
     choices.textContent = '';
     for (const { id, name } of tabs.channels) {

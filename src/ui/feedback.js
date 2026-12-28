@@ -1,9 +1,10 @@
-import { EDITION } from '../core/distribution.js';
-import { CORE_VERSION } from '../core/version.js';
-import { checkFeedbackVersion, UPDATE_FEEDBACK, feedbackAccountId, feedbackRandomId, postFeedback } from '../core/feedback.js';
+import { feedbackAccountId, postFeedback } from '../core/feedback.js';
 
 export const FEEDBACK_STYLES = `
 .feedback-form{display:grid;gap:7px;min-width:0}
+.feedback-ticket textarea{min-height:0!important;height:54px;resize:none!important;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.feedback-ticket button{white-space:nowrap;min-height:32px}
+.feedback-ticket .muted{line-height:1.55;overflow-wrap:anywhere}
 .feedback-form textarea{box-sizing:border-box;width:100%;min-height:76px;resize:vertical;padding:8px 9px;border:1px solid var(--sgs-border);border-radius:7px;background:var(--sgs-surface);color:var(--sgs-text);font:13px/1.5 var(--sgs-font,sans-serif)}
 .feedback-form textarea::placeholder{color:var(--sgs-muted)}
 .feedback-form textarea:focus{outline:1px solid var(--sgs-accent);outline-offset:1px;border-color:var(--sgs-accent)}
@@ -22,80 +23,66 @@ export const FEEDBACK_STYLES = `
 .feedback-replies article p.muted{font-size:11px}
 `;
 
-export function createFeedbackForm(win, doc, scope, getAccount, getReplyToken, {
-  version = () => `${CORE_VERSION}-${EDITION}`, post = (path, data) => postFeedback(win, scope, path, data),
-} = {}) {
+export function createFeedbackForm(win, doc, scope, getAccount, inbox, {
+  launch, label, hint, launchError,
+  post = (path, data) => postFeedback(win, scope, path, data),
+}) {
   const form = doc.createElement('form');
-  form.className = 'feedback-form';
-  form.innerHTML = `
-    <textarea name="message" aria-label="反馈内容" aria-describedby="feedback-disclosure" maxlength="2000" rows="3" placeholder="描述遇到的问题或想要的功能" required></textarea>
-    <span id="feedback-disclosure" class="muted">提交时发送反馈内容、工具箱版本、回复凭据及可读取的游戏 ID 和昵称，服务器会记录连接 IP。回复仅在原设备首次收到时的在线期间显示。请勿填写密码。</span>
-    <div class="actions"><button type="submit" disabled>提交反馈</button></div>
-    <span class="feedback-status muted" role="status"></span>`;
+  form.className = 'feedback-form feedback-ticket';
+  form.innerHTML = [
+    '<button type="button" class="main"></button><span class="muted"></span>',
+    '<textarea name="message" rows="2" maxlength="64" aria-label="工单编号" placeholder="粘贴工单编号" spellcheck="false" autocomplete="off" required></textarea>',
+    '<button type="submit" disabled>绑定工单</button>',
+    '<span class="feedback-status muted" role="status"></span>',
+    '<span class="muted">绑定会发送游戏 ID 和回复凭据。请在本机收到提醒的这次登录中查看回复。</span>',
+  ].join('');
   const input = form.elements.message;
-  const submit = form.querySelector('button');
+  const submit = form.querySelector('[type=submit]');
   const status = form.querySelector('[role=status]');
-  let attempt, outdated = false;
-
-  const showStatus = (message, error = false) => {
-    status.classList.toggle('error', error);
+  const ticket = () => input.value.toUpperCase().replace(/[\s-]/g,'');
+  const show = (message, error = true) => {
     status.textContent = message;
+    status.classList.toggle('error', error);
   };
-  input.addEventListener('input', () => {
-    if (input.readOnly) return;
-    if (outdated) return;
-    submit.disabled = !input.value.trim();
-    showStatus('');
-  });
-  form.addEventListener('submit', async event => {
+  const open = form.querySelector('[type=button]');
+  open.textContent = label;
+  open.nextElementSibling.textContent = hint;
+  open.onclick = () => {
+    try { if (launch() === false) show(launchError); }
+    catch { show(launchError); }
+  };
+  input.oninput = () => {
+    submit.disabled = !ticket() || input.readOnly;
+    show('',false);
+  };
+  form.onsubmit = async event => {
     event.preventDefault();
-    const message = input.value.trim();
-    if (!message || outdated || input.readOnly || scope.closed) return;
-
-    const account = getAccount();
-    const userId = feedbackAccountId(account.id) || null;
-    const nickname = userId ? Array.from(account.nickname?.trim() || '').slice(0, 128).join('') || null : null;
-    input.readOnly = true;
-    submit.disabled = true;
-    showStatus('正在核对版本…');
+    if (input.readOnly || scope.closed) return;
+    const code = ticket();
+    if (!/^[A-F0-9]{24}$/.test(code)) return show('请粘贴完整的 24 位工单编号。');
+    const account = () => feedbackAccountId(getAccount()?.id);
+    const userId = account();
+    if (!userId) return show('请先登录要接收回复的游戏账号。');
+    input.readOnly = submit.disabled = true;
+    show('正在绑定…',false);
     try {
-      const problem = await checkFeedbackVersion(post, version());
+      const replyToken = await inbox.webToken(userId);
       if (scope.closed) return;
-      if (problem) {
-        outdated = problem === UPDATE_FEEDBACK;
-        return showStatus(problem, true);
-      }
-      if (feedbackAccountId(getAccount().id) !== (userId || '')) return showStatus('当前游戏账号已切换，请重试。', true);
-      showStatus('正在提交…');
-      if (attempt?.message !== message || attempt.userId !== userId || attempt.nickname !== nickname) {
-        const id = feedbackRandomId(win, 16);
-        const replyToken = await getReplyToken(userId);
-        if (scope.closed) return;
-        if (feedbackAccountId(getAccount().id) !== (userId || '')) {
-          showStatus('当前游戏账号已切换，请重试。', true); return;
-        }
-        attempt = { id, message, version: version(), userId, nickname, ...(replyToken && { replyToken }) };
-      }
-      const { status, body } = await post('', attempt);
-      if (status === 412) {
-        outdated = true;
-        showStatus(UPDATE_FEEDBACK, true);
-      } else if (status === 429) {
-        showStatus('提交过于频繁，请稍后重试。', true);
-      } else if (body?.ok === true) {
-        showStatus(attempt.replyToken ? '反馈已收到，感谢提供意见。' : '反馈已收到。当前设备无法保存回复凭据。');
+      if (account() !== userId) return show('游戏账号已切换，请重试。');
+      if (!replyToken) return show('无法保存回复凭据，请检查本机存储。');
+      const {status,body} = await post('/bind', {ticket:code,userId,replyToken});
+      if (scope.closed) return;
+      if (body?.ok === true) {
         input.value = '';
-        attempt = undefined;
-      } else {
-        showStatus('提交失败，内容已保留。请稍后重试。', true);
-      }
-    } catch {
-      if (!scope.closed) showStatus('暂时无法确认送达，内容已保留。请稍后重试。', true);
-    } finally {
-      input.readOnly = false;
-      submit.disabled = outdated || !input.value.trim();
-    }
-  });
+        show(account() === userId ? '绑定成功，有回复时会在游戏内提醒。' : '已绑定到切换前的游戏账号。',false);
+        inbox.refresh();
+      } else if (status === 409) show('该工单已绑定其他账号或设备。');
+      else if (status === 404) show('找不到该工单，请核对编号。');
+      else if (status === 429) show('操作太频繁，请稍后重试。');
+      else show('绑定失败，编号已保留。请稍后重试。');
+    } catch { if (!scope.closed) show('暂时无法确认绑定，请稍后重试。'); }
+    finally { input.readOnly = false; submit.disabled = !ticket(); }
+  };
   return form;
 }
 

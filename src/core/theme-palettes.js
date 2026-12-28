@@ -25,3 +25,28 @@ export const THEMES = [
     bg: '#fcf6f5', surface: '#f6ebe9', raised: '#edddda', text: '#442e32', muted: '#6e545a', accent: '#853b50', border: '#c3a2a6', danger: '#a12b36', scheme: 'light',
   } },
 ];
+
+// The original "themes.*" set is also used when migrating the old palette
+// plugin. Illustrated skins are core-owned, outside that plugin's namespace.
+import { WHALE_NIGHT, WHALE_DAY } from '../shared/whale-mode.js';
+export { WHALE_NIGHT, WHALE_DAY, WHALE_BROADCAST, whaleMode } from '../shared/whale-mode.js';
+export const WHALE_THEMES = [
+  { id: WHALE_NIGHT, name: '深海星潜 · 鲸鱼娘', description: '夜蓝微光，冰青潮汐', tokens: {
+    scheme: 'dark', bg: '#0c1530', bg2: '#101f45', surface: '#122044', raised: '#192c5c',
+    text: '#eaf4ff', muted: '#9ebae0', accent: '#4d6bfe', accent2: '#67e8f9',
+    border: '#345986', danger: '#fb7185', radius: '14px',
+    backdrop: 'radial-gradient(ellipse at 12% 0%,#1e51885c,transparent 38%),radial-gradient(ellipse at 98% 94%,#364ac73b,transparent 48%),linear-gradient(160deg,#101f45,#0c1530 68%)',
+    card: 'radial-gradient(ellipse at 6% 0%,#287ec32b,transparent 62%),linear-gradient(115deg,#182e5952,transparent)',
+    compact: 'radial-gradient(ellipse at 8% 0%,#18618c99,transparent 48%),radial-gradient(ellipse at 92% 95%,#28449a8c,transparent 58%),linear-gradient(120deg,#122044,#0c1530)',
+  } },
+  { id: WHALE_DAY, name: '冰海奶芙 · 鲸鱼娘', description: '冰川晴蓝，柔白云海', tokens: {
+    scheme: 'light', bg: '#f0f6ff', bg2: '#dcecff', surface: '#ffffff', raised: '#e6f0ff',
+    text: '#0f172a', muted: '#475569', accent: '#4d6bfe', accent2: '#38bdf8',
+    border: '#bfd5f8', danger: '#b42346', radius: '14px',
+    backdrop: 'radial-gradient(ellipse at 90% 0%,#cbe7ff,transparent 48%),linear-gradient(145deg,#f8fbff,#f0f6ff 70%,#e5f1ff)',
+    card: 'radial-gradient(ellipse at 0% 0%,#e5f2ff88,transparent 70%),linear-gradient(135deg,#ffffff96,#f7fbff54)',
+    compact: 'radial-gradient(ellipse at 96% 100%,#b4dfff,transparent 58%),linear-gradient(100deg,#ffffff,#edf6ff 72%)',
+  } },
+];
+// Black gold and jade occupy the first row. Keep the two skins together.
+export const BUILTIN_THEMES = [THEMES[0], ...WHALE_THEMES, ...THEMES.slice(1)];

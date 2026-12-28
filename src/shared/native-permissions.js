@@ -48,6 +48,7 @@ const profiles = {
   'skill-sandbox': 'panel events game input',
   'focus-cockpit': 'panel storage events game audio notify',
   'caster-overlay': 'panel storage events game files clipboard notify',
+  studio: 'panel storage events account game network upload clipboard notify appearance input navigation',
   'shanhe-run': 'panel events account game actions spend network files input',
 };
 const pageOnly = Object.freeze(['page']);
@@ -89,7 +90,6 @@ const userActions = new Map([
   ['poker-lobby@0.3.123', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.124', ['upload', 'files', 'clipboard']],
   ['stargazing@0.3.3', ['navigation']],
-  ['ledger@0.3.42', ['files']],
   ['stargazing@0.3.2', ['navigation']],
   ['appearances@0.4.67', ['files', 'navigation']],
   ['appearances@0.4.68', ['files', 'navigation']],

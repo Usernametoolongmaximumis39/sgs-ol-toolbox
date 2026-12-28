@@ -19,7 +19,8 @@ export function run() {
  installMicroAPIs(window);
  const scope=new ResourceScope(), listeners=new Set();
  let alerts=['元宝较上次在线减少 2000，上次 205199 → 本次 203199，已达到阈值 2000，请立即检查账号与物品使用情况。'];
- const ctx={window,document,scope,ui:{},themes:{current:BLACK_GOLD,subscribe:()=>()=>{}}};
+ const ctx={window,document,scope,ui:{},themes:{current:BLACK_GOLD,subscribe:()=>()=>{}},
+   native:{account:()=>({id:'41'})},permissions:{has:name=>name==='notify'}};
  Object.assign(ctx.ui,mountPluginUI(ctx,()=>ctx));
  const controller={getAlerts:()=>alerts,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},dismissAlerts(){alerts=[];for(const fn of listeners)fn()}};
  renderAlerts(ctx,controller);return {scope};

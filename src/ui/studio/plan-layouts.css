@@ -1,0 +1,221 @@
+/* Four rearrangements of the same shell. The core layout has no rules here.
+   Every selector excludes the collapsed strip, which belongs to the core. */
+.plan-visor,.plan-opened{display:none}
+.shell .qd-bar .plan-fold[hidden]{display:none!important}
+.plan-fold svg{transition:transform .15s}
+.plan-fold[aria-expanded=true] svg{transform:rotate(180deg)}
+@media(prefers-reduced-motion:reduce){.plan-fold svg{transition:none}}
+
+/* 平显: brand, four live cells and one row of commands. */
+:host([data-studio][data-ui-plan=visor]:not([data-collapsed])) .shell>:is(.st-context,.status){display:none}
+:host([data-studio][data-ui-plan=visor]:not([data-collapsed])) .shell .brand{padding-block:4px 2px}
+:host([data-studio][data-ui-plan=visor]:not([data-collapsed])) .shell>.plan-visor{
+ display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;flex:none;margin:0 9px
+}
+.shell .plan-visor button{
+ display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;height:40px;margin:0;padding:2px 1px;
+ overflow:hidden;border:0;border-radius:9px;box-shadow:none;background:var(--layer);color:var(--txt);white-space:nowrap;cursor:pointer
+}
+.plan-visor b{max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:calc(15px + var(--sgs-font-offset,0px)*.5);line-height:1.2;font-weight:660;font-variant-numeric:tabular-nums}
+.plan-visor b[data-size=long]{font-size:12px;letter-spacing:-.3px}
+.plan-visor b[data-muted]{color:var(--low)}
+.plan-visor small{font-size:min(var(--sm),13px);line-height:1.25;color:var(--low)}
+.shell .plan-visor button:hover{background:var(--sheet)}
+.shell .plan-visor button[aria-pressed=true]{background:var(--hint);box-shadow:inset 0 -2px var(--gold)}
+.plan-visor button[aria-pressed=true] b{color:var(--gold)}
+.plan-visor button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+:host([data-studio][data-ui-plan=visor]:not([data-collapsed])) .shell .qd-bar{display:flex;gap:3px;margin:3px 9px 4px;padding:0}
+:host([data-studio][data-ui-plan=visor]:not([data-collapsed])) .shell .qd-bar button{
+ flex:1 1 0;min-width:0;min-height:29px;padding:2px;justify-content:center;overflow:hidden;white-space:nowrap
+}
+:host([data-studio][data-ui-plan=visor]:not([data-collapsed])) .shell .qd-bar :is(.st-overflow,.plan-fold){flex:0 0 28px}
+:host([data-studio][data-ui-plan=visor]:not([data-collapsed])) .shell .qd-bar .plan-fold{order:1}
+:host([data-studio][data-ui-plan=visor]:not([data-collapsed]):not([data-plan-size=wide])) .shell .qd-bar [data-quick-entry] svg,
+:host([data-studio][data-ui-plan=visor]:not([data-collapsed])) .shell .qd-bar kbd{display:none}
+:host([data-studio][data-ui-plan=visor][data-plan-fold]:not([data-collapsed]):not([data-edge-fixed])) .shell{height:auto;min-height:0}
+:host([data-studio][data-ui-plan=visor][data-plan-fold]:not([data-collapsed]):not([data-edge-fixed])) .shell>:is(.content,.qd-page,.nav,.footer,.st-height){display:none!important}
+
+/* 侧轨: commands and categories share one 40px column at the right edge. */
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell{
+ --st-context-edge:100px;box-sizing:border-box;display:grid;
+ grid-template:"brand brand" auto "view quick" auto "view nav" minmax(0,1fr) "line line" auto / minmax(0,1fr) 40px
+}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed]):not([data-edge-fixed])) .shell{
+ height:min(var(--st-height,min(max(570px,90vh),100vh - 20px)),100vh);
+ height:min(var(--st-height,min(max(570px,90dvh),100dvh - 20px)),100dvh)
+}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell>.brand{grid-area:brand}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell>:is(.content,.qd-page){
+ grid-area:view;min-width:0;container-type:inline-size;border-top:1px solid var(--line);padding-inline:9px
+}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])[data-plan-size=narrow]) .shell>:is(.content,.qd-page){padding-inline:6px}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell>:is(.status,.st-context){grid-area:line;margin:0}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell>.st-context{border-top:1px solid var(--line);padding-right:18px}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell>:is(.qd-bar,.nav){
+ display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:2px;min-width:0;margin:0;padding:4px 2px;
+ border:0;border-left:1px solid var(--line);border-radius:0;box-shadow:none;background:none
+}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell>.qd-bar{grid-area:quick;border-top:1px solid var(--line)}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell>.nav{
+ grid-area:nav;min-height:0;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none;
+ background:linear-gradient(var(--line),var(--line)) center top/24px 1px no-repeat
+}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell .nav::-webkit-scrollbar{display:none}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell>:is(.qd-bar,.nav) button{
+ display:flex;flex:0 0 auto;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-width:0;min-height:40px;
+ margin:0;padding:3px 0;box-shadow:none;font-size:min(var(--sm),12px);line-height:1.25;white-space:nowrap;text-align:center
+}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell>.qd-bar button{font-size:11px}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed]):not([data-st-short])) .shell>.qd-bar [data-quick-entry=search]:not([aria-pressed=true],:hover){background:none}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell>.qd-bar .st-overflow{min-height:28px}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell .qd-bar kbd{display:none}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])) .shell .nav button[aria-selected=true]:before{left:0;top:calc(50% - 9px);width:2px;height:18px}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])[data-st-short]) .shell>:is(.qd-bar,.nav) button{min-height:26px;padding:2px 0}
+:host([data-studio][data-ui-plan=rail]:not([data-collapsed])[data-st-short]) .shell>.qd-bar [data-quick-entry] svg{display:none}
+
+/* 母港: keep the shell's category tabs above every panel, including settings
+   and other pages without a plugin picker. Only home uses the tile grid. */
+:host([data-studio][data-ui-plan=port]:not([data-collapsed])) .shell>.brand{order:-3}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed])) .shell>.st-context{order:-2}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed])) .shell>.nav{order:-1}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed]):not([data-quick=home])) .shell>.st-context,
+:host([data-studio][data-ui-plan=port][data-quick]:not([data-quick=home])) .shell>.nav{display:none}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed]):not([data-quick])) .shell>.nav{
+ gap:3px;padding:3px 9px 4px;box-shadow:none;background:none
+}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed]):not([data-quick])) .shell>.nav button{
+ flex:1 1 0;min-height:30px;padding:2px 0;font-size:var(--md)
+}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed]):not([data-quick])) .shell>.nav button svg{display:none}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed]):not([data-quick])) .shell>.nav button[aria-selected=true]:before{top:auto;bottom:0}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed]):not([data-quick])) .shell>.nav .nav-alert{top:-5px;right:-1px}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed]):not([data-quick])) .shell>.nav [data-claim-pending]:after{top:2px;left:2px}
+:host([data-studio][data-ui-plan=port][data-quick=home]:not([data-collapsed])) .shell>.nav{
+ display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:4px 11px 8px;box-shadow:none;background:none
+}
+:host([data-studio][data-ui-plan=port][data-quick=home]:not([data-collapsed])) .shell>.nav button{
+ min-width:0;min-height:52px;padding:6px 2px;flex-direction:column;gap:4px;background:var(--layer);color:var(--txt);border-radius:12px;font-size:var(--md)
+}
+:host([data-studio][data-ui-plan=port][data-quick=home]:not([data-collapsed])) .shell>.nav button:hover{background:var(--sheet);color:var(--gold)}
+:host([data-studio][data-ui-plan=port][data-quick=home]:not([data-collapsed])) .shell>.nav button svg{color:var(--gold)}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed])) .shell>:is(.content,.qd-page){border-top:1px solid var(--line)}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed])) .shell>.qd-bar{
+ order:1;display:flex;gap:4px;margin:0;padding:5px 9px;border-radius:0;background:none;box-shadow:0 -1px var(--line)
+}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed])) .shell>.qd-bar button{
+ flex:1 1 0;min-width:0;min-height:46px;padding:4px 1px;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+ overflow:hidden;color:var(--low);font-size:var(--sm);line-height:1.3;white-space:nowrap;text-align:center
+}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed])) .shell>.qd-bar [data-quick-entry=search]{background:none;box-shadow:none}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed])) .shell>.qd-bar button:is(:hover,[aria-pressed=true]){color:var(--gold);background:var(--hint)}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed])) .shell>.qd-bar [data-quick-entry] svg{width:20px;height:20px}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed])) .shell>.qd-bar .st-overflow{flex:0 0 42px}
+:host([data-studio][data-ui-plan=port]:not([data-collapsed])) .shell .qd-bar kbd{display:none}
+:host([data-studio][data-ui-plan=port][data-st-short]:not([data-collapsed])) .shell>.qd-bar{padding-block:3px}
+:host([data-studio][data-ui-plan=port][data-st-short]:not([data-collapsed])) .shell>.qd-bar button{min-height:34px}
+:host([data-studio][data-ui-plan=port][data-st-short]:not([data-collapsed])) .shell>.qd-bar [data-quick-entry] svg{display:none}
+:host([data-studio][data-ui-plan=port][data-quick=home][data-st-short]:not([data-collapsed])) .shell>.nav{gap:4px;padding-block:2px 4px}
+:host([data-studio][data-ui-plan=port][data-quick=home][data-st-short]:not([data-collapsed])) .shell>.nav button{min-height:30px;padding:2px}
+
+/* 双域: one tool row, then the plugin list beside its content. */
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell{
+ --st-context-edge:100px;box-sizing:border-box;display:grid;
+ grid-template:"brand brand" auto "nav quick" auto "view view" minmax(0,1fr) "open open" auto "line line" auto / minmax(0,1fr) auto
+}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>.brand{grid-area:brand}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>:is(.content,.qd-page){grid-area:view;min-width:0}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>:is(.status,.st-context){grid-area:line;margin:0}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>.st-context{border-top:1px solid var(--line);padding-right:18px}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>:is(.qd-bar,.nav){
+ display:flex;align-items:center;gap:1px;min-width:0;margin:0;border:0;border-radius:0;background:none;box-shadow:0 1px var(--line)
+}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>.nav{grid-area:nav;padding:3px 2px 3px 7px}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>.qd-bar{grid-area:quick;padding:3px 7px 3px 4px}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>:is(.qd-bar,.nav) button{
+ position:relative;min-width:0;min-height:32px;margin:0;padding:0 1px;flex-direction:row;justify-content:center;white-space:nowrap;overflow:hidden
+}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>.nav button{flex:1 1 0;font-size:var(--md)}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>.nav button svg{display:none}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell .nav button[aria-selected=true]:before{top:auto;bottom:0}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>.qd-bar button{flex:0 0 29px;width:29px}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>.qd-bar [data-quick-entry=search]{background:none;box-shadow:none}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>.qd-bar button:is(:hover,[aria-pressed=true]){background:var(--hint)}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell .qd-bar kbd{display:none}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed]):not([data-plan-size=narrow])) .shell>.qd-bar [data-quick-entry] span,
+:host([data-studio][data-ui-plan=dual][data-plan-size=medium]:not([data-collapsed])) .shell>.nav button span:not(.nav-alert){
+ position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)
+}
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed]):not([data-plan-size=narrow])) .shell>.qd-bar [data-quick-entry] svg,
+:host([data-studio][data-ui-plan=dual][data-plan-size=medium]:not([data-collapsed])) .shell>.nav button svg{display:block;width:18px;height:18px}
+:host([data-studio][data-ui-plan=dual][data-plan-size=narrow]:not([data-collapsed])) .shell{
+ grid-template:"brand" auto "quick" auto "nav" auto "view" minmax(0,1fr) "open" auto "line" auto / minmax(0,1fr)
+}
+:host([data-studio][data-ui-plan=dual][data-plan-size=narrow]:not([data-collapsed])) .shell>.qd-bar{padding:2px 7px 0;box-shadow:none}
+:host([data-studio][data-ui-plan=dual][data-plan-size=narrow]:not([data-collapsed])) .shell>.qd-bar [data-quick-entry]{flex:1 1 0;width:auto;gap:3px}
+:host([data-studio][data-ui-plan=dual][data-plan-size=narrow]:not([data-collapsed])) .shell>.nav{padding:2px 7px 3px}
+:host([data-studio][data-ui-plan=dual][data-st-short]:not([data-collapsed])) .shell>:is(.qd-bar,.nav) button{min-height:28px}
+
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed])) .shell>.plan-opened:not([hidden]){
+ grid-area:open;display:flex;align-items:flex-start;gap:6px;min-width:0;padding:4px 9px;border-top:1px solid var(--line);font-size:var(--sm)
+}
+.plan-opened>span{flex:none;color:var(--low);line-height:26px;white-space:nowrap}
+.plan-opened-list{display:flex;flex-wrap:wrap;gap:4px;flex:1;min-width:0;max-height:56px;overflow:hidden auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.shell .plan-opened button{
+ display:flex;align-items:center;gap:4px;max-width:100%;min-width:0;min-height:26px;margin:0;padding:2px 7px;border:0;border-radius:8px;box-shadow:none;
+ background:var(--layer);color:var(--txt);font-size:var(--sm);line-height:1.35;cursor:pointer
+}
+.plan-opened button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plan-opened button svg{flex:none;width:13px;height:13px;color:var(--low)}
+.shell .plan-opened button:hover{background:var(--sheet)}
+.shell .plan-opened button[aria-pressed=true]{background:var(--hint);color:var(--gold)}
+.plan-opened button[data-folded] span{color:var(--low)}
+.plan-opened button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+:host([data-st-short]) .plan-opened-list{max-height:26px}
+
+/* The list stays in the plugin header's own markup. With the header's box
+   removed, the switcher and the title row become columns of the page. A
+   negative margin keeps the list's height out of the rows beside it. */
+:host([data-studio][data-ui-plan=dual]:not([data-collapsed]):not([data-quick])) .shell>.content[data-plan-pinned]{
+ --plan-list:118px;display:grid;grid-template-columns:var(--plan-list) minmax(0,1fr);grid-auto-rows:max-content;align-content:start;column-gap:8px;
+ container-type:size;padding:0 9px 9px 5px;scroll-padding-top:52px
+}
+:host([data-studio][data-ui-plan=dual][data-plan-size=medium]:not([data-collapsed]):not([data-quick])) .shell>.content[data-plan-pinned]{--plan-list:40px;column-gap:6px;padding-inline:3px 7px}
+.shell>.content[data-plan-pinned]>*{grid-column:2;min-width:0}
+.shell>.content[data-plan-pinned]>.plugin-group{container-type:inline-size}
+.shell .content[data-plan-pinned]>.plugin-header[data-st-picker]{display:contents}
+.shell .content[data-plan-pinned]>.plugin-header>*{grid-column:2;min-width:0}
+.shell .content[data-plan-pinned]>.plugin-header>.st-picker{
+ grid-row:1;position:sticky;top:0;z-index:9;padding:6px 0;background:var(--base);box-shadow:0 1px var(--line)
+}
+.shell .content[data-plan-pinned] .st-choose small{display:none}
+.shell .content[data-plan-pinned]>.plugin-header[data-st-picker]>.plugin-switcher{
+ grid-column:1;grid-row:1/span 60;align-self:start;align-content:start;position:sticky;top:0;box-sizing:border-box;
+ height:100cqh;max-height:none;margin:0 0 -100cqh;padding:7px 4px 4px 0;overflow:hidden auto;overscroll-behavior:contain;
+ border:0;border-right:1px solid var(--line);border-radius:0;background:none;box-shadow:none;scrollbar-width:none
+}
+.shell .content[data-plan-pinned] .plugin-switcher::-webkit-scrollbar{display:none}
+.shell .content[data-plan-pinned]>[data-st-picker]>.plugin-switcher .plugin-toggle{
+ grid-template:auto / 20px minmax(0,1fr);gap:0 5px;width:100%;min-width:0;min-height:36px;padding:5px 3px;font-size:var(--md);line-height:1.3
+}
+.shell .content[data-plan-pinned]>[data-st-picker]>.plugin-switcher .plugin-toggle:after,
+.shell .content[data-plan-pinned] .plugin-toggle :is(.plugin-chevron,.plugin-placeholder-state){display:none}
+.shell .content[data-plan-pinned] .plugin-toggle .plugin-title{overflow-wrap:anywhere}
+.shell .content[data-plan-pinned] .plugin-toggle[aria-current=true]{box-shadow:inset 2px 0 var(--gold)}
+:host([data-plan-size=medium]) .shell .content[data-plan-pinned]>[data-st-picker]>.plugin-switcher .plugin-toggle{grid-template-columns:minmax(0,1fr);padding-inline:0;justify-items:center}
+:host([data-plan-size=medium]) .content[data-plan-pinned] .plugin-toggle .plugin-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* Leave the height grip clear of the last row. */
+@media(min-height:481px){
+ :host([data-studio]:is([data-ui-plan=rail],[data-ui-plan=dual],[data-ui-plan=port]):not([data-collapsed]):not([data-edge-fixed])) .shell{box-sizing:border-box;padding-bottom:10px}
+}
+@media(max-height:480px){
+ :host([data-studio][data-ui-plan=rail]:not([data-collapsed]):not([data-edge-fixed])) .shell{height:100vh;height:100dvh}
+}
+@media(pointer:coarse){
+ :host([data-studio][data-ui-plan=port]:not([data-collapsed]):not([data-quick])) .shell>.nav button{min-height:34px}
+ :host([data-studio][data-ui-plan=visor]:not([data-collapsed])) .shell .qd-bar button{min-height:36px}
+ :host([data-studio][data-ui-plan=visor]:not([data-collapsed])) .shell .qd-bar :is(.st-overflow,.plan-fold){flex-basis:34px}
+ .shell .plan-opened button{min-height:34px}
+ .plan-opened>span{line-height:34px}
+ .plan-opened-list{max-height:72px}
+}

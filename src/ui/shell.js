@@ -4,25 +4,29 @@ import { userErrorMessage } from '../core/market-display.js';
 import { createPluginMarket, MARKET_STYLES } from './plugin-market.js';
 import { createOperationConfirmation, createPluginPermissionRequester, nativePermissionStatus, PERMISSION_DIALOG_STYLES, PERMISSION_STYLES, syncTrustedSetting, trustedPermissionSetting } from './plugin-permissions.js';
 import { mountPanelSwitcher, PANEL_SWITCHER_STYLES } from './panel-switcher.js';
+import { createPanelPositions } from './panel-position.js';
 import { createGameViewport } from './game-viewport.js';
 import { panelViewport, SMALL_VIEWPORT_MESSAGE } from '../shared/panel-viewport.js';
+import { placeNotice } from './notice-position.js';
 import { installEdgeSwipe } from './edge-swipe.js';
 import { LOCAL_MARKET_URL, GITHUB_MARKET_URL } from '../core/market-connection.js';
-import { DEVELOPMENT, EDITION, MICROCLIENT, PUBLIC_UPDATE_URL } from '../core/distribution.js';
+import { BETA, STABLE_UPDATE_URL, DEVELOPMENT, EDITION, MICROCLIENT, PUBLIC_UPDATE_URL } from '../core/distribution.js';
 import { mountCardStyleWorkshop } from './card-style-workshop.js';
 import { mountThemeWorkshop } from './theme-workshop.js';
 import { OPTIONAL_THEME_TOKENS } from '../core/themes.js';
 import { CONTROL_STYLES, controlIcon, styleSwitch, helpTip } from './controls.js';
 import { CORE_VERSION } from '../core/version.js';
-import { connectionPanel, CONNECTION_STYLES } from './connections.js';
 import { changelogPanel, CHANGELOG_STYLES, hasChangelog } from './changelog.js';
+import { connectionPanel, CONNECTION_STYLES } from './connections.js';
 import { DEFAULT_SCREENSHOT_SHORTCUT, shortcutFromEvent, shortcutLabel } from '../core/screenshot.js';
 import { findPluginUpdates, compareVersions } from '../market/updates.js';
 import { selectGamePanels } from '../core/game-view.js';
 import { comparePanelOrder } from '../core/plugin-contract.js';
 import { createIcon } from './icons.js';
+import { openFeedbackPage } from './feedback-link.js';
 import { createFeedbackForm, createFeedbackReplies, FEEDBACK_STYLES } from './feedback.js';
-import { createFeedbackInbox } from '../core/feedback.js';
+import { createBetaForm, BETA_FEEDBACK_CSS } from './beta-feedback.js';
+import { createFeedbackInbox, feedbackAccountId } from '../core/feedback.js';
 import { downloadSyncBackup, mountSyncSettings } from './sync-settings.js';
 import { createMaterialManager } from '../core/materials.js';
 import { MATERIAL_STYLES, mountMaterialSettings } from './material-settings.js';
@@ -35,7 +39,6 @@ const DEFAULT_COMPACT_OPACITY = 80;
 const scaleFonts = css => css.replace(/(font:\s*(?:\d+\s+)?)(\d+)px/g, (_, prefix, size) => `${prefix}calc(${size}px + var(--sgs-font-offset, 0px))`).replace(/font-size:\s*(\d+)px/g, (_, size) => `font-size:calc(${size}px + var(--sgs-font-offset, 0px))`);
 const toastStyle = `
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);max-width:80vw;background:var(--sgs-raised);color:var(--sgs-text);padding:10px 16px;border:1px solid var(--sgs-border);border-radius:8px;box-shadow:0 4px 20px #0008;z-index:2147483647}
-button.toast{pointer-events:auto;cursor:pointer}button.compact-summary-row{background:none;border:0;color:inherit;cursor:pointer;padding:2px 0}button.toast:hover,button.compact-summary-row:hover{color:var(--sgs-accent)}
 .toast[data-position=top]{top:22px;top:calc(22px + env(safe-area-inset-top, 0px));bottom:auto;box-sizing:border-box;max-width:min(36em,calc(100vw - 32px));text-align:center;overflow-wrap:anywhere;pointer-events:none}
 button.toast,button.toast[data-position=top]{pointer-events:auto;cursor:pointer}
 button.toast:hover,button.compact-summary-row:hover{color:var(--sgs-accent)}
@@ -119,12 +122,13 @@ ${toastStyle}
 :host([data-collapsed]) .nav,:host([data-collapsed]) .content,:host([data-collapsed]) .status,:host([data-collapsed]) .footer{display:none}:host([data-collapsed]) .brand{display:none}
 .compact{display:none;align-items:center;height:38px;padding:0 7px 0 10px;cursor:grab;touch-action:none;white-space:nowrap;user-select:none;-webkit-user-select:none}.compact:active{cursor:grabbing}.compact .slash{display:flex;align-items:center;gap:9px;flex:1;min-width:0;height:100%;color:var(--sgs-accent)}.slash-seal{display:grid;place-items:center;flex:none;width:25px;height:27px;font:20px/1 "KaiTi","STKaiti","FangSong",serif;color:var(--sgs-accent);text-shadow:0 1px 1px #0009;background:radial-gradient(ellipse,color-mix(in srgb,var(--sgs-accent) 9%,transparent),transparent 72%)}.slash-reading{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-width:32px;height:34px}.slash-label{font:9px/10px var(--sgs-font);letter-spacing:1px;color:var(--sgs-muted)}.compact [data-slash]{font:600 21px/23px "Cambria","Georgia",serif;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--sgs-accent) 42%,var(--sgs-text));text-shadow:0 1px 2px #0008;letter-spacing:.3px}.compact[data-count-state="empty"] [data-slash]{color:var(--sgs-muted)}.compact[data-count-state="unknown"] [data-slash]{color:var(--sgs-muted);font-size:19px}.compact[data-count-state="unlimited"] [data-slash]{font-size:24px}.compact[data-count-size="long"] [data-slash]{font-size:15px;letter-spacing:0}.compact-actions{display:flex;align-items:center;gap:1px;padding-left:6px;margin-left:6px;position:relative}.compact-actions::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:1px;background:linear-gradient(transparent,color-mix(in srgb,var(--sgs-accent) 30%,transparent),transparent)}.compact button{display:grid;place-items:center;flex:none;width:28px;height:30px;padding:5px;border:0;border-radius:7px;background:transparent;color:var(--sgs-muted);box-shadow:none;transition:background 140ms,color 140ms,transform 140ms}.compact button:hover{color:var(--sgs-text);background:linear-gradient(180deg,color-mix(in srgb,var(--sgs-accent) 13%,transparent),color-mix(in srgb,var(--sgs-accent) 4%,transparent))}.compact button:active{transform:translateY(1px);background:color-mix(in srgb,var(--sgs-accent) 15%,transparent)}.compact button:focus-visible{outline:1px solid var(--sgs-accent);outline-offset:-2px;background:color-mix(in srgb,var(--sgs-accent) 9%,transparent)}.compact svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.compact [data-expand] svg{width:16px;height:16px}
 :host([data-collapsed]){width:156px!important;min-width:156px;max-width:156px}
+@media(max-width:415px){:host([data-collapsed]){right:2px}}
 :host([data-collapsed]) .shell{position:relative;isolation:isolate;width:100%!important;max-width:100%;min-width:0;resize:none;border:1px solid color-mix(in srgb,var(--sgs-border) 65%,transparent);border-radius:11px;background:transparent;box-shadow:0 3px 8px #0004,0 12px 28px #0002,inset 0 1px color-mix(in srgb,var(--sgs-text) 9%,transparent),inset 0 -1px #0005}
 :host([data-collapsed]) .shell::after{content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:var(--sgs-compact-opacity);background-color:var(--sgs-bg);background-image:var(--sgs-compact,linear-gradient(165deg,var(--sgs-raised) 0%,var(--sgs-bg) 40%,color-mix(in srgb,var(--sgs-bg) 82%,#000) 100%))}
 :host([data-collapsed]) .shell::before{content:'';position:absolute;pointer-events:none;top:0;left:15px;right:15px;height:1px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--sgs-accent) 40%,transparent),color-mix(in srgb,var(--sgs-accent2,var(--sgs-accent)) 45%,transparent),transparent)}
 :host([data-collapsed]) .compact{display:flex}
 
-.compact-summary{display:none}:host([data-collapsed]) .compact-summary:not(:empty){display:grid;gap:3px;padding:6px 9px 8px;border-top:1px solid var(--sgs-border);max-height:35vh;overflow:auto}.compact-summary-row{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:11px}.compact-summary-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.compact-summary-row b{flex:none;color:var(--sgs-accent);font-variant-numeric:tabular-nums;font-weight:500}
+.compact-summary{display:none}:host([data-collapsed]) .compact-summary:not(:empty){display:grid;gap:3px;padding:6px 9px 8px;border-top:1px solid var(--sgs-border);max-height:35vh;overflow:auto}.compact-summary-row{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:11px}button.compact-summary-row{background:none;border:0;padding:2px 0;width:100%;text-align:left;cursor:pointer;color:inherit}.compact-summary-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.compact-summary-row b{flex:none;color:var(--sgs-accent);font-variant-numeric:tabular-nums;font-weight:500}
 .ui-icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .nav button{position:relative}.nav .nav-alert{position:absolute;top:2px;right:3px;min-width:13px;height:13px;padding:0 3px;border-radius:7px;background:var(--sgs-accent);color:var(--sgs-bg);font:700 9px/13px system-ui;font-style:normal}.nav .nav-alert.is-error{background:var(--sgs-danger)}
 /* Light palettes use crisp ink and softer depth rather than dark-theme shadows. */
@@ -169,22 +173,22 @@ ${CONNECTION_STYLES}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(max-height:500px){.content{max-height:50vh;min-height:0}}
 @media(max-height:380px){
  .plugin-header.is-pinned,.management-tabs{position:static}
- .content{scroll-padding-top:0!important}
+ :host(:not([data-studio])) .content,.content:not(.has-plugin-panels){scroll-padding-top:0!important}
  .brand{padding-top:6px;padding-bottom:4px}.status{padding-bottom:4px}.nav{padding-block:4px}
 }
 `;
 export function createShell({ window: win, document: doc, settings, scope, getFeedbackAccount = () => ({}), canReserveGameViewport, sceneWatch, managedSync, preferenceSync, getStartupDiagnostics, observeVerification }) {
   const materials = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? null : createMaterialManager(win, scope, settings);
   const saveLayout = (key, value) => settings.set(key, value, true);
-  let pendingCoreUpgrade = MICROCLIENT ? '' : settings.get('pendingCoreUpgrade', '');
-  if (pendingCoreUpgrade && compareVersions(CORE_VERSION, pendingCoreUpgrade) >= 0) { pendingCoreUpgrade = ''; saveLayout('pendingCoreUpgrade', ''); }
-  let gameView = 'battle', renderedKey = '', viewScroll = new Map();
+  let pendingCoreUpgrade = MICROCLIENT ? '' : settings.get(BETA ? 'pendingBetaUpgrade' : 'pendingCoreUpgrade', '');
+  if (pendingCoreUpgrade && compareVersions(CORE_VERSION, pendingCoreUpgrade) >= 0) { pendingCoreUpgrade = ''; saveLayout(BETA ? 'pendingBetaUpgrade' : 'pendingCoreUpgrade', ''); }
+  let gameView = 'battle', renderedKey = '', renderedOwner;
   const host = doc.createElement('div'); host.dataset.sgsToolbox = 'core';
   const shadow = host.attachShadow({ mode: 'open' });
   const warningHost = doc.createElement('div');
   warningHost.dataset.sgsToolbox = 'viewport-warning';
   const warningShadow = warningHost.attachShadow({ mode: 'open' });
-  shadow.innerHTML = `<style>${scaleFonts(style)} .brand,.compact{--sgs-font-offset:0px}</style><section class="shell"><svg class="hud-locator" aria-hidden="true" focusable="false"><rect pathLength="100"/></svg><div class="compact" data-count-state="unknown"><span class="slash" title="剩余出杀次数暂不可用；双击展开，按住拖动"><span class="slash-seal" aria-hidden="true">杀</span><span class="slash-reading"><span class="slash-label">剩余</span><b data-slash aria-label="剩余出杀次数暂不可用">—</b></span></span><div class="compact-actions"><button data-screenshot title="截图并复制" aria-label="截图并复制"></button><button data-expand title="放大面板" aria-label="放大面板"></button></div></div><div class="compact-summary" aria-label="关注卡牌未见张数"></div><header class="brand"><div class="mark" aria-hidden="true"></div><div class="brand-name"><small>${EDITION.toUpperCase()} · ${CORE_VERSION}</small></div>${MICROCLIENT ? '' : '<button data-update-hint hidden title="有更新可用，点击前往更新" aria-label="有更新可用，点击前往更新"><span>更新</span></button>'}<button data-collapse title="折叠面板" aria-label="折叠面板"></button></header><div class="status"><i class="dot"></i><span>等待游戏运行时</span></div><nav class="nav" role="tablist">${categories.map(([id, title]) => `<button data-category="${id}" role="tab" aria-label="${title}" aria-selected="false"><span>${title}</span></button>`).join('')}</nav><main class="content" role="tabpanel"></main><footer class="footer"><span>${EDITION === 'dev' ? '开发版' : EDITION === 'lite' ? '轻量版' : '完整版'} ${CORE_VERSION}</span>${MICROCLIENT ? '' : '<button data-open-market title="打开插件市场" aria-label="打开插件市场">插件市场</button>'}</footer></section>`;
+  shadow.innerHTML = `<style>${scaleFonts(style)} .brand,.compact{--sgs-font-offset:0px}</style><section class="shell"><svg class="hud-locator" aria-hidden="true" focusable="false"><rect pathLength="100"/></svg><div class="compact" data-count-state="unknown"><span class="slash" title="剩余出杀次数暂不可用；双击展开，按住拖动"><span class="slash-seal" aria-hidden="true">杀</span><span class="slash-reading"><span class="slash-label">剩余</span><b data-slash aria-label="剩余出杀次数暂不可用">—</b></span></span><div class="compact-actions"><button data-screenshot title="截图并复制" aria-label="截图并复制"></button><button data-expand title="放大面板" aria-label="放大面板"></button></div></div><div class="compact-summary" aria-label="收起栏摘要"></div><header class="brand"><div class="mark" aria-hidden="true"></div><div class="brand-name"><small>${EDITION.toUpperCase()} · ${CORE_VERSION}</small></div>${MICROCLIENT ? '' : '<button data-update-hint hidden title="有更新可用，点击前往更新" aria-label="有更新可用，点击前往更新"><span>更新</span></button>'}<button data-collapse title="折叠面板" aria-label="折叠面板"></button></header><div class="status"><i class="dot"></i><span>等待游戏运行时</span></div><nav class="nav" role="tablist">${categories.map(([id, title]) => `<button data-category="${id}" role="tab" aria-label="${title}" aria-selected="false"><span>${title}</span></button>`).join('')}</nav><main class="content" role="tabpanel"></main><footer class="footer"><span>${BETA ? '测试版' : EDITION === 'dev' ? '开发版' : EDITION === 'lite' ? '轻量版' : '完整版'} ${CORE_VERSION}</span>${MICROCLIENT ? '' : '<button data-open-market title="打开插件市场" aria-label="打开插件市场">插件市场</button>'}</footer></section>`;
   for (const [selector, name] of [['.mark', 'toolbox'], ['[data-screenshot]', 'camera'], ['[data-expand]', 'expand'], ['[data-collapse]', 'collapse'], ['[data-update-hint]', 'refresh'], ['[data-open-market]', 'package']]) {
     shadow.querySelector(selector)?.prepend(createIcon(doc, name));
   }
@@ -198,9 +202,22 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     tab.setAttribute('aria-controls', content.id);
   }
   let active = categories.some(([id]) => id === savedCategory) ? savedCategory : 'game';
-  let management = MICROCLIENT ? 'settings' : 'market'; let renderedCleanup; let handlers = {}; const panels = new Map(); let toastTimer;
+  let management = MICROCLIENT ? 'settings' : 'market'; let renderedCleanup; let handlers = {}; const panels = new Map(); let dismissNotice;
   const pageFolds = new Map();
-  let switchPanel;
+  const viewScroll = createPanelPositions({content, host, account:getFeedbackAccount, page:()=>renderedKey});
+  let switchPanel, deferInitialPanels = false;
+  function selectPanel(change, opening) {
+    viewScroll.remember();
+    switchPanel(change, opening);
+    viewScroll.restore();
+  }
+  // While a plugin is restarting the switcher may temporarily choose the
+  // next legacy section. A real action in that section takes precedence.
+  let pendingSelection;
+  const useCurrentPanel = event => {
+    if (pendingSelection && event.target.closest?.('.plugin-body,.plugin-toggle')) pendingSelection = undefined;
+  };
+  for (const type of ['pointerdown', 'keydown', 'click', 'focusin']) scope.listen(content, type, useCurrentPanel, true);
   function bindPageFold(id, toggle, body, title, legacyCollapsed, { doubleClick = false, onChange } = {}) {
     const pageKey = `openPluginGroup:${renderedKey}`, collapsedKey = `pluginCollapsed:${renderedKey}:${id}`;
     const apply = collapsed => {
@@ -212,27 +229,32 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     toggle.setAttribute('aria-controls', body.id);
     body.setAttribute('aria-label', title);
     body.setAttribute('role', 'region');
-    const selected = settings.get(pageKey);
+    // Opening a search result, shortcut or returned window is temporary.
+    // A user click below continues to update the existing page preference.
+    const selected = handlers.desk?.floating?.selection(renderedKey) ?? settings.get(pageKey);
     apply(selected === undefined ? settings.get(collapsedKey, legacyCollapsed) === true : selected !== id);
     pageFolds.set(id, apply);
     const open = () => {
       saveLayout(pageKey, id);
-      switchPanel(() => {
+      selectPanel(() => {
         for (const [peer, fold] of pageFolds) fold(peer !== id);
       }, body);
       handlers.desk?.visited?.(id);
     };
     toggle.onclick = event => {
+      handlers.desk?.floating?.forget();
       if (doubleClick && event.detail > 1) return;
       if (toggle.getAttribute('aria-current') !== 'true') open();
       else {
         if (settings.get(pageKey) === undefined) saveLayout(collapsedKey, true);
         else saveLayout(pageKey, null);
-        switchPanel(() => apply(true));
+        selectPanel(() => apply(true));
       }
     };
     if (doubleClick) toggle.ondblclick = open;
   }
+  let latestBetaGrant = null;
+  if (BETA && observeVerification) scope.add(observeVerification(({ grant }) => { latestBetaGrant = grant || null; }));
   // Keep browser-only UI modules out of the microclient bundle.
   const browserFeedback = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? null : (() => {
     const feedbackButton = doc.createElement('button');
@@ -256,9 +278,28 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       },
       onUnread: () => { dismissFeedbackToast = notify('有新的反馈回复，点击工具箱里的「反馈」查看。'); },
     });
-    const feedbackForm = createFeedbackForm(win, doc, scope, getFeedbackAccount, feedbackInbox.tokenFor);
+    if (typeof __SGS_TOOLBOX_BETA__ !== 'undefined' && __SGS_TOOLBOX_BETA__) {
+      const styles = doc.createElement('style');
+      styles.textContent = BETA_FEEDBACK_CSS;
+      shadow.append(styles);
+    }
+    const feedbackForm = createFeedbackForm(win, doc, scope, getFeedbackAccount, feedbackInbox, {
+      label: '打开反馈网页 ↗',
+      hint: '工具箱和插件版本仅传给新打开的反馈页，不写入网址。初审通过后，在下方绑定工单。',
+      launchError: '无法打开反馈网页，请允许此网站打开新标签页后重试。',
+      launch() {
+        const version = CORE_VERSION + (BETA ? '-beta-' : '-') + EDITION;
+        const plugins = (handlers.manager?.list() || []).map(item => [item.id, item.name, item.version]);
+        return openFeedbackPage(win, scope, { version, plugins });
+      },
+    });
+    const renewal = typeof __SGS_TOOLBOX_BETA__ !== 'undefined' && __SGS_TOOLBOX_BETA__ ? createBetaForm(win,doc,scope,getFeedbackAccount,feedbackInbox.tokenFor,null)
+      : null;
+    if (BETA) scope.add(observeVerification(({grant}) => renewal.setBetaGrant(grant)));
     const feedbackReplies = createFeedbackReplies(doc, scope, feedbackInbox);
     scope.listen(feedbackButton, 'click', () => {
+      if (BETA) renewal.refreshBeta();
+      handlers.desk?.close?.(false);
       feedbackInbox.check();
       if (active !== 'manage' || management !== 'settings') {
         active = 'manage'; management = 'settings'; saveLayout('category', active); render();
@@ -269,7 +310,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       if (feedbackButton.hasAttribute('data-unread')) feedbackReplies.reveal();
       else feedbackForm.elements.message.focus({ preventScroll: true });
     });
-    return { button: feedbackButton, inbox: feedbackInbox, form: feedbackForm, replies: feedbackReplies };
+    return { button: feedbackButton, inbox: feedbackInbox, form: feedbackForm, renewal, replies: feedbackReplies };
   })();
   let syncMode = 'private';
   const manageButton = shadow.querySelector('[data-category="manage"]');
@@ -364,21 +405,46 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     });
     observer.observe(shadow, { childList: true, subtree: true }); scope.add(() => observer.disconnect());
   }
-  if (!MICROCLIENT) scope.listen(shadow.querySelector('[data-update-hint]'), 'click', () => {
+  // A tabindex left on a section can make WebKit focus and scroll its
+  // container between pointerdown and click on a nested button.
+  function focusSection(target) {
+    if (!target) return;
+    const temporary = !target.hasAttribute('tabindex');
+    const restore = () => {
+      target.removeEventListener('blur', restore);
+      if (target.getAttribute('tabindex') === '-1') target.removeAttribute('tabindex');
+    };
+    if (temporary) {
+      target.tabIndex = -1;
+      target.addEventListener('blur', restore, { once: true });
+    }
+    target.focus({ preventScroll: true });
+    if (temporary && target.getRootNode().activeElement !== target) restore();
+  }
+  if (typeof __SGS_TOOLBOX_MICROCLIENT__ === 'undefined' || !__SGS_TOOLBOX_MICROCLIENT__) scope.listen(shadow.querySelector('[data-update-hint]'), 'click', () => {
+    handlers.desk?.close?.(false);
+    marketView.selectPlugin('');
     active = 'manage'; management = 'market'; saveLayout('category', active); render();
     const batch = handlers.desk?.focusMarketUpdates?.();
     content.scrollTop = 0;
     const target = [content.querySelector('[data-core-upgrade].has-update'), batch, content.querySelector('.plugin-card.has-update')]
       .find(node => node?.getClientRects().length);
     target?.scrollIntoView({ block: 'nearest' });
-    target?.setAttribute('tabindex', '-1'); target?.focus({ preventScroll: true });
+    focusSection(target);
   });
   function openMarketForPlugin(id) {
+    if (scope.closed || !marketView) return;
+    handlers.desk?.close?.(false);
+    reveal();
     active = 'manage'; management = 'market'; saveLayout('category', active);
     marketView.selectPlugin(id);
     render();
     void marketView.fetchCatalog({ reuse: true }).then(() => {
       if (scope.closed || active !== 'manage' || management !== 'market' || !marketView.isSelected(id)) return;
+      // A player can reopen search or tuck the toolbox away while waiting for
+      // the catalogue. The market remains mounted underneath those surfaces.
+      if (host.hasAttribute('data-quick') || host.hasAttribute('data-collapsed') || host.hasAttribute('data-edge-hidden')) return;
+      if (handlers.desk?.focusMarket?.(id)) return;
       const target = [...content.querySelectorAll('[data-catalog-key]')].find(card => !card.hidden);
       if (target) { target.querySelector('button:not(:disabled)')?.focus({ preventScroll: true }); target.scrollIntoView?.({ block: 'center' }); }
       else content.querySelector('.plugin-search')?.focus();
@@ -387,10 +453,21 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   const el = (tag, text, cls) => { const n = doc.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
   const button = (text, fn) => { const n = el('button', text); n.addEventListener('click', async () => { n.disabled = true; try { await fn(); } catch (e) { notify(userErrorMessage(e)); } finally { n.disabled = false; } }); return n; };
   const marketView = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ ? null : createPluginMarket({ doc, content, settings, scope,
+    getAccount: getFeedbackAccount,
     getHandlers: () => handlers, render: refreshMarket, notify, el, button, svgIcon: name => createIcon(doc, name, 'ui-icon'),
     iconButton: (...args) => iconButton(...args),
   });
-  const viewportWarning = el('div', SMALL_VIEWPORT_MESSAGE, 'toast');
+  const dismissalKey = 'sgs.ol.toolbox.viewportWarningDismissed';
+  let warningDismissed = false;
+  try { warningDismissed = win.sessionStorage.getItem(dismissalKey) === '1'; }
+  catch { /* 存储不可用时仅在当前页面记住。 */ }
+  const viewportWarning = el('div', undefined, 'toast viewport-warning');
+  const closeWarning = el('button');
+  closeWarning.type = 'button';
+  closeWarning.title = '关闭，本次会话不再提示';
+  closeWarning.setAttribute('aria-label', closeWarning.title);
+  closeWarning.append(createIcon(doc, 'close'));
+  viewportWarning.append(el('span', SMALL_VIEWPORT_MESSAGE), closeWarning);
   viewportWarning.dataset.position = 'top';
   viewportWarning.setAttribute('role', 'status');
   viewportWarning.hidden = true;
@@ -399,8 +476,20 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       left:var(--viewport-center);width:max-content;max-width:min(36em,var(--viewport-width));
       font:13px/1.55 var(--sgs-font,"Microsoft YaHei",sans-serif);text-wrap:balance;background:var(--sgs-raised,#28251e);
       color:var(--sgs-text,#eee3cc);border-color:var(--sgs-border,#685535)}
+    .viewport-warning{display:flex;align-items:center;gap:8px;padding:5px 5px 5px 15px}
+    .viewport-warning button{pointer-events:auto;display:grid;place-items:center;flex:none;width:32px;height:32px;
+      border:0;border-radius:8px;padding:0;background:transparent;color:inherit;cursor:pointer}
+    .viewport-warning button:hover,.viewport-warning button:focus-visible{background:var(--sgs-border,#685535)}
+    .viewport-warning button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+    .viewport-warning svg{width:18px;height:18px}
     .toast[hidden]{display:none}`)), viewportWarning);
   const overflowingPanels = new Set();
+  scope.listen(closeWarning, 'click', () => {
+    warningDismissed = true;
+    viewportWarning.hidden = true;
+    overflowingPanels.clear();
+    try { win.sessionStorage.setItem(dismissalKey, '1'); } catch { /* 保留页面内状态 */ }
+  });
   function positionViewportWarning() {
     if (!overflowingPanels.size) return;
     const { left, right, top } = panelViewport(win);
@@ -411,6 +500,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   function registerViewportWarning() {
     const panel = {};
     return hidden => {
+      if (warningDismissed) return;
       const wasVisible = overflowingPanels.size > 0;
       if (hidden) overflowingPanels.add(panel);
       else overflowingPanels.delete(panel);
@@ -426,18 +516,32 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     scope.listen(win.visualViewport, 'scroll', positionViewportWarning);
   }
   function notify(message, options) {
-    shadow.querySelector('.toast')?.remove();
-    clearTimeout(toastTimer);
-    const action = options?.onClick; const n = typeof action === 'function' ? el('button', options.actionText || message, 'toast') : el('div', message, 'toast');
+    if (scope.closed) return;
+    dismissNotice?.();
+    const action = options?.onClick;
+    const n = typeof action === 'function' ? el('button', options.actionText || message, 'toast') : el('div', message, 'toast');
     if (options?.position === 'top') n.dataset.position = 'top';
-    if(typeof action === 'function'){ n.type='button'; n.setAttribute('aria-live','polite'); n.addEventListener('click',()=>{n.remove();action();}); }else n.setAttribute('role', 'status');
+    if (typeof action === 'function') {
+      n.type = 'button';
+      n.setAttribute('aria-live', 'polite');
+      n.addEventListener('click', () => {
+        if (dismissNotice !== dismiss) return;
+        dismiss();
+        action();
+      });
+    } else n.setAttribute('role', 'status');
     shadow.append(n);
-    toastTimer = setTimeout(() => n.remove(), 6000);
-    return () => {
-      if (!n.parentNode) return;
-      clearTimeout(toastTimer);
+    const release = placeNotice(win, host, n, warningShadow);
+    const dismiss = () => {
+      if (dismissNotice !== dismiss) return;
+      dismissNotice = undefined;
+      clearTimeout(timer);
+      release();
       n.remove();
     };
+    dismissNotice = dismiss;
+    const timer = setTimeout(dismiss, 6000);
+    return dismiss;
   }
   function empty(title, text, icon = active) { const n = el('div', undefined, 'empty'); n.append(createIcon(doc, icon)); n.append(el('strong', title), el('div', text)); content.append(n); }
   async function exportDiagnostics() {
@@ -471,7 +575,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
         const next = FONT_SIZES.find(([key]) => key === id);
         const width = parseFloat(host.style.width) || 280;
         saveLayout('fontSize', id); applyFontSize();
-        if (!host.hasAttribute('data-collapsed')) {
+        if (!host.hasAttribute('data-collapsed') && !handlers.desk?.holdFontWidth?.()) {
           const adjusted = applyEdgeWidth(width + (next[2] - previous[2]) * 10);
           saveLayout('width', adjusted);
           if (host.style.left) host.style.left = Math.max(0, Math.min(win.innerWidth - adjusted, parseFloat(host.style.left))) + 'px';
@@ -490,7 +594,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     bindPageFold(':theme-workshop', themeToggle, workshop, '主题工坊', settings.get('themeWorkshopCollapsed', false));
     const themeGroup = el('section', undefined, 'plugin-group appearance-section');
     themeHeading.append(themeToggle); themeGroup.append(themeHeading, workshop); content.append(themeGroup);
-    cleanups.push(mountThemeWorkshop(workshop, { document: doc, themes: handlers.themes, notify }));
+    cleanups.push(mountThemeWorkshop(workshop, { document: doc, themes: handlers.themes, settings, notify, studio: !!handlers.desk }));
     const openOfficialGallery = handlers.cardStyles?.openOfficialGallery && (() => {
       handlers.cardStyles.openOfficialGallery();
       setCollapsed(true);
@@ -498,6 +602,12 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     cleanups.push(mountCardStyleWorkshop(content, { document: doc, cardStyles: handlers.cardStyles, settings, bindFold: bindPageFold, button, openOfficialGallery }));
   }
   function renderSettings(cleanups) {
+    if (handlers.mountStats) {
+      const group = el('section');
+      content.append(group);
+      cleanups.push(handlers.mountStats(group));
+    }
+    // Only ordinary settings below use the heading-based accordion.
     const first = content.children.length;
     if (typeof __SGS_TOOLBOX_MICROCLIENT__ === 'undefined' || !__SGS_TOOLBOX_MICROCLIENT__) {
       cleanups.push(mountMaterialSettings(content, materials, el));
@@ -505,7 +615,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
         content.append(el('h3', '插件权限'), trustedPermissionSetting({ el, manager: handlers.manager, notify }));
       }
     }
-    if (!MICROCLIENT) {
+    if (!BETA && !MICROCLIENT) {
       const networkHeading = el('h3', 'GitHub 下载');
       networkHeading.append(helpTip(doc, '通过浏览器网络尝试 GitHub 和第三方加速节点，仅下载工具箱的公开文件，校验通过后使用。关闭后只请求原地址。'));
       const nodesRow = el('label', undefined, 'row');
@@ -544,7 +654,10 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       }));
       content.append(el('h3', '启动诊断'), status, actions, output);
     }
-    if (browserFeedback) content.append(el('h3', '反馈'), browserFeedback.replies.root, browserFeedback.form);
+    if (browserFeedback) {
+      content.append(el('h3', '反馈'), browserFeedback.replies.root, browserFeedback.form);
+      if (browserFeedback.renewal) content.append(el('strong','公测续期建议'), browserFeedback.renewal);
+    }
     {
       const edgeHeading = el('h3', 'HUD 靠边行为'); content.append(edgeHeading);
       const choices = el('div', undefined, 'sgs-segments'); choices.setAttribute('role', 'group'); choices.setAttribute('aria-label', 'HUD 靠边行为');
@@ -613,6 +726,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       saveActions.append(button('保存地址', () => { handlers.setMarketUrl(input.value); render(); notify('市场地址已保存'); }), helpTip(doc, '开发版仅连接本地市场，不自动连接远程来源；可手动保存自定义地址，离线仍可导入插件包。'));
       content.append(sources, input, saveActions);
     }
+    if (handlers.desk?.sourceLine) content.append(el('h3', '服务与说明'), handlers.desk.sourceLine());
     const diagnosticHeading = el('h3', '记牌诊断');
     const diagnosticContent = '导出本局最近的卡牌记录、本人选牌、选人和点击确定前后的状态，以及相关出牌辅助设置和可用的记忆技能编号。';
     diagnosticHeading.append(helpTip(doc, diagnosticContent + '对局中也会记录本人武将的等阶和边框。文件不含账号、昵称或完整登录数据，只保存到本机。'));
@@ -644,29 +758,37 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const state = marketView.currentMarketState(), latest = coreUpdateStatus();
     const card = el('section', undefined, 'card plugin-card' + (latest?.order > 0 ? ' has-update' : ''));
     card.dataset.coreUpgrade = '';
-    marketView.pluginIdentity(card, { name: '工具箱核心', version: CORE_VERSION, icon: 'toolbox', description: DEVELOPMENT ? '开发版：仅通过本机开发版安装页升级，安装完成后刷新游戏。' : '通过用户脚本安装页升级，安装完成后刷新游戏。' });
+    marketView.pluginIdentity(card, { name: BETA ? '测试版核心' : '工具箱核心', version: CORE_VERSION, icon: 'toolbox', description: BETA ? '每 48 小时检查更新。与稳定版共用本机数据，覆盖安装后刷新生效。' : DEVELOPMENT ? '开发版：仅通过本机开发版安装页升级，安装完成后刷新游戏。' : '通过用户脚本安装页升级，安装完成后刷新游戏。' });
     const status = !state.client ? '离线 · 未检测核心版本'
       : latest?.order > 0 ? '发现核心更新：' + CORE_VERSION + ' → ' + latest.version
       : state.loading || state.checkingCore ? '正在检测核心版本…'
       : !latest && state.error ? '核心版本检测失败，请重试'
       : !latest ? '尚未获取核心正式版信息'
       : latest.order < 0 ? '当前核心高于市场正式版 ' + latest.version : '核心已是市场最新正式版';
-    card.append(el('div', DEVELOPMENT ? '开发版仅从本机 dev 构建升级；请先运行 npm run dev。' : status, 'notice'));
+    card.append(el('div', DEVELOPMENT ? '开发版仅从本机 dev 构建升级，使用 npm run studio:activate 切换。' : BETA ? status.replace('正式版','测试版') : status, 'notice'));
     const link = el('a', latest?.order > 0 ? '跳转升级至 ' + latest.version : '查看核心安装页');
     const marketUrl = state.client?.baseUrl;
-    const installMarketUrl = latest?.fromNode ? PUBLIC_UPDATE_URL + '/plugins' : marketUrl || GITHUB_MARKET_URL;
+    const installMarketUrl = BETA || latest?.fromNode ? PUBLIC_UPDATE_URL + '/plugins' : marketUrl || GITHUB_MARKET_URL;
     link.href = DEVELOPMENT ? 'http://127.0.0.1:17321/dev/toolbox.user.js' : new URL('../lite/toolbox.user.js', installMarketUrl + '/').href;
     link.target = '_blank'; link.rel = 'noopener noreferrer';
     link.style.cssText = 'display:inline-flex;align-items:center;gap:6px;color:var(--sgs-accent);padding:6px 0;';
     const actions = el('div', undefined, 'core-upgrade-actions');
+    if (BETA) actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:2px 14px;align-items:center';
     link.addEventListener('click', () => {
       pendingCoreUpgrade = latest?.order > 0 ? latest.version : CORE_VERSION;
-      settings.set('pendingCoreUpgrade', pendingCoreUpgrade);
+      settings.set(BETA ? 'pendingBetaUpgrade' : 'pendingCoreUpgrade', pendingCoreUpgrade);
       render();
       notify('已打开核心安装页；完成安装后，请返回此页点击“刷新生效”。');
     });
     link.prepend(svgIcon('update')); actions.append(link);
-    if (!DEVELOPMENT && installMarketUrl === GITHUB_MARKET_URL) {
+    if (BETA) {
+      const stable = el('a', '回退稳定版 ↗');
+      Object.assign(stable, { href: STABLE_UPDATE_URL + '/full/toolbox.user.js', target:'_blank', rel:'noopener noreferrer' });
+      stable.style.cssText = link.style.cssText;
+      stable.title = '覆盖安装稳定版 Full，再刷新游戏。沿用本机数据，安装时请确认降级。';
+      actions.append(stable);
+    }
+    if (!BETA && !DEVELOPMENT && installMarketUrl === GITHUB_MARKET_URL) {
       const save = button('下载已校验脚本', async () => {
         save.disabled = true;
         try {
@@ -674,13 +796,14 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
           const release = new URL('../release.json', GITHUB_MARKET_URL + '/').href;
           const record = await downloadGithubFile(win.fetch.bind(win), release, {
             publicNodes, limit: 1024 * 1024, verify: data => {
-              const item = JSON.parse(new TextDecoder().decode(data)).editions?.lite;
+              const manifest = JSON.parse(new TextDecoder().decode(data)), item = manifest.editions?.lite;
               if (!Number.isSafeInteger(item?.bytes) || item.bytes < 1 || item.bytes > 12 * 1024 * 1024 ||
                   !/^[a-f0-9]{64}$/.test(item.sha256)) throw Error('Lite 脚本更新清单无效');
-              return item;
+              return { ...item, version: manifest.version };
             }
           });
           await saveGithubFile(win, link.href, { ...record, publicNodes, filename: 'toolbox-lite.user.js' });
+          if (!scope.closed) handlers.origin?.downloaded?.(record.version);
           notify('已下载并校验 Lite 脚本，可在篡改猴管理面板中导入。');
         } catch (error) { notify(userErrorMessage(error)); }
         finally { save.disabled = false; }
@@ -706,7 +829,10 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     if (managedSync) sections.push(['sync', '云同步']);
     for (const [id, title] of sections) {
       const b = el('button', title); b.type = 'button'; b.dataset.managementTab = id;
-      b.addEventListener('click', () => { management = id; render(); });
+      b.addEventListener('click', () => {
+        if (management === id) return;
+        management = id; render();
+      });
       if (management === id) b.className = 'active';
       b.setAttribute('aria-pressed', String(management === id));
       if (id === 'sync') b.dataset.syncTab = '';
@@ -745,7 +871,8 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       else if (item.error || (item.enabled && !item.active)) failedPlugins.add(item.id);
     }
     const failures = failedPlugins.size, storageError = !!handlers.manager?.storageError;
-    const upgrades = market?.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter(item => item.status === 'update').length : 0;
+    const upgrades = market?.catalog ? findPluginUpdates(installed, market.catalog.plugins).filter(item =>
+      item.status === 'update' && !handlers.manager?.loadIssues?.has(item.id)).length : 0;
     manageButton.querySelector('.nav-alert')?.remove();
     const coreUpgrade = Boolean(marketView) && coreUpdateStatus()?.order > 0;
     const updateHint = shadow.querySelector('[data-update-hint]');
@@ -758,8 +885,30 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     if (alerts) { const badge = el('i', storageError ? '!' : String(failures || (permissions + upgrades + Number(coreUpgrade))), `nav-alert${failures || storageError ? ' is-error' : ''}`); badge.setAttribute('aria-label', alerts); manageButton.append(badge); }
     return { installed, failedPlugins, storageError };
   }
-  function render() {
+  // Plugin initialization may report a change synchronously from render.
+  // Finish mounting the current groups before running one catch-up pass.
+  // A plugin that repeatedly reports the same error cannot start a loop.
+  let renderingPanels = false, refreshAfterRender, reconcilePanels;
+  function render() { renderPage(false); }
+  function renderPage(background) {
     if (scope.closed) return;
+    if (renderingPanels) {
+      if (refreshAfterRender !== 'page') refreshAfterRender = background ? 'groups' : 'page';
+      return;
+    }
+    renderingPanels = true;
+    try {
+      const full = !background || !reconcilePanels?.();
+      if (full) renderPanelsOnce();
+      if (refreshAfterRender && !scope.closed && (full || refreshAfterRender === 'page' || !reconcilePanels?.())) renderPanelsOnce();
+    } finally {
+      renderingPanels = false;
+      refreshAfterRender = undefined;
+    }
+  }
+  function renderPanelsOnce() {
+    reconcilePanels = undefined;
+    pendingSelection = undefined;
     const previousKey = renderedKey;
     const focusedTab = shadow.activeElement?.dataset.managementTab;
     const search = previousKey === 'manage:market' && shadow.activeElement?.matches('.plugin-search') ? shadow.activeElement : null;
@@ -768,14 +917,13 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       .filter(card => !card.hidden && card.getBoundingClientRect().bottom > content.getBoundingClientRect().top)
       .map(card => ({ key: card.dataset.catalogKey, top: card.getBoundingClientRect().top })) : [];
     const restoreScroll = () => {
-      content.scrollTop = viewScroll.get(renderedKey) || 0;
-      if (previousKey !== renderedKey) return;
+      if (!viewScroll.restore() || previousKey !== renderedKey) return;
       for (const anchor of anchors) {
         const card = [...content.querySelectorAll('[data-catalog-key]')].find(card => !card.hidden && card.dataset.catalogKey === anchor.key);
         if (card) { content.scrollTop += card.getBoundingClientRect().top - anchor.top; break; }
       }
     };
-    if (renderedKey) viewScroll.set(renderedKey, content.scrollTop);
+    viewScroll.remember();
     try { renderedCleanup?.(); } catch {} renderedCleanup = null; content.replaceChildren(); pageFolds.clear(); content.classList.remove('has-plugin-panels', 'appearance-page');
     const cleanups = [];
     renderedCleanup = () => { for (const clean of cleanups.splice(0)) { try { clean(); } catch {} } };
@@ -787,86 +935,195 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       if (selected) content.setAttribute('aria-labelledby', tab.id);
     }
     renderedKey = active + ':' + (active === 'game' ? gameView : active === 'manage' ? management : '');
+    renderedOwner = getFeedbackAccount()?.id;
+    const floating = handlers.desk?.floating;
+    floating?.page(renderedKey);
     if (active === 'manage') { renderManagement(cleanups); marketView?.filterPlugins(); }
+    const sourceFooter = active === 'info' && handlers.desk?.sourceLine ? handlers.desk.sourceLine() : null;
     refreshClaimBadges();
     const category = active === 'manage' && management === 'appearance' ? 'appearance' : active;
-    const manager = handlers.manager, registered = [...panels.values()].filter(p => p.category === category);
-    const placeholders = [];
-    if (manager && !manager.initializing) {
-      const byId = new Map(installed.map(item => [item.id, item]));
-      const issues = manager.bundledInstallIssues;
-      for (const spec of MICROCLIENT ? [] : handlers.fullPluginPanels || []) {
-        if (spec.category !== category) continue;
-        const id = spec.pluginId, state = byId.get(id);
-        if (state?.maintenance || (state && !state.enabled)) continue;
-        if (registered.some(panel => panel.pluginId === id) && !issues?.has(id)) continue;
-        if (state?.active && !issues?.has(id)) continue;
-        const failed = failedPlugins.has(id) || !!state || !!storageError;
-        placeholders.push({ ...spec, placeholder: failed ? '安装异常' : '未安装' });
+    // Each live group owns its panel subscriptions. A background restart
+    // of a sibling must never disconnect this group's focused controls,
+    // open details, delayed click handlers or lazy group tabs.
+    const changelog = !DEVELOPMENT && hasChangelog && active === 'info' ? changelogPanel(el) : null;
+    const connections = active === 'info' && !handlers.desk?.sourceLine ? servicePanel() : null;
+    function visibleGroups({ installed, failedPlugins, storageError }) {
+      const manager = handlers.manager, registered = [...panels.values()].filter(p => p.category === category);
+      const placeholders = [];
+      if (manager && !manager.initializing) {
+        const byId = new Map(installed.map(item => [item.id, item]));
+        const issues = manager.bundledInstallIssues;
+        for (const spec of MICROCLIENT ? [] : handlers.fullPluginPanels || []) {
+          if (spec.category !== category) continue;
+          const id = spec.pluginId, state = byId.get(id);
+          if (state?.maintenance || (state && !state.enabled)) continue;
+          if (registered.some(panel => panel.pluginId === id) && !issues?.has(id)) continue;
+          if (state?.active && !issues?.has(id)) continue;
+          const failed = failedPlugins.has(id) || !!state || !!storageError;
+          placeholders.push({ ...spec, placeholder: nativePermissionStatus(state) || (failed ? '安装异常' : '未安装') });
+        }
       }
+      const unavailable = new Set(placeholders.map(spec => spec.pluginId));
+      const categoryPanels = [...registered.filter(panel => !unavailable.has(panel.pluginId)), ...placeholders].sort(comparePanelOrder);
+      const available = active === 'game' ? selectGamePanels(categoryPanels, gameView) : categoryPanels;
+      if (connections) available.push(connections);
+      if (changelog) available.push(changelog);
+      const groups = new Map();
+      for (const panel of available) {
+        if (panel.groupWith) continue;
+        const id = panel.pluginId || panel.id;
+        if (!groups.has(id)) groups.set(id, { id, panel, members: [], tabHosts: new Map(), cleanups: [] });
+      }
+      for (const panel of available) {
+        const entry = groups.get(panel.groupWith || panel.pluginId || panel.id);
+        if (!entry) continue;
+        entry.members.push(panel);
+        if (panel.groupTabs && !entry.tabHosts.has(panel.pluginId)) entry.tabHosts.set(panel.pluginId, panel);
+      }
+      return groups;
     }
-    const unavailable = new Set(placeholders.map(spec => spec.pluginId));
-    const categoryPanels = [...registered.filter(panel => !unavailable.has(panel.pluginId)), ...placeholders].sort(comparePanelOrder);
-    const available = active === 'game' ? selectGamePanels(categoryPanels, gameView) : categoryPanels;
-    if (active === 'info') available.push(connectionPanel(el, win, settings, observeVerification, handlers.market?.()?.baseUrl));
-    if (!DEVELOPMENT && hasChangelog && active === 'info') available.push(changelogPanel(el));
-    if (!available.length && active !== 'manage') empty('尚未安装此类插件', active === 'game' ? '前往管理 → 插件市场安装卡牌插件。' : '此分类为后续插件保留。');
-    const groups = new Map();
-    const tabHosts = new Map();
-    for (const panel of available) {
-      if (panel.groupTabs && !tabHosts.has(panel.pluginId)) tabHosts.set(panel.pluginId, panel);
-    }
-    const appendPanel = (panel, body) => {
+    // Both surfaces use the same registration and group-tab renderer. Only
+    // the owner of the live panel is allowed to dispose its subscriptions.
+    const appendPanel = (panel, body, external, group) => {
       const section = el('section'); section.dataset.panelId = panel.id; body.append(section);
+      const { members, tabHosts } = external || group;
       const tabs = tabHosts.get(panel.pluginId) === panel
-        ? available.filter(child => child.groupTab && child.groupWith === panel.pluginId) : [];
+        ? members.filter(child => child.groupTab && child.groupWith === panel.pluginId) : [];
       const groupTabs = tabs.map(child => {
         let mounted;
         return { id: child.id, title: child.title, mount(target) {
-          if (!content.contains(section) || !section.contains(target) || target === section) {
+          if ((!content.contains(section) && !floating?.owns(section)) || !section.contains(target) || target === section) {
             throw new Error('组内页签必须挂载在本面板的内容容器中。');
           }
-          return mounted ??= appendPanel(child, target);
+          return mounted ??= appendPanel(child, target, external, group);
         } };
       });
-      try { const clean = panel.render(section, { groupTabs }); if (typeof clean === 'function') cleanups.push(clean); }
+      try {
+        const clean = panel.render(section, { groupTabs });
+        if (typeof clean === 'function' && !floating?.capture(section, clean)) {
+          if (external) clean();
+          else group.cleanups.push(clean);
+        }
+        handlers.desk?.decorate?.(panel,section);
+      }
       catch (e) { section.append(el('div', '面板加载失败：' + userErrorMessage(e), 'error')); }
       return section;
     };
-    for (const panel of available) {
-      if (panel.groupWith) continue;
-      const id = panel.pluginId || panel.id;
-      let body = groups.get(id);
-      if (!body) {
-        const title = panel.pluginName || panel.title || id;
-        const group = el('section', undefined, 'plugin-group'); group.dataset.pluginGroup = id;
-        const heading = el('h2', undefined, 'plugin-heading');
-        const toggle = el('button', undefined, 'plugin-toggle'); toggle.type = 'button';
-        const icon = el('span'); icon.setAttribute('aria-hidden', 'true');
-        icon.append(svgIcon(panel.pluginIcon || 'package'));
-        toggle.append(icon, el('span', title, 'plugin-title'));
-        if (panel.placeholder) {
-          const state = panel.placeholder;
-          toggle.dataset.marketPlaceholder = '';
-          toggle.append(el('span', `（${state}）`, `plugin-placeholder-state${state === '未安装' ? '' : ' error'}`), createIcon(doc, 'chevron', 'plugin-chevron'));
-          toggle.setAttribute('aria-label', `${title}（${state}），前往插件市场`); toggle.title = toggle.getAttribute('aria-label');
-          toggle.onclick = () => openMarketForPlugin(id);
-          heading.append(toggle); group.append(heading); content.append(group);
-          continue;
-        }
-        toggle.append(createIcon(doc, 'chevron', 'plugin-chevron'));
-        body = el('div', undefined, 'plugin-body'); body.id = `plugin-body-${groups.size}`;
-        bindPageFold(id, toggle, body, title, settings.get(`pluginCollapsed:${id}`, false), { doubleClick: true });
-        heading.append(toggle); group.append(heading, body); content.append(group); groups.set(id, body);
+    floating?.renderer(appendPanel);
+    let nextBody = 0;
+    function insertGroup(entry, before) {
+      const { id, panel, members, tabHosts } = entry;
+      const title = panel.pluginName || panel.title || id;
+      const group = el('section', undefined, 'plugin-group'); group.dataset.pluginGroup = id;
+      const heading = el('h2', undefined, 'plugin-heading');
+      const toggle = el('button', undefined, 'plugin-toggle'); toggle.type = 'button';
+      const icon = el('span'); icon.setAttribute('aria-hidden', 'true');
+      icon.append(svgIcon(panel.pluginIcon || 'package'));
+      toggle.append(icon, el('span', title, 'plugin-title'));
+      entry.group = group;
+      heading.append(toggle);
+      group.append(heading);
+      content.insertBefore(group, before);
+      if (panel.placeholder) {
+        const state = panel.placeholder;
+        toggle.dataset.marketPlaceholder = '';
+        toggle.append(el('span', `（${state}）`, `plugin-placeholder-state${state === '未安装' ? '' : ' error'}`), createIcon(doc, 'chevron', 'plugin-chevron'));
+        toggle.setAttribute('aria-label', `${title}（${state}），前往插件市场`); toggle.title = toggle.getAttribute('aria-label');
+        toggle.onclick = () => openMarketForPlugin(id);
+        return;
       }
-      appendPanel(panel, body);
+      toggle.append(createIcon(doc, 'chevron', 'plugin-chevron'));
+      const body = el('div', undefined, 'plugin-body'); body.id = `plugin-body-${nextBody++}`;
+      bindPageFold(id, toggle, body, title, settings.get(`pluginCollapsed:${id}`, false), { doubleClick: true });
+      group.append(body);
+      floating?.bind(panel, body, entry.cleanups, members);
+      if (floating?.skip(body)) return;
+      for (const member of members) {
+        if (member.groupWith) continue;
+        handlers.desk?.attach?.(member, body);
+        appendPanel(member, body, null, entry);
+        const after = handlers.desk?.afterPanel?.(member, body);
+        if (typeof after === 'function' && !floating?.capture(body, after)) entry.cleanups.push(after);
+      }
+      for (const child of members) {
+        if (!child.groupWith || (child.groupTab && tabHosts.has(child.groupWith))) continue;
+        appendPanel(child, body, null, entry);
+      }
     }
-    for (const panel of available) {
-      if (panel.groupTab && tabHosts.has(panel.groupWith)) continue;
-      const body = panel.groupWith && groups.get(panel.groupWith);
-      if (body) appendPanel(panel, body);
+    function releaseGroup(entry) {
+      for (const stop of entry.cleanups.splice(0)) { try { stop(); } catch {} }
+      pageFolds.delete(entry.id);
     }
+    let groups = visibleGroups({ installed, failedPlugins, storageError });
+    cleanups.push(() => { for (const entry of groups.values()) releaseGroup(entry); });
+    if (!groups.size && active !== 'manage') empty('尚未安装此类插件', active === 'game' ? '前往管理 → 插件市场安装卡牌插件。' : '此分类为后续插件保留。');
+    for (const entry of groups.values()) insertGroup(entry, null);
+    if (sourceFooter) content.append(sourceFooter);
     switchPanel = mountPanelSwitcher(content, win, cleanups);
+    const picker = handlers.desk?.organize?.(content, cleanups, category);
+
+    // Registration objects are stable for one activation. A regenerated
+    // placeholder is equivalent while its ID and install status are equal.
+    const samePanel = (panel, other) => panel === other || (panel.placeholder && panel.id === other?.id && panel.placeholder === other?.placeholder);
+    reconcilePanels = () => {
+      if (renderedKey === 'manage:market') return false;
+      // A second tab can change the policy without remounting this page.
+      if (renderedKey === 'manage:settings') syncTrustedSetting(content.querySelector('[data-trusted-auto-allow] input'), handlers.manager);
+      const indicators = refreshIndicators();
+      const enabled = id => indicators.installed.some(item => item.id === id && item.enabled);
+      if (pendingSelection && (!enabled(pendingSelection.id) || pendingSelection.owner !== getFeedbackAccount()?.id)) pendingSelection = undefined;
+      const next = visibleGroups(indicators);
+      refreshClaimBadges();
+      for (const [id, entry] of next) {
+        const old = groups.get(id);
+        if (old && old.members.length === entry.members.length && old.members.every((member, i) => samePanel(member, entry.members[i]))) {
+          next.set(id, old);
+        }
+      }
+      if (next.size === groups.size && [...next.values()].every(entry => entry.group)) {
+        // A plugin may register its panel before async activation finishes.
+        // Its tools become available without a second registration.
+        picker?.refreshActions?.();
+        return true;
+      }
+      // The first/last group also changes the empty page or header itself.
+      if (!switchPanel?.sync || (!next.size && !content.querySelector('.appearance-section'))) return false;
+      floating?.page(renderedKey);
+      const previous = content.scrollTop;
+      const selected = content.querySelector('.plugin-toggle[aria-current=true]')?.dataset.pluginToggle;
+      // An upgrade disposes the old registration before its replacement
+      // arrives. Remember only this live page's selection, never write a
+      // new preference for legacy users with multiple expanded sections.
+      if (!pendingSelection && selected && enabled(selected) && (!next.has(selected) || next.get(selected).panel.placeholder)) {
+        pendingSelection = { id: selected, owner: getFeedbackAccount()?.id, top: previous };
+      }
+      const returning = pendingSelection && next.has(pendingSelection.id) && !next.get(pendingSelection.id).panel.placeholder
+        ? pendingSelection : null;
+      const preferred = returning?.id || selected;
+      let beforeSelection = !!(returning || preferred && next.get(preferred)?.group);
+      for (const [id, entry] of groups) {
+        if (next.get(id) === entry) continue;
+        releaseGroup(entry);
+        entry.group.remove();
+      }
+      // Retained registrations stay in their existing order. Only insert
+      // newcomers between them, never move a mounted group to a new parent.
+      let cursor = content.querySelector(':scope > [data-plugin-group]') || sourceFooter;
+      for (const entry of next.values()) {
+        if (entry.id === preferred) beforeSelection = false;
+        if (entry.group) cursor = entry.group.nextElementSibling;
+        else insertGroup(entry, cursor);
+        if (beforeSelection) pageFolds.get(entry.id)?.(true);
+      }
+      if (returning) {
+        pageFolds.get(returning.id)?.(false);
+        pendingSelection = undefined;
+      }
+      groups = next;
+      switchPanel.sync();
+      content.scrollTop = returning?.top ?? previous;
+      return true;
+    };
     restoreScroll();
     if (focusedTab) {
       const tab = [...content.querySelectorAll('.management-tabs button')].find(b => b.dataset.managementTab === focusedTab);
@@ -878,7 +1135,17 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       field?.setSelectionRange(...selection);
     }
   }
-  for (const b of categoryButtons) scope.listen(b, 'click', () => { active = b.dataset.category; saveLayout('category', active); render(); });
+  for (const b of categoryButtons) scope.listen(b, 'click', () => {
+    handlers.desk?.close?.(false);
+    const category = b.dataset.category;
+    // A second tap, including returning from a quick page, must not recreate
+    // the current plugin, reset a pending edit or replace the selected card.
+    const changed = active !== category;
+    active = category;
+    if (settings.get('category') !== active) saveLayout('category', active);
+    if (changed) render();
+    handlers.desk?.visited?.(content.querySelector('.plugin-toggle[aria-current=true]')?.dataset.pluginToggle);
+  });
   scope.listen(nav, 'keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     const i = categoryButtons.indexOf(shadow.activeElement), count = categoryButtons.length;
@@ -888,7 +1155,11 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     event.preventDefault(); event.stopPropagation();
     categoryButtons[next].focus();
   });
-  if (!MICROCLIENT) scope.listen(shadow.querySelector('[data-open-market]'), 'click', () => { active = 'manage'; management = 'market'; render(); });
+  if (!MICROCLIENT) scope.listen(shadow.querySelector('[data-open-market]'), 'click', () => {
+    handlers.desk?.close?.(false);
+    if (active === 'manage' && management === 'market') return;
+    active = 'manage'; management = 'market'; render();
+  });
   if (!DEVELOPMENT && hasChangelog) {
     const logButton = el('button', '更新日志');
     logButton.type = 'button'; logButton.dataset.changelog = '';
@@ -902,8 +1173,14 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       toggle.focus({ preventScroll: true });
     });
   }
+  // A fit is temporary. Remember the original inline anchor, including the
+  // empty CSS right anchor, while the viewport is smaller than the layout.
+  let fittedX, fittedY;
   const setCollapsed = value => {
+    const wasCollapsed = host.hasAttribute('data-collapsed');
+    if (value && !wasCollapsed) viewScroll.remember();
     if (value && host.hasAttribute('data-edge-docked')) {
+      fittedX = fittedY = undefined;
       setEdgeDocked(false);
       const width = parseFloat(host.style.width) || 280;
       const free = settings.get('hudFloatingPosition', { x: Math.max(0, win.innerWidth - width - 24), y: 72 });
@@ -911,31 +1188,48 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       host.style.top = Math.max(0, Math.min(win.innerHeight - 45, Number(free?.y) || 0)) + 'px'; host.style.right = 'auto';
       saveLayout('position', { x: parseFloat(host.style.left), y: parseFloat(host.style.top) });
     }
-    host.toggleAttribute('data-collapsed', value); saveLayout('collapsed', value); if (typeof syncGameViewport === 'function') syncGameViewport(); };
+    host.toggleAttribute('data-collapsed', value); saveLayout('collapsed', value);
+    if (typeof syncGameViewport === 'function') syncGameViewport();
+    if (wasCollapsed && !value) viewScroll.restore();
+  };
   host.toggleAttribute('data-collapsed', settings.get('collapsed', false));
   scope.listen(shadow.querySelector('[data-collapse]'), 'click', () => setCollapsed(true));
   // Constrain the rendered size, including the compact summary. A temporary
   // viewport change should not replace the saved position on a larger display.
-  function fitHUD() {
+  function fitHUD(restore = false) {
     if (!host.isConnected || host.hasAttribute('data-edge-fixed')) return;
     // A full-page capture or a minimized webview can report a transient 1×1
     // viewport. Wait until at least the compact controls can be laid out.
     if (win.innerWidth < 156 || win.innerHeight < 45) return;
+    if (restore && !draggingHUD) {
+      if (fittedX) {
+        host.style.left = fittedX.left;
+        host.style.right = fittedX.right;
+        fittedX = undefined;
+      }
+      if (fittedY !== undefined) {
+        host.style.top = fittedY;
+        fittedY = undefined;
+      }
+    }
     const box = host.getBoundingClientRect();
     if (!box.width || !box.height) return;
     if (!host.hasAttribute('data-edge-docked') && (box.left < 0 || box.right > win.innerWidth)) {
+      fittedX ??= { left: host.style.left, right: host.style.right };
       host.style.left = Math.max(0, Math.min(box.left, win.innerWidth - box.width)) + 'px';
       host.style.right = 'auto';
     }
     if (box.top < 0 || box.bottom > win.innerHeight) {
+      fittedY ??= host.style.top;
       host.style.top = Math.max(0, Math.min(box.top, win.innerHeight - box.height)) + 'px';
     }
   }
   const expandHUD = () => { setCollapsed(false); fitHUD(); };
-  scope.listen(shadow.querySelector('[data-expand]'), 'click', expandHUD);
+  const expandManually = () => { expandHUD(); handlers.desk?.expanded?.(); };
+  scope.listen(shadow.querySelector('[data-expand]'), 'click', expandManually);
   scope.listen(shadow.querySelector('.compact'), 'dblclick', event => {
     if (event.target.closest('button')) return;
-    event.preventDefault(); expandHUD();
+    event.preventDefault(); expandManually();
   });
   scope.listen(shadow.querySelector('[data-screenshot]'), 'click', () => handlers.screenshot?.());
   // The Windows microclient remains a desktop even on touch-enabled hardware.
@@ -961,6 +1255,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       closeTouchTip();
       const target = event.target.closest?.('[title]');
       if (!target?.title || target.hasAttribute('data-help-tip') || !target.getClientRects().length) return;
+      if (handlers.desk && target.matches('button:not(.plugin-toggle),.nav *,[data-quick-entry],.st-toggle')) return;
       // The selected title is still visible above the panel. Only pop up
       // its full name when it was actually ellipsized on this screen.
       const label = target.matches('.plugin-toggle') && target.querySelector('.plugin-title');
@@ -971,18 +1266,24 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       touchTip.style.top = Math.max(12, box.bottom + bounds.height + 8 < win.innerHeight ? box.bottom + 6 : box.top - bounds.height - 6) + 'px';
       touchTipTimer = setTimeout(closeTouchTip, 3500);
     });
-    scope.listen(doc, 'pointerdown', closeTouchTip); scope.listen(content, 'scroll', closeTouchTip); scope.add(closeTouchTip);
+    // Captured drag handles stop propagation in their own shadow roots. Close
+    // the previous touch hint before a new drag or tap reaches that handle.
+    scope.listen(win, 'pointerdown', closeTouchTip, true);
+    scope.listen(win, 'keydown', closeTouchTip, true);
+    scope.listen(win, 'blur', closeTouchTip);
+    scope.listen(shadow, 'scroll', closeTouchTip, true);
+    scope.add(closeTouchTip);
   }
   const edgeBehavior = () => { const value = settings.get('hudEdgeBehavior', 'fixed'); return mobileDevice() ? (value === 'none' ? 'none' : 'hide') : MICROCLIENT && value === 'hide' ? 'fixed' : ['none', 'hide', 'fixed'].includes(value) ? value : 'fixed'; };
   const gameViewport = createGameViewport({ window: win, document: doc, scope, canReserve: canReserveGameViewport, sceneWatch });
-  const syncGameViewport = () => gameViewport.reserve(host.hasAttribute('data-edge-fixed') ? (host.hasAttribute('data-collapsed') ? 156 : parseFloat(host.style.width) || 280) : 0);
+  const syncGameViewport = () => gameViewport.reserve(host.hasAttribute('data-edge-fixed') ? (host.hasAttribute('data-collapsed') ? 156 : host.hasAttribute('data-surface') ? host.offsetWidth : parseFloat(host.style.width) || 280) : 0);
   let edgeHideTimer, draggingHUD = false;
   const revealEdge = () => { clearTimeout(edgeHideTimer); host.removeAttribute('data-edge-hidden'); };
   const hasKeyboardFocus = () => host.matches(':focus-visible') || !!shadow.activeElement?.matches(':focus-visible');
   const hideEdge = () => {
     clearTimeout(edgeHideTimer);
-    if (!host.hasAttribute('data-edge-docked') || host.hasAttribute('data-edge-fixed') || draggingHUD || hasKeyboardFocus()) return;
-    edgeHideTimer = setTimeout(() => { if (!scope.closed && !draggingHUD && !hasKeyboardFocus()) host.setAttribute('data-edge-hidden', ''); }, 180);
+    if (!host.hasAttribute('data-edge-docked') || host.hasAttribute('data-edge-fixed') || host.hasAttribute('data-workbench') || draggingHUD || hasKeyboardFocus()) return;
+    edgeHideTimer = setTimeout(() => { if (!scope.closed && !draggingHUD && !host.hasAttribute('data-workbench') && !hasKeyboardFocus()) host.setAttribute('data-edge-hidden', ''); }, 180);
   };
   const setEdgeDocked = (value, hidden = false) => {
     const behavior = edgeBehavior(), docked = !!value && behavior !== 'none'; revealEdge();
@@ -1004,10 +1305,32 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const width = Math.max(248, Math.min(420, Math.round(value))); host.style.width = width + 'px'; shadow.querySelector('.shell').style.width = width + 'px';
     edgeResizer.setAttribute('aria-valuenow', String(width)); syncGameViewport(); return width;
   };
+  // Pointer events may arrive faster than a frame. Flush the final position
+  // on release so a quick drag never writes the previous frame's coordinates.
+  function frameTask(apply) {
+    let frame, pending;
+    function cancel() {
+      if (frame != null) win.cancelAnimationFrame(frame);
+      frame = pending = undefined;
+    }
+    function flush() {
+      const value = pending;
+      cancel();
+      if (value !== undefined && !scope.closed) apply(value);
+    }
+    return { cancel, flush, push(value) {
+      pending = value;
+      if (win.requestAnimationFrame) frame ??= win.requestAnimationFrame(flush);
+      else flush();
+    } };
+  }
+  const widthTask = frameTask(applyEdgeWidth);
+  scope.add(widthTask.cancel);
   let edgeResize;
   const finishEdgeResize = event => {
     if (!edgeResize || event?.pointerId !== undefined && event.pointerId !== edgeResize.pointerId) return;
     const { pointerId } = edgeResize;
+    widthTask.flush();
     edgeResize = undefined;
     draggingHUD = false;
     if (edgeResizer.hasPointerCapture?.(pointerId)) edgeResizer.releasePointerCapture(pointerId);
@@ -1023,7 +1346,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     if (!edgeResize || event.pointerId !== edgeResize.pointerId) return;
     if (event.buttons === 0) { finishEdgeResize(event); return; }
     event.preventDefault();
-    applyEdgeWidth(edgeResize.width + edgeResize.x - event.clientX);
+    widthTask.push(edgeResize.width + edgeResize.x - event.clientX);
   });
   scope.listen(win, 'pointerup', finishEdgeResize); scope.listen(win, 'pointercancel', finishEdgeResize);
   scope.listen(win, 'blur', finishEdgeResize); scope.listen(edgeResizer, 'lostpointercapture', finishEdgeResize);
@@ -1032,12 +1355,26 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const next = { ArrowLeft: current + 8, ArrowRight: current - 8, Home: 248, End: 420 }[event.key];
     if (next === undefined) return; event.preventDefault(); saveLayout('width', applyEdgeWidth(next));
   });
-  scope.listen(host, 'pointerdown', event => { if (event.pointerType !== 'touch' || !host.hasAttribute('data-edge-hidden')) revealEdge(); });
+  scope.listen(host, 'pointerdown', event => {
+    if(event.composedPath()[0]?.closest?.('[data-plan-edge]'))return;
+    if (event.pointerType !== 'touch' || !host.hasAttribute('data-edge-hidden')) revealEdge();
+  });
   installEdgeSwipe({ win, host, scope, mobile: mobileDevice, reveal: revealEdge, hide: () => { shadow.activeElement?.blur(); host.blur(); hideEdge(); } });
   scope.listen(doc, 'pointerdown', event => { if (mobileDevice() && !event.composedPath().includes(host)) hideEdge(); });
-  scope.listen(host, 'pointerenter', event => { if (event.pointerType !== 'touch' && !mobileDevice()) revealEdge(); });
+  scope.listen(host, 'pointerenter', event => {
+    // A shortcut projects outside the thin hover strip. Allow a click
+    // there without revealing the previous page beneath the pointer.
+    if (event.pointerType !== 'touch' && !mobileDevice() &&
+        (!host.hasAttribute('data-edge-hidden')||event.clientX>=Math.floor(host.getBoundingClientRect().left))) revealEdge();
+  });
+  scope.listen(host,'pointermove',event=>{
+    if(host.hasAttribute('data-edge-hidden')&&!mobileDevice()&&event.pointerType==='mouse'&&event.clientX>=host.getBoundingClientRect().left)revealEdge();
+  });
   scope.listen(host, 'pointerleave', event => { if (event.pointerType !== 'touch' && !mobileDevice()) hideEdge(); });
-  scope.listen(host, 'focusin', () => { if (!mobileDevice() || shadow.activeElement !== edgeTab) revealEdge(); });
+  scope.listen(host, 'focusin', () => {
+    if(shadow.activeElement?.hasAttribute('data-plan-edge'))return;
+    if (!mobileDevice() || shadow.activeElement !== edgeTab) revealEdge();
+  });
   scope.listen(host, 'focusout', () => { if (!host.matches(':hover')) hideEdge(); });
   function keepEditorVisible() {
     const field = shadow.activeElement;
@@ -1056,7 +1393,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       setEdgeDocked(host.hasAttribute('data-edge-docked'), host.hasAttribute('data-edge-hidden'));
       if (active === 'manage') render();
     }
-    fitHUD();
+    if (!draggingHUD) fitHUD(true);
     keepEditorVisible();
   });
   if (win.visualViewport) scope.listen(win.visualViewport, 'resize', keepEditorVisible);
@@ -1092,14 +1429,16 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     });
     observer.observe(shadow.querySelector('.shell')); scope.add(() => { observer.disconnect(); clearTimeout(saveWidth); });
   }
-  for (const handle of shadow.querySelectorAll('.brand,.compact')) scope.listen(handle, 'pointerdown', e => {
+  const bindHandle = handle => scope.listen(handle, 'pointerdown', e => {
     if (mobileDevice() && e.pointerType === 'touch' && host.hasAttribute('data-edge-docked')) return;
     if (e.button !== 0 || e.target.closest('button') || draggingHUD) return;
     e.preventDefault(); e.stopPropagation();
     let moved = false, finished = false, snapReady = false, releaseDrag;
     const rect = host.getBoundingClientRect(), dx = e.clientX - rect.left, dy = e.clientY - rect.top;
+    const positionTask = frameTask(point => updatePosition(point)), mayDock = edgeBehavior() !== 'none';
     draggingHUD = true;
     const cleanup = () => {
+      positionTask.cancel();
       snapHint.hidden = true;
       win.removeEventListener('pointermove', move, true); win.removeEventListener('pointerup', up, true);
       win.removeEventListener('pointercancel', up, true); win.removeEventListener('blur', up);
@@ -1108,6 +1447,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     };
     const up = event => {
       if (finished || event?.pointerId !== undefined && event.pointerId !== e.pointerId) return;
+      positionTask.flush();
       if (event?.type === 'pointerup') updatePosition(event);
       releaseDrag();
       if (scope.closed || !moved) return;
@@ -1119,29 +1459,32 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       if (!moved) {
         if (Math.abs(event.clientX - e.clientX) <= 3 && Math.abs(event.clientY - e.clientY) <= 3) return;
         moved = true;
+        fittedX = fittedY = undefined;
         if (!host.hasAttribute('data-edge-docked') && rect.right < win.innerWidth - 12) {
           saveLayout('hudFloatingPosition', { x: rect.left, y: rect.top });
         }
         setEdgeDocked(false);
       }
-      host.style.left = Math.max(0, Math.min(win.innerWidth - rect.width, event.clientX - dx)) + 'px';
-      host.style.top = Math.max(0, Math.min(win.innerHeight - host.offsetHeight, event.clientY - dy)) + 'px'; host.style.right = 'auto';
+      const width = win.innerWidth, height = win.innerHeight, panelHeight = host.offsetHeight;
+      host.style.left = Math.max(0, Math.min(width - rect.width, event.clientX - dx)) + 'px';
+      host.style.top = Math.max(0, Math.min(height - panelHeight, event.clientY - dy)) + 'px'; host.style.right = 'auto';
       // Use the intended drag position as well as the pointer: the native window
       // can stop delivering movement at its border, before the panel reaches it.
-      const gap = win.innerWidth - Math.max(event.clientX, event.clientX - dx + rect.width);
-      snapReady = moved && edgeBehavior() !== 'none' && gap <= (snapReady ? 72 : 48);
-      snapHint.hidden = !snapReady;
+      const gap = width - Math.max(event.clientX, event.clientX - dx + rect.width);
+      snapReady = moved && mayDock && gap <= (snapReady ? 72 : 48);
+      if (snapHint.hidden === snapReady) snapHint.hidden = !snapReady;
     };
     const move = event => {
       if (event.pointerId !== e.pointerId) return;
       if (event.buttons === 0) { up(event); return; }
-      event.preventDefault(); updatePosition(event);
+      event.preventDefault(); positionTask.push({ clientX: event.clientX, clientY: event.clientY });
     };
     win.addEventListener('pointermove', move, true); win.addEventListener('pointerup', up, true); win.addEventListener('pointercancel', up, true); win.addEventListener('blur', up);
     handle.addEventListener('lostpointercapture', up);
     releaseDrag = scope.add(() => { finished = true; cleanup(); draggingHUD = false; });
     try { handle.setPointerCapture(e.pointerId); } catch { /* Synthetic replay events have no active pointer. */ }
   });
+  for (const handle of shadow.querySelectorAll('.brand,.compact')) bindHandle(handle);
   const mount = () => {
     if (!doc.documentElement) return;
     if (!host.isConnected) doc.documentElement.append(host);
@@ -1152,7 +1495,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   }));
   scope.add(() => {
     try { renderedCleanup?.(); }
-    finally { renderedCleanup = null; clearTimeout(toastTimer); host.remove(); warningHost.remove(); }
+    finally { renderedCleanup = null; dismissNotice?.(); host.remove(); warningHost.remove(); }
   });
   const compactSummaries = new Map();
   const statusLine = shadow.querySelector('.status');
@@ -1160,29 +1503,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   const compact = shadow.querySelector('.compact');
   const slashCount = compact.querySelector('[data-slash]');
   const slash = compact.querySelector('.slash');
-  function setCompactSummary(id, items) {
-    if (items.length) compactSummaries.set(id, items); else compactSummaries.delete(id);
-    const summary = shadow.querySelector('.compact-summary'); summary.replaceChildren();
-    for (const rows of compactSummaries.values()) for (const item of rows) {
-      const clickable = typeof item.onClick === 'function';
-      const row = el(clickable ? 'button' : 'div', undefined, 'compact-summary-row');
-      if (clickable) {
-        row.type = 'button';
-        row.addEventListener('click', item.onClick);
-      }
-
-      row.title = item.detail || ''; row.append(el('span', item.label), el('b', item.value)); summary.append(row);
-    }
-  }
-  render(); fitHUD();
-  return { host, shadow, setCompactSummary, notify, registerViewportWarning, render,
-    confirmPluginOperation: createOperationConfirmation({ scope, content, el, svgIcon }),
-    requestPluginPermission: createPluginPermissionRequester({ scope, content, el, svgIcon }),
-    findPlugin: MICROCLIENT ? null : openMarketForPlugin, checkFeedbackReplies: browserFeedback?.inbox.check, setGameView(value) {
-    const next = value === 'shanhe' || value === 'shanhe-battle' ? value : 'battle';
-    if (next === gameView) return;
-    gameView = next; if (active === 'game') render();
-  }, setRemainingSlash(value) {
+  function paintSlash(value) {
     const known = Number.isFinite(value), text = value === Infinity ? '∞' : known ? String(value) : '—';
     if (slashCount.textContent !== text) slashCount.textContent = text;
     const state = value === Infinity ? 'unlimited' : !known ? 'unknown' : value === 0 ? 'empty' : 'ready';
@@ -1193,12 +1514,182 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     if (slashCount.getAttribute('aria-label') !== label) slashCount.setAttribute('aria-label', label);
     const title = label + '；双击展开，按住拖动';
     if (slash.title !== title) slash.title = title;
-  }, setHandlers(value, { deferStartupMarket = false } = {}) {
-    const first = !handlers.manager; handlers = value; render();
+  }
+  // A battle readout pairs the HUD and bulletin with the same typed sample.
+  // A new deal or leave invalidates that sample before the next scene tick.
+  // Keep the original HUD's independent native display outside this binding.
+  let playing = false, partial = false, remaining = null, nativeSlash = null, battleReadout;
+  let nativeStatus = !statusLine.hidden;
+  function paintStatus() {
+    // In a skin, a trailing snapshot must not bring the old recording label
+    // back alongside a standby bulletin. Preserve the ordinary layout's flag.
+    const visible = nativeStatus && (!battleReadout || playing);
+    if (statusLine.hidden !== !visible) statusLine.hidden = !visible;
+  }
+  function publishReadings() {
+    if (!battleReadout) return;
+    paintStatus();
+    paintSlash(remaining);
+    battleReadout({ playing, partial, remaining });
+  }
+  function bindBattleReadout(fn) {
+    battleReadout = fn;
+    publishReadings();
+    return () => {
+      if (battleReadout !== fn) return;
+      battleReadout = null;
+      paintStatus();
+      paintSlash(nativeSlash);
+    };
+  }
+  function setCompactSummary(id, items) {
+    if (items.length) compactSummaries.set(id, items); else compactSummaries.delete(id);
+    const summary = shadow.querySelector('.compact-summary'); summary.replaceChildren();
+    for (const rows of compactSummaries.values()) for (const item of rows) {
+      const clickable = typeof item.onClick === 'function';
+      const row = el(clickable ? 'button' : 'div', undefined, 'compact-summary-row');
+      if (clickable) {
+        row.type = 'button';
+        row.addEventListener('click', item.onClick);
+      }
+      row.title = item.detail || ''; row.append(el('span', item.label), el('b', item.value)); summary.append(row);
+    }
+  }
+  function registeredPanels(category) {
+    const list = [...panels.values()].filter(panel => panel.category === category).sort(comparePanelOrder);
+    return category === 'game' ? selectGamePanels(list, gameView) : list;
+  }
+  function canShowPlugin(id, category) {
+    return registeredPanels(category).some(panel => !panel.groupWith && (panel.pluginId || panel.id) === id);
+  }
+  function refreshPlugins() {
+    renderPage(true);
+    handlers.desk?.registryChanged?.();
+    handlers.desk?.rail?.invalidate();
+  }
+  function reveal() {
+    if (scope.closed) return;
+    handlers.desk?.showEditor?.();
+    revealEdge();
+    if (host.hasAttribute('data-collapsed')) expandHUD();
+  }
+  function showPlugin(id, category, selector) {
+    if (scope.closed || (!categories.some(([key]) => key === category) && category !== 'appearance')) return null;
+    handlers.desk?.close?.(false);
+    const floating = handlers.desk?.floating;
+    if (floating?.has(id, category)) return floating.focus(id, selector);
+    reveal();
+    const samePage = active === category || category === 'appearance' && active === 'manage' && management === 'appearance';
+    active = category === 'appearance' ? 'manage' : category;
+    if (category === 'appearance') management = 'appearance';
+    // A shortcut can refer to a still mounted sibling. Preserve its real
+    // controls, dropdowns, detail state and any edit in progress. Returning
+    // from a detached window still needs a fresh owner for the live nodes.
+    if (!samePage || renderedOwner !== getFeedbackAccount()?.id || floating?.isReturning?.(id) || !pageFolds.has(id)) render();
+    const group = [...content.querySelectorAll('[data-plugin-group]')].find(node => node.dataset.pluginGroup === id);
+    const body = group?.querySelector('.plugin-body');
+    if (!body || !pageFolds.has(id)) return null;
+    pendingSelection = undefined;
+    const current = content.querySelector('.plugin-switcher .plugin-toggle[aria-current=true]');
+    if (body.hidden || current?.dataset.pluginToggle !== id) {
+      floating?.remember(renderedKey, id);
+      group.classList.remove('st-background');
+      selectPanel(() => {
+        for (const [other, fold] of pageFolds) fold(other !== id);
+      }, body);
+    }
+    const target = selector ? body.querySelector(selector) : body;
+    if (!target) return null;
+    const details = target.closest('details');
+    if (details?.classList.contains('sgs-card-settings')) details.open = true;
+    if (target.closest('.effects-detail-grid')?.hidden) body.querySelector('[data-effects-details]')?.click();
+    if (target.closest('[hidden]')) return null;
+    handlers.desk?.visited?.(id);
+    target.setAttribute('data-quick-target', '');
+    if (selector) target.focus({ preventScroll: true });
+    else focusSection(target);
+    if (selector) target.scrollIntoView?.({ block: 'center' });
+    scope.timeout(() => target.removeAttribute('data-quick-target'), 3500);
+    return target;
+  }
+  function registerPanel(spec) {
+    if (panels.has(spec.id)) throw new Error('面板重复注册：' + spec.id);
+    const refresh = () => {
+      handlers.desk?.floating?.invalidate(spec);
+      if (deferInitialPanels && handlers.manager?.initializing) return;
+      if (spec.category === active || (active === 'manage' && management === 'appearance' && spec.category === 'appearance')) refreshPlugins();
+    };
+    panels.set(spec.id, spec);
+    refresh();
+    return () => {
+      if (panels.get(spec.id) === spec && panels.delete(spec.id)) refresh();
+    };
+  }
+  render(); fitHUD();
+  function servicePanel(){
+    return connectionPanel(el, win, settings, observeVerification, handlers.market?.()?.baseUrl);
+  }
+  function betaAuth() {
+    if (!BETA || !latestBetaGrant?.ticket) return null;
+    const userId = feedbackAccountId(getFeedbackAccount?.()?.id);
+    return userId ? { ticket: latestBetaGrant.ticket, userId } : null;
+  }
+  function applyBetaTerm(term) {
+    if (!BETA || !term || !latestBetaGrant) return;
+    latestBetaGrant = { ...latestBetaGrant, ...term };
+    browserFeedback?.form?.setBetaGrant?.(latestBetaGrant);
+  }
+  return { host, shadow, bindBattleReadout, bindHandle, fitHUD, syncGameViewport, servicePanel, betaAuth, applyBetaTerm, setCompactSummary, notify, registerViewportWarning, render, viewScroll,
+    coreStyles: () => scaleFonts(style), refreshPlugins, canShowPlugin, showPlugin, reveal, registerPanel,
+    confirmPluginOperation: createOperationConfirmation({ scope, content, el, svgIcon }),
+    requestPluginPermission: createPluginPermissionRequester({ scope, content, el, svgIcon }),
+    findPlugin: MICROCLIENT ? null : openMarketForPlugin, checkFeedbackReplies: browserFeedback?.inbox.check,
+    setGameView(value) {
+    const next = value === 'shanhe' || value === 'shanhe-battle' ? value : 'battle';
+    if (next === gameView) return;
+    gameView = next;
+    handlers.desk?.floating?.gameChanged(registeredPanels('game'));
+    handlers.desk?.rail?.invalidate();
+    handlers.desk?.registryChanged?.();
+    if (active === 'game') render();
+  }, setRemainingSlash(value) {
+    nativeSlash = value;
+    if (!battleReadout) paintSlash(value);
+    const sample = value === Infinity || (Number.isSafeInteger(value) && value >= 0) ? value : null;
+    if (playing && remaining !== sample) { remaining = sample; publishReadings(); }
+  }, setHandlers(value, { deferStartupMarket = false, batchStartup = false } = {}) {
+    deferInitialPanels = batchStartup;
+    const first = !handlers.manager;
+    handlers = value;
+    handlers.desk?.floating?.registry(registeredPanels);
+    render();
     if (marketView && first && handlers.market?.() && !deferStartupMarket) scope.timeout(() => marketView.fetchCatalog({ reuse: true }), 1500);
   },
+  attachStudio(pluginScope, mount) {
+    if (handlers.desk) throw Error('座舱已经打开');
+    // Registered first, so the base layout renders after detached panels return.
+    pluginScope.add(() => {
+      delete handlers.desk;
+      if (!scope.closed) { render(); fitHUD(); syncGameViewport(); }
+    });
+    const desk = mount();
+    if (pluginScope.closed) return;
+    handlers.desk = desk;
+    pluginScope.add(() => desk.close(false));
+    desk.floating?.registry(registeredPanels);
+    render();
+    fitHUD();
+    syncGameViewport();
+  },
   startMarketUpdates() { return marketView?.start(); },
-  setStatusVisible(visible) { if (statusLine.hidden !== !visible) statusLine.hidden = !visible; },
+  setStatusVisible(visible) { nativeStatus = visible; paintStatus(); },
+  setBattleState(visible = playing, incomplete = false, newDeal = false) {
+    if (playing === visible && partial === incomplete && !newDeal) return;
+    playing = visible;
+    partial = incomplete;
+    if (!playing || newDeal) remaining = null;
+    publishReadings();
+  },
   setStatus(text) { if (statusText.textContent !== text) statusText.textContent = text; },
   applyTheme(tokens) {
     host.dataset.themeScheme = tokens.scheme === 'light' ? 'light' : 'dark';
@@ -1208,5 +1699,5 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     for (const key of ['raised', 'text', 'border', 'font']) {
       if (typeof tokens[key] === 'string') warningHost.style.setProperty('--sgs-' + key, tokens[key]);
     }
-  }, registerPanel(spec) { if (panels.has(spec.id)) throw new Error('面板重复注册：' + spec.id); panels.set(spec.id, spec); render(); return () => { panels.delete(spec.id); render(); }; } };
+  } };
 }

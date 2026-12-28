@@ -1,7 +1,11 @@
 import { betaOrigin } from '../src/core/stats/config.js';
 import { origin as defaultOrigin, requireStatsDomain } from '../src/core/stats/endpoint.js';
 import { build, transform } from 'esbuild';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { verifyPackage } from '../src/core/packages.js';
+import history from './plugin-trust-history.json' with { type: 'json' };
 import zstd from '@bokuweb/zstd-wasm';
 import { fullBundledPackages } from './plugin-packages.mjs';
 import { buildPackagePins, releaseUpdateKeys } from './plugin-trust.mjs';
@@ -42,6 +46,30 @@ function bundledPackageSource(archive, microclient) {
     }`;
 }
 
+// Leave already compressed archives and the Worker intact. NUL cannot occur
+// in the emitted JS here. Verify a lossless round trip on every public build.
+export function packBrowserPage(page) {
+  if (page.includes('\0')) throw Error('Unexpected NUL in emitted core');
+  const assets = [];
+  const text = page.replace(/[A-Za-z0-9+/=]{8192,}/g, value => { assets.push(value); return '\0'; });
+  const encoded = deflateRawSync(Buffer.from(text), { level: 9 }).toString('base64');
+  return 'Userscript.packedPage(' + JSON.stringify([encoded, ...assets]) + ')';
+}
+
+// Review/test the actual shipped source, including negative checks on code
+// that is not visible in the outer userscript. Never execute the bundle here.
+export function inspectBrowserCode(code, edit) {
+  const marker = 'Userscript.packedPage(';
+  const start = code.indexOf(marker);
+  if (start < 0) return edit ? edit(code) : code;
+  const end = code.indexOf(')', start + marker.length);
+  const [encoded, ...assets] = JSON.parse(code.slice(start + marker.length, end));
+  const parts = inflateRawSync(Buffer.from(encoded, 'base64')).toString('utf8').split('\0');
+  if (parts.length !== assets.length + 1) throw Error('Missing packed core assets');
+  const page = parts.reduce((text, part, i) => text + assets[i - 1] + part);
+  return code.slice(0, start) + (edit ? packBrowserPage(edit(page)) : page) + code.slice(end + 1);
+}
+
 export async function bundleCore({ root, edition, packages, panelSources = edition === 'dev' ? [] : packages, microclient = false, localAppearanceSyncPackage = null, materials = {}, beta = false, devUpdateKey = '' }) {
   const statsOrigin = beta ? betaOrigin : defaultOrigin;
   if (statsOrigin) requireStatsDomain(statsOrigin);
@@ -60,6 +88,17 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
     .filter(({ manifest, sha256 }) => ['shanhetu', 'player-info', 'appearances', 'ledger', 'card-styles-extra'].includes(manifest.id)
       && pins[manifest.id]?.includes(sha256))
     .map(({ manifest, sha256 }) => [manifest.id, sha256]));
+  // Only browser Full carries the two verified 0.6 fallbacks. Lite never embeds plugin code.
+  const legacy = [];
+  if (!microclient && !beta && edition === 'full') {
+    for (const id of ['cards', 'ledger']) {
+      const pkg = JSON.parse(await readFile(resolve(root, 'standalone/rollback-0.6.591', id + '.json'), 'utf8'));
+      await verifyPackage(pkg, { requireContract: true });
+      if (pkg.manifest.id !== id || pkg.sha256 !== history['0.6.591'][id]) throw Error('旧版回退包不匹配：' + id);
+      legacy.push(pkg);
+    }
+  }
+  const rollback = await bundledArchive(legacy);
   const archive = await bundledArchive(injected);
   const packageSource = bundledPackageSource(archive, microclient);
   const releaseOptions = { minifySyntax: true, minifyWhitespace: true, minifyIdentifiers: edition !== 'dev', charset: 'utf8', legalComments: 'inline' };
@@ -83,7 +122,11 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
       }));
       if (microclient) api.onLoad({ filter: /[\\/]core[\\/]refresh-reentry\.js$/ }, () => ({ contents: 'export function installRefreshReentry() { return false; }', loader: 'js' }));
       api.onLoad({ filter: /[\\/]core[\\/]bundled-plugins\.js$/ }, () => ({
-        contents: `${packageSource}\nexport const fullPluginPanels = ${JSON.stringify(fullPluginPanels)};\nexport const localAppearanceSyncPackage = ${JSON.stringify(localAppearanceSyncPackage)};\nexport const consolidationDigests = ${JSON.stringify(consolidationDigests)};`, loader: 'js',
+        contents: `${packageSource}
+          export function loadRollbackPackages() {
+            ${rollback ? 'return JSON.parse(new TextDecoder().decode(decompress(Uint8Array.from(atob(' + JSON.stringify(rollback) + '), c => c.charCodeAt(0)))));' : 'return [];'}
+          }
+          export const fullPluginPanels = ${JSON.stringify(fullPluginPanels)};\nexport const localAppearanceSyncPackage = ${JSON.stringify(localAppearanceSyncPackage)};\nexport const consolidationDigests = ${JSON.stringify(consolidationDigests)};`, loader: 'js',
       }));
     } }] });
   const inputs = new Set(Object.keys(result.metafile.inputs));
@@ -103,19 +146,24 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
         define: { __SGS_TOOLBOX_POKER_BUNDLED__: String(injected.some(pkg => pkg.manifest.id === 'poker-lobby')) } }),
     ]);
     for (const part of [loader, notice]) for (const input of Object.keys(part.metafile.inputs)) inputs.add(input);
-    code = `(() => {\n${loader.outputFiles[0].text}\nUserscript.runUserscript(function (sgsToolboxMobileSkinPort) {\n${pageCode}\n}, function () {\n${notice.outputFiles[0].text}\n});\n})();\n`;
+    const page = `function (sgsToolboxMobileSkinPort) {\n${pageCode}\n}`;
+    const entry = edition === 'dev' ? page : packBrowserPage(page);
+    if (inspectBrowserCode(entry) !== page) throw Error('Browser page compression changed source');
+    code = `(() => {\n${loader.outputFiles[0].text}\nUserscript.runUserscript(${entry}, function () {\n${notice.outputFiles[0].text}\n});\n})();\n`;
   }
   if (edition === 'lite' && [...inputs].some(file => /(?:^|\/)src\/plugins\//.test(file))) throw new Error('Lite imports a plugin implementation');
-  if (!statsOrigin && /data-shr-offer|data-shr-stats/.test(code)) throw Error('未配置域名，禁止打包云端统计');
-  if (beta && statsOrigin && ![statsOrigin, 'data-shr-offer', 'data-shr-stats'].every(part => code.includes(part)))
+  const source = inspectBrowserCode(code);
+  if (!statsOrigin && /data-shr-offer|data-shr-stats/.test(source)) throw Error('未配置域名，禁止打包云端统计');
+  if (beta && statsOrigin && ![statsOrigin, 'data-shr-offer', 'data-shr-stats'].every(part => source.includes(part)))
     throw Error('公测核心缺少统计域名、授权或撤回界面');
   return { code, inputs: [...inputs] };
 }
 
-export function userscriptHeader({ edition, version, toolboxSvg }) {
+export function userscriptHeader({ edition, version, toolboxSvg, beta = false }) {
+  if (beta && (edition === 'dev' || !/^0\.7\.\d+$/.test(version))) throw Error('公测脚本版本无效');
   const dev = edition === 'dev', label = { dev: '开发版', full: '完整版', lite: '轻量版' }[edition];
-  const mirror = dev ? '' : configuredUpdateMirror();
-  const root = dev ? 'http://127.0.0.1:17321' : mirror || PUBLIC_UPDATE_URL;
+  const mirror = dev || beta ? '' : configuredUpdateMirror();
+  const root = dev ? 'http://127.0.0.1:17321' : beta ? BETA_UPDATE_URL : mirror || PUBLIC_UPDATE_URL;
   const channel = mirror ? 'lite' : edition;
   const update = `// @updateURL    ${root}/${channel}/toolbox.meta.js\n// @downloadURL  ${root}/${channel}/toolbox.user.js\n`;
   // Full and lite intentionally share script identity. An update replaces the
@@ -126,9 +174,10 @@ export function userscriptHeader({ edition, version, toolboxSvg }) {
 // @version      ${version}${dev ? '-dev' : ''}
 // @license      MIT
 // @icon         data:image/svg+xml,${encodeURIComponent(toolboxSvg)}
-// @description  ${label}：${edition === 'lite' ? '独立核心，按需安装插件并沿用已保存的插件' : dev ? '工具箱核心与演练插件' : '工具箱核心与随附官方插件'}
-// @match        https://tools.3gs.xyz/check.html
+// @description  ${beta ? '测试版 · 首次使用请在群内 @大肥龙 验证 · ' : ''}${label}：${edition === 'lite' ? '独立核心，按需安装插件并沿用已保存的插件' : dev ? '工具箱核心与演练插件' : '工具箱核心与随附官方插件'}
 // @match        https://web.sanguosha.com/*
+// @match        https://tools.3gs.xyz/check.html
+// @match        https://tools.3gs.xyz/feedback.html
 // @match        http://web.sanguosha.com/*
 // @match        http://game.xiaomi.com/oauthcallback/mioauth*
 // @match        https://game.xiaomi.com/oauthcallback/mioauth*
@@ -148,7 +197,7 @@ ${dev ? '// @match        http://127.0.0.1:17321/dev/*\n' : ''}${update}// @excl
 // @grant        GM_deleteValue
 // @grant        GM.getValue
 // @grant        GM.setValue
-// @grant        unsafeWindow
+// @grant        GM.deleteValue
 // @connect      waym.sanguosha.cn
 // @connect      mres.sanguosha.cn
 // @connect      download.sanguosha.cn

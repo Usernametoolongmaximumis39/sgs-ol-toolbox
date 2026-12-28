@@ -104,7 +104,7 @@ test('themes-flow: shell applies decorative tokens and clears all residue on fal
       window: dom.window,
       document: dom.window.document,
       themes: registry,
-      ui: { registerPanel() { assert.fail('theme pack must not register panels'); } },
+      ui: { registerPanel(panel) { assert.equal(panel.category, 'appearance'); return () => {}; } },
       notify() {},
     },
   });
@@ -112,7 +112,9 @@ test('themes-flow: shell applies decorative tokens and clears all residue on fal
   manager.registerBuiltin(plugin);
   await manager.init();
 
-  assert.deepEqual(manifest.categories, []);
+  assert.deepEqual(manifest.categories, ['appearance']);
+  assert.deepEqual(manager.errors, []);
+  assert.equal(registry.layers.size, 0);
   assert.equal(registry.list().length, FLOW_THEMES.length + 1);
   assert.equal(shell.host.hasAttribute('data-theme-textured'), false);
 

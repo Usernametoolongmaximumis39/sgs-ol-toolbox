@@ -27,10 +27,25 @@ export const PANEL_SWITCHER_STYLES = `
 
 function reserveHeader(content, header, win, cleanups) {
   if (!header) return;
-  const update = () => { content.style.scrollPaddingTop = header.offsetHeight + 'px'; };
-  const observer = win.ResizeObserver && new win.ResizeObserver(update);
-  if (observer) observer.observe(header);
-  else update();
+  const update = () => {
+    const space = header.offsetHeight + 'px';
+    if (content.style.scrollPaddingTop !== space) content.style.scrollPaddingTop = space;
+  };
+  // Startup, account changes and a quick rollback can replace a header several
+  // times in one frame. Don't subscribe to those transient nodes, and never
+  // write ancestor geometry during ResizeObserver delivery.
+  let pending, closed = false;
+  const schedule = run => {
+    if (closed || pending != null) return;
+    if (!win.requestAnimationFrame) { run(); return; }
+    pending = win.requestAnimationFrame(() => {
+      pending = undefined;
+      if (!closed && content.contains(header)) run();
+    });
+  };
+  update();
+  const observer = win.ResizeObserver && new win.ResizeObserver(() => schedule(update));
+  if (observer) schedule(() => { update(); observer.observe(header); });
   // A covered element can still be in the browser's scrollport. In particular,
   // Shift+Tab may focus a control hidden under a sticky row without scrolling.
   const revealFocus = ({ target }) => {
@@ -42,6 +57,8 @@ function reserveHeader(content, header, win, cleanups) {
   };
   content.addEventListener('focusin', revealFocus);
   cleanups.push(() => {
+    closed = true;
+    if (pending != null) win.cancelAnimationFrame?.(pending);
     observer?.disconnect();
     content.removeEventListener('focusin', revealFocus);
     content.style.removeProperty('scroll-padding-top');
@@ -51,7 +68,8 @@ function reserveHeader(content, header, win, cleanups) {
 // Keep the live panel nodes in place. Only the heading buttons move, so tab order
 // follows the displayed order and a switch never remounts a plugin.
 export function mountPanelSwitcher(content, win, cleanups) {
-  const groups = [...content.children].filter(node => node.classList.contains('plugin-group'));
+  const readGroups = () => [...content.children].filter(node => node.classList.contains('plugin-group'));
+  const groups = readGroups();
   const tabs = content.querySelector('.management-tabs');
   if (!groups.length) { reserveHeader(content, tabs, win, cleanups); return; }
   const doc = content.ownerDocument;
@@ -68,17 +86,7 @@ export function mountPanelSwitcher(content, win, cleanups) {
   content.classList.add('has-plugin-panels');
   groups[0].before(header);
   header.append(switcher);
-  const panels = [];
-  for (const group of groups) {
-    const heading = group.firstElementChild, toggle = heading.querySelector('.plugin-toggle');
-    const name = toggle.querySelector('.plugin-title').textContent;
-    if (group.dataset.pluginGroup) toggle.dataset.pluginToggle = group.dataset.pluginGroup;
-    heading.classList.toggle('is-wide', name.length > 5 || toggle.hasAttribute('data-market-placeholder'));
-    switcher.append(heading);
-    const body = group.firstElementChild;
-    if (body) panels.push({ group, toggle, body, name });
-  }
-  reserveHeader(content, pinned ? header : tabs, win, cleanups);
+  const panels = [], rows = new Map();
   // Legacy layouts can show several panels. Clicking any later title should
   // bring that panel to the top on the first click, not hide it.
   const updateLabels = () => {
@@ -91,12 +99,39 @@ export function mountPanelSwitcher(content, win, cleanups) {
       toggle.setAttribute('aria-label', toggle.title);
     }
   };
-  updateLabels();
+  // Keep the header, chooser and focused titles connected while a sibling
+  // plugin is restarting. Only the incoming group still owns its heading.
+  const sync = (current = readGroups()) => {
+    for (const [group, row] of rows) {
+      if (group.parentElement === content) continue;
+      row.heading.remove();
+      rows.delete(group);
+    }
+    panels.length = 0;
+    let before = switcher.firstElementChild;
+    for (const group of current) {
+      let row = rows.get(group);
+      if (!row) {
+        const heading = group.firstElementChild, toggle = heading.querySelector('.plugin-toggle');
+        const name = toggle.querySelector('.plugin-title').textContent;
+        if (group.dataset.pluginGroup) toggle.dataset.pluginToggle = group.dataset.pluginGroup;
+        heading.classList.toggle('is-wide', name.length > 5 || toggle.hasAttribute('data-market-placeholder'));
+        switcher.insertBefore(heading, before);
+        row = { group, heading, toggle, body: group.firstElementChild, name };
+        rows.set(group, row);
+      }
+      before = row.heading.nextElementSibling;
+      if (row.body) panels.push(row);
+    }
+    updateLabels();
+  };
+  sync(groups);
+  reserveHeader(content, pinned ? header : tabs, win, cleanups);
 
   let resize, enter;
   const cancel = () => { resize?.cancel(); enter?.cancel(); };
   cleanups.push(cancel);
-  return (change, opening) => {
+  const changePanel = (change, opening) => {
     const animate = content.animate && !win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const from = animate ? content.getBoundingClientRect().height : 0;
     cancel();
@@ -110,8 +145,8 @@ export function mountPanelSwitcher(content, win, cleanups) {
       resize = content.animate([{ height: from + 'px' }, { height: to + 'px' }], timing);
     }
     const incoming = opening || panels.find(panel => !panel.body.hidden)?.body;
-    if (incoming) {
-      enter = incoming.animate([{ opacity: .2, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], timing);
-    }
+    if (incoming) enter = incoming.animate([{ opacity: .64 }, { opacity: 1 }], { ...timing, duration: 105 });
   };
+  changePanel.sync = sync;
+  return changePanel;
 }

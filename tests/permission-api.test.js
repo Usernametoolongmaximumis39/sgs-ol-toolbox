@@ -1,3 +1,4 @@
+import { deflateRawSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPermissionApi } from '../src/shared/permission-api.js';
@@ -81,7 +82,7 @@ async function host(t, options = {}) {
   const live = { valid: true, read: 0 };
   const orig = Object.getOwnPropertyDescriptors(globalThis);
   let worker;
-  globalThis.__SGS_TOOLBOX_ISOLATION_WORKER__ = 'AwA=';
+  globalThis.__SGS_TOOLBOX_ISOLATION_WORKER__ = deflateRawSync(Buffer.from([0,0,0,0,1,0,0,0,0,59])).toString('base64');
   globalThis.Worker = class {
     constructor() { worker = this; }
     postMessage(message) { messages.push(message); }

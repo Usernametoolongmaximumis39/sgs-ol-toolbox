@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, relative, extname } from 'node:path';
 import { chromium } from 'playwright';
 import { createMarketServer } from './market-server.mjs';
+import { routeFixturePackages } from './browser-package-fixture.mjs';
 import { bundlePlugin, makePluginPackage } from './plugin-packages.mjs';
 const output = resolve('test-results/seckill-browser'); await mkdir(output, { recursive: true });
 const server = await createMarketServer({ port: 0 }), errors = [], checks = [], screenshots = [];
@@ -17,27 +18,35 @@ try {
     try { await route.fulfill({ body: await readFile(file), contentType: ({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json' })[extname(file)] }); }
     catch { await route.fulfill({ status: 404, body: 'not found' }); }
   });
+  const bundle = await bundlePlugin('seckill'), pkg = await makePluginPackage(bundle), upgrade = await makePluginPackage(bundle, bundle.manifest.version + '-local');
+  await routeFixturePackages(context, server.url, [upgrade]);
   const page = await context.newPage(); page.on('pageerror', e => errors.push(e.message));
   await page.goto(`${server.url}/dev/seckill.html`);
   await page.waitForFunction(() => window[Symbol.for('sgs.ol.toolbox.core')]?.manager);
   const host = page.locator('[data-sgs-toolbox="core"]'), root = host.locator('[data-seckill]');
-  async function checkLayout(compact, trial = false) {
+  async function checkLayout(view = '') {
+    const compact = view === 'empty', trial = view === 'trial', pair = view === 'pair';
+    const prefix = view ? view + '-' : '';
     const themes = {
       dark: { bg: '#201e1a', surface: '#2c2922', raised: '#393329', text: '#eee3cc', muted: '#b7aa8c', accent: '#dbba70', border: '#665b42', danger: '#e57575', scheme: 'dark' },
       light: { bg: '#f4f0e6', surface: '#fffcf4', raised: '#e8dfcc', text: '#302b24', muted: '#706658', accent: '#8c6528', border: '#c6b897', danger: '#a83338', scheme: 'light' },
     };
     for (const [theme, tokens] of Object.entries(themes)) for (const width of [248, 280, 420]) {
       await host.evaluate((node, { width, tokens }) => { node.style.width = node.shadowRoot.querySelector('.shell').style.width = width + 'px'; node.style.top = '16px'; node.style.left = '24px'; node.style.right = 'auto';
+        node.dataset.themeScheme = tokens.scheme;
         for (const [key, value] of Object.entries(tokens)) node.style.setProperty('--sgs-' + key, value); }, { width, tokens });
       await page.evaluate(theme => { document.body.style.background = theme === 'light' ? '#e9e4da' : '#172025'; }, theme);
       await page.waitForTimeout(120);
       for (const offset of [-2, -1, 0, 2]) {
         await host.evaluate((node, offset) => node.style.setProperty('--sgs-font-offset', offset + 'px'), offset);
-        assert.ok(await root.evaluate((node, { width, compact, trial }) => {
+        if (pair) await details.scrollIntoViewIfNeeded();
+        assert.ok(await root.evaluate((node, { width, compact, trial, pair }) => {
           const host = node.getRootNode().host.getBoundingClientRect(), panel = node.getBoundingClientRect();
           const shell = node.getRootNode().querySelector('.shell').getBoundingClientRect();
           const fields = node.querySelector('.sk-general-form').getBoundingClientRect();
           const actions = [...node.querySelectorAll('.sk-status button:not([hidden])')].map(button => button.getBoundingClientRect());
+          if (pair && ![...node.querySelectorAll('.sk-status, .sk-goods, .sk-row, .sk-row small')].every(element =>
+            element.clientWidth > 0 && element.scrollWidth <= element.clientWidth + 1)) return false;
           if (trial) {
             const section = node.querySelector('.sk-trial'), modes = [...section.querySelectorAll('.sgs-segments button')];
             const rect = section.getBoundingClientRect();
@@ -50,17 +59,14 @@ try {
           return host.width === width && shell.width === width && node.scrollWidth <= node.clientWidth + 1 && panel.left >= host.left && panel.right <= host.right &&
             (compact ? !fields.width && actions.length === 2 && actions[0].right <= actions[1].left : fields.left >= panel.left && fields.right <= panel.right) &&
             actions.every(r => r.width >= 30 && r.height >= 30 && r.right <= panel.right);
-        }, { width, compact, trial }), `${theme} ${width}px ${offset}px: plugin or general form exceeds its panel`);
-        if (trial && width === 248 && offset !== 0) {
-          const file = resolve(output, `trial-${theme}-${width}-font${offset}.png`); await host.screenshot({ path: file }); screenshots.push(file);
-        }
-        if (compact && width === 248 && offset !== 0) {
-          const file = resolve(output, `empty-${theme}-${width}-font${offset}.png`); await host.screenshot({ path: file }); screenshots.push(file);
+        }, { width, compact, trial, pair }), `${theme} ${width}px ${offset}px: plugin or general form exceeds its panel`);
+        if (prefix && width === 248 && offset !== 0) {
+          const file = resolve(output, `${prefix}${theme}-${width}-font${offset}.png`); await host.screenshot({ path: file }); screenshots.push(file);
         }
       }
       await host.evaluate(node => node.style.setProperty('--sgs-font-offset', '0px'));
       assert.equal(await root.getByRole('switch').evaluate(node => getComputedStyle(node).appearance), 'none');
-      const file = resolve(output, `${compact ? 'empty-' : trial ? 'trial-' : ''}${theme}-${width}.png`); await host.screenshot({ path: file }); screenshots.push(file);
+      const file = resolve(output, `${prefix}${theme}-${width}.png`); await host.screenshot({ path: file }); screenshots.push(file);
     }
   }
   await host.locator('[data-category=automation]').click(); await root.waitFor();
@@ -77,7 +83,7 @@ try {
   assert.equal(await root.locator('.sk-row').count(), 0);
   assert.ok(await refresh.isEnabled());
   assert.ok(await root.getByText(/扣除游戏货币/).isVisible());
-  await checkLayout(true);
+  await checkLayout('empty');
   await edit.press('Enter');
   await root.locator('.sk-general').waitFor();
   assert.equal(await edit.getAttribute('aria-expanded'), 'true');
@@ -117,7 +123,7 @@ try {
   await root.getByRole('textbox', { name: '自定义秒杀关键词' }).fill('超长自定义关键词用于窄面板换行检查龙珠'); await root.getByRole('button', { name: '添加关键词', exact: true }).click();
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.rename());
   await root.getByRole('button', { name: '刷新秒杀列表', exact: true }).click();
-  await checkLayout(false);
+  await checkLayout();
   checks.push('isolated plugin, default-off, keyboard selection/power, confirmed purchase, custom keyword, six themed width screenshots');
   // Unknown result remains pending across core reload and ordinary panel collapse.
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.result('unknown'));
@@ -136,7 +142,6 @@ try {
   await details.getByText('结果未确认，等待库存核实', { exact: false }).first().waitFor();
   assert.ok(await root.getByRole('button', { name: '删除关键词 超长自定义关键词用于窄面板换行检查龙珠' }).isVisible());
   checks.push('removing products keeps power and pending payment feedback visible, restoring them preserves keyword selection');
-  const bundle = await bundlePlugin('seckill'), pkg = await makePluginPackage(bundle), upgrade = await makePluginPackage(bundle, bundle.manifest.version + '-local');
   await page.evaluate(async ({ pkg, upgrade }) => { const m = window[Symbol.for('sgs.ol.toolbox.core')].manager;
     await m.install(pkg); await m.disable('seckill'); await m.enable('seckill'); await m.reload('seckill'); await m.install(upgrade); await m.rollback('seckill'); }, { pkg, upgrade });
   await page.waitForTimeout(400);
@@ -194,7 +199,7 @@ try {
   await trials.getByRole('button', { name: '移除体验卡武将 族诸葛果' }).waitFor();
   await root.getByText(/秒杀商品 · 3 项 · 已选 1 项/).waitFor();
   await trials.scrollIntoViewIfNeeded();
-  await checkLayout(false, true);
+  await checkLayout('trial');
   const cardBuys = () => page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'buy' && r[2] === 3001).map(r => r[4]));
   await root.getByRole('switch').click();
   await root.getByRole('status').filter({ hasText: /等待开抢：族诸葛果/ }).waitFor();
@@ -216,6 +221,35 @@ try {
   await page.setViewportSize({ width: 900, height: 340 });
   await trials.scrollIntoViewIfNeeded();
   const lowFile = resolve(output, 'low-height.png'); await host.screenshot({ path: lowFile }); screenshots.push(lowFile);
+  // Hold the first reply and the game clock. A different card in the same
+  // activity should be sent by the normal poll before the first stock recheck.
+  await page.setViewportSize({ width: 1120, height: 900 });
+  await page.evaluate(() => {
+    const game = window.__SGS_TOOLBOX_DEMO__;
+    game.switchAccount(43); game.showTrials(); game.advance(60000); game.result('unknown');
+  });
+  await root.getByText('等待商品列表同步').waitFor();
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.proxy.event('decodeClientNewSeckillInfoRep'));
+  await named.click();
+  for (const name of ['孙翎鸾', '谋张星彩']) await trials.getByRole('button', { name: '添加体验卡武将 ' + name }).click();
+  await root.getByText(/秒杀商品 · 3 项 · 已选 2 项/).waitFor();
+  if (!await details.evaluate(node => node.open)) await details.locator('summary').click();
+  await root.getByRole('switch').click();
+  await page.waitForFunction(() => window.__SGS_TOOLBOX_DEMO__.requests.some(r => r[0] === 'buy' && r[1] === 43 && r[4] === 21));
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.result('success'));
+  await confirmed('谋张星彩');
+  const pairBuys = () => page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'buy' && r[1] === 43).map(r => r[4]));
+  assert.deepEqual(await pairBuys(), [21, 22]);
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.advance(3200));
+  await root.getByRole('status').filter({ hasText: '已抢到 1 项，1 项待核实' }).waitFor();
+  await details.locator('.sk-row').filter({ hasText: '孙翎鸾' }).getByText(/等待库存核实/).waitFor();
+  await checkLayout('pair');
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.proxy.event('DbsCBuyShopogoodsRep', { Protocol: { GoodsBaseID: 21, Result: 1 } }));
+  await confirmed('孙翎鸾');
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.advance(31000));
+  await root.getByRole('status').filter({ hasText: '当前目标已完成' }).waitFor();
+  assert.deepEqual(await pairBuys(), [21, 22]);
+  checks.push('two selected cards in one activity: second confirmed before first stock check, late first reply reconciled without duplicate orders');
   await page.evaluate(async () => { const api = window[Symbol.for('sgs.ol.toolbox.core')]; await api.manager.uninstall('seckill'); });
   assert.equal(await root.count(), 0);
   assert.equal(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.proxy._events.DbsCBuyShopogoodsRep.length), 0);

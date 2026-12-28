@@ -1,4 +1,7 @@
-import { controlIcon, helpTip } from './controls.js';
+import { controlIcon, helpTip, styleSwitch } from './controls.js';
+import { whaleMode, WHALE_BROADCAST } from '../core/theme-palettes.js';
+import { createIcon } from './icons.js';
+import { WHALE_ICON } from './studio/whale-art.js';
 import { BLACK_GOLD } from '../core/themes.js';
 import { ResourceScope } from '../core/resources.js';
 
@@ -26,6 +29,15 @@ const STYLES = `
 .sgs-themes .theme-card-state{font-size:10px;color:var(--sgs-muted);white-space:nowrap;flex:none}
 .sgs-themes [aria-pressed=true] .theme-card-state{color:var(--sgs-accent)}
 .sgs-themes .theme-description{display:block;margin-top:3px;font-size:10px;color:var(--sgs-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sgs-themes .theme-twins .theme-title-row{flex-wrap:wrap}
+.sgs-themes .theme-twins .theme-mini{gap:5px}
+.sgs-themes .theme-twins .theme-mini svg{width:19px;height:19px;flex:none;color:var(--preview-text)}
+.sgs-themes .theme-twins .theme-mini b{color:var(--preview-text);font-size:11px;white-space:nowrap}
+.sgs-themes .theme-twins .theme-name{white-space:normal;line-height:1.5}
+.sgs-themes .theme-twins .theme-name span{white-space:nowrap;display:block;font-size:10px;color:var(--sgs-muted)}
+.sgs-themes .theme-twins .theme-card-state{margin-left:auto}
+.sgs-themes .theme-bulletin{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:4px 0 10px;padding:7px 9px;border-radius:10px;background:var(--sgs-raised);color:var(--sgs-text);cursor:pointer}
+.sgs-themes .theme-bulletin input{flex:none}
 .sgs-themes .theme-status{display:flex;align-items:center;gap:5px;margin:11px 0 0;font-size:11px;color:var(--sgs-accent);overflow-wrap:anywhere}
 .sgs-themes .theme-status-row{display:flex;align-items:center;gap:5px;margin-top:11px}.sgs-themes .theme-status-row .theme-status{margin:0;min-width:0}
 .sgs-themes .theme-footnote{margin:5px 0 0;font-size:10px;line-height:1.7;color:var(--sgs-muted)}
@@ -33,7 +45,7 @@ const STYLES = `
 `;
 
 // The core owns the gallery; every registered theme is discovered through its public registry.
-export function mountThemeWorkshop(container, { document: doc, themes, notify }) {
+export function mountThemeWorkshop(container, { document: doc, themes, settings, notify, studio = true }) {
   const scope = new ResourceScope(), root = doc.createElement('section');
   root.className = 'sgs-themes'; root.dataset.themeWorkshop = '';
   const el = (tag, cls, text) => { const node = doc.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; };
@@ -49,10 +61,34 @@ export function mountThemeWorkshop(container, { document: doc, themes, notify })
   title.append(intro);
   const statusRow = el('div', 'theme-status-row'); statusRow.append(status, footnote);
   root.append(style, heading, grid, statusRow); container.append(root);
-  let signature, cards = new Map(), cardScope;
+  let signature, cards = new Map(), cardScope, switchScope;
+  function bulletin(visible) {
+    if (!visible) { switchScope?.dispose(); switchScope = null; return; }
+    if (!settings || switchScope) return;
+    switchScope = new ResourceScope();
+    const row = el('label', 'theme-bulletin', '显示小鲸播报条');
+    const input = styleSwitch(el('input'));
+    input.type = 'checkbox';
+    input.checked = settings.get(WHALE_BROADCAST, true) !== false;
+    row.append(input);
+    grid.before(row);
+    switchScope.add(() => row.remove());
+    switchScope.add(settings.subscribe(key => {
+      if (key === settings.prefix + WHALE_BROADCAST) input.checked = settings.get(WHALE_BROADCAST, true) !== false;
+    }));
+    switchScope.listen(input, 'change', () => {
+      try { settings.set(WHALE_BROADCAST, input.checked); }
+      catch {
+        settings.set(WHALE_BROADCAST, input.checked, true);
+        settings.changed(settings.prefix + WHALE_BROADCAST);
+        notify('浏览器限制存储，播报偏好仅在本页生效。');
+      }
+    });
+  }
   const update = () => {
     if (scope.closed) return;
     const palette = themes?.list() || [BLACK_GOLD], current = themes?.current;
+    bulletin(studio && whaleMode(current?.id));
     const next = JSON.stringify(palette);
     if (signature !== next) {
       signature = next; cardScope?.dispose(); cardScope = new ResourceScope(); cards = new Map(); grid.replaceChildren();
@@ -66,10 +102,18 @@ export function mountThemeWorkshop(container, { document: doc, themes, notify })
         const preview = el('span', 'theme-preview'); preview.setAttribute('aria-hidden', 'true');
         for (const [key, value] of Object.entries({ ...BLACK_GOLD.tokens, ...theme.tokens })) preview.style.setProperty('--preview-' + key, value);
         const mini = el('span', 'theme-mini');
-        mini.append(el('span', 'theme-mini-seal', '杀'), el('span', 'theme-mini-number', '3'), el('span', 'theme-mini-separator'), controlIcon(doc, 'camera'));
+        const mode = whaleMode(theme.id);
+        if (mode) mini.append(createIcon(doc, WHALE_ICON), el('b', '', mode === 'night' ? '深色' : '浅色'));
+        else mini.append(el('span', 'theme-mini-seal', '杀'), el('span', 'theme-mini-number', '3'), el('span', 'theme-mini-separator'), controlIcon(doc, 'camera'));
         preview.append(mini);
         const meta = el('span', 'theme-meta'), title = el('span', 'theme-title-row'), state = el('span', 'theme-card-state');
-        title.append(el('span', 'theme-name', theme.name), state); meta.append(title, el('span', 'theme-description', description)); button.append(preview, meta);
+        const name = el('span', 'theme-name', theme.name);
+        if (mode) {
+          button.classList.add('theme-twins');
+          const [label, character] = theme.name.split(' · ');
+          name.replaceChildren(label, el('span', '', character));
+        }
+        title.append(name, state); meta.append(title, el('span', 'theme-description', description)); button.append(preview, meta);
         cardScope.listen(button, 'click', () => {
           try { themes.select(theme.id); }
           catch (error) { notify(`主题切换失败：${error?.message || String(error)}`); }
@@ -86,6 +130,6 @@ export function mountThemeWorkshop(container, { document: doc, themes, notify })
   };
   update();
   if (themes) scope.add(themes.subscribe(update));
-  scope.add(() => { cardScope?.dispose(); root.remove(); });
+  scope.add(() => { switchScope?.dispose(); cardScope?.dispose(); root.remove(); });
   return () => scope.dispose();
 }

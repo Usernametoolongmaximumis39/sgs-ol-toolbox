@@ -1,0 +1,87 @@
+/* The same stylesheet is mounted in the HUD and in a detached plugin. */
+[data-st-omit]{display:none!important}
+[data-st-inline]>summary{display:none!important}
+.st-float-content .plugin-body [data-st-inline]{margin:0;padding-top:0;border-top:0}
+.st-part-bar{display:flex;align-items:center;flex:none}
+.st-part-wait{display:grid;text-align:center;gap:5px;justify-items:center;padding:9px 4px;color:var(--low);font:var(--md)/1.6 var(--sgs-font);overflow-wrap:anywhere}
+.st-part-wait[hidden]{display:none}
+.st-part-wait[data-alone]{align-content:center;min-height:min(96px,75%);max-width:22em;margin:auto}
+.st-part-wait strong{color:var(--txt);font-weight:580}
+.st-part-wait span{font-size:var(--sm)}
+.st-part-bar button{display:flex;align-items:center;background:none;gap:6px;min-height:28px;padding:4px;border:0;box-shadow:none;min-width:0;color:var(--low);font-size:var(--sm)}
+.st-part-bar button:hover{background:var(--layer);color:var(--gold)}
+.st-float-title .st-part-label strong{font-weight:610}
+.st-float-title .st-part-label{font-size:calc(13px + var(--sgs-font-offset,0px))}
+:host([data-float-minimized]) .st-part-bar{display:none}
+@media(pointer:coarse){
+ .st-float-title:has(.st-part-label) svg{display:none}
+}
+[data-st-parts] .sgs-effects .effects-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:5px}
+[data-st-parts] .sgs-effects fieldset{margin:0 0 4px;padding:0;border:none}
+[data-st-parts] .sgs-card-settings.sgs-fold{padding:0;border:none;margin:0;background:none}
+[data-st-parts] .sgs-card-settings[open]>.sgs-card-setting-grid{padding:0;margin:0;border:none}
+[data-st-parts] :is(.sgs-card-section,.sgs-card-slash){margin:0;border-top:none}
+[data-st-parts] .sgs-ledger .assets{margin:4px 0}
+.st-workspace .st-part-all,.st-workspace .st-part-open,.st-workspace .st-part-shortcuts button,.st-parts-total,.st-part-row{display:flex;align-items:center;gap:8px}
+.st-workspace .st-part-all{color:var(--gold);font-size:var(--sm);gap:3px;padding:2px 0;margin-left:auto}
+.st-part-all svg{width:12px;height:12px}
+.st-parts-total{font-size:var(--md);margin:13px 0 7px;min-height:24px}
+.st-parts-total small{color:var(--low);font:500 var(--sm) system-ui}
+.st-part-shortcuts{display:grid;gap:5px;grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:8px}
+.st-workspace .st-part-shortcuts button{font-size:var(--md);background:var(--layer);padding:9px;justify-content:flex-start;min-width:0;color:var(--txt);border-radius:10px;gap:6px}
+.st-part-shortcuts button svg,.st-part-open svg{color:var(--gold);width:16px;height:16px;flex:none}
+.st-part-shortcuts span,.st-part-name strong,.st-part-name small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.st-part-row{gap:5px;border-bottom:1px solid var(--line);min-height:48px}
+.st-part-row[data-selected] .st-part-open strong{color:var(--gold)}
+.st-part-row [data-part-star][aria-pressed=true] svg{fill:currentColor}
+.st-part-row .qd-icon{min-width:30px;width:30px;min-height:30px;border-radius:10px;background:none}
+.st-workspace .st-part-open{flex:1 1 auto;min-width:0;justify-content:flex-start;color:var(--txt);padding:6px 4px;gap:10px}
+.st-part-name{display:flex;flex-direction:column;align-items:flex-start;min-width:0;line-height:1.5}
+.st-part-name strong,.st-part-name small{max-width:100%}
+.st-part-name small{font:400 var(--sm)/1.55 var(--sgs-font);color:var(--low)}
+.st-part-name strong{font-size:var(--md);font-weight:560}
+.st-parts .qd-field{width:100%;margin:4px 0 8px}
+.st-parts .qd-segments{display:flex;gap:3px;flex-wrap:wrap}
+.st-parts .qd-segments button{flex:1 1 auto;font-size:var(--sm);padding:6px 3px;min-height:32px;line-height:1.35}
+.st-parts .st-parts-hint{margin:8px 0;line-height:1.55}
+.st-workspace .st-pick-here{background:var(--hint);color:var(--gold);border-radius:9px;margin:9px 0 0;padding:9px 5px;width:100%;font-size:var(--md)}
+.st-workspace .st-pick-here:hover{background:var(--sheet)}
+.st-workspace .st-pick-here[hidden],.shell .st-pick-layer [hidden]{display:none!important}
+.st-picking,.st-pick-source{position:relative}
+.st-picking>:not(.st-pick-tools){visibility:hidden}
+.st-pick-tools{display:flex;gap:3px;align-items:center;position:absolute;inset:0 0 6px}
+.st-pick-status{flex:auto;font-size:var(--md);font-weight:560;color:var(--gold);padding-inline:3px;white-space:nowrap}
+.st-picker .st-pick-apply{padding-inline:7px;gap:4px;color:var(--sgs-accent-text,var(--base));background:var(--gold);font-size:var(--md);font-weight:600}
+.st-picker .st-pick-apply:not(:disabled):hover{background:var(--gold);filter:brightness(1.1);color:var(--base)}
+.st-picker .st-pick-apply:disabled{background:var(--layer);color:var(--low);cursor:default}
+.st-pick-source .plugin-body[inert]{pointer-events:none}
+.st-pick-layer{position:absolute;inset:0;isolation:isolate;z-index:6;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.shell .st-pick-layer .st-pick-hit{
+  position:absolute;min-width:0;min-height:0;max-width:none;padding:0;border:0;cursor:grab;
+  touch-action:pan-y;background:color-mix(in srgb,var(--gold) 5%,transparent);
+  border-radius:9px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold) 53%,transparent);
+}
+.st-pick-hit span{
+ display:grid;place-items:center;position:absolute;right:-2px;top:-3px;width:19px;height:19px;
+ box-sizing:border-box;color:var(--gold);background:var(--sheet);border-radius:8px;box-shadow:0 0 0 1px var(--base);
+}
+.st-pick-hit[data-tight] span{width:15px;height:15px;right:-3px;top:-3px;border-radius:7px}
+.st-pick-hit span svg{width:75%;height:75%}
+.st-pick-hit[aria-pressed=true] span svg:first-child,.st-pick-hit[aria-pressed=false] span svg:last-child{display:none}
+.st-pick-hit[aria-pressed=true] span{color:var(--base);background:var(--gold)}
+.shell .st-pick-layer .st-pick-hit:is(:hover,:focus-visible){background:var(--hint);box-shadow:inset 0 0 0 2px var(--gold);z-index:1}
+.shell .st-pick-layer .st-pick-hit[aria-pressed=true]{background:color-mix(in srgb,var(--gold) 10%,transparent);box-shadow:inset 0 0 0 1px var(--gold),inset 3px 0 var(--gold)}
+.shell .st-pick-layer .st-pick-hit:active{cursor:grabbing}
+@container(max-width:242px){.st-picker .st-pick-apply svg{display:none}}
+.st-workspace .st-parts .st-parts-total{margin-bottom:1px}
+.st-no-parts{padding:12px 0;line-height:1.5;color:var(--low)}
+[data-part]{cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+[data-part]:active{cursor:grabbing}
+@container(max-width:225px){
+ .st-workspace .st-part-shortcuts button{padding-inline:6px;gap:5px}
+ .st-part-shortcuts button svg{width:14px;height:14px}
+}
+@media(pointer:coarse){
+ .st-part-row .qd-icon{min-height:38px;min-width:38px}
+ .st-workspace .st-part-shortcuts button{min-height:39px}
+}

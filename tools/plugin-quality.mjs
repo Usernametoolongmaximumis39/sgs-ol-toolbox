@@ -1,4 +1,26 @@
 export const pluginQuality = {
+  "shanhe-run": {
+    "docs": [
+      "docs/shanhe-run.md"
+    ],
+    "tests": [
+      "tests/core-stats-integration.test.js",
+      "tests/core-stats-leadership.test.js",
+      "tests/shanhe-run.test.js",
+      "tests/shanhe-run-stats.test.js",
+      "tests/shanhe-run-results.test.js",
+      "tests/shanhe-run-recorder.test.js",
+      "tests/shanhe-run-training.test.js",
+      "tests/shanhe-run-movement.test.js",
+      "tests/shanhe-run-rewards.test.js"
+    ],
+    "browser": [
+      "tools/browser-shanhe-run-check.mjs",
+      "tools/browser-shanhe-stats-check.mjs",
+      "tools/browser-shanhe-results-check.mjs",
+      "tools/browser-shanhe-training-check.mjs"
+    ]
+  },
   "social": {
     "docs": [
       "docs/social.md"
@@ -20,7 +42,8 @@ export const pluginQuality = {
       "tools/browser-social-bubbles-check.mjs",
       "tools/browser-compact-wardrobe-check.mjs",
       "tools/browser-social-quick-voice-check.mjs",
-      "tools/browser-social-chat-phrases-check.mjs"
+      "tools/browser-social-chat-phrases-check.mjs",
+      "tools/browser-social-shortcuts-check.mjs"
     ]
   },
   "player-info": {
@@ -89,6 +112,7 @@ export const pluginQuality = {
       "src/plugins/cards/覆盖说明.md"
     ],
     "tests": [
+      "tests/merged-plugins.test.js",
       "tests/cards-model.test.js",
       "tests/cards-ui.test.js",
       "tests/card-skill-counts.test.js",
@@ -101,6 +125,7 @@ export const pluginQuality = {
       "tests/cards-skill-hints.test.js"
     ],
     "browser": [
+      "tools/browser-selected-hosts.mjs",
       "tools/browser-card-native-check.mjs",
       "tools/browser-card-seat-check.mjs",
       "tools/browser-card-guide-check.mjs",
@@ -117,9 +142,15 @@ export const pluginQuality = {
     "tests": [
       "tests/play-assist-runtime.test.js",
       "tests/peixiu.test.js",
+      "tests/peixiu-trace.test.js",
+      "tests/peixiu-cities.test.js",
+      "tests/peixiu-forecast.test.js",
+      "tests/peixiu-guide.test.js",
       "tests/play-assist-peixiu-plays.test.js",
       "tests/play-assist-peixiu-fuzz.test.js",
-      "tests/play-assist-xushao.test.js"
+      "tests/play-assist-xushao.test.js",
+      "tests/play-assist-sunhanhua.test.js",
+      "tests/play-assist-wangmingshan.test.js"
     ],
     "browser": [
       "tools/browser-play-assist-check.mjs",
@@ -127,7 +158,9 @@ export const pluginQuality = {
       "tools/browser-play-assist-expansion-check.mjs",
       "tools/browser-play-assist-generals-check.mjs",
       "tools/browser-peixiu-check.mjs",
-      "tools/browser-play-assist-xushao-check.mjs"
+      "tools/browser-play-assist-xushao-check.mjs",
+      "tools/browser-play-assist-sunhanhua-check.mjs",
+      "tools/browser-play-assist-wangmingshan-check.mjs"
     ]
   },
   "daily-rewards": {
@@ -137,13 +170,29 @@ export const pluginQuality = {
       "docs/redeem-server.md"
     ],
     "tests": [
-      "tests/daily-exchange.test.js",
       "tests/daily-rewards.test.js",
+      "tests/daily-quests.test.js",
+      "tests/daily-quest-audit.test.js",
+      "tests/daily-choices.test.js",
+      "tests/daily-exclusions.test.js",
+      "tests/daily-mail-claims.test.js",
+      "tests/daily-mail-rewards.test.js",
+      "tests/daily-activities.test.js",
+      "tests/daily-activity-audit.test.js",
+      "tests/daily-tavern.test.js",
+      "tests/daily-privilege-military.test.js",
+      "tests/daily-military-popup.test.js",
+      "tests/daily-salary-login-drum.test.js",
       "tests/daily-welfare.test.js",
+      "tests/daily-welfare-audit.test.js",
       "tests/daily-free-welfare.test.js",
+      "tests/daily-free-flip.test.js",
+      "tests/daily-exchange.test.js",
       "tests/daily-code-sources.test.js",
       "tests/daily-codes.test.js",
-      "tests/redeem-direct.test.js"
+      "tests/redeem-direct.test.js",
+      "tests/native-game-actions.test.js",
+      "tests/config-data.test.js"
     ],
     "browser": [
       "tools/browser-daily-exchange-check.mjs",
@@ -184,10 +233,13 @@ export const pluginQuality = {
       "docs/effects.md"
     ],
     "tests": [
-      "tests/effects.test.js"
+      "tests/effects.test.js",
+      "tests/effects-chain.test.js",
+      "tests/effects-skin.test.js"
     ],
     "browser": [
-      "tools/effects-render-check.mjs"
+      "tools/effects-render-check.mjs",
+      "tools/browser-effects-battle-check.mjs"
     ]
   },
   "skins": {
@@ -202,11 +254,15 @@ export const pluginQuality = {
       "tests/mobile-skin-names.test.js",
       "tests/mobile-config-bootstrap.test.js",
       "tests/mobile-config-data.test.js",
-      "tests/mobile-config-rebuild.test.js"
+      "tests/mobile-config-rebuild.test.js",
+      "tests/skins-seat-frame.test.js",
+      "tests/mobile-overhang.test.js",
+      "tests/skins-battle-effect.test.js"
     ],
     "browser": [
       "tools/browser-local-show-check.mjs",
       "tools/browser-skins-native-check.mjs",
+      "tools/browser-skin-frame-check.mjs",
       "tools/browser-yjcm-skin-effects-check.mjs",
       "tools/browser-mobile-skin-bridge-check.mjs",
       "tools/browser-mobile-motion-check.mjs",
@@ -291,12 +347,18 @@ export const pluginQuality = {
       "docs/info-plugins.md"
     ],
     "tests": [
+      "tests/ledger-workbook.test.js",
+      "tests/ledger-local-data.test.js",
+      "tests/ledger-preview-query.test.js",
+      "tests/merged-plugins.test.js",
       "tests/info-plugins.test.js",
       "tests/appearance-mode-evidence.test.js",
       "tests/appearance-history.test.js",
       "tests/appearance-sync.test.js"
     ],
     "browser": [
+      "tools/browser-record-panels-check.mjs",
+      "tools/browser-selected-hosts.mjs",
       "tools/browser-account-records-check.mjs",
       "tools/browser-info-check.mjs"
     ]
@@ -307,12 +369,18 @@ export const pluginQuality = {
       "docs/wish-progress.md"
     ],
     "tests": [
+      "tests/ledger-workbook.test.js",
+      "tests/ledger-local-data.test.js",
+      "tests/ledger-preview-query.test.js",
+      "tests/merged-plugins.test.js",
       "tests/info-plugins.test.js",
       "tests/ledger.test.js",
       "tests/ledger-bag.test.js",
       "tests/ledger-sync.test.js"
     ],
     "browser": [
+      "tools/browser-record-panels-check.mjs",
+      "tools/browser-selected-hosts.mjs",
       "tools/browser-account-records-check.mjs",
       "tools/browser-ledger-check.mjs",
       "tools/browser-ledger-bag-check.mjs",
@@ -333,14 +401,29 @@ export const pluginQuality = {
       "tools/browser-recharge-check.mjs"
     ]
   },
+  "studio": {
+    "docs": [
+      "docs/studio-plugin.md"
+    ],
+    "tests": [
+      "tests/studio-plugin.test.js",
+      "tests/studio-arrange.test.js",
+      "tests/studio-assets.test.js"
+    ],
+    "browser": [
+      "tools/browser-studio-plugin-check.mjs"
+    ]
+  },
   "themes-flow": {
     "docs": [
       "docs/themes.md"
     ],
     "tests": [
+      "tests/themes-flow-dynamic.test.js",
       "tests/themes-flow.test.js"
     ],
     "browser": [
+      "tools/browser-selected-hosts.mjs",
       "tools/browser-themes-flow-check.mjs"
     ]
   }

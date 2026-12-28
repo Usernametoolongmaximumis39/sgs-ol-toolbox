@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PACKAGE_FORMAT, packageDigest } from '../src/core/packages.js';
@@ -138,4 +138,55 @@ test('legacy primary choices migrate once and preserve changes made early from t
   const { state } = await store.desktop({ operation: 'snapshot' });
   assert.deepEqual(state.plugins.map(item => [item.id, item.enabled]), [['first', true], ['second', false]]);
   assert.equal(state.preferences.marketAutoUpdate, false);
+});
+
+test('0.7 imports a beta-only library once, keeping a disabled rollback pair and tombstones', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'sgs-library07-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const previous = await makePackage('cards'), active = await makePackage('cards','2.0.0');
+  const ledger = await makePackage('ledger');
+  const file = join(dir, 'sgs-toolbox-beta-plugins.json');
+  const original = JSON.stringify({version:1, preferences:{trustedAutoAllow:false},
+    entries:[{id:'cards', enabled:false, active, previous}, {id:'ledger',enabled:false,uninstalled:true}]
+      .map(record => ({record,revision:3,source:'write'}))});
+  await writeFile(file, original);
+  const open = (pkgs=[]) => pluginStore.createPluginStore(()=>dir,()=>pkgs,nativePins);
+  const read = async store => (await store.request({action:'list'},true)).entries.map(e=>e.record);
+  const first = open();
+  const [card,removed] = await read(first);
+  assert.equal(card.active.sha256, active.sha256);
+  assert.equal(card.previous.sha256, previous.sha256);
+  assert.equal(card.enabled,false);
+  assert.equal(removed.uninstalled,true);
+  assert.equal((await first.request({action:'list'},true)).trustedAutoAllow,false);
+  await first.desktop({operation:'enable',args:['cards',true]},'0.7.101');
+  const [again, tombstone] = await read(open([active,ledger]));
+  assert.equal(again.enabled,true);
+  assert.equal(tombstone.uninstalled,true);
+  assert.equal(await readFile(file,'utf8'),original);
+});
+
+test('0.7 merges conflicting desktop libraries without clobbering old packages, denials or uninstalls', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'sgs-library07-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const old = await makePackage('cards'), newer = await makePackage('cards','2.1.0');
+  const runner = await makePackage('shanhe-run'), ledger = await makePackage('ledger');
+  const source = (records, state) => JSON.stringify({version:1,entries:records.map(record=>({source:'write',revision:1,record})),
+    trustedPermissions:{[old.sha256]:{page:state}}});
+  const stable = source([{id:'cards',active:old,enabled:true},{id:'ledger',enabled:false,uninstalled:true}],'allow');
+  const beta = source([{id:'cards',active:newer,enabled:false},{id:'ledger',enabled:true,active:ledger},
+    {id:'shanhe-run',active:runner,enabled:true}],'deny');
+  for (const [file,data] of [['sgs-toolbox-plugins.json',stable],['sgs-toolbox-beta-plugins.json',beta]]) {
+    await writeFile(join(dir,file),data);
+  }
+  const store = pluginStore.createPluginStore(()=>dir,()=>[newer,ledger],nativePins);
+  const {entries} = await store.request({action:'list'},true);
+  const [cards, removed, added] = entries;
+  assert.equal(cards.record.active.sha256,old.sha256);
+  assert.equal(cards.record.enabled,false);
+  assert.equal(cards.permissionStates.page,'deny');
+  assert.equal(removed.record.uninstalled,true);
+  assert.equal(added.record.active.sha256,runner.sha256);
+  assert.equal(await readFile(join(dir,'sgs-toolbox-plugins.json'),'utf8'),stable);
+  assert.equal(await readFile(join(dir,'sgs-toolbox-beta-plugins.json'),'utf8'),beta);
 });

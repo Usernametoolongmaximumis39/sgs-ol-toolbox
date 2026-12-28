@@ -1,0 +1,44 @@
+:is(.plugin-body,.iw-deck-remote) .st-prep{container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin:8px 0 6px;font-size:var(--md);color:var(--txt)}
+.st-prep[hidden],.plugin-body[data-st-parts] .st-prep{display:none!important}
+.plugin-body .st-prep[data-quick-target]{outline:none}
+.st-prep-head{display:flex;align-items:center;gap:6px}
+.st-prep-head svg{width:16px;height:16px;color:var(--gold)}
+.st-prep-head strong{font-size:calc(var(--md) + 1px);font-weight:660;white-space:nowrap}
+.st-prep .qd-segments{display:flex;gap:2px;padding:3px;margin:0;background:var(--layer);border-radius:11px}
+.st-prep-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-content:start;gap:5px;max-height:212px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.st-prep-empty{grid-column:1/-1;color:var(--low);font-size:var(--sm);padding:18px 0;text-align:center}
+.st-prep-grid[data-group=suit]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.st-prep-grid[data-group=number]{grid-template-columns:repeat(5,minmax(0,1fr))}
+:is(.plugin-body,.iw-deck-remote) .st-prep button{
+ min-height:34px;min-width:0;border:none;border-radius:9px;padding:4px 2px;text-align:center;
+ white-space:nowrap;font-size:var(--md);font-weight:520;background:var(--layer);color:var(--txt);box-shadow:none;cursor:pointer
+}
+.st-prep .st-prep-head .st-prep-count{margin-left:auto;color:var(--low);font-size:var(--sm);font-variant-numeric:tabular-nums;min-height:28px;padding-inline:7px;border-radius:15px}
+.st-prep .st-prep-head .st-prep-count:after{content:'';display:inline-block;border:solid currentColor;border-width:1px 1px 0 0;width:5px;height:5px;transform:rotate(45deg);margin:0 2px 1px 1px}
+.st-prep .st-prep-head .st-prep-count[aria-pressed=true]{color:var(--gold);background:var(--hint)}
+.st-prep .st-prep-head .st-prep-count[aria-pressed=true]:after{transform:rotate(225deg)}
+:is(.plugin-body,.iw-deck-remote) .st-prep .qd-segments button{position:relative;flex:1;background:none;font-size:var(--sm);color:var(--low);min-height:30px}
+.st-prep .st-prep-line .qd-segments button{flex:auto;padding-inline:1px}
+.st-prep .st-prep-line .qd-segments button[aria-pressed=true]{background:var(--sheet);color:var(--txt);font-weight:630;box-shadow:0 1px 4px #0001}
+.st-prep .st-prep-tabs{padding:0;background:none;border-radius:0;border-bottom:1px solid var(--line)}
+.st-prep .st-prep-tabs button[aria-pressed=true]{color:var(--gold);font-weight:650}
+.st-prep .st-prep-tabs button[aria-pressed=true]:after{content:'';position:absolute;bottom:-1px;left:25%;right:25%;height:2px;background:currentColor;border-radius:1px}
+.st-prep [data-armed]:not([aria-pressed=true]):after{position:absolute;content:'';width:5px;height:5px;top:3px;right:3px;background:var(--cool);border-radius:50%}
+.st-prep .st-prep-grid button{position:relative;overflow:hidden;white-space:normal;line-height:1.4;overflow-wrap:anywhere;text-wrap:balance}
+.st-prep-grid button[data-long]{grid-column:span 2}
+.st-prep .st-prep-grid button[aria-pressed=true]{color:var(--gold);background:var(--hint);font-weight:650;box-shadow:inset 2px 0 var(--gold)}
+.st-prep-grid button[aria-pressed=true]:after{content:'';position:absolute;right:7px;top:0;width:6px;height:7px;background:var(--gold);clip-path:polygon(0 0,100% 0,100% 100%,50% 73%,0 100%)}
+:is(.plugin-body,.iw-deck-remote) .st-prep .st-prep-apply{font-weight:620;min-height:36px;background:var(--gold);color:var(--base)}
+.st-prep .st-prep-apply[aria-pressed=true]{background:var(--hint);color:var(--gold)}
+.st-prep-grid button:hover:enabled{box-shadow:inset 0 0 0 1px var(--gold)}
+.st-prep .qd-segments button:hover:enabled{color:var(--gold)}
+.st-prep button:disabled{opacity:.53;cursor:default}
+.st-prep button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.st-prep p{font-size:var(--sm);margin:0;color:var(--low);line-height:1.55;white-space:pre-line;text-wrap:pretty;overflow-wrap:anywhere}
+.plugin-body .st-prep p{min-height:4.7em}
+@container(max-width:239px){.plugin-body .st-prep-grid button{font-size:var(--sm)}.st-prep-grid{gap:4px}}
+@container(max-width:204px){
+ .st-prep-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .st-prep .st-prep-line .qd-segments button,.st-prep .qd-segments.st-prep-tabs button{font-size:min(var(--sm),5.97cqw);letter-spacing:-.03em;padding-inline:0}
+}
+@media(pointer:coarse){.st-prep .st-prep-grid button,.st-prep .qd-segments button{min-height:38px}}

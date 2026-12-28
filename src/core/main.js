@@ -2,15 +2,16 @@ import { installRefreshReentry } from './refresh-reentry.js';
 import { isRemasteredPage } from './official-entry-page.js';
 import { installTouchPreview } from './touch-preview.js';
 import { installGameInputPrivacy } from './game-input-privacy.js';
-import { DEVELOPMENT, EDITION, MICROCLIENT } from './distribution.js';
+import { BETA, DEVELOPMENT, EDITION, MICROCLIENT } from './distribution.js';
 import { createBattleContribution, createDevBattleContribution } from './dev-battle-contribution.js';
 import { installMicroCompatibility } from './micro-compatibility.js';
 import { installBattleSettlement } from './battle-settlement.js';
-import { fullPluginPanels, localAppearanceSyncPackage, consolidationDigests } from './bundled-plugins.js';
+import { loadRollbackPackages, fullPluginPanels, localAppearanceSyncPackage, consolidationDigests } from './bundled-plugins.js';
 import { registerBundledPackages } from './register-bundled.js';
 import { startOwnedRuntime } from './runtime-owner.js';
-import { Settings, PackageStore } from './storage.js';
+import { Settings, PackageStore, betaPackageStore } from './storage.js';
 import { openUserSettings, watchUserSettings } from './microclient-user-settings.js';
+import { guardToolbox } from './access-runtime.js';
 import { openAccountRecords } from './account-records.js';
 import { MicroclientPackageStore } from './microclient-package-store.js';
 import { SessionJournal, installMessageBridge } from './session.js';
@@ -18,11 +19,9 @@ import { CardStyleRegistry } from './card-styles.js';
 import { BackgroundRegistry } from './backgrounds.js';
 import { createAudioSchemes } from './audio-schemes.js';
 import { ThemeRegistry } from './themes.js';
-import { THEMES } from './theme-palettes.js';
+import { BUILTIN_THEMES } from './theme-palettes.js';
 import { reconcileConsolidatedPlugins } from './consolidated-plugins.js';
 import { PluginManager } from './plugins.js';
-import { updateGuard } from './update-guard.js';
-import { guardToolbox } from './access-runtime.js';
 import { createGameAdapter } from './game.js';
 import { createSceneWatch } from './scene-watch.js';
 import { createMarketConnection } from './market-connection.js';
@@ -40,6 +39,12 @@ import { createShanheDiagnostics } from './shanhe-diagnostics.js';
 import { reconcilePokerPackages } from './dev-poker-packages.js';
 import { reconcilePeixiuPackage } from './dev-peixiu-package.js';
 import { createShell } from '../ui/shell.js';
+import { origin as statsOrigin } from './stats/endpoint.js';
+import { startCoreStats } from './stats/index.js';
+import { createOrigin } from '../ui/studio/origin.js';
+import { feedbackRandomId, postFeedback } from './feedback.js';
+import { createInfoSources } from './info-sources.js';
+import { trackDeckEvents } from './deck-events.js';
 import { createScreenshotController } from './screenshot.js';
 import { createMicroclientWatermark } from './microclient-watermark.js';
 import { gameViewForScene } from './game-view.js';
@@ -53,6 +58,9 @@ import { createPrivateHttpTransport } from './private-sync-http.js';
 import { BACKUP_RESTORED, PREFERENCES_RESTORED, SYNC_HISTORY_UPDATED } from '../shared/sync-paths.js';
 import { CORE_VERSION } from './version.js';
 import { read } from '../shared/safe-read.js';
+import { watchNativeVersionChoice } from './ol-entry.js';
+
+import { updateGuard } from './update-guard.js';
 
 export function boot(win = window, mobileSkinPort) {
   if (isRemasteredPage(win)) return Promise.resolve(null);
@@ -78,7 +86,7 @@ async function initialize(win, api, mobileSkinPort, scope, getLogin, code, polic
   if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) installMicroCompatibility(win, scope);
   else installTouchPreview(win, scope);
   const scheduledMicroclient = MICROCLIENT && Boolean(win.__SGS_TOOLBOX_SECKILL_RESERVATION__);
-  const onlyPlugin = DEVELOPMENT && ['daily-rewards', 'effects', 'skins', 'shanhetu', 'themes', 'baisheng', 'appearances', 'seckill', 'gaizhu', 'ledger'].includes(win.__SGS_TOOLBOX_DEMO__?.onlyPlugin)
+  const onlyPlugin = DEVELOPMENT && ['daily-rewards', 'effects', 'skins', 'shanhetu', 'themes', 'baisheng', 'appearances', 'seckill', 'gaizhu', 'ledger', 'cli'].includes(win.__SGS_TOOLBOX_DEMO__?.onlyPlugin)
     && win.location?.hostname === '127.0.0.1' ? win.__SGS_TOOLBOX_DEMO__.onlyPlugin : null;
   const local = read(() => win.localStorage), journal = new SessionJournal();
   const diagnostics = createCardDiagnostics({ journal, scope, version: CORE_VERSION });
@@ -87,14 +95,16 @@ async function initialize(win, api, mobileSkinPort, scope, getLogin, code, polic
   const game = createGameAdapter(win, scope, mobileSkinPort, { watchScene: false, journal,
     nativeOnly: !!code, readLoginAccount: proxy => bridge?.getLoginAccount(proxy) ?? getLogin?.(proxy) });
   const sceneWatch = createSceneWatch({ game, scope });
+  if (!MICROCLIENT) watchNativeVersionChoice(win, game, sceneWatch, scope);
   watchHandDrag(game, scope, sceneWatch, win);
   watchSelectionOwners(game, scope, sceneWatch);
   watchHandAvailability(game, scope, sceneWatch);
   installBattleSettlement(game, scope, sceneWatch, { window: win, autoCloseMvp: MICROCLIENT });
   const getAccount = () => readNativeAccount({ game });
+  const deckEvents = trackDeckEvents(journal,scope,getAccount);
   const active = {};
   bridge = installMessageBridge(win, journal, scope, message => active.shell?.setStatus(message), {
-    getTargets: game.getMessageTargets, sceneWatch, shanheDiagnostics: {
+    getTargets: game.getMessageTargets, sceneWatch, deckEvents, shanheDiagnostics: {
       tracks: name => active.shanhe?.tracks(name),
       observe: (...args) => active.shanhe?.observe(...args),
     },
@@ -110,7 +120,7 @@ async function initialize(win, api, mobileSkinPort, scope, getLogin, code, polic
     }, 500, true));
   }
   const mount = (session, settings) => mountToolbox({ win, api, scope: session, settings, policy, observeVerification, mobileSkinPort, scheduledMicroclient,
-    onlyPlugin, startup, journal, diagnostics, game, sceneWatch, getAccount, bridge, active });
+    onlyPlugin, startup, journal, diagnostics, game, sceneWatch, getAccount, bridge, active, deckEvents });
   if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ &&
       !scheduledMicroclient && typeof win.__SGS_TOOLBOX_USER_SETTINGS__ === 'function') {
     if (code) {
@@ -131,7 +141,7 @@ async function initialize(win, api, mobileSkinPort, scope, getLogin, code, polic
   return mount(scope, new Settings(local, onlyPlugin ? `sgstoolbox:demo:${onlyPlugin}:` : 'sgstoolbox:'));
 }
 async function mountToolbox({ win, api, scope, settings, policy, observeVerification, mobileSkinPort, scheduledMicroclient,
-  onlyPlugin, startup, journal, diagnostics, game, sceneWatch, getAccount, bridge, active }) {
+  onlyPlugin, startup, journal, diagnostics, game, sceneWatch, getAccount, bridge, active, deckEvents }) {
   const syncKey = id => syncGameAccountKey(win, id);
   const managedSync = !scheduledMicroclient && (!win.__SGS_TOOLBOX_DEMO__ || win.__SGS_TOOLBOX_DEMO__.managedSync === true)
     ? createManagedSync(win, scope, getAccount, syncKey, createPrivateHttpTransport(win, mobileSkinPort), {
@@ -165,7 +175,7 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
   });
   if (!scheduledMicroclient) settings.records = openAccountRecords(win, scope, settings,
     error => shell.notify('本机账号记录存储失败，原数据已保留。' + (error?.message || error)));
-  const themes = new ThemeRegistry(settings, tokens => shell.applyTheme(tokens), THEMES);
+  const themes = new ThemeRegistry(settings, tokens => shell.applyTheme(tokens), BUILTIN_THEMES);
   const cardStyles = new CardStyleRegistry({ window: win, document: win.document, game, settings, scope, sceneWatch });
   const backgrounds = new BackgroundRegistry({ window: win, game, settings, scope, sceneWatch });
   const shanheDiagnostics = createShanheDiagnostics(game, backgrounds);
@@ -179,11 +189,16 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
     ? createMicroclientWatermark({ window: win, scope, getAccount, coreVersion: CORE_VERSION, edition: EDITION }) : null;
   const screenshot = createScreenshotController({ window: win, game, settings, scope, notify: shell.notify, stampScreenshot });
   let mounted = false;
+  const origin = createOrigin({ settings, current: CORE_VERSION, online: () => win.navigator?.onLine !== false });
   const marketConnection = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__
     ? null : createMarketConnection(settings, win.fetch.bind(win), shell.notify, {
       probe: policy.probe,
-      onVersion(version) { if (!scope.closed) policy.receipt(version); },
-      onCatalog(catalog) { if (!scope.closed && !DEVELOPMENT) policy.receipt(catalog?.core?.version); },
+      onVersion(version, response) {
+        if (scope.closed) return;
+        policy.version(version);
+        origin.catalog({ core: { version } }, response);
+      },
+      onCatalog(value, response) { if (!scope.closed) { policy.catalog(value); origin.catalog(value, response); } }
     });
   void marketConnection?.start();
   let snapshots;
@@ -201,14 +216,37 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
       requestPluginPermission: async () => 'dismiss',
     }),
     get trustedAutoAllow() { return sharedPackages?.trustedAutoAllow; },
-  } : sharedPackages || localPackages;
-  const manager = new PluginManager({ journal, store, settings, persistActivationFallback: !sharedPackages && !scheduledMicroclient,
-    context: { core: Object.freeze({ version: CORE_VERSION, distribution: EDITION, platform: MICROCLIENT ? 'microclient' : 'browser' }), window: win, document: win.document, game, ui: shell, themes, cardStyles, backgrounds, audioSchemes,
-      devBattleContribution: typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__
+  } : sharedPackages || (DEVELOPMENT ? localPackages : betaPackageStore(localPackages, loadRollbackPackages));
+  const infoSources = createInfoSources();
+  let manager;
+  const stats = !!statsOrigin && !onlyPlugin && !scheduledMicroclient && startCoreStats({
+    window: win, document: win.document, scope, game, observeVerification,
+    core: { platform: MICROCLIENT ? 'microclient' : 'browser', version: CORE_VERSION,
+      channel: DEVELOPMENT ? 'dev' : BETA ? 'beta' : 'standard' },
+    runnerEnabled: () => manager?.slots.get('shanhe-run')?.active === true,
+    pluginsReady: () => manager?.initializing === false,
+    standaloneEnabled: () => manager?.slots.get('sgs-player-stats')?.active === true,
+  });
+  // Keep legacy shanhe-run reporters suppressed even while core reporting is offline.
+  manager = new PluginManager({ journal, store, settings, deckEvents, coreStats: !statsOrigin || !!stats, persistActivationFallback: !DEVELOPMENT && !sharedPackages && !scheduledMicroclient,
+    context: {
+      mountStudio(pluginScope, mount) {
+        if (scheduledMicroclient || scope.closed || pluginScope.closed) return;
+        const cli = typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__
+          ? require('../dev-cli/session.js').cliBridge({win, scope:pluginScope, game, journal, getAccount, infoSources, settings, deckEvents}) : undefined;
+        shell.attachStudio(pluginScope, () => mount({
+          win, api, game, journal, shell, scope:pluginScope, sceneWatch, settings, backgrounds,
+          manager, themes, getAccount, origin, marketConnection, infoSources, deckEvents, cli,
+          microclient: MICROCLIENT, development: DEVELOPMENT, beta: BETA,
+          ...(DEVELOPMENT || BETA ? {feedbackRandomId, postFeedback} : {}),
+        }));
+      },
+      core: Object.freeze({ version: CORE_VERSION, distribution: EDITION, platform: MICROCLIENT ? 'microclient' : 'browser' }), window: win, document: win.document, game, ui: shell, themes, cardStyles, backgrounds, audioSchemes,
+      infoSources, devBattleContribution: typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__
         ? createDevBattleContribution(win) : createBattleContribution(win),
       ...(managedSync && { devAppearanceSync: createDevAppearanceSync(win, managedSync, preferenceSync),
         devLedgerSync: createDevLedgerSync(win, managedSync, preferenceSync) }),
-      notify: shell.notify }, onChange: () => shell.render(), onReplayGap: () => snapshots?.refreshForReplay() });
+      notify: shell.notify }, onChange: () => { if (stats) stats.sync(); shell.refreshPlugins(); }, onReplayGap: () => snapshots?.refreshForReplay() });
   scope.add(() => manager.dispose());
   const selectionDiagnostics = scheduledMicroclient ? null
     : createSelectionDiagnostics({ window: win, game, journal, scope, platform: MICROCLIENT ? 'microclient' : 'browser',
@@ -218,8 +256,9 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
     await registerBundledPackages(manager, scope, onlyPlugin);
     if (scope.closed) return null;
   }
-  shell.setHandlers({ manager, themes, cardStyles, market: marketConnection?.get, setMarketUrl: marketConnection?.set,
+  shell.setHandlers({ manager, themes, cardStyles, origin, market: marketConnection?.get, setMarketUrl: marketConnection?.set,
     fullPluginPanels: onlyPlugin ? [] : fullPluginPanels,
+    mountStats: stats && stats.mount,
     screenshot: screenshot.capture,
     exportDiagnostics: async () => {
       await bridge.flush();
@@ -228,7 +267,7 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
       return diagnostics.serialize({ bridge: bridge.getStatus(), selection: selectionDiagnostics?.(), seatGrade,
         shanhe: read(shanheDiagnostics.snapshot) });
     },
-  }, { deferStartupMarket: true });
+  }, { deferStartupMarket: true, batchStartup: true });
   shell.setStatusVisible(false);
   scope.add(journal.subscribe(event => {
     if (event.type === 'toolbox:snapshot' && typeof event.payload?.inGame === 'boolean') shell.setStatusVisible(event.payload.inGame);
@@ -282,7 +321,7 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
     catch (error) { shell.notify(`同步内测插件安装失败：${error.message}`); }
     if (scope.closed) return null;
   }
-  if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) connectMicroclientTools({ win, scope, manager, settings, getAccount });
+  if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) connectMicroclientTools({ win, scope, manager, settings, getAccount, observeVerification });
   else scope.timeout(shell.startMarketUpdates, 1500);
   Object.assign(api, { manager, game, themes, cardStyles, backgrounds, shell, settings, bridge, market: marketConnection?.get });
   if (win.__SGS_TOOLBOX_DEMO__) snapshots.request();

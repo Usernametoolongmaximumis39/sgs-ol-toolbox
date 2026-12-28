@@ -331,11 +331,21 @@ try {
       const topPixels = surface.getImageData(left, 0, width, top).data;
       let crownHash = 2166136261;
       for (const byte of topPixels) crownHash = Math.imul(crownHash ^ byte, 16777619);
+      let widestRow = 0;
+      for (let y = 0; y < top; y++) {
+        let painted = 0;
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4;
+          if (foreground(topPixels[i], topPixels[i + 1], topPixels[i + 2])) painted++;
+        }
+        widestRow = Math.max(widestRow, painted);
+      }
       return {
         uncovered: exposed / ((width - 12) * 8),
         overflow: count(left + width + 2, top + 4, 3, 8, foreground),
         crown: count(left, 0, width, top, foreground),
-        crownHash: crownHash >>> 0,
+        crownHash: crownHash >>> 0, widestRow,
+        seam: count(left, top - 1, width, 1, foreground),
         crownOverflow: count(0, 0, left, top, foreground) +
           count(left + width + 1, 0, screenshot.width - left - width - 1, top, foreground),
         chatPixels: count(99, top - 17, 14, 6, (r, g, b) => r === 18 && g === 156 && b === 190),
@@ -384,17 +394,25 @@ try {
         seatFixture.stepIdle(progress);
         return measureFraming ? seatFixture.motionSubjects(id) : undefined;
       }, { progress, id, measureFraming: Boolean(framing) });
-      frames.push({ progress, subjects, ...await capture(`${id}-headroom-${progress}.png`, layouts.single, true) });
+      const frame = await capture(`${id}-headroom-${progress}.png`, layouts.single, true);
+      // Compare the same frozen pose. Seeking a paused Spine track backwards
+      // can leave it at the previous pose until the next animation tick.
+      await page.evaluate(() => seatFixture.showMotionBackground(false));
+      const isolated = await capture(`${id}-foreground-${progress}.png`, layouts.single, true);
+      await page.evaluate(() => seatFixture.showMotionBackground(true));
+      if (id !== '90001') assert.equal(isolated.pixels.crownHash, frame.pixels.crownHash, id + ' hides the background at ' + progress);
+      if (!baseline) {
+        assert.ok(frame.pixels.widestRow < layouts.single[0] * .8, id + ' prevents a wide strip above the seat at ' + progress);
+        if (['83502', '83502#1'].includes(id)) assert.equal(frame.pixels.crown, 0, id + ' keeps smoke and fire inside the card');
+      }
+      frames.push({ progress, subjects, ...frame, isolated });
     }
     const maximum = frames.reduce((best, frame) => frame.pixels.crown > best.pixels.crown ? frame : best);
     const { progress, pixels, subjects } = framing ? frames.find(frame => frame.progress === framing.phase) : maximum;
     await writeFile(path.join(output, `${id}-headroom.png`), Buffer.from(maximum.png, 'base64'));
-    await page.evaluate(value => {
-      seatFixture.stepIdle(value);
-      seatFixture.showMotionBackground(false);
-    }, progress);
-    const withoutBackground = (await capture(`${id}-headroom-foreground.png`, layouts.single, true)).pixels;
-    await page.evaluate(() => seatFixture.showMotionBackground(true));
+    const isolated = frames.find(frame => frame.progress === progress).isolated;
+    const withoutBackground = isolated.pixels;
+    await writeFile(path.join(output, `${id}-headroom-foreground.png`), Buffer.from(isolated.png, 'base64'));
     if (id !== '90001') {
       assert.equal(withoutBackground.crownHash, pixels.crownHash, id + ' keeps its painted backdrop inside the card');
     } else if (!baseline) {
@@ -411,6 +429,9 @@ try {
       }, { shape: layouts[label], id, progress, measureFraming: Boolean(framing) });
       cropped[label] = (await capture(`${id}-headroom-${label}.png`, layouts[label], true)).pixels;
       assert.equal(cropped[label].crownOverflow, 0, `${id} ${label} respects the seat edges above the card`);
+      if (!baseline && (id === '10403' || id === '87002') && (label === 'main' || label === 'deputy')) {
+        assert.ok(cropped[label].seam > 0, `${id} ${label} joins the crest to the portrait at the top rim`);
+      }
       const face = croppedSubjects[label]?.face;
       if (!baseline && face) {
         const [w, h] = layouts[label];

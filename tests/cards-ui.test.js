@@ -1260,6 +1260,31 @@ test('type, suit and number sorting use native card objects and preserve selecte
   } finally { env.close(); }
 });
 
+test('已见数更新只改变读数，当前牌名、旁边按钮、键盘焦点与滚动位置持续保留', () => {
+  const env = setup(), timer = controlDeckTimer(env.window);
+  try {
+    env.activate();
+    env.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3] });
+    const buttons = () => [...env.document.querySelectorAll('.sgs-card-cat-cell')];
+    const before = buttons(), flash = before.find(n => n.dataset.cardCategory === 'name:闪');
+    const scroller = flash.closest('.sgs-card-composition-scroll');
+    flash.focus();
+    scroller.scrollTop = 40;
+    assert.equal(flash.lastChild.textContent, '1');
+    env.send('PubGsCUseCard', { SeatID: 1, CardID: 2 });
+    timer.flush();
+    assert(before.every((n, i) => n.isConnected && n === buttons()[i]));
+    assert.equal(flash.lastChild.textContent, '0');
+    assert.equal(flash.getAttribute('aria-pressed'), 'false');
+    assert.equal(env.document.activeElement, flash);
+    assert.equal(scroller.scrollTop, 40);
+    env.send('MsgGamePlayCardNtf', { CardList: [1, 2, 3] });
+    timer.flush();
+    assert(!flash.isConnected);
+    assert.equal(buttons().find(n => n.dataset.cardCategory === 'name:闪').lastChild.textContent, '1');
+  } finally { env.close(); }
+});
+
 test('deck statistics coalesce changes, reuse metadata and skip hidden unpinned views', async () => {
   const env = setup(), timer = controlDeckTimer(env.window);
   const container = env.document.querySelector('main');
@@ -1359,6 +1384,87 @@ test('held shortcuts close on release/blur and do not intercept focused text inp
     assert.equal(key('keydown', input, '1').defaultPrevented, false);
     key('keydown', env.window, '3'); env.window.dispatchEvent(new env.window.Event('blur'));
     assert.equal(env.overlay.querySelector('.sgs-card-hud-list').hidden, true);
+  } finally { env.close(); }
+});
+
+test('temporary HUD views stack without replacing a pin, its order or a previous held key', () => {
+  const env = setup();
+  try {
+    env.activate();
+    const [top, bottom, discard] = env.overlay.querySelectorAll('.sgs-card-hud-actions button');
+    const list = env.overlay.querySelector('.sgs-card-hud-list');
+    const caption = () => list.querySelector('.sgs-card-hud-caption').textContent;
+    const keys = (type, key, code = '') => env.window.dispatchEvent(new env.window.KeyboardEvent(type, { key, code }));
+    assert.deepEqual([top,bottom,discard].map(b => b.getAttribute('aria-keyshortcuts')), ['1','2','3']);
+    assert.deepEqual([...list.querySelectorAll('[aria-label="弃牌排序"] button')].map(b => b.getAttribute('aria-keyshortcuts')), ['3','4','5','6']);
+    top.click();
+    keys('keydown', '4', 'Digit4');
+    assert.equal(top.getAttribute('aria-pressed'), 'true');
+    assert.equal(top.getAttribute('aria-expanded'), 'false');
+    assert.equal(discard.getAttribute('aria-expanded'), 'true');
+    assert.equal(caption(), '本回合弃牌 · 花色顺序');
+    keys('keydown', '2');
+    assert.equal(caption(), '牌堆底 · 最底在右');
+    keys('keyup', '2');
+    assert.equal(caption(), '本回合弃牌 · 花色顺序');
+    keys('keyup', '$', 'Digit4'); // Shift was pressed after the digit.
+    assert.equal(caption(), '牌堆顶 · 最顶在左');
+    assert.equal(list.hidden, false);
+    keys('keydown', '5');
+    keys('keydown', '6');
+    keys('keyup', '5');
+    assert.equal(caption(), '本回合弃牌 · 点数顺序');
+    keys('keyup', '6');
+    assert.equal(caption(), '牌堆顶 · 最顶在左');
+    assert.match(top.title, /已固定.*按住 1/);
+    assert.match(discard.title, /按住 3.*4 花色.*5 类型.*6 点数/);
+    discard.click();
+    assert.equal(caption(), '本回合弃牌 · 新的在右');
+    assert.equal(env.settings.get('discardMode'), undefined);
+    keys('keydown', '1');
+    bottom.click();
+    keys('keyup', '1');
+    assert.equal(caption(), '牌堆底 · 最底在右', 'a click replaces the previous pin even during preview');
+    assert.equal(bottom.getAttribute('aria-pressed'), 'true');
+  } finally { env.close(); }
+});
+
+test('HUD preview ignores composing and editing keys and releases on input focus, blur and a new game', () => {
+  const env = setup();
+  try {
+    env.activate();
+    const list = env.overlay.querySelector('.sgs-card-hud-list');
+    const top = env.overlay.querySelector('.sgs-card-hud-actions button');
+    const key = (extra = {}, target = env.window) => {
+      const event = new env.window.KeyboardEvent('keydown', { key: '4', cancelable: true, bubbles: true, composed: true, ...extra });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    for (const extra of [{ isComposing: true }, { repeat: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { metaKey: true }]) {
+      assert.equal(key(extra), false);
+    }
+    const editor = env.document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.append(env.document.createElement('span'));
+    env.document.body.append(editor);
+    assert.equal(key({}, editor.firstChild), false);
+    const input = env.document.createElement('input');
+    env.overlay.append(input);
+    assert.equal(key({}, input), false);
+    assert.equal(list.hidden, true);
+    top.click();
+    assert.equal(key(), true);
+    input.focus();
+    assert.equal(top.getAttribute('aria-expanded'), 'true');
+    assert.equal(env.overlay.activeElement, input);
+    input.blur();
+    assert.equal(key(), true);
+    env.window.dispatchEvent(new env.window.Event('blur'));
+    assert.equal(top.getAttribute('aria-expanded'), 'true');
+    assert.equal(key(), true);
+    env.send('MsgGamePlayCardNtf', { CardList: [1,2,3,4,5] });
+    assert.equal(list.hidden, true);
+    assert.equal(top.getAttribute('aria-pressed'), 'false');
   } finally { env.close(); }
 });
 
@@ -1465,6 +1571,12 @@ test('long HUD lists keep their scroll container and expand in batches without d
     assert.equal(scroll.querySelector('.sgs-card-mini'), first);
     more.click();
     assert.deepEqual(rendered(), ids.slice(0, 120));
+    scroll.scrollTop = 310;
+    env.window.dispatchEvent(new env.window.KeyboardEvent('keydown', { key: '2' }));
+    assert.equal(scroll.scrollTop, 0);
+    env.window.dispatchEvent(new env.window.KeyboardEvent('keyup', { key: '2' }));
+    assert.deepEqual(rendered(), ids.slice(0, 120));
+    assert.equal(scroll.scrollTop, 310);
     more.click();
     assert.deepEqual(rendered(), ids);
     assert.equal(more.hidden, true);

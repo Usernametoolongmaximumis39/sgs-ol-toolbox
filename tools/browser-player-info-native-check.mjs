@@ -96,7 +96,7 @@ try {
   assert.deepEqual(await page.evaluate(() => seats.map(s => s.figureManager.Figure)), [4, 0, 0, 0, 0, 0, 0, 0]);
   await page.screenshot({ path: `${out}/identity-native-disposed.png` });
   await page.evaluate(() => {
-    figureContext.IsSpecialFigure = true;
+    identityCtx.game.getClass = name => name === 'GameContext' ? figureContext : null;
     rc.TableId = 602200001;
     rc.TabbleSeatInfos.datum = Array.from({ length: 8 }, (_, i) => ({ SeatID: 7 - i, ClientId: 107 - i }));
     for (const { figureManager } of seats) figureManager.SetFigure(0);
@@ -107,14 +107,42 @@ try {
   });
   const textures = () => page.evaluate(() => seats.map(s => s.figureManager.currentFigure.texture));
   assert.deepEqual(await textures(), Array(8).fill('figure_m_0'), 'ordinary Supreme leaves identities unknown');
-  await page.evaluate(() => { rc.TableSetting.isHiddenCurrents = true; specialRuntime.update(snapshot, false); });
+  await page.evaluate(() => { figureContext.IsSpecialFigure = rc.TableSetting.isHiddenCurrents = true; specialRuntime.update(snapshot, false); });
   assert.deepEqual(await textures(), Array(8).fill('figure_m_0'), 'Dark Currents in Supreme leaves identities unknown');
   await page.screenshot({ path: `${out}/identity-supreme-unmarked.png` });
-  await page.evaluate(() => { rc.TableId = 307400001; specialRuntime.update(snapshot, false); });
-  assert.deepEqual(await textures(), ['figure_2', 'figure_2', 'figure_4', 'figure_3', 'figure_3', 'figure_3', 'figure_3', 'figure_1']);
-  await page.evaluate(id => { seats[3].figureManager.SetFigure(3, id); specialRuntime.update(snapshot, false); }, rebelSubFigure);
+  const expectedRoles = ['figure_2', 'figure_2', 'figure_4', 'figure_3', 'figure_3', 'figure_3', 'figure_3', 'figure_1'];
+  for (const table of [307300001, 307400001]) for (const rule of [5, 6, 7]) {
+    await page.evaluate(([table, rule]) => {
+      rc.TableId = table;
+      rc.TableSetting = { RandMode: rule, isHiddenCurrents: false };
+      figureContext.IsSpecialFigure = false;
+      specialRuntime.update(snapshot, false);
+    }, [table, rule]);
+    assert.deepEqual(await textures(), expectedRoles);
+    await page.evaluate(() => {
+      rc.TableSetting.isHiddenCurrents = true;
+      seats[0].figureManager.SetFigure(0);
+    });
+    assert.equal((await textures())[0], 'figure_m_0', 'no stale hint during native refresh');
+    await page.evaluate(() => {
+      figureContext.IsSpecialFigure = true;
+      specialRuntime.update(snapshot, false);
+      specialRuntime.update(snapshot, false);
+    });
+    assert.deepEqual(await textures(), Array(8).fill('figure_m_0'), 'Dark Currents overrides all custom rules');
+  }
+  await page.evaluate(() => {
+    figureContext.IsSpecialFigure = rc.TableSetting.isHiddenCurrents = false;
+    specialRuntime.update(snapshot, false);
+  });
+  assert.deepEqual(await textures(), expectedRoles);
+  await page.evaluate(id => { figureContext.IsSpecialFigure = true; seats[3].figureManager.SetFigure(3, id); }, rebelSubFigure);
   assert.deepEqual((await textures()).slice(3, 5), [`figure_special_${rebelSubFigure}`, 'figure_3']);
+  await page.evaluate(() => { specialRuntime.update(snapshot, false); });
+  assert.deepEqual(await textures(), Array.from({ length: 8 }, (_, i) => i === 3 ? `figure_special_${rebelSubFigure}` : 'figure_m_0'));
   await page.screenshot({ path: `${out}/identity-dark-currents.png` });
+  await page.evaluate(() => { figureContext.IsSpecialFigure = false; specialRuntime.update(snapshot, false); });
+  assert.deepEqual((await textures()).slice(3, 5), [`figure_special_${rebelSubFigure}`, 'figure_3']);
   await page.evaluate(() => { rc.TableSetting.RandMode = 1; specialRuntime.update(snapshot, false); });
   assert.deepEqual(await textures(), Array.from({ length: 8 }, (_, i) => i === 3 ? `figure_special_${rebelSubFigure}` : 'figure_m_0'));
   await page.evaluate(() => specialScope.dispose());
@@ -355,6 +383,6 @@ try {
     checks: ['incoming native seat statuses', 'original visibility and text', 'settings toggles', 'live state changes',
       'replay and seat cleanup', 'native self and disconnect labels preserved', 'scope disposal'], liveServer: false }, null, 2));
   assert.deepEqual(errors, []);
-  await writeFile(`${out}/identity-native-report.json`, JSON.stringify({ passed: true, errors, source: 'client-static/sgsGame_a.js figure manager SetFigure and getFigureSource', checks: ['real Laya renderer', 'native SetFigure replay', 'closed-over controller recovery', 'mode from native table ID', 'shuffled waiting seats and rotated battle seats matched by account', 'seats load incrementally and verified roles persist after waiting roster shrinks', 'unknown icon restored synchronously after opening refresh', 'official update retained', 'gap clears owned UI', 'idempotent disposal', 'Supreme never gets hints, with or without Dark Currents', 'custom Identity Practice draws only base roles', 'random Identity Practice clears hints and preserves revealed sub-figures'] }, null, 2));
+  await writeFile(`${out}/identity-native-report.json`, JSON.stringify({ passed: true, errors, liveServer: false, source: 'client-static/sgsGame_a.js figure manager SetFigure and getFigureSource', checks: ['real Laya renderer', 'native SetFigure replay', 'closed-over controller recovery', 'mode from native table ID', 'shuffled waiting seats and rotated battle seats matched by account', 'seats load incrementally and verified roles persist after waiting roster shrinks', 'unknown icon restored synchronously after opening refresh', 'official update retained', 'gap clears owned UI', 'idempotent disposal', 'Supreme never gets hints, with or without Dark Currents', 'practice modes 73/74 with rules 5/6/7 only outside Dark Currents', 'Dark Currents blocks zero refresh before next tick', 'native special mode and random Identity Practice clear hints and preserve revealed sub-figures'] }, null, 2));
   console.log('Player info Laya checks passed.');
 } finally { await browser.close(); }

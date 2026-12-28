@@ -43,7 +43,7 @@ export function renderSkinPanel(ctx, local, reconfigure, container, openYjcm, _o
     const input = ctx.ui.styleSwitch(el('input')); input.type = 'checkbox';
     input.checked = ctx.settings.get(key, fallback) === true;
     if (key === 'yjcmDynamicOptimization') {
-      label.title = '为本方出框立绘自动收起武将名条和聊天输入行。';
+      label.title = '自己的外服皮肤保留框底纹饰，上方留给立绘。人物出框时自动收起武将名条和聊天输入行，点势力标志可展开名条和原框。';
       input.setAttribute('aria-description', label.title);
     }
     if (key === 'otherPlayers') {

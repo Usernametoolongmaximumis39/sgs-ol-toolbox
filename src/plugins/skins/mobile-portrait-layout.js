@@ -24,29 +24,68 @@ export function mobileSeatLayout(document, image, nativePortrait) {
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) return noSeatOverhang;
   context.drawImage(image, 0, 0, width, sampleRows * scale, 0, 0, canvas.width, canvas.height);
-  let pixels;
-  try { pixels = context.getImageData(0, 0, canvas.width, canvas.height).data; }
+  let sample;
+  try { sample = context.getImageData(0, 0, canvas.width, canvas.height); }
   catch { return noSeatOverhang; }
-  const coverage = new Uint16Array(sampleRows);
-  let bestRow = 0, bestDifference = canvas.width * .16;
-  for (let y = 0; y < sampleRows; y++) {
-    for (let x = 0; x < canvas.width; x++) {
-      if (pixels[(y * canvas.width + x) * 4 + 3] >= 128) coverage[y]++;
+  const header = mobileArtworkHeader(sample);
+  const layout = header.top ? { ...header, top: Math.round(header.top * scale) } : noSeatOverhang;
+  prepared.set(image, layout);
+  return layout;
+}
+
+// The mobile template has rounded shoulders. With a wide helmet a single
+// row need not gain 16% coverage, so look for the transition across several
+// rows. A full illustration, even at the same aspect ratio, has no such rim.
+export function mobileArtworkHeader(sample) {
+  const { data, width, height } = sample;
+  let { top, hasArtworkAbove } = seatArtworkHeader(sample);
+  const rim = seatTemplate.overhang;
+  function covered(y, threshold) {
+    let count = 0;
+    for (let i = y * width * 4 + 3, end = i + width * 4; i < end; i += 4) if (data[i] >= threshold) count++;
+    return count / width;
+  }
+  if (!top && height >= rim + 8 && covered(0, 24) < .2 && covered(rim + 7, 220) >= .96 &&
+      covered(rim - 5, 16) < .83 && covered(rim, 128) >= .84 && covered(rim + 1, 128) >= .9) {
+    top = covered(rim - 1, 128) >= .85 ? rim - 1 : rim;
+    hasArtworkAbove = covered(rim - 5, 128) > .05;
+  }
+  // A translucent wash can be nearly invisible to the opaque-row detector
+  // yet form a straight band on a dark game board. Keep it inside the card.
+  if (hasArtworkAbove) {
+    let wideRows = 0;
+    for (let y = 0; y < top - 2; y++) {
+      const visible = covered(y, 16);
+      const wash = visible >= .92 || (visible > .78 && covered(y, 128) < .22);
+      wideRows = wash ? wideRows + 1 : 0;
+      // A thin crossbar on a staff can span the portrait away from the rim.
+      if (wideRows >= 5 || (wideRows >= 3 && y === top - 3)) return { top, hasArtworkAbove: false };
+    }
+  }
+  return top ? { top, hasArtworkAbove } : noSeatOverhang;
+}
+
+// Both publishers use transparent space above a mostly opaque seat panel.
+// The first dense row precedes the fully opaque rectangle at rounded corners.
+export function seatArtworkHeader({ data, width, height }) {
+  const coverage = new Uint16Array(height);
+  let bestRow = 0, bestDifference = width * .16;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] >= 128) coverage[y]++;
     }
     const difference = coverage[y] - coverage[y - 1];
-    if (y >= 4 && coverage[y] >= canvas.width * .85 && difference > bestDifference) {
+    if (y >= 4 && coverage[y] >= width * .85 && difference > bestDifference) {
       bestRow = y;
       bestDifference = difference;
     }
   }
   // A full-bleed illustration can have the same aspect ratio. Verify the
   // authored boundary rather than removing the top from every tall image.
-  const layout = bestRow ? {
-    top: Math.round(bestRow * scale),
+  return bestRow ? {
+    top: bestRow,
     hasArtworkAbove: coverage.subarray(0, bestRow - 2).some(pixels => pixels >= 2),
   } : noSeatOverhang;
-  prepared.set(image, layout);
-  return layout;
 }
 
 function sampleArtwork(document, image) {
@@ -165,7 +204,7 @@ export function mobileCardPreview(document, { image, seatTop, focus }) {
 
 // Register the official seat against the larger illustration. Alternate
 // paintings and differently posed portraits must pass the same pixel tests.
-export function detailedMobilePortrait(document, portrait, illustration, focus) {
+export function detailedSeatPortrait(document, portrait, illustration, focus) {
   const width = portrait.naturalWidth, height = portrait.naturalHeight;
   if (illustration.naturalWidth < width * 1.12 || illustration.naturalHeight < height * 1.12) return;
   const sample = sampleArtwork(document, illustration);
@@ -189,7 +228,7 @@ export function detailedMobilePortrait(document, portrait, illustration, focus) 
   const originalWidth = width * density, originalHeight = height * density;
   let cropX = originalX, cropY = originalY, cropWidth = originalWidth;
   let framedFocus = focus;
-  const top = mobileSeatLayout(document, portrait, true).top;
+  const top = focus ? mobileSeatLayout(document, portrait, true).top : 0;
   if (focus) {
     const faceX = originalX + originalWidth * focus.x, faceY = originalY + originalHeight * focus.y;
     const targetRatio = .49 + Math.max(0, focus.width - .73) * .72;

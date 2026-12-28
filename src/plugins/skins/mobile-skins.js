@@ -6,7 +6,7 @@ import { mobileCatalogueVoices, mobileVoiceId } from './mobile-catalogue-voices.
 import { formLabel } from './form-label.js';
 import { mobileGeneralName, mobileOwner, mobileSkinName, mobileSearchName } from './mobile-skin-names.js';
 import { isMobileCardVoiceName } from './mobile-voice.js';
-import { detailedMobilePortrait, mobilePortraitFocus, wholeMobileArtwork } from './mobile-portrait-layout.js';
+import { detailedSeatPortrait, mobilePortraitFocus, wholeMobileArtwork } from './mobile-portrait-layout.js';
 import { rememberMobileHead, rememberMobilePortraitHead } from './mobile-motion-reference.js';
 
 const catalogueRoot = 'https://share.sanguosha.cn/api/skins/';
@@ -475,7 +475,7 @@ export async function loadMobilePortrait(win, entry, signal, cached) {
       rememberMobilePortraitHead(win.document, entry, seat.value.image);
     }
     if (art.value && seat.value && mobileFramed) {
-      const detail = detailedMobilePortrait(win.document, result.image, art.value.image, focus);
+      const detail = detailedSeatPortrait(win.document, result.image, art.value.image, focus);
       const blob = detail && await new Promise(resolve => detail.canvas.toBlob(resolve, 'image/png'));
       if (blob && !signal.aborted) {
         result = await decodeMobileImage(win, blob, signal);

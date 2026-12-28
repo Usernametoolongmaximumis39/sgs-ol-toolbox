@@ -8,6 +8,9 @@ import { pokerRevealedHand } from '../../shared/card-miniatures.js';
 import { createSkillCounts } from './skill-counts.js';
 import { compareHandTypes } from './hand-order.js';
 import { createHandGrouping, setHandGroupingMode } from './hand-groups.js';
+import { cardNotes, createSourceReader } from './source-description.js';
+import { createSourceTags } from './source-tags.js';
+export { handSourceAnchor } from './source-tags.js';
 import { ResourceScope } from '../../core/resources.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
 import { isShanheSeatPending } from '../../shared/shanhe-scenes.js';
@@ -84,21 +87,6 @@ export function sortHand(game, mode, { automatic = false } = {}) {
   return true;
 }
 
-// Flat card UIs are drawn by a real Sprite using renderX/Y; their own global
-// point can be zero before Draw, or their controller may not be in the tree.
-export function handSourceAnchor(window, ui) {
-  if (!ui || ui.destroyed || ui.visible === false || ui._visible === false || ui.drawed === false) return null;
-  try {
-    if (ui.render) {
-      if (![ui.renderX, ui.renderY].every(Number.isFinite)) return null;
-      const sx = Number.isFinite(ui.renderScaleX) ? ui.renderScaleX : 1;
-      const sy = Number.isFinite(ui.renderScaleY) ? ui.renderScaleY : 1;
-      return nativeAnchor(window, ui.render, ui.renderX + 4 * sx, ui.renderY + 3 * sy);
-    }
-    return ui.parent ? nativeAnchor(window, ui, 4, 3) : null;
-  } catch { return null; }
-}
-
 function signature(container) {
   return (container?.cardUis || []).map(ui => ui.Card?.CardId ?? ui.Card?.cardId).sort((a, b) => a - b).join(',');
 }
@@ -138,23 +126,15 @@ export function battleSettingsVisible(window, game, scene) {
 }
 
 export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings, readState = ctx.getState,
-  { initialScene } = {}) {
+  { initialScene, readSource = createSourceReader(ctx) } = {}) {
   const { document, window, game, scope, settings } = ctx;
-  const node = (tag, className, text) => {
-    const element = document.createElement(tag);
-    if (className) element.className = className;
-    if (text) element.textContent = text;
-    return element;
-  };
   const reveals = createBattleReveals(ctx, overlay);
-  const labelLayer = node('div', 'sgs-card-label-layer');
+  const labels = createSourceTags(ctx, overlay, readSource);
   const countdowns = createCountdowns(ctx);
   const skillCounts = createSkillCounts(ctx);
   const handGrouping = createHandGrouping(ctx);
-  overlay.append(labelLayer);
   let ownedButton = null, original = null, previousSignature = '', lockedMode = settings.get('lockedSort', null);
   let disposed = false, restoreSelectionWindow = null, patchedSelectionPrototype = null;
-  let labelSignature = '';
   let lastScene = initialScene;
   const autoPlay = createShanheAutoPlay(ctx);
   const sortControls = createSortControls(ctx, {
@@ -214,8 +194,7 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
     // A locked sort detaches and redraws native cards. Keep the original
     // controls and order until the seat has its own general and portrait.
     if (!active || pendingSeat) {
-      if (labelLayer.hasChildNodes()) labelLayer.replaceChildren();
-      labelSignature = '';
+      labels.clear();
       skillCounts.clear(); sortControls.hide(); handGrouping.detach(); releaseOriginal();
       restoreSelectionWindow?.(); restoreSelectionWindow = null; patchedSelectionPrototype = null;
       if (!pokerHands && !pendingSeat) {
@@ -232,8 +211,8 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
     if (!Array.isArray(seats)) seats = [];
     const fourColors = settings.get('fourColors', false);
     const describe = id => {
-      const { locations, tags } = state.cards[id];
-      return [id, tags, locations.map(location => {
+      const record = state.cards[id];
+      return [id, cardNotes(record), readSource(state, id)?.detail, record.locations.map(location => {
         const owner = Number(location.split(':')[1]);
         return [location, owner < 255 ? seatLabel(state, owner) : null];
       })];
@@ -255,31 +234,8 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
     }, pokerHands ? scene : undefined);
     countdowns.update([...new Set([self, ...seats].filter(Boolean))], settings.get('countdown', true), { poker: pokerTable });
     if (!active || pendingSeat) return;
-    const labels = [];
     skillCounts.update(self, state, settings.get('skillCounts', true));
-    if (settings.get('labels', true)) {
-      for (const ui of self?.cardContainer?.cardUis || []) {
-        const id = ui.Card?.CardId ?? ui.Card?.cardId;
-        const record = state.cards[id];
-        const tags = record?.tags?.filter(tag => tag !== '摸牌');
-        if (!tags?.length) continue;
-        if (record.locations.length !== 1 || record.locations[0] !== zoneKey(5, state.selfSeatId)) continue;
-        const anchor = handSourceAnchor(window, ui);
-        if (!anchor) continue;
-        labels.push({ text: tags.at(-1), title: tags.join(' · '),
-          left: `${Math.max(0, Math.min(window.innerWidth - 24, anchor.x))}px`,
-          top: `${Math.max(0, Math.min(window.innerHeight - 24, anchor.y))}px` });
-      }
-    }
-    const labelKey = JSON.stringify(labels);
-    if (labelKey !== labelSignature) {
-      labelSignature = labelKey;
-      labelLayer.replaceChildren(...labels.map(({ text, title, left, top }) => {
-        const label = node('span', 'sgs-card-source-label', text);
-        label.title = title; label.style.left = left; label.style.top = top;
-        return label;
-      }));
-    }
+    labels.update(self, state);
     updateSelectionOrder();
     handGrouping.update(settings.get('handSort', true) ? self?.cardContainer : null);
     const button = self?.sortCardBtn;
@@ -310,6 +266,6 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
   return { update, dispose() {
     if (disposed) return;
     disposed = true; countdowns.dispose(); skillCounts.dispose(); sortControls.dispose(); handGrouping.dispose(); releaseOriginal(); restoreSelectionWindow?.();
-    reveals.dispose(); labelLayer.remove();
+    reveals.dispose(); labels.dispose();
   } };
 }

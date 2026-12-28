@@ -5,6 +5,28 @@ import { createLedgerSync } from '../src/plugins/ledger/sync.js';
 import { mergeLedgerEvent, observedLedgerEvents, projectLedgerBalance, projectLedgerEvent } from '../src/plugins/ledger/sync-model.js';
 import { now, balance, item, hint, instance, removed, prayer } from './fixtures/ledger-sync.js';
 
+test('late cache reads cannot undo a newer ledger snapshot or revive a reset session', async t => {
+  for (const action of ['newer', 'reset', 'reject']) {
+    const scope = new ResourceScope(), first = Promise.withResolvers();
+    t.after(() => scope.dispose());
+    const latest = { version: null, events: [hint], balances: [balance] };
+    let reads = 0, notifications = 0;
+    const sync = createLedgerSync({ scope, devLedgerSync: {
+      available: () => true, cacheKey: () => 'same-account',
+      readHistory: () => ++reads === 1 ? first.promise : Promise.resolve(latest),
+    } }, () => '41', () => notifications++);
+    const pending = sync.readCloud('41');
+    if (action === 'reset') sync.reset();
+    else await sync.readCloud('41');
+    if (action === 'reject') first.reject(new Error('obsolete read failure'));
+    else first.resolve({ version: null, events: [prayer], balances: [{ ...balance, count: 500 }] });
+    await pending;
+    assert.deepEqual(sync.events().map(r => r.id), action === 'reset' ? [] : [hint.id], action);
+    assert.equal(sync.balance(balance.id)?.count, action === 'reset' ? undefined : 0);
+    assert.equal(notifications, action === 'reset' ? 0 : 1);
+  }
+});
+
 test('cached incremental ledger pages survive offline login without uploading identical history', async t => {
   const scope = new ResourceScope(), sent = [];
   t.after(() => scope.dispose());

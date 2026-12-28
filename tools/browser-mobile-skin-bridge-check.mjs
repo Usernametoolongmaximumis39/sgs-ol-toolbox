@@ -4,12 +4,23 @@ import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { bundleCore, userscriptHeader } from './distribution-build.mjs';
 import { CORE_VERSION } from '../src/core/version.js';
+import { ACCESS_URL } from '../src/core/access-check.js';
 
 const root = resolve(import.meta.dirname, '..');
 const output = resolve(root, 'test-results/mobile-skin-bridge');
 const { code } = await bundleCore({ root, edition: 'dev', packages: [] });
 const metadata = userscriptHeader({ edition: 'dev', version: CORE_VERSION, toolboxSvg: '' });
-assert.equal((metadata.match(/^\/\/ @connect\s+/gm) ?? []).length, 5);
+const channelHosts = [
+  'account.xiaomi.com', 'sgp.account.xiaomi.com', 'sgp.lp.account.xiaomi.com', 'account.migc.g.mi.com',
+  'oauth-login.cloud.huawei.com', 'oauth-login-drcn.platform.dbankcloud.com', 'id1.cloud.huawei.com',
+  'account.cloud.huawei.com', 'jos-open-api.cloud.huawei.com', 'hnid-drcn.cloud.honor.com',
+  'hnid-drcn.cloud.hihonor.com', 'hnid-drcn.platform.hihonorcloud.com', 'hnoauth-login.cloud.hihonor.com',
+  'hnoauth-login-drcn.cloud.honor.com', 'login.platform.hihonorcloud.com', 'gamecenter-api-drcn.hispace.hihonorcloud.com',
+  'passport.vivo.com.cn', 'joint.vivo.com.cn', 'gssdk-api.dobest.cn', 'ol-sdk-login.sanguosha.com',
+];
+const hosts = Array.from(metadata.matchAll(/^\/\/ @connect\s+(\S+)/gm), m => m[1]);
+assert.deepEqual(hosts.filter(host => channelHosts.includes(host)).sort(), channelHosts.sort());
+assert.equal(hosts.filter(host => !channelHosts.includes(host)).length, 5);
 assert.match(metadata, /^\/\/ @connect\s+www\.sanguosha\.com$/m);
 assert.match(metadata, /^\/\/ @inject-into\s+content$/m);
 assert.match(metadata, /^\/\/ @sandbox\s+DOM$/m);
@@ -34,6 +45,7 @@ const configZip = 'https://mres.sanguosha.cn//config/clients_4.6.1_formal_202611
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route(`${origin}/**`, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body>演练</body>' }));
@@ -43,10 +55,15 @@ try {
     return route.fulfill({ body: Buffer.from([8, 6, 7]), headers: { 'access-control-allow-origin': '*' } });
   });
   await page.route(url => url.origin !== origin && url.origin !== 'https://waym.sanguosha.cn', route => route.abort());
+  let allow = false;
+  await page.route(ACCESS_URL, route => allow
+    ? route.fulfill({ json: { nonce: route.request().postDataJSON().nonce, allowed: true },
+      headers: { 'access-control-allow-origin': origin } })
+    : route.abort());
   await page.goto(gamePage);
   await page.evaluate(() => {
     window.Laya = { stage: { fixtureMarker: 73 } };
-    window.__SGS_TOOLBOX_DEMO__ = { managedSync: true, self: { ClientId: 41 } };
+    window.UserData = { self: { ClientId: 41, NickName: '演练' } };
   });
   const cdp = await page.context().newCDPSession(page);
   const { frameTree } = await cdp.send('Page.getFrameTree');
@@ -54,9 +71,17 @@ try {
   const isolate = (expression, awaitPromise = false) => cdp.send('Runtime.evaluate', { expression, contextId: executionContextId, returnByValue: true, awaitPromise });
   const shim = `
     window.calls = [];
+    window.news = [];
     globalThis.GM_xmlhttpRequest = options => {
       const call = {url: options.url, method: options.method, anonymous: options.anonymous, redirect: options.redirect,
         responseType: options.responseType, range: options.headers?.Range, aborts: 0};
+      if (options.url.startsWith('https://www.sanguosha.com/news')) {
+        window.news.push(call);
+        const finish = () => options.onload({status: 200, finalUrl: options.url, response: new TextEncoder().encode('公告').buffer});
+        if (window.hold) { window.finishNews = finish; window.hold(); }
+        else finish();
+        return { abort() { call.aborts++; options.onabort(); } };
+      }
       window.calls.push(call);
       const isAudio = options.url.endsWith('.mp3');
       const isDynamic = options.url.includes('dynamicSkin');
@@ -104,6 +129,28 @@ try {
     }, { url, limit, range });
   }
   const response = { bytes: [0, 127, 255], sameRealm: true, sawNative: 73 };
+  const failureKey = 'sgs-toolbox-access-failure-v1.0000000041';
+  await page.waitForFunction(key => localStorage.getItem(key), failureKey);
+  assert.match((await download(versionUrl)).error, /工具箱未通过核验/);
+  const readNews = path => page.evaluate(path => window[Symbol.for('sgs.ol.toolbox.core')].game.readOlNews(path), path);
+  for (const path of ['', '/activity', '?page=2', '/20261216_1234_5678']) assert.equal(await readNews(path), '公告');
+  await assert.rejects(readNews('/login'), /允许范围|无效/);
+  await isolate('window.newsStarted = new Promise(resolve => { window.hold = resolve; }); void 0');
+  const pendingNews = readNews('/notice');
+  await isolate('window.newsStarted', true);
+  const recheck = page.waitForEvent('requestfailed', request => request.url() === ACCESS_URL);
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await recheck;
+  assert.match((await download(versionUrl)).error, /工具箱未通过核验/);
+  await isolate('finishNews()');
+  assert.equal(await pendingNews, '公告');
+  const news = (await isolate('window.news')).result.value;
+  assert.equal(news.length, 5);
+  assert.ok(news.every(call => call.method === 'GET' && call.anonymous && call.redirect === 'error' && !call.range && !call.aborts));
+  assert.deepEqual((await isolate('window.calls')).result.value, []);
+  allow = true;
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await page.waitForFunction(key => !localStorage.getItem(key), failureKey);
   assert.deepEqual(await download(versionUrl), response);
   assert.deepEqual(await download(cloudZip), response);
   assert.deepEqual(await download(configZip), response);
@@ -147,7 +194,10 @@ try {
 
   // With no privileged API (normal page boot), the same script and API still work via CORS.
   await page.goto(gamePage + '?fixture=native');
-  await page.evaluate(() => { window.Laya = { stage: { fixtureMarker: 73 } }; });
+  await page.evaluate(() => {
+    window.Laya = { stage: { fixtureMarker: 73 } };
+    window.UserData = { self: { ClientId: 41, NickName: '演练' } };
+  });
   await page.addScriptTag({ content: code });
   await page.waitForFunction(() => window[Symbol.for('sgs.ol.toolbox.core')]?.manager);
   assert.deepEqual(await download(versionUrl), { ...response, bytes: [8, 6, 7] });
@@ -158,8 +208,9 @@ try {
   await mkdir(output, { recursive: true });
   await writeFile(resolve(output, 'result.json'), JSON.stringify({ passed: true, browser: 'Chromium',
     checks: ['one script with isolated privileged download, a wrapped window, and page-realm boot', 'transfer exact binary without page fetch',
+      'public OL news during temporary access and failed recheck, other downloads still gated',
       'fixed routes, redirect rejection, bounded response and cancellation', 'official configuration and installer range validation',
       'page fetch fallback and missing-bridge error', 'non-loopback private HTTP pairing from HTTPS via the userscript bridge'],
-    manual: ['iPad Safari Userscripts document-start and large binary download'], calls }, null, 2));
+    manual: ['iPad Safari Userscripts document-start and large binary download'], calls, news }, null, 2));
   console.log('Mobile skin download bridge passed: ' + output);
 } finally { await browser.close(); }

@@ -36,7 +36,47 @@ export async function postFeedback(win, scope, path, data, controller = new win.
   } finally { release(); }
 }
 
-export function createFeedbackInbox({ win, settings, scope, getAccount, onChange, onUnread,
+// Beta renewal keeps its own mailbox and delivery cursor. Web tickets use the
+// regular reply service even if the player is running the beta client.
+export function createFeedbackInbox(options) {
+  const { win, scope, getAccount, onChange, onUnread, settings } = options;
+  const webPost = options.webPost || ((path, data, controller) => postFeedback(win, scope, path, data, controller));
+  const entries = [];
+  let combined;
+  const changed = index => entry => {
+    entries[index] = entry;
+    if (combined?.account !== entry.account) combined = { account: entry.account };
+    combined.mailboxes = [];
+    combined.items = [];
+    combined.unread = false;
+    for (const part of entries) {
+      if (!part || part.account !== entry.account) continue;
+      const offset = combined.mailboxes.length;
+      combined.mailboxes.push(...part.mailboxes);
+      combined.items.push(...part.items.map(item => ({ ...item, mailbox: item.mailbox + offset })));
+      combined.unread ||= part.unread;
+    }
+    combined.items.sort((a,b) => a.repliedAt - b.repliedAt);
+    onChange(combined);
+  };
+  const primary = createMailbox({ ...options, onChange: changed(0) });
+  const storage = options.storage || settings.namespace('feedback-inbox-beta');
+  const web = BETA ? createMailbox({ win, scope, getAccount, onChange: changed(1), onUnread, post: webPost,
+    storage: {
+      get: (key,...args) => storage.get('web-' + key,...args),
+      set: (key,...args) => storage.set('web-' + key,...args),
+    } }) : primary;
+  const all = BETA ? [primary,web] : [primary];
+  scope.interval(() => { for (const box of all) box.refresh(); }, 60000);
+  return {
+    tokenFor: primary.tokenFor, webToken: web.tokenFor,
+    check(ready) { for (const box of all) box.check(ready); },
+    refresh() { web.refresh(); },
+    markRead() { for (const box of all) box.markRead(); },
+  };
+}
+
+function createMailbox({ win, settings, scope, getAccount, onChange, onUnread,
   storage = settings.namespace(BETA ? 'feedback-inbox-beta' : 'feedback-inbox'),
   post = (path, data, controller) => postFeedback(win, scope, BETA ? '/beta'+path : path, data, controller) }) {
   const currentAccount = () => feedbackAccountId(getAccount()?.id);
@@ -56,8 +96,12 @@ export function createFeedbackInbox({ win, settings, scope, getAccount, onChange
     try {
       const mailboxes = await Promise.all([entry.account, 'guest'].map(async key => ({ key, token: await readToken(key, entry.account) })));
       if (scope.closed || entry !== session || currentAccount() !== entry.account) return;
-      entry.mailboxes = mailboxes.filter(({ token }) => token);
-      if (!entry.mailboxes.length) return;
+      const active = mailboxes.filter(({ token }) => token);
+      if (!active.length) return;
+      // A new binding can insert an account mailbox before the guest mailbox.
+      const prior = entry.mailboxes;
+      entry.items = entry.items.map(item => ({ ...item, mailbox: active.findIndex(box => box.key === prior[item.mailbox]?.key) }));
+      entry.mailboxes = active;
       const confirmed = await Promise.all(entry.mailboxes.map(({ key }) => received(key, entry.account)));
       if (scope.closed || entry !== session || currentAccount() !== entry.account) return;
       const { status, body } = await post('/replies', { tokens: entry.mailboxes.map(({ token }) => token), received: confirmed }, entry.request);
@@ -74,21 +118,26 @@ export function createFeedbackInbox({ win, settings, scope, getAccount, onChange
         return true;
       });
       // Remember delivery as soon as the session can show the replies. Opening the
-      // panel only clears the badge. The next login acknowledges the delivery.
+      // panel only clears the badge. The next poll acknowledges the delivery.
       entry.mailboxes.forEach(({ key }, index) => {
         if (latest[index] === confirmed[index]) return;
         receipts.set(key, latest[index]);
         try { void Promise.resolve(storage.set(`seen:${key}`, latest[index], entry.account)).catch(() => {}); }
         catch { /* This tab still remembers delivery. */ }
       });
-      entry.items = items;
-      entry.unread = items.length > 0;
+      if (!items.length) return;
+      entry.items = [...entry.items,...items];
+      entry.unread = true;
       onChange(entry);
       if (entry.unread) onUnread();
     } catch {
       // No acknowledgement was recorded. A later login can try again.
     } finally {
       entry.request = null;
+      if (entry.again && entry === session && !scope.closed) {
+        entry.again = false;
+        void load(entry);
+      }
     }
   }
 
@@ -104,6 +153,11 @@ export function createFeedbackInbox({ win, settings, scope, getAccount, onChange
 
   return {
     check,
+    refresh() {
+      if (!session?.account || scope.closed || session.account !== currentAccount()) return;
+      if (session.request) session.again = true;
+      else void load(session);
+    },
     async tokenFor(account) {
       const key = account || 'guest';
       try {

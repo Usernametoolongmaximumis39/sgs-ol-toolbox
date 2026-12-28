@@ -37,7 +37,7 @@ export async function validatePinnedPublicPackages() {
 }
 
 // Explicit beta opt-in, independent of the stable catalog.
-export const betaExtras = Object.freeze(['shanhe-run']);
+export const betaExtras = Object.freeze([]);
 export function betaMarketPackages(packages) {
   const extras = packages.filter(pkg => betaExtras.includes(pkg.manifest.id));
   if (extras.length !== betaExtras.length || new Set(extras.map(pkg => pkg.manifest.id)).size !== betaExtras.length
@@ -89,6 +89,7 @@ export async function bundlePluginEntry(entry, { root = resolve(import.meta.dirn
   const bundled = await build({ absWorkingDir: root, entryPoints: [entry], bundle: true,
     format: 'iife', globalName, target: 'es2022', write: false, metafile: true,
     minifySyntax: compact, minifyWhitespace: compact,
+    ...(id === 'studio' && { loader: { '.css': 'text' }, minifyIdentifiers: true, charset: 'utf8' }),
     logLevel: 'silent', logOverride: { 'unsupported-dynamic-import': 'error', 'unsupported-require-call': 'error' },
     plugins: [{ name: 'plugin-boundaries', setup(api) {
       api.onResolve({ filter: /.*/ }, async args => {

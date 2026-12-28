@@ -13,6 +13,7 @@ import { configuredCardSkills, createCrossVoice, isBindableVoice, loadCardSkills
   playCrossCard, playCrossDeath, playCrossVoice, voiceBindingsForForm, voiceClipKey } from './cross-voice.js';
 import { createMobileMvpVoice } from './mobile-mvp-voice.js';
 import { loadYjcmWindow } from './yjcm.js';
+import { cropPortrait, yjcmSeatArtwork } from './yjcm-seat.js';
 import { fitYjcmMotion, playYjcmSeatMotion, yjcmSeatTransform } from './yjcm-motion.js';
 import { createSeatIdleRate } from './seat-idle-rate.js';
 import { allowsSkinEffects, createYjcmEffects, normalizeYjcmEffectBindings, resolveYjcmEffect, yjcmBattleEvents } from './yjcm-effects.js';
@@ -57,8 +58,8 @@ async function loadCrossWindow(win, entry, signal) {
   if (image) return resizeMobileArtwork(win.document, image);
 }
 
-function seatArtwork(win, entry, { image, focus }) {
-  if (entry.source !== 'mobile') return { image };
+function seatArtwork(win, entry, { image, focus, seat }) {
+  if (entry.source !== 'mobile') return { image, seat };
   const { top, hasArtworkAbove } = mobileSeatLayout(win.document, image, entry.nativePortrait);
   const artwork = resizeMobileArtwork(win.document, image);
   const seatTop = top ? top * (artwork.naturalHeight ?? artwork.height) / image.naturalHeight : 0;
@@ -665,7 +666,10 @@ export function createLocalSkins(ctx) {
     Object.assign(choice, { target, original, applied, option, multiForm, animation: applied.dynamic ? animationLayer(target.avatar) : null });
     choices.set(target.key, choice);
     updatePreviews();
-    if (previous?.portrait) disposePortrait(previous);
+    if (previous?.portrait) {
+      disposePortrait(previous);
+      if (target.isSelf) updateBattleChrome(scene);
+    }
     if (previous !== choice) previous?.releaseTransition?.();
     if (option || previous?.option || previous?.portrait) updatePresentation(target);
     return choice;
@@ -881,20 +885,23 @@ export function createLocalSkins(ctx) {
     return current;
   }
   function updateBattleChrome(active) {
+    if (isShanheBattlePending(active)) active = null;
     const self = active && (ctx.game.getSelfSeatUI?.() ?? active.SelfSeatUi ?? active.selfSeatUI);
     const optimize = self && active === scene && ctx.settings.get('yjcmDynamicOptimization', true) === true;
-    const next = optimize ? [...choices.values()].filter(choice =>
-      choice.target.isSelf && choice.target.ui === self && choice.portrait?.needsChromeClearance) : [];
+    const portraits = optimize ? [...choices.values()].filter(choice => choice.target.isSelf &&
+      choice.target.ui === self && choice.portrait && isCrossSkin(choice.kind)) : [];
+    const next = portraits.filter(choice => choice.portrait.needsChromeClearance);
     if (next.some(choice => !optimizedChoices.includes(choice))) automaticCollapse = {};
     else if (!next.length) automaticCollapse = undefined;
     optimizedChoices = next;
-    updateSeatName(self, active, automaticCollapse);
+    const openFrame = portraits.some(({ target, portrait }) => !target.deputy && portrait.canOpenFrame);
+    updateSeatName(self, active, automaticCollapse, openFrame);
     updateChatRow(active?.chatViewUI, active, automaticCollapse);
   }
   function refreshBattleChrome() {
     const active = ctx.game.isInGame?.() ? ctx.game.getScene?.() : null;
     read(() => recoverNativeGrade(active, active && ctx.game.getSelfSeatUI?.()));
-    updateBattleChrome(isShanheBattlePending(active) ? null : active);
+    updateBattleChrome(active);
   }
   function watchEntry() {
     const { window: win, scope } = ctx;
@@ -1273,10 +1280,9 @@ export function createLocalSkins(ctx) {
     releaseCover(attempt);
     const { image, ...framing } = seatArtwork(ctx.window, initialForm, artwork);
     const choice = installPortrait(target, image, {
-      trimPadding: !initialForm.nativePortrait, seatBounds: artwork.seatBounds, alignTop: initialForm.nativePortrait, ...framing, voice: voiceAt(initial),
+      kind, trimPadding: !initialForm.nativePortrait, seatBounds: artwork.seatBounds, alignTop: initialForm.nativePortrait, ...framing, voice: voiceAt(initial),
       loadPreview: signal => loadCrossWindow(ctx.window, initialForm, signal),
     });
-    choice.kind = kind;
     choice.selection = portraitSelection(kind, entry, bindings, startingForm, audio);
     if (attempt) choice.selection.id = attempt.selectedId;
     if (audio.victory) refreshMvpVoice();
@@ -1386,6 +1392,7 @@ export function createLocalSkins(ctx) {
           if (previousPreview !== previousPortrait) previousPreview?.dispose();
           previousPortrait.dispose();
           portrait.refresh();
+          if (target.isSelf) updateBattleChrome(scene);
           effects?.updatePortrait(portrait);
           playIdle(latestForm(next - 1), 'transition');
           if (kind === 'cross') choice.playYjcmEffect('transition');
@@ -1422,22 +1429,25 @@ export function createLocalSkins(ctx) {
     return true;
   }
   function preparePortrait(target, image, {
-    trimPadding = false, seatBounds, preview = false, alignTop = false, seatTop = 0, hasArtworkAbove = false, focus,
+    trimPadding = false, seatBounds, seat, preview = false, alignTop = false, seatTop = 0, hasArtworkAbove = false, focus,
   } = {}) {
     const { window: win } = ctx;
     const laya = win.Laya ?? win.laya, { avatar } = target;
     if (!avatar?.skinTex || !laya?.Texture2D || !laya?.Texture || !laya?.Sprite || !laya?.Rectangle) throw new Error('当前座位不支持外服立绘。');
-    const source = seatBounds ? cropPortrait(win.document, image, seatBounds)
+    const main = target.isSelf && !target.deputy;
+    const header = main && !preview && (seat || seatBounds) && yjcmSeatArtwork(win.document, image, seatBounds, seat);
+    const source = header ? header.image : seatBounds ? cropPortrait(win.document, image, seatBounds)
       : trimPadding && !focus ? trimPortraitPadding(win.document, image) : image;
-    return createPortrait(laya, avatar, source, Boolean(seatBounds) || alignTop, preview,
+    return createPortrait(laya, avatar, source, Boolean(header || seatBounds) || alignTop, preview,
       target.isSelf ? ctx.game.getScene?.() : null, {
-        seatTop: source === image ? seatTop : 0, hasArtworkAbove: source === image && hasArtworkAbove,
-        focus: source === image ? focus : undefined, idleRate: target.isSelf && !target.deputy ? seatIdleRate : undefined,
+        seatTop: header ? header.top : source === image ? seatTop : 0,
+        hasArtworkAbove: Boolean(header) || source === image && hasArtworkAbove,
+        focus: source === image ? focus : undefined, idleRate: main ? seatIdleRate : undefined,
       });
   }
-  function installPortrait(target, image, { loadPreview, voice, ...placement } = {}) {
+  function installPortrait(target, image, { kind, loadPreview, voice, ...placement } = {}) {
     const portrait = preparePortrait(target, image, placement);
-    const choice = { target, portrait, preview: loadPreview ? null : portrait, voice };
+    const choice = { target, kind, portrait, preview: loadPreview ? null : portrait, voice };
     try {
       restore(target.key, target);
       portrait.refresh();
@@ -1453,6 +1463,7 @@ export function createLocalSkins(ctx) {
     }
     seatPreview?.portrait?.refresh();
     updatePreviews();
+    if (target.isSelf) updateBattleChrome(scene);
     if (loadPreview) void loadPortraitPreview(choice, ctx.window.Laya ?? ctx.window.laya, loadPreview);
     return choice;
   }
@@ -1576,16 +1587,11 @@ export function createLocalSkins(ctx) {
       target = liveTarget(target);
       cancelRemembered(target);
       if (target.isSelf) save(target.id, null);
-      if (has(target)) restore(target.key, target);
+      if (has(target)) {
+        restore(target.key, target);
+        if (target.isSelf) updateBattleChrome(scene);
+      }
     } };
-}
-
-function cropPortrait(doc, image, { x, y, width, height }) {
-  const canvas = doc.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  canvas.getContext('2d').drawImage(image, x, y, width, height, 0, 0, width, height);
-  return canvas;
 }
 
 function trimPortraitPadding(doc, image) {
@@ -1664,7 +1670,9 @@ function createPortraitOverhang(laya, avatar, portrait, name, paint) {
     try {
       context.transform(unitX.x - origin.x, unitX.y - origin.y, unitY.x - origin.x, unitY.y - origin.y, x + origin.x, y + origin.y);
       context.clipRect(0, -layer.height, portrait.width, layer.height);
-      if (clipX || clipY) context.translate(-clipX, -clipY);
+      // OL's Laya replaces the current translation in an unscaled context.
+      // Compose the crop offset so a split seat keeps its stage position.
+      if (clipX || clipY) context.transform(1, 0, 0, 1, -clipX, -clipY);
       context.globalAlpha *= alpha;
       // The spine triangle batch can otherwise keep the clip of the card draw
       // even though this pass uses a different viewport.
@@ -1745,7 +1753,8 @@ function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop
       }
       if (placement && heightAbove) {
         // Only draw the portion of the authored headdress that meets the card edge.
-        heightAbove = placement.y < -heightAbove - .5 ? 0 : Math.min(heightAbove, -placement.y);
+        heightAbove = !hasArtworkAbove || placement.y < -heightAbove - .5 ? 0 :
+          Math.max(0, Math.min(heightAbove, -placement.y));
       }
       if (placement?.underlayScale) {
         const cover = placement.underlayScale;
@@ -1758,7 +1767,7 @@ function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop
     const clipY = core ? mobileClipOffset(y, height, fullHeight, core.top, core.bottom) : 0;
     sprite.scrollRect = new laya.Rectangle(clipX, clipY, width, height);
     if (heightAbove && !overhang) {
-      const name = seatTop || motion?.getSeatCore ? 'sgs-mobile-seat-overhang' : 'sgs-yjcm-idle-overhang';
+      const name = focus || motion?.getSeatCore ? 'sgs-mobile-seat-overhang' : 'sgs-yjcm-idle-overhang';
       overhang = createPortraitOverhang(laya, avatar, sprite, name, paintOverhang);
     }
     if (overhang) overhang.height = y === 0 ? heightAbove : 0;
@@ -1786,7 +1795,7 @@ function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop
       if (parent && (overhang.parent !== parent || overhangAnchor !== anchor)) {
         overhang.removeSelf();
         overhang.zOrder = anchor.zOrder;
-        const behindChat = (seatTop || motion?.getSeatCore) && anchor === chat;
+        const behindChat = (focus || motion?.getSeatCore) && anchor === chat;
         parent.addChildAt(overhang, parent.getChildIndex(anchor) + (behindChat ? 0 : 1));
         overhangAnchor = anchor;
       }
@@ -1801,7 +1810,9 @@ function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop
     if (!draw()) throw new Error('当前座位立绘区域不可用。');
     avatar.addChildAt(sprite, 0);
   } catch (error) { dispose(); throw error; }
-  return { texture, dispose, get needsChromeClearance() {
+  return { texture, dispose, get canOpenFrame() {
+    return !clipped && !avatar.mask && !sprite.destroyed;
+  }, get needsChromeClearance() {
     return !avatar.mask && overhang?.height > 0 && Boolean(motionVisible || hasArtworkAbove);
   },
     mobileEffects() { return motion?.effects; },

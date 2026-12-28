@@ -74,5 +74,13 @@ export const pluginReleases = [
   {
     "id": "recharge",
     "compact": true
+  },
+  {
+    "id": "shanhe-run",
+    "compact": true
+  },
+  {
+    "id": "studio",
+    "compact": true
   }
 ];

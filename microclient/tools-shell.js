@@ -1,3 +1,4 @@
+import { installStartFeedback } from './start-feedback.js';
 import { CORE_VERSION } from '../src/core/version.js';
 import { BETA, UPDATE_MIRROR } from '../src/core/distribution.js';
 import { PublicMarketClient } from '../src/core/market-connection.js';
@@ -6,7 +7,7 @@ import { createFeedbackInbox } from '../src/core/feedback.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { findPluginUpdates } from '../src/market/updates.js';
 import { CONTROL_STYLES } from '../src/ui/controls.js';
-import { createFeedbackForm, createFeedbackReplies, FEEDBACK_STYLES } from '../src/ui/feedback.js';
+import { createFeedbackReplies, FEEDBACK_STYLES } from '../src/ui/feedback.js';
 import { createBetaForm, BETA_FEEDBACK_CSS } from '../src/ui/beta-feedback.js';
 import { createIcon } from '../src/ui/icons.js';
 import { createPluginMarket, MARKET_STYLES } from '../src/ui/plugin-market.js';
@@ -74,6 +75,12 @@ function mountTools(slot, win, doc, request) {
     try { return await request(data); }
     catch (error) { throw new Error(String(error?.message || error).replace(/^Error invoking remote method 'sgs-toolbox:channel-shell:v1': (?:Error: )?/, '')); }
   };
+  const openStart = () => {
+    if (win.dispatchEvent(new win.CustomEvent('sgs-open-start-feedback', { cancelable:true }))) return false;
+    close(false);
+    return true;
+  };
+  installStartFeedback(doc, call);
   const client = new PublicMarketClient(async (url, options) => {
     const text = await call({ action: 'desktop:market', url, probe: probing });
     if (options.signal.aborted) throw new Error('插件市场请求已超时');
@@ -239,7 +246,7 @@ function mountTools(slot, win, doc, request) {
     }
   }
 
-  const pendingFeedback = () => el('p', '游戏页就绪后可提交反馈并查看回复。', 'notice');
+  const pendingFeedback = () => el('p', '请在主窗口的起始页提交反馈，登录游戏后会自动绑定工单并提醒新回复。', 'notice');
   function makeContext(tabId, initial) {
     const scope = new ResourceScope();
     const feedbackBody = el('div');
@@ -254,7 +261,8 @@ function mountTools(slot, win, doc, request) {
     };
     context.requestPendingPermission = (id, sha256) => run('requestPendingPermission', id, sha256);
     const getAccount = () => context.state?.account || {};
-    const inbox = createFeedbackInbox({ win, scope, getAccount, post,
+    const webPost = (path,data) => call({ action:'desktop:feedback', path, data });
+    const inbox = createFeedbackInbox({ win, scope, getAccount, post, webPost,
       storage: { get: (...args) => run('mail-read', ...args), set: (...args) => run('mail-write', ...args) },
       onChange(entry) { context.unread = entry.unread; replies.update(entry); updateBadges(); },
       onUnread() {},
@@ -268,16 +276,33 @@ function mountTools(slot, win, doc, request) {
         return post(path, data);
       },
     };
-    const form = BETA ? grant && createBetaForm(win, doc, scope, getAccount, inbox.tokenFor, grant, null,
+    const form = el('div', undefined, 'feedback-form feedback-ticket');
+    const launch = el('button', '前往起始页反馈', 'main');
+    const defaultNote = '初审通过后，微端会自动绑定工单。有新回复时，这里会提醒你。';
+    const note = el('p', defaultNote, 'muted');
+    note.setAttribute('role','status');
+    form.append(launch,note);
+    launch.addEventListener('click', () => {
+      if (!openStart()) notify('请在微端主窗口的起始页提交反馈。');
+    });
+    context.ticketNotice = status => {
+      if (status === 'added') inbox.refresh();
+      note.textContent = ({
+        added:'工单已自动绑定。有新回复时，这里会提醒你。',
+        retry:'工单暂未绑定，微端会自动重试。',
+        conflict:'工单已绑定其他收件箱，请在原设备和账号查看回复。',
+        storage:'无法读取本机工单记录，请检查磁盘和目录权限。',
+      })[status];
+    };
+    const renewal = BETA ? grant && createBetaForm(win, doc, scope, getAccount, inbox.tokenFor, grant, null,
       { ...transport, version: version.replace(/-(full|lite)$/, '-beta-$1') })
-      : createFeedbackForm(win, doc, scope, getAccount, inbox.tokenFor, { ...transport, version: () => version });
-    if (form) feedbackBody.append(replies.root, form);
-    else feedbackBody.append(pendingFeedback());
+      : null;
+    feedbackBody.append(replies.root, form);
+    if (BETA) feedbackBody.append(el('h3','公测续期建议'), renewal || pendingFeedback());
     context.focusFeedback = () => {
-      form?.refreshBeta?.();
+      renewal?.refreshBeta?.();
       if (context.unread) replies.reveal();
-      else if (form) form.elements.message.focus({ preventScroll: true });
-      else find('header button').focus();
+      else launch.focus({ preventScroll: true });
     };
     context.update = ({ sequence: incoming, ...state }) => {
       if (incoming <= latest) return;
@@ -285,6 +310,7 @@ function mountTools(slot, win, doc, request) {
       const incomingSignature = JSON.stringify(state);
       if (incomingSignature === signature) return;
       signature = incomingSignature;
+      if (state.account?.id !== getAccount().id) note.textContent = defaultNote;
       context.state = state;
       inbox.check(); redraw();
     };
@@ -327,7 +353,7 @@ function mountTools(slot, win, doc, request) {
     if (refreshing) { refreshAgain = true; return refreshing; }
     refreshing = (async () => {
       try {
-        const { tabId, state, openTabIds, parked } = await call({ action: 'desktop:guest', operation: 'snapshot', poll: true });
+        const { tabId, state, openTabIds, parked, ticketNotice } = await call({ action: 'desktop:guest', operation: 'snapshot', poll: true });
         if (refreshAgain || parked) return;
         // Only a fresh host snapshot can distinguish a closed tab from a
         // background tab whose form and unread state must survive a switch.
@@ -342,6 +368,7 @@ function mountTools(slot, win, doc, request) {
         if (state && !next) {
           next = makeContext(tabId, state); contexts.set(tabId, next);
         } else if (state) next.update(state);
+        if (ticketNotice) next?.ticketNotice(ticketNotice);
         next ||= waiting;
         if (current !== next) {
           current = next;
@@ -368,6 +395,7 @@ function mountTools(slot, win, doc, request) {
   for (const [button, name, title] of [[marketButton, 'market', '插件市场'], [feedbackButton, 'feedback', '工具箱反馈']]) {
     button.addEventListener('click', () => {
       if (page === name) { close(true); return; }
+      if (name === 'feedback' && current === waiting && openStart()) return;
       close(false);
       page = name; panel.hidden = shade.hidden = false;
       find('header strong').textContent = title;

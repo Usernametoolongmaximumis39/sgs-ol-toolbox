@@ -3942,6 +3942,9 @@ try {
     await picker.waitFor({ state: 'detached' });
     assert.equal(await avatar.evaluate(actor => actor.destroyed), true);
     await page.waitForFunction(() => matchSelectorFixture.avatar.getChildByName('sgs-local-skin-portrait')?.getChildByName('sgs-yjcm-idle'));
+    // The expanded settings fixture covers the top of the canvas seat. Keep
+    // the portrait visible for both the positive and negative pixel checks.
+    await showFixturePanel(false);
     await page.screenshot({ path: path.join(output, 'yjcm-dynamic-seat.png') });
 
     const motionSeat = () => {
@@ -4141,6 +4144,7 @@ try {
       fixture.local.reset(fixture.local.refresh().find(target => target.isSelf));
       fixture.restoreMotionScene();
     });
+    await showFixturePanel(true);
   }
 
   for (const [resource, image] of [['window/193201.png', windowArt], ['seat/static/193201.png', seatArt], ['big/static/193201.png', bigArt]]) {

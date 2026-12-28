@@ -49,6 +49,43 @@ function fixture(t) {
   return { scope, sync, dispatcher, view, officer, weekly, buy, peer, bar, original };
 }
 
+function openFilter(t) {
+  const list = fixture(t);
+  const { dispatcher, view, sync } = list;
+  const cache = dispatcher._events.OPEN_WINDOW.caller.WindowInstanceDict;
+  const popup = { parent: {}, calls: 0, Close() { this.calls++; } };
+  const windows = { GeneralBigWindow: view, GeneralFilterWin: popup };
+  cache.getStringKey = name => windows[name];
+  view.onRefreshFilterGeneral = () => assert.fail('closing the list must not submit a filter');
+  dispatcher._events.GENERAL_FILTERWIN_CLOSE = { caller: view, method: view.onRefreshFilterGeneral };
+  sync(dispatcher);
+  return { ...list, popup, windows };
+}
+
+test('list hide or detach closes its filter once even after the native confirm listener is removed', t => {
+  for (const change of [{ visible: false }, { parent: null }, { destroyed: true }]) {
+    const { view, popup, sync, dispatcher } = openFilter(t);
+    delete dispatcher._events.GENERAL_FILTERWIN_CLOSE;
+    Object.assign(view, change);
+    sync(dispatcher);
+    sync(dispatcher);
+    assert.equal(popup.calls, 1);
+  }
+});
+
+test('filter cleanup leaves other owners, replacement windows, closing popups and plugin disposal alone', t => {
+  for (const scenario of ['other', 'replaced', 'closing', 'disposed']) {
+    const { view, popup, windows, sync, dispatcher, scope } = openFilter(t);
+    if (scenario === 'other') dispatcher._events.GENERAL_FILTERWIN_CLOSE.caller = {};
+    if (scenario === 'replaced') windows.GeneralFilterWin = { ...popup };
+    if (scenario === 'closing') popup.closeing = true;
+    if (scenario === 'disposed') scope.dispose();
+    else { view.parent = null; sync(dispatcher); }
+    assert.equal(popup.calls, 0, scenario);
+    assert.equal(windows.GeneralFilterWin.calls, 0, scenario);
+  }
+});
+
 test('automatic general list refresh preserves only the last completed search and clamps shorter pages', t => {
   const { view, officer, weekly, bar, peer, original } = fixture(t);
   view.searchText = '张'; view.filter();

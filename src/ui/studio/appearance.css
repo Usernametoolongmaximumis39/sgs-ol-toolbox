@@ -1,0 +1,135 @@
+
+.appearance-page #core-font-settings{padding-top:0}
+.st-customize{
+  min-width:0;color:var(--txt);font-size:var(--md);line-height:1.5;
+  --chip:34px;--target:32px;container:style-panel / inline-size
+}
+.st-customize>*,.st-customize span,.st-customize p,.st-customize button{min-width:0}
+.st-customize svg{width:17px;height:17px;stroke-width:1.6;flex:none;color:currentColor}
+.st-size-heading,.st-size-title,.st-style-head,.st-sample-title,.st-swatches,
+.st-customize .qd-line,.st-style-id,.st-sample-numbers p{display:flex;align-items:center;gap:7px}
+.st-size-heading{justify-content:space-between;min-height:34px}
+.st-size-title{gap:2px;white-space:nowrap}
+.st-customize .qd-line{
+  padding:0;margin:0;width:auto;min-height:32px;gap:8px;color:var(--low);
+  font-size:var(--md);cursor:pointer;user-select:none
+}
+.st-size-heading strong{font-size:var(--md);font-weight:590}
+.st-customize .sgs-segments{
+  display:flex;gap:3px;margin:0 0 16px;padding:3px;background:var(--layer);border:none;
+  border-radius:12px;box-shadow:none
+}
+.st-customize .sgs-segments button,.st-customize .st-paint-apply,.st-customize .st-style-link,
+.st-customize .st-swatch,.st-customize .qd-icon{
+  border:none;box-shadow:none;background:none;color:var(--low);cursor:pointer;
+  font-size:var(--md);font-weight:540;border-radius:9px;min-height:var(--target);white-space:nowrap
+}
+.st-customize .sgs-segments button[aria-pressed=true]{
+  color:var(--gold);background:var(--sheet);box-shadow:0 1px 3px #0002;font-weight:660
+}
+.st-showcase{display:grid;grid-template-columns:minmax(0,1fr)}
+.st-customize .st-style-head{grid-row:1;margin-bottom:8px;min-height:34px}
+.st-customize .st-style-head .qd-icon{width:28px;padding:3px;flex:none}
+.st-style-id{flex:1;min-width:0;gap:8px}
+.st-style-id span{color:var(--low);font-size:var(--sm);flex:none}
+.st-style-id strong{font-size:var(--lg);font-weight:630;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-customize button.st-paint-apply{flex:none;color:var(--gold);background:var(--hint);padding:5px 11px;min-width:calc(4em + 22px)}
+.st-customize button.st-paint-apply:enabled{background:var(--gold);color:var(--base);font-weight:660}
+.st-customize button.st-paint-apply:disabled{background:none;color:var(--cool);opacity:1;cursor:default}
+.st-customize .font-preview.st-color-sample{
+  margin:0;padding:13px 12px;border:none;box-shadow:inset 0 0 0 1px var(--line);border-radius:14px;
+  color:var(--txt);background:var(--sgs-backdrop,none),var(--base);
+  font:var(--md)/1.45 var(--sgs-font);font-variant-numeric:tabular-nums
+}
+.st-sample-title{margin-bottom:12px}
+.st-sample-title strong{font-size:var(--lg);font-weight:630;white-space:nowrap}
+.st-sample-title svg{color:var(--gold);width:19px;height:19px}
+.st-sample-title span{margin-left:auto;white-space:nowrap;color:var(--low);font-size:var(--sm)}
+.st-sample-numbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.st-customize .font-preview p{
+  margin:0;gap:4px;font-size:var(--md);font-weight:520;color:var(--txt);
+  background:var(--sgs-card,none),var(--layer);padding:6px 9px;line-height:1.35;border-radius:9px;
+  justify-content:space-between;white-space:nowrap
+}
+.st-sample-numbers b{font-size:calc(var(--lg) + 2px);font-weight:650;color:var(--gold)}
+.st-swatches{gap:2px;margin:9px 0 12px}
+.st-customize .st-swatches .qd-icon{width:27px;padding:3px;flex:none;min-height:36px;cursor:pointer}
+.st-customize .st-swatch-list{flex:1;min-width:0;display:flex;overflow-x:auto;scrollbar-width:none;padding-block:3px;scroll-snap-type:x mandatory}
+.st-swatch-list::-webkit-scrollbar{display:none}
+.st-customize button.st-swatch{
+  flex:0 0 calc(100% / var(--slots,6));height:var(--chip);padding:4px;min-height:0;scroll-snap-align:start;
+  display:flex;align-items:stretch;position:relative;background:transparent
+}
+.st-customize button.st-swatch>span{
+  display:grid;place-items:center;flex:1;border-radius:7px;overflow:hidden;
+  background:linear-gradient(146deg,transparent 56%,var(--gold) 58%),var(--sgs-backdrop,none),var(--base);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold) 28%,transparent)
+}
+.st-swatch[data-st-current]>span{color:var(--base)}
+.st-swatch:not([data-st-current]) svg{visibility:hidden}
+.st-customize .st-swatch svg{align-self:start;justify-self:start;margin:1px;color:var(--txt);width:14px;height:14px;stroke-width:2.5}
+.st-customize .st-swatch[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--gold)}
+.st-customize .st-style-links{
+  padding-block:12px;display:grid;gap:6px;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid var(--line)
+}
+.st-customize .st-style-links.st-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.st-customize button.st-style-link{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  font-size:var(--md);color:var(--txt);min-height:67px;padding:7px 0;background:var(--layer);border-radius:11px
+}
+.st-customize button.st-style-link svg{width:20px;height:20px;color:var(--gold)}
+.st-customize .st-style-link:enabled:hover,.st-customize .sgs-segments button:enabled:hover,
+.st-customize .st-swatches .qd-icon:enabled:hover{color:var(--gold);background:var(--sheet)}
+.st-customize .st-paint-apply:enabled:hover{filter:brightness(1.08)}
+.st-customize button:focus-visible{outline:2px solid var(--cool);outline-offset:-2px}
+.st-customize .st-swatch:focus-visible{outline-offset:0;outline:2px solid var(--cool)}
+.st-customize .st-swatch:enabled:hover span{box-shadow:0 0 0 2px var(--txt)}
+.appearance-page .sgs-themes button.theme-card{background:var(--layer);border-color:transparent;border-radius:12px;color:var(--txt);box-shadow:none}
+.appearance-page .sgs-themes button.theme-card[aria-pressed=true]{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.appearance-page .sgs-themes .theme-card-state,.appearance-page .sgs-themes .theme-description{color:var(--low);font-size:var(--sm)}
+.appearance-page .sgs-themes [aria-pressed=true] .theme-card-state{color:var(--gold);font-weight:610}
+.appearance-page .sgs-themes .theme-name{font-size:var(--md)}
+@container style-panel (max-width:232px){
+  .st-customize .font-preview.st-color-sample{padding:11px 9px}
+  .st-customize .font-preview p{padding:5px 6px}
+  .st-customize button.st-style-link{font-size:var(--sm)}
+  .st-customize .sgs-segments{margin-bottom:11px}
+}
+@media(pointer:coarse){
+  .st-customize{--chip:40px;--target:38px}
+  .st-customize .qd-line{min-height:39px}
+  .st-customize .st-swatches .qd-icon{width:34px;min-height:40px}
+  .st-customize .st-swatches{margin:6px 0 8px}
+  .st-customize .st-style-links{padding-block:8px}
+  .st-customize button.st-style-link{min-height:61px;gap:3px}
+  .st-customize .sgs-segments{margin-bottom:9px}
+  .st-customize .st-style-head{margin-bottom:6px}
+}
+/* Keep the example, trial controls and action together on short screens.
+   A sticky 2-row selector would leave just one button visible at 240px. */
+:host([data-st-short]) .shell .content.appearance-page:has(#core-font-settings:not([hidden]))>.plugin-header[data-st-picker]:not([data-selecting]){
+  position:relative;top:auto
+}
+:host([data-st-short]) .shell .content.appearance-page:has(#core-font-settings:not([hidden])):not(:has([data-selecting])){
+  scroll-padding-top:0!important
+}
+@media(max-height:310px){
+  :host([data-st-short]) .shell .content.appearance-page:has(#core-font-settings:not([hidden])):not(:has([data-selecting])){
+    scroll-snap-type:y proximity
+  }
+  :host([data-st-short]) .st-showcase{scroll-snap-align:center}
+}
+:host([data-st-short]) .st-showcase{margin-bottom:7px}
+:host([data-st-short]) .st-showcase .font-preview.st-color-sample{
+  display:flex;align-items:center;gap:9px;padding:4px 7px;border-radius:9px
+}
+:host([data-st-short]) .st-showcase .st-sample-title{margin:0}
+:host([data-st-short]) .st-showcase .st-sample-title :is(svg,strong){display:none}
+:host([data-st-short]) .st-showcase .st-sample-numbers{flex:1;min-width:0;gap:3px}
+:host([data-st-short]) .st-showcase .font-preview p{padding:1px 0;gap:2px;justify-content:center;background:none;line-height:1.2}
+:host([data-st-short]) .st-showcase .st-swatches{margin:1px 0}
+:host([data-st-short]) .st-showcase .st-style-head{margin:0 0 2px;gap:3px}
+:host([data-st-short]) .st-showcase .st-swatches button{scroll-margin-block:75px 4px}
+:host([data-st-short]) .st-showcase .st-style-head button{scroll-margin-block:2px 78px}
+:host([data-st-short]) .st-showcase .st-style-id{gap:5px}
+:host([data-st-short]) .st-showcase button.st-paint-apply{min-width:calc(4em + 16px);padding-inline:8px}

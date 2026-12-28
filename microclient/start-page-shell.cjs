@@ -26,7 +26,7 @@ function mountStartPage(container, api) {
       color:#eadbc0; font:12px/1.5 "Microsoft YaHei","PingFang SC",sans-serif;
       user-select:none;
     }
-    .sgs-start-page[hidden] { display:none !important }
+    .sgs-start-page[hidden], .sgs-sp-grid[hidden], [data-sp-feedback-center][hidden] { display:none !important }
     .sgs-start-page *, .sgs-start-page *::before, .sgs-start-page *::after { box-sizing:border-box }
     /* Stock index_wd.html sets global "img, p { position:absolute }". Reset inside Start Page. */
     .sgs-start-page p, .sgs-start-page img, .sgs-start-page h1 {
@@ -43,6 +43,9 @@ function mountStartPage(container, api) {
       max-width:1480px; margin:0 auto; padding:18px 22px 24px;
       display:flex; flex-direction:column; gap:14px;
     }
+    .sgs-start-page[data-feedback-open] .sgs-sp-wrap { max-width:1124px }
+    .sgs-start-page[data-feedback-open] .sgs-sp-header-actions .sgs-sp-segment,
+    .sgs-start-page[data-feedback-open] [data-sp-summary] { display:none }
     .sgs-sp-header {
       display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;
       padding-bottom:14px; border-bottom:1px solid rgba(138, 108, 63, 0.34);
@@ -417,9 +420,11 @@ function mountStartPage(container, api) {
             <button type="button" data-sp-startup="blank" disabled title="下次启动先显示起始页">显示起始页</button>
             <button type="button" data-sp-startup="restore" disabled title="下次启动打开退出时的电脑标签，安卓渠道需重新进入">恢复上次会话</button>
           </div>
+          <button type="button" class="sgs-sp-btn" data-sp-feedback aria-expanded="false" aria-controls="sgs-feedback-center">工具箱反馈</button>
           <button type="button" class="sgs-sp-btn sgs-sp-btn-primary" data-sp-return hidden>返回游戏</button>
         </div>
       </header>
+      <div id="sgs-feedback-center" data-sp-feedback-center hidden></div>
       <div class="sgs-sp-grid">
         <div class="sgs-sp-col">
           <section class="sgs-sp-panel" aria-label="官服与网页渠道">
@@ -602,6 +607,25 @@ function mountStartPage(container, api) {
   });
 
   returnBtn.addEventListener('click', () => onReturnToGame?.());
+  const feedback = get('feedback'), center = get('feedback-center');
+  function toggleFeedback(open) {
+    if (!open && center.hidden) return;
+    container.toggleAttribute('data-feedback-open', open);
+    container.querySelector('.sgs-sp-title').textContent = open ? '工具箱反馈' : '三国杀 OL 起始页';
+    container.querySelector('.sgs-sp-grid').hidden = open;
+    center.hidden = !open;
+    feedback.textContent = open ? '返回起始页' : '工具箱反馈';
+    feedback.setAttribute('aria-expanded', String(open));
+    container.scrollTop = 0;
+    if (open) center.dispatchEvent(new CustomEvent('sgs-start-feedback', { bubbles: true }));
+  }
+  feedback.addEventListener('click', () => toggleFeedback(center.hidden));
+  center.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+    event.preventDefault();
+    toggleFeedback(false);
+    feedback.focus();
+  });
   function channelLabel(id) {
     return currentTabs.channels?.find(c => c.id === id)?.name ||
       currentTabs.androidChannels?.find(c => c.id === id)?.name ||
@@ -1204,6 +1228,7 @@ function mountStartPage(container, api) {
     },
     refresh() { void refreshBackground(); void refreshData(); },
     hide() {
+      toggleFeedback(false);
       ++backgroundRequest;
       ++loadGeneration;
       loaded = false;
@@ -1211,6 +1236,7 @@ function mountStartPage(container, api) {
       closeEditor(false);
       if (advOpen) { advOpen = false; renderAndroid(); }
     },
+    openFeedback() { toggleFeedback(true); },
     manage, setResolution, setPreference,
     onAndroidEvent(detail) {
       androidFlow = {

@@ -8,6 +8,52 @@ import { BACKUP_READ_PATH, PREFERENCES_SYNC_PATH, SYNC_CHANGES_PATH } from '../s
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
+test('a pending history read never returns records from a previous binding or a closed session', async () => {
+  for (const action of ['rebind', 'disconnect', 'close']) {
+    const scope = { closed: false, add() {}, interval() {} };
+    const status = { accountId: '41', bindingIdentity: 'first', connected: true };
+    const history = id => ({ matches: [{ gameId: id }], ledger: { events: [], balances: [] } });
+    let release;
+    const sync = createPreferenceSync({ scope, sync: { status: () => status, cacheKey: () => status.bindingIdentity },
+      cache: { get: key => key === 'first' ? new Promise(resolve => { release = resolve; }) : history(key) } });
+    const pending = sync.history('41');
+    if (action === 'rebind') status.bindingIdentity = 'second';
+    if (action === 'disconnect') status.connected = false;
+    if (action === 'close') scope.closed = true;
+    release(history('first'));
+    assert.equal(await pending, undefined, action);
+    assert.deepEqual(await sync.history('41'), action === 'rebind' ? history('second') : undefined);
+  }
+});
+
+test('delta sync distinguishes acknowledged null settings from missing fields and local edits', async () => {
+  const cursor = seq => ({ epoch: 'A'.repeat(43), seq });
+  const binding = { code: 'KeyB', ctrl: true, shift: false, alt: false, meta: false };
+  const defaults = { code: 'KeyS', ctrl: true, shift: true, alt: false, meta: false };
+  const values = (shortcut, sort) => ({ toolbox: { screenshotShortcut: shortcut }, pluginSettings: { 'cards:lockedSort': sort } });
+  const cleared = values(null, null), enabled = values(binding, 3), custom = values(defaults, 1);
+  for (const [acknowledged, local, expected] of [
+    [cleared, cleared, enabled], [{}, cleared, cleared], [cleared, custom, custom],
+    [custom, cleared, cleared], [{}, undefined, enabled],
+  ]) {
+    const records = new Map();
+    const settings = new Settings({ get length() { return records.size; }, key: i => [...records.keys()][i],
+      getItem: key => records.get(key) ?? null, setItem: (key, value) => records.set(key, value) });
+    if (local) for (const [key, value] of Object.entries({ ...local.toolbox, ...local.pluginSettings })) settings.set(key, value);
+    const saved = { cursor: cursor(0), acknowledged, matches: [], ledger: { events: [], balances: [] } };
+    const sync = createPreferenceSync({ settings, gameAccountKey: async account => account, scope: { add() {}, interval() {} },
+      cache: { get: () => saved, put() { return true; } },
+      sync: { status: () => ({ accountId: '41', bindingIdentity: 'first', connected: true }), cacheKey: () => 'first',
+        async exchange(_account, path) {
+          assert.equal(path, SYNC_CHANGES_PATH);
+          return { cursor: cursor(2), more: false, records: Object.entries(enabled).map(([group, value]) => ['preferences', group, value]) };
+        } },
+    });
+    await sync.downloadNow();
+    assert.deepEqual(values(settings.get('screenshotShortcut'), settings.get('cards:lockedSort')), expected);
+  }
+});
+
 test('public backup merges local collections, acknowledges cloud values and uploads the union', async () => {
   const records = new Map();
   const settings = new Settings({ get length() { return records.size; }, key: i => [...records.keys()][i],

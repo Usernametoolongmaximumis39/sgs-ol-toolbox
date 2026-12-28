@@ -16,7 +16,18 @@ try {
   assert.equal(pluginVersion, cardsPlugin.manifest.version, 'test the currently built card package');
   // Finish the demo's delayed opening deal before injecting another sequence.
   await page.waitForFunction(() => document.querySelector('#event-log')?.textContent.includes('MsgGamePlayCardNtf'));
-  const emit = payload => page.evaluate(payload => window.__SGS_DEMO_EMIT__(payload), payload);
+  const emit = async payload => {
+    const prior = await page.evaluate(payload => {
+      const previous = window[Symbol.for('sgs.ol.toolbox.core')].journal.seq;
+      window.__SGS_DEMO_EMIT__(payload);
+      return previous;
+    }, payload);
+    // The bridge delivers a deal asynchronously. Press keys after the old
+    // game's transient views have been retired, even for identical decks.
+    if (payload.ClassName === 'MsgGamePlayCardNtf') {
+      await page.waitForFunction(seq => window[Symbol.for('sgs.ol.toolbox.core')].manager.slots.get('cards').state.deckStartSeq > seq, prior);
+    }
+  };
   const waitForCount = (side, count) => page.waitForFunction(({ side, count }) => {
     const buttons = document.querySelector('[data-sgs-cards-overlay]').shadowRoot.querySelectorAll('.sgs-card-hud-actions button');
     return Number(buttons[side]?.textContent.trim().split(' ').at(-1)) === count;
@@ -48,6 +59,16 @@ try {
   await emit({ ClassName: 'PubGsCMoveCard', FromZone: 1, FromPosition: 65280, ToZone: 5, ToID: 0, CardIDs: [], CardCount: 1, MoveType: 1 });
   await page.waitForFunction(() => document.querySelector('[data-sgs-cards-overlay]').shadowRoot.querySelector('.sgs-card-hud-actions button').textContent.includes('2'));
   assert.deepEqual(await shown(), [5,6]);
+
+  await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: [1,2,3,4,5,6,7,8,9] });
+  const actor = await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.slots.get('cards').state.selfSeatId);
+  assert.ok(Number.isInteger(actor));
+  await emit({ ClassName: 'GsCRoleOptTargetNtf', SpellID: 3266, Type: 29, Param: 0,
+    SrcSeatID: actor, TargetSeatID: 255, Params: [0,4,1,0,2,3,0,1,1,0,3,4,0] });
+  await waitForCount(0, 4);
+  if (!await overlay.locator('.sgs-card-hud-caption').isVisible()) await top.click();
+  assert.deepEqual(await shown(), [4,2,1,3]);
+  await page.screenshot({ path: 'test-results/skill-pile/guangu-top.png' });
 
   const transfer = fields => emit({ ClassName: 'PubGsCMoveCard', CardCount: 1, CardIDs: [], MoveType: 15, ...fields });
   for (const { shownSide, destination, drawFrom, button, screenshot } of [
@@ -342,6 +363,55 @@ try {
   await skillMove(0, 1, 5, { FromPosition: 65280, ToID: 1, MoveType: 1 });
   await recordTop(qieyiSteps, '第二张被摸走后，清空已知堆顶', []);
   await page.keyboard.up('1');
+
+  // Cover a long, pinned, explicitly sorted list with two transient views.
+  const discardIds = Array.from({ length: 72 }, (_, i) => i + 1);
+  await page.evaluate(ids => {
+    const { cards } = window.__SGS_TOOLBOX_DEMO__;
+    const names = ['闪', '杀', '桃', '酒', '火杀'];
+    for (const id of ids) cards[id] = { id, name: names[id % names.length], suit: 1 + id % 4, number: 1 + id % 13, type: 1 };
+  }, discardIds);
+  await emit({ ClassName: 'MsgGamePlayCardNtf', CardList: discardIds });
+  await emit({ ClassName: 'PubGsCMoveCard', FromID: 0, FromZone: 5, ToID: 255, ToZone: 2,
+    CardIDs: discardIds, CardCount: discardIds.length, MoveType: 2 });
+  await waitForCount(2, discardIds.length);
+  const discard = overlay.locator('.sgs-card-hud-actions button').nth(2);
+  const scroll = overlay.locator('.sgs-card-hud-scroll');
+  const number = overlay.locator('.sgs-card-hud-list').getByRole('button', { name: '点数', exact: true });
+  const captureHud = async name => {
+    const clip = await overlay.locator('.sgs-card-hud').evaluate(hud => {
+      const box = hud.getBoundingClientRect(), list = hud.querySelector('.sgs-card-hud-list').getBoundingClientRect();
+      return { x: box.left - 4, y: box.top - 4, width: list.right - box.left + 8, height: list.bottom - box.top + 8 };
+    });
+    await page.screenshot({ clip, path: 'test-results/skill-pile/shortcut-' + name + '.png' });
+  };
+  await discard.click();
+  await overlay.locator('.sgs-card-hud-more').click();
+  await number.click();
+  await page.mouse.move(5,5);
+  const storedOrder = await shown();
+  assert.equal(storedOrder.length, discardIds.length);
+  assert.notDeepEqual(storedOrder, discardIds);
+  const offset = await scroll.evaluate(el => { el.scrollTop = 218; return el.scrollTop; });
+  assert.ok(offset > 0);
+  await page.keyboard.down('4');
+  const caption = overlay.locator('.sgs-card-hud-caption');
+  assert.equal(await caption.innerText(), '本回合弃牌 · 花色顺序');
+  assert.notDeepEqual(await shown(), storedOrder);
+  assert.equal(await scroll.evaluate(el => el.scrollTop), 0);
+  assert.equal(await discard.getAttribute('aria-pressed'), 'true');
+  assert.match(await discard.getAttribute('title'), /按住 3.*4 花色/);
+  await captureHud('held');
+  await page.keyboard.down('2');
+  assert.equal(await caption.innerText(), '牌堆底 · 最底在右');
+  await page.keyboard.up('2');
+  assert.equal(await caption.innerText(), '本回合弃牌 · 花色顺序');
+  await page.keyboard.up('4');
+  assert.equal(await caption.innerText(), '本回合弃牌 · 点数顺序');
+  assert.deepEqual(await shown(), storedOrder);
+  assert.equal(await scroll.evaluate(el => el.scrollTop), offset);
+  assert.equal(await number.evaluate(b => b.getRootNode().activeElement === b), true);
+  await captureHud('restored');
   assert.deepEqual(errors, []);
   await writeFile('test-results/skill-pile/xuelingyun.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps }, null, 2) + '\n');
   await writeFile('test-results/skill-pile/yicheng.json', JSON.stringify({ environment: 'local browser simulation', pluginVersion, steps: yichengSteps }, null, 2) + '\n');

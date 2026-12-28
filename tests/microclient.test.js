@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { createServer } from 'node:http';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { bundleCore } from '../tools/distribution-build.mjs';
+import { bundleCore, inspectBrowserCode } from '../tools/distribution-build.mjs';
 import { buildMicroclient, buildMicroclientInstaller, packOfficialWindows } from '../tools/build-microclient.mjs';
 import { zipFiles } from '../tools/microclient-zip.mjs';
 import { installMicroAPIs, installMicroCompatibility, legacyMicroCSS } from '../src/core/micro-compatibility.js';
@@ -1028,7 +1028,8 @@ test('three packaged installers contain the matching browser userscripts and the
     const hashes = {};
     for (const edition of ['full', 'lite']) {
       const { code } = await bundleCore({ root, edition, packages, materials });
-      for (const group of Object.values(materials)) assert.ok(group.length && group.every(item => code.includes(item.sha256)));
+      const source = inspectBrowserCode(code);
+      for (const group of Object.values(materials)) assert.ok(group.length && group.every(item => source.includes(item.sha256)));
       const header = userscriptHeader({ edition, version: CORE_VERSION, toolboxSvg });
       assert.match(header, /^\/\/ ==UserScript==\r?\n/);
       assert.match(header, /^\/\/ @name\s+三国杀OL工具箱\r?$/m);

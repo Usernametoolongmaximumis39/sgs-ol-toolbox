@@ -1,6 +1,6 @@
 {
   "name": "sgs-ol-toolbox",
-  "version": "0.6.591",
+  "version": "0.7.105",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,7 @@
     "build:microclient": "node tools/build-microclient.mjs",
     "check:plugins": "node tools/check-plugin-contract.mjs",
     "check:plugin-lifecycle": "node --test tests/plugin-validation.test.js tests/plugin-lifecycle.test.js",
-    "test": "node --test --test-concurrency=4 tests/*.test.js",
+    "test": "node --test tests/*.test.js",
     "check:release": "npm run check:plugins && npm test && npm run build"
   },
   "devDependencies": {

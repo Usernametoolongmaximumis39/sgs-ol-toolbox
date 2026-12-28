@@ -1,5 +1,6 @@
 import { DEFAULT_NATIVE_PALETTE } from '../../ui/native-theme.js';
 import { createBattleCollapse } from './battle-collapse.js';
+import { createSeatFrame } from './seat-frame.js';
 import { isNativeNodeVisibleOnStage as visibleOnStage } from '../../shared/native-tree.js';
 import { read } from '../../shared/safe-read.js';
 
@@ -9,6 +10,8 @@ function attach(ctx, laya, host, bar, ui) {
   const topLeft = new laya.Point(), bottomRight = new laya.Point();
   const hidden = new Map();
   const collapse = createBattleCollapse();
+  const updateFrame = createSeatFrame(ctx.scope, laya);
+  let automatic, openFrame;
   let focused = false, focusVisible = false, palette = DEFAULT_NATIVE_PALETTE;
   button.name = 'sgs-seat-name-toggle';
   button.mouseEnabled = true;
@@ -74,14 +77,19 @@ function attach(ctx, laya, host, bar, ui) {
       body.right - body.left > body.bottom - body.top && visibleOnStage(host, stage));
     const frame = ui.otherTopManager?.selfCover ?? ui.topManager?.selfCover;
     const hide = [];
+    // The game can briefly hide the name strip during a skill. Keep the
+    // frame tied to the portrait and the user's choice during that time.
+    const open = openFrame && (!automatic || collapsed);
+    const softened = updateFrame(open ? frame : undefined);
+    let hideFrame = open && automatic;
     if (button.visible && collapsed) {
       hide.push(bar.countryBg, bar.generalNameTxt);
-      // SetGeneralGrade draws the ordinary frame and the rank border on the
-      // same native node. Folding the name must leave a rank border visible.
+      // A manual fold on an OL skin keeps the original rank decoration.
       const rank = read(() => (ui.Seat ?? ui.seat)?.Gradation);
-      if (frame && Number.isInteger(rank) && rank >= 0 && rank < 3 &&
-          !ctx.settings.get('unlockFifthGradeEffects', false)) hide.push(frame);
+      hideFrame ||= Number.isInteger(rank) && rank >= 0 && rank < 3 &&
+        !ctx.settings.get('unlockFifthGradeEffects', false);
     }
+    if (frame && hideFrame && !softened) hide.push(frame);
     setHiddenParts(hide);
     if (!button.visible) {
       if (stage.focus === button) stage.focus = null;
@@ -110,7 +118,13 @@ function attach(ctx, laya, host, bar, ui) {
     toggle();
   });
   const unwatch = ctx.ui?.nativeTheme?.watch(colors => { palette = colors; paintFocus(); }, { target: button });
-  return { button, update(token) { collapse.setAutomatic(token); refresh(); }, toggle, focusByKey, paintFocus, dispose() {
+  return { button, update(token, portrait) {
+    automatic = token;
+    openFrame = portrait;
+    collapse.setAutomatic(token);
+    refresh();
+  }, toggle, focusByKey, paintFocus, dispose() {
+    updateFrame();
     setHiddenParts();
     unwatch?.();
     if (stage.focus === button) stage.focus = null;
@@ -144,7 +158,7 @@ export function createSeatNameToggle(ctx) {
   }, true);
   scope.add(clear);
 
-  return function update(ui, scene, automatic) {
+  return function update(ui, scene, automatic, openFrame) {
     const laya = win.Laya ?? win.laya, bar = ui?.countryUI;
     const host = bar?.textSprite ?? bar?.generalNameTxt?.parent;
     // The country-war layout uses a different strip for primary and secondary positions.
@@ -158,6 +172,6 @@ export function createSeatNameToggle(ctx) {
       clear();
       binding = { ui, scene, bar, host, laya, toggle: attach(ctx, laya, host, bar, ui) };
     }
-    binding.toggle.update(automatic);
+    binding.toggle.update(automatic, openFrame);
   };
 }

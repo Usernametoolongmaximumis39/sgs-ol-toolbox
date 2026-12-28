@@ -1,2 +1,6 @@
 microclient/*.bat text eol=crlf
+sgs.cmd text eol=crlf
+tools/second-screen/launch.cmd text eol=crlf
+standalone/touch-comfort/** text eol=lf
+standalone/downloads/*.zip binary
 tools/download-server/* text eol=lf

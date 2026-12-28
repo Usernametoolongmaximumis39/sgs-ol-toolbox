@@ -2,28 +2,25 @@ import { ACCESS_URL } from '../core/access-check.js';
 import { TEST_SYNC_ORIGIN } from '../core/sync-test-access.js';
 import { BATTLE_LOOKUP_URL } from '../shared/battle-contributions.js';
 import { PUBLIC_CHANGES_PATH } from '../shared/sync-paths.js';
-import { DEVELOPMENT, MICROCLIENT, GITHUB_MARKET_URL, PUBLIC_UPDATE_URL } from '../core/distribution.js';
+import { BETA, DEVELOPMENT, GITHUB_MARKET_URL, PUBLIC_UPDATE_URL } from '../core/distribution.js';
 import { PublicMarketClient } from '../core/market-connection.js';
 import { MarketClient } from '../market/client.js';
 
 // Explicit OPTIONS itself needs CORS permission. Let the browser preflight
 // an empty JSON POST and match the handler's rejection before any data operation.
 function serviceList(settings, marketUrl) {
-  const nodes = settings?.get('githubDirectNodes', true) !== false;
+  const nodes = BETA || settings?.get('githubDirectNodes', true) !== false;
   const list = [
     { name: '兑换码与反馈', url: new URL('/health', ACCESS_URL).href },
     { name: '战绩上报', url: BATTLE_LOOKUP_URL + 'api/contribute', emptyError: 'invalid_request' },
     { name: '玩家举报', url: 'https://report.3gs.xyz/api/reports/warnings', emptyError: 'empty_body' },
     { name: '测试云同步', url: TEST_SYNC_ORIGIN + PUBLIC_CHANGES_PATH, emptyError: 'invalid_request' },
-  ];
-  // Electron updates run in the host with a separate network preference.
-  if (!MICROCLIENT) list.push(
     { name: '核心更新', url: PUBLIC_UPDATE_URL + '/version.txt', version: true, disabled: !nodes },
     // Separate clients keep diagnostics out of the updater's state and cache.
-    { name: '公开插件市场', market: fetchImpl => new PublicMarketClient(fetchImpl, {
+    { name: BETA ? '公测插件市场' : '公开插件市场', market: fetchImpl => new PublicMarketClient(fetchImpl, {
       publicNodes: () => nodes, fallback: nodes,
     }).health() },
-  );
+  ];
   if (DEVELOPMENT && marketUrl && marketUrl !== GITHUB_MARKET_URL) {
     list.push({ name: '当前测试市场', market: fetchImpl => new MarketClient({ baseUrl: marketUrl, fetchImpl }).health() });
   }
@@ -50,7 +47,7 @@ async function check(win, { url, emptyError, version, market }, controller) {
     if (market) {
       await market((address, options) => win.fetch(address, {
         ...options, referrerPolicy: 'no-referrer',
-        signal: win.AbortSignal.any?.([controller.signal, options.signal || controller.signal]) ?? controller.signal,
+        signal: win.AbortSignal.any?.([controller.signal, options.signal]) ?? controller.signal,
       }));
     } else {
       const response = await win.fetch(url, {
@@ -102,7 +99,7 @@ export function connectionPanel(el, win, settings, observeVerification, marketUr
       outcome.dataset.state = 'idle';
       access.append(el('span', '联网校验'), outcome);
       reminder.hidden = true;
-      root.append(access, reminder, el('p', '检测会向各服务发送空请求或读取公开信息，不提交账号或战绩。联网校验显示本次登录结果。'));
+      root.append(access, reminder, el('p', '检测只读取服务状态和版本目录，不提交账号或战绩。联网校验显示本次登录结果。'));
       const unsubscribe = observeVerification?.(({state, until}) => {
         const temporary = state === 'temporary';
         outcome.dataset.state = temporary ? 'error' : state === 'verified' ? 'ok' : 'pending';

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compareRows, watchStars } from '../src/plugins/stargazing/watch.js';
+import { collection } from '../src/plugins/stargazing/collection.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { announced, article, indexNotice, listing } from '../src/plugins/stargazing/notices.js';
 import { project, schedule, findEntries as select } from '../src/plugins/stargazing/report.js';
@@ -95,6 +96,58 @@ const sample = {
 };
 const notice = (title, ...parts) => indexNotice(title, parts, now - 1000);
 const filtered = (...docs) => project(sample, now).filter(r => !announced(r, docs, now)).map(r => r.name);
+
+test('观星以收藏配置识别同期上新，返场、缺日期、同名水晶及未读提醒各自独立', () => {
+  const data = structuredClone(sample);
+  data.sys_gs_dbs_fs_goodsbaseinfo.root.goodslist.goods.push(
+    { a: 6, b: '族陆昙', TypeID: 25, PicID: 762 },
+    { a: 7, b: '武动乾坤*界甘宁', TypeID: 124, usedeffect: 30504 });
+  data.ff_exchange_new.root.Common[0].goods[0].Id2 = '2;6;7';
+  const previous = compareRows(project(data, now)).snapshot;
+  data.character = { GameCharacters: { character: [{ a: 762, q: '20261218T180000' }] } };
+  const skin = { skinID: 30504, SellTime: '20191115T100000;20301231T235959', UpdateTime: '2;20261219T150000;0' };
+  data.cha_gs_dbs_fs_skininfo = { root: { manu: { item: [skin] } } };
+  const rows = project(data, now);
+  assert.deepEqual(rows[0].items.map(i => i.launch), [undefined, Date.parse('2026-12-18T18:00:00+08:00'), Date.parse('2026-12-19T15:00:00+08:00')]);
+  assert.equal(compareRows(rows, previous).added.size, 0);
+  skin.SellTime = '20261219T100000;20301231T235959';
+  skin.UpdateTime = '2;20260230T100000;0';
+  data.character.GameCharacters.character[0].q = '1';
+  assert.deepEqual(project(data, now)[0].items.map(i => !!i.launch), [true, false, false]);
+});
+
+test('观星仅按当前账号核对武将、皮肤、水晶和表情，未完成或异常读取保留待确认', () => {
+  let id = '1';
+  const managers = {
+    GameGeneralManager: { HasGeneral: n => n === 762 && id === '1', SelfGeneralDict: { count: 1 } },
+    GameGoodsManager: { selfBagFinished: true, GetGoodsNumByBaseID: n => n === 7 ? 0 : 1 },
+    GeneralSkinManager: { GetSkinListBySkinID: n => n === 30504 ? [{ Count: 1 }] : [] },
+  };
+  const native = { account: () => ({ id }), manager: name => managers[name] };
+  const hero = { kind: '武将', hero: 76200, launch: now }, skin = { kind: '皮肤', hero: 30504 };
+  const crystal = { kind: '动态水晶', hero: 30504, id: 7 };
+  const labels = collection(native);
+  assert.deepEqual(labels(hero), ['上新', '已拥有']);
+  assert.deepEqual(labels(skin), ['已拥有']);
+  assert.deepEqual(labels({ kind: '皮肤', hero: 30505 }), ['未拥有']);
+  assert.deepEqual(labels(crystal), ['未拥有']);
+  assert.deepEqual(labels({ kind: '表情', id: 9 }), ['已拥有']);
+  assert.deepEqual(labels({ id: 10 }), []);
+  id = '2';
+  assert.deepEqual(collection(native)(hero), ['上新', '未拥有']);
+  managers.GameGeneralManager.SelfGeneralDict.count = 0;
+  assert.deepEqual(collection(native)(hero), ['上新', '待确认']);
+  for (const result of [null, [{}], [{ Count: -1 }], [{ Count: null }]]) {
+    managers.GeneralSkinManager.GetSkinListBySkinID = () => result;
+    assert.deepEqual(collection(native)(skin), ['待确认']);
+  }
+  managers.GeneralSkinManager.GetSkinListBySkinID = () => { throw Error(); };
+  assert.deepEqual(collection(native)(skin), ['待确认']);
+  managers.GameGoodsManager.selfBagFinished = false;
+  assert.deepEqual(collection(native)(crystal), ['待确认']);
+  id = '';
+  assert.deepEqual(collection(native)(hero), ['上新', '待确认']);
+});
 
 test('按北京时间精确到秒，剔除已经开场、非法日期、倒置档期、循环和占位', () => {
   assert.equal(schedule('20261216T150001,20261217T000000', now).start, now + 1000);

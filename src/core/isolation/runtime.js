@@ -11,7 +11,15 @@ function workerSource() {
   if (typeof __SGS_TOOLBOX_ISOLATION_WORKER__ === 'undefined') throw new Error('此核心缺少插件隔离组件，请更新核心。');
   if (!source) {
     const bytes = Uint8Array.from(atob(__SGS_TOOLBOX_ISOLATION_WORKER__), c => c.charCodeAt(0));
-    source = new Blob([inflateSync(bytes)], { type: 'text/javascript' });
+    const raw = inflateSync(bytes);
+    const header = new DataView(raw.buffer, raw.byteOffset, raw.length);
+    const start = 8 + header.getUint32(0, true), end = start + header.getUint32(4, true);
+    if (end >= raw.length || start >= end) throw Error('插件隔离组件不完整。');
+    let binary = '';
+    for (let i = start; i < end; i += 8192) {
+      binary += String.fromCharCode(...raw.subarray(i, Math.min(i + 8192, end)));
+    }
+    source = new Blob([raw.subarray(8, start), 'atob("', btoa(binary), '")', raw.subarray(end)], { type: 'text/javascript' });
   }
   return source;
 }

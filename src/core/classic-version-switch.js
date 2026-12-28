@@ -1,5 +1,5 @@
 // Kept self-contained for injection into the page realm by both clients.
-export function switchToClassic(win, officialEntry, partnerEntry) {
+export function switchToClassic(win, officialEntry, partnerEntry, trace) {
   if (win.top !== win.self || win.location.hostname !== 'web.sanguosha.com' ||
       !win.location.pathname?.startsWith('/220/miniGame/')) return;
   const cooldownKey = 'sgstoolbox:native-classic-cooldown-until';
@@ -92,6 +92,7 @@ export function switchToClassic(win, officialEntry, partnerEntry) {
           if (lobby()?.scene !== ready.scene || !otherSettings.canShowPcWebChange() ||
               win.localStorage.getItem(cooldownKey) !== reservation) return;
           win.localStorage.setItem(cooldownKey, String(Date.now() + cooldown));
+          trace?.(win, 'lobby');
           const channel = win.ChannelUtils;
           const entry = channel?.CurPlatformName === 'CHANNEL_YOKA' ? officialEntry
             : channel?.Is4399WD ? partnerEntry : null;

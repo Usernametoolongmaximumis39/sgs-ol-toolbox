@@ -8,9 +8,23 @@ import path from 'node:path';
 const out = 'test-results/hand-sort-groups';
 await mkdir(out, { recursive: true });
 const source = await readFile(process.env.SGS_CLIENT_SOURCE || 'test-results/reference/client-static/sgsGame_a.js', 'utf8');
-const classStart = source.indexOf('class dqt extends'), classEnd = source.indexOf('class ', classStart + 10);
-assert.ok(classStart >= 0 && classEnd > classStart);
-const owner = source.slice(classStart, classEnd);
+// Match the complete hand layout and its guide dependencies together. In
+// the newer cached client dqt still exists but belongs to another control.
+const variants = [
+  ['dqt', 'hQi', 'YKi', 'LKi'],
+  ['rti', 'J4i', 'n2i', 's2i'],
+];
+const variant = variants.find(([hand, timing, bounds, guide]) => {
+  const start = source.indexOf('class ' + hand + ' extends'), end = source.indexOf('class ', start + 10);
+  if (start < 0 || end <= start) return false;
+  const body = source.slice(start, end);
+  return ['}computeHandCard(', '}layoutHandCard(', timing + '.I().CardUpTime', bounds + '.handCardRight',
+    hand + '.STATE_CARD_MARK_ICON_SIZE', guide + '.I().UpdateNewbieCardUseGuidePos'].every(s => body.includes(s));
+});
+assert.ok(variant, 'No supported cached hand layout fixture');
+const [handClass, timing, bounds, guide] = variant;
+const classStart = source.indexOf('class ' + handClass + ' extends');
+const owner = source.slice(classStart, source.indexOf('class ', classStart + 10));
 function method(name) {
   const start = owner.indexOf('}' + name + '(') + 1; assert.ok(start > 0, name);
   const body = owner.indexOf('{', start); let level = 1, end = body + 1;
@@ -28,7 +42,7 @@ try {
   await page.setContent('<body style="margin:0;background:#181b20">');
   await page.addScriptTag({ path: process.env.SGS_LAYA_CORE || path.join(process.env.TEMP, 'sgsres/game/laya.core.min.js') });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  await page.addScriptTag({ content: `window.hQi={I:()=>({CardUpTime:0})};window.YKi={handCardRight:0};window.dqt={STATE_CARD_MARK_ICON_SIZE:0};window.LKi={I:()=>({UpdateYingBianCardUseGuidePos(){},UpdateNewbieCardUseGuidePos(){}})};window.CapturedHand=class extends Laya.Sprite {${methods.join('\n')}};` });
+  await page.addScriptTag({ content: `window.${timing}={I:()=>({CardUpTime:0})};window.${bounds}={handCardRight:0};window.${handClass}={STATE_CARD_MARK_ICON_SIZE:0};window.${guide}={I:()=>({UpdateYingBianCardUseGuidePos(){},UpdateNewbieCardUseGuidePos(){}})};window.CapturedHand=class extends Laya.Sprite {${methods.join('\n')}};` });
   await page.evaluate(() => {
     Laya.init(1260, 440); Laya.stage.bgColor = '#181b20';
     const hand = new CapturedHand(); hand.pos(30, 110); hand.width = 1200;

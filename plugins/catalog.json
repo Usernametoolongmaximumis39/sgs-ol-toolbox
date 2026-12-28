@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.6.591"
+    "version": "0.7.105"
   },
   "plugins": [
     {
@@ -129,7 +129,7 @@
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.135",
+      "version": "0.1.146",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -141,13 +141,13 @@
         "game"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.87",
+      "minCoreVersion": "0.7.0",
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
       "releaseNotes": "修复部分对局开局洗牌时牌堆数量翻倍的问题，弃牌可按时间、花色、类型或点数排序。",
-      "packageUrl": "packages/cards/0.1.135.json",
-      "sha256": "0529b80be969638402f9edb37a60d19478bbce76f6e375bd51d95b422cad7c31",
-      "nativeSignature": "107297a6e0f1cbf2eca54339ba956f3d97a800d93962acf386e712688e1c5e7cf15fbeb18746e0f00f6b42079871b11c0ba1fdcd26c4d1bd73c5e5e2add5f10e"
+      "packageUrl": "packages/cards/0.1.146.json",
+      "sha256": "9d780a71c9ca776f4697fcf44bf0a93ee4bd2a06f84f874e4a1cf3452d853f06",
+      "nativeSignature": "c8bae0520d96325b4af2fb9b0c5d5f79fe6c30396f600c29fe66f910a50eed40d87f6bdafd43492e6d1bee62813883dc63f89711bb82c0bf7781c9d6ba1e450b"
     },
     {
       "id": "play-assist",
@@ -272,7 +272,7 @@
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.167",
+      "version": "0.4.168",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -288,9 +288,9 @@
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
       "releaseNotes": "手杀和一将成名皮肤在对局中遵循特效屏蔽设置。导入本机文件时检查文件权限，线上素材仍需联网下载，本地换肤仅自己可见。",
-      "packageUrl": "packages/skins/0.4.167.json",
-      "sha256": "9c08f14ca036fa11feab777383564ba902ce53189a8215f7fb8b219a441fb82f",
-      "nativeSignature": "e8c5eb5cc172ccd4a68bd17cebe348b0d75695efc2b09b4efe6d70db401236789ba725603e8ccf33cc7b5af107fa49808ec882bf69ccc17cc1ae56ddfda29506"
+      "packageUrl": "packages/skins/0.4.168.json",
+      "sha256": "49820f5aa79cee64373b71ff901053f299995dadb587ffafd4f1ea0a6c9a302c",
+      "nativeSignature": "cd959dff05e942d3e10e7f153429eb49d37196d51ed7a1efada6516beab1d8ed9e5fb92ac3b7f2dfd607b382bd7a86496927af9932a446b82eea1f84b9deb100"
     },
     {
       "id": "poker-lobby",
@@ -318,7 +318,7 @@
     {
       "id": "themes-flow",
       "name": "流彩主题包",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "icon": {
         "paths": [
           "M12 3a9 9 0 1 0 0 18 2.2 2.2 0 0 0 2.2-2.2c0-.6-.2-1.1-.6-1.5a2.1 2.1 0 0 1 1.5-3.6h2.1A3.8 3.8 0 0 0 21 10c0-3.9-4-7-9-7Z",
@@ -326,15 +326,17 @@
         ]
       },
       "priority": 50050,
-      "categories": [],
+      "categories": [
+        "appearance"
+      ],
       "contractVersion": 1,
       "minCoreVersion": "0.6.302",
       "apiVersion": 1,
       "description": "五深三浅共八套渐变与暗纹主题",
-      "releaseNotes": "首次发布：提供千里青绿、赤壁流霞、星汉极光、云锦织金、墨韵烟波、朝霞云绡、天青烟雨与金笺素绫共八套非纯色渐变与纹理主题。",
-      "packageUrl": "packages/themes-flow/0.1.1.json",
-      "sha256": "0a6fae8a8645c92885f1ab86c8a9e72fd517cd40b9a4a788979abbac3e0d207a",
-      "nativeSignature": "4a3792dd4bd089d4cfe33dacef2bc42f59b43c1cae428da4f552a44ad5446a4049c58c5ec4f63a1731f41b9cab03496449a3be025df694f1f1a046b91d15d701"
+      "releaseNotes": "新增按局势自动切换配色的选项，默认关闭。离桌或关闭后恢复原来的主题。",
+      "packageUrl": "packages/themes-flow/0.1.2.json",
+      "sha256": "4de4878ece5e5427f07d840c60311a8ea1c8453e3b12123420343d5752d970cf",
+      "nativeSignature": "7b23b920e27b4ca38d1c11604329feb103510f298032207af5c7629c9e051583c6b923d48144565be9872d3ffd199c36e4511389b31c81f803a47f692d88110d"
     },
     {
       "id": "stargazing",
@@ -411,7 +413,7 @@
     {
       "id": "ledger",
       "name": "账本",
-      "version": "0.3.42",
+      "version": "0.3.48",
       "icon": {
         "paths": [
           "M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18",
@@ -423,13 +425,13 @@
         "info"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.185",
+      "minCoreVersion": "0.7.0",
       "apiVersion": 1,
       "description": "余额收支、祈愿、背包与心愿进度",
-      "releaseNotes": "导出账本流水时检查文件权限。已绑定同步服务时仍会上传账号资料、余额和流水。",
-      "packageUrl": "packages/ledger/0.3.42.json",
-      "sha256": "a028c063a13b3772d2c684cbf3b0331946def4c2f9236b86d00f2471bf98d905",
-      "nativeSignature": "0542bbab46fad5b0595ad83385076b61f4d97e5ef41340a05b3c17f7a3234ab27ecb667a1c0d820217d416fcd09f72fcd6f365ea01a7b65990356722251f500b"
+      "releaseNotes": "可在工具箱内查看本号流水、筛选和导出 Excel。导出前重读本机记录，读取失败时提示可能缺失的流水。已绑定同步服务时仍会上传账号资料、余额和流水。",
+      "packageUrl": "packages/ledger/0.3.48.json",
+      "sha256": "850b8fde1cc0de304b07bd9f074b3bd1ec6adfeac98adfd4bebf319bc59f3aac",
+      "nativeSignature": "eb0b86df5975f7ccba0551e81e84eca25cfcbb4cd0bc3bc24348d53c02a47e16b5c2e3d22820729b284e723d6add8a4379ce9f380d7d09d0d80413c71bf5810f"
     },
     {
       "id": "recharge",
@@ -454,6 +456,45 @@
       "packageUrl": "packages/recharge/0.1.20.json",
       "sha256": "33828f254d4fac4b41da4bb4035fe40a5a01a5cf003ddd86019e36bb57a2fdb2",
       "nativeSignature": "6f45c44e9065235325fb1707303098c9b12f92c86fa0d2ccf5781bfd704d1ab7e7299f3d7a113b2e19ac046d895b07e9c38a50b4f54d0e778c7509015d55d70b"
+    },
+    {
+      "id": "shanhe-run",
+      "name": "山河图挂机",
+      "version": "0.2.19",
+      "icon": "automation",
+      "priority": 21100,
+      "categories": [
+        "automation"
+      ],
+      "contractVersion": 1,
+      "minCoreVersion": "0.6.532",
+      "apiVersion": 1,
+      "description": "单人山河图 4.1 V0031，选五阶、主动出牌、搭配战法与技能、处理已识别的免费收妖。实战手动开始，会消耗挑战次数。支持离线推演。",
+      "releaseNotes": "可在「自动」中手动开始单人山河图挂机，也可离线推演。实战会消耗挑战次数或体力，刷新武将会消耗换将卡。遇到付费提示请手动核对，自动操作有账号风险。",
+      "packageUrl": "packages/shanhe-run/0.2.19.json",
+      "sha256": "9d544a4834eb380077c743554b1d77e33a88715f67c76b5a58fe8a88d7372eb2",
+      "nativeSignature": "a22da2253d63ddd0a4120219cdd60458a0840e7363f21048a3f79fbee09b29b198f23c48ac03dc57defca243afc0d810cfc80e165efe09af9a1b55f5d47b1a00"
+    },
+    {
+      "id": "studio",
+      "name": "新版座舱",
+      "version": "0.1.0",
+      "icon": {
+        "paths": [
+          "M3 4h18v16H3z",
+          "M3 9h18M10 9v11M13 13h5M13 16h3"
+        ]
+      },
+      "priority": 100,
+      "categories": [],
+      "contractVersion": 1,
+      "minCoreVersion": "0.7.103",
+      "apiVersion": 1,
+      "description": "整合功能搜索、常用入口、悬浮信息窗和按账号保存的布局。",
+      "releaseNotes": "提供新版座舱、工作台与布局编辑。停用后使用基础面板，保留已有布局。主动连接本地服务时会共享所选信息。",
+      "packageUrl": "packages/studio/0.1.0.json",
+      "sha256": "9ddf3fa46460c2ef14351ab611ffa99e0efe05f9c80d1f8a01b1109039a158d5",
+      "nativeSignature": "20e81eaaeae41dfcd4ab8d01e6856ad05d35d16511de698cc36fcfad0bc7a89069edcccf9d93faa0b24d2c8540cf7273eedeed4c9c0145df234d133a71914e08"
     },
     {
       "id": "audio-schemes",

@@ -1,0 +1,149 @@
+/* Shared outer styling for the reviewed toolbox panels. The actual controls,
+   their help text, validation messages, and native game UI stay intact. */
+.plugin-body{font-variant-numeric:tabular-nums}
+.plugin-body :where(.sgs-info,.sgs-social,.sgs-social-phrases,.sgs-chat-bubbles,.sgs-effects,.sgs-cards){color:var(--txt)}
+.plugin-body .st-attach{display:flex;gap:6px;min-height:32px;margin:0 0 9px}
+.plugin-body .st-attach button{border:none;box-shadow:none;border-radius:9px;min-height:30px}
+.plugin-body .st-attach .st-action{background:var(--hint);padding:5px 9px;color:var(--gold)}
+.plugin-body .st-attach .qd-icon{width:30px;justify-content:center}
+.plugin-body .st-attach button:hover{background:var(--sheet);color:var(--gold)}
+.plugin-body .st-attach .st-add-digits{background:none;color:var(--low);padding-inline:4px;gap:3px;white-space:nowrap}
+.plugin-body .st-attach .st-action:first-child{white-space:nowrap}
+@container(max-width:282px){.plugin-body .st-add-digits svg{display:none}.plugin-body .st-attach{gap:2px}}
+.plugin-body .st-attach-pair{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,1fr) auto}
+.plugin-body .st-attach-pair .st-action{padding-inline:3px;gap:4px}
+@container(max-width:236px){.plugin-body .st-attach-pair .st-action svg{display:none}}
+.plugin-body .st-attach.st-battle{gap:2px;justify-content:space-between;align-items:center}
+.plugin-body .st-battle .st-action{min-width:0;padding:5px;gap:3px;font-size:var(--sm);white-space:nowrap;background:none;color:var(--low)}
+.plugin-body .st-battle .st-action.st-quick-view{color:var(--gold);background:var(--hint);padding-inline:8px}
+.plugin-body .st-battle .st-action:hover{background:var(--sheet);color:var(--txt)}
+.plugin-body .st-battle .st-action svg{width:14px;height:14px}
+.plugin-body .st-battle .qd-icon{flex:none;width:29px;min-width:29px}
+.plugin-body .st-quick-view{cursor:grab;touch-action:none;user-select:none}
+.plugin-body .st-quick-view:active{cursor:grabbing}
+.plugin-body .st-split-link{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:7px 0 3px;font-size:var(--md)}
+.plugin-body .st-split-link strong{font-weight:600;color:var(--txt)}
+.plugin-body [data-shanhetu]>.st-split-link{padding:0 0 7px}
+.plugin-body .st-split-link button.st-quick-view{display:flex;align-items:center;gap:5px;min-height:30px;border:0;box-shadow:none;padding:4px 8px;border-radius:9px;color:var(--gold);background:var(--hint);font-size:var(--sm);white-space:nowrap;touch-action:none}
+.plugin-body .st-split-link button.st-quick-view svg{width:14px;height:14px}
+.plugin-body .st-split-link button.st-quick-view:hover{background:var(--sheet);color:var(--txt)}
+:host([data-float-id]) .plugin-body :is(.st-split-link,.st-quick-view){display:none!important}
+.plugin-body[data-st-parts=shanhetu] .sh-main-chrome>.sh-head{padding-block:0;margin:0}
+.plugin-body[data-st-parts=shanhetu] .sh-main-chrome>.sh-head>div{max-width:100%}
+.plugin-body[data-st-parts=shanhetu] .sh-main-chrome>.sh-meta{margin:5px 0 0}
+@container(max-width:304px){
+ .plugin-body .st-battle .st-action:not(.st-quick-view) svg{display:none}
+ .plugin-body .st-battle .st-action{padding-inline:3px}
+}
+@container(max-width:252px){
+ .plugin-body .st-battle .st-action svg{display:none}
+ .plugin-body .st-battle .st-action.st-quick-view{padding-inline:4px}
+}
+@container(max-width:218px){
+ .plugin-body .st-attach.st-battle{gap:0}
+ .plugin-body .st-battle .st-action{padding-inline:1px}
+ .plugin-body .st-battle .st-action.st-quick-view{padding-inline:2px}
+}
+@media(hover:hover) and (pointer:fine){
+ .plugin-body .sgs-card-cat-cell[data-card-category],.plugin-body .sgs-card-slash,.plugin-body .sgs-ledger [data-asset-balance]{cursor:grab}
+ :host([data-st-drag-card]) :is(.sgs-card-composition,.sgs-ledger [data-asset-balance]){cursor:grabbing}
+}
+.plugin-body .sgs-cards .sgs-card-slash{border:none;padding:7px 10px 7px 6px;background:var(--layer);border-radius:12px;box-shadow:none;min-height:38px}
+.plugin-body .sgs-cards .sgs-card-slash-seal{font-size:20px;text-shadow:none}
+.plugin-body .sgs-cards .sgs-card-section{border-color:var(--line)}
+.plugin-body .sgs-cards .sgs-card-section h3{font-size:var(--lg);font-weight:600;color:var(--txt)}
+.plugin-body .sgs-card-deck-header{margin-bottom:9px}
+.plugin-body .sgs-card-deck-header .sgs-card-deck-summary{font-size:var(--sm);color:var(--low)}
+.plugin-body .sgs-cards .sgs-card-composition.is-grouped{gap:12px}
+.plugin-body .sgs-card-group{gap:4px}
+.plugin-body .sgs-card-group+.sgs-card-group{position:relative}
+.plugin-body .sgs-card-group+.sgs-card-group:before{content:"";height:1px;position:absolute;inset:-6.5px 0 auto;background:var(--line);pointer-events:none}
+.plugin-body .sgs-cards button.sgs-card-cat-cell{
+  border:0;box-shadow:none;border-radius:7px;height:25px;min-height:24px;gap:2px;padding:1px 4px;
+  color:var(--txt);background:color-mix(in srgb,var(--layer) 72%,transparent)
+}
+.plugin-body .sgs-cards button.sgs-card-cat-cell.is-subgroup{color:var(--low);background:transparent}
+.plugin-body .sgs-cards button.sgs-card-cat-cell .sgs-card-cat-count{
+  color:var(--txt);font:600 calc(13px + var(--sgs-font-offset,0px) / 2)/1.35 Arial,sans-serif;font-variant-numeric:tabular-nums
+}
+.plugin-body .sgs-cards button.sgs-card-cat-cell:is(:hover,.is-expanded,.is-pinned){background:var(--hint);color:var(--gold)}
+.plugin-body .sgs-cards button.sgs-card-cat-cell.is-pinned{box-shadow:inset 3px 0 var(--gold);border-color:var(--gold)}
+.plugin-body .sgs-cards button.sgs-card-cat-cell.is-pinned .sgs-card-cat-count{color:var(--gold)}
+@media(pointer:coarse){
+  .plugin-body .sgs-cards button.sgs-card-cat-cell{height:auto;min-height:34px}
+  .plugin-body .sgs-cards .is-suit button.sgs-card-cat-cell{flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 0}
+  .plugin-body .sgs-cards .is-suit button.sgs-card-cat-cell .sgs-card-cat-count{font-size:calc(17px + var(--sgs-font-offset,0px))}
+}
+.plugin-body .sgs-cards .sgs-card-settings{border:none;border-top:1px solid var(--line);border-radius:0;background:none;padding:2px 0 0}
+.plugin-body .sgs-cards .sgs-card-query-section{padding:6px 0 0;margin:10px 0 0}
+.plugin-body .sgs-cards :is(.sgs-card-query-section,.sgs-card-settings)>summary{padding:9px 2px;line-height:1.6;font-size:var(--md);font-weight:550;color:var(--txt)}
+.plugin-body .sgs-cards .sgs-card-query select.sgs-select,.plugin-body .sgs-info input.sgs-input{
+  min-height:34px;box-shadow:none;border-color:var(--line);border-radius:9px;background-color:var(--layer);color:var(--txt)
+}
+.plugin-body .sgs-cards .sgs-card-setting{border-color:var(--line)}
+.plugin-body .sgs-cards .sgs-card-controls.sgs-segments{gap:3px;background:var(--layer);border:0;border-radius:10px;padding:3px}
+.plugin-body .sgs-cards .sgs-card-controls.sgs-segments button{font-size:var(--md);background:none;box-shadow:none;border:0;padding:5px 3px;border-radius:8px}
+.plugin-body .sgs-cards .sgs-card-controls.sgs-segments button.is-active{background:var(--sheet);color:var(--gold)}
+.plugin-body .sgs-ledger .assets{gap:6px;margin-block:9px 12px}
+/* While WebKit replaces text, keep one line in flow even for older ledgers.
+   Longer labels can still wrap and hidden rows still take no space. */
+.plugin-body .sgs-ledger > p.muted,
+.plugin-body .sgs-ledger .asset .balance,
+.plugin-body .sgs-ledger .asset .flow > span{min-block-size:1lh}
+.plugin-body .sgs-ledger .asset{border:none;background:var(--layer);border-radius:12px;padding:9px 8px;overflow-wrap:anywhere}
+.plugin-body .sgs-ledger .asset:only-child{background:linear-gradient(112deg,var(--hint),transparent 94%),var(--layer);padding:13px}
+.plugin-body .sgs-ledger .asset .name{font-size:var(--md);color:var(--low)}
+.plugin-body .sgs-ledger .asset .balance{font-size:calc(17px + var(--sgs-font-offset,0px));font-weight:600;letter-spacing:-.25px;margin-bottom:4px}
+.plugin-body .sgs-ledger .asset:only-child .balance{font-size:calc(23px + var(--sgs-font-offset,0px))}
+.plugin-body .sgs-ledger .asset{container-type:inline-size}
+.plugin-body .sgs-ledger .asset[data-long-count]{grid-column:1/-1}
+.plugin-body .sgs-ledger .asset .balance[style]{font-size:clamp(10px,calc(147cqw / var(--amount-length,1)),calc(17px + var(--sgs-font-offset,0px)));white-space:nowrap}
+.plugin-body .sgs-ledger .asset:only-child .balance[style]{font-size:clamp(10px,calc(147cqw / var(--amount-length,1)),calc(23px + var(--sgs-font-offset,0px)))}
+.plugin-body .sgs-ledger [data-asset-balance]{user-select:none;-webkit-user-select:none;border-radius:5px}
+.plugin-body .sgs-ledger [data-asset-balance]:is(:hover,:focus-visible){color:var(--gold);background:var(--hint)}
+.plugin-body .sgs-ledger [data-asset-balance]:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.plugin-body .sgs-ledger .asset-head{flex-wrap:wrap;gap:2px 5px}
+.plugin-body .sgs-ledger .asset .name,.plugin-body .sgs-ledger .asset-id{white-space:nowrap}
+.plugin-body .sgs-ledger .asset-id{max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:var(--sm)}
+.plugin-body .sgs-ledger .asset .income{color:var(--cool)}
+.plugin-body .sgs-ledger .asset .expense{color:var(--warm)}
+.plugin-body .sgs-ledger .asset .flow{font-size:var(--sm)}
+/* Reserve the second row before a zero changes to a signed amount. */
+@container(max-width:154px){
+ .plugin-body .sgs-ledger .asset .flow{flex-direction:column;align-items:flex-start;gap:1px}
+}
+.plugin-body .sgs-ledger .alert-settings{border-color:var(--line);padding-block:4px}
+.plugin-body .sgs-ledger .alert-settings summary{color:var(--txt);font-weight:550;min-height:32px}
+.plugin-body .sgs-ledger .alert-settings .setting-status{color:var(--gold);font-weight:450}
+.plugin-body .sgs-ledger .bar{gap:6px}
+.plugin-body .sgs-ledger .bar button{padding:7px 9px;border:none;border-radius:9px;background:var(--layer);box-shadow:none}
+.plugin-body .sgs-ledger>.bar button:first-child{background:var(--hint);color:var(--gold)}
+.plugin-body .sgs-ledger>.bar button:hover{background:var(--sheet)}
+.plugin-body .sgs-ledger :is(.muted,.rules){color:var(--low);font-size:var(--sm);line-height:1.65}
+.plugin-body .sgs-ledger h3{font-size:var(--md);color:var(--txt)}
+.plugin-body .sgs-effects .effects-header{border-color:var(--line)}
+.plugin-body .sgs-effects .effects-grid{gap:5px}
+.plugin-body .sgs-effects .effects-option{border:none;background:var(--layer);border-radius:10px;box-shadow:none;min-height:50px}
+.plugin-body .sgs-effects .effects-option[aria-pressed=true]{color:var(--gold);background:var(--hint)}
+.plugin-body .sgs-effects .effects-option[aria-pressed=mixed]{background:var(--layer);box-shadow:inset 2px 0 var(--gold)}
+.plugin-body .sgs-effects .effects-option:hover{background:var(--sheet)}
+.plugin-body[data-st-parts=effects] .sgs-effects .effects-grid:has(>.effects-option:not([data-st-omit]):only-of-type) .effects-option,
+.plugin-body[data-st-parts=effects] .sgs-effects .effects-grid:not(:has(>.effects-option:not([data-st-omit])~.effects-option:not([data-st-omit]))) .effects-option{
+  flex-direction:row;justify-content:space-between;min-height:34px;padding:5px 12px
+}
+.plugin-body[data-st-parts=effects] .sgs-effects fieldset:has(.effects-grid:not([data-st-omit])) legend:not(.effects-battle-legend){display:none}
+.plugin-body[data-st-parts=effects] .sgs-effects .effects-grid{margin:0}
+.plugin-body [data-play-assist] .pa-row,.plugin-body [data-player-settings] .pi-toggle{border-color:var(--line);min-height:38px}
+.plugin-body .sgs-social-phrases .phrase-grid{gap:5px}
+.plugin-body .sgs-social-phrases button[data-phrase]{background:var(--layer);border:0;border-radius:9px;box-shadow:none;min-height:34px;color:var(--txt)}
+.plugin-body .sgs-social-phrases button[data-phrase]:hover{background:var(--hint);color:var(--gold)}
+.plugin-body [data-daily-rewards] button.reward-card{border:0;box-shadow:none;border-radius:10px;min-height:36px;background:var(--hint)}
+.plugin-body [data-daily-rewards] button.reward-card.is-excluded{background:var(--layer);color:var(--low)}
+.plugin-body [data-daily-rewards] button.reward-card:hover{background:var(--sheet)}
+@media(pointer:coarse){
+ .plugin-body .sgs-cards button.sgs-card-cat-cell{min-height:35px}
+ .plugin-body .sgs-info .bar button,.plugin-body .sgs-social-phrases button[data-phrase]{min-height:40px}
+}
+@media(prefers-reduced-motion:reduce){
+ .plugin-body *,.plugin-body *:before,.plugin-body *:after{animation:none!important;transition:none!important}
+}

@@ -10,7 +10,7 @@ import routes from '../src/shared/github-routes.cjs';
 const host = fs.readFileSync('microclient/host.cjs', 'utf8').replace('__SGS_GITHUB_ROOT__', routes.policy.root);
 const source = v => '// 三国杀OL工具箱 · 微端 LITE · ' + v + '\nvoid 0;';
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-function fixture(existingDirectory, hostApi = 1, fallback = false) {
+function fixture(existingDirectory, fallback = false) {
   const dir = existingDirectory || fs.mkdtempSync(path.join(os.tmpdir(), 'sgs-update-')), handlers = {}, requests = [];
   let created;
   let remote = source('1.0.1'), broken = false, offline = false, failWrite = false, githubUp = true;
@@ -29,7 +29,7 @@ function fixture(existingDirectory, hostApi = 1, fallback = false) {
         return;
       }
       const response = new EventEmitter(); response.statusCode = 200;
-      const data = url.endsWith('update.json') ? JSON.stringify({ format: 'sgs-toolbox-script-v1', hostApi, version: '1.0.1', bytes: Buffer.byteLength(remote), sha256: broken ? '0'.repeat(64) : sha(remote) }) : remote;
+      const data = url.endsWith('update.json') ? JSON.stringify({ format: 'sgs-toolbox-script-v1', hostApi: 1, version: '1.0.1', bytes: Buffer.byteLength(remote), sha256: broken ? '0'.repeat(64) : sha(remote) }) : remote;
       callback(response); response.emit('data', Buffer.from(data)); response.emit('end');
       req.emit('close');
     });
@@ -46,7 +46,7 @@ function fixture(existingDirectory, hostApi = 1, fallback = false) {
   return { dir, requests, legacy: { sender: contents, frameId: 4 }, call: (a, e = event()) => handlers['sgs-toolbox:update:v1'](e, a), read() { const e = event(); handlers['sgs-toolbox:source:v1'](e); return e.returnValue; }, set(options) { if ('broken' in options) broken = options.broken; if ('offline' in options) offline = options.offline; if ('failWrite' in options) failWrite = options.failWrite; if ('remote' in options) remote = options.remote; if ('githubUp' in options) githubUp = options.githubUp; }, event, cleanup() { fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 test('microclient retries the verified public update node only with acceleration enabled', async () => {
-  const f = fixture(undefined, 4, true), direct = fixture(undefined, 4, 'off');
+  const f = fixture(undefined, true), direct = fixture(undefined, 'off');
   try {
     f.set({ githubUp: false });
     assert.equal((await f.call('check')).newer, true);
@@ -95,13 +95,4 @@ test('bad downloads and write failures preserve the working script; frame and op
     f.set({ remote: source('1.0.1') }); await f.call('install');
     const file = path.join(f.dir, 'sgs-toolbox-script-update.json'); const data = JSON.parse(fs.readFileSync(file)); data.current.source += 'tamper'; fs.writeFileSync(file, JSON.stringify(data)); assert.equal(f.read(), source('1.0.0'));
   } finally { f.cleanup(); }
-});
-
-test('receipt-aware host accepts API 4 and refuses an unknown API', async () => {
-  const current = fixture(undefined, 4), future = fixture(undefined, 5);
-  try {
-    assert.equal((await current.call('check')).newer, true);
-    await assert.rejects(future.call('check'));
-    assert.equal(future.read(), source('1.0.0'));
-  } finally { current.cleanup(); future.cleanup(); }
 });

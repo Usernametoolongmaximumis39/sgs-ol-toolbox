@@ -52,6 +52,11 @@ try {
   for (const { id, baseVersion, upgrade } of fixtures) {
     await page.goto(`${server.url}/dev/info.html?plugin=${id}${id === 'appearances' ? '&sync=managed' : '&reconnect=1'}`);
     await page.waitForFunction(() => window[Symbol.for('sgs.ol.toolbox.core')]?.manager);
+    if (id === 'baisheng') await page.evaluate(async () => {
+      const manager = window[Symbol.for('sgs.ol.toolbox.core')].manager;
+      const row = manager.list().find(p => p.id === 'baisheng');
+      await manager.setPermission(row.id, 'files', 'ask', row.sha256);
+    });
     const host = page.locator('[data-sgs-toolbox="core"]'), root = host.locator('.sgs-info');
     await host.locator('[data-category=info]').click(); await root.waitFor();
     assert.deepEqual(await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.list().map(row => row.id)), [id]);
@@ -82,9 +87,20 @@ try {
       await root.getByRole('button', { name: '未完成', exact: true }).click(); assert.equal(await root.locator('.row').count(), 2);
       // Download via the real button with active filters: export must still include all rows.
       await root.getByRole('searchbox', { name: '搜索武将或战功' }).fill('刘备');
-      const downloadEvent = page.waitForEvent('download');
+      const fileAccess = host.locator('dialog.plugin-runtime-permission[data-trusted][data-permission=files]');
+      assert.equal(await fileAccess.count(), 0);
       await root.getByRole('button', { name: '导出', exact: true }).click();
+      await fileAccess.waitFor();
+      const fileShot = fileURLToPath(new URL('baisheng-files-permission.png', output));
+      await fileAccess.screenshot({ path: fileShot, animations: 'disabled' }); screenshots.push(fileShot);
+      await fileAccess.locator('[data-decision=dismiss]').click();
+      await root.getByText('未获导出权限，仍可查看和刷新战功。', { exact: true }).waitFor();
+      assert.equal(await root.getByRole('button', { name: '刷新战功', exact: true }).isEnabled(), true);
+      await root.getByRole('button', { name: '导出', exact: true }).click();
+      const downloadEvent = page.waitForEvent('download');
+      await fileAccess.locator('[data-decision=once]').click();
       const download = await downloadEvent;
+      checks.push('baisheng: only Export asks for file access, dismiss leaves queries enabled, retry with a one-time grant downloads the account snapshot');
       assert.equal(download.suggestedFilename(), '百胜战功-41.json');
       const report = JSON.parse(await readFile(await download.path(), 'utf8'));
       assert.equal(report.格式版本, 2);

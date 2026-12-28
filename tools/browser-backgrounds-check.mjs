@@ -215,7 +215,10 @@ try {
     ctx.backgrounds.setAnimated = enabled => registry.setAnimated('backgrounds', enabled);
     ctx.backgrounds.setSkinQuality = quality => registry.setSkinQuality('backgrounds', quality);
     ctx.backgrounds.setGlobalBackground = value => registry.setGlobalBackground('backgrounds', value);
+    ctx.backgrounds.setFraming = (id, value) => registry.setFraming('backgrounds', id, value);
     Object.defineProperties(ctx.backgrounds, {
+      currentHistoryId: { get: () => registry.currentHistoryId },
+      framing: { get: () => registry.framing },
       skinQualityAvailable: { get: () => registry.skinQualityAvailable },
       globalBackground: { get: () => registry.globalBackground },
     });
@@ -443,6 +446,44 @@ try {
   await page.route('https://official.fixture/skin.png',route=>route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGAAAAABJRU5ErkJggg==','base64'),headers:{'access-control-allow-origin':'*'}}));
   await page.evaluate(()=>{fixture.detail.skinData.skinBaseVo.SkinBigUrl=()=> 'https://official.fixture/skin.png';});
   const saved=page.waitForEvent('download');await clickSkinAction('download');assert.match((await saved).suggestedFilename(),/123_1.png$/);
+  const originals = [];
+  await page.route('https://official.fixture/original*.png', route => {
+    originals.push(route.request().url());
+    return route.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' },
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGAAAAABJRU5ErkJggg==','base64') });
+  });
+  await page.evaluate(() => {
+    const detail = fixture.detail;
+    detail.Close();
+    detail.skinData = { isGeneral: true, generalID: 12 };
+    detail.generalinfo = { Id: 12, ItemNameSimpleNoColor: '演练武将',
+      GeneralBigImgUrl: 'https://official.fixture/original.png',
+      GeneralBigImgUrlEtc: mode => 'https://official.fixture/original_' + mode + '.png' };
+    detail.curOriSkinMode = 1;
+    detail.skinImg.skin = detail.generalinfo.GeneralBigImgUrl;
+    detail.enterWindow();
+  });
+  await download.waitFor();
+  assert.equal(await button.isVisible(), false);
+  await page.screenshot({ path: path.join(out, 'original-download.png'), clip: { x: 70, y: 50, width: 690, height: 310 } });
+  const first = page.waitForEvent('download');
+  await clickSkinAction('download');
+  assert.equal((await first).suggestedFilename(), '演练武将原皮_12_1.png');
+  await page.evaluate(() => {
+    const detail = fixture.detail;
+    detail.curOriSkinMode = 2;
+    detail.skinImg.skin = detail.generalinfo.GeneralBigImgUrlEtc(2);
+  });
+  const second = page.waitForEvent('download');
+  await download.press('Enter');
+  assert.equal((await second).suggestedFilename(), '演练武将原皮_12_2.png');
+  assert.deepEqual(originals, ['https://official.fixture/original.png', 'https://official.fixture/original_2.png']);
+  await page.evaluate(() => {
+    fixture.detail.skinData = fixture.originalDetail;
+    fixture.detail.skinImg.skin = 'res/skin.png';
+    delete fixture.detail.curOriSkinMode;
+    delete fixture.detail.generalinfo;
+  });
   await page.evaluate(()=>{fixture.detail.isHor=true;fixture.detail.skinData.skinBaseVo.SkinBigUrl=()=> 'res/skin.png';});await page.waitForTimeout(250);
   await button.focus(); await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(()=>fixture.native.bg.skin),'res/skin.png');
@@ -512,10 +553,35 @@ try {
     assert.ok(bounds.labelRight < bounds.switchLeft && bounds.switchRight <= bounds.contentRight && bounds.contentRight < bounds.panelRight);
     assert.ok(bounds.rowFits && Math.abs(bounds.labelHeight - bounds.lineHeight) < 1);
   };
+  const tune = page.getByRole('button', { name: '微调背景' });
+  const vertical = page.getByRole('slider', { name: '上下位置' });
+  await tune.press('Enter');
+  const motionBefore = await page.evaluate(() => {
+    const motion = fixture.beforeTune = fixture.native.getChildByName('sgs-background-motion');
+    return { y: motion.y, h: fixture.native.scrollRect?.height ?? cAt.gameHeight };
+  });
+  await vertical.press('ArrowDown');
+  await vertical.press('ArrowUp');
+  assert.equal(await vertical.inputValue(), '0');
+  await vertical.press('PageUp');
+  await vertical.press('PageUp');
+  assert.equal(await vertical.inputValue(), '12');
+  assert.ok(await page.evaluate(({ y, h }) => {
+    const motion = fixture.native.getChildByName('sgs-background-motion');
+    return fixture.beforeTune === motion && Math.abs(motion.y - y - h * .12) < 1;
+  }, motionBefore));
   for (const width of [248, 280, 420]) {
     for (const offset of [-2, -1, 0, 2]) await panelLayout(width, offset);
+    assert.ok(await page.locator('.bg-framing').evaluate(node =>
+      [...node.querySelectorAll('.bg-axis,.bg-foot,.bg-current')].every(row => row.scrollWidth <= row.clientWidth + 1)));
+    await page.locator('.bg-framing').screenshot({ path: path.join(out, 'framing-' + width + '.png') });
+    await tune.click();
     await page.screenshot({path:path.join(out,`attack-panel-${width}.png`)});
+    await tune.click();
   }
+  await page.getByRole('button', { name: '重置微调' }).click();
+  assert.equal(await vertical.inputValue(), '0');
+  await tune.click();
   await page.evaluate(() => {
     document.querySelector('#panel').style.cssText += ';background:#f7f3e8;--sgs-bg:#f2e9d6;--sgs-text:#30291e;--sgs-muted:#615747;--sgs-accent:#805714;--sgs-border:#b9ab90;--sgs-surface:#f7f3e8;max-height:145px;overflow:auto';
   });
@@ -609,6 +675,12 @@ try {
     fixture.registry.select('backgrounds',{name:'很长的皮肤名称'.repeat(18),url:'res/skin.png'});
   });
   await page.screenshot({path:path.join(out,'light-long.png')});
+  await tune.click();
+  await page.getByRole('button', { name: '下移', exact: true }).click();
+  await page.getByRole('button', { name: '放大', exact: true }).click();
+  await page.screenshot({path:path.join(out,'framing-light-scroll.png')});
+  await page.getByRole('button', { name: '重置微调' }).click();
+  await tune.click();
   await page.getByRole('button',{name:'恢复游戏背景'}).click();
   assert.equal(await page.evaluate(()=>fixture.native.bg.skin),'res/personal.png');
 
@@ -622,6 +694,7 @@ try {
       canvas.width = width; canvas.height = height;
       const g = canvas.getContext('2d');
       g.fillStyle = '#365f82'; g.fillRect(0, 0, width, height);
+      g.fillStyle = '#f0bd63'; g.beginPath(); g.arc(390, 86, 28, 0, Math.PI * 2); g.fill();
       return canvas.toDataURL(mimeType).split(',')[1];
     }, { mimeType, width, height });
     return { name, mimeType, buffer: Buffer.from(data, 'base64') };
@@ -653,6 +726,41 @@ try {
     return [...ctx.getImageData(800, 280, 1, 1).data];
   }, [...screenshot]);
   assert.deepEqual(localPixel, [54, 95, 130, 255], 'the selected local image is rendered on the game canvas');
+  await page.evaluate(() => {
+    fixture.detail.visible = fixture.special.visible = false;
+    document.querySelector('#panel').style.maxHeight = '365px';
+    const seats = fixture.testSeats = new Laya.Sprite();
+    for (const x of [320, 500, 680]) seats.graphics.drawRect(x, 0, 160, 210, '#292f39', '#bb9855', 2);
+    Laya.stage.addChild(seats);
+  });
+  await tune.click();
+  await page.screenshot({ path: path.join(out, 'framing-covered.png') });
+  const slider = await vertical.boundingBox();
+  await page.mouse.move(slider.x + slider.width / 2, slider.y + slider.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(slider.x + slider.width * .72, slider.y + slider.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForFunction(() => fixture.native.bg.y > 110);
+  assert.ok(await page.evaluate(() => {
+    const bg = fixture.native.bg;
+    return bg.y + (86 - 28) * bg.scale > 210 && bg.y + (86 + 28) * bg.scale < 520;
+  }), 'dragging the picture down clears the upper row without zooming');
+  const revealed = await page.screenshot({ path: path.join(out, 'framing-clear.png') });
+  assert.ok(await page.evaluate(async bytes => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(bytes)], { type: 'image/png' }));
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width; canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0);
+    const bg = fixture.native.bg;
+    return [-20, 0, 20].every(y => ctx.getImageData(bg.x + 390 * bg.scale, bg.y + (86 + y) * bg.scale, 1, 1).data[0] > 220);
+  }, [...revealed]), 'the target is visible below the seats on the actual canvas');
+  await page.evaluate(() => fixture.testSeats.destroy(true));
+  await vertical.press('End');
+  await page.getByRole('slider', { name: '左右位置' }).press('ArrowLeft');
+  await page.getByRole('slider', { name: '背景缩放' }).press('ArrowRight');
+  assert.deepEqual(await page.evaluate(() => fixture.registry.framing), { x: -1, y: 30, zoom: 101 });
+  await tune.click();
 
   const input = page.locator('[data-sgs-backgrounds] input[type=file]');
   const animation = Buffer.alloc(20);
@@ -687,6 +795,11 @@ try {
   await page.waitForFunction(() => fixture.registry.status === '静态牌局背景已启用');
   assert.equal(await page.evaluate(() => fixture.registry.current.name), png.name);
   assert.notEqual(await page.evaluate(() => fixture.native.bg.skin), local.url);
+  assert.deepEqual(await page.evaluate(() => fixture.registry.framing), { x: -1, y: 30, zoom: 101 });
+  assert.ok(await page.evaluate(() => {
+    const bg = fixture.native.bg, h = fixture.native.scrollRect?.height ?? cAt.gameHeight;
+    return Math.abs(bg.y + bg.height * bg.scale / 2 - h * .8) < 1;
+  }));
   const readSaved = id => page.evaluate(id => new Promise((resolve, reject) => {
     const open = indexedDB.open('sgs-toolbox-backgrounds', 1);
     open.onsuccess = () => {
@@ -708,6 +821,7 @@ try {
     await input.setInputFiles(file);
     await page.waitForFunction(name => fixture.registry.current?.name === name && fixture.registry.status === '静态牌局背景已启用', file.name);
     assert.equal(await readSaved(previousId), false);
+    assert.deepEqual(await page.evaluate(() => fixture.registry.framing), { x: 0, y: 0, zoom: 100 });
     previousId = await page.evaluate(() => fixture.registry.current.localImageId);
   }
   await page.getByRole('button',{name:'恢复游戏背景'}).click();
@@ -839,7 +953,7 @@ try {
           actor.frames = frame;
         };
         return { actor,
-          fit(_x, _y, w, h) { width = w; height = h; repaint(); },
+          fit(x, y, w, h) { actor.pos(x, y); width = w; height = h; repaint(); },
           setPlaying(value) { motionEvents.push([key, value]); if (value) Laya.timer.loop(35, actor, repaint); else Laya.timer.clearAll(actor); },
           dispose() { Laya.timer.clearAll(actor); actor.destroy(true); },
         };
@@ -973,6 +1087,14 @@ try {
   await page.waitForFunction(previous => fixture.native.getChildByName('sgs-background-motion').getChildByName('fixture-idle').frames > previous, firstFrame);
   assert.equal(await page.evaluate(() => fixture.native.bg.visible), false, 'a transparent idle does not reveal the still');
   await page.evaluate(() => { fixture.previousMotion = fixture.native.getChildByName('sgs-background-motion'); });
+  await tune.click();
+  await vertical.press('ArrowDown');
+  assert.ok(await page.evaluate(() => {
+    const motion = fixture.previousMotion;
+    return motion.visible && motion.getChildByName('fixture-idle').y === motion.height / 100;
+  }));
+  await page.getByRole('button', { name: '重置微调' }).click();
+  await tune.click();
   await page.evaluate(() => fixture.scene.SetWallPaperByUrl('res/skill.png'));
   assert.equal(await page.evaluate(() => fixture.skinShortcut.motionEvents.at(-1)[1]), false);
   assert.equal(await page.evaluate(() => fixture.native.bg.visible), true, 'skills restore the native picture layer');
@@ -1063,6 +1185,7 @@ try {
     await qualityPanel.screenshot({ path: path.join(out, `background-quality-${width}-${font}.png`) });
     await qualityPanel.evaluate((node, style) => { node.style.cssText = style; }, original);
   }
+  await page.setViewportSize({ width: 1200, height: 850 });
   await page.waitForFunction(() => fixture.registry.status === '静态牌局背景已启用');
   const importedMobile = await page.evaluate(() => fixture.registry.current);
   assert.equal(importedMobile.animated, false);

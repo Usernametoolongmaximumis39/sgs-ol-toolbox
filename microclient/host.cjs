@@ -78,8 +78,9 @@ function loadUpdate() {
   try { const value = JSON.parse(fs.readFileSync(updateFile(), 'utf8')); return valid(value.current) && compare(value.current.version, versionOf(code) || '0.0.0') > 0 ? value : null; }
   catch (_) { return null; }
 }
-function saveUpdate(value) {
-  const file = updateFile(), temp = file + '.tmp';
+function saveUpdate(value) { saveLocalJSON(updateFile(), value); }
+function saveLocalJSON(file, value) {
+  const temp = file + '.tmp';
   fs.mkdirSync(path.dirname(file), { recursive: true });
   try { fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600 }); fs.renameSync(temp, file); }
   finally { try { fs.unlinkSync(temp); } catch (_) {} }
@@ -140,7 +141,7 @@ function download(url, limit, timeout, options) {
 }
 function scriptManifest(bytes) {
   const manifest = JSON.parse(bytes.toString('utf8'));
-  if (manifest?.format !== 'sgs-toolbox-script-v1' || (isBeta && (manifest.channel !== 'beta' || !/^0\.7\.\d+$/.test(manifest.version))) || ![1, 2, 3, 4].includes(manifest.hostApi) ||
+  if (manifest?.format !== 'sgs-toolbox-script-v1' || (isBeta && (manifest.channel !== 'beta' || !/^0\.7\.\d+$/.test(manifest.version))) || ![1, 2].includes(manifest.hostApi) ||
       typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.version) ||
       typeof manifest.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.sha256) ||
       !Number.isInteger(manifest.bytes) || manifest.bytes < 1 || manifest.bytes > 12 * 1024 * 1024) {
@@ -578,6 +579,103 @@ ipcMain.handle('sgs-toolbox:shared-plugins:v1', async (event, request) => {
 });
 
 const readMarket = typeof MicroclientPluginStore === 'undefined' ? null : MicroclientPluginStore.createMarketDownloads();
+// A start page and the game can live in separate BrowserViews. Only the
+// main process owns pending receipts. Never persist attachments or mail tokens.
+const pendingTickets = new Map(), ticketNotices = new Map();
+let ticketFile;
+function loadTickets() {
+  if (ticketFile) return;
+  const file = path.join(app.getPath('userData'), isBeta ? 'sgs-feedback-beta.json' : 'sgs-feedback.json');
+  let rows = [];
+  try { rows = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  for (const {receipt, owner, created} of rows) {
+    if (/^[a-f0-9]{64}$/.test(receipt) && (!owner || ticketOwner(owner)) && Number.isFinite(created)) {
+      pendingTickets.set(receipt, {receipt, owner, created});
+    }
+  }
+  ticketFile = file;
+}
+function ticketOwner(id) { return typeof id === 'string' && /^[1-9][0-9]{0,31}$/.test(id) ? id : ''; }
+function saveTickets() {
+  saveLocalJSON(ticketFile, [...pendingTickets.values()].map(({receipt,owner,created}) => ({receipt,owner,created})));
+}
+function forgetTicket(job) {
+  pendingTickets.delete(job.receipt);
+  try { saveTickets(); } catch (error) { pendingTickets.set(job.receipt,job); throw error; }
+}
+async function registerTicket(shell, receipt) {
+  if (!/^[a-f0-9]{64}$/.test(receipt)) throw Error('反馈凭据无效');
+  loadTickets();
+  const snapshot = await handleDesktopTools(shell, {action:'desktop:guest',operation:'snapshot'});
+  if (!accounts.toolsVisible(shell) || !accounts.toolsMain(shell)) throw Error('请在主窗口起始页提交');
+  let job = pendingTickets.get(receipt);
+  if (!job) {
+    job = { receipt, owner:ticketOwner(snapshot.state?.account?.id), created:Date.now() };
+    pendingTickets.set(receipt, job);
+    try { saveTickets(); } catch (error) { pendingTickets.delete(receipt); throw error; }
+  }
+  job.uploading = true;
+  return job;
+}
+async function deliverTicket(shell, tabId, session, job) {
+  const {receipt, owner:userId} = job;
+  const call = request => handleDesktopTools(shell, request);
+  const result = await call({action:'desktop:feedback-center',operation:'status',data:{receipt}});
+  if (result.status === 404) {
+    if (Date.now() - job.created > 180000 && !job.uploading) forgetTicket(job);
+    return;
+  }
+  if (result.status !== 200) throw Error('查询失败');
+  const {state, ticket} = result.body;
+  if (state === 'pending') return;
+  if (['unrelated','vague','duplicate','unreadable','unavailable'].includes(state)) return forgetTicket(job);
+  if (state !== 'approved' || !/^[A-F0-9]{24}$/.test(ticket)) throw Error('工单无效');
+  // Both operations validate the guest session and account. mail-write keeps
+  // any existing token, including that of a migrated mailbox.
+  const key = (isBeta ? 'web-token:' : 'token:') + userId;
+  const mail = (operation,value) => call({action:'desktop:guest',tabId,session,operation,args:[key,value,userId]});
+  await mail('mail-write', crypto.randomBytes(32).toString('hex'));
+  const replyToken = await mail('mail-read', null);
+  if (typeof replyToken !== 'string' || !/^[a-f0-9]{64}$/.test(replyToken)) throw Error('收件箱不可用');
+  const bound = await call({action:'desktop:feedback',path:'/bind',data:{userId,replyToken,ticket}});
+  if (bound.status === 409) {
+    forgetTicket(job);
+    ticketNotices.set(userId,'conflict');
+    return;
+  }
+  if (bound.status !== 200 || !bound.body?.ok) throw Error('暂时无法绑定');
+  forgetTicket(job);
+  ticketNotices.set(userId,'added');
+}
+function pumpTickets(shell, tabId, state) {
+  const userId = ticketOwner(state?.account?.id);
+  if (!userId || !state.session) return;
+  loadTickets();
+  // Claim all guest submissions synchronously on the first main-window login,
+  // before starting any network work. Floating tabs cannot claim guest jobs.
+  if (accounts.toolsMain(shell)) {
+    const unowned = [...pendingTickets.values()].filter(job => !job.owner);
+    if (unowned.length) {
+      for (const job of unowned) job.owner = userId;
+      try { saveTickets(); } catch (error) { for (const job of unowned) job.owner = ''; throw error; }
+    }
+  }
+  for (const job of pendingTickets.values()) {
+    if (job.owner !== userId || job.uploading || job.busy || job.next > Date.now()) continue;
+    job.busy = true;
+    job.next = Date.now() + 4500;
+    void deliverTicket(shell,tabId,state.session,job).catch(() => {
+      job.next = Date.now() + Math.min(60000, 4000 * 2 ** Math.min(4,job.retries || 0));
+      job.retries = (job.retries || 0) + 1;
+      ticketNotices.set(userId,'retry');
+    }).finally(() => { job.busy = false; });
+    break;
+  }
+  const notice = ticketNotices.get(userId);
+  ticketNotices.delete(userId);
+  return notice;
+}
 async function handleDesktopTools(shellContents, request) {
   if (request.action === 'desktop:plugins') {
     const { operation, args } = request;
@@ -605,8 +703,32 @@ async function handleDesktopTools(shellContents, request) {
     return readMarket(base, resource, cached, options =>
       startDownload(url, limit, request.probe === true ? 2400 : 9500, '插件市场', options).promise);
   }
+  if (request.action === 'desktop:feedback-center') {
+    const { operation, data } = request;
+    if (!['versions','submit','status'].includes(operation)) throw new Error('反馈操作无效');
+    const read = operation === 'versions', upload = operation === 'submit';
+    if (!read && (!data || typeof data !== 'object' || Array.isArray(data))) throw new Error('反馈内容无效');
+    const suffix = read && isBeta ? '?beta' : operation === 'status' ? '/status' : '';
+    const headers = { Origin: 'https://tools.3gs.xyz', 'Cache-Control': 'no-cache' };
+    const body = read ? undefined : Buffer.from(JSON.stringify(data));
+    if (body) {
+      if (body.length > (upload ? 14 * 1024 * 1024 : 1024)) return { status: 413 };
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = body.length;
+    }
+    const job = upload ? await registerTicket(shellContents, data.receipt) : null;
+    try {
+      const bytes = await startDownload('https://redeem.3gs.xyz/feedback/web' + suffix, 128 * 1024,
+        upload ? 120000 : 10000, '反馈', { headers, body }).promise;
+      return { status: 200, body: JSON.parse(bytes.toString('utf8')) };
+    } catch (error) {
+      if (job && [400,412,413,429].includes(error.statusCode)) forgetTicket(job);
+      if (error.statusCode) return { status: error.statusCode };
+      throw error;
+    } finally { if (job) job.uploading = false; }
+  }
   if (request.action === 'desktop:feedback') {
-    if (!(isBeta ? ['/beta', '/beta/status', '/beta/replies'] : ['', '/replies']).includes(request.path)) throw new Error('反馈请求无效');
+    if (!(isBeta ? ['/beta', '/beta/status', '/beta/replies', '/bind', '/replies'] : ['/bind', '/replies']).includes(request.path)) throw new Error('反馈请求无效');
     if (request.data === undefined && (request.path === '' || request.path === '/beta')) {
       const headers = { Origin: 'https://web.sanguosha.com', 'Cache-Control': 'no-cache' };
       const bytes = await startDownload('https://redeem.3gs.xyz/feedback' + request.path, 4096, 9500, '反馈版本', { headers }).promise;
@@ -656,7 +778,13 @@ async function handleDesktopTools(shellContents, request) {
     throw new Error('游戏页已切换，请重试。');
   }
   if (result.error) throw new Error(result.error);
-  return snapshot ? snapshotState(id, result.result) : result.result;
+  if (!snapshot) return result.result;
+  const response = snapshotState(id, result.result);
+  if (request.poll && !tabId) {
+    try { response.ticketNotice = pumpTickets(shellContents, id, response.state); }
+    catch (_) { response.ticketNotice = 'storage'; }
+  }
+  return response;
 }
 
 ipcMain.handle('sgs-toolbox:channel-shell:v1', (event, request) => {

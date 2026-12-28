@@ -27,6 +27,17 @@ const errors = [], unexpected = [];
 page.on('pageerror', error => errors.push(error.message));
 page.on('request', req => { if (!req.url().startsWith('http://127.0.0.1:') && !req.url().startsWith('data:')) unexpected.push(req.url()); });
 const host = page.locator('[data-sgs-toolbox=core]');
+// Studio shows one active panel and keeps the other plugins mounted behind
+// the picker. Exercise the same selection a player makes before using a panel.
+async function selectPlugin(frame, id) {
+  const toggle = frame.locator(`[data-plugin-toggle="${id}"]`);
+  if (await toggle.getAttribute('aria-current') !== 'true') {
+    if (!await toggle.isVisible()) await frame.locator('.st-choose').click();
+    await toggle.press('Enter');
+  }
+  assert.equal(await toggle.getAttribute('aria-current'), 'true');
+  await frame.locator(`[data-plugin-group="${id}"] > .plugin-body`).waitFor();
+}
 try {
   const integration = await browser.newPage({ viewport: { width: 1200, height: 850 } });
   try {
@@ -85,16 +96,20 @@ try {
 
     await integration.evaluate(pkg => window[Symbol.for('sgs.ol.toolbox.core')].manager.install(pkg), cardsPackage);
     const cards = integrationHost.locator('.sgs-cards');
+    await selectPlugin(integrationHost, 'cards');
     await cards.waitFor();
+    await selectPlugin(integrationHost, 'shanhetu');
     const firstNode = integrationGroup.locator('[data-key=node-101]');
     await firstNode.locator('summary').click();
     await integration.evaluate(() => shanheFixture.switchScene('RogueLikeGameScene'));
+    await selectPlugin(integrationHost, 'cards');
     await cards.waitFor();
     assert.equal(await integrationGroup.count(), 1);
     await integrationHost.locator('[data-category=tools]').click();
     await integration.evaluate(() => shanheFixture.switchScene('RogueSmallMapScene'));
     assert.equal(await integrationHost.locator('[data-category=tools]').getAttribute('aria-selected'), 'true');
     await integrationHost.locator('[data-category=game]').click();
+    await selectPlugin(integrationHost, 'shanhetu');
     await mapCards.nth(3).waitFor({ state: 'attached' });
     assert.deepEqual(await integration.evaluate(readNativeMap), fourNodes);
     assert.equal(await firstNode.evaluate(node => node.open), true);
@@ -151,7 +166,11 @@ try {
     const assistToggle = cold.locator('[data-plugin-toggle=play-assist]');
     const checkAssist = async () => {
       assert.equal(await assist.count(), 1);
+      const picker = cold.locator('.st-choose');
+      const openPicker = !await assistToggle.isVisible();
+      if (openPicker) await picker.click();
       assert.equal(await assistToggle.isVisible(), true);
+      if (openPicker) await picker.click();
       assert.equal(await assist.locator('[data-play-assist]').count(), 1);
     };
     const extension = coldGroup.getByRole('button', { name: '拓展', exact: true });
@@ -168,8 +187,10 @@ try {
     await ending.getByText('1/2', { exact: true }).waitFor();
 
     await cold.evaluate(() => shanheFixture.switchScene('RogueLikeGameScene'));
+    await selectPlugin(cold, 'play-assist');
     await assist.waitFor();
     await checkAssist();
+    await selectPlugin(cold, 'shanhetu');
     assert.equal(await extension.getAttribute('aria-pressed'), 'true');
     await ending.getByText('1/2', { exact: true }).waitFor();
     await score.getByText('约 9,094', { exact: true }).waitFor();
@@ -460,13 +481,16 @@ try {
     await checkAssist();
     await cold.evaluate(() => shanheFixture.switchScene('RogueLikeBigMapScene'));
     await checkAssist();
-    await assistToggle.press('Enter');
+    await selectPlugin(cold, 'play-assist');
     const skipWuxie = assist.getByRole('switch', { name: '跳过无懈', exact: true });
     assert.equal(await skipWuxie.isChecked(), false);
     await skipWuxie.press('Space');
     for (const scene of ['RogueSmallMapScene', 'RogueLikeGameScene', 'RogueSmallMapScene']) {
       await cold.evaluate(name => shanheFixture.switchScene(name), scene);
       await checkAssist();
+      // Battle and map have separate panel selections. The map must still
+      // remember the user's selection when the battle ends.
+      if (scene === 'RogueLikeGameScene') await selectPlugin(cold, 'play-assist');
       assert.equal(await skipWuxie.isChecked(), true, scene);
     }
     assert.equal(await assistToggle.getAttribute('aria-current'), 'true');

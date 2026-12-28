@@ -1,0 +1,138 @@
+/* The frame uses the user's theme hue. Neutral surfaces keep a contrast
+   change between the deck, an overlay, and the controls underneath it. */
+:host([data-studio]:not([data-collapsed])) .shell{
+  color:var(--txt);
+  border-radius:18px;
+  background:var(--base);
+  border-color:color-mix(in srgb,var(--txt) 17%,transparent);
+  box-shadow:0 14px 42px #03090e36,0 3px 8px #02060830,inset 0 1px 0 #ffffff0a
+}
+:host([data-studio][data-theme-textured]:not([data-collapsed])) .shell{
+  background:linear-gradient(color-mix(in srgb,var(--base) 86%,transparent),color-mix(in srgb,var(--base) 94%,transparent)),var(--sgs-backdrop,none),var(--base)
+}
+:host([data-studio][data-edge-fixed]) .shell{border-radius:0}
+:host([data-studio]) .toast[role=status],:host([data-studio]) button.toast{
+  background:var(--layer);color:var(--txt);border-color:color-mix(in srgb,var(--gold) 22%,var(--line));
+  box-shadow:var(--float);padding:10px 15px;border-radius:13px
+}
+:host([data-studio]) .shell .brand{gap:4px;padding-inline:12px 9px}
+.shell .brand .mark{background:transparent;box-shadow:none;padding:0;width:24px;height:25px;color:var(--gold)}
+.shell .brand .mark svg{width:21px;height:21px;stroke-width:1.7;fill:color-mix(in srgb,var(--gold) 16%,transparent)}
+.shell .brand-name{gap:8px;container:brand-caption / inline-size}
+.shell .brand .st-brand{font-size:15px;letter-spacing:.6px;line-height:1.4;font-weight:650;color:var(--txt)}
+.shell .brand .brand-name small{
+  font:550 10px/1.45 system-ui,sans-serif;color:var(--low);letter-spacing:.2px;font-variant-numeric:tabular-nums
+}
+/* Update notices, sync status and the first floating panel may appear
+   independently. Keep the right-side actions stationary as they do. */
+.shell .brand [data-update-hint]:is(:hover,:active){transform:none}
+/* Only reserve a missing icon if there is an action to its left.
+   Hidden controls remain out of tab order and hit testing. */
+:host([data-studio]:not([data-st-has-windows])) .shell .brand:not([data-sync-controls]) [data-update-hint],
+:host([data-studio]:not([data-st-has-windows])) .shell .brand :is([data-sync-download],[data-sync-settings]),
+.shell .brand:has([data-sync-upload][hidden]) [data-update-hint]{margin-inline-end:var(--st-slot,32px)}
+@container brand-caption (max-width:126px){
+  .shell .brand .brand-name small{display:none}
+}
+@container brand-caption (max-width:47px){
+  .shell .brand .brand-name .st-brand{display:none}
+}
+@container (max-width:460px){
+  /* Sync and update can both be visible even when their neighbours are hidden. */
+  :host([data-studio]) .shell .brand:has([data-update-hint]:not([hidden])){--st-slot:0px}
+}
+@container (max-width:359px){
+  .shell .brand [data-update-hint]{width:28px;padding-inline:0}
+  .shell .brand [data-update-hint] span{display:none}
+}
+@container (max-width:301px){
+  :host([data-studio]) .shell .brand{gap:2px;padding-inline:8px 7px;--st-slot:30px}
+}
+@container (max-width:275px){
+  :host([data-studio]) .shell .brand[data-sync-controls]{gap:2px;padding-inline:4px}
+}
+.shell .brand :is(button[data-feedback],[data-temporary-hide],[data-collapse]){color:var(--low);border-radius:50%;padding:5px}
+.shell .brand :is(button[data-feedback],[data-temporary-hide],[data-collapse]):hover{color:var(--txt);background:var(--layer)}
+.shell .brand :is(button[data-feedback],[data-temporary-hide],[data-collapse]) svg{width:16px;height:16px}
+.shell .st-context button.st-arrange-now{color:var(--low)}
+.shell .st-context button.st-arrange-now:hover{color:var(--gold)}
+.shell .qd-bar {
+  grid-template-columns:auto minmax(0,1fr) auto;
+  background:none;padding:0;margin:7px 11px 8px;gap:6px;
+}
+.shell .qd-bar button {
+  color:var(--txt);line-height:1.4;padding:5px;font-size:var(--md);gap:6px;
+  border:none;min-height:35px;border-radius:10px
+}
+.shell .qd-bar [data-quick-entry=search] {
+  color:var(--low);background:var(--layer);justify-content:start;text-align:start;
+  padding-inline:11px 8px;box-shadow:inset 0 0 0 1px var(--line)
+}
+.shell .qd-bar button:is(:hover,[aria-pressed=true]){color:var(--gold);background:var(--hint)}
+.shell .qd-bar button[aria-pressed=true]{font-weight:600;box-shadow:none}
+.shell .qd-bar [data-quick-entry=search][aria-pressed=true]{color:var(--gold);background:var(--hint)}
+.shell .qd-bar kbd{
+  font:550 11px/1.4 system-ui,sans-serif;margin-left:auto;display:grid;place-items:center;
+  width:18px;height:18px;border-radius:5px;color:var(--low);
+  background:color-mix(in srgb,var(--low) 12%,transparent)
+}
+.shell .qd-bar [data-quick-entry=widgets] svg{color:var(--cool)}
+.shell .qd-bar [data-quick-entry=home] svg,.shell .qd-bar [data-quick-entry=widgets][aria-pressed=true] svg{color:var(--gold)}
+.shell .st-picker .st-choose{gap:7px}
+.shell .st-picker .st-choose>span{background:none;border-radius:0;width:21px;height:24px}
+.shell .st-picker .st-choose>span svg{height:20px;width:20px;stroke-width:1.7}
+.shell .st-picker .st-choose>svg{color:var(--low)}
+.shell .st-picker .st-choose strong{font-weight:640;letter-spacing:.3px}
+.shell .st-picker>.qd-icon svg{height:16px;width:16px}
+.shell .content .plugin-header[data-st-picker]{box-shadow:0 -1px var(--line);padding:7px 0 6px}
+.shell .content>.plugin-group .plugin-body{padding-top:8px}
+:host([data-studio]) .shell .nav {
+  position:relative;border:none;gap:4px;padding:7px 10px 4px;background-color:var(--base);box-shadow:0 -1px var(--line)
+}
+:host([data-studio]) .shell .nav button{
+  font-weight:530;position:relative;color:var(--low);background:none;border-radius:10px;gap:4px;overflow:visible
+}
+:host([data-studio]) .shell .nav button:hover{color:var(--txt);background:var(--layer)}
+:host([data-studio]:not([data-quick])) .shell .nav button[aria-selected=true]{
+  color:var(--gold);font-weight:650;background:linear-gradient(180deg,var(--hint),transparent)
+}
+:host([data-studio]:not([data-quick])) .shell .nav button[aria-selected=true]:before{
+  content:'';position:absolute;top:-7px;left:calc(50% - 12px);width:24px;height:2px;background:var(--gold);border-radius:5px
+}
+:host([data-studio]) .shell .nav button svg{stroke-width:1.65}
+:host([data-studio]:not([data-quick])) .shell .nav button[aria-selected=true] svg{stroke-width:2}
+.shell .footer{padding:4px 15px 12px}
+.shell .footer .st-aux{gap:13px}
+.shell .footer button,.shell .footer button[data-open-market]{gap:4px;padding:3px 1px;color:var(--low)}
+.shell :is(.footer,.brand,.qd-bar,.nav,.st-picker,.status,.st-context) button:focus-visible{outline-color:var(--gold);outline-offset:-1px}
+@container(max-width:300px){
+  .shell .qd-bar kbd{display:none}
+  .shell .qd-bar [data-quick-entry=search]{justify-content:center;padding-inline:4px}
+  .shell .qd-bar{gap:3px;margin-inline:9px}
+  .shell .qd-bar button{gap:4px;padding-inline:5px}
+  .shell .footer{padding-inline:10px}
+  .shell .footer .st-aux{gap:8px}
+}
+@container(max-width:257px){
+  .shell .qd-bar button{gap:3px;padding-inline:3px}
+  .shell .brand .brand-name{gap:5px}
+  .shell .brand[data-sync-controls] .st-brand{display:none}
+}
+@container(min-width:360px){
+  .shell .qd-bar button{padding-inline:10px}
+  .shell .st-picker>.qd-icon{min-width:37px}
+  .shell .qd-bar{gap:11px}
+}
+@media(max-height:570px){
+  .shell .qd-bar{margin-block:4px}
+  .shell .qd-bar button{min-height:29px}
+  .shell .footer{padding-block:1px 4px}
+}
+@media(pointer:coarse){
+  .shell .qd-bar button{min-height:37px}
+  .shell .qd-bar kbd{display:none}
+}
+:host([data-st-short]) .shell .qd-bar kbd{display:none}
+:host([data-st-short]) .shell .qd-bar [data-quick-entry=search]{justify-content:center;padding-inline:0}
+:host([data-st-short]) .shell .nav{padding:2px 6px 3px;gap:2px}
+:host([data-st-short]:not([data-quick])) .shell .nav button[aria-selected=true]:before{top:-2px}

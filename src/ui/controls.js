@@ -41,7 +41,7 @@ export function helpTip(doc, text, label = '说明') {
   tip.style.outline = 'none';
   if (!nativePopover) tip.hidden = true;
   const win = doc.defaultView;
-  let root, observer, leaveTimer;
+  let root, observer, leaveTimer, contact = false, tapped = false;
   const outside = event => { if (!event.composedPath().includes(wrap)) hide(); };
   const resize = () => {
     const box = button.getBoundingClientRect();
@@ -58,6 +58,7 @@ export function helpTip(doc, text, label = '说明') {
   };
   const hide = () => {
     clearTimeout(leaveTimer);
+    tapped = false;
     if (!root) return;
     openTips.delete(root);
     root.removeEventListener('scroll', scroll, true);
@@ -98,12 +99,30 @@ export function helpTip(doc, text, label = '说明') {
     tip.style.top = Math.max(12, bounds.height <= below || below >= above ? box.bottom + 6 : box.top - bounds.height - 6) + 'px';
   }
   // Allow the pointer to cross the gap to a scrollable explanation.
+  // A touchscreen can synthesize mouseenter, click and mouseleave in a
+  // single tap. Track how this particular tip opened, not the device's
+  // hover capability: a tablet may also have a mouse or a pen.
+  const direct = event => event.pointerType === 'touch' || event.pointerType === 'pen';
+  wrap.addEventListener('pointerover', event => { if (event.pointerType === 'mouse') tapped = false; });
+  button.addEventListener('pointerdown', event => {
+    contact = direct(event);
+    if (!contact) tapped = false;
+  });
+  button.addEventListener('pointercancel', () => { contact = false; });
   wrap.addEventListener('mouseenter', show);
-  wrap.addEventListener('mouseleave', () => { if (root) leaveTimer = setTimeout(hide, 160); });
+  wrap.addEventListener('mouseleave', () => { if (root && !tapped) leaveTimer = setTimeout(hide, 160); });
   button.addEventListener('focus', show);
   wrap.addEventListener('focusout', event => { if (!wrap.contains(event.relatedTarget)) hide(); });
   tip.addEventListener('click', event => { event.stopPropagation(); event.preventDefault(); });
-  button.addEventListener('click', show); wrap.addEventListener('keydown', event => {
+  button.addEventListener('click', event => {
+    const tap = contact || direct(event);
+    contact = false;
+    if (tap && tapped && root) { hide(); return; }
+    tapped = tap;
+    show();
+  });
+  wrap.addEventListener('keydown', event => {
+    contact = false;
     if (root && event.key === 'Escape') {
       if (event.target === tip) button.focus({ preventScroll: true });
       hide(); event.stopPropagation();

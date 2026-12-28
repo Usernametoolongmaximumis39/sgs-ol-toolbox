@@ -10,9 +10,18 @@ try {
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`${market.url}/dev/index.html`);
  await page.waitForFunction(()=>window[Symbol.for('sgs.ol.toolbox.core')]?.manager?.slots.get('cards')?.active);
- // The demo starts its initial deal 500ms after load; finish that setup before
- // replacing seats, otherwise its delayed new-game packet clears this fixture.
+ // The demo logs the initial deal in the sender's task. The game bridge
+ // delivers it in a later task, which starts a fresh journal. Wait for the
+ // receiver as well so it cannot erase the replacement three-player deal.
  await page.waitForFunction(()=>document.querySelector('#event-log')?.textContent.includes('MsgGamePlayCardNtf'));
+ await page.waitForFunction(()=>{
+  const api=window[Symbol.for('sgs.ol.toolbox.core')];
+  const deal=api.journal.events.find(event=>event.type==='MsgGamePlayCardNtf');
+  const moves=api.journal.events.filter(event=>event.type==='PubGsCMoveCard'&&event.seq>deal?.seq);
+  const state=api.manager.slots.get('cards')?.state;
+  return !!deal&&moves.length===2&&moves[0].payload.ToID===0&&moves[1].payload.ToID===1
+   &&state?.deckStartSeq===deal.seq&&state.lastSeq>=moves[1].seq;
+ });
  await page.evaluate(()=>{
   const api=window[Symbol.for('sgs.ol.toolbox.core')],demo=window.__SGS_TOOLBOX_DEMO__;
   const nativeSeats=demo.scene.seatContainer.seatUIs;
@@ -123,6 +132,27 @@ try {
  await seatTwo.locator('[data-card-id="3"]:not(.is-possible)').waitFor();
  assert.equal(await host.locator('.sgs-card-seat-row').count(),0);
  await page.screenshot({path:'test-results/card-last-hand-after.png'});
+
+ // Two forms of CaiLian leave equipment before an unrelated hidden gain.
+ // Keep one real public card on the same seat to check that the layer refreshed.
+ await page.evaluate(()=>{
+  const api=window[Symbol.for('sgs.ol.toolbox.core')],demo=window.__SGS_TOOLBOX_DEMO__;
+  api.journal.push('MsgGamePlayCardNtf',{CardList:[1,2,3,4,5,6]});
+  const move=(FromZone,FromID,ToZone,ToID,CardIDs,MoveType,SpellID=0)=>
+   api.journal.push('PubGsCMoveCard',{FromZone,FromID,ToZone,ToID,CardIDs,CardCount:1,MoveType,SpellID});
+  for(const id of [31272,31273]){
+   demo.cards[id]={id,name:'彩莲',suit:1,number:1,type:3};
+   move(0,255,6,1,[id],15,4026);
+   move(6,1,0,255,[id],4);
+  }
+  move(0,255,5,2,[],18);
+  move(1,255,5,2,[6],1);
+  api.journal.push('toolbox:snapshot',api.game.getSnapshot());
+ });
+ await seatTwo.locator('[data-card-id="6"]').waitFor();
+ assert.deepEqual(await seatTwo.locator('.sgs-card-mini').evaluateAll(nodes=>nodes.map(n=>n.dataset.cardId)),['6']);
+ assert.equal(await host.locator('.sgs-card-seat-row').count(),0);
+ await page.screenshot({path:'test-results/card-seat-cailian.png'});
 
  assert.deepEqual(errors,[]);
  console.log('Three-player browser fixture: native positions 2/3 and last-card loss synchronized across portraits and hand inference. Reveal size keyboard and layout passed at 248/280/420px in both themes and all four font sizes.');

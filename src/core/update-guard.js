@@ -19,7 +19,7 @@ async function browserRecord(win, id) {
     const row = await readSavedPackage(db, '@dev-line/0.7/' + id);
     if (row) return row.profile?.id === id ? row.profile : { enabled: false };
   }
-  if (BETA && id === 'ledger' && !saved?.uninstalled && saved?.enabled !== false) {
+  if (!DEVELOPMENT && id === 'ledger' && !saved?.uninstalled && saved?.enabled !== false) {
     const row = await readSavedPackage(db, betaPluginKey(id));
     if (row?.profile?.id === id) return row.profile;
   }
@@ -124,24 +124,29 @@ export function updateGuard(win) {
   let observed;
   return {
     probe,
-    receipt(version) { observed?.(version); },
-    watch(scope, change, initial) {
+    version(value) { observed?.(value); },
+    catalog(value) { observed?.(value?.core?.version); },
+    watch(scope, change) {
       observed = watchUpdates({ scope, win, settings, current: CORE_VERSION, change,
-        key: 'updatePolicy.v1.' + (DEVELOPMENT ? 'dev' : MICROCLIENT ? 'micro' : 'public'),
-        initial,
-        // A public version check cannot grant access or clear a login denial.
-        check: DEVELOPMENT || MICROCLIENT ? undefined : async () => {
+        beta: BETA, key: 'updatePolicy.v1.' + (DEVELOPMENT ? 'dev' : MICROCLIENT ? (BETA ? 'micro-beta' : 'micro') : BETA ? 'beta' : 'public'),
+        async check() {
+          if (MICROCLIENT && typeof win.__SGS_TOOLBOX_ORIGIN__ === 'function') {
+            const receipt = (await win.__SGS_TOOLBOX_ORIGIN__('check'))?.checked;
+            if (receipt?.network && Math.abs(Date.now() - receipt.at) < 3600000) return receipt.version;
+            return;
+          }
           const client = createMarketConnection(settings, win.fetch.bind(win), undefined, { probe }).get();
-          const version = await client.checkCore?.({ reuse: true });
-          return version || (await client.getCatalog())?.core?.version;
-        },
+          const version = await client?.checkCore?.({ reuse: true });
+          if (version) return version;
+          return (await client?.getCatalog())?.core?.version;
+        }
       });
     },
     record(scope, getLogin, reason, state) {
       const game = createGameAdapter(win, scope, null, { watchScene: false, nativeOnly: true, readLoginAccount: getLogin });
       const reportError = error => { if (error) win.console.warn('[工具箱采集]', error); };
       const message = reason === 'upgrade' ? '发现新版已满30天，请升级工具箱至 ' + state.target + ' 或更高版本并刷新游戏。'
-        : reason === 'offline' ? '连续7天未能检测更新，请恢复工具箱核验服务连接。' : '联网核验失败，请重新登录。';
+        : reason === 'offline' ? '连续7天未能检测更新，请恢复市场连接。' : '联网核验失败，正在重试。';
       try { game.getDispatcher()?.ShowTextPrompt?.(message + ' 工具箱仅保留本地采集。'); } catch {}
       let packages;
       try { packages = loadBundledPackages(); } catch (error) { reportError(error); return; }

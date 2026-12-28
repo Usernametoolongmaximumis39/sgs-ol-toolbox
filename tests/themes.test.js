@@ -8,7 +8,7 @@ import { Settings } from '../src/core/storage.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { PluginManager } from '../src/core/plugins.js';
 import { SessionJournal } from '../src/core/session.js';
-import { bundleCore } from '../tools/distribution-build.mjs';
+import { bundleCore, inspectBrowserCode } from '../tools/distribution-build.mjs';
 import { mountThemeWorkshop } from '../src/ui/theme-workshop.js';
 import { createShell } from '../src/ui/shell.js';
 import { REPLACED_THEME_PACKAGES } from '../src/core/version.js';
@@ -126,7 +126,8 @@ test('themes: a fresh Lite build includes all eight palettes in its core', async
   const { inputs, code } = await bundleCore({ root: fileURLToPath(new URL('..', import.meta.url)), edition: 'lite', packages: [] });
   assert.ok(inputs.includes('src/core/theme-palettes.js'));
   assert.ok(inputs.every(path => !path.startsWith('src/plugins/')));
-  for (const theme of THEMES) assert.ok(code.includes(theme.id));
+  const source = inspectBrowserCode(code);
+  for (const theme of THEMES) assert.ok(source.includes(theme.id));
 });
 
 test('themes: real manager exposes current/list/select/subscribe and rejects unknown or disposed selections', async t => {

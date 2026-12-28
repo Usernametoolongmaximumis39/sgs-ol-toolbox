@@ -421,11 +421,17 @@ try {
   await upload.press('Enter');
   await (await chooser).setFiles(first);
   await card('晚霞山峦').waitFor();
+  const tune = region.getByRole('button', { name: '微调背景' });
+  await tune.click();
+  await region.getByRole('button', { name: '下移', exact: true }).click();
+  assert.equal(await page.evaluate(() => fixture.registry.framing.y), 1);
   await region.locator('input[type=file]').setInputFiles(second);
   await card('湖畔清晨').waitFor();
+  assert.equal(await page.evaluate(() => fixture.registry.framing.y), 0);
   assert.equal(await card('湖畔清晨').getAttribute('aria-pressed'), 'true');
   await card('晚霞山峦').press('Enter');
   await page.waitForFunction(() => fixture.registry.current?.name === '晚霞山峦.png');
+  assert.equal(await page.evaluate(() => fixture.registry.framing.y), 1);
   assert.equal(await card('晚霞山峦').getAttribute('aria-pressed'), 'true');
   assert.equal(await region.locator('.history-card').count(), 3);
   assert.deepEqual(requests, [], 'uploads and local thumbnail history use browser storage only');
@@ -456,6 +462,7 @@ try {
   }
   await page.getByRole('button', { name: '自定义背景', exact: true }).press('Enter');
   await card('本服演练皮肤').waitFor();
+  await tune.click();
   for (const [width, font] of [[248, 2], [280, 0], [420, -1], [420, -2]]) {
     await page.evaluate(([width, font]) => {
       fixture.layout(width, font);
@@ -467,8 +474,11 @@ try {
     assert.ok(await region.evaluate(node => [...node.querySelectorAll('.sources button,.heading button')].every(button =>
       button.clientHeight >= 26 && button.scrollWidth <= button.clientWidth + 1 && button.getBoundingClientRect().right <= node.getBoundingClientRect().right)),
     `actions fit at ${width}px and font offset ${font}`);
+    assert.ok(await region.locator('.bg-framing').evaluate(node =>
+      [...node.querySelectorAll('.bg-axis,.bg-foot,.bg-current')].every(row => row.scrollWidth <= row.clientWidth + 1)));
     await page.screenshot({ path: resolve(out, `native-tab-${width}-${font}.png`) });
   }
+  await tune.click();
   await page.setViewportSize({ width: 1024, height: 310 });
   await page.evaluate(() => fixture.layout(280, 2));
   await page.waitForFunction(() => {

@@ -93,7 +93,7 @@ async function readFile(fetchImpl, url, accept, { limit, validate, parts, signal
     } catch (error) { if (signal.aborted) throw error; }
     finally { parts.busy = false; }
   }
-  return validate(await bodyBytes(response, limit));
+  return validate(await bodyBytes(response, limit), response);
 }
 
 async function blobProof(bytes, file, limit, subtle) {
@@ -158,9 +158,9 @@ export async function downloadGithubFile(fetchImpl, url, { limit, timeout = 1200
     throw Error('GitHub 下载参数无效');
   if (sha256 != null && !/^[a-f0-9]{64}$/i.test(sha256)) throw Error('SHA-256 格式无效');
   if (authenticated && typeof verify !== 'function') throw Error('下载缺少独立校验');
-  const checked = async bytes => {
+  const checked = async (bytes, response) => {
     if (sha256 && !await matchesGithubDigest(bytes, sha256.toLowerCase(), crypto)) throw Error('SHA-256 校验失败');
-    return verify ? verify(bytes) : bytes;
+    return verify ? verify(bytes, response) : bytes;
   };
   const parts = { busy: false };
   const transports = directFetch && directFetch !== fetchImpl ? [fetchImpl, directFetch] : [fetchImpl];
@@ -175,16 +175,17 @@ export async function downloadGithubFile(fetchImpl, url, { limit, timeout = 1200
     let proof;
     if (!trusted && typeof crypto?.subtle?.digest === 'function') {
       try {
-        proof = await run(jobs(file.contents, 'application/vnd.github.object+json', async data => {
+        proof = await run(jobs(file.contents, 'application/vnd.github.object+json', async (data, response) => {
           const blob = await blobProof(data, file.file, limit, crypto.subtle);
-          if (blob.content) blob.result = await checked(blob.content);
+          blob.response = response;
+          if (blob.content) blob.result = await checked(blob.content, response);
           return blob;
         }, false, 2 * 1024 * 1024, Math.min(timeout, 3500)));
         if (proof.content) return proof.result;
       } catch (error) { failures.push(error.message); }
     }
     // A stale API descriptor may bind mirrors, never a fresh official read.
-    const mirror = async bytes => { if (proof) await proof.verify(bytes); return checked(bytes); };
+    const mirror = async bytes => { if (proof) await proof.verify(bytes); return checked(bytes, proof?.response); };
     const routes = jobs(file.contents, rawAccept, checked, trusted, limit, timeout, Math.min(timeout, 3000));
     if (proof || trusted) {
       for (const address of [...file.cdns, ...file.proxies])
