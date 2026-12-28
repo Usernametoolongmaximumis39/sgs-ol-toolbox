@@ -247,3 +247,28 @@ test('拒绝地址中的凭据、路径和非内网 HTTP，拒绝不在手中的
   assert.equal(g.advisor.view().error, true);
   assert.deepEqual(g.sent, []);
 });
+
+test('cloud settlement retries without a replay list and rejects retired file routes', async () => {
+  const { deliveryQueue } = await import('../src/plugins/poker-lobby/live/cloud-delivery.js');
+  const { cloudCall } = await import('../src/plugins/poker-lobby/live/cloud-records.js');
+  const token = 'a'.repeat(64), calls = [], store = new Map();
+  const end = { kind:'end', game:'1234567890123456701', result:1, award:50 };
+  const key = 'sgs:cloud:end:official:0000000405';
+  store.set(key, JSON.stringify({id:'table',seq:3,end}));
+  const ctx = {window:{
+    localStorage:{getItem:k=>store.get(k),removeItem:k=>store.delete(k)},
+    async fetch(url, options) {
+      const route = url.split('/').pop();
+      calls.push([route,JSON.parse(options.body)]);
+      return {ok:true,status:200,json:async()=>route==='append' ? {seq:3} :
+        {self:'0000000405',channel:'official',current:calls.length===1 ? {id:'table',seq:2} : null}};
+    }
+  }};
+  const queue = deliveryQueue(ctx,token,405,'official',()=>true,()=>{});
+  try {
+    await queue.sync();
+    assert.equal(store.has(key),false);
+    for (const route of ['link','upload']) await assert.rejects(cloudCall(ctx,token,route,[]),/接口无效/);
+    assert.deepEqual(calls,[['status',[]],['append',['table',3,end]],['status',[]]]);
+  } finally { queue.close(); }
+});

@@ -5,6 +5,13 @@ import { createConfigData, readZipEntry } from '../src/core/config-data.js';
 import { createGameAdapter } from '../src/core/game.js';
 import { ResourceScope } from '../src/core/resources.js';
 
+test('the Peixiu guide can read the existing public skill table without fetching it', t => {
+  const scope = new ResourceScope(); t.after(() => scope.dispose());
+  const config = { PXreward: [{ ID: 43, name: '梁州' }] };
+  const service = createConfigData({ CtrUtil: { AllDatas: { 'cha_spellextend.sgs': config } } }, scope);
+  assert.equal(service.getConfigData('cha_spellextend'), config);
+});
+
 function zip(entries, compress = false) {
   const files = [], directory = []; let offset = 0;
   for (const [name, value] of Object.entries(entries)) {
@@ -47,6 +54,24 @@ test('config service is lazy, shares one archive, keeps tables independent, and 
   assert.match(requests[0].url, /test%2Fversion$/);
   await assert.rejects(service.loadConfigData('../accounts'), /尚未声明/);
   assert.deepEqual(service.getConfigData('gn_zonghe.sgs'), data);
+});
+
+test('an emptied native sign-in table cannot mask the archived monthly rows', async t => {
+  const scope = new ResourceScope(); t.after(() => scope.dispose());
+  const table = { root: { bigprize: [{ month: 12, loginday: 1, goods: '100011,100' }] } };
+  const native = structuredClone(table);
+  const bytes = zip({ 'gn_zonghe.sgs': gzipSync(JSON.stringify(table)) });
+  let calls = 0;
+  const service = createConfigData({ location: { origin: 'https://web.sanguosha.com' }, resourceVersion: 'test',
+    CtrUtil: { AllDatas: { 'gn_zonghe.sgs': native }, Ctr: { Ofb_Dec: buffer => buffer } },
+    fetch: async () => { calls++; return new Response(bytes); } }, scope);
+  assert.equal(await service.loadConfigData('gn_zonghe'), native);
+  native.root.bigprize.pop();
+  assert.equal(service.getConfigData('gn_zonghe'), null);
+  assert.deepEqual(await service.loadConfigData('gn_zonghe'), table);
+  assert.deepEqual(service.getConfigData('gn_zonghe'), table);
+  assert.equal(native.root.bigprize.length, 0);
+  assert.equal(calls, 1);
 });
 
 test('old microclient without DecompressionStream reads compressed ZIP and gzip tables with bounds', async t => {
@@ -160,12 +185,73 @@ test('a channel frame with an early decoder can receive native tables without fe
 });
 
 test('a missing decoder still reports its error after the startup wait and accepts a later retry', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   const scope = new ResourceScope(); t.after(() => scope.dispose());
   const win = { SystemContext: { AllDatas: {} } };
   const config = createConfigData(win, scope);
-  await assert.rejects(config.loadConfigData('character'), /等待游戏配置解码器就绪/);
+  const result = config.loadConfigData('character');
+  t.mock.timers.tick(12500);
+  await assert.rejects(result, /等待游戏配置解码器就绪/);
   win.SystemContext.AllDatas.character = { ready: true };
   assert.equal((await config.loadConfigData('character')).ready, true);
+});
+
+test('a slow login shares readiness probes and gives a replacement plugin its own deadline', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const scope = new ResourceScope(); t.after(() => scope.dispose());
+  let probes = 0;
+  const win = { CtrUtil: { get Ctr() { probes++; } }, SystemContext: { AllDatas: {} } };
+  const config = createConfigData(win, scope);
+  const old = config.loadConfigData('character');
+  t.mock.timers.tick(9000);
+  const next = config.loadConfigData('character');
+  const officer = config.loadConfigData('h5_officer');
+  const before = probes;
+  t.mock.timers.tick(3500);
+  assert.equal(probes - before, 1);
+  await assert.rejects(old, /等待游戏配置解码器就绪/);
+  win.SystemContext.AllDatas = { character: { ready: 1 }, h5_officer: { ready: 2 } };
+  t.mock.timers.tick(400);
+  assert.deepEqual(await Promise.all([next, officer]), [{ ready: 1 }, { ready: 2 }]);
+});
+
+test('a truncated archive during login gets one shared fresh download even across plugin replacement', async t => {
+  const scope = new ResourceScope(); t.after(() => scope.dispose());
+  const requests = [], old = new AbortController();
+  const archive = zip({ 'character.sgs': gzipSync('{"ready":1}'), 'h5_officer.sgs': gzipSync('{"ready":2}') });
+  const win = { location: { origin: 'https://web.sanguosha.com' }, resourceVersion: 'start',
+    CtrUtil: { Ctr: { Ofb_Dec: bytes => bytes } }, fetch: async (url, options) => {
+      requests.push({ url, options });
+      return new Response(requests.length === 1 ? archive.slice(0, 30) : archive);
+    } };
+  const config = createConfigData(win, scope);
+  const first = config.loadConfigData('character', { signal: old.signal });
+  const officer = config.loadConfigData('h5_officer');
+  old.abort();
+  await assert.rejects(first, /取消/);
+  win.resourceVersion = 'ready';
+  assert.deepEqual(await Promise.all([config.loadConfigData('character'), officer]), [{ ready: 1 }, { ready: 2 }]);
+  assert.equal(requests.length, 2);
+  assert.match(requests[1].url, /v=ready$/);
+  assert.equal(requests[1].options.cache, 'reload');
+  assert.equal(requests[1].options.credentials, 'omit');
+});
+
+test('a failed shared download can use late native tables without concealing other errors', async t => {
+  const scope = new ResourceScope(); t.after(() => scope.dispose());
+  let requests = 0;
+  const win = { location: { origin: 'https://web.sanguosha.com' }, resourceVersion: 'test',
+    CtrUtil: { Ctr: { Ofb_Dec: bytes => bytes } }, fetch: async () => {
+      requests++;
+      return new Response('', { status: 503 });
+    } };
+  const config = createConfigData(win, scope);
+  const read = config.loadConfigData('character');
+  const failed = assert.rejects(config.loadConfigData('h5_officer'), /503/);
+  win.SystemContext = { AllDatas: { character: { ready: true } } };
+  assert.deepEqual(await read, { ready: true });
+  await failed;
+  assert.equal(requests, 2);
 });
 
 test('config failures remain retryable, local fixture needs no decoder, disposal stops pending results', async () => {

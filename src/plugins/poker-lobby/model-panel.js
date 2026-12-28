@@ -87,14 +87,14 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
   scope.listen(toggle, 'change', () => advisor.enable(toggle.checked, scope));
   const copy = button('复制绑定指令', null, copyPokerText(ctx, scope, () => advisor.view().command,
     '将当前账号的云端绑定指令写入剪贴板。', '已复制，请在群里 @魔孙权 发送', '请手动复制下方的云端绑定指令'));
+  const rules = el('p', '', '签到额度按两项相加，每项取最高档。工具箱自首次验证满 3、7、14 天分别加 10、30、100，连续两天无记录重新计算。云端推理与在线刷豆累计完成 0、1 万、10 万、20 万豆分别加 10、20、80、200。当天已签到的额度不变。');
   const delivery = el('p', 'poker-delivery');
-  delivery.setAttribute('aria-live','polite');
   const history = button('同步历史', null, () => {
-    if (ctx.window.confirm('向云端上传本人三国斗地主地主和农民的武将累计场次、胜场及最多 1000 个历史局号，用于统计和登记待核验录像。是否继续？'))
+    if (ctx.window.confirm('向云端上传本人三国斗地主地主和农民的武将累计场次、胜场及最多 1000 个历史局号，用于统计和登记历史对局。是否继续？'))
       void advisor.syncHistory();
   });
   form.append(copy, history);
-  const privacy = el('p', '', '开启后自动读取当前用户码，在本机记住该用户码的 QQ 确认。共用设备可向魔孙权发送「云端退出」撤销所有设备。对局期间上传三席用户码、本席手牌、公开操作、匹配分、用卡、余额、结算、整局录像及其官方文件地址供独立核验。待交录像会从本账号游戏缓存或官方服务自动补交。');
+  const privacy = el('p', '', '开启后自动读取当前用户码，在本机记住该用户码的 QQ 确认。共用设备可向魔孙权发送「云端退出」撤销所有设备。对局期间上传三席用户码、本席手牌、公开操作、匹配分、用卡、余额、结算。无需提交录像。大模型可能抽查请求是否合法、对局上下文和时间是否合理。');
   const models = el('div','poker-models');
   models.setAttribute('role','group');
   models.setAttribute('aria-label','推理模型');
@@ -108,7 +108,7 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
   const status = el('p');
   status.setAttribute('role','status');
   const series = seriesPanel(el);
-  section.append(el('style','',STYLES), head, models, row, penalty, status, delivery, privacy, form, series.box);
+  section.append(el('style','',STYLES), head, models, row, penalty, status, rules, privacy, form, series.box);
   root.append(section);
   function render() {
     const v = advisor.view();
@@ -128,8 +128,6 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
     match.disabled = Boolean(countdown) || v.matching || v.continuous || v.taking || v.inTable;
     stop.disabled = !v.matching && !v.taking && !v.continuous;
     copy.hidden = !v.command;
-    delivery.hidden = !v.deliveryStatus;
-    if (delivery.textContent !== (v.deliveryStatus || '')) delivery.textContent = v.deliveryStatus || '';
     history.hidden = !v.connected || v.inTable || v.matching || v.continuous;
     history.disabled = !!v.importing;
     history.textContent = v.importing ? '同步中…' : '同步历史';

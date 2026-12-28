@@ -8,7 +8,7 @@ import { POKER_ZONE } from '../replay/remaining.js';
 import { pauseCloud, retryCloud } from './cloud-retry.js';
 
 export const CLOUD_ORIGIN = 'https://sgsol.qdbyh.cn';
-export const PLUGIN_VERSION = '0.3.123';
+export const PLUGIN_VERSION = '0.3.124';
 const seats = [0, 1, 2];
 const number = (v, max = 1e10) => Number.isSafeInteger(v) && v >= 0 && v <= max ? v : null;
 const card = c => ({ id: c.id, rank: c.rank, suit: c.suit, ...(c.as && { as: c.as }),
@@ -33,22 +33,22 @@ export async function cloudCall(ctx, token, route, args, signal, delivery = fals
 }
 
 async function request(ctx, token, route, args, signal, delivery) {
-  const login = route === 'login' || route === 'poll', upload = route === 'upload';
+  const login = route === 'login' || route === 'poll';
   if (!login && !/^[0-9a-f]{64}$/.test(token)) throw Error('请在工具箱重新配对云端服务');
-  if (!login && !upload && !['status','wait','begin','append','decide','suspend','history','link'].includes(route)) throw Error('接口无效');
-  if (upload && (!(args[1] instanceof Uint8Array) || !args[1].length || args[1].length > 12582912)) throw Error('录像文件无效');
+  if (!login && !['status','wait','begin','append','decide','suspend','history'].includes(route)) throw Error('接口无效');
+
   const timeout = new AbortController();
   const abort = () => timeout.abort();
   if (signal?.aborted) abort();
   signal?.addEventListener?.('abort',abort,{once:true});
-  const timer = setTimeout(abort, upload ? 35000 : route === 'append' ? 2400 : 6500);
+  const timer = setTimeout(abort, route === 'append' ? 2400 : 6500);
   try {
     let response, data;
     try {
       response = await ctx.window.fetch(CLOUD_ORIGIN + '/inference/v1/' + route, {
-        headers: { ...(!login && {Authorization:'Bearer ' + token}), 'Content-Type': upload ? 'application/octet-stream' : 'application/json',
-          ...(upload && {'X-Ticket':args[0]}), 'X-Plugin-Version': PLUGIN_VERSION },
-        body: upload ? args[1] : JSON.stringify(args), method: 'POST', signal:timeout.signal, redirect: 'error',
+        headers: { ...(!login && {Authorization:'Bearer ' + token}), 'Content-Type': 'application/json',
+          'X-Plugin-Version': PLUGIN_VERSION },
+        body: JSON.stringify(args), method: 'POST', signal:timeout.signal, redirect: 'error',
         credentials: 'omit', referrerPolicy: 'no-referrer', mode: 'cors', cache: 'no-store',
       });
       if (response.status === 408 || response.status >= 500) throw Error('gateway');
@@ -65,8 +65,8 @@ async function request(ctx, token, route, args, signal, delivery) {
     if (!response.ok && data?.error === 'busy' && ['decide','wait','begin','append','status'].includes(route))
       throw Object.assign(Error('云端繁忙'),{transient:true,code:'busy'});
     if (!response.ok) throw Object.assign(Error(({ login: '请重新配对云端服务', exhausted: '额度已用完，已停止连打',
-      record_due: '录像待自动补交', pending_settlement: '上一局尚待核实', capacity: '暂时没有空闲名额',
-      record_mismatch:'录像与本局不符', unsupported:'录像格式暂不支持', identity:'请确认已登录游戏并重新配对',
+      pending_settlement: '上一局尚待核实', capacity: '暂时没有空闲名额',
+      identity:'请确认已登录游戏并重新配对',
       challenge:'云端配对已过期，请重新配对',owner:'请使用绑定当前用户码的 QQ 确认',
       context: '本次牌桌数据无效' })[data?.error] || '云端暂不可用'),{code:data?.error});
     return data;

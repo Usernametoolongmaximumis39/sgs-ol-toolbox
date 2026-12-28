@@ -84,7 +84,7 @@ async function inflate(bytes, format, win) {
   return boundedStream(new BlobType([bytes]).stream().pipeThrough(stream), ENTRY_LIMIT);
 }
 
-export async function readZipEntry(bytes, filename, win = globalThis) {
+function zipDirectory(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
@@ -95,6 +95,11 @@ export async function readZipEntry(bytes, filename, win = globalThis) {
   let cursor = view.getUint32(end + 16, true);
   const directoryEnd = cursor + directorySize;
   if (count > 4096 || directoryEnd > end) throw new Error('官方配置包目录无效');
+  return { view, count, cursor, directoryEnd };
+}
+
+export async function readZipEntry(bytes, filename, win = globalThis) {
+  let { view, count, cursor, directoryEnd } = zipDirectory(bytes);
   for (let i = 0; i < count; i++) {
     if (cursor + 46 > directoryEnd || view.getUint32(cursor, true) !== 0x02014b50) throw new Error('官方配置包目录损坏');
     const flags = view.getUint16(cursor + 8, true), method = view.getUint16(cursor + 10, true);
@@ -217,22 +222,40 @@ export function createConfigData(win, scope) {
     if (!['string', 'number'].includes(typeof version) || !String(version).trim()) throw new Error('等待客户端资源版本就绪，请稍后刷新');
     return `https://web.sanguosha.com/220/h5_2/res/config/Config_w.sgs?v=${encodeURIComponent(String(version))}`;
   }
-  async function archive(url) {
-    if (!archivePromise) {
-      archivePromise = (async () => {
-        const controller = new AbortController();
-        const cleanup = scope.add(() => controller.abort());
-        const timer = setTimeout(() => controller.abort(), 30000);
+  async function downloadArchive(url) {
+    const controller = new AbortController();
+    const cleanup = scope.add(() => controller.abort());
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      // One retry for the whole batch, never one download per plugin. Do not
+      // retain an HTTP 200 error page or a truncated ZIP for the whole login.
+      for (let attempt = 0; ; attempt++) {
+        let retryable = false;
         try {
-          const response = await win.fetch(url ?? archiveUrl(), { signal: controller.signal, credentials: 'omit', redirect: 'error' });
-          if (!response.ok) throw new Error(`官方配置读取失败（${response.status}）`);
+          const response = await win.fetch(url, { signal: controller.signal, credentials: 'omit', redirect: 'error',
+            ...(attempt && { cache: 'reload' }) });
+          if (!response.ok) {
+            retryable = response.status >= 500 || response.status === 408;
+            throw new Error(`官方配置读取失败（${response.status}）`);
+          }
           if (Number(response.headers.get('content-length')) > ARCHIVE_LIMIT) throw new Error('官方配置包超过读取上限');
           if (!response.body) throw new Error('官方配置包响应为空');
-          return await boundedStream(response.body, ARCHIVE_LIMIT);
-        } finally { clearTimeout(timer); cleanup(); }
-      })().catch(error => { archivePromise = null; throw error; });
-    }
-    return archivePromise;
+          const bytes = await boundedStream(response.body, ARCHIVE_LIMIT);
+          retryable = true;
+          zipDirectory(bytes);
+          return bytes;
+        } catch (error) {
+          if (attempt || controller.signal.aborted || (!retryable && error?.name !== 'TypeError')) throw error;
+          let retryTimer;
+          await waitForReader(new Promise(done => { retryTimer = setTimeout(done, 600); }), controller.signal)
+            .finally(() => clearTimeout(retryTimer));
+          url = archiveUrl();
+        }
+      }
+    } finally { clearTimeout(timer); cleanup(); }
+  }
+  function archive(url) {
+    return archivePromise ??= downloadArchive(url ?? archiveUrl()).catch(error => { archivePromise = null; throw error; });
   }
   function archiveSource() {
     // CtrUtil can be a global lexical class. Never initialize it ourselves.
@@ -258,25 +281,40 @@ export function createConfigData(win, scope) {
       if (signal !== scope.signal) signal.removeEventListener('abort', abort);
     });
   }
-  // A player object can appear several frames before the game's public tables.
+  // The player and even a hot plugin update can precede the public tables by
+  // several seconds. Share the readiness probe, not a plugin's abort signal
+  // or deadline. A new activation gets its own full startup window.
+  const waiting = new Set();
+  let probeTimer, delay = 50;
+  function probe() {
+    let source;
+    const now = Date.now();
+    for (const reader of waiting) {
+      try {
+        const native = getConfigData(reader.name);
+        if (native) reader.resolve({ native });
+        else {
+          source ??= archiveSource();
+          if (source.error && now < reader.deadline) continue;
+          reader.resolve(source);
+        }
+      } catch (error) { reader.reject(error); }
+      waiting.delete(reader);
+    }
+    delay = Math.min(delay * 2, 400);
+    if (waiting.size) probeTimer = setTimeout(probe, delay);
+  }
   function waitForStartup(name, signal) {
-    const deadline = Date.now() + 1500;
-    let timer, delay = 50;
+    let reader;
     const ready = new Promise((resolve, reject) => {
-      const check = () => {
-        try {
-          const native = getConfigData(name);
-          if (native) { resolve({ native }); return; }
-          const source = archiveSource();
-          const remaining = deadline - Date.now();
-          if (!source.error || remaining <= 0) { resolve(source); return; }
-          delay = Math.min(delay * 2, 400);
-          timer = setTimeout(check, Math.min(delay, remaining));
-        } catch (error) { reject(error); }
-      };
-      timer = setTimeout(check, delay);
+      reader = { name, resolve, reject, deadline: Date.now() + 12000 };
+      waiting.add(reader);
+      if (waiting.size === 1) { delay = 50; probeTimer = setTimeout(probe, delay); }
     });
-    return waitForReader(ready, signal).finally(() => clearTimeout(timer));
+    return waitForReader(ready, signal).finally(() => {
+      waiting.delete(reader);
+      if (!waiting.size) clearTimeout(probeTimer);
+    });
   }
   async function loadConfigData(name, { signal = scope.signal, knownVersion } = {}) {
     name = validate(name);
@@ -290,8 +328,17 @@ export function createConfigData(win, scope) {
     if (!pending.has(name)) pending.set(name, (async () => {
       if (ready.error) throw ready.error;
       const { decryptor, url } = ready;
-      const packed = await archive(url);
+      let packed;
+      try { packed = await archive(url); }
+      catch (error) {
+        if (scope.closed) throw cancelled();
+        const native = getConfigData(name);
+        if (native) return native;
+        throw error;
+      }
       if (scope.closed) throw cancelled();
+      const native = getConfigData(name);
+      if (native) return native;
       const encrypted = await readZipEntry(packed, `${name}.sgs`, win);
       if (scope.closed) throw cancelled();
       const decrypted = decryptor.Ofb_Dec(encrypted.buffer.slice(encrypted.byteOffset, encrypted.byteOffset + encrypted.byteLength));

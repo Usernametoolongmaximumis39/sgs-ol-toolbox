@@ -87,6 +87,7 @@ const userActions = new Map([
   ['poker-lobby@0.3.121', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.122', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.123', ['upload', 'files', 'clipboard']],
+  ['poker-lobby@0.3.124', ['upload', 'files', 'clipboard']],
   ['stargazing@0.3.3', ['navigation']],
   ['ledger@0.3.42', ['files']],
   ['stargazing@0.3.2', ['navigation']],

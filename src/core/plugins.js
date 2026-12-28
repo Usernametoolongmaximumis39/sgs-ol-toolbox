@@ -33,6 +33,7 @@ export class PluginManager {
   #bundled = new WeakMap();
   #verified = new WeakMap();
   #libraryRead = false;
+  #refreshing;
   #pending = new WeakSet();
   constructor({ journal, store, settings, context, deckEvents, nativePins, coreStats = false, onChange = () => {}, onReplayGap = () => {}, persistActivationFallback = true }) {
     this.#nativePins = nativePins;
@@ -624,8 +625,11 @@ export class PluginManager {
   }
   refreshShared(reloadIds = new Set()) {
     return this.serial(async () => {
-      await this.loadInstalled(null, reloadIds);
-      if (!this.closed) this.onChange();
+      try { await this.loadInstalled(null, reloadIds); }
+      finally {
+        this.#refreshing = undefined;
+        if (!this.closed) this.onChange();
+      }
     });
   }
   loadFailure(id, record, error) {
@@ -691,6 +695,7 @@ export class PluginManager {
       if (!ids.size) return;
       const affected = new Set(ids);
       for (const id of ids) for (const slot of this.enabledDependents(id)) affected.add(slot.record.id);
+      this.#refreshing = affected;
       for (const [id, slot] of [...this.slots].reverse()) if (affected.has(id)) this.deactivate(slot);
       for (const id of ids) { this.slots.delete(id); this.loadIssues.delete(id); }
       this.eventRoutes.clear();
@@ -796,7 +801,12 @@ export class PluginManager {
       access.sha256 = pkg.sha256;
       access.permissionStates = s.permissions?.states() ?? remembered(pkg, this.store, this.settings);
     }
-    return { ...s.module.manifest, ...access, enabled: s.record.enabled, active: s.active, error, ...(s.maintenance ? { maintenance: s.maintenance } : {}), hasPrevious: !!previous, rolledBack, source: s.record.active && !builtinFallback ? '插件市场 / 文件' : '内置' };
+    // Desktop snapshots can land between registration and activation. Keep
+    // unfinished slots out of the failure count until their own batch ends.
+    const starting = s.record.enabled && !s.active && !error && !access.permissionPending && !access.permissionDenied
+      && (this.initializing || this.#refreshing?.has(s.record.id));
+    const maintenance = s.maintenance || (starting ? 'restarting' : undefined);
+    return { ...s.module.manifest, ...access, enabled: s.record.enabled, active: s.active, error, ...(maintenance ? { maintenance } : {}), hasPrevious: !!previous, rolledBack, source: s.record.active && !builtinFallback ? '插件市场 / 文件' : '内置' };
   }).sort(comparePluginOrder); }
   install(pkg, { updateOnly = false, expectedVersion, backgroundReady, requestPermissions } = {}) {
     return this.serial(async () => {

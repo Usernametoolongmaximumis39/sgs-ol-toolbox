@@ -13,7 +13,7 @@ export const officialPermissionGuide = [
   ['gaizhu', '盖主速刷', '0.2.23'],
   ['effects', '特效屏蔽', '0.5.26'],
   ['skins', '皮肤管理', '0.4.167'],
-  ['poker-lobby', '三国斗地主', '0.3.123'],
+  ['poker-lobby', '三国斗地主', '0.3.124'],
   ['themes-flow', '流彩主题包', '0.1.1'],
   ['stargazing', '自助观星', '0.3.3'],
   ['baisheng', '百胜战功', '0.1.15'],

@@ -70,6 +70,30 @@ async function harness(t, { store = new MemoryPackageStore(), journal = new Sess
 
 function state(manager) { return manager.slots.get('test.cards')?.state; }
 
+test('login and shared refresh snapshots distinguish pending activation from a failed restart', async t => {
+  const ids = ['first', 'next', 'untouched'];
+  const manager = new PluginManager({ nativePins, journal: new SessionJournal(), settings: new Settings(new MemoryStorage()),
+    store: new MemoryPackageStore(ids.map(id => ({ id, enabled: true }))), context: { ui: {}, themes: {} } });
+  t.after(() => manager.dispose());
+  const snapshots = [];
+  let fail = false;
+  for (const id of ids) {
+    manager.registerBuiltin({ manifest: { id, name: id, version: '1.0.0', apiVersion: 1, categories: [] },
+      activate() {
+        if (id === 'first') snapshots.push(Object.fromEntries(manager.list().map(p => [p.id, p.maintenance])));
+        if (id === 'next' && fail) throw new Error('failed restart');
+      } });
+  }
+  await manager.init();
+  assert.deepEqual(snapshots[0], { first: 'restarting', next: 'restarting', untouched: 'restarting' });
+  assert.ok(manager.list().every(p => p.active && !p.maintenance));
+  fail = true;
+  await manager.refreshShared(new Set(['first', 'next']));
+  assert.deepEqual(snapshots[1], { first: 'restarting', next: 'restarting', untouched: undefined });
+  assert.ok(manager.list().every(p => !p.maintenance));
+  assert.equal(manager.list().find(p => p.id === 'next').error, 'failed restart');
+});
+
 test('package digest includes canonical manifest and exact code; tampering cannot install', async () => {
   const pkg = await pluginPackage();
   assert.equal(await verifyPackage(pkg), pkg);

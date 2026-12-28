@@ -49,7 +49,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
     return !!round.link;
   });
   let importing = false;
-  let quota, refreshing = false, deliveryStatus = '', renewAt = 0;
+  let quota, refreshing = false, renewAt = 0;
   async function accountStatus(signal, valid, interactive) {
     const identity = owner;
     const same = () => valid() && owner === identity && identity === read(() => ctx.native.account()?.id);
@@ -84,12 +84,9 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
       const credential = paired;
       delivery = deliveryQueue(ctx,credential,identity,result.channel,
         () => live() && paired === credential && identity === read(() => ctx.native.account()?.id),
-        message => ctx.notify?.(message), undefined, message => {
-          if (paired === credential && deliveryStatus !== message) { deliveryStatus = message; publish(state); }
-        }, value => {
+        message => ctx.notify?.(message), value => {
           if (paired === credential && value !== quota) { quota = value; publish(state); }
         });
-      deliveryStatus = '';
       void delivery.sync();
     }
     return result;
@@ -108,28 +105,17 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
         releasing = cloudCall(ctx,token,'wait',[value],ctx.scope.signal).catch(() => {});
       return releasing;
     };
-    const waitForFilm = async () => {
-      if (queued) await release();
-      if (!valid()) return false;
-      delivery?.wake();
-      publish({ status:'等待录像确认，收件后自动匹配' });
-      await pauseCloud(2000,signal);
-      return false;
-    };
     const waitForCloud = run => retryCloud(run,valid,signal,7200000,
       () => publish({ status:'云端连接中断，恢复后自动匹配' }));
     try {
       if (releasing) await releasing;
       while (valid()) {
         const granted = await waitForCloud(async () => {
-          // Recheck access after an outage. Only the delivery queue may make
-          // replay requests. Waiting for it must not accelerate its clock.
           const check = await accountStatus(signal,valid,false);
           if (!check || !valid()) throw Error('匹配已取消');
           token = paired;
           if (check.current || check.pending) throw Error('上一局尚未结算，已停止连打');
           if (check.access === 'exhausted') throw Error('额度已用完，已停止连打');
-          if (check.access === 'record_due') return waitForFilm();
           if (!['ok','capacity'].includes(check.access)) throw Error('云端暂不可用，已停止连打');
           if (check.inferenceReady === false) {
             if (queued) await release();
@@ -164,8 +150,6 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
             throw Error('云端名额未确认');
           return {release,until:start + ack.remainingMs - 10000};
         }).catch(e => {
-          // A film can become overdue between status and the seat reservation.
-          if (e.code === 'record_due' && valid()) return waitForFilm();
           throw e;
         });
         if (valid() && granted) { queued = false; return granted; }
@@ -339,7 +323,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
         const result = await accountStatus(active.signal,validTask,true);
         if (!validTask() || syncAccount() || !result) return;
         if (result.updateRequired) return fail('请更新三国斗地主插件至 ' + result.minPluginVersion);
-        if (!['ok','capacity','record_due'].includes(result.access)) return fail(({ exhausted:'请向魔孙权签到抵扣欠费',
+        if (!['ok','capacity'].includes(result.access)) return fail(({ exhausted:'请向魔孙权签到抵扣欠费',
           pending_settlement:'上一局尚待核实' })[result.access] || '云端暂不可用');
         model = 'cloud';
         cloudChannel = result.channel;
@@ -383,7 +367,6 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
     session?.fallback?.stop();
     round = null;
     matcher.stop();
-    deliveryStatus = '';
     delivery?.close();
     delivery = null;
     pilot.reset();
@@ -555,7 +538,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
       const denied = () => { if (current()) publish({ status:'未允许上传数据，云端玄算未开启。', error:true }); };
       try {
         const accepted = await requestNative(ctx, 'upload',
-          '云端玄算需发送用户码、手牌、操作、余额、结算和整局录像及其官方地址。手动同步还会上传武将统计和历史局号。',
+          '云端玄算需发送用户码、手牌、操作、余额和结算。请求可能由大模型抽查合法性、上下文和时间。手动同步还会上传武将统计和历史局号。',
           () => {
             if (!current()) return false;
             enabled = true;
@@ -599,7 +582,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
         const data = await collectCloudHistory(ctx,idle);
         if (!idle()) return;
         const r = await cloudCall(ctx,credential,'history',[data],ctx.scope.signal,false,idle);
-        if (idle()) ctx.notify?.('已同步武将统计，登记历史局号 ' + r.games + ' 条。录像需另行核验。');
+        if (idle()) ctx.notify?.('已同步武将统计，登记历史局号 ' + r.games + ' 条。');
       } catch {
         if (live() && epoch === activation) ctx.notify?.('历史同步未完成，请确认服务已支持并回到大厅重试');
       } finally { importing = false; publish(state); }
@@ -609,7 +592,7 @@ export function createPokerAdvisor(ctx, isManaged = () => false) {
       scheme = value;
       publish(state);
     },
-    view: () => ({ ...state, scheme, enabled, quota, importing, series:series.view(), deliveryStatus, connected: ready && enabled,
+    view: () => ({ ...state, scheme, enabled, quota, importing, series:series.view(), connected: ready && enabled,
       matching: matcher.busy(), continuous: Boolean(round), inTable: Boolean(session), ...pilot.view() }),
   };
 }
