@@ -357,6 +357,7 @@ export function createTalentPreview(owner, Picker, exit, current, share, laya, g
     view.closeBtn.visible = Boolean(owner.closeBtn?.visible);
     view.unlockMask.visible = false;
     view.resetBtn.visible = false;
+    if (view.codexTxt) view.codexTxt.visible = false;
     view.numTxt.posInteger(217, 32);
     view.numTxt.width = 264;
     view.numTxt.align = 'left';
@@ -512,7 +513,7 @@ export async function shareTalentLink(ctx, url, current, prompt) {
 }
 
 export function createTalentSimulation(ctx, native, getTables = () => ctx.game.getConfigData?.('hd_roguelike')?.Root) {
-  let owner, entry, shareEntry, preview, account, season, round, enter, restoreNativeClose;
+  let owner, entry, shareEntry, preview, account, season, round, enter, restoreNativeClose, restorePromotion;
   const stage = () => ctx.window?.Laya?.stage;
   function exit() {
     if (!preview) return;
@@ -527,6 +528,8 @@ export function createTalentSimulation(ctx, native, getTables = () => ctx.game.g
   function clear() {
     owner?.off?.('undisplay', null, clear);
     exit();
+    restorePromotion?.();
+    restorePromotion = null;
     if (owner && !owner.destroyed) {
       for (const item of [entry, shareEntry]) if (item) owner.contentSprite.removeDrawChild(item);
     }
@@ -565,6 +568,22 @@ export function createTalentSimulation(ctx, native, getTables = () => ctx.game.g
     account = native.account();
     season = owner.SeasonData?.seasonId;
     round = owner.SeasonData?.roundId;
+    const promotion = owner.codexTxt;
+    if (promotion) {
+      let visible = promotion.visible;
+      promotion.visible = false;
+      // The official window recalculates the banner on every top-row refresh.
+      const stop = typeof owner.updateTopPart === 'function' && ctx.scope.patch(owner, 'updateTopPart', original => function (...args) {
+        const result = original.apply(this, args);
+        visible = promotion.visible;
+        promotion.visible = false;
+        return result;
+      });
+      restorePromotion = () => {
+        if (stop) stop();
+        if (!promotion.destroyed) promotion.visible = visible;
+      };
+    }
     enter = () => {
       if (preview || !current()) return;
       try {

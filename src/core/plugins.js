@@ -381,14 +381,14 @@ export class PluginManager {
         return;
       } catch (error) { this.deactivate(slot); throw error; }
     }
-    const { devAppearanceSync, devBattleContribution, devLedgerSync, audioSchemes, infoSources, mountStudio, ...context } = this.context;
+    const { devAppearanceSync, devBattleContribution, devLedgerSync, audioSchemes, infoSources, mountStudioPlans, ...context } = this.context;
     const skinShortcutEnabled = () => !scope.closed && advancedSkinOption(this.settings.namespace('skins'), 'backgroundShortcut');
     const canSelectSkinImage = () => id === 'skins' && skinShortcutEnabled() && context.backgrounds?.isActive?.('backgrounds') === true;
     const viewportWarnings = new Set();
     scope.add(() => { for (const report of viewportWarnings) report(false); viewportWarnings.clear(); });
     const ctx = { ...context,
-      ...(id === 'studio' && this.#verified.has(slot.module) && mountStudio && {
-        mountStudio: mount => { if (!scope.closed) mountStudio(scope, mount); },
+      ...(id === 'studio' && this.#verified.has(slot.module) && mountStudioPlans && {
+        mountStudioPlans: mount => { if (!scope.closed) mountStudioPlans(scope, mount); },
       }),
       ...(id === 'appearances' && devAppearanceSync ? { devAppearanceSync } : {}),
       ...(id === 'appearances' && devBattleContribution ? { devBattleContribution } : {}),

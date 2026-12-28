@@ -78,6 +78,7 @@ const userActions = new Map([
   ['player-info@0.4.68', ['upload']],
   ['backgrounds@0.2.32', ['files']],
   ['shanhetu@0.2.91', ['spend', 'clipboard', 'navigation']],
+  ['shanhetu@0.2.92', ['spend', 'clipboard', 'navigation']],
   ['daily-rewards@0.7.67', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.68', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.69', ['spend', 'upload', 'clipboard']],

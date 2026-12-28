@@ -1,4 +1,3 @@
-import {initPlans} from './ui-plans.js';
 import {pressed,label,text} from './controls.js';
 import {createFloating} from './floating.js';
 import {quickDock} from './compact.js';
@@ -142,24 +141,33 @@ export function enhance(ctx) {
   ctx.rail=ctx.desk.rail=createRail(ctx,saved);
   initManagement(ctx);
   const {shell,ui,scope,desk}=ctx,{shadow,host}=shell;
-  const marketStyles=ctx.microclient?'':libraryStyles;
+  const marketStyles=typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__
+    ? '' : ctx.microclient ? '' : libraryStyles;
   const style=ui.el('style','',palette+shellStyles+workspaceStyles+previewStyles+barStyles+manageStyles+marketStyles+shortcutStyles+pluginStyles+pluginFit+partStyles+chromeStyles+surface+prepStyles);
   shadow.append(style);
-  const mark=shadow.querySelector('.mark'), originalMark=[...mark.childNodes];
-  const content=shadow.querySelector('.content');
-  const update=shadow.querySelector('.brand [data-update-hint]'), updateNext=update?.nextSibling;
-  scope.add(()=>{
-    host.removeAttribute('data-studio');
-    content.before(shadow.querySelector('.nav'));
-    mark.replaceChildren(...originalMark);
-    if(update)update.parentNode.insertBefore(update,updateNext);
-    shadow.querySelector('.st-brand')?.remove();
-    shadow.querySelector('.st-aux')?.remove();
-    shadow.querySelector('.brand-name').style.removeProperty('min-width');
-    style.remove();
-  });
+  const mark=shadow.querySelector('.mark');
+  const update=shadow.querySelector('.brand [data-update-hint]');
   mark.replaceChildren(ui.glyph('layers'));
-  if(ctx.beta||ctx.development)ctx.planPicker=initPlans(ctx);
+  host.dataset.uiPlan='core';
+  function refreshPlan() {
+    for(const notify of ctx.planChanged)notify();
+    shell.render();
+    shell.fitHUD(true);
+    shell.syncGameViewport();
+  }
+  desk.mountPlans=(planScope,mount)=>{
+    if(ctx.plans)throw Error('座舱形态已经加载');
+    const planContext={...ctx,scope:planScope};
+    planScope.add(()=>{
+      delete ctx.plans;
+      delete ctx.planPicker;
+      host.dataset.uiPlan='core';
+      if(!scope.closed)refreshPlan();
+    });
+    ctx.planPicker=mount(planContext);
+    ctx.plans=planContext.plans;
+    refreshPlan();
+  };
   const nav=shadow.querySelector('.nav'),footer=shadow.querySelector('.footer'),brand=shadow.querySelector('.brand-name');
   const bar=shadow.querySelector('.qd-bar');
   const home=desk.register('home','常用','我的常用',(root,page)=>launchpad(ctx,root,page));

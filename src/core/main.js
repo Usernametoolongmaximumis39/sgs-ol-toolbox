@@ -42,6 +42,7 @@ import { createShell } from '../ui/shell.js';
 import { origin as statsOrigin } from './stats/endpoint.js';
 import { startCoreStats } from './stats/index.js';
 import { createOrigin } from '../ui/studio/origin.js';
+import { mountWorkspace } from '../ui/studio/mount.js';
 import { feedbackRandomId, postFeedback } from './feedback.js';
 import { createInfoSources } from './info-sources.js';
 import { trackDeckEvents } from './deck-events.js';
@@ -228,18 +229,11 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
     standaloneEnabled: () => manager?.slots.get('sgs-player-stats')?.active === true,
   });
   // Keep legacy shanhe-run reporters suppressed even while core reporting is offline.
+  let desk;
   manager = new PluginManager({ journal, store, settings, deckEvents, coreStats: !statsOrigin || !!stats, persistActivationFallback: !DEVELOPMENT && !sharedPackages && !scheduledMicroclient,
     context: {
-      mountStudio(pluginScope, mount) {
-        if (scheduledMicroclient || scope.closed || pluginScope.closed) return;
-        const cli = typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__
-          ? require('../dev-cli/session.js').cliBridge({win, scope:pluginScope, game, journal, getAccount, infoSources, settings, deckEvents}) : undefined;
-        shell.attachStudio(pluginScope, () => mount({
-          win, api, game, journal, shell, scope:pluginScope, sceneWatch, settings, backgrounds,
-          manager, themes, getAccount, origin, marketConnection, infoSources, deckEvents, cli,
-          microclient: MICROCLIENT, development: DEVELOPMENT, beta: BETA,
-          ...(DEVELOPMENT || BETA ? {feedbackRandomId, postFeedback} : {}),
-        }));
+      mountStudioPlans(pluginScope, mount) {
+        if (!scope.closed && !pluginScope.closed) desk?.mountPlans(pluginScope, mount);
       },
       core: Object.freeze({ version: CORE_VERSION, distribution: EDITION, platform: MICROCLIENT ? 'microclient' : 'browser' }), window: win, document: win.document, game, ui: shell, themes, cardStyles, backgrounds, audioSchemes,
       infoSources, devBattleContribution: typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__
@@ -252,10 +246,6 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
     : createSelectionDiagnostics({ window: win, game, journal, scope, platform: MICROCLIENT ? 'microclient' : 'browser',
       getAssist: self => selectionAssistState(manager, settings, self) });
   installNativeGradeRecovery(game, getAccount, manager, sceneWatch, scope);
-  if ((typeof __SGS_TOOLBOX_EDITION__ === 'undefined' || __SGS_TOOLBOX_EDITION__ !== 'lite') && !scheduledMicroclient) {
-    await registerBundledPackages(manager, scope, onlyPlugin);
-    if (scope.closed) return null;
-  }
   shell.setHandlers({ manager, themes, cardStyles, origin, market: marketConnection?.get, setMarketUrl: marketConnection?.set,
     fullPluginPanels: onlyPlugin ? [] : fullPluginPanels,
     mountStats: stats && stats.mount,
@@ -268,6 +258,20 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
         shanhe: read(shanheDiagnostics.snapshot) });
     },
   }, { deferStartupMarket: true, batchStartup: true });
+  if (!scheduledMicroclient) {
+    const cli = typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__
+      ? require('../dev-cli/session.js').cliBridge({win, scope, game, journal, getAccount, infoSources, settings, deckEvents}) : undefined;
+    desk = mountWorkspace({
+      win, api, game, journal, shell, scope, sceneWatch, settings, backgrounds, manager, themes, getAccount,
+      origin, marketConnection, infoSources, deckEvents, cli, microclient: MICROCLIENT, development: DEVELOPMENT, beta: BETA,
+      ...(DEVELOPMENT || BETA ? {feedbackRandomId, postFeedback} : {}),
+    });
+    shell.setDesk(desk);
+  }
+  if ((typeof __SGS_TOOLBOX_EDITION__ === 'undefined' || __SGS_TOOLBOX_EDITION__ !== 'lite') && !scheduledMicroclient) {
+    await registerBundledPackages(manager, scope, onlyPlugin);
+    if (scope.closed) return null;
+  }
   shell.setStatusVisible(false);
   scope.add(journal.subscribe(event => {
     if (event.type === 'toolbox:snapshot' && typeof event.payload?.inGame === 'boolean') shell.setStatusVisible(event.payload.inGame);

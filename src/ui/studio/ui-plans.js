@@ -23,7 +23,7 @@ export function initPlans(ctx){
   const style=ui.el('style','',styles+layoutStyles);
   shadow.append(style);
   const active=()=>host.dataset.uiPlan;
-  const usage=trackUsage(ctx,active);
+  const usage=ctx.postFeedback && trackUsage(ctx,active);
   // Docked to the edge there is a full column to fill, so nothing folds.
   const folded=()=>host.hasAttribute('data-plan-fold')&&!host.hasAttribute('data-edge-fixed');
   const notify=()=>{for(const fn of [...ctx.planChanged])fn();};
@@ -39,7 +39,7 @@ export function initPlans(ctx){
     if(!parked)views.forEach((node,i)=>{if(node.scrollTop!==points[i])node.scrollTop=points[i];});
   }
   function apply(id,fold=id==='visor'){
-    usage.flush();
+    usage?.flush();
     rearrange(()=>{
       host.dataset.uiPlan=id;
       host.toggleAttribute('data-plan-fold',id==='visor'&&fold);
@@ -128,6 +128,7 @@ export function initPlans(ctx){
   const stopMenu=planMenu(ctx,plans);
   scope.add(()=>{
     stopMenu();resize?.disconnect();state.disconnect();
+    for(const listener of [reflect,visor.sync,opened.sync])ctx.planChanged.delete(listener);
     for(const undo of restore)undo();
     delete desk.beforeOpen;
     fold.remove();style.remove();
@@ -165,17 +166,19 @@ export function initPlans(ctx){
       e.preventDefault();e.stopPropagation();
       nodes[(next+nodes.length)%nodes.length].focus();
     };
-    const poll=planPoll(ctx,plans,usage,live);
+    const poll=usage && planPoll(ctx,plans,usage,live);
     function paint(){
       const id=active();
       for(const node of nodes)pressed(node,node.dataset.planChoice===id);
       text(note,planFor(id).note);
-      poll.paint();
+      poll?.paint();
     }
-    group.append(head,grid,note,poll.root);container.append(group);
+    group.append(head,grid,note);
+    if(poll)group.append(poll.root);
+    container.append(group);
     ctx.planChanged.add(paint);
-    const stopUsage=usage.subscribe(poll.paint);
-    cleanups.push(()=>{ctx.planChanged.delete(paint);stopUsage();});
+    const stopUsage=poll && usage.subscribe(poll.paint);
+    cleanups.push(()=>{ctx.planChanged.delete(paint);stopUsage?.();});
     paint();
   };
 }

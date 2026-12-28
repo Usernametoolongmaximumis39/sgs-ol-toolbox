@@ -14,10 +14,15 @@ await mkdir(out, { recursive: true });
 const archive = unzipSync(await readFile(process.env.SGS_CLASSIC_ARCHIVE || '.tmp/shanhe-codex-native/classic.sgs'));
 const [name] = Object.keys(archive), source = strFromU8(archive[name]);
 const tail = '}();\n//# sourceMappingURL=main.js.map';
-assert.ok(source.includes(tail) && source.includes('class _9i extends O4i'));
-archive[name] = strToU8(source.replace(tail, `;const initLoginFixture=Qjt.prototype.createChildren;
-Qjt.prototype.createChildren=function(){const value=initLoginFixture.call(this);window.talentLoginReady=true;return value;};
-window.talentFixture=()=>({manager:rri.I(),config:e5i.I(),windows:V9t.I(),guide:jni.GuideU3dMgr,tips:L8t.I(),types:mOt,encodeSlotReplace:MNt});` + tail));
+const hasPromotion = source.includes('class Fns extends jis') && source.includes('this.codexTxt=h');
+assert.ok(source.includes(tail) && (hasPromotion || source.includes('class _9i extends O4i')));
+const nativeLogin = hasPromotion ? 't4t' : 'Qjt';
+const nativeFixture = hasPromotion
+  ? '{manager:Poi.I(),config:Nss.I(),windows:uri.I(),guide:wui.I(),tips:Vsi.I(),types:gFt,encodeSlotReplace:ZGt}'
+  : '{manager:rri.I(),config:e5i.I(),windows:V9t.I(),guide:jni.GuideU3dMgr,tips:L8t.I(),types:mOt,encodeSlotReplace:MNt}';
+archive[name] = strToU8(source.replace(tail, `;const initLoginFixture=${nativeLogin}.prototype.createChildren;
+${nativeLogin}.prototype.createChildren=function(){const value=initLoginFixture.call(this);window.talentLoginReady=true;return value;};
+window.talentFixture=()=> (${nativeFixture});` + tail));
 const packed = Buffer.from(zipSync(archive));
 const pageHtml = (await readFile('.tmp/ol-general-index/game-index.html', 'utf8')).replace('forbiddenConsole();', '');
 const cached = new Map(await Promise.all(['after.js', 'before.min.js', 'laya_a.sgs', 'aesresc.wasm'].map(async file =>
@@ -55,7 +60,7 @@ try {
   await page.goto('https://web.sanguosha.com/220/h5_2/index_210000.php', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.talentLoginReady && typeof CtrUtil !== 'undefined' && typeof CtrUtil.Ctr?.Ofb_Dec === 'function');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  await page.evaluate(async () => {
+  await page.evaluate(async openWindow => {
     const { manager, config, windows, guide } = talentFixture();
     const scope = new TalentTest.ResourceScope();
     const cfg = TalentTest.createConfigData(window, scope);
@@ -86,8 +91,8 @@ try {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText: async text => { audit.copied = text; },
     } });
-    ged.A(windowName);
-  });
+    ged[openWindow](windowName);
+  }, hasPromotion ? 'N' : 'A');
   try { await page.waitForFunction(() => audit.owner()?.treeItems?.count && audit.owner().HistroyNode, null, { timeout: 20000 }); }
   catch (error) {
     console.error(await page.evaluate(() => { const w = window.audit?.owner(); return { url: location.pathname, window: w?.name, loaded: w?.inited, attached: Boolean(w?.parent), season: w?.SeasonData, nodes: w?.treeItems?.count }; }));
@@ -95,10 +100,15 @@ try {
   }
   await page.evaluate(() => {
     // Close the fixture-only login prompt so the native dialog can be reused.
-    const loginPrompt = Laya.stage._children.find(layer => layer._children?.some(node => node.constructor.name === 'bN'));
+    const loginPrompt = Laya.stage._children.find(layer => typeof layer.HideConfirmWin === 'function' && layer.ConfirmWin?.parent);
     loginPrompt?.HideConfirmWin();
     audit.confirmWindow = () => loginPrompt?.ConfirmWin;
     audit.promptLayer = loginPrompt;
+    const owner = audit.owner();
+    if (owner.codexTxt) {
+      owner.UpdateWindow();
+      if (!owner.codexTxt.visible) throw new Error('promotion was not visible before the toolbox attached');
+    }
     audit.sim.refresh();
   });
   async function clickNative(getTarget, button = 'left') {
@@ -119,6 +129,13 @@ try {
   const entryLabels = await page.evaluate(() => audit.owner().contentSprite.drawContaniers
     .map(button => button.label).filter(label => ['模拟加点', '分享', '导入/分享'].includes(label)));
   assert.deepEqual(entryLabels, ['模拟加点', '分享']);
+  if (hasPromotion) {
+    assert.equal(await page.evaluate(() => {
+      const owner = audit.owner();
+      owner.UpdateWindow();
+      return owner.codexTxt.visible;
+    }), false);
+  }
   await page.screenshot({ path: resolve(out, 'native-entries.png') });
   const liveBefore = await page.evaluate(() => {
     const { history } = audit;
@@ -158,6 +175,7 @@ try {
     const click = (container, label) => container.drawContaniers.find(b => b.label === label).event('click');
     const view = win._children.find(child => child !== win && child instanceof win.constructor);
     if (!view || win.contentSprite.visible) throw new Error('simulation did not isolate the real window');
+    if (win.codexTxt && view.codexTxt.visible) throw new Error('promotion still overlays the estimate');
     const original = win.numTxt.text;
     click(view.simulationBar, '重置模拟');
     const empty = view.numTxt.text;
@@ -463,6 +481,7 @@ try {
     const reopened = win._children.find(child => child instanceof win.constructor);
     audit.scope.dispose();
     return win.contentSprite.visible && reopened.destroyed && win.numTxt.text === latest && !audit.sent.length &&
+      (!win.codexTxt || win.codexTxt.visible) &&
       !win.contentSprite.drawContaniers.some(button => ['模拟加点', '分享'].includes(button.label));
   });
   assert.ok(cleaned);
@@ -669,7 +688,7 @@ try {
   assert.equal(result.empty, '方案需 0 图册');
   assert.deepEqual(errors, []);
   const nativeRound = await page.evaluate(() => audit.history.roundId);
-  const report = { result, equip, tipClosedOnPickerOpen: true, tipClosedByX: true, tipClosedOnReset: true, tipClosedOnExit: true,
+  const report = { result, equip, promotionChecked: hasPromotion, tipClosedOnPickerOpen: true, tipClosedByX: true, tipClosedOnReset: true, tipClosedOnExit: true,
     mystery, beforeRefund, afterRefund, shared: { season: shared.season, nativeRound, round: shared.round, nodes: shared.nodes.length, boxes: shared.boxes, cost: shared.cost },
     plainZ: true, editableIgnored: true, shareReceiver: toyDist ? 'built Toy round trip' : 'local route fixture',
     entryLabels, nativeShare, imported, restored, cleaned, applySetup, applied, cleared, rejected, saveOnExit, errors };

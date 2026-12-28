@@ -383,7 +383,7 @@ export function management(ctx,content,cleanups) {
     settings(ctx,content);
     cleanups.push(()=>{ctx.manage.openPreference=null;});
   }
-  if(!ctx.microclient&&active==='market'){
+  if((typeof __SGS_TOOLBOX_MICROCLIENT__ === 'undefined' || !__SGS_TOOLBOX_MICROCLIENT__)&&!ctx.microclient&&active==='market'){
     const destroy=market(ctx,content);
     if(destroy)cleanups.push(destroy);
   }

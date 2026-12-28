@@ -5,7 +5,7 @@ export const officialPermissionGuide = [
   ['card-styles-extra', '卡面卡背拓展', '0.1.6'],
   ['backgrounds', '自定义背景', '0.2.32'],
   ['audio-schemes', '音乐与配音', '0.1.9'],
-  ['shanhetu', '山河图', '0.2.91'],
+  ['shanhetu', '山河图', '0.2.92'],
   ['cards', '卡牌', '0.1.146'],
   ['play-assist', '出牌辅助', '0.2.96'],
   ['daily-rewards', '日常领奖', '0.7.70'],
@@ -21,5 +21,5 @@ export const officialPermissionGuide = [
   ['ledger', '账本', '0.3.48'],
   ['recharge', '旧周月卡', '0.1.20'],
   ['shanhe-run', '山河图挂机', '0.2.19'],
-  ['studio', '新版座舱', '0.1.0'],
+  ['studio', '新版座舱', '0.1.1'],
 ];

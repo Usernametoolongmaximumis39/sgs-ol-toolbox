@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.7.105"
+    "version": "0.7.106"
   },
   "plugins": [
     {
@@ -105,7 +105,7 @@
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.91",
+      "version": "0.2.92",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -121,10 +121,10 @@
       "minCoreVersion": "0.6.469",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "调整战法预览和商店提示，区分尚未同步和确实没有战法的情况。",
-      "packageUrl": "packages/shanhetu/0.2.91.json",
-      "sha256": "32ab9a4e54607e2553f6a6d2bc73b0ab9ea9e950e67ec503d1b1b6e9b44377fb",
-      "nativeSignature": "01b2a709c4cd8679170caba0f4fe300ac356eb3c3c6234d2574ef38626857df49c622b7883b183a6412a0239698a143d913f1b82bde36dd9cafffba9193a4205"
+      "releaseNotes": "移除山河册里遮挡按钮和方案费用的进阶行牒推广文字。",
+      "packageUrl": "packages/shanhetu/0.2.92.json",
+      "sha256": "b8d556558235ac70e36a0ee0ffd04349a30b08e1e85a76d759775c1c8147e070",
+      "nativeSignature": "1b1f1cb020c74874441450312932c55e2fb71956c8440f7c4eb89f6452eb1fecf33d1311f3d946fa8ca6824a5ebb2a5cac915e3a3bcd6a3fc1fcf058e0b9dd0c"
     },
     {
       "id": "cards",
@@ -478,7 +478,7 @@
     {
       "id": "studio",
       "name": "新版座舱",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "icon": {
         "paths": [
           "M3 4h18v16H3z",
@@ -488,13 +488,13 @@
       "priority": 100,
       "categories": [],
       "contractVersion": 1,
-      "minCoreVersion": "0.7.103",
+      "minCoreVersion": "0.7.106",
       "apiVersion": 1,
-      "description": "整合功能搜索、常用入口、悬浮信息窗和按账号保存的布局。",
-      "releaseNotes": "提供新版座舱、工作台与布局编辑。停用后使用基础面板，保留已有布局。主动连接本地服务时会共享所选信息。",
-      "packageUrl": "packages/studio/0.1.0.json",
-      "sha256": "9ddf3fa46460c2ef14351ab611ffa99e0efe05f9c80d1f8a01b1109039a158d5",
-      "nativeSignature": "20e81eaaeae41dfcd4ab8d01e6856ad05d35d16511de698cc36fcfad0bc7a89069edcccf9d93faa0b24d2c8540cf7273eedeed4c9c0145df234d133a71914e08"
+      "description": "在中枢之外，提供平显、侧轨、母港和双域四套座舱形态。",
+      "releaseNotes": "可在中枢、平显、侧轨、母港和双域之间切换。停用后回到中枢，再启用可恢复上次选择。",
+      "packageUrl": "packages/studio/0.1.1.json",
+      "sha256": "41c726f33141f7eae3b161ccba6cf41dd671a149482a5495609313dec1a3f096",
+      "nativeSignature": "ddc75203958dae7ac56c9cea6827234b498917278d4a9d067ad55effe332157e2f119178fc24ed0f3dc9556069ad223ee0203de5dc983221b8509492b38fd707"
     },
     {
       "id": "audio-schemes",

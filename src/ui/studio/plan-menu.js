@@ -11,6 +11,7 @@ export function planMenu(ctx,plans){
   const popup=el('div','plan-menu');
   popup.id='st-plan-menu';popup.hidden=true;
   popup.setAttribute('role','menu');popup.setAttribute('aria-label','座舱形态');
+  mark.removeAttribute('aria-hidden');
   mark.setAttribute('role','button');mark.tabIndex=0;
   mark.setAttribute('aria-haspopup','menu');mark.setAttribute('aria-expanded','false');
   mark.setAttribute('aria-controls',popup.id);
@@ -98,5 +99,6 @@ export function planMenu(ctx,plans){
     ctx.planChanged.delete(syncBadge);
     badge.remove();arrow.remove();
     for(const name of ['role','tabindex','aria-haspopup','aria-expanded','aria-controls','aria-label','title'])mark.removeAttribute(name);
+    mark.setAttribute('aria-hidden','true');
   };
 }
