@@ -20,6 +20,17 @@ function responseHeader(raw, name) {
   return lines.length ? lines.map(line => line.slice(prefix.length).trim()).join(', ') : null;
 }
 
+// Mobile skin hosts omit CORS, so catalogue and asset reads go through this
+// bridge after access verification. Stable grants last until suspend; the
+// runtime does not re-check on a short timer. Beta grants follow ticket seconds.
+export function downloadGrantUntil(allowed, now = Date.now()) {
+  if (allowed === true) return Number.POSITIVE_INFINITY;
+  if (allowed?.beta === 'active' && Number.isSafeInteger(allowed.seconds) && allowed.seconds > 0) {
+    return now + allowed.seconds * 1000;
+  }
+  return 0;
+}
+
 function serveDownloads(port, transport, origin, ready, identity) {
   const requests = new Map();
   const page = window.document.defaultView ?? window;
@@ -61,7 +72,8 @@ function serveDownloads(port, transport, origin, ready, identity) {
         clearTimeout(timer);
         if (!requests.delete(id)) return;
         verifying = null;
-        if (allowed === true || allowed?.beta === 'active') grantedUntil = Date.now() + Math.min(36000,(allowed?.seconds ?? 36)*1000);
+        const until = downloadGrantUntil(allowed);
+        if (until) grantedUntil = until;
         // A failed check can leave the toolbox running in temporary mode.
         // Only explicit suspension or disposal should cancel public news reads.
         else suspend(true);
