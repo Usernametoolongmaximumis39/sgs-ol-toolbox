@@ -17,6 +17,7 @@ const bundle = await build({ stdin: { contents: `
   export { mountPluginUI } from './src/ui/plugin-ui.js';
   export { createLocalSkins } from './src/plugins/skins/local.js';
   export { createYjcmPicker } from './src/plugins/skins/yjcm-picker.js';
+  export { createYjcmEffectPicker } from './src/plugins/skins/yjcm-effect-picker.js';
   export { playYjcmSeatMotion, fitYjcmMotion } from './src/plugins/skins/yjcm-motion.js';
   export { buildYjcmData } from './src/plugins/skins/yjcm-data.js';
 `, resolveDir: process.cwd() }, bundle: true, write: false, format: 'iife', globalName: 'SkinEffectsCheck' });
@@ -464,6 +465,11 @@ try {
   const chooseArt = () => results.getByRole('button', { name: /皓露沁兰/ }).click();
   const effectSection = picker.locator('.skin-effects');
   const openEffects = async () => {
+    const shortcut = picker.locator('.effect-shortcut');
+    await shortcut.waitFor();
+    assert.equal(await shortcut.getAttribute('aria-label'), '动效绑定');
+    if (await shortcut.getAttribute('aria-expanded') !== 'true') await shortcut.press('Enter');
+    assert.equal(await shortcut.getAttribute('aria-expanded'), 'true');
     if (await effectSection.getAttribute('open') === null) await effectSection.locator('summary').first().click();
   };
   const selectedSkin = picker.locator('.result[aria-pressed=true]');
@@ -489,7 +495,23 @@ try {
   assert.ok(skillEffectLabels.includes('落宠'));
   assert.ok(skillEffectLabels.every(label => !/入场|攻击|闪避|形态切换/.test(label)));
   assert.match(await secondBinding.locator('option:checked').textContent(), /自动.*落宠/);
-  assert.match(await binding.locator('option:checked').textContent(), /自动.*无匹配/);
+  assert.equal(await binding.locator('option:checked').textContent(), '自动 · 哀尘');
+  // The catalogue now leaves a second action for 隽谋. Also test a single
+  // action reserved by an exact match, leaving the other skill unmatched.
+  const singleAction = await page.evaluate(() => {
+    const scope = new SkinEffectsCheck.ResourceScope();
+    const panel = SkinEffectsCheck.createYjcmEffectPicker({
+      document, window, canBind: true, icon: () => document.createElement('span'),
+      listen: scope.listen.bind(scope), onChange() {},
+    });
+    try {
+      panel.show([{ effects: { actions: [{ id: 421, name: '落宠', key: 'test-skill' }] } }]);
+      panel.setSkills([{ id: 3714, name: '隽谋' }, { id: 421, name: '落宠' }]);
+      return [...panel.root.querySelectorAll('select[data-skill]')].map(select => select.selectedOptions[0].textContent);
+    } finally { panel.stop(); scope.dispose(); }
+  });
+  assert.match(singleAction[0], /自动.*无匹配/);
+  assert.equal(singleAction[1], '自动 · 落宠');
   const selectedSkillEffect = await chooseOption(binding, '落宠');
   const secondSkillEffect = selectedSkillEffect;
   await secondBinding.selectOption(secondSkillEffect);
@@ -523,6 +545,7 @@ try {
   assert.deepEqual(await page.evaluate(() => skinEffects.effectBindings(101, 6123201)), {},
     'closing with a draft leaves the applied effect settings untouched');
   await page.evaluate(() => skinEffects.openPicker(false));
+  await openEffects();
   await binding.waitFor();
   assert.equal(await binding.inputValue(), selectedSkillEffect);
   assert.equal(await secondBinding.inputValue(), secondSkillEffect);
@@ -533,6 +556,7 @@ try {
     skinEffects.effectBindings(102, 6123201), skinEffects.effectBindings(101, 6133801)]), [{}, {}, {}]);
 
   await page.evaluate(() => skinEffects.openPicker(true));
+  await openEffects();
   await binding.waitFor();
   assert.match(await selectedSkin.textContent(), /皓露沁兰/);
   assert.notEqual(await effectSection.getAttribute('open'), null);
@@ -594,6 +618,8 @@ try {
   const resumeDraft = picker.getByRole('button', { name: '继续未完成配置' });
   await editTitle.waitFor();
   assert.match(await selectedSkin.textContent(), /皓露沁兰/, 'the bound skin opens ahead of a draft for a different skin');
+  assert.equal(await picker.locator('.body').evaluate(node => node.scrollTop), 0, 'bound skin opens on the grid');
+  await picker.getByRole('button', { name: '详情', exact: true }).press('Enter');
   assert.equal(await editTitle.evaluate(title => {
     const selection = title.closest('.selection');
     const body = selection.closest('.body').getBoundingClientRect();
@@ -604,6 +630,7 @@ try {
   await page.screenshot({ path: path.join(output, 'bound-skin-settings-248.png') });
   await resumeDraft.press('Enter');
   await picker.getByRole('heading', { name: '竭雨焚天', exact: true }).waitFor();
+  await openEffects();
   assert.equal(await binding.inputValue(), otherDraftEffect);
   assert.equal(await page.evaluate(() => skinEffects.settings.get('localSkin.1001.101').id), 6123201);
   await picker.getByRole('button', { name: '关闭', exact: true }).click();

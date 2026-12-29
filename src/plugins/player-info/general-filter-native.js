@@ -519,6 +519,34 @@ export function createNativeGeneralFilterExtension(ctx, view, scope, {
       }
     });
 
+    // Reuse the saved layout for a single draw. Do not invoke the native
+    // filter, reset handlers, subscriptions or dismissal logic during capture.
+    child.add(ctx.ui?.onOriginalScreenshot?.(tx => {
+      if (popup.destroyed || !popup.parent) return;
+      function place(node, values) {
+        if (!node || node.destroyed) return;
+        const changes = Object.entries(values).filter(([key, value]) => value != null && node[key] !== value);
+        if (!changes.length) return;
+        const refresh = () => {
+          if (!node.destroyed && node.invalidateUpdate) { node.invalidateUpdate(); tx.flush?.(node); }
+        };
+        tx.defer(refresh);
+        for (const [key, value] of changes) tx.set(node, key, value);
+        refresh();
+      }
+      place(popup, { x: saved.x, y: saved.y, width: saved.width, height: saved.height });
+      for (const key of ['bgSprite', 'windowBg', 'windowFrameBg', 'contentSprite']) {
+        if (saved[key]) place(popup[key], { width: saved[key][0], height: saved[key][1] });
+      }
+      if (saved.windowTilteBg) place(popup.windowTilteBg, { x: saved.windowTilteBg[0], width: saved.windowTilteBg[1] });
+      place(popup.titleTex, { x: saved.titleTexX });
+      place(popup.closeBtn, { x: saved.closeBtnX });
+      for (const [node, x, y, width] of saved.children) {
+        if (y >= 35 && y <= 180 && width >= 380 && width <= 425) place(node, { width });
+        else if (y >= 220) place(node, { x, y });
+      }
+      for (const [node, label] of savedCounts?.labels || []) place(node, { label });
+    }));
     syncUpcomingCounts();
   }
 

@@ -2,6 +2,7 @@ import { spendReason } from './permissions.js';
 
 // Account-owned opt-ins and a durable send journal. Never infer success from a send.
 export const LANDLORD_BEAN = 9030201;
+export const SILVER = 100011;
 export const EXCHANGE_DELAY = 5000;
 const natural = n => Number.isSafeInteger(n) && n >= 0;
 export const exchangeEligible = row => !!row && Number.isSafeInteger(row.id) && row.id > 0
@@ -10,8 +11,11 @@ export const exchangeEligible = row => !!row && Number.isSafeInteger(row.id) && 
   && row.owned === false && row.unlocked === true;
 
 export function createExchangeController({ adapter, settings, grants, now = () => Date.now(), enabled = () => true }) {
-  let owner = '', day = '', data = {}, countdown = null, status = '在商店商品右上角选择自动兑换', stopped = false;
-  const key = () => `account:${owner}:shop-exchange`;
+  const silver = adapter.currency === SILVER;
+  const currency = silver ? SILVER : LANDLORD_BEAN, unit = silver ? '银两' : '地主豆';
+  const hint = '在斗地主商店或银两道具页选择自动兑换';
+  let owner = '', day = '', data = {}, countdown = null, status = hint, stopped = false;
+  const key = () => `account:${owner}:${silver ? 'silver-exchange' : 'shop-exchange'}`;
   const save = () => settings.set(key(), data);
   function sync(reload = false) {
     const next = adapter.account(), nextDay = adapter.day();
@@ -38,17 +42,19 @@ export function createExchangeController({ adapter, settings, grants, now = () =
   function tick() {
     if (stopped || !sync(true)) { countdown = null; return; }
     if (!enabled()) { countdown = null; status = '商店自动兑换已暂停'; return; }
-    if (!data.selected.length) { countdown = null; status = '在商店商品右上角选择自动兑换'; return; }
-    const snapshot = adapter.snapshot();
-    if (!snapshot?.ready || snapshot.currency !== LANDLORD_BEAN || !natural(snapshot.balance)) {
-      countdown = null; status = '等待地主豆商店及限购数据'; return;
+    if (!data.selected.length) { countdown = null; status = hint; return; }
+    const snapshot = adapter.readSelection
+      ? adapter.readSelection([...data.selected, ...Object.keys(data.journal).map(Number)], reply)
+      : adapter.snapshot();
+    if (!snapshot?.ready || snapshot.currency !== currency || !natural(snapshot.balance)) {
+      countdown = null; status = `等待${unit}商店及限购数据`; return;
     }
     const { balance, rows } = snapshot;
     // A sent request blocks all subsequent purchases until both limit and balance settle.
     for (const [id, attempt] of Object.entries(data.journal)) {
       const row = rows.find(item => String(item.id) === id);
-      const settled = row ? row.bought >= attempt.bought + attempt.count : attempt.confirmed === true;
-      if (settled && balance !== attempt.balance) {
+      const settled = row ? row.bought >= attempt.bought + attempt.count : !silver && attempt.confirmed === true;
+      if (settled && (silver ? balance < attempt.balance : balance !== attempt.balance)) {
         delete data.journal[id]; save();
       } else if (attempt.day !== day) {
         // Fresh daily limit data permits a new day, never a same-day blind resend.
@@ -68,20 +74,25 @@ export function createExchangeController({ adapter, settings, grants, now = () =
       if (!count) { data.wait[id] = { balance }; save(); continue; }
       candidate = { ...row, count, balance, day }; break;
     }
-    if (!candidate) { countdown = null; status = '已兑换至限购上限，或等待地主豆余额变化'; return; }
+    if (!candidate) {
+      countdown = null;
+      const pending = silver && data.selected.some(id => !natural(rows.find(row => row.id === id)?.bought));
+      status = pending ? '等待银两商品及限购数据' : `已达限购上限或等待${unit}余额变化`;
+      return;
+    }
     if (grants && !grants.has('spend')) {
       // The next tick starts a fresh five-second countdown after consent.
       countdown = null;
-      void grants.request('spend', '商店自动兑换会扣除地主豆。' + spendReason);
+      void grants.request('spend', `商店自动兑换会扣除${unit}。` + spendReason);
       status = grants.blocked('spend') ? '未获得消费与道具权限，已暂停兑换' : '等待消费与道具权限';
       return;
     }
-    const fingerprint = row => JSON.stringify([row.id, row.price, row.bought, row.limit, row.period, row.count, row.balance, row.day]);
+    const fingerprint = row => JSON.stringify([row.id, row.price, row.bought, row.limit, row.period, row.interval, row.count, row.balance, row.day]);
     if (!countdown || fingerprint(countdown) !== fingerprint(candidate)) {
       countdown = { ...candidate, until: now() + EXCHANGE_DELAY };
     }
     const seconds = Math.max(0, Math.ceil((countdown.until - now()) / 1000));
-    status = `${candidate.name || '所选商品'} ×${candidate.count} · ${seconds} 秒后兑换（消耗 ${candidate.count * candidate.price} 地主豆）`;
+    status = `${candidate.name || '所选商品'} ×${candidate.count} · ${seconds} 秒后兑换（消耗 ${candidate.count * candidate.price} ${unit}）`;
     if (seconds) return;
     // Re-read at expiry; adapter.buy also checks identity, currency, price and count.
     const attempt = { ...candidate }, expectedOwner = owner;
@@ -109,12 +120,12 @@ export function createExchangeController({ adapter, settings, grants, now = () =
     } else {
       const balance = adapter.snapshot()?.balance;
       data.wait[id] = { balance: natural(balance) ? balance : data.journal[id].balance };
-      delete data.journal[id]; save(); status = '兑换失败，等待地主豆余额变化';
+      delete data.journal[id]; save(); status = `兑换失败，等待${unit}余额变化`;
     }
     tick();
   }
   return { tick, toggle, selected, reply,
-    view() { sync(); return { status, countdown: countdown ? { ...countdown, seconds: Math.max(0, Math.ceil((countdown.until - now()) / 1000)) } : null }; },
+    view() { sync(); return { active: !!data.selected?.length, status, countdown: countdown ? { ...countdown, seconds: Math.max(0, Math.ceil((countdown.until - now()) / 1000)) } : null }; },
     stop() { stopped = true; countdown = null; },
   };
 }

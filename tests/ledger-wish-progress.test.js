@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ResourceScope } from '../src/core/resources.js';
+import { originalFrame } from './helpers/native-original-frame.js';
 import { createWishProgress } from '../src/plugins/ledger/wish-progress/native.js';
 
 function fixture(t, cached = true) {
@@ -20,7 +21,7 @@ function fixture(t, cached = true) {
     window: { Laya: { stage, Event: { UNDISPLAY: 'undisplay' } } },
     ui: { nativeTheme: { bind() { themed++; return () => themed--; } } },
     reportError(e) { throw e; } };
-  const progress = createWishProgress(ctx);
+  const capture = originalFrame(ctx), progress = createWishProgress(ctx);
   const tick = () => { now += 1100; progress.tick(); };
   const view = () => ({
     parent: stage, vo: { RoundID: 1 }, proBar: { LabelField: { text: '原生' }, height: 20 },
@@ -28,9 +29,22 @@ function fixture(t, cached = true) {
     on(type, caller, fn) { this.listener = fn; },
     off(type, caller, fn) { if (fn === this.listener) this.listener = null; },
   });
-  return { ctx, windows, handlers, events, scope, stage, tick, view, progress,
+  return { ctx, windows, handlers, events, scope, stage, tick, view, progress, capture,
     counts: () => ({ scanned, proxies, themed }) };
 }
+
+test('原版截图取最新祈愿文本，保留截图前的进度展示', t => {
+  const f = fixture(t), view = f.view(), label = view.proBar.LabelField;
+  f.handlers.general = { caller: { GetSelectVoByRound: () => ({ SplitNum: 10 }),
+    GetCurUpGeneralDataByRound: () => ({ ratio: 4321, wish_item: 1 }) } };
+  f.windows.set('GeneralWishWindow', view);
+  f.tick();
+  assert.equal(label.text, '4.321/10');
+  f.capture(() => assert.equal(label.text, '原生'));
+  label.text = '新进度'; f.tick();
+  f.capture(() => assert.equal(label.text, '新进度'));
+  assert.equal(label.text, '4.321/10');
+});
 
 test('祈愿只查已知窗口缓存，未打开时不遍历舞台和协议，回包与管理器更换均不串用基线', async t => {
   const f = fixture(t);

@@ -136,8 +136,10 @@ function startDownload(url, limit, timeout, label = '更新', resource) {
   });
   return { promise, cancel() { request?.destroy(new Error(label + '下载已取消')); } };
 }
-function download(url, limit, timeout, options) {
-  return startDownload(url, limit, timeout, '更新', options).promise;
+function download(url, limit, timeout, options, setCancel) {
+  const job = startDownload(url, limit, timeout, '更新', options);
+  setCancel?.(job.cancel);
+  return job.promise;
 }
 function scriptManifest(bytes) {
   const manifest = JSON.parse(bytes.toString('utf8'));

@@ -167,6 +167,11 @@ function createRow(ctx, L, parent, seat, dispatcher) {
   const releaseTheme = theme?.watch(paint, { target: root });
   return {
     parent, seat, anchor: null, mask: 0,
+    original(tx) {
+      for (const [node, saved] of concealed) {
+        if (!node.destroyed && node.alpha === 0) tx.set(node, 'alpha', saved.alpha);
+      }
+    },
     update({ ordered, current, placement, button: nextButton, effectTags, choosing, canOperate }) {
       // Native selection can briefly detach and reuse the history button.
       if (!nextButton && choosing && button && !button.parent && !button.destroyed) nextButton = button;
@@ -195,6 +200,7 @@ function createRow(ctx, L, parent, seat, dispatcher) {
 
 export function createQuanyuDisplay(ctx) {
   const rows = new Map(), history = new Map();
+  ctx.ui?.onOriginalScreenshot?.(tx => { for (const row of rows.values()) row.original(tx); });
   function hide() { for (const row of rows.values()) row.dispose(); rows.clear(); }
   function clear() { hide(); history.clear(); }
   return { hide, clear,

@@ -62,5 +62,6 @@ export function followOfficialBackground({ game, layer, dispatcher, eligible, on
     dispose(true);
     throw error;
   }
-  return { layer, dispatcher, dispose, request: () => scene.OnNormalWallPaperChange() };
+  return { layer, dispatcher, dispose, request: () => scene.OnNormalWallPaperChange(),
+    get activeOverride() { return selectedId === undefined ? null : native; } };
 }

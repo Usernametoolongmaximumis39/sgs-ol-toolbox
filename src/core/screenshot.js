@@ -15,23 +15,72 @@ export function gameCanvas(win) {
   return { canvas, rect };
 }
 
-// Only our in-game native additions. Do not hide skin controls in hall windows.
-export function hideNativeOverlays(stage) {
-  const saved = [], queue = stage ? [stage] : [], seen = new Set();
-  for (let i = 0; i < queue.length; i++) {
-    const node = queue[i];
-    if (!node || node.destroyed || seen.has(node)) continue;
-    seen.add(node);
-    if (['sgs-toolbox-hand-sort', 'sgs-toolbox-countdown'].includes(node.name)) {
-      saved.push([node, node.visible]); node.visible = false;
-    } else if (Array.isArray(node._children)) queue.push(...node._children);
-  }
-  return () => { for (const [node, visible] of saved) if (!node.destroyed) node.visible = visible; };
+// Preparation, offscreen render and rollback share one JS turn. Never yield
+// to Laya's next frame, a loader, or the game's networking while masked.
+export function hideNativeOverlays(stage, prepare) {
+  const undo = [];
+  let closed = false;
+  const defer = fn => {
+    if (closed) throw new Error('本次截图已结束');
+    undo.push(fn);
+  };
+  // Text and flat renderers normally update their draw commands next frame.
+  const flush = (node, key) => {
+    if (!node || node.destroyed) return;
+    if (/^(?:text|font|fontSize|bold|color|stroke|strokeColor|italic|align|valign|underline|width|height)$/.test(key)) node.typeset?.();
+    if (key === 'label') node._text?.typeset?.();
+    if (node.drawed && node.render && !node.render.destroyed && node.invalidateUpdateFlag === true &&
+        (typeof node.drawTexture === 'function' || typeof node.drawText === 'function')) node.update?.();
+  };
+  const set = (node, key, value) => {
+    if (!node || node.destroyed) return;
+    const previous = node[key];
+    if (Object.is(previous, value)) return;
+    const own = Object.prototype.hasOwnProperty.call(node, key);
+    // Register before invoking a Laya setter. Some change their internal
+    // field before throwing. An inherited data property must stay inherited.
+    defer(() => {
+      if (node.destroyed) return;
+      if (!own && Object.prototype.hasOwnProperty.call(node, key)) delete node[key];
+      else node[key] = previous;
+      flush(node, key);
+    });
+    node[key] = value;
+    flush(node, key);
+  };
+  const hide = node => set(node, 'visible', false);
+  const restore = () => {
+    if (closed) return;
+    closed = true;
+    let failure;
+    while (undo.length) {
+      try { undo.pop()(); } catch (error) { failure ||= error; }
+    }
+    if (failure) throw failure;
+  };
+  try {
+    prepare?.({ set, hide, defer, flush });
+    const queue = stage ? [stage] : [], seen = new Set();
+    for (let i = 0; i < queue.length; i++) {
+      const node = queue[i];
+      if (!node || node.destroyed || seen.has(node)) continue;
+      seen.add(node);
+      if (/^(?:sgs|toolbox)-/.test(node.name)) { hide(node); continue; }
+      if (Array.isArray(node._children)) queue.push(...node._children);
+      // Classic draws some labels outside the regular Laya child list.
+      for (const key of ['drawContaniers', 'textureList', 'Childs']) {
+        const list = Object.getOwnPropertyDescriptor(node, key)?.value;
+        if (Array.isArray(list)) queue.push(...list);
+      }
+    }
+    restore.changed = undo.length > 0;
+    return restore;
+  } catch (error) { restore(); throw error; }
 }
 
-export function captureNative(win, canvas, hide) {
+export function captureNative(win, canvas, hide, prepare) {
   const doc = win.document, stage = win.Laya?.stage;
-  const restore = hide ? hideNativeOverlays(stage) : () => {};
+  const restore = hide ? hideNativeOverlays(stage, prepare) : () => {};
   let rendered;
   try {
     const output = doc.createElement('canvas');
@@ -41,7 +90,7 @@ export function captureNative(win, canvas, hide) {
     const context = output.getContext('2d');
     if (typeof stage?.drawToCanvas !== 'function') {
       // A normal 2D canvas is sufficient in tests/older clients; WebGL needs a fresh render.
-      if (!canvas.getContext('2d')) throw new Error('当前游戏引擎不支持截图，请刷新游戏后重试');
+      if (restore.changed || !canvas.getContext('2d')) throw new Error('当前游戏引擎不支持截图，请刷新游戏后重试');
       context.drawImage(canvas, 0, 0, width, height); return output;
     }
     rendered = stage.drawToCanvas(width, height, 0, 0);
@@ -66,15 +115,25 @@ export function captureNative(win, canvas, hide) {
   } finally { try { rendered?.destroy?.(); } finally { restore(); } }
 }
 
-export async function captureGameImage(win, game, { hideUI = true, stampScreenshot } = {}) {
-  const { canvas, rect } = gameCanvas(win), inGame = game.isInGame();
+function pngBlob(output) {
+  return new Promise((resolve, reject) => output.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG 截图生成失败')), 'image/png'));
+}
+
+export function captureGameImage(win, game, { hideUI = true, stampScreenshot, prepare } = {}) {
+  const { canvas, rect } = gameCanvas(win);
+  // Fail synchronously on a missing original, before starting a clipboard
+  // operation. A rejected ClipboardItem could otherwise mask the actual cause.
+  if (hideUI) return pngBlob(captureNative(win, canvas, true, prepare));
   const stamp = stampScreenshot?.();
-  const output = captureNative(win, canvas, hideUI && inGame), ctx = output.getContext('2d');
+  return composeOverlays(win, captureNative(win, canvas, false), rect, stamp);
+}
+
+async function composeOverlays(win, output, rect, stamp) {
+  const ctx = output.getContext('2d');
   // DOM overlays are omitted from the copy, never removed from the live game.
   const layerOrder = host => Math.max(Number(win.getComputedStyle(host).zIndex) || 0,
     ...[...(host.shadowRoot?.children || [])].filter(child => !child.classList.contains('toast')).map(child => Number(win.getComputedStyle(child).zIndex) || 0));
   const hosts = [...win.document.querySelectorAll('[data-sgs-toolbox]')]
-    .filter(host => !(hideUI && (host.dataset.sgsToolbox === 'core' || /^(?:floating|bar|rail|widget)-/.test(host.dataset.sgsToolbox) || inGame)))
     .sort((a, b) => layerOrder(a) - layerOrder(b));
   for (const host of hosts) {
     const css = win.getComputedStyle(host);
@@ -90,32 +149,57 @@ export async function captureGameImage(win, game, { hideUI = true, stampScreensh
       width * output.width / rect.width, height * output.height / rect.height);
   }
   stamp?.(output, ctx);
-  return new Promise((resolve, reject) => output.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG 截图生成失败')), 'image/png'));
+  return pngBlob(output);
 }
 
-export function createScreenshotController({ window: win, game, settings, scope, notify, stampScreenshot }) {
+export function createScreenshotController({ window: win, game, settings, scope, notify, stampScreenshot,
+  getAccount, cardStyles, backgrounds }) {
   let busy = false;
-  async function capture() {
-    if (busy || scope.closed) return;
+  const hooks = new Set();
+  scope.add(() => hooks.clear());
+  function onOriginalScreenshot(fn) {
+    if (!scope.closed) hooks.add(fn);
+    return () => hooks.delete(fn);
+  }
+  function prepare(tx) {
+    backgrounds?.prepareOriginalScreenshot?.(tx);
+    cardStyles?.prepareOriginalScreenshot?.(tx);
+    for (const fn of hooks) fn(tx);
+  }
+  async function copy(withId) {
+    if (busy || scope.closed) return false;
     busy = true;
     try {
       if (!win.ClipboardItem || !win.navigator.clipboard?.write) throw new Error('浏览器不支持图片剪贴板，请使用 HTTPS 页面和新版 Chrome / Edge');
+      let id = '';
+      if (withId) {
+        try {
+          const current = getAccount?.()?.id;
+          if (/^[1-9]\d*$/.test(current) && Number.isSafeInteger(Number(current))) id = String(current);
+        } catch { /* Screenshot alone remains useful during login transitions. */ }
+      }
       // Start clipboard write within the click/key gesture, before rendering awaits.
-      const image = captureGameImage(win, game, { hideUI: settings.get('screenshotHideUI', true), stampScreenshot });
+      const image = captureGameImage(win, game, { hideUI: withId || settings.get('screenshotHideUI', true), stampScreenshot, prepare });
       image.catch(() => {});
       // Chromium 85 accepts Blob values only; promise-valued ClipboardItem
       // entries were added in later Chromium versions.
-      const png = MICROCLIENT ? await image : image;
-      await win.navigator.clipboard.write([new win.ClipboardItem({ 'image/png': png })]);
-      if (!scope.closed) notify('游戏截图已复制到剪贴板');
+      const data = { 'image/png': MICROCLIENT ? await image : image };
+      if (id) data['text/plain'] = new win.Blob(['三国杀OL ID：' + id], { type: 'text/plain' });
+      if (scope.closed) return false;
+      await win.navigator.clipboard.write([new win.ClipboardItem(data)]);
+      if (!scope.closed) notify(!withId ? '游戏截图已复制到剪贴板' : id
+        ? '原版截图和游戏 ID 已复制到剪贴板' : '未读取到游戏 ID，已仅复制原版截图');
+      return true;
     } catch (error) {
       if (!scope.closed) notify(error?.name === 'NotAllowedError' ? '无法复制截图：请允许此页面访问剪贴板，再点击截图重试' : `截图失败：${error?.message || error}`);
+      return false;
     } finally { busy = false; }
   }
+  const capture = () => copy(false);
   scope.listen(win.document, 'keydown', event => {
     if (event.defaultPrevented || event.repeat || event.isComposing || isTyping(event)) return;
     if (!matchesShortcut(event, settings.get('screenshotShortcut', DEFAULT_SCREENSHOT_SHORTCUT))) return;
     event.preventDefault(); event.stopPropagation(); void capture();
   });
-  return { capture };
+  return { capture, onOriginalScreenshot, captureForTaoyuan: () => copy(true) };
 }

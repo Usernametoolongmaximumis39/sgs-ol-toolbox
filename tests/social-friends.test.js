@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPluginNative } from '../src/core/plugin-native.js';
 import {ResourceScope} from '../src/core/resources.js';
+import { originalFrame } from './helpers/native-original-frame.js';
 import { cleanPreferences } from '../src/shared/sync-preferences.js';
 import {userId,captureFriends,normalizeRecord,normalizeDeletions,pinnedFirst} from '../src/plugins/social/model.js';
 import {createFriendManagement} from '../src/plugins/social/friends.js';
@@ -42,6 +43,26 @@ function fixture(){
  function row(data){const r={data,vipIcon:{x:168,y:2,visible:false},vipSprite:{visible:false},addChild(p){this.pin=p},updateVipCrown(){this.vipIcon.visible=this.vipSprite.visible=false},updateGameStatus(){},initData(d){this.data=d}};rows.push(r);return r}
  return {scope,storage,messages,errors,requests,self,manager,a,b,stage,ctx,row};
 }
+test('原版截图恢复好友图标和行位置，不改置顶或请求资料', t => {
+ const f = fixture(), capture = originalFrame(f.ctx);
+ t.after(() => f.scope.dispose());
+ const a = f.row(f.a), b = f.row(f.b);
+ const view = { goodFriendsList: [a,b], gap: 2,
+   itemResizeHandler() { this.goodFriendsList.forEach((item,i) => { item.y = 10 + i*22; item.height = 20; }); } };
+ f.stage._children = [view,a,b];
+ const runtime = createFriendManagement(f.ctx);
+ runtime.togglePin('1000000002');
+ capture(() => {
+   assert.equal(b.pin.visible, false);
+   assert.equal(b.vipSprite.visible, false);
+   assert.deepEqual([a.y,b.y], [10,32]);
+ });
+ assert.deepEqual([a.y,b.y], [32,10]);
+ assert.equal(b.pin.visible, true);
+ assert.equal(b.vipSprite.visible, true);
+ assert.equal(view.goodFriendsList[0], b);
+ assert.deepEqual(f.requests, []);
+});
 test('native friend sorting, non-VIP pin and one-time rename are account isolated; disable restores owned UI',()=>{
  const f=fixture(),a=f.row(f.a),b=f.row(f.b),view={manager:f.manager,goodFriendsList:[a,b],itemResizeHandler(){this.layout=(this.layout||0)+1}};f.stage._children=[view,a,b];
  const run=createFriendManagement(f.ctx);

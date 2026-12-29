@@ -117,11 +117,11 @@ export function bindOfficialWallpaper(ctx, laya, owner, scope, visible, { deferT
   scope.add(() => { for (const tile of bound.values()) tile.scope.dispose(); bound.clear(); });
   return () => {
     click++;
-    const items = [owner.wallPaperItems, owner.wallPaperSkinItems, owner.wallPaperLiveItems];
+    const items = [owner.wallPaperItems, owner.wallPaperSkinItems, owner.wallPaperLiveItems].map(nodes => new Set(nodes));
     for (const [item, tile] of bound) {
-      if (item.destroyed || !items[tile.tab]?.includes(item)) { tile.scope.dispose(); bound.delete(item); }
+      if (item.destroyed || !items[tile.tab].has(item)) { tile.scope.dispose(); bound.delete(item); }
     }
-    for (const [tab, nodes] of items.entries()) for (const item of nodes ?? []) {
+    for (const [tab, nodes] of items.entries()) for (const item of nodes) {
       if (!item || item.destroyed || typeof item.useWall !== 'function') continue;
       let tile = bound.get(item);
       if (!tile) {

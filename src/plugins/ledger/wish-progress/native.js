@@ -5,6 +5,15 @@ import { ResourceScope } from '../../../core/resources.js';
 // Ported from the local 2.6.8 implementation; never sends draw requests.
 export function createWishProgress(ctx) {
 const labels = new Map(), theme = ctx.ui.nativeTheme; let lastAccount = null;
+ctx.ui.onOriginalScreenshot?.(tx => {
+    for (const { label, saved, applied } of labels.values()) {
+        if (label.destroyed) continue;
+        for (const [key, value] of Object.entries(applied)) {
+            if (label[key] === value) tx.set(label, key, saved[key]);
+        }
+        for (const key of ['color', 'strokeColor']) if (label[key] !== saved[key]) tx.set(label, key, saved[key]);
+    }
+});
 var views = new Map();
 const windows = new Map();
 var managers = {};
@@ -90,7 +99,7 @@ function render(kind, v) {
     let binding = labels.get(v);
     if (binding?.label !== label) {
         releaseLabel(v);
-        const saved = Object.fromEntries(Object.keys(properties).map(key => [key, label[key]]));
+        const saved = Object.fromEntries([...Object.keys(properties), 'color', 'strokeColor'].map(key => [key, label[key]]));
         // The game backdrop stays dark when the toolbox switches to a light palette.
         const light = () => ctx.themes?.current?.tokens?.scheme === 'light';
         const release = theme.bind(label, { color: p => light() ? p.surface : p.text, strokeColor: p => light() ? p.text : p.surface });
@@ -99,6 +108,7 @@ function render(kind, v) {
     }
     // Laya schedules a full typeset even when the font, boldness or stroke is unchanged.
     for (const [key, value] of Object.entries(properties)) if (label[key] !== value) {
+        if (label[key] !== binding.applied[key]) binding.saved[key] = label[key];
         label[key] = value;
         binding.applied[key] = label[key];
     }

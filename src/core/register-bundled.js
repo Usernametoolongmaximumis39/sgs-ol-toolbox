@@ -42,6 +42,25 @@ export async function registerBundledPackages(manager, scope, onlyPlugin) {
   });
   if (BETA) replacements.ledger.push('34d9cc674d6a6de1bc4e864971534cefbec0ea52bc4353dfeea2a8177a4093de');
   if (DEVELOPMENT) replacements.ledger.push('149155e68884c22eb027d41cb5ce46829d3441bd8365567515b9a00d86837542');
+  // Verified 0.7.124-dev packages. Keep disabled, uninstalled and rolled-back choices.
+  if (DEVELOPMENT) {
+    replacements.studio.push('7faa4af18602fe1163575b2491e50d8851bc5e559dafdade50dbe04fe76c7f43');
+    replacements['social'] = [...(replacements['social'] ?? []), '6169602aad76d0c542ce6704ae85c187d85e07c542b5d1c0251b15547525cd38'];
+    replacements['player-info'] = [...(replacements['player-info'] ?? []), 'a2f20865b73a3b2e9259bc2e53ea9bc9f96b9c381dce7d39327a212145365e6f'];
+    replacements['shanhetu'] = [...(replacements['shanhetu'] ?? []), 'be2e10827494d1c8a42c9ff9a1b3240c2891d55bad4d6b89609d56539642aee1'];
+    replacements['cards'] = [...(replacements['cards'] ?? []), '62875c7efa3e626e6e31ee501168df0c5a8db02dfe3cb091ff7b873a78444b78'];
+    replacements['play-assist'] = [...(replacements['play-assist'] ?? []), '4e85326ad63845fc449b01d4787e211dcfd1900488db3449ed02df4a6e9e67fe'];
+    replacements['taoyuan'] = [...(replacements['taoyuan'] ?? []), '8bd8f25db721f1ed8c19b2612ec23a71f8d181092f1afd6bf489a351fb290cb5'];
+    replacements['effects'] = [...(replacements['effects'] ?? []), 'b42ddffe3d49aaa66d3471b59d2102984ff3649def6ad74f22d26a205020ff10'];
+    replacements['skins'] = [...(replacements['skins'] ?? []), 'cb3c33f02a2de69beb11e207e703fdf4bfb6cfe6bb8a10a80070647cc1135095'];
+    replacements['poker-lobby'] = [...(replacements['poker-lobby'] ?? []), '126c3bc622fae412a43a821803039ecf92489f34f9e2f166e902a5c13f2df033'];
+    replacements['ledger'] = [...(replacements['ledger'] ?? []), '76a03602bd14b51cc6f71544022edd38e4a9865148f77f82724572a0e2db0d2b'];
+  }
+  if (DEVELOPMENT) replacements.taoyuan.push(
+    '5725db84602854301d585bb356fdd8cf6ee5dc9a5247c39a5fc6e967049b3664',
+    'a7246028dd7904b3066e8f658854ffe116586a0f056eb15abc3782dfd104eef3',
+    '4cefb18b9c96b2fb0cc775a3f3a6b72be7e45ef1c00140691997834fa35e9b01',
+  );
   if (DEVELOPMENT) replacements['daily-rewards'] = [...REPLACED_REWARD_PACKAGES,
     '3c02adc767664fed1fc943d94cdd4599e6c7c8f94bcfef978016d9d36bc653c5'];
   if (DEVELOPMENT) replacements.appearances = [...replacements.appearances,

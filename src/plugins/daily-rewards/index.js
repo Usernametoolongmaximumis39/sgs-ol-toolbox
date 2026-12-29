@@ -7,6 +7,7 @@ import { createCodeSources } from './code-sources.js';
 import { rewardExclusions } from './exclusions.js';
 import { createExchangeController } from './exchange.js';
 import { createExchangeAdapter } from './exchange-native.js';
+import { createSilverAdapter } from './silver-shop.js';
 import { createExchangeUI } from './exchange-ui.js';
 import { DAILY_FREE_GIFT_KEY } from './daily-free-gift.js';
 import { createRewardPermissions } from './permissions.js';
@@ -26,8 +27,8 @@ function rewardSceneReady(ctx) {
 }
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.71', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '修复在线奖励、邮件和部分活动漏领，增加主线章节基础奖励和累计祈福达标奖励。根据设置申请剪贴板、上传或消费权限。开启福利领奖并授权消费后，发财树缺斧子时会按游戏定价自动购买一把。', minCoreVersion: '0.7.96', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.72', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '银两商店的道具页新增自动兑换，默认不选商品。开启自动领取并授予消费权限后，点限购商品旁的「自动」，5 秒后会花银两买至限额。余额不足时先买能负担的份数，余额变化后可能继续。点「已选」可取消后续购买。', minCoreVersion: '0.7.96', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));
@@ -36,7 +37,13 @@ export default {
     ctx.registerPokerBeanClaim?.(controller.claimBeans);
     const exchangeAdapter = createExchangeAdapter(ctx, native);
     const exchange = createExchangeController({ adapter: exchangeAdapter, settings: ctx.settings, grants, enabled: controller.automaticEnabled });
-    const exchangeUI = createExchangeUI(ctx, exchange, exchangeAdapter);
+    const silverAdapter = createSilverAdapter(ctx, native);
+    const silver = createExchangeController({ adapter: silverAdapter, settings: ctx.settings, grants, enabled: controller.automaticEnabled });
+    const exchangeUI = createExchangeUI(ctx, exchange, exchangeAdapter, { controller: silver, adapter: silverAdapter });
+    function exchangeStatusText() {
+      const beans = exchange.view(), money = silver.view();
+      return money.active ? [beans.active && beans.status, '银两道具 · ' + money.status].filter(Boolean).join(' / ') : beans.status;
+    }
     const exchangeLabels = new Set();
     function onExchangeUpdate(reply) {
       if (reply) exchange.reply(reply.id, reply.result);
@@ -46,15 +53,15 @@ export default {
       exchangeAdapter.bind(onExchangeUpdate);
       exchange.tick();
       // Request only after the account/day transition has invalidated the snapshot.
-      const account = exchangeAdapter.account();
-      if (account && ctx.settings.get(`account:${account}:shop-exchange`, {}).selected?.length) exchangeAdapter.refresh();
+      if (exchange.view().active) exchangeAdapter.refresh();
+      silver.tick();
       exchangeUI.refresh();
       if (exchangeLabels.size) {
-        const { status } = exchange.view();
+        const status = exchangeStatusText();
         for (const label of exchangeLabels) if (label.textContent !== status) label.textContent = status;
       }
     };
-    ctx.scope.interval(exchangeTick, 250); ctx.scope.add(() => exchange.stop());
+    ctx.scope.interval(exchangeTick, 250); ctx.scope.add(() => { exchange.stop(); silver.stop(); });
     ctx.ui.registerPanel({ id: 'main', title: '日常领奖', category: 'automation', priority: 32768, render(container) {
       const doc = ctx.document;
       const el = (tag, text, className) => { const node = doc.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };
@@ -159,7 +166,7 @@ export default {
       };
       controller.refresh(); render(controller.snapshot());
       const off = controller.subscribe(render);
-      const exchangeStatus = el('p', exchange.view().status, 'muted reward-status');
+      const exchangeStatus = el('p', exchangeStatusText(), 'muted reward-status');
       root.append(exchangeStatus); exchangeLabels.add(exchangeStatus);
       return () => { exchangeLabels.delete(exchangeStatus); off(); root.remove(); };
     } });

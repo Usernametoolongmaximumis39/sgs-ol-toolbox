@@ -7,6 +7,7 @@ const { protectDevice } = require('./accounts-store.cjs');
 const { readJSON, writeJSON } = require('./runtime-cache.cjs');
 const { publicUserCode } = require('../src/shared/public-sync-account.js');
 const { ACCESS_TIMEOUT_MS } = require('../src/shared/access-timeout.js');
+const { ACCESS_FAILURE } = require('../src/shared/access-failure.js');
 
 // The installation value never crosses IPC. Concurrent windows wait on one
 // initialization. On first use only one process can claim the file. A short
@@ -50,22 +51,47 @@ async function installation(directory, protect) {
 
 function createAccessVerifier(directory, download, protect = protectDevice) {
   let ready;
-  const pending = new WeakSet();
+  const pending = new WeakMap();
   const beta = typeof __SGS_TOOLBOX_BETA__ !== 'undefined' && __SGS_TOOLBOX_BETA__;
+  const fields = beta ? ['action', 'code', 'beta'] : ['action', 'code'];
   return async function verify(sender, request) {
-    const code = request.code;
-    if (!code || publicUserCode(code) !== code || Object.keys(request).length !== (beta ? 3 : 2) ||
+    const code = request?.code;
+    if (!code || publicUserCode(code) !== code || Object.keys(request).length !== fields.length ||
+        !fields.every(key => Object.prototype.hasOwnProperty.call(request, key)) ||
         (beta && !['request', 'poll'].includes(request.beta)) ||
-        request.action !== 'verify-access' || pending.has(sender)) throw Error('无效的微端核验请求');
-    pending.add(sender);
+        request.action !== 'verify-access') throw Error('无效的微端核验请求');
+    const page = sender.getURL(), expires = Date.now() + ACCESS_TIMEOUT_MS;
+    // A reconnect can replace a login before the previous IPC call returns.
+    // Keep one active transport and only the newest waiting login per webview.
+    let slot = pending.get(sender);
+    if (slot) {
+      await new Promise((resolve, reject) => {
+        slot.next?.reject(Error('微端核验已替换'));
+        slot.next = { resolve, reject };
+        try { slot.cancel?.(); } catch { /* Wait for the running download to settle. */ }
+        slot.cancel = null;
+      });
+    } else {
+      slot = {};
+      pending.set(sender, slot);
+    }
+    const stale = () => slot.next || Date.now() >= expires || sender.isDestroyed?.() || sender.getURL() !== page;
+    let failure = ACCESS_FAILURE.desktop;
     try {
+      if (stale()) throw Error();
+      failure = ACCESS_FAILURE.storage;
       if (!ready) ready = installation(directory(), protect).catch(error => { ready = null; throw error; });
       const { device, legacy } = await ready;
+      failure = ACCESS_FAILURE.desktop;
+      if (stale()) throw Error();
       const nonce = randomBytes(16).toString('hex');
       const body = Buffer.from(JSON.stringify({ code, device, nonce, ...(beta && { beta: request.beta }), client: legacy ? undefined : 'microclient' }));
+      failure = ACCESS_FAILURE.network;
       const bytes = await download('https://redeem.3gs.xyz/toolbox/access', 1024, ACCESS_TIMEOUT_MS, { body,
-        headers: { Origin: new URL(sender.getURL()).origin, Accept: 'application/vnd.sgs.access.v2+json',
-          'Content-Type': 'application/json', 'Content-Length': body.length } });
+        headers: { Origin: new URL(page).origin, Accept: 'application/vnd.sgs.access.v2+json',
+          'Content-Type': 'application/json', 'Content-Length': body.length } }, cancel => { slot.cancel = cancel; });
+      if (stale()) throw Error();
+      failure = ACCESS_FAILURE.receipt;
       const result = JSON.parse(bytes.toString('utf8'));
       if (result?.nonce !== nonce || typeof result.allowed !== 'boolean') throw Error();
       if (!result.allowed && result.notice) {
@@ -80,9 +106,18 @@ function createAccessVerifier(directory, download, protect = protectDevice) {
         }
       }
       return result.allowed;
-    } catch {
-      throw Error('微端联网核验失败');
-    } finally { pending.delete(sender); }
+    } catch (error) {
+      if (Date.now() >= expires) throw Error(ACCESS_FAILURE.timeout);
+      if (failure === ACCESS_FAILURE.network && error?.statusCode)
+        throw Error(error.statusCode === 429 ? ACCESS_FAILURE.busy : ACCESS_FAILURE.service);
+      throw Error(failure);
+    } finally {
+      if (slot.next) {
+        const { resolve } = slot.next;
+        slot.next = slot.cancel = null;
+        resolve();
+      } else pending.delete(sender);
+    }
   };
 }
 

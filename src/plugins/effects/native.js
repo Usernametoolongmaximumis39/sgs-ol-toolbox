@@ -182,7 +182,7 @@ export function createEffectController(ctx, changed = () => {}) {
         || descriptor?.get && !descriptor.set) return;
     const value = read(() => node[property]);
     if (typeof value !== typeof blocked || typeof value === 'number' && !Number.isFinite(value)) return;
-    const record = { own, descriptor, requested: value, active: true, category, property };
+    const record = { own, descriptor, requested: value, active: true, category, property, blocked };
     record.get = function () {
       // Native draw nodes compare this.visible inside their setter before
       // invalidating cached graphics. Expose actual backing state for that
@@ -199,6 +199,23 @@ export function createEffectController(ctx, changed = () => {}) {
       masks.set(node, record); node[property] = value; counts[category]++;
     } catch (error) { unmask(node); warn(error); }
   }
+  // Keep the wrappers installed and the native animation clock running. Some
+  // Laya/EO renderers read a backing field instead of the public accessor.
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    for (const [node, record] of masks) {
+      if (!alive(node) || !record.active || record.requested === record.blocked) continue;
+      tx.defer(() => {
+        if (masks.get(node) !== record) return;
+        record.active = true;
+        if (!alive(node)) return;
+        nativeWrite(node, record, record.blocked);
+        tx.flush?.(node, record.property);
+      });
+      record.active = false;
+      nativeWrite(node, record, record.requested);
+      tx.flush?.(node, record.property);
+    }
+  });
   function releasePatch(record) {
     record.active = false;
     try {

@@ -78,13 +78,60 @@ export function matchFrame(sample, reference, subject, minimumWidth, minimumFrac
     const { error, coverage } = frameError(sample, reference, frame, stride);
     if (coverage >= .92 && (!best || error < best.error)) best = { ...frame, error };
   }
+  // The coarse grid can contain tens of thousands of frames. All columns
+  // share the same row offsets and vice versa. Prepare the stride-7 samples
+  // once, retaining their exact order and weights for ties and near-ties.
+  const points = reference.pixels.filter((_, i) => i % 7 === 0);
+  const count = points.length, colors = reference.data, source = sample.data;
+  const totalWeight = points.reduce((sum, point) => sum + point.weight, 0);
+  const xs = new Uint32Array((Math.ceil(sample.width / 3) + 1) * count);
+  const ys = new Uint32Array(count);
+  let bestSum = Infinity;
+  function score(offset) {
+    let sum = 0, missing = 0;
+    for (let j = 0; j < count; j++) {
+      const { i, weight } = points[j];
+      const k = ys[j] + xs[offset + j];
+      if (source[k + 3] < 224) {
+        missing++;
+        if (1 - missing / count < .92) return;
+        sum += 100 * weight;
+      } else {
+        const delta = (Math.abs(colors[i] - source[k]) + Math.abs(colors[i + 1] - source[k + 1]) +
+          Math.abs(colors[i + 2] - source[k + 2])) / 3;
+        sum += Math.min(100, delta) * weight;
+      }
+      // Every remaining term is non-negative. Only a strict improvement wins.
+      if (sum >= bestSum) return;
+    }
+    return sum;
+  }
   for (let width = maxWidth; width >= Math.max(12, maxWidth * minimumFraction, minimumWidth); width /= 1.2) {
-    const maxX = sample.width - width, maxY = sample.height - width / reference.aspect;
+    const height = width / reference.aspect;
+    // All subsequent frames are smaller, regardless of their position.
+    if (subject && (subject.width > width * .28 || subject.height > height * .43)) break;
+    const maxX = sample.width - width, maxY = sample.height - height;
+    if (maxY < 0) continue;
     const step = Math.max(3, width * .105);
     const columns = Math.max(1, Math.ceil(maxX / step)), rows = Math.max(1, Math.ceil(maxY / step));
+    for (let column = 0; column <= columns; column++) {
+      const x = column * maxX / columns;
+      for (let j = 0; j < count; j++) xs[column * count + j] = Math.floor(x + points[j].u * width) * 4;
+    }
     for (let row = 0; row <= rows; row++) {
+      const y = row * maxY / rows;
+      if (y + height > sample.height) continue;
+      for (let j = 0; j < count; j++) ys[j] = Math.floor(y + points[j].v * height) * sample.width * 4;
       for (let column = 0; column <= columns; column++) {
-        consider(column * maxX / columns, row * maxY / rows, width, 7);
+        const x = column * maxX / columns;
+        if (x + width > sample.width || subject && !fitsSubject({ x, y, width, height }, subject)) continue;
+        const sum = score(column * count);
+        if (sum === undefined) continue;
+        const error = sum / totalWeight;
+        if (!best || error < best.error) {
+          bestSum = sum;
+          best = { x, y, width, height, error };
+        }
       }
     }
   }

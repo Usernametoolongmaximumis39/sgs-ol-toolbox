@@ -137,7 +137,12 @@ function sceneTransform(scene, L) {
 // Share the table coordinate system and report control, without creating
 // stats cards, collapse dots, lamp strips or an extra profile lookup.
 export function createShanheReportView(ctx) {
-  let layer, button, block, paintStrip, markedName, restoreName, unwatch;
+  let layer, button, block, paintStrip, markedName, restoreName, unwatch, nativeColor;
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    if (markedName && !markedName.destroyed && markedName.color === ctx.ui.nativeTheme.palette.danger) {
+      tx.set(markedName, 'color', nativeColor);
+    }
+  });
   function clear() {
     restoreName?.(); markedName = restoreName = null;
     unwatch?.(); unwatch = null;
@@ -178,6 +183,7 @@ export function createShanheReportView(ctx) {
     if (name !== markedName) {
       restoreName?.();
       markedName = name;
+      nativeColor = name?.color;
       restoreName = name && !name.destroyed ? ctx.ui.nativeTheme.bind(name, { color: 'danger' }) : null;
     }
     layer.scale(transform.sx, transform.sy);

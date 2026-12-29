@@ -12,6 +12,10 @@ export function dockToLeft(ctx, laya, view, panel) {
   const win = ctx.window;
   const base = transform(view);
   let applied, goal, frame = 0, closing = false;
+  const offCapture = ctx.ui?.onOriginalScreenshot?.(tx => {
+    if (!applied || view.destroyed) return;
+    for (const key of FIELDS) if (view[key] === applied[key]) tx.set(view, key, base[key]);
+  });
 
   function stop() {
     if (frame) win.cancelAnimationFrame(frame);
@@ -119,6 +123,7 @@ export function dockToLeft(ctx, laya, view, panel) {
       move({ ...base }, true, finish);
     },
     release() {
+      offCapture?.();
       stage.off(laya.Event.RESIZE, panel, resize);
       uncenter?.();
       restore();

@@ -189,9 +189,14 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
   shell.setGameView(gameViewForScene(game.getScene()));
   const stampScreenshot = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__ && !scheduledMicroclient
     ? createMicroclientWatermark({ window: win, scope, getAccount, coreVersion: CORE_VERSION, edition: EDITION }) : null;
-  const screenshot = createScreenshotController({ window: win, game, settings, scope, notify: shell.notify, stampScreenshot });
+  const screenshot = createScreenshotController({ window: win, game, settings, scope, notify: shell.notify,
+    stampScreenshot, getAccount, cardStyles, backgrounds });
   let mounted = false;
-  const origin = createOrigin({ settings, current: CORE_VERSION, online: () => win.navigator?.onLine !== false });
+  let verifiedLogin = false;
+  if (observeVerification) scope.add(observeVerification(({ state }) => { verifiedLogin = state === 'verified'; }));
+  // A live login can contradict the OS hint. The version still requires its
+  // own fresh, non-duplicate network receipt before it can be recorded.
+  const origin = createOrigin({ settings, current: CORE_VERSION, online: () => verifiedLogin || win.navigator?.onLine !== false });
   const marketConnection = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__
     ? null : createMarketConnection(settings, win.fetch.bind(win), shell.notify, {
       probe: policy.probe,
@@ -230,7 +235,7 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
     standaloneEnabled: () => manager?.slots.get('sgs-player-stats')?.active === true,
   });
   // Keep legacy shanhe-run reporters suppressed even while core reporting is offline.
-  manager = new PluginManager({ journal, store, settings, deckEvents, coreStats: !statsOrigin || !!stats, persistActivationFallback: !DEVELOPMENT && !sharedPackages && !scheduledMicroclient,
+  manager = new PluginManager({ journal, store, settings, deckEvents, screenshot, coreStats: !statsOrigin || !!stats, persistActivationFallback: !DEVELOPMENT && !sharedPackages && !scheduledMicroclient,
     context: {
       mountStudioWorkspace(pluginScope, mount) {
         if (scheduledMicroclient || scope.closed || pluginScope.closed) return;

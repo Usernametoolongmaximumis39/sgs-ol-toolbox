@@ -1,8 +1,8 @@
 import { EFFECTS_ICON } from '../../ui/plugin-icons.js';
 import { OPTIONS, OTHER_OPTIONS, OPTION_GROUPS, EFFECT_LEVELS, createEffectController } from './native.js';
 
-export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.27', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '修复部分皮肤动作、技能和形态切换特效未按设置屏蔽的问题，保留待机和预览。', minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
+export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.28', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '原版截图时暂时显示被屏蔽且仍在播放的特效，截图后继续按原设置屏蔽。', minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
     description: '按需屏蔽对局特效与界面提醒' };
 export function activate(ctx) {
   const panels = new Set();

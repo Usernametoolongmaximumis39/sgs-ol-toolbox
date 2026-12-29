@@ -100,6 +100,21 @@ export function createIdentityHints(ctx) {
   const entries = new Map();
   let matchRoles, tableId, controller, currentSnapshot;
   const stillApplied = e => e.owned && e.manager.Figure === e.applied && !hasShownSubFigure(e.manager);
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    for (const [ui, e] of entries) {
+      if (e.manager.destroyed || !stillApplied(e) || hasNativeFigure(ui)) continue;
+      // SetFigure belongs to the visual manager. Do not edit seat data or
+      // treat this temporary display change as a native reveal.
+      const paint = figure => {
+        e.writing = true;
+        try { e.manager.SetFigure(figure, 0); } finally { e.writing = false; }
+      };
+      tx.defer(() => {
+        if (entries.get(ui) === e && e.owned && !e.manager.destroyed) paint(e.applied);
+      });
+      paint(e.before);
+    }
+  });
   function remove(ui) {
     const e = entries.get(ui); if (!e) return;
     entries.delete(ui);

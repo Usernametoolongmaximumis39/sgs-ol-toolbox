@@ -20,6 +20,11 @@ export function createSeatFormButton(ctx) {
   const { window: win, document: doc, scope } = ctx;
   const active = new Map();
   const hidden = new Map();
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    for (const [marker, alpha] of hidden) {
+      if (!marker.destroyed && marker.alpha === 0) tx.set(marker, 'alpha', alpha);
+    }
+  });
   let closeChoices;
 
   function choose(destinations, onPick, onDismiss) {

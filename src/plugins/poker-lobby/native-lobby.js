@@ -6,7 +6,8 @@ import { freeBeanClaim } from '../../shared/free-beans.js';
 import { mountPokerMatch, pokerMatchPlatform } from './native-match.js';
 import { mountPokerForcedMatch } from './forced-match.js';
 import { bindMatchButton } from './match-button.js';
-import { canSwitchPokerLiveTable, openPokerLiveTable } from './live/native-table.js';
+import { canSwitchPokerLiveTable, isPokerLiveTableOpen, openPokerLiveTable } from './live/native-table.js';
+import { isPokerReplayActive } from '../../shared/poker-replay-mode.js';
 import { openNativePokerPool } from './native-pool.js';
 import { openPokerRankWindow, openPokerStatsWindow } from './native-windows.js';
 import { bindPokerRules } from './rules.js';
@@ -187,6 +188,13 @@ function mountLobby(ctx, scene, Laya, sameSession, stop, mode, log) {
 
 export function createNativeLobby(ctx) {
   let pending, restoration, mounted, current, playbackOrigin, lastMatchLog;
+  ctx.ui?.onOriginalScreenshot?.(() => {
+    // This plugin builds its own table and borrows a different lobby. Neither
+    // has a stock equivalent. Do not block the official client's own scenes.
+    if (current?.active?.() || isPokerLiveTableOpen(ctx) || isPokerReplayActive(ctx.document)) {
+      throw new Error('当前为三国斗地主专用界面，无法生成原版截图，请使用普通截图。');
+    }
+  });
   const accountId = () => ctx.native.account().id;
   const serverProxy = () => ctx.game.getServerProxy?.();
   const sameAccount = visit => !ctx.scope.closed && accountId() === visit.account;

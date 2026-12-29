@@ -55,7 +55,7 @@ export function createFraming(ctx, scope, { hideInactive = false } = {}) {
   let selected, busy = false;
   function save(patch) {
     if (!selected || busy || selected !== backgrounds.currentHistoryId) return;
-    error.textContent = '';
+    if (error.textContent) error.textContent = '';
     try { backgrounds.setFraming(selected, patch && { ...backgrounds.framing, ...patch }); }
     catch (failure) {
       error.textContent = '微调保存失败：' + (failure?.message || failure);
@@ -81,9 +81,13 @@ export function createFraming(ctx, scope, { hideInactive = false } = {}) {
     row.append(back, input, forward, value);
     controls.append(row);
     const percent = n => (n - min) * 100 / (max - min) + '%';
+    let displayed;
     return frame => {
       const n = frame[key];
-      input.value = n;
+      // A rejected write can leave the slider ahead of the saved value.
+      if (input.valueAsNumber !== n) input.value = n;
+      if (displayed === n && input.disabled === busy) return;
+      displayed = n;
       input.disabled = busy;
       back.disabled = busy || n <= min;
       forward.disabled = busy || n >= max;
@@ -108,13 +112,14 @@ export function createFraming(ctx, scope, { hideInactive = false } = {}) {
       error.textContent = '';
       selected = id;
     }
-    name.textContent = backgrounds.current?.name || '尚未选择背景';
-    name.title = name.textContent;
-    root.hidden = hideInactive && !id;
-    toggle.hidden = !id;
-    toggle.disabled = busy;
+    const label = backgrounds.current?.name || '尚未选择背景';
+    if (name.textContent !== label) name.title = name.textContent = label;
+    if (root.hidden !== (hideInactive && !id)) root.hidden = hideInactive && !id;
+    if (toggle.hidden !== !id) toggle.hidden = !id;
+    if (toggle.disabled !== busy) toggle.disabled = busy;
     if (!id) return;
-    reset.disabled = busy || (!frame.x && !frame.y && frame.zoom === 100);
+    const atDefault = !frame.x && !frame.y && frame.zoom === 100;
+    if (reset.disabled !== (busy || atDefault)) reset.disabled = busy || atDefault;
     for (const sync of rows) sync(frame);
   }
   return { root, update };

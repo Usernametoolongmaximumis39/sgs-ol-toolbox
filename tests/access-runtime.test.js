@@ -5,6 +5,8 @@ import { guardToolbox } from '../src/core/access-runtime.js';
 import { DENIAL_KEY, ACCESS_KEY, ACCESS_URL, checkAccess, checkEntryDevice, scriptIdentity, verifyRuntime } from '../src/core/access-check.js';
 import { publicNotice } from '../src/core/access-notice.js';
 import { ResourceScope } from '../src/core/resources.js';
+import { ACCESS_FAILURE } from '../src/shared/access-failure.js';
+import { ACCESS_TIMEOUT_MS, ACCESS_RECHECK_MS } from '../src/shared/access-timeout.js';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const notice = {state:'open', ref:'BAN-0123456789ABCDEF', until:1893456000, issue:null};
@@ -319,7 +321,111 @@ test('access reminder is per login, survives retries and clears on recovery', as
   assert.equal(states.at(-1).state, 'pending');
 });
 
-test('one check per login even after hours and repeated foreground events', async t => {
+test('a stuck transport times out, allows one shared manual retry and ignores the late reply', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const f = fixture(t), states = [];
+  Object.defineProperty(f.win.navigator, 'onLine', {value:false});
+  f.start(); f.login(123); await tick();
+  const first = f.grants[0], key = 'sgs-toolbox-access-failure-v1.' + first.code;
+  first.session.add(first.observeVerification(value => states.push(value)));
+  t.mock.timers.tick(ACCESS_TIMEOUT_MS);
+  await tick();
+  assert.equal(f.pending[0].init.signal.aborted, true);
+  const temporary = states.at(-1);
+  assert.equal(temporary.failure, ACCESS_FAILURE.timeout);
+  const since = f.win.localStorage.getItem(key);
+  assert.ok(since);
+  const retry = temporary.retry();
+  assert.equal(temporary.retry(), retry);
+  await tick();
+  assert.equal(f.pending.length, 2);
+  assert.notEqual(f.pending[1].data.nonce, f.pending[0].data.nonce);
+  f.pending[1].reply(true,'bad');
+  await retry;
+  assert.equal(f.win.localStorage.getItem(key), since);
+  assert.equal(states.at(-1).failure, ACCESS_FAILURE.receipt);
+  assert.equal(temporary.retry(), undefined);
+  const again = states.at(-1).retry();
+  await tick();
+  f.pending[2].reply(true);
+  await again;
+  f.pending[0].reply(false);
+  await tick();
+  assert.equal(states.at(-1).state, 'verified');
+  assert.equal(typeof states.at(-1).retry, 'function');
+  assert.equal(temporary.retry(), undefined);
+  assert.equal(f.win.localStorage.getItem(key), null);
+  assert.equal(f.win.localStorage.getItem(DENIAL_KEY), null);
+  assert.equal(first.session.closed, false);
+  assert.equal(f.grants.length, 1);
+});
+
+test('manual verification is local to a login and a fresh refusal still stops the session', async t => {
+  const f = fixture(t);
+  f.start(); f.login(123); await tick();
+  f.pending[0].reply(true,'bad'); await tick();
+  let retry;
+  f.grants[0].observeVerification(value => { retry = value.retry; })();
+  f.login(456); await tick();
+  assert.equal(retry(), undefined);
+  f.pending[1].reply(true,'bad'); await tick();
+  assert.equal(retry(), undefined);
+  assert.equal(f.pending.length, 2);
+  f.grants[1].observeVerification(value => { retry = value.retry; })();
+  const check = retry(); await tick();
+  assert.equal(f.pending[2].data.code, '0000000456');
+  f.pending[2].reply(false);
+  await check;
+  assert.equal(f.grants[1].session.closed, true);
+  assert.equal(f.win.localStorage.getItem(DENIAL_KEY), '1');
+  assert.equal(retry(), undefined);
+});
+
+test('retry just before expiry does not extend temporary use while the reply is pending', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const f = fixture(t);
+  f.start(); f.login(123); await tick();
+  f.pending[0].reply(true,'bad'); await tick();
+  let temporary;
+  f.grants[0].observeVerification(value => { temporary = value; })();
+  now = temporary.until - 1;
+  const retry = temporary.retry(); await tick();
+  const key = 'sgs-toolbox-access-failure-v1.0000000123';
+  f.win.localStorage.removeItem(key);
+  f.win.dispatchEvent(new f.win.StorageEvent('storage', {key}));
+  now++;
+  f.win.dispatchEvent(new f.win.Event('offline'));
+  assert.equal(f.grants[0].session.closed, true);
+  assert.equal(f.api.manager, undefined);
+  assert.equal(f.pending[1].init.signal.aborted, false);
+  f.pending[1].reply(true); await retry;
+  assert.equal(f.grants.length, 2);
+  assert.ok(f.api.manager);
+});
+
+test('temporary verification reports fixed reasons without raw exceptions or response text', async t => {
+  const f = fixture(t);
+  const secret = 'secret-account-id';
+  f.win.fetch = async () => { throw Error(secret); };
+  f.start(); f.login(123); await tick();
+  let result;
+  f.grants[0].session.add(f.grants[0].observeVerification(value => { result = value; }));
+  assert.equal(result.failure, ACCESS_FAILURE.network);
+  assert.ok(!JSON.stringify(result).includes(secret));
+  for (const [status, reason] of [[429,'busy'],[503,'service'],[200,'receipt']]) {
+    f.win.fetch = async () => new Response(secret, {status});
+    await result.retry();
+    assert.equal(result.failure, ACCESS_FAILURE[reason]);
+    assert.ok(!JSON.stringify(result).includes(secret));
+  }
+  f.win.localStorage.setItem(ACCESS_KEY, secret);
+  await result.retry();
+  assert.equal(result.failure, ACCESS_FAILURE.storage);
+  assert.ok(!JSON.stringify(result).includes(secret));
+});
+
+test('repeated foreground events do not duplicate checks, long pauses cause one catch-up per interval', async t => {
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
   const f = fixture(t);
@@ -331,7 +437,7 @@ test('one check per login even after hours and repeated foreground events', asyn
   await tick();
   f.pending[0].reply(true);
   await ready;
-  for (const delay of [30000,60000,3600000,86400000]) {
+  for (const delay of [30000,60000,ACCESS_RECHECK_MS-90001]) {
     now += delay;
     foreground();
     f.renew();
@@ -339,13 +445,29 @@ test('one check per login even after hours and repeated foreground events', asyn
     assert.equal(f.pending.length, 1);
     assert.equal(f.grants[0].session.closed, false);
   }
+  for (const delay of [1,3600000,86400000]) {
+    now += delay;
+    const count = f.pending.length;
+    foreground();
+    f.renew();
+    foreground();
+    await tick();
+    assert.equal(f.pending.length, count+1);
+    assert.equal(f.grants.length, 1);
+    assert.equal(f.grants[0].session.closed, false);
+    f.pending.at(-1).reply(true);
+    await tick();
+    foreground();
+    await tick();
+    assert.equal(f.pending.length,count+1);
+  }
   f.handlers.get('ClientLogoutRep')();
   assert.equal(f.grants[0].session.closed, true);
   f.login(123);
   await tick();
-  assert.equal(f.pending.length, 2);
+  assert.equal(f.pending.length, 5);
   const failedAt = now;
-  f.pending[1].reply(true, 'wrong');
+  f.pending.at(-1).reply(true, 'wrong');
   await tick();
   let receipt;
   f.grants[1].observeVerification(value => { receipt = value; })();
@@ -355,17 +477,121 @@ test('one check per login even after hours and repeated foreground events', asyn
   now += 3600000;
   foreground();
   await tick();
-  assert.equal(f.pending.length, 2);
+  assert.equal(f.pending.length, 6);
+  f.pending.at(-1).reply(true,'wrong');
+  await tick();
   assert.equal(f.grants.length, 2);
   assert.equal(f.grants[1].session.closed, false);
   now = failedAt + 7 * 86400000 - 1;
   foreground();
+  await tick();
+  assert.equal(f.pending.length, 7);
+  f.pending.at(-1).reply(true,'wrong');
+  await tick();
   assert.equal(f.grants[1].session.closed, false);
   now += 1;
   foreground();
-  assert.equal(f.pending.length, 2);
+  assert.equal(f.pending.length, 7);
   assert.equal(f.grants[1].session.closed, true);
   assert.equal(f.api.manager, undefined);
+});
+
+test('automatic checks run without user events, retry with backoff, recover and stop on denial', async t => {
+  t.mock.timers.enable({apis:['setInterval']});
+  let now = 1800000000000;
+  t.mock.method(Date,'now',()=>now);
+  const f = fixture(t), states = [], key = 'sgs-toolbox-access-failure-v1.0000000123';
+  f.start(); f.login(123); await tick();
+  f.grants[0].session.add(f.grants[0].observeVerification(value => states.push(value)));
+  const advance = async delay => {
+    const n=f.pending.length;
+    now+=delay-1;
+    t.mock.timers.tick(500); await tick();
+    assert.equal(f.pending.length,n);
+    now++;
+    t.mock.timers.tick(500); await tick();
+    assert.equal(f.pending.length,n+1);
+    assert.equal(new Set(f.pending.map(entry=>entry.data.nonce)).size,n+1);
+  };
+  f.pending[0].reply(true); await tick();
+  const verified = states.at(-1);
+  await advance(1800000);
+  assert.equal(states.at(-1),verified);
+  const concurrent = verified.retry();
+  assert.equal(f.pending.length,2);
+  f.pending[1].reply(true,'wrong'); await concurrent;
+  const first = f.win.localStorage.getItem(key);
+  assert.equal(Number(first),Date.now());
+  assert.equal(verified.retry(),undefined);
+  for (const wait of [30000,120000,300000,900000,900000]) {
+    await advance(wait);
+    assert.equal(f.win.localStorage.getItem(key),first);
+    assert.equal(f.grants.length,1);
+    f.pending.at(-1).reply(true,'wrong'); await tick();
+  }
+  await advance(900000);
+  f.pending.at(-1).reply(true); await tick();
+  assert.equal(f.win.localStorage.getItem(key),null);
+  assert.deepEqual(states.map(item=>item.state),['pending','verified','temporary','verified']);
+  assert.equal(f.grants[0].session.closed,false);
+  await advance(1800000);
+  f.pending.at(-1).reply(true,'wrong'); await tick();
+  await advance(30000);
+  f.pending.at(-1).reply(false); await tick();
+  assert.equal(f.grants[0].session.closed,true);
+  assert.equal(f.win.localStorage.getItem(DENIAL_KEY),'1');
+  const last=f.pending.length;
+  now+=3600000;
+  t.mock.timers.tick(500); await tick();
+  assert.equal(f.pending.length,last);
+});
+
+test('expired access stays paused across failures and automatically resumes on a valid reply', async t => {
+  t.mock.timers.enable({apis:['Date','setInterval'],now:1800000000000});
+  const f=fixture(t), key='sgs-toolbox-access-failure-v1.0000000123';
+  const first=String(Date.now()-7*86400000);
+  f.win.localStorage.setItem(key,first);
+  const ready=f.start();
+  f.login(123); await tick();
+  f.pending[0].reply(true,'wrong'); await tick();
+  assert.equal(f.grants.length,0);
+  t.mock.timers.tick(30000); await tick();
+  assert.equal(f.pending.length,2);
+  assert.equal(f.grants.length,0);
+  assert.equal(f.win.localStorage.getItem(key),first);
+  f.pending[1].reply(true); await tick();
+  assert.equal(f.grants.length,1);
+  assert.equal(await ready,f.api);
+  assert.equal(f.win.localStorage.getItem(key),null);
+});
+
+test('a rate limit waits two minutes and manual success replaces the pending retry', async t => {
+  let now = Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const f = fixture(t), deliver = f.win.fetch;
+  const wake = () => f.win.dispatchEvent(new f.win.Event('offline'));
+  f.win.fetch = async()=>new Response('',{status:429});
+  f.start(); f.login(123); await tick();
+  f.win.fetch = deliver;
+  now+=119999; f.renew(); wake(); await tick();
+  assert.equal(f.pending.length,0);
+  now++; wake(); await tick();
+  assert.equal(f.pending.length,1);
+  f.pending[0].reply(true,'wrong'); await tick();
+  let state;
+  f.grants[0].session.add(f.grants[0].observeVerification(value=>{state=value;}));
+  const job = state.retry(); await tick();
+  f.pending[1].reply(true); await job;
+  now+=120000; wake(); await tick();
+  assert.equal(state.state,'verified');
+  assert.equal(f.pending.length,2);
+  const manual = state.retry(); await tick();
+  assert.equal(f.pending.length,3);
+  f.pending[2].reply(true); await manual;
+  assert.equal(state.checkedAt,now);
+  f.handlers.get('ClientLogoutRep')();
+  now+=3600000; wake(); await tick();
+  assert.equal(f.pending.length,3);
 });
 
 test('new denial tears down loaded plugins and blocks the next start until cleared', async t => {

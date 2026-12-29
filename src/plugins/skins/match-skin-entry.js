@@ -32,6 +32,10 @@ function resolveWindowOpener(dispatcher) {
 export function createMatchSkinEntry(ctx, local, open, enterOther) {
   const { game, scope, settings, window: win } = ctx;
   const entries = new Map(), others = new Map();
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    for (const entry of entries.values()) if (entry.button && !entry.button.destroyed) tx.hide(entry.button);
+    for (const entry of others.values()) entry.screenshot(tx);
+  });
   const tokens = new WeakSet();
   let picker, nativeRequest, otherRequest, nativeType, offEnter;
   const crossEnabled = () => Boolean(open && settings.get('crossServer', false) === true);

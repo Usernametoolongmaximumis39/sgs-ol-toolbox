@@ -16,7 +16,7 @@ export const releaseUpdateKeys = Object.freeze({
 // Dev entries include historical local package receipts.
 // Extend this file from verified releases, never from a market or a user's DB.
 const standalone = ['battle-chronicle', 'caster-overlay', 'focus-cockpit', 'skill-sandbox'];
-const maintained = new Set([...officialPluginIds, ...standalone]);
+const maintained = new Set([...officialPluginIds, ...standalone, 'taoyuan']);
 
 function pin(pins, id, digest) {
   if (typeof id !== 'string' || !/^[a-z][a-z0-9.-]{0,63}$/.test(id)

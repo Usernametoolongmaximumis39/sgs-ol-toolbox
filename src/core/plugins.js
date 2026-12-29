@@ -29,14 +29,16 @@ function rollbackCopy(id, pkg) {
 
 export class PluginManager {
   #pokerBeanClaim;
+  #screenshot;
   #nativePins;
   #bundled = new WeakMap();
   #verified = new WeakMap();
   #libraryRead = false;
   #refreshing;
   #pending = new WeakSet();
-  constructor({ journal, store, settings, context, deckEvents, nativePins, coreStats = false, onChange = () => {}, onReplayGap = () => {}, persistActivationFallback = true }) {
+  constructor({ journal, store, settings, context, deckEvents, nativePins, screenshot, coreStats = false, onChange = () => {}, onReplayGap = () => {}, persistActivationFallback = true }) {
     this.#nativePins = nativePins;
+    this.#screenshot = screenshot;
     this.coreStats = coreStats;
     this.deckEvents = deckEvents;
     Object.assign(this, { journal, store, settings, context, onChange, onReplayGap, persistActivationFallback });
@@ -463,6 +465,13 @@ export class PluginManager {
         if (message) { if (slot.active) this.runtimeError(slot, value); return; }
         if (slot.error) { slot.error = ''; this.onChange(); } },
       ui: { ...mountPluginUI({ ...this.context, scope }, () => ctx), nativeTheme: createNativeTheme({ ...this.context, scope }),
+        ...(this.#screenshot ? { onOriginalScreenshot: fn => scope.closed ? () => {}
+          : scope.add(this.#screenshot.onOriginalScreenshot(fn)) } : {}),
+        ...(id === 'taoyuan' && this.#verified.has(slot.module) && this.#screenshot ? { copyTaoyuanScreenshot: event => {
+          if (scope.closed || !(event instanceof this.context.window.Event) || !event.isTrusted || event.type !== 'click' ||
+              !['account', 'game', 'clipboard'].every(key => slot.nativeAccess?.api.has(key))) return Promise.resolve(false);
+          return this.#screenshot.captureForTaoyuan();
+        } } : {}),
         registerViewportWarning: () => {
           if (scope.closed || !this.context.ui.registerViewportWarning) return;
           const report = this.context.ui.registerViewportWarning();

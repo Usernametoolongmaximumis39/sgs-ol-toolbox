@@ -1,9 +1,13 @@
 import { openingOrder, thresholds, weightBytes } from './opening-weights.js';
 
-export function pickOpening(candidates) {
+export function pickOpening(candidates, cloud = false) {
   if (!Array.isArray(candidates) || new Set(candidates).size !== candidates.length
     || !candidates.length || !candidates.every(id => openingOrder.includes(id))) return null;
-  return openingOrder.find(id => candidates.includes(id));
+  const best = openingOrder.find(id => candidates.includes(id));
+  // 云端连打把孙策放到太史慈之后。训练专窗仍使用原始选将表。
+  if (!cloud || best !== 8039) return best;
+  const cutoff = openingOrder.indexOf(8031);
+  return openingOrder.find((id, i) => i <= cutoff && id !== best && candidates.includes(id)) ?? best;
 }
 
 // Only a complete pre-auction hand. Late bottom cards, skill-created

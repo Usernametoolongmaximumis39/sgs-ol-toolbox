@@ -82,8 +82,34 @@ function optionKey(value) {
   return index && `${index.high}:${index.low}`;
 }
 
+const maskedCard = value => Boolean(value?.hidden) || value?.public === false;
+
+// Keep opaque slots and their public pile tag. Never decode a face flagged
+// as private, even on a nominally public bottom, pile, play or skill menu.
+// The native picker consumes its own copy of these lists, so filter before
+// both consumers. Ordinary packets retain their original object and shape.
+function admittedCards(data, nested = true) {
+  if (!data) return data;
+  let clean = data;
+  const allHidden = maskedCard(data);
+  for (const key of ['card_ids', 'data_cards', 'predecessor_cards']) {
+    if (!Array.isArray(data[key])) continue;
+    const list = values(data[key]);
+    if (!list.length || !allHidden && !list.some(maskedCard)) continue;
+    const cards = list.map(card => allHidden || maskedCard(card)
+      ? { hidden: true, spell_area_id: integer(card?.spell_area_id) } : card);
+    clean = { ...clean, [key]: cards };
+  }
+  if (nested && Array.isArray(data.zone_data)) {
+    const zones = values(data.zone_data, 128).map(row => admittedCards(allHidden && row ? { ...row, hidden: true } : row, false));
+    if (zones.some((row, i) => row !== data.zone_data[i])) clean = { ...clean, zone_data: zones };
+  }
+  return clean;
+}
+
 function cardsFrom(value) {
   return values(value).map(raw => {
+    if (maskedCard(raw)) return { id: 0, hidden: true, areaSkill: integer(raw?.spell_area_id) };
     const id = integer(raw?.card_id);
     const dynamicNumber = integer(raw?.num);
     const dynamicSuit = integer(raw?.suit);
@@ -97,10 +123,11 @@ function cardsFrom(value) {
 
 function visibleHandCards(value) {
   return values(value).flatMap(row => {
+    if (maskedCard(row)) return [];
     const position = integer(row?.position_index, 0);
     const face = row?.card;
-    if (position < 0 || position >= MAX_CARDS || !cardId(face?.card_id) || face.is_virtual === true) return [];
-    return [{ ...cardsFrom([face])[0], position }];
+    if (position < 0 || position >= MAX_CARDS || maskedCard(face) || face?.is_virtual || !cardId(face?.card_id)) return [];
+    return [{ ...cardsFrom([face])[0], position, ...(!Number.isInteger(row.position_index) && { positionKnown: false }) }];
   });
 }
 
@@ -150,7 +177,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
   const replacedGeneralOptions = new Set();
   const visiblePlayed = new Map();
   const guHuo = createGuHuoTracker();
-  const discarded = new Set();
+  const discarded = new Map();
   let hand = new Map();
   let expectedHandCount = null;
   const owner = {};
@@ -171,7 +198,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     publish(type, event) {
       if (type === 'skill-options' && event.copyCard && !event.fromHand && observedTarget !== null) {
         const cards = event.cards.filter(card => !card.hidden && !card.virtual);
-        if (cards.length) emit('visible-hand', { seat: observedTarget, cards, skill: GUAN_XING, remembered: true });
+        if (cards.length) emit('visible-hand', { seat: observedTarget, cards, skill: GUAN_XING, remembered: true, fresh: true });
         observedTarget = null;
       }
       emit(type, event);
@@ -283,7 +310,9 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
 
   function receiveWithSkill(id, handler) {
     receive(id, (data, protocol) => {
-      if (handler?.(data, protocol) !== false) skillActions.accept(id, protocol);
+      const clean = admittedCards(data);
+      if (handler?.(clean, protocol) !== false) skillActions.accept(id, clean === data ? protocol
+        : { Id: id, ProtoObj: clean, errCode: protocol.errCode });
     });
   }
 
@@ -468,6 +497,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     if (!hasCompleteHand() || hint?.key === key && hint.cards === cards && hint.choices) return;
     const choices = data.success === true ? values(data.reqs, 128).flatMap(request => {
       const picked = values(request?.putCards);
+      if (picked.some(maskedCard)) return [];
       const ids = picked.map(card => card?.card_id);
       if (!ids.length || new Set(ids).size !== ids.length || !ids.every(id => hand.has(id))) return [];
       return [{ ids, wildRanks: new Map(picked.filter(card => card.wild_num >= 3 && card.wild_num <= 15)
@@ -573,12 +603,13 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     const fromSelf = from?.seat === selfSeat && from.zone === HAND;
     const toSelf = to?.seat === selfSeat && to.zone === HAND;
     const opponentHand = [from, to].some(place => place?.zone === HAND && place.seat !== selfSeat);
+    const opponentPile = [from, to].some(place => place?.zone === OUTSIDE && place.seat !== selfSeat);
     const skill = integer(data.spell_id);
     const playReturn = from?.zone === PLAYED && to?.zone === HAND;
     const publicPlayReturn = playReturn && PUBLIC_PLAY_RETURNS.has(skill);
     const bluffReturn = playReturn && skill === GU_HUO && from.seat === to.seat;
     const discardReturn = from?.zone === DISCARD && to?.zone === HAND && skill === DUAN_LIANG;
-    const toVisible = to?.zone === HAND ? visibleHandCards(data.to_visible_hand_cards) : [];
+    const toVisible = to?.zone === HAND && !maskedCard(data) ? visibleHandCards(data.to_visible_hand_cards) : [];
     const sentCards = cardsFrom(data.card_ids);
     const cards = publicPlayReturn && toVisible.length && !sentCards.some(card => cardId(card.id)) ? toVisible.slice() : sentCards;
     const count = publicCount(data, cards);
@@ -586,8 +617,13 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     const realCount = to?.zone === PLAYED ? Math.max(0, count - cards.filter(card => card.virtual).length) : count;
     const played = from?.zone === PLAYED ? visiblePlayed.get(from.seat) : null;
     const publicGains = publicPlayReturn ? known
-      : bluffReturn ? known.filter(card => played?.unveiledIds?.has(card.id))
+      : bluffReturn ? known.filter(card => played?.unveiledFaces?.has(card.id))
       : discardReturn ? known.filter(card => discarded.has(card.id)) : [];
+    // Recovered card identities can establish a public return. Only the face
+    // originally shown in the discard or public reveal is evidence.
+    const proof = bluffReturn ? played?.unveiledFaces : discardReturn ? discarded : null;
+    const verifiedReturns = proof && !toSelf ? publicGains.map(c => proof.get(c.id))
+      .filter(c => c && !toVisible.some(row => row.id === c.id)) : [];
     let removedPlayedIds;
     if (from?.zone === PLAYED) {
       // Disclose only cards already visible in this perspective, even if the
@@ -596,9 +632,9 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       removedPlayedIds = [...new Set(cards.map(card => card.id).filter(id => visible?.has(id)))];
       for (const id of removedPlayedIds) visible.delete(id);
       if (removedPlayedIds.length < count) visible?.clear();
-      if (played?.unveiledIds) {
-        for (const card of known) played.unveiledIds.delete(card.id);
-        if (new Set(known.map(card => card.id)).size < count) played.unveiledIds.clear();
+      if (played?.unveiledFaces) {
+        for (const card of known) played.unveiledFaces.delete(card.id);
+        if (new Set(known.map(card => card.id)).size < count) played.unveiledFaces.clear();
       }
       if (played && count > 0) {
         // A public return (e.g. 遗计) empties the desk but need not end
@@ -635,7 +671,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     const publicPileMove = (from?.zone === OUTSIDE || to?.zone === OUTSIDE) && cards.some(inPublicPile);
     const shown = sweep ? cards.filter(card => removedPlayedIds.includes(card.id))
       : publicPlayReturn ? publicGains
-      : !opponentHand || fromSelf || toSelf || publicDiscard || publicBottom ? cards
+      : !opponentHand && !opponentPile || fromSelf || toSelf || publicDiscard || publicBottom ? cards
       : bluffReturn ? publicGains
       : from?.zone === DISCARD ? cards.filter(card => discarded.has(card.id))
       : publicPileMove ? cards.map(card => inPublicPile(card) ? card : { id: 0, areaSkill: card.areaSkill }) : [];
@@ -645,11 +681,11 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     }
     if (to?.zone === DISCARD) {
       for (const card of shown.filter(card => cardId(card.id) && !card.virtual)) {
-        if (discarded.size >= 108) discarded.delete(discarded.values().next().value);
-        discarded.add(card.id);
+        if (discarded.size >= 108) discarded.delete(discarded.keys().next().value);
+        discarded.set(card.id, card);
       }
     }
-    const fromVisible = from?.zone === HAND ? visibleHandCards(data.from_visible_hand_cards) : [];
+    const fromVisible = from?.zone === HAND && !maskedCard(data) ? visibleHandCards(data.from_visible_hand_cards) : [];
     // Keep authoritative positions when the same face was also sent explicitly.
     const explicitIds = new Set(toVisible.map(card => card.id));
     toVisible.push(...publicGains.filter(card => !explicitIds.has(card.id)));
@@ -665,15 +701,21 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       ...(removedPlayedIds && { removedPlayedIds }),
       ...(removedVisibleIds.size && { removedVisibleIds: [...removedVisibleIds] }),
       ...(confirmedDepartures && { confirmedDepartures }),
+      ...(verifiedReturns.length && { verifiedReturns }),
       ...(toVisible.length && { toVisible, ...((publicPlayReturn || bluffReturn || discardReturn) && { visibleSkill: skill }) }) });
   });
-  function projectPile(data, snapshot = false) {
+  function projectPile(data) {
     const place = location(data.from_zone_info);
     if (place?.seat === null || place?.zone !== OUTSIDE || data.is_all !== true) return;
-    const faces = cardsFrom(data.card_ids);
     const skill = integer(data.spell_id);
-    const cards = snapshot && place.seat !== selfSeat ? faces.map(card =>
-      publicSkillPileName(card.areaSkill || skill) ? card : { id: 0, areaSkill: card.areaSkill }) : faces;
+    // Both a live refresh and a reconnect feed the remaining-card counter.
+    // Mask private piles before reading their faces, not just before display.
+    const cards = values(data.card_ids).map(raw => {
+      const areaSkill = integer(raw?.spell_area_id);
+      if (maskedCard(raw) || raw?.is_virtual || (place.seat !== selfSeat && !publicSkillPileName(areaSkill || skill)))
+        return { id: 0, areaSkill };
+      return cardsFrom([raw])[0];
+    });
     emit('skill-pile', { seat: place.seat, skill, cards, count: publicCount(data, cards) });
   }
 
@@ -698,15 +740,16 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
         guHuo.reveal(place.seat, cards, data);
         refreshCoveredTurn();
         const ids = new Set(cards.filter(card => cardId(card.id) && !card.virtual).map(card => card.id));
-        if (ids.size === cards.length && ids.size === play.hiddenCount && publicCount(data, cards) === ids.size) play.unveiledIds = ids;
+        if (ids.size === cards.length && ids.size === play.hiddenCount && publicCount(data, cards) === ids.size)
+          play.unveiledFaces = new Map(cards.map(card => [card.id, card]));
       }
     }
     if (place?.zone === OUTSIDE) projectPile(data);
     if (place?.zone !== HAND || place.seat === null) return;
-    const visible = visibleHandCards(data.visible_hand_cards);
+    const visible = maskedCard(data) ? [] : visibleHandCards(data.visible_hand_cards);
     const count = publicCount(data, values(data.card_ids));
     if (visible.length || data.is_all === true && (!count || Array.isArray(data.visible_hand_cards))) {
-      emit('visible-hand', { seat: place.seat, cards: visible, full: data.is_all === true, skill: integer(data.spell_id) });
+      emit('visible-hand', { seat: place.seat, cards: visible, full: data.is_all === true, skill: integer(data.spell_id), fresh: true });
     }
     if (place.seat !== selfSeat) return;
     const cards = cardsFrom(data.card_ids).filter(card => card.id && !card.virtual);
@@ -723,8 +766,8 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     const seat = seatId(data.seat_id);
     if (seat === null) return;
     clearPrompt();
-    const cards = cardsFrom(data.cards);
-    const hidden = data.hide_put === true;
+    const cards = maskedCard(data) ? values(data.cards).map(() => ({ id: 0, hidden: true })) : cardsFrom(data.cards);
+    const hidden = data.hide_put === true || maskedCard(data) || cards.some(card => card.hidden);
     const shown = hidden && seat !== selfSeat ? [] : cards;
     const count = publicCount(data, cards);
     const complete = shown.length > 0 && shown.length === count && shown.every(card => cardId(card.id) || card.virtual);
@@ -813,6 +856,15 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     const includesSelf = values(data.opt_seat_list, 8).includes(selfSeat);
     const offered = offer('skill', includesSelf ? { ...data, opt_seat: selfSeat } : data);
     if (!offered) return false;
+    if (offered.actionable && data.opt_type === 2 && data.spell_id === GUAN_XING) {
+      // Recover a missing activation from an unambiguous prompt. A target
+      // that conflicts with the activation must never inherit its owner.
+      const targets = [...new Set([...values(data.spell_targets, 8), ...values(data.targets, 8)])];
+      if (targets.length) {
+        const seat = observationTarget(targets);
+        observedTarget = observedTarget === null || observedTarget === seat ? seat : null;
+      }
+    }
     lastOptions.delete('play');
     emit('action-closed', {});
   });
@@ -898,12 +950,12 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
         }
       }
       if (place.zone === DISCARD) {
-        for (const card of cardsFrom(row.card_ids)) if (cardId(card.id) && !card.virtual) discarded.add(card.id);
+        for (const card of cardsFrom(row.card_ids)) if (cardId(card.id) && !card.virtual) discarded.set(card.id, card);
       }
       if (place.zone === HAND && place.seat !== null) {
         counts[place.seat] = publicCount(row, values(row.card_ids));
         if (place.seat === selfSeat) own = cardsFrom(row.card_ids).filter(card => card.id && !card.virtual);
-        const cards = visibleHandCards(row.visible_hand_cards);
+        const cards = maskedCard(row) ? [] : visibleHandCards(row.visible_hand_cards);
         if (cards.length) visibleHands.push({ seat: place.seat, cards, skill: integer(row.spell_id) });
       }
     }
@@ -912,10 +964,10 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     emit('sync', { seat: seatId(base.cur_player_seat), phase, hand: own, counts,
       landlord, ...(rate(data.game_data?.rate) !== null && { rate: data.game_data.rate }),
       ...(bottom.length && { bottom }), ...(tableCards.length && { tableCards }),
-      ...(discarded.size && { discarded: [...discarded] }), ...(visibleHands.length && { visibleHands }) });
+      ...(discarded.size && { discarded: [...discarded.keys()] }), ...(visibleHands.length && { visibleHands }) });
     if (seatOrder) emit('seat-order', seatOrder);
     projectGenerals(data.general_data, true);
-    for (const row of values(data.zone_data, 128)) projectPile(row, true);
+    for (const row of values(data.zone_data, 128)) projectPile(row);
     updateTrustees(data.player_state);
   });
   receive(PROTOCOL.over, () => {

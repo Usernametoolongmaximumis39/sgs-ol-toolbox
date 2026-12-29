@@ -5,8 +5,8 @@ import { todayRange } from './daily.js';
 import { createWishProgress } from './wish-progress/native.js';
 import { createBagEnhancements } from './bag.js';
 import { createKnotRate } from './knot-rate.js';
-export const manifest = { id: 'ledger', name: '账本', version: '0.3.50', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '可在工具箱内查看本号流水、筛选和导出 Excel。导出前重读本机记录，读取失败时提示可能缺失的流水。已绑定同步服务时仍会上传账号资料、余额和流水。', minCoreVersion: '0.7.0', categories: ['info'], icon: LEDGER_ICON, priority: 30000,
+export const manifest = { id: 'ledger', name: '账本', version: '0.3.51', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '原版截图会暂时隐藏背包附加标记和祈福进度等提示，保留原有物品排序。', minCoreVersion: '0.7.0', categories: ['info'], icon: LEDGER_ICON, priority: 30000,
   description: '余额收支、祈愿、背包与心愿进度' };
 export function activate(ctx) { const controller = createController(ctx); renderAlerts(ctx, controller); controller.load();
   const changed = ctx.ui.registerInfoSource?.({

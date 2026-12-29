@@ -153,6 +153,20 @@ function mergedPokerRows(recent, all) {
 export function installPokerHistory(ctx, playBytes) {
   const { game, scope } = ctx;
   const views = new Map();
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    for (const [view, { button }] of views) {
+      if (!button || view.destroyed || !view.parent || button.destroyed) continue;
+      tx.hide(button);
+      // Move tabs to the preceding slot without selecting a different page,
+      // which would send a record query.
+      const tabs = view.tabGroup?.btnList;
+      const start = tabs?.indexOf(button) ?? -1;
+      if (start < 0) continue;
+      for (let i = tabs.length - 1; i > start; --i) {
+        for (const key of ['x', 'y']) if (Number.isFinite(tabs[i - 1]?.[key])) tx.set(tabs[i], key, tabs[i - 1][key]);
+      }
+    }
+  });
 
   function cancelQuery(state) {
     state.request?.dispose();

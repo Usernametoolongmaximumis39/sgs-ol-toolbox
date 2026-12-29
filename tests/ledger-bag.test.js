@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ResourceScope } from '../src/core/resources.js';
+import { originalFrame } from './helpers/native-original-frame.js';
 import { couponAmounts, filterBag, enhanceBagView, findBagViews, createBagEnhancements } from '../src/plugins/ledger/bag.js';
 const config = { sgs_config: { couponsys: { GRmb: { seting: [{ AID: 1, AVV: '7000-2000' }, { AID: 2, AVV: '1000-500' }] } } } };
 const goods = (id, name = '抵价券', coupon = true) => ({ ID: id, BaseID: 1000 + id, Count: 1,
@@ -102,6 +103,38 @@ test('coupon badges are made in frame batches for current eligible slots and are
   f.scope.dispose();
 });
 
+test('原版截图展示完整背包，渲染失败也保留用户的空搜索与当前分页', t => {
+  const f = fixture(), { owner, ctx } = f, capture = originalFrame(ctx);
+  t.after(() => f.scope.dispose());
+  const { input, dispose } = enhanceBagView(ctx, owner, () => config);
+  const inventory = owner.bagDatas;
+  input.text = '无结果'; input.event('input');
+  const empty = owner._children.find(item => item.name === 'bag-search-empty');
+  assert.throws(() => capture(() => {
+    assert.equal(empty.visible, false);
+    assert.equal(input.parent.visible, false);
+    assert.equal(owner.allPage, 4);
+    assert.deepEqual(owner.bags.map(s => s.data.ID), [7, 6]);
+    throw Error('绘制失败');
+  }), /绘制失败/);
+  assert.equal(owner.bagDatas, inventory);
+  assert.equal(empty.visible, true);
+  assert.equal(input.parent.visible, true);
+  assert.equal(owner.allPage, 1);
+  assert.equal(input.text, '无结果');
+  assert.ok(owner.bags.every(s => !s.data));
+  input.text = '抵价券'; input.event('input');
+  owner.curPage = 2; owner.showBags(inventory);
+  capture(() => {
+    assert.deepEqual(owner.bags.map(s => s.data.ID), [5, 4]);
+    assert.ok(owner.topSp._children.every(node => !node.visible));
+  });
+  assert.deepEqual(owner.bags.map(s => s.data.ID), [3, 1]);
+  assert.equal(owner.curPage, 2);
+  assert.equal(owner.allPage, 2);
+  dispose();
+  capture(() => assert.deepEqual(owner.bags.map(s => s.data.ID), [5, 4]));
+});
 test('search paginates filtered slots while retaining the complete native inventory', () => {
   const f = fixture(); const original = f.owner.showBags; const e = enhanceBagView(f.ctx, f.owner, () => config);
   e.input.text = '抵价券'; e.input.event('input');

@@ -108,7 +108,10 @@ export function createWallpaperPreview(ctx) {
     const dispatcher = game?.getDispatcher?.();
     bindWindows(dispatcher);
     const cached = cachedNativeWindow(dispatcher, windowName);
-    const owner = isPreview(cached) && isNativeNodeMounted(cached, stage, 64, true) ? cached : searchStage ? findPreview(stage) : null;
+    // A recognized cache distinguishes an absent window from an older client
+    // without a cache. Only the latter needs a stage search on pointer input.
+    const owner = cached === undefined && searchStage ? findPreview(stage)
+      : isPreview(cached) && isNativeNodeMounted(cached, stage, 64, true) ? cached : null;
     if (owner) {
       try { attachment = attachPreview(ctx, laya, owner); }
       catch (error) { ctx.notify('背景预览接入失败：' + (error?.message || error)); }

@@ -6,16 +6,33 @@ const usable = face => face?.CanShow === true && face.Data && Number.isSafeInteg
 
 export function createLocalEmoji(ctx) {
   let owner, favorites, catalog, gallery, picker, releaseGallery, releasePicker;
+  let localFace, releaseFace;
+  const pickerCells = new Map();
   const faces = new Map();
   const account = () => ctx.native.account().id;
   const reset = () => {
     releaseGallery?.();
     releasePicker?.();
+    releaseFace?.();
+    localFace = releaseFace = null;
+    pickerCells.clear();
     owner = null;
     faces.clear();
     gallery = picker = catalog = releaseGallery = releasePicker = null;
   };
   ctx.scope.add(reset);
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    if (localFace?.parent && !localFace.destroyed) tx.hide(localFace);
+    if (!picker?.visible || picker.destroyed) return;
+    for (const [item, original] of pickerCells) {
+      if (item.destroyed || item.Data !== original.data) continue;
+      if (original.local) tx.hide(item);
+      else {
+        tx.set(item, 'x', original.x);
+        tx.set(item, 'y', original.y);
+      }
+    }
+  });
 
   function play(face, event) {
     event?.stopPropagation?.();
@@ -25,6 +42,16 @@ export function createLocalEmoji(ctx) {
     if (!seat || seat.destroyed || seat.IsSelf === false || seat.Seat?.IsSelf !== true
       || seat.otherTopManager?.destroyed || !seat.otherTopManager?.ShowBigFace) return;
     seat.otherTopManager.ShowBigFace(face.EmojiID, seat.SpeechBubbleLocation);
+    releaseFace?.();
+    localFace = seat.otherTopManager.bigFaceView;
+    if (localFace) {
+      // The next real animation may reuse this exact sprite.
+      releaseFace = ctx.scope.patch(seat.otherTopManager, 'ShowBigFace', original => function (...args) {
+        localFace = null;
+        releaseFace?.();
+        return original.apply(this, args);
+      });
+    }
     picker.stopAllAnimation?.();
     picker.visible = false;
   }
@@ -36,6 +63,7 @@ export function createLocalEmoji(ctx) {
       picker = ui;
       const cells = new ResourceScope();
       releasePicker = () => cells.dispose();
+      cells.add(() => pickerCells.clear());
       cells.add(() => { if (!ui.destroyed) {
         for (const item of ui.itemList) item.off('click', play, playLocal);
         ui.UpdateContent();
@@ -47,6 +75,7 @@ export function createLocalEmoji(ctx) {
       });
       // Local items must lose their listener before the client returns them to its pool.
       cells.patch(ui, 'removeItems', original => function (...args) {
+        pickerCells.clear();
         for (const item of this.itemList) item.off('click', play, playLocal);
         return original.apply(this, args);
       });
@@ -61,10 +90,12 @@ export function createLocalEmoji(ctx) {
     const existing = new Set(items.map(item => item.Data?.EmojiID));
     const extra = [...faces.values()].filter(face => usable(face) && !existing.has(face.EmojiID));
     if (!extra.length) return;
+    for (const item of items) if (!pickerCells.has(item)) pickerCells.set(item, { x: item.x, y: item.y, data: item.Data });
     const cols = Math.max(1, Math.floor(ui.width / 38)), left = (ui.width - cols * 38) / 2;
     for (const face of extra) {
       const item = ctx.window.Laya?.Pool?.getItemByClass('BigFaceItem', Item) ?? new Item();
       item.Data = face;
+      pickerCells.set(item, { data: face, local: true });
       item.on('click', play, playLocal);
       ui.itemPanel.addChild(item);
       items.push(item);
@@ -79,6 +110,7 @@ export function createLocalEmoji(ctx) {
     releaseGallery?.();
     gallery = view;
     const scope = new ResourceScope(), button = view.btnPlayer;
+    const cardState = new Map(), originalState = view.getBtnState;
     releaseGallery = () => scope.dispose();
     const local = () => account() === owner && usable(view.crtEmojiData);
     const originalClick = view.clickBtnPlayer;
@@ -109,12 +141,34 @@ export function createLocalEmoji(ctx) {
     scope.patch(view, 'getBtnState', original => function () {
       return local() ? (favorites.has(this.crtEmojiData.EmojiID) ? 2 : 1) : original.call(this);
     });
+    let nativeTitle;
     scope.patch(view, 'updateOftenEmojiTtl', original => function () {
       original.call(this);
+      nativeTitle = this.lbOftenNum?.text;
       if (this.lbOftenNum && favorites.size) this.lbOftenNum.text += '  本地 ' + favorites.size;
     });
+    scope.add(ctx.ui?.onOriginalScreenshot?.(tx => {
+      if (view.destroyed || view.visible === false || view.displayedInStage === false) return;
+      if (view.lbOftenNum && nativeTitle != null) tx.set(view.lbOftenNum, 'text', nativeTitle);
+      for (const [item, state] of cardState) {
+        if (item.destroyed) continue;
+        if (state.local) { tx.hide(item); continue; }
+        for (const [node, visible] of state) if (!node.destroyed) tx.set(node, 'visible', visible);
+      }
+      if (local()) {
+        const update = () => {
+          view.updateBtn();
+          tx.flush(view.btnPlayer, 'label');
+          tx.flush(view.btnCoinLb, 'text');
+        };
+        tx.defer(() => { if (!view.destroyed) update(); });
+        tx.set(view, 'getBtnState', originalState);
+        update();
+      }
+    }));
     let Card;
     function refresh(tab) {
+      cardState.clear();
       const list = view.emojiItems;
       if (!list) return;
       Card ||= list[0]?.constructor;
@@ -122,6 +176,7 @@ export function createLocalEmoji(ctx) {
         for (const id of favorites) {
           if (!usable(faces.get(id)) || list.some(item => item.EmojiId === id)) continue;
           const item = new Card();
+          cardState.set(item, { local: true });
           item.EmojiId = id;
           view.panel.addChild(item);
           item.pos(28 + list.length % 4 * (item.width + 28), 2 + Math.floor(list.length / 4) * (item.height + 28));
@@ -134,6 +189,10 @@ export function createLocalEmoji(ctx) {
         const face = item.emojiData;
         if (!usable(face)) continue;
         faces.set(face.EmojiID, face);
+        if (!cardState.has(item)) {
+          const parts = [item.maskLock, item.tagLock, item.tagInUse, item.officeBg, item.officeIcon, item.officeTxt];
+          cardState.set(item, parts.filter(Boolean).map(node => [node, node.visible]));
+        }
         // These cards are destroyed by EmojiSetView.clearList on each tab switch.
         Object.defineProperty(item, 'Locked', { configurable: true, get: () => false });
         item.updateIsInUse = function () { this.bInUse = favorites.has(this.EmojiId); };

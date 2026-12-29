@@ -14,6 +14,11 @@ export function createShopButtonReveal(ctx) {
     if (!button || button.destroyed) return;
     if (button.visible !== true) { prior = button.visible; button.visible = true; }
   }
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    if (button && !button.destroyed && owner?.shopBtn === button && button.visible === true) {
+      tx.set(button, 'visible', prior);
+    }
+  });
   function refresh(scene, enabled = true) {
     const left = enabled && MAP_SCENES.has(scene?.SceneName || scene?.sceneName || scene?.name) ? scene?.leftView : null;
     const next = left?.shopBtn;

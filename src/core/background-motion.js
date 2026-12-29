@@ -3,13 +3,16 @@ import { ResourceScope } from './resources.js';
 
 const matteColor = '#242635';
 
-async function skinMatte(window, url, scope) {
-  const { document, Image, Laya: { Texture, Texture2D, TextureFormat } } = window;
-  if (!url || !document || !Image || !Texture2D || !Texture) return;
+async function decodeReference(Image, url) {
   const image = new Image();
   image.src = url;
   await image.decode();
-  if (scope.closed) return;
+  return image;
+}
+
+function skinMatte(window, image, scope) {
+  const { document, Laya: { Texture, Texture2D, TextureFormat } } = window;
+  if (scope.closed || !document || !Texture2D || !Texture) return;
   // Retain only the palette. The original's face and edges must not show
   // through gaps in a moving or transparent rig.
   const colors = document.createElement('canvas');
@@ -56,14 +59,22 @@ export function createSkinBackgroundMotion({ window, layer, scope, load, ready, 
     if (motion) canFit = motion.fit(frame.x, frame.y, width * frame.scale, height * frame.scale) !== false;
     syncPlaying();
   }
-  void skinMatte(window, imageUrl, scope).then(texture => {
-    if (!texture || scope.closed) return;
-    matte = texture;
-    positionMotion();
-  }).catch(() => { /* The opaque base still covers the viewport. */ });
+  function start() {
+    if (scope.closed) return;
+    // Both consumers need the same local illustration. Keep the full-size
+    // decode local to startup, never on the long-lived motion or its layout.
+    const referenceImage = imageUrl && window.Image ? decodeReference(window.Image, imageUrl) : undefined;
+    referenceImage?.then(image => {
+      const texture = skinMatte(window, image, scope);
+      if (!texture || scope.closed) return;
+      matte = texture;
+      positionMotion();
+    }).catch(() => { /* The opaque base still covers the viewport. */ });
+    return load(scope.signal, referenceImage);
+  }
   const timer = setTimeout(() => fail('待机动画加载超时'), 20000);
   const cancelTimeout = scope.add(() => clearTimeout(timer));
-  void Promise.resolve().then(() => scope.closed ? null : load(scope.signal)).then(loaded => {
+  void Promise.resolve().then(start).then(loaded => {
     cancelTimeout();
     if (scope.closed) { loaded?.dispose(); return; }
     if (!loaded) throw new Error('这款皮肤的待机动画暂不可用');
@@ -76,6 +87,7 @@ export function createSkinBackgroundMotion({ window, layer, scope, load, ready, 
     if (!scope.closed) ready();
   }).catch(error => { if (!scope.closed) fail(error?.message || String(error)); });
   return {
+    root,
     get loaded() { return Boolean(motion && canFit); },
     get unsuitableSize() { return Boolean(motion && width && height && !canFit); },
     layout(w, h, next = { x: 0, y: 0, scale: 1 }) {
@@ -162,6 +174,7 @@ export function createWallpaperMotion({ window, layer, spec, scope, ready, fail 
   if (invalidClip) effect.once(invalidClip, effect, () => reportFailure('官方动态资源缺少可播放的动画'));
   effect.playEffect();
   return {
+    root,
     get loaded() { return loaded; },
     layout,
     show(value) {
@@ -201,6 +214,7 @@ export function createBackgroundMotion({ window, layer, spec, size, scope, ready
   };
   const complete = () => { if (!scope.closed && !failed) { loaded = true; ready(); } };
   const result = {
+    root,
     get loaded() { return loaded && !failed; },
     stopAttack() { stopAttack?.(); },
     layout(fit) { if (scope.closed || !fit) return; root.pos(fit.x, fit.y); root.scale(fit.scale, fit.scale); },

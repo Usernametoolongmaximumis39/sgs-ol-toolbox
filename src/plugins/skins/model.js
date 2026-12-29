@@ -50,7 +50,7 @@ export function readInventory(entries) {
     const state = safe(() => entry.IsUpgrade);
     if (state === true || (typeof state === 'number' && Number.isFinite(state) && state > 0)) upgraded = true;
     else if (state !== false && state !== 0) allUpgradeKnown = false;
-    const forever = safe(() => entry.IsForever) ?? safe(() => entry.baseInfo.isForeverProp);
+    const forever = safe(() => entry.IsForever) ?? safe(() => entry.baseInfo?.isForeverProp);
     if (forever === true) anyPermanent = true;
     if (forever === false) anyTemporary = true;
   }

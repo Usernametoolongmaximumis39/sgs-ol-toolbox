@@ -63,6 +63,7 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
   root.mouseEnabled = true; root.mouseThrough = true; owner.addChild(root);
   const stage = laya.stage;
   const buttons = [], popups = [];
+  let paintVersion = 0;
   const doReset = () => {
     if (resetAll) resetAll();
     else { resetFilters(state); changed(); }
@@ -84,7 +85,10 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
     node.on('click', root, event => {
       event?.stopPropagation?.();
       if (stage) stage.focus = node;
-      action(); paint();
+      // Filter actions already repaint synchronously via the window refresh.
+      const before = paintVersion;
+      action();
+      if (before === paintVersion) paint();
     });
     node.on('mouseover', root, () => { item.hover = true; paint(); });
     node.on('mouseout', root, () => { item.hover = false; paint(); });
@@ -261,6 +265,7 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
   }
   function paint() {
     if (root.destroyed) return;
+    paintVersion++;
     chrome.begin();
     const bgInstalled = ctx.backgrounds?.isInstalled?.() === true;
     const filtered = hasFilters(state);
@@ -283,7 +288,7 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
     readBtn.visible = owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE && !state.searchOpen;
     for (const popup of popups) if (popup.visible) chrome.surface(popup, 'panel');
     for (const item of buttons) {
-      if (!item.node.visible) continue;
+      if (!item.node.visible || item.node.parent?.visible === false) continue;
       const { node, options } = item, selected = item.selected(), kind = options.kind || 'button';
       const nativeSearch = node === searchBtn && chrome.search(node, item.hover);
       if (node === searchBtn) searchIcon.visible = !nativeSearch;

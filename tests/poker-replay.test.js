@@ -541,10 +541,9 @@ test('opening steps expand zero-time records in order without shifting the recor
   }
 });
 
-test('operator-provided replay agrees with the included snapshots in each view', {
-  skip: !process.env.SGS_POKER_REPLAY_SAMPLE,
-}, async t => {
-  const record = await readReplay(new Uint8Array(await readFile(process.env.SGS_POKER_REPLAY_SAMPLE)));
+const samplePath = process.env.SGS_POKER_REPLAY_SAMPLE;
+if (samplePath) test('operator-provided replay agrees with the included snapshots in each view', async t => {
+  const record = await readReplay(new Uint8Array(await readFile(samplePath)));
   for (const { id } of record.seats) {
     const { points, log, audit } = buildTimeline(record, id);
     assert.ok(log.some(action => action.type === 'play'));

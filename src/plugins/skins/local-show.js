@@ -1,4 +1,5 @@
 import { findNativeListenerOwner } from '../../shared/native-manager.js';
+import { isNativeNodeVisibleOnStage } from '../../shared/native-tree.js';
 import { resolveSkinRuntime } from './runtime.js';
 
 const GOODS = 'sys_gs_dbs_fs_goodsbaseinfo';
@@ -228,17 +229,66 @@ function bindWardrobe(ctx, view, manager, runtime, catalogue, account, active, r
   return { dispose, restorePreview, redraw, updateMarkers };
 }
 
+// The native show renderer clears its previous layers on each avatar switch.
+// Keep the live account display intact underneath a display-only child.
+function localShowLayer(ctx, node) {
+  const layers = [node.avatarShowSp, node.skinShowSp];
+  if (!ctx.ui?.onOriginalScreenshot || !layers.every(part => part?.parent === node && !part.destroyed) ||
+      !node.addChild || node.width <= 0 || node.height <= 0 || typeof node.constructor?.prototype?.UpdateAvatarShow !== 'function') return;
+  let display;
+  const visible = layers.map(part => part.visible);
+  try {
+    display = new node.constructor(node, node.width, node.height);
+    display.name = 'sgs-local-show';
+    display.mouseEnabled = display.mouseChildren = false;
+  } catch {
+    display?.destroy?.();
+    return;
+  }
+  return { display,
+    hideOriginal() {
+      for (const part of layers) if (!part.destroyed) part.visible = false;
+    },
+    screenshot(tx) {
+      tx.hide(display);
+      layers.forEach((part, i) => tx.set(part, 'visible', visible[i]));
+    },
+    dispose() {
+      layers.forEach((part, i) => {
+        if (!part.destroyed && part.visible === false) part.visible = visible[i];
+      });
+      if (!display.destroyed) display.destroy();
+    },
+  };
+}
+
 export function createLocalShow(ctx) {
   let self, wardrobe, binding, config, pending, groups, previous, owner, retryAt = 0;
   let watching, stopWatching;
-  const painted = new Set();
+  const painted = new Map();
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    const stage = (ctx.window.Laya ?? ctx.window.laya)?.stage;
+    // The wardrobe has rebuilt its catalogue. Opening or repopulating it can
+    // submit requests, so don't attempt it during a synchronous capture.
+    if (binding && isNativeNodeVisibleOnStage(wardrobe, stage)) {
+      throw new Error('请先退出本地三国秀衣橱再截取原版画面。');
+    }
+    for (const [node, layer] of painted) {
+      if (node.data !== self || !isNativeNodeVisibleOnStage(node, stage)) continue;
+      if (!layer) throw new Error('当前三国秀无法还原，请关闭本地三国秀后再截图。');
+      layer.screenshot(tx);
+    }
+  });
   function clear() {
     stopWatching?.();
     watching = stopWatching = null;
     const old = binding;
     binding = wardrobe = previous = null;
     old?.dispose();
-    for (const node of painted) if (!node.destroyed && node.data === self) node.RefreshShow();
+    for (const [node, layer] of painted) {
+      if (layer) layer.dispose();
+      else if (!node.destroyed && node.data === self) node.RefreshShow();
+    }
     painted.clear();
     self = groups = null;
   }
@@ -262,27 +312,38 @@ export function createLocalShow(ctx) {
     }
     const nodes = owners(user);
     const view = nodes.find(o => o.sgxUserShowObj?.userData === user && o.sgxUserShowObj.saveBtn && o.panel);
-    const runtime = resolveSkinRuntime(ctx.game);
-    const manager = findNativeListenerOwner(ctx.game.getServerProxy?.(), ['ClientSanguoxiuTypeCountRep', 'ClientSgxSkinFormInfoResp'],
-      o => typeof o?.GetBagSuitNum === 'function') || findNativeListenerOwner(runtime.goodsManager, ['BAG_ADD_PROP'],
-      o => typeof o?.GetBagSuitNum === 'function');
     if (wardrobe && wardrobe !== view) { binding.dispose(); binding = wardrobe = null; }
-    if (!manager) return;
     const ids = ctx.settings.get('show:' + account);
-    if (valid(ids)) {
-      for (const node of painted) if (!nodes.includes(node)) painted.delete(node);
+    const saved = valid(ids);
+    if (!saved && previous) { clear(); return; }
+    // No wardrobe or local override to draw. Avoid probing the skin and
+    // inventory managers on every timer tick during normal play.
+    if (!view && !saved) return;
+    const direct = findNativeListenerOwner(ctx.game.getServerProxy?.(), ['ClientSanguoxiuTypeCountRep', 'ClientSgxSkinFormInfoResp'],
+      o => typeof o?.GetBagSuitNum === 'function');
+    const runtime = view || !direct ? resolveSkinRuntime(ctx.game) : null;
+    const manager = direct || findNativeListenerOwner(runtime.goodsManager, ['BAG_ADD_PROP'],
+      o => typeof o?.GetBagSuitNum === 'function');
+    if (!manager) return;
+    if (saved) {
+      for (const [node, layer] of painted) if (node.data !== user || !nodes.includes(node) || layer?.display.destroyed) {
+        layer?.dispose();
+        painted.delete(node);
+      }
       for (const node of nodes) {
         if (node.data !== user || !node.RefreshShow || !node.UpdateAvatarShow || !node.UpdateSkinShow) continue;
+        if (!painted.has(node)) painted.set(node, localShowLayer(ctx, node));
+        const layer = painted.get(node), display = layer?.display ?? node;
         if (manager.IsSkinShow(ids[1])) {
-          node.UpdateSkinShow(ids[1]);
-          node.UpdateSkinShowBorder?.(ids[2]);
-        } else node.UpdateAvatarShow(...ids);
-        painted.add(node);
+          display.UpdateSkinShow(ids[1]);
+          display.UpdateSkinShowBorder?.(ids[2]);
+        } else display.UpdateAvatarShow(...ids);
+        layer?.hideOriginal();
       }
       if (previous !== ids.join()) binding?.restorePreview();
       binding?.updateMarkers(ids);
       previous = ids.join();
-    } else if (previous) { clear(); return; }
+    }
     if (!view || !runtime.ready || binding && groups) return;
     if (!binding) {
       const active = () => enabled() && ctx.game.getSelf() === user && ctx.native.account().id === account && !view.destroyed;

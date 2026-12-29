@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { capturePlacementGeometry, placementRectToClient, transformRect } from '../src/plugins/shanhetu/placement-geometry.js';
 
@@ -289,12 +291,20 @@ test('native falsy visibility hides the name background, its draw children and c
   assert.equal(capturePlacementGeometry(context).controls.length, 0);
 });
 
-const officialLaya = 'C:/Users/Admin/Documents/ChatGPT/小抄屏蔽服务器/公告语料整理/临时/laya.core.min.js';
-test('official Laya visibility setter preserves the empty string assigned by city names', { skip: !existsSync(officialLaya) }, () => {
+function cachedSource(relativePath) {
+  const path = join(tmpdir(), relativePath);
+  return existsSync(path) ? path : null;
+}
+
+const officialLaya = process.env.SGS_LAYA_CORE || cachedSource('sgsres/game/laya.core.min.js');
+test('official Laya visibility setter preserves the empty string assigned by city names', {
+  skip: !officialLaya && 'Laya cache missing, set SGS_LAYA_CORE',
+}, () => {
   const source = readFileSync(officialLaya, 'utf8');
-  const setter = source.match(/function set_visible\(value\)\{if\(this\._visible!==value\)\{this\._visible=value;this\.parentRepaint\(SpriteConst\.REPAINT_ALL\);\}\}/)?.[0];
+  // Both the older function and the current class method have this body.
+  const setter = source.match(/\bset_visible\(value\)\{if\(this\._visible!==value\)\{this\._visible=value;this\.parentRepaint\(SpriteConst\.REPAINT_ALL\);?\}\}/)?.[0];
   assert.ok(setter, 'official Sprite.set_visible contract changed');
-  const setVisible = new Function('SpriteConst', `return (${setter})`)({ REPAINT_ALL: 1 });
+  const setVisible = new Function('SpriteConst', `return ({${setter}}).set_visible`)({ REPAINT_ALL: 1 });
   const context = fixture(), node = city(context, 4, -100, -80);
   const name = node.citynameImg;
   name.parentRepaint = () => {};
@@ -397,8 +407,10 @@ test('explicit native flat-button backgrounds include scale once and do not requ
   assert.equal(capturePlacementGeometry(context).reason, 'ready-with-unresolved-controls');
 });
 
-const officialClient = process.env.SGS_CLIENT_SOURCE || 'C:/Users/Admin/AppData/Local/Temp/sgs-client/game/sgsGame_a.sgs';
-test('official $jt/EO/fO class getters reproduce shop/help buttons without Sprite-only substitutes', { skip: !existsSync(officialClient) }, () => {
+const officialClient = process.env.SGS_CLIENT_SOURCE || cachedSource('sgs-client/game/sgsGame_a.sgs');
+test('official $jt/EO/fO class getters reproduce shop/help buttons without Sprite-only substitutes', {
+  skip: !officialClient && 'classic client cache missing, set SGS_CLIENT_SOURCE',
+}, () => {
   const bytes = readFileSync(officialClient);
   assert.equal(createHash('sha256').update(bytes).digest('hex'), 'c1f3d824d59a7c2ca9f335cbe50fcc24dd4cd75a614fadf26cf65ddd7b668473');
   const source = bytes.toString('utf8');

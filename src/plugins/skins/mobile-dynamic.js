@@ -116,15 +116,24 @@ const coveragePhases = [0, .2, .4, .6, .8];
 
 function createIdleSample(laya, spine, layers, rotation) {
   if (!laya.GraphicsSpine || !laya.SpineSkeletonRenderer) return;
-  if (layers.some(layer => !layer.actor.state.getCurrent(0)?.animation)) return;
+  // A new seat size can be requested in the middle of a skill. Always
+  // sample the idle pose, independent of the actor's current track.
+  const animations = layers.map(layer => layer.template.skeletonData.findAnimation(layer.idle));
+  if (animations.some(animation => !animation)) return;
   const root = new laya.Sprite();
-  const tracks = layers.map(layer => {
-    const sprite = root.addChild(new laya.Sprite());
-    sprite.graphics = new laya.GraphicsSpine();
-    sprite.rotation = rotation;
-    return { sprite, renderer: new laya.SpineSkeletonRenderer(false), textures: layer.textures,
-      skeleton: new spine.Skeleton(layer.actor.skeleton.data), animation: layer.actor.state.getCurrent(0).animation };
-  });
+  const tracks = [];
+  try {
+    for (const [i, layer] of layers.entries()) {
+      const sprite = root.addChild(new laya.Sprite());
+      sprite.graphics = new laya.GraphicsSpine();
+      sprite.rotation = rotation;
+      tracks.push({ sprite, renderer: new laya.SpineSkeletonRenderer(false), textures: layer.textures,
+        skeleton: new spine.Skeleton(layer.actor.skeleton.data), animation: animations[i] });
+    }
+  } catch (error) {
+    root.destroy(true);
+    throw error;
+  }
   return {
     read(phase, x, y, scale, width, height) {
       try {
@@ -259,7 +268,9 @@ async function loadLayer(win, laya, archive, stem, backdrop, signal, rotation, r
     const subject = face || inferred;
     const scales = seatAtlasScales(atlas.pages, !backgroundQuality && subject?.page);
     for (const [index, page] of atlas.pages.entries()) {
-      const image = await imageFromBytes(win, await archive.read(directory + page.name, { limit: imageLimit }));
+      const bytes = await archive.read(directory + page.name, { limit: imageLimit });
+      if (signal.aborted) { dispose(); return; }
+      const image = await imageFromBytes(win, bytes);
       if (signal.aborted) { dispose(); return; }
       if (image.naturalWidth !== page.width || image.naturalHeight !== page.height) throw new Error('移动版动画图集图片尺寸与索引不符');
       const scale = backgroundQuality === 'high' ? 1 : scales[index];
@@ -290,7 +301,8 @@ async function loadLayer(win, laya, archive, stem, backdrop, signal, rotation, r
     const measureSeatBackdrop = backdrop && !backgroundQuality;
     const frame = measureSeatBackdrop ? measureBackdrop(laya, win.spine, actor, rotation, .6) : undefined;
     if (measureSeatBackdrop && !frame) throw new Error('移动版动画画幅不可用');
-    return { actor, template, duration, frame, face, guide, inferred, idle: clip, data, textures: template._textureDic, dispose };
+    return { actor, template, duration, frame, face, guide, inferred, idle: clip,
+      data: backgroundQuality ? undefined : data, textures: template._textureDic, dispose };
   } catch (error) {
     dispose();
     throw error;
@@ -419,16 +431,13 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
   const reference = layout && { x: -layout.offsetX / layout.scale, y: layout.offsetY / layout.scale,
     scale: layout.scale * 172 / seatDesignHeight };
   const layers = [];
-  let actor, effect, overhang, selectedParts, backdropSample, compositeSample, subjectSample, disposed = false;
+  let actor, effect, overhang, selectedParts, disposed = false;
   function dispose() {
     if (disposed) return;
     disposed = true;
     signal.removeEventListener('abort', dispose);
     effect?.finish(false);
     overhang?.dispose();
-    backdropSample?.dispose();
-    compositeSample?.dispose();
-    subjectSample?.dispose();
     for (const layer of layers.splice(0)) layer.dispose();
     actor?.destroy(true);
   }
@@ -469,11 +478,13 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
     }
     overhang = read(() => createMobileOverhang(laya, spine, layers, rotation));
     const guide = reference ?? layers[1].guide;
-    if (!measuredFace?.named && headReference) {
-      compositeSample = createIdleSample(laya, spine, layers, rotation);
-      const matched = compositeSample && guide && locateMobileHead(compositeSample.read, headReference, guide);
-      if (matched && (!measuredFace || Math.hypot(measuredFace.x - matched.x, measuredFace.y - matched.y) > matched.width * .48 ||
-          measuredFace.width < matched.width * .6 || measuredFace.width > matched.width * 1.8)) measuredFace = matched;
+    if (!measuredFace?.named && headReference && guide) {
+      const sample = createIdleSample(laya, spine, layers, rotation);
+      try {
+        const matched = sample && locateMobileHead(sample.read, headReference, guide);
+        if (matched && (!measuredFace || Math.hypot(measuredFace.x - matched.x, measuredFace.y - matched.y) > matched.width * .48 ||
+            measuredFace.width < matched.width * .6 || measuredFace.width > matched.width * 1.8)) measuredFace = matched;
+      } finally { sample?.dispose(); }
     }
     // Where neither the icon nor a named head identifies the subject, the
     // camera is only a candidate until the character is visible during idle.
@@ -484,10 +495,8 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
       top: guide.y + .03 * 172 / guide.scale, bottom: guide.y + .21 * 172 / guide.scale,
       width: .16 * 146 / guide.scale,
     });
-    if (verifySubject && face) subjectSample = createIdleSample(laya, spine, [layers[1]], rotation);
-    backdropSample = createIdleSample(laya, spine, [layers[0]], rotation);
     const effects = mobileEffectSpec(layers[1].data, layers[0].data);
-    for (const layer of layers) delete layer.data;
+    for (const layer of layers) layer.data = undefined;
     const plans = [effects.enter, ...effects.actions].filter(Boolean);
     const setCharacterRate = spineIdleRate(layers[1].actor);
     let smoothIdle = false;
@@ -573,7 +582,7 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
         if (hidden) hidden.visible = visible;
       }
     }
-    function planSeat(width, height) {
+    function planSeat(width, height, sample) {
       if (!face) return;
       const { frame } = layers[0];
       const camera = reference ?? (verifySubject && (guide?.detail ?? guide));
@@ -587,6 +596,8 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
       const candidates = mobileSeatCandidates(frame, width, height, preferred, face, authored, overhang?.companion);
       if (!candidates.length) return;
       if (effect && !verifySubject) return candidates[0];
+      const subjectSample = verifySubject && sample([layers[1]]);
+      const backdropSample = sample([layers[0]]);
       function showsSubject(candidate) {
         if (!verifySubject) return true;
         if (!subjectSample) return reference && sampleSeat(candidate, width, height, 'character') >= .17;
@@ -648,7 +659,7 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
       if (backdropSample) {
         // Some rigs paint part of the scenery on the character track. Check
         // the whole idle composite before using the original still underneath.
-        compositeSample ??= createIdleSample(laya, spine, layers, rotation);
+        const compositeSample = sample(layers);
         const factor = Math.min(1, 128 / Math.max(width, height));
         const w = Math.max(3, Math.round(width * factor)), h = Math.max(3, Math.round(height * factor));
         for (const candidate of candidates.slice(0, 5)) {
@@ -669,7 +680,18 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
       const size = width + '/' + height;
       let seatPlacement = seatPlacements.get(size);
       if (!seatPlacements.has(size)) {
-        seatPlacement = planSeat(width, height);
+        // Only the placement is reused. Temporary skeletons and their last
+        // graphics commands can be released as soon as measurement ends.
+        const samples = [];
+        try {
+          seatPlacement = planSeat(width, height, source => {
+            const sample = createIdleSample(laya, spine, source, rotation);
+            if (sample) samples.push(sample);
+            return sample;
+          });
+        } finally {
+          for (const sample of samples) sample.dispose();
+        }
         if (seatPlacement && overhang) seatPlacement.parts = overhang.plan(face, seatPlacement, width, height).selected;
         if (!effect) {
           if (seatPlacements.size === 4) seatPlacements.delete(seatPlacements.keys().next().value);

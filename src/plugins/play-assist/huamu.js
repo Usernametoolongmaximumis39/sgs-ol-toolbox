@@ -4,8 +4,25 @@ const HUAMU = 3114, LIANGYUAN = 3116, DATA_HUAMU = 515;
 const RED = 1, BLACK = 2;
 const liangyuanColor = id => id === 3 ? RED : id === 82 ? BLACK : undefined;
 
-export function createHuamuHint() {
+export function createHuamuHint(ctx) {
   let active;
+  ctx?.ui?.onOriginalScreenshot?.(tx => {
+    if (!active) return;
+    const { self, state, words } = active, hand = self.cardContainer;
+    if (!hand || hand.destroyed || state.CardStateCardWords !== words ||
+        typeof hand.skillOrStateDataChange !== 'function') return;
+    // This is the native CARD_LABLE_STATE_CHANGE painter. Restore its
+    // inherited label provider without touching the server's Targets/Value.
+    const keys = ['CardStateCardWords', 'CardWordsOpened'];
+    const original = keys.map(key => Object.getOwnPropertyDescriptor(state, key));
+    if (!original.every(item => item?.configurable)) return;
+    tx.defer(() => {
+      keys.forEach((key, i) => Object.defineProperty(state, key, original[i]));
+      if (!hand.destroyed) hand.skillOrStateDataChange();
+    });
+    for (const key of keys) delete state[key];
+    hand.skillOrStateDataChange();
+  });
   function repaint(self) {
     read(() => self.cardContainer.skillOrStateDataChange());
   }

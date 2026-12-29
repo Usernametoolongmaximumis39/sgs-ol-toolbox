@@ -15,6 +15,7 @@ function shortcut(laya, content, id, kind, activate) {
   content.addChild(button);
   let hover = false, state, last = '';
   const tip = textNode(laya, '', 0, 0, 136, 23, '#ffedbf', 12);
+  tip.name = 'sgs-skin-shortcut-tip';
   tip.visible = false;
   tip.bgColor = '#291f13';
   tip.zOrder = 46;
@@ -172,7 +173,14 @@ export function createCardActions(ctx, local, laya, view, valid, refresh) {
       }
     }
   }
-  return { update,
+  return { update, screenshot(tx) {
+    for (const card of view.itemList ?? []) {
+      const slot = slots.get(card);
+      if (!slot || card.destroyed) continue;
+      tx.set(card, 'x', slot.x);
+      tx.set(card, 'y', slot.y);
+    }
+  },
     items: () => [...rows.values()].flatMap(row => [...row.buttons.values()]).sort((a, b) => a.button.y - b.button.y || a.button.x - b.button.x),
     dispose(actions) {
       disposed = true;

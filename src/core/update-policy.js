@@ -34,7 +34,7 @@ export function watchUpdates({ scope, win, settings, key, current, check, change
       previous = reason;
       change(reason, state);
     }
-    if (!due || busy || at < retry || win.navigator.onLine === false) return;
+    if (!due || busy || at < retry) return;
     busy = true;
     retry = at + 15 * 60000;
     Promise.resolve().then(check).then(value => tick(value), () => {}).finally(() => { busy = false; });

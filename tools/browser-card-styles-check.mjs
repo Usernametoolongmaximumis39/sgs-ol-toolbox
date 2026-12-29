@@ -17,7 +17,7 @@ for (const token of ['GetEmptyTextrue', 'GetRes', 'NORMAL_SIZE']) nativeSymbols.
 const playcards = { abbreviation: [{ Short: 'a', Long: 'id' }, { Short: 'b', Long: 'name' }, { Short: 'p', Long: 'res' }],
   GamePlayCards: { card: [{ a: 1, b: '杀', p: 'Sha' }, { a: 2, b: '杀', p: 'HuoSha' }, { a: 3, b: '闪', p: 'Shan' }] } };
 const configArchive = [...zipSync({ 'sys_playcard.sgs': gzipSync(Buffer.from(JSON.stringify(playcards))) })];
-const bundle = await build({stdin:{contents:`export { revealWindowClip, SEAT_REVEAL_STYLES } from './src/shared/card-reveals.js'; export { CardStyleRegistry } from './src/core/card-styles.js'; export { createGameAdapter } from './src/core/game.js'; export { ResourceScope } from './src/core/resources.js'; export { Settings } from './src/core/storage.js'; export { createShell } from './src/ui/shell.js'; export { ThemeRegistry, BLACK_GOLD } from './src/core/themes.js'; export { registerGoldCardStyles } from './src/plugins/card-styles-extra/gold/index.js';`,resolveDir:process.cwd()},bundle:true,write:false,format:'iife',globalName:'CardCheck',define:{__SGS_TOOLBOX_DEVELOPMENT__:'true',__SGS_TOOLBOX_EDITION__:'"dev"'}});
+const bundle = await build({stdin:{contents:`export { revealWindowClip, SEAT_REVEAL_STYLES } from './src/shared/card-reveals.js'; export { captureNative } from './src/core/screenshot.js'; export { CardStyleRegistry } from './src/core/card-styles.js'; export { createGameAdapter } from './src/core/game.js'; export { ResourceScope } from './src/core/resources.js'; export { Settings } from './src/core/storage.js'; export { createShell } from './src/ui/shell.js'; export { ThemeRegistry, BLACK_GOLD } from './src/core/themes.js'; export { registerGoldCardStyles } from './src/plugins/card-styles-extra/gold/index.js';`,resolveDir:process.cwd()},bundle:true,write:false,format:'iife',globalName:'CardCheck',define:{__SGS_TOOLBOX_DEVELOPMENT__:'true',__SGS_TOOLBOX_EDITION__:'"dev"'}});
 await mkdir('test-results',{recursive:true});
 const browser = await chromium.launch({channel:'chrome',headless:true});
 const page = await browser.newPage({viewport:{width:1000,height:780},hasTouch:true}), errors=[];
@@ -309,6 +309,19 @@ try {
     if (cards[0].bmpFace.texture !== textures.cardFace_10 || gallery.nativeUses !== 0)
       throw Error('local appearance was lost or called the account action');
   });
+  const original = await page.evaluate(() => {
+    const { cards, officialFixtures, originals, gallery, registry } = check;
+    const canvas = CardCheck.captureNative(window, Laya.Render.canvas, true, tx => {
+      registry.prepareOriginalScreenshot(tx);
+      if (cards[0].bmpFace.texture !== originals.face || cards[1].bmpFace.texture !== originals.back ||
+          gallery.action.visible || gallery.view.useBtn.width !== 126 || gallery.view.useBtn.x !== 55 ||
+          gallery.view.useBtn.text.fontSize !== 16) throw Error('original card capture retained local styles');
+    });
+    if (cards[0].bmpFace.texture !== officialFixtures.cardFace_10 || cards[1].bmpFace.texture !== officialFixtures.cardBack_5 ||
+        !gallery.action.visible || !gallery.rowLayout() || gallery.nativeUses) throw Error('card capture changed the live game');
+    return canvas.toDataURL().split(',')[1];
+  });
+  await writeFile('test-results/card-styles-original.png', Buffer.from(original, 'base64'));
   await clickLocalAction();
   assert.equal(await page.evaluate(() => check.registry.selection.back), '');
   await page.evaluate(() => {

@@ -133,12 +133,13 @@ export async function buildMicroclientRuntimePreload(root) {
     define: { ROOM_PLAY_RENDERER_SOURCE: JSON.stringify(renderer.outputFiles[0].text) },
   }));
   const [preload, accounts, roomBridge] = await Promise.all([
-    readFile(resolve(root, 'microclient/preload.cjs'), 'utf8'),
+    build({ absWorkingDir: root, entryPoints: ['microclient/preload.cjs'], bundle: true,
+      platform: 'node', external: ['electron'], format: 'iife', target: 'chrome85', write: false }),
     build({ absWorkingDir: root, entryPoints: ['microclient/accounts-guest.cjs'], bundle: true,
       platform: 'node', external: ['electron'], format: 'iife', target: 'chrome85', write: false }),
     roomPlay,
   ]);
-  return Buffer.from(roomBridge.outputFiles[0].text + '\n' + preload + '\n' + accounts.outputFiles[0].text);
+  return Buffer.from([roomBridge, preload, accounts].map(result => result.outputFiles[0].text).join('\n'));
 }
 
 async function wrapHost(root, host, preload, version, beta = false) {

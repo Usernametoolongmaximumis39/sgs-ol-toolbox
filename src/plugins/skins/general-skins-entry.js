@@ -34,6 +34,7 @@ function findSkinList(root) {
 export function createGeneralSkinsEntry(ctx, openYjcm, openMobile, local) {
   const theme = ctx.ui.nativeTheme;
   let entry, previousStage, previousOwner, lastDiscovery = -Infinity, queued = false;
+  ctx.ui?.onOriginalScreenshot?.(tx => entry?.screenshot(tx));
   const bindWindows = watchNativeWindowEvents(ctx.scope, null, queueCheck);
   function queueCheck() {
     if (queued || ctx.scope.signal.aborted) return;
@@ -155,7 +156,12 @@ export function createGeneralSkinsEntry(ctx, openYjcm, openMobile, local) {
     paint();
     update();
     syncVariant();
-    return { active, update() { syncVariant(); update(); }, dispose() {
+    return { active, screenshot(tx) {
+      if (!active()) return;
+      if (releasePreview) throw new Error('请先退出本地皮肤预览再截取原版画面。');
+      tx.hide(extra);
+      for (const { button } of entries) tx.hide(button);
+    }, update() { syncVariant(); update(); }, dispose() {
       resetPreview();
       clearItems?.();
       const items = view.baseSkinItems;

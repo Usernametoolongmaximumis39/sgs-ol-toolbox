@@ -47,7 +47,10 @@ test('golden assets are pinned to a separate repository and absent from public a
   for (const [style, size] of [[regular, '32.2'], [extended, '54.3']]) {
     assert.equal(style.atlas.previewImage, undefined);
     assert.equal(style.atlas.backImage, undefined);
-    assert.equal((validateCardAtlas(style.atlas).faceBytes / 1048576).toFixed(1), size);
+    const descriptor = validateCardAtlas(style.atlas);
+    assert.equal(descriptor.pixelRatio, 3);
+    assert.equal(descriptor.replaceCards, null);
+    assert.equal((descriptor.faceBytes / 1048576).toFixed(1), size);
   }
   const bundle = await bundlePlugin('card-styles-extra');
   const packet = await makePluginPackage(bundle);
@@ -133,7 +136,7 @@ async function verified(spec) {
   return data;
 }
 
-test('golden assets match their digests, card names and physical 3x frame bounds', { skip: !assetDir && 'Set SGS_GOLDEN_ASSETS to the external version directory' }, async () => {
+if (assetDir) test('golden assets match their digests, card names and physical 3x frame bounds', async () => {
   for (const small of [regularPreview, extendedPreview, backAsset]) await verified(small);
   const [regular, extended] = styles('full');
   const pages = [];
@@ -147,8 +150,6 @@ test('golden assets match their digests, card names and physical 3x frame bounds
   }
   async function frames({ atlas }, count) {
     const descriptor = validateCardAtlas(atlas);
-    assert.equal(descriptor.pixelRatio, 3);
-    assert.equal(descriptor.replaceCards, null);
     const data = await verified(atlas.index);
     assert(data.length <= 512 * 1024);
     const index = JSON.parse(data);

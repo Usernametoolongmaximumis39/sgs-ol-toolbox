@@ -169,12 +169,11 @@ export function readDynamicMaterials(runtime) {
   return result;
 }
 
-export function nativeSkinState(vo, runtime) {
-  const compose = read(() => vo.ComfromGoodsInfo), composeCost = Number(read(() => compose.ItemNum));
+export function nativeSkinState(vo, runtime, rawQuality = read(() => vo.skinlevel1?.())) {
+  const compose = read(() => vo.ComfromGoodsInfo), composeCost = Number(read(() => compose?.ItemNum));
   const craftable = compose && Number(read(() => compose.ItemID)) === 112101 && Number.isFinite(composeCost) && composeCost > 0 && composeCost < 999999 && read(() => vo.IsInComposeTime) === true ? true
     : !compose || read(() => vo.IsInComposeTime) === false || Number.isFinite(composeCost) ? false : null;
   const craftPrice = craftable === true ? composeCost : null;
-  const rawQuality = read(() => vo.skinlevel1());
   const quality = Number.isInteger(rawQuality) ? rawQuality : null;
   const background = Boolean(read(() => vo.Is169 || vo.IsBanner));
   const multiForm = read(() => vo.IsManyStateDyskin) === true;
@@ -187,18 +186,18 @@ export function nativeSkinState(vo, runtime) {
   const judge = read(() => vo.NewSkinJudge) ?? read(() => vo.newSkinJudge);
   const auto = read(() => vo.ResType) === 3 && [1, 2, 3, 100, 103].includes(judge) && Boolean(rawUpdate);
   const explicitInnate = auto || read(() => vo.IsClenitDynamic) === true || read(() => vo.IsChuChangOnlyDySkin) === true;
-  const nativeCapable = read(() => vo.canUpdateDynamic());
+  const nativeCapable = read(() => vo.canUpdateDynamic?.());
   const builtInLevel = typeof vo.skinlevel === 'string' && vo.skinlevel.split(',')[0] === '1';
   // Missing upgrade metadata alone is not proof of an innate dynamic skin.
   const innate = explicitInnate || (builtInLevel && !price && !rawUpdate);
   const trialDynamic = Array.isArray(entries) && entries.some(item => read(() => item.Count) > 0
-    && read(() => item.baseInfo.isForeverProp) === false && String(read(() => item.baseInfo.usingType)) === '1');
+    && read(() => item.baseInfo?.isForeverProp) === false && String(read(() => item.baseInfo?.usingType)) === '1');
   const capable = innate || nativeCapable === true || Boolean(price) || inv.upgrade === true || trialDynamic ? true
     : nativeCapable === false && !rawUpdate ? false : null;
   const materials = runtime?.dynamicMaterials || readDynamicMaterials(runtime);
   const catalogue = runtime?.crystalCatalogue;
   const crystalCount = materials.crystalCounts.get(vo.skinID) ?? (materials.crystalsKnown ? 0 : null);
-  const rawCost = read(() => price.ItemNum), cost = rawCost == null || rawCost === '' ? null : Number(rawCost);
+  const rawCost = read(() => price?.ItemNum), cost = rawCost == null || rawCost === '' ? null : Number(rawCost);
   const cinnabarKnown = Boolean(price) && Number.isFinite(cost) && cost >= 0 || !price && !rawUpdate;
   const supportsCinnabar = !innate && Boolean(price) && Number.isFinite(cost) && cost >= 0 && cost < 999999;
   const sentinelCrystal = Boolean(price) && Number.isFinite(cost) && Math.abs(cost) >= 999999;
@@ -246,25 +245,32 @@ function matchesDynamic(group, key, status) {
   return status[key] === true;
 }
 
-export function matchesSkin(row, status, state, search) {
+export function matchesSkin(row, status, state, search, qualityTab) {
   if (row.isGeneral) return state.group === 'country' && !hasFilters(state);
-  if (!row.skinBaseVo) return false;
-  if (state.backgroundOnly && !(status.background ?? read(() => row.skinBaseVo.Is169 || row.skinBaseVo.IsBanner))) return false;
+  const vo = row.skinBaseVo;
+  if (!vo) return false;
+  // The native window supplies a lazy status reader. Exclude other tabs and
+  // search misses before touching inventory or computing dynamic eligibility.
+  const qualities = state.group !== 'quality' && state.qualities;
+  let quality;
+  if (qualityTab !== undefined || qualities?.length) {
+    quality = status.quality ?? read(() => vo.skinlevel1?.());
+    if (qualityTab !== undefined ? quality !== qualityTab : !qualities.includes(quality)) return false;
+  }
+  const query = state.query?.trim();
+  if (query && !search(row, query)) return false;
+  if (typeof status === 'function') status = status(vo, quality);
+  if (state.backgroundOnly && !(status.background ?? read(() => vo.Is169 || vo.IsBanner))) return false;
   const ownership = resolveOwnership(state);
   if (ownership === 'none') return false;
   if (ownership === 'owned' && status.owned !== true) return false;
   if (ownership === 'missing' && status.owned !== false) return false;
-  if (state.group !== 'quality' && state.qualities?.length) {
-    const q = status.quality ?? read(() => row.skinBaseVo.skinlevel1());
-    if (!state.qualities.includes(q)) return false;
-  }
   if (state.craft && state.craft !== 'all' && status.craftable !== (state.craft === 'yes')) return false;
   if (state.duplicateOnly && status.duplicate !== true) return false;
   if (state.temporaryOnly && status.temporary !== true) return false;
   if (state.favoriteOnly && status.favorite !== true) return false;
   if (state.multiFormOnly && status.multiForm !== true) return false;
   if (state.qbanOnly && status.qban !== true) return false;
-  if (state.query?.trim() && !search(row, state.query.trim())) return false;
   return DYNAMIC_GROUPS.every(group => !state.dynamic?.[group.id]?.length
     || state.dynamic[group.id].some(key => matchesDynamic(group.id, key, status)));
 }

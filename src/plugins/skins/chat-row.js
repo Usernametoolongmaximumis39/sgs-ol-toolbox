@@ -6,6 +6,12 @@ const buttonWidth = 20, buttonHeight = 18, gap = 2;
 export function createChatRowToggle(ctx) {
   const { window: win, scope } = ctx;
   let active;
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    if (!active) return;
+    for (const [node, edit] of active.edits) {
+      if (!node.destroyed && node[edit.key] === edit.applied) tx.set(node, edit.key, edit.original);
+    }
+  });
 
   function attach(laya, chat, row, input, parent) {
     const button = new laya.Sprite();
@@ -122,7 +128,7 @@ export function createChatRowToggle(ctx) {
     button.on('mouseout', button, () => { hovered = false; paint(); });
     const unwatch = ctx.ui?.nativeTheme?.watch(colors => { palette = colors; paint(); }, { target: button });
     paint();
-    return { chat, row, input, parent, button, update, paint, toggle, dispose() {
+    return { chat, row, input, parent, button, edits, update, paint, toggle, dispose() {
       for (const release of hooks) release();
       restoreRow();
       unwatch?.();

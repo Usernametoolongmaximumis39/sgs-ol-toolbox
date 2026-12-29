@@ -11,13 +11,42 @@ function shopIsVisible(shop, stage) {
     if (node === stage) return true;
     // The purchase window and the shop's enclosing window share a native layer. The modal mask
     // blocks the whole shop, including controls outside the purchase window.
-    const purchase = node.parent?.getChildByName?.('GuildShopExchangeWindow');
-    if (purchase && !purchase.destroyed && purchase.visible) return false;
+    for (const name of ['GuildShopExchangeWindow', 'NormalShopBuyWindow', 'ConfirmBuyWindow', 'GiftPackShopBuyWindow', 'DressShopBuyWindow']) {
+      const purchase = node.parent?.getChildByName?.(name);
+      if (purchase && !purchase.destroyed && purchase.visible) return false;
+    }
   }
   return false;
 }
 
-export function createExchangeUI(ctx, controller, adapter) {
+function itemId(item, silver) {
+  if (!silver) return item.limitInfo?.ItemID;
+  const data = item.ItemData;
+  return item.PriceType === 1 && data?.item_id === data?.goodsinfo?.ID ? data?.item_id : undefined;
+}
+
+// Native silver cards leave a strip below the icon. Flat draw items have
+// coordinates local to the page, not their own Laya Sprite transforms.
+function anchor(L, shop, item) {
+  const point = Array.isArray(shop.itemUIs)
+    ? new L.Point(item.x + 5, item.y + item.height - 22)
+    : new L.Point(item.x + item.width - 52, item.y + 3);
+  return shop.localToGlobal?.(point);
+}
+
+function position(button, point, rect, stage) {
+  const scale = Math.min(rect.width / stage.width, rect.height / stage.height);
+  const left = `${rect.left + point.x * rect.width / stage.width}px`;
+  const top = `${rect.top + point.y * rect.height / stage.height}px`;
+  if (button.style.left !== left) button.style.left = left;
+  if (button.style.top !== top) button.style.top = top;
+  if (button.hasAttribute('data-silver')) {
+    const transform = scale < 1 ? `scale(${scale.toFixed(3)})` : '';
+    if (button.style.transform !== transform) button.style.transform = transform;
+  }
+}
+
+export function createExchangeUI(ctx, controller, adapter, silver) {
   const doc = ctx.document, controls = new Map(), owners = new Map(), root = doc.createElement('div');
   root.dataset.shopAutoExchange = '';
   const style = doc.createElement('style');
@@ -28,8 +57,13 @@ export function createExchangeUI(ctx, controller, adapter) {
     [data-shop-auto-exchange] button:disabled{cursor:default;opacity:.55}
     [data-shop-auto-exchange] button[hidden]{display:none}
     [data-shop-auto-exchange] .exchange-mark{font-size:12px;width:12px;text-align:center}
+    [data-shop-auto-exchange] button[data-silver]{transform-origin:top left;height:22px;min-width:0;width:62px;gap:3px;padding:0 3px;line-height:20px;touch-action:manipulation}
+    [data-shop-auto-exchange] [data-silver] .exchange-mark{width:21px;height:12px;border-radius:6px;background:#101214;box-shadow:inset 0 0 0 1px #716952}
+    [data-shop-auto-exchange] [data-silver] .exchange-mark:after{content:'';display:block;width:8px;height:8px;border-radius:50%;margin:2px;background:#bcb5a5}
+    [data-shop-auto-exchange] [data-silver][aria-checked=true] .exchange-mark:after{background:#f1d797;transform:translateX(9px)}
     [data-shop-auto-exchange] button:hover:not(:disabled){border-color:#e1c382}`;
   root.append(style); doc.body.append(root);
+  const accounts = new WeakMap();
   let shops = [], previousStage, lastDiscovery = -Infinity, queued = false;
   const bindWindows = watchNativeWindowEvents(ctx.scope, null, queueDiscovery);
   function queueDiscovery() {
@@ -44,7 +78,7 @@ export function createExchangeUI(ctx, controller, adapter) {
     if (stage !== previousStage) { previousStage = stage; lastDiscovery = -Infinity; shops = []; }
     if (!doc.hidden && stage && (forceDiscovery || Date.now() - lastDiscovery >= DISCOVERY_INTERVAL)) {
       lastDiscovery = Date.now();
-      shops = findExchangeViews(stage);
+      shops = findExchangeViews(stage, read(() => ctx.game?.getClass?.('ShopYLPropNormalView')));
     }
     const visibleShops = doc.hidden ? [] : shops.filter(shop => shopIsVisible(shop, stage));
     if (!visibleShops.length) {
@@ -57,39 +91,51 @@ export function createExchangeUI(ctx, controller, adapter) {
       return;
     }
     const canvas = L?.Render?.canvas || doc.querySelector('canvas'), rect = canvas?.getBoundingClientRect?.();
-    const goods = new Set(adapter.snapshot().rows.map(row => row.id)), view = controller.view(), seen = new Set();
+    const seen = new Set();
     if (rect?.width && stage?.width) for (const shop of visibleShops) {
-      for (const item of shop.itemList) {
-        const id = item?.limitInfo?.ItemID;
-        if (!item?.goodsinfo || item.visible === false || item.destroyed || !goods.has(id)) continue;
-        // Official shop goods are flat draw items, not Laya Sprite children.
-        const point = shop.localToGlobal?.(new L.Point(item.x + item.width - 52, item.y + 3));
+      const money = Array.isArray(shop.itemUIs);
+      if (money && !silver) continue;
+      const api = money ? silver.adapter : adapter, control = money ? silver.controller : controller;
+      const rows = new Map(api.snapshot().rows.map(row => [row.id, row])), view = control.view();
+      const unit = money ? '银两' : '地主豆';
+      for (const item of money ? shop.itemUIs : shop.itemList) {
+        if (!item || item.visible === false || item.destroyed) continue;
+        const id = itemId(item, money), row = rows.get(id);
+        if (!row || (money ? item.ItemData.goodsinfo.tongqian !== row.price : !item.goodsinfo)) continue;
+        const point = anchor(L, shop, item);
         if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
         seen.add(item);
         let button = controls.get(item);
         if (!button) {
-          button = doc.createElement('button'); button.type = 'button'; button.setAttribute('role', 'checkbox');
+          button = doc.createElement('button'); button.type = 'button'; button.setAttribute('role', money ? 'switch' : 'checkbox');
+          if (money) button.dataset.silver = '';
           button.innerHTML = '<span class="exchange-mark" aria-hidden="true"></span><span class="exchange-label"></span>';
           button.addEventListener('click', event => {
             event.stopPropagation();
             if (!shopIsVisible(shop, (ctx.window.Laya ?? ctx.window.laya)?.stage)) return;
-            const current = item.limitInfo?.ItemID;
-            controller.toggle(current, !controller.selected(current));
+            const current = itemId(item, money);
+            if (!current || item.destroyed || item.visible === false || button.hidden || button.disabled ||
+                String(current) !== button.dataset.itemId || api.account() !== accounts.get(button)) return;
+            if (money && !api.snapshot().rows.some(r => r.id === current && r.price === item.ItemData.goodsinfo.tongqian)) return;
+            control.toggle(current, !control.selected(current));
             refresh();
           });
           for (const event of ['pointerdown', 'mousedown', 'dblclick']) button.addEventListener(event, e => e.stopPropagation());
           root.append(button); controls.set(item, button); owners.set(item, shop);
         }
-        const selected = controller.selected(id), period = { 1: '每日', 2: '每周', 3: '每月' }[item.limitInfo.MaxBuyType];
+        const selected = control.selected(id), limit = money ? row.limit : item.limitInfo.MaxBuyCount;
+        const period = { 1: '日', 2: '周', 3: '月' }[money ? row.period : item.limitInfo.MaxBuyType];
+        const name = money ? row.name : item.goodsinfo.name;
+        button.dataset.itemId = String(id);
+        accounts.set(button, api.account());
         button.hidden = false;
-        button.disabled = !adapter.account() || !period || !(item.limitInfo.MaxBuyCount > 0);
+        button.disabled = !accounts.get(button) || !period || !(limit > 0);
         button.setAttribute('aria-checked', String(selected));
-        button.setAttribute('aria-label', `${item.goodsinfo.name || '商品'}自动兑换`);
-        button.title = period ? `${period}兑换至限购上限，消耗地主豆；按账号保存。选中后等待5秒，取消选择可停止尚未发送的购买。余额不足时仅兑换可负担数量，等待地主豆余额变化。` : '无周期限购，不支持自动兑换';
-        button.querySelector('.exchange-mark').textContent = selected ? '✓' : '+';
+        button.setAttribute('aria-label', `${name || '商品'}自动兑换`);
+        button.title = period ? `每${row.interval > 1 ? row.interval : ''}${period}限购 ${limit} 份，每份消耗 ${row.price} ${unit}。按账号保存，选中后等待 5 秒，自动买至限购上限。余额不足时先买可负担的份数，余额变化后再检查。再次点击可取消未发送的购买。` : '无周期限购，不支持自动兑换';
+        if (!money) button.querySelector('.exchange-mark').textContent = selected ? '✓' : '+';
         button.querySelector('.exchange-label').textContent = view.countdown?.id === id ? `${view.countdown.seconds}秒` : selected ? '已选' : '自动';
-        button.style.left = `${rect.left + point.x * rect.width / stage.width}px`;
-        button.style.top = `${rect.top + point.y * rect.height / stage.height}px`;
+        position(button, point, rect, stage);
       }
     }
     for (const [item, button] of controls) if (!seen.has(item)) { button.remove(); controls.delete(item); owners.delete(item); }
@@ -121,20 +167,16 @@ export function createExchangeUI(ctx, controller, adapter) {
         visibility.set(shop, mounted && shopIsVisible(shop, stage));
         hasMountedShop ||= mounted;
       }
-      const hidden = item.destroyed || item.visible === false || !visibility.get(shop);
+      const hidden = item.destroyed || item.visible === false || !visibility.get(shop) ||
+        String(itemId(item, Array.isArray(shop.itemUIs))) !== button.dataset.itemId;
       if (button.hidden !== hidden) button.hidden = hidden;
       if (!hidden && rect === undefined) {
         const canvas = L?.Render?.canvas || doc.querySelector('canvas');
         rect = canvas?.getBoundingClientRect?.() ?? null;
       }
       if (!button.hidden && rect?.width && stage?.width) {
-        const point = shop.localToGlobal?.(new L.Point(item.x + item.width - 52, item.y + 3));
-        if (point) {
-          const left = `${rect.left + point.x * rect.width / stage.width}px`;
-          const top = `${rect.top + point.y * rect.height / stage.height}px`;
-          if (button.style.left !== left) button.style.left = left;
-          if (button.style.top !== top) button.style.top = top;
-        }
+        const point = anchor(L, shop, item);
+        if (point) position(button, point, rect, stage);
       }
     }
     if (hasMountedShop) scheduleFollow();

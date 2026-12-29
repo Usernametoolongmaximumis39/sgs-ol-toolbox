@@ -100,7 +100,8 @@ export const pluginQuality = {
     ],
     "tests": [
       "tests/backgrounds.test.js",
-      "tests/backgrounds-ui.test.js"
+      "tests/backgrounds-ui.test.js",
+      "tests/backgrounds-performance.test.js"
     ],
     "browser": [
       "tools/browser-backgrounds-check.mjs",
@@ -258,7 +259,11 @@ export const pluginQuality = {
       "tests/mobile-config-rebuild.test.js",
       "tests/skins-seat-frame.test.js",
       "tests/mobile-overhang.test.js",
-      "tests/skins-battle-effect.test.js"
+      "tests/skins-battle-effect.test.js",
+      "tests/skins-art-registration.test.js",
+      "tests/skins-picker-performance.test.js",
+      "tests/skins-runtime-performance.test.js",
+      "tests/skins-motion-performance.test.js"
     ],
     "browser": [
       "tools/browser-local-show-check.mjs",

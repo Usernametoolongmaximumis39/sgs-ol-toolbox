@@ -7,6 +7,15 @@ export function setHandGroupingMode(container, mode) { owners.get(container)?.se
 export function createHandGrouping(ctx) {
   const theme = ctx.ui.nativeTheme;
   let container = null, resources = null, root = null, mode = null, labels = [], lastLayout = null;
+  ctx.ui.onOriginalScreenshot?.(tx => {
+    if (!lastLayout || container.destroyed || container.dragIng || container.dragCardUi || container.switchIng) return;
+    const { order, layout, start, nativeX } = lastLayout;
+    if (order.length !== container.cardUis?.length || order.some((ui, i) => ui !== container.cardUis[i])) return;
+    // Only move settled sprites for the frame. EndX drives the game tween.
+    order.forEach((ui, i) => {
+      if (!ui.destroyed && Math.abs(ui.x - start - layout.positions[i]) <= .5) tx.set(ui, 'x', nativeX[i]);
+    });
+  });
   function hide() { if (root) root.visible = false; lastLayout = null; }
   function draw() {
     if (!root || !lastLayout) return;
@@ -92,8 +101,9 @@ export function createHandGrouping(ctx) {
     const layout = groupedHandLayout(cards, mode, availableWidth, cardWidth, container.MAX_HGAP ?? 2);
     if (!layout || !Number.isFinite(layout.width) || layout.width > availableWidth + 0.5 ||
         !layout.positions.every(position => Number.isFinite(position) && Number.isFinite(start + position))) { hide(); return; }
+    const nativeX = cards.map(ui => ui.EndX);
     cards.forEach((ui, i) => { ui.EndX = start + layout.positions[i]; });
-    lastLayout = { layout, start, cardWidth, y, order: cards.slice() };
+    lastLayout = { layout, start, cardWidth, y, order: cards.slice(), nativeX };
     draw();
   }
   function detach() {

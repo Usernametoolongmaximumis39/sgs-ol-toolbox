@@ -6,15 +6,31 @@ import { officialPermissionGuide } from '../src/shared/official-permission-guide
 import { nativeCapabilities, nativePermissionsFor, nativeTiming } from '../src/shared/native-permissions.js';
 import { nativeAccess, nativeKey } from '../src/core/native-grants.js';
 import { requestNative } from '../src/shared/request-native.js';
+import { pluginReleases } from '../tools/plugin-releases.mjs';
+import { publishedAudioDigest } from '../tools/plugin-packages.mjs';
+import { verifyPackage } from '../src/core/packages.js';
 
 test('settings and documentation cover all current official packages and match startup enforcement', async () => {
   const doc = await readFile(new URL('../docs/插件权限清单.md', import.meta.url), 'utf8');
   assert.deepEqual(officialPermissionGuide.map(([id]) => id), officialPluginIds);
   let count = 0;
-  for (const [id, name, version] of officialPermissionGuide) {
-    const source = await readFile(new URL('../src/plugins/' + id + '/index.js', import.meta.url), 'utf8');
-    assert.ok(source.includes("version: '" + version + "'"), id);
-    assert.ok(source.includes(name), id);
+  for (const [id, name, guideVersion] of officialPermissionGuide) {
+    let version = guideVersion;
+    // The public kit distributes the verified standalone package instead of the local media variant.
+    if (id === 'audio-schemes' && !pluginReleases.some(row => row.id === id)) {
+      const file = new URL('../standalone/audio-schemes/audio-schemes-0.1.9.json', import.meta.url);
+      const audio = await verifyPackage(JSON.parse(await readFile(file, 'utf8')), { requireContract: true });
+      assert.equal(audio.sha256, publishedAudioDigest);
+      assert.equal(audio.manifest.id, id);
+      assert.equal(audio.manifest.name, name);
+      assert.equal(audio.manifest.version, '0.1.9');
+      version = audio.manifest.version;
+      for (const key of nativePermissionsFor(id)) assert.equal(nativeTiming(id, version, key), nativeTiming(id, guideVersion, key));
+    } else {
+      const source = await readFile(new URL('../src/plugins/' + id + '/index.js', import.meta.url), 'utf8');
+      assert.ok(source.includes("version: '" + version + "'"), id);
+      assert.ok(source.includes(name), id);
+    }
     const pkg = { manifest: { id, version }, sha256: '1'.repeat(64) };
     const startup = [], optional = [];
     for (const key of nativePermissionsFor(id)) {

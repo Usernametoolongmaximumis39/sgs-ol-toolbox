@@ -90,7 +90,7 @@ export function openingChoice(s, learned = false, cloud = false) {
   if (d.kind === 'general') {
     const generals = options.filter(o => valid(o.id, 8000, 8048));
     if (learned === true) {
-      const id = pickOpening(generals.map(g => g.id));
+      const id = pickOpening(generals.map(g => g.id), cloud);
       return id && generals.length === options.length ? { kind: 'general', id, label: '自弈选将' } : null;
     }
     const choice = preferred.map(n => generals.find(o => o.id === 7999 + n)).find(Boolean) ?? generals[0];

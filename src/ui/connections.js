@@ -1,4 +1,5 @@
 import { ACCESS_URL } from '../core/access-check.js';
+import { ACCESS_RECHECK_MS } from '../shared/access-timeout.js';
 import { TEST_SYNC_ORIGIN } from '../core/sync-test-access.js';
 import { BATTLE_LOOKUP_URL } from '../shared/battle-contributions.js';
 import { PUBLIC_CHANGES_PATH } from '../shared/sync-paths.js';
@@ -32,12 +33,18 @@ export const CONNECTION_STYLES = `
 .connection-check>div{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:6px 0;flex-wrap:wrap}
 .connection-check>div+div{border-top:1px solid var(--sgs-border)}
 .connection-check span{white-space:nowrap}
-.connection-check button{color:var(--sgs-accent);min-height:30px}
+.connection-check button{color:var(--sgs-accent);min-height:30px;white-space:nowrap}
+.connection-check button:disabled{opacity:.65;cursor:wait}
+.connection-check .access-retry{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.connection-check .access-retry[hidden]{display:none}
+.connection-check .access-retry button{margin-left:auto}
+.connection-check .access-retry small{font:inherit;flex:1 1 110px;min-width:0;text-wrap:pretty}
 .connection-check button:focus-visible{outline:2px solid var(--sgs-accent);outline-offset:1px}
 .connection-check [data-state]{font-variant-numeric:tabular-nums;color:var(--sgs-muted);margin-left:auto}
 .connection-check [data-state=ok]{color:var(--sgs-success,var(--sgs-accent))}
 .connection-check [data-state=error]{color:var(--sgs-error,#e78276)}
 .connection-check p{margin:4px 0;color:var(--sgs-muted);text-wrap:pretty}
+.connection-check p>span{display:inline-block;max-width:100%;white-space:normal;text-wrap:balance}
 `;
 
 async function check(win, { url, emptyError, version, market }, controller) {
@@ -96,18 +103,48 @@ export function connectionPanel(el, win, settings, observeVerification, marketUr
         return status;
       });
       const access = el('div'), outcome = el('span', '未执行'), reminder = el('p');
+      outcome.setAttribute('role', 'status');
       outcome.dataset.state = 'idle';
       access.append(el('span', '联网校验'), outcome);
       reminder.hidden = true;
-      root.append(access, reminder, el('p', '检测只读取服务状态和版本目录，不提交账号或战绩。联网校验显示本次登录结果。'));
-      const unsubscribe = observeVerification?.(({state, until}) => {
+      const actions = el('p'), detail = el('small'), retry = el('button', '重新校验'), help = el('p');
+      actions.className = 'access-retry';
+      actions.hidden = true;
+      actions.setAttribute('role', 'status');
+      retry.type = 'button';
+      actions.append(detail, retry);
+      const description = '服务检测不提交账号或战绩。';
+      help.textContent = description;
+      root.append(access, reminder, actions, help);
+      let controllers = [], disposed = false, recheck;
+      const unsubscribe = observeVerification?.(({state, until, retry: checkAgain, failure, checkedAt}) => {
         const temporary = state === 'temporary';
         outcome.dataset.state = temporary ? 'error' : state === 'verified' ? 'ok' : 'pending';
         outcome.textContent = temporary ? '暂未完成' : state === 'verified' ? '已通过' : '校验中…';
         reminder.hidden = !temporary;
-        reminder.textContent = temporary ? '临时可用至 ' + new Date(until).toLocaleString('zh-CN') + '。请检查网络后重新登录。' : '';
+        reminder.textContent = temporary ? '临时可用至 ' + new Date(until).toLocaleString('zh-CN') + '。' : '';
+        recheck = checkAgain;
+        actions.hidden = !recheck;
+        detail.textContent = temporary ? failure || '本次登录尚未通过校验'
+          : checkedAt ? '上次通过 ' + new Date(checkedAt).toLocaleTimeString('zh-CN', {hour12:false}) : '';
+        help.replaceChildren(el('span', description));
+        if (recheck) {
+          help.append(el('span', temporary ? '校验失败后会自动重试。' : '每 ' + ACCESS_RECHECK_MS / 60000 + ' 分钟自动复检。'),
+            el('span', '校验发送用户码和设备标识。'));
+        } else help.append(el('span', '联网校验显示本次登录结果。'));
       });
-      let controllers = [], disposed = false;
+      retry.onclick = async () => {
+        if (!recheck || retry.disabled || disposed) return;
+        retry.disabled = true;
+        retry.textContent = '校验中…';
+        try { await recheck(); }
+        finally {
+          if (!disposed) {
+            retry.disabled = false;
+            retry.textContent = '重新校验';
+          }
+        }
+      };
       button.onclick = async () => {
         if (button.disabled || disposed) return;
         button.disabled = true;
@@ -136,6 +173,7 @@ export function connectionPanel(el, win, settings, observeVerification, marketUr
         unsubscribe?.();
         controllers.forEach(controller => controller.abort());
         button.onclick = null;
+        retry.onclick = recheck = null;
       };
     },
   };

@@ -21,6 +21,7 @@ const CARD_NODES = ['cardContainer','seatContainer','SelfSeatUi','selfSeatUI','d
 const isCardUI = node => node && !node.destroyed && node.bmpFace && typeof node.SetCardFace === 'function'
   && typeof node.getCardFaceBaseTexture === 'function' && typeof node.updateNewCardFace === 'function';
 const NO_BOOK_FACES = Object.freeze([]);
+const flush = node => { if (node?.render && typeof node.update === 'function') node.update(); };
 
 function flatCardForBitmap(bitmap, event) {
   // NormalCardUi.Draw inserts the individual flat bitmaps, not the CardUi.
@@ -601,6 +602,32 @@ export class CardStyleRegistry {
     }
     return this.textures.get(key);
   }
+  prepareOriginalScreenshot(tx) {
+    this.officialGallery.prepareOriginalScreenshot(tx);
+    // Legacy flat cards cache draw commands without exposing a dirty flag.
+    const show = (node, key, value) => {
+      const update = () => { if (!node.destroyed && !node.render?.destroyed && node.invalidateUpdateFlag !== false) flush(node); };
+      tx.defer(update);
+      tx.set(node, key, value);
+      update();
+    };
+    for (const [ui, binding] of this.bindings) {
+      if (ui.destroyed || !binding.applied) continue;
+      const face = ui.bmpFace;
+      if (!face || face.destroyed || face.texture !== binding.applied) continue;
+      const native = binding.original;
+      if (!native || native.destroyed || native.bitmap?.destroyed || native === face.constructor?.EmptyTexture) {
+        throw new Error('原版卡牌纹理暂不可用，请等待游戏加载后重试');
+      }
+      // The owned bitmap's texture setter would otherwise treat the swap
+      // as a game write, replace our saved original and reapply the style.
+      tx.set(binding, 'inApply', true);
+      if (face.texture !== native) show(face, 'texture', native);
+      for (const [node, visible] of binding.layers) {
+        if (!node.destroyed && node.visible === false && visible !== false) show(node, 'visible', visible);
+      }
+    }
+  }
   restore() {
     for (const local of [...this.factories.values(), ...this.pools.values(), ...this.insertions.values()]) local.dispose();
     this.factories.clear(); this.pools.clear(); this.insertions.clear();
@@ -614,7 +641,6 @@ export class CardStyleRegistry {
     if (this.closed || !['face','back'].some(side => this.styleFor(side)) || !isCardUI(ui)) return;
     if (!this.bindings.has(ui)) {
       const local = new ResourceScope(), binding = { original: ui.bmpFace.texture, applied: null, layers: new Map() };
-      const flush = node => { if (node?.render && typeof node.update === 'function') node.update(); };
       binding.restoreLayers = () => {
         for (const [node, visible] of binding.layers) read(() => {
           if (!node.destroyed && node.visible === false) { node.visible = visible; flush(node); }

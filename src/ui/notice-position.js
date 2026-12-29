@@ -91,7 +91,9 @@ export function placeNotice(win,host,node,fallback){
       else position();
     }
   };
-  Object.assign(node.style,{transform:'none',margin:'0',inset:'auto',left:'0px',top:'0px'});
+  // Chromium 85 ignores inset. Clear the default bottom:22px before
+  // measuring, or setting top stretches the notice across the viewport.
+  Object.assign(node.style,{transform:'none',margin:'0',right:'auto',bottom:'auto',left:'0px',top:'0px'});
   position();
   const resize=win.ResizeObserver&&new win.ResizeObserver(schedule);
   resize?.observe(host);

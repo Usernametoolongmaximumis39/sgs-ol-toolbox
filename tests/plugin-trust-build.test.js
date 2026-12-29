@@ -20,6 +20,11 @@ test('Full and Lite trust the same maintained sources and exact issued rollback 
   assert.notEqual(history['0.6.587'].cards, history['0.7.24'].cards);
   for (const [source, entries] of Object.entries(history)) {
     for (const [id, digest] of Object.entries(entries)) {
+      if (id === 'taoyuan') {
+        assert.ok(source.startsWith('dev-'));
+        assert.equal(lite.taoyuan, undefined, 'the development-only companion has no public pins');
+        continue;
+      }
       assert.equal(lite[id].includes(digest), !source.startsWith('dev-'), source + ' ' + id);
     }
   }

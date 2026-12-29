@@ -118,6 +118,10 @@ export function createGeneralPreviews(ctx, view, scope, redraw, missing = new Ma
   const onlyUpcoming = () => Boolean(filter.only() || extraOnlyUpcoming());
   let data, config, loading = false, retryAt = 0, icons;
   const displayed = new WeakSet();
+  scope.add(ctx.ui?.onOriginalScreenshot?.(tx => {
+    if (!view.parent || view.destroyed || !Array.isArray(view.currentItemList)) return;
+    for (const cell of view.currentItemList) if (displayed.has(cell.generalInfo)) tx.hide(cell);
+  }));
   scope.add(() => {
     icons?.dispose();
     if (!ctx.scope.closed || !view.parent || view.destroyed || view.panel?.destroyed ||

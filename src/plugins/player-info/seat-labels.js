@@ -61,6 +61,7 @@ function afterSetter(scope, node, key, update) {
 function createStrip(ctx, ui, top, color) {
   const nodes = ['playerNameBg', 'playerNameTxt', 'playerLevelTxt'];
   const originalNodes = nodes.map(key => top[key]);
+  const nativeVisibility = originalNodes.map(node => node?.visible !== false);
   const scope = new ResourceScope();
   let icon, iconColor, nativeUser, nativeLevel, nativeName;
 
@@ -136,6 +137,18 @@ function createStrip(ctx, ui, top, color) {
   }
   for (const key of ['visible', 'TextVisible']) afterSetter(scope, top, key, refreshRobot);
   return {
+    original(tx) {
+      if (top.destroyed || ui.destroyed) return;
+      const shown = top.visible !== false && top.textVisible !== false && top.playerNameVisible !== false;
+      for (const [i, key] of nodes.entries()) {
+        const node = top[key];
+        if (!node || node.destroyed) continue;
+        if (node === created[i]) tx.hide(node);
+        else if (node === originalNodes[i] && account(ui)?.robot) {
+          tx.set(node, 'visible', shown && nativeVisibility[i]);
+        }
+      }
+    },
     update({ user, robot }) {
       if (user !== nativeUser || read(() => user.UserLevel) !== nativeLevel || read(() => user.ShowName) !== nativeName) {
         top.UpdatePlayerName(user);
@@ -160,6 +173,7 @@ function createStrip(ctx, ui, top, color) {
 
 export function createSeatLabels(ctx) {
   const entries = new Map();
+  ctx.ui?.onOriginalScreenshot?.(tx => { for (const { strip } of entries.values()) strip.original(tx); });
   let color = DEFAULT_NATIVE_PALETTE.accent;
   const clear = () => {
     for (const { strip } of entries.values()) strip.remove();

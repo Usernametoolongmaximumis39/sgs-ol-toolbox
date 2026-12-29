@@ -64,6 +64,9 @@ export function previewFilter(ctx, view, scope) {
     if (Array.isArray(original)) {
       const saved = [original, popup.gInfoListOwn, popup.gInfoListNotOwn];
       const labels = [popup.womenBtn, popup.manBtn, popup.hasBtn, popup.notHasBtn].map(node => [node, node?.label]);
+      child.add(ctx.ui?.onOriginalScreenshot?.(tx => {
+        for (const [node, label] of labels) if (node && !node.destroyed) tx.set(node, 'label', label);
+      }));
       child.add(() => {
         if (popup.destroyed) return;
         [popup.gInfoListAll, popup.gInfoListOwn, popup.gInfoListNotOwn] = saved;

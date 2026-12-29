@@ -52,7 +52,7 @@ function shareData(plan, book, group, selection) {
 // Reuse the client's grid, card/tactic faces, scrolling, edge layout and
 // slot picker. Only Init is run on the private tree. The real window stays
 // mounted behind it and continues to receive its own server updates.
-export function createTalentPreview(owner, Picker, exit, current, share, laya, getTables, manager, ctx = {}) {
+export function createTalentPreview(owner, Picker, exit, current, share, laya, getTables, manager, ctx = {}, notify) {
   const levels = owner.AddNodes.map(slot => slot.data);
   let plan = accountPlan(owner, levels);
   const Vertex = owner.treeAwards[0].constructor;
@@ -68,7 +68,7 @@ export function createTalentPreview(owner, Picker, exit, current, share, laya, g
   const canSpend = () => ctx.permissions == null || ctx.permissions.has?.('spend') === true;
   const application = createTalentApplication(owner, manager, Picker, levels, current, lifetime.signal, canSpend);
   const originalScroll = owner.treePanel.hScrollBar?.value || 0;
-  const prompt = message => owner.ged?.ShowTextPrompt?.(message);
+  const prompt = notify ?? (message => owner.ged?.ShowTextPrompt?.(message));
   const catalogue = (candidate = plan) => candidate.catalogue(owner.SeasonData, getTables());
 
   function describeApplication(batch) {
@@ -514,7 +514,34 @@ export async function shareTalentLink(ctx, url, current, prompt) {
 
 export function createTalentSimulation(ctx, native, getTables = () => ctx.game.getConfigData?.('hd_roguelike')?.Root) {
   let owner, entry, shareEntry, preview, account, season, round, enter, restoreNativeClose, restorePromotion;
+  let nativeContentVisible, nativePromotionVisible;
   const stage = () => ctx.window?.Laya?.stage;
+  const prompts = new Map();
+  function notify(message) {
+    const ged = owner?.ged;
+    ged?.ShowTextPrompt?.(message);
+    const handlers = ged?._events?.SHOW_TEXT_PROMPT;
+    for (const handler of Array.isArray(handlers) ? handlers : [handlers]) {
+      const nodes = handler?.caller?.textPromptUIs;
+      if (!Array.isArray(nodes)) continue;
+      for (const node of prompts.keys()) if (!node.parent || node.destroyed) prompts.delete(node);
+      for (const node of nodes) if (node.Text === message) prompts.set(node, message);
+    }
+  }
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    for (const [node, text] of prompts) if (!node.destroyed && node.parent && node.Text === text) tx.hide(node);
+    if (!owner || owner.destroyed) return;
+    const tips = nativeTipManager(owner.ged);
+    // Flat buttons can forward a separate draw target with a copied tooltip.
+    const owned = target => target && ((preview && ownsTipTarget(preview, target)) ||
+      [entry, shareEntry].some(node => node && (target === node || (node.ToolTip && target.ToolTip === node.ToolTip))));
+    if (owned(tips?.CurrentTarget)) tx.hide(tips.CurrentTip);
+    if (owned(tips?.currentStaticTarget)) tx.hide(tips.currentStaticTip);
+    for (const item of [entry, shareEntry, preview]) if (item && !item.destroyed) tx.hide(item);
+    if (preview && owner.contentSprite) tx.set(owner.contentSprite, 'visible', nativeContentVisible);
+    if (restoreNativeClose && owner.closeBtn) tx.set(owner.closeBtn, 'visible', true);
+    if (restorePromotion && owner.codexTxt) tx.set(owner.codexTxt, 'visible', nativePromotionVisible);
+  });
   function exit() {
     if (!preview) return;
     const old = preview;
@@ -546,7 +573,7 @@ export function createTalentSimulation(ctx, native, getTables = () => ctx.game.g
     const source = preview ?? shareEntry;
     const sameSource = () => !ctx.scope.signal.aborted && current() && source === (preview ?? shareEntry);
     sharing = ctx.permissions != null && !(ctx.permissions.has?.('clipboard') && ctx.permissions.has?.('navigation'));
-    shareTalentLink(ctx, url, sameSource, text => owner.ged?.ShowTextPrompt?.(text))
+    shareTalentLink(ctx, url, sameSource, notify)
       .catch(error => { if (sameSource()) ctx.reportError?.(error); })
       .finally(() => { sharing = false; });
   }
@@ -570,18 +597,18 @@ export function createTalentSimulation(ctx, native, getTables = () => ctx.game.g
     round = owner.SeasonData?.roundId;
     const promotion = owner.codexTxt;
     if (promotion) {
-      let visible = promotion.visible;
+      nativePromotionVisible = promotion.visible;
       promotion.visible = false;
       // The official window recalculates the banner on every top-row refresh.
       const stop = typeof owner.updateTopPart === 'function' && ctx.scope.patch(owner, 'updateTopPart', original => function (...args) {
         const result = original.apply(this, args);
-        visible = promotion.visible;
+        nativePromotionVisible = promotion.visible;
         promotion.visible = false;
         return result;
       });
       restorePromotion = () => {
         if (stop) stop();
-        if (!promotion.destroyed) promotion.visible = visible;
+        if (!promotion.destroyed) promotion.visible = nativePromotionVisible;
       };
     }
     enter = () => {
@@ -590,8 +617,9 @@ export function createTalentSimulation(ctx, native, getTables = () => ctx.game.g
         if (owner.tabBox?._isOpen) owner.tabBox.isOpen = false;
         owner.onMouseDownPanel(); // Dismiss any pinned real unlock action.
         loadTables();
-        preview = createTalentPreview(owner, Picker, exit, current, share, ctx.window.Laya, getTables, native.manager?.(), ctx);
+        preview = createTalentPreview(owner, Picker, exit, current, share, ctx.window.Laya, getTables, native.manager?.(), ctx, notify);
         owner.addChild(preview);
+        nativeContentVisible = owner.contentSprite.visible;
         owner.contentSprite.visible = false;
         const close = owner.closeBtn;
         if (close?.visible) {
@@ -607,7 +635,7 @@ export function createTalentSimulation(ctx, native, getTables = () => ctx.game.g
       try {
         const plan = accountPlan(owner);
         share(shareData(plan, plan.catalogue(owner.SeasonData, loadTables()), owner.curTalent ?? 0));
-      } catch (error) { owner.ged?.ShowTextPrompt?.(error.message); }
+      } catch (error) { notify(error.message); }
     });
     shareEntry.ToolTip = '分享当前加点及所有已装备战法的方案，复制链接并打开 Toy';
   }

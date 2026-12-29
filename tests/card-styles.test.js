@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { CardStyleRegistry, findNativeCardTexture, LOCAL_FACE_STYLE } from '../src/core/card-styles.js';
 import { ResourceScope } from '../src/core/resources.js';
+import { hideNativeOverlays } from '../src/core/screenshot.js';
 import { Settings } from '../src/core/storage.js';
 import { PluginManager } from '../src/core/plugins.js';
 import { createFixturePins } from './helpers/plugin-pins.js';
@@ -20,6 +21,113 @@ test('native texture discovery preserves exact versioned aliases and can see a l
   assert.equal(findNativeCardTexture(laya, 'cardFace_10'), null);
   laya.Loader._loadedMap[alias] = { backingResource: true };
   assert.equal(findNativeCardTexture(laya, 'cardFace_10'), texture);
+});
+
+test('original screenshots swap flat faces, backs and covered labels without re-entering card hooks', t => {
+  const scope = new ResourceScope();
+  t.after(() => scope.dispose());
+  const registry = new CardStyleRegistry({ window: {}, document: {}, game: {}, scope,
+    settings: { get: (_, fallback) => fallback, set: assert.fail } });
+  const native = [{ bitmap: {} }, { bitmap: {} }], custom = [{}, {}];
+  registry.styleFor = side => side === 'face' ? { localFace: true } : {};
+  registry.localFaceTexture = () => custom[0];
+  registry.texture = () => custom[1];
+  const cards = native.map((texture, index) => {
+    const bmpFace = { render: {}, get texture() { return texture; }, set texture(value) { texture = value; },
+      update() { this.drawn = this.texture; } };
+    const bmpName = { visible: true, render: {}, update() { this.drawn = this.visible; } };
+    const card = { bmpFace, bmpName, bmpNameBg: { visible: false }, isFlat: true, isNewCardUI: true,
+      theCard: { IsEmpty: Boolean(index) }, SetCardFace() {}, getCardFaceBaseTexture() {}, updateNewCardFace() {} };
+    registry.bindCard(card);
+    return card;
+  });
+  const verify = (images, visible) => {
+    for (const [i, card] of cards.entries()) {
+      assert.equal(card.bmpFace.texture, images[i]);
+      assert.equal(card.bmpFace.drawn, images[i]);
+      assert.equal(registry.bindings.get(card).original, native[i]);
+      assert.equal(registry.bindings.get(card).applied, custom[i]);
+    }
+    assert.equal(cards[0].bmpName.drawn, visible);
+    assert.equal(cards[0].bmpNameBg.visible, false);
+  };
+  verify(custom, false);
+  const mask = () => hideNativeOverlays(null, tx => registry.prepareOriginalScreenshot(tx));
+  const restore = mask();
+  verify(native, true);
+  restore();
+  verify(custom, false);
+  native[1].bitmap.destroyed = true;
+  assert.throws(mask, /原版卡牌/);
+  verify(custom, false);
+  assert.equal(registry.bindings.get(cards[0]).inApply, false);
+  const special = {};
+  cards[0].bmpFace.texture = special;
+  assert.equal(cards[0].bmpName.visible, true);
+  assert.equal(cards[0].bmpFace.texture, special);
+});
+
+test('original card gallery screenshots restore button geometry without equipping a card', t => {
+  const scope = new ResourceScope();
+  t.after(() => scope.dispose());
+  const stage = {};
+  class Button {
+    textField = { fontSize: 16 };
+    constructor() { this.pos(6, 20); this.size(126, 42); }
+    set labelSize(value) { this.textField.fontSize = value; }
+    pos(x, y) { Object.assign(this, { x, y }); }
+    size(width, height) { Object.assign(this, { width, height }); }
+    InitSkin() {} on() {} off() {} destroy() {}
+  }
+  class Wardrobe { parent = stage; }
+  class Gallery { updateLeftCardArr() {} }
+  const wardrobe = new Wardrobe();
+  let button;
+  const view = Object.assign(new Gallery(), { parent: wardrobe, useBtn: new Button(), gotoBtn: new Button(),
+    selectCardVo: { Id: 4, Type: 2 }, usingTex: { x: 42 },
+    userShowSprite: { addDrawChild(node) { button = node; }, removeDrawChild() {} } });
+  wardrobe.viewStack = { selectedChild: view };
+  const dispatcher = { _events: { OPEN_WINDOW: { caller: { GetWindowData: () => wardrobe } } } };
+  const registry = new CardStyleRegistry({ window: { Laya: { stage, Event: { CLICK: 'click' } } }, document: {}, scope,
+    settings: { get: (_, fallback) => fallback, set: assert.fail },
+    game: { getClass: name => name === 'SgxWindow' ? Wardrobe : Gallery, getDispatcher: () => dispatcher } });
+  registry.officialGallery.refresh();
+  const geometry = () => [button.visible, view.usingTex.x, ...[view.useBtn, view.gotoBtn]
+    .flatMap(node => [node.x, node.y, node.width, node.height, node.textField.fontSize])];
+  const current = geometry();
+  assert.equal(button.visible, true);
+  assert.equal(view.gotoBtn.width, 86);
+  const restore = hideNativeOverlays(null, tx => registry.prepareOriginalScreenshot(tx));
+  assert.deepEqual(geometry(), [false, 42, 6, 20, 126, 42, 16, 6, 20, 126, 42, 16]);
+  restore();
+  assert.deepEqual(geometry(), current);
+});
+
+test('compact card gallery screenshots restore native lock, time and selection without rebuilding the list', t => {
+  const scope = new ResourceScope();
+  t.after(() => scope.dispose());
+  const data = { Id: 4, Type: 2 };
+  const item = { Data: data, showSprite: { on() {}, off() {} }, showClickHandler: assert.fail,
+    usingIcon: { visible: false }, selTex: { visible: false }, it(value) { this.selTex.visible = value; },
+    timeTxt: { visible: false, text: '' }, lockSprite: { visible: true } };
+  const panel = { CurDrawRenderers: [item], drawRenderers: assert.fail, dataProvider: [data], vScrollBar: { max: 0 } };
+  const stage = {}, menu = { mainTabs: { SelectedValue: 2 }, parent: stage };
+  stage._children = [stage.wallPaperUI = menu];
+  menu.cardView = { parent: menu, panel, compactSize: {}, curCardVoArr: [data], updateSelectState: assert.fail };
+  const registry = new CardStyleRegistry({ scope, window: { Laya: { stage } }, document: {}, game: {},
+    settings: { get: (key, fallback) => key === 'cardFaceStyle' ? 'local-official-card-face.4' : fallback, set: assert.fail } });
+  const mask = () => hideNativeOverlays(null, tx => registry.prepareOriginalScreenshot(tx));
+  const state = () => [item.lockSprite.visible, item.timeTxt.text, item.timeTxt.visible, item.selTex.visible, item.usingIcon.visible];
+  const custom = [false, '本地使用', true, true, true];
+  assert.deepEqual(state(), custom);
+  const restore = mask();
+  assert.deepEqual(state(), [true, '', false, false, false]);
+  restore();
+  assert.deepEqual(state(), custom);
+  panel.dataProvider.push({});
+  panel.vScrollBar.max = 60;
+  assert.throws(mask, /收起局内卡面卡背列表/);
+  assert.deepEqual(state(), custom);
 });
 
 test('style discovery and cleanup exceptions preserve native selection and pool returns', t => {

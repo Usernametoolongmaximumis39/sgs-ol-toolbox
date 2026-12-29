@@ -74,7 +74,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
 
   function mountCataloguePanel(host, source, target, suspend) {
     const panel = view.pannel, wasVisible = panel.visible;
-    embedded = { target, account: ctx.native.account().id };
+    embedded = { target, account: ctx.native.account().id, panel, wasVisible };
     tabs.OnlyUpdateTab(sources.indexOf(source));
     panel.visible = false;
     let last;
@@ -410,7 +410,14 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
       items[index]?.paint();
     }
   });
-  return { scene, account, mounted, selectingGeneral, other, check(allowCrossServer) {
+  return { scene, account, mounted, selectingGeneral, other, screenshot(tx) {
+    if (!mounted()) return;
+    if (other) return tx.hide(owner);
+    if (embedded) tx.set(embedded.panel, 'visible', embedded.wasVisible);
+    for (const action of crossActions) tx.hide(action.button);
+    for (const card of view.itemList ?? []) if (sameName.has(Number(card.SkinID))) tx.hide(card);
+    shortcuts.screenshot(tx);
+  }, check(allowCrossServer) {
     const panel = view.pannel;
     if (other && local.has(other.target)) {
       if (!resetAction) {
@@ -490,6 +497,7 @@ export function createMatchSkinSelector(ctx, local, openYjcm, openForms, openMob
   const openVoice = typeof local.nativeVoiceURL === 'function' && createNativeVoicePicker(ctx, local.nativeVoiceURL);
   const bindWindows = watchNativeWindowEvents(scope, windows, queueCheck);
   let attached, queued = false;
+  ctx.ui?.onOriginalScreenshot?.(tx => attached?.screenshot(tx));
   function detach() {
     const previous = attached;
     attached = null;
@@ -532,9 +540,11 @@ export function createMatchSkinSelector(ctx, local, openYjcm, openForms, openMob
     bindWindows(dispatcher);
     if (attached && attached.scene !== scene) detach();
     if (!attached && (withCards || allowCrossServer) && stage && laya.Sprite && laya.Text && ctx.ui.nativeTheme?.surface) {
-      const cached = windows.map(name => cachedNativeWindow(dispatcher, name)).find(owner =>
-        isSelector(owner, withCards) && isMountedWindowNode(stage, owner));
-      const owner = cached ?? findSelector(stage, withCards);
+      // A known empty window cache is the ordinary in-game case. Only older
+      // hosts or failed lookups (undefined) need the bounded stage traversal.
+      const cached = windows.map(name => cachedNativeWindow(dispatcher, name));
+      const owner = cached.find(node => isSelector(node, withCards) && isMountedWindowNode(stage, node))
+        ?? (cached.includes(undefined) ? findSelector(stage, withCards) : null);
       if (owner) attached = attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile, openVoice, queueCheck);
     }
     attached?.check(allowCrossServer);

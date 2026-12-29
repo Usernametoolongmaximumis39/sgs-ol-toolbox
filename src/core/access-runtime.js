@@ -5,7 +5,8 @@ import { createGameAdapter } from './game.js';
 import { readNativeAccount } from './plugin-native.js';
 import { readLoginReply } from './session.js';
 import { publicUserCode } from '../shared/public-sync-account.js';
-import { ACCESS_TIMEOUT_MS } from '../shared/access-timeout.js';
+import { ACCESS_TIMEOUT_MS, ACCESS_RECHECK_MS, accessRetryMs } from '../shared/access-timeout.js';
+import { ACCESS_FAILURE, accessFailure } from '../shared/access-failure.js';
 import { officialEntryPage } from './official-entry-page.js';
 import { ResourceScope } from './resources.js';
 import { offlineDecision, hold, settle } from './access-offline.js';
@@ -78,6 +79,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
   const scope = api.scope;
   return new Promise((resolve, reject) => {
     let active, loadedValue, request, checked = false, current = '', status = '', channel, hidden = false;
+    let nextCheckAt = 0, failuresInRow = 0, preparing = false, rateLimited = false;
     let reason = '', state, watching = false, permitted = '', recording;
     function stopRecording() { recording?.dispose(); recording = null; }
     function collect() {
@@ -141,14 +143,25 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       listener(verification);
       return () => listeners.delete(listener);
     }
-    function publish(state, until, grant) {
-      if (!grant && state === verification.state && until === verification.until) return;
+    function publish(state, until, grant, failure) {
+      const same = state === verification.state && until === verification.until;
+      if (!grant && same && state !== 'verified' && failure === verification.failure) return;
       verification = { state, until, ...(grant && { grant }) };
-      if (state === 'temporary') {
-        const message = '工具箱联网校验暂未完成，临时可用至 ' + new Date(until).toLocaleString('zh-CN') + '。请检查网络后重新登录。';
-        let shown = false;
-        try { shown = player.prompt(message); } catch {}
-        if (!shown) verification.reminder = message;
+      if (!BETA && (state === 'temporary' || state === 'verified')) {
+        const receipt = verification, code = current;
+        if (state === 'verified') receipt.checkedAt = Date.now();
+        else receipt.failure = failure;
+        receipt.retry = () => {
+          if (scope.closed || hidden || verification !== receipt || !active || status || reason ||
+              current !== code || identify() !== code || (until && Date.now() >= until)) return;
+          return verify(code);
+        };
+        if (state === 'temporary' && !same) {
+          const message = '工具箱联网校验暂未完成，临时可用至 ' + new Date(until).toLocaleString('zh-CN') + '。将自动重试，也可在“连接检测”中重新校验。';
+          let shown = false;
+          try { shown = player.prompt(message); } catch {}
+          if (!shown) receipt.reminder = message;
+        }
       }
       for (const listener of listeners) {
         try { listener(verification); } catch { /* UI must not affect the guard. */ }
@@ -158,9 +171,9 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       reset();
       queueMicrotask(poll);
     });
-    function suspend() {
+    function suspend(keepVerification = false) {
       if (!active) return;
-      try { port?.postMessage({ suspend: true }); } catch { /* detached bridge */ }
+      try { port?.postMessage({ suspend: true, ...(keepVerification && { keepVerification }) }); } catch { /* detached bridge */ }
       active.dispose();
       active = null;
       loadedValue = undefined;
@@ -169,6 +182,8 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
     function reset() {
       generation++;
       checking = null;
+      nextCheckAt = failuresInRow = 0;
+      preparing = rateLimited = false;
       nextDownloadCheck = 0;
       if (BETA) { clearBeta(); dismissed = false; permitted = ''; }
       stopRecording();
@@ -186,7 +201,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       const wasDenied = status === 'denied';
       status = next;
       if (!next) return;
-      const text = next === 'denied' ? '该账号或设备已被停用，工具箱已停用。' : '工具箱联网核验失败，已暂停，请在网络恢复后重新登录。';
+      const text = next === 'denied' ? '该账号或设备已被停用，工具箱已停用。' : '工具箱联网核验失败，已暂停。将自动重试，通过后恢复。';
       win.console.warn('[三国杀OL工具箱]', text);
       if (next === 'offline' && !wasDenied && !recording) try { player.prompt(text); } catch {}
     }
@@ -197,10 +212,14 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
     const week = 7 * 86400000;
     let deadline = 0;
     function readDeadline(code) {
+      // Another tab's success is not proof for this session. A missing or
+      // later shared timestamp must not extend our outstanding grace period.
+      const local = verification.state === 'temporary' ? verification.until : 0;
       try {
         const time = Number(win.localStorage.getItem('sgs-toolbox-access-failure-v1.' + code));
-        return Number.isFinite(time) && time > 0 ? time + week : 0;
-      } catch { return failures.get(code) || 0; }
+        const saved = Number.isFinite(time) && time > 0 ? time + week : 0;
+        return local && saved ? Math.min(local, saved) : local || saved;
+      } catch { return local || failures.get(code) || 0; }
     }
     function saveDeadline(code, time) {
       deadline = time ? time + week : 0;
@@ -211,14 +230,14 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         else win.localStorage.removeItem(key);
       } catch {}
     }
-    function unavailable(code) {
+    function unavailable(code, failure) {
       if (scope.closed || hidden || code !== current || code !== identify()) return;
       show();
       if (BETA) return waitBeta(code, { beta:'offline' });
       deadline = readDeadline(code) || deadline;
       if (!deadline) saveDeadline(code, Date.now());
       if (!preflight && !knownDenial(win) && Date.now() < deadline) {
-        publish('temporary', deadline);
+        publish('temporary', deadline, undefined, failure);
         permitted = code;
         report('');
         void resume(code);
@@ -257,7 +276,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         show({ state: 'permanent' }, code);
         if (status !== 'denied') channel?.postMessage('check');
         report('denied');
-        if (win.navigator.onLine !== false) await verify(code, false, hit);
+        await verify(code, false, hit);
         return;
       }
       deadline = readDeadline(code);
@@ -268,7 +287,8 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       }
       // A protected asset can be requested while start() is still mounting plugins.
       if (checking || verification !== before) return;
-      if (win.navigator.onLine === false) return unavailable(code);
+      // The OS connectivity hint can be false even when the verification
+      // endpoint is reachable. Only the actual request decides this login.
       await verify(code);
     }
     function startPolicy() {
@@ -279,7 +299,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
           reason = next;
           state = data;
           if (changed && (active || recording) && permitted === current && status === '') {
-            suspend();
+            suspend(!!request);
             stopRecording();
             void resume(current);
           }
@@ -289,6 +309,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
     let checking, nextDownloadCheck = 0;
     function verify(code, polling = false, hit) {
       if (checking) return checking;
+      nextCheckAt = 0;
       const job = runVerification(code, polling, hit).finally(() => {
         if (checking === job) checking = null;
       });
@@ -298,10 +319,10 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
     async function recoverDownload(session, code) {
       const valid = () => !session.closed && active === session && !hidden && !reason &&
         current === code && identify() === code && !status;
-      if (!valid() || win.navigator.onLine === false) return false;
+      if (!valid()) return false;
       if (!checking) {
         // Never use a cached beta term to authorize a download or renew an expired ticket.
-        if (BETA || Date.now() < nextDownloadCheck) return false;
+        if (BETA || Date.now() < nextDownloadCheck || (rateLimited && Date.now() < nextCheckAt)) return false;
         nextDownloadCheck = Date.now() + 30000;
       }
       await verify(code);
@@ -310,24 +331,36 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
     async function runVerification(code, polling, hit) {
       const started = Date.now(), elapsed = win.performance?.now();
       const controller = request = new win.AbortController();
-      const timeout = win.setTimeout(() => {
-        if (request !== controller) return;
-        controller.abort();
-        request = null;
-        unavailable(code);
-      }, ACCESS_TIMEOUT_MS);
-      let allowed, notice;
-      try { allowed = await verifyRuntime(win, hit?.target ?? code, controller.signal, microclient, port, value => { notice = value; }, polling); } catch {}
+      // Storage and older IPC implementations may never settle after abort.
+      // Free the in-flight slot at the same deadline as the UI.
+      const cancelled = new Promise(resolve => controller.signal.addEventListener('abort', () => resolve(), { once: true }));
+      const timeout = win.setTimeout(() => controller.abort(), ACCESS_TIMEOUT_MS);
+      let allowed, notice, failure;
+      try {
+        allowed = await Promise.race([cancelled,
+          verifyRuntime(win, hit?.target ?? code, controller.signal, microclient, port, value => { notice = value; }, polling)]);
+      } catch (error) {
+        failure = accessFailure(error?.message, microclient ? ACCESS_FAILURE.desktop : ACCESS_FAILURE.network);
+      }
       finally { win.clearTimeout(timeout); }
       if (scope.closed || request !== controller) return;
       request = null;
       if (code !== identify()) { reset(); poll(); return; }
+      if (controller.signal.aborted) { allowed = undefined; failure = ACCESS_FAILURE.timeout; }
       const grant = BETA && allowed?.beta === 'active' ? allowed : null;
       if (BETA && (allowed === false || allowed?.beta)) cacheBeta(code, started, grant?.seconds);
       if (grant) allowed = true;
       else if (BETA && allowed?.beta) return waitBeta(code, allowed);
       else if (BETA && allowed === true) return unavailable(code);
-      if (typeof allowed !== 'boolean') return unavailable(code);
+      if (typeof allowed !== 'boolean') {
+        if (!BETA) {
+          rateLimited = failure === ACCESS_FAILURE.busy;
+          nextCheckAt = Date.now() + accessRetryMs(failuresInRow++, failure);
+        }
+        // A failed online recheck must leave the offline restriction in place.
+        if (!hit) unavailable(code, failure);
+        return;
+      }
       if (hit && allowed) {
         settle(win, hit);
         if (hit.target !== code) {
@@ -338,7 +371,12 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         }
       }
       if (BETA) clearBeta();
-      else saveDeadline(code, 0);
+      else {
+        rateLimited = false;
+        failuresInRow = 0;
+        nextCheckAt = allowed ? Date.now() + ACCESS_RECHECK_MS : 0;
+        saveDeadline(code, 0);
+      }
       if (!allowed) {
         if (allowed === false) { rememberDenial(win, true); preflight = true; permitted = ''; stopRecording(); }
         suspend();
@@ -391,15 +429,22 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         cacheBeta(code);
         reset();
       }
-      if (deadline && Date.now() >= deadline && !request && status !== 'offline') {
-        suspend();
+      if (deadline && Date.now() >= deadline && status !== 'offline') {
+        // An in-flight retry may still restore access, but cannot extend it.
+        suspend(!!request);
         report('offline');
       }
-      if (!request && !checked) void begin(code);
+      // Reuse the native identity poll. After sleep, run one due check, never
+      // a backlog. Re-enter begin so a held offline account is checked first.
+      if (preparing || request || checking || (checked && (!nextCheckAt || Date.now() < nextCheckAt))) return;
+      nextCheckAt = 0;
+      preparing = true;
+      const token = generation;
+      void begin(code).finally(() => { if (generation === token) preparing = false; });
     }
     function renew() {
       if (BETA && dismissed) return;
-      if (!request && (deadline || (!active && !recording))) checked = false;
+      if (!preparing && !request && !rateLimited && (deadline || (!active && !recording))) checked = false;
       poll();
     }
     try {
@@ -413,7 +458,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
     scope.listen(win, 'storage', event => {
       if (!BETA && current && event.key === 'sgs-toolbox-access-failure-v1.' + current) {
         deadline = readDeadline(current);
-        if (!deadline && status === 'offline') renew();
+        if (status === 'offline' && event.newValue == null) renew();
       }
       if (event.key === ACCESS_KEY || event.key === null) { preflight = true; reset(); poll(); }
     });

@@ -46,8 +46,11 @@ function draw({ ui, button }, difference, available) {
   if (button.visible !== show) button.visible = show;
 }
 
-export function createWangmingshanDisplay() {
+export function createWangmingshanDisplay(ctx) {
   const tags = new Map();
+  ctx?.ui?.onOriginalScreenshot?.(tx => {
+    for (const { button } of tags.values()) tx.hide(button);
+  });
   function drop(ui) {
     const entry = tags.get(ui);
     if (!entry) return;

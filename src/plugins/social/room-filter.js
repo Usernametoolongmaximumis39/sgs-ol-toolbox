@@ -26,6 +26,8 @@ export function installRoomFilter(ctx) {
     view.addChild(toggle);
     let source = view.tableDataList;
     let filtered = false;
+    let displayed;
+    const reload = view.ReloadRoomList;
 
     function layout() {
       toggle.visible = wait.visible;
@@ -37,7 +39,24 @@ export function installRoomFilter(ctx) {
       source = rows;
       filtered = enabled && Array.isArray(rows);
       const visible = filtered ? rows.filter(room => !(room?.HasPass || room?.hasPass)) : rows;
+      displayed = visible;
       return original.call(this, visible, ...args);
+    });
+    const offScreenshot = ctx.ui?.onOriginalScreenshot?.(tx => {
+      if (view.destroyed || toggle.destroyed || view.visible === false) return;
+      tx.hide(toggle);
+      if (!filtered || displayed.length === source.length) return;
+      const draw = rows => {
+        reload.call(view, rows);
+        const queue = [view];
+        for (const node of queue) {
+          if (!node || node.destroyed || node.visible === false || node === view.chatViewUI) continue;
+          if (node._isChanged && node.typeset) tx.flush(node, 'text');
+          if (Array.isArray(node._children)) queue.push(...node._children);
+        }
+      };
+      tx.defer(() => { if (!view.destroyed) draw(displayed); });
+      draw(source.slice());
     });
     const releaseResize = typeof view.OnStageResize === 'function' && ctx.scope.patch(view, 'OnStageResize', original => function (...args) {
       const result = original.apply(this, args);
@@ -53,6 +72,7 @@ export function installRoomFilter(ctx) {
     currentView = view;
     currentWait = wait;
     mounted = () => {
+      offScreenshot?.();
       releaseReload();
       if (releaseResize) releaseResize();
       if (!toggle.destroyed) {

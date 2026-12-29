@@ -693,10 +693,10 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       opacityChoices.append(choice);
     }
     content.append(opacityHeading, opacityChoices, el('h3', '截图'));
-    const cleanRow = el('label', undefined, 'row'); cleanRow.append(el('span', '截图时隐藏工具箱 UI'));
+    const cleanRow = el('label', undefined, 'row'); cleanRow.append(el('span', '截图时还原游戏原貌'));
     const clean = el('input'); clean.type = 'checkbox'; styleSwitch(clean); clean.checked = settings.get('screenshotHideUI', true); clean.dataset.setting = 'screenshotHideUI';
     clean.onchange = () => settings.set('screenshotHideUI', clean.checked); cleanRow.append(clean); content.append(cleanRow);
-    cleanRow.firstChild.append(helpTip(doc, '对局内隐藏 HUD、明牌与理牌等叠加；大厅仅隐藏 HUD。'));
+    cleanRow.firstChild.append(helpTip(doc, '截图时隐藏大厅和对局中的工具箱面板、提示和按钮，暂时还原背景、卡牌与皮肤。关闭后保留工具箱外观。'));
     const shortcutRow = el('label', undefined, 'row'); shortcutRow.append(el('span', '截图快捷键'));
     const shortcut = el('input', undefined, 'sgs-input'); shortcut.readOnly = true; shortcut.style.width = '150px'; shortcut.setAttribute('aria-label', '截图快捷键');
     const showShortcut = () => { shortcut.value = shortcutLabel(settings.get('screenshotShortcut', DEFAULT_SCREENSHOT_SHORTCUT)); };

@@ -118,7 +118,12 @@ function attach(ctx, laya, host, bar, ui) {
     toggle();
   });
   const unwatch = ctx.ui?.nativeTheme?.watch(colors => { palette = colors; paintFocus(); }, { target: button });
-  return { button, update(token, portrait) {
+  return { button, screenshot(tx) {
+    for (const [part, alpha] of hidden) {
+      if (!part.destroyed && part.alpha === 0) tx.set(part, 'alpha', alpha);
+    }
+    updateFrame.screenshot(tx);
+  }, update(token, portrait) {
     automatic = token;
     openFrame = portrait;
     collapse.setAutomatic(token);
@@ -135,6 +140,7 @@ function attach(ctx, laya, host, bar, ui) {
 export function createSeatNameToggle(ctx) {
   const { window: win, scope } = ctx;
   let binding;
+  ctx.ui?.onOriginalScreenshot?.(tx => binding?.toggle.screenshot(tx));
   const clear = () => { binding?.toggle.dispose(); binding = null; };
 
   scope.listen(win, 'keydown', event => {

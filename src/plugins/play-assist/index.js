@@ -20,8 +20,8 @@ export const OPTIONS = [
   ['rapid', '技能连按', '取消连按间隔'],
 ];
 const DEFAULT_ON = new Set(['skillLock', 'quandaoCount', 'tianshuAssist', 'quanyuAssist', 'jiyuAssist', 'zhuohunAssist', 'peixiuAssist', 'xushaoAssist', 'sunhanhuaAssist', 'wangmingshanAssist']);
-export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.99', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '新增孙寒华切换形态与花色提示、王明山差值提示，默认开启。完善裴秀的选牌、路线和城池提示。', minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
+export const manifest = { id: 'play-assist', name: '出牌辅助', version: '0.2.100', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '原版截图会暂时隐藏孙寒华、王明山等武将的辅助提示，截图后恢复。', minCoreVersion: '0.6.87', description: '长按技能、自动确定与武将专属提示',
   icon: PLAY_ASSIST_ICON, priority: 12000, categories: ['game'] };
 
 export default { manifest, activate(ctx) {

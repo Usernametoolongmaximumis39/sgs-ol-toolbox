@@ -29,7 +29,7 @@ export function createChatShortcuts(ctx) {
 
 function mount(ctx, scope, chat, view, panel, Row) {
   const { stage, Event } = ctx.window.Laya;
-  const { x, y, width, height } = panel;
+  const { x, y, width, height, visible } = panel;
   const live = () => !scope.closed && ctx.game.getScene()?.chatViewUI === chat &&
     chat.fastViewUI === view && isNativeNodeVisibleOnStage(view, stage);
   let list, selected, custom = false;
@@ -96,6 +96,14 @@ function mount(ctx, scope, chat, view, panel, Row) {
   const hasFaces = typeof chat.ShowFaceListUI === 'function';
   const toggle = header(x, hasFaces ? 92 : width, '快捷台词 ›', () => switchList(!custom));
   if (hasFaces) header(x + 94, width - 94, '黄豆表情 ›', () => chat.ShowFaceListUI());
+  scope.add(ctx.ui?.onOriginalScreenshot?.(tx => {
+    if (view.destroyed || panel.destroyed || !view.visible) return;
+    for (const row of headers) tx.hide(row);
+    if (list) tx.hide(list);
+    tx.set(panel, 'visible', visible);
+    tx.set(panel, 'y', y);
+    tx.set(panel, 'height', height);
+  }));
 
   scope.add(() => {
     clearSelection();

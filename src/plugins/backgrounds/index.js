@@ -15,8 +15,8 @@ import { createFraming, framingStyles } from './framing.js';
 const nativeSkinShortcut = { code: 'KeyK', ctrl: true, alt: true };
 
 export const manifest = {
-  id: 'backgrounds', name: '自定义背景', version: '0.2.33', apiVersion: 1, contractVersion: 1,
-  releaseNotes: '导入本机背景时可调整取景，改善不同窗口比例下的显示。选择本机文件受文件权限控制，仅自己可见。', minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
+  id: 'backgrounds', name: '自定义背景', version: '0.2.34', apiVersion: 1, contractVersion: 1,
+  releaseNotes: '减少切换背景和调整取景时的重复加载。原版截图会暂时还原游戏背景并隐藏自定义控件。', minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
   icon: BACKGROUNDS_ICON,
   description: '用本地图片、视频或皮肤换背景',
 };
@@ -102,12 +102,11 @@ export function activate(ctx) {
     event.preventDefault();
     openSkin('native');
   });
-  const animated = () => {
-    const current = ctx.backgrounds.current;
+  const animated = (current = ctx.backgrounds.current) => {
     if (current?.localVideo) return current.animated !== false;
     return ctx.settings.get('animated', current?.localImageId || current?.officialWallpaper ? true : current?.animated !== false) !== false;
   };
-  const attackEffects = () => ctx.settings.get('attackEffects', ctx.backgrounds.current?.attackEffects !== false) !== false;
+  const attackEffects = (current = ctx.backgrounds.current) => ctx.settings.get('attackEffects', current?.attackEffects !== false) !== false;
   ctx.backgrounds.registerNativeSkin?.(async (vo, state, valid) => {
     const laya = ctx.window.Laya ?? ctx.window.laya;
     const url = vo.SkinBigUrl(state);
@@ -149,13 +148,14 @@ export function activate(ctx) {
     if (next !== owner) { observed?.dispose(); action.release(); owner = next; observed = owner ? watchSkinDetail(ctx.scope, owner, action.hide) : null; }
     if (observed?.closing || !canUseSkinBackground(owner, laya)) { action.hide(); return; }
     const vo = owner.skinData.skinBaseVo;
-    const selected = ctx.backgrounds.current?.url === vo.SkinBigUrl(owner.juexingState || 1);
+    const current = ctx.backgrounds.current;
+    const spec = skinBackgroundSpec(owner, animated(current), attackEffects(current));
+    const selected = current?.url === spec.url;
     const label = selected ? '已设为牌局背景' : '作为牌局背景';
-    const spec = skinBackgroundSpec(owner, animated(), attackEffects());
     action.show(owner, label, `${vo.skinname || '当前皮肤'} · ${spec.dynamic && spec.animated ? '动态背景' : '静态原画'}`, { selected });
     // Refresh capability only for the exact saved skin resource.
     if (selected && spec.dynamic) {
-      const saved = ctx.backgrounds.current.dynamic;
+      const saved = current.dynamic;
       const sameResource = saved?.kind === spec.dynamic.kind && saved.url === spec.dynamic.url.replace(/\/$/, '');
       if (!saved || (sameResource && spec.dynamic.attack !== undefined && saved.attack !== spec.dynamic.attack)) ctx.backgrounds.select(spec);
     }
@@ -236,12 +236,14 @@ export function activate(ctx) {
     const actions = element('div', '', 'bg-actions'); actions.append(picker, reset, input);
     const localNote = element('p', '文件仅保存在此设备', 'bg-note bg-local-note');
     const error = element('p', '', 'bg-error'); error.setAttribute('role', 'alert');
-    const update = () => {
+    const update = reason => {
+      framing.update(importing);
+      if (reason === 'framing') return;
       const current = ctx.backgrounds.current;
       const local = Boolean(current?.localImageId);
       const skinMotion = current?.skinMotion === true;
       const localVideo = current?.localVideo === true;
-      framing.update(importing);
+      const playing = animated(current);
       status.textContent = ctx.backgrounds.status; reset.disabled = !current || importing;
       globalBackground.checked = ctx.backgrounds.globalBackground === true;
       picker.disabled = importing; pickerLabel.textContent = importing ? '正在读取文件…' : '选择本地文件';
@@ -251,10 +253,10 @@ export function activate(ctx) {
       qualityRow.hidden = !skinMotion || ctx.backgrounds.skinQualityAvailable !== true;
       const lowQuality = ctx.settings.get('skinQuality') === 'low';
       high.setAttribute('aria-pressed', String(!lowQuality)); low.setAttribute('aria-pressed', String(lowQuality));
-      dynamic.setAttribute('aria-pressed', String(animated())); still.setAttribute('aria-pressed', String(!animated()));
+      dynamic.setAttribute('aria-pressed', String(playing)); still.setAttribute('aria-pressed', String(!playing));
       attackRow.hidden = local || !supportsSkinBackgroundAttack(current?.dynamic);
-      attack.disabled = !animated(); attack.checked = attackEffects();
-      if (localVideo) capability.textContent = animated() ? '视频静音循环播放。' : '静态模式显示视频首帧。';
+      attack.disabled = !playing; attack.checked = attackEffects(current);
+      if (localVideo) capability.textContent = playing ? '视频静音循环播放。' : '静态模式显示视频首帧。';
       else capability.textContent = !current ? '也可在皮肤详情中选择「作为牌局背景」。' : current.officialWallpaper ? '官方背景仅在本地使用。' : skinMotion ? '动态背景循环播放待机动画。' : current.dynamic ? '此皮肤支持动态背景。' : current.dynamic === null ? '此皮肤没有动态，使用静态原画。' : '尚未识别此背景的动态；请在皮肤详情重新选择。';
     };
     const change = value => {

@@ -172,6 +172,11 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
     },
   });
 
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    if (ownedButton && !ownedButton.destroyed && ownedButton.alpha === 0 && original) {
+      tx.set(ownedButton, 'alpha', original.alpha);
+    }
+  });
   function releaseOriginal() {
     if (ownedButton && original && !ownedButton.destroyed) {
       if (ownedButton.alpha === 0) ownedButton.alpha = original.alpha;

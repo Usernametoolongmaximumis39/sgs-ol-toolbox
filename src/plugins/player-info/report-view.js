@@ -66,13 +66,13 @@ function clearBlacklistChoice() {
 function openDialog(ctx, report, name, send, trigger) {
   const doc = ctx.document;
   const block = report.block;
-  let layer, data, win, keys, off, skin, blockStatus, closed = false;
+  let layer, data, win, keys, off, offCapture, skin, blockStatus, closed = false;
   const active = () => !closed && win && layer.ConfirmWin === win && win.parent && win.confirmData === data;
   function close(nativeClosed = false) {
     if (closed) return;
     const owned = active(), focused = keys?.contains(doc.activeElement);
     closed = true;
-    off?.(); keys?.remove(); skin?.remove();
+    offCapture?.(); off?.(); keys?.remove(); skin?.remove();
     if (owned && !nativeClosed) layer.HideConfirmWin();
     if (focused && owned && !trigger.hidden && !ctx.scope.signal.aborted) trigger.focus();
   }
@@ -155,6 +155,11 @@ function openDialog(ctx, report, name, send, trigger) {
     data.ShowConfirmWindow();
     win = layer.ConfirmWin;
     if (!active() || !win.titleTxt || !win.contentTxt || !Array.isArray(win.btnList)) throw new Error();
+    offCapture = ctx.ui?.onOriginalScreenshot?.(tx => {
+      if (!active()) return;
+      tx.hide(win);
+      if (win.modalBg) tx.hide(win.modalBg);
+    });
     for (const button of win.btnList) buttons.set(button.label, button);
     if (!labels.every(label => buttons.has(label))) throw new Error();
     // Fit the two long teammate reasons on the first row of Classic's 391px

@@ -1,7 +1,8 @@
 import { feedbackRandomId } from './feedback.js';
 import { accessNotice, publicNotice } from './access-notice.js';
 import { BETA } from './distribution.js';
-import { ACCESS_TIMEOUT_MS } from '../shared/access-timeout.js';
+import { ACCESS_TIMEOUT_MS, accessRetryMs } from '../shared/access-timeout.js';
+import { ACCESS_FAILURE, accessFailure } from '../shared/access-failure.js';
 
 export const ACCESS_KEY = 'sgs-toolbox-access-device-v1';
 export const ACCESS_URL = 'https://redeem.3gs.xyz/toolbox/access';
@@ -27,12 +28,22 @@ const valid = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 export function scriptIdentity(win, read, write) {
   if (!read && !write) return null;
   let initializing;
+  // A stalled read may be discarded, but a write must finish under the lock
+  // before another caller can decide whether to create a new identifier.
+  async function readValue() {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = win.setTimeout(() => reject(Error(ACCESS_FAILURE.timeout)), ACCESS_TIMEOUT_MS);
+    });
+    try { return await Promise.race([read(SCRIPT_KEY), timeout]); }
+    finally { win.clearTimeout(timer); }
+  }
   async function load() {
     if (!read || !write) throw Error('脚本存储不可用');
-    let value = await read(SCRIPT_KEY);
+    let value = await readValue();
     if (value === undefined || value === null) {
       await write(SCRIPT_KEY, feedbackRandomId(win, 32));
-      value = await read(SCRIPT_KEY);
+      value = await readValue();
     }
     if (!valid(value)) throw Error('脚本标识无效');
     return value;
@@ -78,17 +89,21 @@ function betaChallenge(value) {
 }
 
 export async function checkAccess(win, code, signal, scriptIdentity, denied, poll = false) {
-  const [device, script] = await Promise.all([siteIdentity(win), scriptIdentity?.()]);
-  if (signal.aborted || !valid(device) || (scriptIdentity && !valid(script))) throw Error('设备校验失败');
+  let device, script;
+  try { [device, script] = await Promise.all([siteIdentity(win), scriptIdentity?.()]); }
+  catch { throw Error(ACCESS_FAILURE.storage); }
+  if (signal.aborted || !valid(device) || (scriptIdentity && !valid(script))) throw Error(ACCESS_FAILURE.storage);
   const nonce = feedbackRandomId(win, 16);
   const reply = await win.fetch(ACCESS_URL, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept:'application/vnd.sgs.access.v2+json' },
     credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
     signal, body: JSON.stringify({ device, script, code, nonce, ...(BETA && code && { beta:poll ? 'poll' : 'request' }) }),
   });
-  if (reply.status !== 200) throw Error('工具箱核验不可用');
-  const result = await reply.json();
-  if (signal.aborted || result?.nonce !== nonce || typeof result.allowed !== 'boolean') throw Error('核验回执无效');
+  if (reply.status !== 200) throw Error(reply.status === 429 ? ACCESS_FAILURE.busy : ACCESS_FAILURE.service);
+  let result;
+  try { result = await reply.json(); }
+  catch { throw Error(ACCESS_FAILURE.receipt); }
+  if (signal.aborted || result?.nonce !== nonce || typeof result.allowed !== 'boolean') throw Error(ACCESS_FAILURE.receipt);
   if (BETA && code) {
     if (result.allowed !== (result.beta === 'active')) throw Error('缺少测试版资格');
     if (result.beta) return betaChallenge(result);
@@ -111,14 +126,14 @@ export async function verifyRuntime(win, code, signal, microclient, port, denied
   if (!port) return checkAccess(win, code, signal, null, denied, poll);
   const id = 'access:' + feedbackRandomId(win, 16);
   return new Promise((resolve, reject) => {
-    function finish(allowed) {
+    function finish(allowed, failure) {
       signal.removeEventListener('abort', cancel);
       port.removeEventListener('message', receive);
       if (typeof allowed === 'boolean' && !(BETA && allowed)) resolve(allowed);
       else if (BETA && allowed?.beta) {
         try { resolve(betaChallenge(allowed)); } catch (error) { reject(error); }
       }
-      else reject(Error('脚本核验失败'));
+      else reject(Error(accessFailure(failure, ACCESS_FAILURE.bridge)));
     }
     function cancel() {
       finish();
@@ -127,7 +142,7 @@ export async function verifyRuntime(win, code, signal, microclient, port, denied
     function receive({ data }) {
       if (data?.id !== id) return;
       if (data.allowed === false) denied?.(publicNotice(data.notice));
-      finish(data.allowed);
+      finish(data.allowed, data.failure);
     }
     if (signal.aborted) return finish();
     signal.addEventListener('abort', cancel, { once: true });
@@ -137,22 +152,50 @@ export async function verifyRuntime(win, code, signal, microclient, port, denied
   });
 }
 
-export function checkEntryDevice(win, enter, scriptIdentity) {
-  let stopped = false, timer, pending;
-  const show = accessNotice(win);
-  const stop = () => { stopped = true; win.clearTimeout(timer); pending?.abort(); show(); };
-  win.addEventListener('pagehide', stop, { once: true });
-  async function attempt() {
-    pending = new win.AbortController();
-    timer = win.setTimeout(() => pending.abort(), ACCESS_TIMEOUT_MS);
-    let allowed, notice;
-    try { allowed = await checkAccess(win, '', pending.signal, scriptIdentity, value => { notice = value; }); } catch {}
-    win.clearTimeout(timer);
-    if (stopped) return;
-    if (allowed === false) rememberDenial(win, true);
-    show(allowed === false ? notice || { state: 'blocked' } : null);
-    if (allowed) { win.removeEventListener('pagehide', stop); enter(); }
+const entryChecks = new WeakMap();
 
+export function checkEntryDevice(win, enter, scriptIdentity) {
+  entryChecks.get(win)?.();
+  let attempts = 0, timer, pending;
+  const show = accessNotice(win);
+  function stop() {
+    entryChecks.delete(win);
+    win.clearTimeout(timer);
+    pending?.abort();
+    pending = null;
+    win.removeEventListener('online', attempt);
+    win.removeEventListener('pagehide', stop);
+    show();
   }
-  void attempt();
+  entryChecks.set(win, stop);
+  win.addEventListener('pagehide', stop, { once: true });
+  function attempt() {
+    win.clearTimeout(timer);
+    win.removeEventListener('online', attempt);
+    const controller = pending = new win.AbortController();
+    let notice;
+    function finish(allowed, failure) {
+      if (pending !== controller) return;
+      pending = null;
+      win.clearTimeout(timer);
+      if (allowed === true) {
+        stop();
+        enter();
+      } else if (allowed === false) {
+        rememberDenial(win, true);
+        show(notice || { state: 'blocked' });
+      } else {
+        timer = win.setTimeout(attempt, accessRetryMs(attempts++, failure));
+        if (failure !== ACCESS_FAILURE.busy) win.addEventListener('online', attempt);
+      }
+    }
+    // The script manager and some transports may ignore abort entirely.
+    timer = win.setTimeout(() => {
+      controller.abort();
+      finish(undefined, ACCESS_FAILURE.timeout);
+    }, ACCESS_TIMEOUT_MS);
+    checkAccess(win, '', controller.signal, scriptIdentity, value => { notice = value; })
+      .then(allowed => finish(allowed), error => finish(undefined, accessFailure(error?.message)));
+  }
+  attempt();
 }

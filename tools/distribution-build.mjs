@@ -2,6 +2,7 @@ import { betaOrigin } from '../src/core/stats/config.js';
 import { origin as defaultOrigin, requireStatsDomain } from '../src/core/stats/endpoint.js';
 import { build, transform } from 'esbuild';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { inflateSync } from 'fflate';
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { verifyPackage } from '../src/core/packages.js';
@@ -117,6 +118,15 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
       __SGS_TOOLBOX_BETA__: String(beta),
       __SGS_TOOLBOX_UPDATE_MIRROR__: JSON.stringify(edition === 'dev' || beta ? '' : configuredUpdateMirror()) },
     plugins: [{ name: 'bundled-plugin-packages', setup(api) {
+      // Browser pages are already compressed as a whole. Keep the same CSS
+      // bytes in the microclient without shipping the uncompressed frame.
+      if (microclient) api.onLoad({ filter: /[\\/]ui[\\/]studio[\\/](palette|shell|surface)\.css$/ }, async ({ path }) => {
+        const source = await readFile(path);
+        const bytes = deflateRawSync(source, { level: 9 });
+        if (!source.equals(inflateSync(bytes))) throw Error('Invalid compressed stylesheet: ' + path);
+        return { loader: 'js', contents: `import { inflateSync } from 'fflate';
+          export default new TextDecoder().decode(inflateSync(Uint8Array.from(atob("${bytes.toString('base64')}"), c => c.charCodeAt(0))));` };
+      });
       if (beta) api.onLoad({ filter: /[\\/]core[\\/]stats[\\/]config\.js$/ }, () => ({
         contents: 'export const origin = ' + JSON.stringify(statsOrigin) + ';', loader: 'js',
       }));

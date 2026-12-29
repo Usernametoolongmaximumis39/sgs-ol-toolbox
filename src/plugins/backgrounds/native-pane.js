@@ -67,6 +67,7 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
   const tabKey = button('', 'tab-key');
   tabKey.setAttribute('aria-label', '自定义背景');
   tabKey.setAttribute('aria-controls', 'sgs-background-history-pane');
+  tabKey.setAttribute('aria-expanded', 'false');
   const pane = element('section', 'pane');
   pane.id = 'sgs-background-history-pane';
   pane.setAttribute('aria-label', '自定义背景');
@@ -105,25 +106,30 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
   }));
   const toolbox = doc.querySelector('[data-sgs-toolbox="core"]');
   let generation = 0, busy = null, closePicker, problem = '', listError = '', listing = false, readAgain = false, rows = null;
-  const cards = new Map();
+  let cards = new Map(), selectedCard;
   const current = () => !scope.closed && !pane.hidden && isCurrent();
 
+  function mark(card, applied) {
+    card.control.setAttribute('aria-pressed', String(applied));
+    card.selected.hidden = !applied;
+  }
   function update() {
     framing.update(busy !== null);
     const failure = problem || listError || backgrounds.historyError;
     errorText.textContent = failure || '';
     error.hidden = !failure;
-    reset.disabled = !backgrounds.current || busy !== null;
+    const choice = backgrounds.current;
+    reset.disabled = !choice || busy !== null;
     upload.disabled = busy !== null;
-    const state = busy?.label || (backgrounds.current?.localVideo ? backgrounds.status
+    const state = busy?.label || (choice?.localVideo ? backgrounds.status
       : listError ? '' : rows === null ? '正在读取历史…' : rows.length ? '' : '选择背景后，预览会保存在这里。');
     if (status.textContent !== state) status.textContent = state;
     status.hidden = !state;
-    const selectedId = backgrounds.currentHistoryId;
-    for (const [id, { control, selected }] of cards) {
-      const applied = id === selectedId;
-      control.setAttribute('aria-pressed', String(applied));
-      selected.hidden = !applied;
+    const next = cards.get(backgrounds.currentHistoryId);
+    if (next !== selectedCard) {
+      if (selectedCard) mark(selectedCard, false);
+      if (next) mark(next, true);
+      selectedCard = next;
     }
   }
 
@@ -148,7 +154,7 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
         if (current() && control.isConnected && img.crossOrigin) void backgrounds.cacheHistoryPreview(entry.id, img);
       };
       img.onerror = () => {
-        if (img.crossOrigin && current()) { img.removeAttribute('crossorigin'); img.src = url; }
+        if (img.crossOrigin && current() && control.isConnected) { img.removeAttribute('crossorigin'); img.src = url; }
         else img.hidden = true;
       };
       img.src = url;
@@ -156,7 +162,36 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
     preview.append(img, selected);
     copy.append(element('span', 'name', entry.name), element('span', 'source', entry.source));
     control.append(preview, copy);
-    return { control, selected, entry };
+    const card = { control, selected, entry };
+    mark(card, false);
+    return card;
+  }
+
+  function syncHistory(entries) {
+    const sameEntry = (a, b) => a.id === b.id && a.name === b.name && a.preview === b.preview && a.url === b.url && a.source === b.source;
+    if (rows?.length === entries.length && entries.every((entry, i) => sameEntry(rows[i], entry))) return;
+    const focusedId = shadow.activeElement?.dataset.historyId;
+    const next = new Map();
+    for (const entry of entries) {
+      const card = cards.get(entry.id);
+      next.set(entry.id, card && sameEntry(card.entry, entry) ? card : makeCard(entry));
+    }
+    if (!cards.size || !next.size) {
+      grid.replaceChildren(...Array.from(next.values(), card => card.control));
+    } else {
+      // Usually just one card moves to the front or gains a cached thumbnail.
+      // Leave other images and keyboard focus connected to the same nodes.
+      for (const [id, card] of cards) if (next.get(id) !== card) card.control.remove();
+      let cursor = grid.firstElementChild;
+      for (const { control } of next.values()) {
+        if (control === cursor) cursor = cursor.nextElementSibling;
+        else grid.insertBefore(control, cursor);
+      }
+    }
+    cards = next;
+    rows = Array.from(cards.values(), card => card.entry);
+    const focused = cards.get(focusedId)?.control;
+    if (focused && shadow.activeElement !== focused) focused.focus({ preventScroll: true });
   }
 
   async function readHistory() {
@@ -166,25 +201,15 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
     listing = true;
     const stillOpen = () => opened === generation && current();
     try {
+      // Selection and loading status often arrive together. Start one read
+      // after this burst, then retry only for changes during the actual read.
+      await Promise.resolve();
+      if (!stillOpen()) return;
+      readAgain = false;
       const entries = await backgrounds.listHistory();
       if (!stillOpen()) return;
       listError = '';
-      const sameEntry = (a, b) => a.id === b.id && a.name === b.name && a.preview === b.preview;
-      const sameOrder = rows?.length === entries.length && entries.every((entry, i) => sameEntry(rows[i], entry));
-      if (!sameOrder) {
-        const focusedId = shadow.activeElement?.dataset.historyId;
-        const next = entries.map(entry => {
-          let card = cards.get(entry.id);
-          if (!card || !sameEntry(card.entry, entry)) {
-            card = makeCard(entry);
-            cards.set(entry.id, card);
-          }
-          return card.control;
-        });
-        grid.replaceChildren(...next);
-        if (focusedId) cards.get(focusedId)?.control.focus({ preventScroll: true });
-      }
-      rows = entries;
+      syncHistory(entries);
     } catch (failure) {
       if (stillOpen()) listError = failure?.message || String(failure);
     } finally {
@@ -253,8 +278,8 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
     if (positions.get(node) !== rect) { node.style.cssText = rect; positions.set(node, rect); }
   };
   function setOpen(open) {
-    tabKey.setAttribute('aria-expanded', String(open));
     if (pane.hidden === !open) return;
+    tabKey.setAttribute('aria-expanded', String(open));
     pane.hidden = !open;
     generation++;
     if (open) {
@@ -264,19 +289,26 @@ export function createBackgroundPane(ctx, scope, { animated, attackEffects, uplo
       closePicker?.(); closePicker = null;
       busy = null; listing = false; readAgain = false; problem = listError = ''; rows = null;
       error.open = false;
-      cards.clear();
+      cards.clear(); selectedCard = undefined;
       grid.replaceChildren();
       pane.scrollTop = 0;
     }
   }
   scope.add(() => setOpen(false));
   return {
-    refresh(reason) { update(); if (reason !== 'framing') void readHistory(); },
+    refresh(reason) {
+      if (reason === 'framing') { framing.update(busy !== null); return; }
+      update();
+      void readHistory();
+    },
     layout(tabRect, paneRect) {
-      host.hidden = !tabRect;
+      if (paneRect && toolbox) {
+        const offset = win.getComputedStyle(toolbox).getPropertyValue('--sgs-font-offset');
+        if (host.style.getPropertyValue('--sgs-font-offset') !== offset) host.style.setProperty('--sgs-font-offset', offset);
+      }
+      if (host.hidden !== !tabRect) host.hidden = !tabRect;
       if (tabRect) position(tabKey, tabRect);
       if (paneRect) position(pane, paneRect);
-      if (toolbox) host.style.setProperty('--sgs-font-offset', win.getComputedStyle(toolbox).getPropertyValue('--sgs-font-offset'));
       setOpen(Boolean(paneRect));
     },
   };

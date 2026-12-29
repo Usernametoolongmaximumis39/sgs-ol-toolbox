@@ -124,5 +124,10 @@ export function createJiyuDisplay(game, getSeats, { portraitState = false } = {}
     }
     for (const [ui, tag] of tags) if (!displayed.has(ui)) removeTag(ui, tag);
   }
-  return { update, clear, reset, observe, restoreFrame };
+  function original(tx) {
+    for (const [ui, { node, state }] of tags) {
+      if (node && !ui.destroyed && ui.seatStateDict?.get(state) === node) tx.hide(node);
+    }
+  }
+  return { update, clear, reset, observe, restoreFrame, original };
 }

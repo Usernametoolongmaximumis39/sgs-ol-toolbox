@@ -6,6 +6,7 @@ import { BackgroundRegistry, backgroundSpec, containBackground } from '../src/co
 import { readLocalBackgroundFile } from '../src/core/background-local.js';
 import { createBackgroundMotion } from '../src/core/background-motion.js';
 import { ResourceScope } from '../src/core/resources.js';
+import { hideNativeOverlays } from '../src/core/screenshot.js';
 import { activate as activateBackgrounds, skinBackgroundSpec } from '../src/plugins/backgrounds/index.js';
 
 test('portrait, landscape and square backgrounds preserve the entire image inside resized viewports', () => {
@@ -329,6 +330,206 @@ function globalFixture() {
   scene('LobbyScene');
   return { ...f, battle, writes, fills, skin, original, scene, enable: value => f.registry.setGlobalBackground('backgrounds', value) };
 }
+
+test('original screenshots borrow native backgrounds and restore flat layout without calling skin loaders', t => {
+  for (const mode of ['global', 'battle', 'official']) {
+    const f = globalFixture();
+    t.after(() => f.scope.dispose());
+    const native = { bitmap: {} }, custom = { width: 800, height: 400 }, next = {};
+    const bg = Object.assign(f.skin, { render: {}, texture: native, x: 8, y: 6, width: 1600, height: 960,
+      scaleX: 1, scaleY: 1, update() { this.drawn = this.texture; },
+      setPos(x, y) { this.x = x; this.y = y; }, posInteger(x, y) { this.setPos(x, y); } });
+    Object.defineProperty(bg, 'scale', { set(n) { this.scaleX = this.scaleY = n; } });
+    const layout = () => [bg.width, bg.height, bg.x, bg.y, bg.scaleX, bg.scaleY];
+    f.layer.updateBgSize = function () {
+      this.bg.size(this.isWideBg ? 2024 : 1600, 960);
+      this.bg.posInteger(8, 6);
+      this.bg.scale = 1;
+    };
+    if (mode === 'official') {
+      const dispatcher = new f.Seat();
+      f.registry.game.getDispatcher = () => dispatcher;
+      f.registry.game.getClass = () => class {
+        OnNormalWallPaperChange() { dispatcher.event('BACKGROUND_USEDID_GOT', 11); }
+        SetWallPaperById() { f.layer.tt('res/official.png'); }
+      };
+      f.enable(true);
+    } else {
+      if (mode === 'battle') f.changeScene(f.battle);
+      f.select();
+      if (mode === 'global') f.enable(true);
+      f.finish(undefined, custom);
+    }
+    bg.texture = custom;
+    const applied = layout(), writes = [...f.writes], count = f.pending.length;
+    const fill = f.registry.binding?.fill;
+    const mask = () => hideNativeOverlays(null, tx => f.registry.prepareOriginalScreenshot(tx));
+    const restore = mask();
+    assert.equal(bg.drawn, native);
+    assert.equal(bg.texture, native);
+    assert.deepEqual(layout(), [1600, 960, 8, 6, 1, 1]);
+    if (fill) assert.equal(fill.visible, false);
+    restore();
+    assert.equal(bg.drawn, custom);
+    assert.deepEqual(layout(), applied);
+    if (fill) assert.equal(fill.visible, true);
+    native.bitmap.destroyed = true;
+    assert.throws(mask, /原版背景纹理/);
+    assert.equal(bg.texture, custom);
+    if (fill) assert.equal(fill.visible, true);
+    if (mode !== 'battle') {
+      f.layer.tt('res/next.png', false, true);
+      assert.throws(mask, /原版背景纹理/);
+      f.registry.window.Laya.loader.getRes = url => url === 'res/next.png' ? next : null;
+      const undo = mask();
+      assert.equal(bg.drawn, next);
+      assert.equal(bg.width, 2024);
+      undo();
+      assert.deepEqual(layout(), applied);
+    }
+    assert.deepEqual(f.writes, writes);
+    assert.equal(f.pending.length, count);
+    assert.equal(bg.texture, custom);
+    if (mode === 'battle') {
+      f.battle.SetWallPaperByUrl('res/skill.png');
+      bg.texture = next;
+      const undo = mask();
+      assert.equal(bg.texture, next);
+      undo();
+      assert.equal(bg.texture, next);
+    }
+  }
+});
+
+test('original screenshots fail closed when a native animation is retired by a static replacement', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.layer.liveEffectPath = 'res/animated.json';
+  const native = f.layer.bgLiveEffect = { visible: true };
+  f.select();
+  f.enable(true);
+  f.finish(undefined, { width: 800, height: 400 });
+  const custom = f.skin.texture = {};
+  native.destroyed = true;
+  f.layer.bgLiveEffect = null;
+  f.layer.liveEffectPath = '';
+  assert.throws(() => hideNativeOverlays(null, tx => f.registry.prepareOriginalScreenshot(tx)), /原版动态背景已释放/);
+  assert.equal(f.skin.texture, custom);
+  assert.equal(f.registry.binding.fill.visible, true);
+});
+
+test('original screenshot temporarily uncovers native animations without restarting players', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const native = f.layer.bgEffect = { visible: true };
+  const other = f.layer.bgLiveEffect = { visible: false };
+  f.layer.layoutBgEffect = () => {};
+  f.registry.select('backgrounds', { name: '官图', url: 'res/wallpaper.png', officialWallpaper: true,
+    wallpaperMotion: { kind: 'bone', url: 'res/wallpaper.sk' } });
+  f.enable(true);
+  const effect = f.effects[0], root = f.registry.binding.motion.root;
+  effect.load();
+  const state = () => [native.visible, other.visible, root.visible, effect.plays, effect.stopped, effect.destroyed];
+  const before = state();
+  assert.deepEqual(before.slice(0, 3), [false, false, true]);
+  const restore = hideNativeOverlays(null, tx => f.registry.prepareOriginalScreenshot(tx));
+  assert.deepEqual(state(), [true, false, false, ...before.slice(3)]);
+  restore();
+  assert.deepEqual(state(), before);
+});
+
+test('inactive backgrounds skip scene discovery and completed or superseded loads leave no timeouts', t => {
+  const f = fixture();
+  t.after(() => f.scope.dispose());
+  const game = f.registry.game;
+  const scene = game.getScene;
+  let reads = 0;
+  game.getScene = () => { reads++; return scene(); };
+  for (let n = 0; n < 60; n++) f.registry.refresh();
+  assert.equal(reads, 0);
+  const initial = f.scope.cleanups.length;
+  for (let i = 1; i <= 20; i++) f.select('res/' + i + '.png');
+  assert.equal(f.scope.cleanups.length, initial + 1);
+  f.finish(1);
+  assert.equal(f.scope.cleanups.length, initial + 1);
+  f.finish();
+  assert.equal(f.scope.cleanups.length, initial);
+  assert.equal(f.scene.image, 'res/20.png');
+  f.registry.select('backgrounds', null);
+  assert.equal(f.registry.imageTexture, null);
+  assert.equal(f.registry.imageSize, null);
+  f.select();
+  f.finish(undefined, null);
+  assert.equal(f.scope.cleanups.length, initial);
+  assert.match(f.registry.status, /稍后自动重试/);
+});
+
+test('committed images and video posters are used once without reading the active record back', async t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.changeScene(f.battle);
+  const urls = new Map();
+  let sequence = 0, reads = 0;
+  Object.assign(f.registry.window, {
+    Blob, indexedDB: { open() { reads++; throw new Error('unexpected read'); } },
+    URL: { createObjectURL(blob) { const url = 'blob:null/' + ++sequence; urls.set(url, blob); return url; },
+      revokeObjectURL(url) { urls.delete(url); } },
+  });
+  f.registry.history.remember = () => {};
+  f.registry.removeLocalImage = () => {};
+  const choice = { owner: 'backgrounds', name: '本地', localImageId: 91, localVideo: true, animated: true };
+  const image = { bytes: new Uint8Array([1]), type: 'image/jpeg',
+    video: { bytes: new Uint8Array([2, 3]), type: 'video/mp4', width: 320, height: 180 } };
+  f.registry.saveSelection(choice, image);
+  await Promise.resolve();
+  assert.equal(f.pending.length, 1);
+  assert.equal(f.pending[0].url, 'blob:null/1#://');
+  assert.equal(urls.get(f.registry.localImage.video.url).size, 2);
+  assert.equal(reads, 0);
+  f.registry.saveSelection({ ...choice, localImageId: 92 }, image);
+  f.registry.select('backgrounds', null);
+  await Promise.resolve();
+  assert.equal(sequence, 2, 'a superseded import cannot recreate blob URLs');
+  assert.equal(urls.size, 0);
+  assert.equal(reads, 0);
+  f.registry.settings.set('battleBackground', choice);
+  f.registry.selectionChanged();
+  assert.equal(reads, 1, 'a later session must look up its own active record');
+});
+
+test('skin motion matte and framing share the decoded image and release the matte with the player', async t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  f.changeScene(f.battle);
+  let decodes = 0, matteImage, reference, destroyed = 0;
+  const win = f.registry.window;
+  const draw = { fillRect() {}, drawImage(image) { matteImage ??= image; } };
+  Object.assign(win, {
+    Image: class { async decode() { decodes++; } },
+    document: { createElement: () => ({ getContext: () => draw }) },
+    URL: { revokeObjectURL() {} },
+  });
+  Object.assign(win.Laya, {
+    Texture: class { destroy() { destroyed++; } },
+    Texture2D: class { loadImageSource() {} destroy() { destroyed++; } },
+  });
+  f.registry.localImage = { id: 7, url: 'blob:null/ref#://', objectUrl: 'blob:null/ref' };
+  f.registry.settings.set('battleBackground', { owner: 'backgrounds', localImageId: 7,
+    name: '皮肤', skinMotion: true, skinKey: 'example', animated: true });
+  f.registry.registerSkinMotion(async (key, signal, options) => {
+    reference = await options.referenceImage;
+    return { actor: {}, setPlaying() {}, fit() {}, dispose() {} };
+  });
+  f.registry.refresh();
+  f.finish(undefined, { width: 1600, height: 900 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(decodes, 1);
+  assert.equal(reference.src, 'blob:null/ref');
+  assert.equal(matteImage, reference);
+  assert.equal(f.registry.status, '动态牌局背景已启用');
+  f.registry.select('backgrounds', null);
+  assert.equal(destroyed, 2);
+});
 
 test('framing is per picture and resizes in place without overriding a skill or replaying a wallpaper', t => {
   const f = globalFixture();

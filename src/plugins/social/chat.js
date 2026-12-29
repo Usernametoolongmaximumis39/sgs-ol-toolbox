@@ -432,6 +432,36 @@ export function createChatEnhancements(ctx) {
     entry.held = false;
     if (!item.destroyed) item.visible = true;
   }
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    const changed = new Set();
+    for (const [item, entry] of items) {
+      if (item.destroyed || item.chatData !== entry.data || item.htmlTxt?.destroyed ||
+          htmlOf(item) !== entry.applied || !visibleChatItem(item, ctx.window.Laya?.stage, ctx.window.Laya, entry.held)) continue;
+      if (entry.held) tx.set(item, 'visible', true);
+      if (entry.base === entry.applied) continue;
+      // HTMLDivElement has a setter-only innerHTML. Restore the exact string,
+      // flushing only this element's pending draw, never the game timer queue.
+      const text = item.htmlTxt, { width, height } = item;
+      const paint = (html, size) => {
+        text.innerHTML = html;
+        text.layout?.();
+        if (typeof text._updateGraphicWork === 'function') text.runCallLater?.(text._updateGraphicWork);
+        item.Size?.(width, size ?? item.contextHeight);
+      };
+      tx.defer(() => { if (!item.destroyed && !text.destroyed) paint(entry.applied, height); });
+      paint(entry.base);
+      changed.add(item);
+    }
+    if (!changed.size) return;
+    for (const view of views.keys()) {
+      if (view.destroyed) continue;
+      let delta = 0;
+      for (const row of chatRows(view.msgContainer)) {
+        if (delta && Number.isFinite(row.y)) tx.set(row, 'y', row.y + delta);
+        if (changed.has(row)) delta += (Number(row.contextHeight) - items.get(row).height) || 0;
+      }
+    }
+  });
   function removeItem(item) {
     const entry = items.get(item); if (!entry) return;
     revealItem(item, entry);

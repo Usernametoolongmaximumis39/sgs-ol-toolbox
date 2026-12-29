@@ -9,6 +9,7 @@ import { bindPortraitAvatar, bindAvatarSkinTransition, bindSkinPresentation, bin
   clearOriginalRoundEntrance, clearSkinEffects, clearLegacyKillEffects } from './local-presentation.js';
 import { indexFormSkills, indexOfficialFormRules, isRepeatingSkinRule, localSkinForm, skinFormInfo } from './local-forms.js';
 import { createSkinPreviews } from './local-preview.js';
+import { portraitLayers, hiddenPortraitLayers, rememberNativePortrait, revealNativePortrait, drawNativePortrait } from './original-portrait.js';
 import { configuredCardSkills, createCrossVoice, isBindableVoice, loadCardSkills, normalizeMobileVoiceOptions,
   playCrossCard, playCrossDeath, playCrossVoice, voiceBindingsForForm, voiceClipKey } from './cross-voice.js';
 import { createMobileMvpVoice } from './mobile-mvp-voice.js';
@@ -33,9 +34,7 @@ import { crossMotionKey } from './cross-cards.js';
 import { CARD_SKILL_DETAILS, createFormProgress, defaultCrossFormRules, nativeConversionUpdate, normalizeFormRule } from './form-rules.js';
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
-const portraitLayers = ['skinTex', 'skinBigSps', 'spineSkeleon', 'skeleton', 'skeletonBg', 'skeletonTop', 'tempStaticSkin'];
 const portraitName = 'sgs-local-skin-portrait';
-const hiddenPortraitLayers = new WeakMap();
 const setting = (ctx, key) => ctx.settings.get(key, false) === true;
 const seatAvatar = (ui, deputy) => deputy ? ui.seatAvatarFu ?? ui.fuSeatUI?.seatAvatar : ui.seatAvatar;
 const isCrossSkin = kind => kind === 'cross' || kind === 'mobile';
@@ -166,7 +165,20 @@ export function createLocalSkins(ctx) {
   let failedAnimations = new WeakMap();
   let formUses = new WeakMap(), useOrder = 0;
   const refreshPreviews = createSkinPreviews(ctx.scope, ctx.window, () =>
-    scene === ctx.game.getScene?.() && ctx.game.isInGame?.());
+    scene === ctx.game.getScene?.() && ctx.game.isInGame?.(), ctx.ui);
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    if (scene !== ctx.game.getScene?.()) return;
+    const restoreLayers = target => {
+      if (!target || !sameOccupant(target) || target.seat.IsFaceUp?.(Number(target.deputy)) === false) return false;
+      revealNativePortrait(tx, target.avatar);
+      return true;
+    };
+    if (seatPreview?.portrait) restoreLayers(seatPreview.target);
+    for (const attempt of rememberedAttempts.values()) if (attempt.cover) restoreLayers(attempt.target);
+    for (const choice of choices.values()) {
+      if (restoreLayers(choice.target) && !choice.portrait) drawNativePortrait(tx, ctx.window, choice, currentSkin(choice.target));
+    }
+  });
   function updatePreviews() {
     refreshPreviews([...choices.values()].filter(choice => choice.portrait ||
       (choice.option && (choice.applied.variant || choice.original.id !== choice.applied.id))));
@@ -189,11 +201,11 @@ export function createLocalSkins(ctx) {
       if (choice.previewRequest === controller) choice.previewRequest = null;
     }
   }
-  function targets(ready = ctx.game.isInGame?.() && !isShanheBattlePending(ctx.game.getScene?.())) {
+  function targets(ready = ctx.game.isInGame?.() && !isShanheBattlePending(ctx.game.getScene?.()), roster) {
     if (!ready) return [];
     const activeScene = ctx.game.getScene?.();
     const self = ctx.game.getSelfSeatUI?.();
-    return (ctx.game.getSeatUIs?.() || []).flatMap((ui, index) => {
+    return (roster ?? ctx.game.getSeatUIs?.() ?? []).flatMap((ui, index) => {
       const seat = ui.Seat ?? ui.seat;
       if (!seat || seat.IsFull === false || seat.IsNameless || seat.destroyed) return [];
       const isSelf = seat.IsSelf === true || ui === self;
@@ -555,8 +567,13 @@ export function createLocalSkins(ctx) {
   }
   function updateFormObservers(current) {
     const bySeat = new Map();
+    // The same setting and replay policy apply to both generals on every
+    // other seat. Recheck on each pass, never cache across scene changes.
+    let selfEnabled, othersEnabled;
     for (const target of current) {
-      if (!allows(target) && !allowsPortrait(target)) continue;
+      const enabled = target.isSelf ? (selfEnabled ??= allows(target) || allowsPortrait(target)) :
+        (othersEnabled ??= allowsOthers(scene));
+      if (!enabled) continue;
       if (!bySeat.has(target.seat)) bySeat.set(target.seat, []);
       bySeat.get(target.seat).push(target);
     }
@@ -667,6 +684,7 @@ export function createLocalSkins(ctx) {
   }
   function applySkin(target, original, applied, option = null, choice = {}) {
     const previous = choices.get(target.key);
+    const nativePortrait = rememberNativePortrait(target, original, previous);
     const previousSkin = target.avatar.skinBaseVO ?? null;
     const releaseTransition = option && !choice.releaseTransition
       ? bindAvatarSkinTransition(ctx.scope, target.avatar, () => renderingSkins.has(target.avatar) ||
@@ -694,7 +712,7 @@ export function createLocalSkins(ctx) {
     imports.delete(target.key);
     const multiForm = applied.id > 0 && Number(target.avatar.skinBaseVO?.skinID) === applied.id &&
       Boolean(read(() => target.avatar.skinBaseVO.IsManyStateDyskin));
-    Object.assign(choice, { target, original, applied, option, multiForm, animation: applied.dynamic ? animationLayer(target.avatar) : null });
+    Object.assign(choice, { target, original, applied, option, multiForm, nativePortrait, animation: applied.dynamic ? animationLayer(target.avatar) : null });
     choices.set(target.key, choice);
     updatePreviews();
     if (previous?.portrait) {
@@ -777,17 +795,18 @@ export function createLocalSkins(ctx) {
   function refresh() {
     if (refreshing || renderingSkins.size) return [];
     refreshing = true;
-    try { return refreshSeats(); }
+    try { return ctx.game.withSceneCycle ? ctx.game.withSceneCycle(refreshSeats) : refreshSeats(); }
     finally { refreshing = false; }
   }
   function refreshSeats() {
     const nextScene = ctx.game.getScene?.();
     const playing = Boolean(ctx.game.isInGame?.());
-    guardForms(playing ? ctx.game.getSeatUIs?.() ?? [] : []);
+    const roster = playing ? ctx.game.getSeatUIs?.() ?? [] : [];
+    guardForms(roster);
     const ready = playing && !isShanheBattlePending(nextScene);
-    const current = targets(ready);
+    const current = targets(ready, roster);
     const earlyPortraits = !ready && playing && setting(ctx, 'crossServer') && shanheMulliganReady(nextScene);
-    const restoreTargets = earlyPortraits ? targets(true).filter(target => target.isSelf) : current;
+    const restoreTargets = earlyPortraits ? targets(true, roster).filter(target => target.isSelf) : current;
     const byKey = new Map(restoreTargets.map(target => [target.key, target]));
     const sameScene = scene === nextScene && playing === inGame;
     const nextOwner = ctx.native.account().id;
@@ -935,25 +954,40 @@ export function createLocalSkins(ctx) {
     read(() => recoverNativeGrade(active, active && ctx.game.getSelfSeatUI?.()));
     updateBattleChrome(active);
   }
+  // Keep synchronous storage off the paint path. Local edits are observed
+  // immediately, and the normal seat poll picks up other tabs' settings.
+  let entryCrossServer, entryGradeEffects;
+  if (ctx.settings.subscribe) ctx.scope.add(ctx.settings.subscribe(key => {
+    if (key === ctx.settings.prefix + 'unlockFifthGradeEffects') entryGradeEffects = setting(ctx, 'unlockFifthGradeEffects');
+    if (key === ctx.settings.prefix + 'crossServer') entryCrossServer = setting(ctx, 'crossServer');
+  }));
   function watchEntry() {
     const { window: win, scope } = ctx;
-    const gradeEffects = setting(ctx, 'unlockFifthGradeEffects');
-    const stage = (setting(ctx, 'crossServer') || setting(ctx, 'unlockSkin') || gradeEffects) && (win.Laya ?? win.laya)?.stage;
+    entryGradeEffects = setting(ctx, 'unlockFifthGradeEffects');
+    entryCrossServer = setting(ctx, 'crossServer');
+    const stage = (entryCrossServer || setting(ctx, 'unlockSkin') || entryGradeEffects) && (win.Laya ?? win.laya)?.stage;
     if (entryStage === stage) return;
     releaseEntry?.();
     entryStage = stage;
     lastEntry = null;
     releaseEntry = null;
     if (typeof stage?.render !== 'function') return;
-    if (setting(ctx, 'crossServer')) {
+    if (entryCrossServer) {
       void yjcm.warm();
       void artworkCache.warm();
     }
-    let activeWatch = true;
+    let activeWatch = true, scratch = [];
+    function paintingScene(layer) {
+      // During SceneLayer.render the last visible child is already known
+      // in the common case. Fall back to the adapter for all transitions.
+      if (scene?.parent === layer && layer.parent === stage && !scene.destroyed && scene.visible !== false &&
+          layer.numChildren > 0 && layer.getChildAt?.(layer.numChildren - 1) === scene) return scene;
+      return ctx.game.getScene?.();
+    }
     function beforePaint(active = ctx.game.getScene?.()) {
       if (refreshing || renderingSkins.size) return;
       const pendingBattle = isShanheBattlePending(active);
-      if (pendingBattle && (!setting(ctx, 'crossServer') || !shanheMulliganReady(active))) {
+      if (pendingBattle && (!entryCrossServer || !shanheMulliganReady(active))) {
         const wasReady = lastEntry !== null;
         lastEntry = null;
         if (wasReady) refresh();
@@ -961,14 +995,18 @@ export function createLocalSkins(ctx) {
       }
       const ui = active?.SelfSeatUi ?? active?.selfSeatUI;
       const seat = ui?.Seat ?? ui?.seat;
-      const state = [active, pendingBattle, seat, owner || ctx.native.account().id, seat?.General, seat?.General2, ui?.effectSprite,
-        seat?.IsFaceUp?.(0), seat?.IsFaceUp?.(1), seat?.SkinID, seat?.Skin2ID];
-      if (setting(ctx, 'unlockFifthGradeEffects')) state.push(seat?.General?.Gradation, seat?.General2?.Gradation, seat?.IsLegalOperable);
+      const state = scratch;
+      state.length = 0;
+      state.push(active, pendingBattle, seat, owner || ctx.native.account().id, seat?.General, seat?.General2, ui?.effectSprite,
+        seat?.IsFaceUp?.(0), seat?.IsFaceUp?.(1), seat?.SkinID, seat?.Skin2ID);
+      if (entryGradeEffects) state.push(seat?.General?.Gradation, seat?.General2?.Gradation, seat?.IsLegalOperable);
       for (const deputy of [false, true]) {
         const avatar = ui && seatAvatar(ui, deputy);
         state.push(avatar, avatar?.generalCard, avatar?.skinItemID, !!(avatar?.skinTex && avatar.width > 0 && avatar.height > 0));
       }
-      if (!lastEntry || !state.every((value, i) => value === lastEntry[i])) {
+      if (!lastEntry || state.length !== lastEntry.length || !state.every((value, i) => value === lastEntry[i])) {
+        scratch = lastEntry ?? [];
+        scratch.length = 0;
         lastEntry = state;
         refresh();
       } else clearWaitingRoundEntrance(ui);
@@ -985,13 +1023,13 @@ export function createLocalSkins(ctx) {
             entryLayer = layer;
             releaseEntryLayer = scope.patch(layer, 'render', paint => function (...drawArgs) {
               // CallLater runs inside Stage.render, before the scene layer draws.
-              const active = activeWatch && this === layer && read(() => ctx.game.getScene?.());
+              const active = activeWatch && this === layer && read(() => paintingScene(layer));
               if (!isShanheBattle(active)) {
                 if (active) read(() => beforePaint(active));
                 return Reflect.apply(paint, this, drawArgs);
               }
               const result = Reflect.apply(paint, this, drawArgs);
-              if (activeWatch && active === read(() => ctx.game.getScene?.())) read(() => beforePaint(active));
+              if (activeWatch && active === read(() => paintingScene(layer))) read(() => beforePaint(active));
               return result;
             });
           } else if (isShanheBattle(active)) afterStage = active;
@@ -1565,7 +1603,8 @@ export function createLocalSkins(ctx) {
       watchEntry();
     }
   };
-  ctx.scope.interval(tick, 300);
+  const poll = () => ctx.game.withSceneCycle ? ctx.game.withSceneCycle(tick) : tick();
+  ctx.scope.interval(poll, 300);
   ctx.scope.add(() => {
     seatPreview?.release();
     refreshPreviews([]);
@@ -1576,7 +1615,7 @@ export function createLocalSkins(ctx) {
     const current = scene === ctx.game.getScene?.() ? targets() : [];
     for (const key of choices.keys()) restore(key, current.find(target => target.key === key));
   });
-  tick();
+  poll();
   function has(target) {
     const choice = choices.get(target.key);
     return Boolean((choice?.option || choice?.portrait) && matchesTarget(choice.target, target));

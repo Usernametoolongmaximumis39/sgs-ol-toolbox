@@ -39,6 +39,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
   let decision;
   let reveal = null;
   let phase = null, bidding = null, history = [], trustee = false, trusteePending = false, surrenderNotice;
+  let handDisclosures = { generation: 0, uiLength: 0, events: [] };
   let remaining = trackRemainingCards(), bottom = [], score = null, baseRate = null, multiplier = null;
   let leadingSeat = null;
   let hintPending = false, selectionContext = 0;
@@ -50,9 +51,54 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
   const generalName = id => names.general?.(id) || `武将 ${id}`;
   const skillName = id => names.skill?.(id) || `技能 ${id}`;
 
+  // The UI log deliberately only shows new markers. A hidden departure can
+  // change that delta, so separately retain the exact faces shown to this
+  // player, before any merge with old markers. Keep this local to the view.
+  function disclosureFaces(cards) {
+    const faces = new Map();
+    for (const card of cards) {
+      if (!card || card.hidden || card.public === false || card.virtual || !isCard(card)) continue;
+      const { id, rank, suit, baseRank, baseSuit, wild, wildSkill } = displayCard(card);
+      const positioned = card.positionKnown !== false && Number.isInteger(card.position) && card.position >= 0 && card.position < 54;
+      faces.set(id, { id, rank, suit, baseRank, baseSuit, wild, wildSkill,
+        ...(positioned && { displaySlot: card.position }) });
+    }
+    return [...faces.values()];
+  }
+
+  function disclose({ seat, cards, skill, remembered = false, returned = false }) {
+    if (seat === selfSeat || !players.has(seat)) return;
+    const faces = disclosureFaces(cards);
+    if (faces.length) appendDisclosure({ type: 'visible-hand', seat, cards: faces,
+      skill: skill || 0, remembered, fresh: true, ...(returned && { returned }) });
+  }
+
+  function appendDisclosure(event) {
+    // A hand-to-table debit can precede its play broadcast. During that
+    // gap its private IDs prove nothing. Resolve the debit against the
+    // matching public action, without duplicating the play in the log.
+    const prior = handDisclosures.events.at(-1);
+    if (prior && prior.seat === event.seat && prior.count === event.count) {
+      if (prior.type === 'play' && event.type === 'hand-departure' && event.play) return;
+      if (prior.type === 'hand-departure' && prior.play && event.type === 'play') handDisclosures.events.pop();
+    }
+    // Age the decision prefix by observable events only. A hidden identity
+    // can change the number of UI deltas around the native 512-row cutoff.
+    if (handDisclosures.events.length >= HISTORY_LIMIT) {
+      handDisclosures = { generation: handDisclosures.generation + 1, uiLength: history.length,
+        events: handDisclosures.events.slice(-HISTORY_LIMIT / 2), truncated: true, completeHistory: false };
+    }
+    handDisclosures.events.push(event);
+  }
+
   function append(action) {
-    if (history.length >= HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT / 2);
+    if (history.length >= HISTORY_LIMIT) {
+      history = history.slice(-HISTORY_LIMIT / 2);
+    }
     history.push(action);
+    // Reuse already filtered native actions, never move packets or UI deltas.
+    if (action.type !== 'visible-hand' && action.type !== 'result') appendDisclosure(action);
+    handDisclosures.uiLength = history.length;
   }
 
   function clearPlayed() {
@@ -147,7 +193,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
     if (!player) return;
     const previous = new Map(player.visibleHand.map(card => [card.id, card]));
     const origin = source || skill;
-    const updates = new Map(cards.filter(card => isCard(card) && !card.virtual && !card.hidden).map(card => {
+    const updates = new Map(cards.filter(card => card && !card.hidden && card.public !== false && !card.virtual && isCard(card)).map(card => {
       const known = previous.get(card.id);
       const knownOnlyFromObservation = remembered && (!known || known.remembered);
       const stronglyRevealed = known?.source === LUAN_CHAO;
@@ -172,13 +218,19 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
   }
 
   function move({ from, to, cards = [], count, realCount = count, removedPlayedIds, removedVisibleIds,
-    confirmedDepartures, toVisible, visibleSkill, skill = 0 }) {
+    confirmedDepartures, toVisible, visibleSkill, verifiedReturns, skill = 0 }) {
     const amount = Number.isSafeInteger(count) && count > 0 ? count : cards.length;
     if (!amount) return;
     const source = players.get(from?.seat), target = players.get(to?.seat);
     const zone = from?.zone, destination = to?.zone;
     const changed = cards.filter(card => isCard(card) && !card.virtual);
     if (zone === HAND && (source !== target || destination !== HAND)) {
+      // Hand gains, public piles and discards have their own record below.
+      // Other destinations previously retired UI markers by private ID only.
+      if (source && source.id !== selfSeat && destination !== DISCARD &&
+          !(target && (destination === HAND || destination === OUTSIDE))) {
+        appendDisclosure({ type: 'hand-departure', seat: source.id, count: amount, play: destination === PLAYED });
+      }
       const removed = new Set([...(removedVisibleIds || []), ...changed.map(card => card.id)]);
       // A concealed departure without complete identities might have taken any observed face.
       const uncertain = !confirmedDepartures && removed.size < (Number.isSafeInteger(realCount) ? realCount : amount);
@@ -220,6 +272,11 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         : zone === HAND && source && source !== target ? 'hand' : zone === DISCARD ? 'discard'
           : zone === PLAYED ? 'played' : zone === OUTSIDE ? 'outside' : null;
       if (origin) append({ type: 'gain', origin, from: source?.id, seat: target.id, cards, count: amount, skill });
+      // Only rows from to_visible_hand_cards have a position. The transport
+      // also adds derived play returns to toVisible. They need separate proof.
+      if (verifiedReturns) disclose({ seat: target.id, skill, cards: verifiedReturns, remembered: true, returned: true });
+      if (toVisible) disclose({ seat: target.id, skill,
+        cards: toVisible.filter(card => Number.isSafeInteger(card.position)) });
     }
     if (destination === DISCARD && source) {
       if (zone === HAND || zone === OUTSIDE) append({ type: 'discard', seat: source.id, cards, count: amount });
@@ -286,6 +343,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         notice = landlord = null;
         phase = bidding = null;
         history = [];
+        handDisclosures = { generation: handDisclosures.generation + 1, uiLength: 0, events: [] };
         reveal = null;
         resetTurn();
         setDecision(null);
@@ -342,6 +400,11 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
           seat.visibleHand = [];
         }
         for (const row of data.visibleHands || []) revealHand(row);
+        // A sync is a new knowledge boundary, even when the UI keeps older
+        // actions. Its own visible hands are a snapshot, not new actions.
+        const initial = (data.visibleHands || []).flatMap(row => row.seat === selfSeat || row.remembered || !players.has(row.seat)
+          ? [] : disclosureFaces(row.cards).map(card => ({ ...card, seat: row.seat })));
+        handDisclosures = { generation: handDisclosures.generation + 1, uiLength: history.length, events: [], initial, completeHistory: false };
         for (const card of data.hand || []) if (isCard(card) && !card.virtual) hand.set(card.id, displayCard(card));
         completeHand = Array.isArray(data.hand) && data.hand.length === hand.size
           && (players.get(selfSeat).count ?? hand.size) === hand.size;
@@ -390,6 +453,9 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         break;
       }
       case 'visible-hand':
+        if (data.hidden || data.public === false) break;
+        // Local display-only refreshes are not proof of a new disclosure.
+        if (data.fresh === true || data.skill === LUAN_CHAO && !data.remembered) disclose(data);
         revealHand(data);
         break;
       case 'bottom':
@@ -454,6 +520,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         const resolved = { ...old, hidden: false, guHuoRevealed: true, cards, combination: data.cardType, score: data.score };
         played.set(data.seat, resolved);
         history = history.map(item => item === old ? resolved : item);
+        handDisclosures.events = handDisclosures.events.map(item => item === old ? resolved : item);
         remaining.play(cards);
         break;
       }
@@ -614,15 +681,25 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         skills.clear();
         for (const skill of data.skills || []) skills.set(skill.id, skill);
         break;
-      case 'skill-options':
+      case 'skill-options': {
         if (data.seat !== selfSeat || ended) break;
         if (data.skill == null && decision?.kind !== 'skill-choice') break;
         if (data.local) {
           if (pending?.kind === 'skill') pending = null;
         } else resetTurn();
+        const previous = decision;
         setDecision(data.skill == null ? null : skillDecision(data));
+        // Only the actual, unmasked picker is evidence. A repeated option
+        // key keeps the old decision and does not disclose another offer.
+        if (decision && decision !== previous && decision.local === false && !decision.fromHand &&
+            decision.mode === 'cards' && [11, 17, 45].includes(decision.skill) && decision.cards.length &&
+            decision.cards.every(c => !c.hidden && !c.virtual && Number.isInteger(c.rank) && Number.isInteger(c.suit))) {
+          appendDisclosure({ type: 'skill-options', seat: selfSeat, skill: decision.skill, visible: true,
+            cards: decision.cards.map(({ rank, suit }) => ({ rank, suit })) });
+        }
         notice = decision ? decision.reason || decision.title : data.local ? null : '等待下一步牌局操作';
         break;
+      }
       case 'action-closed':
         resetTurn();
         setDecision(null);
@@ -634,6 +711,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         if (!ended && players.has(data.seat)) {
           reveal = data;
           // 突袭展示的是发动者仍持有的手牌，桌面展示消失后依然可记牌。
+          disclose({ seat: data.seat, cards: data.cards, skill: TU_XI, remembered: true });
           revealHand({ seat: data.seat, cards: data.cards, skill: TU_XI, remembered: true });
         }
         break;
@@ -712,6 +790,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
       else status = '轮到你出牌';
     }
     return { hand: orderedHand, selected: new Set(selected), selectionContext, selfSeat, turnSeat: activeSeat, phase, bidding, history,
+      handDisclosures,
       adviceTurn: ours() && completeHand && phase === PLAY_PHASE ? { key: turn.optionKey, reference: turn.reference } : null,
       seats: [...players.values()].map(seat => ({ ...seat,
         role: seat.role ?? (landlord == null ? null : seat.id === landlord ? 1 : 3) })),

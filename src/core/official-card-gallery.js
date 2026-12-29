@@ -106,7 +106,24 @@ function mountAction(view, event, cardStyles, getDispatcher) {
       return result;
     });
     sync();
-    return { view, sync, dispose: () => local.dispose() };
+    return { view, sync, dispose: () => local.dispose(), prepareOriginalScreenshot(tx) {
+      tx.hide(button);
+      if (!paired) return;
+      for (const origin of originalButtons) {
+        const { node } = origin;
+        if (node.destroyed) continue;
+        // The native size method also lays out the button skin and caption.
+        const { width, height } = node;
+        if (width === secondaryWidth && height === secondaryHeight) {
+          tx.defer(() => { if (!node.destroyed) node.size(width, height); });
+          node.size(origin.width, origin.height);
+        }
+        tx.set(node, 'x', origin.x);
+        tx.set(node, 'y', origin.y);
+        if (Number.isFinite(origin.labelSize)) tx.set(node.textField, 'fontSize', origin.labelSize);
+      }
+      tx.set(usingTex, 'x', badgeX);
+    } };
   } catch (error) {
     local.dispose();
     if (!button.destroyed) button.destroy();
@@ -115,13 +132,18 @@ function mountAction(view, event, cardStyles, getDispatcher) {
 }
 
 export function createOfficialCardGallery({ win, game, scope, cardStyles }) {
-  let dispatcher, manager, action;
+  let dispatcher, manager, action, compactView;
+  const originals = new WeakMap();
   const getDispatcher = () => game.getDispatcher?.();
   const compact = watchCompactWardrobe(win, scope, 'cardView', {
     enabled: () => true,
     supports: view => typeof view.panel.drawRenderers === 'function' && typeof view.updateSelectState === 'function',
     items: view => view.panel.CurDrawRenderers,
-    extend: (view, local) => extendCardList(win, cardStyles, view, local),
+    extend(view, local) {
+      compactView = view;
+      local.add(() => { if (compactView === view) compactView = null; });
+      return extendCardList(win, cardStyles, view, local);
+    },
     owned: (view, card) => !compactStyle(card) && card.IsUnlock && !card.IsOverTime,
     clear(view, card) {
       const choice = choiceFor(view, card);
@@ -140,6 +162,10 @@ export function createOfficialCardGallery({ win, game, scope, cardStyles }) {
     mark(view, item) {
       const choice = choiceFor(view, item.Data);
       if (!choice) return;
+      if (originals.get(item)?.data !== item.Data) {
+        originals.set(item, { data: item.Data, time: item.timeTxt?.text, visible: item.timeTxt?.visible,
+          locked: item.lockSprite?.visible, using: item.usingIcon?.visible });
+      }
       if (!compactStyle(item.Data) && !this.owned(view, item.Data)) {
         if (item.lockSprite) item.lockSprite.visible = false;
         if (item.timeTxt) {
@@ -154,6 +180,7 @@ export function createOfficialCardGallery({ win, game, scope, cardStyles }) {
       if (item.usingIcon) item.usingIcon.visible = selected;
     },
     restore(view, item) {
+      originals.delete(item);
       if (view.destroyed || !item.Data || compactStyle(item.Data)) return;
       item.updateUI?.();
       const selected = view.selectCardVo;
@@ -189,6 +216,31 @@ export function createOfficialCardGallery({ win, game, scope, cardStyles }) {
 
   return {
     refresh,
+    prepareOriginalScreenshot(tx) {
+      const stage = (win.Laya ?? win.laya)?.stage;
+      if (action && isNativeNodeMounted(action.view, stage, 64, true)) action.prepareOriginalScreenshot(tx);
+      const view = compactView;
+      if (!isNativeNodeMounted(view, stage, 64, true)) return;
+      // Rebuilding a scrolled virtual list would recycle the player's cells,
+      // start thumbnail loads and change their scroll position.
+      const panel = view.panel;
+      if (panel.dataProvider?.length > view.curCardVoArr?.length && panel.vScrollBar?.max > 0) {
+        throw new Error('请收起局内卡面卡背列表后再截取原版画面');
+      }
+      for (const item of panel.CurDrawRenderers ?? []) {
+        if (compactStyle(item.Data)) { tx.hide(item.showSprite); continue; }
+        const state = originals.get(item);
+        if (!state || state.data !== item.Data) continue;
+        if (item.timeTxt?.text === '本地使用') {
+          tx.set(item.timeTxt, 'text', state.time);
+          tx.set(item.timeTxt, 'visible', state.visible);
+        }
+        tx.set(item.lockSprite, 'visible', state.locked);
+        tx.set(item.usingIcon, 'visible', state.using);
+        tx.set(item.selTex, 'visible', item.Data.Id === view.selectCardVo?.Id && item.Data.Type === view.selectCardVo?.Type);
+      }
+      if (view.curCardVoArr) tx.set(view.emptyTxt, 'visible', !view.curCardVoArr.length);
+    },
     open() {
       const next = getDispatcher();
       const gallery = locate();

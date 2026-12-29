@@ -66,8 +66,22 @@ function mainMenu(selector, seat) {
   return buttons;
 }
 
-export function createCailianDisplay() {
+export function createCailianDisplay(ctx) {
   let saved;
+  ctx?.ui?.onOriginalScreenshot?.(tx => {
+    if (!saved) return;
+    const { selector, spell, labels, original, message } = saved;
+    if (selector.destroyed || selector.spell !== spell) return;
+    for (const { button, data, label, replacement } of labels) {
+      if (!button.destroyed && button.Data === data && button.label === replacement) tx.set(button, 'label', label);
+    }
+    // OperateMessage can be write-only. Read the displayed text before using
+    // the native presentation setter and never invoke button callbacks.
+    if (message && selector.txtOptMsg?._innerHTML === message && labels.every(item => item.button.Data === item.data)) {
+      tx.defer(() => { if (!selector.destroyed && selector.spell === spell) selector.OperateMessage = message; });
+      selector.OperateMessage = original;
+    }
+  });
   function clear() {
     if (!saved) return;
     const { selector, spell, labels, original, message } = saved;

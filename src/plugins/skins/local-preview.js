@@ -64,8 +64,16 @@ function windowPortraitPlacement(win, tip, texture, nativeX) {
 function replacePreview(win, tip, choice) {
   const head = tip.generalHead;
   const texture = choice.preview?.texture;
+  const { skin, x, y, scaleX, scaleY, visible, texture: original } = head;
+  function screenshot(tx) {
+    if (tip.destroyed || head.destroyed || tip.visible === false || (texture && head.texture !== texture)) return;
+    const saved = original && !original.destroyed ? original : skin && (win.Laya ?? win.laya)?.loader?.getRes?.(skin);
+    if (!saved || saved.destroyed || saved.bitmap?.destroyed) return tx.hide(tip);
+    for (const [key, value] of Object.entries({ x, y, scaleX, scaleY, visible, texture: saved })) {
+      if (value !== undefined) tx.set(head, key, value);
+    }
+  }
   if (texture) {
-    const { skin, x, y, scaleX, scaleY, visible, texture: original } = head;
     const windowArt = choice.preview !== choice.portrait;
     const scale = Math.min(185 / texture.width, 326 / texture.height);
     if (!windowArt && !(scale > 0 && Number.isFinite(scale))) return;
@@ -76,7 +84,7 @@ function replacePreview(win, tip, choice) {
       head.scaleX = scaleX < 0 ? -scale : scale;
       head.scaleY = scaleY < 0 ? -scale : scale;
     }
-    return {
+    return { screenshot,
       layout: windowArt ? () => {
         if (tip.destroyed || head.texture !== texture) return;
         const placement = windowPortraitPlacement(win, tip, texture, x);
@@ -101,7 +109,7 @@ function replacePreview(win, tip, choice) {
   if (id === originalId) return;
   tip.skinItemID = id;
   tip.loadSkin();
-  return { restore() {
+  return { screenshot, restore() {
     if (tip.destroyed || tip.skinItemID !== id) return;
     tip.skinItemID = originalId;
     tip.loadSkin();
@@ -141,7 +149,9 @@ function bindMask(scope, win, mask, isInScene) {
     sync(tip, state);
     return tip;
   });
-  return { wrapper: mask.toolTip, refresh(next) {
+  return { wrapper: mask.toolTip, screenshot(tx) {
+    for (const state of tips.values()) state.preview?.screenshot(tx);
+  }, refresh(next) {
     choices = next;
     for (const [tip, state] of tips) sync(tip, state);
   }, dispose() {
@@ -154,8 +164,11 @@ function bindMask(scope, win, mask, isInScene) {
   } };
 }
 
-export function createSkinPreviews(scope, win, isInScene) {
+export function createSkinPreviews(scope, win, isInScene, ui) {
   const masks = new Map();
+  ui?.onOriginalScreenshot?.(tx => {
+    if (isInScene()) for (const binding of masks.values()) binding.screenshot(tx);
+  });
   return function refresh(choices) {
     const active = new Map();
     for (const choice of choices) {

@@ -10,6 +10,7 @@ import { watchUpdates } from './update-policy.js';
 import { nativeAccess, nativeKey, trustedAutoKey } from './native-grants.js';
 import { ResourceScope } from './resources.js';
 import { read } from '../shared/safe-read.js';
+import { versionReceipt } from '../ui/studio/origin.js';
 
 async function browserRecord(win, id) {
   const db = win.indexedDB;
@@ -118,6 +119,39 @@ function watchRecorders(win, scope, game, settings, packages, reportError) {
   refresh();
 }
 
+// Desktop versions without a native origin bridge still have the same
+// read-only version probe as the browser. Share it with the service panel.
+function connectDesktopOrigin(win, scope, settings, observed) {
+  let pending, last;
+  async function readVersion() {
+    let checked;
+    const remember = (version, response) => {
+      checked = versionReceipt(version, response);
+    };
+    const client = createMarketConnection(settings, win.fetch.bind(win), undefined, {
+      onVersion: remember, onCatalog: (value, response) => remember(value?.core?.version, response),
+    }).get();
+    const version = await client.checkCore?.() || (await client.getCatalog())?.core?.version;
+    if (scope.closed) return {};
+    if (checked) last = checked;
+    return { version, checked };
+  }
+  const check = () => pending ??= readVersion().finally(() => { pending = null; });
+  const bridge = async action => {
+    if (scope.closed) return {};
+    if (action === 'status') return { checked: last && { ...last } };
+    if (action !== 'check') throw Error('无效的版本核对操作');
+    const { checked } = await check();
+    if (checked && !scope.closed) observed(checked.version);
+    return { checked: checked && { ...checked } };
+  };
+  win.__SGS_TOOLBOX_ORIGIN__ = bridge;
+  scope.add(() => {
+    if (win.__SGS_TOOLBOX_ORIGIN__ === bridge) delete win.__SGS_TOOLBOX_ORIGIN__;
+  });
+  return async () => (await check()).version;
+}
+
 export function updateGuard(win) {
   const settings = new Settings(read(() => win.localStorage));
   const probe = !DEVELOPMENT && !MICROCLIENT ? createVersionProbe((...args) => win.fetch(...args)) : undefined;
@@ -127,9 +161,12 @@ export function updateGuard(win) {
     version(value) { observed?.(value); },
     catalog(value) { observed?.(value?.core?.version); },
     watch(scope, change) {
+      const desktop = MICROCLIENT && typeof win.__SGS_TOOLBOX_ORIGIN__ !== 'function' &&
+        connectDesktopOrigin(win, scope, settings, version => observed?.(version));
       observed = watchUpdates({ scope, win, settings, current: CORE_VERSION, change,
         beta: BETA, key: 'updatePolicy.v1.' + (DEVELOPMENT ? 'dev' : MICROCLIENT ? (BETA ? 'micro-beta' : 'micro') : BETA ? 'beta' : 'public'),
         async check() {
+          if (desktop) return desktop();
           if (MICROCLIENT && typeof win.__SGS_TOOLBOX_ORIGIN__ === 'function') {
             const receipt = (await win.__SGS_TOOLBOX_ORIGIN__('check'))?.checked;
             if (receipt?.network && Math.abs(Date.now() - receipt.at) < 3600000) return receipt.version;

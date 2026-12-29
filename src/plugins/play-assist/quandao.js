@@ -11,8 +11,19 @@ export function quandaoCounts(cards) {
   return `${sha}/${trick}`;
 }
 
-export function createQuandaoDisplay() {
+export function createQuandaoDisplay(ctx) {
   const labels = new Map();
+  ctx?.ui?.onOriginalScreenshot?.(tx => {
+    for (const [item, saved] of labels) {
+      if (item.destroyed || item.Skill !== saved.skill || item.label !== saved.value) continue;
+      const fit = () => {
+        if (!item.destroyed) { item.adjustLabelSize?.(); item.textField?.typeset?.(); }
+      };
+      tx.defer(fit);
+      tx.set(item, 'label', saved.original);
+      fit();
+    }
+  });
   function restore(item, saved) {
     if (!item.destroyed && item.Skill === saved.skill && item.label === saved.value) {
       item.label = saved.original;

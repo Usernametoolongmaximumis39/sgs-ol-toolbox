@@ -34,6 +34,10 @@ export function knotRate(balance, times, shop, exchange) {
 
 export function createKnotRate(ctx, knotBalance) {
   let row, config, nativeShop, loading = false, retryAt = 0;
+  // These are flat draw commands and do not appear in Laya's _children.
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    if (row && !row.task.destroyed) for (const part of row.parts) if (!part.destroyed) tx.hide(part);
+  });
   function clear() {
     if (!row) return;
     const { task, parts } = row;

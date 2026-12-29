@@ -18,6 +18,12 @@ export function freshCatalog(response, now = Date.now()) {
   return date ? Math.abs(Date.parse(date) - now) <= HOUR : !!headers.get('x-github-request-id');
 }
 
+export function versionReceipt(version, response, at = Date.now()) {
+  if (!validVersion(version) || !freshCatalog(response, at)) return;
+  return { version, at, network: true,
+    receipt: response.headers.get('x-github-request-id') || response.headers.get('date') };
+}
+
 // Version reminders are local. This module never requests a catalog and does
 // not treat a dev catalog, cached download or new installation as verification.
 export function createOrigin({ settings, current, now = Date.now, online = () => true }) {
@@ -60,12 +66,8 @@ export function createOrigin({ settings, current, now = Date.now, online = () =>
   }
 
   function catalog(value, response) {
-    const time = now();
-    if (!freshCatalog(response, time)) return false;
-    return accept({
-      version: value?.core?.version, at: time, network: true,
-      receipt: response.headers.get('x-github-request-id') || response.headers.get('date'),
-    });
+    const receipt = versionReceipt(value?.core?.version, response, now());
+    return !!receipt && accept(receipt);
   }
 
   function downloaded(version) {

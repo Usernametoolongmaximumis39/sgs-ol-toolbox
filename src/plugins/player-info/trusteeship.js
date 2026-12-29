@@ -4,6 +4,11 @@ const ONLINE_STATUS = 600;
 
 export function createTrusteeshipLabels(ctx, enabled, refresh) {
   const labels = new Map();
+  ctx.ui?.onOriginalScreenshot?.(tx => {
+    for (const [label, { ui, seat, state, states }] of labels) {
+      if (!ui.destroyed && nativeSeat(ui) === seat && states.get(state) === label && !state.NeedShow) tx.hide(label);
+    }
+  });
 
   function remove(label, { ui, seat, state, states }) {
     if (ui.destroyed || states.get(state) !== label) return;

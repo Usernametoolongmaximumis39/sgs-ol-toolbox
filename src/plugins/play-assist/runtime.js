@@ -126,12 +126,13 @@ function nativeClick(node, type = 'click') {
 }
 
 export function createRuntime(ctx, getSettings, onChange = () => {}) {
-  const quandao = createQuandaoDisplay(), jiyu = createJiyuDisplay(ctx.game, seatUIs);
+  const quandao = createQuandaoDisplay(ctx), jiyu = createJiyuDisplay(ctx.game, seatUIs);
+  ctx.ui?.onOriginalScreenshot?.(jiyu.original);
   const tianshu = createTianshuDisplay(ctx), quanyu = createQuanyuDisplay(ctx), zhuohun = createZhuohunDisplay(ctx);
   const peixiu = createPeixiuDisplay(ctx);
-  const cailian = createCailianDisplay();
-  const huamu = createHuamuHint();
-  const wangmingshan = createWangmingshanDisplay();
+  const cailian = createCailianDisplay(ctx);
+  const huamu = createHuamuHint(ctx);
+  const wangmingshan = createWangmingshanDisplay(ctx);
   let state = null, disposed = false, proxy = null, proxyCleanup = [], ended = false, currentSeat = null, sourceCard = null, wuxie = null, judgementFlower = null;
   let endedScene;
   const xushao = createXushaoAssist(ctx, () => getSettings().xushaoAssist && alive()

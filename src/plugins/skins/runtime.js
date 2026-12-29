@@ -4,6 +4,7 @@ const safe = fn => { try { return fn(); } catch { return undefined; } };
 export const SKIN_CONFIG = 'cha_gs_dbs_fs_skininfo';
 
 function existingInstance(registered, predicate) {
+  if (!registered) return null;
   if (registered && typeof registered === 'object' && safe(() => registered.destroyed) !== true && predicate(registered)) return registered;
   for (const key of ['instance', '_instance', 's_instance']) {
     const descriptor = safe(() => Object.getOwnPropertyDescriptor(registered, key));
@@ -13,9 +14,10 @@ function existingInstance(registered, predicate) {
 }
 
 function findManager(game, name, event, predicate) {
-  const direct = existingInstance(safe(() => game.getClass(name)), predicate);
+  const direct = existingInstance(safe(() => game.getClass?.(name)), predicate);
   if (direct) return direct;
-  const raw = safe(() => game.getServerProxy()._events[event]);
+  const raw = safe(() => game.getServerProxy?.()?._events?.[event]);
+  if (!raw) return null;
   for (const entry of (Array.isArray(raw) ? raw.slice(0, 64) : [raw])) {
     const caller = safe(() => entry.caller);
     if (caller && safe(() => caller.destroyed) !== true && predicate(caller)) return caller;

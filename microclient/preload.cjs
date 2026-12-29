@@ -113,7 +113,8 @@
       catch (_) {}
       window.postMessage({ type: message.type + '-result', id, bytes }, window.location.origin, bytes ? [bytes] : []);
     });
-    const bridge = '(' + function () {
+    const { ACCESS_TIMEOUT_MS } = require('../src/shared/access-timeout.js');
+    const bridge = '(' + function (accessTimeout) {
       window.__SGS_TOOLBOX_CONTENT_CACHE__ = (sha256, limit, signal) => new Promise(resolve => {
         if (signal.aborted) { resolve(null); return; }
         const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -149,7 +150,9 @@
         window.postMessage({ type: type + '-request', id, request }, location.origin);
       });
       window.__SGS_TOOLBOX_SHARED_PLUGINS__ = localRequest('sgs-toolbox-shared-plugins', 30000, '共享插件库响应超时');
-      window.__SGS_TOOLBOX_USER_SETTINGS__ = localRequest('sgs-toolbox-user-settings', 5000, '账号设置响应超时');
+      const settings = localRequest('sgs-toolbox-user-settings', 5000, '账号设置响应超时');
+      const verify = localRequest('sgs-toolbox-user-settings', accessTimeout, '微端核验响应超时');
+      window.__SGS_TOOLBOX_USER_SETTINGS__ = request => request?.action === 'verify-access' ? verify(request) : settings(request);
       window.__SGS_TOOLBOX_MOBILE_SKIN_REQUEST__ = ({ url, limit, range, sha256 }, signal) => new Promise((resolve, reject) => {
         const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
         const finish = () => {
@@ -195,7 +198,7 @@
         window.addEventListener('message', finish);
         window.postMessage({ type: 'sgs-toolbox-update-request', id, action }, window.location.origin);
       });
-    }.toString() + ')();\n';
+    }.toString() + ')(' + JSON.stringify(ACCESS_TIMEOUT_MS) + ');\n';
     const reserved = reservation ? 'window.__SGS_TOOLBOX_SECKILL_RESERVATION__ = ' + JSON.stringify(reservation) + ';\n' : '';
     electron.webFrame.executeJavaScript(reserved + bridge + source + '\nvoid 0;').catch(error => console.error('[工具箱微端]', error));
   } catch (error) { console.error('[工具箱微端]', error); }

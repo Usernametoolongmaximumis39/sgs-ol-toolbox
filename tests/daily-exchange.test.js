@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createExchangeController, LANDLORD_BEAN } from '../src/plugins/daily-rewards/exchange.js';
 import { createExchangeAdapter } from '../src/plugins/daily-rewards/exchange-native.js';
+import { createSilverAdapter } from '../src/plugins/daily-rewards/silver-shop.js';
 function fixture() {
   let clock = 0, owner = '41', day = '2026-11-16', enabled = true;
   const store = new Map(), sent = [], row = { id: 1001, price: 2500, bought: 0, limit: 7, period: 1, owned: false, unlocked: true, name: '祈福灯' };
@@ -137,4 +138,112 @@ test('native adapter reads only landlord bean four-ID and validates latest purch
   row.MaxBuyType = 2; assert.throws(() => adapter.buy(attempt));
   row.MaxBuyType = 1;
   row.Price = 3000; assert.throws(() => adapter.buy(attempt));
+});
+
+const happy = 9020201, bag = 952701;
+function silverFixture() {
+  let now = 0, day = '2026-12-29', enabled = true, allowed = true;
+  const self = { ClientId: 41, GameMoney: 2600 };
+  const listeners = new Map(), store = new Map(), sent = [], queries = [], calls = [], cleanup = [], deferred = [], reasons = [];
+  const goods = {
+    [happy]: { ID: happy, name: '欢乐豆(500)', tongqian: 1000, maxBuyCount: '1;3', shopvisual: 3 },
+    [bag]: { ID: bag, name: '三国秀锦囊', tongqian: 600, maxBuyCount: '1;5;1' },
+    12131401: { ID: 12131401, name: '菜篮子', tongqian: 50, maxBuyCount: '1;100;1', SellTime: '2;20221201T200000;20301202T200000' },
+    2515701: { ID: 2515701, name: '将魂', tongqian: 400, maxBuyCount: '1;10;1' },
+    200601: { ID: 200601, name: '飞鸽', tongqian: 10 },
+  };
+  const sales = [happy, bag, 12131401, 2515701, 200601].map(item_id => ({ page: '1', item_id }));
+  const counts = {};
+  const events = { on: (name, caller, fn) => listeners.set(name, fn), off: (name, caller, fn) => {
+    if (listeners.get(name) === fn) listeners.delete(name);
+  } };
+  const proxy = { ...events, send(m) {
+    if (this.cacheStarted) this.addProtocolToCacheList(m.OldProtocalToPb(), this.CACHE_TYPE_SEND);
+    sent.push(m);
+  } };
+  const shop = { ...events, proxy, IsDataReady: true,
+    GetItemPrice(id, type) { return [type, type === 1 ? goods[id].tongqian : 0]; },
+    GetLimitGoodsBuyCount: id => counts[id] || 0, IsTargetSaleCountReady: () => true,
+    CheckGoodsLimit: info => counts[info.ID] >= info.LimitNums,
+    SendCcGoodsHaveBuyCountReqV2: ids => queries.push(ids),
+    GetBuyMsg(id, count, discount, type, price) {
+      calls.push([id, count, discount, type, price]);
+      return { GoodsCount: 1, BuyType: 1, UsingType: 0, IsSelfBuy: true,
+        GoodsList: [{ ItemID: id, ItemNum: count, Discount: discount, PriceTongQian: price, PriceYuanBao: 0 }] };
+    } };
+  const native = { account: () => String(self.ClientId), self: () => self, day: () => day, proxy: () => proxy,
+    manager: name => ({ GameShopManager: shop, TimerManager: { ServerDate: new Date(2026, 11, 29, 10) } })[name],
+    config: name => name === 'sys_h5_shop.sgs' ? { root: { silver_shop: sales } } : {}, goods: id => goods[id] };
+  const settings = { get: (k, d) => structuredClone(store.get(k) ?? d), set: (k, v) => store.set(k, structuredClone(v)) };
+  const grants = { has: () => allowed, request: (key, text) => reasons.push(text), blocked: () => false, retry() {} };
+  const scope = { add: fn => cleanup.push(fn), signal: {}, timeout: fn => deferred.push(fn) };
+  const adapter = createSilverAdapter({ scope }, native);
+  const make = () => createExchangeController({ adapter, settings, grants, enabled: () => enabled, now: () => now });
+  const controller = make();
+  function update(id, n) {
+    counts[id] = n;
+    listeners.get('GOODS_HAVE_BUY_COUNT')({ baseid: [id], count: [n] });
+    controller.tick();
+  }
+  return { controller, make, adapter, sent, queries, calls, listeners, store, shop, self, goods, sales, reasons,
+    update, advance(ms = 5000) { now += ms; controller.tick(); },
+    buyReply(id, result) { listeners.get('DbsCBuyShopogoodsRep')({ Protocol: { GoodsBaseID: id, Result: result } }); },
+    flush() { deferred.splice(0).forEach(fn => fn()); }, dispose() { cleanup.forEach(fn => fn()); },
+    enable(v) { enabled = v; }, allow(v) { allowed = v; }, day(v) { day = v; } };
+}
+
+test('silver page only, day/week limits, explicit count, affordable units and receipt followed by fresh count and debit', () => {
+  const f = silverFixture(), c = f.controller;
+  assert.deepEqual(f.adapter.snapshot().rows.map(r => [r.name, r.limit, r.period]),
+    [['欢乐豆(500)', 3, 1], ['三国秀锦囊', 5, 2], ['菜篮子', 100, 2], ['将魂', 10, 2]]);
+  f.store.set('account:41:shop-exchange', { selected: [happy] });
+  c.tick(); assert.equal(c.selected(happy), false);
+  c.toggle(happy, true); c.toggle(bag, true);
+  assert.deepEqual(f.queries.at(-1), [happy, bag]);
+  f.listeners.get('GOODS_HAVE_BUY_COUNT')({ baseid: [happy, happy], count: [0, 0] });
+  f.advance(6000); assert.equal(f.sent.length, 0);
+  f.update(happy, 0); f.update(bag, 4);
+  assert.match(c.view().status, /欢乐豆.*2000 银两/);
+  f.advance(4999); assert.equal(f.sent.length, 0);
+  f.advance(1); assert.deepEqual(f.calls, [[happy, 2, 100, 1, 1000]]);
+  assert.equal(f.sent.length, 1);
+  f.buyReply(happy, 1); f.flush(); assert.deepEqual(f.queries.at(-1), [happy]);
+  f.self.GameMoney = 600; f.advance(); assert.equal(f.sent.length, 1);
+  f.update(happy, 2); f.advance(); assert.deepEqual(f.calls.at(-1), [bag, 1, 100, 1, 600]);
+  f.advance(60000); assert.equal(f.sent.length, 2);
+  f.dispose(); assert.equal(f.listeners.size, 0);
+});
+test('silver rejects other currencies, shop pages, hidden or expired rows, unknown limits, changed prices and extra payment', () => {
+  for (const edit of [
+    f => f.goods[happy].yuanbao = 1, f => f.goods[happy].shopvisual = 2,
+    f => f.goods[happy].maxBuyCount = '1;3;4', f => f.goods[happy].maxBuyCount = '0;3',
+    f => f.goods[happy].SellTime = '2;20220101T000000;20261229T095959',
+    f => f.sales.find(row => row.item_id === happy).page = '2',
+    f => f.shop.GetItemPrice = () => [2, 1000], f => f.shop.proxy.cacheStarted = true,
+    f => f.shop.IsTargetSaleCountReady = () => false, f => f.shop.CheckGoodsLimit = () => true,
+    f => f.self.GameMoney = undefined, f => f.goods[happy].tongqian = 1200,
+    f => f.self.ClientId = 42, f => f.day('2026-12-30'), f => f.enable(false),
+    f => f.controller.toggle(happy, false), f => f.update(happy, 3),
+    ...[{ PriceYuanBao: 1 }, { PriceTongQian: 1 }, { ItemNum: 3 }, { exchangeCount: 1 }, { ItemID: bag }].map(change => f => {
+      const build = f.shop.GetBuyMsg;
+      f.shop.GetBuyMsg = (...args) => { const m = build(...args); Object.assign(m.GoodsList[0], change); return m; };
+    }),
+  ]) {
+    const f = silverFixture(); f.controller.toggle(happy, true); f.update(happy, 0);
+    assert.ok(f.controller.view().countdown);
+    edit(f); f.advance(); assert.equal(f.sent.length, 0, String(edit));
+    assert.deepEqual(f.store.get('account:41:silver-exchange').journal, {});
+  }
+});
+test('silver opt-ins restore per account, wait for permission, ignore stale replies and never retry an unknown send', () => {
+  const f = silverFixture(); f.allow(false); f.controller.toggle(happy, true); f.update(happy, 1);
+  f.advance(); assert.match(f.reasons[0], /银两/); assert.equal(f.sent.length, 0);
+  f.allow(true); f.advance(); assert.equal(f.sent.length, 0); f.advance(); assert.equal(f.sent.length, 1);
+  f.buyReply(happy, 7); f.self.ClientId = 42; f.flush();
+  assert.equal(f.controller.selected(happy), false);
+  f.self.ClientId = 41;
+  const reload = f.make(); reload.tick(); assert.equal(reload.selected(happy), true);
+  f.update(happy, 1); f.advance(60000); reload.tick(); assert.equal(f.sent.length, 1);
+  f.buyReply(happy, 7); f.flush(); f.update(happy, 1); f.advance(); assert.equal(f.sent.length, 1);
+  f.self.GameMoney = 3000; f.controller.tick(); f.advance(); assert.equal(f.sent.length, 2);
 });

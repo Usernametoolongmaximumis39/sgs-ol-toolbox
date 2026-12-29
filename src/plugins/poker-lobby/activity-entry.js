@@ -89,6 +89,9 @@ export function installPokerActivityEntry(ctx, open) {
     }
     for (const card of shown) {
       // Preserve the stock art and click area. The old overlay explicitly links to the remake.
+      state.stockSurface = [card.lockImg, card.maskImg, card.item1, card.item2, card.gotoU3dBtn]
+        .filter(Boolean).map(node => [node, node.visible]);
+      state.stockGray = card.modeBg?.isGray;
       card.isLock = false;
       if (card.modeBg) card.modeBg.isGray = false;
       if (card.descTxt) {
@@ -136,6 +139,37 @@ export function installPokerActivityEntry(ctx, open) {
     const viewScope = new ResourceScope();
     const release = sceneScope.add(() => viewScope.dispose());
     let state;
+    viewScope.add(ctx.ui?.onOriginalScreenshot?.(tx => {
+      if (!state || view.destroyed || view.visible === false || !Array.isArray(view.items) ||
+          !state.rows.includes(entry) || activeView(ctx.game.getScene()) !== view) return;
+      const rows = state.rows.filter(row => row !== entry);
+      if (state.stock) rows.splice(state.stockIndex, 0, state.stock);
+      const size = view.pageItemCtn || view.items.length;
+      if (!size) return;
+      const pages = Math.ceil(rows.length / size), page = view.curPage || 1;
+      if (view.pageTxt) tx.set(view.pageTxt, 'text', page + '/' + pages);
+      if (pages === 1) for (const node of [view.pageTxt, view.leftArr, view.rightArr]) if (node) tx.hide(node);
+      // Only move already-loaded sprites. Calling updateItems would rebind
+      // click handlers and could request assets during the capture.
+      const slots = view.items.map(card => ({ x: card?.x, y: card?.y }));
+      const ordinary = rows.slice((page - 1) * size, page * size);
+      for (const card of view.items) {
+        if (!card || card.destroyed || card.visible === false || !card.data) continue;
+        const slot = slots[ordinary.findIndex(row => card.data === mode ? row === state.stock : row.ModeVo === card.data)];
+        if (!slot) { tx.hide(card); continue; }
+        for (const key of ['x', 'y']) if (Number.isFinite(slot[key])) tx.set(card, key, slot[key]);
+        if (card.data !== mode) continue;
+        const stock = state.stock.ModeVo;
+        for (const [node, visible] of state.stockSurface || []) tx.set(node, 'visible', visible);
+        if (card.modeBg && state.stockGray != null) tx.set(card.modeBg, 'isGray', state.stockGray);
+        if (card.descTxt) tx.set(card.descTxt, 'text', stock.ModeTips2 || '');
+        if (card.timeTxt) tx.set(card.timeTxt, 'text', stock.OpenDesc || '');
+      }
+      if (ordinary.some(row => !view.items.some(card => card?.visible !== false && card?.data ===
+          (row === state.stock ? mode : row.ModeVo))) || page > pages) {
+        throw new Error('当前活动页缺少原版卡片，请切换页面或使用普通截图。');
+      }
+    }));
     viewScope.patch(view, 'updateItems', original => function (page, ...args) {
       const rows = this.modeDataList;
       if (!Array.isArray(rows) || !rows.some(row => modeId(row) === RIDER)) {

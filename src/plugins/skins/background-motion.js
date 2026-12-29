@@ -25,7 +25,7 @@ async function backgroundReference(win, entry, signal, imageUrl) {
 }
 
 export function registerSkinBackgroundMotion(ctx, local) {
-  ctx.backgrounds?.registerSkinMotion?.(async (key, signal, { imageUrl, quality } = {}) => {
+  ctx.backgrounds?.registerSkinMotion?.(async (key, signal, { imageUrl, referenceImage, quality } = {}) => {
     const [kind, general, id, form] = JSON.parse(key);
     if (kind !== 'cross' && kind !== 'mobile') return;
     if (signal.aborted || ctx.window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
@@ -41,7 +41,7 @@ export function registerSkinBackgroundMotion(ctx, local) {
     const backgroundQuality = quality ?? (entry.mobileMotion ? 'low' : 'high');
     const [loaded, reference] = await Promise.allSettled([
       entry.mobileMotion ? loadMobileMotion(win, entry, signal, backgroundQuality) : loadYjcmBackgroundMotion(win, entry.motion, signal, backgroundQuality),
-      backgroundReference(win, entry, signal, imageUrl),
+      referenceImage ?? backgroundReference(win, entry, signal, imageUrl),
     ]);
     if (loaded.status === 'rejected') throw loaded.reason;
     const motion = loaded.value;

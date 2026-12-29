@@ -270,6 +270,39 @@ export function enhanceBagView(ctx, owner, getConfig) {
   }
   const offTheme = theme.watch(() => { palette = theme.palette; paint(); syncSlots(); }, { target: root });
   releases.push(offTheme);
+  const offScreenshot = ctx.ui.onOriginalScreenshot?.(tx => {
+    if (disposed || !visible(owner)) return;
+    tx.hide(root);
+    tx.hide(empty);
+    for (const { badge } of slots.values()) if (badge && !badge.destroyed) tx.hide(badge);
+    if (!query || !Array.isArray(owner.bagDatas)) return;
+    // Native showBags sorts in place. Draw copies only and suppress the slot
+    // hooks so the screenshot cannot reorder inventory or queue new badges.
+    const rows = owner.bagDatas, page = owner.curPage;
+    function render(list) {
+      showing = true;
+      try {
+        owner.curPage = page;
+        owner.bagDatas = list;
+        originalPage.call(owner);
+        originalShow.call(owner, list);
+        // The list and page counter can contain ordinary Laya.Text as well
+        // as flat draw commands. Only flush pending text inside this bag.
+        const queue = [owner];
+        for (const node of queue) {
+          if (!node || node.destroyed || node.visible === false) continue;
+          if (node._isChanged && node.typeset) tx.flush(node, 'text');
+          if (Array.isArray(node._children)) queue.push(...node._children);
+        }
+      } finally { owner.bagDatas = rows; showing = false; }
+    }
+    tx.defer(() => {
+      if (owner.destroyed) return;
+      try { render(filterBag(rows, query)); } finally { owner.curPage = page; }
+    });
+    render(rows.slice());
+  });
+  if (offScreenshot) releases.push(offScreenshot);
   const destroy = () => release(); listen(owner, L.Event.DESTROY || 'destroy', destroy);
   let release = ctx.scope.add(() => {
     if (disposed) return; disposed = true;

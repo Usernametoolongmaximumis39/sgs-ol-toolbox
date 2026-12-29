@@ -60,6 +60,7 @@ function projection(window, card, source, available) {
 export function createSourceTags(ctx, overlay, readSource) {
   const { document, window, game } = ctx;
   const tags = createNativeTags();
+  ctx.ui?.onOriginalScreenshot?.(tags.original);
   const layer = document.createElement('div');
   layer.className = 'sgs-card-label-layer';
   overlay.append(layer);

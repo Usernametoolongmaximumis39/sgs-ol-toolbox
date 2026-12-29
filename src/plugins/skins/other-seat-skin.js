@@ -202,7 +202,10 @@ export function attachOtherSeatSkin(ctx, owner, laya, seats, open) {
     };
     Object.defineProperty(owner, 'Activated', { ...inherited, configurable: true, set: setActivated });
   }
-  return { stage, actions, update, dispose() {
+  return { stage, actions, update, screenshot(tx) {
+    for (const { button } of actions.values()) if (!button.destroyed) tx.hide(button);
+    if (stock && stock === owner.skinBtn && !stock.destroyed && !owner.activated) tx.set(stock, 'visible', true);
+  }, dispose() {
     hide(); offTextOver(); offOut(); offOver();
     if (setActivated && Object.getOwnPropertyDescriptor(owner, 'Activated')?.set === setActivated) {
       if (activated) Object.defineProperty(owner, 'Activated', activated);

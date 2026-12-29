@@ -80,6 +80,7 @@ function createGuide(ctx, L, win) {
 
 export function createTianshuDisplay(ctx) {
   let binding;
+  ctx.ui?.onOriginalScreenshot?.(tx => binding?.original(tx));
 
   function attach(win, L, self) {
     let originals = [], guide, rendered = '';
@@ -142,7 +143,15 @@ export function createTianshuDisplay(ctx) {
         restore();
         return native.apply(this, args);
       }));
-    return { win, self, update, dispose() {
+    function original(tx) {
+      for (const { item, x, type, marked, writtenX, writtenType, writtenMark } of originals) {
+        if (item.destroyed) continue;
+        if (writtenX !== undefined && item.x === writtenX) tx.set(item, 'x', x);
+        if (writtenType !== undefined && item.useCntTxt?.text === writtenType) tx.set(item.useCntTxt, 'text', type);
+        if (writtenMark !== undefined && item.selectBg?.visible === writtenMark) tx.set(item.selectBg, 'visible', marked);
+      }
+    }
+    return { win, self, update, original, dispose() {
       restore(); guide?.dispose();
       releases.reverse().forEach(release => release());
     } };

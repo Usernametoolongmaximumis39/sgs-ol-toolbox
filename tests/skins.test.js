@@ -16,6 +16,8 @@ import { createNativeSkins, openNativeSkinWindow } from '../src/plugins/skins/na
 import { createSkinDownload } from '../src/plugins/skins/download.js';
 import { addSkinDetailControls } from './fixtures/skin-detail-action.js';
 import { createLocalSkins, createOriginalFormGuard } from '../src/plugins/skins/local.js';
+import { captureNative, hideNativeOverlays } from '../src/core/screenshot.js';
+import { hiddenPortraitLayers, revealNativePortrait } from '../src/plugins/skins/original-portrait.js';
 
 test('原画切形态不覆盖本人下局皮肤，主动恢复原画后保留原生切换', () => {
   const scope = new ResourceScope();
@@ -1077,6 +1079,68 @@ function shanheSeat(t) {
   h.source.skin.GetOnlineSKinList = () => [{ skinID: 10102, skinname: '本地皮肤' }];
   return { ...h, scene, ui, avatar, seat, listeners };
 }
+
+test('原版截图保留连续换肤前的立绘，渲染失败也还原本地动态和将阶', t => {
+  const h = shanheSeat(t), { ui, avatar, seat } = h;
+  h.scene.gameManager.GameStartPlay = true;
+  const hooks = [], calls = [], original = { url: 'native.png' }, custom = { url: 'local.png' };
+  h.ctx.ui.onOriginalScreenshot = hook => hooks.push(hook);
+  h.settings.set('unlockSkin', true);
+  h.settings.set('unlockFifthGradeEffects', true);
+  ui.bg = { texture: 'native' };
+  ui.General_GradationChanged = function () {
+    this.bg.texture = this.seat.Gradation === 4 ? 'gold' : 'native';
+    this.bgCover ??= { visible: false };
+    this.bgCover.visible = this.seat.Gradation === 4;
+  };
+  Object.assign(avatar.skinTex, { x: 12, texture: original });
+  avatar.SetSkin = function (id) {
+    calls.push(id);
+    this.skinItemID = id;
+    this.skinBigSps = { visible: true };
+    this.skinTex.x = 2;
+    this.skinTex.texture = custom;
+  };
+  const local = createLocalSkins(h.ctx);
+  local.selectNative(101, { id: 10102, owned: false });
+  local.selectNative(101, { id: 10103, owned: false });
+  const stage = { width: 50, height: 40, drawToCanvas() {
+    assert.equal(avatar.skinTex.texture, original);
+    assert.equal(avatar.skinTex.x, 12);
+    assert.equal(avatar.skinBigSps.visible, false);
+    assert.equal(ui.bg.texture, 'native');
+    assert.equal(ui.bgCover.visible, false);
+    assert.equal(seat.General.SkinId, 10101);
+    throw new Error('模拟渲染失败');
+  } };
+  const win = { Laya: { stage }, document: { createElement: () => ({ getContext: () => ({}) }) } };
+  const capture = () => captureNative(win, {}, true, tx => hooks.forEach(hook => hook(tx)));
+  const verify = () => {
+    assert.equal(avatar.skinTex.texture, custom);
+    assert.equal(avatar.skinTex.x, 2);
+    assert.equal(avatar.skinBigSps.visible, true);
+    assert.equal(ui.bg.texture, 'gold');
+    assert.equal(ui.bgCover.visible, true);
+    assert.deepEqual(calls, [10102, 10103]);
+    assert.equal(h.settings.get('localSkin.1001.101').id, 10103);
+  };
+  assert.throws(capture, /模拟渲染失败/);
+  verify();
+  original.destroyed = true;
+  assert.throws(capture, /原版武将立绘未就绪/);
+  verify();
+});
+
+test('重叠的立绘、预览和加载遮罩只恢复原先可见的游戏图层', () => {
+  const skinTex = { visible: false }, skeleton = { visible: false }, overlay = { name: 'sgs-local-skin-portrait', visible: true };
+  hiddenPortraitLayers.set(skinTex, { count: 3, visible: true });
+  hiddenPortraitLayers.set(skeleton, { count: 2, visible: false });
+  const release = hideNativeOverlays({ _children: [overlay] }, tx => revealNativePortrait(tx, { skinTex, skeleton }));
+  assert.deepEqual([skinTex.visible, skeleton.visible, overlay.visible], [true, false, false]);
+  release();
+  assert.deepEqual([skinTex.visible, skeleton.visible, overlay.visible], [false, false, true]);
+  assert.equal(hiddenPortraitLayers.get(skinTex).count, 3);
+});
 
 test('Shanhe waits for game start even when the hand and seat exist before the first render', t => {
   const h = shanheSeat(t);

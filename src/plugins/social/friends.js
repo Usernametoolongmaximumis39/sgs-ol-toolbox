@@ -30,7 +30,7 @@ export function friendManager(ctx, nodes) {
 }
 export function createFriendManagement(ctx, banner = null) {
   const root = new ResourceScope(); ctx.scope.add(() => root.dispose());
-  let account = null, record = normalizeRecord(null), manager = null, child = new ResourceScope();
+  let account = null, record = normalizeRecord(null), manager = null, child = new ResourceScope(), nativeSort;
   let storageError = null, storageReadable = true;
   const deletionListeners = new Set(), pendingDeletions = new Map();
   let manualDeletions = [], listStamp = new Map(), listSince = 0;
@@ -110,12 +110,17 @@ export function createFriendManagement(ctx, banner = null) {
     id = userId(id); if (!account || currentId() !== account || !id || !record.friends[id]) return false;
     const candidate={...record,pins:record.pins.includes(id) ? record.pins.filter(x => x !== id) : [...record.pins, id]}; if(!persist(candidate))return false; record=candidate; refresh = true; tick(); return true;
   }
-  function decorateRow(row) {
+  function decorateRow(row, refreshed = false) {
     const state = rows.get(row); if (!state || row.destroyed) return;
     const pinned = row.data?.GroupID===1 && record.pins.includes(idFor(row.data));
     const wasPinned=state.pin.visible; state.pin.visible = pinned;
     if(!pinned && wasPinned)read(()=>row.updateVipCrown());
     if (pinned) {
+      if (refreshed || !wasPinned || state.data !== row.data) {
+        state.data = row.data;
+        state.icon = row.vipIcon.visible;
+        state.sprite = row.vipSprite.visible;
+      }
       state.pin.x = row.vipIcon.x; state.pin.y = row.vipIcon.y;
       row.vipIcon.visible = false; row.vipSprite.visible = true;
     }
@@ -127,7 +132,7 @@ export function createFriendManagement(ctx, banner = null) {
     const paint = (p=DEFAULT_NATIVE_PALETTE) => {if(pin.destroyed)return;pin.graphics.clear?.();pin.graphics.drawLines(0,0,[5,1,13,1,11,6,14,9,4,9,7,6,5,1],p.accent,1.5);pin.graphics.drawLine(9,9,9,16,p.accent,1.5);};
     if(ctx.ui?.nativeTheme?.watch)owned.add(ctx.ui.nativeTheme.watch(paint,{target:pin}));else paint();
     row.addChild(pin); rows.set(row,{pin,release});
-    for (const key of ['updateVipCrown','updateGameStatus','initData']) if (typeof row[key] === 'function') owned.patch(row,key,original => function(...args) { const value=original.apply(this,args); decorateRow(this); return value; });
+    for (const key of ['updateVipCrown','updateGameStatus','initData']) if (typeof row[key] === 'function') owned.patch(row,key,original => function(...args) { const value=original.apply(this,args); decorateRow(this, key === 'updateVipCrown'); return value; });
     owned.add(() => { rows.delete(row); pin.destroy(true); if (!row.destroyed) { read(() => row.updateVipCrown()); read(() => row.updateGameStatus()); } });
     decorateRow(row);
   }
@@ -147,7 +152,7 @@ export function createFriendManagement(ctx, banner = null) {
     const click = () => { const id=menuTarget(menu); if(id && togglePin(id)) { read(() => menu.removeSelf()); } };
     // getBtn installs the native catch-all click handler. Our button owns its click.
     button.off('click',menu,menu.btnClickHandler); button.off('mouseover',menu,menu.btnOverHandler);
-    button.on('click',menu,click); menus.set(menu,{button,release});
+    button.on('click',menu,click); menus.set(menu,{button,release,layout:menu.layoutBtn});
     const update = () => {
       const id=menuTarget(menu); button.visible=opening&&[5,503].includes(menu.useType);
       button.enabled=Boolean(id&&record.friends[id]);
@@ -175,6 +180,41 @@ export function createFriendManagement(ctx, banner = null) {
       return original.call(this,node,...args);
     });menuHosts.set(host,release);
   }
+
+  root.add(ctx.ui?.onOriginalScreenshot?.(tx => {
+    for (const [menu, { button, layout }] of menus) {
+      if (menu.destroyed || !button.visible || !menu.showBtnList.includes(button)) continue;
+      tx.hide(button);
+      const list = menu.showBtnList, { x, y } = menu;
+      tx.defer(() => {
+        if (menu.destroyed) return;
+        menu.showBtnList = list;
+        layout.call(menu);
+        if (x != null) menu.x = x;
+        if (y != null) menu.y = y;
+      });
+      menu.showBtnList = list.filter(item => item !== button);
+      layout.call(menu);
+    }
+    if (!record.pins.length) return;
+    for (const [row, state] of rows) {
+      if (row.destroyed || !state.pin.visible || row.data !== state.data) continue;
+      tx.hide(state.pin);
+      tx.set(row.vipIcon, 'visible', state.icon);
+      tx.set(row.vipSprite, 'visible', state.sprite);
+    }
+    if (!nativeSort || !manager) return;
+    for (const view of socialNodes(ctx.window.Laya?.stage)) {
+      const list = view.goodFriendsList;
+      if (!Array.isArray(list) || !list.length || !Number.isFinite(list[0]?.y) || !Number.isFinite(view.gap)) continue;
+      // Restore row positions only. Do not replace, sort or refresh the live friend model.
+      let y = list[0].y;
+      for (const row of [...list].sort((a,b) => nativeSort.call(manager, a.data, b.data))) {
+        tx.set(row, 'y', y);
+        y += row.height + view.gap;
+      }
+    }
+  }));
 
   function requestFriendInfo(unresolved, knownIds, background, now) {
     if (!unresolved.size) return;
@@ -221,6 +261,7 @@ export function createFriendManagement(ctx, banner = null) {
     for(const node of nodes)if(typeof node.ShowUserOptMenu==='function'&&typeof node.ResetOptMenuPos==='function'&&typeof node.addChild==='function')bindMenuHost(node);
     if(found && found!==manager) {
       manager=found;
+      nativeSort = typeof manager.sortFriend === 'function' ? manager.sortFriend : null;
       listStamp.clear(); listSince = now;
       if (typeof manager.friendListResponse === 'function') child.patch(manager, 'friendListResponse', original => function(...args) {
         listSince = Date.now(); return original.apply(this, args);

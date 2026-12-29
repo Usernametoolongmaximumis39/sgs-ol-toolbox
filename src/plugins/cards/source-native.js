@@ -243,6 +243,19 @@ export function createNativeTags() {
     release(entry);
   }
   return {
+    original(tx) {
+      for (const { button, lastTip } of entries.values()) {
+        // A flat card's EO label can be outside the Laya display list.
+        tx.hide(button);
+        if (!lastTip) continue;
+        const { tip, field, line } = lastTip;
+        if (tip.destroyed || field.destroyed || !tip.hasOperation || tip.operationText !== field || content(field) !== line) continue;
+        tx.defer(() => { if (!tip.destroyed) tip.layoutUI(); });
+        tx.set(tip, 'hasOperation', false);
+        tx.hide(field);
+        tip.layoutUI();
+      }
+    },
     update(ui, id, source, available, height, stroke) {
       const container = ui.isFlat ? ui.textureContainer : null;
       let entry = entries.get(ui);

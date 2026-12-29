@@ -47,6 +47,18 @@ function fixture() {
   return { update, scope, frame, reads, uploads, source, Frame };
 }
 
+test('原版截图临时恢复九宫格底饰与原生纹理，截图结束恢复本地渐变', () => {
+  const { update, scope, frame, reads, uploads } = fixture();
+  assert.equal(update(frame), true);
+  const undo = [];
+  update.screenshot({ defer: fn => undo.push(fn) });
+  assert.ok(frame.Cmds.every(c => c.texture.bitmap === frame.texture.bitmap));
+  undo.pop()();
+  assert.ok(frame.Cmds.every(c => c.texture.bitmap === uploads[0]));
+  assert.equal(reads.length, 1);
+  scope.dispose();
+});
+
 test('外服底饰只读取一次原图下段，高分辨率保留渐变及预乘透明度', () => {
   const { update, scope, frame, reads, uploads } = fixture();
   const original = frame.texture;

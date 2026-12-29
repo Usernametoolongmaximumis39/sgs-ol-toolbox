@@ -56,6 +56,7 @@ export function createLocalGradeEffects(ctx) {
   const { game, scope } = ctx;
   const enabled = () => ctx.settings.get('unlockFifthGradeEffects', false) === true;
   let binding;
+  ctx.ui?.onOriginalScreenshot?.(tx => binding?.screenshot(tx));
 
   function isOwnTable(scene, ui, seat, owner, context) {
     if (!scene || ui?.destroyed || seat?.IsSelf !== true || seat.destroyed || scene.IsViewer ||
@@ -87,6 +88,7 @@ export function createLocalGradeEffects(ctx) {
     const releases = [];
     const cardHooks = new Map();
     const hiddenSilvers = new Set();
+    const frameEdits = new Map(), effects = new Map();
     const caller = {};
     let components, lastFrame, disposed = false, painting = false;
     let nativeDebut, releaseDebut, releaseReplay, projectedGeneral, localGold;
@@ -123,13 +125,51 @@ export function createLocalGradeEffects(ctx) {
       if (!sameSeat() || isShanheBattlePending(scene) || typeof ui.General_GradationChanged !== 'function') return false;
       painting = true;
       try {
+        const parts = [ui.bg, ui.generalBg, ui.otherTopManager?.selfCover, ui.otherTopManager?.border, ui.bgCover];
+        const before = parts.map((node, i) => {
+          const key = i < 3 ? 'texture' : 'visible';
+          const previous = frameEdits.get(node);
+          const original = previous && node[key] === previous.applied ? previous.original : node?.[key];
+          return { node, key, original };
+        });
         drawFrame(ui, frameSeat(frame), ui.General_GradationChanged);
+        frameEdits.clear();
+        // The first promoted frame may create a cover that didn't exist yet.
+        if (!parts[4] && ui.bgCover) before.push({ node: ui.bgCover, key: 'visible', original: false });
+        if (frame) for (const { node, key, original } of before) {
+          if (node && original !== undefined && node[key] !== original) frameEdits.set(node, { key, original, applied: node[key] });
+        }
         return true;
       } catch {
         // This is an extra local draw inside a native event. Retry on the next
         // refresh without interrupting the remaining seat listeners.
         return false;
       } finally { painting = false; }
+    }
+
+    function trackEffects(host, draw) {
+      const count = host?.numChildren;
+      const result = draw();
+      if (Number.isInteger(count) && host.getChildAt) for (let i = count; i < host.numChildren; i++) {
+        const effect = host.getChildAt(i);
+        if (effect) effects.set(effect, host);
+      }
+      return result;
+    }
+
+    function screenshot(tx) {
+      if (!sameSeat() || game.getScene?.() !== scene) return;
+      for (const [node, { key, original, applied }] of frameEdits) {
+        if (node.destroyed || node[key] !== applied) continue;
+        if (key === 'texture' && (original?.destroyed || original?.bitmap?.destroyed)) {
+          throw new Error('原版将阶边框未就绪，请关闭本地将阶特效后再截图。');
+        }
+        tx.set(node, key, original);
+      }
+      tx.hide(localGold);
+      for (const silver of hiddenSilvers) tx.set(silver, 'visible', true);
+      for (const hook of cardHooks.values()) tx.hide(hook.localHover());
+      for (const [effect, host] of effects) if (effect.parent === host) tx.hide(effect);
     }
 
     function refreshFrame(force = false) {
@@ -220,7 +260,7 @@ export function createLocalGradeEffects(ctx) {
           if (this === stack && typeof card?.PlaySkillEffect === 'function') {
             const release = read(() => scope.patch(card, 'PlaySkillEffect', native => function (skill, caster, ...rest) {
               if (this !== card || caster !== seat || !read(current) || !promoted(read(state))) return Reflect.apply(native, this, arguments);
-              return native.call(this, skill, displayView(seat, { Gradation: FIFTH_GRADE }), ...rest);
+              return trackEffects(card, () => native.call(this, skill, displayView(seat, { Gradation: FIFTH_GRADE }), ...rest));
             }));
             if (release) undo.push(release);
           }
@@ -248,10 +288,10 @@ export function createLocalGradeEffects(ctx) {
       if (!components || line !== components.line || stack !== components.stack) {
         for (const release of releases.splice(0)) release?.();
         releases.push(patch(line, 'Show', (play, [caster, ...rest]) => (caster?.Seat ?? caster?.seat) === seat && promoted(read(state))
-          ? play([displayView(caster, { Seat: displayView(seat, { Gradation: FIFTH_GRADE }) }), ...rest]) : play()));
+          ? trackEffects(line, () => play([displayView(caster, { Seat: displayView(seat, { Gradation: FIFTH_GRADE }) }), ...rest])) : play()));
         releases.push(patch(stack, 'AddCard', (play, args) => drawStack(stack, play, args)));
         releases.push(patch(ui, 'playGeneralSkillEffect', (play, args) => args[1] === false && args[2]?.Skill === args[0] &&
-          promoted(read(state)) ? play([args[0], true, ...args.slice(2)]) : play()));
+          promoted(read(state)) ? trackEffects(ui.effectSprite, () => play([args[0], true, ...args.slice(2)])) : play()));
         components = { line, stack };
       }
       const cards = new Set(HAND_LISTS.flatMap(key => Array.isArray(hand?.[key]) ? hand[key] : []));
@@ -295,7 +335,7 @@ export function createLocalGradeEffects(ctx) {
           queueMicrotask(() => playHover(model, request));
         });
         card.on(CARD_ROLL_OVER, caller, hover);
-        cardHooks.set(card, { owner: hand, release() {
+        cardHooks.set(card, { owner: hand, localHover: () => card.overEffect === ownedEffect ? ownedEffect : null, release() {
           active = false;
           card.off(CARD_ROLL_OVER, caller, hover);
           if (ownedEffect && card.overEffect === ownedEffect && !ownedEffect.destroyed) {
@@ -319,9 +359,10 @@ export function createLocalGradeEffects(ctx) {
       if (lastFrame && game.getScene?.() === scene && game.getSelfSeatUI?.() === ui) paint();
     });
 
-    return { scene, ui, seat, participant, context, dispose,
+    return { scene, ui, seat, participant, context, dispose, screenshot,
       refresh() {
         if (!current()) return;
+        for (const [effect, host] of effects) if (effect.destroyed || effect.parent !== host) effects.delete(effect);
         refreshHooks();
         refreshFrame();
         // The first native grade or reveal event may precede the scene hook.

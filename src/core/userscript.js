@@ -6,6 +6,7 @@ import { PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT, privateHttpRequest } from '..
 import { CLASSIC_ENTRY, isEmbeddedClassicGamePage, isRemasteredPage, officialEntryPage } from './official-entry-page.js';
 import { checkAccess, checkEntryDevice, knownDenial, scriptIdentity, siteIdentity } from './access-check.js';
 import { ACCESS_TIMEOUT_MS } from '../shared/access-timeout.js';
+import { ACCESS_FAILURE, accessFailure } from '../shared/access-failure.js';
 import { requestReentry } from './refresh-reentry.js';
 import { switchToClassic } from './classic-version-switch.js';
 import { installOlEntry } from './ol-entry.js';
@@ -21,8 +22,8 @@ function responseHeader(raw, name) {
 }
 
 // Mobile skin hosts omit CORS, so catalogue and asset reads go through this
-// bridge after access verification. Stable grants last until suspend; the
-// runtime does not re-check on a short timer. Beta grants follow ticket seconds.
+// bridge after access verification. The runtime schedules the next check.
+// The bridge revokes access on failure or suspension. Beta follows the ticket.
 export function downloadGrantUntil(allowed, now = Date.now()) {
   if (allowed === true) return Number.POSITIVE_INFINITY;
   if (allowed?.beta === 'active' && Number.isSafeInteger(allowed.seconds) && allowed.seconds > 0) {
@@ -47,7 +48,7 @@ function serveDownloads(port, transport, origin, ready, identity) {
   port.onmessage = ({ data }) => {
     if (data?.ready === true) { ready(); return; }
     if (data?.suspend === true && gated) {
-      if (verifying) requests.get(verifying)?.();
+      if (verifying && data.keepVerification !== true) requests.get(verifying)?.();
       suspend();
       return;
     }
@@ -68,7 +69,7 @@ function serveDownloads(port, transport, origin, ready, identity) {
       verifying = id;
       const timer = setTimeout(() => controller.abort(), ACCESS_TIMEOUT_MS);
       let notice;
-      const finish = allowed => {
+      const finish = (allowed, failure) => {
         clearTimeout(timer);
         if (!requests.delete(id)) return;
         verifying = null;
@@ -77,10 +78,11 @@ function serveDownloads(port, transport, origin, ready, identity) {
         // A failed check can leave the toolbox running in temporary mode.
         // Only explicit suspension or disposal should cancel public news reads.
         else suspend(true);
-        port.postMessage({ id, allowed, notice });
+        port.postMessage({ id, allowed, notice, failure });
       };
       requests.set(id, () => { verifying = null; requests.delete(id); clearTimeout(timer); controller.abort(); });
-      void checkAccess(window, data.code, controller.signal, identity, value => { notice = value; }, data.poll === true).then(finish, () => finish());
+      void checkAccess(window, data.code, controller.signal, identity, value => { notice = value; }, data.poll === true)
+        .then(finish, error => finish(undefined, controller.signal.aborted ? ACCESS_FAILURE.timeout : accessFailure(error?.message)));
       return;
     }
     const sync = typeof id === 'string' && /^sync:[1-9]\d{0,15}$/.test(id);

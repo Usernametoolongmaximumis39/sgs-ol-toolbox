@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPluginNative } from '../src/core/plugin-native.js';
 import { ResourceScope } from '../src/core/resources.js';
+import { originalFrame } from './helpers/native-original-frame.js';
 import { DROP_NOTICE_FILTER, createChatEnhancements, decorateChatHTML, linkedNames, officerIcon, roomNumbers, roomTableId, ROOM_LINK } from '../src/plugins/social/chat.js';
 
 const link = name => `<a href='ATtextNickname*&amp;.!**.%#${encodeURIComponent(name)}'>${name}</a>`;
@@ -83,6 +84,22 @@ function fixture() {
   ctx.native = createPluginNative(ctx);
   return { ctx, scope, row, view, scene, self, rc, calls, userLinks };
 }
+
+test('原版截图恢复聊天 HTML 且不调用进房、不触发消息或重新请求资料', t => {
+  const f = fixture(), { htmlTxt } = f.row, before = htmlTxt.innerHTML;
+  t.after(() => f.scope.dispose());
+  const capture = originalFrame(f.ctx);
+  delete htmlTxt.innerHTML;
+  htmlTxt._innerHTML = before;
+  Object.defineProperty(htmlTxt, 'innerHTML', { set(value) { this._innerHTML = value; } });
+  createChatEnhancements(f.ctx);
+  const enhanced = htmlTxt._innerHTML;
+  assert.match(enhanced, /officer/);
+  capture(() => assert.equal(htmlTxt._innerHTML, before));
+  assert.equal(htmlTxt._innerHTML, enhanced);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.userLinks, []);
+});
 
 test('legacy binding settings leave every channel visible', t => {
   const { ctx, scope, view } = fixture();

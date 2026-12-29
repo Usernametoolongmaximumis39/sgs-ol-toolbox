@@ -1,5 +1,6 @@
 function label(ctx, scope, parent, text, width, size, y) {
   const node = new ctx.window.Laya.Text();
+  node.name = 'sgs-general-lamp-title';
   node.text = text;
   node.font = 'Microsoft YaHei';
   node.fontSize = size;
@@ -81,6 +82,7 @@ function familyName(rows) {
 
 export function completeLampTitles(ctx, scope, view, lamps, tabs) {
   const headers = view.lampItemsNow || [];
+  const hidden = [];
   for (const [index, header] of headers.entries()) {
     if (!header.decorateBg || header.decorateBg.texture && header.ShortName) continue;
     const id = Number(header.smallLampId || header.itemType);
@@ -98,7 +100,13 @@ export function completeLampTitles(ctx, scope, view, lamps, tabs) {
     }
     if (!header.decorateBg.texture) label(ctx, scope, header, title, 260, 18, 7);
     if (!info) {
-      for (const node of [header.imgOffPntBg, header.lbOffPnt]) if (node) node.visible = false;
+      for (const node of [header.imgOffPntBg, header.lbOffPnt]) if (node) {
+        if (node.visible !== false) hidden.push(node);
+        node.visible = false;
+      }
     }
   }
+  if (hidden.length) scope.add(ctx.ui?.onOriginalScreenshot?.(tx => {
+    for (const node of hidden) if (!node.destroyed && node.visible === false) tx.set(node, 'visible', true);
+  }));
 }

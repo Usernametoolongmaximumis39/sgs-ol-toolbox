@@ -33,6 +33,7 @@ const profiles = {
   cards: 'panel storage events account game actions network notify appearance input',
   'play-assist': 'panel storage events game actions network notify appearance input',
   'daily-rewards': 'panel storage events account game actions spend network upload clipboard appearance input',
+  taoyuan: 'panel account game actions network clipboard navigation',
   seckill: 'panel storage events account game actions spend network notify',
   gaizhu: 'panel storage events account game actions spend network clipboard input',
   effects: 'panel storage events game audio appearance',
@@ -73,27 +74,40 @@ const panelOperations = new Map([
 // Only these audited revisions check the capability at the feature entry. Keep the
 // panel gate for earlier packages, including rollback copies.
 const userActions = new Map([
+  // 0.1.0 has no capture button. Its rollback must not request capture access on startup.
+  ['taoyuan@0.1.0', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
+  ['taoyuan@0.1.1', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
+  ['taoyuan@0.1.2', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
+  ['taoyuan@0.1.3', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
+  ['taoyuan@0.1.4', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
   ['social@0.1.49', ['files']],
   ['social@0.1.50', ['files']],
+  ['social@0.1.51', ['files']],
   ['player-info@0.4.67', ['upload']],
   ['player-info@0.4.68', ['upload']],
   ['player-info@0.4.69', ['upload']],
+  ['player-info@0.4.70', ['upload']],
   ['backgrounds@0.2.32', ['files']],
   ['backgrounds@0.2.33', ['files']],
+  ['backgrounds@0.2.34', ['files']],
   ['shanhetu@0.2.91', ['spend', 'clipboard', 'navigation']],
   ['shanhetu@0.2.92', ['spend', 'clipboard', 'navigation']],
   ['shanhetu@0.2.93', ['spend', 'clipboard', 'navigation']],
+  ['shanhetu@0.2.94', ['spend', 'clipboard', 'navigation']],
   ['daily-rewards@0.7.67', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.68', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.69', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.70', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.71', ['spend', 'upload', 'clipboard']],
+  ['daily-rewards@0.7.72', ['spend', 'upload', 'clipboard']],
   ['seckill@0.1.13', ['spend']],
   ['skins@0.4.167', ['files']],
   ['skins@0.4.168', ['files']],
   ['skins@0.4.169', ['files']],
   ['skins@0.4.170', ['files']],
   ['skins@0.4.171', ['files']],
+  ['skins@0.4.172', ['files']],
+  ['skins@0.4.173', ['files']],
   ['poker-lobby@0.3.121', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.122', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.123', ['upload', 'files', 'clipboard']],
@@ -101,6 +115,8 @@ const userActions = new Map([
   ['poker-lobby@0.3.125', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.126', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.127', ['upload', 'files', 'clipboard']],
+  ['poker-lobby@0.3.128', ['upload', 'files', 'clipboard']],
+  ['poker-lobby@0.3.129', ['upload', 'files', 'clipboard']],
   ['stargazing@0.3.3', ['navigation']],
   ['stargazing@0.3.2', ['navigation']],
   ['appearances@0.4.67', ['files', 'navigation']],
@@ -111,6 +127,7 @@ const userActions = new Map([
   ['ledger@0.3.48', ['files']],
   ['ledger@0.3.49', ['files']],
   ['ledger@0.3.50', ['files']],
+  ['ledger@0.3.51', ['files']],
   ['recharge@0.1.19', ['spend']],
   ['recharge@0.1.20', ['spend']],
   ['baisheng@0.1.15', ['files']],
@@ -123,10 +140,10 @@ const userActions = new Map([
 // Use the same decision for startup, the settings detail and documentation.
 // Never derive timing from a plugin-supplied field.
 export function nativeTiming(id, version, name) {
-  if (name === 'notify' && id === 'social' && ['0.1.49', '0.1.50'].includes(version)) return 'notify';
+  if (name === 'notify' && id === 'social' && ['0.1.49', '0.1.50', '0.1.51'].includes(version)) return 'notify';
   if (name === 'notify' && mediatedNotifications.has(id)) {
     // Old ledger alerts and contribution invitations rendered their own UI.
-    if ((id === 'ledger' && !['0.3.47', '0.3.48', '0.3.49', '0.3.50'].includes(version)) ||
+    if ((id === 'ledger' && !['0.3.47', '0.3.48', '0.3.49', '0.3.50', '0.3.51'].includes(version)) ||
         (id === 'appearances' && !['0.4.67', '0.4.68', '0.4.69', '0.4.70'].includes(version))) return 'startup';
     return 'notify';
   }

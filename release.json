@@ -1,18 +1,18 @@
 {
-  "version": "0.7.122",
+  "version": "0.7.130",
   "updateIndex": "update-index.json",
   "editions": {
     "full": {
-      "bytes": 3457506,
+      "bytes": 3478958,
       "plugins": 22,
-      "sha256": "55111f602046cc09b15e77b3f5105e32ca4da47c0fea00f4c338b58c5ad61b97",
+      "sha256": "9bbbaa7b72c9c2ccaade7a44cdc7c9ae5f8c0cb3ee2969fca5fd436cfc9b3f2c",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 971476,
+      "bytes": 978908,
       "plugins": 0,
-      "sha256": "b7afedfed4562bea5fc01d3e5dd984492e6b4257bd0e20fd93ee10502ffebce5",
+      "sha256": "5bb8581278036fb29fb780bf19c06196dfb35a8f86cec16abcf44fd428a2b8b6",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -20,13 +20,13 @@
   "plugins": [
     {
       "id": "social",
-      "version": "0.1.50",
-      "sha256": "6169602aad76d0c542ce6704ae85c187d85e07c542b5d1c0251b15547525cd38"
+      "version": "0.1.51",
+      "sha256": "f4222b96ac03329acd8530f1dd9182cbfd76c98cb56016f63e8556209297342e"
     },
     {
       "id": "player-info",
-      "version": "0.4.69",
-      "sha256": "a2f20865b73a3b2e9259bc2e53ea9bc9f96b9c381dce7d39327a212145365e6f"
+      "version": "0.4.70",
+      "sha256": "f78a53ba5b4074662e285aa1005834b8ee549d62ecb5c04891956c5dfa57e3de"
     },
     {
       "id": "card-styles-extra",
@@ -35,28 +35,28 @@
     },
     {
       "id": "backgrounds",
-      "version": "0.2.33",
-      "sha256": "6b5dc770292fe1d388a4b3760a8ac7d3b5b2d294c6216be97acec64f4004be8a"
+      "version": "0.2.34",
+      "sha256": "79b53d88a3ad134c102ad58d17fe0a4fc74727cf09bf6c9b3d42ff84b0b3f3a4"
     },
     {
       "id": "shanhetu",
-      "version": "0.2.93",
-      "sha256": "be2e10827494d1c8a42c9ff9a1b3240c2891d55bad4d6b89609d56539642aee1"
+      "version": "0.2.94",
+      "sha256": "227be069240d1e7cd501a56e18a4fcfc1910aebac6385eec66b1367163165df1"
     },
     {
       "id": "cards",
-      "version": "0.1.155",
-      "sha256": "62875c7efa3e626e6e31ee501168df0c5a8db02dfe3cb091ff7b873a78444b78"
+      "version": "0.1.156",
+      "sha256": "8acd204fb79c0e1f3d4109b1fcc86c2cb81efaaa61c86bf799fc89dffe0b797d"
     },
     {
       "id": "play-assist",
-      "version": "0.2.99",
-      "sha256": "4e85326ad63845fc449b01d4787e211dcfd1900488db3449ed02df4a6e9e67fe"
+      "version": "0.2.100",
+      "sha256": "a84c57a715d2a36dfc3db089b7db928195b55295007bcae533771dee28d87e3a"
     },
     {
       "id": "daily-rewards",
-      "version": "0.7.71",
-      "sha256": "7accbddeca2b9198a16d0c3c8caaab44c330e7307c487c361e737ba81242f261"
+      "version": "0.7.72",
+      "sha256": "d58e030ddb0fd29d7d427bef8e62554f7d73c4931e6667997be8e89b0bf29621"
     },
     {
       "id": "seckill",
@@ -70,18 +70,18 @@
     },
     {
       "id": "effects",
-      "version": "0.5.27",
-      "sha256": "b42ddffe3d49aaa66d3471b59d2102984ff3649def6ad74f22d26a205020ff10"
+      "version": "0.5.28",
+      "sha256": "8cf732991986dc94e8fbfe0de6fa84fdab00a9576c4500c9c45345f75769fe20"
     },
     {
       "id": "skins",
-      "version": "0.4.171",
-      "sha256": "cdb0db9d45189ea3c8ad5f4f4e5413276732b9ce78e728ae4be19de3ced5272b"
+      "version": "0.4.173",
+      "sha256": "ac4fcc0c717636e333a3835b0bcf57992b464e7d7a6bc363cdd088c5efe03001"
     },
     {
       "id": "poker-lobby",
-      "version": "0.3.127",
-      "sha256": "126c3bc622fae412a43a821803039ecf92489f34f9e2f166e902a5c13f2df033"
+      "version": "0.3.129",
+      "sha256": "34b2c08a39b2e8aab927cfdb7478f2fbcfa5005c07daa093abcc7ec0dcfea902"
     },
     {
       "id": "themes-flow",
@@ -105,8 +105,8 @@
     },
     {
       "id": "ledger",
-      "version": "0.3.50",
-      "sha256": "76a03602bd14b51cc6f71544022edd38e4a9865148f77f82724572a0e2db0d2b"
+      "version": "0.3.51",
+      "sha256": "d112def1e25544beafa92ab74bd4cd525a5fe51ebd25866879aee79f9b113800"
     },
     {
       "id": "recharge",
@@ -120,8 +120,8 @@
     },
     {
       "id": "studio",
-      "version": "0.1.2",
-      "sha256": "7faa4af18602fe1163575b2491e50d8851bc5e559dafdade50dbe04fe76c7f43"
+      "version": "0.1.3",
+      "sha256": "14f931046ea9c17fa0afde542d8ce238e02a7b37b6b9c99e594f677db8c6bdea"
     },
     {
       "id": "audio-schemes",
@@ -1161,12 +1161,12 @@
   ],
   "microclientMax": {
     "file": "sgs-toolbox-microclient-max.exe",
-    "bytes": 123010048,
-    "sha256": "5834b70bd147a4069cbed01ac376a836e4bee97ed2007f8a7fe5aa6bcde21395",
+    "bytes": 123088896,
+    "sha256": "ee03bd1753535b6a353f152172c0786cae0687a500d2f58990636e3c203e15ef",
     "parts": [
       {
-        "bytes": 3587039,
-        "sha256": "12ff783b901c642d69aaeea5d1f85b75e9b2d60607bbcfcd88d4ffa5e7783389"
+        "bytes": 3607791,
+        "sha256": "de406760b85cfb29dc0092179f525eddd74f328a47bf50784a32c146a6632421"
       },
       {
         "bytes": 27262976,
@@ -1185,30 +1185,30 @@
         "sha256": "8e5d1cfa15858320086d8a1c396454bf8af7fff61fd1517a4df9302e0adf7461"
       },
       {
-        "bytes": 9596843,
-        "sha256": "9efcbdd9cd990ce6dd63bb4cd9035f2602a717d1943f93fe7b3862c500f85d6e"
+        "bytes": 9654939,
+        "sha256": "0d282f316358fcc85708b2e5e57a25594472bf9d6581923a06fa893cb0ddab31"
       }
     ]
   },
   "microclients": {
     "full": {
       "file": "sgs-toolbox-microclient-full.exe",
-      "bytes": 6586368,
-      "sha256": "9e9ba9b8678eea14946f1300b4a35853ae7ec09d1cf8b55a5d82ec95f5dd571b"
+      "bytes": 6625792,
+      "sha256": "18d6dcafeae0305707273dac51682a53da64b8aa0b5ffb76e7cb1254baf8bad7"
     },
     "lite": {
       "file": "sgs-toolbox-microclient-lite.exe",
-      "bytes": 2358784,
-      "sha256": "141b4fa1bb61a6d5507c8661d077cf17ad9382c25f392021dc685b79920be11f"
+      "bytes": 2373632,
+      "sha256": "b22b94ec7a2e0bbea2de76796fd054ad573577141f512e708c939f28bb79ade8"
     },
     "max": {
       "file": "sgs-toolbox-microclient-max.exe",
-      "bytes": 123010048,
-      "sha256": "5834b70bd147a4069cbed01ac376a836e4bee97ed2007f8a7fe5aa6bcde21395",
+      "bytes": 123088896,
+      "sha256": "ee03bd1753535b6a353f152172c0786cae0687a500d2f58990636e3c203e15ef",
       "parts": [
         {
-          "bytes": 3587039,
-          "sha256": "12ff783b901c642d69aaeea5d1f85b75e9b2d60607bbcfcd88d4ffa5e7783389"
+          "bytes": 3607791,
+          "sha256": "de406760b85cfb29dc0092179f525eddd74f328a47bf50784a32c146a6632421"
         },
         {
           "bytes": 27262976,
@@ -1227,8 +1227,8 @@
           "sha256": "8e5d1cfa15858320086d8a1c396454bf8af7fff61fd1517a4df9302e0adf7461"
         },
         {
-          "bytes": 9596843,
-          "sha256": "9efcbdd9cd990ce6dd63bb4cd9035f2602a717d1943f93fe7b3862c500f85d6e"
+          "bytes": 9654939,
+          "sha256": "0d282f316358fcc85708b2e5e57a25594472bf9d6581923a06fa893cb0ddab31"
         }
       ]
     }

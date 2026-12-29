@@ -333,8 +333,10 @@ test('only an explicit current decision adds version disclosure to an existing g
   assert(!h.client.view().sharesBuild);
   await h.client.apply(choice(h.client, 'shareBuild'));
   assert(h.client.view().sharesBuild);
+  await h.advance(0); // Finish the immediate settings refresh before moving to another day.
   await h.advance(day);
   await until(() => h.sent.some((r) => r.body.client));
+  assert.equal(h.sent.at(-1).body.day, dayAt(noon + 2 * day));
   assert.deepEqual(h.sent.at(-1).body.client, beta);
   await h.client.apply('withdraw');
   await until(() => h.sent.some((r) => r.route === 'withdraw'));

@@ -82,12 +82,16 @@ export function createExchangeAdapter(ctx, native) {
 }
 
 // Existing shop instances only: neither instantiate nor open a game window.
-export function findExchangeViews(stage) {
+export function findExchangeViews(stage, SilverView = null) {
   const queue = stage ? [stage] : [], found = [];
   for (let i = 0; i < queue.length && i < 4000; i++) {
     const node = queue[i];
     if (!node || node.destroyed || node.visible === false) continue;
-    if ('ddzShopList' in node && Array.isArray(node.itemList) && typeof node.updateList === 'function'
+    if (Array.isArray(node.itemUIs) && (typeof SilverView === 'function' && node instanceof SilverView ||
+        node.name === 'ShopYLPropNormalView' || node.ClassName === 'ShopYLPropNormalView' ||
+        (typeof node.UpdateList === 'function' && Array.isArray(node.shopPageData) &&
+          node.itemUIs.some(item => item?.PriceType === 1 && item.ItemData?.goodsinfo)))) found.push(node);
+    else if ('ddzShopList' in node && Array.isArray(node.itemList) && typeof node.updateList === 'function'
       && node.itemList.some(item => item?.limitInfo && item?.goodsinfo)) found.push(node);
     if (Array.isArray(node._children)) queue.push(...node._children.slice(0, 4000 - queue.length));
   }

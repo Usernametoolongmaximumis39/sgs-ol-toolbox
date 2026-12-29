@@ -56,9 +56,9 @@ function redraw(frame) {
 // texture, grade, draw order, alpha, frame geometry and hit areas stay native.
 function attach(scope, laya, frame) {
   const views = new Map();
-  let drawnBitmap, released = false;
+  let drawnBitmap, released = false, nativeOnly = false;
   const unpatch = scope.patch(frame, 'createTextrue', native => function (...rect) {
-    const source = !released && this === frame && this.texture;
+    const source = !nativeOnly && !released && this === frame && this.texture;
     if (source) {
       // Original, silver and gold can alternate on the same seat. Never
       // read back the atlas nine times per draw or on the periodic refresh.
@@ -84,7 +84,12 @@ function attach(scope, laya, frame) {
     release();
     return;
   }
-  return { frame, release, active() {
+  return { frame, release, screenshot(tx) {
+    if (!drawnBitmap || frame.destroyed || frame.render?.destroyed) return;
+    tx.defer(() => { nativeOnly = false; redraw(frame); });
+    nativeOnly = true;
+    redraw(frame);
+  }, active() {
     // Drop obsolete atlas entries after a native resource reload. Keep
     // commands that are still being drawn alive until the next update.
     if (views.size > 3) for (const [source, view] of views) {
@@ -102,7 +107,7 @@ function attach(scope, laya, frame) {
 
 export function createSeatFrame(scope, laya) {
   let binding;
-  return function update(frame) {
+  function update(frame) {
     if (binding && (binding.frame !== frame || frame.destroyed || frame.render?.destroyed)) {
       binding.release();
       binding = undefined;
@@ -112,5 +117,7 @@ export function createSeatFrame(scope, laya) {
         !laya.Texture?.createFromTexture) return false;
     binding ??= read(() => attach(scope, laya, frame));
     return binding?.active() ?? false;
-  };
+  }
+  update.screenshot = tx => binding?.screenshot(tx);
+  return update;
 }
