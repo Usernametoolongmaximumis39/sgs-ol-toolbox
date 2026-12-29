@@ -73,6 +73,55 @@ test('祈愿只查已知窗口缓存，未打开时不遍历舞台和协议，�
   assert.equal(f.events.size, 0);
 });
 
+test('招募窗口只缓存 SkinOpenWindow，切换心愿子页时及时恢复旧标签并显示新进度', async t => {
+  const f = fixture(t);
+  const host = { parent: f.stage };
+  const general = { ...f.view(), parent: host };
+  const skin = { ...f.view(), parent: host, updateGeneralItem: undefined, updateSkinItem() {} };
+  const label = v => v.proBar.LabelField.text;
+  for (const kind of ['General', 'Skin']) {
+    f.handlers[kind] = { caller: {
+      GetSelectVoByRound: () => ({ SplitNum: 10 }),
+      ['GetCurUp' + kind + 'DataByRound']: () => ({ ratio: 4321, wish_item: 1 }),
+    } };
+  }
+  const event = 'VIEW_STACK_SELECTED_PAGE_CHANGED';
+  const stack = host.viewStack = {
+    displayedChild: general,
+    on(type, caller, fn) { assert.equal(type, event); this.changed = fn; },
+    off(type, caller, fn) { assert.equal(type, event); assert.equal(this.changed, fn); this.changed = null; },
+  };
+  f.windows.set('SkinOpenWindow', host);
+  f.events.get('OPENED_WINDOW')('SkinOpenWindow');
+  await Promise.resolve();
+  assert.equal(label(general), '4.321/10');
+  assert.equal(f.progress.current(1).kind, 'general');
+  stack.displayedChild = skin;
+  stack.changed();
+  await Promise.resolve();
+  assert.equal(label(general), '原生');
+  assert.equal(label(skin), '43.21%');
+  assert.equal(f.progress.current(1).kind, 'skin');
+  host.viewStack = { selectedChild: general };
+  f.tick();
+  assert.equal(stack.changed, null);
+  assert.equal(label(general), '4.321/10');
+  assert.equal(label(skin), '原生');
+  host.visible = false;
+  f.tick();
+  assert.equal(label(general), '原生');
+  assert.equal(f.progress.current(1), null);
+  assert.equal(f.counts().scanned, 0);
+  assert.equal(f.counts().themed, 0);
+  host.visible = true;
+  host.viewStack = stack;
+  f.tick();
+  assert.equal(label(skin), '43.21%');
+  f.scope.dispose();
+  assert.equal(stack.changed, null);
+  assert.equal(label(skin), '原生');
+});
+
 test('无窗口缓存时有界查找，复用窗口不叠加包装，关闭时释放无进度数据的窗口', async t => {
   const f = fixture(t, false);
   const baseline = f.scope.cleanups.length;

@@ -149,7 +149,14 @@ function readResponse(net, connection, route, { limit, label, probe, range, onHe
       res.on('aborted', () => done(new Error(label + '下载中断')));
       res.on('close', () => done(new Error(label + '下载中断')));
       const status = res.statusCode;
-      if (range ? status !== 206 : status !== 200 && !(probe && status === 206)) return done(statusError(label, status));
+      if (range ? status !== 206 : status !== 200 && !(probe && status === 206)) {
+        const error = statusError(label, status);
+        if (status === 403 || status === 429) {
+          error.retryAt = Math.max(Date.now() + Math.max(60, Number(header(res, 'retry-after')) || 0) * 1000,
+            header(res, 'x-ratelimit-remaining') === '0' ? Number(header(res, 'x-ratelimit-reset')) * 1000 || 0 : 0);
+        }
+        return done(error);
+      }
       const sizeHeader = header(res, 'content-length'), size = sizeHeader ? Number(sizeHeader) : null;
       if (probe) {
         const type = header(res, 'content-type').toLowerCase();
@@ -186,9 +193,10 @@ function readResponse(net, connection, route, { limit, label, probe, range, onHe
   } catch (error) { done(error); }
 }
 
-function createGithubDownloads({ net, session, enabled, env = process.env,
+function createGithubDownloads({ net, session, enabled, adaptive = false, edgeOrigin, env = process.env,
   delay = 260, tierDelay = Math.max(100, 2 * delay), rangeThreshold = policy.rangeThreshold }) {
   const active = new Set(), proxySessions = new Map();
+  let apiRetry = 0;
   function getEnv(key) {
     return String(env[Object.keys(env).find(name => name.toUpperCase() === key)] || '').trim();
   }
@@ -229,6 +237,34 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
     if (sha256 != null && !/^[a-f0-9]{64}$/.test(sha256)) throw new Error(label + '摘要格式无效');
     if (authenticated && typeof validate !== 'function') throw new Error('缺少插件目录校验');
     const { tiers } = primary;
+    const bounded = adaptive && !probe && !!rawFile(url);
+    const edgePath = url.startsWith(policy.root) && url.slice(policy.root.length);
+    const metadata = edgePath && /^(?:plugins\/catalog|microclient\/(?:runtime-)?update)[.]json$/.test(edgePath);
+    let edgeTimer, edgeBytes;
+    if (bounded && (sha256 || authenticated) && tiers[0]?.[0]?.url.startsWith('https://api.github.com/')) {
+      tiers.push([tiers[0].shift()]);
+    }
+    if (bounded && edgeOrigin === 'https://update.3gs.xyz' && edgePath && publicFile.test(edgePath) &&
+        (sha256 || authenticated || metadata && validate)) {
+      tiers.unshift([{ url: edgeOrigin + '/' + edgePath, metadata }]);
+    }
+    const queue = [];
+    let busy = 0, pumpTimer;
+    function pump() {
+      clearTimeout(pumpTimer);
+      if (settled || disabled || final || !queue.length) return;
+      const now = Date.now();
+      for (const job of attempts) {
+        if (now - job.last > 3000 && job.backup) job.expire();
+      }
+      if (busy < (primaryError ? 2 : 1) &&
+          ![...attempts].some(a => a.receiving && now - a.last < 1200 &&
+            (now - a.started < 1500 || a.bytes * 1000 >= (now - a.started) * 98304))) {
+        const run = queue.shift();
+        if (run) { busy++; run(); }
+      }
+      if (queue.length && !settled && !final && !disabled) pumpTimer = setTimeout(pump, 200);
+    }
     const attempts = new Set(), plans = new Map();
     const expected = sha256 ? { sha256 } : null;
     let settled = false, disabled = !enabled(), next = 0, pending = 0, final = false;
@@ -254,13 +290,13 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
     function finish(error, bytes) {
       if (settled) return;
       settled = true;
-      clearTimeout(deadline); clearTimeout(timer); clearTimeout(reserve); active.delete(disable);
+      clearTimeout(deadline); clearTimeout(edgeTimer); clearTimeout(pumpTimer); clearTimeout(timer); clearTimeout(reserve); active.delete(disable);
       for (const attempt of attempts) attempt.cancel();
       error ? reject(error) : resolve(bytes);
     }
     function disable() {
       disabled = true;
-      clearTimeout(timer); clearTimeout(reserve);
+      clearTimeout(edgeTimer); clearTimeout(pumpTimer); clearTimeout(timer); clearTimeout(reserve);
       for (const attempt of attempts) {
         if (attempt.backup) attempt.cancel();
         else attempt.stopSplit();
@@ -273,6 +309,8 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
         timer = setTimeout(advance, Math.min(ms, Math.max(1, timeoutMs / 8)));
     }
     function launch(route, mode, backup, done) {
+      if (bounded && backup && route.url.startsWith('https://api.github.com/') && Date.now() < apiRetry)
+        return void queueMicrotask(() => done(Error('GitHub API rate limit')));
       const startWith = selected => {
         if (!settled && (!backup || !disabled && !final)) fetchRoute(route, selected, backup, done);
       };
@@ -282,6 +320,11 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
     async function advance() {
       if (settled || disabled || final || next >= tiers.length) return;
       if (!enabled()) return disable();
+      if (bounded && [...attempts].some(a => a.receiving && Date.now() - a.last < 1200 &&
+          (Date.now() - a.started < 1500 || a.bytes * 1000 >= (Date.now() - a.started) * 98304))) {
+        schedule(300);
+        return;
+      }
       clearTimeout(timer);
       const index = next++;
       const group = index === 0 ? [primary, ...tiers[index]] : tiers[index];
@@ -299,7 +342,8 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
       schedule(tierDelay);
       for (const { route, mode } of requests) {
         if (settled || disabled) break;
-        launch(route, mode, true, (error, bytes) => {
+        const run = () => launch(route, mode, true, (error, bytes) => {
+          if (bounded) busy--;
           pending--; remaining--;
           if (settled || disabled) return;
           if (!error && route.followups) {
@@ -315,13 +359,22 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
                 return void advance();
               }
             } catch (_) { /* Invalid or oversized proof: continue with the other routes. */ }
+          } else if (!error && route.metadata && !primaryError) {
+            // Give the authoritative request a bounded opportunity to supersede a stale edge.
+            edgeBytes = bytes;
+            if (!edgeTimer) edgeTimer = setTimeout(() => {
+              if (!disabled && enabled()) finish(null, bytes);
+            }, Math.min(1600, timeoutMs / 4));
+            return;
           } else if (!error) return finish(null, bytes);
           if (final) {
             if (primaryError && !attempts.size) finish(primaryError);
           } else if (!remaining && next === index + 1 && next < tiers.length) void advance();
           else if (!pending && primaryError && next === tiers.length) returnToOrigin();
         });
+        if (bounded) queue.push(run); else run();
       }
+      if (bounded) pump();
     }
     function returnToOrigin() {
       if (settled || disabled || final) return;
@@ -331,6 +384,10 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
       // start a fresh request using its normal network settings and proof.
       for (const attempt of attempts) if (attempt.backup && !attempt.receiving) attempt.cancel();
       if (primaryError) {
+        if (bounded && attempts.size > 1) {
+          const slowest = [...attempts].sort((a, b) => a.last - b.last || a.bytes - b.bytes)[0];
+          slowest.cancel();
+        }
         primaryError = null;
         fromOrigin();
       }
@@ -340,7 +397,8 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
       const streams = new Set(), fragments = new Set();
       const proof = route.proof || expected;
       let closed = false, fallback, stall, split = false;
-      const attempt = { backup, cancel, stopSplit, receiving: false };
+      const attempt = { backup, cancel, stopSplit, receiving: false, started: Date.now(), last: Date.now(),
+        expire: () => end(Error('线路停滞')) };
       attempts.add(attempt);
       function stopSplit() {
         split = false;
@@ -372,17 +430,21 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
             validate?.(bytes);
           } catch (invalid) { error = invalid; }
         }
+        if (bounded && error?.retryAt && route.url.startsWith('https://api.github.com/'))
+          apiRetry = Math.max(apiRetry, error.retryAt);
         complete(error, bytes);
       }
       function report(length, size) {
-        if (length && !route.followups) attempt.receiving = true;
+        if (length && !route.followups) {
+          attempt.receiving = true; attempt.last = Date.now(); attempt.bytes = length;
+        }
         if (!route.followups && length > highWater) {
           highWater = length;
           onProgress?.(length, size);
         }
       }
       async function maybeSplit(res, size) {
-        if (goldenAsset(url) || route.followups || route.releaseList || splitOwner || !Number.isSafeInteger(size) || size < rangeThreshold || size < 4 ||
+        if (bounded || goldenAsset(url) || route.followups || route.releaseList || splitOwner || !Number.isSafeInteger(size) || size < rangeThreshold || size < 4 ||
             header(res, 'accept-ranges').toLowerCase() !== 'bytes') return;
         try {
           if (disabled || !enabled() || connection.proxy ||
@@ -445,6 +507,7 @@ function createGithubDownloads({ net, session, enabled, env = process.env,
       if (!error) return finish(null, bytes);
       primaryError = error;
       if (disabled) return finish(error);
+      if (edgeBytes && enabled()) return finish(null, edgeBytes);
       if (final) {
         if (!attempts.size) finish(error);
       } else if (next < tiers.length) void advance();

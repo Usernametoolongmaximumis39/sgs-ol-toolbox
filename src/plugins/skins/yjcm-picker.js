@@ -537,7 +537,7 @@ export function createYjcmPicker(ctx, local, openForms) {
       const previewFailed = seatPreviewError && !request;
       details.hidden = !previewFailed;
       details.open = false;
-      errorTitle.textContent = previewFailed ? '局内预览加载失败' : '加载失败详情';
+      errorTitle.textContent = previewFailed ? (target ? '局内预览加载失败' : '预览加载失败') : '加载失败详情';
       error.textContent = previewFailed ? seatPreviewError : '';
       status(artwork && (voiceOnly || !shownEntry) ? '立绘 · ' + skinLabel(artwork) : '');
     }
@@ -615,6 +615,7 @@ export function createYjcmPicker(ctx, local, openForms) {
       }
       playbackStatus.dataset.error = '';
       playbackStatus.textContent = current.label + ' · 试听失败';
+      if (mobile && error?.message === '工具箱未通过核验') playbackStatus.textContent += ' · ' + error.message;
       if (error?.message) playbackStatus.title = error.message;
     }
     async function playVoice(voice) {
@@ -1254,7 +1255,15 @@ export function createYjcmPicker(ctx, local, openForms) {
           image.setAttribute('aria-label', entry.name + '预览');
         } else image.alt = entry.name + '预览';
         artStatus.replaceWith(image);
-      }).catch(() => { if (!pending.signal.aborted) artStatus.textContent = '预览暂不可用'; });
+      }).catch(failure => {
+        if (pending.signal.aborted) return;
+        artStatus.textContent = '预览暂不可用';
+        if (mobile && failure?.message && !request) {
+          seatPreviewError = failure.message;
+          clearStatus();
+          if (failure.message === '工具箱未通过核验') details.open = true;
+        }
+      });
     }
     void skillRequest.then(result => {
       skills = result;

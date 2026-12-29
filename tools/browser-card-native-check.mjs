@@ -375,9 +375,9 @@ try {
     });
     assert.equal(await page.evaluate(()=>!!nativeCheck.staleTimer.getChildByName('sgs-toolbox-countdown')),false);
     assert.equal(await page.locator('[data-sgs-cards-overlay]').locator('.sgs-card-countdown').count(),0);
-    assert.equal(await page.evaluate(() => nativeCheck.hand.getChildByName('sgs-toolbox-hand-sort').numChildren), 5);
+    assert.equal(await page.evaluate(() => nativeCheck.hand.getChildByName('sgs-toolbox-hand-sort').numChildren), 6);
     assert.equal(bounds.fontSize, 12); assert.ok(Math.abs(bounds.height - 24 * scale) < .1);
-    assert.ok(Math.abs(bounds.width - 136 * scale) < .1);
+    assert.ok(Math.abs(bounds.width - 172 * scale) < .1);
     assert.ok(Math.abs(bounds.x - 233 * scale) < .1, 'the default horizontal anchor follows the hand');
     assert.ok(Math.abs(bounds.y - 278 * scale) < .1, 'toolbar sits one quarter-height above its previous anchor');
     await page.waitForTimeout(350);
@@ -760,14 +760,14 @@ try {
   await waitAutoIcon(autoRemembered);
   assert.equal(await page.evaluate(() => nativeCheck.settings.get('shanheAutoPlay:42')), true);
   const shanheBar = await measure();
-  assert.ok(Math.abs(shanheBar.width - 170 * 1.6) < 0.1);
+  assert.ok(Math.abs(shanheBar.width - 206 * 1.6) < 0.1);
   assert.equal(await page.evaluate(() => {
     const toolbar = nativeCheck.hand.getChildByName('sgs-toolbox-hand-sort');
     const hint = toolbar._children.find(child => child instanceof Laya.Text && child.visible);
     return Boolean(hint && hint.textWidth <= hint.width);
   }), true, 'the icon tooltip fits on one line');
   await page.screenshot({ path: path.join(output, 'toolbox-hand-sort-shanhe.png'), clip: {
-    x: Math.floor(shanheBar.x) - 10, y: Math.floor(shanheBar.y) - 55, width: 320, height: 110
+    x: Math.floor(shanheBar.x) - 10, y: Math.floor(shanheBar.y) - 55, width: 350, height: 110
   } });
   await page.setViewportSize({ width: 560, height: 600 });
   await page.evaluate(tokens => {
@@ -782,7 +782,7 @@ try {
   });
   const narrowBar = await measure();
   await page.screenshot({ path: path.join(output, 'toolbox-hand-sort-shanhe-light.png'), clip: {
-    x: Math.floor(narrowBar.x) - 4, y: Math.floor(narrowBar.y) - 50, width: 303, height: 105
+    x: Math.floor(narrowBar.x) - 4, y: Math.floor(narrowBar.y) - 50, width: 338, height: 105
   } });
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.evaluate(() => { nativeCheck.scene.SceneName = 'GameScene'; });
@@ -844,6 +844,53 @@ try {
   assert.equal(await page.evaluate(() => nativeCheck.settings.get('lockedSort')), null);
   assert.equal(await page.evaluate(() => nativeCheck.handPresses), 0, 'touch gestures stay within the native toolbar');
 
+  // Keep the same general and the same card IDs throughout. Use the cached
+  // client's aggregation of general skills and skills added to the seat.
+  const skillReader = nativeSlice('GetAllSkills(){let t=[];return this.general', 'getSkillOnSeat(t){');
+  await page.addScriptTag({ content: 'window.handSkillReader = ({' + skillReader + '}).GetAllSkills;' });
+  await page.evaluate(() => {
+    const { self, hand, scene } = nativeCheck;
+    if (scene.SceneName !== 'RogueLikeGameScene') throw Error('Expected Shanhe battle');
+    const extra = [];
+    Object.assign(self.seat, { GeneralId: 2, general: { Skills: [{ ID: 33 }] },
+      skillsOnSeat: extra, SkillsOnSeat: extra, GetAllSkills: window.handSkillReader,
+      HasSkill(id) { return this.GetAllSkills().some(skill => skill.ID === id); } });
+    hand.cardUis = [9, 3, 7].map((CardNumber, i) => ({ Card: { CardId: i + 1, CardName: ['杀', '闪', '桃'][i], CardNumber, FlowerOnSeat: i + 1 } }));
+    hand.seat.HandCards = hand.cardUis.map(ui => ui.Card);
+    hand.getChildByName('sgs-toolbox-hand-sort').getChildByName('smart').event('doubleclick');
+  });
+  const checkSkillSort = async (ids, label, order) => {
+    await page.evaluate(ids => {
+      const skills = nativeCheck.self.seat.skillsOnSeat;
+      skills.splice(0, skills.length, ...ids.map(ID => ({ ID })));
+    }, ids);
+    await page.waitForFunction(({ label, order }) => {
+      const { hand, settings } = nativeCheck;
+      return settings.get('lockedSort') === 'smart' &&
+        hand.getChildByName('sgs-toolbox-hand-sort').getChildByName('smart').toolTip.includes(label) &&
+        hand.cardUis.map(ui => ui.Card.CardId).join() === order && hand.seat.HandCards.map(c => c.CardId).join() === order;
+    }, { label, order }, { timeout: 4000 });
+  };
+  await checkSkillSort([], '类型', '1,2,3');
+  await checkSkillSort([14169], '颜色', '3,1,2');
+  await checkSkillSort([], '类型', '1,2,3');
+  await checkSkillSort([4007], '颜色', '3,1,2');
+  await checkSkillSort([3155], '类型', '1,2,3');
+  await checkSkillSort([3155, 14169], '颜色', '3,1,2');
+  await checkSkillSort([3619], '类型', '1,2,3');
+  await checkSkillSort([3619, 3618], '点数', '2,3,1');
+  await checkSkillSort([3618], '点数', '2,3,1');
+  await checkSkillSort([92], '类型', '1,2,3');
+  await checkSkillSort([102], '花色', '3,1,2');
+  await checkSkillSort([3686], '点数', '2,3,1');
+  await page.evaluate(() => {
+    for (const { Card } of nativeCheck.hand.cardUis) {
+      Card.CardName = ['无中生有', '借刀杀人', '杀'][Card.CardId - 1];
+    }
+  });
+  await checkSkillSort([3482], '字数', '3,2,1');
+  await checkSkillSort([102], '花色', '3,1,2');
+
   await page.evaluate(() => { nativeCheck.enhancement.dispose(); nativeCheck.scope.dispose(); });
   assert.deepEqual(await counts(), []);
   assert.equal(await page.evaluate(() => nativeCheck.themeListeners.size), 0);
@@ -857,6 +904,7 @@ try {
   result.checks.push('驭势跨玩家回合累计，同轮通知不补次数，新一轮恢复，重连缺记录时显示问号');
   result.checks.push('理牌栏拖到中线或右下角后，悬停提示仍完整显示在画布下半部');
   result.checks.push('鼠标及触屏直接拖动无需长按，短拖和拖回按下点不会触发排序或锁定，松手后仍可立即点按');
+  result.checks.push('山河图武圣默认类型，同一手牌获得和移除双雄、夏晟、愎果、斗誉、驱虎、乱击、诱阙与承启时按技能切换排序');
   result.checks.push('长按后原地松手、触屏取消均不触发排序');
   await writeFile(path.join(output, 'browser-card-native-report.json'), JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result, null, 2));

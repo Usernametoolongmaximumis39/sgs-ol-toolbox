@@ -1,10 +1,31 @@
 import { canonical } from './package-integrity.js';
 import { hasNativeSignature, isNativeSignature } from '../shared/native-signature.js';
 export { canonical, packageDigest, PACKAGE_FORMAT, validateManifest, verifyPackage } from './package-integrity.js';
-const pins = typeof __SGS_TOOLBOX_PACKAGE_PINS__ === 'undefined' ? {} : JSON.parse(atob(__SGS_TOOLBOX_PACKAGE_PINS__));
+const pins = typeof __SGS_TOOLBOX_PACKAGE_PIN_ARCHIVE__ !== 'undefined'
+  ? unpackPins(JSON.parse(__SGS_TOOLBOX_PACKAGE_PIN_ARCHIVE__))
+  : typeof __SGS_TOOLBOX_PACKAGE_PINS__ === 'undefined' ? {} : JSON.parse(atob(__SGS_TOOLBOX_PACKAGE_PINS__));
 const updateKey = typeof __SGS_TOOLBOX_NATIVE_PUBLIC_KEY__ === 'undefined' ? '' : __SGS_TOOLBOX_NATIVE_PUBLIC_KEY__;
 const internalIds = new Set(['core', 'sgs-player-stats', 'general-pools', 'shanhetu-beta', 'wish-progress',
   'native-cards', 'gold-cards', 'yjcm-cards', 'dafeiyu-cards', 'themes']);
+
+function unpackPins(archive) {
+  return Object.fromEntries(Object.entries(archive).map(([id, encoded]) => {
+    const bytes = packageArchiveBytes(encoded);
+    if (bytes.length % 32) throw new Error('Invalid embedded package digests');
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return [id, hex.match(/.{64}/g) ?? []];
+  }));
+}
+
+// The embedded archives can be several MB. Decode directly into bytes when
+// possible and avoid an intermediate array of characters on older clients.
+export function packageArchiveBytes(base64) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(base64);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
 
 // Only call after checking the *same* manifest and code against the digest.
 // Catalogs, local files and persisted records never supply pins or keys.

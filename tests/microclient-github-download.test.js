@@ -458,3 +458,24 @@ test('a VPN does not block official fallbacks or require changing the OS route',
   assert.equal((await job.promise).toString(), 'official');
   assert(f.calls[0].aborted);
 });
+
+test('adaptive native requests bound hedges and validate before accepting the edge', async () => {
+  const f = fixture({ adaptive: true, edgeOrigin: 'https://update.3gs.xyz' });
+  const job = f.start(script, 30, { sha256: hash('verified'), timeoutMs: 2000 });
+  await wait(35);
+  assert.equal(f.calls[1].options.url, 'https://update.3gs.xyz/microclient/toolbox.js');
+  f.calls[1].respond('bad');
+  f.calls[0].respond('verified');
+  assert.equal((await job.promise).toString(), 'verified');
+  assert.equal(f.calls.length, 2);
+});
+
+test('adaptive native catalog gives priority to Raw even if a valid old edge wins first', async () => {
+  const f = fixture({ adaptive: true, edgeOrigin: 'https://update.3gs.xyz' });
+  const job = f.start(catalog, 30, { validate: data => JSON.parse(data), timeoutMs: 2000 });
+  await wait(35);
+  assert.equal(f.calls[1].options.url, 'https://update.3gs.xyz/plugins/catalog.json');
+  f.calls[1].respond('{"v":1}');
+  f.calls[0].respond('{"v":2}');
+  assert.equal(JSON.parse(await job.promise).v, 2);
+});

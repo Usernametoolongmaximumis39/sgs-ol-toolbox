@@ -35,15 +35,16 @@ async function bundledArchive(packages) {
   return Buffer.from(bytes).toString('base64');
 }
 
-function bundledPackageSource(archive, microclient) {
-  if (!archive) return 'export function loadBundledPackages() { return []; }';
-  return `import { decompress } from '../shared/vendor/fzstd.js';
-    export function loadBundledPackages() {
-      const binary = atob(${microclient ? 'sgsMicroclientBundledPlugins' : JSON.stringify(archive)});
-      const packed = new Uint8Array(binary.length);
-      for (let i = 0; i < packed.length; i++) packed[i] = binary.charCodeAt(i);
-      return JSON.parse(new TextDecoder().decode(decompress(packed)));
-    }`;
+function bundledPackageSource(archive, microclient, rollback) {
+  const unpack = archive || rollback ? `import { decompress } from '../shared/vendor/fzstd.js';
+    import { packageArchiveBytes } from './packages.js';
+    function unpack(base64) {
+      return JSON.parse(new TextDecoder().decode(decompress(packageArchiveBytes(base64))));
+    }` : '';
+  const bundled = microclient ? 'sgsMicroclientBundledPlugins' : JSON.stringify(archive);
+  return `${unpack}
+    export function loadBundledPackages() { return ${archive ? `unpack(${bundled})` : '[]'}; }
+    export function loadRollbackPackages() { return ${rollback ? `unpack(${JSON.stringify(rollback)})` : '[]'}; }`;
 }
 
 // Leave already compressed archives and the Worker intact. NUL cannot occur
@@ -100,7 +101,9 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
   }
   const rollback = await bundledArchive(legacy);
   const archive = await bundledArchive(injected);
-  const packageSource = bundledPackageSource(archive, microclient);
+  const packageSource = bundledPackageSource(archive, microclient, rollback);
+  const pinArchive = Object.fromEntries(Object.entries(pins).map(([id, digests]) =>
+    [id, Buffer.from(digests.join(''), 'hex').toString('base64')]));
   const releaseOptions = { minifySyntax: true, minifyWhitespace: true, minifyIdentifiers: edition !== 'dev', charset: 'utf8', legalComments: 'inline' };
   const result = await build({ absWorkingDir: root, entryPoints: [resolve(root, 'src/core/main.js')], bundle: true,
     loader: { '.css': 'text' },
@@ -108,7 +111,7 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
     define: { __SGS_TOOLBOX_DEVELOPMENT__: String(edition === 'dev'), __SGS_TOOLBOX_EDITION__: JSON.stringify(edition),
       __SGS_TOOLBOX_MICROCLIENT__: String(microclient), __SGS_TOOLBOX_LOCAL_APPEARANCE_SYNC__: String(Boolean(localAppearanceSyncPackage)),
       __SGS_TOOLBOX_MATERIALS__: JSON.stringify(materials),
-      __SGS_TOOLBOX_PACKAGE_PINS__: JSON.stringify(Buffer.from(JSON.stringify(pins)).toString('base64')),
+      __SGS_TOOLBOX_PACKAGE_PIN_ARCHIVE__: JSON.stringify(JSON.stringify(pinArchive)),
       __SGS_TOOLBOX_NATIVE_PUBLIC_KEY__: JSON.stringify(edition === 'dev' ? devUpdateKey : releaseUpdateKeys[beta ? 'beta' : 'stable']),
       __SGS_TOOLBOX_ISOLATION_WORKER__: JSON.stringify(await isolationWorkerSource(root)),
       __SGS_TOOLBOX_BETA__: String(beta),
@@ -123,9 +126,6 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
       if (microclient) api.onLoad({ filter: /[\\/]core[\\/]refresh-reentry\.js$/ }, () => ({ contents: 'export function installRefreshReentry() { return false; }', loader: 'js' }));
       api.onLoad({ filter: /[\\/]core[\\/]bundled-plugins\.js$/ }, () => ({
         contents: `${packageSource}
-          export function loadRollbackPackages() {
-            ${rollback ? 'return JSON.parse(new TextDecoder().decode(decompress(Uint8Array.from(atob(' + JSON.stringify(rollback) + '), c => c.charCodeAt(0)))));' : 'return [];'}
-          }
           export const fullPluginPanels = ${JSON.stringify(fullPluginPanels)};\nexport const localAppearanceSyncPackage = ${JSON.stringify(localAppearanceSyncPackage)};\nexport const consolidationDigests = ${JSON.stringify(consolidationDigests)};`, loader: 'js',
       }));
     } }] });

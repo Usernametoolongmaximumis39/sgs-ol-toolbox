@@ -1,6 +1,42 @@
 # 插件 API v1
 
-本页按能力列出插件接口和最低核心要求。新插件使用完整契约，最低为 `0.5.0`。清单、界面与生命周期规则见[插件开发规范](plugin-development.md)，起步示例见[插件模板](../examples/plugin-template/index.js)。
+本页按能力列出插件接口和最低核心要求。契约 v1 的基础版本为 `0.5.0`，具体能力和运行方式可能要求更高版本。清单、界面与生命周期规则见[插件开发规范](plugin-development.md)，起步示例见[插件模板](../examples/plugin-template/index.js)。
+
+## 运行方式与权限
+
+**原生插件**与游戏共享页面。核心通过已登记的包摘要或匹配的市场签名核对原生包，并检查插件身份、权限范围和版本兼容性。原生权限由核心登记，清单不填 `permissions`。本页其余章节中的页面、游戏对象和原生控件接口供这类插件使用。原生权限接口要求正式版核心 0.6.588 或支持该接口的公测核心。构建通过、作者署名和提交源码均不会授予原生访问权。
+
+**隔离插件**在清单中声明 `permissions` 数组，无额外权限时填 `[]`。不得重复声明、依赖其他插件或使用保留身份。只声明实际使用的能力。正式版 0.6.588 低于隔离包要求的最低核心，不能通过降低清单版本来兼容。支持隔离包的客户端按以下要求选择最低核心。
+
+| 最低核心 | 可使用的接口 |
+| --- | --- |
+| `0.7.77` | 旧式整包授权，仅 `panel`、`storage`、`events` |
+| `0.7.78` | 上述三项可按需申请。用 `ctx.ui.showPanel` 显示纯文字和按钮，分类从 `tools`、`game`、`info` 中选一个。订阅仅提供新事件名称和序号，声明 `journalEvents` 还需 `events` |
+| `0.7.82` | 增加 `game`、`account`、`appearance`、`notify`、`clipboard`、`files` 和批量权限申请。剪贴板仅写纯文字，文件仅导出文本，两项都需要 `panel` 和面板点击 |
+| `0.7.83` | 增加 `actions`、`spend`、`network`、`upload`、`audio`、`input`、`navigation`，均须声明 `panel` 并由面板按钮触发。`spend` 还需 `actions`，`upload` 还需 `network` |
+
+隔离插件无法直接操作游戏页面或自由访问网络。游戏查询和消费入口限旧周月卡，联网查询限工具箱版本，上传限纯文字插件反馈，外链限官网新闻页。查卡、打开直购、发送反馈及跳转官网都需逐次确认。发起直购不能作为付款依据。
+
+### 按需申请
+
+`ctx.permissions.has(name)` 检查当前是否获准，`ctx.permissions.status(name)` 可区分未声明、待询问、已拒绝和已允许。调用 `await ctx.permissions.request(name, reason)` 时用不超过 160 字的单行文字说明这次用途。未获准就停止相应操作。支持批量申请时，用 `ctx.permissions.list()` 查看声明项，`ctx.permissions.describe(name)` 查询对应能力及状态，`await ctx.permissions.requestAll(names, reason)` 返回逐项布尔值，不能直接把整个结果当成同意。
+
+以下示例用于已声明 `permissions: ['panel', 'storage']`、分类为 `['tools']` 且最低核心为 `0.7.78` 或更高的隔离包。将此函数作为插件对象的 `activate` 方法。
+
+```js
+async function activate(ctx) {
+  if (!await ctx.permissions.request('panel', '在工具页显示保存按钮。')) return;
+  ctx.ui.showPanel('本机偏好', [{
+    label: '记住简洁模式',
+    async onClick() {
+      if (!await ctx.permissions.request('storage', '在本机保存简洁模式偏好。')) return;
+      ctx.storage.set('compact', true);
+    },
+  }]);
+}
+```
+
+启动许可、单项授权、操作成功是三个不同结果。新包需要重新判断权限。授权后仍应检查当前账号、操作对象和运行状态，保留原有的数据上传同意和消费确认。玩家侧设置见[插件权限管理](static-market.md#管理插件权限)，原生插件的逐项权限见[官方插件权限清单](插件权限清单.md)。
 
 ## 核心信息
 

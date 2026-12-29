@@ -18,17 +18,25 @@ function isShanheBattle(scene) {
 }
 
 function soundSetsFrom(caller) {
-  const managers = read(() => caller.constructor.managerList);
+  const managers = read(() => caller?.constructor?.managerList);
   return Array.isArray(managers) && managers.find(manager => manager.SoundSets?.soundFileList)?.SoundSets;
 }
 
 function findSoundSets(game, scene) {
-  const sceneSettings = soundSetsFrom(read(() => scene.gameManager));
+  const sceneSettings = soundSetsFrom(read(() => scene?.gameManager));
   if (sceneSettings) return sceneSettings;
   const dispatcher = game.getDispatcher();
-  for (const listener of Object.values(dispatcher?._events ?? {}).flat()) {
-    const settings = soundSetsFrom(listener?.caller);
-    if (settings) return settings;
+  // Laya stores either one listener or an array. Stop before reading unrelated arrays.
+  for (const group of Object.values(dispatcher?._events ?? {})) {
+    if (Array.isArray(group)) {
+      for (const listener of group) {
+        const settings = soundSetsFrom(listener?.caller);
+        if (settings) return settings;
+      }
+    } else {
+      const settings = soundSetsFrom(group?.caller);
+      if (settings) return settings;
+    }
   }
 }
 

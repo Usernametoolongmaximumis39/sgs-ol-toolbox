@@ -7,10 +7,10 @@ const achievementsByGame = new WeakMap();
 
 export function readNativeAccount(ctx) {
   const login = manager(ctx, 'LoginManager', 'error', m => 'IsOnLine' in m || 'IsAccountLoggingOut' in m);
-  const online = read(() => login.IsOnLine);
-  if (read(() => login.IsAccountLoggingOut) === true || online === false) return { id: '', nickname: '' };
-  const self = read(() => ctx.game.getSelf());
-  const id = read(() => self.ClientId) ?? read(() => self.clientId);
+  const online = read(() => login?.IsOnLine);
+  if (read(() => login?.IsAccountLoggingOut) === true || online === false) return { id: '', nickname: '' };
+  const self = read(() => ctx.game.getSelf?.());
+  const id = read(() => self?.ClientId) ?? read(() => self?.clientId);
   const selfId = /^(?:[1-9]\d*)$/.test(String(id)) ? String(id) : '';
   const nickname = selfId ? String(read(() => self.NickName) || read(() => self.Nickname) || read(() => self.nickname) || '') : '';
   if (selfId && nickname) return { id: selfId, nickname };
@@ -21,14 +21,18 @@ export function readNativeAccount(ctx) {
   return { id: selfId, nickname: '' };
 }
 function manager(ctx, name, event, guard) {
-  const type = read(() => ctx.game.getClass(name));
+  const type = read(() => ctx.game.getClass?.(name));
   const valid = value => value && read(() => value.destroyed) !== true && read(() => guard(value));
-  if (valid(type)) return type;
-  for (const key of ['instance', '_instance', 'Instance', 's_instance']) {
-    const descriptor = read(() => Object.getOwnPropertyDescriptor(type, key));
-    if (descriptor && 'value' in descriptor && valid(descriptor.value)) return descriptor.value;
+  // Some clients expose managers only through the proxy's event listeners.
+  if (type != null) {
+    if (valid(type)) return type;
+    for (const key of ['instance', '_instance', 'Instance', 's_instance']) {
+      const descriptor = read(() => Object.getOwnPropertyDescriptor(type, key));
+      if (descriptor && 'value' in descriptor && valid(descriptor.value)) return descriptor.value;
+    }
   }
-  return findNativeListenerOwner(read(() => ctx.game.getServerProxy()), [event], valid);
+  const proxy = read(() => ctx.game.getServerProxy?.());
+  return proxy == null ? null : findNativeListenerOwner(proxy, [event], valid);
 }
 
 // Projection happens before the client can reuse its packet. Work/storage/UI is deferred.

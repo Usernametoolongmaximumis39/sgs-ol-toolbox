@@ -8,7 +8,7 @@ const {packages} = await validateRepositoryPlugins({root});
 const studio = packages.find(pkg=>pkg.manifest.id==='studio');
 const scripts = new Map(await Promise.all(['full','lite'].map(async edition =>
   [edition,(await bundleCore({root,edition,packages})).code])));
-const out = 'test-results/studio-plugin';
+const out = 'test-results/studio-frame';
 mkdirSync(out,{recursive:true});
 const browser = await chromium.launch({channel:'chrome',headless:true});
 const game = 'https://web.sanguosha.com/220/h5_2/index_1100.php';
@@ -50,7 +50,7 @@ try {
       });
       console.log(first,on,JSON.stringify(s).slice(0,600));
       assert.deepEqual(s.errors,[]);assert.ok(!s.error,s.error);assert.equal(s.active,on);assert.equal(s.studio,true);
-      assert.deepEqual(s.count,Array(5).fill(1));
+      assert.deepEqual(s.count,[+on,1,+on,+on,+on]);
       assert.equal(s.plan,plan);assert.equal(s.menus,+on);
       assert.equal(s.fold,plan==='visor');
       assert.equal(s.navBelowContent,true);
@@ -59,10 +59,12 @@ try {
     await boot(first);
     await check(first==='full');
     if(first==='lite') {
-      await page.locator('[data-quick-entry=search]').click();
-      await page.locator('.st-search input').first().fill('卡牌');
       await page.screenshot({path:out+'/core-without-plugin.png'});
-      await page.locator('[data-quick-entry=search]').click();
+      await page.locator('[data-open-market]').click();
+      await page.locator('.plugin-search').waitFor();
+      await page.locator('[data-category=info]').click();
+      await page.locator('[data-plugin-group="core:connections"]').waitFor();
+      await page.locator('[data-category=game]').click();
       await page.evaluate(async pkg=>{await api().manager.install(pkg)},studio);
       await check(true);
     }
@@ -103,7 +105,7 @@ try {
     await page.screenshot({path:out+'/'+first+'-visor.png'});
     await change('disable');
     await check(false);
-    if(first==='full')await floating.waitFor({state:'visible'});
+    await floating.waitFor({state:'detached'});
     assert.equal(await page.evaluate(()=>api().settings.get('studio.uiPlan.v2')),'visor');
     await page.screenshot({path:out+'/'+first+'-disabled.png'});
     await boot('full'); await check(false);

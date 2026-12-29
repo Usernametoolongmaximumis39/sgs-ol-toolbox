@@ -42,7 +42,7 @@ import { createShell } from '../ui/shell.js';
 import { origin as statsOrigin } from './stats/endpoint.js';
 import { startCoreStats } from './stats/index.js';
 import { createOrigin } from '../ui/studio/origin.js';
-import { mountWorkspace } from '../ui/studio/mount.js';
+import { mountStudioFrame } from '../ui/studio/frame.js';
 import { feedbackRandomId, postFeedback } from './feedback.js';
 import { createInfoSources } from './info-sources.js';
 import { trackDeckEvents } from './deck-events.js';
@@ -70,15 +70,15 @@ export function boot(win = window, mobileSkinPort) {
     ownsPort = true;
     if (mobileSkinPort) api.scope.add(() => { mobileSkinPort.postMessage({ close: true }); mobileSkinPort.close(); });
     const policy = updateGuard(win);
-    return guardToolbox(win, api, (scope, getLogin, code, observeVerification) =>
-      initialize(win, api, mobileSkinPort, scope, getLogin, code, policy, observeVerification), MICROCLIENT, mobileSkinPort, policy);
+    return guardToolbox(win, api, (scope, getLogin, code, observeVerification, recoverDownload) =>
+      initialize(win, api, mobileSkinPort, scope, getLogin, code, policy, observeVerification, recoverDownload), MICROCLIENT, mobileSkinPort, policy);
   });
   if (!mobileSkinPort) return ready;
   return ready.finally(() => {
     if (!ownsPort) { mobileSkinPort.postMessage({ close: true }); mobileSkinPort.close(); }
   });
 }
-async function initialize(win, api, mobileSkinPort, scope, getLogin, code, policy, observeVerification) {
+async function initialize(win, api, mobileSkinPort, scope, getLogin, code, policy, observeVerification, recoverDownload) {
   const startup = createStartupDiagnostics(win, scope, CORE_VERSION);
   if (!MICROCLIENT && installRefreshReentry(win, startup?.trace, scope)) return api;
   installGameInputPrivacy(win, scope);
@@ -93,7 +93,7 @@ async function initialize(win, api, mobileSkinPort, scope, getLogin, code, polic
   const diagnostics = createCardDiagnostics({ journal, scope, version: CORE_VERSION });
   Object.assign(api, { version: CORE_VERSION, journal, diagnostics });
   let bridge;
-  const game = createGameAdapter(win, scope, mobileSkinPort, { watchScene: false, journal,
+  const game = createGameAdapter(win, scope, mobileSkinPort, { watchScene: false, journal, recoverDownload,
     nativeOnly: !!code, readLoginAccount: proxy => bridge?.getLoginAccount(proxy) ?? getLogin?.(proxy) });
   const sceneWatch = createSceneWatch({ game, scope });
   if (!MICROCLIENT) watchNativeVersionChoice(win, game, sceneWatch, scope);
@@ -174,6 +174,7 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
     getFeedbackAccount: getAccount, managedSync, preferenceSync, getStartupDiagnostics: startup?.snapshot, observeVerification,
     canReserveGameViewport: () => MICROCLIENT || Boolean(DEVELOPMENT && win.__SGS_TOOLBOX_DEMO__) || game.canReserveViewport(),
   });
+  mountStudioFrame(shell, BETA);
   if (!scheduledMicroclient) settings.records = openAccountRecords(win, scope, settings,
     error => shell.notify('本机账号记录存储失败，原数据已保留。' + (error?.message || error)));
   const themes = new ThemeRegistry(settings, tokens => shell.applyTheme(tokens), BUILTIN_THEMES);
@@ -229,11 +230,18 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
     standaloneEnabled: () => manager?.slots.get('sgs-player-stats')?.active === true,
   });
   // Keep legacy shanhe-run reporters suppressed even while core reporting is offline.
-  let desk;
   manager = new PluginManager({ journal, store, settings, deckEvents, coreStats: !statsOrigin || !!stats, persistActivationFallback: !DEVELOPMENT && !sharedPackages && !scheduledMicroclient,
     context: {
-      mountStudioPlans(pluginScope, mount) {
-        if (!scope.closed && !pluginScope.closed) desk?.mountPlans(pluginScope, mount);
+      mountStudioWorkspace(pluginScope, mount) {
+        if (scheduledMicroclient || scope.closed || pluginScope.closed) return;
+        const cli = typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__
+          ? require('../dev-cli/session.js').cliBridge({win, scope:pluginScope, game, journal, getAccount, infoSources, settings, deckEvents}) : undefined;
+        shell.attachStudio(pluginScope, () => mount({
+          win, api, game, journal, shell, scope:pluginScope, sceneWatch, settings, backgrounds, manager, themes,
+          getAccount, origin, marketConnection, infoSources, deckEvents, cli,
+          microclient: MICROCLIENT, development: DEVELOPMENT, beta: BETA,
+          ...(DEVELOPMENT || BETA ? {feedbackRandomId, postFeedback} : {}),
+        }));
       },
       core: Object.freeze({ version: CORE_VERSION, distribution: EDITION, platform: MICROCLIENT ? 'microclient' : 'browser' }), window: win, document: win.document, game, ui: shell, themes, cardStyles, backgrounds, audioSchemes,
       infoSources, devBattleContribution: typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__
@@ -258,16 +266,6 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
         shanhe: read(shanheDiagnostics.snapshot) });
     },
   }, { deferStartupMarket: true, batchStartup: true });
-  if (!scheduledMicroclient) {
-    const cli = typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__
-      ? require('../dev-cli/session.js').cliBridge({win, scope, game, journal, getAccount, infoSources, settings, deckEvents}) : undefined;
-    desk = mountWorkspace({
-      win, api, game, journal, shell, scope, sceneWatch, settings, backgrounds, manager, themes, getAccount,
-      origin, marketConnection, infoSources, deckEvents, cli, microclient: MICROCLIENT, development: DEVELOPMENT, beta: BETA,
-      ...(DEVELOPMENT || BETA ? {feedbackRandomId, postFeedback} : {}),
-    });
-    shell.setDesk(desk);
-  }
   if ((typeof __SGS_TOOLBOX_EDITION__ === 'undefined' || __SGS_TOOLBOX_EDITION__ !== 'lite') && !scheduledMicroclient) {
     await registerBundledPackages(manager, scope, onlyPlugin);
     if (scope.closed) return null;

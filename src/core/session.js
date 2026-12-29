@@ -105,7 +105,8 @@ export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
 } = {}) {
   let activeWrapper, restoreCurrent, depth = 0, consoleError = '', nativeErrors = [];
   let loginIdentity, loginEpoch = 0;
-  const native = new Map(), restores = [], stats = { received: 0, console: 0, native: 0, lastType: '', lastAt: null };
+  const native = new Map(), stats = { received: 0, console: 0, native: 0, lastType: '', lastAt: null };
+  const replacedHosts = new WeakMap();
   const duplicates = new Map(); let expiryTimer;
   const pending = [], waiters = []; let drainTimer, draining = false;
   stats.dropped = 0; stats.rejected = 0;
@@ -239,13 +240,16 @@ export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
           return result;
         };
         host.bridge = dispatch;
-        previous?.release();
+        if (previous) {
+          replacedHosts.set(previous.wrapper, previous.host);
+          previous.release();
+        }
         const release = () => {
           entry.active = false;
           if (host.bridge === dispatch) host.bridge = null;
           host.release();
         };
-        entry.release = release; native.set(target, entry); restores.push(release);
+        entry.release = release; native.set(target, entry);
       } catch (error) { nativeErrors.push(`${name}: ${error.message}`); }
     }
     for (const [target, entry] of native) if (!live.has(target)) { entry.release(); native.delete(target); }
@@ -254,7 +258,21 @@ export function installMessageBridge(win, journal, scope, onStatus = () => {}, {
   check();
   if (sceneWatch) scope.add(sceneWatch.watch(check, 500, true));
   else scope.interval(check, 500);
-  scope.add(() => { clearTimeout(expiryTimer); clearTimeout(drainTimer); loginIdentity = undefined; pending.length = 0; for (const resolve of waiters.splice(0)) resolve(); duplicates.clear(); for (const release of restores.reverse()) release(); restoreCurrent?.(); native.clear(); });
+  scope.add(() => {
+    clearTimeout(expiryTimer); clearTimeout(drainTimer); loginIdentity = undefined; pending.length = 0;
+    for (const resolve of waiters.splice(0)) resolve();
+    duplicates.clear();
+    // Replaced targets have already been released. Retaining their cleanup
+    // closures here would keep every old scene alive until page teardown.
+    for (const [target, entry] of [...native].reverse()) {
+      entry.release();
+      // A later hook can put an older wrapper back just before teardown.
+      const previous = replacedHosts.get(target.event);
+      if (previous?.target === target) previous.release();
+    }
+    restoreCurrent?.();
+    native.clear();
+  });
   return { check, getLoginAccount, get error() { return native.size ? '' : [consoleError, ...nativeErrors].filter(Boolean).join('；'); },
     flush: () => scope.closed || (!pending.length && !draining) ? Promise.resolve() : new Promise(resolve => { waiters.push(resolve); schedule(); }),
     getStatus: () => ({ ...stats, pending: pending.length, targets: [...native.values()].map(entry => entry.name), errors: [consoleError, ...nativeErrors].filter(Boolean) }) };

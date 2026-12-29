@@ -86,7 +86,7 @@ function saveLocalJSON(file, value) {
   finally { try { fs.unlinkSync(temp); } catch (_) {} }
 }
 const githubDownloads = typeof MicroclientGithub === 'undefined' ? null :
-  MicroclientGithub.createGithubDownloads({ net, session, enabled: githubAccelerationEnabled });
+  MicroclientGithub.createGithubDownloads({ net, session, adaptive: true, edgeOrigin: isBeta ? '' : PUBLIC_UPDATE_FALLBACK, enabled: githubAccelerationEnabled });
 function startDownload(url, limit, timeout, label = '更新', resource) {
   if (PUBLIC_UPDATE_FALLBACK && url.startsWith(PUBLIC_UPDATE_FALLBACK + '/') && !githubAccelerationEnabled())
     throw new Error('已关闭公共加速节点');

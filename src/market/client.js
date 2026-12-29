@@ -97,7 +97,7 @@ export class MarketClient {
       let response;
       try {
         response = await this.fetchImpl(url, {
-          method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', mode: 'cors',
+          method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error', mode: 'cors',
           ...(new URL(this.baseUrl).protocol === 'http:' ? { targetAddressSpace: 'loopback' } : {}), signal: controller.signal,
         });
       } catch (error) {

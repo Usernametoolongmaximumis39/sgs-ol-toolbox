@@ -70,7 +70,7 @@ const results = await page.evaluate(() => {
  Laya.stage.addChild(v);
  v.updateProgress();
  const reopened=label.text;
- window.wishCheck={scope,windows,themes,otherWrapper};
+ window.wishCheck={scope,windows,themes,otherWrapper,proxy};
  return {initial,changed,negative,reset,labelBeforeClose,rebuiltOnUnchangedUpdate,closed,reopened};
 });
 assert.deepEqual(results.initial,['9.327/13','71.75%']);assert.deepEqual(results.changed,['9.350/13（+0.022）','71.92%（+0.170%）']);assert.match(results.negative,/（-0.130）/);assert.doesNotMatch(results.reset,/（/);
@@ -103,5 +103,46 @@ assert.deepEqual(await page.evaluate(()=>{
  wishCheck.scope.dispose();
  return wishCheck.windows.map(({proBar:{label}})=>[label.text,label.font,label.bold]);
 }), Array.from({length:2},()=>['original','Times New Roman',false]));
-console.log('Ledger Laya wish progress: stable frames, scoped native hooks, reopen, theme and draw regressions passed');
+// Classic recruitment keeps only the parent in WindowInstanceDict, not the wish pages.
+const embedded = await page.evaluate(async () => {
+ const {windows:[general,skin],proxy,themes}=wishCheck;
+ const scope = new Check.ResourceScope();
+ const dispatcher = new Laya.EventDispatcher();
+ const host = Laya.stage.addChild(new Laya.Sprite());
+ const stack = host.viewStack = new Laya.EventDispatcher();
+ const changed = 'VIEW_STACK_SELECTED_PAGE_CHANGED';
+ const caller = {WindowInstanceDict:{getStringKey:name=>name==='SkinOpenWindow'?host:null}};
+ dispatcher.on('OPEN_WINDOW',caller,()=>{});
+ general.removeSelf();skin.removeSelf();
+ const ctx = {window,document,scope,themes,settings:{get:(_,fallback)=>fallback,set(){}},
+  game:{getSelf:()=>({ClientId:1}),getClass:()=>null,getServerProxy:()=>proxy,getDispatcher:()=>dispatcher,loadConfigData:async()=>undefined},
+  reportError(error){if(error) throw error}};
+ ctx.native=Check.createPluginNative(ctx);
+ ctx.ui={...Check.mountPluginUI(ctx,()=>ctx),nativeTheme:Check.createNativeTheme({themes,scope,window}),registerPanel(){}};
+ Check.activateLedger(ctx);
+ const texts=()=>[general,skin].map(v=>v.proBar.LabelField.text);
+ const show=async page=>{
+  stack.displayedChild?.removeSelf();
+  stack.displayedChild=host.addChild(page);
+  stack.event(changed);
+  await Promise.resolve();
+  await Promise.resolve();
+  return texts();
+ };
+ const first=await show(general),second=await show(skin),again=await show(general);
+ host.removeSelf();
+ dispatcher.event('CLOSE_WINDOW','SkinOpenWindow');
+ await Promise.resolve();
+ const closed=texts(),released=!stack.hasListener(changed);
+ Laya.stage.addChild(host);
+ dispatcher.event('OPENED_WINDOW','SkinOpenWindow');
+ await Promise.resolve();
+ const reopen=texts();
+ scope.dispose();
+ return {first,second,again,closed,released,reopen,disposed:texts(),clean:!stack.hasListener(changed)};
+});
+const generalOnly = [results.reset,'original'];
+assert.deepEqual(embedded,{first:generalOnly,second:['original','71.92%'],again:generalOnly,closed:['original','original'],
+ released:true,reopen:generalOnly,disposed:['original','original'],clean:true});
+console.log('Ledger Laya wish progress: embedded tabs, stable frames, scoped native hooks, reopen, theme and draw regressions passed');
 } finally { await browser.close(); }

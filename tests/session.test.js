@@ -242,6 +242,42 @@ test('scene target replacement stops observing the old instance and disposal res
   assert.equal(journal.events.length, 2);
 });
 
+test('disposing the bridge only visits current targets after repeated scene switches', t => {
+  const { scope, replaceTargets } = harness(t);
+  const native = () => 'native';
+  let releasedReads = 0, previous;
+  for (let i = 0; i < 128; i++) {
+    const state = { event: native, detached: false };
+    const target = new Proxy(state, {
+      get(obj, key) {
+        if (key === 'event' && obj.detached) releasedReads++;
+        return obj[key];
+      },
+    });
+    replaceTargets([{ name: 'GameScene', target }]);
+    if (previous) {
+      assert.equal(previous.event, native);
+      previous.detached = true;
+    }
+    previous = state;
+  }
+  assert.notEqual(previous.event, native);
+  scope.dispose();
+  assert.equal(previous.event, native);
+  assert.equal(releasedReads, 0);
+});
+
+test('a hook restoring an earlier bridge wrapper before teardown leaves the original method intact', t => {
+  const native = () => 'native', target = { event: native };
+  const { bridge, scope } = harness(t, [{ name: 'ServerProxy', target }]);
+  const earlier = target.event;
+  target.event = () => earlier.call(target);
+  bridge.check();
+  target.event = earlier;
+  scope.dispose();
+  assert.equal(target.event, native);
+});
+
 test('a later native wrapper remains intact and retained bridge wrappers become inert on disposal', async t => {
   const native = () => 'native', target = { event: native };
   const { bridge, journal, scope } = harness(t, [{ name: 'ServerProxy', target }]);

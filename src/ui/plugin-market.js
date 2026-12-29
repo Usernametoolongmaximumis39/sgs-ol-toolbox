@@ -625,13 +625,26 @@ export function createPluginMarket({ doc, content, settings, scope, getAccount, 
       const installed = manager.list();
       const saved = [...(manager.loadIssues?.keys() || [])].filter(id => !installed.some(item => item.id === id));
       const { packages: plan, pending } = planOfficialPlugins([...installed, ...saved.map(id => ({ id, name: id, enabled: false, active: false }))], catalog.plugins, catalog.core?.version);
+      let ahead;
       for (const entry of plan) {
         if (scope.closed) return;
         checkLibrary(manager, client);
         if (manager.list().some(item => item.id === entry.id)) continue;
         officialStatus = `正在安装 ${completed + 1}/${plan.length}：${entry.name}`; render();
         requireReady(entry, manager.list(), catalog.plugins);
-        const pkg = await client.getPackage(entry);
+        let pkg;
+        if (!(typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) && client.accelerated?.()) {
+          const currentDownload = ahead?.entry === entry ? ahead.download : client.getPackage(entry);
+          const next = plan[plan.indexOf(entry) + 1];
+          ahead = null;
+          if (next && !manager.list().some(item => item.id === next.id)) {
+            const download = client.getPackage(next);
+            // A failed prerequisite can end this batch before the next await.
+            download.catch(() => {});
+            ahead = { entry: next, download };
+          }
+          pkg = await currentDownload;
+        } else pkg = await client.getPackage(entry);
         if (scope.closed) return;
         checkLibrary(manager, client);
         const current = manager.list();

@@ -6,7 +6,6 @@ import {expandHome} from './home-options.js';
 import {pluginMenu} from './plugin-menu.js';
 import {panelHistory} from './panel-history.js';
 import chromeStyles from './chrome.css';
-import surface from './surface.css';
 import {visibility} from './visibility.js';
 import {createParts} from './parts.js';
 import partStyles from './parts.css';
@@ -17,8 +16,6 @@ import {shortPanel} from './short-panel.js';
 import {contextBar} from './context-bar.js';
 import {setupWorkbench} from './workbench.js';
 import {appearance,holdFontWidth} from './appearance.js';
-import palette from './palette.css';
-import shellStyles from './shell.css';
 import workspaceStyles from './workspace.css';
 import previewStyles from './metric-preview.css';
 import barStyles from './bar-editor.css';
@@ -141,34 +138,11 @@ export function enhance(ctx) {
   ctx.rail=ctx.desk.rail=createRail(ctx,saved);
   initManagement(ctx);
   const {shell,ui,scope,desk}=ctx,{shadow,host}=shell;
-  const marketStyles=typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__
-    ? '' : ctx.microclient ? '' : libraryStyles;
-  const style=ui.el('style','',palette+shellStyles+workspaceStyles+previewStyles+barStyles+manageStyles+marketStyles+shortcutStyles+pluginStyles+pluginFit+partStyles+chromeStyles+surface+prepStyles);
+  const marketStyles=ctx.microclient?'':libraryStyles;
+  const style=ui.el('style','',workspaceStyles+previewStyles+barStyles+manageStyles+marketStyles+shortcutStyles+pluginStyles+pluginFit+partStyles+chromeStyles+prepStyles);
   shadow.append(style);
-  const mark=shadow.querySelector('.mark');
-  const update=shadow.querySelector('.brand [data-update-hint]');
-  mark.replaceChildren(ui.glyph('layers'));
-  host.dataset.uiPlan='core';
-  function refreshPlan() {
-    for(const notify of ctx.planChanged)notify();
-    shell.render();
-    shell.fitHUD(true);
-    shell.syncGameViewport();
-  }
-  desk.mountPlans=(planScope,mount)=>{
-    if(ctx.plans)throw Error('座舱形态已经加载');
-    const planContext={...ctx,scope:planScope};
-    planScope.add(()=>{
-      delete ctx.plans;
-      delete ctx.planPicker;
-      host.dataset.uiPlan='core';
-      if(!scope.closed)refreshPlan();
-    });
-    ctx.planPicker=mount(planContext);
-    ctx.plans=planContext.plans;
-    refreshPlan();
-  };
-  const nav=shadow.querySelector('.nav'),footer=shadow.querySelector('.footer'),brand=shadow.querySelector('.brand-name');
+  scope.add(()=>style.remove());
+  const footer=shadow.querySelector('.footer');
   const bar=shadow.querySelector('.qd-bar');
   const home=desk.register('home','常用','我的常用',(root,page)=>launchpad(ctx,root,page));
   desk.expanded=()=>{
@@ -177,6 +151,7 @@ export function enhance(ctx) {
   };
   const titles={home:['常用','star'],widgets:['信息窗','windows'],search:['找功能','search'],access:['授权','access'],origin:['服务说明','info']};
   const aux=ui.el('div','st-aux');
+  scope.add(()=>aux.remove());
   for(const [key,[title,shape]] of Object.entries(titles)){
     const btn=bar.querySelector('[data-quick-entry='+key+']');
     if(!btn)continue;
@@ -206,20 +181,10 @@ export function enhance(ctx) {
     });
   }
   footer.prepend(aux);
-  footer.before(nav);
-  const title = ui.el('span','st-brand',ctx.beta ? '测试版' : '工具箱');
-  if (ctx.beta) {
-    title.style.cssText = 'display:inline-flex;white-space:nowrap;color:var(--gold);font-size:13px;letter-spacing:0';
-    brand.style.minWidth = '40px';
-  }
-  brand.prepend(title);
-  // The first catalog can arrive in the middle of a press. Let its
-  // shortcut take space from the caption, never from another action.
-  if(update)brand.after(update);
   desk.organize=(...args)=>organize(ctx,...args);
-  host.setAttribute('data-studio','');
   initHeight(ctx);
   contextBar(ctx);
   shortPanel(ctx);
   ctx.workbench=setupWorkbench(ctx);
+  ctx.planPicker=ctx.initPlans?.(ctx);
 }

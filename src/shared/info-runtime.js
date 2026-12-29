@@ -2,9 +2,10 @@ import { read } from './safe-read.js';
 export { read } from './safe-read.js';
 
 export function field(packet, key) {
-  for (const node of [packet, read(() => packet.Protocol), read(() => packet.ProtoObj), read(() => packet.protoObj),
-    read(() => packet.data.protoObj), read(() => packet.data.ProtoObj)]) {
-    const value = read(() => node[key]); if (value !== undefined && value !== null) return value;
+  // Resolve wrappers in native getter order. Missing wrappers are routine, but a getter can also throw.
+  for (const node of [packet, read(() => packet?.Protocol), read(() => packet?.ProtoObj), read(() => packet?.protoObj),
+    read(() => packet?.data?.protoObj), read(() => packet?.data?.ProtoObj)]) {
+    const value = read(() => node?.[key]); if (value !== undefined && value !== null) return value;
   }
 }
 export function generalNames(config) {

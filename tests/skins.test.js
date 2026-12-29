@@ -15,7 +15,35 @@ import { isNativeNodeMounted, isNativeNodeVisibleOnStage } from '../src/shared/n
 import { createNativeSkins, openNativeSkinWindow } from '../src/plugins/skins/native.js';
 import { createSkinDownload } from '../src/plugins/skins/download.js';
 import { addSkinDetailControls } from './fixtures/skin-detail-action.js';
-import { createLocalSkins } from '../src/plugins/skins/local.js';
+import { createLocalSkins, createOriginalFormGuard } from '../src/plugins/skins/local.js';
+
+test('原画切形态不覆盖本人下局皮肤，主动恢复原画后保留原生切换', () => {
+  const scope = new ResourceScope();
+  let equipped = 60501, requests = 0;
+  const manager = { GetSelfUsingSkinID: id => id === 605 ? equipped : 0, GetSkinListBySkinID: () => [{}] };
+  const guard = createOriginalFormGuard(scope, () => manager);
+  const seat = {
+    IsSelf: false, form: 1,
+    ChangeOriSkinByState(id, form) { this.form = form; },
+    changeServerOriSkinByState() { requests++; equipped = 0; },
+  };
+  const original = seat.changeServerOriSkinByState;
+  guard([{ Seat: seat }]);
+  guard([{ Seat: seat }]);
+  seat.changeServerOriSkinByState(605, 2);
+  assert.deepEqual([seat.form, equipped, requests], [2, 60501, 0]);
+  guard([]);
+  assert.equal(seat.changeServerOriSkinByState, original);
+  seat.IsSelf = true;
+  guard([{ seat }]);
+  seat.changeServerOriSkinByState(605, 1);
+  assert.deepEqual([seat.form, equipped, requests], [1, 60501, 0]);
+  equipped = 0;
+  seat.changeServerOriSkinByState(605, 2);
+  assert.equal(requests, 1);
+  scope.dispose();
+  assert.equal(seat.changeServerOriSkinByState, original);
+});
 
 test('cross-server cards compare skin titles independently of the owner and filter original portraits separately', async () => {
   const names = await olSkinNames({ loadConfigData: async () => ({ root: { manu: { item: [

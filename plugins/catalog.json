@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.7.106"
+    "version": "0.7.120"
   },
   "plugins": [
     {
       "id": "social",
       "name": "好友与聊天",
-      "version": "0.1.49",
+      "version": "0.1.50",
       "icon": {
         "paths": [
           "M4 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-3.5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -24,14 +24,14 @@
       "apiVersion": 1,
       "description": "好友置顶进房、聊天过滤、快捷台词、黄豆表情与本地气泡",
       "releaseNotes": "导出好友资料和选取本地气泡文件时检查文件权限，切换账号后取消未完成的导出。",
-      "packageUrl": "packages/social/0.1.49.json",
-      "sha256": "2672a60525e4a2c149e1f435051edf0f87fca75e071d76b32289397267be5b7d",
-      "nativeSignature": "739eaf5ecf086fa968ed2e7962820665adb93b7d238339ddd764b4146f5bc9d401e40673c2dbedf2a2e74119adb2a1c8d3599e8297fefb5a32b1c90ee9a97d07"
+      "packageUrl": "packages/social/0.1.50.json",
+      "sha256": "6169602aad76d0c542ce6704ae85c187d85e07c542b5d1c0251b15547525cd38",
+      "nativeSignature": "f89af309b7cc0617540334ac318626729427c9b39f03c72d704a8a2207e4228118557a24ca47e8a063d566ead8ec47ff6c9078b8e8aaf23f68b2d6713c4f260a"
     },
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.68",
+      "version": "0.4.69",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -47,10 +47,10 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "举报取证改用游戏战绩查询缺少的录像。查询需联网，提交举报仍会上传举报材料。",
-      "packageUrl": "packages/player-info/0.4.68.json",
-      "sha256": "a19ffec44972cedaadd1e984f64efecf7d5e599ed9fdc38cb8a4d09b179847a5",
-      "nativeSignature": "74d9fdf829868393534d4fee1f90c2c66d0ad85173e8bcc2eb693c270edfcb84fc6afb61789678ef0d5716ce5cd9375b8be84be348140d3c1e13c9f7ea419c05"
+      "releaseNotes": "改善武将列表筛选，举报和风险提示查询受上传权限控制。联网查询涉及玩家标识，提交举报还会发送所选材料。",
+      "packageUrl": "packages/player-info/0.4.69.json",
+      "sha256": "a2f20865b73a3b2e9259bc2e53ea9bc9f96b9c381dce7d39327a212145365e6f",
+      "nativeSignature": "f31598cb06c27cd41319214980c0820b83534acd0535b30935acfe3a971dd36c48003cf3e82ea8b32124023c9a90a3f0a7abaf33677b5f717f0f74cfb39ff106"
     },
     {
       "id": "card-styles-extra",
@@ -78,7 +78,7 @@
     {
       "id": "backgrounds",
       "name": "自定义背景",
-      "version": "0.2.32",
+      "version": "0.2.33",
       "icon": {
         "paths": [
           "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
@@ -98,14 +98,14 @@
       ],
       "description": "用本地图片、视频或皮肤换背景",
       "releaseNotes": "导入本机背景时可调整取景，改善不同窗口比例下的显示。选择本机文件受文件权限控制，仅自己可见。",
-      "packageUrl": "packages/backgrounds/0.2.32.json",
-      "sha256": "85f8126db3ffcd2419fa54e64e4488b3a35e409e6406645203b566afc25fea94",
-      "nativeSignature": "5af60dda28909eecfe01a63eb8db760c264dac9f185db11736e81e0dd7f333d5be4ca8a62f14f9b32c5eb709fd2e1b63512fb4cad3363c41eede0a410df27704"
+      "packageUrl": "packages/backgrounds/0.2.33.json",
+      "sha256": "6b5dc770292fe1d388a4b3760a8ac7d3b5b2d294c6216be97acec64f4004be8a",
+      "nativeSignature": "4c40d9ac43e60778dc4003b80a2c6c49a877f0c6e1959c266ab71826117c7c7faffc898902961483bb75b5ab3e52cb9c1b4a6e512d3c20d076a8021105c76203"
     },
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.92",
+      "version": "0.2.93",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -121,15 +121,15 @@
       "minCoreVersion": "0.6.469",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "移除山河册里遮挡按钮和方案费用的进阶行牒推广文字。",
-      "packageUrl": "packages/shanhetu/0.2.92.json",
-      "sha256": "b8d556558235ac70e36a0ee0ffd04349a30b08e1e85a76d759775c1c8147e070",
-      "nativeSignature": "1b1f1cb020c74874441450312932c55e2fb71956c8440f7c4eb89f6452eb1fecf33d1311f3d946fa8ca6824a5ebb2a5cac915e3a3bcd6a3fc1fcf058e0b9dd0c"
+      "releaseNotes": "调整战法预览和商店提示，区分尚未同步和确实没有战法的情况。",
+      "packageUrl": "packages/shanhetu/0.2.93.json",
+      "sha256": "be2e10827494d1c8a42c9ff9a1b3240c2891d55bad4d6b89609d56539642aee1",
+      "nativeSignature": "40d3e1f495bd123c47787ef5aacd85cd907363515c9ddade725d4d69e3a926f370d3590981d17e174e55079e1e58d84b62f4a7834d74650c253cba3133c6d604"
     },
     {
       "id": "cards",
       "name": "卡牌",
-      "version": "0.1.146",
+      "version": "0.1.155",
       "icon": {
         "paths": [
           "M9 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
@@ -145,14 +145,14 @@
       "apiVersion": 1,
       "description": "记牌、明牌、牌堆查询与理牌读秒",
       "releaseNotes": "修复部分对局开局洗牌时牌堆数量翻倍的问题，弃牌可按时间、花色、类型或点数排序。",
-      "packageUrl": "packages/cards/0.1.146.json",
-      "sha256": "9d780a71c9ca776f4697fcf44bf0a93ee4bd2a06f84f874e4a1cf3452d853f06",
-      "nativeSignature": "c8bae0520d96325b4af2fb9b0c5d5f79fe6c30396f600c29fe66f910a50eed40d87f6bdafd43492e6d1bee62813883dc63f89711bb82c0bf7781c9d6ba1e450b"
+      "packageUrl": "packages/cards/0.1.155.json",
+      "sha256": "62875c7efa3e626e6e31ee501168df0c5a8db02dfe3cb091ff7b873a78444b78",
+      "nativeSignature": "e03bf5a5fa4e77825f135cad5d81e9cb3d5a7e668db125997658a147df3fd11d3c55fd1fd9958fe43d331f408734cc4a4731191f283db187ec1090714f2d760f"
     },
     {
       "id": "play-assist",
       "name": "出牌辅助",
-      "version": "0.2.96",
+      "version": "0.2.99",
       "icon": {
         "paths": [
           "M6.8 9.4a4.8 4.8 0 1 1 8.2 0",
@@ -169,14 +169,14 @@
       "apiVersion": 1,
       "description": "长按技能、自动确定与武将专属提示",
       "releaseNotes": "新增孙寒华切换形态与花色提示、王明山差值提示，默认开启。完善裴秀的选牌、路线和城池提示。",
-      "packageUrl": "packages/play-assist/0.2.96.json",
-      "sha256": "0b3b84834df8d83a347b559ce710bf766772225663415caf65ca656e9081d7da",
-      "nativeSignature": "efb4ce52bffcdd346ec5db8d7e4977ef0ce9f27a75bef48aa2074ec35ccbb05e88c00763e5d3b562ab7b9eaa41b4836f2e3a9245f139e6a2c5e5b8a28f586209"
+      "packageUrl": "packages/play-assist/0.2.99.json",
+      "sha256": "4e85326ad63845fc449b01d4787e211dcfd1900488db3449ed02df4a6e9e67fe",
+      "nativeSignature": "2dc09b902f617418061433212c722d020f7566cc8d38948f5520db6ec4a48b39a7edbf18bbd7187d4595f464d088e64797e248b3e67dbfb95d40c29ea4ec1c0c"
     },
     {
       "id": "daily-rewards",
       "name": "日常领奖",
-      "version": "0.7.70",
+      "version": "0.7.71",
       "icon": {
         "paths": [
           "M3 8h18v4H3ZM5 12v9h14v-9M12 8v13",
@@ -188,13 +188,13 @@
         "automation"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.590",
+      "minCoreVersion": "0.7.96",
       "apiVersion": 1,
       "description": "签到、任务、邮件与活动自动领奖",
-      "releaseNotes": "开启福利领奖并授权消费后，发财树缺斧时会按游戏当前价格自动购买一把。改善欢乐豆免费领取状态和次数检查。",
-      "packageUrl": "packages/daily-rewards/0.7.70.json",
-      "sha256": "67c7c0e1cad9d4118ee44faac42a509a46cc30113a2248fb8875489b9352809c",
-      "nativeSignature": "2b30f2737afeea2e8c10c1e71951a8ccb02bcf84d6e1301891665506101bb6ae32d20e02edef5e8e9d5f11ba582c595205dab4401bd1ca4c5a5ccaaa79f46005"
+      "releaseNotes": "修复在线奖励、邮件和部分活动漏领，增加主线章节基础奖励和累计祈福达标奖励。根据设置申请剪贴板、上传或消费权限。开启福利领奖并授权消费后，发财树缺斧子时会按游戏定价自动购买一把。",
+      "packageUrl": "packages/daily-rewards/0.7.71.json",
+      "sha256": "7accbddeca2b9198a16d0c3c8caaab44c330e7307c487c361e737ba81242f261",
+      "nativeSignature": "d63d9acb62eeaff344f1a57b3e2e364340dcac594784afda443049ff3c7eceea4620506e7bd18bf3b97e8a0a1f14c2c069631629f217237d617ca1f5ba9f2b00"
     },
     {
       "id": "seckill",
@@ -222,7 +222,7 @@
     {
       "id": "gaizhu",
       "name": "盖主速刷",
-      "version": "0.2.23",
+      "version": "0.2.24",
       "icon": {
         "paths": [
           "M4.5 11.5a7.5 7.5 0 0 1 13-5.1L19.5 8.5M19.5 4.2v4.3h-4.3",
@@ -242,14 +242,14 @@
       ],
       "description": "双人盖主速刷，身份国战单骑挂机",
       "releaseNotes": "自动操作和复制内容时检查相应权限，复制失败会提示原因。实战可能消耗游戏道具或次数。",
-      "packageUrl": "packages/gaizhu/0.2.23.json",
-      "sha256": "2d5d8df78f2c99db404c0a13bd85d34b38a2ffb1119e9f27b46d195f0a3306fe",
-      "nativeSignature": "56acb5d243a653c3c3943f83b2910fa008fcacf7593716cbbac390372900cca5405cee5cb5b220d687515cded856edfb715e5274f2c6bf8a74a49ebe84c73b04"
+      "packageUrl": "packages/gaizhu/0.2.24.json",
+      "sha256": "98c4d670298a5c58af2a5c785d2593ec9d97f8c1f2ed004c0a92fa0fb466b4ef",
+      "nativeSignature": "2fde9690442593402d17328c777616e2a94b55dd8cbb8afe15bf33cb9564e3359b8a2ba51298fbdef9c10730144161b8161dfd0096c0c17864a0752d6dacb706"
     },
     {
       "id": "effects",
       "name": "特效屏蔽",
-      "version": "0.5.26",
+      "version": "0.5.27",
       "icon": {
         "paths": [
           "M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2",
@@ -265,14 +265,14 @@
       "apiVersion": 1,
       "description": "按需屏蔽对局特效与界面提醒",
       "releaseNotes": "修复部分皮肤动作、技能和形态切换特效未按设置屏蔽的问题，保留待机和预览。",
-      "packageUrl": "packages/effects/0.5.26.json",
-      "sha256": "8aeee8d6e08e6f6fc1a312084eabd1201ce0f241c94d6d7adb113db9f55c3db5",
-      "nativeSignature": "a821c310fcad1253dfc85fff8f9eeed6082081227582e528cf2740aa43e2f664c241ee49487aaea8d270aa1e3089705975b6f1acf5abff923c147d6c008a390f"
+      "packageUrl": "packages/effects/0.5.27.json",
+      "sha256": "b42ddffe3d49aaa66d3471b59d2102984ff3649def6ad74f22d26a205020ff10",
+      "nativeSignature": "1c4d0934a8ac0e3248fc82fe4e295d7ae7f8381a6a5e6a5803a04bbde60752ae6e37b0ea6602838d7133b2730a4bace85fa0482ba37608b783fd6e849e06e60c"
     },
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.168",
+      "version": "0.4.171",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -288,14 +288,14 @@
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
       "releaseNotes": "手杀和一将成名皮肤在对局中遵循特效屏蔽设置。导入本机文件时检查文件权限，线上素材仍需联网下载，本地换肤仅自己可见。",
-      "packageUrl": "packages/skins/0.4.168.json",
-      "sha256": "49820f5aa79cee64373b71ff901053f299995dadb587ffafd4f1ea0a6c9a302c",
-      "nativeSignature": "cd959dff05e942d3e10e7f153429eb49d37196d51ed7a1efada6516beab1d8ed9e5fb92ac3b7f2dfd607b382bd7a86496927af9932a446b82eea1f84b9deb100"
+      "packageUrl": "packages/skins/0.4.171.json",
+      "sha256": "cdb0db9d45189ea3c8ad5f4f4e5413276732b9ce78e728ae4be19de3ced5272b",
+      "nativeSignature": "31c2596dba6edb9ac384b586044da20a27f9d7d0e2eb76170bfdea02dc26d70007d7f8465b86e34d2b827c9c2383a4481e88fe40c76d6e6520f2f0f7157c0c0b"
     },
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.124",
+      "version": "0.3.125",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -307,18 +307,18 @@
         "tools"
       ],
       "contractVersion": 1,
-      "minCoreVersion": "0.6.590",
+      "minCoreVersion": "0.7.96",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "云端推理无需提交或补交录像。开启后仍会上传三席用户码、本席手牌、公开操作、余额和结算等对局资料，大模型可能抽查。面板显示签到额度规则。连打会消耗欢乐豆和额度。",
-      "packageUrl": "packages/poker-lobby/0.3.124.json",
-      "sha256": "819b32241764d4a4aaef7351b175c76fedef15c6950f480f4808a015c252fcc9",
-      "nativeSignature": "b29f95ee57d92a518c7ed0752b8525dd93e5202a8254f8f2efe52cc71b91a8b7e8cd35a01867bd63c12eddd6be284f870c708537231e7ff92c3db6965ac1a60e"
+      "releaseNotes": "复制、读取录像和云端操作增加权限检查。启用云端后会上传对局资料，连打会消耗欢乐豆和额度。",
+      "packageUrl": "packages/poker-lobby/0.3.125.json",
+      "sha256": "ad27857f58b6c22b266bd050d491295ce1e96ffcf043c04fabf6026564553f71",
+      "nativeSignature": "f82c3b45adf6983efd3469e60e6fde50efadb17ff92fff2849028f8b79925aed48607e31ea9b839f9bcace73c0d8e044ed67900941bba23336de9e4d00dbe60e"
     },
     {
       "id": "themes-flow",
       "name": "流彩主题包",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "icon": {
         "paths": [
           "M12 3a9 9 0 1 0 0 18 2.2 2.2 0 0 0 2.2-2.2c0-.6-.2-1.1-.6-1.5a2.1 2.1 0 0 1 1.5-3.6h2.1A3.8 3.8 0 0 0 21 10c0-3.9-4-7-9-7Z",
@@ -333,10 +333,10 @@
       "minCoreVersion": "0.6.302",
       "apiVersion": 1,
       "description": "五深三浅共八套渐变与暗纹主题",
-      "releaseNotes": "新增按局势自动切换配色的选项，默认关闭。离桌或关闭后恢复原来的主题。",
-      "packageUrl": "packages/themes-flow/0.1.2.json",
-      "sha256": "4de4878ece5e5427f07d840c60311a8ea1c8453e3b12123420343d5752d970cf",
-      "nativeSignature": "7b23b920e27b4ca38d1c11604329feb103510f298032207af5c7629c9e051583c6b923d48144565be9872d3ffd199c36e4511389b31c81f803a47f692d88110d"
+      "releaseNotes": "可选按局势动态换色，默认关闭。提供千里青绿、赤壁流霞、星汉极光、云锦织金、墨韵烟波、朝霞云绡、天青烟雨与金笺素绫共八套非纯色渐变与纹理主题。",
+      "packageUrl": "packages/themes-flow/0.1.3.json",
+      "sha256": "fca2e9ac7bf7427d77f185bd136079c4c6aaee43a95e3cdc3f1979438583f916",
+      "nativeSignature": "b2d159d47fc687f95bbd5056c66cdc7b52d6d18e111b3b38e33e32337f42f136e3ad796fe65d56bf63f097d00b0a48b4a4c4e14b6caa07eb4bef1ffab549c20b"
     },
     {
       "id": "stargazing",
@@ -366,7 +366,7 @@
     {
       "id": "baisheng",
       "name": "百胜战功",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "icon": {
         "paths": [
           "M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4",
@@ -382,14 +382,14 @@
       "apiVersion": 1,
       "description": "本机记录百胜进度、日期与技能战功",
       "releaseNotes": "导出本机战功时检查文件权限，避免重复导出并显示操作结果。",
-      "packageUrl": "packages/baisheng/0.1.15.json",
-      "sha256": "ece0fa8eaae8261ce699f0b30b1980764f067160cd79fc512b6f8a938c30c12c",
-      "nativeSignature": "f7c9fda054ae2b6f837e00afc382d1a021fa6510d558787047baf76c7be8141dab91fccc5031a9d37097aa6d5c4562da54ed83714aa04e83799ea152a18f7f0b"
+      "packageUrl": "packages/baisheng/0.1.16.json",
+      "sha256": "885432d6032cba666371ac2512809da51bb8b36ed648fd791f8b89a6f19f4a0b",
+      "nativeSignature": "fc1d508571604c3c8e4351d7f6f814989cbc1a14e92b9bef437285326534fd181d0cd4469274aa71889e340d15302758c0b985b564943064929f96c8a1a20108"
     },
     {
       "id": "appearances",
       "name": "出框与胜率统计",
-      "version": "0.4.69",
+      "version": "0.4.70",
       "icon": {
         "paths": [
           "M3 20h18",
@@ -405,15 +405,15 @@
       "minCoreVersion": "0.6.346",
       "apiVersion": 1,
       "description": "统计排位、斗地主、单骑出框与胜率",
-      "releaseNotes": "空闲补收改用游戏战绩查询缺少的录像。查询需联网，主动参与战绩贡献时仍会向服务器上传对局资料。",
-      "packageUrl": "packages/appearances/0.4.69.json",
-      "sha256": "b548de65738ae87797cb62da2864767a486d7ca120b626f657c1539657bf4002",
-      "nativeSignature": "b0831eddcc648f65985d7fb9badc6f9cec81f3fc3d9143cc2cb64accd3d8cca46d39825aae9e649c545f67ef57c78a728ffd9c2543dcba0967e2dd6bc8fb2a06"
+      "releaseNotes": "改善战绩查看与导出，导出包含当前账号全部本机记录。参与战绩贡献时会向服务器上传对局资料，受上传权限控制。",
+      "packageUrl": "packages/appearances/0.4.70.json",
+      "sha256": "f47d688861a0a216a5ef30cf28da1735c4c7b09bdae4a04894479a1c094aecbe",
+      "nativeSignature": "a3f9f50630d9d065fe9a925ad790b29f56df161882b38a33e050e0e87f1bb78fe3a7b72a375a51c4fd5cc0d5b26e35e4220b77f3f2339ea1eff11676fb56a203"
     },
     {
       "id": "ledger",
       "name": "账本",
-      "version": "0.3.48",
+      "version": "0.3.50",
       "icon": {
         "paths": [
           "M6 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18",
@@ -429,9 +429,9 @@
       "apiVersion": 1,
       "description": "余额收支、祈愿、背包与心愿进度",
       "releaseNotes": "可在工具箱内查看本号流水、筛选和导出 Excel。导出前重读本机记录，读取失败时提示可能缺失的流水。已绑定同步服务时仍会上传账号资料、余额和流水。",
-      "packageUrl": "packages/ledger/0.3.48.json",
-      "sha256": "850b8fde1cc0de304b07bd9f074b3bd1ec6adfeac98adfd4bebf319bc59f3aac",
-      "nativeSignature": "eb0b86df5975f7ccba0551e81e84eca25cfcbb4cd0bc3bc24348d53c02a47e16b5c2e3d22820729b284e723d6add8a4379ce9f380d7d09d0d80413c71bf5810f"
+      "packageUrl": "packages/ledger/0.3.50.json",
+      "sha256": "76a03602bd14b51cc6f71544022edd38e4a9865148f77f82724572a0e2db0d2b",
+      "nativeSignature": "61b104d51c419260a3206e429e77ea50c7b26e95d42bc9820e3544ac205a5eda3c8ef7b9af5756036be4847ac450dc381de489788472957d9387511688699309"
     },
     {
       "id": "recharge",
@@ -478,7 +478,7 @@
     {
       "id": "studio",
       "name": "新版座舱",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "icon": {
         "paths": [
           "M3 4h18v16H3z",
@@ -488,13 +488,13 @@
       "priority": 100,
       "categories": [],
       "contractVersion": 1,
-      "minCoreVersion": "0.7.106",
+      "minCoreVersion": "0.7.107",
       "apiVersion": 1,
-      "description": "在中枢之外，提供平显、侧轨、母港和双域四套座舱形态。",
-      "releaseNotes": "可在中枢、平显、侧轨、母港和双域之间切换。停用后回到中枢，再启用可恢复上次选择。",
-      "packageUrl": "packages/studio/0.1.1.json",
-      "sha256": "41c726f33141f7eae3b161ccba6cf41dd671a149482a5495609313dec1a3f096",
-      "nativeSignature": "ddc75203958dae7ac56c9cea6827234b498917278d4a9d067ad55effe332157e2f119178fc24ed0f3dc9556069ad223ee0203de5dc983221b8509492b38fd707"
+      "description": "提供功能搜索、常用入口、信息窗、工作台和多套座舱形态。",
+      "releaseNotes": "提供新版座舱、工作台与布局编辑。停用后使用基础面板，保留已有布局。主动连接本地服务时会共享所选信息。",
+      "packageUrl": "packages/studio/0.1.2.json",
+      "sha256": "7faa4af18602fe1163575b2491e50d8851bc5e559dafdade50dbe04fe76c7f43",
+      "nativeSignature": "63a4a8aa1de5a11e0dd5ea15057d487c9299c347f15d21241b55b4161a21f972131f28813d80e697d83ebfdd61eed793f72d2905d71bd2c2f8b462a822a1cf0d"
     },
     {
       "id": "audio-schemes",

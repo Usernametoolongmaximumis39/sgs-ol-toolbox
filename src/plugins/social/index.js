@@ -12,7 +12,7 @@ import { createChatBubbles, renderBubblePanel } from './bubbles.js';
 import { renderChatPhrases } from './chat-phrases.js';
 
 export const manifest = {
-  id: 'social', name: '好友与聊天', version: '0.1.49', apiVersion: 1, contractVersion: 1,
+  id: 'social', name: '好友与聊天', version: '0.1.50', apiVersion: 1, contractVersion: 1,
   releaseNotes: '导出好友资料和选取本地气泡文件时检查文件权限，切换账号后取消未完成的导出。', minCoreVersion: '0.6.185',
   description: '好友置顶进房、聊天过滤、快捷台词、黄豆表情与本地气泡',
   journalEvents: ['ClientLoginRep'],

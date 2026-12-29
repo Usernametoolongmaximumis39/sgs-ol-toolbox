@@ -12,16 +12,9 @@ test('settings and documentation cover all current official packages and match s
   assert.deepEqual(officialPermissionGuide.map(([id]) => id), officialPluginIds);
   let count = 0;
   for (const [id, name, version] of officialPermissionGuide) {
-    if (id === 'audio-schemes') {
-      const audio = JSON.parse(await readFile(new URL('../standalone/audio-schemes/audio-schemes-0.1.9.json', import.meta.url), 'utf8'));
-      assert.equal(audio.manifest.id, id);
-      assert.equal(audio.manifest.version, version);
-      assert.equal(audio.manifest.name, name);
-    } else {
-      const source = await readFile(new URL('../src/plugins/' + id + '/index.js', import.meta.url), 'utf8');
-      assert.ok(source.includes("version: '" + version + "'"), id);
-      assert.ok(source.includes(name), id);
-    }
+    const source = await readFile(new URL('../src/plugins/' + id + '/index.js', import.meta.url), 'utf8');
+    assert.ok(source.includes("version: '" + version + "'"), id);
+    assert.ok(source.includes(name), id);
     const pkg = { manifest: { id, version }, sha256: '1'.repeat(64) };
     const startup = [], optional = [];
     for (const key of nativePermissionsFor(id)) {

@@ -386,18 +386,25 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
   const applyCompactOpacity = () => host.style.setProperty('--sgs-compact-opacity', String(getCompactOpacity() / 100));
   applyCompactOpacity();
   // Plugins mount their own styles in this shadow root; use the same reading size.
-  const scaleSheet = node => {
-    if (node.nodeType !== 1) return;
-    for (const sheet of [...(node.matches('style') ? [node] : []), ...node.querySelectorAll('style')]) {
-      const scaled = scaleFonts(sheet.textContent);
-      if (scaled !== sheet.textContent) sheet.textContent = scaled;
-    }
+  const scaleSheet = sheet => {
+    const css = sheet.textContent, scaled = scaleFonts(css);
+    if (scaled !== css) sheet.textContent = scaled;
   };
   if (win.MutationObserver) {
     const observer = new win.MutationObserver(records => {
+      // A panel may attach its container first, then append hundreds of
+      // controls. Its subtree already contains those nodes at delivery.
+      const roots = new Set();
       for (const record of records) {
-        if (record.target.nodeType === 1 && record.target.matches('style')) scaleSheet(record.target);
-        for (const node of record.addedNodes) scaleSheet(node);
+        if (record.target.localName === 'style') roots.add(record.target);
+        for (const node of record.addedNodes) {
+          if (node.localName === 'style' || node.firstElementChild) roots.add(node);
+        }
+      }
+      for (const node of roots) {
+        if (roots.has(node.parentElement)) continue;
+        if (node.localName === 'style') scaleSheet(node);
+        if (node.firstElementChild) for (const sheet of node.querySelectorAll('style')) scaleSheet(sheet);
       }
     });
     observer.observe(shadow, { childList: true, subtree: true }); scope.add(() => observer.disconnect());
@@ -910,13 +917,26 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     const focusedTab = shadow.activeElement?.dataset.managementTab;
     const search = previousKey === 'manage:market' && shadow.activeElement?.matches('.plugin-search') ? shadow.activeElement : null;
     const selection = search && [search.selectionStart, search.selectionEnd, search.selectionDirection];
-    const anchors = renderedKey === 'manage:market' ? [...content.querySelectorAll('[data-catalog-key]')]
-      .filter(card => !card.hidden && card.getBoundingClientRect().bottom > content.getBoundingClientRect().top)
-      .map(card => ({ key: card.dataset.catalogKey, top: card.getBoundingClientRect().top })) : [];
+    const anchors = [];
+    if (previousKey === 'manage:market') {
+      let panelTop;
+      for (const card of content.querySelectorAll('[data-catalog-key]')) {
+        if (card.hidden) continue;
+        panelTop ??= content.getBoundingClientRect().top;
+        const rect = card.getBoundingClientRect();
+        if (rect.bottom > panelTop) anchors.push({ key: card.dataset.catalogKey, top: rect.top });
+      }
+    }
     const restoreScroll = () => {
-      if (!viewScroll.restore() || previousKey !== renderedKey) return;
+      if (!viewScroll.restore() || previousKey !== renderedKey || !anchors.length) return;
+      // Refreshing can replace the entire catalog with a loading message.
+      // Look up all surviving cards once, preserving the first visible match.
+      const cards = new Map();
+      for (const card of content.querySelectorAll('[data-catalog-key]')) {
+        if (!card.hidden && !cards.has(card.dataset.catalogKey)) cards.set(card.dataset.catalogKey, card);
+      }
       for (const anchor of anchors) {
-        const card = [...content.querySelectorAll('[data-catalog-key]')].find(card => !card.hidden && card.dataset.catalogKey === anchor.key);
+        const card = cards.get(anchor.key);
         if (card) { content.scrollTop += card.getBoundingClientRect().top - anchor.top; break; }
       }
     };
@@ -943,6 +963,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     // of a sibling must never disconnect this group's focused controls,
     // open details, delayed click handlers or lazy group tabs.
     const changelog = !DEVELOPMENT && hasChangelog && active === 'info' ? changelogPanel(el) : null;
+    const connections = active === 'info' && !sourceFooter ? servicePanel() : null;
     function visibleGroups({ installed, failedPlugins, storageError }) {
       const manager = handlers.manager, registered = [...panels.values()].filter(p => p.category === category);
       const placeholders = [];
@@ -962,6 +983,7 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
       const unavailable = new Set(placeholders.map(spec => spec.pluginId));
       const categoryPanels = [...registered.filter(panel => !unavailable.has(panel.pluginId)), ...placeholders].sort(comparePanelOrder);
       const available = active === 'game' ? selectGamePanels(categoryPanels, gameView) : categoryPanels;
+      if (connections) available.push(connections);
       if (changelog) available.push(changelog);
       const groups = new Map();
       for (const panel of available) {
@@ -1660,9 +1682,17 @@ export function createShell({ window: win, document: doc, settings, scope, getFe
     render();
     if (marketView && first && handlers.market?.() && !deferStartupMarket) scope.timeout(() => marketView.fetchCatalog({ reuse: true }), 1500);
   },
-  setDesk(desk) {
+  attachStudio(pluginScope, mount) {
+    if (handlers.desk) throw Error('座舱已经打开');
+    // Render the core page after the workspace releases its floating panels.
+    pluginScope.add(() => {
+      delete handlers.desk;
+      if (!scope.closed) { render(); fitHUD(); syncGameViewport(); }
+    });
+    const desk = mount();
+    if (pluginScope.closed) return;
     handlers.desk = desk;
-    scope.add(() => desk.close(false));
+    pluginScope.add(() => desk.close(false));
     desk.floating?.registry(registeredPanels);
     render();
     fitHUD();

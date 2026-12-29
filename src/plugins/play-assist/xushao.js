@@ -1,6 +1,6 @@
 import { shownBattleWindow } from './native-window.js';
 import { XUSHAO_POOL } from './xushao-pool.js';
-import { createConflictPicker } from './xushao-picker.js';
+import { createConflictPicker, createFinishButton } from './xushao-picker.js';
 
 const SIDE = 6;
 const CELLS = SIDE * SIDE;
@@ -72,6 +72,20 @@ function availableLines(win) {
       && owner.entry.spell === win.gridSkillIdArr[line.shared] && declared(params, owner))) lines.push(line);
   }
   return lines;
+}
+
+// A missing title in our local pool must not cause an early native cancel.
+// A shared cell also retires the other route through that cell.
+function allResolved(win) {
+  const params = win.args?.[1]?.params;
+  if (!params) return win.matchedIds.length > 0;
+  if (!Number.isInteger(params[0]) || params[0] < 1 || params[0] > CELLS) return false;
+  for (let i = 1; i <= params[0] * 4; i += 4) {
+    const start = params[i], end = params[i + 1];
+    const step = Math.floor(start / SIDE) === Math.floor(end / SIDE) ? 1 : SIDE;
+    if (!win.matchedIds.some(cell => cell >= start && cell <= end && (cell - start) % step === 0)) return false;
+  }
+  return true;
 }
 
 function splitLines(lines) {
@@ -148,6 +162,7 @@ export function createXushaoAssist(ctx, activeScene) {
     cancelTimer();
     current?.restore?.();
     current?.picker?.release();
+    current?.finish?.release();
     current?.preview?.destroy();
     current = null;
   }
@@ -218,6 +233,25 @@ export function createXushaoAssist(ctx, activeScene) {
     });
     if (picker) { picker.key = key; view.picker = picker; }
   }
+  function showFinish(view, visible) {
+    if (!visible) {
+      view.finish?.release();
+      view.finish = null;
+    } else if (!view.finish) {
+      const finish = createFinishButton(ctx, view.win, () => {
+        if (current !== view || view.finish !== finish || ctx.scope.signal.aborted) return;
+        try {
+          const scene = activeScene(), { win } = view;
+          if (ownBoard(ctx, scene) !== win || win.WordsStr !== view.words) { clear(); return; }
+          if (win.isDraging || win.selectIds.length) return;
+          view.fast = true;
+          cancelTimer();
+          update(scene);
+        } catch (error) { ctx.reportError?.(error); }
+      });
+      view.finish = finish;
+    }
+  }
   function update(scene, selected, due = false) {
     const win = ownBoard(ctx, scene);
     if (!win) { clear(); return; }
@@ -231,19 +265,29 @@ export function createXushaoAssist(ctx, activeScene) {
     if (win.isDraging || win.selectIds.length) {
       cancelTimer();
       showChoice(view, null);
+      showFinish(view, false);
       return;
     }
+    showFinish(view, !view.fast && lines.length > 0);
     // A click may arrive while an unrelated line is awaiting acknowledgement.
     // Keep that choice ahead of all ordinary delays, but never send twice.
     const options = choice?.options;
     let picked = options?.find(line => line.key === (selected ?? view.chosen));
-    if (!picked && options && lastSecond(win)) picked = options[Math.floor(Math.random() * options.length)];
+    if (!picked && options && (view.fast || lastSecond(win))) picked = options[Math.floor(Math.random() * options.length)];
     view.chosen = picked?.key;
     showChoice(view, picked ? null : choice);
     if (board.awaiting.size || view.automatic) { cancelTimer(); return; }
     if (picked) return submit(view, picked);
-    if (!automatic) { cancelTimer(); return; }
-    if (due) return submit(view, automatic);
+    if (!automatic) {
+      cancelTimer();
+      if (view.fast && !lines.length && !view.closed && allResolved(win)) {
+        view.closed = true;
+        win.confirmClick();
+        if (current === view) clear();
+      }
+      return;
+    }
+    if (due || view.fast) return submit(view, automatic);
     if (view.cancel) return;
     const timer = setTimeout(() => {
       if (current !== view) return;

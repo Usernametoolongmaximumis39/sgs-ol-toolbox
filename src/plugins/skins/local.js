@@ -81,7 +81,38 @@ function animationLayer(avatar) {
   return [avatar.skinBigSps, avatar.spineSkeleon, avatar.skeleton].find(layer => layer && !layer.destroyed);
 }
 
+// The native skill callback runs on every seat, but its original-art SET always
+// uses the current player's client ID and skin 0, changing future selections.
+export function createOriginalFormGuard(scope, getManager) {
+  const guards = new Map();
+  return uis => {
+    const seats = new Set(uis.map(ui => ui?.Seat ?? ui?.seat));
+    for (const [seat, release] of guards) {
+      if (seats.has(seat)) continue;
+      release();
+      guards.delete(seat);
+    }
+    for (const seat of seats) {
+      if (guards.has(seat) || typeof seat?.changeServerOriSkinByState !== 'function' ||
+          typeof seat.ChangeOriSkinByState !== 'function') continue;
+      guards.set(seat, scope.patch(seat, 'changeServerOriSkinByState', original => function (id, form, ...rest) {
+        if (this === seat) {
+          // A self seat can still show skin 0 while its equipped skin is loading.
+          const localOnly = seat.IsSelf === false || (seat.IsSelf === true && read(() => {
+            const manager = getManager();
+            const equipped = manager?.GetSelfUsingSkinID?.(id);
+            return equipped > 0 && manager.GetSkinListBySkinID(equipped)?.length > 0;
+          }));
+          if (localOnly) return seat.ChangeOriSkinByState(id, form);
+        }
+        return Reflect.apply(original, this, [id, form, ...rest]);
+      }));
+    }
+  };
+}
+
 export function createLocalSkins(ctx) {
+  const guardForms = createOriginalFormGuard(ctx.scope, () => resolveSkinManager(ctx.game));
   const choices = new Map(), imports = new Map(), pending = new Map(), rememberedAttempts = new Map();
   const yjcm = createYjcmCatalogue(ctx);
   const mobile = createMobileCatalogue(ctx);
@@ -752,6 +783,7 @@ export function createLocalSkins(ctx) {
   function refreshSeats() {
     const nextScene = ctx.game.getScene?.();
     const playing = Boolean(ctx.game.isInGame?.());
+    guardForms(playing ? ctx.game.getSeatUIs?.() ?? [] : []);
     const ready = playing && !isShanheBattlePending(nextScene);
     const current = targets(ready);
     const earlyPortraits = !ready && playing && setting(ctx, 'crossServer') && shanheMulliganReady(nextScene);
@@ -1528,6 +1560,7 @@ export function createLocalSkins(ctx) {
     if (choices.size || pending.size || formObservers.size || localGrade.active() || ctx.game.isInGame?.() && (hasModes || motionAccount !== ctx.native.account().id) ||
         ['unlockDynamic', 'unlockSkin', 'otherPlayers', 'crossServer', 'unlockFifthGradeEffects'].some(key => setting(ctx, key))) refresh();
     else {
+      guardForms(ctx.game.isInGame?.() ? ctx.game.getSeatUIs?.() ?? [] : []);
       refreshBattleChrome();
       watchEntry();
     }

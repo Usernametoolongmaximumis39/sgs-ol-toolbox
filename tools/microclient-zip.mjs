@@ -16,3 +16,26 @@ export function zipFiles(files) {
   const end = Buffer.alloc(22), central = Buffer.concat(directory); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(central.length, 12); end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, central, end]);
 }
+
+// Keep the ZIP local record stable across changes to the installer prefix.
+// Unrecognised archives continue to use the original bounded layout.
+export function maxParts(exe, aligned = true) {
+  const unit = 1024 * 1024, limit = 32 * unit;
+  if (!exe.length || exe.length > 8 * limit) throw Error('Invalid Max size');
+  const name = Buffer.from('payload/content-pack.bin');
+  const start = exe.indexOf(name) - 30;
+  if (aligned && start > 0 && start <= limit && exe.readUInt32LE(start) === 0x04034b50 &&
+      exe.readUInt16LE(start + 26) === name.length && !exe.readUInt16LE(start + 28) &&
+      exe.readUInt16LE(start + 6) === 0x800 && exe.readUInt16LE(start + 8) === 8) {
+    const length = 30 + name.length + exe.readUInt32LE(start + 18);
+    const end = start + length, step = Math.round(length / (4 * unit)) * unit;
+    const central = exe.indexOf(name, end) - 46;
+    const bounds = [0, start, start + step, start + 2 * step, start + 3 * step, end, exe.length];
+    if (central >= end && exe.readUInt32LE(central) === 0x02014b50 &&
+        exe.readUInt32LE(central + 20) === exe.readUInt32LE(start + 18) &&
+        exe.readUInt32LE(central + 16) === exe.readUInt32LE(start + 14) &&
+        bounds.every((n, i) => !i || n > bounds[i-1] && n - bounds[i-1] <= limit))
+      return bounds.slice(1).map((n,i) => exe.subarray(bounds[i], n));
+  }
+  return Array.from({ length: Math.ceil(exe.length / limit) }, (_, i) => exe.subarray(i * limit, (i+1) * limit));
+}

@@ -67,7 +67,66 @@ export class PublicMarketClient {
     return downloadGithubFile(this.fetchImpl, url, { limit: client.maxBytes, timeout: client.timeoutMs,
       publicNodes: this.publicNodes(), authenticated, verify: (bytes, response) => validate(JSON.parse(new TextDecoder().decode(bytes)), response) });
   }
+  async sharedCatalog() {
+    if (typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) return;
+    const primary = this.clients[0], edge = this.fallback;
+    let timer, startEdge;
+    const cancelEdge = new AbortController();
+    const wait = new Promise(resolve => { startEdge = resolve; timer = setTimeout(resolve, 400); });
+    const read = async client => {
+      const fetchImpl = (address, options) => {
+        if (client === edge) {
+          const stop = new AbortController();
+          options.signal.addEventListener('abort', () => stop.abort(), { once: true });
+          cancelEdge.signal.addEventListener('abort', () => stop.abort(), { once: true });
+          options.signal = stop.signal;
+        }
+        return this.fetchImpl(address, options);
+      };
+      const reader = new MarketClient({ baseUrl: client.baseUrl, fetchImpl,
+        maxBytes: client.maxBytes, timeoutMs: Math.min(client.timeoutMs, client === primary ? 2500 : 4000) });
+      const { raw, response } = await reader.requestDocument(client.baseUrl + '/catalog.json');
+      const catalog = client.validateCatalog(JSON.parse(raw));
+      return { client, catalog, response };
+    };
+    const official = read(primary).catch(error => { startEdge(); throw error; });
+    let ended = false;
+    const backup = wait.then(() => {
+      if (!ended && this.publicNodes()) return read(edge);
+      throw Error('公共节点已关闭');
+    });
+    try {
+      let result;
+      try { result = await Promise.any([official, backup]); }
+      catch {
+        // Keep the official API proof fallback when both static paths fail.
+        return await this.read(primary, primary.baseUrl + '/catalog.json', (data, response) => {
+          const catalog = primary.validateCatalog(data);
+          this.onCatalog?.(catalog, response);
+          return catalog;
+        }, false);
+      }
+      if (result.client === edge) {
+        // A valid old catalog may hide a plugin-only release. Finish the
+        // bounded official check even when the edge responds first.
+        const current = await official.catch(() => null);
+        if (current) result = current;
+        else if (!this.publicNodes()) throw Error('公共节点已关闭');
+      }
+      this.preferEdge = result.client === edge;
+      this.onCatalog?.(result.catalog, this.preferEdge ? undefined : result.response);
+      return result.catalog;
+    } finally { ended = true; clearTimeout(timer); cancelEdge.abort(); startEdge(); }
+  }
+  accelerated() {
+    return !(typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) && !this.nativeTransport && this.fallback && this.clients.length === 2 &&
+      this.clients[0].baseUrl === GITHUB_MARKET_URL && this.publicNodes();
+  }
   loadCatalog() {
+    if (!(typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) && this.accelerated()) {
+      if (!this.pendingCatalog) this.pendingCatalog = this.sharedCatalog().finally(() => { this.pendingCatalog = null; });
+      return this.pendingCatalog;
+    }
     return this.attempt(client => client.baseUrl === GITHUB_MARKET_URL && !this.nativeTransport
       ? this.read(client, client.baseUrl + '/catalog.json', (data, response) => {
         const catalog = client.validateCatalog(data);
@@ -96,6 +155,15 @@ export class PublicMarketClient {
     }
     if (!path) throw new Error('插件包必须来自发布目录的 packages 目录。');
     const advertised = { ...entry, packageUrl: path };
+    if (!(typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) && this.accelerated()) {
+      const primary = this.clients[0], edge = this.fallback;
+      const validate = data => verifyPackage(primary.validatePackage(advertised, data));
+      return downloadGithubFile(this.fetchImpl, primary.resolvePackageUrl(path), {
+        context: this, adaptive: 'plugin', preferEdge: this.preferEdge, edgeLabel: marketServerLabel(edge.baseUrl), edge: edge.resolvePackageUrl(path), authenticated: true,
+        publicNodes: this.publicNodes(), limit: primary.maxBytes, timeout: primary.timeoutMs,
+        verify: bytes => validate(JSON.parse(new TextDecoder().decode(bytes)))
+      });
+    }
     return this.attempt(client => client.baseUrl === GITHUB_MARKET_URL && !this.nativeTransport
       ? this.read(client, client.resolvePackageUrl(path), data => verifyPackage(client.validatePackage(advertised, data)), true)
       : client.getPackage(advertised).then(pkg => verifyPackage(pkg)));

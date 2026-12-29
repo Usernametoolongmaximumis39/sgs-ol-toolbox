@@ -55,7 +55,8 @@ try {
     return route.fulfill({ body: Buffer.from([8, 6, 7]), headers: { 'access-control-allow-origin': '*' } });
   });
   await page.route(url => url.origin !== origin && url.origin !== 'https://waym.sanguosha.cn', route => route.abort());
-  let allow = false;
+  let allow = false, checks = 0;
+  page.on('request', request => { if (request.url() === ACCESS_URL && request.method() === 'POST') checks++; });
   await page.route(ACCESS_URL, route => allow
     ? route.fulfill({ json: { nonce: route.request().postDataJSON().nonce, allowed: true },
       headers: { 'access-control-allow-origin': origin } })
@@ -92,7 +93,7 @@ try {
           call.hasRequest = typeof JSON.parse(options.data).request === 'string';
           return options.onload({status: 200, finalUrl: options.url, responseText: '{"pin":"7319"}'});
         }
-        if (isAudio) return options.onload({status: 200, responseURL: 'https://unrelated.invalid/redirect', response: new ArrayBuffer(3)});
+        if (isAudio && !window.recovering) return options.onload({status: 200, responseURL: 'https://unrelated.invalid/redirect', response: new ArrayBuffer(3)});
         if (isDynamic) return options.onprogress({ loaded: 200, total: 200 });
         const bytes = new Uint8Array(isImage ? [2,4,6] : [0,127,255]);
         const range = call.range;
@@ -192,6 +193,26 @@ try {
   assert.deepEqual([syncCall.url, syncCall.method, syncCall.source, syncCall.hasRequest, syncCall.anonymous, syncCall.redirect],
     [syncHttp + '/v1/private/request', 'POST', origin, true, true, 'error']);
 
+  // A fresh login fails, then concurrent asset requests recover without an online event.
+  allow = false;
+  await page.goto(gamePage + '?fixture=recovery');
+  await page.evaluate(() => {
+    window.Laya = { stage: { fixtureMarker: 73 } };
+    window.UserData = { self: { ClientId: 42, NickName: '演练' } };
+  });
+  const world = await cdp.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'recovery' });
+  const boot = await cdp.send('Runtime.evaluate', { contextId: world.executionContextId,
+    expression: shim + `\nwindow.recovering = true; ((window) => {\n${metadata}${code}\n})(${facade});` });
+  assert.equal(boot.exceptionDetails, undefined);
+  const key42 = 'sgs-toolbox-access-failure-v1.0000000042';
+  await page.waitForFunction(key => localStorage.getItem(key), key42);
+  const before = checks;
+  allow = true;
+  assert.deepEqual(await Promise.all([download(versionUrl), download(portrait), download(clip)]),
+    [response, { ...response, bytes: [2, 4, 6] }, response]);
+  assert.equal(checks, before + 1);
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), key42), null);
+
   // With no privileged API (normal page boot), the same script and API still work via CORS.
   await page.goto(gamePage + '?fixture=native');
   await page.evaluate(() => {
@@ -209,6 +230,7 @@ try {
   await writeFile(resolve(output, 'result.json'), JSON.stringify({ passed: true, browser: 'Chromium',
     checks: ['one script with isolated privileged download, a wrapped window, and page-realm boot', 'transfer exact binary without page fetch',
       'public OL news during temporary access and failed recheck, other downloads still gated',
+      'after login verification failure, concurrent catalogue, portrait and audio requests recover with one check',
       'fixed routes, redirect rejection, bounded response and cancellation', 'official configuration and installer range validation',
       'page fetch fallback and missing-bridge error', 'non-loopback private HTTP pairing from HTTPS via the userscript bridge'],
     manual: ['iPad Safari Userscripts document-start and large binary download'], calls, news }, null, 2));

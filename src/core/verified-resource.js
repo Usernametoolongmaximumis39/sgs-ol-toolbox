@@ -93,7 +93,7 @@ async function downloadFromUrls(win, spec, signal, limit, timeoutMs, label, urls
         }
         let publicNodes = !MICROCLIENT && file.repository === repository;
         try { publicNodes &&= new Settings(win.localStorage).get('githubDirectNodes', true) !== false; } catch {}
-        return await downloadGithubFile(win.fetch.bind(win), url, { sha256: spec.sha256, crypto: win.crypto, limit,
+        return await downloadGithubFile(win.fetch.bind(win), url, { context: win, adaptive: 'material', sha256: spec.sha256, crypto: win.crypto, limit,
           timeout: timeoutMs, signal, publicNodes });
       } catch (error) {
         if (signal.aborted) throw signal.reason || error;

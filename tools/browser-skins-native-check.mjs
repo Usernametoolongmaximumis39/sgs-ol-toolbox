@@ -2720,6 +2720,20 @@ try {
   assert.equal(configRequests.filter(name => name === 'installer').length, 1, 'the install bootstrap is stored for later refreshes');
   assert.ok(configRequests.includes('range') && configRequests.includes('shard'), `official configuration requests: ${configRequests.join(', ')}`);
   assert.ok(!cloudRequests.some(name => name.startsWith('audio/')), 'browsing does not fetch voice files');
+  await page.evaluate(() => {
+    const { game } = matchSelectorFixture;
+    const download = game.downloadMobileSkinAsset;
+    game.downloadMobileSkinAsset = async () => { throw Error('工具箱未通过核验'); };
+    window.restoreMobileDownload = () => { game.downloadMobileSkinAsset = download; };
+  });
+  await mobileResults.getByRole('button', { name: /94401/ }).click();
+  const accessError = mobilePicker.locator('.load-error');
+  await accessError.getByText('局内预览加载失败').click();
+  await accessError.getByText('工具箱未通过核验').waitFor();
+  await page.screenshot({ path: path.join(output, 'mobile-download-denied.png') });
+  await page.evaluate(() => { restoreMobileDownload(); delete window.restoreMobileDownload; });
+  await mobileResults.getByRole('button', { name: /94401/ }).click();
+  await accessError.waitFor({ state: 'hidden' });
   await mobileQuery.fill('诸葛亮');
   const mobileGeneralFilters = mobilePicker.getByRole('group', { name: '按所属武将筛选' });
   const mobileFilterRows = mobilePicker.locator('[data-result]');

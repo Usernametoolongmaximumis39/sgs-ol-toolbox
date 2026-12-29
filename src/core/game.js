@@ -12,7 +12,10 @@ const STARTUP_SCENE = /(?:^|\.)(?:LoginScene|CreateUserScene|CreateRoleScene|Mai
 const read = fn => { try { return fn(); } catch { return undefined; } };
 const object = value => value && (typeof value === 'object' || typeof value === 'function') ? value : null;
 const alive = value => Boolean(object(value) && read(() => value.destroyed) !== true);
-const children = node => Array.isArray(read(() => node._children)) ? node._children : [];
+const children = node => {
+  const nodes = read(() => node?._children);
+  return Array.isArray(nodes) ? nodes : [];
+};
 function list(value) {
   if (Array.isArray(value)) return value;
   if (!object(value)) return [];
@@ -67,14 +70,14 @@ function sceneName(scene) {
 }
 function isGameScene(scene) {
   return alive(scene) && Boolean(isNativePokerTable(scene) || read(() => scene.SelfSeatUi) || read(() => scene.selfSeatUI)
-    || read(() => scene.seatContainer.seatUIs) || sceneName(scene) === 'GameScene');
+    || read(() => scene.seatContainer?.seatUIs) || sceneName(scene) === 'GameScene');
 }
 function isReplayScene(scene) {
   // Resume means reconnect, not replay. Require explicit replay evidence.
   return Boolean(read(() => scene?.IsReplay) || read(() => scene?.isReplay) || alive(read(() => scene?.replayBar)));
 }
 
-export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = true, readLoginAccount, nativeOnly = false, journal } = {}) {
+export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = true, readLoginAccount, nativeOnly = false, journal, recoverDownload } = {}) {
   const configs = scope ? createConfigData(win, scope) : null;
   let selfClass = null, selfSearchAt = -Infinity;
   let current = null, stage = null, dispatcherOwner = null;
@@ -139,9 +142,9 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
   }
 
   function eventCallerFrom(target, event, predicate) {
-    const handlers = read(() => target._events[event]);
+    const handlers = read(() => target?._events?.[event]);
     for (const entry of Array.isArray(handlers) ? handlers : [handlers]) {
-      const candidate = read(() => entry.caller);
+      const candidate = read(() => entry?.caller);
       if (alive(candidate) && read(() => predicate(candidate))) return candidate;
     }
     return null;
@@ -154,7 +157,17 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
   function stageScene() {
     if (sceneCycle && 'rendered' in sceneCycle) return sceneCycle.rendered;
     const layer = walk(node => node.name === 'SceneLayer' || node.layerOrder === 2);
-    const scene = layer && (children(layer).filter(node => node !== layer && alive(node) && read(() => node.visible) !== false).slice(-1)[0] || null);
+    let scene = null;
+    if (layer) {
+      const nodes = children(layer);
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const node = nodes[i];
+        if (node !== layer && alive(node) && read(() => node.visible) !== false) {
+          scene = node;
+          break;
+        }
+      }
+    }
     if (sceneCycle) sceneCycle.rendered = scene;
     return scene;
   }
@@ -163,18 +176,19 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     const scene = stageScene();
     // SceneData and the scene name may exist before the native scene is mounted.
     // The startup and login scenes must complete using the native viewport.
-    const name = read(() => scene.SceneName) || read(() => scene.sceneName);
+    const name = read(() => scene?.SceneName) || read(() => scene?.sceneName);
     return typeof name === 'string' && name.length > 0 && !STARTUP_SCENE.test(name)
       && read(() => scene.initialized) !== false;
   }
 
   function getScene() {
     if (sceneCycle && 'scene' in sceneCycle) return sceneCycle.scene;
-    const demo = !nativeOnly && read(() => win.__SGS_TOOLBOX_DEMO__.scene);
-    const manager = demo ? null : eventCaller('SWITCH_SCENE', value => 'CurrentScene' in value);
-    const managerScene = read(() => manager.CurrentScene);
-    // The visible scene layer wins during transitions, including return to hall.
+    const demo = !nativeOnly && read(() => win.__SGS_TOOLBOX_DEMO__?.scene);
+    // The visible layer wins during transitions. Only walk for a dispatcher
+    // when the layer has no scene, including during initial mounting.
     const rendered = demo ? null : stageScene();
+    const manager = demo || rendered ? null : eventCaller('SWITCH_SCENE', value => 'CurrentScene' in value);
+    const managerScene = read(() => manager?.CurrentScene);
     const next = alive(demo) ? demo : rendered
       || (alive(managerScene) && read(() => managerScene.visible) !== false ? managerScene : null)
       || walk(node => read(() => node.visible) !== false && (GAME_SCENE.test(sceneName(node)) || isGameScene(node)));
@@ -205,7 +219,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
   }
 
   function getSelf() {
-    const demo = !nativeOnly && read(() => win.__SGS_TOOLBOX_DEMO__.self);
+    const demo = !nativeOnly && read(() => win.__SGS_TOOLBOX_DEMO__?.self);
     if (demo) return demo;
     currentStage();
     const nativeClass = selfClass || getClass('UserData');
@@ -538,7 +552,7 @@ export function createGameAdapter(win, scope, mobileSkinPort, { watchScene = tru
     getRemainingSlash, isInGame: () => isGameScene(getScene()), isReplay: (scene = getScene()) => isReplayScene(scene), canReserveViewport,
     getConfigData: name => configs?.getConfigData(name) || null,
     loadConfigData: (name, options) => configs ? configs.loadConfigData(name, options) : Promise.reject(new Error('配置读取不可用')),
-    ...createGameAssetDownloads(win, scope, mobileSkinPort),
+    ...createGameAssetDownloads(win, scope, mobileSkinPort, recoverDownload),
     supportsMobileSkinConfig: true,
     onSceneChange(fn) {
       if (typeof fn !== 'function') throw new TypeError('Scene subscriber must be a function');

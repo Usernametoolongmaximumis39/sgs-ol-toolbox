@@ -182,3 +182,31 @@ test('only a trusted verifier can authorize package mirrors and a stalled split 
   assert.equal(hash(result), options.sha256);
   assert.deepEqual(ranges, Array(4).fill(descriptor.contents));
 });
+
+test('adaptive downloads learn only verified routes and respect opt-out', async () => {
+  const calls = [];
+  const fetchImpl = async url => {
+    calls.push(url);
+    return file(url === descriptor.cdns[0] || url === origin && calls.length > 3 ? fixture : Buffer.from('bad'));
+  };
+  const opts = { ...options, adaptive: 'media', publicNodes: true };
+  for (let i = 0; i < 2; i++) assert.equal(hash(await downloadGithubFile(fetchImpl, origin, opts)), options.sha256);
+  assert.deepEqual(calls, [origin, descriptor.cdns[0], descriptor.cdns[0]]);
+  await downloadGithubFile(fetchImpl, origin, { ...opts, publicNodes: false, allowRanges: false });
+  assert.equal(calls[3], origin);
+});
+
+test('adaptive queued cancellation consumes no network slot', async () => {
+  const abort = new AbortController();
+  let count = 0, unlock;
+  const gate = new Promise(resolve => { unlock = resolve; });
+  const send = async () => { count++; await gate; return file(); };
+  const start = signal => downloadGithubFile(send, origin, { ...options, publicNodes: true, adaptive: 'media', signal });
+  const jobs = [start(), start()];
+  const third = start(abort.signal);
+  abort.abort();
+  await assert.rejects(third, { name: 'AbortError' });
+  unlock();
+  await Promise.all(jobs);
+  assert.equal(count, 2);
+});

@@ -132,7 +132,8 @@ export function initPlans(ctx){
     for(const undo of restore)undo();
     delete desk.beforeOpen;
     fold.remove();style.remove();
-    for(const name of ['data-ui-plan','data-plan-size','data-plan-fold'])host.removeAttribute(name);
+    host.dataset.uiPlan='core';
+    for(const name of ['data-plan-size','data-plan-fold'])host.removeAttribute(name);
   });
 
   return (container,live,cleanups)=>{

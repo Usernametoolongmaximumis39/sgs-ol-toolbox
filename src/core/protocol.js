@@ -32,9 +32,17 @@ const schemas = {
 };
 const lists = new Set(['CardList', 'CardIDs', 'DestSeatIDs', 'list_card_id', 'Infos', 'GeneralData', 'Params', 'Datas', 'ItemParams', 'MData', 'Players']);
 const shortLists = new Set(['Infos', 'GeneralData', 'DestSeatIDs', 'Players']);
+// Resolve aliases and list handling once. Field order also determines the
+// journal's duplicate signature. No native values are shared across packets.
+for (const [type, fields] of Object.entries(schemas)) {
+  if (fields.length) schemas[type] = [...fields, 'isSend'].map(key => ({
+    key, names: observationFieldNames[key] || cardFieldNames[key] || [key], list: lists.has(key),
+  }));
+}
 export const isObservedMessage = type => typeof type === 'string' && Object.hasOwn(schemas, type);
 const get = (object, key) => { try { return object?.[key]; } catch { return undefined; } };
-const scalar = value => value === null || ['string', 'number', 'boolean'].includes(typeof value) ? (typeof value === 'string' ? value.slice(0, 256) : value) : undefined;
+const scalar = value => typeof value === 'string' ? value.slice(0, 256)
+  : value === null || typeof value === 'number' || typeof value === 'boolean' ? value : undefined;
 const loginUserId = packet => get(packet, 'userID') ?? get(packet, 'UserID') ?? get(packet, 'userId');
 function smallList(value, key) {
   const length = get(value, 'length'), cap = shortLists.has(key) ? 32 : 2048;
@@ -70,16 +78,15 @@ export function projectMessage(type, payload) {
   }
   const fields = schemas[type];
   if (!fields.length) return {};
-  const result = {}, sources = [], queue = [payload], seen = new Set();
+  const result = {}, sources = [], queue = [payload];
   // At most twelve wrapper objects, never their arbitrary nested properties.
   for (let i = 0; i < queue.length && i < 12; i++) {
     const source = queue[i];
-    if (!source || typeof source !== 'object' || seen.has(source)) continue;
-    seen.add(source); sources.push(source);
+    if (!source || typeof source !== 'object' || sources.includes(source)) continue;
+    sources.push(source);
     for (const key of cardPacketWrappers) { const value = get(source, key); if (value && typeof value === 'object' && queue.length < 12) queue.push(value); }
   }
-  for (const key of [...fields, 'isSend']) {
-    const names = observationFieldNames[key] || cardFieldNames[key] || [key];
+  for (const { key, names, list } of fields) {
     let empty;
     outer: for (const source of sources) for (const name of names) {
       const value = get(source, name);
@@ -88,12 +95,12 @@ export function projectMessage(type, payload) {
       if (key === 'Datas' && name === 'data' && !Array.isArray(value) && !ArrayBuffer.isView(value)) continue;
       // Other journal consumers still need the settlement signal with no roster.
       if (key === 'Players' && (!Array.isArray(value) || get(value, 'length') > 32)) continue;
-      const projected = lists.has(key) ? smallList(value, key) : scalar(value);
+      const projected = list ? smallList(value, key) : scalar(value);
       if (projected === undefined) continue;
       if (Array.isArray(projected) && !projected.length) { empty = projected; continue; }
       result[key] = projected; break outer;
     }
-    if (!(key in result) && empty) result[key] = empty;
+    if (empty && !(key in result)) result[key] = empty;
   }
   // The development recorder may learn the game number only at settlement.
   // Keep other versions and login packets on their existing field lists.

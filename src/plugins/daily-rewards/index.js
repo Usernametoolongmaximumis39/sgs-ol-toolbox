@@ -26,8 +26,8 @@ function rewardSceneReady(ctx) {
 }
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.70', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '开启福利领奖并授权消费后，发财树缺斧时会按游戏当前价格自动购买一把。改善欢乐豆免费领取状态和次数检查。', minCoreVersion: '0.6.590', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.71', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '修复在线奖励、邮件和部分活动漏领，增加主线章节基础奖励和累计祈福达标奖励。根据设置申请剪贴板、上传或消费权限。开启福利领奖并授权消费后，发财树缺斧子时会按游戏定价自动购买一把。', minCoreVersion: '0.7.96', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));

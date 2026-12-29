@@ -21,6 +21,11 @@ export async function registerBundledPackages(manager, scope, onlyPlugin) {
     'daily-rewards': REPLACED_REWARD_PACKAGES, effects: REPLACED_EFFECT_PACKAGES, skins: REPLACED_SKIN_PACKAGES,
     shanhetu: REPLACED_SHANHETU_PACKAGES,
     baisheng: REPLACED_BAISHENG_PACKAGES, appearances: REPLACED_APPEARANCE_PACKAGES,
+    studio: [
+      '9ddf3fa46460c2ef14351ab611ffa99e0efe05f9c80d1f8a01b1109039a158d5',
+      '41c726f33141f7eae3b161ccba6cf41dd671a149482a5495609313dec1a3f096',
+      ...(DEVELOPMENT ? ['f729e8e0a063812abc6fd32dc66327c6c8644af3e9e957d9089d51af72523044'] : []),
+    ],
     ...(DEVELOPMENT && { 'audio-schemes': ['14a5455d7b39fa219e23a37b47fb84160fbf240a70de9d4de25dad656e84cdbf',
       '8089902eff8bd8e4183cf34db7841decc849f1debb33b2ca2003467787a6e8cd'],
       social: ['eedafdde424b6459a73f1ace3733ea2be8113980ece70b3b402dc37dcb2335da'] }) };

@@ -189,7 +189,7 @@ try {
         }, win.replyDelay);
       },
     };
-    const getGameContext = { SelfSeatIndex: self.seat.Index, CanOperationInGame: () => true };
+    const getGameContext = { Seat_Cancel(index) { liveWindow.cancels.push([index, replies.length]); }, SelfSeatIndex: self.seat.Index, CanOperationInGame: () => true };
     const names = multi
       ? ['hNs', 'loi', '_oi', 'Rd', 'Ld', 'EUt', 'WFt', 'JH', 'de', 'Kci', 'Q_i', 'mPt', 'cRi', 'lRi']
       : ['aTs', 'oei', 'Cei', 'j_', '$_', 'Okt', 'zOt', 'aJ', 'Se', 'Qri', 'jni', 'xGt', 'Spi', 'gpi'];
@@ -253,14 +253,17 @@ try {
       win.replyDelay = options.replyDelay ?? 220;
       win.size(850, 560);
       win.roleSpEff = { x: options.conflict ? 425 : 200, y: 190 };
+      win.cancels = [];
       win.confirm_btn = new TestButton();
+      win.confirm_btn.size(68, 69);
+      win.confirm_btn.pos(win.roleSpEff.x + 280, win.roleSpEff.y - 190);
       win.helpBtn = {};
       win.hinderBtn = {};
       win.contentSprite = new Laya.Sprite();
       win.contentSprite.mouseEnabled = true;
       win.contentSprite.addDrawChild = cell => win.contentSprite.addChild(cell.sprite);
       win.addChild(win.contentSprite);
-      const lines = options.conflict ? [...board.crossing] : entries;
+      const lines = options.conflict ? [...board.crossing] : options.knownOnly ? entries.slice(0, -1) : entries;
       if (options.conflict && options.extra) lines.push(board.horizontal);
       if (options.pictured) lines.unshift(...board.linked);
       win.args = [null, { seat: options.foreign ? { IsSelf: false, Index: 1 } : self.seat,
@@ -329,6 +332,7 @@ try {
       replaceScene() { currentScene = null; runtime.tick(); },
       state() {
         const win = liveWindow;
+        const finish = win.getChildByName('sgs-xushao-finish');
         const picker = win.getChildByName('sgs-xushao-choice');
         const buttons = picker?._children.filter(node => node instanceof TestButton).map(node => ({
           label: node.label, selected: !!node.selected,
@@ -338,7 +342,9 @@ try {
         const hints = (preview?.graphics.cmds || []).filter(cmd => cmd.cmdID === 'DrawLine' && cmd.lineWidth === 2)
           .map(cmd => [cmd.fromX, cmd.fromY, cmd.toX, cmd.toY]);
         return { randomCalls, timers, gestures, packets, replies, issues, cells: win.items.length,
-          buttons, proxies: document.querySelectorAll('button').length, unchanged: multi
+          finish: finish && [finish.x + 56, finish.y + 20], closed: !win.parent, cancels: win.cancels,
+          buttons, proxies: [...document.querySelectorAll('button')].filter(node => node.textContent !== '一键点完').length,
+          fastProxies: [...document.querySelectorAll('button')].filter(node => node.textContent === '一键点完').length, unchanged: multi
             ? win.initialIds === win.gridSkillIdsArr && win.gridSkillIdsArr[15].join() === board.crossing.map(line => line.spell).join()
             : win.initialIds === win.gridSkillIdArr
             && win.gridSkillIdArr[15] === board.crossing[1].spell, watchers: watchers.size,
@@ -495,6 +501,7 @@ try {
     assert.deepEqual(result.issues, []);
     assert.deepEqual(result.buttons.map(button => button.label).sort(), ['金璧之才 · 默识', '才惠双绝 · 理贤'].sort());
     assert.equal(result.proxies, 2);
+    assert.equal(result.fastProxies, 1);
     assert.equal(result.unchanged, true);
     return result;
   };
@@ -578,9 +585,68 @@ try {
     result = await state();
     assert.deepEqual(result.buttons, [], action);
     assert.equal(result.proxies, 0, action);
+    assert.equal(result.fastProxies, 0, action);
     assert.deepEqual(result.packets, [], action);
   }
   checks.choiceCleanup = true;
+
+  await open({ knownOnly: true });
+  await advance(80);
+  await page.screenshot({ path: resolve('test-results/play-assist', `${prefix}-finish.png`) });
+  await page.mouse.click(...(await state()).finish);
+  assert.equal((await state()).packets.length, 1);
+  await advance(879);
+  assert.equal((await state()).closed, false);
+  await advance(3000);
+  result = await state();
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.packets.map(p => p.name), orderedLines.map(l => l.name));
+  assert.deepEqual(result.cancels, [[2, 4]]);
+  assert.equal(result.closed, true);
+  assert.equal(result.fastProxies, 0);
+  checks.finish = result.packets;
+
+  await open({});
+  await advance(80);
+  await page.mouse.click(...(await state()).finish);
+  await advance(3000);
+  result = await state();
+  assert.equal(result.replies.length, 4);
+  assert.equal(result.closed, false, "unknown achievement stays available for manual input");
+  assert.deepEqual(result.cancels, []);
+
+  await open({ conflict: true, extra: true, replyDelay: 2300 });
+  await advance(2100);
+  assert.equal((await state()).packets.length, 1);
+  await page.getByRole('button', { name: '一键点完' }).press('Enter');
+  await advance(5000);
+  result = await state();
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.packets.length, 2);
+  assert.equal(result.packets[1].time, result.replies[0].time);
+  assert.deepEqual(result.cancels, [[2, 2]]);
+  assert.equal(result.closed, true);
+
+  await open({ noReply: true });
+  await advance(80);
+  await page.mouse.click(...(await state()).finish);
+  await advance(5000);
+  result = await state();
+  assert.equal(result.packets.length, 1);
+  assert.deepEqual(result.cancels, []);
+  assert.equal(result.closed, false);
+
+  for (const action of ['disable', 'close', 'replaceScene']) {
+    await open({ knownOnly: true });
+    await advance(80);
+    await page.mouse.click(...(await state()).finish);
+    await page.evaluate(action => fixture[action](), action);
+    await advance(4000);
+    result = await state();
+    assert.equal(result.packets.length, 1, action);
+    assert.deepEqual(result.cancels, [], action);
+    assert.equal(result.fastProxies, 0, action);
+  }
 
   for (const action of ['beginManual', 'disable', 'close', 'replaceScene', 'dispose']) {
     await open();

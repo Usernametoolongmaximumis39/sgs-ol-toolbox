@@ -6,7 +6,7 @@ import { nativeAnchor } from '../../shared/card-reveals.js';
 import { createBattleReveals } from './battle-reveals.js';
 import { pokerRevealedHand } from '../../shared/card-miniatures.js';
 import { createSkillCounts } from './skill-counts.js';
-import { compareHandTypes } from './hand-order.js';
+import { compareHandTypes, handGroup, smartHandMode } from './hand-order.js';
 import { createHandGrouping, setHandGroupingMode } from './hand-groups.js';
 import { cardNotes, createSourceReader } from './source-description.js';
 import { createSourceTags } from './source-tags.js';
@@ -19,7 +19,18 @@ import { isNativeNodeVisibleOnStage } from '../../shared/native-tree.js';
 import { read } from '../../shared/safe-read.js';
 import { cachedNativeWindow } from '../../shared/window-cache.js';
 
-export const SORT_INHIBITOR_SKILL = 0xde2;
+export const SORT_INHIBITOR_SKILL = 3554;
+function preventsAutoSort(seat) {
+  return [seat.GeneralId, seat.General2Id, seat.General?.CardId, seat.General2?.CardId]
+    .some(id => Number(id) === 576 || Number(id) === 6080) ||
+    seat.HasSkill?.(SORT_INHIBITOR_SKILL) || seat.HasSkill?.(3351);
+}
+
+function cardValue(card, mode) {
+  if (mode !== 'suit') return handGroup(card, mode);
+  const index = [3, 1, 4, 2].indexOf(Number(card?.FlowerOnSeat));
+  return index < 0 ? 4 : index;
+}
 export { REVEAL_COLUMN_LEVELS, REVEAL_OPACITY_LEVELS, nativeAnchor, revealColumns, revealOpacity,
   revealWindowClip, seatRevealAnchor } from '../../shared/card-reveals.js';
 
@@ -32,18 +43,28 @@ export function sortHand(game, mode, { automatic = false } = {}) {
   if (!container || !Array.isArray(container.cardUis)) return false;
   if (isShanheSeatPending(game.getScene?.(), self)) return false;
   if (button?.enabled === false || button?._enabled === false || button?.disabled === true) return false;
-  if (automatic && self?.seat?.HasSkill?.(SORT_INHIBITOR_SKILL)) return false;
+  // The game hides the button without disabling it when ZiRuo locks the hand.
+  const seat = container.seat ?? container.Seat;
+  const seats = [...new Set([self.seat, seat].filter(Boolean))];
+  if (seats.some(owner => owner.CanSortHandCard?.() === false)) return false;
+  if (automatic && (!seats.length || seats.some(preventsAutoSort))) return false;
+  if (container.dragCardUi || container.dragIng || container.switchIng ||
+      container.virtualCardUis?.length || container.virtualGeneralUis?.length) return false;
+  if (mode === 'smart') mode = smartHandMode(self.seat?.GetAllSkills || self.seat?.HasSkill ? self.seat : seat);
+  else if (!['type', 'suit', 'number', 'color'].includes(mode)) return false;
   const cards = container.cardUis;
   const selected = new Map(cards.map(ui => [ui, ui.selected ?? ui.Selected]));
-  if (mode === 'type') {
+  // Native sorting also restores the draw order of cards outside the hand.
+  if (mode === 'type' || (typeof seat?.SortHandCardsCompare === 'function' &&
+      typeof container.SortNormalCards === 'function')) {
     if (typeof container.SortNormalCards !== 'function') return false;
-    const seat = container.seat ?? container.Seat;
     if (typeof seat?.SortHandCardsCompare === 'function') {
       // Let the native operation retain its synchronization and special-skill
       // behavior, with our priority before its equipment / same-card ordering.
       const temporary = new ResourceScope();
       try {
         temporary.patch(seat, 'SortHandCardsCompare', original => function (a, b) {
+          if (mode !== 'type') return cardValue(a, mode) - cardValue(b, mode);
           return compareHandTypes(a, b) || original.call(this, a, b);
         });
         container.SortNormalCards();
@@ -55,17 +76,14 @@ export function sortHand(game, mode, { automatic = false } = {}) {
       for (const ui of cards) {
         if (typeof ui.clear === 'function' && typeof ui.Draw === 'function') { ui.clear(false); ui.Draw(container); }
       }
+      container.redrawOutsideCardsToFront?.();
       container.invalidateLayoutHandCard?.();
     }
   } else {
-    if (mode !== 'suit' && mode !== 'number') return false;
-    const suitOrder = [3, 1, 4, 2];
-    const value = ui => mode === 'number' ? Number(ui.Card?.CardNumber) || 0 :
-      (suitOrder.includes(Number(ui.Card?.FlowerOnSeat)) ? suitOrder.indexOf(Number(ui.Card?.FlowerOnSeat)) : 4);
-    cards.sort((a, b) => value(a) - value(b));
-    if (Array.isArray(container.seat?.HandCards)) {
+    cards.sort((a, b) => cardValue(a.Card, mode) - cardValue(b.Card, mode));
+    if (Array.isArray(seat?.HandCards)) {
       const order = new Map(cards.map((ui, index) => [ui.Card, index]));
-      container.seat.HandCards.sort((a, b) => (order.get(a) ?? cards.length) - (order.get(b) ?? cards.length));
+      seat.HandCards.sort((a, b) => (order.get(a) ?? cards.length) - (order.get(b) ?? cards.length));
     }
     // Match SortNormalCards: layout moves cards but does not reorder the
     // flat renderer's existing graphics commands. Reattach in sorted order.
@@ -75,6 +93,7 @@ export function sortHand(game, mode, { automatic = false } = {}) {
         ui.Draw(container);
       }
     }
+    container.redrawOutsideCardsToFront?.();
     container.invalidateLayoutHandCard?.();
   }
   setHandGroupingMode(container, mode);
@@ -139,12 +158,17 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
   const autoPlay = createShanheAutoPlay(ctx);
   const sortControls = createSortControls(ctx, {
     toggleAutoPlay: autoPlay.toggle,
-    sort(mode) { if (!sortHand(game, mode)) ctx.notify?.('当前手牌暂不能整理'); },
+    sort(mode) {
+      if (sortHand(game, mode)) return true;
+      ctx.notify?.('当前手牌暂不能整理');
+      return false;
+    },
     lock(mode) {
       lockedMode = lockedMode === mode ? null : mode;
       settings.set('lockedSort', lockedMode, true);
       if (lockedMode) sortHand(game, lockedMode, { automatic: true });
       refreshSettings?.();
+      return lockedMode;
     },
   });
 
@@ -241,7 +265,8 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
     const button = self?.sortCardBtn;
     const anchor = settings.get('handSort', true) ? handSortAnchor(window, self) : null;
     const canReplaceSort = button && button.enabled !== false && button._enabled !== false && button.disabled !== true;
-    if (!anchor || (!canReplaceSort && !autoPlayMode) || !sortControls.update(self.cardContainer, lockedMode, autoPlayMode)) {
+    const smart = anchor ? smartHandMode(self.seat?.GetAllSkills || self.seat?.HasSkill ? self.seat : self.cardContainer.seat ?? self.cardContainer.Seat) : 'type';
+    if (!anchor || (!canReplaceSort && !autoPlayMode) || !sortControls.update(self.cardContainer, lockedMode, autoPlayMode, smart)) {
       sortControls.hide(); releaseOriginal(); return;
     }
     if (!canReplaceSort || !sortControls.visible) releaseOriginal();
@@ -250,11 +275,14 @@ export function createNativeEnhancements(ctx, overlay, makeCard, refreshSettings
       original = { alpha: button.alpha ?? 1, mouseEnabled: button.mouseEnabled ?? true };
     }
     if (ownedButton) { button.alpha = 0; button.mouseEnabled = false; }
-    const nextSignature = signature(self.cardContainer);
+    const hand = self.cardContainer;
+    const nextSignature = (lockedMode === 'smart' ? smart + ':' : '') + signature(hand);
     // Sorting detaches and redraws flat card faces. Keep the previous
     // signature until the game has released the card under the pointer.
-    if (nextSignature !== previousSignature && !self.cardContainer.dragCardUi && !self.cardContainer.dragIng) {
-      if (lockedMode) sortHand(game, lockedMode, { automatic: true });
+    if (nextSignature !== previousSignature && !hand.dragCardUi && !hand.dragIng && !hand.switchIng &&
+        !hand.virtualCardUis?.length && !hand.virtualGeneralUis?.length) {
+      const sorted = lockedMode && sortHand(game, lockedMode, { automatic: true });
+      sortControls.setCurrent(sorted ? lockedMode : null);
       previousSignature = nextSignature;
     }
     if (allowAutoPlay) autoPlay.update({ scene, self, state });

@@ -397,7 +397,7 @@ export function createExtendedEffects(ctx, api) {
   }
   function redTree(manager) {
     if (!enabled('redDot')) return;
-    const tree = read(() => manager.tree);
+    const tree = read(() => manager?.tree);
     if (!alive(tree) || typeof read(() => tree.notifyNodeEvent) !== 'function') return;
     if (patch(tree, 'notifyNodeEvent', null, '', (self, args, invoke) => {
       const node = args[0];

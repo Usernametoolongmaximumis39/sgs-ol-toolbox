@@ -39,7 +39,7 @@ try {
       else {
         const chooser = host.locator('.st-choose');
         if (await chooser.isVisible()) await chooser.click();
-        await host.locator(`[aria-controls="${id}"]`).click();
+        await host.locator(`[aria-controls="${id}"][aria-expanded="false"]`).click();
       }
     }
     await section.waitFor({state:'visible'});

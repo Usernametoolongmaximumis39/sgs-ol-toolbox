@@ -11,7 +11,7 @@ import { FLOW_THEMES } from './palettes.js';
 export const manifest = {
   id: 'themes-flow',
   name: '流彩主题包',
-  version: '0.1.2',
+  version: '0.1.3',
   apiVersion: 1,
   contractVersion: 1,
   minCoreVersion: '0.6.302',
@@ -22,7 +22,7 @@ export const manifest = {
   icon: THEMES_FLOW_ICON,
   priority: 50050,
   description: '五深三浅共八套渐变与暗纹主题',
-  releaseNotes: '新增按局势自动切换配色的选项，默认关闭。离桌或关闭后恢复原来的主题。',
+  releaseNotes: '可选按局势动态换色，默认关闭。提供千里青绿、赤壁流霞、星汉极光、云锦织金、墨韵烟波、朝霞云绡、天青烟雨与金笺素绫共八套非纯色渐变与纹理主题。',
 };
 
 const modes = [

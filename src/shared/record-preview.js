@@ -3,6 +3,19 @@ export const orders = ['newest', 'oldest', 'longest', 'shortest'];
 export const recordTime = row => row.at ?? row.endedAt ?? row.frameAt ?? row.time;
 export const winRate = ({ wins, losses }) => wins + losses ? wins / (wins + losses) : null;
 
+// A history contains many repeats of the same item, mode and general names.
+// Keep both hits and misses for this search only, even when reading a large backup.
+export function createRecordNameMatcher(query) {
+  const results = new Map();
+  return name => {
+    const cached = results.get(name);
+    if (cached !== undefined) return cached;
+    const matches = name.toLocaleLowerCase('zh-CN').includes(query);
+    if (results.size < 4096) results.set(name, matches);
+    return matches;
+  };
+}
+
 // Operate on the entire filtered set before paging. A missing duration always sorts last.
 export function orderRecords(rows, order) {
   const byDate = (a, b) => (recordTime(b) || 0) - (recordTime(a) || 0);

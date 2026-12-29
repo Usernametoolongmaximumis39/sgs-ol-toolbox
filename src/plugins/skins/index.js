@@ -10,7 +10,7 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.168', apiVersion: 1, contractVersion: 1,
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.171', apiVersion: 1, contractVersion: 1,
     releaseNotes: '手杀和一将成名皮肤在对局中遵循特效屏蔽设置。导入本机文件时检查文件权限，线上素材仍需联网下载，本地换肤仅自己可见。',
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },

@@ -74,44 +74,58 @@ const panelOperations = new Map([
 // panel gate for earlier packages, including rollback copies.
 const userActions = new Map([
   ['social@0.1.49', ['files']],
+  ['social@0.1.50', ['files']],
   ['player-info@0.4.67', ['upload']],
   ['player-info@0.4.68', ['upload']],
+  ['player-info@0.4.69', ['upload']],
   ['backgrounds@0.2.32', ['files']],
+  ['backgrounds@0.2.33', ['files']],
   ['shanhetu@0.2.91', ['spend', 'clipboard', 'navigation']],
   ['shanhetu@0.2.92', ['spend', 'clipboard', 'navigation']],
+  ['shanhetu@0.2.93', ['spend', 'clipboard', 'navigation']],
   ['daily-rewards@0.7.67', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.68', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.69', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.70', ['spend', 'upload', 'clipboard']],
+  ['daily-rewards@0.7.71', ['spend', 'upload', 'clipboard']],
   ['seckill@0.1.13', ['spend']],
   ['skins@0.4.167', ['files']],
   ['skins@0.4.168', ['files']],
+  ['skins@0.4.169', ['files']],
+  ['skins@0.4.170', ['files']],
+  ['skins@0.4.171', ['files']],
   ['poker-lobby@0.3.121', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.122', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.123', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.124', ['upload', 'files', 'clipboard']],
+  ['poker-lobby@0.3.125', ['upload', 'files', 'clipboard']],
   ['stargazing@0.3.3', ['navigation']],
   ['stargazing@0.3.2', ['navigation']],
   ['appearances@0.4.67', ['files', 'navigation']],
   ['appearances@0.4.68', ['files', 'navigation']],
   ['appearances@0.4.69', ['files', 'navigation']],
+  ['appearances@0.4.70', ['files', 'navigation']],
   ['ledger@0.3.47', ['files']],
   ['ledger@0.3.48', ['files']],
+  ['ledger@0.3.49', ['files']],
+  ['ledger@0.3.50', ['files']],
   ['recharge@0.1.19', ['spend']],
   ['recharge@0.1.20', ['spend']],
   ['baisheng@0.1.15', ['files']],
+  ['baisheng@0.1.16', ['files']],
   ['gaizhu@0.2.22', ['clipboard']],
   ['gaizhu@0.2.23', ['spend', 'clipboard']],
+  ['gaizhu@0.2.24', ['spend', 'clipboard']],
 ]);
 
 // Use the same decision for startup, the settings detail and documentation.
 // Never derive timing from a plugin-supplied field.
 export function nativeTiming(id, version, name) {
-  if (name === 'notify' && id === 'social' && version === '0.1.49') return 'notify';
+  if (name === 'notify' && id === 'social' && ['0.1.49', '0.1.50'].includes(version)) return 'notify';
   if (name === 'notify' && mediatedNotifications.has(id)) {
     // Old ledger alerts and contribution invitations rendered their own UI.
-    if ((id === 'ledger' && !['0.3.47', '0.3.48'].includes(version)) ||
-        (id === 'appearances' && !['0.4.67', '0.4.68', '0.4.69'].includes(version))) return 'startup';
+    if ((id === 'ledger' && !['0.3.47', '0.3.48', '0.3.49', '0.3.50'].includes(version)) ||
+        (id === 'appearances' && !['0.4.67', '0.4.68', '0.4.69', '0.4.70'].includes(version))) return 'startup';
     return 'notify';
   }
   if (userActions.get(id + '@' + version)?.includes(name)) return 'action';

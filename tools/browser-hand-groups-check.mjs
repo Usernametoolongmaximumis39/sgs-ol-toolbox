@@ -57,16 +57,16 @@ try {
     hand.SortNormalCards = () => { hand.seat.HandCards.sort(hand.seat.SortHandCardsCompare); hand.cardUis.sort((a, b) => hand.seat.SortHandCardsCompare(a.Card, b.Card)); hand.layoutHandCard(); };
     Laya.stage.addChild(hand);
     const scope = new HandCheck.ResourceScope(), watchers = new Set();
-    const palette = { accent: '#ddbe78', bg: '#202127', border: '#87744f', borderSoft: '#514935', highlight: '#81744e', muted: '#bbb4a4', text: '#eee3cc' };
+    const palette = { selected: '#534329', hover: '#373636', accent: '#ddbe78', bg: '#202127', border: '#87744f', borderSoft: '#514935', highlight: '#81744e', muted: '#bbb4a4', text: '#eee3cc' };
     const values = new Map();
     const ctx = { window, document, scope, settings: { get: (key, fallback) => values.has(key) ? values.get(key) : fallback, set(key, value) { values.set(key, value); } }, ui: { nativeTheme: { palette, watch(fn) { watchers.add(fn); fn(); return () => watchers.delete(fn); } } } };
     const controller = HandCheck.createHandGrouping(ctx); controller.update(hand);
-    const controls = HandCheck.createSortControls(ctx, { sort() {}, lock() {} }); controls.update(hand, null);
+    const controls = HandCheck.createSortControls(ctx, { sort() {}, lock(mode) { return mode; } }); controls.update(hand, null);
     scope.add(() => controls.dispose());
     const title = new Laya.Text(); title.font = 'Microsoft YaHei'; title.fontSize = 20; title.color = '#eae4d5'; title.pos(30, 24); Laya.stage.addChild(title);
     const names = ['杀', '火杀', '闪', '桃', '酒', '新基本牌', '顺手牵羊', '过河拆桥', '无中生有', '铁索连环', '决斗', '南蛮入侵', '万箭齐发', '火攻', '无懈可击', '五谷丰登', '桃园结义', '借刀杀人', '乐不思蜀', '兵粮寸断', '闪电', '新锦囊', '装备甲', '装备乙'];
     const models = names.map((CardName, i) => ({ CardName, CardId: i + 1, CardBaseType: i >= 22 ? 8 : i >= 6 ? 4 : 2, CardNumber: i % 13 + 1, FlowerOnSeat: i % 4 + 1 }));
-    window.fixture = { hand, scope, controller, values, watchers, palette, title, models, original: CapturedHand.prototype.layoutHandCard,
+    window.fixture = { hand, scope, controls, controller, values, watchers, palette, title, models, original: CapturedHand.prototype.layoutHandCard,
       settle() { hand.cardUis.forEach((ui, i) => { ui.pos(ui.EndX, ui.EndY); ui.zOrder = i; }); const root = hand.getChildByName('sgs-hand-groups'); if (root) root.zOrder = 999; },
       render(indices, width, mode) {
         for (const ui of hand.cardUis) ui.destroy(true);
@@ -148,6 +148,7 @@ try {
     hand.cardUis[1].Selected = true; hand.layoutHandCard(); fixture.settle();
     hand.dragIng = true; hand.layoutHandCard(); const dragHidden = !hand.getChildByName('sgs-hand-groups').visible; hand.dragIng = false;
     hand.virtualCardUis.push({ x: 0, y: 0 }); hand.layoutHandCard(); const virtualHidden = !hand.getChildByName('sgs-hand-groups').visible; hand.virtualCardUis = [];
+    Object.assign(fixture.palette, { selected: '#ddd1b9', hover: '#eee5d3', muted: '#625c51', text: '#332819' });
     fixture.palette.accent = '#644a16'; fixture.palette.bg = '#f8f4e9'; fixture.palette.border = '#927236';
     for (const fn of fixture.watchers) fn();
     hand.cardUis[1].RollOvered = false; hand.layoutHandCard(); fixture.settle();
@@ -158,11 +159,76 @@ try {
   assert.equal(lifecycle.hoverWidth, 136); assert.equal(lifecycle.selectedY, 15); assert.equal(lifecycle.dragHidden, true); assert.equal(lifecycle.virtualHidden, true);
   assert.equal(lifecycle.noControlOverlap, true, JSON.stringify(lifecycle));
   await page.waitForTimeout(100); await page.screenshot({ path: `${out}/light-selected.png` });
+  const sortClip = await page.evaluate(() => {
+    const bar = fixture.hand.getChildByName('sgs-toolbox-hand-sort');
+    bar.getChildByName('type').event('doubleclick');
+    bar.getChildByName('number').event('click', {});
+    if (!bar.getChildByName('type').accessibilityLabel.includes('已固定') ||
+        !bar.getChildByName('number').accessibilityLabel.includes('临时')) throw Error('Missing sort state');
+    const { x, y } = bar.localToGlobal(new Laya.Point(0, 0));
+    return { x: x - 16, y: y - 12, width: bar.width + 32, height: bar.height + 24 };
+  });
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: out + '/fixed-temporary.png', clip: sortClip });
+  await page.evaluate(() => {
+    Object.assign(fixture.palette, { accent: '#ddbe78', bg: '#202127', border: '#87744f',
+      selected: '#534329', hover: '#373636', muted: '#bbb4a4', text: '#eee3cc' });
+    for (const fn of fixture.watchers) fn();
+    fixture.hand.getChildByName('sgs-toolbox-hand-sort').getChildByName('type').event('mouseover');
+  });
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: out + '/fixed-dark.png', clip: { ...sortClip, y: sortClip.y - 26, height: 74, width: 210 } });
+  const smart = await page.evaluate(() => {
+    const { hand, title, controls } = fixture;
+    title.text = '夏晟 · 智能按颜色分组';
+    hand.seat.HasSkill = id => id === 4007;
+    fixture.render([0, 2, 1, 3], 608, 'smart');
+    controls.update(hand, 'smart', null, 'color');
+    controls.setCurrent('smart');
+    const bar = hand.getChildByName('sgs-toolbox-hand-sort');
+    bar.getChildByName('type').event('mouseout');
+    bar.getChildByName('smart').event('mouseover');
+    const hint = bar._children.find(child => child instanceof Laya.Text && child.visible);
+    return { suits: hand.cardUis.map(ui => ui.Card.FlowerOnSeat), fits: hint.textWidth <= hint.width, hint: hint.text };
+  });
+  assert.deepEqual(smart.suits, [3, 4, 1, 2]);
+  assert.ok(smart.fits && smart.hint.includes('颜色'));
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: out + '/smart-color.png', clip: { x: 0, y: 0, width: 650, height: 360 } });
+  const byName = await page.evaluate(() => {
+    const { hand, title, controls } = fixture;
+    title.text = '承启 · 智能按牌名字数分组';
+    hand.seat.HasSkill = id => id === 3482;
+    fixture.render([8, 17, 0, 13], 630, 'smart');
+    controls.update(hand, 'smart', null, 'nameLength');
+    controls.setCurrent('smart');
+    const bar = hand.getChildByName('sgs-toolbox-hand-sort');
+    const hint = bar._children.find(child => child instanceof Laya.Text && child.visible);
+    return { ...fixture.snapshot(), hint: hint.text, fits: hint.textWidth <= hint.width };
+  });
+  assert.deepEqual(byName.order, ['杀', '借刀杀人', '火攻', '无中生有']);
+  assert.equal(byName.xs[2] - byName.xs[1], 136);
+  assert.ok(byName.fits && byName.hint.includes('字数'));
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: out + '/smart-name-length.png', clip: { x: 0, y: 0, width: 675, height: 360 } });
+  const crowded = await page.evaluate(() => {
+    fixture.render(Array.from({length: 120}, (_, i) => i % 24), 420, 'type');
+    const { hand } = fixture;
+    hand.cardUis.sort((a,b) => a.Card.CardId % 7 - b.Card.CardId % 7);
+    hand.layoutHandCard(); fixture.settle();
+    const root = hand.getChildByName('sgs-hand-groups');
+    const labels = root._children.filter(c => c.visible);
+    const valid = labels.every((a,i) => a.y >= hand.NORMAL_Y - 36 && a.y < hand.NORMAL_Y &&
+      a.x >= 0 && a.x + a.width <= 420 && labels.slice(i+1).every(b => a.y !== b.y || a.x+a.width <= b.x || b.x+b.width <= a.x));
+    hand.dragCardUi = hand.cardUis[0]; fixture.controller.update(hand);
+    return { valid, count: labels.length, hidden: !root.visible };
+  });
+  assert.deepEqual(crowded, { valid: true, count: 10, hidden: true });
   const cleaned = await page.evaluate(() => {
     fixture.scope.dispose(); fixture.controller.dispose();
     return { restored: fixture.hand.layoutHandCard === fixture.original, absent: !fixture.hand.getChildByName('sgs-hand-groups'), watchers: fixture.watchers.size };
   });
   assert.deepEqual(cleaned, { restored: true, absent: true, watchers: 0 }); assert.deepEqual(errors, []);
-  await writeFile(`${out}/browser-report.json`, JSON.stringify({ scope: 'Cached official native layout methods + real Laya renderer + synthetic cards; not live game', sourceSha256: createHash('sha256').update(source).digest('hex'), methods: methods.map(code => ({ name: code.slice(0, code.indexOf('(')), sha256: createHash('sha256').update(code).digest('hex') })), checks, lifecycle, cleaned, errors }, null, 2));
+  await writeFile(`${out}/browser-report.json`, JSON.stringify({ scope: 'Cached official native layout methods + real Laya renderer + synthetic cards; not live game', sourceSha256: createHash('sha256').update(source).digest('hex'), methods: methods.map(code => ({ name: code.slice(0, code.indexOf('(')), sha256: createHash('sha256').update(code).digest('hex') })), checks, smart, byName, crowded, lifecycle, cleaned, errors }, null, 2));
   console.log('Hand group browser checks passed:', checks.length, 'scenarios + hover/selection/drag/virtual/theme/disposal');
 } finally { await browser.close(); }

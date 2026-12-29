@@ -1,3 +1,4 @@
+import { createHuamuHint } from './huamu.js';
 import { createQuandaoDisplay } from './quandao.js';
 import { createWangmingshanDisplay } from './wangmingshan.js';
 import { read, field } from '../../shared/info-runtime.js';
@@ -129,6 +130,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
   const tianshu = createTianshuDisplay(ctx), quanyu = createQuanyuDisplay(ctx), zhuohun = createZhuohunDisplay(ctx);
   const peixiu = createPeixiuDisplay(ctx);
   const cailian = createCailianDisplay();
+  const huamu = createHuamuHint();
   const wangmingshan = createWangmingshanDisplay();
   let state = null, disposed = false, proxy = null, proxyCleanup = [], ended = false, currentSeat = null, sourceCard = null, wuxie = null, judgementFlower = null;
   let endedScene;
@@ -151,7 +153,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     // GameContext is closure-local in production builds, not a registered
     // Laya class. Native handlers still enforce its operation restrictions.
     return (inGame ?? snap?.inGame) === true && !(replay ?? snap?.isReplay) && !snap?.pokerTable && gc?.IsViewer !== true &&
-      read(() => gc.IsViewerOrReplay()) !== true && (!requireOperation || read(() => gc.CanOperationInGame()) !== false);
+      read(() => gc?.IsViewerOrReplay?.()) !== true && (!requireOperation || read(() => gc?.CanOperationInGame?.()) !== false);
   }
   function notify(options) { onChange(options); }
   function toggle(id, remember = false) {
@@ -280,7 +282,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     return {id, canLock, label, rapid, dispose:ctx.scope.add(() => { cancel(); rapidRestore?.(); clean.reverse().forEach(fn => fn()); })};
   }
   function clear() {
-    quandao.clear(); jiyu.clear(); cailian.clear(); wangmingshan.clear();
+    huamu.clear(); quandao.clear(); jiyu.clear(); cailian.clear(); wangmingshan.clear();
     tianshu.clear(); quanyu.clear(); zhuohun.clear(); peixiu.clear(); xushao.clear();
     if (!state) return;
     for (const b of state.bindings.values()) b.dispose();
@@ -290,7 +292,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     notify();
   }
   let roomMode;
-  function resetRound() { currentSeat = null; sourceCard = null; wuxie = null; judgementFlower = null; }
+  function resetRound() { huamu.clear(); currentSeat = null; sourceCard = null; wuxie = null; judgementFlower = null; }
   function bind(scene, self) {
     clear(); const s = state = {scene,self,seat:self.seat,bindings:new Map(),clean:[],bar:0,selector:0,submittedBar:-1,submittedSelector:-1,lastSkill:0,pending:false};
     const ged = scene.ged || read(() => ctx.game.getDispatcher());
@@ -719,8 +721,9 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     bind('ClientLoginRep',() => { roomMode = undefined; });
     bind('ClientLeavetableRep',() => { roomMode = undefined; finishRound(); notify(); });
     bind('MsgGamePlayCardNtf',beginRound);
-    bind('MsgReconnectGame',() => { beginRound(); jiyu.reset(); quanyu.clear(); zhuohun.clear(); wangmingshan.clear(); });
+    bind('MsgReconnectGame',() => { beginRound(); huamu.clear(); jiyu.reset(); quanyu.clear(); zhuohun.clear(); wangmingshan.clear(); });
     bind('MsgGameTurnNtf',packet => {
+      huamu.clear();
       if (field(packet,'IsResume')) beginRound();
       const id = Number(field(packet,'SeatID'));
       currentSeat = Number.isInteger(id) && id >= 0 && id < 255 ? id : null;
@@ -730,6 +733,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
     bind('GsCGamephaseNtf',packet => {
       const seat = Number(field(packet,'SeatID'));
       if (Number.isInteger(seat) && seat >= 0 && seat < 255) currentSeat = seat;
+      if (field(packet, 'Round') === 0) huamu.clear();
       if (state && field(packet, 'Round') === 0) zhuohun.startTurn(seatUIs(state.scene, state.self), seat);
       wuxie = null;
     });
@@ -738,7 +742,14 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       if (state) zhuohun.observe(packet, state.self, seatUIs(state.scene, state.self));
     });
     bind('GsCTriggerSpellEnq',() => { wuxie = null; });
+    function hint(kind, packet) {
+      if (!state || (kind === 'card' && !huamu.active)) return;
+      if (kind === 'spell' && field(packet, 'SpellID') !== 3116) return;
+      if (alive(state, undefined, false)) huamu.observe(state.self, kind, packet);
+    }
+    bind('MsgNtfUseCardType', packet => hint('convert', packet));
     bind('PubGsCUseCard',packet => {
+      hint('card', packet);
       wuxie = null;
       const id = Number(field(packet,'CardID')), meta = read(() => ctx.game.getCardMeta(id));
       const rawSpell=Number(field(packet,'spellID') ?? field(packet,'SpellID') ?? field(packet,'spellId'));
@@ -749,6 +760,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
         castId:rawSpell,redMaterials:[1,2].includes(Number(meta?.suit)),mayBeSha:spell===1 || read(()=>field(packet,'Spell').IsThis(1))===true};
     });
     bind('PubGsCUseSpell',packet => {
+      hint('spell', packet);
       wuxie = null;
       const ids=field(packet,'CardIDs');
       if (!Array.isArray(ids) || !ids.length || ids.length>128) return;
@@ -817,6 +829,7 @@ export function createRuntime(ctx, getSettings, onChange = () => {}) {
       const options = getSettings();
       // Pause/temporary operation restrictions suspend execution, not this round's configuration.
       quandao.update(self, Boolean(options.quandaoCount) && live);
+      huamu.update(self, live || (huamu.active && alive(s, scene, false)));
       wangmingshan.update(live && options.wangmingshanAssist ? self : null);
       cailian.update(live && options.sunhanhuaAssist ? self : null);
       jiyu.update(scene, self, options.jiyuAssist && (live || alive(s, scene, false, { allowTrusteeship: true, allowDead: true })));

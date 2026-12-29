@@ -9,7 +9,7 @@ export async function matchesGithubDigest(bytes, digest, crypto = globalThis.cry
   return await contentSha256(bytes, crypto) === digest;
 }
 
-async function bodyBytes(response, limit) {
+async function bodyBytes(response, limit, progress) {
   if (Number(response.headers.get('content-length')) > limit) throw Error('下载超过大小限制');
   const reader = response.body.getReader(), chunks = [];
   let length = 0;
@@ -20,6 +20,7 @@ async function bodyBytes(response, limit) {
       length += value.length;
       if (length > limit) throw Error('下载超过大小限制');
       chunks.push(value);
+      progress?.(length);
     }
   } finally { void reader.cancel().catch(() => {}); }
   const bytes = new Uint8Array(length);
@@ -47,7 +48,7 @@ async function attempt(parent, timeout, run) {
   }
 }
 
-async function readFile(fetchImpl, url, accept, { limit, validate, parts, signal, budget, headerTimeout, stop }) {
+async function readFile(fetchImpl, url, accept, { limit, validate, parts, signal, budget, headerTimeout, stop, progress }) {
   const headers = accept ? { Accept: accept } : {};
   const get = async (signal, range) => {
     const response = await fetchImpl(url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer',
@@ -93,7 +94,7 @@ async function readFile(fetchImpl, url, accept, { limit, validate, parts, signal
     } catch (error) { if (signal.aborted) throw error; }
     finally { parts.busy = false; }
   }
-  return validate(await bodyBytes(response, limit), response);
+  return validate(await bodyBytes(response, limit, progress), response);
 }
 
 async function blobProof(bytes, file, limit, subtle) {
@@ -148,11 +149,120 @@ export function firstVerified(jobs, signal, delay) {
   });
 }
 
+// Only independently verified payloads use this queue. A route is remembered
+// after verification, never on status or arrival of the first chunk.
+const histories = new WeakMap();
+const waiting = new Set();
+let transfers = 0;
+// At most two payloads, each with at most one hedge. A queued cancellation
+// must not start a network request when another transfer releases a slot.
+function queued(signal, run) {
+  return new Promise((resolve, reject) => {
+    const cancel = () => { waiting.delete(start); reject(signal.reason || Error('下载已取消')); };
+    function start() {
+      waiting.delete(start);
+      signal?.removeEventListener('abort', cancel);
+      transfers++;
+      run().then(resolve, reject).finally(() => {
+        transfers--;
+        waiting.values().next().value?.();
+      });
+    }
+    if (signal?.aborted) cancel();
+    else if (transfers < 2) start();
+    else { waiting.add(start); signal?.addEventListener('abort', cancel, { once: true }); }
+  });
+}
+let apiRetry = 0;
+function adaptiveRead(fetchImpl, file, checked, limit, timeout, signal, group, edge, preferEdge, edgeLabel, context) {
+  if (!histories.has(context)) histories.set(context, new Map());
+  const winners = histories.get(context);
+  const large = limit > 20000000 || /[.]exe[.]part[0-9]+$/.test(file.file);
+  const key = group + (large ? ':large' : ':small');
+  const last = winners.get(key);
+  const origin = file.origin;
+  const healthKey = url => key + ':' + new URL(url).host;
+  const candidates = [origin, ...(edge ? [edge] : []), ...(!large ? file.cdns : []), ...file.proxies]
+    .filter(url => url === origin || !(winners.get(healthKey(url))?.until > Date.now()));
+  if (last && last.until > Date.now() && globalThis.navigator?.onLine !== false) {
+    const i = candidates.findIndex(url => new URL(url).host === last.host);
+    if (i > 0) candidates.unshift(...candidates.splice(i, 1));
+  }
+  if (edge && candidates.includes(edge) && preferEdge && (!last || last.until <= Date.now())) candidates.unshift(...candidates.splice(candidates.indexOf(edge), 1));
+  if (!large && Date.now() >= apiRetry) candidates.push(file.contents);
+  candidates.push(origin);
+  return attempt(signal, timeout, parent => new Promise((resolve, reject) => {
+    const active = new Set(), errors = new Set();
+    let done = false, timer, next = 0;
+    const finish = (err, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      parent.removeEventListener('abort', abort);
+      for (const job of active) job.stop.abort();
+      if (err) reject(err); else resolve(value);
+    };
+    const abort = () => finish(parent.reason);
+    parent.addEventListener('abort', abort, { once: true });
+    function tick() {
+      if (done) return;
+      clearTimeout(timer);
+      const now = Date.now();
+      let healthy = false;
+      for (const job of active) {
+        const idle = now - job.last;
+        if (idle > (job.bytes ? 2500 : 3000) && next < candidates.length) {
+          job.stop.abort(Error('线路停滞'));
+          continue;
+        }
+        if (idle < (job.bytes ? 1300 : 600) &&
+            (now - job.start < 1500 || job.bytes * 1000 >= (now - job.start) * 98304)) healthy = true;
+      }
+      if (!healthy && active.size < 2 && next < candidates.length) {
+        const url = candidates[next++];
+        const job = { start: now, last: now, bytes: 0, stop: new AbortController() };
+        active.add(job);
+        const api = url === file.contents;
+        const send = async (address, opts) => {
+          const res = await fetchImpl(address, opts);
+          if (api && [403,429].includes(res.status)) {
+            apiRetry = Math.max(Date.now() + 60000, Date.now() + (Number(res.headers.get('retry-after')) || 0) * 1000,
+              res.headers.get('x-ratelimit-remaining') === '0' ? Number(res.headers.get('x-ratelimit-reset')) * 1000 || 0 : 0);
+          }
+          return res;
+        };
+        attempt(job.stop.signal, timeout, local => readFile(send, url, api ? rawAccept : null, {
+          limit, validate: checked, signal: local, budget: timeout,
+          progress(n) { job.last = Date.now(); job.bytes = n; }
+        })).then(value => {
+          if (done) return;
+          winners.delete(healthKey(url));
+          if (!api) winners.set(key, { host: new URL(url).host, until: Date.now() + 600000 });
+          finish(null, value);
+        }, err => {
+          active.delete(job);
+          if (done) return;
+          if (url !== origin && !api && !/HTTP 404/.test(err.message)) {
+            const old = winners.get(healthKey(url));
+            const isolate = /SHA-256|校验失败/.test(err.message) || old?.failed > Date.now() - 600000;
+            winners.set(healthKey(url), { failed: Date.now(), until: isolate ? Date.now() + 600000 : 0 });
+          }
+          errors.add(url === edge && edgeLabel ? edgeLabel + '：' + err.message : err.message);
+          if (!active.size && next === candidates.length) finish(Error([...errors].join('、')));
+          else tick();
+        });
+      }
+      if (next < candidates.length) timer = setTimeout(tick, 150);
+    }
+    tick();
+  }));
+}
+
 // Callers supply an independent SHA-256 or validate the package against a
 // trusted catalog. Metadata without either proof only accepts GitHub or its
 // independently verified Git blob. The public nodes never supply the proof.
 export async function downloadGithubFile(fetchImpl, url, { limit, timeout = 12000, signal,
-  publicNodes = false, directFetch, sha256, verify, authenticated = false, crypto = globalThis.crypto, allowRanges = true } = {}) {
+  publicNodes = false, directFetch, sha256, verify, authenticated = false, crypto = globalThis.crypto, allowRanges = true, adaptive, edge, preferEdge, edgeLabel, context = fetchImpl } = {}) {
   const file = rawFile(url);
   if (!file || !Number.isSafeInteger(limit) || limit < 1 || !Number.isFinite(timeout) || timeout <= 0)
     throw Error('GitHub 下载参数无效');
@@ -171,6 +281,11 @@ export async function downloadGithubFile(fetchImpl, url, { limit, timeout = 1200
     Math.max(1, timeout / (tasks.length + 2))));
   const failures = [];
   const trusted = !!(sha256 || authenticated);
+  if (!(typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__) && publicNodes && trusted && adaptive && !directFetch) {
+    const safeEdge = edge && url.startsWith(policy.root + 'plugins/packages/') &&
+      edge === 'https://update.3gs.xyz/' + file.file ? edge : undefined;
+    return queued(signal, () => adaptiveRead(fetchImpl, file, checked, limit, timeout, signal, adaptive, safeEdge, preferEdge, edgeLabel, context));
+  }
   if (publicNodes) {
     let proof;
     if (!trusted && typeof crypto?.subtle?.digest === 'function') {

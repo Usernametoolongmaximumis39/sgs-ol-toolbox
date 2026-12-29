@@ -1521,3 +1521,48 @@ test('武娘 takes armour before other equipment, then hands; unavailable cards 
  }
  hand.CanBeSelected=false;win.equipCardUis=[];win.enterWindow();f.runtime.tick();await flush();assert.equal(sent.length,5);
 });
+
+test('化木按良缘桃酒和无色用牌刷新原生标记，忽略打出和他人用牌', t => {
+  const { self, runtime, proxy, gc } = fixture(t);
+  class State {
+    get CardWordsOpened() { return this.Opened; }
+    CardStateCardWords(card) { return this.Opened && card.color !== this.Targets[0] ? '化木' : ''; }
+  }
+  const state = Object.assign(new State(), { Opened:false, Targets:[2] });
+  self.seat.HasSkill = id => id === 3114;
+  self.seat.GetSeatState = id => { assert.equal(id,515); return state; };
+  let labels;
+  self.cardContainer.skillOrStateDataChange = () => {
+    labels = [1,2,0].map(color => state.CardWordsOpened ? state.CardStateCardWords({color}) : '');
+  };
+  const use = data => proxy.event('MsgNtfUseCardType', { Protocol: { castSeatId:0, useType:1, ...data } });
+  proxy.event('PubGsCUseSpell', { SeatID:0, SpellID:3116, Params:[3,0], CardIDs:[] });
+  assert.deepEqual(labels,['','化木','化木']);
+  use({ fromSpellId:3116, spellId:82, color:0 });
+  assert.deepEqual(labels,['化木','','化木']);
+  use({ type:1, color:0, cardIds:[] });
+  assert.deepEqual(labels,['化木','化木','化木']);
+  gc.CanOperationInGame = () => false;
+  runtime.tick();
+  gc.CanOperationInGame = () => true;
+  use({ color:2, castSeatId:1 });
+  use({ color:1, useType:2 });
+  proxy.event('PubGsCUseCard',{SeatID:0,useType:2});
+  assert.deepEqual(labels,['化木','化木','化木']);
+  use({ type:2, color:1, cardIds:[2,4] });
+  assert.deepEqual(labels,['','化木','化木']);
+  use({ type:2, color:0, cardIds:[2,3] });
+  assert.deepEqual(labels,['化木','化木','化木']);
+  assert.deepEqual(state.Targets,[2]);
+  assert.equal(state.Opened,false);
+  for (const reset of [() => use({}), () => proxy.event('PubGsCUseCard',{SeatID:0,useType:1}),
+    () => proxy.event('MsgGameTurnNtf',{SeatID:1}), () => proxy.event('GsCGamephaseNtf',{Round:0}),
+    () => proxy.event('MsgReconnectGame',{}), () => runtime.dispose()]) {
+    use({color:0});
+    assert.equal(labels[0],'化木');
+    reset();
+    assert.deepEqual(labels,['','','']);
+    assert.equal(state.CardStateCardWords,State.prototype.CardStateCardWords);
+    assert.equal(Object.hasOwn(state,'CardWordsOpened'),false);
+  }
+});

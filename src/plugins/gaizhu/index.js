@@ -3,7 +3,7 @@ import { durationOf } from './model.js';
 import { createGaiZhu } from './runtime.js';
 
 export const manifest = {
-  id: 'gaizhu', name: '盖主速刷', version: '0.2.23', apiVersion: 1, contractVersion: 1,
+  id: 'gaizhu', name: '盖主速刷', version: '0.2.24', apiVersion: 1, contractVersion: 1,
   releaseNotes: '自动操作和复制内容时检查相应权限，复制失败会提示原因。实战可能消耗游戏道具或次数。',
   minCoreVersion: '0.6.555', dependencies: ['baisheng'], description: '双人盖主速刷，身份国战单骑挂机',
   icon: GAIZHU_ICON, priority: 21000, categories: ['automation'],

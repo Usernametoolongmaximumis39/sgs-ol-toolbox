@@ -2,7 +2,7 @@ import { BAISHENG_ICON } from '../../ui/plugin-icons.js';
 import { read, field, generalNames, downloadJSON } from '../../shared/info-runtime.js';
 import { definitions, evaluate, validSnapshot } from './model.js';
 import { achievementExport } from './export.js';
-export const manifest = { id: 'baisheng', name: '百胜战功', version: '0.1.15', apiVersion: 1, contractVersion: 1,
+export const manifest = { id: 'baisheng', name: '百胜战功', version: '0.1.16', apiVersion: 1, contractVersion: 1,
   releaseNotes: '导出本机战功时检查文件权限，避免重复导出并显示操作结果。', minCoreVersion: '0.6.222', categories: ['info'], icon: BAISHENG_ICON, priority: 31000,
   description: '本机记录百胜进度、日期与技能战功' };
 

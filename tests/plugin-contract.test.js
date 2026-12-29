@@ -192,7 +192,8 @@ test('plugin contract: real manager and shell keep order and collapse through re
   assert.ok(h.shell.shadow.querySelector('.tabs')); assert.deepEqual(groupOrder(h.shell), ['placement']);
   assert.ok(h.shell.shadow.querySelector('[data-contract-panel=main]'));
   h.shell.shadow.querySelector('[data-category=info]').click();
-  assert.deepEqual(groupOrder(h.shell), ['placement', ...(!DEVELOPMENT && hasChangelog ? ['core:changelog'] : [])]);
+  assert.deepEqual(groupOrder(h.shell), ['placement', 'core:connections', ...(!DEVELOPMENT && hasChangelog ? ['core:changelog'] : [])]);
+  assert.match(h.shell.shadow.querySelector('[data-plugin-group="core:connections"]').textContent, /服务连接开始检测.*联网校验未执行/);
   assert.ok(h.shell.shadow.querySelector('[data-contract-panel=help]'));
 });
 

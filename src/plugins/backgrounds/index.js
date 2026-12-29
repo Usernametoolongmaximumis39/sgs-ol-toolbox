@@ -15,7 +15,7 @@ import { createFraming, framingStyles } from './framing.js';
 const nativeSkinShortcut = { code: 'KeyK', ctrl: true, alt: true };
 
 export const manifest = {
-  id: 'backgrounds', name: '自定义背景', version: '0.2.32', apiVersion: 1, contractVersion: 1,
+  id: 'backgrounds', name: '自定义背景', version: '0.2.33', apiVersion: 1, contractVersion: 1,
   releaseNotes: '导入本机背景时可调整取景，改善不同窗口比例下的显示。选择本机文件受文件权限控制，仅自己可见。', minCoreVersion: '0.6.329', dependencies: ['skins'], categories: ['appearance'], priority: 31000,
   icon: BACKGROUNDS_ICON,
   description: '用本地图片、视频或皮肤换背景',

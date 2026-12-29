@@ -1239,6 +1239,79 @@ test('cards panel keeps actual limitations and omits redundant status and query 
   } finally { env.close(); }
 });
 
+test('管亥实装技能列表触发固定智能，按点数而非花色或类型排序', () => {
+  const env = setup();
+  try {
+    env.self.seat.GetAllSkills = () => [{ ID: 3685 }, { ID: 3686 }];
+    env.self.seat.HasSkill = id => id === 3685 || id === 3686;
+    env.cardModels[2].CardNumber = 1;
+    env.settings.set('lockedSort', 'smart');
+    env.activate();
+    assert.deepEqual(env.container.cardUis.map(ui => ui.Card.CardId), [3, 2, 1]);
+    assert.deepEqual(env.container.seat.HandCards.map(card => card.CardId), [3, 2, 1]);
+    assert.match(env.container.getChildByName('sgs-toolbox-hand-sort').getChildByName('smart').toolTip, /点数.*固定/);
+  } finally { env.close(); }
+});
+
+test('固定智能随技能变化切换，切换手牌期间不重绘，移除技能后恢复类型', () => {
+  const env = setup();
+  try {
+    let skill = 4007;
+    env.self.seat.HasSkill = id => id === skill;
+    env.settings.set('lockedSort', 'smart');
+    env.container.switchIng = true;
+    const order = () => env.container.cardUis.map(ui => ui.Card.CardId);
+    env.activate();
+    assert.deepEqual(order(), [1, 2, 3]);
+    env.container.switchIng = false;
+    env.send('MsgGameTurnNtf', { SeatID: 1 });
+    assert.deepEqual(order(), [2, 1, 3]);
+    const smart = env.container.getChildByName('sgs-toolbox-hand-sort').getChildByName('smart');
+    assert.match(smart.toolTip, /颜色.*固定/);
+    for (const [id, label, expected] of [[102, '花色', [2, 3, 1]], [3948, '点数', [2, 3, 1]], [0, '类型', [1, 2, 3]]]) {
+      skill = id;
+      env.send('MsgGameTurnNtf', { SeatID: 0 });
+      assert.ok(smart.toolTip.includes(label));
+      assert.deepEqual(order(), expected);
+      assert.deepEqual(env.container.seat.HandCards.map(card => card.CardId), expected);
+    }
+    assert.equal(env.settings.get('lockedSort'), 'smart');
+  } finally { env.close(); }
+});
+
+test('蒋琬不自动整理，自若锁定随原生许可即时生效和解除', () => {
+  const env = setup();
+  try {
+    const { self, container, game } = env;
+    self.seat.GeneralId = 576;
+    env.settings.set('lockedSort', 'number');
+    env.activate();
+    const order = () => container.cardUis.map(ui => ui.Card.CardId);
+    assert.deepEqual(order(), [1, 2, 3]);
+    const bar = container.getChildByName('sgs-toolbox-hand-sort');
+    bar.getChildByName('suit').event('doubleclick');
+    assert.deepEqual(order(), [1, 2, 3]);
+    assert.match(bar.getChildByName('suit').toolTip, /已固定/);
+    self.seat.GeneralId = 6080;
+    assert.equal(sortHand(game, 'number', { automatic: true }), false);
+    container.seat.CanSortHandCard = () => false;
+    self.sortCardBtn.visible = false;
+    for (const mode of ['type', 'suit', 'number']) {
+      assert.equal(sortHand(game, mode), false);
+      bar.getChildByName(mode).event('click');
+      assert.deepEqual(order(), [1, 2, 3]);
+      assert.deepEqual(container.seat.HandCards.map(card => card.CardId), [1, 2, 3]);
+    }
+    container.seat.CanSortHandCard = () => true;
+    bar.getChildByName('number').event('click');
+    assert.deepEqual(order(), [2, 3, 1]);
+    assert.match(bar.getChildByName('number').toolTip, /临时/);
+    assert.match(bar.getChildByName('suit').toolTip, /已固定/);
+    assert.equal(env.settings.get('lockedSort'), 'suit');
+    assert.equal(sortHand(game, 'type', { automatic: true }), false);
+  } finally { env.close(); }
+});
+
 test('type, suit and number sorting use native card objects and preserve selected state', () => {
   const env = setup();
   try {
@@ -1669,7 +1742,7 @@ test('sort controls hide and restore a saved position when the viewport clips it
     env.settings.set('nativeSortOffset', offset);
     env.activate();
     const bar = env.container.getChildByName('sgs-toolbox-hand-sort');
-    assert.deepEqual(bar._children.filter(child => ['spacing', 'type', 'suit', 'number'].includes(child.name)).map(child => child.name), ['spacing', 'type', 'suit', 'number']); assert.equal(bar.getChildByName('drag'), undefined);
+    assert.deepEqual(bar._children.filter(child => ['spacing', 'type', 'suit', 'number', 'smart'].includes(child.name)).map(child => child.name), ['spacing', 'type', 'suit', 'number', 'smart']); assert.equal(bar.getChildByName('drag'), undefined);
     assert.equal(bar.visible, true);
     assert.equal(bar.x, 433); assert.equal(bar.y, 28);
     env.window.innerWidth = 340;

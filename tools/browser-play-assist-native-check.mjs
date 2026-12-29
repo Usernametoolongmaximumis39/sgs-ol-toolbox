@@ -1,3 +1,4 @@
+import { nativeWallpaperFixture } from './native-wallpaper-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -376,7 +377,54 @@ try {
   assert.deepEqual(manualChecks, prompts.map(([prompt, cards]) => ({ name:'btnOK', prompt, cards })));
   await page.evaluate(() => { ironChain.restoreChain(); ironChain.dispose(); });
   assert.equal(await ironChainOK(),false,'disabling the plugin restores the native OK state immediately');
+  await page.evaluate(()=>Laya.stage.removeChildren());
+  await checkHuamu(page,process.env.SGS_CLIENT_SOURCE || resolve('test-results/reference/client-static/sgsGame_a.js'),resolve(output,'huamu.png'));
   assert.deepEqual(errors,[]);
-  await writeFile(resolve(output,'native-report.json'),JSON.stringify({checks:['long press / release suppression / unlock / native confirmation','58x26 stacked rows / adjacent skills / multiple locks','badge inside button / dark and light themes','resize / skill reuse / setting toggle','badge click passes through / cleanup restores handler','迁附 native long press owns lock / 驭势 absent','山河图 initial Wuxie cancels via Ai; self-targeted delayed tricks, counters, opponent turns and ordinary battles stay manual','铁索 zero-target OK dispatches native recast, selected targets dispatch native OK, converted cards and specific responses keep native behaviour'],compactBadges,wuxieChecks,ironChainChecks,ironChainMaterialChecks,recastExclusions,manualChecks,errors},null,2));
+  await writeFile(resolve(output,'native-report.json'),JSON.stringify({checks:['化木 native tags / 良缘桃酒 / 虚拟无色 / 丈八红黑 / cleanup','long press / release suppression / unlock / native confirmation','58x26 stacked rows / adjacent skills / multiple locks','badge inside button / dark and light themes','resize / skill reuse / setting toggle','badge click passes through / cleanup restores handler','迁附 native long press owns lock / 驭势 absent','山河图 initial Wuxie cancels via Ai; self-targeted delayed tricks, counters, opponent turns and ordinary battles stay manual','铁索 zero-target OK dispatches native recast, selected targets dispatch native OK, converted cards and specific responses keep native behaviour'],compactBadges,wuxieChecks,ironChainChecks,ironChainMaterialChecks,recastExclusions,manualChecks,errors},null,2));
   console.log('PASS Laya long press / stacked badges / resize / unlock / cleanup / 山河图无懈 / 铁索连环 / 绮武 / 装备 / 决斗');
 }finally{await browser.close();}
+
+// Offline only. Run the cached client's hand refresh and state-label methods in Laya.
+
+async function checkHuamu(page, source, output) {
+  const { nativeMethod, nativeClass } = await nativeWallpaperFixture(source);
+  const methods = ['skillOrStateDataChange','skillCardLabelChange','cardMultiSkillCheck']
+    .map(name => nativeMethod('rti',name)).join(',');
+  const result = await page.evaluate(({methods, remark, stateClass, color}) => {
+    const proxy = new Laya.EventDispatcher(), scope = new AssistNative.ResourceScope();
+    const build = new Function('jni','vei','y9t','xGt','F9t',`
+      class rE { get Opened(){return false} get CardWordsOpened(){return this.Opened} }
+      class HF {static None=0;static Red=1;static Black=2;static Heart=1;static Diamond=2;static Spade=3;static Club=4;static ${color}}
+      ${stateClass}
+      return [new Mp(),{${remark}},{${methods}}]`);
+    const [state,seat,container] = build({GetActiveTraitItems:()=>[]},{GetCardTag:()=>''},
+      {GetInstance:()=>({Name:'化木'})},{HUAMU_ONLINE:3114},class {});
+    Object.assign(seat,{Index:0, HasSkill:id=>id===3114, GetSeatState:id=>id===515 && state,
+      seatStateDic:{forEach:fn=>fn(515,state)}, SetCardChangeRes:()=>'', SetCardUIRes:()=>''});
+    const self={seat,cardContainer:container,skillItems:[]}, scene={SelfSeatUi:self};
+    Object.assign(container,{seat,updateCardAvatarSkill(){},cardUis:[1,2,3,4].map(FlowerOnSeat=>({
+      Card:{FlowerOnSeat,TagArr1:[],AddCardTag(tag){this.TagArr1.push(tag)}},
+      SetChangeSkill(){},UpdataCardMultiSkill(){},UpdateMultiSkill(){},IsSkillChangeStatus(){}
+    }))});
+    const runtime=AssistNative.createRuntime({scope,window,settings:{get:(_,v)=>v},ui:{},game:{getScene:()=>scene,getSnapshot:()=>({inGame:true}),
+      getServerProxy:()=>proxy,getClass:()=>null},reportError:e=>{throw e;}},()=>({}));
+    const results=[];
+    for(const [i,title] of ['良缘桃','良缘酒','虚拟无色','丈八红黑','停用后'].entries()){
+      if(i===4) runtime.dispose();
+      else proxy.event('MsgNtfUseCardType',{Protocol:{castSeatId:0,useType:1,type:i===2?1:2,
+        spellId:[3,82,1,1][i],fromSpellId:i<2?3116:0,color:0,cardIds:i===3?[1,2]:[]}});
+      const tags=container.cardUis.map(ui=>ui.Card.TagArr1.join(''));
+      results.push(tags);
+      const row=new Laya.Text();
+      row.fontSize=20;row.color='#f2d9ab';row.pos(35,40+48*i);
+      row.text=title.padEnd(8,'　')+tags.map((tag,j)=>['红桃','方块','黑桃','梅花'][j]+' '+(tag||'——')).join('     ');
+      Laya.stage.addChild(row);
+    }
+    scope.dispose();
+    return results;
+  },{methods,remark:nativeMethod('Ggs','SetCardUIRemark'),stateClass:nativeClass('Mp'),color:nativeMethod('HF','GetColorByFlower')});
+  const all=Array(4).fill('化木');
+  assert.deepEqual(result,[['','','化木','化木'],['化木','化木','',''],all,all,Array(4).fill('')]);
+  await page.waitForTimeout(120);
+  await page.screenshot({path:output});
+}

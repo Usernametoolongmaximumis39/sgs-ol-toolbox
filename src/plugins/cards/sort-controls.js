@@ -1,7 +1,7 @@
 import { panelViewport, reportPanelOverflow } from '../../shared/panel-viewport.js';
 import { canvasTurn } from '../../shared/card-reveals.js';
 
-const SORT_WIDTH = 136, AUTO_WIDTH = 34, HEIGHT = 24, LIFT = HEIGHT / 4;
+const SORT_WIDTH = 172, AUTO_WIDTH = 34, HEIGHT = 24, LIFT = HEIGHT / 4;
 const HINT_GAP = 4;
 const MOUSE_DRAG_DISTANCE = 4, TOUCH_DRAG_DISTANCE = 8, LONG_PRESS_MS = 300, DOUBLE_CLICK_MS = 300;
 
@@ -56,7 +56,8 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
   const reportOverflow = reportPanelOverflow(ctx);
   let root = null, container = null, buttons = [], dragging = null;
   let releasedPress = null, lastSortClick = null;
-  let locked = null, autoMode = null, hint = null, hintFits = true;
+  let smartMode = 'type';
+  let current = null, locked = null, autoMode = null, hint = null, hintFits = true;
   let releaseStageEvents = null, releaseTheme = null;
   let offset = settings.get('nativeSortOffset', { x: 0, y: 0 });
   if (!Number.isFinite(offset?.x) || !Number.isFinite(offset?.y)) offset = { x: 0, y: 0 };
@@ -70,6 +71,8 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
     const bounds = placementBounds(window, container, root.width, root.height, moved);
     const base = sortControlsOrigin(container);
     let x = base.x + position.x, y = base.y + position.y;
+    // Accommodate the extra smart button without overwriting saved offsets.
+    if (bounds && !dragOffset && x > bounds.right && x - bounds.right <= 36) x = bounds.right;
     const fits = bounds && (dragOffset || (x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom));
     root.visible = Boolean(fits);
     reportOverflow(!fits);
@@ -193,7 +196,15 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
       item.sprite.graphics.clear();
       if (selected || item.hover || item.sprite === focused) rounded(item.sprite.graphics, 2, 2, item.width - 4, 20,
         selected ? palette.selected : palette.hover, item.sprite === focused ? palette.border : null);
-      if (selected) item.sprite.graphics.drawRect(9, 21, item.width - 18, 1, palette.accent);
+      if (item.label) {
+        const fixed = item.mode === locked;
+        if (fixed) item.sprite.graphics.drawPoly?.(0, 0, [27, 2, 33, 2, 33, 10, 30, 8, 27, 10], palette.accent);
+        item.label.x = fixed ? -2 : 0;
+        const title = item.mode === 'smart' ? '智能·' + ({ type: '类型', suit: '花色', number: '点数', color: '颜色', nameLength: '字数' })[smartMode] + ' ' : item.label.text;
+        item.sprite.toolTip = title + (fixed ? '已固定 · 双击取消' :
+          item.mode === current ? '临时 · 双击固定' : ' · 双击固定');
+      }
+      if (item.label ? item.mode === current : selected) item.sprite.graphics.drawRect(9, 21, item.width - 18, 1, palette.accent);
       if (item.mode === 'spacing') {
         const g = item.sprite.graphics;
         const left = spacing ? 6 : 9, right = spacing ? 19 : 16;
@@ -255,11 +266,12 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
         container?.invalidateLayoutHandCard?.();
       } else if (mode === 'auto-play') autoMode = toggleAutoPlay(false);
       else {
-        sort(mode);
+        if (sort(mode) === false) { paint(); return; }
+        current = mode;
         // Only successful taps on this button can contribute to a double click.
         if (native) {
           const touch = touchId(event) !== null, time = native.timeStamp;
-          if (previous?.target === sprite && previous.touch === touch && time - previous.time < DOUBLE_CLICK_MS) lock(mode);
+          if (previous?.target === sprite && previous.touch === touch && time - previous.time < DOUBLE_CLICK_MS) locked = lock(mode);
           else lastSortClick = { target: sprite, touch, time };
         }
       }
@@ -277,7 +289,7 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
     } else if (mode !== 'spacing') {
       sprite.on('doubleclick', root, event => {
         event?.stopPropagation?.();
-        if (root.visible && !event?.nativeEvent && !dragging?.position) lock(mode);
+        if (root.visible && !event?.nativeEvent && !dragging?.position) { locked = lock(mode); paint(); }
       });
     }
   }
@@ -291,7 +303,7 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
     root.mouseEnabled = true;
     buttons = [];
     addButton('spacing', '', 0, 28);
-    for (const [index, [mode, title]] of [['type', '类型'], ['suit', '花色'], ['number', '点数']].entries()) addButton(mode, title, 28 + index * 36, 36);
+    for (const [index, [mode, title]] of [['type', '类型'], ['suit', '花色'], ['number', '点数'], ['smart', '智能']].entries()) addButton(mode, title, 28 + index * 36, 36);
     hint = new laya.Text(); hint.font = 'Microsoft YaHei'; hint.fontSize = 12; hint.height = 22; hint.width = 176; hint.align = 'center'; hint.valign = 'middle'; hint.mouseEnabled = false; hint.visible = false; root.addChild(hint);
     root.on('mousedown', root, event => {
       event?.stopPropagation?.();
@@ -362,11 +374,14 @@ export function createSortControls(ctx, { sort, lock, toggleAutoPlay }) {
     }
   });
   return {
+    setCurrent(mode) { current = mode; paint(); },
     get visible() { return Boolean(root?.visible); },
-    update(nextContainer, mode, nextAutoMode = null) {
+    update(nextContainer, mode, nextAutoMode = null, smart = 'type') {
+      smartMode = smart;
       if (!nextContainer?.parent || typeof nextContainer.addChild !== 'function') return false;
       try {
         if ((!root || root.destroyed) && !create()) return false;
+        if (container !== nextContainer) current = null;
         container = nextContainer;
         if (root.parent !== container) { clearPress(); container.addChild(root); }
         locked = mode; autoMode = nextAutoMode;

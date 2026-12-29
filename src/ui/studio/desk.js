@@ -66,11 +66,17 @@ export function mountQuickDesk({win, shell, scope, origin, checkOrigin, guidance
   page.hidden = true;
   const style = el('style','',css);
   shadow.append(style);
-  const nav = shadow.querySelector('.nav');
-  nav.after(bar,page);
-  const entries = new Map();
   const content = shadow.querySelector('.content');
+  content.before(bar,page);
+  const entries = new Map();
   let active, cleanup, dismissPrompt, pageOwner, returnPoint, api;
+  scope.add(() => {
+    close(false);
+    dismissPrompt?.();
+    style.remove();
+    bar.remove();
+    page.remove();
+  });
   function close(focus = true) {
     if (!active) return;
     const previous = entries.get(active);
@@ -242,7 +248,7 @@ export function mountQuickDesk({win, shell, scope, origin, checkOrigin, guidance
     return () => { box.remove(); dismissPrompt = undefined; };
   }
   const cancel = () => close(false);
-  scope.listen(nav,'click',cancel,true);
+  scope.listen(shadow.querySelector('.nav'),'click',cancel,true);
   scope.listen(shadow.querySelector('.footer'),'click',e => {
     if (!e.target.closest('[data-quick-entry]')) cancel();
   },true);
@@ -254,13 +260,6 @@ export function mountQuickDesk({win, shell, scope, origin, checkOrigin, guidance
     e.preventDefault();
     e.stopPropagation();
     close();
-  });
-  scope.add(() => {
-    cancel();
-    dismissPrompt?.();
-    style.remove();
-    bar.remove();
-    page.remove();
   });
   api = {register, showPrompt, open, close, sourceLine, active:() => active, checkOwner() {
     if (active && pageOwner !== owner()) close(false);

@@ -1,5 +1,5 @@
 import { exportExcel, gameSource, resultName, sourceName } from './excel.js';
-import { orderRecords, playedGenerals, recordTime, sizes, summarizeBattles, winRate } from './record-preview.js';
+import { createRecordNameMatcher, orderRecords, playedGenerals, recordTime, sizes, summarizeBattles, winRate } from './record-preview.js';
 
 export const number = new Intl.NumberFormat('zh-CN');
 export const clock = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit',
@@ -359,7 +359,8 @@ function overview(panel, battle, rows) {
 function localQuery(records, { stream, query, page, pageSize, from, to, kind, battle, order, export: allRows }) {
   const source = records[stream] || [];
   const text = query.trim().toLocaleLowerCase('zh-CN');
-  const includes = value => value?.toLocaleLowerCase('zh-CN').includes(text);
+  const matchesName = text && createRecordNameMatcher(text);
+  const includes = value => value != null && matchesName(value);
   const filtered = source.filter(row => {
     if (recordTime(row) < from || recordTime(row) > to) return false;
     if (!battle) return (kind === 'all' || kind === row.kind || kind === 'prayer' && row.type === 2010)

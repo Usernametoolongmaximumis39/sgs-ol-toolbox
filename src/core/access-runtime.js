@@ -8,6 +8,7 @@ import { publicUserCode } from '../shared/public-sync-account.js';
 import { ACCESS_TIMEOUT_MS } from '../shared/access-timeout.js';
 import { officialEntryPage } from './official-entry-page.js';
 import { ResourceScope } from './resources.js';
+import { offlineDecision, hold, settle } from './access-offline.js';
 
 // Keep only native identity observation outside the revocable runtime.
 // Do not look at console messages, a viewed player, or saved account lists.
@@ -167,6 +168,8 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
     }
     function reset() {
       generation++;
+      checking = null;
+      nextDownloadCheck = 0;
       if (BETA) { clearBeta(); dismissed = false; permitted = ''; }
       stopRecording();
       show();
@@ -227,7 +230,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
     let generation = 0, preflight = false;
     async function begin(code) {
       checked = true;
-      const token = generation;
+      const token = generation, before = verification;
       if (!BETA) startPolicy();
       if (BETA) {
         if (!preflight && !knownDenial(win) && restoreBeta(code)) {
@@ -237,12 +240,34 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         if (generation === token) await verify(code);
         return;
       }
+      let hit;
+      if (win.crypto?.subtle) {
+        try { hit = await offlineDecision(win, code); }
+        catch { preflight = true; }
+        if (scope.closed || hidden || token !== generation) return;
+        if (code !== identify()) { reset(); poll(); return; }
+      } else if (win.isSecureContext === false) preflight = true;
+      if (hit) {
+        preflight = true;
+        permitted = '';
+        hold(win, hit);
+        rememberDenial(win, true);
+        suspend();
+        stopRecording();
+        show({ state: 'permanent' }, code);
+        if (status !== 'denied') channel?.postMessage('check');
+        report('denied');
+        if (win.navigator.onLine !== false) await verify(code, false, hit);
+        return;
+      }
       deadline = readDeadline(code);
       if (!preflight && !knownDenial(win) && !reason && (!deadline || Date.now() < deadline)) {
         await resume(code);
         if (scope.closed || hidden || token !== generation || !active) return;
         if (code !== identify()) { reset(); poll(); return; }
       }
+      // A protected asset can be requested while start() is still mounting plugins.
+      if (checking || verification !== before) return;
       if (win.navigator.onLine === false) return unavailable(code);
       await verify(code);
     }
@@ -261,7 +286,28 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         });
       }
     }
-    async function verify(code, polling = false) {
+    let checking, nextDownloadCheck = 0;
+    function verify(code, polling = false, hit) {
+      if (checking) return checking;
+      const job = runVerification(code, polling, hit).finally(() => {
+        if (checking === job) checking = null;
+      });
+      checking = job;
+      return job;
+    }
+    async function recoverDownload(session, code) {
+      const valid = () => !session.closed && active === session && !hidden && !reason &&
+        current === code && identify() === code && !status;
+      if (!valid() || win.navigator.onLine === false) return false;
+      if (!checking) {
+        // Never use a cached beta term to authorize a download or renew an expired ticket.
+        if (BETA || Date.now() < nextDownloadCheck) return false;
+        nextDownloadCheck = Date.now() + 30000;
+      }
+      await verify(code);
+      return valid() && verification.state === 'verified';
+    }
+    async function runVerification(code, polling, hit) {
       const started = Date.now(), elapsed = win.performance?.now();
       const controller = request = new win.AbortController();
       const timeout = win.setTimeout(() => {
@@ -271,7 +317,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         unavailable(code);
       }, ACCESS_TIMEOUT_MS);
       let allowed, notice;
-      try { allowed = await verifyRuntime(win, code, controller.signal, microclient, port, value => { notice = value; }, polling); } catch {}
+      try { allowed = await verifyRuntime(win, hit?.target ?? code, controller.signal, microclient, port, value => { notice = value; }, polling); } catch {}
       finally { win.clearTimeout(timeout); }
       if (scope.closed || request !== controller) return;
       request = null;
@@ -282,12 +328,21 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       else if (BETA && allowed?.beta) return waitBeta(code, allowed);
       else if (BETA && allowed === true) return unavailable(code);
       if (typeof allowed !== 'boolean') return unavailable(code);
+      if (hit && allowed) {
+        settle(win, hit);
+        if (hit.target !== code) {
+          try { port?.postMessage({ suspend: true }); } catch {}
+          reset();
+          poll();
+          return;
+        }
+      }
       if (BETA) clearBeta();
       else saveDeadline(code, 0);
       if (!allowed) {
         if (allowed === false) { rememberDenial(win, true); preflight = true; permitted = ''; stopRecording(); }
         suspend();
-        show(allowed === false ? notice || { state: 'blocked' } : null, code);
+        show(hit && hit.target !== code ? { state: 'permanent' } : notice || { state: 'blocked' }, code);
         if (allowed === false && status !== 'denied') channel?.postMessage('check');
         report(allowed === false ? 'denied' : 'offline');
         return;
@@ -313,7 +368,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       const session = active = new ResourceScope();
       starting = true;
       try {
-        const value = await start(session, player.getLogin, code, observeVerification);
+        const value = await start(session, player.getLogin, code, observeVerification, () => recoverDownload(session, code));
         if (!session.closed) {
           starting = false;
           loadedValue = value;

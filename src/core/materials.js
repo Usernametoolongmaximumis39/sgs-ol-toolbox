@@ -92,12 +92,15 @@ export function createMaterialManager(win, scope, settings, base = embedded) {
           if (signal.aborted) return;
           let valid = local?.length === bytes;
           if (!valid && action !== 'check') {
-            state.phase = 'download';
-            emit();
+            // Both workers share the phase. File completions still report every result below.
+            if (state.phase !== 'download') {
+              state.phase = 'download';
+              emit();
+            }
             const source = kind === 'skin' ? olArtSource(url) : url;
             try {
               const data = kind === 'golden' && !BETA
-                ? await downloadGithubFile(win.fetch.bind(win), url, { signal, limit: bytes, sha256, crypto: win.crypto,
+                ? await downloadGithubFile(win.fetch.bind(win), url, { context: win, adaptive: 'material', signal, limit: bytes, sha256, crypto: win.crypto,
                     timeout: 150000, publicNodes: settings.get('githubDirectNodes', true) !== false, allowRanges: false })
                 : await downloadMaterial(win, { url: source, sha256 }, signal, bytes, 60000, '素材');
               if (signal.aborted) return;

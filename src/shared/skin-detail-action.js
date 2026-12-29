@@ -45,7 +45,7 @@ export function createSkinDetailAction(ctx, kind, activate) {
   scope.listen(proxy, 'click', () => { if (canFocus()) activate(owner); });
 
   function hide() {
-    proxy.hidden = true;
+    if (proxy.hidden !== true) proxy.hidden = true;
     if (!node || node.destroyed || !node.visible) return;
     node.visible = false;
     if (node.parent && owner.skinImg?.parent === node.parent) layout(node.parent, owner.skinImg, laya);

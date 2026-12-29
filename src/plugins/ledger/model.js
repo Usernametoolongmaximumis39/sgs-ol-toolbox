@@ -1,3 +1,5 @@
+import { createRecordNameMatcher } from '../../shared/record-preview.js';
+
 export const YUANBAO = 100016;
 export const JADE_SEAL = 21223901;
 export const JADE_SHARDS = 21272501;
@@ -46,10 +48,12 @@ export function totals(records) {
 }
 export function filterRecords(records, { from = 0, to = Infinity, item = '', kind = 'all', session = '' } = {}) {
   const query = item.toLocaleLowerCase('zh-CN');
+  const matchesName = query && createRecordNameMatcher(query);
+  const matchesItem = i => String(i.id) === query || matchesName(i.name);
   return records.filter(row => row.at >= from && row.at <= to && (!session || row.session === session) &&
     (kind === 'all' || row.kind === kind || kind === 'prayer' && (row.prayerReward || row.source === 'DbsCcUserGoodshintNtf' && row.type === 2010)) &&
-    (!query || [...(row.items || []), ...(row.rewards || [])].some(i => String(i.id) === query || i.name.toLocaleLowerCase('zh-CN').includes(query)) ||
-      row.prayer?.name?.toLocaleLowerCase('zh-CN').includes(query) || String(row.prayer?.itemId) === query));
+    (!query || row.items?.some(matchesItem) || row.rewards?.some(matchesItem) ||
+      row.prayer?.name != null && matchesName(row.prayer.name) || String(row.prayer?.itemId) === query));
 }
 // A hint and an instance notification describe the same balance change. Match
 // opposite streams only, same sign/base ID, consuming each overlap once. Keep

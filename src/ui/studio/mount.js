@@ -9,7 +9,7 @@ import {separateWindows, viewport} from './separate.js';
 import {reading} from './summary.js';
 import {mount} from './index.js';
 
-export function mountWorkspace({win, api, game, journal, shell, scope, sceneWatch, settings, manager, backgrounds,
+export function mountWorkspace({win, api, game, journal, shell, scope, sceneWatch, settings, manager, backgrounds, initPlans,
   themes, getAccount, origin, marketConnection, infoSources, deckEvents, microclient, development, beta, cli, feedbackRandomId, postFeedback}) {
   const owner = () => String(getAccount().id || '');
   const guidance = createGuidance({settings, getOwner:owner});
@@ -40,7 +40,7 @@ export function mountWorkspace({win, api, game, journal, shell, scope, sceneWatc
   scope.add(sceneWatch.watch(desk.checkOwner,500,true));
   const info = createInformation({api, settings, owner, game, journal, scope, sceneWatch, shell, infoSources, guidance, deckEvents, microclient});
   const widgets = mount({win, scope, shell, themes, settings, info, desk, backgrounds, acquirePluginStyles,
-    microclient, development, beta, feedbackRandomId, postFeedback,
+    microclient, development, beta, feedbackRandomId, postFeedback, initPlans,
     coreStyles:shell.coreStyles, deskElements, createIcon, separateWindows, reading, viewport});
   widgets.search({desk, info, widgets, shell, manager, settings, guidance, game});
   const connections = createLocalConnections({win, scope, info, journal, sceneWatch, notify:shell.notify, cli});

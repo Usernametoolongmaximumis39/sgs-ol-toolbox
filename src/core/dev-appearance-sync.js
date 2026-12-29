@@ -74,10 +74,12 @@ export function createDevLedgerSync(win, managed, backup) {
   const exchange = createExchange(win, LEDGER_SYNC_PATH, managed);
   let bindingsStatus = managed.ready ? 'pending' : undefined;
   void managed.ready?.then(() => { bindingsStatus = undefined; }, () => { bindingsStatus = 'failed'; });
+  // Detail-only sync pages replace the ledger but keep the immutable event list.
+  // An event correction or deletion always produces a new list.
   const pages = new WeakMap();
-  const confirmed = ledger => {
-    if (!pages.has(ledger)) pages.set(ledger, confirmedLedgerEvents(ledger.events));
-    return pages.get(ledger);
+  const confirmed = ({ events }) => {
+    if (!pages.has(events)) pages.set(events, confirmedLedgerEvents(events));
+    return pages.get(events);
   };
   return Object.freeze({
     available: backup?.canUpload ?? managed.available,

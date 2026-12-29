@@ -174,7 +174,11 @@ function attachView(kind, v) {
             reset(v);
             // Laya may reparent the same window synchronously during a refresh.
             queueMicrotask(() => {
-                if (windows.get(v) === scope && !visible(v)) detachView(v);
+                if (windows.get(v) === scope && !visible(v)) {
+                    detachView(v);
+                    // Switching between general and skin tabs replaces the entire stack.
+                    if (pageStack) scheduleScan();
+                }
             });
         };
         v.on(event, v, clear);
@@ -187,9 +191,28 @@ function attachView(kind, v) {
     });
 }
 const kinds = Object.keys(specs);
+const hostName = 'SkinOpenWindow';
+const windowNames = [...kinds.map(k => specs[k].view), hostName];
+const pageChanged = 'VIEW_STACK_SELECTED_PAGE_CHANGED';
+let pageStack = null;
+function bindStack(stack) {
+    if (pageStack === stack) return;
+    pageStack?.off(pageChanged, ctx.scope, scheduleScan);
+    pageStack = null;
+    if (typeof stack?.on === 'function' && typeof stack.off === 'function') {
+        stack.on(pageChanged, ctx.scope, scheduleScan);
+        pageStack = stack;
+    }
+}
 function findViews(stage, dispatcher) {
-    // Clients without the dispatcher cache still need the bounded stage walk.
+    // The classic client caches only the parent window. Its tabs are embedded pages.
+    const host = dispatcher && cachedNativeWindow(dispatcher, hostName);
+    const stack = host && visible(host) ? host.viewStack : null;
+    bindStack(stack);
     const cached = dispatcher && kinds.map(kind => cachedNativeWindow(dispatcher, specs[kind].view));
+    const page = stack?.displayedChild ?? stack?.selectedChild;
+    if (page && kinds.some(kind => typeof page[specs[kind].update] === 'function')) cached.push(page);
+    // Clients without the dispatcher cache still need the bounded stage walk.
     const queue = !cached || cached.includes(undefined) ? [stage] : cached.filter(v => v && visible(v));
     const found = new Map(), seen = new Set();
     for (let i = 0; i < queue.length; i++) {
@@ -225,11 +248,12 @@ function syncManagers(found) {
     for (const kind of kinds) attachManager(kind, proxy, candidates[kind]?.owner, candidates[kind]?.handlers);
 }
 let queued = false;
-const bindWindows = watchNativeWindowEvents(ctx.scope, kinds.map(k => specs[k].view), () => {
+function scheduleScan() {
     if (queued) return;
     queued = true;
     queueMicrotask(() => { queued = false; lastScan = 0; observe(tick); });
-});
+}
+const bindWindows = watchNativeWindowEvents(ctx.scope, windowNames, scheduleScan);
 function tick() {
     if (ctx.scope.signal.aborted) return;
     const self = ctx.game.getSelf?.(), id = self?.ClientId ?? self?.clientId ?? null;
@@ -239,12 +263,14 @@ function tick() {
     const stage = ctx.window.Laya?.stage;
     const dispatcher = ctx.game.getDispatcher?.();
     bindWindows(dispatcher);
+    if (!stage) bindStack(null);
     const found = stage ? findViews(stage, dispatcher) : new Map();
     for (const v of windows.keys()) if (!found.has(v)) detachView(v);
     syncManagers(found);
     for (const [v, kind] of found) { attachView(kind, v); render(kind, v); }
 }
 ctx.scope.add(() => {
+    bindStack(null);
     for (const v of windows.keys()) detachView(v);
     for (const manager of Object.values(managers)) manager.scope.dispose();
 });

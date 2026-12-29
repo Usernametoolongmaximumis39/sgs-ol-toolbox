@@ -175,8 +175,10 @@ export class PluginManager {
         if (deliver && slot.listeners.size) {
           // Additions take effect on the next event. A listener removed by
           // an earlier callback must not run later in this delivery.
-          for (const [fn, off] of [...slot.listeners]) {
-            if (slot.listeners.get(fn) === off) slot.scope?.run(fn, slot.retiredDeck ?? slot.state, event);
+          const snapshot = slot.listenerSnapshot ??= [...slot.listeners];
+          for (const [fn, off] of snapshot) {
+            if (slot.listenerSnapshot !== snapshot && slot.listeners.get(fn) !== off) continue;
+            slot.scope?.run(fn, slot.retiredDeck ?? slot.state, event);
           }
         }
       } catch (error) { this.runtimeError(slot, error); }
@@ -184,7 +186,7 @@ export class PluginManager {
   }
   makeSlot(module, record, previous) {
     const slot = { module, record,
-      listeners: new Map(), scope: null, active: false, sessionId: previous?.sessionId ?? null,
+      listeners: new Map(), listenerSnapshot: null, scope: null, active: false, sessionId: previous?.sessionId ?? null,
       cursor: previous?.cursor ?? 0, error: '', journalEvents: module.manifest.journalEvents ? new Set(module.manifest.journalEvents) : null };
     this.#bindNativeAccess(slot);
     slot.state = slot.awaitingAccess ? {} : previous && !previous.awaitingAccess ? previous.state : slot.module.initialState?.() ?? {};
@@ -381,14 +383,14 @@ export class PluginManager {
         return;
       } catch (error) { this.deactivate(slot); throw error; }
     }
-    const { devAppearanceSync, devBattleContribution, devLedgerSync, audioSchemes, infoSources, mountStudioPlans, ...context } = this.context;
+    const { devAppearanceSync, devBattleContribution, devLedgerSync, audioSchemes, infoSources, mountStudioWorkspace, ...context } = this.context;
     const skinShortcutEnabled = () => !scope.closed && advancedSkinOption(this.settings.namespace('skins'), 'backgroundShortcut');
     const canSelectSkinImage = () => id === 'skins' && skinShortcutEnabled() && context.backgrounds?.isActive?.('backgrounds') === true;
     const viewportWarnings = new Set();
     scope.add(() => { for (const report of viewportWarnings) report(false); viewportWarnings.clear(); });
     const ctx = { ...context,
-      ...(id === 'studio' && this.#verified.has(slot.module) && mountStudioPlans && {
-        mountStudioPlans: mount => { if (!scope.closed) mountStudioPlans(scope, mount); },
+      ...(id === 'studio' && this.#verified.has(slot.module) && mountStudioWorkspace && {
+        mountStudioWorkspace: mount => { if (!scope.closed) mountStudioWorkspace(scope, mount); },
       }),
       ...(id === 'appearances' && devAppearanceSync ? { devAppearanceSync } : {}),
       ...(id === 'appearances' && devBattleContribution ? { devBattleContribution } : {}),
@@ -434,9 +436,11 @@ export class PluginManager {
         }
         if (!slot.listeners.size) this.eventRoutes.clear();
         const off = scope.add(() => {
+          slot.listenerSnapshot = null;
           if (slot.listeners.delete(fn) && !slot.listeners.size) this.eventRoutes.clear();
         });
         slot.listeners.set(fn, off);
+        slot.listenerSnapshot = null;
         return off;
       },
       playActions: {
@@ -616,7 +620,8 @@ export class PluginManager {
     slot.nativeAccess?.close();
     slot.nativeAccess = null;
     if (this.#verified.has(slot.module)) slot.awaitingAccess = true;
-    slot.scope?.dispose(); slot.scope = null; slot.permissions = null; slot.active = false; slot.listeners.clear();
+    slot.scope?.dispose(); slot.scope = null; slot.permissions = null; slot.active = false;
+    slot.listeners.clear(); slot.listenerSnapshot = null;
   }
   init(reconcileInstalled) {
     return this.serial(async () => {

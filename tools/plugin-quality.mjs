@@ -60,7 +60,8 @@ export const pluginQuality = {
       "tests/player-report-evidence.test.js",
       "tests/player-reports.test.js",
       "tests/player-report-integrity.test.js",
-      "tests/player-report-warnings.test.js"
+      "tests/player-report-warnings.test.js",
+      "tests/official-replay-download.test.js"
     ],
     "browser": [
       "tools/browser-player-info-check.mjs",
@@ -375,6 +376,7 @@ export const pluginQuality = {
       "tests/merged-plugins.test.js",
       "tests/info-plugins.test.js",
       "tests/ledger.test.js",
+      "tests/ledger-wish-progress.test.js",
       "tests/ledger-bag.test.js",
       "tests/ledger-sync.test.js"
     ],

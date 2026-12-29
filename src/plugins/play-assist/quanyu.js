@@ -227,11 +227,11 @@ export function createQuanyuDisplay(ctx) {
         const effectTags = children.filter(node => node.visible && validEffect(taggedEffect(node)));
         const singleEffect = effectTags.length === 1 ? taggedEffect(effectTags[0]) : undefined;
         const previous = history.get(seatId);
-        const knownMask = read(() => seat.GetSkillBuffInfo(QUANYU)[0])
+        const knownMask = read(() => seat?.GetSkillBuffInfo?.(QUANYU)?.[0])
           ?? (choosing && previous ? row?.mask : undefined);
         const mask = knownMask ?? (singleEffect && (1 << singleEffect));
         if (!effectMask(mask) || !mask) continue;
-        let current = read(() => seat.GetSeatState(QUANYU).Value);
+        let current = read(() => seat?.GetSeatState?.(QUANYU)?.Value);
         if (choosing && !effectInMask(current, mask)) current = previous?.[0];
         if (!effectInMask(current, mask)) current = singleEffect;
         if (!effectInMask(current, mask)) continue;

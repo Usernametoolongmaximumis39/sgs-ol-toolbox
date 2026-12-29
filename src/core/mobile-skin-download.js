@@ -164,7 +164,7 @@ async function fetchResource(win, request, signal) {
   return mobileSkinResponseBytes(bytes.buffer, limit, expectedLength, label);
 }
 
-export function createGameAssetDownloads(win, scope, port) {
+export function createGameAssetDownloads(win, scope, port, recoverDownload) {
   const pending = new Map();
   let nextId = 0;
   if (port) {
@@ -251,7 +251,13 @@ export function createGameAssetDownloads(win, scope, port) {
       return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     },
     async downloadMobileSkinAsset(value, { signal, limit, range } = {}) {
-      return download(mobileSkinRequest(value, limit, range), signal);
+      const request = mobileSkinRequest(value, limit, range);
+      try { return await download(request, signal); }
+      catch (error) {
+        if (!port || signal?.aborted || scope?.signal.aborted || error.message !== '工具箱未通过核验' ||
+            !await recoverDownload?.()) throw error;
+        return download(request, signal);
+      }
     },
     async readStargazingReport({ signal } = {}) {
       const bytes = await download(stargazingRequest, signal);

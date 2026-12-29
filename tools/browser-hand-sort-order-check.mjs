@@ -23,11 +23,18 @@ try {
   hand.invalidateLayoutHandCard=()=>{hand.cardUis.forEach((ui,i)=>{const next=65+i*135,delta=next-ui.x;ui.x=next;for(const cmd of ui.cmds)cmd.x+=delta;});hand.repaint();};
   hand.SortNormalCards=()=>{hand.cardUis.sort((a,b)=>a.Card.CardType-b.Card.CardType);for(const ui of hand.cardUis){ui.clear(false);ui.Draw(hand);}hand.invalidateLayoutHandCard();};
   for(const ui of hand.cardUis)ui.Draw(hand);hand.invalidateLayoutHandCard();
+  let outside;
+  hand.redrawOutsideCardsToFront=()=>{
+   if(outside)hand.graphics.cmds.splice(hand.graphics.cmds.indexOf(outside),1);
+   hand.graphics.drawRect(643,145,54,180,'#6e6048');outside=hand.graphics.cmds.at(-1);
+  };
+  hand.redrawOutsideCardsToFront();
   const game={getSelfSeatUI:()=>({cardContainer:hand,sortCardBtn:{enabled:true}})},checks=[];
   for(const mode of ['type','suit','number','type','suit','number']){
    SortCheck.sortHand(game,mode);
    const cmds=hand.graphics.cmds,order=hand.cardUis.map(ui=>cmds.indexOf(ui.cmds[0]));
    if(!order.every((index,i)=>i===0||index>order[i-1]))throw Error('stale draw order: '+mode);
+   if(hand.graphics.cmds.at(-1)!==outside)throw Error('outside card covered: '+mode);
    checks.push({mode,order:hand.cardUis.map(ui=>ui.Card.CardId)});
   }
   const title=new Laya.Text();title.text='Sort basis switches · flat drawing order regression';title.color='#eee3cc';title.fontSize=22;title.pos(60,35);Laya.stage.addChild(title);
