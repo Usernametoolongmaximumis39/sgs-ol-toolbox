@@ -243,7 +243,7 @@ try {
     };
     const skinAction = kind => detail.contentSprite.getChildByName('sgs-skin-detail-' + kind);
     window.fixture={scope,pluginScope,registry,native,get scene(){return scene;},nextBattle,seat,special,detail,skinAction,settings,skinSettings,resize,getClicks:()=>clicks,dispose:()=>{panelCleanup();pluginScope.dispose();scope.dispose();}};
-    fixture.setScene = name => { scene = name ? { SceneName: name } : makeScene(); registry.refresh(); };
+    fixture.setScene = (name, table = {}) => { scene = name ? { SceneName: name } : Object.assign(makeScene(), table); registry.refresh(); };
     fixture.selectCard = selectCard;
     fixture.writeNativeBackground = url => (native.tt ?? native.O).call(native, url);
     fixture.useOfficialWallpaper = id => { usedWallpaper = id; dispatcher.event('SELECT_WALLPAPER', id); };
@@ -627,6 +627,29 @@ try {
   await page.evaluate(()=>fixture.scene.onWallPaperChange());
   await page.getByRole('button',{name:'动态',exact:true}).click();
   await page.waitForFunction(()=>fixture.registry.status==='动态牌局背景已启用');
+  await page.evaluate(() => {
+    const gameManager = Object.assign(new Laya.EventDispatcher(), { GameStartPlay: true });
+    fixture.setScene(null, { SceneName: 'RogueLikeGameScene', gameManager, SelfSeatUi: { seat: { General: {} } } });
+  });
+  await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用');
+  assert.deepEqual(await page.evaluate(() => {
+    const { scene, registry, native } = fixture;
+    const motion = native.getChildByName('sgs-background-motion');
+    scene.gameManager.GameStartPlay = false;
+    scene.SelfSeatUi = null;
+    scene.waitFightId = true;
+    registry.refresh();
+    native.updateBgSize();
+    const retained = motion.visible && motion === native.getChildByName('sgs-background-motion');
+    scene.gameManager.event('GAME_OVER_EVENT');
+    registry.refresh();
+    const settled = motion.visible && motion === native.getChildByName('sgs-background-motion');
+    fixture.setScene('RogueSmallMapScene');
+    const released = motion.destroyed;
+    fixture.setScene(null);
+    return { retained, settled, released };
+  }), { retained: true, settled: true, released: true });
+  await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用');
   // Decode a real, locally generated video through the bundled VideoTexture.
   const videoBytes = await recordFixtureVideo(page, 'video/webm');
   assert.ok(videoBytes.length>200,'fixture video includes encoded frames');

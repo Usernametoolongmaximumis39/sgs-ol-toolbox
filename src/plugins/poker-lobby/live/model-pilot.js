@@ -9,7 +9,7 @@ const keyOf = s => s.decision?.key ?? s.adviceTurn?.key;
 const dialogKey = s => JSON.stringify([s.selfSeat, s.phase, s.selectionContext, s.decision, s.hand, s.bidding,
   s.completeHand, s.seats.map(p => [p.id, p.count, p.role, p.showSeat, p.generalId])]);
 
-export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect) {
+export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect, local = false) {
   const continuous = !!onDisconnect;
   let run, pending, table, status = '', last = '', total = 0, plays = 0, submitting = false, finished = false;
   const used = new Set();
@@ -197,15 +197,26 @@ export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect) 
       if (!continuous) return fail('当前局面已变化');
       pending = null;
     }
-    if (s.decision) queue(s, openingChoice(s, run.learned, continuous));
+    if (s.decision) {
+      if (local && ['general', 'bid'].includes(s.decision.kind)) return;
+      queue(s, openingChoice(s, run.learned, continuous || local));
+    }
     else if (s.adviceTurn) {
       if (pending) return;
       const turn = getTurn();
-      const skill = continuous && read(() => activeChoice(s, turn?.input, table.controls.preview));
+      const skill = (continuous || local) && read(() => activeChoice(s, turn?.input, table.controls.preview));
       if (skill) queue(s, skill);
       else if (turn?.localPass) queue(s, { kind: 'pass', label: '不出' }, turn);
       else if (!turn?.input && !continuous) fail('牌面或牌权不明');
     }
+  }
+  function opening(turn, id) {
+    if (!local || !check() || !table?.controls) return;
+    const s = table.controls.read(), d = s?.decision;
+    const option = d?.options.find(o => o.id === id && o.enabled !== false);
+    if (!option || !['general','bid'].includes(d.kind) || !playable(s) || selected(s) ||
+        getTurn()?.key !== turn.key) return fail('开局选项已变化');
+    queue(s, { kind: d.kind === 'general' ? 'general' : 'choose', id, label: option.label });
   }
   function play(turn, reply, label) {
     if (!check() || run.held || !table?.controls) return;
@@ -219,7 +230,7 @@ export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect) 
   return {
     check, active, begin, attach, event, observe, play, skillPending: () => !!pending?.independent || submitting, stop, fail, hold, resume, discard,
     passKey: s => active() && run.passKey && read(() => run.passKey(s)),
-    handled: key => active() && used.has('play/' + key),
+    opening, handled: (key, kind = 'play') => active() && used.has(kind + '/' + key),
     reset() { stop(); status = last = ''; plays = total = concealedPasses = recoveries = 0; finished = false; },
     manual: () => stop('已手动操作，接管已停止'),
     view: () => ({ taking: active() && !run.held, learned: active() && run.learned, takeoverStatus: status, last, total, plays, concealedPasses, recoveries }),

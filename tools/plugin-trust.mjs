@@ -13,7 +13,7 @@ export const releaseUpdateKeys = Object.freeze({
 // Each group records the first archived Full build in which we verified those
 // package digests (stable checksums and beta download receipts). The standalone
 // releases were also compared byte for byte with their maintained sources.
-// Dev entries match the fixed receipts in dev-identity and stage-previous.
+// Dev entries include historical local package receipts.
 // Extend this file from verified releases, never from a market or a user's DB.
 const standalone = ['battle-chronicle', 'caster-overlay', 'focus-cockpit', 'skill-sandbox'];
 const maintained = new Set([...officialPluginIds, ...standalone]);

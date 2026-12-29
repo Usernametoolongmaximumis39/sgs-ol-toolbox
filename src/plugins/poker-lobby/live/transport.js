@@ -773,7 +773,8 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
   receive(PROTOCOL.bidTurn, data => {
     if (ended) return;
     const offered = offer('bid', data);
-    if (offered) emit('bid-turn', { ...offered, grab: integer(data.grab_times) > 0 });
+    if (offered) emit('bid-turn', { ...offered, grab: integer(data.grab_times) > 0,
+      grabTimes: integer(data.grab_times, null) });
   });
   receive(PROTOCOL.bidReply, (data, protocol) => acknowledge(PROTOCOL.bid, data, protocol));
   receive(PROTOCOL.bidResult, data => {

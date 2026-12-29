@@ -66,13 +66,28 @@ function battleReplaced(binding, scene) {
   return Boolean(manager && binding.manager && manager !== binding.manager);
 }
 
+// GameStartPlay can reset before GAME_OVER_EVENT. A disappearing seat is
+// teardown evidence only on a table that previously had one. Do not latch
+// settlement here: a reused table with live seats must check readiness again.
+function shanheTableClosing(binding) {
+  const { scene } = binding;
+  if (!isShanheBattle(scene)) return false;
+  const present = read(() => {
+    const ui = scene.SelfSeatUi ?? scene.selfSeatUI;
+    const seat = ui && (ui.Seat ?? ui.seat);
+    return ui && !ui.destroyed && (seat ? !seat.destroyed : !('Seat' in ui || 'seat' in ui));
+  });
+  if (present) binding.hadSeat = true;
+  return scene.initialized === false || (binding.hadSeat && !present);
+}
+
 function waitingForShanheWallpaper(scene, registry, binding = registry.binding) {
   if (!isShanheBattle(scene) || settlingBattle(binding, scene)) return false;
   // Seat and listener readiness gate entry only. A reused scene can go back
   // to pre-game on the same manager, in which case check readiness again.
   if (binding && binding === registry.binding && !binding.global && binding.scene === scene && !battleReplaced(binding, scene)) {
     const manager = read(() => scene.gameManager);
-    if (read(() => manager?.GameStartPlay ?? manager?.gameStartPlay) !== false) return false;
+    if (shanheTableClosing(binding) || read(() => manager?.GameStartPlay ?? manager?.gameStartPlay) !== false) return false;
   }
   const { game, window } = registry;
   // The embedded client can send chapter wallpaper events while constructing
@@ -658,7 +673,7 @@ export class BackgroundRegistry {
           const current = read(() => registry.game.getScene());
           // Native room art may precede both the result packet and the next scene.
           const ending = settlingBattle(b, current) || !global && !scene.destroyed &&
-            (!current || current === scene && (layer.displayedInStage === false || read(() => !registry.game.isInGame())));
+            (!current || current === scene && (layer.displayedInStage === false || shanheTableClosing(b) || read(() => !registry.game.isInGame())));
           if (ending && b.applied && !b.yielded && !scene.currentWeatherWallPaper && layer.bg?.skin === b.url) {
             b.handoffArgs = args;
             b.deferredImage = imageMethod;

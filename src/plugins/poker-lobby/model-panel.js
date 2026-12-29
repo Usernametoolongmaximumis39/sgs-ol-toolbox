@@ -1,4 +1,5 @@
 import { copyPokerText } from './copy.js';
+import { mountLocalPanel } from './local-panel.js';
 
 const STYLES = `
   .sgs-info .poker-advice{margin-top:12px;padding-top:9px;border-top:1px solid var(--sgs-border);font-size:calc(12px + var(--sgs-font-offset,0px));font-variant-numeric:tabular-nums}
@@ -31,11 +32,14 @@ const STYLES = `
   .poker-series-log{max-height:11em;overflow:auto;overscroll-behavior:contain}
   .poker-series-entry{padding:4px 0;border-top:1px solid var(--sgs-border);overflow-wrap:anywhere}
 `;
-function seriesPanel(el) {
+function seriesPanel(el, local = false) {
   const box = el('section','poker-series');
-  box.setAttribute('aria-label','本次战绩');
-  const head = el('div','poker-series-top'), score = el('span');
-  head.append(el('strong','','本次战绩'),score);
+  const title = local ? '本地战绩' : '本次战绩';
+  box.setAttribute('aria-label',title);
+  const body = local ? el('details','sgs-fold') : box;
+  if (local) box.append(body);
+  const head = el(local ? 'summary' : 'div','poker-series-top'), score = el('span');
+  head.append(el('strong','',title),score);
   const totals = el('div','poker-series-totals');
   const [income,cost] = ['地主豆收入','欢乐豆消耗'].map(label => {
     const item = el('div'), value = el('b');
@@ -48,15 +52,24 @@ function seriesPanel(el) {
   rate.title = '地主豆总收入 ÷ 欢乐豆总消耗。尚无消耗时显示 —。';
   const details = el('details'), log = el('div','poker-series-log');
   details.append(el('summary','','逐局流水'),log);
-  box.append(head,totals,rate,details);
+  body.append(head,totals,rate,details);
+  if (local) body.append(el('p','','仅累计本页当前账号的战绩，切换账号或刷新后清空。'));
   const count = new Intl.NumberFormat('zh-CN');
-  let last;
-  return { box, render(stats) {
+  let last, wasConnected;
+  return { box, render(stats, connected) {
     box.hidden = !stats;
+    if (local && (wasConnected !== connected || !last || !stats)) {
+      body.open = Boolean(stats && connected);
+      wasConnected = connected;
+    }
     if (stats === last) return;
     last = stats;
     log.replaceChildren();
-    if (!stats) return;
+    if (!stats) {
+      score.textContent = income.textContent = cost.textContent = ratio.textContent = '';
+      details.open = false;
+      return;
+    }
     const n = stats.rows.length;
     score.textContent = n + ' 局 · ' + stats.wins + ' 胜 ' + (n-stats.wins) + ' 负';
     income.textContent = count.format(stats.income);
@@ -68,7 +81,8 @@ function seriesPanel(el) {
       const role = row.role === 1 ? '地主 ' : row.role === 3 ? '农民 ' : '';
       const value = el('span','',(row.beans > 0 ? '地主豆 +' : row.beans < 0 ? '欢乐豆 ' : '') + count.format(row.beans));
       value.toggleAttribute('data-income',row.beans > 0);
-      line.append(el('span','','第' + row.number + '局 · ' + role + (row.win ? '胜' : '负')),value);
+      const mode = local && row.mode ? ' · ' + row.mode : '';
+      line.append(el('span','','第' + row.number + '局' + mode + ' · ' + role + (row.win ? '胜' : '负')),value);
       log.append(line);
     }
   }};
@@ -109,9 +123,12 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
   status.setAttribute('role','status');
   const series = seriesPanel(el);
   section.append(el('style','',STYLES), head, models, row, penalty, status, rules, privacy, form, series.box);
+  const local = advisor.local && mountLocalPanel(ctx, scope, { root, el, button }, advisor.local, lobby, mode, seriesPanel(el, true));
   root.append(section);
   function render() {
     const v = advisor.view();
+    const localActive = local?.(v);
+    models.hidden = rules.hidden = Boolean(localActive);
     series.render(v.connected ? v.series : null);
     quota.hidden = !v.connected || !Number.isSafeInteger(v.quota);
     quota.textContent = quota.hidden ? '' : (v.quota < 0 ? '欠费 ' : '剩余额度 ') + Math.abs(v.quota);
@@ -120,7 +137,7 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
       choice.setAttribute('aria-pressed',String(choice.textContent === (v.scheme || 'B')));
     }
     toggle.checked = v.enabled;
-    toggle.disabled = v.matching || v.continuous || (v.connected && v.inTable);
+    toggle.disabled = localActive || v.matching || v.continuous || (v.connected && v.inTable);
     row.hidden = !v.connected;
     const countdown = v.enabled && !v.inTable && lobby?.actions?.()?.penalty || '';
     penalty.hidden = !countdown;
@@ -132,12 +149,13 @@ export function mountModelPanel(ctx, scope, { root, el, button }, advisor, lobby
     history.disabled = !!v.importing;
     history.textContent = v.importing ? '同步中…' : '同步历史';
     form.hidden = !v.command && history.hidden;
-    privacy.hidden = v.enabled;
+    privacy.hidden = v.enabled || localActive;
     const label = v.inTable && !v.taking && !v.continuous && !v.error && !v.stopped && v.takeoverStatus || v.status || '';
     status.hidden = !label;
     if (status.textContent !== label) status.textContent = label;
     status.toggleAttribute('data-error', Boolean(v.error));
   }
   scope.add(advisor.subscribe(render));
+  if (local) scope.add(advisor.local.subscribe(render));
   return render;
 }

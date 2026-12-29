@@ -597,6 +597,36 @@ test('mounted Shanhe keeps its wallpaper when seats and listeners disappear befo
   assert.ok(binding.scope.closed);
 });
 
+for (const gap of ['seat', 'model', 'scene']) test('Shanhe retains the mounted wallpaper during a pre-result ' + gap + ' gap', t => {
+  const f = globalFixture();
+  t.after(() => f.scope.dispose());
+  const manager = Object.assign(new f.Seat(), { GameStartPlay: true });
+  const scene = Object.assign(f.battle, { SceneName: 'RogueLikeGameScene', gameManager: manager });
+  scene.SelfSeatUi.seat.General = {};
+  f.changeScene(scene);
+  f.select(); f.finish(undefined, { width: 1600, height: 900 });
+  const binding = f.registry.binding;
+  assert.ok(binding);
+  manager.GameStartPlay = false;
+  if (gap === 'model') scene.SelfSeatUi.seat = null;
+  else scene.SelfSeatUi = null;
+  scene.waitFightId = true;
+  // A seat container can still make isInGame() true after self teardown.
+  if (gap === 'scene') f.changeScene(null);
+  f.layer.tt('res/map.png');
+  f.layer.updateBgSize();
+  f.registry.refresh();
+  assert.ok(f.registry.binding === binding);
+  assert.equal(f.skin.skin, 'res/skin.png');
+  assert.equal(f.fills[0].visible, true);
+  manager.event('GAME_OVER_EVENT');
+  assert.equal(binding.settling, true);
+  f.scene('RogueSmallMapScene');
+  f.registry.refresh();
+  assert.ok(binding.scope.closed);
+  assert.equal(f.skin.skin, 'res/map.png');
+});
+
 test('a nested Shanhe city fallback neither yields like a skill nor blocks a reused fight', t => {
   const f = globalFixture();
   t.after(() => f.scope.dispose());

@@ -290,7 +290,9 @@ export const pluginQuality = {
       "tests/poker-auto-trustee.test.js",
       "tests/poker-model.test.js",
       "tests/poker-model-autoplay.test.js",
-      "tests/poker-training.test.js"
+      "tests/poker-training.test.js",
+      "tests/poker-local-connection.test.js",
+      "tests/poker-local-advisor.test.js"
     ],
     "browser": []
   },

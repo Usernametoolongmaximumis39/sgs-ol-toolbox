@@ -3,6 +3,14 @@ import { read } from '../../../shared/safe-read.js';
 // Only one assignment can be pending. A new attempt must obtain its own
 // admission, including after a successful return to the lobby.
 export function createCloudMatch(ctx, allowed, permit, publish) {
+  return createMatch(ctx, allowed, permit, publish, false);
+}
+
+export function createLocalMatch(ctx, allowed, publish) {
+  return createMatch(ctx, allowed, () => null, publish, true);
+}
+
+function createMatch(ctx, allowed, permit, publish, local) {
   let pending;
   const bound = a => !ctx.scope.closed && allowed()
     && a.owner === ctx.native.account()?.id && a.proxy === ctx.game.getServerProxy()
@@ -54,6 +62,9 @@ export function createCloudMatch(ctx, allowed, permit, publish) {
   }
   function cancel(a) {
     const phase = a.actions?.automaticPhase;
+    if (local && a.actions && !read(() => a.owner === ctx.native.account()?.id &&
+        a.proxy === ctx.game.getServerProxy() && a.proxy.ConnId === a.connection))
+      return finish(a,'账号或连接已变化，请检查原生匹配状态');
     if (phase === 'queued' && !a.sent) {
       a.sent = true;
       // Only an explicit no-send (e.g. native cancel delay) allows another
@@ -86,7 +97,7 @@ export function createCloudMatch(ctx, allowed, permit, publish) {
   }
   async function admit(a, actions) {
     a.admitting = true;
-    publish('正在确认云端名额');
+    publish(local ? '正在确认大厅状态' : '正在确认云端名额');
     try {
       const signal = a.controller.signal;
       const grant = await permit(signal, () => current(a) && !signal.aborted, a.continuing);
@@ -119,7 +130,7 @@ export function createCloudMatch(ctx, allowed, permit, publish) {
       if (a.walletChanged) return;
       if (!a.actions && (a.offlineAt != null || !current(a) && offline(a))) return;
       if (a.actions && pending === a) stop('匹配状态待核实');
-      else finish(a, e.message || '云端暂不可用');
+      else finish(a, local ? '未能确认大厅状态' : e.message || '云端暂不可用');
     } finally { a.admitting = false; }
   }
   function drive(a) {

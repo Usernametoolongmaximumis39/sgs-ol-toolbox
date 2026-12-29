@@ -509,7 +509,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         resetTurn();
         activeSeat = data.seat;
         phase = BID_PHASE;
-        bidding = { seat: data.seat, grab: data.grab, decision: null };
+        bidding = { seat: data.seat, grab: data.grab, grabTimes: data.grabTimes, decision: null };
         if (data.seat !== selfSeat || !data.actionable) {
           setDecision(null);
           notice = data.grab ? '等待其他玩家抢地主' : '等待其他玩家叫地主';
@@ -716,7 +716,7 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
       seats: [...players.values()].map(seat => ({ ...seat,
         role: seat.role ?? (landlord == null ? null : seat.id === landlord ? 1 : 3) })),
       played: [...played.values()], lastPlay: played.get(leadingSeat) ?? null,
-      bottom, score, rate: multiplier ?? baseRate, remaining: counts, reveal, challenge: turn?.challenge, status,
+      bottom, score, baseRate, rate: multiplier ?? baseRate, remaining: counts, reveal, challenge: turn?.challenge, status,
       canPlay: canPlay(), canPass: canPass(), canHint: ours() && completeHand && hand.size > 0 && !hintPending,
       hintPending, pending: Boolean(pending || surrenderNotice || leaving),
       ended, settled, leaving, trustee, trusteePending, completeHand,

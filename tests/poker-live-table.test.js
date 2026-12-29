@@ -6,6 +6,7 @@ import { POKER_REPLAY_ATTRIBUTE } from '../src/shared/poker-replay-mode.js';
 import { canSwitchPokerLiveTable, installPokerLiveTable, openPokerLiveTable, isPokerLiveTableOpen } from '../src/plugins/poker-lobby/live/native-table.js';
 import { createPokerAdvisor } from '../src/plugins/poker-lobby/live/training-advisor.js';
 import { createPokerAdvisor as cloudAdvisor } from '../src/plugins/poker-lobby/live/model-advisor.js';
+import { createGameAdvisor } from '../src/plugins/poker-lobby/live/local-advisor.js';
 import { createCloudSeries } from '../src/plugins/poker-lobby/live/cloud-series.js';
 import { createCloudMatch } from '../src/plugins/poker-lobby/live/cloud-match.js';
 import { createPokerTableState } from '../src/plugins/poker-lobby/live/table-state.js';
@@ -1425,6 +1426,117 @@ test('云端只按原生欢乐豆实额续打，领取和名额都绑定当前�
       assert.equal(scans,1);
     }
     scope.dispose();
+  }
+});
+
+test('本地连打只在本席正式结算且原生离桌后再匹配，停止或断线不续局', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  for (const scenario of ['continue', 'stop', 'disconnect']) {
+    const f = fixture({ activate: false });
+    t.after(() => f.ctx.scope.dispose());
+    const events = [], queries = [];
+    const proof = '1'.repeat(32);
+    let socket, uploads = 0;
+    f.ctx.window.fetch = () => { uploads++; throw Error('本地连打不得使用云端服务'); };
+    f.ctx.window.WebSocket = class {
+      constructor(url, protocol) {
+        socket = this;
+        this.protocol = protocol;
+        this.readyState = 1;
+        queueMicrotask(() => this.receive({ type: 'hello', proof }));
+      }
+      receive(value) { this.onmessage?.({ data: JSON.stringify(value) }); }
+      send(raw) {
+        const query = JSON.parse(raw);
+        if (query.type === 'pair') {
+          queueMicrotask(() => this.receive({ type: 'ready',
+            health: { version: 'XS4.5', model: 'test', modelVersion: 'v4.5', modelScheme: 'B' } }));
+          return;
+        }
+        queries.push(query);
+        const move = { type: 1, rank: 4, score: 4, cards: [{ id: 10400, rank: 4, suit: 1 }] };
+        queueMicrotask(() => this.receive({ id: query.id, ok: true, result: { move, reason: 0 } }));
+      }
+      close() { this.readyState = 3; }
+    };
+    const makeActions = assignedTable => ({
+      assignedTable, automaticPhase: 'idle',
+      get canStartAutomatic() { return this.automaticPhase === 'idle' && f.room.TableId === 0; },
+      startAutomatic(allow) {
+        if (!allow()) return false;
+        events.push('match ' + assignedTable);
+        this.automaticPhase = 'queued';
+        return true;
+      },
+    });
+    let actions = makeActions(77);
+    const lobby = {
+      actions: () => actions, happyBeans: () => 500,
+      captureTableOrigin: () => ({ matchActions: actions }), matchSuccessDeadline: () => 0,
+      restoreAfterTable() { events.push('return'); actions = makeActions(78); },
+    };
+    const advisor = createGameAdvisor(f.ctx), { local } = advisor;
+    installPokerLiveTable(f.ctx, lobby, undefined, advisor);
+    await local.connect('sgspoker1.4000.' + proof + '.' + '2'.repeat(32));
+    assert.equal(local.view().connected, true);
+    local.match(lobby, () => undefined);
+    await flush();
+    assert.deepEqual(events, ['match 77']);
+    f.sit();
+    f.start();
+    assert.equal(local.view().taking, true);
+    f.signal(201000, { base_multiplier: 1 });
+    f.signal(201013, { notify_generals: [0, 1, 2].map(seat_id =>
+      ({ seat_id, generals: [{ id: 8000 + seat_id }] })) });
+    f.signal(201019, { identities: [{ seat_id: 1, identity_type: 1 }] });
+    for (const seat_id of [0, 1, 2]) f.signal(201005, {
+      from_zone_info: { zone_type: 101 }, to_zone_info: { seat_id, zone_type: 201 },
+      card_num: seat_id === 0 ? 1 : 17, card_ids: seat_id === 0 ? [CARD] : [],
+    });
+    f.signal(201021, { phase: 202, cur_seat_id: 0 });
+    f.signal(201001, turn);
+    t.mock.timers.tick(1);
+    await flush();
+    t.mock.timers.tick(1000);
+    assert.deepEqual(queries.map(q => q.op), ['play']);
+    assert.deepEqual(f.requests.map(q => q.type), [201002]);
+    f.signal(201022, {});
+    t.mock.timers.tick(6100);
+    await flush();
+    assert.deepEqual(f.leaves, []);
+    assert.deepEqual(events, ['match 77']);
+    assert.equal(local.view().series.rows.length, 0);
+    const result = { gamemodel: 47, label_model: 175, table_id: 77, game_id: '1234567890',
+      game_results: [{ seat_id: 0, figure: 3, result: 0, param1: 960 }] };
+    f.signal(108023, result);
+    f.signal(108023, result);
+    assert.equal(local.view().series.rows.length, 1);
+    assert.equal(local.view().series.rows[0].mode, '连打');
+    assert.equal(local.view().series.income, 960);
+    if (scenario === 'stop') local.stopMatch();
+    if (scenario === 'disconnect') socket.onclose();
+    t.mock.timers.tick(6001);
+    assert.deepEqual(f.leaves, scenario === 'continue' ? [77] : []);
+    assert.deepEqual(events, ['match 77']);
+    if (scenario !== 'continue') f.node('poker-live-leave').click();
+    f.room.IsGameStart = false;
+    f.leftTable();
+    await flush();
+    t.mock.timers.tick(400);
+    await flush();
+    assert.deepEqual(events, scenario === 'continue' ? ['match 77', 'return', 'match 78'] : ['match 77', 'return']);
+    if (scenario === 'continue') {
+      f.sit(175, 2, 1, 78);
+      f.start();
+      assert.equal(local.view().taking, true);
+      assert.equal(local.view().series.rows.length, 1);
+      local.stopMatch();
+      assert.equal(local.view().taking, false);
+    }
+    f.ctx.scope.dispose();
+    assert.equal(uploads, 0);
+    assert.equal(socket.readyState, 3);
   }
 });
 
