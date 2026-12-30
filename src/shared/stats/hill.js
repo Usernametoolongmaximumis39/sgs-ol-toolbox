@@ -1,8 +1,8 @@
 import {
   SHANHE_MAP_SCENES as mapScenes,
   SHANHE_BATTLE_SCENE as battleScene,
-} from '../../shared/shanhe-scenes.js';
-import { shanheManager } from '../../shared/shanhe-manager.js';
+} from '../shanhe-scenes.js';
+import { shanheManager } from '../shanhe-manager.js';
 
 // Separate PVE battle results from the native RogueLikePveManager run summary.
 // No map data, skill sets, identifiers or native objects leave this observer.

@@ -4,9 +4,9 @@ import test from 'node:test';
 import { setTimeout as flush } from 'node:timers/promises';
 import { ResourceScope } from '../src/core/resources.js';
 import { createPluginNative } from '../src/core/plugin-native.js';
-import { action } from '../src/core/stats/recorder-events.js';
-import { openingMultiplier } from '../src/core/stats/landlord.js';
-import { createRecorder } from '../src/core/stats/recorder.js';
+import { action } from '../src/shared/stats/recorder-events.js';
+import { openingMultiplier } from '../src/shared/stats/landlord.js';
+import { createRecorder } from '../src/shared/stats/recorder.js';
 
 const sample = {
   FromZone: 5,

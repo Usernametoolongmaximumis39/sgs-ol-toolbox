@@ -1,8 +1,8 @@
-import { ResourceScope } from '../resources.js';
-import { findNativeListenerOwner } from '../../shared/native-manager.js';
-import { isNativeNodeMounted } from '../../shared/native-tree.js';
-import { shanheManager } from '../../shared/shanhe-manager.js';
-import { isShanheBattle, SHANHE_MAP_SCENES } from '../../shared/shanhe-scenes.js';
+import { ResourceScope } from '../../core/resources.js';
+import { findNativeListenerOwner } from '../native-manager.js';
+import { isNativeNodeMounted } from '../native-tree.js';
+import { shanheManager } from '../shanhe-manager.js';
+import { isShanheBattle, SHANHE_MAP_SCENES } from '../shanhe-scenes.js';
 import { flag, seat } from './recorder-events.js';
 
 const offered = 'CLIENT_ROGUE_EVENT_SELECT_NTF';

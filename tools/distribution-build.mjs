@@ -1,5 +1,5 @@
-import { betaOrigin } from '../src/core/stats/config.js';
-import { origin as defaultOrigin, requireStatsDomain } from '../src/core/stats/endpoint.js';
+import { betaOrigin } from '../src/shared/stats/config.js';
+import { origin as defaultOrigin, requireStatsDomain } from '../src/shared/stats/endpoint.js';
 import { build, transform } from 'esbuild';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { inflateSync } from 'fflate';
@@ -127,7 +127,7 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
         return { loader: 'js', contents: `import { inflateSync } from 'fflate';
           export default new TextDecoder().decode(inflateSync(Uint8Array.from(atob("${bytes.toString('base64')}"), c => c.charCodeAt(0))));` };
       });
-      if (beta) api.onLoad({ filter: /[\\/]core[\\/]stats[\\/]config\.js$/ }, () => ({
+      if (beta) api.onLoad({ filter: /[\\/]shared[\\/]stats[\\/]config\.js$/ }, () => ({
         contents: 'export const origin = ' + JSON.stringify(statsOrigin) + ';', loader: 'js',
       }));
       if (!statsOrigin) api.onLoad({ filter: /[\\/]core[\\/]stats[\\/]index\.js$/ }, () => ({

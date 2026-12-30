@@ -1,4 +1,4 @@
-import { ResourceScope } from '../resources.js';
+import { ResourceScope } from '../../core/resources.js';
 import { styleSwitch } from '../../ui/controls.js';
 import { origin, revision, resultsRevision } from './store.js';
 
@@ -39,7 +39,7 @@ const css = `
 `;
 
 // Keep the sharing UI and its inputs outside the automation form and local diagnostic text.
-export function mountStats(container, client) {
+export function mountStats(container, client, destination = origin) {
   const scope = new ResourceScope();
   const doc = container.ownerDocument;
   const el = (tag, text = '') => {
@@ -104,7 +104,7 @@ export function mountStats(container, client) {
       'p',
       '断线、重连、旁观及缺失关键事件的局会跳过。训练记录可由管理员导出。撤回会删除在线记录，无法自动消除已导出副本或已训练模型的影响。'
     ),
-    el('p', '经你同意，所选数据会跨境同步至『对局研习台』云端服务。接收地址为 ' + origin + '，与工具箱原有云同步及官方胜率榜分开。'),
+    el('p', '经你同意，所选数据会跨境同步至『对局研习台』云端服务。接收地址为 ' + destination + '，与工具箱原有云同步及官方胜率榜分开。'),
     el(
       'p',
       '「三项战绩」仅统计日活、山河图和本人排位及斗地主战绩，不含其他席位、工具箱操作或单骑无双。日界线和回执时间均按北京时间计算。为估计每日活跃，开启后发送日期、设备端类型、当天随机标记、所选项目和告知版本。新授权还会附带工具箱版本及发布渠道，同日来源变化时标记为混合。旧授权需单独同意才会附带。可随时停止附带版本，其他统计不变，已接收的记录不会被改写。账号只用于本机区分设置。不同设备、浏览器或独立旧工具仍可能重复计数。同一浏览器同一账号只由一个新版游戏页上报。'

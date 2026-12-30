@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { bundlePlugin, makePluginPackage } from './plugin-packages.mjs';
 import { loadTest, offlineStatsPage, resultsOffer, openStats } from './browser-shanhe-stats-check.mjs';
-import { trainingRevision } from '../src/core/stats/training.js';
+import { trainingRevision } from '../src/shared/stats/training.js';
 const pkg = await makePluginPackage(await bundlePlugin('shanhe-run'));
 const folder = process.argv[2];
 if (folder) await mkdir(folder, { recursive: true });

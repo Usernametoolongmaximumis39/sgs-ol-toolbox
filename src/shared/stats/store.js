@@ -315,6 +315,7 @@ export function ack(s, request, at, result) {
 }
 export async function send(win, request, stop, destination = origin) {
   requireStatsDomain(destination);
+  if (!['submit', 'withdraw', 'feedback'].includes(request.route)) throw Error('route');
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (stop.aborted) throw Error('cancel');

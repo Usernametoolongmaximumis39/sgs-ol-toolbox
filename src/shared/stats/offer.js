@@ -1,5 +1,5 @@
 import { origin } from './store.js';
-import { isShanheBattle } from '../../shared/shanhe-scenes.js';
+import { isShanheBattle } from '../shanhe-scenes.js';
 
 const styles = `
 :host{all:initial;color-scheme:dark}
@@ -45,7 +45,7 @@ export function canAutoInvite(game, doc) {
   }
 }
 
-export function offerResults(ctx, client, settingsPath = '设置 → 云端统计') {
+export function offerResults(ctx, client, settingsPath = '设置 → 云端统计', destination = origin) {
   const doc = ctx.document;
   if (!doc?.createElement || !doc.addEventListener) return;
   let mounted, readyToken, readyAt, timer, observer;
@@ -144,7 +144,7 @@ export function offerResults(ctx, client, settingsPath = '设置 → 云端统�
       make(
         'p',
         '接收服务为对局研习台（' +
-          origin +
+          destination +
           '）。同时发送所选范围和告知版本。服务连接可见来源 IP，统计库不保存 IP。'
       ),
       make(

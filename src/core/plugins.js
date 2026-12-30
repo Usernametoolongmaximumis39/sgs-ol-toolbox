@@ -385,7 +385,7 @@ export class PluginManager {
         return;
       } catch (error) { this.deactivate(slot); throw error; }
     }
-    const { devAppearanceSync, devBattleContribution, devLedgerSync, audioSchemes, infoSources, mountStudioWorkspace, ...context } = this.context;
+    const { devAppearanceSync, devBattleContribution, devLedgerSync, audioSchemes, infoSources, mountStudioWorkspace, openMatchSession, ...context } = this.context;
     const skinShortcutEnabled = () => !scope.closed && advancedSkinOption(this.settings.namespace('skins'), 'backgroundShortcut');
     const canSelectSkinImage = () => id === 'skins' && skinShortcutEnabled() && context.backgrounds?.isActive?.('backgrounds') === true;
     const viewportWarnings = new Set();
@@ -605,6 +605,10 @@ export class PluginManager {
     };
     if (slot.nativeAccess) {
       ctx.permissions = slot.nativeAccess.api;
+      if (openMatchSession && this.#verified.has(slot.module)) {
+        ctx.openMatchSession = () => !scope.closed && slot.nativeAccess?.api.has('upload')
+          ? openMatchSession(scope) : null;
+      }
       ctx.notify = slot.nativeAccess.wrapNotify(ctx.notify, scope);
     }
     ctx.native = createPluginNative(ctx);

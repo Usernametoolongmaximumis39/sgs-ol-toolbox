@@ -4,9 +4,9 @@ import { webcrypto } from 'node:crypto';
 import { JSDOM } from 'jsdom';
 import { ResourceScope } from '../src/core/resources.js';
 import { createPluginNative } from '../src/core/plugin-native.js';
-import { trainingRevision, legacyTrainingRevision, boardRevision, grantTraining } from '../src/core/stats/training.js';
-import { createClient } from '../src/core/stats/client.js';
-import { clientBuild } from '../src/core/stats/source.js';
+import { trainingRevision, legacyTrainingRevision, boardRevision, grantTraining } from '../src/shared/stats/training.js';
+import { createClient } from '../src/shared/stats/client.js';
+import { clientBuild } from '../src/shared/stats/source.js';
 import {
   ack,
   beginRemoval,
@@ -23,8 +23,8 @@ import {
   resultsRevision,
   rejectRound,
   send,
-} from '../src/core/stats/store.js';
-import { countHill, emptyHill } from '../src/core/stats/hill.js';
+} from '../src/shared/stats/store.js';
+import { countHill, emptyHill } from '../src/shared/stats/hill.js';
 
 const noon = Date.parse('2026-12-22T12:10:00+08:00');
 const day = 86400000;
@@ -1447,7 +1447,7 @@ test('retaining a prior training grant in a different tab closes a stale upgrade
   assert(!h.client.view().offer && !h.client.view().extendedTraining && h.client.view().training);
 });
 
-import { requireStatsDomain } from '../src/core/stats/endpoint.js';
+import { requireStatsDomain } from '../src/shared/stats/endpoint.js';
 const origin = 'https://stats.invalid';
 test('statistics require an HTTPS domain before any request', async () => {
   for (const bad of ['', 'https://127.0.0.1', 'https://0x7f000001', 'https://[::1]', 'http://stats.invalid', 'https://user@stats.invalid'])

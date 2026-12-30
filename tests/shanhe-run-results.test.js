@@ -4,8 +4,8 @@ import test from 'node:test';
 import { setTimeout as flush } from 'node:timers/promises';
 import { createPluginNative } from '../src/core/plugin-native.js';
 import { ResourceScope } from '../src/core/resources.js';
-import { battleSource } from '../src/core/stats/battle.js';
-import { countHill, emptyHill, watchHill } from '../src/core/stats/hill.js';
+import { battleSource } from '../src/shared/stats/battle.js';
+import { countHill, emptyHill, watchHill } from '../src/shared/stats/hill.js';
 
 // Both observers see the same synthetic proxy, including overlapping MsgGameOver events.
 // Await one timer turn when the native projection queue must have drained.

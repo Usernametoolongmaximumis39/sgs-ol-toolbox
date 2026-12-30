@@ -226,6 +226,8 @@ export default {
 
 ## 原生对象与消息
 
+可选的战绩与 AI 训练接入参见[统计接口](match-stats-interface.md)。仅支持通过宿主核验并取得所需权限的原生插件，仍须由玩家单独选择统计范围。
+
 - 核心 0.6.222 起，`ctx.native.achievements` 为百胜和盖主提供当前账号的战功查询。先调用 `subscribe((snapshot, requestId) => {}, onGap, { strict })`，再调用 `query()`。同账号和昵称的未完成查询共享请求编号，接口未就绪时返回 `null`。订阅随插件释放。自动选将使用 `strict: true` 并匹配本轮请求编号，面板可以接收当前账号的完整回包。快照为只读。
 - `ctx.native.account()` 返回当前账号的 `{ id, nickname }`。正在登出或原生登录状态明确为离线时，两个字段都为空字符串。无法取得账号 ID 时，`id` 为空字符串。
 - `ctx.native.manager(className, event, guard)` 依次检查已注册类、已有单例和指定事件的监听者。事件可为名称或数值 ID。提供判断实例是否适用的 `guard(manager)`，查不到时返回 `null`。查找过程不会创建单例或发送请求。

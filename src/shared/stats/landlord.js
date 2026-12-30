@@ -1,5 +1,5 @@
 import { flag, packetHidden, seat } from './recorder-events.js';
-import { isNativePokerTable } from '../../shared/poker-table-mode.js';
+import { isNativePokerTable } from '../poker-table-mode.js';
 
 // src/dev-cli/scene.js exposes the active classic room's scene.Multiple or
 // scene.multiple. Neither value establishes a bid or a bidding history.
