@@ -32,13 +32,13 @@ async function variant(mode) {
           BETA=${mode === 'beta'}, DEVELOPMENT=${mode === 'dev'};`);
         if (spec === './bundled-plugins.js') return dataModule(`export const consolidationDigests=${JSON.stringify(digests)},
           loadBundledPackages=()=>${JSON.stringify(mode === 'lite' ? [] : [ledger, appearances])};`);
-        if (spec === './packages.js') return next('./packages.js?recorders', context);
+        if (spec === './packages.js') return next('./packages.js?recorders-' + mode, context);
       }
       return next(spec, context);
     },
     load(url, context, next) {
       const result = next(url, context);
-      if (!url.endsWith('/packages.js?recorders')) return result;
+      if (!url.endsWith('/packages.js?recorders-' + mode)) return result;
       return { ...result, source: `const __SGS_TOOLBOX_PACKAGE_PINS__='${btoa(JSON.stringify(pins))}';\n` + result.source };
     },
   });
