@@ -502,3 +502,19 @@ test('规则使用官方模式与牌型分段，比较符按文本显示', () =>
   assert.equal(formatPokerRules({ ModelBelongDesc: '模式说明&强易&欢乐豆<600|牌型说明&王炸>炸弹' }),
     '【模式说明】<br>强易<br>欢乐豆&lt;600<br><br>【牌型说明】<br>王炸&gt;炸弹');
 });
+
+test('经典版 2026123005 仅提供 Wt 时两种大厅都可点击匹配', t => {
+  for (const forbidden of [true, false]) {
+    const f = fixture({ matching: true, forbidden });
+    t.after(() => f.scope.dispose());
+    const { adManager, startBtn } = f.stock;
+    adManager.Wt = adManager.Bt;
+    delete adManager.Bt;
+    f.lobby.open(f.mode);
+    assert.equal(startBtn.enabled, true);
+    assert.equal(startBtn.mouseEnabled, true);
+    startBtn.event('click');
+    f.reply(20402, { Result: 1, LabelModel: 175, SectionKind: 2 });
+    assert.deepEqual(f.requests, [['enter', 2, 175, 2], ['queue', 1, 175, 0, 2]]);
+  }
+});

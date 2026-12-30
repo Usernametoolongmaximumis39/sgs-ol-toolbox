@@ -203,3 +203,25 @@ test('新版匹配与准备绑定原对象，不重发旧方法', t => {
   assert.equal(f.match.ready(), true);
   assert.deepEqual(f.calls, [['enter', 2, 175, 2], ['match', 1, 175, 0, 2], ['match', 2, 175, 0, 2], ['prepare', true]]);
 });
+
+test('经典版 2026123005 按 Wt 和 Ht 配对，缺少准备方法时不调用普通局开局', t => {
+  const f = matchFixture();
+  t.after(() => f.scope.dispose());
+  f.manager.Wt = function (...args) {
+    assert.equal(this, f.manager);
+    f.calls.push(['match', ...args]);
+  };
+  f.room.xt = () => f.calls.push(['ordinary']);
+  f.match.enter({ autoStart: true });
+  f.reply(20402, { Result: 1, LabelModel: 175, SectionKind: 2 });
+  f.match.cancel();
+  f.reply(20546, { model: 175, opType: 2, result: 1001 });
+  f.reply(20504, { Result: 1, RealModel: 175, GroupID: 2, TableID: 88 });
+  assert.equal(f.match.ready(), false);
+  f.room.Ht = function (value) {
+    assert.equal(this, f.room);
+    f.calls.push(['prepare', value]);
+  };
+  assert.equal(f.match.ready(), true);
+  assert.deepEqual(f.calls, [['enter', 2, 175, 2], ['match', 1, 175, 0, 2], ['match', 2, 175, 0, 2], ['prepare', true]]);
+});

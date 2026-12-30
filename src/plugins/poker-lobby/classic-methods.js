@@ -1,6 +1,9 @@
 // Resolve on the actual receiver. Never retry a request after a native throw.
-export const matchMethod = manager => manager?.Ht ?? manager?.Bt;
-export const readyMethod = room => room?.xt ?? room?.Ft ?? room?.Zt;
+export const matchMethod = manager => manager?.Wt ?? manager?.Ht ?? manager?.Bt;
+// In 2026123005 room.xt starts an ordinary game. Never fall back to it
+// when the matching sender belongs to the new pair, even if Ht is missing.
+export const readyMethod = (room, manager) => typeof manager?.Wt === 'function'
+  ? room?.Ht : room?.xt ?? room?.Ft ?? room?.Zt;
 export function openWindow(dispatcher, ...args) {
   return (dispatcher.N ?? dispatcher.A).call(dispatcher, ...args);
 }

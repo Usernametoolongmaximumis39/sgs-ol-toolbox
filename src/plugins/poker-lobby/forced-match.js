@@ -101,7 +101,7 @@ export function createPokerForcedMatchSession({ scope, proxy, manager, room, acc
 
   function ready() {
     if (!isCurrent() || step !== 'seated' || prepared || preparing) return false;
-    const send = readyMethod(room);
+    const send = readyMethod(room, manager);
 
     if (typeof send !== 'function') { log('无法发送准备'); return false; }
     const retry = message => { clearTimer(); preparing = false; error = message; changed(); };
