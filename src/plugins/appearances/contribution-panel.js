@@ -1,7 +1,7 @@
 import { BATTLE_LOOKUP_URL, BATTLE_RANKINGS_PAUSED, BATTLE_RANKINGS_URL } from '../../shared/battle-contributions.js';
 import { requestNative } from '../../shared/request-native.js';
 
-export function showContributionPanel(ctx, controller, invitation, viewOwn) {
+export function showContributionPanel(ctx, controller, invitation, viewOwn, study) {
   const { contribution } = controller;
   const account = ctx.native.account().id;
   if (!contribution || !account) return null;
@@ -42,6 +42,9 @@ h2{font-size:1.34em;line-height:1.35;margin:0 0 6px}
 .sgs-info .text-action.view-own{color:var(--sgs-accent)}
 .sgs-info .text-action.never{font-size:.86em;color:color-mix(in srgb,var(--sgs-muted) 90%,var(--sgs-bg))}
 .sgs-info .text-action:hover,.panel-footer .link:hover{color:var(--sgs-text);text-decoration:underline}
+.study-section{border-top:1px solid var(--sgs-border);margin-top:10px;padding-top:12px;font-size:calc(12px + var(--sgs-font-offset,0px))}
+.study-section h3{margin:0 0 4px;font-size:1.13em;color:var(--sgs-accent)}
+.study-section p.study-note{margin:0 0 8px;color:var(--sgs-muted);line-height:1.55}
 .panel-footer .link:focus-visible{outline:2px solid var(--sgs-accent);outline-offset:2px;border-radius:4px}
 `;
   const mount = doc.createElement('section');
@@ -156,7 +159,7 @@ h2{font-size:1.34em;line-height:1.35;margin:0 0 6px}
   heading.id = 'battle-contribution-title';
   const header = el('header', 'dialog-heading');
   header.append(heading);
-  if (status.choice !== 'off') {
+  if (status.choice !== 'off' || (study && !invitation)) {
     const closeButton = button('', null, () => close());
     closeButton.classList.add('dialog-close');
     closeButton.title = '关闭';
@@ -165,6 +168,17 @@ h2{font-size:1.34em;line-height:1.35;margin:0 0 6px}
     header.append(closeButton);
   }
   root.append(header, el('p', 'benefit', '一起汇总对局，让武将和各位置的胜率更有参考价值，选将时心里更有数。'), cards, error, footer);
+  // This view has no access to the original contribution settings or upload queue.
+  let releaseStudy;
+  if (study && !invitation) {
+    const area = el('div', 'study-section');
+    const slot = el('div');
+    area.append(el('h3', '', '对局研习台 · 战绩与 AI'),
+      el('p', 'study-note', '独立服务，与上方武将胜率统计分别开启和撤回。可选山河图、排位、斗地主战绩和 AI 训练。'), slot);
+    mount.append(area);
+    try { releaseStudy = study.mount(slot); }
+    catch { slot.textContent = '云端统计暂时不可用，请重新打开设置。'; }
+  }
   shadow.append(style, mount);
   const theme = current => { for (const [key, value] of Object.entries(current?.tokens || {})) host.style.setProperty('--sgs-' + key, value); };
   theme(ctx.themes?.current);
@@ -179,9 +193,10 @@ h2{font-size:1.34em;line-height:1.35;margin:0 0 6px}
   const unkey = ctx.scope.listen(mount, 'keydown', event => { if (event.key === 'Escape') close(); });
   const close = ctx.scope.add(() => {
     const focused = doc.activeElement === host;
+    releaseStudy?.();
     unwatch(); unkey(); untheme(); font?.disconnect(); unmount(); ui.dispose(); host.remove();
     if (focused && previous?.isConnected) previous.focus?.();
   });
   if (!invitation) mount.focus();
-  return { close, host };
+  return { close, host, invitation };
 }

@@ -605,7 +605,7 @@ export class PluginManager {
     };
     if (slot.nativeAccess) {
       ctx.permissions = slot.nativeAccess.api;
-      if (openMatchSession && this.#verified.has(slot.module)) {
+      if (id === 'appearances' && openMatchSession && this.#verified.has(slot.module)) {
         ctx.openMatchSession = () => !scope.closed && slot.nativeAccess?.api.has('upload')
           ? openMatchSession(scope) : null;
       }

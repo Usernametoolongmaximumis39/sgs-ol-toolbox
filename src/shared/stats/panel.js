@@ -140,7 +140,7 @@ export function mountStats(container, client, destination = origin) {
   setup.append(
     el(
       'p',
-      '默认只在本机使用。开启后，工具箱运行期间自动统计，无需挂机插件，手动游戏也计入。本机当前账号的新战绩会自动同步到『对局研习台』云端服务，不补传历史对局。'
+      '默认只在本机使用。同意后，本机当前账号的新战绩会自动同步到『对局研习台』云端服务，不补传历史对局。'
     ),
     el('small', '如果已在独立「玩家统计」中参与，请只保留一个入口。')
   );
@@ -261,7 +261,7 @@ export function mountStats(container, client, destination = origin) {
                 ? '待发送'
                 : '已开启'
               : '未开启';
-    if (s.standalone && !s.pending) badge.textContent = '核心已暂停';
+    if (s.standalone && !s.pending) badge.textContent = '已暂停';
     if (s.waitingForVerification && !s.pending) badge.textContent = '待核验';
     badge.toggleAttribute('data-on', s.active);
     const selected = s.resultsOnly
@@ -278,7 +278,7 @@ export function mountStats(container, client, destination = origin) {
             : !s.ready
               ? '正在读取当前账号设置…'
               : s.standalone
-                ? '检测到独立「玩家统计」插件，核心已暂停上报。请先在原插件完成需要的撤回，再停用该插件。此处仅撤回工具箱核心与旧插件共用的记录。'
+                ? '检测到独立「玩家统计」插件，这里已暂停上报。请先在独立插件中完成需要的撤回，再停用该插件。此处仅撤回本机当前账号的研习台记录。'
                 : s.unsupported
                   ? '当前版本无法识别原授权，已暂停。可以更新工具箱或撤回。'
                   : s.standby
@@ -352,7 +352,7 @@ export function mountStats(container, client, destination = origin) {
     setup.hidden = !s.ready || s.pending || s.granted || s.standalone || s.waitingForVerification;
     transfer.hidden = !s.legacy || s.pending || s.standalone || s.waitingForVerification;
     migrationNote.textContent = s.legacy
-      ? '原有许可仅在山河图挂机插件启用期间生效。改为独立上报后，工具箱运行时会按原范围跨境同步至『对局研习台』云端服务。切换前请关闭仍在运行旧版工具箱的游戏页。'
+      ? '原有许可仅在山河图挂机插件启用期间生效。改为独立上报后，会按原范围跨境同步至『对局研习台』云端服务。切换前请关闭仍在运行旧版工具箱的游戏页。'
       : '';
     migrate.disabled = transfer.hidden || s.disabled;
     for (const input of Object.values(fields)) input.disabled = s.disabled || setup.hidden;

@@ -228,6 +228,9 @@
   "0.7.106": {
     "studio": "41c726f33141f7eae3b161ccba6cf41dd671a149482a5495609313dec1a3f096"
   },
+  "0.7.131": {
+    "appearances": "f47d688861a0a216a5ef30cf28da1735c4c7b09bdae4a04894479a1c094aecbe"
+  },
   "dev-0.7.106": {
     "studio": "f729e8e0a063812abc6fd32dc66327c6c8644af3e9e957d9089d51af72523044"
   },

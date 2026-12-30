@@ -17,7 +17,7 @@ export const officialPermissionGuide = [
   ['themes-flow', '流彩主题包', '0.1.3'],
   ['stargazing', '自助观星', '0.3.3'],
   ['baisheng', '百胜战功', '0.1.16'],
-  ['appearances', '出框与胜率统计', '0.4.70'],
+  ['appearances', '出框与胜率统计', '0.4.71'],
   ['ledger', '账本', '0.3.51'],
   ['recharge', '旧周月卡', '0.1.20'],
   ['shanhe-run', '山河图挂机', '0.2.19'],

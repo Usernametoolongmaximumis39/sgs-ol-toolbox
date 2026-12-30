@@ -124,6 +124,7 @@ const userActions = new Map([
   ['appearances@0.4.68', ['files', 'navigation']],
   ['appearances@0.4.69', ['files', 'navigation']],
   ['appearances@0.4.70', ['files', 'navigation']],
+  ['appearances@0.4.71', ['files', 'navigation']],
   ['ledger@0.3.47', ['files']],
   ['ledger@0.3.48', ['files']],
   ['ledger@0.3.49', ['files']],
@@ -145,7 +146,7 @@ export function nativeTiming(id, version, name) {
   if (name === 'notify' && mediatedNotifications.has(id)) {
     // Old ledger alerts and contribution invitations rendered their own UI.
     if ((id === 'ledger' && !['0.3.47', '0.3.48', '0.3.49', '0.3.50', '0.3.51'].includes(version)) ||
-        (id === 'appearances' && !['0.4.67', '0.4.68', '0.4.69', '0.4.70'].includes(version))) return 'startup';
+        (id === 'appearances' && !['0.4.67', '0.4.68', '0.4.69', '0.4.70', '0.4.71'].includes(version))) return 'startup';
     return 'notify';
   }
   if (userActions.get(id + '@' + version)?.includes(name)) return 'action';

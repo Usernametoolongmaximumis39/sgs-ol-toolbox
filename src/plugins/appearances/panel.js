@@ -10,6 +10,7 @@ import { groupedStatistics, sideOf, sideName } from './groups.js';
 import { BEIJING_OFFSET } from './daily.js';
 import { createController } from './controller.js';
 import { showContributionPanel } from './contribution-panel.js';
+import { attachMatchStats } from '../../shared/stats/index.js';
 const percent = value => value == null ? '未知' : `${(value * 100).toFixed(1)}%`;
 export function compareStats(a, b, key, direction = 'desc') {
   // Unknown rates always follow known rates in either direction.
@@ -28,11 +29,18 @@ export function activate(ctx) {
       });
     } catch (error) { if (!ctx.scope.closed) ctx.reportError?.(error); }
   } });
+  // Activate once, including when no settings view is open. recordOnly never enters this path.
+  const study = controller.contribution && attachMatchStats(ctx, {
+    settingsPath: '信息 → 胜率（出框与胜率统计）→ 战绩贡献设置 → 云端统计',
+  });
   const companions = ctx.subscribe ? track(ctx) : null;
   let details = null, contributionPanel = null;
   function openContribution(invitation) {
-    if (contributionPanel?.host.isConnected) return;
-    contributionPanel = showContributionPanel(ctx, controller, invitation, () => openDetails({ tab: 'history' }));
+    if (contributionPanel?.host.isConnected) {
+      if (invitation || !contributionPanel.invitation) return;
+      contributionPanel.close();
+    }
+    contributionPanel = showContributionPanel(ctx, controller, invitation, () => openDetails({ tab: 'history' }), study);
   }
   async function readBattles(owner, current) {
     // Use the same committed account snapshot as JSON export. No file is created.

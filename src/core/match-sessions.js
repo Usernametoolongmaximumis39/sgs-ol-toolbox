@@ -1,8 +1,10 @@
 import { ResourceScope } from './resources.js';
+import { betaOrigin as destination } from '../shared/stats/config.js';
+import { send } from '../shared/stats/transport.js';
 
-// One optional consumer per toolbox window. Never forward the login grant,
-// the plugin manager or a network capability to the consumer.
-export function createMatchSessions(observeVerification, manager) {
+// One verified consumer, one fixed service. Neither the login grant nor
+// a general network capability is exposed to the plugin.
+export function createMatchSessions(observeVerification, manager, win) {
   let current;
   return {
     open(parent) {
@@ -10,9 +12,14 @@ export function createMatchSessions(observeVerification, manager) {
       const scope = new ResourceScope();
       const dispose = parent.add(() => scope.dispose());
       const owner = current = { dispose };
+      let verified = false;
       scope.add(() => { current = null; });
       return Object.freeze({
-        scope, dispose,
+        scope, dispose, destination,
+        post(request, signal) {
+          if (scope.closed || signal.aborted || (request.route === 'submit' && !verified)) throw Error('inactive');
+          return send(win, request, signal, destination);
+        },
         pluginsReady: () => !scope.closed && manager()?.initializing === false,
         runnerEnabled: () => !scope.closed && manager()?.slots.get('shanhe-run')?.active === true,
         standaloneEnabled: () => !scope.closed && manager()?.slots.get('sgs-player-stats')?.active === true,
@@ -20,7 +27,8 @@ export function createMatchSessions(observeVerification, manager) {
           if (scope.closed) return;
           return scope.add(observeVerification(({ state }) => {
             if (scope.closed) return;
-            try { listener({ state: state === 'verified' ? 'verified' : 'pending' }); }
+            verified = state === 'verified';
+            try { listener({ state: verified ? 'verified' : 'pending' }); }
             catch { dispose(); }
           }));
         },

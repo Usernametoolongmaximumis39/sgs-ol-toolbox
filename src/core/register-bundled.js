@@ -29,6 +29,9 @@ export async function registerBundledPackages(manager, scope, onlyPlugin) {
     ...(DEVELOPMENT && { 'audio-schemes': ['14a5455d7b39fa219e23a37b47fb84160fbf240a70de9d4de25dad656e84cdbf',
       '8089902eff8bd8e4183cf34db7841decc849f1debb33b2ca2003467787a6e8cd'],
       social: ['eedafdde424b6459a73f1ace3733ea2be8113980ece70b3b402dc37dcb2335da'] }) };
+  // Only the official 0.4.70 in public Full. Existing rollback and opt-out checks still apply.
+  if (!BETA && !DEVELOPMENT) replacements.appearances = [...REPLACED_APPEARANCE_PACKAGES,
+    'f47d688861a0a216a5ef30cf28da1735c4c7b09bdae4a04894479a1c094aecbe'];
   // Exact 0.7.33/34 beta payloads only. The manager preserves disabled and rollback choices.
   if (BETA) Object.assign(replacements, {
     'focus-cockpit': ['5fb2706a6409208831ad9276b6f13074317d205af76c7e54d8db4ddf5982b960'],

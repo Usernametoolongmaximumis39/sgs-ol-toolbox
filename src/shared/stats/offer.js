@@ -70,7 +70,8 @@ export function offerResults(ctx, client, settingsPath = '设置 → 云端统�
     const state = client.view();
     const token = state.epoch + '/' + state.decision;
     if (mounted && token !== mounted.token) clear();
-    if (!state.offer || doc.hidden || !doc.body || ctx.scope.closed || ctx.scope.signal?.aborted) {
+    if (!state.offer || doc.hidden || !doc.body || ctx.scope.closed || ctx.scope.signal?.aborted ||
+        (!state.manualOffer && ctx.contribution?.canInvite() === false)) {
       stopWaiting();
       clear();
       return;
@@ -122,8 +123,12 @@ export function offerResults(ctx, client, settingsPath = '设置 → 云端统�
     heading.tabIndex = -1;
     const purpose = make(
       'p',
-      (state.legacy ? '仅在山河图挂机插件启用期间' : '工具箱运行期间（无需安装挂机插件）') +
-        '自动跨境上传至「对局研习台」，统计日活和胜率。含手动游戏，不补传历史。'
+      ctx.contribution
+        ? '这里的选择与工具箱武将胜率统计相互独立。' +
+          (state.legacy ? '旧授权仅在山河图挂机插件启用期间生效。' : '') +
+          '同意后，在「出框与胜率统计」启用期间自动跨境上传新对局到「对局研习台」，用于统计日活和胜率，不补传历史。'
+        : (state.legacy ? '仅在山河图挂机插件启用期间' : '工具箱运行期间（无需安装挂机插件）') +
+          '自动跨境上传至「对局研习台」，统计日活和胜率。含手动游戏，不补传历史。'
     );
     purpose.id = 'shr-purpose';
     const list = make('section');
@@ -153,7 +158,7 @@ export function offerResults(ctx, client, settingsPath = '设置 → 云端统�
       )
     );
     article.append(
-      make('header', '三国杀 OL 工具箱 · 可选统计'),
+      make('header', ctx.contribution ? '对局研习台 · 可选战绩与 AI 研究' : '三国杀 OL 工具箱 · 可选统计'),
       heading,
       purpose,
       make('aside', '所选数据会跨境同步。只选战绩时，不发送 AI 训练记录。'),

@@ -18,7 +18,6 @@ import {
   nextSend,
   ack,
   rejectRound,
-  send,
 } from './store.js';
 
 // Partner launchers (including 4399) embed the same classic game origin.
@@ -31,7 +30,7 @@ export function createClient(
   ctx,
   {
     clock = Date.now,
-    transport = send,
+    transport,
     storage = openJournal,
     leadership = createLeadership(ctx.window),
     // The signed Android overlay supplies its own exact document check and
@@ -396,7 +395,7 @@ export function createClient(
     const id = accountId();
     if (id !== account) switchAccount(id);
     if (ticking) return;
-    const startEpoch = epoch;
+    const startEpoch = epoch, startedVerified = verified;
     ticking = true;
     try {
       if (!id || !allowedHost() || !win.crypto?.subtle) {
@@ -503,8 +502,10 @@ export function createClient(
       if (!closed) journalFailure();
     } finally {
       ticking = false;
-      // A different account may have joined while reading the previous journal.
-      if (!closed && startEpoch !== epoch && account) void tick(true);
+      // Account or verification may have changed during the journal read.
+      // A verified login that missed the lock check needs one fresh pass.
+      const resume = !startedVerified && verified && !owns();
+      if (!closed && account && (startEpoch !== epoch || resume)) void tick(true);
       else if (retryStop) {
         retryStop = false;
         if (state?.revoking || failedStop()) void retry();

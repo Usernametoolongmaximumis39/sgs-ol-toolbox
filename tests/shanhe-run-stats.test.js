@@ -520,6 +520,37 @@ test('stored desktop grant waits for verification on reload and does not replay 
   assert.equal(h.sent.length, 1);
 });
 
+test('verification during the first journal read resumes an existing grant without waiting for the next interval', async t => {
+  const first = environment(t);
+  await until(() => first.client.view().offer);
+  await first.enroll(choice(first.client, 'training'));
+  first.scope.dispose();
+  let publish, firstRead = true;
+  const h = environment(t, {
+    bank: first.bank,
+    before(ctx) {
+      ctx.scope.interval = () => {}; // The retry timer must not be needed.
+      ctx.observeVerification = fn => {
+        publish = fn;
+        fn({ state: 'pending' });
+      };
+    },
+    canAccess() {
+      if (firstRead) {
+        firstRead = false;
+        publish({ state: 'verified' });
+      }
+      return true;
+    },
+  });
+  await until(() => h.client.view().active);
+  assert(h.proxy.size > 0);
+  assert.equal(h.sent.length, 0, 'do not replay the existing daily receipt');
+  publish({ state: 'temporary' });
+  assert(!h.client.view().active);
+  assert.equal(h.proxy.size, 0);
+});
+
 test('a hidden unconfigured tab leaves the initial prompt to a visible logged-in game', async (t) => {
   const h = environment(t, {
     before(ctx) {

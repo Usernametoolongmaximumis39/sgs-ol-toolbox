@@ -236,7 +236,7 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
     standaloneEnabled: () => manager?.slots.get('sgs-player-stats')?.active === true,
   });
   const matches = !statsOrigin && !onlyPlugin && !scheduledMicroclient && !DEVELOPMENT && !BETA &&
-    createMatchSessions(observeVerification, () => manager);
+    createMatchSessions(observeVerification, () => manager, win);
   // Keep legacy shanhe-run reporters suppressed even while core reporting is offline.
   manager = new PluginManager({ journal, store, settings, deckEvents, screenshot, coreStats: !statsOrigin || !!stats, persistActivationFallback: !DEVELOPMENT && !sharedPackages && !scheduledMicroclient,
     context: {

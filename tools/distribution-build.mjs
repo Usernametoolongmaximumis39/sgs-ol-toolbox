@@ -128,7 +128,7 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
           export default new TextDecoder().decode(inflateSync(Uint8Array.from(atob("${bytes.toString('base64')}"), c => c.charCodeAt(0))));` };
       });
       if (beta) api.onLoad({ filter: /[\\/]shared[\\/]stats[\\/]config\.js$/ }, () => ({
-        contents: 'export const origin = ' + JSON.stringify(statsOrigin) + ';', loader: 'js',
+        contents: 'export const origin = ' + JSON.stringify(statsOrigin) + '; export { origin as betaOrigin };', loader: 'js',
       }));
       if (!statsOrigin) api.onLoad({ filter: /[\\/]core[\\/]stats[\\/]index\.js$/ }, () => ({
         contents: 'export function startCoreStats() { return null; }', loader: 'js',
