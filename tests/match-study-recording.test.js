@@ -16,7 +16,7 @@ const starts = [deck, { Protocol: deck }, { ProtoObj: deck }, { Data: deck }, { 
   { Data: { Protocol: deck } }, { Msg: { data: { protoObj: deck } } },
   { CardList: [], Protocol: { card_list: deck.CardList } }];
 
-function sample(t, revision = trainingRevision, study = true) {
+function sample(t, revision = trainingRevision, study = true, withRewards = false) {
   const bus = new EventEmitter(), scope = new ResourceScope();
   const state = { days: [], revoking: false };
   const f = {
@@ -35,6 +35,9 @@ function sample(t, revision = trainingRevision, study = true) {
     get games() { return f.events.filter(e => e[0] === 'training').map(e => e[1]); },
   };
   const proxy = { on:(type, caller, fn) => bus.on(type, fn), off:(type, caller, fn) => bus.off(type, fn) };
+  if (withRewards) f.scene.PveMgr = {
+    ...proxy, AllDatas: { seasonData: { seasonId:6, roundId:1, difficulty:2, uniqueLogId:37 } },
+  };
   const game = {
     getServerProxy: () => proxy, getSelf: () => f.owner, getScene: () => f.scene,
     getSelfSeatUI: () => f.seats[0], getSeatUIs: () => f.seats,
@@ -288,5 +291,47 @@ test('a withdrawal or account change between deal and settlement clears the defe
     f.turn(); f.play(); f.end();
     await flush();
     assert.equal(f.games.length, 0);
+  }
+});
+
+test('nested spectator and replay flags veto a wrapped deal regardless of spelling', () => {
+  for (const key of ['isViewer', 'is_viewer', 'isReplay', 'is_replay'])
+    assert.equal(cleanDeal({ ...deck, Data:{ msg:{ [key]:true } } }), false, key);
+});
+
+test('a count-only discard before the seat is known cannot stand in for an opening draw', async t => {
+  const f = sample(t);
+  f.seats[0].Seat.IsFull = false;
+  f.start();
+  f.emit('PubGsCMoveCard', { FromZone:5, FromID:1, ToZone:2, CardCount:1 });
+  f.seats[0].Seat.IsFull = true;
+  f.roster(); f.turn(); f.play(); f.end();
+  await flush();
+  assert.equal(f.results.length, 1);
+  assert.equal(f.games.length, 0);
+  assert.match(f.status().textContent, /开局座位未就绪/);
+});
+
+test('rewards belong only to the first deal, even when its seat verification times out', async t => {
+  for (const elapsed of [3000, 3001]) {
+    const f = sample(t, trainingRevision, true, true);
+    f.scene.SceneName = 'RogueSmallMapScene';
+    f.emit('CLIENT_ROGUE_EVENT_SELECT_NTF', { eventId:4351, eventType:3,
+      data:[{type:6, subData:[{id:2079}, {id:2070}]}] });
+    f.emit('CLIENT_ROGUE_EVENT_SELECT_REP', { eventId:4351, eventType:3, result:0, selectData:[{id:2079}] });
+    f.scene.SceneName = 'RogueLikeGameScene';
+    f.seats[0].Seat.IsFull = false;
+    f.start();
+    f.now += elapsed;
+    f.seats[0].Seat.IsFull = true;
+    f.roster(); f.turn(); f.play(); f.end();
+    await flush();
+    f.fight();
+    await flush();
+    assert.equal(f.results.length, 2);
+    assert.equal(f.games.length, elapsed === 3000 ? 2 : 1);
+    if (elapsed === 3000)
+      assert.deepEqual(f.games[0].events.filter(r => r[0] === 18), [[18, 0, 2079, 2079, 2070]]);
+    assert.deepEqual(f.games.at(-1).events.filter(r => r[0] === 18), []);
   }
 });

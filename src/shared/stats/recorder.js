@@ -194,6 +194,8 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
           failure = null;
         } else if (reason) failure ||= reason;
         else failure = null;
+        // An abandoned deal still consumes this fight's reward choices.
+        if (waiting) rewards.clear();
         waiting = null;
       }
       reading = false;
@@ -260,6 +262,7 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
     const deal = type === start;
     if (study && deal) {
       failure = null;
+      if (waiting) rewards.clear();
       if (!study.cleanDeal(packet)) {
         rewards.clear();
         return boundary('opening');
@@ -282,7 +285,7 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
       packetHidden(packet) ||
       (type === heroes && rows.some((r) => r[2] === 0)) ||
       (full && type === 'PubGsCMoveCard' && rows[0]?.length === 6);
-    if (masked && !rows.length) return;
+    if (masked && !rows.length && !waiting) return;
     // A genuine Shanhe deal may precede the seat. Never infer one from a turn.
     const step = waiting && study.advanceSeat(waiting, ctx.game, owner, at, type, rows, masked);
     if (step === 'reject') return boundary('seat');

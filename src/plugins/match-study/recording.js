@@ -62,16 +62,20 @@ export function createRecording() {
     box.dataset.studyDiagnostics = '';
     title.textContent = '录制诊断（仅本机）';
     text.className = 'shr-numbers';
+    const reason = doc.createElement('span'), hint = doc.createElement('span');
+    reason.style.display = hint.style.display = 'inline-block';
+    hint.textContent = '收齐局数见上方「训练记录」。';
     box.append(title, text);
     const paint = () => {
       box.hidden = !current;
       if (!current) box.open = false;
-      text.textContent = current ? [
-        '本次录制完成 ' + current.recorded + ' 局，跳过 ' + current.skipped + ' 局',
-        current.reason && '最近跳过 ' + current.reason,
-        current.upload && '最近上传 ' + current.upload,
-        '仅统计本页本次录制。实际收齐局数看上方云端回执。',
-      ].filter(Boolean).join('\n') : '';
+      text.replaceChildren();
+      reason.textContent = current?.reason || '';
+      if (!current) return;
+      text.append('本次录制完成 ' + current.recorded + ' 局，跳过 ' + current.skipped + ' 局');
+      if (current.reason) text.append('\n最近跳过 ', reason);
+      if (current.upload) text.append('\n最近上传 ' + current.upload);
+      text.append('\n仅统计本页。', hint);
     };
     body.append(box);
     views.add(paint);

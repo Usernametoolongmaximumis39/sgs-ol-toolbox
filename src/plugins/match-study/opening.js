@@ -3,7 +3,8 @@ import { cardFieldNames, cardPacketWrappers } from '../../shared/card-packet-fie
 import { flag, frame, packetHidden, seat } from '../../shared/stats/recorder-events.js';
 
 const off = value => value === false || value === 0 || value === '0';
-const deny = ['IsResume', 'isResume', 'is_resume', 'isSend', 'IsSend', 'is_send', 'IsViewer', 'IsReplay',
+const deny = ['IsResume', 'isResume', 'is_resume', 'isSend', 'IsSend', 'is_send',
+  'IsViewer', 'isViewer', 'is_viewer', 'IsReplay', 'isReplay', 'is_replay',
   'IsHide', 'isHide', 'is_hide', 'IsHidden', 'isHidden', 'is_hidden', 'Hidden', 'hidden'];
 const visible = ['IsShow', 'isShow', 'is_show', 'IsVisible', 'isVisible', 'is_visible', 'visible', '_visible'];
 
@@ -62,9 +63,13 @@ export function advanceSeat(waiting, game, owner, at, type, rows, masked) {
   if (type === 'SmsgGameSetCharacter') return 'roster';
   if (!pending && !masked) return 'ready';
   if (type === 'GsCUpdateRoleDataExNtf' && !rows.length) return 'wait';
-  if (type !== 'PubGsCMoveCard' || rows.length !== 1 || rows[0].length !== 6 || waiting.draws.length >= 16)
+  // A six-field move can also be a discard, swap or masked action.
+  // Only keep a positive draw from the deck (1) into a seated hand (5).
+  const draw = rows[0];
+  if (type !== 'PubGsCMoveCard' || rows.length !== 1 || draw.length !== 6 ||
+      draw[3] !== 1 || draw[4] !== 5 || !seat(draw[2]) || !draw[5] || waiting.draws.length >= 16)
     return 'reject';
-  waiting.draws.push(rows[0]);
+  waiting.draws.push(draw);
   return 'wait';
 }
 
