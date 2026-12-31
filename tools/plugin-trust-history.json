@@ -237,6 +237,9 @@
     "shanhetu": "227be069240d1e7cd501a56e18a4fcfc1910aebac6385eec66b1367163165df1",
     "skins": "ac4fcc0c717636e333a3835b0bcf57992b464e7d7a6bc363cdd088c5efe03001"
   },
+  "0.7.135": {
+    "match-study": "b4631fb8c44f8c062646412e4d4da090275e522db579080ac2564fa26d725a98"
+  },
   "dev-0.7.133": {
     "taoyuan": "ea5f0bffbdcd4a4efdbdc337bcfdd9220313ecbf56f548dd062e1df0a1fedee0",
     "match-study": "b344dbfc4ae8d37cc7f37d53921722bd8644b188df71bf62423fd4e7094a326c",

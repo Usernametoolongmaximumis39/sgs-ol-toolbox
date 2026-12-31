@@ -79,12 +79,12 @@ function append(live, row) {
   return true;
 }
 
-function snapshot(live, row) {
+function snapshot(live, row, publicSeats) {
   if (row[0] === 2) {
     // An old visible avatar must not undo a concealed packet. Accept a UI
     // reveal only after this same seat has actually shown the masked state.
     if (row[2] === 0) live.masks.add(row[1]);
-    else if (!live.masks.delete(row[1])) return true;
+    else if (!live.masks.delete(row[1]) && (live.roster.has(row[1]) || !publicSeats?.has(row[1]))) return true;
   }
   return append(live, row);
 }
@@ -117,7 +117,17 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
     reading = false,
     blocked = false;
   let live, room, prefix, selection, draft, opening;
-  const recent = new Map();
+  const recent = new Map(), missed = new Map();
+  function remember(at, skip) {
+    // Diagnostic-only settlements cannot evict a ranked battle awaiting proof.
+    const slots = skip ? missed : recent;
+    for (const [id, slot] of slots) if (at - slot.at > maxAge) slots.delete(id);
+    if (slots.size >= 8) slots.delete(slots.keys().next().value);
+    slots.set(serial, { at, skip });
+  }
+  // Only the independent study plugin provides this adapter, after AI-3 consent.
+  const study = latest && ctx.study ? ctx.recording?.begin() : null;
+  let waiting, failure;
   const current = () =>
     !closed && !ctx.scope?.signal?.aborted && owner && valid() && String(ctx.native.account()?.id) === owner;
   // Only the newest, explicit grant installs the optional reward listener.
@@ -125,16 +135,19 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
   function clear() {
     rewards?.clear();
     opening = null;
+    waiting = failure = null;
     generation++;
     reading = false;
     live = room = prefix = selection = draft = null;
     recent.clear();
+    missed.clear();
   }
   function deliver(id) {
     const slot = recent.get(id);
-    if (!slot?.proof || !slot.game) return;
+    if (!slot?.proof || (!slot.game && !slot.skip)) return;
     recent.delete(id);
     const { mode, seat, outcome, at, side, localMatch } = slot.proof;
+    if (slot.skip) return study?.result(mode, slot.skip);
     const game = slot.game;
     if (
       !current() ||
@@ -146,13 +159,20 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
       outcome !== game.outcome ||
       (mode === 1 ? side !== 2 : ![0, 1].includes(side))
     )
-      return;
+      return study?.result(mode, 'result');
     game.events.push([12, seat, outcome, side]);
     if (typeof localMatch === 'string' && /^[0-9a-f]{64}$/.test(localMatch)) game.localMatch = localMatch;
     onRecord(game, at, id);
+    study?.result(mode);
   }
   function settle(id, mode, seat, outcome, at, side, localMatch) {
     if (!current()) return clear();
+    const loss = missed.get(id);
+    if (loss) {
+      missed.delete(id);
+      if (clock() - loss.at <= maxAge && Math.abs(at - loss.at) <= 3000) study?.result(mode, loss.skip);
+      return;
+    }
     const slot = recent.get(id);
     if (!slot || slot.proof) return;
     slot.proof = { mode, seat, outcome, at, side, localMatch };
@@ -167,7 +187,17 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
     if (type === 'ClientLoginRep' || type.includes('Reconnect')) return clear();
     if (latest && flag(field(packet, 'IsResume'))) rewards.clear();
     const at = clock();
-    const boundary = () => {
+    const boundary = (reason) => {
+      if (study) {
+        if (type === end) {
+          remember(at, failure || reason || (waiting ? 'seat' : 'opening'));
+          failure = null;
+        } else if (reason) failure ||= reason;
+        else failure = null;
+        // An abandoned deal still consumes this fight's reward choices.
+        if (waiting) rewards.clear();
+        waiting = null;
+      }
       reading = false;
       selection = draft = opening = null;
       return { reset: true, generation };
@@ -228,28 +258,57 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
     }
     // Even an unrecordable settlement closes the pre-deal roster buffer.
     if (!reading && type === end) return boundary();
-    if (!reading && type !== start && type !== heroes) return;
-    if (flag(field(packet, 'IsResume'))) return boundary();
-    if (flag(field(packet, 'isSend'))) return type === end ? boundary() : null;
-    const rows = action(type, packet, full, ctx.game, latest);
-    if (!rows) return boundary();
+    if (!reading && !waiting && type !== start && type !== heroes) return;
+    const deal = type === start;
+    if (study && deal) {
+      failure = null;
+      if (waiting) rewards.clear();
+      if (!study.cleanDeal(packet)) {
+        rewards.clear();
+        return boundary('opening');
+      }
+      waiting = study.openingSeat(ctx.game, owner, at);
+      if (waiting === false) {
+        rewards.clear();
+        return boundary('seat');
+      }
+      if (waiting) {
+        reading = false;
+        return { waiting: true, generation };
+      }
+    }
+    if (flag(field(packet, 'IsResume'))) return boundary('interrupted');
+    if (flag(field(packet, 'isSend'))) return type === end ? boundary('interrupted') : null;
+    const rows = study && deal ? [] : action(type, packet, full, ctx.game, latest);
+    if (!rows) return boundary('interrupted');
     const masked =
       packetHidden(packet) ||
       (type === heroes && rows.some((r) => r[2] === 0)) ||
       (full && type === 'PubGsCMoveCard' && rows[0]?.length === 6);
-    if (masked && !rows.length) return;
+    if (masked && !rows.length && !waiting) return;
+    // A genuine Shanhe deal may precede the seat. Never infer one from a turn.
+    const step = waiting && study.advanceSeat(waiting, ctx.game, owner, at, type, rows, masked);
+    if (step === 'reject') return boundary('seat');
+    if (step === 'wait') return;
+    const deferred = step === 'ready';
     const view = frame(ctx.game, owner, masked || (type === heroes && !reading), full);
-    if (!view) {
-      if (type === start) rewards?.clear();
-      return boundary();
+    if (!view || (deferred && (!view.hill || !view.verified || view.me !== waiting.me))) {
+      if (deal || deferred) rewards?.clear();
+      return boundary(deal || deferred ? 'seat' : 'interrupted');
     }
     const data = { generation, at, rows, view, masked };
+    if (study && view.hill && view.verified && !masked &&
+        ['MsgGameTurnNtf', 'GsCGamephaseNtf', 'GsCUpdateRoleDataExNtf', 'PubGsCUseCard', 'PubGsCUseSpell'].includes(type))
+      data.publicSeats = study.publicSeats(ctx.game, view);
     if (type === heroes) {
       selection = null;
       // An explicit concealed announcement overrides stale on-screen data.
       view.rows = view.rows.filter((r) => r[0] !== 2 || !rows.some((x) => x[1] === r[1]));
     }
-    if (type === start) {
+    if (deal || deferred) {
+      data.open = true;
+      if (deferred) data.draws = waiting.draws;
+      waiting = null;
       reading = true;
       // Consume transient context at this deal, even if identity turns out
       // unverifiable. No subsequent window ever holds up MsgGameOver.
@@ -277,17 +336,15 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
       reading = false;
       data.result = finish(packet, owner, view);
       data.id = serial;
-      if (data.result) {
-        for (const [id, slot] of recent) if (at - slot.at > maxAge) recent.delete(id);
-        if (recent.size >= 8) recent.delete(recent.keys().next().value);
-        recent.set(serial, { at });
-      }
+      if (data.result || study) remember(at, data.result ? null : 'result');
+      failure = null;
     }
     return data;
   }
   function accept(type, data, account) {
     if (!current() || (account?.id && String(account.id) !== owner)) return clear();
     if (data.generation !== generation) return;
+    if (data.waiting) { live = null; return; }
     if (data.reset) {
       live = prefix = null;
       if (!data.keepRoom) room = data.room;
@@ -302,7 +359,7 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
       else prefix = null;
       return;
     }
-    if (type === start) {
+    if (data.open) {
       live = { me, hill, at, room, events: [[1, me]], roster: new Set(), masks: new Set(), last: new Map() };
       if (data.draft && room?.me === me && data.draft.mode === modeOf(room.model, room.group))
         for (const row of data.draft.rows) append(live, row);
@@ -316,21 +373,26 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
           append(live, masked ? [2, row[1], 0] : row);
         }
       prefix = null;
+      if (data.draws) for (const row of data.draws) append(live, row);
     }
     if (live) {
       if (
         (!data.masked && live.me !== me) ||
         live.hill !== hill ||
-        !view.rows.every((r) => snapshot(live, r)) ||
+        !view.rows.every((r) => snapshot(live, r, data.publicSeats)) ||
         !rows.every((r) => append(live, r))
       )
         live = null;
     }
     if (type === end) {
       const game = complete(live, data);
-      live = room = prefix = null;
       const slot = recent.get(data.id);
-      if (!slot || !game) return recent.delete(data.id);
+      if (study && slot && !game)
+        slot.skip ||= !live ? 'interrupted' :
+          !live.hand ? 'hand' : !live.turn || !live.play ? 'turn' : 'roster';
+      live = room = prefix = null;
+      if (!slot) return;
+      if (!game) return study ? deliver(data.id) : recent.delete(data.id);
       slot.game = game;
       deliver(data.id);
     }
@@ -360,7 +422,14 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
     end,
   ])
     project[type] = (packet) => projectOne(type, packet);
-  const stop = ctx.native.observe(project, accept, clear);
+  let stop;
+  try {
+    stop = ctx.native.observe(project, accept, clear);
+  } catch (error) {
+    rewards?.dispose();
+    study?.dispose();
+    throw error;
+  }
   return {
     mark: () => serial,
     settle,
@@ -369,6 +438,7 @@ export function createRecorder(ctx, valid, onRecord, clock = Date.now, extended 
       clear();
       stop?.();
       rewards?.dispose();
+      study?.dispose();
     },
   };
 }

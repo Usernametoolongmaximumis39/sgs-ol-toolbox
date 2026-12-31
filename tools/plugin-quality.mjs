@@ -5,7 +5,10 @@ export const pluginQuality = {
     ],
     "tests": [
       "tests/match-study.test.js",
-      "tests/shanhe-run-stats.test.js"
+      "tests/match-study-recording.test.js",
+      "tests/shanhe-run-stats.test.js",
+      "tests/shanhe-run-recorder.test.js",
+      "tests/shanhe-run-training.test.js"
     ],
     "browser": [
       "tools/browser-match-study-check.mjs"
