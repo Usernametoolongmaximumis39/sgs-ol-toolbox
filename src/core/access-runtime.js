@@ -82,10 +82,10 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
     let nextCheckAt = 0, failuresInRow = 0, preparing = false, rateLimited = false;
     let reason = '', state, watching = false, permitted = '', recording;
     function stopRecording() { recording?.dispose(); recording = null; }
-    function collect() {
+    function collect(message) {
       if (!policy || recording || !current || permitted !== current || hidden || scope.closed) return;
       recording = new ResourceScope();
-      policy.record(recording, player.getLogin, reason, state);
+      policy.record(recording, player.getLogin, reason, state, message);
     }
     const ownerKeys = new Set(Object.keys(api));
     const show = accessNotice(win);
@@ -195,13 +195,14 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       suspend();
       publish('pending');
     }
-    function report(next) {
-      if (next === 'offline') collect();
+    function report(next, failure = verification.failure) {
+      const message = next === 'offline' && accessFailure(failure, '联网核验尚未完成') + '。将自动重试。';
+      if (message) collect(message);
       if (next === status) return;
       const wasDenied = status === 'denied';
       status = next;
       if (!next) return;
-      const text = next === 'denied' ? '该账号或设备已被停用，工具箱已停用。' : '工具箱联网核验失败，已暂停。将自动重试，通过后恢复。';
+      const text = next === 'denied' ? '该账号或设备已被停用，工具箱已停用。' : '工具箱已暂停。' + message;
       win.console.warn('[三国杀OL工具箱]', text);
       if (next === 'offline' && !wasDenied && !recording) try { player.prompt(text); } catch {}
     }
@@ -244,7 +245,7 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         return;
       }
       suspend();
-      report('offline');
+      report('offline', failure);
     }
     let generation = 0, preflight = false;
     async function begin(code) {

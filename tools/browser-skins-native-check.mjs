@@ -76,6 +76,8 @@ const bundle = await build({ stdin: { contents: `
   export { createNativeTheme } from './src/ui/native-theme.js';
   export { mountPluginUI } from './src/ui/plugin-ui.js';
   export { createPluginNative } from './src/core/plugin-native.js';
+  export { collectProof } from './src/plugins/taoyuan/proof.js';
+  export { hideNativeOverlays, captureNative } from './src/core/screenshot.js';
   export { enhanceSkinWindow, createNativeSkins } from './src/plugins/skins/native.js';
   export { createLocalSkins } from './src/plugins/skins/local.js';
   export { bindOlAssets } from './src/plugins/skins/ol-variants.js';
@@ -628,6 +630,8 @@ try {
   await page.evaluate(() => {
     NativeSkinCheck.createSkinFixtureOwner(); const f = skinFixture;
     f.originalForm = f.owner.formData;
+    // 初次打开时原版可能尚在新品页，不能一直复用其隐藏状态。
+    f.owner.changeView(false);
     f.originalMaxChars = f.owner.searchView.searchInput.maxChars;
     f.originalBreakY = f.owner.breakSkinSp.y;
     f.enhancement = NativeSkinCheck.enhanceSkinWindow(f.ctx, f.owner);
@@ -675,6 +679,69 @@ try {
   assert.equal((await snapshot()).originals, 1);
   assert.equal((await snapshot()).searchVisible, false);
   await click('skin-search'); assert.equal((await snapshot()).searchVisible, true);
+  const searchPair = query => page.evaluate(text => {
+    const o = skinFixture.owner;
+    o.searchView.text = text;
+    o.searchView.event('INPUT');
+  }, query);
+  for (const term of ['仁德昭烈1*刘备', '仁德昭烈1·刘备', '仁德昭烈1＊刘备']) {
+    await searchPair(term);
+    assert.deepEqual((await snapshot()).ids, [10201]);
+  }
+  await searchPair('仁德昭烈1*曹操');
+  assert.deepEqual((await snapshot()).ids, []);
+  await searchPair('仁德昭烈1*刘备');
+  const maskedSkin = () => page.evaluate(() => {
+    const f = skinFixture, o = f.owner;
+    f.undoShot = NativeSkinCheck.hideNativeOverlays(Laya.stage, tx => f.enhancement.screenshot(tx));
+    return [o.tabGroup.visible, o.typeRadioBtn.visible, o.ownRadioBtn.visible, o.searchTab.visible, o.searchView.visible,
+      o.searchView.x, o.searchView.y, o.searchView.searchInput.width, o.breakSkinSp.y, o.getChildByName('sgs-toolbox-skin-controls').visible];
+  });
+  assert.deepEqual(await maskedSkin(), [true,true,true,true,true,670,499,160,496,false]);
+  await page.evaluate(() => skinFixture.undoShot());
+  const nativeImage = await page.evaluate(() => {
+    const f = skinFixture, input = f.owner.searchView.searchInput;
+    const focused = input.focus, previous = input._text;
+    let point;
+    const frame = NativeSkinCheck.captureNative(window, document.querySelector('canvas'), true, tx => {
+      f.enhancement.screenshot(tx);
+      point = input.localToGlobal(new Laya.Point(0, 0), true);
+      if (input._text !== '仁德昭烈1*刘备') throw Error('搜索词未进入截图');
+    });
+    if (!focused || !input.focus || input._text !== previous) throw Error('截图改变了输入焦点或画布文字');
+    const pixels = frame.getContext('2d').getImageData(point.x, point.y, 145, 22).data;
+    if (!pixels.some((v, i) => i % 4 === 0 && v > 120)) throw Error('原图搜索框留空');
+    return frame.toDataURL().split(',')[1];
+  });
+  await writeFile(path.join(output, 'native-search-capture.png'), Buffer.from(nativeImage, 'base64'));
+  assert.deepEqual(await page.evaluate(() => {
+    const f = skinFixture, o = f.owner;
+    try {
+      NativeSkinCheck.hideNativeOverlays(Laya.stage, tx => { f.enhancement.screenshot(tx); throw Error('取消截图'); });
+    } catch (error) { if (error.message !== '取消截图') throw error; }
+    return [o.tabGroup.visible, o.typeRadioBtn.visible, o.searchTab.visible, o.searchView.text, o.searchView.x,
+      o.searchView.searchInput.width, o.breakSkinSp.y, o.getChildByName('sgs-toolbox-skin-controls').visible];
+  }), [false,false,false,'仁德昭烈1*刘备',477,201,494,true]);
+  assert.deepEqual((await snapshot()).ids, [10201]);
+  const auto = await page.evaluate(async () => {
+    const f = skinFixture, owner = f.owner, scene = {}, shots = [];
+    Laya.stage.setChildIndex(owner, Laya.stage.numChildren - 1);
+    const dispatcher = { _events:{ OPEN_WINDOW:{ caller:{ WindowInstanceDict:{ getStringKey:() => owner } } } } };
+    const ctx = {window, native:{ account:() => ({id:'1001',nickname:'演练'}), manager:() => f.gm },
+      game:{getScene:() => scene, getDispatcher:() => dispatcher, isInGame:() => false, isReplay:() => false}};
+    const entries = f.inventory.get(10201), saved = entries[0].baseInfo;
+    entries[0].baseInfo = {isForeverProp:true};
+    const result = await NativeSkinCheck.collectProof(ctx, {kind:'skins',terms:['枭雄天下0*曹操','仁德昭烈1*刘备']},
+      {guard(){},progress(){},frame(term) {
+        const canvas = NativeSkinCheck.captureNative(window, document.querySelector('canvas'), true, tx => f.enhancement.screenshot(tx));
+        shots.push([term,canvas.width,canvas.height]);
+      }});
+    entries[0].baseInfo = saved;
+    return {shots,result,search:owner.searchView.text};
+  });
+  assert.deepEqual(auto.shots, [['仁德昭烈1*刘备',1200,850]]);
+  assert.match(auto.result, /枭雄天下0.*未拥有/);
+  assert.equal(auto.search, '仁德昭烈1*刘备');
   await page.evaluate(() => { skinFixture.owner.searchView.text = '曹操'; skinFixture.owner.searchView.event('INPUT'); });
   let s = await snapshot(); assert.equal(s.selected, 1); assert.equal(s.isSearch, false); assert.equal(s.originals, 0); assert.ok(s.ids.length);
   await page.evaluate(() => { skinFixture.owner.searchView.text = ''; skinFixture.owner.searchView.event('INPUT'); });
@@ -687,6 +754,10 @@ try {
   await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(() => Laya.stage.focus?.name), 'skin-group');
   s = await snapshot(); assert.equal(s.group, 'quality'); assert.equal(s.originals, 0); assert.equal(s.quality, 0);
+  await searchPair('仁德昭烈1*刘备');
+  assert.deepEqual((await snapshot()).ids, [10201], '完整活动搜索跨品质');
+  await searchPair('');
+  assert.deepEqual(await snapshot(), s);
   assert.deepEqual(await newTabBounds(), initialNewTab, 'category switch keeps identical new-tab anchor and dimensions');
   assert.ok(s.ids.length); assert.ok(s.ids.every(id => [10101, 10202, 10303, 10404, 10106].includes(id)));
   await page.waitForTimeout(30);
@@ -763,6 +834,14 @@ try {
     panel.vScrollBar.value = 0; panel.UpdateDrawContent();
   });
   await page.screenshot({ path: path.join(output, 'new.png') });
+  assert.deepEqual(await maskedSkin(), [true,false,false,false,false,670,499,160,496,false]);
+  assert.equal(await page.evaluate(() => skinFixture.owner.newView.skinPanel._children.filter(n => n.data)[7].visible), false);
+  await page.evaluate(() => skinFixture.undoShot());
+  assert.deepEqual(await snapshot(), s);
+  await searchPair('仁德昭烈1*刘备');
+  assert.deepEqual((await snapshot()).ids, [10201]);
+  await searchPair('');
+  assert.equal((await snapshot()).selected, 99);
   const skinIdsForCraft = await page.evaluate(() => skinFixture.skins.filter(s => s.ComfromGoodsInfo).map(s => s.skinID));
   await click('skin-filter'); await page.screenshot({ path: path.join(output, 'craft-filter.png') });
   await click('skin-craft-yes');

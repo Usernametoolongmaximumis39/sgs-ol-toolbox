@@ -8,6 +8,7 @@ import { rewardExclusions } from './exclusions.js';
 import { createExchangeController } from './exchange.js';
 import { createExchangeAdapter } from './exchange-native.js';
 import { createSilverAdapter } from './silver-shop.js';
+import { createGuildAdapter } from './guild-shop.js';
 import { createExchangeUI } from './exchange-ui.js';
 import { DAILY_FREE_GIFT_KEY } from './daily-free-gift.js';
 import { createRewardPermissions } from './permissions.js';
@@ -27,8 +28,8 @@ function rewardSceneReady(ctx) {
 }
 
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.72', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '银两商店的道具页新增自动兑换，默认不选商品。开启自动领取并授予消费权限后，点限购商品旁的「自动」，5 秒后会花银两买至限额。余额不足时先买能负担的份数，余额变化后可能继续。点「已选」可取消后续购买。', minCoreVersion: '0.7.96', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.73', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '公会商店的令牌页新增自动兑换，默认不选商品。会长或副会长开启自动领取并允许消费后，选中商品 5 秒后会花公会共用令牌，关店后仍会执行，不补元宝。按账号和公会保存，再点一次可取消后续兑换。', minCoreVersion: '0.7.96', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
     description: '签到、任务、邮件与活动自动领奖' },
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));
@@ -39,10 +40,14 @@ export default {
     const exchange = createExchangeController({ adapter: exchangeAdapter, settings: ctx.settings, grants, enabled: controller.automaticEnabled });
     const silverAdapter = createSilverAdapter(ctx, native);
     const silver = createExchangeController({ adapter: silverAdapter, settings: ctx.settings, grants, enabled: controller.automaticEnabled });
-    const exchangeUI = createExchangeUI(ctx, exchange, exchangeAdapter, { controller: silver, adapter: silverAdapter });
+    const guildAdapter = createGuildAdapter(ctx, native);
+    const guild = createExchangeController({ adapter: guildAdapter, settings: ctx.settings, grants, enabled: controller.automaticEnabled });
+    const exchangeUI = createExchangeUI(ctx, exchange, exchangeAdapter,
+      { controller: silver, adapter: silverAdapter }, { controller: guild, adapter: guildAdapter });
     function exchangeStatusText() {
-      const beans = exchange.view(), money = silver.view();
-      return money.active ? [beans.active && beans.status, '银两道具 · ' + money.status].filter(Boolean).join(' / ') : beans.status;
+      const beans = exchange.view(), money = silver.view(), tokens = guild.view();
+      return [beans.active && beans.status, money.active && '银两道具 · ' + money.status,
+        tokens.active && '令牌商店 · ' + tokens.status].filter(Boolean).join(' / ') || beans.status;
     }
     const exchangeLabels = new Set();
     function onExchangeUpdate(reply) {
@@ -55,13 +60,14 @@ export default {
       // Request only after the account/day transition has invalidated the snapshot.
       if (exchange.view().active) exchangeAdapter.refresh();
       silver.tick();
+      guild.tick();
       exchangeUI.refresh();
       if (exchangeLabels.size) {
         const status = exchangeStatusText();
         for (const label of exchangeLabels) if (label.textContent !== status) label.textContent = status;
       }
     };
-    ctx.scope.interval(exchangeTick, 250); ctx.scope.add(() => { exchange.stop(); silver.stop(); });
+    ctx.scope.interval(exchangeTick, 250); ctx.scope.add(() => { exchange.stop(); silver.stop(); guild.stop(); });
     ctx.ui.registerPanel({ id: 'main', title: '日常领奖', category: 'automation', priority: 32768, render(container) {
       const doc = ctx.document;
       const el = (tag, text, className) => { const node = doc.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };

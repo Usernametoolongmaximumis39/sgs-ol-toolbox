@@ -4,7 +4,7 @@ import test from 'node:test';
 import { setTimeout as flush } from 'node:timers/promises';
 import { ResourceScope } from '../src/core/resources.js';
 import { createPluginNative } from '../src/core/plugin-native.js';
-import { createRecorder } from '../src/core/stats/recorder.js';
+import { createRecorder } from '../src/shared/stats/recorder.js';
 
 const at = Date.UTC(2026, 0, 10, 1);
 

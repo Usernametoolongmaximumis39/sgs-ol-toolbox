@@ -1,4 +1,27 @@
 export const pluginQuality = {
+  "match-study": {
+    "docs": [
+      "docs/match-study.md"
+    ],
+    "tests": [
+      "tests/match-study.test.js",
+      "tests/shanhe-run-stats.test.js"
+    ],
+    "browser": [
+      "tools/browser-match-study-check.mjs"
+    ]
+  },
+  "taoyuan": {
+    "docs": [
+      "docs/taoyuan.md"
+    ],
+    "tests": [
+      "tests/taoyuan.test.js",
+      "tests/taoyuan-stats.test.js",
+      "tests/taoyuan-proof.test.js"
+    ],
+    "browser": []
+  },
   "shanhe-run": {
     "docs": [
       "docs/shanhe-run.md"

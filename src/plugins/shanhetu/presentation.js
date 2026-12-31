@@ -28,10 +28,8 @@ export function lossHint(option) {
   return `${option.loss.source === 'server' ? '扣除' : '预计扣除'}：${names}`;
 }
 function impactToken(option) {
-  const known = Boolean(option.impact?.length);
-  if (option.camp || (!known && !option.impactPending)) return null;
-  const text = `（${known ? option.impact.join(' · ') : '属性变化待确认'}）`;
-  return { text, atomic: true, impact: known ? 'known' : 'unknown' };
+  if (option.camp || !option.impact?.length) return null;
+  return { text: '（' + option.impact.join(' · ') + '）', atomic: true, impact: 'known' };
 }
 export function enemyLabel(general, showStage = true) {
   const stage = showStage && general.stage > 1 ? ` · ${general.stage}阶段` : '';

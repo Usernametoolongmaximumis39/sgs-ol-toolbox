@@ -549,6 +549,8 @@ test('automatic checks run without user events, retry with backoff, recover and 
 test('expired access stays paused across failures and automatically resumes on a valid reply', async t => {
   t.mock.timers.enable({apis:['Date','setInterval'],now:1800000000000});
   const f=fixture(t), key='sgs-toolbox-access-failure-v1.0000000123';
+  const prompts = [];
+  f.win.Laya = {stage:{ged:{_events:{}, ShowTextPrompt: text => prompts.push(text)}}};
   const first=String(Date.now()-7*86400000);
   f.win.localStorage.setItem(key,first);
   const ready=f.start();
@@ -559,10 +561,44 @@ test('expired access stays paused across failures and automatically resumes on a
   assert.equal(f.pending.length,2);
   assert.equal(f.grants.length,0);
   assert.equal(f.win.localStorage.getItem(key),first);
+  assert.deepEqual(prompts, ['工具箱已暂停。' + ACCESS_FAILURE.receipt + '。将自动重试。']);
   f.pending[1].reply(true); await tick();
   assert.equal(f.grants.length,1);
   assert.equal(await ready,f.api);
   assert.equal(f.win.localStorage.getItem(key),null);
+});
+
+test('a shared expiry before the first reply does not diagnose a network failure', async t => {
+  const f = fixture(t), prompts = [];
+  f.win.Laya = {stage:{ged:{_events:{}, ShowTextPrompt: text => prompts.push(text)}}};
+  f.start(); f.login(123); await tick();
+  const key = 'sgs-toolbox-access-failure-v1.0000000123';
+  const newValue = String(Date.now()-7*86400000);
+  f.win.localStorage.setItem(key, newValue);
+  f.win.dispatchEvent(new f.win.StorageEvent('storage', {key,newValue}));
+  f.win.dispatchEvent(new f.win.Event('offline'));
+  assert.deepEqual(prompts, ['工具箱已暂停。联网核验尚未完成。将自动重试。']);
+  f.pending[0].reply(true); await tick();
+  assert.ok(f.api.manager);
+});
+
+test('expiry forwards only the safe previous failure to native recording mode', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const notices = [];
+  const f = fixture(t, {
+    watch(scope, change) { change('', {}); },
+    record(scope, login, reason, state, message) { notices.push(message); }
+  });
+  f.win.fetch = async () => { throw Error('private exception details'); };
+  const ready = f.start();
+  f.login(123);
+  await ready;
+  now += 7 * 86400000;
+  f.win.dispatchEvent(new f.win.Event('offline'));
+  await tick();
+  assert.equal(f.grants[0].session.closed, true);
+  assert.deepEqual(notices, [ACCESS_FAILURE.network + '。将自动重试。']);
 });
 
 test('a rate limit waits two minutes and manual success replaces the pending retry', async t => {

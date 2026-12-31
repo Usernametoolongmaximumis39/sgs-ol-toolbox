@@ -46,6 +46,7 @@ const profiles = {
   ledger: 'panel storage events account game network upload files notify appearance input',
   recharge: 'panel storage events account game actions spend network notify',
   'battle-chronicle': 'panel events game files clipboard notify',
+  'match-study': 'panel storage events account game network upload notify input',
   'skill-sandbox': 'panel events game input',
   'focus-cockpit': 'panel storage events game audio notify',
   'caster-overlay': 'panel storage events game files clipboard notify',
@@ -60,7 +61,7 @@ export function nativePermissionsFor(id) {
   return byId.get(id) ?? pageOnly;
 }
 
-const mediatedNotifications = new Set(['backgrounds', 'cards', 'play-assist', 'seckill', 'skins', 'themes-flow',
+const mediatedNotifications = new Set(['match-study', 'backgrounds', 'cards', 'play-assist', 'seckill', 'skins', 'themes-flow',
   'stargazing', 'appearances', 'ledger', 'recharge', 'battle-chronicle', 'caster-overlay']);
 
 // These features are reachable only through the corresponding registered
@@ -79,6 +80,9 @@ const userActions = new Map([
   ['taoyuan@0.1.1', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
   ['taoyuan@0.1.2', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
   ['taoyuan@0.1.3', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
+  ['taoyuan@0.1.5', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
+  ['taoyuan@0.1.6', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
+  ['taoyuan@0.1.7', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
   ['taoyuan@0.1.4', ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']],
   ['social@0.1.49', ['files']],
   ['social@0.1.50', ['files']],
@@ -94,12 +98,14 @@ const userActions = new Map([
   ['shanhetu@0.2.92', ['spend', 'clipboard', 'navigation']],
   ['shanhetu@0.2.93', ['spend', 'clipboard', 'navigation']],
   ['shanhetu@0.2.94', ['spend', 'clipboard', 'navigation']],
+  ['shanhetu@0.2.95', ['spend', 'clipboard', 'navigation']],
   ['daily-rewards@0.7.67', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.68', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.69', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.70', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.71', ['spend', 'upload', 'clipboard']],
   ['daily-rewards@0.7.72', ['spend', 'upload', 'clipboard']],
+  ['daily-rewards@0.7.73', ['spend', 'upload', 'clipboard']],
   ['seckill@0.1.13', ['spend']],
   ['skins@0.4.167', ['files']],
   ['skins@0.4.168', ['files']],
@@ -108,6 +114,7 @@ const userActions = new Map([
   ['skins@0.4.171', ['files']],
   ['skins@0.4.172', ['files']],
   ['skins@0.4.173', ['files']],
+  ['skins@0.4.174', ['files']],
   ['poker-lobby@0.3.121', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.122', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.123', ['upload', 'files', 'clipboard']],
@@ -118,6 +125,7 @@ const userActions = new Map([
   ['poker-lobby@0.3.128', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.129', ['upload', 'files', 'clipboard']],
   ['poker-lobby@0.3.130', ['upload', 'files', 'clipboard']],
+  ['poker-lobby@0.3.131', ['upload', 'files', 'clipboard']],
   ['stargazing@0.3.3', ['navigation']],
   ['stargazing@0.3.2', ['navigation']],
   ['appearances@0.4.67', ['files', 'navigation']],

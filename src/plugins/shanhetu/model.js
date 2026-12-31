@@ -1,7 +1,7 @@
 // Pure projections of official configuration and already-decoded own-run data.
 import { cityName } from './city-names.js';
 import { schoolProgress } from './school-progress.js';
-import { attributes, hasOptionImpactData, optionImpact } from '../../shared/shanhe-impact.js';
+import { optionImpact } from '../../shared/shanhe-impact.js';
 export const CONFIG_FILES = ['hd_roguelike', 'cha_spell', 'sys_playcard', 'character'];
 export const MAP_SCENES = new Set(['RogueLikeBigMapScene', 'RogueSmallMapScene']);
 export const isShanhe = name => MAP_SCENES.has(name) || name === 'RogueLikeGameScene';
@@ -232,8 +232,6 @@ export function choiceLoss(config, choice, location, s) {
 export function nodePreview(config, location, s, showOptionImpact = true) {
   const city = config.cities.get(String(location.location)), adventure = config.adventures.get(String(location.event)), fight = fightPreview(config, location.event, location, s);
   const season = s.seasonData?.seasonId;
-  const showImpact = showOptionImpact && (hasOptionImpactData(season)
-    || Object.keys(attributes).some(key => num(s.gameData?.attrInfo?.[key]) !== null));
   const options = [];
   if (adventure) for (let i = 1; i <= 3; i++) {
     const effect = adventure['effect' + i]; if (effect == null) continue;
@@ -255,9 +253,8 @@ export function nodePreview(config, location, s, showOptionImpact = true) {
     }).join('、') : '';
     const unrevealed = !resolved && Number(choice?.showitem) === 1 && /随机/.test(configuredGain);
     const camp = Number(choice?.type) === 3 && Number(choice?.event1) === 2;
-    const annotate = showImpact && !camp;
-    const observed = annotate ? optionImpact(season, effect) : null;
-    options.push({ id: effect, order:i, camp, impact: observed?.changes ?? null, impactPending: annotate && !observed,
+    const observed = showOptionImpact && !camp ? optionImpact(season, effect) : null;
+    options.push({ id: effect, order:i, camp, impact: observed?.changes ?? null,
       label: config.text(adventure['option' + i]) || `选项 ${i}`, battle,
       reveal: unrevealed ? current && !event?.isSelect ? 'pending' : 'on-entry' : '',
       costHint: plain(adventure['effectvalue' + i]) === '免费' ? '免费' : '',

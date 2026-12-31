@@ -1,4 +1,4 @@
-import { ResourceScope } from '../resources.js';
+import { ResourceScope } from '../../core/resources.js';
 import { styleSwitch } from '../../ui/controls.js';
 import { origin, revision, resultsRevision } from './store.js';
 
@@ -39,8 +39,9 @@ const css = `
 `;
 
 // Keep the sharing UI and its inputs outside the automation form and local diagnostic text.
-export function mountStats(container, client) {
+export function mountStats(container, client, destination = origin, study = false) {
   const scope = new ResourceScope();
+  const devStudy = client.view().devStudy;
   const doc = container.ownerDocument;
   const el = (tag, text = '') => {
     const node = doc.createElement(tag);
@@ -78,6 +79,7 @@ export function mountStats(container, client) {
     body = el('div'),
     title = el('summary', '云端统计'),
     badge = el('span');
+  if (study) root.open = true;
   root.className = 'shr-stats';
   root.dataset.shrStats = '';
   body.className = 'shr-body';
@@ -92,22 +94,24 @@ export function mountStats(container, client) {
   notice.setAttribute('role', 'status');
   err.className = 'shr-fault';
   err.setAttribute('role', 'alert');
-  body.append(state, numbers, notice, err);
+  const expired = el('p', '旧版授权已失效，历史对局不会补传。仍可撤回旧版已上传的记录。');
+  expired.hidden = true;
+  body.append(state, expired, numbers, notice, err);
   const privacy = el('details');
   privacy.append(
     el('summary', '数据范围与撤回方式'),
     el(
       'p',
-      '选择「同意战绩与 AI 训练」后，三种模式还会上传可识别的本人视角对局过程，用于训练游戏决策模型。含本人手牌、装备、公开武将、座位、出牌、技能、目标、回合、血量和结果。新版另含全场公开装备、判定区、移入公开区且确认为明牌的牌号，本人山河赛季、难度、节点、战法、道具、技能，以及排位和斗地主本人初选候选将。还包含本人同轮确认的奖励候选和选择、斗地主开局公开倍率。旧训练用户可选择保留原范围，不再自动提醒本版升级。仅战绩或自定义统计不会加入 AI 训练。'
+      '选择「同意战绩与 AI 训练」后，三种模式还会上传可识别的本人视角对局过程，用于训练游戏决策模型。含本人手牌、装备、公开武将、座位、出牌、技能、目标、回合、血量和结果。新版另含全场公开装备、判定区、移入公开区且确认为明牌的牌号，本人山河赛季、难度、节点、战法、道具、技能，以及排位和斗地主本人初选候选将。还包含本人同轮确认的奖励候选和选择、斗地主开局公开倍率。' + (study ? '旧版训练授权已失效。' : '旧训练用户可选择保留原范围，不再自动提醒本版升级。') + '仅战绩或自定义统计不会加入 AI 训练。'
     ),
     el(
       'p',
       '断线、重连、旁观及缺失关键事件的局会跳过。训练记录可由管理员导出。撤回会删除在线记录，无法自动消除已导出副本或已训练模型的影响。'
     ),
-    el('p', '经你同意，所选数据会跨境同步至『对局研习台』云端服务。接收地址为 ' + origin + '，与工具箱原有云同步及官方胜率榜分开。'),
+    el('p', '经你同意，所选数据会跨境同步至『对局研习台』云端服务。接收地址为 ' + destination + '，与工具箱原有云同步及官方胜率榜分开。'),
     el(
       'p',
-      '「三项战绩」仅统计日活、山河图和本人排位及斗地主战绩，不含其他席位、工具箱操作或单骑无双。日界线和回执时间均按北京时间计算。为估计每日活跃，开启后发送日期、设备端类型、当天随机标记、所选项目和告知版本。新授权还会附带工具箱版本及发布渠道，同日来源变化时标记为混合。旧授权需单独同意才会附带。可随时停止附带版本，其他统计不变，已接收的记录不会被改写。账号只用于本机区分设置。不同设备、浏览器或独立旧工具仍可能重复计数。同一浏览器同一账号只由一个新版游戏页上报。'
+      '「三项战绩」仅统计日活、山河图和本人排位及斗地主战绩，不含其他席位、工具箱操作或单骑无双。日界线和回执时间均按北京时间计算。为估计每日活跃，开启后发送日期、设备端类型、当天随机标记、所选项目和告知版本。' + (devStudy ? '开发版不附带工具箱版本和发布渠道。' : '新授权还会附带工具箱版本及发布渠道，同日来源变化时标记为混合。' + (study ? '' : '旧授权需单独同意才会附带。') + '可随时停止附带版本，其他统计不变，已接收的记录不会被改写。') + '账号只用于本机区分设置。不同设备、浏览器或独立旧工具仍可能重复计数。同一浏览器同一账号只由一个新版游戏页上报。'
     ),
     el(
       'p',
@@ -131,7 +135,7 @@ export function mountStats(container, client) {
     ),
     el(
       'p',
-      '请在卸载、回退或清空浏览器数据前完成撤回，丢失本机凭据后无法匹配旧记录。可将三项战绩升级为同时上报训练记录。版本分享可单独关闭。其他更改需先撤回。可在下方单独反馈。'
+      '请在卸载、回退或清空浏览器数据前完成撤回，丢失本机凭据后无法匹配旧记录。可将三项战绩升级为同时上报训练记录。' + (devStudy ? '' : '版本分享可单独关闭。') + '其他更改需先撤回。可在下方单独反馈。'
     ),
     el('small', '三项战绩 ' + resultsRevision + ' · 自定义 ' + revision)
   );
@@ -140,26 +144,30 @@ export function mountStats(container, client) {
   setup.append(
     el(
       'p',
-      '默认只在本机使用。开启后，工具箱运行期间自动统计，无需挂机插件，手动游戏也计入。本机当前账号的新战绩会自动同步到『对局研习台』云端服务，不补传历史对局。'
+      '默认只在本机使用。同意后，本机当前账号的新战绩会自动同步到『对局研习台』云端服务，不补传历史对局。'
     ),
     el('small', '如果已在独立「玩家统计」中参与，请只保留一个入口。')
   );
   const reopen = action(setup, '设置三项战绩上报', () => client.requestOffer());
-  setup.append(el('p', '或自定义上报范围'));
-  option(setup, 'shanhe', '山河图', '每日参与、单场胜负、整轮结果与评分');
-  option(setup, 'usage', '工具箱操作', '仅限支持项目，按天汇总面板与按钮次数');
-  option(setup, 'battle', '竞技对局', '公开武将、同队阵容、胜负与局号摘要');
-  option(setup, 'accept', '参与日活统计', '同意上传每日随机标记、客户端类型、工具箱版本及发布渠道，同日来源变化时标为混合');
-  option(setup, 'overseas', '同意上传匿名统计数据', '所选项目会跨境同步，使用每日随机标记。连接时服务端可见来源 IP。');
+  const custom = study ? el('details') : setup;
+  if (study) {
+    custom.append(el('summary', '自定义上报范围'));
+    setup.append(custom);
+  } else setup.append(el('p', '或自定义上报范围'));
+  option(custom, 'shanhe', '山河图', '每日参与、单场胜负、整轮结果与评分');
+  option(custom, 'usage', '工具箱操作', '仅限支持项目，按天汇总面板与按钮次数');
+  option(custom, 'battle', '竞技对局', '公开武将、同队阵容、胜负与局号摘要');
+  option(custom, 'accept', '参与日活统计', devStudy ? '同意上传每日随机标记和客户端类型，不附带版本与渠道' : '同意上传每日随机标记、客户端类型、工具箱版本及发布渠道，同日来源变化时标为混合');
+  option(custom, 'overseas', '同意上传匿名统计数据', '所选项目会跨境同步，使用每日随机标记。连接时服务端可见来源 IP。');
   const join = action(
-    setup,
+    custom,
     '参与并自动上报',
     () =>
       void client.apply(Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.checked]))),
     'shr-join'
   );
   const hint = el('small', '开启需确认参与日活统计并同意上传。其余三项可选。');
-  setup.append(hint);
+  custom.append(hint);
   body.append(setup);
   const transfer = el('div');
   const migrationNote = el('p');
@@ -182,7 +190,7 @@ export function mountStats(container, client) {
   const identity = (s) => [s.epoch, s.decision].join('/');
   const withdraw = action(body, '停止并撤回统计', () => {
     const s = client.view();
-    if (!s.granted || s.pending || s.disabled) return;
+    if ((!s.granted && !s.retired) || s.pending || s.disabled) return;
     confirmation = identity(s);
     paint();
     cancel.focus();
@@ -201,7 +209,7 @@ export function mountStats(container, client) {
   const cancel = action(confirmBox, '取消', dismiss);
   const confirm = action(confirmBox, '确认撤回', () => {
     const s = client.view();
-    if (confirmation !== identity(s) || !s.granted || s.pending || s.disabled) return dismiss();
+    if (confirmation !== identity(s) || (!s.granted && !s.retired) || s.pending || s.disabled) return dismiss();
     confirmation = null;
     void client.apply('withdraw');
     paint();
@@ -261,8 +269,9 @@ export function mountStats(container, client) {
                 ? '待发送'
                 : '已开启'
               : '未开启';
-    if (s.standalone && !s.pending) badge.textContent = '核心已暂停';
+    if (s.standalone && !s.pending) badge.textContent = '已暂停';
     if (s.waitingForVerification && !s.pending) badge.textContent = '待核验';
+    if (s.preview) badge.textContent = '本地预览';
     badge.toggleAttribute('data-on', s.active);
     const selected = s.resultsOnly
       ? ['日活', '山河图', '排位', '斗地主']
@@ -278,7 +287,7 @@ export function mountStats(container, client) {
             : !s.ready
               ? '正在读取当前账号设置…'
               : s.standalone
-                ? '检测到独立「玩家统计」插件，核心已暂停上报。请先在原插件完成需要的撤回，再停用该插件。此处仅撤回工具箱核心与旧插件共用的记录。'
+                ? '检测到独立「玩家统计」插件，这里已暂停上报。请先在独立插件中完成需要的撤回，再停用该插件。此处仅撤回本机当前账号的研习台记录。'
                 : s.unsupported
                   ? '当前版本无法识别原授权，已暂停。可以更新工具箱或撤回。'
                   : s.standby
@@ -290,6 +299,7 @@ export function mountStats(container, client) {
                         : '仅本机使用 · 未上报统计';
     if (s.waitingForVerification && s.account && !s.pending && !s.storageFault)
       state.textContent = '工具箱联网核验尚未完成，暂不记录或上报对局。';
+    if (s.preview) state.textContent = '本地演练页不连接研习台，不读取正式记录。';
     if (s.granted && !s.unsupported && !s.storageFault) {
       state.append(el('br'));
       if (s.training) selected.push(s.extendedTraining ? 'AI 训练记录' : 'AI 训练记录（原范围）');
@@ -349,17 +359,19 @@ export function mountStats(container, client) {
     notice.hidden = !s.info;
     err.textContent = s.fault;
     err.hidden = !s.fault;
-    setup.hidden = !s.ready || s.pending || s.granted || s.standalone || s.waitingForVerification;
+    setup.hidden = !!confirmation || !s.ready || s.pending || s.granted || s.standalone || s.waitingForVerification;
     transfer.hidden = !s.legacy || s.pending || s.standalone || s.waitingForVerification;
     migrationNote.textContent = s.legacy
-      ? '原有许可仅在山河图挂机插件启用期间生效。改为独立上报后，工具箱运行时会按原范围跨境同步至『对局研习台』云端服务。切换前请关闭仍在运行旧版工具箱的游戏页。'
+      ? '原有许可仅在山河图挂机插件启用期间生效。改为独立上报后，会按原范围跨境同步至『对局研习台』云端服务。切换前请关闭仍在运行旧版工具箱的游戏页。'
       : '';
     migrate.disabled = transfer.hidden || s.disabled;
     for (const input of Object.values(fields)) input.disabled = s.disabled || setup.hidden;
     reopen.disabled = setup.hidden || s.disabled;
     join.disabled = setup.hidden || s.disabled || !fields.accept.checked || !fields.overseas.checked;
     hint.hidden = !join.disabled;
-    if (!s.granted || s.pending || s.disabled || identity(s) !== confirmation) confirmation = null;
+    expired.hidden = !s.retired;
+    withdraw.textContent = s.retired && !s.granted ? '撤回旧版统计' : '停止并撤回统计';
+    if ((!s.granted && !s.retired) || s.pending || s.disabled || identity(s) !== confirmation) confirmation = null;
     confirmBox.hidden = !confirmation;
     confirm.disabled = cancel.disabled = confirmBox.hidden || s.disabled;
     share.hidden = !s.canShareBuild || !!confirmation;
@@ -369,12 +381,12 @@ export function mountStats(container, client) {
     upgrade.hidden = !!confirmation || !s.active || !s.resultsOnly || s.extendedTraining;
     upgrade.textContent = s.training ? '查看新版训练范围' : '设置 AI 训练记录';
     upgrade.disabled = s.disabled;
-    withdraw.hidden = !s.granted || s.pending || !!confirmation;
+    withdraw.hidden = (!s.granted && !s.retired) || s.pending || !!confirmation;
     withdraw.disabled = s.disabled;
     retry.hidden = !s.fault && !s.pending;
     retry.textContent = s.pending ? '重试撤回' : '重试';
     retry.disabled = s.disabled;
-    feedback.hidden = !s.ready;
+    feedback.hidden = !!s.preview || !s.ready;
     topic.hidden = submit.hidden = !!s.ticket;
     read.hidden = erase.hidden = !s.ticket;
     for (const button of [submit, read, erase]) button.disabled = s.contactBusy;

@@ -324,16 +324,17 @@ test('ending rules are selected by season and preserve unknown and settlement co
 
 test('bundled impact facts are exact-season and exact-option matches', () => {
   assert.deepEqual(optionImpact(5, 126701), { changes: ['战功 +5'], samples: 35, consistency: 100 });
-  assert.deepEqual(optionImpact('3', '103810008'), { changes: ['魅力 +1'], samples: 8, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 14201), { changes: ['声望 −1', '智谋 +10'], samples: 33, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 103800001), { changes: [], samples: 4913, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 103800005), { changes: [], samples: 23, consistency: 100 });
+  assert.deepEqual(optionImpact('3', '103810008'), { changes: ['魅力 +1'], samples: 10, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 14201), { changes: ['声望 −1', '智谋 +10'], samples: 59, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 103800001), { changes: [], samples: 11948, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 103800005), { changes: [], samples: 40, consistency: 100 });
   assert.deepEqual(optionImpact(6, 197401), { changes: [], samples: 92, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 12141), { changes: ['战功 +5'], samples: 29, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 12241), { changes: ['战功 +5'], samples: 4, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 14202), { changes: ['智谋 +10'], samples: 2, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 12141), { changes: ['战功 +5'], samples: 31, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 12241), { changes: ['战功 +5'], samples: 6, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 14202), { changes: ['智谋 +10'], samples: 4, consistency: 100 });
   assert.equal(optionImpact(3, 13341), null, 'the latest observations disagree about the effect');
-  assert.equal(optionImpact(3, 12121), null, 'another ordinary battle with the same name has no direct observation');
+  assert.deepEqual(optionImpact(3, 12121), { changes: ['战功 +5'], samples: 193, consistency: 100 });
+  assert.equal(optionImpact(3, 12131), null, 'another ordinary battle with the same name has no direct observation');
   assert.deepEqual(optionImpact(6, 106500091), { changes: ['战功 +5'], samples: 41, consistency: 98 });
   assert.equal(optionImpact(3, 126701), null);
   assert.equal(optionImpact(16, 103810008), null);
@@ -345,14 +346,45 @@ test('bundled impact facts are exact-season and exact-option matches', () => {
 });
 
 test('Yao adds directly observed effects and withdraws newly disputed changes even at rounded 100%', () => {
-  assert.deepEqual(optionImpact(3, 12211), { changes: ['战功 +5'], samples: 1, consistency: 100 });
-  assert.deepEqual(optionImpact(3, 14192), { changes: ['智谋 +10'], samples: 1, consistency: 100 });
-  for (const [id, samples] of [[103800049, 1], [103800114, 2], [103800149, 2], [103800213, 2]])
+  assert.deepEqual(optionImpact(3, 12211), { changes: ['战功 +5'], samples: 3, consistency: 100 });
+  assert.deepEqual(optionImpact(3, 14192), { changes: ['智谋 +10'], samples: 4, consistency: 100 });
+  for (const [id, samples] of [[103800049, 1], [103800114, 5], [103800149, 11], [103800213, 3], [103800032, 11]])
     assert.deepEqual(optionImpact(3, id), { changes: [], samples, consistency: 100 });
-  for (const id of [12413, 12463, 17471]) assert.equal(optionImpact(3, id), null);
+  for (const id of [12413, 12463, 17471, 17101, 17112, 17171, 17221, 17293, 17313, 17333, 17431, 17643]) assert.equal(optionImpact(3, id), null);
   assert.equal(optionImpact(3, 12201), null);
   assert.equal(optionImpact(5, 12211), null);
   assert.equal(optionImpact(6, 14192), null);
+});
+
+test('Yao uses its own observations for shared loot events and keeps measured zero rewards visible', () => {
+  const files = fixtureConfig(), root = files.hd_roguelike.Root, snapshot = fixtureData();
+  snapshot.seasonData.seasonId = 3;
+  root.Adventure.push({ ID: 10750025, chapname: '战后搜刮', effect1: 107500197, effect2: 107500198, effect3: 107500199 });
+  root.Choose.push({ effectID: 107500197, type: 1, gettype: '1', getitem: '1013' }, { effectID: 107500198, type: 1, gettype: '2', getitem: '101' },
+    { effectID: 107500199, type: 1, getitem: 1000, getnum: 140 });
+  const config = buildConfig(files), loc = { location: 102, event: 10750025 };
+  const preview = nodePreview(config, loc, snapshot, true);
+  assert.deepEqual(preview.options.map(option => option.impact), [[], [], ['商才 +10']]);
+  assert.deepEqual(preview.options.map(o => optionTokens(o).filter(t => t.impact).length), [0, 0, 1]);
+  assert.equal(labelLines(preview)[2].text, '③ 铜钱140（商才 +10）');
+  assert.equal(labelLines(nodePreview(config, loc, snapshot, false))[2].text, '③ 铜钱140');
+  assert.deepEqual(optionImpact(3, 107500199), { changes: ['商才 +10'], samples: 7, consistency: 100 });
+  assert.deepEqual(optionImpact(5, 107500199), { changes: ['商才 +10'], samples: 9, consistency: 100 });
+  assert.equal(optionImpact(6, 107500199), null);
+  assert.deepEqual(optionImpact(3, 12222), { changes: ['战功 +10'], samples: 204, consistency: 100 });
+});
+
+test('a disputed effect leaves its reward intact next to a measured change', () => {
+  const files = fixtureConfig(), root = files.hd_roguelike.Root, snapshot = fixtureData();
+  snapshot.seasonData.seasonId = 3;
+  root.Adventure.push({ ID: 1710, chapname: '感悟战法', effect1: 17101, effect2: 17102 });
+  root.RewardGroup.push({ reward: 202, rewarditem: '随机稀有战法' });
+  root.Choose.push({ effectID: 17101, type: 1, gettype: 2, getitem: 202, getnum: 1 },
+    { effectID: 17102, type: 1, getitem: 1000, getnum: 180 });
+  const config = buildConfig(files), location = { location: 102, event: 1710 };
+  const on = nodePreview(config, location, snapshot, true), off = nodePreview(config, location, snapshot, false);
+  assert.deepEqual(optionTokens(on.options[0]), optionTokens(off.options[0]));
+  assert.deepEqual(labelLines(on).map(line => line.text), ['① 随机稀有战法', '② 铜钱180（商才 +10）']);
 });
 
 test('Yao leaves a measured zero silent, retains rewards and distinguishes three same-name events', () => {
@@ -370,7 +402,8 @@ test('Yao leaves a measured zero silent, retains rewards and distinguishes three
   const observed = get(1418), newlyObserved = get(1419), unknown = get(1425);
   assert.deepEqual(hints(observed), [null, '（声望 −1 · 智谋 +10）', '（商才 +10）']);
   assert.deepEqual(hints(newlyObserved), [null, '（智谋 +10）', '（商才 +10）']);
-  assert.deepEqual(hints(unknown), Array(3).fill('（属性变化待确认）'));
+  assert.deepEqual(hints(unknown), [null, null, null]);
+  assert.deepEqual(labelLines(unknown), labelLines(get(1425, false)));
   assert.equal(labelLines(newlyObserved)[1].text, '② 铜钱400 → 精英帮手（智谋 +10）');
   assert.deepEqual(labelLines(observed).map(l => l.text), ['① 普通帮手', '② 铜钱400 → 精英帮手（声望 −1 · 智谋 +10）', '③ 铜钱200（商才 +10）']);
   assert.deepEqual(hints(get(1419, false)), [null, null, null]);
@@ -473,11 +506,12 @@ test('each adventure reward keeps the matching attribute changes in the panel an
   ]);
   assert.ok(nodePreview(config, location, snapshot, false).options.every(option => option.impact === null));
   const unrecorded = nodePreview(config, { ...location, event: 1001 }, snapshot);
-  assert.deepEqual(unrecorded.options.map(option => optionTokens(option).find(token => token.impact)?.text),
-    ['（属性变化待确认）', '（属性变化待确认）']);
+  assert.equal(unrecorded.options.length, 2);
+  assert.deepEqual(labelLines(unrecorded), labelLines(nodePreview(config, { ...location, event: 1001 }, snapshot, false)));
   snapshot.seasonData.seasonId = 6;
   snapshot.gameData.attrInfo = { rep: 0, wis: 0 };
-  assert.ok(read().options.every(option => optionTokens(option).at(-1).impact === 'unknown'));
+  assert.ok(read().options.every(option => optionTokens(option).every(token => !token.impact)));
+  assert.deepEqual(labelLines(read()).map(line => line.text), ['① 曹昂', '② 铜钱400 → 曹昂', '③ 铜钱200']);
   const camp = nodePreview(config, { ...location, event: 1002 }, snapshot);
   assert.ok(optionTokens(camp.options[0]).every(token => !token.impact));
 });

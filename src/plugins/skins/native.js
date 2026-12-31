@@ -104,7 +104,12 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     const undo = () => { if (target[key] === wrapper) { if (own) Object.defineProperty(target, key, own); else delete target[key]; } };
     releases.push(undo); return old;
   };
-  const newPage = () => owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE;
+  // 活动帖用半角星号，客户端资源也可能分开保存皮肤名和武将名。
+  const normalize = text => String(text || '').replace(/\s+/g, '').replace(/[＊·]/g, '*').toLowerCase();
+  const generalNames = new Map();
+  const pair = () => normalize(state.query).match(/^([^*]+)\*([^*]+)$/);
+  const newPage = () => owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE && !pair();
+  const allCountries = () => state.group === 'quality' || newPage() || !!pair();
   const statuses = new Map();
   const status = (vo, quality) => {
     if (vo.olOriginal) {
@@ -120,6 +125,12 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     return statuses.get(vo.skinID);
   };
   function rowMatcher(qualityTab) {
+    const target = pair();
+    if (target) return row => {
+      if (row.isGeneral || !row.skinBaseVo || row.skinBaseVo.olOriginal) return false;
+      const name = normalize(row.skinBaseVo.skinname);
+      return name === target[0] || name === target[1] && generalNames.get(row.generalID) === target[2];
+    };
     const term = state.query.trim().toLocaleLowerCase(), generals = new Map();
     function search(row, query) {
       const { skinBaseVo: vo, generalID } = row;
@@ -246,6 +257,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     itemPatches.push(() => { if (!card.destroyed && card.init === wrapper) { if (own) Object.defineProperty(card, 'init', own); else delete card.init; } });
     apply();
   }
+  const recentNodes = new WeakSet(), discountOffsets = new WeakMap();
   function renderNew(allGroups, matches) {
     Reflect.apply(original.ShowNewView, owner, []);
     const view = owner.newView, panel = view?.skinPanel;
@@ -267,7 +279,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     };
     const titles = view.titleStr;
     view.titleStr = [titles[0], '__sgs_recent', titles[1]];
-    let y = 8;
+    let y = 8, nativeDiscountY = 8;
     try {
       for (let i = 0; i < lists.length; i++) {
         const seen = new Set();
@@ -282,7 +294,16 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
         rows.push(...sorted);
         const vos = sorted.map(row => row.skinBaseVo);
         if (!vos.length) continue;
+        const first = panel.numChildren;
         view.initItems(vos, i, i === 2, 123, y);
+        if (i === 0 && panel.numChildren > first) {
+          const last = panel.getChildAt(panel.numChildren - 1);
+          nativeDiscountY = last.y + last.height + 29;
+        }
+        for (let n = first; n < panel.numChildren; n++) {
+          if (i === 1) recentNodes.add(panel.getChildAt(n));
+          if (i === 2) discountOffsets.set(panel.getChildAt(n), nativeDiscountY - y);
+        }
         let bottom = y;
         for (let n = 0; n < panel.numChildren; n++) { const node = panel.getChildAt(n); bottom = Math.max(bottom, node.y + node.height); }
         y = bottom + (i === 2 ? 84 : 40);
@@ -342,7 +363,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
         return [key, state.group === 'country' ? sortSkinRows(filtered, state.sort, status, favoriteRank) : filtered];
       }).filter(([, rows]) => rows.length);
       const rows = flatten(selected); totals(rows);
-      if (state.group === 'quality') renderQuality(rows);
+      if (state.group === 'quality' && !pair()) renderQuality(rows);
       else {
         const dictionary = owner.allSkinShows;
         owner.allSkinShows = { forEach(fn) { selected.forEach(([key, value]) => fn(key, value)); } };
@@ -380,10 +401,10 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       owner.ownRadioBtn.SelectedValue = allValue;
       if (owner.gsm) owner.gsm.curSkinFilterType = allValue;
       if (!newPage() && owner.tabGroup.SelectedValue <= 0) owner.tabGroup.SelectedValue = 1;
-      if (!newPage()) state.lastCountry = owner.tabGroup.SelectedValue;
+      if (owner.tabGroup.SelectedValue !== owner.NEW_TYPE_VALUE) state.lastCountry = owner.tabGroup.SelectedValue;
       Reflect.apply(original.changeView, owner, [!newPage()]);
       if (owner.newView) owner.newView.visible = newPage();
-      const key = state.group === 'quality' || newPage() ? 'all' : `country:${owner.tabGroup.SelectedValue}`;
+      const key = allCountries() ? 'all' : `country:${owner.tabGroup.SelectedValue}`;
       if (rebuild || !owner.allSkinShows || key !== sourceKey) {
         Reflect.apply(original.formData, owner, []); sourceKey = key;
       } else draw();
@@ -402,13 +423,17 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
   }
   controls = createSkinControls(ctx, owner, state, changed, () => markRead(), resetAll);
   patch(owner, 'selectGenerals', function (value) {
-    const all = state.group === 'quality' || newPage(), sources = [Reflect.apply(original.selectGenerals, this, [all ? 0 : value])];
+    const all = allCountries(), sources = [Reflect.apply(original.selectGenerals, this, [all ? 0 : value])];
     // Native ALL loops countries 1..5; its OTHER branch also includes Jin.
     if (all) sources.push(Reflect.apply(original.selectGenerals, this, [4]));
+    generalNames.clear();
     const merged = new Map();
     for (const source of sources) source?.forEach((key, generals) => {
       const rows = merged.get(key) || []; const seen = new Set(rows.map(g => g.ItemID));
-      for (const general of generals) if (general && !general.Parent && !seen.has(general.ItemID)) { rows.push(general); seen.add(general.ItemID); }
+      for (const general of generals) if (general && !general.Parent && !seen.has(general.ItemID)) {
+        rows.push(general); seen.add(general.ItemID);
+        generalNames.set(general.ItemID, normalize(general.ItemName));
+      }
       merged.set(key, rows);
     });
     return { forEach(fn) { for (const [key, rows] of merged) fn(key, rows); } };
@@ -459,21 +484,54 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     releaseGoods = () => { if (alive(manager)) manager.off(event, controls.root, scheduleRefresh); };
   }
   // The new-acquisition section must also be reachable without current releases.
+  const newTab = owner.tabGroup.GetButtonByValue?.(owner.NEW_TYPE_VALUE);
+  const originalNewVisible = newTab?.visible;
   owner.tabGroup.SetTabVisableByTabValue?.(owner.NEW_TYPE_VALUE, true);
   const attachment = { owner, state, refresh, screenshot(tx) {
     if (disposed || !visible(owner)) return;
     tx.hide(controls.root);
     for (const node of decorations) tx.hide(node);
-    // Never call the window's selection/search handlers during capture.
+    // 可见性由当前页决定，不能沿用打开窗口时的页签。截图不调用切页、搜索或领用逻辑。
+    const normal = !newPage(), searching = normal && !!state.query.trim();
+    const search = owner.searchView;
+    const width = search.width, height = search.height;
+    if (search.SetActualSize) tx.defer(() => {
+      if (alive(search)) {
+        search.SetActualSize(width, height);
+        tx.flush(search.searchInput, 'width');
+      }
+    });
     for (const [node, key, value] of saved) {
+      if (key === 'visible' && [search, owner.typeRadioBtn, owner.ownRadioBtn, owner.searchTab].includes(node)) continue;
       if (['x', 'y', 'width', 'height', 'visible'].includes(key) && value !== undefined) tx.set(node, key, value);
     }
+    search.SetActualSize?.(search.width, search.height);
+    const input = search.searchInput;
+    // 聚焦时 Laya 把文字交给 DOM 输入框，离屏画布只看得到空背景。
+    // 只在这一帧排印输入框的实际文字，不写 text 或切换焦点，以免触发搜索事件。
+    if (searching && input?.focus && input._text == null && input.text && '_text' in input) {
+      tx.set(input, '_text', input.text);
+    }
+    tx.flush(input, 'width');
+    for (const node of [search, owner.typeRadioBtn, owner.ownRadioBtn]) {
+      tx.set(node, 'visible', normal);
+      for (const radio of node._radioList ?? []) tx.flush(radio, 'visible');
+    }
+    tx.set(owner.searchTab, 'visible', searching);
+    if (searching) tx.set(owner.tabGroup.lastTabButton, 'selected', false);
+    if (normal && owner.tabGroup.SetTabVisableByTabValue && originalNewVisible === false && !owner.lastNewSkinNum && !owner.lastDiscountSkinNum && newTab?.visible) {
+      tx.defer(() => { if (alive(owner.tabGroup)) owner.tabGroup.SetTabVisableByTabValue(owner.NEW_TYPE_VALUE, true); });
+      owner.tabGroup.SetTabVisableByTabValue(owner.NEW_TYPE_VALUE, false);
+    }
+    if (searching && Number.isFinite(owner.tabGroup.x + owner.tabGroup.width)) tx.set(owner.searchTab, 'x', owner.tabGroup.x + owner.tabGroup.width);
     for (const group of owner.panelItem ?? []) for (const card of group.items ?? []) {
       if (card.baseData?.skinBaseVo?.olOriginal) tx.hide(card);
     }
     const panel = owner.newView?.skinPanel;
     for (let i = 0; i < panel?.numChildren; i++) {
       const card = panel.getChildAt(i);
+      if (recentNodes.has(card)) tx.hide(card);
+      if (discountOffsets.has(card)) tx.set(card, 'y', card.y + discountOffsets.get(card));
       for (const node of [card?.generalTex, card?.exTypeTet]) {
         if (nativeGray.has(node)) tx.set(node, 'Gray', nativeGray.get(node));
       }
@@ -502,7 +560,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       owner.searchView.SetActualSize?.(owner.searchView.width, owner.searchView.height);
       owner.rebuildNewView?.();
       owner.refreshNewSkinEntry?.();
-      if (newPage()) { original.changeView.call(owner, false); original.ShowNewView.call(owner); }
+      if (owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE) { original.changeView.call(owner, false); original.ShowNewView.call(owner); }
       else { original.changeView.call(owner, true); original.formData.call(owner); }
     } };
   try { refresh(); } catch (error) { attachment.dispose(); throw error; }

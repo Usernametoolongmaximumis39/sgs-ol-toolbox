@@ -56,12 +56,18 @@ export async function registerBundledPackages(manager, scope, onlyPlugin) {
     replacements['poker-lobby'] = [...(replacements['poker-lobby'] ?? []), '126c3bc622fae412a43a821803039ecf92489f34f9e2f166e902a5c13f2df033'];
     replacements['ledger'] = [...(replacements['ledger'] ?? []), '76a03602bd14b51cc6f71544022edd38e4a9865148f77f82724572a0e2db0d2b'];
   }
+  if (DEVELOPMENT) replacements['poker-lobby'].push('7799e10be4efc8a802688b84087c656399102a48bf2a8e425a0d18be3abc8159');
+  if (DEVELOPMENT) replacements['shanhetu'].push('48583aa15c67e322415db8c996ee0de9022fb33aa0b17942bba05a575b4c3a76');
+  if (DEVELOPMENT) replacements['skins'].push('ca1380656598de15182fc7ab81406846d00c7aa0130970181ec8452f9189ac8b');
   if (DEVELOPMENT) replacements.taoyuan.push(
+    'ea5f0bffbdcd4a4efdbdc337bcfdd9220313ecbf56f548dd062e1df0a1fedee0',
     '5725db84602854301d585bb356fdd8cf6ee5dc9a5247c39a5fc6e967049b3664',
     'a7246028dd7904b3066e8f658854ffe116586a0f056eb15abc3782dfd104eef3',
     '4cefb18b9c96b2fb0cc775a3f3a6b72be7e45ef1c00140691997834fa35e9b01',
+    'de133f476b12071d9f1222fdadf9dff8b772755b54200e60586b6fcebafe8e01',
   );
   if (DEVELOPMENT) replacements['daily-rewards'] = [...REPLACED_REWARD_PACKAGES,
+    'ccec5387e624d4024fbbe8111bd3c8779964d28960a20d37fae4b8418fb8bcec',
     '3c02adc767664fed1fc943d94cdd4599e6c7c8f94bcfef978016d9d36bc653c5'];
   if (DEVELOPMENT) replacements.appearances = [...replacements.appearances,
     '05c496756d63ca2ec7d317373d6f8423256cac1bdd9b48af8fae5bea720668a9',

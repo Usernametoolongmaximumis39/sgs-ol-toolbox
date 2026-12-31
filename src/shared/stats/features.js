@@ -1,4 +1,4 @@
-import { shanheManager } from '../../shared/shanhe-manager.js';
+import { shanheManager } from '../shanhe-manager.js';
 import { itemKind } from './item-kinds.js';
 import { field, flag, frame, packetHidden, seat } from './recorder-events.js';
 

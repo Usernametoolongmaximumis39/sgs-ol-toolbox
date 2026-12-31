@@ -32,6 +32,10 @@ export const pluginReleases = [
     "compact": true
   },
   {
+    "id": "taoyuan",
+    "compact": true
+  },
+  {
     "id": "seckill",
     "compact": true
   },
@@ -73,6 +77,10 @@ export const pluginReleases = [
   },
   {
     "id": "recharge",
+    "compact": true
+  },
+  {
+    "id": "match-study",
     "compact": true
   },
   {

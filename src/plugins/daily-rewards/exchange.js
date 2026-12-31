@@ -3,6 +3,7 @@ import { spendReason } from './permissions.js';
 // Account-owned opt-ins and a durable send journal. Never infer success from a send.
 export const LANDLORD_BEAN = 9030201;
 export const SILVER = 100011;
+export const GUILD_TOKEN = 100019;
 export const EXCHANGE_DELAY = 5000;
 const natural = n => Number.isSafeInteger(n) && n >= 0;
 export const exchangeEligible = row => !!row && Number.isSafeInteger(row.id) && row.id > 0
@@ -11,11 +12,12 @@ export const exchangeEligible = row => !!row && Number.isSafeInteger(row.id) && 
   && row.owned === false && row.unlocked === true;
 
 export function createExchangeController({ adapter, settings, grants, now = () => Date.now(), enabled = () => true }) {
-  const silver = adapter.currency === SILVER;
-  const currency = silver ? SILVER : LANDLORD_BEAN, unit = silver ? '银两' : '地主豆';
-  const hint = '在斗地主商店或银两道具页选择自动兑换';
+  const currency = adapter.currency ?? LANDLORD_BEAN;
+  const silver = currency === SILVER, guild = currency === GUILD_TOKEN;
+  const unit = guild ? '公会令牌' : silver ? '银两' : '地主豆';
+  const hint = '可在斗地主商店、银两道具页或公会令牌商店选择自动兑换';
   let owner = '', day = '', data = {}, countdown = null, status = hint, stopped = false;
-  const key = () => `account:${owner}:${silver ? 'silver-exchange' : 'shop-exchange'}`;
+  const key = () => `account:${owner}:${guild ? 'guild-exchange' : silver ? 'silver-exchange' : 'shop-exchange'}`;
   const save = () => settings.set(key(), data);
   function sync(reload = false) {
     const next = adapter.account(), nextDay = adapter.day();
@@ -53,8 +55,8 @@ export function createExchangeController({ adapter, settings, grants, now = () =
     // A sent request blocks all subsequent purchases until both limit and balance settle.
     for (const [id, attempt] of Object.entries(data.journal)) {
       const row = rows.find(item => String(item.id) === id);
-      const settled = row ? row.bought >= attempt.bought + attempt.count : !silver && attempt.confirmed === true;
-      if (settled && (silver ? balance < attempt.balance : balance !== attempt.balance)) {
+      const settled = row ? row.bought >= attempt.bought + attempt.count : currency === LANDLORD_BEAN && attempt.confirmed === true;
+      if (settled && (currency === LANDLORD_BEAN ? balance !== attempt.balance : balance < attempt.balance)) {
         delete data.journal[id]; save();
       } else if (attempt.day !== day) {
         // Fresh daily limit data permits a new day, never a same-day blind resend.
@@ -70,7 +72,7 @@ export function createExchangeController({ adapter, settings, grants, now = () =
       const wait = data.wait[id];
       if (wait && wait.balance === balance) continue;
       if (wait) { delete data.wait[id]; save(); }
-      const count = Math.min(row.limit - row.bought, Math.floor(balance / row.price));
+      const count = Math.min(row.limit - row.bought, Math.floor(balance / row.price), row.maxPerBuy ?? Infinity);
       if (!count) { data.wait[id] = { balance }; save(); continue; }
       candidate = { ...row, count, balance, day }; break;
     }

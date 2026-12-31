@@ -1,6 +1,7 @@
 import { read } from '../../shared/safe-read.js';
 import { LANDLORD_BEAN, exchangeEligible } from './exchange.js';
 export const managerSpecs = {
+  GuildManager: { events: ['ClientGuildShopLimitInfoRep', 22537], guard: value => typeof value.SendGuildShopLimitInfo === 'function' },
   ActivityGameDataManager: { events: ['ClientFightLordGoodsLimitInfoRep', 'ClientExchangeFightLordGoodsRep'],
     guard: value => typeof value.ReqDdzShopListGeneralPoolList === 'function' && typeof value.GetDdzHasBuyCountByItemID === 'function' },
   GameGoodsManager: { events: ['ClientUserDataCounterNtf', 'DbsCcMovegoodsRep'], guard: value => typeof value.GetGoodsNumByFourID === 'function' },
@@ -91,6 +92,8 @@ export function findExchangeViews(stage, SilverView = null) {
         node.name === 'ShopYLPropNormalView' || node.ClassName === 'ShopYLPropNormalView' ||
         (typeof node.UpdateList === 'function' && Array.isArray(node.shopPageData) &&
           node.itemUIs.some(item => item?.PriceType === 1 && item.ItemData?.goodsinfo)))) found.push(node);
+    else if (Array.isArray(node.guildShopList) && Array.isArray(node.itemList) &&
+        typeof node.updateLingPaiInfo === 'function' && typeof node.updateListCtn === 'function') found.push(node);
     else if ('ddzShopList' in node && Array.isArray(node.itemList) && typeof node.updateList === 'function'
       && node.itemList.some(item => item?.limitInfo && item?.goodsinfo)) found.push(node);
     if (Array.isArray(node._children)) queue.push(...node._children.slice(0, 4000 - queue.length));

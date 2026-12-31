@@ -176,7 +176,9 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
   const lastOptions = new Map();
   const replacedGeneralOptions = new Set();
   const visiblePlayed = new Map();
+  let responseSeat = null;
   const guHuo = createGuHuoTracker();
+  let currentCover = null;
   const discarded = new Map();
   let hand = new Map();
   let expectedHandCount = null;
@@ -193,7 +195,22 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
   }) === true;
   if (!sameTable()) return null;
 
+  // A picker can select a subset of the previous play, but its payload is
+  // not a new source of faces. Only a verified stack can restore a face.
+  function publicSelection(skill, data, candidates) {
+    if (responseSeat === null || responseSeat === selfSeat || !candidates.length) return null;
+    const targets = values(data.targets, 8);
+    if ((skill !== TU_XI || targets.length) && (targets.length !== 1 || targets[0] !== responseSeat)) return null;
+    const play = visiblePlayed.get(responseSeat);
+    if (!play) return null;
+    const available = play.guHuo ? guHuo.revealedCards(play)
+      : (play.complete || play.publicReturn) && !play.hiddenCount ? play.publicCards : null;
+    if (!available?.length || new Set(available.map(c => c.id)).size !== available.length) return null;
+    const faces = candidates.map(c => available.find(a => !a.virtual && a.id === c.id && play.remainingIds.has(a.id)));
+    return faces.every(c => c && !hand.has(c.id) && (skill !== 26 || c.suit === 2)) ? faces : null;
+  }
   const skillActions = createPokerSkillActions({
+    publicSelection,
     send: sendSkill,
     publish(type, event) {
       if (type === 'skill-options' && event.copyCard && !event.fromHand && observedTarget !== null) {
@@ -458,6 +475,8 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     if (ended) return;
     hand.clear();
     visiblePlayed.clear();
+    responseSeat = null;
+    currentCover = null;
     guHuo.reset();
     discarded.clear();
     expectedHandCount = 0;
@@ -544,13 +563,17 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
   }
   receiveWithSkill(PROTOCOL.turn, data => {
     if (ended) return false;
-    const predecessorCards = cardsFrom(data.predecessor_cards);
+    // Prompt IDs can corroborate the stack, but cannot supply faces.
+    const predecessorCards = values(data.predecessor_cards).map(raw =>
+      ({ id: maskedCard(raw) ? 0 : integer(raw?.card_id) }));
     const canPass = predecessorCards.length > 0;
     const turn = offer('play', data, { canPass });
     if (!turn) return false;
+    responseSeat = null;
     observedTarget = null;
     if (!canPass) {
       visiblePlayed.clear();
+      currentCover = null;
       guHuo.reset();
     }
     const predecessorSeat = seatId(data.predecessor_seat_id);
@@ -585,6 +608,21 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       }
     }
     emit('turn', { ...turn, canPass, challenge, reference });
+    // Skill eligibility must share the same evidence as the ordinary move
+    // generator. In particular a substituted prompt rank must not disable
+    // 无双 or change a 连营 response. A summary has no physical card IDs.
+    const count = predecessorCards.length;
+    const faces = reference?.cards?.map(c => ({ card_id: c.id, suit: c.suit, num: c.rank, wild_num: c.wild }));
+    const summary = turn.actionable && canPass && !faces && predecessorSeat !== null &&
+      predecessorSeat !== selfSeat && (!previous || reference?.size === count);
+    const rank = score % 10000;
+    const width = ({ 1: 1, 2: 2, 30: 3, 31: 4, 32: 5 })[type];
+    skillActions.accept(PROTOCOL.turn, { Id: PROTOCOL.turn, ProtoObj: {
+      opt_index: data.opt_index, opt_seat: turn.seat, predecessor_typ: type,
+      predecessor_cards: faces ?? Array(count).fill({})
+    }, ...(summary && width === count && rank >= 3 && rank <= (type === 1 ? 17 : 15) && { provenRank: rank }),
+    ...(summary && type === 1005 && count === 5 && rank >= 7 && rank <= 14 && { provenStart: rank - 4 }) });
+    return false;
   });
   receive(PROTOCOL.phase, data => {
     const next = integer(data.phase);
@@ -593,7 +631,11 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       || (countdown?.kind === 'play' && next === PLAY_PHASE && seat === countdown.seat)
       || (countdown?.kind === 'skill' && (phase === null || phase === next));
     phase = next;
-    if (phase === 201 || phase === 280) guHuo.reset();
+    if (phase === 201 || phase === 280) {
+      responseSeat = null;
+      currentCover = null;
+      guHuo.reset();
+    }
     if (!valid) clearPrompt();
     emit('phase', { seat, phase });
   });
@@ -611,11 +653,24 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     const discardReturn = from?.zone === DISCARD && to?.zone === HAND && skill === DUAN_LIANG;
     const toVisible = to?.zone === HAND && !maskedCard(data) ? visibleHandCards(data.to_visible_hand_cards) : [];
     const sentCards = cardsFrom(data.card_ids);
-    const cards = publicPlayReturn && toVisible.length && !sentCards.some(card => cardId(card.id)) ? toVisible.slice() : sentCards;
+    const played = from?.zone === PLAYED ? visiblePlayed.get(from.seat) : null;
+    const incoming = publicPlayReturn && toVisible.length && !sentCards.some(card => cardId(card.id)) ? toVisible.slice() : sentCards;
+    // For a public return, bind the physical ID to the face actually played
+    // or confirmed. A transfer to another hand must not rewrite that face.
+    const originals = played?.guHuo ? guHuo.revealedCards(played) : played?.publicCards;
+    const cards = publicPlayReturn && !toSelf && originals?.length ? incoming.map(c => {
+      const face = played.remainingIds?.has(c.id) && !c.virtual && originals.find(p => p.id === c.id && !p.virtual);
+      // A revealed and adjudicated 蛊惑 already has an independent proof
+      // of its real face, regardless of any later declaration fields.
+      if (face && played.guHuo) return face;
+      // A conflicting ordinary transfer cannot corroborate the return.
+      if (!face || (c.dynamicNumber && c.dynamicNumber !== face.rank) || (c.dynamicSuit && c.dynamicSuit !== face.suit)
+          || (c.wild && c.wild !== face.wild)) return { id: 0, hidden: true };
+      return face;
+    }) : incoming;
     const count = publicCount(data, cards);
     const known = cards.filter(card => cardId(card.id) && !card.virtual);
     const realCount = to?.zone === PLAYED ? Math.max(0, count - cards.filter(card => card.virtual).length) : count;
-    const played = from?.zone === PLAYED ? visiblePlayed.get(from.seat) : null;
     const publicGains = publicPlayReturn ? known
       : bluffReturn ? known.filter(card => played?.unveiledFaces?.has(card.id))
       : discardReturn ? known.filter(card => discarded.has(card.id)) : [];
@@ -629,7 +684,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       // Disclose only cards already visible in this perspective, even if the
       // move packet includes private cards entering an opposing hand.
       const visible = played?.remainingIds;
-      removedPlayedIds = [...new Set(cards.map(card => card.id).filter(id => visible?.has(id)))];
+      removedPlayedIds = [...new Set(incoming.map(card => card.id).filter(id => visible?.has(id)))];
       for (const id of removedPlayedIds) visible.delete(id);
       if (removedPlayedIds.length < count) visible?.clear();
       if (played?.unveiledFaces) {
@@ -640,7 +695,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
         // A public return (e.g. 遗计) empties the desk but need not end
         // the trick. Only an unbroken chain of verified public moves can
         // keep the original 201004 as the reference. Never use prompt faces.
-        const verifiedReturn = publicPlayReturn && match.seats.some(s => s.id === to.seat) &&
+        const verifiedReturn = publicPlayReturn && (!played.guHuo || !!originals) && match.seats.some(s => s.id === to.seat) &&
           known.length === count && cards.length === count && removedPlayedIds.length === count;
         played.publicReturn = !!((played.complete || played.publicReturn) && verifiedReturn &&
           !played.hiddenCount && played.publicCards?.length);
@@ -740,8 +795,10 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
         guHuo.reveal(place.seat, cards, data);
         refreshCoveredTurn();
         const ids = new Set(cards.filter(card => cardId(card.id) && !card.virtual).map(card => card.id));
-        if (ids.size === cards.length && ids.size === play.hiddenCount && publicCount(data, cards) === ids.size)
+        if (ids.size === cards.length && ids.size === play.hiddenCount && publicCount(data, cards) === ids.size) {
+          if (currentCover === play && !play.unveiledFaces) emit('cover-open', { seat: place.seat, cards });
           play.unveiledFaces = new Map(cards.map(card => [card.id, card]));
+        }
       }
     }
     if (place?.zone === OUTSIDE) projectPile(data);
@@ -766,7 +823,8 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     const seat = seatId(data.seat_id);
     if (seat === null) return;
     clearPrompt();
-    const cards = maskedCard(data) ? values(data.cards).map(() => ({ id: 0, hidden: true })) : cardsFrom(data.cards);
+    const cards = maskedCard(data) || data.hide_put === true && seat !== selfSeat
+      ? values(data.cards).map(() => ({ id: 0, hidden: true })) : cardsFrom(data.cards);
     const hidden = data.hide_put === true || maskedCard(data) || cards.some(card => card.hidden);
     const shown = hidden && seat !== selfSeat ? [] : cards;
     const count = publicCount(data, cards);
@@ -774,7 +832,9 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     visiblePlayed.set(seat, { publicCards: hidden ? [] : shown, complete, signature: complete ? playSignature(shown) : null,
       type: integer(data.put_typ), score: integer(data.put_score),
       remainingIds: new Set(shown.map(card => card.id).filter(cardId)), ...(hidden && { hiddenCount: count }) });
+    responseSeat = count > 0 && match.seats.some(p => p.id === seat) ? seat : null;
     guHuo.played(seat, visiblePlayed.get(seat), count);
+    if (count) currentCover = visiblePlayed.get(seat)?.guHuo ? visiblePlayed.get(seat) : null;
     emit('played', { seat, cards: shown, count,
       cardType: integer(data.put_typ), score: integer(data.put_score), hidden });
   });
@@ -824,7 +884,7 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     const seat = seatId(data.seat_id);
     if (seat === null) return;
     if (countdown?.kind === 'bid' && countdown.seat === seat) clearPrompt();
-    emit('bid', { seat, bid: integer(data.grab) > 0, grabTimes: integer(data.grab_times) });
+    emit('bid', { seat, bid: integer(data.grab) > 0, grabTimes: integer(data.grab_times, null) });
   });
   receive(PROTOCOL.roles, data => {
     const seat = landlordSeat(data);
@@ -888,6 +948,18 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
   });
   receiveWithSkill(PROTOCOL.skillChoiceReply, (data, protocol) => {
     if (!isGuHuoBroadcast(data, protocol.errCode)) return acknowledge(PROTOCOL.skillChoice, data, protocol);
+    const [stage, yes, seat, other] = data.options;
+    const actor = stage === 1 ? other : seat;
+    const active = visiblePlayed.get(actor);
+    if (!maskedCard(data) && currentCover && active === currentCover) {
+      const notices = active.notices ??= new Set();
+      const key = data.options.join(',');
+      if (!notices.has(key)) {
+        notices.add(key);
+        emit('cover-notice', { stage, seat, other, enabled: yes === 1 });
+      }
+    }
+    if (maskedCard(data)) return false;
     const open = guHuo.notice(data.options);
     if (open) {
       const play = visiblePlayed.get(open.seat);
@@ -926,6 +998,8 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
     lastOptions.clear();
     replacedGeneralOptions.clear();
     visiblePlayed.clear();
+    responseSeat = null;
+    currentCover = null;
     guHuo.reset();
     discarded.clear();
     phase = integer(base.phase);
@@ -941,9 +1015,14 @@ export function createPokerTransport(ctx, scope, match, consume, { acceptsLateRe
       if (place.zone === BOTTOM) bottom = exposedBottom(row);
       if (place.zone === PLAYED) {
         // The native reconnect handler draws these stack entries directly.
-        const cards = cardsFrom(row.card_ids);
-        const count = publicCount(row, cards);
+        const cards = row.hide_put === true ? [] : cardsFrom(row.card_ids);
+        const count = publicCount(row, values(row.card_ids));
         if (count > 0) {
+          if (row.hide_put === true || maskedCard(row) || cards.some(card => card.hidden)) {
+            tableCards.push({ seat: place.seat, cards: [], count, hidden: true });
+            visiblePlayed.set(place.seat, { remainingIds: new Set(), hiddenCount: count });
+            continue;
+          }
           const shown = cards.filter(card => cardId(card.id));
           tableCards.push({ seat: place.seat, cards: shown, count, combination: integer(row.put_typ) });
           visiblePlayed.set(place.seat, { remainingIds: new Set(shown.map(card => card.id)) });

@@ -1,5 +1,5 @@
 import { origin } from './store.js';
-import { isShanheBattle } from '../../shared/shanhe-scenes.js';
+import { isShanheBattle } from '../shanhe-scenes.js';
 
 const styles = `
 :host{all:initial;color-scheme:dark}
@@ -45,7 +45,7 @@ export function canAutoInvite(game, doc) {
   }
 }
 
-export function offerResults(ctx, client, settingsPath = '设置 → 云端统计') {
+export function offerResults(ctx, client, settingsPath = '设置 → 云端统计', destination = origin) {
   const doc = ctx.document;
   if (!doc?.createElement || !doc.addEventListener) return;
   let mounted, readyToken, readyAt, timer, observer;
@@ -70,7 +70,8 @@ export function offerResults(ctx, client, settingsPath = '设置 → 云端统�
     const state = client.view();
     const token = state.epoch + '/' + state.decision;
     if (mounted && token !== mounted.token) clear();
-    if (!state.offer || doc.hidden || !doc.body || ctx.scope.closed || ctx.scope.signal?.aborted) {
+    if (!state.offer || doc.hidden || !doc.body || ctx.scope.closed || ctx.scope.signal?.aborted ||
+        (!state.manualOffer && ctx.canInvite?.() === false)) {
       stopWaiting();
       clear();
       return;
@@ -122,15 +123,17 @@ export function offerResults(ctx, client, settingsPath = '设置 → 云端统�
     heading.tabIndex = -1;
     const purpose = make(
       'p',
-      (state.legacy ? '仅在山河图挂机插件启用期间' : '工具箱运行期间（无需安装挂机插件）') +
-        '自动跨境上传至「对局研习台」，统计日活和胜率。含手动游戏，不补传历史。'
+      ctx.study
+        ? '旧授权已失效。此选择与工具箱武将胜率统计相互独立。仅在本插件启用且你同意后，才跨境上传新对局到「对局研习台」，用于统计日活和胜率，不补传历史。'
+        : (state.legacy ? '仅在山河图挂机插件启用期间' : '工具箱运行期间（无需安装挂机插件）') +
+          '自动跨境上传至「对局研习台」，统计日活和胜率。含手动游戏，不补传历史。'
     );
     purpose.id = 'shr-purpose';
     const list = make('section');
     for (const [label, content] of [
       ['山河图', '单场胜负平、整轮成败与评分汇总'],
       ['排位、斗地主', '本人席位、阵营、武将编号、胜负平及局号摘要'],
-      ['每日活跃', state.granted && !state.sharesBuild
+      ['每日活跃', state.devStudy || (state.granted && !state.sharesBuild)
         ? '日期、客户端类型与每日随机标记'
         : '日期、客户端类型、每日随机标记、工具箱版本和发布渠道（同日来源变化时标为混合，可单独停止分享版本）'],
     ]) {
@@ -144,7 +147,7 @@ export function offerResults(ctx, client, settingsPath = '设置 → 云端统�
       make(
         'p',
         '接收服务为对局研习台（' +
-          origin +
+          destination +
           '）。同时发送所选范围和告知版本。服务连接可见来源 IP，统计库不保存 IP。'
       ),
       make(
@@ -153,7 +156,7 @@ export function offerResults(ctx, client, settingsPath = '设置 → 云端统�
       )
     );
     article.append(
-      make('header', '三国杀 OL 工具箱 · 可选统计'),
+      make('header', state.preview ? '对局研习台 · 本地预览，不保存授权' : ctx.study ? '对局研习台 · 可选战绩与 AI 研究' : '三国杀 OL 工具箱 · 可选统计'),
       heading,
       purpose,
       make('aside', '所选数据会跨境同步。只选战绩时，不发送 AI 训练记录。'),

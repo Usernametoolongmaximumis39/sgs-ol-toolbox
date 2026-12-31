@@ -4,9 +4,9 @@ import { webcrypto } from 'node:crypto';
 import { JSDOM } from 'jsdom';
 import { ResourceScope } from '../src/core/resources.js';
 import { createPluginNative } from '../src/core/plugin-native.js';
-import { trainingRevision, legacyTrainingRevision, boardRevision, grantTraining } from '../src/core/stats/training.js';
-import { createClient } from '../src/core/stats/client.js';
-import { clientBuild } from '../src/core/stats/source.js';
+import { trainingRevision, legacyTrainingRevision, boardRevision, grantTraining } from '../src/shared/stats/training.js';
+import { createClient } from '../src/shared/stats/client.js';
+import { clientBuild } from '../src/shared/stats/source.js';
 import {
   ack,
   beginRemoval,
@@ -23,8 +23,8 @@ import {
   resultsRevision,
   rejectRound,
   send,
-} from '../src/core/stats/store.js';
-import { countHill, emptyHill } from '../src/core/stats/hill.js';
+} from '../src/shared/stats/store.js';
+import { countHill, emptyHill } from '../src/shared/stats/hill.js';
 
 const noon = Date.parse('2026-12-22T12:10:00+08:00');
 const day = 86400000;
@@ -518,6 +518,37 @@ test('stored desktop grant waits for verification on reload and does not replay 
   verify();
   await h.advance();
   assert.equal(h.sent.length, 1);
+});
+
+test('verification during the first journal read resumes an existing grant without waiting for the next interval', async t => {
+  const first = environment(t);
+  await until(() => first.client.view().offer);
+  await first.enroll(choice(first.client, 'training'));
+  first.scope.dispose();
+  let publish, firstRead = true;
+  const h = environment(t, {
+    bank: first.bank,
+    before(ctx) {
+      ctx.scope.interval = () => {}; // The retry timer must not be needed.
+      ctx.observeVerification = fn => {
+        publish = fn;
+        fn({ state: 'pending' });
+      };
+    },
+    canAccess() {
+      if (firstRead) {
+        firstRead = false;
+        publish({ state: 'verified' });
+      }
+      return true;
+    },
+  });
+  await until(() => h.client.view().active);
+  assert(h.proxy.size > 0);
+  assert.equal(h.sent.length, 0, 'do not replay the existing daily receipt');
+  publish({ state: 'temporary' });
+  assert(!h.client.view().active);
+  assert.equal(h.proxy.size, 0);
 });
 
 test('a hidden unconfigured tab leaves the initial prompt to a visible logged-in game', async (t) => {
@@ -1447,7 +1478,7 @@ test('retaining a prior training grant in a different tab closes a stale upgrade
   assert(!h.client.view().offer && !h.client.view().extendedTraining && h.client.view().training);
 });
 
-import { requireStatsDomain } from '../src/core/stats/endpoint.js';
+import { requireStatsDomain } from '../src/shared/stats/endpoint.js';
 const origin = 'https://stats.invalid';
 test('statistics require an HTTPS domain before any request', async () => {
   for (const bad of ['', 'https://127.0.0.1', 'https://0x7f000001', 'https://[::1]', 'http://stats.invalid', 'https://user@stats.invalid'])
@@ -1473,4 +1504,95 @@ test('another tab can commit the matching withdrawal receipt before our retry', 
   assert.equal(h.client.view().fault, '');
   assert.match(h.client.view().info, /服务器已确认撤回/);
   assert.deepEqual(h.sent.map(r => r.route), ['submit', 'withdraw']);
+});
+
+for (const old of ['legacy', 'toolbox', 'custom']) test('independent study retires ' + old + ' grants and never resends their queues', async t => {
+  const first = environment(t);
+  await until(() => first.client.view().offer);
+  await first.enroll(old === 'custom' ? options : choice(first.client, 'training'));
+  first.scope.dispose();
+  const saved = [...first.bank.values()][0];
+  if (old === 'legacy') delete saved.permit.toolbox;
+  const token = saved.days[0].token;
+  saved.days[0].dirty = true;
+  saved.days[0].aiQueue = [{ secret: 'old' }];
+  const setup = { bank: first.bank, before(ctx) { ctx.study = true; ctx.runnerEnabled = () => true; } };
+  const h = environment(t, setup);
+  await until(() => h.client.view().ready);
+  await h.advance();
+  assert.equal(h.proxy.size, 0);
+  assert.equal(h.sent.length, 0);
+  assert(!h.client.view().granted && h.client.view().retired);
+  assert.deepEqual([...h.bank.values()][0].days, []);
+  assert(!JSON.stringify([...h.bank.values()]).includes('aiQueue'));
+  await h.client.apply(choice(h.client, 'toolbox'));
+  assert(!h.client.view().active);
+  if (old !== 'legacy') {
+    await h.client.requestOffer();
+    await until(() => h.client.view().offer);
+    await h.enroll(choice(h.client, 'results'));
+    assert(!h.client.view().training);
+    assert.equal(h.sent.length, 1);
+    assert.notEqual(h.sent[0].body.token, token);
+    assert.deepEqual(h.sent[0].body.matches, []);
+    h.scope.dispose();
+    const next = environment(t, setup);
+    await until(() => next.client.view().active);
+    assert(!next.client.view().training);
+    await next.client.apply('withdraw');
+    await next.advance();
+    await next.advance();
+    assert.deepEqual(next.sent.map(r => r.route), ['withdraw','withdraw']);
+    assert.equal(next.sent[1].body.keys[0].token, token);
+    assert(!next.client.view().pending && !next.client.view().retired);
+  } else {
+    await h.client.apply('withdraw');
+    await until(() => !h.client.view().pending);
+    assert.deepEqual(h.sent.map(r => r.route), ['withdraw']);
+    assert.equal(h.sent[0].body.keys[0].token, token);
+  }
+});
+
+test('study retries an archived withdrawal after storage failure, reload and network failure', async t => {
+  const original = environment(t);
+  await until(() => original.client.view().offer);
+  await original.enroll(choice(original.client, 'training'));
+  original.scope.dispose();
+  const bank = original.bank;
+  const old = [...bank.values()][0], marker = 'sgs-stats-stop:' + old.permit.epoch;
+  const token = old.days[0].token;
+  let writable = true, offline = true;
+  const first = environment(t, {bank, before(ctx){ ctx.study = true; }, canWrite:()=>writable});
+  await until(() => first.client.view().retired);
+  writable = false;
+  await first.client.apply('withdraw');
+  assert.equal(first.ctx.window.localStorage.getItem(marker), '1');
+  first.scope.dispose();
+  const second = environment(t, {bank,
+    before(ctx){ ctx.study = true; ctx.window.localStorage.setItem(marker,'1'); },
+    request(){ if(offline) throw Error('offline'); return {ok:true,removed:1}; },
+  });
+  await until(() => second.sent.length && second.client.view().pending);
+  assert.equal(second.proxy.size,0);
+  offline = false;
+  await second.client.retry();
+  await until(() => !second.client.view().pending);
+  assert.equal(second.ctx.window.localStorage.getItem(marker), null);
+  assert.deepEqual(second.sent.map(r=>[r.route,r.body.keys[0].token]), [['withdraw',token],['withdraw',token]]);
+});
+
+test('study accepts a new explicit training choice but the old core cannot reuse it', async t => {
+  const h = environment(t,{ before(ctx){ctx.study = true;} });
+  await until(() => h.client.view().offer);
+  await h.enroll(choice(h.client,'training'));
+  queueTraining(h);
+  await h.advance();
+  assert(h.sent.some(r=>r.ai));
+  h.scope.dispose();
+  const older = environment(t,{bank:h.bank});
+  await until(()=>older.client.view().ready);
+  await older.advance();
+  assert(!older.client.view().active);
+  assert.equal(older.sent.length,0);
+  assert.equal(older.proxy.size,0);
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { createLeadership } from '../src/core/stats/leadership.js';
+import { createLeadership } from '../src/shared/stats/leadership.js';
 
 const a = 'a'.repeat(64),
   b = 'b'.repeat(64);

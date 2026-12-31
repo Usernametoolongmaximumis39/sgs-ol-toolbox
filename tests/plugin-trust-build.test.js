@@ -20,11 +20,6 @@ test('Full and Lite trust the same maintained sources and exact issued rollback 
   assert.notEqual(history['0.6.587'].cards, history['0.7.24'].cards);
   for (const [source, entries] of Object.entries(history)) {
     for (const [id, digest] of Object.entries(entries)) {
-      if (id === 'taoyuan') {
-        assert.ok(source.startsWith('dev-'));
-        assert.equal(lite.taoyuan, undefined, 'the development-only companion has no public pins');
-        continue;
-      }
       assert.equal(lite[id].includes(digest), !source.startsWith('dev-'), source + ' ' + id);
     }
   }
@@ -38,6 +33,15 @@ test('Full and Lite trust the same maintained sources and exact issued rollback 
   for (const [id, digests] of Object.entries(issuedPackagePins('dev'))) {
     for (const digest of digests) assert.ok(dev[id].includes(digest), id);
   }
+  const study = await makePluginPackage(await bundlePlugin('match-study'));
+  assert.equal(classifyPackage(study, dev), 'native');
+  assert.equal(classifyPackage(study, lite), 'native');
+  for (const id of ['taoyuan', 'match-study']) {
+    const pkg = await makePluginPackage(await bundlePlugin(id));
+    assert.equal(classifyPackage(pkg, lite), 'native');
+    assert.throws(() => classifyPackage({ ...pkg, sha256: '0'.repeat(64) }, lite), /阻止页面执行/);
+  }
+  assert.throws(() => classifyPackage({ ...study, sha256: '0'.repeat(64) }, dev), /阻止页面执行/);
   const beta = await buildPackagePins({ edition: 'lite', beta: true });
   assert.ok(beta['shanhe-run'].includes(history['0.7.68']['shanhe-run']));
 });

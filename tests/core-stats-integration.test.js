@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { webcrypto } from 'node:crypto';
 import { ref } from '../src/shared/shanhe-run/model-data.js';
-import { itemKind } from '../src/core/stats/item-kinds.js';
+import { itemKind } from '../src/shared/stats/item-kinds.js';
 import { startCoreStats } from '../src/core/stats/index.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { PluginManager } from '../src/core/plugins.js';

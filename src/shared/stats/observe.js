@@ -3,7 +3,7 @@ import { trains, boardTraining, extendedTraining } from './training.js';
 import { watchHill } from './hill.js';
 import { battleSource } from './battle.js';
 import { panelInteraction, hash, resultsOnly } from './store.js';
-import { ResourceScope } from '../resources.js';
+import { ResourceScope } from '../../core/resources.js';
 
 // One subscription per permit. The automation loop never calls a reporting method.
 // Results are read from the ordinary game events, never inferred from a button press.

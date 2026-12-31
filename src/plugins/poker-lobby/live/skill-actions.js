@@ -137,7 +137,7 @@ function qiMouCards(cards, turn) {
   });
 }
 
-export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlord, getHand, getSeats, getSkill, getCurrentOption, publicPlayedCard }) {
+export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlord, getHand, getSeats, getSkill, getCurrentOption, publicSelection }) {
   const assignments = new Map();
   const usage = new Map();
   const buffs = new Map();
@@ -315,21 +315,35 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
     return request(USE, skillBody(id, plan.profile.put ? [] : cardIds, targets, put, effect), 'skill-choice');
   }
 
+  // Both the preview and the picker describe the same native plan. An
+  // immediate skill has no local confirmation or cancellation window.
+  function picker(plan) {
+    const mode = plan.min ? 'cards' : plan.targetMin ? 'targets' : plan.choices.length ? 'choices' : null;
+    return {
+      cards: plan.cards, targets: plan.targets, choices: plan.choices,
+      min: plan.min, max: plan.max, targetMin: plan.targetMin, targetMax: plan.targetMax,
+      canCancel: mode !== null,
+      ...(mode && { mode, targetChoices: plan.targets.length > 0 }),
+      ...(plan.increase && { increase: plan.increase }),
+      ...(plan.min > 0 && !plan.profile.exchange && { fromHand: true }),
+      ...(plan.profile.position && { copyCard: true }),
+      ...(plan.profile.exchange && { requiredGroups: ['权', '手牌'] }),
+    };
+  }
+
   function activateSkill(id) {
     if (pending || menu) return false;
     const native = getSkill?.(id);
     const plan = regularPlan(id, native);
     if (!plan) return false;
-    if (!plan.min && !plan.targetMin && !plan.choices.length) return request(USE, skillBody(id), 'skill');
+    const fields = picker(plan);
+    if (!fields.mode) return request(USE, skillBody(id), 'skill');
     setMenu({
       seat: plan.seat, skill: id, name: read(() => native.Name), optionKey: turn.optionKey, index: turn.index, local: true,
-      kind: plan.min ? 'cards' : plan.targetMin ? 'targets' : 'choices', cards: plan.cards, targets: plan.targets,
-      min: plan.min, max: plan.max, targetMin: plan.targetMin, targetMax: plan.targetMax, choices: plan.choices, canCancel: true,
-      ...(plan.increase && { increase: plan.increase }),
-      ...(plan.min > 0 && !plan.profile.exchange && { fromHand: true }),
-      ...(plan.profile.position && { copyCard: true, prompt: '请选择一张手牌复制' }),
+      kind: fields.mode, ...fields,
+      ...(plan.profile.position && { prompt: '请选择一张手牌复制' }),
       ...(id === GUAN_XING && { prompt: read(() => native.ActiveTip) }),
-      ...(plan.profile.exchange && { title: '权计 · 各选一张权计牌和手牌', requiredGroups: ['权', '手牌'] }),
+      ...(plan.profile.exchange && { title: '权计 · 各选一张权计牌和手牌' }),
       submit: choice => {
         const current = regularPlan(id, native);
         return Boolean(current && regularSubmit(id, current, choice));
@@ -361,7 +375,28 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
     const effect = data.data_use_skill?.spell_effect ?? 0;
     const native = getSkill?.(skill);
     const hideFaces = read(() => native.WatchCardWindowHideCardColorAndNumber);
-    const supplied = faces(data.data_cards);
+    // A direct caller may bypass the transport's mask projection. A masked
+    // packet cannot furnish selectable IDs or silently become a hand picker.
+    const masked = data.hidden || data.public === false ||
+      items(data.data_cards).some(c => c?.hidden || c?.public === false);
+    const supplied = masked ? [] : faces(data.data_cards);
+    const fromPlay = type === 1 && [15, 16, 26].includes(skill) || type === 2 && skill === 17;
+    const intact = supplied.length > 0 && supplied.length === data.data_cards?.length &&
+      new Set(supplied.map(c => c.id)).size === supplied.length && !supplied.some(c => c.virtual);
+    const overlapsHand = fromPlay && supplied.some(c => ownHand().some(h => h.id === c.id));
+    // Only the addressed player's complete private offer is evidence for
+    // these three selectors when the native catalogue is unavailable.
+    // A broadcast, mixed ownership, explicit mask or unknown skill is not.
+    const onlySelf = (data.opt_seat ?? 0) === seat && (data.opt_seat_list == null ||
+      Array.isArray(data.opt_seat_list) && (!data.opt_seat_list.length ||
+        data.opt_seat_list.length === 1 && data.opt_seat_list[0] === seat));
+    const revealedMenu = onlySelf && type === 2 && [GUAN_XING, 11, 45].includes(skill) &&
+      hideFaces == null && intact &&
+      supplied.every(c =>
+        !ownHand().some(h => h.id === c.id) && !ownPiles.has(c.id) &&
+        Number.isInteger(c.rank) && c.rank >= 3 && c.rank <= 17 &&
+        Number.isInteger(c.suit) && c.suit >= 1 && c.suit <= 5);
+    const verified = fromPlay && intact && !overlapsHand && hideFaces == null && publicSelection?.(skill, data, supplied);
     const targets = ints(data.targets, seatValue, 8);
     const options = ints(data.options, Number.isSafeInteger, 36);
     const base = { seat, index, optionKey, skill: skill || 0, name: read(() => native.Name), local: false, canCancel: type === 1, min: 0, max: 0 };
@@ -373,15 +408,13 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
     const trigger = (cards, chosenTargets) => request(USE, skillBody(skill, cards, chosenTargets, [], effect), 'skill-choice');
 
     function publicCards(candidates) {
+      if (revealedMenu) return candidates;
+      if (verified) return verified;
       const own = new Set([...ownHand().map(card => card.id), ...ownPiles.keys()]);
       const occupied = new Set(candidates.map(card => card.id));
       let nextOpaque = 1;
       return candidates.map(card => {
-        if (!supplied.includes(card) || hideFaces === false || (hideFaces !== true && own.has(card.id))) return card;
-        if (hideFaces == null && type === 1 && [15,16,26].includes(skill)) {
-          const shown = publicPlayedCard?.(card.id);
-          if (shown && shown.rank === card.rank && shown.suit === card.suit) return shown;
-        }
+        if (!supplied.includes(card) || hideFaces === false || (!fromPlay && hideFaces !== true && own.has(card.id))) return card;
         while (occupied.has(nextOpaque)) nextOpaque += 1;
         return { id: nextOpaque++, hidden: true, face: '暗牌' };
       });
@@ -430,12 +463,18 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
     }
     if (type === 1 && TRIGGER_CARD_COUNTS.has(skill)) {
       const [min, max] = TRIGGER_CARD_COUNTS.get(skill);
+      // Empty, duplicate or stale exposed cards authorize only a refusal.
+      if (masked || fromPlay && (!intact || overlapsHand || (publicSelection && !verified &&
+          (hideFaces == null || (skill === 26 && supplied.length === 1 && hideFaces !== false))))) {
+        setMenu({ ...base, kind: 'cards', cards: [], min, max, submit: () => false });
+        return;
+      }
       if (skill === 26 && supplied.length === 1) {
         offerTrigger(() => trigger([supplied[0].id], []));
         return;
       }
       const hand = ownHand();
-      const fromHand = supplied.every(candidate => hand.some(card => card.id === candidate.id && !candidate.virtual));
+      const fromHand = !fromPlay && supplied.every(candidate => hand.some(card => card.id === candidate.id && !candidate.virtual));
       if (offerCards(supplied.length ? supplied : hand, min, max, picked => trigger(picked, []), { fromHand })) return;
     }
     if (type === 1 && TRIGGER_TARGETS.has(skill)
@@ -444,7 +483,7 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
       offerTrigger(() => trigger([], []));
       return;
     }
-    if (type === 2 && CARD_CHOICES.has(skill)) {
+    if (type === 2 && CARD_CHOICES.has(skill) && intact && !overlapsHand) {
       const count = CARD_CHOICES.get(skill);
       if (offerCards(supplied, count, count, picked => choose(picked))) return;
     }
@@ -471,9 +510,11 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
       && !data.data_cards?.length) {
       if (seat !== (data.opt_seat ?? 0) || seat !== getLandlord()) return;
       const canReveal = !data.params?.length || data.params[0] === 1;
-      const minimum = data.params?.[1];
+      const minimum = canReveal ? undefined : Object.getOwnPropertyDescriptor(data.params, 1)?.value;
       base.title = base.name = '明牌加倍';
       base.revealChoice = true;
+      // Only the gate shown in the disabled button's explanation is public.
+      if (!canReveal && positive(minimum)) base.revealMinimum = minimum;
       if (!canReveal) base.reason = positive(minimum) ? `欢乐豆不足 ${minimum}` : '暂不能明牌加倍';
       offerChoices([{ id: 0, label: '不明牌' }, { id: 1, label: '明牌加倍', enabled: canReveal }],
         option => choose([option], 6), false);
@@ -548,10 +589,12 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
         const predecessor = items(data.predecessor_cards);
         const ranks = predecessor.map(card => cardFace(card?.card_id ?? 0, card?.suit, card?.num, card?.wild_num).rank);
         const type = data.predecessor_typ || 0;
-        const predecessorMainRank = qiMouRanks(ranks.map(rank => ({ rank })), type)[0]?.rank ?? null;
+        // The transport can prove only a public declaration on reconnect.
+        // Its summary is outside the wire payload and contains no card IDs.
+        const predecessorMainRank = protocol.provenRank ?? qiMouRanks(ranks.map(rank => ({ rank })), type)[0]?.rank ?? null;
         turn = (data.opt_seat ?? 0) === getSelfSeat() && optionKey
           ? { optionKey, index: data.opt_index, predecessorCount: predecessor.length,
-            predecessorType: type, predecessorStart: consecutiveStart(ranks), predecessorMainRank } : null;
+            predecessorType: type, predecessorStart: protocol.provenStart ?? consecutiveStart(ranks), predecessorMainRank } : null;
         pending = null;
         setMenu(null);
         break;
@@ -630,8 +673,7 @@ export function createPokerSkillActions({ send, publish, getSelfSeat, getLandlor
     if (pending || menu || !REGULAR.has(id)) return null;
     const plan = regularPlan(id, getSkill?.(id));
     if (!plan) return null;
-    const { cards, targets, choices } = plan;
-    return { key:turn.optionKey, cards, targets, choices };
+    return { key: turn.optionKey, ...picker(plan) };
   }
   return { accept, activateSkill, previewSkill, submitSkillChoice, clearPrompt, reset() {
     assignments.clear();

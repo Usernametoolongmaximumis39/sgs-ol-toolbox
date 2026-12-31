@@ -9,7 +9,7 @@ test('正式和公测市场、Full 均随附山河图挂机，四款独立插件
   const local = pluginReleases.map(({ id }) => ({ manifest: { id } }));
   const ids = packages => packages.map(pkg => pkg.manifest.id).sort();
   const expected = [...microclientFull].sort();
-  assert.equal(expected.length, 22);
+  assert.equal(expected.length, 24);
   assert.ok(expected.includes('studio'));
   assert.ok(expected.includes('shanhe-run'));
   assert.deepEqual(ids(publicMarketPackages(local)), expected);
@@ -89,4 +89,12 @@ test('an older market can complete its original suite while the new listing is p
   assert.equal(packages.length, officialPluginIds.length - 1);
   assert.throws(() => planOfficialPlugins([], older, '0.6.371'), /市场缺少官方插件：audio-schemes/);
   assert.throws(() => planOfficialPlugins([], older.filter(entry => entry.id !== 'cards'), '0.6.370'), /市场缺少官方插件：cards/);
+});
+
+test('0.7.131 缺少新插件时等待市场更新，0.7.135 缺项时拒绝补齐', () => {
+  const older = catalog().filter(({id}) => !['taoyuan','match-study'].includes(id));
+  const { packages, pending } = planOfficialPlugins([], older, '0.7.131');
+  assert.equal(packages.length, 22);
+  assert.deepEqual(pending, ['taoyuan','match-study']);
+  assert.throws(() => planOfficialPlugins([], older, '0.7.135'), /市场缺少官方插件：taoyuan/);
 });

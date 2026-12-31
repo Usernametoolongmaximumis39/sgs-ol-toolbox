@@ -8,7 +8,7 @@ const output = 'test-results/daily-exchange'; await mkdir(output, { recursive:tr
 const bundle = await build({ stdin:{contents:`export {createExchangeController} from './src/plugins/daily-rewards/exchange.js'; export {createExchangeUI} from './src/plugins/daily-rewards/exchange-ui.js'; export {ResourceScope} from './src/core/resources.js';`,resolveDir:process.cwd()},bundle:true,write:false,format:'iife',globalName:'ExchangeCheck' });
 const browser = await chromium.launch({channel:'chrome',headless:true});
 try {
- const page=await browser.newPage({viewport:{width:900,height:620}});
+ const page=await browser.newPage({viewport:{width:900,height:620},hasTouch:true});
  await page.setContent('<body style="margin:0;background:#20272b"></body>');
  await page.addScriptTag({path:process.env.SGS_LAYA_CORE||path.join(os.homedir(),'AppData/Local/Temp/sgsres/game/laya.core.min.js')});
  await page.addScriptTag({content:bundle.outputFiles[0].text});
@@ -50,7 +50,39 @@ try {
     title.text=row.name+'\n'+row.price+' 银两'+(row.limit?'\n每'+(row.period===1?'日':'周')+'限购 0/'+row.limit:'');
     title.pos(73,15);title.width=140;title.align='center';title.color='#e4d5a0';title.fontSize=14;title.leading=7;
   }
-  const ctx={document,window,scope},ui=ExchangeCheck.createExchangeUI(ctx,controller,adapter,{controller:auto,adapter:money});ui.refresh();
+  const guildView=shopWindow.addChild(new Laya.Sprite());
+  guildView.name='GuildShopLingPaiView'; guildView.visible=false; guildView.pos(100,100);
+  guildView.itemList=[]; guildView.updateLingPaiInfo=()=>{}; guildView.updateListCtn=()=>{};
+  const offers=[
+    [111001,'公会易名令',0,8888],[111031,'公会易名令',2000],[112801,'商店重置令',1000],
+    [113001,'公会银两令',300,1500],[113101,'公会经验令',500,2500],[200401,'公会招募令',0,500],
+    [200801,'公会招募令',100],[440101,'公会旗玉令',0,1000],[960101,'公会职位令',0,1000],
+    [1414301,'公会旗玉令',200],[1414001,'公会职位令',200],[1414201,'商店重置令',0,10000],
+  ];
+  guildView.guildShopList=offers.map(([ID,name,gouyu,yuanbao=0])=>({item_id:ID,goodsinfo:{ID,name,gouyu,yuanbao}}));
+  const tokenRows=offers.filter(r=>r[2]).map(([id,name,price,gold])=>({id,name,price,bought:0,owned:false,unlocked:true,period:gold?3:1,limit:gold?31:1}));
+  const tokens={...adapter,currency:100019,snapshot:()=>({ready:true,officer:true,currency:100019,balance:2100,rows:tokenRows})};
+  const guildAuto=ExchangeCheck.createExchangeController({adapter:tokens,settings:{get:(k,d)=>store.get(k)||d,set:(k,v)=>store.set(k,v)},now:()=>clock});
+  for(let i=0;i<9;i++){
+    const item={x:18+i%3*225,y:15+Math.floor(i/3)*108,width:214,height:95};
+    guildView.itemList.push(item);
+    guildView.graphics.drawRect(item.x,item.y,214,95,'#34312a','#6e6043',1);
+    guildView.graphics.drawRect(item.x+6,item.y+9,65,63,'#221f1a','#927851',1);
+    item.label=guildView.addChild(new Laya.Text());
+    Object.assign(item.label,{width:141,align:'center',fontSize:13,color:'#e4d5a0',leading:8});
+    item.label.pos(item.x+73,item.y+13);
+  }
+  function turn(page){
+    guildView.itemList.forEach((item,i)=>{
+      item.itemData=guildView.guildShopList[page*9+i]||null;
+      if(item.itemData) item.goodsinfo=item.itemData.goodsinfo;
+      const g=item.goodsinfo;
+      item.label.text=item.itemData?g.name+'\n'+(g.gouyu?g.gouyu+' 令牌':g.yuanbao+' 元宝')+'\n\n点击兑换':'';
+    });
+  }
+  turn(0);
+  window.guildFixture={guildView,guildAuto,turn};
+  const ctx={document,window,scope},ui=ExchangeCheck.createExchangeUI(ctx,controller,adapter,{controller:auto,adapter:money},{controller:guildAuto,adapter:tokens});ui.refresh();
   window.silverFixture={auto,silverView,advance:ms=>{clock+=ms;auto.tick();ui.refresh();}};
   const mask = new Laya.Sprite();
   mask.graphics.drawRect(0, 0, 900, 620, '#000000');
@@ -137,8 +169,29 @@ try {
    await page.evaluate(value=>document.body.style.setProperty('--sgs-font-offset',value+'px'),offset);
    assert.ok(await page.locator('[data-silver]').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth&&node.scrollHeight<=node.clientHeight)));
  }
+ await page.evaluate(()=>{silverFixture.silverView.visible=false;guildFixture.guildView.visible=true;exchangeFixture.ui.refresh(true);});
+ const tokenButtons=page.locator('[data-guild-token]');
+ const tokenIds=()=>tokenButtons.evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.itemId)));
+ assert.deepEqual(await tokenIds(),[111031,112801,113001,113101,200801]);
+ const rename=page.getByRole('switch',{name:'公会易名令自动兑换'});
+ assert.match(await rename.getAttribute('title'),/2000 公会令牌，不使用元宝/);
+ await rename.tap(); assert.match(await rename.textContent(),/5秒/);
+ await page.screenshot({path:output+'/guild-tokens.png'});
+ await rename.press('Space'); assert.equal(await rename.getAttribute('aria-checked'),'false');
+ await page.evaluate(()=>{const f=exchangeFixture; f.purchase.name='GuildShopExchangeWindow'; f.windowLayer.addChild(f.purchase);});
+ await rename.waitFor({state:'hidden'});
+ await page.evaluate(()=>exchangeFixture.purchase.removeSelf());
+ await rename.waitFor({state:'visible'});
+ assert.ok(await tokenButtons.evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth&&n.scrollHeight<=n.clientHeight)));
+ await page.evaluate(()=>{
+   const old=document.querySelector('[data-guild-token]');
+   guildFixture.turn(1); old.click(); exchangeFixture.ui.refresh();
+ });
+ assert.equal(await page.evaluate(()=>guildFixture.guildAuto.selected(1414001)),false);
+ assert.deepEqual((await tokenIds()).sort(),[1414001,1414301]);
+ await page.screenshot({path:output+'/guild-page2.png'});
  await page.evaluate(()=>{exchangeFixture.shop.visible=true;exchangeFixture.ui.refresh();exchangeFixture.scope.dispose();}); assert.equal(await page.locator('[data-shop-auto-exchange]').count(),0);
- await writeFile(`${output}/report.json`,JSON.stringify({passed:true,checks:['Laya item positioning','purchase modal hides controls and receives input','controls and selection restored on close','5 second countdown','keyboard cancel','6000 buys two','insufficient balance waits','hidden window cleanup','scope cleanup','silver day/week limits','silver keyboard cancel','silver affordable quantity','normal purchase modal','recycled silver items','silver controls fit']},null,2));
+ await writeFile(`${output}/report.json`,JSON.stringify({passed:true,checks:['Laya item positioning','purchase modal hides controls and receives input','controls and selection restored on close','5 second countdown','keyboard cancel','6000 buys two','insufficient balance waits','hidden window cleanup','scope cleanup','silver day/week limits','silver keyboard cancel','silver affordable quantity','normal purchase modal','recycled silver items','silver controls fit','guild tokens only on both pages','guild touch and keyboard','guild modal','guild recycled and empty items']},null,2));
  console.log('Exchange Laya/browser checks passed.');
 } finally {await browser.close();}
 

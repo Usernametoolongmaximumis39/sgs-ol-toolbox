@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createExchangeController, LANDLORD_BEAN } from '../src/plugins/daily-rewards/exchange.js';
 import { createExchangeAdapter } from '../src/plugins/daily-rewards/exchange-native.js';
 import { createSilverAdapter } from '../src/plugins/daily-rewards/silver-shop.js';
+import { createGuildAdapter } from '../src/plugins/daily-rewards/guild-shop.js';
 function fixture() {
   let clock = 0, owner = '41', day = '2026-11-16', enabled = true;
   const store = new Map(), sent = [], row = { id: 1001, price: 2500, bought: 0, limit: 7, period: 1, owned: false, unlocked: true, name: '祈福灯' };
@@ -246,4 +247,113 @@ test('silver opt-ins restore per account, wait for permission, ignore stale repl
   f.update(happy, 1); f.advance(60000); reload.tick(); assert.equal(f.sent.length, 1);
   f.buyReply(happy, 7); f.flush(); f.update(happy, 1); f.advance(); assert.equal(f.sent.length, 1);
   f.self.GameMoney = 3000; f.controller.tick(); f.advance(); assert.equal(f.sent.length, 2);
+});
+
+function guildFixture() {
+  let now = 0, day = '2026-12-30', enabled = true, allowed = true;
+  const sent = [], records = [], queries = [], reasons = [], deferred = [], cleanup = [], listeners = new Map(), store = new Map();
+  const events = { on: (name, caller, fn) => listeners.set(name, fn), off: name => listeners.delete(name) };
+  const self = { ClientId: 41, GuildID: 17 };
+  const proxy = { ...events, send(msg) {
+    if (this.cacheStarted) this.addProtocolToCacheList(msg.OldProtocalToPb(), this.CACHE_TYPE_SEND);
+    sent.push(msg);
+  } };
+  const guild = { ...events, proxy, GuildID: 17, MyJobId: 2, GuildLingPai: 2500, GuildLingPaiLimitInfo: [],
+    SelfGuildDetailInfo: { guildid: 17 }, SelfGuildDetailInfo2: { guildid: 17 },
+    SendGuildShopLimitInfo: () => queries.push(day), SaveSendLingPaiShopInfo: (...args) => records.push(args),
+    CanBuyYinliangBuff: true, CanBuyExpBuff: true,
+    CheckYinliangBuffUpperLimit: n => n <= 7, CheckExpBuffUpperLimit: n => n <= 2 };
+  const goods = [
+    [111001, '公会易名令', 0, 8888], [111031, '公会易名令', 2000], [112801, '商店重置令', 1000, 0, '25'],
+    [113001, '公会银两令', 300, 1500, '25', '10;31'], [113101, '公会经验令', 500, 2500, '25', '10;31'],
+    [200401, '公会招募令', 0, 500], [200801, '公会招募令', 100],
+    [1414001, '公会职位令', 200], [1414301, '公会旗玉令', 200],
+  ].map(([ID, name, gouyu, yuanbao = 0, usingType, guildselltype = '8;1']) => ({ ID, name, gouyu, yuanbao, usingType, guildselltype }));
+  const base = structuredClone(goods);
+  class Order { static GUILD_BUY_RANDOM = 8888888; }
+  const shop = { proxy, IsDataReady: true, GuildLingpaiItems: goods.map(goodsinfo => ({ goodsinfo, item_id: goodsinfo.ID })),
+    GetBuyMsg(id, count, discount, type, price) {
+      return Object.assign(new Order(), { GoodsCount: 1, BuyType: 1, UsingType: 0, IsSelfBuy: true,
+        GoodsList: [{ ItemID: id, ItemNum: count, Discount: discount, PriceTongQian: 0, PriceYuanBao: price }] });
+    } };
+  const native = { account: () => String(self.ClientId), self: () => self, day: () => day, proxy: () => proxy,
+    manager: name => ({ GameShopManager: shop, GuildManager: guild })[name], goods: id => base.find(row => row.ID === id) };
+  const settings = { get: (k, d) => structuredClone(store.get(k) ?? d), set: (k, v) => store.set(k, structuredClone(v)) };
+  const grants = { has: () => allowed, request: (key, text) => reasons.push(text), blocked: () => false, retry() {} };
+  const scope = { add: fn => cleanup.push(fn), signal: {}, timeout: fn => deferred.push(fn) };
+  const adapter = createGuildAdapter({ scope }, native);
+  const make = () => createExchangeController({ adapter, settings, grants, enabled: () => enabled, now: () => now });
+  const controller = make();
+  return { controller, make, adapter, guild, self, store, shop, base, goods, queries, sent, records, reasons, listeners, scope,
+    update(list = []) { guild.GuildLingPaiLimitInfo = list; listeners.get('GUILD_LINGPAI_LIMIT_LIST')(); controller.tick(); },
+    advance(ms = 5000) { now += ms; controller.tick(); },
+    buyReply(id, result) { listeners.get('DbsCBuyShopogoodsRep')({ Protocol: { GoodsBaseID: id, Result: result } }); },
+    flush() { deferred.splice(0).forEach(fn => fn()); }, dispose() { cleanup.forEach(fn => fn()); },
+    enable(v) { enabled = v; }, allow(v) { allowed = v; }, day(v) { day = v; } };
+}
+
+test('guild tokens use native officer orders, sparse limits, refreshed count and shared balance before continuing', () => {
+  const f = guildFixture(), c = f.controller;
+  assert.deepEqual(f.adapter.snapshot().rows.map(r => r.id), [111031, 112801, 113001, 113101, 200801, 1414001, 1414301]);
+  c.tick(); assert.equal(f.queries.length, 0);
+  c.toggle(111031, true); c.toggle(200801, true);
+  f.advance(); assert.equal(f.sent.length, 0);
+  f.update([{ baseid: 111031, ctn: 0 }, { baseid: 111031, ctn: 1 }]);
+  f.advance(); assert.equal(f.sent.length, 0);
+  f.update(); f.advance(4999); assert.equal(f.sent.length, 0); f.advance(1);
+  const order = f.sent[0];
+  assert.deepEqual([order.GuildID, order.guildJobId, order.Random, order.UsingType], [17, 2, 8888888, 0]);
+  assert.deepEqual(order.GoodsList, [{ ItemID: 111031, ItemNum: 1, Discount: 100, PriceYuanBao: 0, PriceTongQian: 0, PriceGouYu: 2000, pricetype: 0 }]);
+  assert.deepEqual(f.records, [[111031, 1, 2000]]);
+  f.buyReply(111031, 1); f.flush(); f.advance(); assert.equal(f.sent.length, 1);
+  f.update([{ baseid: 111031, ctn: 1 }]); f.advance(); assert.equal(f.sent.length, 1);
+  f.guild.GuildLingPai = 500; c.tick(); f.advance();
+  assert.equal(f.sent[1].GoodsList[0].ItemID, 200801);
+  f.dispose(); assert.equal(f.listeners.size, 0);
+});
+
+test('dual-listed buffs always use tokens with no gold and respect native duration, per-order, monthly and balance limits', () => {
+  for (const [id, bought, balance, count, price] of [[113001, 0, 9999, 7, 300], [113101, 0, 9999, 2, 500],
+    [113001, 30, 9999, 1, 300], [113101, 0, 900, 1, 500], [113001, 31, 9999, 0, 300], [113001, 0, 299, 0, 300]]) {
+    const f = guildFixture();
+    f.guild.MyJobId = 1; f.guild.GuildLingPai = balance;
+    f.controller.toggle(id, true); f.update([{ baseid: id, ctn: bought }]); f.advance();
+    if (!count) { assert.equal(f.sent.length, 0); continue; }
+    assert.deepEqual(f.sent[0].GoodsList, [{ ItemID: id, ItemNum: count, Discount: 100, PriceYuanBao: 0, PriceTongQian: 0, PriceGouYu: price, pricetype: 100 }]);
+    assert.equal(f.sent[0].UsingType, 25);
+    assert.deepEqual(f.records, [[id, count, price * count]]);
+  }
+});
+
+test('guild rejects changed offers, stale accounts, roles, limits, aborted scopes and extra payments at submission', () => {
+  for (const edit of [
+    f => f.guild.MyJobId = 3, f => f.self.ClientId++, f => f.guild.GuildID++, f => f.self.GuildID++,
+    f => f.guild.SelfGuildDetailInfo2.guildid++, f => f.guild.SelfGuildDetailInfo.guildid++,
+    f => f.shop.IsDataReady = false, f => f.shop.proxy.cacheStarted = true, f => f.shop.GuildLingpaiItems.splice(1, 1),
+    f => f.goods[1].yuanbao = 8888, f => f.base[1].yuanbao = 8888, f => f.goods[1].gouyu = 0,
+    f => f.goods[1].guildselltype = '', f => f.goods[1].tongqian = 1, f => f.goods[1].IsInSellTime = false,
+    f => f.day('2026-12-31'), f => f.enable(false), f => f.allow(false), f => f.scope.signal.aborted = true,
+    f => f.controller.toggle(111031, false), f => f.update([{ baseid: 111031, ctn: 1 }]),
+    ...[{ PriceYuanBao: 1 }, { PriceTongQian: 1 }, { ItemNum: 3 }, { exchangeCount: 1 }, { ItemID: 111001 }].map(change => f => {
+      const build = f.shop.GetBuyMsg;
+      f.shop.GetBuyMsg = (...args) => { const m = build(...args); Object.assign(m.GoodsList[0], change); return m; };
+    }),
+    f => { const build = f.shop.GetBuyMsg; f.shop.GetBuyMsg = (...args) => { f.guild.MyJobId = 3; return build(...args); }; },
+  ]) {
+    const f = guildFixture(); f.controller.toggle(111031, true); f.update();
+    assert.ok(f.controller.view().countdown); edit(f); f.advance();
+    assert.equal(f.sent.length, 0, String(edit)); assert.equal(f.records.length, 0, String(edit));
+  }
+});
+
+test('guild selections are scoped to account and guild, never infer a successful purchase from a send', () => {
+  const f = guildFixture(), c = f.controller;
+  f.allow(false); c.toggle(200801, true); f.update(); f.advance(); assert.match(f.reasons[0], /公会令牌/);
+  assert.equal(f.sent.length, 0); f.allow(true); c.tick(); f.advance(); assert.equal(f.sent.length, 1);
+  f.buyReply(200801, 7); f.self.GuildID = f.guild.GuildID = 18; f.flush();
+  assert.equal(c.selected(200801), false);
+  f.self.GuildID = f.guild.GuildID = 17;
+  c.tick(); assert.equal(c.selected(200801), true); f.update(); f.advance(60000); assert.equal(f.sent.length, 1);
+  f.buyReply(200801, 7); f.flush(); f.update(); f.advance(); assert.equal(f.sent.length, 1);
+  f.guild.GuildLingPai = 3000; c.tick(); f.advance(); assert.equal(f.sent.length, 2);
 });

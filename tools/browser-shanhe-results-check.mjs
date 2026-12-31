@@ -10,8 +10,8 @@ import {
   openStats,
   resultsOffer,
 } from './browser-shanhe-stats-check.mjs';
-import { hash, resultsRevision } from '../src/core/stats/store.js';
-import { emptyHill } from '../src/core/stats/hill.js';
+import { hash, resultsRevision } from '../src/shared/stats/store.js';
+import { emptyHill } from '../src/shared/stats/hill.js';
 
 const pkg = await makePluginPackage(await bundlePlugin('shanhe-run'));
 const out = process.argv[2];

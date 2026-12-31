@@ -140,8 +140,7 @@ export function createInfoCardView(ctx, theme) {
           const value = String(icon ? token.text ?? '' : token.fallback ?? token.text ?? '');
           if (!icon && (!value.trim() || value.trim() === '·')) continue;
           const iconWidth = icon ? ICON + (value ? 1 : 0) : 0;
-          const kind = token.warning ? 'warning' : token.impact === 'known' ? 'impact'
-            : token.impact === 'unknown' ? 'hint' : line.kind;
+          const kind = token.warning ? 'warning' : token.impact ? 'impact' : line.kind;
           const prefixWidth = token.prefix ? metrics(token.prefix, kind).w + GAP : 0;
           const natural = value ? metrics(value, kind) : { w: 0, h: ICON };
           const w = Math.min(available, prefixWidth + iconWidth + natural.w);

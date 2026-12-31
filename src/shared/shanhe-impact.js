@@ -3,12 +3,7 @@ import season5 from './shanhe-impact-season-5.json' with { type: 'json' };
 import season6 from './shanhe-impact-season-6.json' with { type: 'json' };
 import { attributes } from './shanhe-attributes.js';
 
-export { attributes };
 const impactBySeason = new Map([season3, season5, season6].map(table => [table.season, table]));
-
-export function hasOptionImpactData(season) {
-  return impactBySeason.has(Number(season));
-}
 
 export function optionImpact(season, option) {
   const table = impactBySeason.get(Number(season)), id = Number(option);

@@ -1,8 +1,8 @@
 import { trains, queueRecord, nextTraining, ackTraining } from './training.js';
 import { developmentDay, sourceFields } from './source.js';
 import { emptyHill, countHill } from './hill.js';
-import { origin, requireStatsDomain } from './endpoint.js';
-export { origin };
+export { origin } from './endpoint.js';
+export { send } from './transport.js';
 export const revision = '20261222.2-shanhe-1';
 // Separate scope for the one-click, participant-only result reports.
 export const resultsRevision = '20261222.2-shanhe-results-1';
@@ -195,7 +195,37 @@ export function stopSharingBuild(s) {
     }
   }
 }
+// This marker is local only. Older toolbox clients reject it as an unknown
+// run condition. A new permit must be created by an explicit study choice.
+export const studyScope = 'match-study-v1';
+
+export function retirePreviousGrant(s) {
+  if (!s.permit || s.revoking || s.permit.toolbox === studyScope) return false;
+  const { epoch } = s.permit;
+  // Another old page may have granted again after an earlier migration.
+  // Preserve its predecessor's deletion proofs without merging day tokens.
+  const previous = s.retired;
+  delete s.retired;
+  beginRemoval(s);
+  if (previous) s.retired = previous;
+  if (s.days.length) {
+    s.retired = { epoch, keys: s.days, ...(previous && { previous }) };
+    s.days = [];
+    s.revoking = false;
+  }
+  delete s.trainingDecision;
+  return true;
+}
+
+function includeRetired(s) {
+  if (!s.days.length && s.retired) {
+    s.days = s.retired.keys;
+    if (s.retired.previous) s.retired = s.retired.previous;
+    else delete s.retired;
+  }
+}
 export function beginRemoval(s) {
+  includeRetired(s);
   s.decision = (s.decision || 0) + 1;
   s.permit = null;
   s.revoking = !!s.days.length;
@@ -285,7 +315,9 @@ export function ack(s, request, at, result) {
   if (request.route === 'withdraw') {
     if (!s.permit && s.revoking && s.days.every((x) => request.body.keys.some((k) => k.token === x.token))) {
       s.days = [];
-      s.revoking = false;
+      // Keep different tokens for the same date in separate requests.
+      includeRetired(s);
+      s.revoking = !!s.days.length;
     }
     return;
   }
@@ -312,39 +344,6 @@ export function ack(s, request, at, result) {
   d.queue = keep;
   if (!keep.length) d.isolate = false;
   if (request.seq === d.seq && !d.queue.length) d.dirty = false;
-}
-export async function send(win, request, stop, destination = origin) {
-  requireStatsDomain(destination);
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  if (stop.aborted) throw Error('cancel');
-  stop.addEventListener('abort', abort, { once: true });
-  const timer = win.setTimeout(abort, 16000);
-  try {
-    const r = await win.fetch(destination + '/v1/' + request.route, {
-      method: 'POST',
-      mode: 'cors',
-      credentials: 'omit',
-      redirect: 'error',
-      referrerPolicy: 'no-referrer',
-      cache: 'no-store',
-      signal: controller.signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request.body),
-    });
-    const result = await r.json();
-    if (!r.ok || result?.ok !== true) throw Error(result?.error || 'retry');
-    if (
-      (request.ai && (result?.recorded !== 1 || typeof result?.complete !== 'boolean')) ||
-      (request.route === 'submit' && !Number.isSafeInteger(result?.recorded)) ||
-      (request.route === 'withdraw' && !Number.isSafeInteger(result?.removed))
-    )
-      throw Error('reply');
-    return result;
-  } finally {
-    win.clearTimeout(timer);
-    stop.removeEventListener('abort', abort);
-  }
 }
 export function panelInteraction(ev) {
   if (!ev.isTrusted || ev.target?.closest?.('[data-shr-stats]')) return null;

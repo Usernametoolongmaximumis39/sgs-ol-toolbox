@@ -13,8 +13,8 @@ const known = [...new Set([...officialPluginIds, ...pluginReleases.map(row => ro
 const names = Object.keys(nativeCapabilities);
 
 test('every maintained or previously issued native plugin has a frozen, ordered profile', () => {
-  assert.equal(officialPluginIds.length, 22);
-  assert.equal(known.length, 27);
+  assert.equal(officialPluginIds.length, 24);
+  assert.equal(known.length, 28);
   for (const id of known) {
     const profile = nativePermissionsFor(id);
     assert.ok(Object.isFrozen(profile), id);
@@ -46,7 +46,7 @@ test('native disclosures have immutable labels and do not expand the isolated AP
 test('review sensitive uses explicitly, including standalone plugins and optional features', () => {
   const sets = {
     spend: ['daily-rewards', 'seckill', 'gaizhu', 'poker-lobby', 'recharge', 'shanhetu', 'shanhe-run'],
-    upload: ['social', 'player-info', 'daily-rewards', 'poker-lobby', 'appearances', 'ledger', 'studio'],
+    upload: ['match-study', 'social', 'player-info', 'daily-rewards', 'poker-lobby', 'appearances', 'ledger', 'studio'],
     files: ['social', 'backgrounds', 'skins', 'poker-lobby', 'baisheng', 'appearances', 'ledger', 'battle-chronicle', 'caster-overlay', 'shanhe-run'],
     clipboard: ['daily-rewards', 'gaizhu', 'poker-lobby', 'shanhetu', 'battle-chronicle', 'caster-overlay', 'studio', 'taoyuan'],
     audio: ['social', 'audio-schemes', 'effects', 'skins', 'poker-lobby', 'focus-cockpit'],

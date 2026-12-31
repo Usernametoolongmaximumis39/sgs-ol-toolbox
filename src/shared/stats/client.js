@@ -4,6 +4,8 @@ import { clientBuild, developmentDay } from './source.js';
 import { createLeadership } from './leadership.js';
 import {
   openJournal,
+  retirePreviousGrant,
+  studyScope,
   hash,
   random,
   dayAt,
@@ -18,7 +20,6 @@ import {
   nextSend,
   ack,
   rejectRound,
-  send,
 } from './store.js';
 
 // Partner launchers (including 4399) embed the same classic game origin.
@@ -31,7 +32,7 @@ export function createClient(
   ctx,
   {
     clock = Date.now,
-    transport = send,
+    transport,
     storage = openJournal,
     leadership = createLeadership(ctx.window),
     // The signed Android overlay supplies its own exact document check and
@@ -44,8 +45,11 @@ export function createClient(
   const win = ctx.window,
     doc = ctx.document,
     owner = ctx.scope;
-  const build = clientBuild(ctx.core);
   const development = ctx.core?.channel === 'dev';
+  // Only the independent, host-verified plugin can opt in on a real dev game
+  // page. Keep development build labels and all legacy dev queues local.
+  const devStudy = development && ctx.study === true && typeof ctx.observeVerification === 'function';
+  const build = development ? undefined : clientBuild(ctx.core);
   const platform = ctx.core?.platform === 'microclient' ? 'microclient' : 'browser';
   const listeners = new Set();
   // Keep an uncommitted stop tied to its local account and grant, even across
@@ -80,7 +84,21 @@ export function createClient(
     verified &&
     !standalone() &&
     enrolled(s) &&
-    (s.permit.toolbox === true || (s.permit.toolbox == null && ctx.runnerEnabled?.() === true));
+    (ctx.study ? s.permit.toolbox === studyScope : s.permit.toolbox === true || (s.permit.toolbox == null && ctx.runnerEnabled?.() === true));
+  // Migrate in the very same transaction as every read or edit. This also
+  // handles another tab writing an old permit after this page was opened.
+  async function openStudyStorage() {
+    const journal = await storage(win);
+    return {
+      close: () => journal.close(),
+      update: (slot, edit) => journal.update(slot, s => {
+        const retired = retirePreviousGrant(s);
+        const save = edit && edit(s) !== false;
+        return retired || !!save;
+      }),
+    };
+  }
+  const withdrawalEpoch = s => (s?.permit ?? (ctx.study && !s?.revoking ? s?.retired : null))?.epoch;
   const owns = () => leadership.owns(key);
   let db = null,
     key = '',
@@ -145,7 +163,7 @@ export function createClient(
     refresh();
   };
   const noStorage = '本机存储不可用，未开启新上报。请先允许本站使用本地存储。';
-  const allowedHost = () => !development && checkFrame(win.location);
+  const allowedHost = () => (!development || (devStudy && classicFrame(win.location))) && checkFrame(win.location);
   const wire = () => {
     if (!valid() || !allowedHost()) return unplug();
     const n = epoch,
@@ -224,7 +242,7 @@ export function createClient(
     } else intent = stops.get(slot);
     const saved = await db.update(slot, (s) => {
       // A settings change keeps the grant. A fresh opt-in gets a different epoch.
-      if (!s.permit || s.revoking || s.permit.epoch !== intent.epoch) return false;
+      if (s.revoking || !intent.epoch || withdrawalEpoch(s) !== intent.epoch) return false;
       beginRemoval(s);
     });
     if (!saved.permit) signalChange('withdraw');
@@ -334,7 +352,7 @@ export function createClient(
       fault = '';
       lastSent = clock();
       urgent = saved.days.some(sendable);
-      if (req.route === 'withdraw') info = withdrawn;
+      if (req.route === 'withdraw') info = saved.revoking ? '正在撤回旧版记录…' : withdrawn;
       else if (req.ai) info = res.complete ? '云端已收到整局训练记录。' : '对局记录正在分段上传。';
       else info = req.body.matches.length ? '云端已收到这局战绩。' : '云端服务已确认接收。';
       refresh();
@@ -396,7 +414,7 @@ export function createClient(
     const id = accountId();
     if (id !== account) switchAccount(id);
     if (ticking) return;
-    const startEpoch = epoch;
+    const startEpoch = epoch, startedVerified = verified;
     ticking = true;
     try {
       if (!id || !allowedHost() || !win.crypto?.subtle) {
@@ -408,7 +426,7 @@ export function createClient(
         ts = clock();
       if (failedStop() && ts < next) return;
       if (!opening) {
-        opening = storage(win);
+        opening = ctx.study ? openStudyStorage() : storage(win);
         lastCheck = 0;
       }
       db = await opening;
@@ -455,8 +473,8 @@ export function createClient(
         const receivedWithdrawal = syncWithdrawal(changed);
         respectBuildChoice(changed);
         state = changed;
-        if (stopMarker(state.permit?.epoch)) {
-          await saveStop(n, { epoch: state.permit.epoch });
+        if (stopMarker(withdrawalEpoch(state))) {
+          await saveStop(n, { epoch: withdrawalEpoch(state) });
           if (!current(n) || stopping || editing) return;
         }
         const recovered = storageFault;
@@ -472,7 +490,7 @@ export function createClient(
           const saved = await db.update(key, (s) => {
             if (s.permit && !enrolled(s)) return;
             clean(s, ts);
-            if (!s.days.length) s.revoking = false;
+            if (!s.days.length && s.revoking) beginRemoval(s);
           });
           if (!current(n) || stopping) return;
           state = saved;
@@ -503,8 +521,10 @@ export function createClient(
       if (!closed) journalFailure();
     } finally {
       ticking = false;
-      // A different account may have joined while reading the previous journal.
-      if (!closed && startEpoch !== epoch && account) void tick(true);
+      // Account or verification may have changed during the journal read.
+      // A verified login that missed the lock check needs one fresh pass.
+      const resume = !startedVerified && verified && !owns();
+      if (!closed && account && (startEpoch !== epoch || resume)) void tick(true);
       else if (retryStop) {
         retryStop = false;
         if (state?.revoking || failedStop()) void retry();
@@ -546,6 +566,7 @@ export function createClient(
           ? '今后的统计会附带工具箱版本和发布渠道。'
           : '已停止附带版本和渠道，其他统计照常。已接收的历史记录不变。';
       } else if (choice === 'toolbox') {
+        if (ctx.study) return;
         const saved = await db.update(key, (s) => {
           if (
             !current(n) ||
@@ -588,7 +609,7 @@ export function createClient(
           } else {
             enable(s, win, clock(), false, true, true, resultsRevision);
             if (build) s.permit.shareBuild = true;
-            s.permit.toolbox = true;
+            s.permit.toolbox = ctx.study ? studyScope : true;
           }
           if (choice === 'training') grantTraining(s, clock(), random(win));
         });
@@ -603,7 +624,7 @@ export function createClient(
           : '仅本机使用。可随时在这里重新选择。';
       } else if (options === 'withdraw') {
         stopping = true;
-        await saveStop(n, { epoch: state.permit?.epoch });
+        await saveStop(n, { epoch: withdrawalEpoch(state) });
         if (!current(n)) return;
       } else {
         if (!options || options.accept !== true || options.overseas !== true || state.revoking || state.permit)
@@ -612,7 +633,7 @@ export function createClient(
           if (!current(n) || s.revoking || s.permit || s.decision !== state.decision) return;
           enable(s, win, clock(), options.usage === true, options.battle === true, options.shanhe === true);
           if (build) s.permit.shareBuild = true;
-          s.permit.toolbox = true;
+          s.permit.toolbox = ctx.study ? studyScope : true;
         });
         if (!current(n)) return;
         unplug();
@@ -699,6 +720,7 @@ export function createClient(
     const newTrainingScope = mayUpgrade && trains(state.permit) && state.trainingDecision !== trainingRevision;
     return {
       ready: ok,
+      devStudy,
       canShareBuild: !!(build && ok && valid() && !state.permit?.shareBuild),
       canHideBuild: !!(ok && enrolled(state) && !failedStop() && !stopping && state.permit.shareBuild === true),
       sharesBuild: !!(ok && state.permit?.shareBuild === true),
@@ -728,12 +750,13 @@ export function createClient(
       results: today?.results,
       storageFault,
       active: !!(ok && valid()),
+      retired: !!(ctx.study && ok && state.retired && !state.revoking),
       granted: !!(ok && state.permit),
       legacy: !!(ok && enrolled(state) && state.permit.toolbox == null),
       unsupported: !!(
         ok &&
         state.permit &&
-        (!enrolled(state) || (state.permit.toolbox != null && state.permit.toolbox !== true))
+        (!enrolled(state) || (ctx.study ? state.permit.toolbox !== studyScope : state.permit.toolbox != null && state.permit.toolbox !== true))
       ),
       standby: !!(ok && inScope(state) && !owns()),
       pending: !!state?.revoking || failedStop(),
@@ -841,7 +864,7 @@ export function createClient(
   owner.listen(doc, 'visibilitychange', () => void tick(true));
   owner.listen(win, 'online', () => void retry());
   owner.listen(win, 'storage', (event) => {
-    const auth = state?.permit?.epoch;
+    const auth = withdrawalEpoch(state);
     if (!current(epoch) || failedStop() || event.key !== stopKey(auth) || !stopMarker(auth)) return;
     pauseForStop({ epoch: auth });
     refresh();

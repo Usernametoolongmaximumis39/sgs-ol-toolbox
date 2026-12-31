@@ -22,4 +22,4 @@ export function createRewardPermissions(ctx) {
   return { has, blocked, request, retry: name => dismissed.delete(name) };
 }
 
-export const spendReason = '福利领奖会使用已有斧子，缺少时按游戏定价自动购买一把，可能消耗元宝。商店按所选商品消耗地主豆或银两。';
+export const spendReason = '福利领奖会使用已有斧子，缺少时按游戏定价自动购买一把，可能消耗元宝。商店按所选商品消耗地主豆、银两或公会令牌。';

@@ -316,7 +316,7 @@ test('the trusted default switch lists every scope, reports write failures and o
   assert.deepEqual([...isolated.children].map(row => row.dataset.capability), ['storage', 'panel', 'events']);
   assert.deepEqual([...operations.children].map(row => row.dataset.capability), ['game', 'account', 'appearance', 'notify', 'files', 'clipboard',
     'actions', 'spend', 'network', 'upload', 'audio', 'input', 'navigation']);
-  assert.equal(setting.querySelectorAll('[data-official-access]').length, 22);
+  assert.equal(setting.querySelectorAll('[data-official-access]').length, 24);
   assert.match(setting.querySelector('[data-official-access=recharge]').textContent, /启动时.*使用时消费与道具/);
   assert.match(operations.textContent, /不能读取文件/);
   assert.match(operations.textContent, /不能读取剪贴板/);

@@ -29,13 +29,12 @@ function question(s, play, pilot) {
     if (q.length !== 3 || new Set(q).size !== 3 || !q.every(id => Number.isInteger(id) && id >= 8000 && id <= 8048)) return incomplete;
   } else if (kind === 'bid') {
     const general = s.seats.find(p => p.id === s.selfSeat)?.generalId;
-    const grabTimes = s.bidding?.grabTimes ?? grabs;
+    const stage = s.bidStage;
     if (s.phase !== 103 || s.bidding?.seat !== s.selfSeat || !s.completeHand ||
-        s.bidding.grab !== (grabTimes > 0) || grabTimes < grabs || grabTimes > 3 ||
-        (grabTimes >= 2 && grabs !== grabTimes) || !openingFeatures(general, s.hand)) return incomplete;
+        !stage || !openingFeatures(general, s.hand)) return incomplete;
     op = 'bid';
     q = { general, seat: s.selfSeat, hand: s.hand.map(({id,rank,suit}) => ({id,rank,suit})),
-      grabTimes, later: bids.length === 3 };
+      grabTimes: stage.grabTimes, later: stage.later };
   } else if (kind === 'play') {
     const turn = play();
     input = modelObservation(turn);

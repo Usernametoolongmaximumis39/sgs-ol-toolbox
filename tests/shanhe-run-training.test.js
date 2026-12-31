@@ -10,9 +10,9 @@ import {
   nextSend,
   record,
   resultsRevision,
-} from '../src/core/stats/store.js';
+} from '../src/shared/stats/store.js';
 import { officialEntryLocation } from '../src/core/official-entry-page.js';
-import { classicFrame } from '../src/core/stats/client.js';
+import { classicFrame } from '../src/shared/stats/client.js';
 import {
   grantTraining,
   trains,
@@ -20,7 +20,7 @@ import {
   boardRevision,
   legacyTrainingRevision,
   extendedTraining,
-} from '../src/core/stats/training.js';
+} from '../src/shared/stats/training.js';
 const win = { crypto: webcrypto },
   at = Date.parse('2026-12-22T12:30:00+08:00');
 function scene(choose = true) {

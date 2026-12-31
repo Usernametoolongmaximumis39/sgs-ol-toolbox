@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import test from 'node:test';
-import { ack, clean, dayAt, enable, nextSend, record, resultsRevision } from '../src/core/stats/store.js';
-import { grantTraining } from '../src/core/stats/training.js';
+import { ack, clean, dayAt, enable, nextSend, record, resultsRevision } from '../src/shared/stats/store.js';
+import { grantTraining } from '../src/shared/stats/training.js';
 
 const win = { crypto: webcrypto };
 const noon = Date.parse('2026-12-22T12:00:00+08:00');

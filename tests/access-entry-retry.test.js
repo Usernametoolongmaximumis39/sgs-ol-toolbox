@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { ACCESS_KEY, DENIAL_KEY, checkEntryDevice, scriptIdentity } from '../src/core/access-check.js';
 import { ACCESS_TIMEOUT_MS } from '../src/shared/access-timeout.js';
@@ -121,6 +122,76 @@ test('entry isolates ignored aborts, replaced checks and late replies after navi
   await f.advance(3_600_000);
   assert.equal(f.requests.length, 3);
   assert.equal(f.entered, 0);
+});
+
+test('cross-realm locks see only completion, serialize two installs and preserve storage errors', async t => {
+  const f = fixture(t);
+  const PagePromise = runInNewContext('Promise');
+  f.win.Promise = PagePromise;
+  let tail = PagePromise.resolve(), stored, writes = 0;
+  const results = [];
+  f.win.navigator.locks = { request(_, callback) {
+    const job = tail.then(() => {
+      const result = callback();
+      if (result instanceof Promise) throw Error('Permission denied to access property "then"');
+      return result;
+    });
+    tail = job.then(value => results.push(value), () => results.push('rejected'));
+    return job;
+  } };
+  const gate = Promise.withResolvers();
+  const tab = () => scriptIdentity(f.win, async () => stored, async (_, value) => {
+    writes++;
+    await gate.promise;
+    stored = value;
+  });
+  const one = tab(), two = tab();
+  const first = one(), second = two();
+  await f.advance();
+  assert.equal(writes, 1);
+  gate.resolve();
+  assert.deepEqual(await Promise.all([first, second]), [stored, stored]);
+  assert.equal(await two(), stored);
+  assert.match(stored, /^[0-9a-f]{64}$/);
+  assert.equal(writes, 1);
+  const failure = Error('private storage exception');
+  const broken = scriptIdentity(f.win, () => { throw failure; }, () => assert.fail());
+  await assert.rejects(broken(), error => error === failure);
+  assert.ok(results.length >= 4 && results.every(value => value === undefined));
+});
+
+test('a manager without exportFunction uses page locks only after a failed empty probe', async t => {
+  const win = new JSDOM('', { runScripts:'dangerously', url:'https://web.sanguosha.com/' }).window;
+  t.after(() => win.close());
+  let stored, writes = 0, probes = 0, complete = 0;
+  let tail = win.Promise.resolve();
+  win.navigator.locks = { request(_, callback) {
+    if (!(callback instanceof win.Function)) {
+      probes++;
+      assert.equal(callback(), undefined);
+      return Promise.reject(Error('Permission denied to access property "then"'));
+    }
+    const job = tail.then(callback);
+    tail = job.then(value => { assert.equal(value, undefined); complete++; });
+    return job;
+  } };
+  const tab = () => scriptIdentity(win, () => stored, async (_, value) => {
+    writes++;
+    await new Promise(resolve => setImmediate(resolve));
+    stored = value;
+  });
+  const pair = await Promise.all([tab()(), tab()()]);
+  assert.deepEqual(pair, [stored, stored]);
+  assert.equal(writes, 1);
+  assert.equal(probes, 2);
+  const broken = scriptIdentity(win, () => { throw Error('failed read'); }, () => assert.fail());
+  await assert.rejects(broken(), /failed read/);
+  await tail;
+  assert.equal(complete, 3);
+  assert.equal(win.document.scripts.length, 0);
+  win.navigator.locks.request = () => Promise.reject(Error('storage denied'));
+  await assert.rejects(tab()(), /storage denied/);
+  assert.equal(writes, 1);
 });
 
 test('a stalled script read can recover under the lock without late identity creation', async t => {

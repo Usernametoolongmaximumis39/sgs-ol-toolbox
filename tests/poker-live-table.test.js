@@ -584,9 +584,9 @@ async function dragFixture(t) {
   const down = index => cards()[index].emit('mousedown', { button: 0 });
   const up = () => stage.emit('mouseup', { button: 0 });
   const outside = type => f.ctx.window.dispatchEvent(new f.ctx.document.defaultView.Event(type));
-  const prompt = async (skill, opt_type, data_cards, options) => {
-    f.signal(201030, { ...turn, opt_index: { ...OPTION, low: skill }, opt_type, spell_id: skill,
-      data_use_skill: { spell_id: skill }, data_cards, options });
+  const prompt = async (skill, opt_type, data_cards, options, targets, low = skill) => {
+    f.signal(201030, { ...turn, opt_index: { ...OPTION, low }, opt_type, spell_id: skill,
+      data_use_skill: { spell_id: skill }, data_cards, options, targets });
     await tick();
   };
   return { ...f, stage, cards, selected, move, down, up, outside, prompt, zone, nativeCards };
@@ -624,19 +624,49 @@ test('dragging toggles the exposed interval in one hand redraw and preserves cli
   assert.deepEqual(f.selected(), []);
 });
 
-test('multi-card skill drags skip disabled cards and single-card prompts keep clicks', async t => {
+test('刚烈只能拖动和点选刚刚公开的桌面牌，不能用本席手牌凑出响应', async t => {
   const f = await dragFixture(t);
   const offered = [f.cards()[0], f.cards()[3]].map(card => ({ card_id: card.pokerCardId }));
   await f.prompt(16, 1, offered);
   assert.equal(f.cards()[1].mouseEnabled, false);
-  f.down(0);
-  f.move(1);
+  f.down(0); f.move(3); f.up();
+  assert.deepEqual(f.selected(), []);
+  assert.deepEqual(f.requests, []);
+  const exposed = [{ card_id: 11400 }, { card_id: 31400 }];
+  f.signal(201004, { seat_id: 1, cards: exposed, put_typ: 2, put_score: 14, card_num: 2 });
+  await f.prompt(16, 1, exposed, undefined, [1], 17);
+  assert.deepEqual(f.cards().map(card => card.pokerCardId), [11400, 31400]);
+  f.down(0); f.move(1); f.up();
+  assert.deepEqual(f.selected(), [0, 1]);
+  f.down(1); f.move(0); f.up();
+  assert.deepEqual(f.selected(), []);
+  f.down(0); f.up();
+  f.cards()[0].click();
   assert.deepEqual(f.selected(), [0]);
-  f.move(3);
+  f.node('poker-live-choice-confirm').click();
+  assert.deepEqual(f.requests.at(-1).data.cards, [11400]);
+});
+
+test('multi-card skill drags skip disabled cards and single-card prompts keep clicks', async t => {
+  const f = await dragFixture(t);
+  // 双雄 offers both pairs but neither intervening singleton. 刚烈 is
+  // a desk response, so it must never provide a hand-selection fixture.
+  f.signal(201013, { notify_generals: [{ seat_id: 0, generals: [{ id: 8033, skills: [34] }] }] });
+  f.signal(201025, { from_zone_info: f.zone, is_all: true, card_num: 6,
+    card_ids: [10700, 20700, 10600, 10500, 10400, 20400].map(card_id => ({ card_id })) });
+  f.signal(201001, { ...turn, opt_index: { ...OPTION, low: 15 } });
+  await tick();
+  f.node('poker-live-skill-34').click();
+  assert.equal(f.cards()[2].mouseEnabled, false);
+  assert.equal(f.cards()[3].mouseEnabled, false);
+  f.down(1);
+  f.move(2);
+  assert.deepEqual(f.selected(), [1]);
+  f.move(4);
   f.up();
-  assert.deepEqual(f.selected(), [0, 3]);
-  f.down(3);
-  f.move(0);
+  assert.deepEqual(f.selected(), [1, 4]);
+  f.down(4);
+  f.move(1);
   f.up();
   assert.deepEqual(f.selected(), []);
   await f.prompt(2, 1, undefined);

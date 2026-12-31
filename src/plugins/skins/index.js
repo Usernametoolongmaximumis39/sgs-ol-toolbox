@@ -10,8 +10,8 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.173', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '减少本地换肤和动态皮肤的重复加载。原版截图会暂时还原座位立绘、名条、聊天栏与将阶边框，截图后保留换肤和折叠状态。',
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.174', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '可直接搜索活动帖里的「皮肤名*武将名」，也支持全角星号和间隔号，跨势力查找。原版截图会隐藏「新获得」分区并还原折扣区位置。',
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
     description: '皮肤收藏、原图下载与本地换肤' },
   activate(ctx) {

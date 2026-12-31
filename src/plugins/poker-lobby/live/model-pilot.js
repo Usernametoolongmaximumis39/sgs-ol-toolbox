@@ -6,7 +6,7 @@ import { checkedModelPlay, openingChoice, promptType } from './model-autoplay.js
 const playable = s => !s.pending && !s.leaving && !s.ended && !s.trustee && !s.trusteePending;
 const selected = s => s.selected.size || s.hintPending || s.decision?.selected.size || s.decision?.selectedOptions.size;
 const keyOf = s => s.decision?.key ?? s.adviceTurn?.key;
-const dialogKey = s => JSON.stringify([s.selfSeat, s.phase, s.selectionContext, s.decision, s.hand, s.bidding,
+const dialogKey = s => JSON.stringify([s.selfSeat, s.phase, s.selectionContext, s.decision, s.hand, s.bidding, s.bidStage,
   s.completeHand, s.seats.map(p => [p.id, p.count, p.role, p.showSeat, p.generalId])]);
 
 export function createModelPilot(ctx, isManaged, notify, getTurn, onDisconnect, local = false) {

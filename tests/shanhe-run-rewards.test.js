@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { ResourceScope } from '../src/core/resources.js';
-import { createRewards } from '../src/core/stats/rewards.js';
+import { createRewards } from '../src/shared/stats/rewards.js';
 import { mixedRewardFixture } from '../tools/shanhe-reward-fixture.js';
 
 const ntf = 'CLIENT_ROGUE_EVENT_SELECT_NTF',

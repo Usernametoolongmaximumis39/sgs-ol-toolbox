@@ -39,7 +39,8 @@ import { createShanheDiagnostics } from './shanhe-diagnostics.js';
 import { reconcilePokerPackages } from './dev-poker-packages.js';
 import { reconcilePeixiuPackage } from './dev-peixiu-package.js';
 import { createShell } from '../ui/shell.js';
-import { origin as statsOrigin } from './stats/endpoint.js';
+import { origin as statsOrigin } from '../shared/stats/endpoint.js';
+import { createMatchSessions } from './match-sessions.js';
 import { startCoreStats } from './stats/index.js';
 import { createOrigin } from '../ui/studio/origin.js';
 import { mountStudioFrame } from '../ui/studio/frame.js';
@@ -234,9 +235,12 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
     pluginsReady: () => manager?.initializing === false,
     standaloneEnabled: () => manager?.slots.get('sgs-player-stats')?.active === true,
   });
+  const matches = !statsOrigin && !onlyPlugin && !scheduledMicroclient && !BETA && typeof observeVerification === 'function' &&
+    createMatchSessions(observeVerification, () => manager, win);
   // Keep legacy shanhe-run reporters suppressed even while core reporting is offline.
   manager = new PluginManager({ journal, store, settings, deckEvents, screenshot, coreStats: !statsOrigin || !!stats, persistActivationFallback: !DEVELOPMENT && !sharedPackages && !scheduledMicroclient,
     context: {
+      openMatchSession: matches?.open,
       mountStudioWorkspace(pluginScope, mount) {
         if (scheduledMicroclient || scope.closed || pluginScope.closed) return;
         const cli = typeof __SGS_TOOLBOX_DEVELOPMENT__ !== 'undefined' && __SGS_TOOLBOX_DEVELOPMENT__
@@ -253,7 +257,7 @@ async function mountToolbox({ win, api, scope, settings, policy, observeVerifica
         ? createDevBattleContribution(win) : createBattleContribution(win),
       ...(managedSync && { devAppearanceSync: createDevAppearanceSync(win, managedSync, preferenceSync),
         devLedgerSync: createDevLedgerSync(win, managedSync, preferenceSync) }),
-      notify: shell.notify }, onChange: () => { if (stats) stats.sync(); shell.refreshPlugins(); }, onReplayGap: () => snapshots?.refreshForReplay() });
+      notify: shell.notify }, onChange: () => { if (stats) stats.sync(); if (matches) matches.sync(); shell.refreshPlugins(); }, onReplayGap: () => snapshots?.refreshForReplay() });
   scope.add(() => manager.dispose());
   const selectionDiagnostics = scheduledMicroclient ? null
     : createSelectionDiagnostics({ window: win, game, journal, scope, platform: MICROCLIENT ? 'microclient' : 'browser',

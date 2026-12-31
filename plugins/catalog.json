@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.7.131"
+    "version": "0.7.135"
   },
   "plugins": [
     {
@@ -105,7 +105,7 @@
     {
       "id": "shanhetu",
       "name": "山河图",
-      "version": "0.2.94",
+      "version": "0.2.95",
       "icon": {
         "paths": [
           "M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2Z",
@@ -121,10 +121,10 @@
       "minCoreVersion": "0.6.469",
       "apiVersion": 1,
       "description": "敌军奇遇预览、战法流派与结局算分",
-      "releaseNotes": "原版截图会隐藏商店附加按钮、天赋预览和分享入口，恢复游戏原有内容。",
-      "packageUrl": "packages/shanhetu/0.2.94.json",
-      "sha256": "227be069240d1e7cd501a56e18a4fcfc1910aebac6385eec66b1367163165df1",
-      "nativeSignature": "7945e518979e5e53dad7430514e989be2d0e29e3abaf425a16622ffde53c167cdae589a0478f22a0336a7e962d5141af52050fa14974067b6d568624d152b404"
+      "releaseNotes": "更新「山河图·妖」第 16 轮奇遇的数值变化标注，补充战后搜刮等新事件。标注默认关闭，缺少记录、结果不一致或没有变化时保留原文。",
+      "packageUrl": "packages/shanhetu/0.2.95.json",
+      "sha256": "4ea49eae4307a01b570fd8fc9f6375863d720c0b2f77263f9f5ae98d1ef555f1",
+      "nativeSignature": "b7d0a2e7b38969c74d28b10c394a676625055624dd4747249809068cdd0292b2099dbfd24f77eec4dee2e1017dc1db9fd430a491e98ef6ccdeaf52c1ec1c3b0d"
     },
     {
       "id": "cards",
@@ -176,7 +176,7 @@
     {
       "id": "daily-rewards",
       "name": "日常领奖",
-      "version": "0.7.72",
+      "version": "0.7.73",
       "icon": {
         "paths": [
           "M3 8h18v4H3ZM5 12v9h14v-9M12 8v13",
@@ -191,10 +191,33 @@
       "minCoreVersion": "0.7.96",
       "apiVersion": 1,
       "description": "签到、任务、邮件与活动自动领奖",
-      "releaseNotes": "银两商店的道具页新增自动兑换，默认不选商品。开启自动领取并授予消费权限后，点限购商品旁的「自动」，5 秒后会花银两买至限额。余额不足时先买能负担的份数，余额变化后可能继续。点「已选」可取消后续购买。",
-      "packageUrl": "packages/daily-rewards/0.7.72.json",
-      "sha256": "d58e030ddb0fd29d7d427bef8e62554f7d73c4931e6667997be8e89b0bf29621",
-      "nativeSignature": "79b3a2dde583d56a31393290281756a7af5b955944289ecc4164125a8d21068641c45d67dec21ba9c6568b3997ee6ef7385a489e8f8edac998cab3fdb110d90c"
+      "releaseNotes": "公会商店的令牌页新增自动兑换，默认不选商品。会长或副会长开启自动领取并允许消费后，选中商品 5 秒后会花公会共用令牌，关店后仍会执行，不补元宝。按账号和公会保存，再点一次可取消后续兑换。",
+      "packageUrl": "packages/daily-rewards/0.7.73.json",
+      "sha256": "4ff554ef9c806d5e05ba19046e5f95e0dd432902918c519c8ba466cfaa8b0f30",
+      "nativeSignature": "a9801e8e665c761a99d7b2901bdadec2901b05ec587c3bf09357bc37a3511b02cada3b3ad0b23471fe50ce89403b081954a0bc677176f304d9338da3f3935309"
+    },
+    {
+      "id": "taoyuan",
+      "name": "桃园联动",
+      "version": "0.1.7",
+      "icon": {
+        "paths": [
+          "M12 8C8 4 2 7 2 12c0 5 5 9 10 9s10-4 10-9c0-4-3-6-6-6",
+          "M12 8C12 4 15 2 20 2c-1 4-4 6-8 6Zm0 0C11 5 9 3 7 2M12 8c3 3 3 8 1 10"
+        ]
+      },
+      "priority": 23500,
+      "categories": [
+        "automation"
+      ],
+      "contractVersion": 1,
+      "minCoreVersion": "0.7.125",
+      "apiVersion": 1,
+      "description": "浏览器需另装桃园助手。查看日常进度、运行或暂停任务，协助活动回帖和粮饷兑换。",
+      "releaseNotes": "在「自动」中查看桃园进度。需在同一浏览器另装桃园助手并登录咸话授权，未连接时可查看安装提示。确认公开回复会上传所选图片并发帖，确认兑换计划可能立即扣除粮饷。微端不支持助手联动。",
+      "packageUrl": "packages/taoyuan/0.1.7.json",
+      "sha256": "cc3298387efc491a8af882e93688604c8de67715d15ae4d1141c009fcffd15f9",
+      "nativeSignature": "1a3b603eef2bf9e643a02171ae09bc36be95a944a7673073dc1c8307a3f461a3c4423a16a7273fddb999b48be8882a7b52f773624b35602eab600f6adb07d70c"
     },
     {
       "id": "seckill",
@@ -272,7 +295,7 @@
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.173",
+      "version": "0.4.174",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -287,15 +310,15 @@
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
       "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "减少本地换肤和动态皮肤的重复加载。原版截图会暂时还原座位立绘、名条、聊天栏与将阶边框，截图后保留换肤和折叠状态。",
-      "packageUrl": "packages/skins/0.4.173.json",
-      "sha256": "ac4fcc0c717636e333a3835b0bcf57992b464e7d7a6bc363cdd088c5efe03001",
-      "nativeSignature": "bd21e575d74ff954cab3070264110e49ce6c96a66663f416a0314967e3da09a7880fd6b7e793ba56cfea16b1e6460a0e6cefc7c8ada453d2a20e22a9fa87ce06"
+      "releaseNotes": "可直接搜索活动帖里的「皮肤名*武将名」，也支持全角星号和间隔号，跨势力查找。原版截图会隐藏「新获得」分区并还原折扣区位置。",
+      "packageUrl": "packages/skins/0.4.174.json",
+      "sha256": "40ba892be384cb211e8910a1b00aeebcf2a9229d61c1b1c3a3467746ee8931ec",
+      "nativeSignature": "3c9bd099941ca2f6eaa1679007572b26fa9c6587728603cf3d93c61e95afb7e314a6cff41e88b984c06bad79fb9b07db00bb2cfadf77dc7281e35d67897cef05"
     },
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.130",
+      "version": "0.3.131",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -310,10 +333,10 @@
       "minCoreVersion": "0.7.96",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "修复经典版更新后「开始匹配」按钮变灰、入桌后无法正常准备的问题。",
-      "packageUrl": "packages/poker-lobby/0.3.130.json",
-      "sha256": "af82edb62a7904a11364b42f6fce85a6ca1856883d0fb7fd67e810c68e2dd63d",
-      "nativeSignature": "f7d25ba584a90fbb815d874c04d01e7d2464c48c551c804bb190552fd865701ec6558f8f82fdbf185624fcd19275cfbe4889ec359211a17afdd03df40457d40c"
+      "releaseNotes": "修正刚烈误选手牌和多选技能拖动时选中禁用牌的问题。改进叫抢顺序、底牌归属和技能出牌记录，信息不足时玄算不再猜测叫抢阶段。",
+      "packageUrl": "packages/poker-lobby/0.3.131.json",
+      "sha256": "361745d35363ef7f7fdf7eab240e553ebb1b408971fb09623178a69512ed6233",
+      "nativeSignature": "6ea049c18395a7a29774917800f8b0887ad38a5ebf445b84011bc949c1df392435a56c4fa1a962e665acbcf886f7f24e02ef9ed945e02adece701b9b77f2a808"
     },
     {
       "id": "themes-flow",
@@ -456,6 +479,29 @@
       "packageUrl": "packages/recharge/0.1.20.json",
       "sha256": "33828f254d4fac4b41da4bb4035fe40a5a01a5cf003ddd86019e36bb57a2fdb2",
       "nativeSignature": "6f45c44e9065235325fb1707303098c9b12f92c86fa0d2ccf5781bfd704d1ab7e7299f3d7a113b2e19ac046d895b07e9c38a50b4f54d0e778c7509015d55d70b"
+    },
+    {
+      "id": "match-study",
+      "name": "对局研习台",
+      "version": "0.1.2",
+      "icon": {
+        "paths": [
+          "M3 4h5q4 0 4 4v13q0-3-4-3H3zM21 4h-5q-4 0-4 4v13q0-3 4-3h5z",
+          "M6 9h3M6 13h3M15 13l3-4"
+        ]
+      },
+      "priority": 32100,
+      "categories": [
+        "info"
+      ],
+      "contractVersion": 1,
+      "minCoreVersion": "0.7.133",
+      "apiVersion": 1,
+      "description": "独立服务。经同意跨境同步山河图、排位和斗地主战绩，可另选 AI 训练。旧授权已失效。",
+      "releaseNotes": "在「信息」里选择仅本机使用，或同意将山河图、排位和斗地主战绩跨境上传至 sgs-toolbox.com。AI 训练需另选，包含本人可见的手牌等数据。旧授权不沿用，可在面板停止并撤回。",
+      "packageUrl": "packages/match-study/0.1.2.json",
+      "sha256": "b4631fb8c44f8c062646412e4d4da090275e522db579080ac2564fa26d725a98",
+      "nativeSignature": "0e73532739c180052519100de1fafd9a75aab7e20b2d4fda1b0494144a46a8f4e5eb81204271190373cde989423da53ca237f721abde653e7d97cb0a1553e702"
     },
     {
       "id": "shanhe-run",

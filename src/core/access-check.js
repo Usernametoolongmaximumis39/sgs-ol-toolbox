@@ -48,13 +48,64 @@ export function scriptIdentity(win, read, write) {
     if (!valid(value)) throw Error('脚本标识无效');
     return value;
   }
-  return async () => {
-    if (!initializing) {
-      initializing = (win.navigator.locks ? win.navigator.locks.request(SCRIPT_KEY, load) : load())
-        .finally(() => { initializing = null; });
-    }
-    return initializing;
+  return () => initializing ??= withIdentityLock(win, SCRIPT_KEY, load).finally(() => { initializing = null; });
+}
+
+// Firefox wraps the return value in the callback's realm even for a
+// synchronous callback. Only signal completion to Web Locks. Never send
+// the identifier or a storage exception across the realm boundary.
+async function withIdentityLock(win, key, load) {
+  const locks = win.navigator.locks;
+  if (!locks) return load();
+  const view = win.document?.defaultView ?? win;
+  const Completion = view.Promise ?? Promise;
+  let task;
+  const start = () => {
+    task ??= Promise.resolve().then(load);
+    return new Completion(done => task.then(() => done(), () => done()));
   };
+  if (typeof exportFunction === 'function') {
+    await locks.request(key, exportFunction(start, view));
+  } else {
+    if (Completion !== Promise || view !== win) {
+      // Some managers hide exportFunction. Probe with no storage side effects
+      // so a rejected callback can never start a second write.
+      try { await locks.request(key, () => {}); }
+      catch (error) {
+        if (!/Permission denied.*then/.test(error?.message)) throw error;
+        return pageIdentityLock(win, key, load);
+      }
+    }
+    await locks.request(key, start);
+  }
+  return task;
+}
+
+// The detached script element carries only lock/release events, never values.
+function pageIdentityLock(win, key, load) {
+  return new Promise((resolve, reject) => {
+    const doc = win.document, script = doc.createElement('script');
+    const nonce = doc.querySelector('script[nonce]')?.nonce;
+    if (nonce) script.nonce = nonce;
+    let ready = false;
+    const fail = () => reject(Error(ACCESS_FAILURE.storage));
+    script.addEventListener('ready', () => { ready = true; }, { once:true });
+    script.addEventListener('failed', fail, { once:true });
+    script.addEventListener('locked', () => {
+      if (!ready) return;
+      resolve(Promise.resolve().then(load).finally(() => script.dispatchEvent(new win.Event('release'))));
+    }, { once:true });
+    script.textContent = `(s=>{
+      navigator.locks.request(${JSON.stringify(key)},()=>new Promise(done=>{
+        s.addEventListener('release',()=>done(),{once:true});
+        s.dispatchEvent(new Event('locked'));
+      })).catch(()=>s.dispatchEvent(new Event('failed')));
+      s.dispatchEvent(new Event('ready'));
+    })(document.currentScript)`;
+    doc.documentElement.append(script);
+    script.remove();
+    if (!ready) fail();
+  });
 }
 
 export async function siteIdentity(win) {
@@ -64,7 +115,8 @@ export async function siteIdentity(win) {
     return storage.getItem(ACCESS_KEY);
   };
   if (win.localStorage.getItem(ACCESS_KEY) === null && win.navigator.locks) {
-    return win.navigator.locks.request(ACCESS_KEY, load);
+    return typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__
+      ? win.navigator.locks.request(ACCESS_KEY, load) : withIdentityLock(win, ACCESS_KEY, load);
   }
   return load();
 }

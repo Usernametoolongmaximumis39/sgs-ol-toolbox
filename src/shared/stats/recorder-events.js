@@ -1,6 +1,6 @@
-import { nativeSeat, nativeSeatId } from '../seat.js';
-import { cardFieldNames, cardPacketWrappers } from '../../shared/card-packet-fields.js';
-import { isShanheBattle } from '../../shared/shanhe-scenes.js';
+import { nativeSeat, nativeSeatId } from '../../core/seat.js';
+import { cardFieldNames, cardPacketWrappers } from '../card-packet-fields.js';
+import { isShanheBattle } from '../shanhe-scenes.js';
 
 // A projection whitelist, not a general packet reader. Nothing below returns
 // native objects, player identifiers, arbitrary operands or chat.

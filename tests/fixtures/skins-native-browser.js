@@ -71,6 +71,8 @@ export function setupSkinFixture() {
     ClearDraw() { this.Drawed = false; }
     init() {
       if (window.skinFixture.nativeQualityTexture) this.flagTet = { texture: window.skinFixture.nativeQualityTexture };
+      this.iconTet = { source: this.data };
+      this.skinNum = { text:String(inventory.get(this.data.skinID)?.[0]?.Count ?? 0) };
       this.exTypeTet = new L.Sprite(); this.exTypeTet.Gray = false; this.addChild(this.exTypeTet);
       const art = new L.Sprite(); art.size(70, 138); this.addChild(art); this.generalTex = art;
       const paint = gray => { art.graphics.clear(); art.graphics.drawRect(0, 0, 70, 138, gray ? '#4c4b48' : '#635941', ['#c3c0b4', '#b88ecb', '#d5af57', '#d57387', '#dfc47a'][this.data.skinlevel1()], 3); };

@@ -608,6 +608,7 @@ try {
     manager.event('CLIENT_ROGUE_EVENT_SELECT_NTF', { eventId: 1484, eventType: 2, data: [] });
   });
   await encounter.getByText('当前节点', { exact: false }).waitFor();
+  assert.doesNotMatch(await mainGroup.textContent(), /属性变化待确认|属性变化未知/);
   assert.equal(await page.evaluate(() => shanheFixture.demo.scene.getChildByName('sgs-shanhetu-labels-v2')
     === shanheFixture.beforeAdventure.overlay), true, 'opening the adventure leaves its map layout frozen');
   await page.evaluate(() => {
@@ -622,6 +623,10 @@ try {
   await mapCard.waitFor({ state: 'detached', timeout: 5000 });
   const settlement = page.locator('section[aria-label="山河图地图节点信息"] p').filter({ hasText: '山间奇遇' });
   await settlement.waitFor({ state: 'attached', timeout: 5000 });
+  assert.doesNotMatch(await settlement.textContent(), /属性变化待确认|属性变化未知/);
+  const noImpact = mainGroup.locator('.sh-node').filter({ hasText: '山间奇遇' });
+  await noImpact.first().waitFor();
+  assert.equal(await noImpact.locator('.sh-impact').count(), 0);
   assert.equal(await page.evaluate(() => shanheFixture.demo.scene === shanheFixture.beforeAdventure.scene), true);
   await page.screenshot({ path: resolve(out, 'map-adventure-settled.png') });
   await page.evaluate(() => {
@@ -1197,6 +1202,11 @@ try {
       (shanheFixture.adventure.showItemList[0].getChildByName('sgs-shanhe-option-impact')?.text ?? null) === value, expected);
     assert.deepEqual(await labels(), [expected, null]);
   };
+  await reuseOption(12222, '战功 +10');
+  await reuseOption(17101, null); // newly conflicting observations
+  await reuseOption(107500199, '商才 +10');
+  await page.screenshot({ path: resolve(out, 'yao-loot-impact.png') });
+  await reuseOption(107500197, null); // same encounter, measured zero
   await reuseOption(12211, '战功 +5');
   await reuseOption(12413, null); // conflicting samples
   await reuseOption(14192, '智谋 +10');

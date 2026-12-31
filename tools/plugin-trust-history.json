@@ -231,6 +231,23 @@
   "dev-0.7.106": {
     "studio": "f729e8e0a063812abc6fd32dc66327c6c8644af3e9e957d9089d51af72523044"
   },
+  "0.7.131": {
+    "daily-rewards": "d58e030ddb0fd29d7d427bef8e62554f7d73c4931e6667997be8e89b0bf29621",
+    "poker-lobby": "af82edb62a7904a11364b42f6fce85a6ca1856883d0fb7fd67e810c68e2dd63d",
+    "shanhetu": "227be069240d1e7cd501a56e18a4fcfc1910aebac6385eec66b1367163165df1",
+    "skins": "ac4fcc0c717636e333a3835b0bcf57992b464e7d7a6bc363cdd088c5efe03001"
+  },
+  "dev-0.7.133": {
+    "taoyuan": "ea5f0bffbdcd4a4efdbdc337bcfdd9220313ecbf56f548dd062e1df0a1fedee0",
+    "match-study": "b344dbfc4ae8d37cc7f37d53921722bd8644b188df71bf62423fd4e7094a326c",
+    "daily-rewards": "ccec5387e624d4024fbbe8111bd3c8779964d28960a20d37fae4b8418fb8bcec",
+    "poker-lobby": "7799e10be4efc8a802688b84087c656399102a48bf2a8e425a0d18be3abc8159",
+    "shanhetu": "48583aa15c67e322415db8c996ee0de9022fb33aa0b17942bba05a575b4c3a76",
+    "skins": "ca1380656598de15182fc7ab81406846d00c7aa0130970181ec8452f9189ac8b"
+  },
+  "dev-0.7.131": {
+    "taoyuan": "de133f476b12071d9f1222fdadf9dff8b772755b54200e60586b6fcebafe8e01"
+  },
   "dev-0.7.127": {
     "taoyuan": "4cefb18b9c96b2fb0cc775a3f3a6b72be7e45ef1c00140691997834fa35e9b01"
   },
@@ -239,6 +256,9 @@
   },
   "dev-0.7.125": {
     "taoyuan": "5725db84602854301d585bb356fdd8cf6ee5dc9a5247c39a5fc6e967049b3664"
+  },
+  "dev-0.7.132": {
+    "match-study": "0afd826e0459950f166ef797b7cf4fcf3037b670fdc5221e224b6237a0534abd"
   },
   "dev-0.7.124": {
     "studio": "7faa4af18602fe1163575b2491e50d8851bc5e559dafdade50dbe04fe76c7f43",
