@@ -1528,6 +1528,11 @@ for (const old of ['legacy', 'toolbox', 'custom']) test('independent study retir
   await h.client.apply(choice(h.client, 'toolbox'));
   assert(!h.client.view().active);
   if (old !== 'legacy') {
+    // The rejected legacy action schedules a journal refresh. Finish that
+    // event turn before simulating a separate click to open the new offer.
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.sent.length, 0);
+    assert.equal(h.client.view().granted, false);
     await h.client.requestOffer();
     await until(() => h.client.view().offer);
     await h.enroll(choice(h.client, 'results'));

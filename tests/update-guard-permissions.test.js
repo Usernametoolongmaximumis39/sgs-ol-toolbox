@@ -45,7 +45,13 @@ async function variant(mode) {
   try { return (await import('../src/core/update-guard.js?' + mode)).updateGuard; }
   finally { hooks.deregister(); }
 }
-const [full, lite, desktop, dev, beta] = await Promise.all(['full', 'lite', 'desktop', 'dev', 'beta'].map(variant));
+// Module hooks are process-wide. Finish each import and deregister its
+// hooks before loading the next variant, including on Node 22.
+const full = await variant('full');
+const lite = await variant('lite');
+const desktop = await variant('desktop');
+const dev = await variant('dev');
+const beta = await variant('beta');
 const saved = active => ({ id: active.manifest.id, enabled: true, active });
 const grants = id => Object.fromEntries(nativePermissionsFor(id).map(key => [key, 'allow']));
 const hostEntry = (pkg, permissionStates = {}) => ({ record: saved(pkg), trustedDigest: pkg.sha256, permissionStates });
