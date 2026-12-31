@@ -1,18 +1,18 @@
 {
-  "version": "0.7.135",
+  "version": "0.7.137",
   "updateIndex": "update-index.json",
   "editions": {
     "full": {
-      "bytes": 3545206,
+      "bytes": 3550454,
       "plugins": 24,
-      "sha256": "a9f25491ec67959e06224a16f556c97788a6d047ec5b6e0d7710ec493f9d93d1",
+      "sha256": "d5000b576a44cf4039486df8e8e78271489971da153b58e952e7a3dd02fd628c",
       "updatesTo": "full",
       "toolboxUpdatesTo": "lite"
     },
     "lite": {
-      "bytes": 982288,
+      "bytes": 982260,
       "plugins": 0,
-      "sha256": "ebf735e7e95d9740e5c604572fb094d243b1ce3183049d152b5f8fc79a2f2975",
+      "sha256": "169c0e957ad8d24d95310b6cdb7ae7a2d8bd7b88902f31ced0e5e4ede477a2b4",
       "updatesTo": "lite",
       "toolboxUpdatesTo": "lite"
     }
@@ -55,13 +55,13 @@
     },
     {
       "id": "daily-rewards",
-      "version": "0.7.73",
-      "sha256": "4ff554ef9c806d5e05ba19046e5f95e0dd432902918c519c8ba466cfaa8b0f30"
+      "version": "0.7.75",
+      "sha256": "6bab7401087e860c2eb8107f6cc2c220b5de3f41fadbe26de64cd9dc2d1c4c05"
     },
     {
       "id": "taoyuan",
-      "version": "0.1.7",
-      "sha256": "cc3298387efc491a8af882e93688604c8de67715d15ae4d1141c009fcffd15f9"
+      "version": "0.1.8",
+      "sha256": "4e90240b940de0bf0550e2ac77892600235a915b4bfa40ff36ed723f5c351945"
     },
     {
       "id": "seckill",
@@ -85,8 +85,8 @@
     },
     {
       "id": "poker-lobby",
-      "version": "0.3.131",
-      "sha256": "361745d35363ef7f7fdf7eab240e553ebb1b408971fb09623178a69512ed6233"
+      "version": "0.3.132",
+      "sha256": "cc939a7d4cc34903db52b3d13c0e8768b5ead556a204bba0a43bf340b54a5dcd"
     },
     {
       "id": "themes-flow",
@@ -95,8 +95,8 @@
     },
     {
       "id": "stargazing",
-      "version": "0.3.3",
-      "sha256": "ce63862acf0ff64d69f6ddfb069540b4b19b75f18c3794a024c8806530c2166c"
+      "version": "0.3.4",
+      "sha256": "68d428e81d908f7594dcbeda1eccd3e54b427cce39911418e1ed3658ad470871"
     },
     {
       "id": "baisheng",
@@ -120,8 +120,8 @@
     },
     {
       "id": "match-study",
-      "version": "0.1.2",
-      "sha256": "b4631fb8c44f8c062646412e4d4da090275e522db579080ac2564fa26d725a98"
+      "version": "0.1.3",
+      "sha256": "d8f1e187fc0bdf179792f7570b4e35a2ce3bfed9b811b71bbedb2fec08281a04"
     },
     {
       "id": "shanhe-run",
@@ -1171,12 +1171,12 @@
   ],
   "microclientMax": {
     "file": "sgs-toolbox-microclient-max.exe",
-    "bytes": 123288576,
-    "sha256": "d2010d5d7d964072e8294cf7c7ecdd98aea1c248f18d488622deaf8f6eb10709",
+    "bytes": 124038144,
+    "sha256": "d6a64fec7deb3b6a72cd2ac7eb2c642a126abdc06540aad20763f4737a609d98",
     "parts": [
       {
-        "bytes": 3659202,
-        "sha256": "365fb8e1e981fd71f4c4d64f785e67e9160be4b5e3e11bfa32d06bb7895a52be"
+        "bytes": 3663308,
+        "sha256": "301422648d64a8d9f28471281a47d507d7bc3f6d8fd3372d092787051f15c4db"
       },
       {
         "bytes": 27262976,
@@ -1195,30 +1195,30 @@
         "sha256": "8e5d1cfa15858320086d8a1c396454bf8af7fff61fd1517a4df9302e0adf7461"
       },
       {
-        "bytes": 9803208,
-        "sha256": "9488dcea3bb1bba113e3d8993091ad76cdc4efe45ee38d134ca0f4a9f646c28b"
+        "bytes": 10548670,
+        "sha256": "d34e67aafeedc78f7d7cc9e03a5de357f99330a65bac8498cc9b734441964e3c"
       }
     ]
   },
   "microclients": {
     "full": {
       "file": "sgs-toolbox-microclient-full.exe",
-      "bytes": 6725632,
-      "sha256": "81c50466e7a4d191c3411e3ceff43aff6e85cedf68d5350320401d3b44576a8e"
+      "bytes": 7100416,
+      "sha256": "297768f89ff0f736f1c0e8d327e8c65b8062f6aaf2cb3ee65bc476e2534c3172"
     },
     "lite": {
       "file": "sgs-toolbox-microclient-lite.exe",
-      "bytes": 2377216,
-      "sha256": "27627bedbd2f6689b4906b9d7775d0b1f3543d4ac298c6d22a1849bd78a5ec8f"
+      "bytes": 2743808,
+      "sha256": "3964c2f6d7945a179aba437056396ef86ec2b7a184753eedf3619633dbe0e7b3"
     },
     "max": {
       "file": "sgs-toolbox-microclient-max.exe",
-      "bytes": 123288576,
-      "sha256": "d2010d5d7d964072e8294cf7c7ecdd98aea1c248f18d488622deaf8f6eb10709",
+      "bytes": 124038144,
+      "sha256": "d6a64fec7deb3b6a72cd2ac7eb2c642a126abdc06540aad20763f4737a609d98",
       "parts": [
         {
-          "bytes": 3659202,
-          "sha256": "365fb8e1e981fd71f4c4d64f785e67e9160be4b5e3e11bfa32d06bb7895a52be"
+          "bytes": 3663308,
+          "sha256": "301422648d64a8d9f28471281a47d507d7bc3f6d8fd3372d092787051f15c4db"
         },
         {
           "bytes": 27262976,
@@ -1237,8 +1237,8 @@
           "sha256": "8e5d1cfa15858320086d8a1c396454bf8af7fff61fd1517a4df9302e0adf7461"
         },
         {
-          "bytes": 9803208,
-          "sha256": "9488dcea3bb1bba113e3d8993091ad76cdc4efe45ee38d134ca0f4a9f646c28b"
+          "bytes": 10548670,
+          "sha256": "d34e67aafeedc78f7d7cc9e03a5de357f99330a65bac8498cc9b734441964e3c"
         }
       ]
     }

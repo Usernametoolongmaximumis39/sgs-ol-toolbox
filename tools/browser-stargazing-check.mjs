@@ -249,6 +249,27 @@ try {
     const calls = await isolate('calls.length');
     await toast.click();
     await ready();
+    const checkReportTheme = async name => {
+      await page.screenshot({ path: resolve(output, name + '.png') });
+      const colors = await dialog.evaluate(el => {
+        const { bg, text } = window[Symbol.for('sgs.ol.toolbox.core')].themes.current.tokens;
+        const probe = document.createElement('div');
+        probe.style.backgroundColor = bg;
+        probe.style.color = text;
+        document.body.append(probe);
+        const read = node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color];
+        const result = { actual: read(el), expected: read(probe) };
+        probe.remove();
+        return result;
+      });
+      assert.deepEqual(colors.actual, colors.expected, name);
+    };
+    await checkReportTheme('toast-open');
+    const originalTheme = await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].themes.current.id);
+    const selectTheme = id => page.evaluate(id => window[Symbol.for('sgs.ol.toolbox.core')].themes.select(id), id);
+    await selectTheme(originalTheme === 'core.black-gold' ? 'themes.ricepaper' : 'core.black-gold');
+    await checkReportTheme('toast-switched');
+    await selectTheme(originalTheme);
     assert.equal(await isolate('calls.length'), calls);
     await baseline(43, 29, 0);
     assert.equal(await toast.count(), 0);
@@ -271,6 +292,7 @@ try {
     await page.getByRole('button', { name: '折叠面板' }).click();
     await page.locator('button.compact-summary-row').filter({ hasText: '观星' }).click();
     await ready();
+    await checkReportTheme('summary-open');
     assert.equal(await isolate('calls.length'), beforeOpen);
     await baseline(41, 29, 0);
     assert.equal(await dialog.locator('.entry .new').count(), 1);

@@ -177,17 +177,19 @@ export function createNativeAdapter(ctx, ready = () => true) {
     class: name => read(() => ctx.game.getClass(name)),
     proxy: () => read(() => ctx.game.getServerProxy()),
     signal: ctx.scope?.signal,
-    loadConfig: name => ctx.game.loadConfigData?.(name.replace(/\.sgs$/, '')),
+    loadConfig: (name, options) => ctx.game.loadConfigData?.(name.replace(/\.sgs$/, ''), options),
     self: () => read(() => ctx.game.getSelf?.()) || read(() => ctx.game.getClass('UserData').Self),
     async prepare(selected, context = {}) {
       const preparation = { ...adapter, signal: context.signal || adapter.signal, valid: context.valid || (() => !adapter.signal?.aborted) };
       const needsItems = (selected.sign || selected.mail || selected.tasks || selected.welfare || selected.activities) &&
         rewardExclusions.some(([key]) => selected[key]);
+      const needsGiftTable = (selected.codes && selected.codeText?.trim()) ||
+        (selected.mail && needsItems && [...rows(manager('MailManager')?.systemMailList), ...rows(manager('MailManager')?.friendMailList)].some(mail => Number(mail?.AttachmentType) === 1));
       const results = await Promise.allSettled([
         prepareFreeWelfare(preparation, selected),
         prepareWelfare(preparation, selected),
         needsItems ? adapter.loadConfig('sys_gs_dbs_fs_goodsbaseinfo') : null,
-        selected.mail && needsItems && [...rows(manager('MailManager')?.systemMailList), ...rows(manager('MailManager')?.friendMailList)].some(mail => Number(mail?.AttachmentType) === 1) ? adapter.loadConfig('gn_dbs_giftbag') : null,
+        needsGiftTable ? adapter.loadConfig('gn_dbs_giftbag', { signal: preparation.signal }) : null,
         selected.tasks && needsItems && manager('TianTiManager') ? adapter.loadConfig('mod_new_ttrank_config') : null,
         selected.sign && !signRows().length ? adapter.loadConfig('gn_zonghe') : null,
         selected.tasks && manager('OfficerManager')?.TaskStatusDic && !config('h5_officer.sgs') ? adapter.loadConfig('h5_officer') : null,

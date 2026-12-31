@@ -1,3 +1,6 @@
+import { fullStamp } from './full-time.mjs';
+import { verifiedBuildTime } from '../src/shared/full-time.js';
+import { CORE_VERSION } from '../src/core/version.js';
 import { betaOrigin } from '../src/shared/stats/config.js';
 import { origin as defaultOrigin, requireStatsDomain } from '../src/shared/stats/endpoint.js';
 import { build, transform } from 'esbuild';
@@ -72,7 +75,7 @@ export function inspectBrowserCode(code, edit) {
   return code.slice(0, start) + (edit ? packBrowserPage(edit(page)) : page) + code.slice(end + 1);
 }
 
-export async function bundleCore({ root, edition, packages, panelSources = edition === 'dev' ? [] : packages, microclient = false, localAppearanceSyncPackage = null, materials = {}, beta = false, devUpdateKey = '' }) {
+export async function bundleCore({ root, edition, packages, panelSources = edition === 'dev' ? [] : packages, microclient = false, localAppearanceSyncPackage = null, materials = {}, beta = false, devUpdateKey = '', buildTime }) {
   const statsOrigin = beta ? betaOrigin : defaultOrigin;
   if (statsOrigin) requireStatsDomain(statsOrigin);
   if (beta && edition === 'dev') throw Error('公测构建仅接受 Full / Lite 核心');
@@ -105,12 +108,15 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
   const packageSource = bundledPackageSource(archive, microclient, rollback);
   const pinArchive = Object.fromEntries(Object.entries(pins).map(([id, digests]) =>
     [id, Buffer.from(digests.join(''), 'hex').toString('base64')]));
+  const stamp = edition === 'full' && !beta ? await fullStamp(microclient, buildTime) : null;
+  if (edition === 'full' && !beta && !verifiedBuildTime(stamp, CORE_VERSION, microclient)) throw Error('Invalid Full build timestamp');
   const releaseOptions = { minifySyntax: true, minifyWhitespace: true, minifyIdentifiers: edition !== 'dev', charset: 'utf8', legalComments: 'inline' };
   const result = await build({ absWorkingDir: root, entryPoints: [resolve(root, 'src/core/main.js')], bundle: true,
     loader: { '.css': 'text' },
     format: 'iife', target: microclient ? 'chrome85' : 'es2022', write: false, metafile: true, ...releaseOptions,
     define: { __SGS_TOOLBOX_DEVELOPMENT__: String(edition === 'dev'), __SGS_TOOLBOX_EDITION__: JSON.stringify(edition),
       __SGS_TOOLBOX_MICROCLIENT__: String(microclient), __SGS_TOOLBOX_LOCAL_APPEARANCE_SYNC__: String(Boolean(localAppearanceSyncPackage)),
+      __SGS_TOOLBOX_FULL_STAMP__: JSON.stringify(stamp),
       __SGS_TOOLBOX_MATERIALS__: JSON.stringify(materials),
       __SGS_TOOLBOX_PACKAGE_PIN_ARCHIVE__: JSON.stringify(JSON.stringify(pinArchive)),
       __SGS_TOOLBOX_NATIVE_PUBLIC_KEY__: JSON.stringify(edition === 'dev' ? devUpdateKey : releaseUpdateKeys[beta ? 'beta' : 'stable']),
@@ -166,7 +172,7 @@ export async function bundleCore({ root, edition, packages, panelSources = editi
   if (!statsOrigin && /data-shr-offer|data-shr-stats/.test(source)) throw Error('未配置域名，禁止打包云端统计');
   if (beta && statsOrigin && ![statsOrigin, 'data-shr-offer', 'data-shr-stats'].every(part => source.includes(part)))
     throw Error('公测核心缺少统计域名、授权或撤回界面');
-  return { code, inputs: [...inputs] };
+  return { code, stamp, inputs: [...inputs] };
 }
 
 export function userscriptHeader({ edition, version, toolboxSvg, beta = false }) {

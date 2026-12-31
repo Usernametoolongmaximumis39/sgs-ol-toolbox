@@ -157,4 +157,5 @@ function createStore(getDirectory, crypt = protect) {
 
 // Separate DPAPI purpose from the numeric account channels.
 const protectDevice = (operation, bytes) => protect('toolbox-access-device', operation, bytes);
-module.exports = { createStore, protectDevice };
+const protectTaoyuan = (operation, bytes) => protect('toolbox-taoyuan', operation, bytes);
+module.exports = { createStore, protectDevice, protectTaoyuan };

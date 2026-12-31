@@ -27,14 +27,17 @@ function rewardSceneReady(ctx) {
     && (rendered || !!demo || read(() => isNativeNodeMounted(scene, (win.Laya ?? win.laya)?.stage, 64)) === true);
 }
 
+const manifest = { id: 'daily-rewards', name: '日常领奖', version: '0.7.75', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '自动兑换跳过游戏列出的主播绑定码，列表未就绪时暂缓兑换。共享默认关闭，仅上报已确认成功的普通兑换码，向官方共享服务另附日常领奖插件版本。', minCoreVersion: '0.7.96', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
+    description: '签到、任务、邮件与活动自动领奖' };
+
 export default {
-  manifest: { id: 'daily-rewards', name: '日常领奖', version: '0.7.73', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '公会商店的令牌页新增自动兑换，默认不选商品。会长或副会长开启自动领取并允许消费后，选中商品 5 秒后会花公会共用令牌，关店后仍会执行，不补元宝。按账号和公会保存，再点一次可取消后续兑换。', minCoreVersion: '0.7.96', categories: ['automation'], icon: DAILY_REWARDS_ICON, priority: 20000,
-    description: '签到、任务、邮件与活动自动领奖' },
+  manifest,
   activate(ctx) {
     const native = createNativeAdapter(ctx, () => rewardSceneReady(ctx));
     const grants = createRewardPermissions(ctx);
-    const controller = createRewardsController({ adapter: native, settings: ctx.settings, scope: ctx.scope, grants, sources: createCodeSources(ctx.window, { core: ctx.core }) });
+    const sources = createCodeSources(ctx.window, { core: ctx.core, pluginVersion: manifest.version });
+    const controller = createRewardsController({ adapter: native, settings: ctx.settings, scope: ctx.scope, grants, sources });
     ctx.registerPokerBeanClaim?.(controller.claimBeans);
     const exchangeAdapter = createExchangeAdapter(ctx, native);
     const exchange = createExchangeController({ adapter: exchangeAdapter, settings: ctx.settings, grants, enabled: controller.automaticEnabled });
@@ -137,7 +140,7 @@ export default {
       const codeToggles = el('div', undefined, 'reward-code-toggles');
       codeToggles.append(option('codes', '领取', { accessibleLabel: '领取兑换码' }), option('clipboardCodes', '剪贴板', { accessibleLabel: '读取剪贴板' }), option('shareCodes', '共享', { accessibleLabel: '共享兑换码' }));
       codes.append(el('span', '兑换码 · 独立开关', 'muted'), codeToggles);
-      codes.title = '自动检查完整序列号及4–8字中文短口令，可夹带少量英文数字；中文口令每行一个，无法识别的行会跳过并继续处理其他行。特殊口令可标注“兑换码：口令”。只兑换未尝试的新码；共享默认关闭，开启后仅上报游戏确认成功的单个码。';
+      codes.title = '自动检查完整序列号及4–8字中文短口令，可夹带少量英文数字。中文口令每行一个，特殊口令可标注“兑换码：口令”。只兑换未尝试的新码，跳过游戏列出的主播绑定码，绑定请在游戏内自行操作。共享默认关闭，开启后只上报普通兑换成功的单个码。';
       const status = el('p', undefined, 'muted reward-status'); status.setAttribute('role', 'status'); status.dataset.rewardsStatus = '';
       const pending = el('div', undefined, 'reward-pending'); pending.dataset.rewardsUnconfirmed = ''; pending.hidden = true;
       pending.setAttribute('aria-label', '领取状态待核对的项目');

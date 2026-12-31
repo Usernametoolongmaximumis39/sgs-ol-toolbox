@@ -94,6 +94,12 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
 
   function append(action, evidence = action) {
     if (history.length >= HISTORY_LIMIT) {
+      // uiLength follows every append. Keep a separate boundary for the
+      // retained UI rows that predate the current reconnect snapshot.
+      if (handDisclosures.syncUiLength != null) {
+        const removed = history.length - HISTORY_LIMIT / 2;
+        handDisclosures.syncUiLength = Math.max(0, handDisclosures.syncUiLength - removed);
+      }
       history = history.slice(-HISTORY_LIMIT / 2);
     }
     history.push(action);
@@ -482,7 +488,8 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
         // actions. Its own visible hands are a snapshot, not new actions.
         const initial = (data.visibleHands || []).flatMap(row => row.seat === selfSeat || row.remembered || !players.has(row.seat)
           ? [] : disclosureFaces(row.cards).map(card => ({ ...card, seat: row.seat })));
-        handDisclosures = { generation: handDisclosures.generation + 1, uiLength: history.length, events: [], initial, completeHistory: false };
+        handDisclosures = { generation: handDisclosures.generation + 1, uiLength: history.length,
+          syncUiLength: history.length, events: [], initial, completeHistory: false };
         for (const card of data.hand || []) if (isCard(card) && !card.virtual) hand.set(card.id, displayCard(card));
         completeHand = Array.isArray(data.hand) && data.hand.length === hand.size
           && (players.get(selfSeat).count ?? hand.size) === hand.size;
@@ -895,9 +902,13 @@ export function createPokerTableState({ selfSeat, seats }, names = {}) {
       else if (!completeHand) status = '等待手牌同步';
       else status = '轮到你出牌';
     }
-    return { hand: orderedHand, selected: new Set(selected), selectionContext, selfSeat, turnSeat: activeSeat, phase, bidding, history,
+    // Later frames can append, coalesce a debit or replace a covered play.
+    // Keep this prefix stable and preserve row identity for the UI cursor.
+    const disclosures = { ...handDisclosures, events: handDisclosures.events.slice() };
+    if (handDisclosures.initial) disclosures.initial = handDisclosures.initial.slice();
+    return { hand: orderedHand, selected: new Set(selected), selectionContext, selfSeat, turnSeat: activeSeat, phase, bidding, history: history.slice(),
       ...(decision?.kind === 'bid' && { bidStage: bidStage() }),
-      handDisclosures,
+      handDisclosures: disclosures,
       adviceTurn: ours() && completeHand && phase === PLAY_PHASE ? { key: turn.optionKey, reference: turn.reference } : null,
       seats: [...players.values()].map(seat => ({ ...seat,
         role: seat.role ?? (landlord == null ? null : seat.id === landlord ? 1 : 3) })),

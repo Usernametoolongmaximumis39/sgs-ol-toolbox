@@ -124,7 +124,7 @@ test('seckill requests once for a matching offer and rechecks time before buying
   }
 });
 
-function rewards(ctx) {
+function rewards(ctx, result = 1) {
   const handlers = new Map(), grants = createRewardPermissions(ctx);
   const proxy = {
     on(type, caller, callback) {
@@ -135,16 +135,28 @@ function rewards(ctx) {
   };
   const gift = { SendGetGift(Type, CDKey, mid) {
     ctx.sent.push('redeem');
-    for (const callback of handlers.get('ClientPickupgiftbagRep')) callback({ Protocol: { Type, CDKey, mid, Result: 1 } });
+    for (const callback of handlers.get('ClientPickupgiftbagRep')) callback({ Protocol: { Type, CDKey, mid, Result: result } });
   } };
   const managers = { GiftManager: gift };
-  const adapter = { account: () => 'A', day: () => '2026-12-25', manager: name => managers[name], proxy: () => proxy, config: () => null };
+  const gifts = { bindingcode: [{ GiftId: 10001, BangDingMa: '测试绑定口令' }] };
+  const adapter = { account: () => 'A', day: () => '2026-12-25', manager: name => managers[name], proxy: () => proxy, config: name => name === 'gn_dbs_giftbag.sgs' ? gifts : null };
   const sources = { communityConfirmations: true, readServer: async () => '三国杀周年快乐',
     readClipboard: async () => { ctx.sent.push('clipboard'); return ''; },
     shareCode: async () => ctx.sent.push('upload') };
   const controller = createRewardsController({ ...ctx, grants, adapter, sources, timeout: 50, poll: 2 });
   return { controller, adapter, managers };
 }
+
+test('主播绑定成功只记本机，开启共享也不申请上传权限', async t => {
+  const ctx = fixture(t, () => true);
+  const { controller } = rewards(ctx, 16);
+  controller.options({ shareCodes: true });
+  await controller.run();
+  assert.equal(controller.snapshot().confirmed, 1);
+  await controller.run();
+  assert.deepEqual(ctx.requests, []);
+  assert.deepEqual(ctx.sent, ['redeem']);
+});
 
 test('daily cancelled clipboard and upload never read or register, other redemptions continue', async t => {
   const ctx = fixture(t);

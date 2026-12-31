@@ -77,6 +77,12 @@ function mountTopbar() {
     #sgs-toolbox-core-panel [role=alert] { color:#ff9b8a; white-space:pre-wrap }
     #sgs-toolbox-core-panel .sgs-core-recovery { margin-top:8px; padding:6px 8px; border-left:2px solid #a67e3d; color:#e3c990; background:#35291b }
     #sgs-toolbox-core-panel .sgs-core-actions { margin-top:7px }
+    #sgs-toolbox-core-panel .sgs-core-taoyuan {
+      display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;
+      margin-top:8px; padding-top:7px; border-top:1px solid #423625;
+    }
+    #sgs-toolbox-core-panel .sgs-core-taoyuan small { display:block; color:#b9a988; font-size:11px }
+    #sgs-toolbox-core-panel .sgs-core-taoyuan button { flex:none; white-space:nowrap }
     #sgs-toolbox-core-panel .sgs-materials { font-size:11px; color:#c8b99e; font-variant-numeric:tabular-nums }
     #sgs-toolbox-core-panel .sgs-materials h3 { display:flex; align-items:center; justify-content:space-between; gap:4px }
     #sgs-toolbox-core-panel .sgs-materials h3 span { color:#cdbb97; font-size:11px; font-weight:400 }
@@ -177,6 +183,11 @@ function mountTopbar() {
           <button type="button" data-action="update-runtime" data-main hidden>更新底层</button>
           <button type="button" data-action="rollback-runtime" data-rollback hidden>回退底层</button>
         </div>
+        <div class="sgs-core-taoyuan" hidden>
+          <span>桃园助手 <span data-taoyuan-version></span><small>随微端底层更新</small></span>
+          <button type="button" title="在微端内打开桃园，登录咸话并管理授权">管理桃园</button>
+        </div>
+        <div data-taoyuan-error role="alert" hidden></div>
       </div>
       <label class="sgs-core-preference" title="启动后自动下载更新，重启生效，不打断牌局">
         <span>启动时自动更新</span>
@@ -236,6 +247,21 @@ function mountTopbar() {
   const buttons = Array.from(bar.querySelectorAll('button[data-action]'));
   const show = (node, value) => { node.hidden = !value; };
   const action = name => panel.querySelector('[data-action="' + name + '"]');
+  const taoyuan = find('.sgs-core-taoyuan');
+  const manageTaoyuan = taoyuan.querySelector('button');
+  const taoyuanError = find('[data-taoyuan-error]');
+  manageTaoyuan.addEventListener('click', async () => {
+    if (taoyuan.hidden || manageTaoyuan.disabled) return;
+    manageTaoyuan.disabled = true;
+    taoyuanError.hidden = true;
+    try {
+      if (await request({ action: 'core:open-taoyuan' }) !== true) throw Error();
+      close(false);
+    } catch {
+      taoyuanError.textContent = '无法打开桃园，请重试或重启微端。';
+      taoyuanError.hidden = false;
+    } finally { manageTaoyuan.disabled = false; }
+  });
   const autoUpdate = find('#sgs-toolbox-core-auto-update');
   const contentCache = find('#sgs-toolbox-core-content-cache');
   const materialPanel = find('.sgs-materials');
@@ -406,6 +432,10 @@ function mountTopbar() {
     if (!state) return;
     renderCard('script', state.script);
     renderCard('runtime', state.runtime);
+    const versionText = typeof state.taoyuanVersion === 'string' ? state.taoyuanVersion.trim() : '';
+    taoyuan.querySelector('[data-taoyuan-version]').textContent = versionText ? 'v' + versionText : '';
+    show(taoyuan, versionText);
+    if (!versionText) taoyuanError.hidden = true;
     const edition = find('.sgs-core-edition');
     edition.textContent = state.script.edition.toUpperCase();
     show(edition, state.script.edition);

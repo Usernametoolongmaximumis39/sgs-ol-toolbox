@@ -1,8 +1,11 @@
 import { verifyRuntime, ACCESS_KEY, knownDenial, rememberDenial } from './access-check.js';
 import { accessNotice, betaNotice } from './access-notice.js';
-import { BETA } from './distribution.js';
+import { buildWindow, verifiedBuildTime, WEEK } from '../shared/full-time.js';
+import { CORE_VERSION } from './version.js';
+import { read } from '../shared/safe-read.js';
+import { BETA, MICROCLIENT } from './distribution.js';
 import { createGameAdapter } from './game.js';
-import { readNativeAccount } from './plugin-native.js';
+import { createPluginNative, readNativeAccount } from './plugin-native.js';
 import { readLoginReply } from './session.js';
 import { publicUserCode } from '../shared/public-sync-account.js';
 import { ACCESS_TIMEOUT_MS, ACCESS_RECHECK_MS, accessRetryMs } from '../shared/access-timeout.js';
@@ -61,12 +64,29 @@ function observePlayer(win, scope, changed) {
     });
     return result;
   }
-  return { code, getLogin, prompt(text) {
+  return { code, getLogin, game, prompt(text) {
     const dispatcher = game.getDispatcher();
     if (typeof dispatcher?.ShowTextPrompt !== 'function') return false;
     dispatcher.ShowTextPrompt(text);
     return true;
   } };
+}
+
+function fullWindow(win, game, stamp) {
+  const at = verifiedBuildTime(stamp, CORE_VERSION, MICROCLIENT);
+  const native = createPluginNative({ game });
+  const seconds = () => read(() => game.getServerProxy()?.ConnectedSucess1 === true &&
+    native.manager('TimerManager', 'ClientPingMsg', timer => Number.isFinite(timer.LocalStaticServerTime))?.LocalStaticServerTime);
+  const remaining = buildWindow(at, seconds, () => win.performance.now());
+  let displayUntil = 0;
+  return () => {
+    const left = remaining();
+    if (!left) return 0;
+    // Keep the reminder stable across retries despite second-resolution samples.
+    const now = Date.now();
+    if (displayUntil <= now || Math.abs(displayUntil - now - left) > 2000) displayUntil = now + left;
+    return displayUntil;
+  };
 }
 
 export function guardToolbox(win, api, start, microclient = false, port, policy) {
@@ -171,6 +191,8 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       reset();
       queueMicrotask(poll);
     });
+    const fullUntil = typeof __SGS_TOOLBOX_FULL_STAMP__ !== 'undefined' && __SGS_TOOLBOX_FULL_STAMP__
+      ? fullWindow(win, player.game, __SGS_TOOLBOX_FULL_STAMP__) : null;
     function suspend(keepVerification = false) {
       if (!active) return;
       try { port?.postMessage({ suspend: true, ...(keepVerification && { keepVerification }) }); } catch { /* detached bridge */ }
@@ -210,20 +232,19 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       try { return player.code(); } catch { return ''; }
     }
     const failures = new Map();
-    const week = 7 * 86400000;
     let deadline = 0;
     function readDeadline(code) {
       // Another tab's success is not proof for this session. A missing or
       // later shared timestamp must not extend our outstanding grace period.
-      const local = verification.state === 'temporary' ? verification.until : 0;
+      const local = verification.state === 'temporary' ? deadline : 0;
       try {
         const time = Number(win.localStorage.getItem('sgs-toolbox-access-failure-v1.' + code));
-        const saved = Number.isFinite(time) && time > 0 ? time + week : 0;
+        const saved = Number.isFinite(time) && time > 0 ? time + WEEK : 0;
         return local && saved ? Math.min(local, saved) : local || saved;
       } catch { return local || failures.get(code) || 0; }
     }
     function saveDeadline(code, time) {
-      deadline = time ? time + week : 0;
+      deadline = time ? time + WEEK : 0;
       failures.set(code, deadline);
       const key = 'sgs-toolbox-access-failure-v1.' + code;
       try {
@@ -237,8 +258,10 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       if (BETA) return waitBeta(code, { beta:'offline' });
       deadline = readDeadline(code) || deadline;
       if (!deadline) saveDeadline(code, Date.now());
-      if (!preflight && !knownDenial(win) && Date.now() < deadline) {
-        publish('temporary', deadline, undefined, failure);
+      const now = Date.now();
+      const extra = fullUntil && now >= deadline ? fullUntil() : 0;
+      if (!preflight && !knownDenial(win) && (now < deadline || extra)) {
+        publish('temporary', extra || deadline, undefined, failure);
         permitted = code;
         report('');
         void resume(code);
@@ -280,8 +303,9 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         await verify(code, false, hit);
         return;
       }
+      const grace = fullUntil?.();
       deadline = readDeadline(code);
-      if (!preflight && !knownDenial(win) && !reason && (!deadline || Date.now() < deadline)) {
+      if (!preflight && !knownDenial(win) && !reason && (!deadline || Date.now() < deadline || grace)) {
         await resume(code);
         if (scope.closed || hidden || token !== generation || !active) return;
         if (code !== identify()) { reset(); poll(); return; }
@@ -292,18 +316,24 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
       // endpoint is reachable. Only the actual request decides this login.
       await verify(code);
     }
+    let policyReason = '';
+    function applyPolicy() {
+      const next = policyReason === 'offline' && fullUntil?.() ? '' : policyReason;
+      if (reason === next) return;
+      reason = next;
+      if ((active || recording) && permitted === current && status === '') {
+        suspend(!!request);
+        stopRecording();
+        void resume(current);
+      }
+    }
     function startPolicy() {
       if (policy && !watching) {
         watching = true;
         policy.watch(scope, (next, data) => {
-          const changed = state !== undefined;
-          reason = next;
+          policyReason = next;
           state = data;
-          if (changed && (active || recording) && permitted === current && status === '') {
-            suspend(!!request);
-            stopRecording();
-            void resume(current);
-          }
+          applyPolicy();
         });
       }
     }
@@ -430,7 +460,8 @@ export function guardToolbox(win, api, start, microclient = false, port, policy)
         cacheBeta(code);
         reset();
       }
-      if (deadline && Date.now() >= deadline && status !== 'offline') {
+      if (fullUntil && policyReason === 'offline') applyPolicy();
+      if (deadline && Date.now() >= deadline && status !== 'offline' && !fullUntil?.()) {
         // An in-flight retry may still restore access, but cannot extend it.
         suspend(!!request);
         report('offline');

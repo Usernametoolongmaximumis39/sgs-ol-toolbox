@@ -128,7 +128,12 @@ export function attachHistory(Laya, scope, trace, seats, names) {
   });
 
   return (nextLog, nextState, nextSlots, nextSeatNumbers) => {
-    const reset = nextLog !== log || nextState.logLength < rendered || seatNumbers[filter - 1] !== nextSeatNumbers[filter - 1];
+    let reset = !state || nextState.logLength < rendered || seatNumbers[filter - 1] !== nextSeatNumbers[filter - 1];
+    // Live frames snapshot the list but reuse unchanged rows. Repaint only
+    // when an already displayed row was replaced, including a late reveal.
+    if (nextLog !== log) {
+      for (let i = 0; !reset && i < rendered; i++) reset = nextLog[i] !== log[i];
+    }
     log = nextLog;
     state = nextState;
     slots = nextSlots;

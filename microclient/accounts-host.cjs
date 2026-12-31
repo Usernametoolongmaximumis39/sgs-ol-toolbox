@@ -28,7 +28,7 @@ function isRemasteredURL(value) {
   } catch (_) { return false; }
 }
 
-function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, screen, ipcMain, session, channelState, shellFile, isGameURL, topFrameURL, downloadNews, download }) {
+function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, screen, ipcMain, session, channelState, shellFile, isGameURL, topFrameURL, downloadNews, download, taoyuan }) {
   const gamePreload = path.join(path.dirname(shellFile), 'script', 'electron_renderer.js').toLowerCase();
   const shells = new Set();
   const frames = new WeakMap();
@@ -226,6 +226,11 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     // The stock Electron 10 listener would forward the popup to the browser.
     const emit = contents.emit;
     contents.emit = function (name, ...args) {
+      if (name === 'new-window' && taoyuan?.gamePopup(args[1], !runner && !guest.closed &&
+          isOpen(guest) && isGameURL(contents.getURL()))) {
+        args[0].preventDefault();
+        return true;
+      }
       if (name === 'new-window' && isRemasteredURL(args[1])) {
         openRemasterInTab(args[0], args[1]);
         return true;
@@ -903,6 +908,10 @@ function register({ app, BrowserView, BrowserWindow, dialog, globalShortcut, scr
     return tabs().current().tabs.filter(tab => tab.open && (!tabWindows || owner?.id === tab.id)).map(tab => tab.id);
   }
   return { handle, toolsVisible, toolsOpenTabs,
+    isUserGame(contents) {
+      const guest = guests.get(contents);
+      return !!guest && !guest.runner && !guest.closed && isOpen(guest);
+    },
     toolsMain: shell => !tabWindows?.page(shell)?.floating, pendingAccountSave: contents => guests.get(contents)?.accountSave,
     windowFor: shell => tabWindows?.windowFor(shell), toolsGuest(shell, tabId) {
     const layout = tabs().current();

@@ -10,6 +10,7 @@ import { connect, parseStatus, supportsBridge } from '../src/plugins/taoyuan/bri
 import { activate, manifest } from '../src/plugins/taoyuan/index.js';
 
 const origin = 'https://web.sanguosha.com';
+const microGame = origin + '/220/h5_2/index.php';
 const reply = {
   version: 1, bound: true, expired: false, paused: false, running: false,
   day: '2026-12-29', signed: false, browse: { current: 0, target: 8 }, like: null,
@@ -61,6 +62,13 @@ test('桃园用户脚本只在顶层经典服 HTTPS 与固定开发页通信', t
   assert.equal(accepts('http://127.0.0.1:17321/dev/', 'full'), false);
   assert.equal(accepts(origin, 'dev', 'browser', true), false);
   assert.equal(accepts(origin, 'full', 'microclient'), false);
+  assert.ok(accepts(microGame, 'lite', 'microclient'));
+  assert.ok(accepts(origin + '/220/h5_2/index_10.php?test#game', 'full', 'microclient'));
+  assert.equal(accepts(microGame, 'full', 'microclient', true), false);
+  for (const url of [microGame.replace('https:', 'http:'), microGame + '/extra', microGame + '.html',
+    origin + '/220/h5_2/index_test.php', 'https://xh.sanguosha.cn/220/h5_2/index.php', 'http://127.0.0.1:17321/dev/']) {
+    assert.equal(accepts(url, 'dev', 'microclient'), false, url);
+  }
   const f = fixture(t, 'https://example.org/');
   assert.equal(f.request('status'), false);
   assert.equal(f.timers.size, 0);
@@ -192,11 +200,12 @@ test('桃园随附并使用各通道独立核验，按操作申请授权，不�
   assert.equal(await currentNativeDigest(id, 'dev'), pkg.sha256);
   assert.equal(await currentNativeDigest(id, 'stable'), pkg.sha256);
   assert.equal(await currentNativeDigest(id, 'beta'), pkg.sha256);
-  assert.equal(version, '0.1.7');
+  assert.equal(version, '0.1.8');
   assert.equal(manifest.minCoreVersion, '0.7.125');
   assert.deepEqual(nativePermissionsFor(id), ['page', 'panel', 'account', 'game', 'actions', 'network', 'clipboard', 'navigation']);
   for (const capability of ['account', 'game', 'actions', 'network', 'clipboard', 'navigation']) {
     assert.equal(nativeTiming(id, version, capability), 'action');
+    assert.equal(nativeTiming(id, '0.1.7', capability), 'action');
     assert.equal(nativeTiming(id, '0.1.6', capability), 'action');
     assert.equal(nativeTiming(id, '0.1.5', capability), 'action');
     assert.equal(nativeTiming(id, '0.1.4', capability), 'action');
@@ -211,22 +220,25 @@ test('桃园随附并使用各通道独立核验，按操作申请授权，不�
   assert.ok(issuedPackagePins('dev').taoyuan.includes('a7246028dd7904b3066e8f658854ffe116586a0f056eb15abc3782dfd104eef3'));
   assert.ok(issuedPackagePins('dev').taoyuan.includes('4cefb18b9c96b2fb0cc775a3f3a6b72be7e45ef1c00140691997834fa35e9b01'));
   assert.ok(issuedPackagePins('dev').taoyuan.includes('de133f476b12071d9f1222fdadf9dff8b772755b54200e60586b6fcebafe8e01'));
-  assert.equal(issuedPackagePins('full').taoyuan, undefined);
-  assert.equal(issuedPackagePins('lite').taoyuan, undefined);
+  const firstRelease = 'cc3298387efc491a8af882e93688604c8de67715d15ae4d1141c009fcffd15f9';
+  assert.notEqual(pkg.sha256, firstRelease);
+  assert.ok(issuedPackagePins('dev').taoyuan.includes(firstRelease));
+  assert.deepEqual(issuedPackagePins('full').taoyuan, [firstRelease]);
+  assert.deepEqual(issuedPackagePins('lite').taoyuan, [firstRelease]);
 });
 
-function captureFixture(t, alreadyAllowed = false) {
-  const dom = new JSDOM('<main></main>', { url: origin, pretendToBeVisual: true });
+function captureFixture(t, alreadyAllowed = false, micro = false) {
+  const dom = new JSDOM('<main></main>', { url: micro ? microGame : origin, pretendToBeVisual: true });
   const { window } = dom, scope = new ResourceScope(), doc = window.document;
   const grants = new Set(alreadyAllowed ? ['account','game','clipboard'] : []);
   const decision = Promise.withResolvers();
   const requests = [], copies = [], messages = [];
-  let copyHandler, captureHandler, shopHandler, close, requestId;
+  let copyHandler, captureHandler, shopHandler, manageHandler, close, requestId;
   window.postMessage = message => { requestId = message.id; messages.push(message.action); };
   const respond = status => window.dispatchEvent(new window.MessageEvent('message', {
     data: { type: 'sgs-taoyuan-response', id: requestId, status: { ...reply, ...status } }, source: window, origin,
   }));
-  const ctx = { window, document: doc, scope,
+  const ctx = { window, document: doc, scope, core: { platform: micro ? 'microclient' : 'browser' },
     permissions: {
       has: key => grants.has(key),
       async requestAll(keys) {
@@ -242,6 +254,7 @@ function captureFixture(t, alreadyAllowed = false) {
           if (text === '复制截图和 ID') copyHandler = cb;
           if (text === '截图并填入') captureHandler = cb;
           if (text === '粮饷兑换') shopHandler = cb;
+          if (text === '管理桃园') manageHandler = cb;
           return panel.button(text, icon, cb);
         } };
       },
@@ -250,8 +263,88 @@ function captureFixture(t, alreadyAllowed = false) {
   };
   activate(ctx);
   t.after(() => { scope.dispose(); window.close(); });
-  return { copyHandler, captureHandler, shopHandler, respond, ctx, close, requests, copies, messages, decision, doc };
+  return { copyHandler, captureHandler, shopHandler, manageHandler, respond, ctx, close, requests, copies, messages, decision, doc };
 }
+
+test('管理桃园只在真实点击并通过导航授权后开窗，微端绝不调用浏览器入口', async t => {
+  for (const mode of ['denied', 'replace', 'close', 'browser', 'micro']) {
+    const f = captureFixture(t, false, mode !== 'browser');
+    const { window } = f.ctx, calls = [], external = [];
+    window.open = (...args) => external.push(args);
+    window.postMessage = (...args) => calls.push(args);
+    assert.deepEqual(f.messages, ['status']);
+    f.respond({ bound: false });
+    const button = f.doc.querySelector('[data-action=manage]');
+    button.click();
+    f.manageHandler({ type: 'keydown', isTrusted: true });
+    assert.deepEqual(f.requests, []);
+    const click = { type: 'click', isTrusted: true };
+    f.manageHandler(click);
+    f.manageHandler(click);
+    assert.ok(button.disabled);
+    assert.deepEqual(f.requests, ['navigation']);
+    assert.deepEqual([calls, external], [[], []]);
+    if (mode === 'replace') f.ctx.permissions = { has: () => true };
+    if (mode === 'close') f.close();
+    f.decision.resolve(mode === 'denied' ? [] : ['navigation']);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(external, mode === 'browser' ? [['https://xh.sanguosha.cn/pc/ol#taoyuan', '_blank', 'noopener,noreferrer']] : []);
+    if (mode !== 'micro') { assert.deepEqual(calls, []); continue; }
+    assert.match(f.doc.querySelector('.ty-note').textContent, /微端内登录咸话/);
+    const id = calls[0][0].id;
+    assert.match(id, /^[a-f0-9]{32}$/);
+    assert.deepEqual(calls, [[{ type: 'sgs-taoyuan-open', id }, origin]]);
+    const result = { type: 'sgs-taoyuan-open-result', id, ok: true };
+    const ack = options => window.dispatchEvent(new window.MessageEvent('message', {
+      data: result, origin, source: window, ...options,
+    }));
+    for (const event of [{ source: null }, { origin: 'https://xh.sanguosha.cn' },
+      { data: { ...result, id: 'other' } }, { data: { ...result, ok: 1 } }]) ack(event);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(button.disabled);
+    ack();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(button.disabled, false);
+    assert.equal(f.doc.querySelector('.error').textContent, '');
+    assert.equal(f.doc.querySelector('[data-state]').dataset.state, 'unbound');
+  }
+});
+
+test('微端打开桃园独立于助手状态查询，拒绝、超时或卸载后均不跳外部浏览器', async t => {
+  for (const mode of ['refused', 'timeout', 'dispose']) {
+    const f = captureFixture(t, false, true);
+    const { window, scope } = f.ctx;
+    const external = [], calls = [], timers = new Map();
+    window.open = (...args) => external.push(args);
+    window.postMessage = packet => calls.push(packet);
+    scope.timeout = (fn, ms) => { timers.set(fn, ms); return fn; };
+    scope.cancelTimer = fn => timers.delete(fn);
+    f.manageHandler({ type: 'click', isTrusted: true });
+    f.decision.resolve(['navigation']);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 1);
+    const { id } = calls[0];
+    const timeout = [...timers.keys()][0];
+    assert.equal(timers.get(timeout), 2500);
+    f.respond({ bound: false });
+    if (mode === 'dispose') f.close();
+    if (mode === 'timeout') timeout();
+    window.dispatchEvent(new window.MessageEvent('message', {
+      data: { type: 'sgs-taoyuan-open-result', id, ok: mode !== 'refused' }, origin, source: window,
+    }));
+    await new Promise(resolve => setImmediate(resolve));
+    if (mode !== 'dispose') {
+      assert.match(f.doc.querySelector('.error').textContent, /更新微端底层并重启/);
+      assert.equal(f.doc.querySelector('[data-action=manage]').disabled, false);
+    }
+    assert.equal(timers.has(timeout), false);
+    f.close();
+    assert.equal(timers.size, 0);
+    assert.equal(scope.cleanups.length, 0);
+    assert.deepEqual(external, []);
+    assert.equal(calls.length, 1);
+  }
+});
 
 test('粮饷开窗权限等待期间拦截重复点击，授权或助手状态变化后不补发', async t => {
   const needed = ['actions', 'network'];

@@ -8,7 +8,8 @@ import { Settings } from '../src/core/storage.js';
 function fixture(text = 'ABC123') {
   const sent = [], manager = { SendGetGift: (...args) => sent.push(args) };
   const proxy = { on() {}, off() {} };
-  const adapter = { manager: () => manager, proxy: () => proxy };
+  const table = { bindingcode: [{ GiftId: 10211, BangDingMa: '独醉山河' }] };
+  const adapter = { manager: () => manager, proxy: () => proxy, config: name => name === 'gn_dbs_giftbag.sgs' ? table : null };
   const selected = { codes: true, codeText: text };
   return { sent, manager, proxy, adapter, selected, plan: () => planCodes(adapter, selected) };
 }
@@ -77,6 +78,25 @@ test('server replies correlate exact code, ordinary type and zero mail id', () =
   for (const result of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18]) { assert.equal(failure.accept(reply('ABC123', result)), true); assert.equal(success.accept(reply('ABC123', result)), false); }
   for (const message of [null, {}, reply('abc123', 1), reply('', 1), reply('OTHER', 1), reply('ABC123', 1, { Type: 1 }), reply('ABC123', 1, { mid: '4' }), reply('ABC123', 1, { mid: '' }), reply('ABC123', '1'), reply('ABC123', 99)]) {
     assert.equal(success.accept(message), false); assert.equal(failure.accept(message), false);
+  }
+});
+
+test('自动兑换按游戏绑定码表过滤，发送前再检查，不按中文长度或主播字样猜测', () => {
+  const f = fixture('独醉山河 主播赴战局 元旦福利 abC123');
+  const table = f.adapter.config('gn_dbs_giftbag.sgs');
+  table.bindingcode.push({ GiftId: 10212, BangDingMa: 'ＡＢＣ123' });
+  const plan = f.plan();
+  assert.deepEqual(plan.actions.map(a => a.code), ['主播赴战局', '元旦福利']);
+  assert.match(plan.notes[0].text, /跳过 2 个主播绑定码/);
+  f.adapter.config = () => ({ root: { bindingcode: [{ GiftId: 1234, BangDingMa: '主播赴战局' }] } });
+  assert.equal(plan.actions[0].eligible(), false);
+  assert.equal(plan.actions[0].send(), false);
+  assert.deepEqual(f.sent, []);
+  for (const bindingcode of [undefined, [], {}, [null], [{ GiftId: 42 }]]) {
+    f.adapter.config = () => ({ bindingcode });
+    assert.equal(f.plan().actions.length, 0);
+    assert.equal(f.plan().notes[0].incomplete, true);
+    assert.equal(plan.actions[1].send(), false);
   }
 });
 

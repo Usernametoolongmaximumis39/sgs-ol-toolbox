@@ -3,9 +3,37 @@ import { read } from '../../shared/safe-read.js';
 // No remote code lists, window creation or inter-plugin dependencies.
 const MAX_TEXT = 16000;
 const MAX_CODES = 100;
-const SUCCESS = new Set([1, 2, 16]);
+const ORDINARY_SUCCESS = new Set([1, 2]);
+const OK_ZHUBO = 16;
 const FAILURE = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18]);
 const EVENT = 'ClientPickupgiftbagRep';
+
+// The game's dbs_giftbag_json indexes bindingcode by GiftId. BangDingMa
+// also lets us check the player's choice before sending an irreversible bind.
+const bindingKey = code => code.trim().normalize('NFKC').toLowerCase();
+function bindingIndex(adapter) {
+  const data = read(() => adapter.config('gn_dbs_giftbag.sgs'));
+  const rows = data?.bindingcode ?? data?.root?.bindingcode;
+  if (!Array.isArray(rows) || !rows.length || rows.length > 20000) return null;
+  const codes = new Set(), ids = new Set();
+  for (const row of rows) {
+    const id = Number(row?.GiftId);
+    if (!Number.isSafeInteger(id) || id <= 0 || typeof row?.BangDingMa !== 'string' || !row.BangDingMa.trim()) return null;
+    codes.add(bindingKey(row.BangDingMa));
+    ids.add(id);
+  }
+  return { codes, ids };
+}
+
+// Do not leave skipped bindings queued for a later client or activity season.
+export function withoutBindingCodes(adapter, text) {
+  const parsed = parseCodes(text);
+  if (!parsed.codes.length || parsed.invalid || parsed.overflow) return text;
+  const bindings = bindingIndex(adapter);
+  if (!bindings) return text;
+  const kept = parsed.codes.filter(code => !bindings.codes.has(bindingKey(code)));
+  return kept.length === parsed.codes.length ? text : kept.join('\n');
+}
 
 export const managerSpecs = {
   GiftManager: {
@@ -82,7 +110,7 @@ export function shareableCode(code) {
     !/[A-Za-z0-9_-]*[A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*|[A-Za-z0-9_-]*\d[A-Za-z0-9_-]*[A-Za-z][A-Za-z0-9_-]*/u.test(code);
 }
 
-// Candidates remain private until the remote service has two independent reports.
+// Format check only. A matched ordinary game reply must authorize sharing first.
 export function reportableCode(code) {
   return typeof code === 'string' && /^[\p{Script=Han}A-Za-z0-9！!_-]{3,40}$/u.test(code) && new TextEncoder().encode(code).length <= 64;
 }
@@ -109,6 +137,15 @@ export function planCodes(adapter, selected = {}) {
     if (!parsed.tooLong && !parsed.invalid) note('未填写兑换码');
     return { actions, notes };
   }
+  const bindings = bindingIndex(adapter);
+  if (!bindings) {
+    notes.push({ category: 'codes', text: '主播绑定码表未就绪，暂缓自动兑换', bindingNotice: true, incomplete: true });
+    return { actions, notes };
+  }
+  const pending = parsed.codes.filter(code => !bindings.codes.has(bindingKey(code)));
+  if (pending.length < parsed.codes.length) notes.push({ category: 'codes', bindingNotice: true,
+    text: `已跳过 ${parsed.codes.length - pending.length} 个主播绑定码` });
+  if (!pending.length) return { actions, notes };
   const manager = read(() => adapter.manager('GiftManager'));
   const proxy = read(() => adapter.proxy());
   const ready = () => manager && manager.destroyed !== true &&
@@ -119,14 +156,32 @@ export function planCodes(adapter, selected = {}) {
     note('等待游戏兑换码接口及服务器回包监听就绪');
     return { actions, notes };
   }
-  for (const code of parsed.codes) {
+  for (const code of pending) {
+    const key = bindingKey(code);
+    const ordinary = giftId => {
+      const current = bindingIndex(adapter);
+      return !!current && !current.codes.has(key) && !current.ids.has(giftId);
+    };
+    const eligible = () => Boolean(ready() && ordinary());
     actions.push({
       key: `code:${encodeURIComponent(code)}`, category: 'codes', label: '兑换码', code,
       manager, permanent: true,
-      eligible: () => Boolean(ready()),
+      eligible,
       done: () => false,
-      send: () => { if (!ready()) return false; return manager.SendGetGift(0, code, 0); },
-      confirmations: [{ manager: proxy, event: EVENT, accept: message => SUCCESS.has(replyMatches(message, code)?.Result) }],
+      send: () => { if (!eligible()) return false; return manager.SendGetGift(0, code, 0); },
+      confirmations: [{ manager: proxy, event: EVENT, accept: message => {
+        const result = replyMatches(message, code)?.Result;
+        return ORDINARY_SUCCESS.has(result) || result === OK_ZHUBO;
+      } }],
+      // Keep the local success even for an unlisted binding. Only retain the
+      // numeric ID across permission prompts, never the reusable game packet.
+      shareGuard(message) {
+        const reply = replyMatches(message, code);
+        if (!ORDINARY_SUCCESS.has(reply?.Result) || manager.isZhuBoGift?.(reply)) return null;
+        const giftId = Number(reply.GiftID ?? 0);
+        if (!Number.isSafeInteger(giftId) || giftId < 0 || !ordinary(giftId)) return null;
+        return () => ordinary(giftId);
+      },
       rejections: [{ manager: proxy, event: EVENT, accept: message => FAILURE.has(replyMatches(message, code)?.Result),
         text: message => `兑换未成功（游戏结果码 ${replyMatches(message, code)?.Result}），不再自动尝试` }],
     });

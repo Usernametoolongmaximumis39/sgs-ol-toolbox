@@ -1,12 +1,12 @@
-import { canSend, connect, MANAGE_URL, supportsBridge } from './bridge.js';
+import { canSend, connect, MANAGE_URL, requestId, supportsBridge } from './bridge.js';
 import { collectProof, parsePlan } from './proof.js';
 import { readActivityStats } from './stats.js';
 
 export const manifest = {
-  id: 'taoyuan', name: '桃园联动', version: '0.1.7',
+  id: 'taoyuan', name: '桃园联动', version: '0.1.8',
   apiVersion: 1, contractVersion: 1, minCoreVersion: '0.7.125',
-  description: '浏览器需另装桃园助手。查看日常进度、运行或暂停任务，协助活动回帖和粮饷兑换。',
-  releaseNotes: '在「自动」中查看桃园进度。需在同一浏览器另装桃园助手并登录咸话授权，未连接时可查看安装提示。确认公开回复会上传所选图片并发帖，确认兑换计划可能立即扣除粮饷。微端不支持助手联动。',
+  description: '查看日常进度、运行或暂停任务，协助活动回帖和粮饷兑换。微端内置桃园助手，浏览器需另装。',
+  releaseNotes: 'Windows 微端可从「核心 → 管理桃园」登录并授权，需更新底层后重启。浏览器请另装或更新桃园助手。活动支持带话题发帖，确认公开发帖才上传所选原图。确认兑换计划可能立即消耗粮饷。',
   icon: { paths: [
     'M12 8C8 4 2 7 2 12c0 5 5 9 10 9s10-4 10-9c0-4-3-6-6-6',
     'M12 8C12 4 15 2 20 2c-1 4-4 6-8 6Zm0 0C11 5 9 3 7 2M12 8c3 3 3 8 1 10',
@@ -53,7 +53,7 @@ const notes = {
   paused: '请到桃园管理页恢复自动化。',
 };
 const permissions = {
-  manage: [['navigation'], '在新标签页打开咸话桃园管理页。'],
+  manage: [['navigation'], '打开咸话桃园管理页，登录并管理本机授权。'],
   activities: [['actions', 'network'], '请已授权的桃园助手在游戏页打开活动列表。确认公开回复后，助手才会上传图片并发送。'],
   shop: [['actions', 'network'], '打开桃园助手的粮饷商品列表。确认自动兑换后，有货时可能立即扣除粮饷，后续按计划执行。'],
   run: [['actions', 'network'], '请本机已授权的桃园脚本联网执行签到、浏览和临时点赞。'],
@@ -72,6 +72,7 @@ function render(ctx, container) {
   const { root, el, button, dispose } = ctx.ui.panel(container);
   root.dataset.taoyuan = '';
   const supported = supportsBridge(ctx);
+  const micro = ctx.core?.platform === 'microclient';
   let current, command, authorizing = false, closed = false;
   const alive = () => !closed && !ctx.scope.signal.aborted;
   const head = el('div', 'ty-head'), state = el('strong'), day = el('span');
@@ -141,7 +142,7 @@ function render(ctx, container) {
     }));
   }
   capture.addEventListener('taoyuan-read', readStats);
-  const manage = make('manage', '管理桃园', 'expand', '在新标签页管理授权、任务和自动领取设置');
+  const manage = make('manage', '管理桃园', 'expand', (micro ? '在微端内' : '在新标签页') + '管理授权、任务和自动领取设置');
   const actions = el('div', 'ty-actions'), tools = el('div', 'ty-actions ty-tools');
   head.append(state, day, refresh);
   actions.append(run, pause);
@@ -159,7 +160,7 @@ function render(ctx, container) {
     copy.disabled = authorizing || typeof ctx.ui.copyTaoyuanScreenshot !== 'function';
     capture.disabled = copy.disabled || !available;
     proof.disabled = capture.disabled;
-    manage.disabled = authorizing;
+    manage.disabled = authorizing || (micro && !supported);
     activities.classList.toggle('primary', available);
     shop.classList.toggle('primary', shopAvailable);
     run.classList.toggle('primary', current.state === 'ready' && !available && !shopAvailable);
@@ -200,7 +201,7 @@ function render(ctx, container) {
         if (!await ctx.ui.copyTaoyuanScreenshot(event)) throw Error('未完成截图，请检查剪贴板权限。');
         guard();
         // 图片只经过现有的剪贴板通道。读完并校验前不能覆盖下一张。
-        const ticket = ctx.window.crypto.randomUUID();
+        const ticket = requestId(ctx.window);
         delete proof.dataset.receipt;
         emit('frame', { ticket, term, id:String(account.id), name:account.nickname });
         const end = Date.now() + 10000;
@@ -243,7 +244,10 @@ function render(ctx, container) {
         copied = await ctx.ui.copyTaoyuanScreenshot(event);
         if (!copied && alive()) error.textContent = '未能复制，请检查游戏画面和剪贴板权限。';
       } else if (id === 'manage') {
-        ctx.window.open(MANAGE_URL, '_blank', 'noopener,noreferrer');
+        if (!micro) ctx.window.open(MANAGE_URL, '_blank', 'noopener,noreferrer');
+        else if (!await bridge.openInClient() && alive()) {
+          error.textContent = '未能打开桃园，请在「核心」更新微端底层并重启。';
+        }
       } else if (before !== current || !bridge.request(id)) {
         error.textContent = '状态已更新，请核对后重试。';
       }
@@ -281,8 +285,9 @@ function render(ctx, container) {
     message.textContent = pending === 'shop' ? '正在打开粮饷兑换…' : pending === 'activities' ? '正在打开活动…'
       : pending === 'run' ? '正在请求执行日常…' : pending === 'pause' ? '正在请求暂停…'
       : status.message === labels[mode] ? '' : status.message || '';
-    note.textContent = ctx.core?.platform === 'microclient' ? '微端不支持桃园助手联动。请在浏览器中打开官服经典版并安装桃园助手。'
-      : !supported ? '请在浏览器打开官服经典版游戏页使用。'
+    note.textContent = !supported ? '请打开官服经典版游戏页使用。'
+      : micro && mode === 'disconnected' ? '未连接到内置桃园助手，请在「核心」更新微端底层并重启。'
+      : micro && mode === 'unbound' ? '点「管理桃园」，在微端内登录咸话，核对账号并授权。'
       : canSend(status, 'pause') && !status.activitiesUI ? '活动回帖需要桃园助手 1.2.0 或更高版本。请更新至 1.3.0 或更高版本并刷新游戏页，即可同时使用粮饷兑换。'
       : canSend(status, 'pause') && !status.shopUI ? '粮饷兑换需要桃园助手 1.3.0 或更高版本，请更新助手并刷新游戏页。'
       : notes[mode] || '';

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCodeSources, DEFAULT_CODE_SERVER } from '../src/plugins/daily-rewards/code-sources.js';
+import rewards from '../src/plugins/daily-rewards/index.js';
 
 test('installed browser plugin registers once and reports hashed successes directly over HTTPS', async () => {
   const saved = new Map(), requests = [];
@@ -12,12 +13,12 @@ test('installed browser plugin registers once and reports hashed successes direc
       return Response.json({ ok: true, accepted: true });
     },
   };
-  const source = createCodeSources(win, { core: { distribution: 'dev' } });
+  const source = createCodeSources(win, { core: { distribution: 'dev' }, pluginVersion: rewards.manifest.version });
   assert.equal(source.defaultUrl, DEFAULT_CODE_SERVER);
   assert.equal(requests.length, 0, 'activation alone never registers or uploads');
   assert.equal(await source.shareCode(source.defaultUrl, 'AB123456'), false);
   await source.shareCode(source.defaultUrl, 'AB123456', { account: 'private-account' });
-  await createCodeSources(win).shareCode(source.defaultUrl, '第二个成功口令', { account: 'other-account' });
+  await createCodeSources(win, { pluginVersion: rewards.manifest.version }).shareCode(source.defaultUrl, '第二个成功口令', { account: 'other-account' });
   assert.equal(requests.filter(x => x.url.endsWith('/register')).length, 1);
   const reports = requests.filter(x => x.url.endsWith('/share'));
   assert.equal(reports.length, 2);
@@ -26,6 +27,8 @@ test('installed browser plugin registers once and reports hashed successes direc
   assert.match(first.client, /^[a-f0-9]{64}$/);
   assert.equal(first.confirmed, true);
   assert.equal(first.coreEdition, 'dev');
+  assert.ok(reports.every(x => JSON.parse(x.body).pluginVersion === rewards.manifest.version));
+  assert.deepEqual(Object.keys(JSON.parse(requests[0].body)), ['client']);
   assert.equal(JSON.parse(reports[1].body).client, first.client);
   assert.ok(!JSON.stringify(requests).includes('private-account'));
   assert.ok(requests.every(x => x.url.startsWith('https://redeem.3gs.xyz/') && x.credentials === 'omit'));

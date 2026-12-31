@@ -241,6 +241,7 @@ function coreStatus() {
   return {
     busy, revision, autoUpdate: autoUpdateEnabled(), contentCache: contentCache?.enabled(), materials: contentCache?.status(),
     githubAcceleration: githubDownloads ? githubAccelerationEnabled() : undefined, lastUpdate,
+    taoyuanVersion: taoyuan?.version,
     script: {
       ...script, pending: script.version !== target.version ? target.version : null,
       rollback: !!saved && valid(saved.previous) && compare(saved.previous.version, versionOf(code) || '0.0.0') >= 0,
@@ -366,6 +367,7 @@ async function startupSync() {
 async function handleCore(request) {
   const { action } = request;
   if (action === 'core:status') return coreStatus();
+  if (action === 'core:open-taoyuan' && taoyuan) return taoyuan.open();
   if (action === 'core:set-auto-update') {
     if (typeof request.enabled !== 'boolean') throw new Error('启动时自动更新开关必须为布尔值');
     corePrefsIO().writeJSON(corePrefsFile(), { ...corePrefsIO().readJSON(corePrefsFile(), 4096), autoUpdate: request.enabled });
@@ -476,9 +478,14 @@ ipcMain.handle('sgs-toolbox:private-sync-http:v1', async (event, message) => {
 ipcMain.on('sgs-toolbox:private-sync-http-cancel:v1', (event, id) => {
   if (allowed(event)) privateSyncJobs.get(event.sender)?.get(id)?.destroy(new Error('私有同步请求已取消'));
 });
+const taoyuan = typeof MicroclientTaoyuan === 'undefined' ? null : MicroclientTaoyuan.register({
+  app, BrowserWindow, session, dialog, ipcMain, topFrameURL, download, installDir: boot?.installDir || __dirname,
+  isGame: (page, url) => isGameURL(url) && accounts?.isUserGame(page),
+  ...MICROCLIENT_TAOYUAN
+});
 const accounts = typeof MicroclientAccounts === 'undefined' ? null : MicroclientAccounts.register({
   app, BrowserView, BrowserWindow, dialog, globalShortcut, screen, ipcMain, session, channelState,
-  shellFile: path.resolve(__dirname, '..', 'index_wd.html'), isGameURL, topFrameURL, download,
+  shellFile: path.resolve(__dirname, '..', 'index_wd.html'), isGameURL, topFrameURL, download, taoyuan,
   downloadNews: url => startDownload(url, 2 * 1024 * 1024, 10_000, '官网资讯').promise.then(bytes => bytes.toString('utf8'))
 });
 let contentReads = 0;
@@ -851,10 +858,11 @@ app.on('web-contents-created', function (_, contents) {
     if (!deferPreload) releasePreload();
     return frame;
   }
-  const needsPreload = url => !!boot?.activePreloadSource && contents.getType?.() === 'webview' && needsRuntime(url);
+  const needsPreload = url => !!boot?.activePreloadSource && (taoyuan?.owns(contents) ||
+    contents.getType?.() === 'webview' && needsRuntime(url));
   contents.on('did-start-navigation', (_, url, inPlace, mainFrame, processId, routingId) => {
     if (!mainFrame) return;
-    if (!inPlace) observation?.navigate(url);
+    if (!inPlace) { observation?.navigate(url); taoyuan?.cancel(contents); }
     const wait = !inPlace && needsPreload(url);
     remember(url, processId, routingId, wait);
   });
@@ -868,6 +876,7 @@ app.on('web-contents-created', function (_, contents) {
   contents.on('did-redirect-navigation', redirect);
   contents.on('did-frame-navigate', (_, url, _status, _text, mainFrame, processId, routingId) => {
     if (mainFrame) {
+      taoyuan?.forget(contents);
       committedFrame = remember(url, processId, routingId);
       observation?.commit(url);
     }
@@ -901,6 +910,7 @@ app.on('web-contents-created', function (_, contents) {
     });
   }
   contents.once('destroyed', function () {
+    taoyuan?.forget(contents);
     cancelSkinJobs(); cancelPrivateSyncJobs(); cancelPermissions(); mainFrames.delete(contents); shells.delete(contents); pluginClients.delete(contents);
     observation?.dispose();
     releasePreload();
@@ -941,15 +951,18 @@ ipcMain.handle('sgs-toolbox:source-after-account:v1', async event => {
   await accounts?.pendingAccountSave(sender);
   return !sender.isDestroyed() && allowed(event) && accounts?.tabId(sender) ? gameScript(sender) : '';
 });
+function runtimePreload(page, url) {
+  const helper = taoyuan?.preload(page, url) || '';
+  if (taoyuan?.owns(page)) return helper ? { mode: 'code', source: helper } : { mode: 'skip' };
+  if (!needsRuntime(url)) return { mode: 'skip' };
+  return boot?.activePreloadSource ? { mode: 'code', source: helper + boot.activePreloadSource } : null;
+}
 ipcMain.on('sgs-toolbox:preload:v1', event => {
   if (boot?.activePreloadSource && mainFrames.get(event.sender)?.waitForCommit && !event.senderFrame?.parent) {
     event.returnValue = { mode: 'code', source: waitForGamePreload };
     return;
   }
-  const url = topFrameURL(event);
-  event.returnValue = needsRuntime(url)
-    ? (boot?.activePreloadSource ? { mode: 'code', source: boot.activePreloadSource } : null)
-    : { mode: 'skip' };
+  event.returnValue = runtimePreload(event.sender, topFrameURL(event));
 });
 ipcMain.handle(preloadAfterCommit, async event => {
   if (!boot?.activePreloadSource || event.senderFrame?.parent) return { mode: 'skip' };
@@ -957,9 +970,7 @@ ipcMain.handle(preloadAfterCommit, async event => {
   await mainFrames.get(sender)?.waitForCommit;
   if (sender.isDestroyed?.()) return { mode: 'skip' };
   const url = topFrameURL(event);
-  return needsRuntime(url) && url === sender.getURL()
-    ? { mode: 'code', source: boot.activePreloadSource }
-    : { mode: 'skip' };
+  return url && url === sender.getURL() ? runtimePreload(sender, url) : { mode: 'skip' };
 });
 
 // Read only the official cashier endpoints; never forward cookies or execute HTML.

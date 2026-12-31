@@ -238,7 +238,10 @@
     "skins": "ac4fcc0c717636e333a3835b0bcf57992b464e7d7a6bc363cdd088c5efe03001"
   },
   "0.7.135": {
-    "match-study": "b4631fb8c44f8c062646412e4d4da090275e522db579080ac2564fa26d725a98"
+    "daily-rewards": "4ff554ef9c806d5e05ba19046e5f95e0dd432902918c519c8ba466cfaa8b0f30",
+    "poker-lobby": "361745d35363ef7f7fdf7eab240e553ebb1b408971fb09623178a69512ed6233",
+    "match-study": "b4631fb8c44f8c062646412e4d4da090275e522db579080ac2564fa26d725a98",
+    "taoyuan": "cc3298387efc491a8af882e93688604c8de67715d15ae4d1141c009fcffd15f9"
   },
   "dev-0.7.133": {
     "taoyuan": "ea5f0bffbdcd4a4efdbdc337bcfdd9220313ecbf56f548dd062e1df0a1fedee0",

@@ -45,7 +45,8 @@ function fixture(t, overrides = {}) {
     off(event, caller, fn) { handlers.set(event, (handlers.get(event) || []).filter(item => item.caller !== caller || item.fn !== fn)); },
     event(event, packet) { for (const item of [...(handlers.get(event) || [])]) item.fn.call(item.caller, packet); } };
   const gift = { SendGetGift(Type, CDKey, mid) { sent.push(CDKey); proxy.event('ClientPickupgiftbagRep', { Protocol: { Type, CDKey, mid, Result: 1 } }); } };
-  const adapter = { account: () => owner, day: () => '2026-11-13', manager: name => name === 'GiftManager' ? gift : null, proxy: () => proxy, config: () => null };
+  const gifts = { bindingcode: [{ GiftId: 10211, BangDingMa: '独醉山河' }] };
+  const adapter = { account: () => owner, day: () => '2026-11-13', manager: name => name === 'GiftManager' ? gift : null, proxy: () => proxy, config: name => name === 'gn_dbs_giftbag.sgs' ? gifts : null };
   const sources = { readServer: async () => { serverReads++; return '# 服务码\nSERVER\nSERVER'; }, readClipboard: () => { clipboardReads++; return Promise.resolve('兑换码：CLIP\n兑换码：SERVER'); }, ...overrides };
   const settings = { get: (key, fallback) => storage.get(key) ?? fallback, set: (key, value) => storage.set(key, structuredClone(value)) };
   const controller = createRewardsController({ adapter, scope, sources, settings, timeout: 25, poll: 2 });
@@ -163,6 +164,81 @@ test('community sharing collects unknown successful candidates only with user op
   assert.equal(shared.length, 1);
   assert.equal(shared[0][1], '新成功口令');
   assert.equal(shared[0][2].account, 'A');
+});
+
+test('绑定码从服务器、剪贴板或旧队列进入时都不自动绑定，普通口令仍能领取和共享', async t => {
+  for (const source of ['server', 'clipboard', 'queue']) {
+    const shared = [], batch = '独醉山河\n主播赴战局';
+    const f = fixture(t, {
+      communityConfirmations: true,
+      readServer: async () => source === 'server' ? batch : '',
+      readClipboard: async () => batch,
+      shareCode: async (_, code) => shared.push(code),
+    });
+    f.controller.options({ shareCodes: true, clipboardCodes: source === 'clipboard', codeText: source === 'queue' ? batch : '' });
+    await f.controller.run();
+    assert.match(f.controller.snapshot().status, /跳过 1 个主播绑定码/);
+    assert.equal(f.controller.snapshot().config.codeText, '主播赴战局');
+    await f.controller.run();
+    assert.deepEqual(f.sent, ['主播赴战局'], source);
+    assert.deepEqual(shared, ['主播赴战局'], source);
+    assert.equal(f.storage.get('account:A:permanent-attempts')['code:' + encodeURIComponent('独醉山河')], undefined);
+  }
+});
+
+test('社区和本机共享只接受普通成功，未列入表的主播回包保留本机结果且不串到下一个码', async t => {
+  const cases = [
+    ['未列出的口令', 16, 65432], ['已绑定口令', 17, 65432], ['次数已满口令', 18, 65432],
+    ['礼包编号匹配', 1, 10211], ['原生识别口令', 2, 12345], ['元旦福利', 1, 1], ['主播赴战局', 2, 2],
+  ];
+  for (const communityConfirmations of [true, false]) {
+    const shared = [];
+    const f = fixture(t, { communityConfirmations, readServer: async () => cases.map(row => row[0]).join('\n'),
+      shareCode: async (_, code) => shared.push(code) });
+    const gift = f.adapter.manager('GiftManager');
+    gift.isZhuBoGift = reply => reply.GiftID === 12345;
+    gift.SendGetGift = (Type, CDKey, mid) => {
+      f.sent.push(CDKey);
+      const [, Result, GiftID] = cases.find(([code]) => code === CDKey);
+      const emit = Protocol => f.adapter.proxy().event('ClientPickupgiftbagRep', { Protocol });
+      emit({ Type, CDKey: '其他口令', mid, Result: 1 });
+      emit({ Type, CDKey, mid: 88, Result: 16 });
+      emit({ Type, CDKey, mid, Result, GiftID });
+      emit({ Type, CDKey, mid, Result: 1 });
+    };
+    f.controller.options({ shareCodes: true });
+    await f.controller.run();
+    assert.equal(f.controller.snapshot().confirmed, 5);
+    const saved = f.storage.get('account:A:permanent-attempts');
+    for (const [code, result] of cases) {
+      const record = saved['code:' + encodeURIComponent(code)];
+      assert.equal(record.status, result >= 17 ? 'rejected' : 'confirmed', code);
+    }
+    await f.controller.run();
+    assert.deepEqual(f.sent, cases.map(row => row[0]));
+    assert.deepEqual(shared, ['元旦福利', '主播赴战局']);
+  }
+});
+
+test('上报授权等待期间绑定码表更新会撤销该码的共享资格', async t => {
+  const shared = [];
+  const f = fixture(t, { communityConfirmations: true, readServer: async () => '新活动口令', shareCode: async (_, code) => shared.push(code) });
+  let authorized = false;
+  const grants = {
+    has: () => authorized, retry() {},
+    async request(name) {
+      assert.equal(name, 'upload');
+      f.adapter.config('gn_dbs_giftbag.sgs').bindingcode[0].BangDingMa = '新活动口令';
+      authorized = true;
+      return true;
+    },
+  };
+  const controller = createRewardsController({ ...f, grants });
+  controller.options({ shareCodes: true });
+  await controller.run();
+  assert.equal(authorized, true);
+  assert.deepEqual(f.sent, ['新活动口令']);
+  assert.deepEqual(shared, []);
 });
 
 test('clipboard rejection remains visible after a successful server refresh', async t => {

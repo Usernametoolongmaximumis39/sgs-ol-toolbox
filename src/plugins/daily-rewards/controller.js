@@ -8,7 +8,7 @@ import { DEFAULT_CODE_SERVER, codeServerUrl, mergeCodeText } from './code-source
 import { rewardExclusions } from './exclusions.js';
 import { DAILY_FREE_GIFT_KEY, DAILY_FREE_GIFT_LABEL } from './daily-free-gift.js';
 import { spendReason } from './permissions.js';
-import { shareableCode, reportableCode, parseCodes, parseClipboardCodes, codeAttemptLabel, CLIPBOARD_PARSER_VERSION } from './codes.js';
+import { shareableCode, reportableCode, parseCodes, parseClipboardCodes, codeAttemptLabel, withoutBindingCodes, CLIPBOARD_PARSER_VERSION } from './codes.js';
 
 const defaults = { automatic: false, sign: true, mail: true, tasks: true, welfare: true, activities: true, autoFlip: false, codes: true, serverCodes: true, clipboardCodes: false, shareCodes: false, ...Object.fromEntries(rewardExclusions.map(([key]) => [key, key !== 'excludeBeans'])) };
 const names = { sign: '签到', mail: '邮件', tasks: '任务', welfare: '福利', activities: '活动', codes: '兑换码' };
@@ -98,6 +98,10 @@ export function awaitClaim(action, { signal, valid, timeout = 8000, poll = 100 }
         if (safely(() => rule.accept(...args)) === true) {
           const detail = safely(() => typeof rule.text === 'function' ? rule.text(...args) : rule.text);
           const result = { status, text: typeof detail === 'string' && detail ? detail.slice(0, 160) : text };
+          if (status === 'confirmed' && action.category === 'codes') {
+            result.shareGuard = safely(() => action.shareGuard(...args));
+            if (!result.shareGuard) result.text = '游戏已确认领取，未确认为通用兑换码，不共享';
+          }
           if (action.waitForStateAfterReply) {
             // A success or a limit rejection can arrive before the bag update.
             // Keep waiting for the actionable game state within this deadline.
@@ -507,7 +511,14 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
       catch { incomplete = true; }
       if (incomplete && valid()) log('system', '部分奖励配置加载失败，仍检查已就绪的领取项目');
       if (valid()) reconcile();
-      const codeTotal = inspect(selection(), planContext).actions.filter(item => item.category === 'codes').length;
+      const firstPlan = inspect(selection(), planContext);
+      const codeTotal = firstPlan.actions.filter(item => item.category === 'codes').length;
+      const bindingNotice = firstPlan.notes.find(note => note.bindingNotice);
+      if (valid() && bindingNotice && !bindingNotice.incomplete) {
+        const saved = config();
+        const codeText = withoutBindingCodes(adapter, saved.codeText);
+        if (saved.codeInputVersion === 1 && codeText !== saved.codeText) options({ codeText });
+      }
       let codeAttempted = 0;
       let freeBeanSent = false;
       while (valid() && count < 200 && (!beansOnly || needed())) {
@@ -640,18 +651,20 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
         log(action.category, `${action.label}：${result.text}`, result.status);
         if (result.status === 'confirmed') {
           if (!action.auxiliary) state.confirmed++;
-          if (action.category === 'codes' && (sources?.communityConfirmations ? reportableCode(action.code) : verifiedCodes.has(action.code) && shareableCode(action.code)) && config().codes && config().shareCodes && sources?.shareCode && valid()) {
+          if (action.category === 'codes' && result.shareGuard && safely(result.shareGuard) === true &&
+              (sources?.communityConfirmations ? reportableCode(action.code) : verifiedCodes.has(action.code) && shareableCode(action.code)) &&
+              config().codes && config().shareCodes && sources?.shareCode && valid()) {
             const sharing = new AbortController(); sourceAborter = sharing;
             const cancel = () => sharing.abort(); signal.addEventListener('abort', cancel, { once: true });
             const url = config().codeServerUrl;
             const current = () => {
               if (!valid() || sharing.signal.aborted || grants?.has('upload') === false) return false;
               const live = config();
-              return live.codes && live.shareCodes && live.codeServerUrl === url;
+              return live.codes && live.shareCodes && live.codeServerUrl === url && safely(result.shareGuard) === true;
             };
             try {
               if (grants && !grants.has('upload')) {
-                const allowed = await grants.request('upload', '共享游戏确认成功的单个兑换码。官方服务会收到账号摘要、共享身份及工具箱版本类型。');
+                const allowed = await grants.request('upload', '共享游戏确认成功的普通兑换码。官方服务会收到账号摘要、共享身份、工具箱版本类型和日常领奖插件版本。');
                 if (!allowed) {
                   if (valid()) log('codes', '未获得上传权限，未共享兑换码');
                   continue;
@@ -678,6 +691,7 @@ export function createRewardsController({ adapter, settings, scope, sources, gra
       if (valid() && waitingForMilitary.size) state.status += ` 等待游戏同步${[...waitingForMilitary].map(kind => militaryNames[kind]).join('、')}领取记录。`;
       if (valid() && rejected) state.status += `；${rejected} 项失败：${lastFailure}`;
       if (count >= 200) state.status = `本轮已达 200 项上限，已确认 ${state.confirmed} 项`;
+      if (valid() && bindingNotice) state.status += '。' + bindingNotice.text;
       if (valid() && incomplete) state.status = state.status.replace(/。?$/, '。部分奖励数据未就绪，下轮再检查。');
       return snapshot();
     })().catch(() => { state.status = '读取或领取发生异常，本轮已停止'; log('system', state.status, 'error'); return snapshot(); }).finally(() => {

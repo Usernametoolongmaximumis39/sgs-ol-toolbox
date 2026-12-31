@@ -8,8 +8,8 @@ import { STYLES } from './styles.js';
 export const manifest = {
   id: 'stargazing',
   name: '自助观星',
-  version: '0.3.3',
-  releaseNotes: '新增官网公告提醒。打开官网新闻前检查打开页面权限。查看公告需要联网。',
+  version: '0.3.4',
+  releaseNotes: '修复收起工具箱后从提醒打开观星报告时颜色异常的问题，报告会跟随当前主题切换。',
   apiVersion: 1,
   contractVersion: 1,
   minCoreVersion: '0.6.555',
@@ -90,6 +90,16 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
   host.dataset.stargazing = '';
   const shadow = host.attachShadow({ mode: 'open' });
   const offStyles = ctx.ui.mountStyles(shadow);
+  // A reminder can open before the Tools panel exists. Outside the shell
+  // the report cannot inherit its theme variables.
+  let offTheme;
+  if (overlayRoot === doc.body) {
+    const applyTheme = ({ tokens }) => {
+      for (const [key, value] of Object.entries(tokens)) host.style.setProperty('--sgs-' + key, value);
+    };
+    applyTheme(ctx.themes.current);
+    offTheme = ctx.themes.subscribe(applyTheme);
+  }
   const dialog = el('dialog', 'report');
   dialog.setAttribute('aria-label', manifest.name);
   const header = el('header');
@@ -435,6 +445,7 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     for (const off of stop) off();
     preview.close();
     dialog.close();
+    offTheme?.();
     offStyles();
     host.remove();
     onClose();

@@ -76,6 +76,32 @@ export async function buildMicroclientSyncPayload(root) {
   return { version, files: gzipSync(JSON.stringify(files), { level: 9 }).toString('base64') };
 }
 
+// Public source exports carry the same self-contained helper as the installer.
+// In the maintainer workspace always compile the companion's public entry.
+export async function buildTaoyuanHelper(root) {
+  const file = resolve(root, 'microclient/taoyuan-helper.json');
+  const saved = await readFile(file, 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  let result;
+  if (saved) result = JSON.parse(saved);
+  else {
+    const dir = resolve(root, '../桃园自动化');
+    const { version } = JSON.parse(await readFile(resolve(dir, 'package.json'), 'utf8'));
+    const bundle = await build({
+      absWorkingDir: dir, entryPoints: ['src/main.js'], bundle: true, format: 'iife', write: false,
+      target: 'chrome85', charset: 'utf8', legalComments: 'none', minify: true,
+      define: { __TAOYUAN_PUBLIC__: 'true', __TAOYUAN_MICROCLIENT__: 'true' },
+      loader: { '.css': 'text', '.png': 'dataurl' },
+    });
+    result = { version, helper: bundle.outputFiles[0].text };
+  }
+  if (!runtimeCache.validVersion(result.version) || typeof result.helper !== 'string' ||
+      !result.helper.includes('sgs-taoyuan-response') || !result.helper.includes('授权当前账号并开启') ||
+      /127\.0\.0\.1:17321|localhost:17321/.test(result.helper)) throw Error('桃园助手版本或公共入口无效');
+  return { version: result.version, helper: result.helper };
+}
+
 export async function buildMicroclientRuntimeHost(root, beta = false) {
   const mirror = beta ? '' : configuredUpdateMirror();
   const channel = { __SGS_TOOLBOX_BETA__: String(beta) };
@@ -85,7 +111,7 @@ export async function buildMicroclientRuntimeHost(root, beta = false) {
     platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientLocalSync', write: false,
     define: { MICROCLIENT_BUNDLED_SYNC: JSON.stringify(payload) }
   }));
-  const [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, github, scriptObservation, audio, desktopTools, host, { version }] = await Promise.all([
+  const [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, github, scriptObservation, audio, desktopTools, host, { version }, taoyuan, helper] = await Promise.all([
     build({ absWorkingDir: root, stdin: {
       contents: `export { toolboxDownloadRequest, mobileSkinPartialLength } from './src/core/mobile-skin-download.js';
         export { privateHttpRequest, PRIVATE_HTTP_LIMIT, PRIVATE_HTTP_TIMEOUT } from './src/shared/private-sync-http.js';`, resolveDir: root,
@@ -114,10 +140,14 @@ export async function buildMicroclientRuntimeHost(root, beta = false) {
       format: 'iife', target: 'chrome85', write: false,
       define: { ...channel, __SGS_TOOLBOX_UPDATE_MIRROR__: JSON.stringify(mirror || '') } }),
     readFile(resolve(root, 'microclient/host.cjs'), 'utf8'),
-    runtimeVersion(root)
+    runtimeVersion(root),
+    build({ absWorkingDir: root, entryPoints: ['microclient/taoyuan-host.cjs'], bundle: true,
+      platform: 'node', format: 'iife', target: 'node12', globalName: 'MicroclientTaoyuan', write: false }),
+    buildTaoyuanHelper(root),
   ]);
   const source = mirror ? host.replace('const UPDATE_SOURCES = [', `const UPDATE_SOURCES = [\n  ${JSON.stringify(mirror + '/microclient/')},`) : host;
-  const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, github, scriptObservation].map(result => result.outputFiles[0].text).join('\n');
+  const modules = [security, accounts, plugins, topbar, updater, windowPrefs, localSync, contentCache, github, scriptObservation, taoyuan].map(result => result.outputFiles[0].text).join('\n') +
+    '\nconst MICROCLIENT_TAOYUAN = ' + JSON.stringify(helper) + ';\n';
   const toolsSource = `\nconst MICROCLIENT_TOOLS_SOURCE = ${JSON.stringify(desktopTools.outputFiles[0].text)};\nconst MICROCLIENT_BUILT_IN_AUDIO = ${JSON.stringify(audio)};\nconst MICROCLIENT_MATERIALS = ${JSON.stringify({ assets: publicCardAssets, olSkinAssets, goldenAssets: beta ? [] : goldenAssets, version: CORE_VERSION })};\n`;
   return Buffer.from(source.replace('__SGS_BETA_ORIGIN__', beta ? BETA_UPDATE_URL : '')
     .replace('__SGS_GITHUB_ROOT__', beta ? BETA_UPDATE_URL + '/' : githubRoutes.policy.root)
@@ -212,7 +242,7 @@ export async function buildMicroclientInstaller(root, { archive, maintenance, be
   }
 }
 
-export async function buildMicroclient({ root = resolve(import.meta.dirname, '..'), out = resolve(root, 'release/microclient'), editions = MICROCLIENT_EDITIONS, betaCandidate } = {}) {
+export async function buildMicroclient({ root = resolve(import.meta.dirname, '..'), out = resolve(root, 'release/microclient'), editions = MICROCLIENT_EDITIONS, betaCandidate, buildTime } = {}) {
   const beta = Boolean(betaCandidate);
   if (beta && !resolve(out).startsWith(resolve(root, 'release/beta-work') + sep))
     throw Error('公测微端仅允许写入本机 beta-work 目录');
@@ -258,9 +288,9 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
   const browserFiles = [];
   const materials = betaCandidate?.materials || await materialCatalog(root);
   for (const edition of ['full', 'lite']) {
-    built[edition] = await bundleCore({ root, edition, packages, microclient: true, beta });
+    built[edition] = await bundleCore({ root, edition, packages, microclient: true, beta, buildTime });
     if (edition === 'lite' || editions.some(target => target !== 'lite')) {
-      const { code } = await bundleCore({ root, edition, packages, materials, beta });
+      const { code } = await bundleCore({ root, edition, packages, materials, beta, buildTime });
       browserFiles.push({ path: 'browser/' + edition + '.user.js',
         data: Buffer.from(userscriptHeader({ edition, version: CORE_VERSION, toolboxSvg, beta }) + code) });
     }
@@ -356,7 +386,8 @@ export async function buildMicroclient({ root = resolve(import.meta.dirname, '..
     }
     await check(dir);
     if (retiredAttribution) await unlink(retiredAttribution);
-    results[edition] = { version: CORE_VERSION, plugins: manifest.plugins, scriptBytes: Buffer.byteLength(source),
+    results[edition] = { version: CORE_VERSION, plugins: manifest.plugins,
+      ...(built[edition].stamp && { stamp: built[edition].stamp }), scriptBytes: Buffer.byteLength(source),
       exeBytes: installer.length, exeSha256: hash(installer),
       ...(edition === 'max' && { assetCount: maxAssets.count, assetBytes: maxAssets.data.length }), inputs };
   }

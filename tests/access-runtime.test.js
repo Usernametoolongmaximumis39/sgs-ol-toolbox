@@ -671,3 +671,54 @@ test('switching during initialization never verifies the abandoned account', asy
   f.pending[0].reply(true);
   assert.equal(await ready, f.api);
 });
+
+test('signed Full window preserves temporary access across stale failures until server expiry', async t => {
+  const { fullStamp } = await import('../tools/full-time.mjs');
+  const { WEEK } = await import('../src/shared/full-time.js');
+  const stamp = await fullStamp(false);
+  globalThis.__SGS_TOOLBOX_FULL_STAMP__ = stamp;
+  t.after(() => { delete globalThis.__SGS_TOOLBOX_FULL_STAMP__; });
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const key = 'sgs-toolbox-access-failure-v1.0000000123';
+  const first = String(Date.now() - 2 * WEEK);
+  let policy, records = 0;
+  const f = fixture(t, {
+    watch(scope, change) { policy = change; change('offline', {}); },
+    record() { records++; },
+  });
+  f.win.TimerManager = { LocalStaticServerTime: (stamp.at + WEEK - 60000) / 1000 };
+  f.win.localStorage.setItem(key, first);
+  f.start(); f.login(123); await tick();
+  f.pending[0].reply(true, 'wrong'); await tick();
+  let receipt;
+  f.grants[0].observeVerification(value => { receipt = value; })();
+  assert.equal(receipt.state, 'temporary');
+  assert.equal(f.win.localStorage.getItem(key), first);
+  assert.equal(records, 0);
+  policy('upgrade', {});
+  assert.equal(f.api.manager, undefined);
+  policy('offline', {});
+  assert.ok(f.api.manager);
+  f.win.TimerManager.LocalStaticServerTime += 60;
+  t.mock.timers.tick(500); await tick();
+  assert.equal(f.api.manager, undefined);
+  assert.ok(records);
+  f.renew(); await tick();
+  f.pending[1].reply(true); await tick();
+  assert.equal(f.api.manager, undefined);
+  policy('', {});
+  assert.ok(f.api.manager);
+});
+
+test('explicit denial wins inside signed Full grace', async t => {
+  const { fullStamp } = await import('../tools/full-time.mjs');
+  const stamp = await fullStamp(false);
+  globalThis.__SGS_TOOLBOX_FULL_STAMP__ = stamp;
+  t.after(() => { delete globalThis.__SGS_TOOLBOX_FULL_STAMP__; });
+  const f = fixture(t);
+  f.win.TimerManager = { LocalStaticServerTime: stamp.at / 1000 + 60 };
+  f.start(); f.login(123); await tick();
+  f.pending[0].reply(false); await tick();
+  assert.equal(f.win.localStorage.getItem(DENIAL_KEY), '1');
+  assert.equal(f.api.manager, undefined);
+});

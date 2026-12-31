@@ -43,7 +43,8 @@ function fixture(t, change = {}) {
   Object.assign(classes, { LoginManager: login, MailManager: mail, GiftManager: gift, TaskManager: tasks, TianTiManager: ranked, TimerManager: timer, UserData: { Self: self } });
   const signConfig = { root: { bigprize: [{ month: 11, loginday: 1, goods: '1,1', doubleVipLevel: 1, totalRewards: '2,1' }] } };
   const scene = { SceneName: 'ModeScene', proxy };
-  const game = { getScene: () => scene, getRenderedScene: () => scene, getClass: name => classes[name], getSelf: () => self, getServerProxy: () => proxy, getConfigData: name => name === 'gn_zonghe' ? signConfig : null };
+  const gifts = { bindingcode: [{ GiftId: 10001, BangDingMa: '测试绑定口令' }] };
+  const game = { getScene: () => scene, getRenderedScene: () => scene, getClass: name => classes[name], getSelf: () => self, getServerProxy: () => proxy, getConfigData: name => name === 'gn_zonghe' ? signConfig : name === 'gn_dbs_giftbag' ? gifts : null };
   const adapter = createNativeAdapter({ window: {}, game });
   const settings = storage();
   settings.set("account:41:options", { schemaVersion: 2, excludeRecruit: false, excludeCoupon: false, excludeTrial: false });
@@ -725,6 +726,32 @@ test('code replies correlate requests, reject without success, and persist acros
   f.self.ClientId = 42;
   next.options({ sign: false, mail: false, tasks: false, welfare: false, activities: false, codeText: 'GOOD' });
   await enable(next).run(); assert.equal(f.sent.length, 4, 'another account owns its own code ledger');
+});
+
+test('只开兑换码也会先等绑定表，失败不试兑，恢复后仅处理普通码', async t => {
+  const f = fixture(t);
+  const loads = [];
+  let data;
+  f.game.getConfigData = name => name === 'gn_dbs_giftbag' ? data : null;
+  f.game.loadConfigData = async (name, { signal }) => {
+    loads.push(name);
+    assert.equal(signal.aborted, false);
+    if (loads.length === 1) throw new Error('配置未就绪');
+    data = { bindingcode: [{ GiftId: 10211, BangDingMa: '独醉山河' }] };
+    return data;
+  };
+  f.gift.SendGetGift = (Type, CDKey, mid) => {
+    f.sent.push(CDKey);
+    f.proxy.event('ClientPickupgiftbagRep', { Protocol: { Type, CDKey, mid, Result: 1 } });
+  };
+  f.controller.options({ automatic: false, serverCodes: false, codeText: '独醉山河 元旦福利' });
+  await f.controller.run();
+  assert.deepEqual(f.sent, []);
+  assert.deepEqual(f.controller.snapshot().codeHistory, []);
+  await f.controller.run();
+  assert.deepEqual(loads, ['gn_dbs_giftbag', 'gn_dbs_giftbag']);
+  assert.deepEqual(f.sent, ['元旦福利']);
+  assert.equal(f.controller.snapshot().confirmed, 1);
 });
 
 test('code timeout persists and abort clears both success and rejection listeners', async t => {

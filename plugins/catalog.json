@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.7.135"
+    "version": "0.7.137"
   },
   "plugins": [
     {
@@ -176,7 +176,7 @@
     {
       "id": "daily-rewards",
       "name": "日常领奖",
-      "version": "0.7.73",
+      "version": "0.7.75",
       "icon": {
         "paths": [
           "M3 8h18v4H3ZM5 12v9h14v-9M12 8v13",
@@ -191,15 +191,15 @@
       "minCoreVersion": "0.7.96",
       "apiVersion": 1,
       "description": "签到、任务、邮件与活动自动领奖",
-      "releaseNotes": "公会商店的令牌页新增自动兑换，默认不选商品。会长或副会长开启自动领取并允许消费后，选中商品 5 秒后会花公会共用令牌，关店后仍会执行，不补元宝。按账号和公会保存，再点一次可取消后续兑换。",
-      "packageUrl": "packages/daily-rewards/0.7.73.json",
-      "sha256": "4ff554ef9c806d5e05ba19046e5f95e0dd432902918c519c8ba466cfaa8b0f30",
-      "nativeSignature": "a9801e8e665c761a99d7b2901bdadec2901b05ec587c3bf09357bc37a3511b02cada3b3ad0b23471fe50ce89403b081954a0bc677176f304d9338da3f3935309"
+      "releaseNotes": "自动兑换跳过游戏列出的主播绑定码，列表未就绪时暂缓兑换。共享默认关闭，仅上报已确认成功的普通兑换码，向官方共享服务另附日常领奖插件版本。",
+      "packageUrl": "packages/daily-rewards/0.7.75.json",
+      "sha256": "6bab7401087e860c2eb8107f6cc2c220b5de3f41fadbe26de64cd9dc2d1c4c05",
+      "nativeSignature": "ecb9fd4f44e0dc96185dbd164f1603352e918e446dffad45d1c8cea3a46d6a3a70146e1460b801bbd539358c45dea68c2ce5749013c213573c2c631f6fe68002"
     },
     {
       "id": "taoyuan",
       "name": "桃园联动",
-      "version": "0.1.7",
+      "version": "0.1.8",
       "icon": {
         "paths": [
           "M12 8C8 4 2 7 2 12c0 5 5 9 10 9s10-4 10-9c0-4-3-6-6-6",
@@ -213,11 +213,11 @@
       "contractVersion": 1,
       "minCoreVersion": "0.7.125",
       "apiVersion": 1,
-      "description": "浏览器需另装桃园助手。查看日常进度、运行或暂停任务，协助活动回帖和粮饷兑换。",
-      "releaseNotes": "在「自动」中查看桃园进度。需在同一浏览器另装桃园助手并登录咸话授权，未连接时可查看安装提示。确认公开回复会上传所选图片并发帖，确认兑换计划可能立即扣除粮饷。微端不支持助手联动。",
-      "packageUrl": "packages/taoyuan/0.1.7.json",
-      "sha256": "cc3298387efc491a8af882e93688604c8de67715d15ae4d1141c009fcffd15f9",
-      "nativeSignature": "1a3b603eef2bf9e643a02171ae09bc36be95a944a7673073dc1c8307a3f461a3c4423a16a7273fddb999b48be8882a7b52f773624b35602eab600f6adb07d70c"
+      "description": "查看日常进度、运行或暂停任务，协助活动回帖和粮饷兑换。微端内置桃园助手，浏览器需另装。",
+      "releaseNotes": "Windows 微端可从「核心 → 管理桃园」登录并授权，需更新底层后重启。浏览器请另装或更新桃园助手。活动支持带话题发帖，确认公开发帖才上传所选原图。确认兑换计划可能立即消耗粮饷。",
+      "packageUrl": "packages/taoyuan/0.1.8.json",
+      "sha256": "4e90240b940de0bf0550e2ac77892600235a915b4bfa40ff36ed723f5c351945",
+      "nativeSignature": "4e058b3a7002db922015005759fd5fde911253f22953c2ead1936e1880dea8e196c551c8938bd8d3ace5502c0bb376d0f69eaebfdfa29949cbcf722a8c524b0f"
     },
     {
       "id": "seckill",
@@ -318,7 +318,7 @@
     {
       "id": "poker-lobby",
       "name": "三国斗地主",
-      "version": "0.3.131",
+      "version": "0.3.132",
       "icon": {
         "paths": [
           "M12 3C9.3 6.8 4 10.1 4 14.1a4.2 4.2 0 0 0 7.1 3c.4-.3.7-.8.9-1.2.2.4.5.9.9 1.2a4.2 4.2 0 0 0 7.1-3C20 10.1 14.7 6.8 12 3Z",
@@ -333,10 +333,10 @@
       "minCoreVersion": "0.7.96",
       "apiVersion": 1,
       "description": "斗地主大厅、实战牌桌与历史录像",
-      "releaseNotes": "修正刚烈误选手牌和多选技能拖动时选中禁用牌的问题。改进叫抢顺序、底牌归属和技能出牌记录，信息不足时玄算不再猜测叫抢阶段。",
-      "packageUrl": "packages/poker-lobby/0.3.131.json",
-      "sha256": "361745d35363ef7f7fdf7eab240e553ebb1b408971fb09623178a69512ed6233",
-      "nativeSignature": "6ea049c18395a7a29774917800f8b0887ad38a5ebf445b84011bc949c1df392435a56c4fa1a962e665acbcf886f7f24e02ef9ed945e02adece701b9b77f2a808"
+      "releaseNotes": "修正重连后手牌信息和出牌记录的衔接。后续补亮的牌会更新到原记录，新增记录时减少列表重复刷新。",
+      "packageUrl": "packages/poker-lobby/0.3.132.json",
+      "sha256": "cc939a7d4cc34903db52b3d13c0e8768b5ead556a204bba0a43bf340b54a5dcd",
+      "nativeSignature": "7a711bf343d27a1ab3156794932f62ac77ef9585614d61d5494fcac5e7273c1d486e73c7af693839d65f0024b0e53a06965d8356d12421128a5e66e7d674c706"
     },
     {
       "id": "themes-flow",
@@ -364,7 +364,7 @@
     {
       "id": "stargazing",
       "name": "自助观星",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "icon": {
         "paths": [
           "M3.5 13.5 15.2 6l3 4.8-13 5.2Z",
@@ -381,10 +381,10 @@
       "minCoreVersion": "0.6.555",
       "apiVersion": 1,
       "description": "上线自动观星，发现未公告的新活动时提醒",
-      "releaseNotes": "新增官网公告提醒。打开官网新闻前检查打开页面权限。查看公告需要联网。",
-      "packageUrl": "packages/stargazing/0.3.3.json",
-      "sha256": "ce63862acf0ff64d69f6ddfb069540b4b19b75f18c3794a024c8806530c2166c",
-      "nativeSignature": "4bbb473c970cb87c998e19b9a7b4b97a5046c476ebcace32c2626a2d213c97e3d5711a249dab16f1980dd920c2d35735af0c720f6cc9ccd6469a206f14f31c04"
+      "releaseNotes": "修复收起工具箱后从提醒打开观星报告时颜色异常的问题，报告会跟随当前主题切换。",
+      "packageUrl": "packages/stargazing/0.3.4.json",
+      "sha256": "68d428e81d908f7594dcbeda1eccd3e54b427cce39911418e1ed3658ad470871",
+      "nativeSignature": "9aa234a00dcb75bb80a95222bb55437abb10d68569c1aa8ac17df698514fedf87fc7477efa6e00a8fe255ae0c3cd92285dc068a511aa7f992efb73feb6efd20c"
     },
     {
       "id": "baisheng",
@@ -483,7 +483,7 @@
     {
       "id": "match-study",
       "name": "对局研习台",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "icon": {
         "paths": [
           "M3 4h5q4 0 4 4v13q0-3-4-3H3zM21 4h-5q-4 0-4 4v13q0-3 4-3h5z",
@@ -498,10 +498,10 @@
       "minCoreVersion": "0.7.133",
       "apiVersion": 1,
       "description": "独立服务。经同意跨境同步山河图、排位和斗地主战绩，可另选 AI 训练。旧授权已失效。",
-      "releaseNotes": "在「信息」里选择仅本机使用，或同意将山河图、排位和斗地主战绩跨境上传至 sgs-toolbox.com。AI 训练需另选，包含本人可见的手牌等数据。旧授权不沿用，可在面板停止并撤回。",
-      "packageUrl": "packages/match-study/0.1.2.json",
-      "sha256": "b4631fb8c44f8c062646412e4d4da090275e522db579080ac2564fa26d725a98",
-      "nativeSignature": "0e73532739c180052519100de1fafd9a75aab7e20b2d4fda1b0494144a46a8f4e5eb81204271190373cde989423da53ca237f721abde653e7d97cb0a1553e702"
+      "releaseNotes": "修复部分开局和山河图座位加载较慢时漏录的问题，新增仅本机可见的录制诊断。AI 训练仍需单独同意，上传范围和撤回方式不变。",
+      "packageUrl": "packages/match-study/0.1.3.json",
+      "sha256": "d8f1e187fc0bdf179792f7570b4e35a2ce3bfed9b811b71bbedb2fec08281a04",
+      "nativeSignature": "752d556f8ed746efc89a36d7db08fb32f566a78ceebdcceb8ad68cc175d2eb5af2d0c26e63277f883638185b0045f9702826234d16cda390751d4a88b9d48e0d"
     },
     {
       "id": "shanhe-run",

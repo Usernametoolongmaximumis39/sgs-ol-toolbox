@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import rewards from '../src/plugins/daily-rewards/index.js';
 
 const out = 'test-results/redeem-direct';
 await mkdir(out, { recursive: true });
@@ -20,20 +21,21 @@ try {
     return route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': 'https://web.sanguosha.com' }, body: '{"ok":true,"accepted":true}' });
   });
   await page.goto('https://web.sanguosha.com/__redeem_probe');
-  const result = await page.evaluate(async () => {
+  const result = await page.evaluate(async pluginVersion => {
     const { createCodeSources } = await import('/code-sources.js');
-    const source = createCodeSources(window, { core: { distribution: 'dev' } });
+    const source = createCodeSources(window, { core: { distribution: 'dev' }, pluginVersion });
     const text = await source.readServer(source.defaultUrl);
     const preflight = await fetch(source.defaultUrl + '/health', { method: 'OPTIONS' });
     const shared = await source.shareCode(source.defaultUrl, '演练成功口令', { account: 'synthetic-account' });
     return { url: source.defaultUrl, textLength: text.length, community: source.communityConfirmations, preflight: preflight.status, shared };
-  });
+  }, rewards.manifest.version);
   assert.equal(result.url, 'https://redeem.3gs.xyz');
   assert.equal(result.community, true);
   assert.equal(result.preflight, 204);
   assert.equal(result.shared, true);
   assert.equal(reports.length, 1);
   assert.match(reports[0].account, /^[a-f0-9]{64}$/);
-  await writeFile(out + '/browser.json', JSON.stringify({ ...result, live: 'Trusted HTTPS list and CORS; simulated registration and success report; no production report written' }, null, 2));
+  assert.equal(reports[0].pluginVersion, rewards.manifest.version);
+  await writeFile(out + '/browser.json', JSON.stringify({ ...result, pluginVersion: reports[0].pluginVersion, live: 'Trusted HTTPS list and CORS; simulated registration and success report; no production report written' }, null, 2));
   console.log('PASS: Chrome trusted HTTPS + cross-origin list, simulated direct success with persistent browser identity');
 } finally { await browser.close(); }

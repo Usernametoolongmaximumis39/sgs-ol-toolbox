@@ -36,6 +36,10 @@ test('Full and Lite trust the same maintained sources and exact issued rollback 
   const study = await makePluginPackage(await bundlePlugin('match-study'));
   assert.equal(classifyPackage(study, dev), 'native');
   assert.equal(classifyPackage(study, lite), 'native');
+  const oldTaoyuan = { manifest: { id: 'taoyuan', version: '0.1.7' }, sha256: history['0.7.135'].taoyuan };
+  assert.equal(classifyPackage(oldTaoyuan, lite), 'native');
+  assert.throws(() => classifyPackage({ ...oldTaoyuan, sha256: '0' + oldTaoyuan.sha256.slice(1) }, lite), /阻止页面执行/);
+  assert.throws(() => classifyPackage({ ...oldTaoyuan, sha256: history['dev-0.7.133'].taoyuan }, lite), /阻止页面执行/);
   for (const id of ['taoyuan', 'match-study']) {
     const pkg = await makePluginPackage(await bundlePlugin(id));
     assert.equal(classifyPackage(pkg, lite), 'native');

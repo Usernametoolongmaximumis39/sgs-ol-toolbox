@@ -23,7 +23,7 @@ export function mergeCodeText(current, incoming) {
   return { text: codes.join('\n'), count: parsed.codes.length, added: codes.length - previous.codes.length, invalid: parsed.invalid };
 }
 
-export function createCodeSources(win, { core } = {}) {
+export function createCodeSources(win, { core, pluginVersion } = {}) {
   const defaultUrl = win.location?.hostname === '127.0.0.1' && win.location?.protocol === 'http:' ? win.location.origin : DEFAULT_CODE_SERVER;
   const sessionKey = Symbol.for('sgs.ol.toolbox.daily-rewards.server-session');
   const serverSession = win[sessionKey] ||= { checked: false, text: '', url: '', promise: null };
@@ -103,6 +103,7 @@ export function createCodeSources(win, { core } = {}) {
         const accountHash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('redeem.3gs.xyz:v1:' + account)))].map(value => value.toString(16).padStart(2, '0')).join('');
         if (signal?.aborted || !current()) return false;
         report = { code, account: accountHash, confirmed: true };
+        if (direct) report.pluginVersion = pluginVersion;
         const edition = core?.distribution;
         if (['dev', 'full', 'lite'].includes(edition)) report.coreEdition = edition;
       }
