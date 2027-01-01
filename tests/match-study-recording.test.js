@@ -7,6 +7,7 @@ import { createPluginNative } from '../src/core/plugin-native.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { createRecording } from '../src/plugins/match-study/recording.js';
 import { cleanDeal } from '../src/plugins/match-study/opening.js';
+import { observeStudy } from '../src/plugins/match-study/observation.js';
 import { observeChoices } from '../src/shared/stats/observe.js';
 import { enable, record, nextSend, resultsRevision, studyScope } from '../src/shared/stats/store.js';
 import { grantTraining, trainingRevision, boardRevision, legacyTrainingRevision } from '../src/shared/stats/training.js';
@@ -58,7 +59,7 @@ function sample(t, revision = trainingRevision, study = true, withRewards = fals
     state.permit.training.rev = revision;
   }
   f.state = state;
-  const observation = observeChoices(ctx, state.permit, () => f.valid, (key, item, at) => {
+  const observation = (study ? observeStudy : observeChoices)(ctx, state.permit, () => f.valid, (key, item, at) => {
     f.events.push([key, item]);
     record(state, globalThis, at, state.permit.epoch, key, item);
   }, assert.fail, () => f.now);
@@ -334,4 +335,132 @@ test('rewards belong only to the first deal, even when its seat verification tim
       assert.deepEqual(f.games[0].events.filter(r => r[0] === 18), [[18, 0, 2079, 2079, 2070]]);
     assert.deepEqual(f.games.at(-1).events.filter(r => r[0] === 18), []);
   }
+});
+
+test('Data, msg and typed targets work through the real listener, queue and settlement', async t => {
+  const f = sample(t);
+  for (const wrap of [v => ({Data:v}), v => ({msg:v}), v => ({Msg:{data:{ProtoObj:v}}}), v => ({Protocol:v})]) {
+    f.start(wrap(deck));
+    f.emit('SmsgGameSetCharacter', wrap({Infos:[{SeatID:0,CharacterID:1},{SeatID:1,CharacterID:2}]}));
+    f.emit('GsCGamephaseNtf', wrap({seatId:0,round:4}));
+    f.emit('PubGsCUseCard', wrap({SeatID:0,CardID:44,DestSeatIDs:new Uint8Array([1])}));
+    f.emit('PubGsCUseSpell', wrap({SrcSeatID:1,SpellID:99,Targets:new Uint16Array([0])}));
+    f.emit('GsCUpdateHpNtf', wrap({SeatID:1,HP:2}));
+    f.end();
+    await flush();
+  }
+  assert.equal(f.results.length, 4);
+  assert.equal(f.state.days[0].aiQueue.length, 4);
+  for (const game of f.games) assert.deepEqual(game.events.filter(r => [6,7,8,9].includes(r[0])),
+    [[6,0,4],[7,0,44,0,1,1],[8,1,99,0,0],[9,1,32770]]);
+});
+
+test('a quiet seat that became ready on time is not lost when the first turn arrives late', async t => {
+  const f = sample(t);
+  f.seats[0].Seat.IsFull = false;
+  f.start(); f.roster();
+  f.emit('PubGsCMoveCard', {FromZone:1,ToZone:5,CardCount:4,ToID:0});
+  f.now += 50;
+  f.seats[0].Seat.IsFull = true;
+  await flush(110);
+  f.now += 3150;
+  f.turn(); f.play(); f.end();
+  await flush();
+  assert.equal(f.games.length,1);
+  assert.deepEqual(f.games[0].events.find(r => r[0] === 11),[11,255,0,1,5,4]);
+  assert.match(f.status().textContent, /开局已确认 1 局/);
+});
+
+test('a public occupied reinforcement can first appear on HP, without a synthetic refresh', async t => {
+  for (const shown of [true,false]) {
+    const f = sample(t);
+    f.start(); f.roster(); f.turn(); f.play();
+    f.seats.push({Seat:{Index:2, IsFull:true, IsGeneralShow:shown, Hp:1, General:{GeneralID:5025}}});
+    f.emit('GsCUpdateHpNtf',{msg:{SeatID:2,HP:1}});
+    f.end([{SeatID:2,Result:1}]);
+    await flush();
+    assert.deepEqual(f.games[0].events.filter(r => r[0] === 2 && r[1] === 2),[[2,2,shown ? 5025 : 0]]);
+  }
+});
+
+test('only an explicit public use counts as a virtual play, a passive tactic is never a decision', async t => {
+  const f = sample(t, trainingRevision, true, true);
+  const valid = {CastSeatID:0,SpellID:111,useType:1};
+  for (const payload of [{ ...valid, useType:2 }, {...valid, CastSeatID:255}, {...valid, msg:{hidden:1}},
+    {...valid, SpellID:0}, valid]) {
+    f.scene.PveMgr.UserGameData = {itemId:[2001]};
+    f.start(); f.roster(); f.turn();
+    f.emit('decodeRogueLikeItemEffectNtf',{ItemID:2001, ItemParams:[0], error_id:0});
+    f.emit('MsgNtfUseCardType', {Data:payload});
+    f.end();
+    await flush();
+  }
+  assert.equal(f.results.length,5);
+  assert.equal(f.games.length,1);
+  assert.deepEqual(f.games[0].events.filter(r=>r[0]===7 || r[0]===8),[[7,0,0,111,1]]);
+});
+
+test('hidden, conflicting, replayed and interrupted inputs cannot leave a private value in the journal', async t => {
+  const f = sample(t);
+  let reads=0;
+  for (const veto of [{hidden:1}, {IsReplay:true}, {is_viewer:1}, {IsResume:true}]) {
+    f.start(); f.roster(); f.turn(); f.play();
+    f.emit('PubGsCUseCard',{ SeatID:1, get CardID(){ reads++;return 441144; }, msg:{Data:veto} });
+    f.end();
+    await flush();
+  }
+  assert.equal(reads,0);
+  assert.equal(f.games.length,1);
+  assert.doesNotMatch(JSON.stringify(f.state), /441144/);
+  f.start(); f.turn(); f.play();
+  f.emit('CsClientReconnectinfoNtf');
+  f.end();
+  await flush();
+  assert.match(f.status().textContent,/录制中断/);
+  f.fight();
+  await flush();
+  assert.equal(f.games.length,2);
+});
+
+test('old grants retain their original action paths. Scripted clicks never enable diagnostic sharing', async t => {
+  for (const revision of [legacyTrainingRevision, boardRevision, trainingRevision]) {
+    const f = sample(t,revision);
+    const box = f.status();
+    box.open = box.closest('[data-shr-stats]').open = true;
+    box.querySelector('input').click();
+    f.start(); f.roster();
+    f.emit('GsCGamephaseNtf',{Data:{SeatID:0,Round:1}});
+    f.play(); f.end();
+    await flush();
+    assert.equal(f.results.length,1);
+    assert.equal(f.games.length, Number(revision===trainingRevision));
+    assert.equal(f.recording.diagnostics(f.state.days[0].day),undefined);
+    assert.equal(box.querySelector('input').checked,false);
+    assert.doesNotMatch(JSON.stringify(f.state),/recording-1|diagnostics/);
+  }
+});
+
+test('one concealed equipment slot never erases public neighbours or runs hidden getters', async t => {
+  const f=sample(t);
+  let reads=0;
+  const hidden={data:{Msg:{is_hidden:1}},get CardID(){reads++; return 614453;}};
+  f.seats[1].Seat.EquipCards=[{Card:{CardID:39}},hidden];
+  f.seats[1].Seat.JudgeCards=[{CardID:40},{Card:hidden}];
+  Object.defineProperty(f.seats[1].Seat,'HandCards',{get(){reads++;return [614453];}});
+  f.fight();
+  await flush();
+  assert.equal(reads,0);
+  assert.deepEqual(f.games[0].events.filter(r=>r[0]===13||r[0]===14),[[13,1,39],[14,1,40]]);
+  assert.doesNotMatch(JSON.stringify(f.state),/614453/);
+});
+
+test('distinct enqueue and receipt counters ignore retries and stale callbacks, and stay local', t => {
+  const f=sample(t), saved=f.recording.queued(), first=f.recording.receipt(true,'q');
+  const last=f.recording.receipt(false,'q');
+  saved('q'); saved('q');
+  first(false); first(true,false); first(true,false); last(true,true); last(true,true);
+  assert.match(f.status().textContent,/已入队 1 局.*\n本次入队中，首段已确认 1 局，整局收齐 1 局/);
+  f.close();
+  saved('late'); last(true,true);
+  assert.doesNotMatch(f.status().textContent,/收齐 1 局|已入队/);
 });
