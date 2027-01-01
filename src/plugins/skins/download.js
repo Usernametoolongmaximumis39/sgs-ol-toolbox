@@ -5,6 +5,7 @@ import { read } from '../../shared/info-runtime.js';
 import { requestNative } from '../../shared/request-native.js';
 import { cachedNativeWindow, isMountedWindowNode } from '../../shared/window-cache.js';
 import { OL_FILES, OL_ROOT } from './ol-assets.js';
+import { previewArtPath } from './upcoming-assets.js';
 
 const SKIN_INFO = 'SkinInfoWindow';
 
@@ -12,6 +13,11 @@ const SKIN_INFO = 'SkinInfoWindow';
 // can also have a skin model, but switching original forms uses the general.
 function currentArt(detail) {
   const data = detail.skinData, vo = data?.skinBaseVo;
+  if (data?.artOnly) {
+    if (data.artMissing || typeof vo?.SkinBigUrl !== 'function' ||
+        !data.upcoming?.skinId || vo.skinID !== data.upcoming.skinId) return null;
+    return { source: vo, state: 1, name: data.upcoming.name, id: vo.skinID, preview: data.upcoming };
+  }
   const mode = detail.curOriSkinMode || 1;
   if (data?.isGeneral && (!vo?.SkinBigUrl || mode > 1)) {
     const general = detail.generalinfo;
@@ -74,7 +80,7 @@ export function createSkinDownload(ctx) {
       if (ctx.scope.signal.aborted || ctx.permissions?.has?.('files') === false || ctx.native?.account?.().id !== account) return false;
       const next = refresh();
       return next && action.visible && detail === owner && watched === observed && art.source === next.source &&
-        art.id === next.id && art.state === next.state && art.raw === next.raw;
+        art.id === next.id && art.state === next.state && art.raw === next.raw && art.preview === next.preview;
     };
     busy = true; failedSkin = null; refresh();
     try {
@@ -82,17 +88,30 @@ export function createSkinDownload(ctx) {
       if ((permission !== true && !await permission) || !current()) return;
       const laya = win.Laya ?? win.laya;
       const raw = art.raw ?? art.source.SkinBigUrl(art.state);
-      const url = new URL(laya.URL?.formatURL ? laya.URL.formatURL(raw) : raw, doc.baseURI);
+      // The preview VO returns an already resolved official static PNG.
+      const url = new URL(!art.preview && laya.URL?.formatURL ? laya.URL.formatURL(raw) : raw, doc.baseURI);
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw Error('官方原画地址无效');
+      if (art.preview) {
+        const path = previewArtPath(art.id, 'art');
+        if (!path || url.origin !== 'https://web.sanguosha.com' || !url.pathname.endsWith('/' + path)) throw Error('官方原画地址无效');
+      }
       const file = raw.startsWith(OL_ROOT) && OL_FILES.get(raw.slice(OL_ROOT.length));
       let blob;
       if (file && ctx.skinWindows?.loadArt) {
         const bytes = await ctx.skinWindows.loadArt(raw, file.sha256, file.bytes);
         blob = new win.Blob([bytes], { type: 'image/png' });
       } else {
-        const response = await win.fetch(url.href, { signal: ctx.scope.signal, credentials: 'omit' });
+        const response = await win.fetch(url.href, { signal: ctx.scope.signal, credentials: 'omit', redirect: art.preview ? 'error' : 'follow' });
+        if (art.preview && response.status === 404) {
+          if (current()) ctx.notify('该皮肤暂无原画。');
+          return;
+        }
         if (!response.ok) throw Error('原画下载失败：HTTP ' + response.status);
         blob = await response.blob();
+        if (art.preview) {
+          const signature = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
+          if (![137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => byte === signature[i])) throw Error('官方路径未返回 PNG 原画');
+        }
       }
       if (!current()) return;
       if (!blob.size || (blob.type && !blob.type.startsWith('image/'))) throw Error('官方路径未返回图片文件');

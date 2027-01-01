@@ -243,6 +243,12 @@
     "match-study": "b4631fb8c44f8c062646412e4d4da090275e522db579080ac2564fa26d725a98",
     "taoyuan": "cc3298387efc491a8af882e93688604c8de67715d15ae4d1141c009fcffd15f9"
   },
+  "0.7.137": {
+    "player-info": "f78a53ba5b4074662e285aa1005834b8ee549d62ecb5c04891956c5dfa57e3de",
+    "effects": "8cf732991986dc94e8fbfe0de6fa84fdab00a9576c4500c9c45345f75769fe20",
+    "skins": "40ba892be384cb211e8910a1b00aeebcf2a9229d61c1b1c3a3467746ee8931ec",
+    "stargazing": "68d428e81d908f7594dcbeda1eccd3e54b427cce39911418e1ed3658ad470871"
+  },
   "dev-0.7.133": {
     "taoyuan": "ea5f0bffbdcd4a4efdbdc337bcfdd9220313ecbf56f548dd062e1df0a1fedee0",
     "match-study": "b344dbfc4ae8d37cc7f37d53921722bd8644b188df71bf62423fd4e7094a326c",

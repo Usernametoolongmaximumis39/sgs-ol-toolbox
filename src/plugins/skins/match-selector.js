@@ -52,7 +52,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
   const crossActions = [];
   const sources = [{ value: 'ol', label: 'OL' }, { value: 'cross', label: '一将成名', open: openYjcm },
     { value: 'mobile', label: '移动版', open: openMobile }];
-  let closeCatalogue, tabs, embedded, tabEvent, resetAction, disposed = false;
+  let closeCatalogue, tabs, embedded, tabEvent, resetAction, choosingUpcoming, disposed = false;
   let sameName = new Map(), sameNameFailed = false;
   let palette = theme.palette;
 
@@ -108,9 +108,16 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
     };
   }
 
+  function cancelUpcoming() {
+    if (!choosingUpcoming) return;
+    const { paint } = choosingUpcoming;
+    choosingUpcoming = null;
+    paint();
+  }
   function chooseSource(source) {
     const target = visible() && crossEnabled() && portraitTarget();
     if (!target) return;
+    cancelUpcoming();
     closeCatalogue?.();
     closeCatalogue = null;
     if (!source.open) { tabs?.OnlyUpdateTab(0); return; }
@@ -196,7 +203,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
     if (readInventory(inventory).owned === true) return card;
   }
   function show(card, option) {
-    const borrowed = Boolean(option.sourceName || option.variant);
+    const borrowed = Boolean(option.sourceName || option.variant || option.upcoming);
     const hasRules = option.forms?.count > 1 && Boolean(openForms);
     const hasVoices = Boolean(option.sourceName && openVoice) && typeof read(() => ctx.game.getClass('GeneralCard').GetInstance) === 'function';
     // Owned portraits keep their native hit area. Only local-only choices
@@ -209,7 +216,8 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
       button.pos(card.x, card.y);
       button.mouseEnabled = true;
       button.zOrder = 40;
-      const caption = option.variant ? '' : borrowed ? `${option.sourceName} · 本地` : other ? '本地使用' : '未开通 · 本地使用';
+      const caption = option.upcoming ? '预告 · 本地' : option.variant ? '' :
+        borrowed ? `${option.sourceName} · 本地` : other ? '本地使用' : '未开通 · 本地使用';
       label = textNode(laya, caption, 5, 4, card.width - 10, 20);
       label.stroke = 2;
       label.strokeColor = '#21170b';
@@ -222,6 +230,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
     }
     function paint() {
       if (!button) return;
+      if (option.upcoming) label.text = choosingUpcoming?.option === option ? '加载中…' : '预告 · 本地';
       if (option.variant) label.text = officialCard(option) ? '对外显示官方版' : '本地使用';
       const focused = stage.focus === button;
       label.visible = borrowed || focused || hovered;
@@ -234,6 +243,24 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
     }
     function apply(config, voice) {
       if (!available()) throw new Error('皮肤选项已变化，请重新选择。');
+      if (option.upcoming) {
+        if (choosingUpcoming?.option === option) return;
+        cancelUpcoming();
+        const request = choosingUpcoming = { option, paint };
+        paint();
+        const current = () => choosingUpcoming === request && available();
+        void local.selectUpcoming(option.upcoming, selectingGeneral, current).then(result => {
+          if (!current()) return;
+          view.clickCheck = false;
+          owner.Close();
+          ctx.notify?.(result === 'applied' ? '已使用预告皮肤，仅自己可见。' : '已记住预告皮肤，上场后仅自己可见。');
+        }).catch(error => { if (current()) ctx.notify?.(error.message); }).finally(() => {
+          if (choosingUpcoming === request) choosingUpcoming = null;
+          if (!disposed && !button.destroyed) paint();
+        });
+        return;
+      }
+      cancelUpcoming();
       if (other) local.selectOtherNative(other.target, option.id, config, voice);
       else local.selectNative(generalId(), option, selectingGeneral, config, voice);
       const official = officialCard(option);
@@ -277,6 +304,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
       close() { closeVoice?.(); closeRules?.(); } };
   }
   function remove(card, action) {
+    if (choosingUpcoming?.option === action.option) cancelUpcoming();
     action.close();
     if (stage.focus === action.button) stage.focus = null;
     if (action.button && !action.button.destroyed) action.button.destroy(true);
@@ -285,7 +313,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
   const stockUpdate = view.updateContent;
   const supportsSameName = [stockUpdate, view.itemClick, view.composeSkinClick].every(method => typeof method === 'function');
   const nextSameName = () => supportsSameName && !sameNameFailed && canChooseNative() && ctx.native.account().id === account &&
-    (Array.isArray(view.list) || view.list == null && view.generalInfo) ? local.sameNameSkins(generalId(), view.list ?? []) : new Map();
+    (Array.isArray(view.list) || view.list == null && view.generalInfo) ? local.sameNameSkins(generalId(), view.list ?? [], !other) : new Map();
   const offSameName = supportsSameName ? [
     ctx.scope.patch(view, 'itemClick', original => function (event, ...args) {
       if (this === view && other) {
@@ -303,7 +331,13 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
       if (this !== view) return Reflect.apply(original, this, args);
       sameName = nextSameName();
       const originalList = view.list;
-      if (sameName.size) view.list = [...(originalList ?? []), ...[...sameName.values()].map(option => option.vo)];
+      if (sameName.size) {
+        // A presale VO can already be present in the native list. Keep one
+        // card and route it through the same local-only path as art-only rows.
+        const originalIds = new Set(originalList?.map(vo => Number(vo?.skinID)));
+        view.list = [...(originalList ?? []), ...[...sameName.values()].filter(option =>
+          !originalIds.has(option.id)).map(option => option.vo)];
+      }
       function draw() {
         const result = Reflect.apply(original, view, args);
         ensureClassicCard(view);
@@ -329,7 +363,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
             card.skinName.text = extra.name;
             card.ToolTip = extra.name;
           }
-          if (other || extra?.variant) {
+          if (other || extra?.variant || extra?.upcoming) {
             if (card.blackbg) card.blackbg.visible = false;
             if (card.bg) card.bg.mouseEnabled = true;
           }
@@ -370,7 +404,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
     }));
   }
   const unpatch = ctx.scope.patch(view, 'closeSelectSure', original => function (...args) {
-    if (other) { view.clickCheck = false; return; }
+    if (other || sameName.get(Number(view.closeSelectSkinId))?.upcoming) { view.clickCheck = false; return; }
     if (pairedSkin) {
       view.clickCheck = false;
       if (scene !== ctx.game.getScene() || account !== ctx.native.account().id ||
@@ -381,7 +415,11 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
       try { local.clearNative(Number(owner.generalID) || generalId()); }
       catch (error) { ctx.notify?.(error.message); }
     }
-    if (classicOnly(view)) { view.clickCheck = false; return; }
+    // With no official skins the classic card is a local reset only.
+    if (classicOnly(view) || (!view.list?.length && [...sameName.values()].some(option => option.upcoming))) {
+      view.clickCheck = false;
+      return;
+    }
     return Reflect.apply(original, this, args);
   });
   const stops = [];
@@ -415,6 +453,7 @@ function attachSelector(ctx, local, laya, owner, openYjcm, openForms, openMobile
     if (other) return tx.hide(owner);
     if (embedded) tx.set(embedded.panel, 'visible', embedded.wasVisible);
     for (const action of crossActions) tx.hide(action.button);
+    for (const action of actions.values()) if (action.option.upcoming) tx.hide(action.button);
     for (const card of view.itemList ?? []) if (sameName.has(Number(card.SkinID))) tx.hide(card);
     shortcuts.screenshot(tx);
   }, check(allowCrossServer) {

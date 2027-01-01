@@ -495,12 +495,18 @@ export function createStatsView(ctx, requestUpdate) {
       lines[1].text = row.second; lines[2].text = row.roles || row.third; lines[3].text = row.roles ? row.third : ''; lines[3].visible = Boolean(row.roles);
       for (const [i, line] of lines.entries()) {
         line.y = lineY[i];
-        line.width = position.width - 24; line.fontSize = 12; line.wordWrap = false; line.overflow = 'hidden';
+        const fitDdz = row.roles && (i === 1 || i === 2);
+        line.x = fitDdz && position.width === 208 ? 8 : 12;
+        line.width = position.width - line.x * 2; line.fontSize = 12; line.wordWrap = false;
+        // Laya truncates hidden text before reporting textWidth. Measure both DDZ lines in full.
+        line.overflow = fitDdz ? 'visible' : 'hidden';
       }
       if (showReport) lines[row.roles ? 3 : 2].width = reportX - 16;
       lines[0].fontSize = 14; lines[1].fontSize = row.second.length > 22 ? 12 : 14;
       lines[1].bold = true;
-      if (row.roles) while (lines[2].textWidth > lines[2].width && lines[2].fontSize > 10) lines[2].fontSize--;
+      if (row.roles) for (const line of [lines[1], lines[2]]) {
+        while (line.textWidth > line.width && line.fontSize > 10) line.fontSize--;
+      }
       lines[0].x = 12 + leading;
       lines[0].width = badgeX - lines[0].x - 8;
       while (lines[0].textWidth > lines[0].width && lines[0].text.length > 2) lines[0].text = lines[0].text.replace(/…$/, '').slice(0, -1) + '…';

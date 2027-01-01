@@ -17,6 +17,21 @@
 
 隔离插件无法直接操作游戏页面或自由访问网络。游戏查询和消费入口限旧周月卡，联网查询限工具箱版本，上传限纯文字插件反馈，外链限官网新闻页。查卡、打开直购、发送反馈及跳转官网都需逐次确认。发起直购不能作为付款依据。
 
+### 手写 JSON 导入
+
+浏览器核心 0.7.146、微端底层 1.0.100 起，可把下面的内容保存为 UTF-8 的 `note.json`，在「插件市场 → 插件目录 → 导入插件包」选择文件，允许启动后再授权面板。打开工具页就能看到便签。
+
+```json
+{
+  "manifest": { "id": "mine.note", "name": "手写便签", "permissions": ["panel"] },
+  "code": "return {async activate(ctx) { if (await ctx.permissions.request('panel', '在工具页显示便签')) ctx.ui.showPanel('记得整理今天的对局笔记。'); }}"
+}
+```
+
+自用文件无需市场登记或签名。选用独立 ID，`code` 写返回插件对象的函数体。省略摘要时工具箱在本机打包，代码里可以省略重复的清单。默认版本为 0.1.0，声明面板时默认显示在工具页。省略 `permissions` 默认没有额外权限，声明 `journalEvents` 时仍需申请牌局事件权限。
+
+已有摘要必须与原文件内容一致。未登记且未声明权限的旧包也会隔离运行。只能使用隔离接口，不能直接访问页面和游戏对象。投稿或市场分发仍须遵守完整包格式。
+
 ### 按需申请
 
 `ctx.permissions.has(name)` 检查当前是否获准，`ctx.permissions.status(name)` 可区分未声明、待询问、已拒绝和已允许。调用 `await ctx.permissions.request(name, reason)` 时用不超过 160 字的单行文字说明这次用途。未获准就停止相应操作。支持批量申请时，用 `ctx.permissions.list()` 查看声明项，`ctx.permissions.describe(name)` 查询对应能力及状态，`await ctx.permissions.requestAll(names, reason)` 返回逐项布尔值，不能直接把整个结果当成同意。

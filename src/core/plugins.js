@@ -2,7 +2,7 @@ import { acquirePluginStyles, mountPluginUI } from '../ui/plugin-ui.js';
 import { PluginScope } from './plugin-scope.js';
 import { advancedSkinOption } from '../shared/skin-options.js';
 import { verifiedOlArt } from './verified-resource.js';
-import { classifyPackage, compilePackage, compiledDigest, snapshotPackage, verifyPackage, validateManifest } from './packages.js';
+import { classifyPackage, compilePackage, compiledDigest, prepareFilePackage, snapshotPackage, verifyPackage, validateManifest } from './packages.js';
 import { startIsolated } from './isolation/runtime.js';
 import { usesRuntimePermissions } from '../shared/plugin-permissions.js';
 import { approvalKey, approved, launchGrant, permissionSession, remembered, setBrowserPermission } from './isolation/permissions.js';
@@ -20,6 +20,10 @@ const receivesEvent = (slot, type) => !slot.journalEvents || slot.journalEvents.
   type === 'MsgGamePlayCardNtf' || type === 'toolbox:gap';
 
 const isolated = new WeakMap();
+// The desktop market converts files in the main process. Its game tabs
+// only load verified records and never need the file authoring adapter.
+const browserFilePackage = typeof __SGS_TOOLBOX_MICROCLIENT__ !== 'undefined' && __SGS_TOOLBOX_MICROCLIENT__
+  ? null : prepareFilePackage;
 
 // A foreign package is never evidence of a deliberate downgrade. Keep an
 // incompatible copy of the same plugin, which may work after a core update.
@@ -830,9 +834,10 @@ export class PluginManager {
     const maintenance = s.maintenance || (starting ? 'restarting' : undefined);
     return { ...s.module.manifest, ...access, enabled: s.record.enabled, active: s.active, error, ...(maintenance ? { maintenance } : {}), hasPrevious: !!previous, rolledBack, source: s.record.active && !builtinFallback ? '插件市场 / 文件' : '内置' };
   }).sort(comparePluginOrder); }
-  install(pkg, { updateOnly = false, expectedVersion, backgroundReady, requestPermissions } = {}) {
+  install(pkg, { updateOnly = false, expectedVersion, backgroundReady, requestPermissions, fromFile = false } = {}) {
     return this.serial(async () => {
-      pkg = snapshotPackage(pkg);
+      pkg = browserFilePackage && fromFile && !updateOnly && !backgroundReady
+        ? await browserFilePackage(pkg, this.#nativePins) : snapshotPackage(pkg);
       const { id, version } = pkg.manifest;
       const module = await this.#load(id, pkg);
       assertInstallVersion(this.slots.get(id)?.module.manifest.version, version, { updateOnly, expectedVersion });

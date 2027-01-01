@@ -1,8 +1,8 @@
 import { EFFECTS_ICON } from '../../ui/plugin-icons.js';
 import { OPTIONS, OTHER_OPTIONS, OPTION_GROUPS, EFFECT_LEVELS, createEffectController } from './native.js';
 
-export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.28', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '原版截图时暂时显示被屏蔽且仍在播放的特效，截图后继续按原设置屏蔽。', minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
+export const manifest = { id: 'effects', name: '特效屏蔽', version: '0.5.29', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '祈愿台、祈福、绘卷、翻翻、夺宝和寻宝阁可临时跳过出货动画，离开页面或切换奖池后恢复。每次点击都可能消耗道具。翻翻和新版夺宝可点「取消待抽」，已发出的抽取不能撤销。', minCoreVersion: '0.6.37', categories: ['tools'], icon: EFFECTS_ICON, priority: 20000,
     description: '按需屏蔽对局特效与界面提醒' };
 export function activate(ctx) {
   const panels = new Set();

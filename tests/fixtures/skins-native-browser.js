@@ -77,9 +77,9 @@ export function setupSkinFixture() {
       const art = new L.Sprite(); art.size(70, 138); this.addChild(art); this.generalTex = art;
       const paint = gray => { art.graphics.clear(); art.graphics.drawRect(0, 0, 70, 138, gray ? '#4c4b48' : '#635941', ['#c3c0b4', '#b88ecb', '#d5af57', '#d57387', '#dfc47a'][this.data.skinlevel1()], 3); };
       Object.defineProperty(art, 'Gray', { get: () => this.gray, set: value => { this.gray = value; paint(value); } }); paint(false);
-      label(art, generals.find(g => g.ItemID === this.data.generalID).ItemName, 4, 20, 62, 55, '#fff3d3', 18);
+      label(art, generals.find(g => g.ItemID === this.data.generalID)?.ItemName ?? this.baseData?.upcoming?.name.split('*')[1], 4, 20, 62, 55, '#fff3d3', 18);
       label(art, this.data.skinname, 5, 90, 60, 35, '#e6d1a1', 10);
-      label(art, ['普通', '稀有', '史诗', '传说', '限定'][this.data.skinlevel1()], 20, 1, 50, 20, '#f6ddb0', 11);
+      if (!this.baseData?.artOnly || this.baseData.upcoming.quality) label(art, ['普通', '稀有', '史诗', '传说', '限定'][this.data.skinlevel1()], 20, 1, 50, 20, '#f6ddb0', 11);
       art.mouseEnabled = true; art.on('click', this, () => clicks++);
       if (this.isDiscount) label(this, '朱砂特惠 120', -10, 154, 100, 25, '#8cd085', 11);
     }
@@ -173,14 +173,21 @@ export function createSkinFixtureOwner() {
   f.label(owner.breakSkinSp, '朱砂 1000   分解多余皮肤', 0, 0, 288, 28, '#e4bd78', 14);
   owner.onCreateGeneralSkinPanelItem = function (x, y, rows) {
     const panel = new L.Sprite(); panel.pos(x, y); panel.size(rows.length * 115, 180); panel.skinVos = rows.slice(); panel.Clear = () => {}; panel.ClearDraw = () => { panel.Drawed = false; };
-    panel.Draw = () => { panel.Drawed = true; for (const card of panel._children) card.Draw?.(); };
-    rows.forEach((row, i) => {
-      if (row.isGeneral) { f.label(panel, '经典形象', i * 115, 0, 90, 164, '#c7c0ae', 14); return; }
-      const card = new f.Card(); card.pos(i * 115 + 8, 8); card.InitData(row.skinBaseVo); panel.addChild(card);
-      card.baseData = row;
-      const draw = card.draw; card.draw = function () { draw.call(this); if (this.generalTex) this.generalTex.Gray = !f.inventory.get(row.skinBaseVo.skinID)?.length; };
-    });
-    panel.items = panel._children.filter(node => node instanceof f.Card);
+    panel.updateItemUIs = () => {
+      panel.destroyChildren();
+      panel.skinVos.forEach((row, i) => {
+        if (row.isGeneral) { f.label(panel, '经典形象', i * 115, 0, 90, 164, '#c7c0ae', 14); return; }
+        const card = new f.Card(); card.pos(i * 115 + 8, 8); card.InitData(row.skinBaseVo); panel.addChild(card);
+        card.baseData = row;
+        if (row.upcoming && f.presale?.clicks) {
+          card.onBaseClick = f.presale.clicks.prototype.onBaseClick;
+          card.on('click', card, f.presale.clicks.prototype.onClick);
+        }
+        const draw = card.draw; card.draw = function () { draw.call(this); if (this.generalTex) this.generalTex.Gray = !row.artOnly && !f.inventory.get(row.skinBaseVo.skinID)?.length; };
+      });
+      panel.items = panel._children.filter(node => node instanceof f.Card);
+    };
+    panel.Draw = () => { panel.Drawed = true; panel.updateItemUIs(); for (const card of panel.items) card.Draw(); };
     this.skinPanel.addChild(panel); this.panelItem.push(panel);
   };
   owner.getLineBackItem = function () {
@@ -211,4 +218,73 @@ export function createSkinFixtureOwner() {
     game: { getConfigData: () => f.crystalConfig, getSelf: () => ({ ClientId: f.accountId }), getClass: () => null,
       getServerProxy: () => ({ _events: { ClientSkinFromRep: { caller: f.gsm }, DbsCcMovegoodsRep: { caller: f.gm } } }) } };
   return owner;
+}
+
+// Presale records are available from the native lookup, never in the open catalogue.
+export function prepareUpcomingSkins() {
+  const f = window.skinFixture;
+  const now = Date.now() + 8 * 3600000;
+  const day = n => new Date(now + n * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
+  const period = n => day(n) + 'T150000;' + day(n + 30) + 'T235959';
+  const row = (skinID, name, offset) => ({ skinID, baseID: 6100000 + skinID, name, skinlevel: '0,4', SellTime: period(offset) });
+  const upcoming = [
+    row(10211, '春风入蜀*刘备', 2), row(10111, '踏雪观梅*曹操', 1),
+    row(10411, '云开见月*司马昭', 1), row(10311, '金戈铁马*吕布', 2),
+  ];
+  const old = [
+    row(10101, '枭雄天下0*曹操', -3), row(10201, '仁德昭烈1*刘备', -40),
+    { skinID: 10102, name: '枭雄天下4*曹操', baseID: 6110102, UpdateTime: '2;' + day(1) + 'T150000;0' },
+  ];
+  const records = upcoming.map(({ skinID, baseID, name, SellTime }) => Object.freeze({
+    ...f.skins[0], skinID, baseID, generalID: Math.floor(skinID / 100), skinname: name.split('*')[0],
+    skinlevel: '0,4', skinlevel1: () => 4, SellTime, IsInComposeTime: false, IsInPresaleTime: true,
+    SkinBigUrl: () => 'native/' + skinID, painter: '', CanCompose: true, CanDecompose: true,
+  }));
+  const catalogue = new Map(f.generals.map(g => [g.ItemID,
+    [...f.skins, ...records].filter(s => s.generalID === g.ItemID)]));
+  const missing = row(10112, '尚无卡片*曹操', 20);
+  const item = [...old, ...upcoming, missing];
+  const get = f.ctx.game.getConfigData;
+  const getDispatcher = f.ctx.game.getDispatcher;
+  const goods = { root: { goodslist: { goods: [...f.crystalConfig.root.goodslist.goods,
+    { ID: 6200009, TypeID: 36, name: '力撼天地*神典韦', period: 315360000, PropPosID: 4, PicID: 22901, usedeffect: '22901' },
+    { ID: 7074701, TypeID: 124, usedeffect: '22901' },
+  ] } } };
+  const state = f.presale = {
+    catalogue, records, old, missing, goods, details: [], config: { root: { manu: { item } } },
+    snapshot: () => JSON.stringify([f.gsm.skinNewList, f.gsm.collectNewList, [...f.inventory], f.skins,
+      f.ctx.settings.get('readRecent:1001', []), item, goods]),
+    restore() {
+      f.ctx.game.getConfigData = get;
+      f.ctx.game.getDispatcher = getDispatcher;
+      delete f.gsm.GetGeneralSkinIncludeHide;
+      delete f.presale;
+    },
+  };
+  f.ctx.game.getConfigData = key => key === 'cha_gs_dbs_fs_skininfo' ? state.config : state.goods;
+  const dispatcher = new window.Laya.EventDispatcher();
+  dispatcher.ShowTextPrompt = message => { state.prompt = message; };
+  dispatcher.on('OPEN_WINDOW', { WindowInstanceDict: { getStringKey: key =>
+    (key === 'BigSkinWindow' ? state.big : key === 'SkinInfoWindow' && state.detail) || null } }, () => {});
+  dispatcher.ShowWindowAfterCloseOther = (key, closeOther, ...args) => {
+    if (closeOther === null && key === 'SkinInfoWindow' && args[1]?.hideComposeSection === false) {
+      const popup = state.detail = window.Laya.stage.addChild(new state.Detail());
+      popup.args = args;
+      popup.Close = () => {
+        popup.closeing = true;
+        dispatcher.event('windowPreClose', key);
+        popup.destroy();
+        state.detail = null;
+      };
+      popup.enterWindow(...args);
+      return;
+    }
+    if (closeOther !== null || key !== 'BigSkinWindow' || args[0] !== 0) throw Error('非只读大图请求');
+    const popup = state.big = window.Laya.stage.addChild(new window.Laya.Sprite());
+    popup.args = args;
+    popup.skinImg = new window.Laya.EventDispatcher();
+    popup.Close = () => { popup.closeing = true; dispatcher.event('windowPreClose', key); popup.destroy(); state.big = null; };
+  };
+  f.ctx.game.getDispatcher = () => dispatcher;
+  return state.snapshot();
 }

@@ -10,10 +10,10 @@ import { createGeneralSkinsEntry } from './general-skins-entry.js';
 import { createFormPicker } from './form-picker.js';
 import { registerSkinBackgroundMotion } from './background-motion.js';
 export default {
-  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.174', apiVersion: 1, contractVersion: 1,
-    releaseNotes: '可直接搜索活动帖里的「皮肤名*武将名」，也支持全角星号和间隔号，跨势力查找。原版截图会隐藏「新获得」分区并还原折扣区位置。',
+  manifest: { id: 'skins', name: '皮肤管理', version: '0.4.186', apiVersion: 1, contractVersion: 1,
+    releaseNotes: '开启「高级皮肤整理」后，可在皮肤管理的「预告」页搜索、预览皮肤，联网查看原画、动态和试听配音。开启本地解锁后可在牌局中选用，仅自己可见，不会购买或改变持有状态。优化手杀皮肤取景，修复部分横版动画回退成静图的问题。',
     minCoreVersion: '0.6.206', categories: ['tools'], icon: SKINS_ICON, priority: 30000,
-    description: '皮肤收藏、原图下载与本地换肤' },
+    description: '皮肤收藏、未上线皮肤预览、原图下载与本地换肤' },
   activate(ctx) {
     const native = createNativeSkins(ctx, vo => local.rememberOl(vo)), refreshDownload = createSkinDownload(ctx), local = createLocalSkins(ctx);
     const refreshShow = createLocalShow(ctx);

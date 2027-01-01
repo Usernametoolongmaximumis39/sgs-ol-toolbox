@@ -668,7 +668,7 @@ export function createPluginMarket({ doc, content, settings, scope, getAccount, 
       if (scope.closed) return;
       if (!available(manager)) throw new Error('插件库状态已改变，请重新导入。');
       const pkg = JSON.parse(text);
-      await manager.install(pkg, { expectedVersion: versions.get(pkg?.manifest?.id) ?? null, ...permissionOptions(manager, '导入文件') });
+      await manager.install(pkg, { fromFile: true, expectedVersion: versions.get(pkg?.manifest?.id) ?? null, ...permissionOptions(manager, '导入文件') });
       if (!scope.closed && available(manager)) notify('插件包已安装');
     } catch (error) {
       if (!scope.closed) notify(userErrorMessage(error));

@@ -1,3 +1,5 @@
+import { read } from '../../shared/safe-read.js';
+
 export function statsMode(raw) {
   return ({ 132: { kind: 'rank', tab: 1, record: 26 }, 148: { kind: 'ddz', tab: 9, record: 35 },
     149: { kind: 'ddz', tab: 9, record: 35 }, 160: { kind: 'single', tab: 12, record: 44 } })[raw] || null;
@@ -6,6 +8,10 @@ const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
 export function hundredRate(data) {
   const total = count(data?.TotalCount), wins = count(data?.WinCount);
   return total && wins !== null && wins <= total ? (100 * wins / total).toFixed(1) + '%' : null;
+}
+export function ddzScore(user) {
+  const score = read(() => user.Ddz_score) ?? read(() => user.ddz_score);
+  return Number.isInteger(score) && score >= -2147483648 && score <= 2147483647 ? score : null;
 }
 export function ddzRoleRates(data) {
   const rate = v => typeof v === 'string' && /^(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?)%$/.test(v) ? v : '未知';

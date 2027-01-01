@@ -123,3 +123,102 @@ test('静态手杀宽盔按圆肩定位，不截满幅图；半透明横带和�
   for (let y = 3; y < 32; y++) row(y, y >= 9 && y < 12 ? 131 : 41);
   assert.deepEqual(header(), { top: 32, hasArtworkAbove: true }, 'thin staff is retained');
 });
+
+test('出框按当前轮廓而非待机包围盒连接，仅保留与可见顶边相接的附件链', () => {
+  const calls = [];
+  class MeshAttachment {
+    constructor(name, points) {
+      this.name = name;
+      this.points = points;
+      this.color = { a: 1 };
+      this.worldVerticesLength = this.hullLength = points.length;
+    }
+    computeWorldVertices(_slot, _start, _count, target) {
+      for (let i = 0; i < this.points.length; i += 2) {
+        target[i] = this.points[i];
+        target[i+1] = -this.points[i+1];
+      }
+    }
+  }
+  class Skeleton {
+    constructor(data) { this.data = data; this.slots = this.drawOrder = data.slots; }
+    setToSetupPose() {}
+    updateWorldTransform() {}
+  }
+  const spine = { Skeleton, RegionAttachment: class {}, MeshAttachment, MixBlend: {}, MixDirection: {} };
+  const laya = { Sprite: class { pos() {} scale() {} render() {} destroy() {} },
+    GraphicsSpine: class { clear() {} }, SpineSkeletonRenderer: class {
+      draw(pose) { calls.push(pose.drawOrder.map(s => s.data.name)); }
+    } };
+  function layer(...attachments) {
+    const slots = attachments.map(a => ({ getAttachment: () => a, data: { name: a.name },
+      color: { a: 1 }, bone: { data: { name: a.name } } }));
+    const data = { slots, findAnimation: () => ({ duration: 1, apply() {} }) };
+    return { actor: { skeleton: new Skeleton(data), visible: true }, idle: 'idle' };
+  }
+  // The ribbon's AABB overlaps the seat, but it only crosses y=0 beyond
+  // the right edge. Its counterpart on the left is curved away from the rim.
+  const ribbon = new MeshAttachment('ribbon', [125,-35, 132,-35, 175,10, 165,10]);
+  ribbon.triangles = [0,1,2, 0,2,3];
+  // Like a clipped atlas mesh, these vertices appear in first-use order.
+  // Walking indices 4 -> 5 would invent a crossing inside the seat, although
+  // the actual boundary turns back through 2 and meets the rim to its left.
+  const hair = new MeshAttachment('hair', [-16,10, -13,-14, -5,-8, 23,-30, 24,-23, -4,12]);
+  hair.triangles = [0,1,2, 2,5,0, 1,3,4, 1,4,2];
+  const crown = new MeshAttachment('helmet', [40,-20, 75,-20, 75,45, 40,45]);
+  const ear = new MeshAttachment('ear', [68,-31, 79,-31, 79,-13, 68,-13]);
+  ear.hullLength = 12;
+  ear.triangles = [0,1,2, 0,2,3];
+  const companion = layer(new MeshAttachment('wolf-ear', [91,-21, 105,-21, 105,-11, 91,-11]),
+    new MeshAttachment('wolf-head', [90,-16, 110,-16, 110,30, 90,30]));
+  const edge = createMobileOverhang(laya, spine, [companion, layer(ear, hair, crown, ribbon)], 0);
+  const { selected } = edge.plan(face, view, 146, 172);
+  assert.ok(selected.has(hair) && selected.has(ribbon), '测试覆盖包围盒误选的附件');
+  edge.render({}, selected);
+  assert.deepEqual(calls, [['wolf-ear', 'wolf-head'], ['ear', 'helmet']]);
+  ribbon.points = [125,-35, 132,-35, 145,10, 138,10];
+  ear.points = [68,-39, 79,-39, 79,-30, 68,-30];
+  edge.render({}, selected);
+  assert.deepEqual(calls.at(-1), ['helmet', 'ribbon'], '同一取景下按实时连接更新，不残留悬空附件');
+  edge.dispose();
+});
+
+test('前景分组只过滤待机各采样中头部始终位于框外的耳朵和毛发，保留头盔和入镜同伴', () => {
+  let samples = 0;
+  class RegionAttachment {
+    constructor(name) { this.name = name; this.color = { a: 1 }; }
+    computeWorldVertices(bone, vertices) {
+      const head = /-(?:head|face|lian)$/.test(this.name);
+      const onScreen = this.name === 'ally-head' || (this.name === 'moving-face' && bone.phase === .4);
+      const x = head ? (onScreen ? 18 : -50) : 32;
+      const y = head ? 5 : -12;
+      vertices.set([x,-y, x+30,-y, x+30,-y-42, x,-y-42]);
+    }
+  }
+  class Skeleton {
+    constructor(data) { this.data = data; this.slots = data.slots; }
+    setToSetupPose() {}
+    updateWorldTransform() {}
+  }
+  function layer(names) {
+    const slots = names.map(name => {
+      const attachment = new RegionAttachment(name);
+      return { data: { name }, bone: { data: { name } }, color: { a: 1 }, getAttachment: () => attachment };
+    });
+    const data = { slots, findAnimation: () => ({ duration: 1, apply(skeleton, _last, phase) {
+      samples++;
+      for (const slot of skeleton.slots) slot.bone.phase = phase;
+    } }) };
+    return { actor: { skeleton: new Skeleton(data) }, idle: 'idle' };
+  }
+  const laya = { Sprite: class { destroy() {} }, GraphicsSpine: class {}, SpineSkeletonRenderer: class {} };
+  const spine = { Skeleton, RegionAttachment, MeshAttachment: class {}, MixBlend: {}, MixDirection: {} };
+  const subject = layer(['far-lian', 'far-erduo2', 'far-fa1', 'far-helmet', 'far-bow', 'ally-head', 'ally-ear',
+    'moving-face', 'moving-ear', 'unknown-ear']);
+  const edge = createMobileOverhang(laya, spine, [layer([]), subject], 0);
+  const selected = placement => [...edge.plan(face, placement, 146, 172).selected].map(key => key.name);
+  assert.deepEqual(selected(view), ['far-helmet', 'far-bow', 'ally-ear', 'moving-ear', 'unknown-ear']);
+  assert.ok(selected({ ...view, x: 23 }).includes('far-erduo2'), '改变座位取景，重新纳入已入镜的同伴');
+  assert.equal(samples, 5, '各尺寸共用原来的待机采样');
+  edge.dispose();
+});

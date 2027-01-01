@@ -3,6 +3,7 @@
 // Effect animations still run: HitTrigger, EndTrigger and STOPPED keep their
 // native timing. Only the dedicated visual node is made transparent.
 import { createExtendedEffects } from './extended.js';
+import { createDrawPages } from './draw-pages.js';
 import { classifyChain, createChainEffects } from './chain.js';
 import { createSkinEffects } from './skin.js';
 import { listenBattleSkinEffect } from '../../shared/battle-skin-effect.js';
@@ -30,7 +31,7 @@ export const OTHER_OPTIONS = Object.freeze([
   ['redDot', '任务红点', '任务、活动及更多菜单红点', ['redDot']],
   ['room', '进房特效', '势力口号与玩家进房动画', ['slogan', 'entrance']],
   ['emotion', '动画表情', '其他玩家的动画表情', ['emotion']],
-  ['draw', '出货动画', '跳过开包、祈愿、新版翻翻和琳琅绘卷等抽取动画', ['package', 'prob']],
+  ['draw', '出货动画', '跳过开包、祈愿台、祈福、绘卷、翻翻、夺宝和寻宝阁演出。每次点击均可能消耗道具', ['package', 'prob']],
   ['transition', '过场结算', '山河过场与局后结算、MVP展示', ['rogue', 'result']],
 ]);
 export const OPTION_GROUPS = Object.freeze([
@@ -141,8 +142,9 @@ export function createEffectController(ctx, changed = () => {}) {
   const patches = new Map(), masks = new Map(), counts = Object.fromEntries(OPTIONS.map(([key]) => [key, 0]));
   let closed = false, checking = false, warning = '', available = new Set(), currentScene = null;
   let effectSound = null;
-  const enabled = key => !closed && flags[key] === true;
   const warn = error => { warning = String(error?.message || error).slice(0, 180); };
+  const drawPages = createDrawPages(ctx, () => flags.prob, refresh, warn);
+  const enabled = key => !closed && (flags[key] === true || key === 'prob' && drawPages.temporary());
   function nativeWrite(node, record, value) {
     if (!record.descriptor?.set) return;
     record.writing = true;
@@ -246,7 +248,7 @@ export function createEffectController(ctx, changed = () => {}) {
       map.set(key, record); return true;
     } catch (error) { warn(error); return false; }
   }
-  const api = { enabled, mask, unmask, patch, read, alive, items, propertyOwner, warn,
+  const api = { enabled, drawPages, mask, unmask, patch, read, alive, items, propertyOwner, warn,
     ready: key => available.add(key), hit: key => { counts[key]++; } };
   const extended = createExtendedEffects(ctx, api);
   const chain = createChainEffects(api), skin = createSkinEffects(ctx, api);
@@ -408,8 +410,9 @@ export function createEffectController(ctx, changed = () => {}) {
     if (closed || checking) return;
     checking = true;
     try {
+      drawPages.sync();
       for (const [node, record] of masks) if (!alive(node) || !enabled(record.category)) unmask(node);
-      if (!Object.values(flags).some(Boolean)) { clear(); available = new Set(); changed(); return; }
+      if (!Object.values(flags).some(Boolean) && !drawPages.temporary()) { clear(); available = new Set(); changed(); return; }
       const scene = read(() => ctx.game.getScene()) || null;
       if (scene !== currentScene) { clear(); currentScene = scene; }
       available = new Set();
@@ -489,11 +492,12 @@ export function createEffectController(ctx, changed = () => {}) {
       if (!Object.hasOwn(flags, key) || flags[key] === !!value) continue;
       ctx.settings.set(key, !!value); flags[key] = !!value; modified = true;
     }
+    if (expanded.prob === false && drawPages.cancelTemporary()) modified = true;
     if (!modified) return;
     // Release and rebuild the owned wrappers immediately on option changes.
     clear(true); refresh();
   }
-  function dispose() { if (closed) return; closed = true; releaseSkinEvent?.(); clear(); }
+  function dispose() { if (closed) return; closed = true; releaseSkinEvent?.(); drawPages.dispose(); clear(); }
   ctx.scope.add(dispose); ctx.scope.interval(refresh, 750); refresh();
   return { setEnabled, setMany, refresh, dispose, getStatus: () => ({ flags: { ...flags }, counts: { ...counts }, available: [...available], warning, masked: masks.size }) };
 }

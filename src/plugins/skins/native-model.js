@@ -32,7 +32,7 @@ export function createFilterState(overrides = {}) {
     group: 'country', quality: 0, lastCountry: 1, sort: 'default',
     ownership: 'all', owned: true, missing: true, qualities: [], craft: 'all',
     backgroundOnly: false, duplicateOnly: false, temporaryOnly: false, favoriteOnly: false,
-    multiFormOnly: false, qbanOnly: false,
+    multiFormOnly: false, qbanOnly: false, upcoming: false, upcomingTab: false,
     dynamic: emptyDynamicFilters(), query: '', searchOpen: false,
     ...overrides,
   };
@@ -54,7 +54,7 @@ export function resolveOwnership(state) {
   return 'all';
 }
 
-export function resetFilters(state) {
+export function resetFilters(state, { keepTab = false } = {}) {
   setOwnership(state, 'all');
   state.qualities = [];
   state.craft = 'all';
@@ -64,9 +64,22 @@ export function resetFilters(state) {
   state.favoriteOnly = false;
   state.multiFormOnly = false;
   state.qbanOnly = false;
+  state.upcomingTab = keepTab && state.upcomingTab === true;
+  state.upcoming = state.upcomingTab;
   state.dynamic = emptyDynamicFilters();
   state.query = '';
   return state;
+}
+
+// The original preset is a removable filter. The dedicated tab uses the same
+// catalogue, but clearing a search or filters must leave the tab selected.
+export function selectUpcomingTab(state, selected) {
+  if (selected && !state.upcoming) {
+    const query = state.query;
+    resetFilters(state);
+    state.query = query;
+  }
+  state.upcoming = state.upcomingTab = selected;
 }
 
 export const FILTER_PRESETS = [
@@ -118,6 +131,15 @@ export const FILTER_PRESETS = [
       const next = !state.favoriteOnly;
       if (next) resetFilters(state);
       state.favoriteOnly = next;
+    },
+  },
+  {
+    id: 'upcoming', label: '即将上线',
+    isActive: state => state.upcoming === true,
+    toggle(state) {
+      const next = !state.upcoming;
+      resetFilters(state);
+      state.upcoming = next;
     },
   },
   {
@@ -218,7 +240,8 @@ export function nativeSkinState(vo, runtime, rawQuality = read(() => vo.skinleve
 
 export function panelFilterCount(state) {
   if (!state) return 0;
-  return (state.group !== 'quality' ? (state.qualities?.length || 0) : 0)
+  return Number(Boolean(state.upcoming && !state.upcomingTab))
+    + (state.upcoming || state.group !== 'quality' ? (state.qualities?.length || 0) : 0)
     + Number(Boolean(state.craft && state.craft !== 'all'))
     + TRAIT_OPTIONS.reduce((n, [key]) => n + Number(Boolean(state[key])), 0);
 }
@@ -251,7 +274,7 @@ export function matchesSkin(row, status, state, search, qualityTab) {
   if (!vo) return false;
   // The native window supplies a lazy status reader. Exclude other tabs and
   // search misses before touching inventory or computing dynamic eligibility.
-  const qualities = state.group !== 'quality' && state.qualities;
+  const qualities = (state.upcoming || state.group !== 'quality') && state.qualities;
   let quality;
   if (qualityTab !== undefined || qualities?.length) {
     quality = status.quality ?? read(() => vo.skinlevel1?.());

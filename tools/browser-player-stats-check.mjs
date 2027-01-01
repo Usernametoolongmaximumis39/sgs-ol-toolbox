@@ -13,6 +13,7 @@ const send = nativeMethod('SendClientGameRecordInfoReq(t,i,s=null,e=100){', 'req
 const byTab = nativeMethod('SendClientGameRecordInfoReqByTab(t,i,s=!1,e=100){', 'SendClientGetDouDiZhuUserDataReq');
 const getRate = nativeMethod('GetWinRateInfoByUuId(t,i){', 'GetWinRateInfoById');
 const getRecent = nativeMethod('GetWinRateInfoById(t,i){', 'CheckPaiweiHightlightEntry');
+const getScore = nativeMethod('get Ddz_score(){', 'get Dashifen');
 const packetName = send.match(/\bnew ([\w$]+)\b/)?.[1];
 const proxyName = byTab.match(/\b([\w$]+)\.I\(\)\.[GL]\(/)?.[1];
 assert.ok(packetName && proxyName, 'native record request dependencies');
@@ -25,7 +26,7 @@ try {
  await page.setContent('<body style="margin:0"></body>');
  await page.addScriptTag({ path: process.env.SGS_LAYA_CORE || resolve('../小抄屏蔽服务器/公告语料整理/临时/laya.core.min.js') });
  await page.addScriptTag({ content: bundle.outputFiles[0].text });
- await page.evaluate(({ send, byTab, getRate, getRecent, packetName, proxyName }) => {
+ await page.evaluate(({ send, byTab, getRate, getRecent, getScore, packetName, proxyName }) => {
   Laya.init(1280, 800); Laya.stage.bgColor = '#182321';
   window.scope = new Check.ResourceScope(); window.modeId = 132; window.session = 1; window.account = 123456780;
   window.calls = []; window.seats = []; window.bars = []; window.self = null;
@@ -72,6 +73,7 @@ try {
     proxy.event('ClientTTRankInfoRep', { Protocol: { result: 0, ranktype: 7, nickName: name,
       oriData: { curCycData: { roundId: 11, curRecord: { winCnt: 127, loseCnt: 66, maxLevel: { level: 22, star: 44 } } } } } });
   } }
+  Object.defineProperty(User.prototype, 'Ddz_score', Object.getOwnPropertyDescriptor(new Function('return ({' + getScore + '})')(), 'Ddz_score'));
   const config = { TTRankCfg: [{ rankType: 7, RankLevelCfg: { Item: [{ rank: 21, rankName: '枭雄' }] }, Common: [{ xiaoxiongShow: '24,无双枭雄,21;49,无双枭雄,22;99,盖世枭雄,23' }] }] };
   for (let i = 0; i < 4; i++) {
     const avatar = new Laya.Sprite(); avatar.pos(i % 2 ? 900 : 240, i < 2 ? 80 : 490); avatar.size(135, 172);
@@ -121,7 +123,7 @@ try {
     tick();
   };
   scope.interval(tick, 250);
- }, { send, byTab, getRate, getRecent, packetName, proxyName });
+ }, { send, byTab, getRate, getRecent, getScore, packetName, proxyName });
  await page.waitForFunction(() => calls.filter(c => c.rank).length === 2);
  await page.waitForTimeout(500);
  const values = () => page.evaluate(() => statCards().filter(n => n.visible).map(n => ({ x: n.x, y: n.y, width: n.width, height: n.height, text: n._children[0]._children.filter(c => c instanceof Laya.Text).map(c => c.text) })));
@@ -304,9 +306,13 @@ try {
   await page.screenshot({ path: `${out}/layout-${name}.png` });
  }
  await page.evaluate(() => layout('landlord'));
- await page.evaluate(() => { modeId = 148; session++; });
+ await page.evaluate(() => { seats[1].seat.PlayerInfo.ddz_score = 2386; modeId = 148; session++; });
  await page.waitForFunction(() => calls.filter(c => c.tab === 9).length === 2); await page.waitForTimeout(300);
- panels = await values(); assert.ok(panels.some(p => p.text[1] === '胜率 62.0%'));
+ panels = await values();
+ assert.deepEqual(panels.map(p => p.text[1]), ['胜率 62.0% · 斗地主分数 2386', '胜率 62.0% · 斗地主分数 未知']);
+ await page.evaluate(() => { seats[2].seat.PlayerInfo.ddz_score = 0; tick(); });
+ assert.equal((await values())[1].text[1], '胜率 62.0% · 斗地主分数 0');
+ await page.evaluate(() => { seats[2].seat.PlayerInfo.ddz_score = 15721; tick(); });
  assert.ok(panels.some(p => p.text[2] === '地主胜率 72% · 农民胜率 56%'));
  assert.ok(panels.some(p => p.text[3] === '3连胜'), 'redacted hundred records recover streak when recent cache is empty');
  await page.screenshot({ path: `${out}/ddz.png` });
@@ -390,6 +396,7 @@ try {
   modeId = 149; lampsExpected = true; session++; tick();
  });
  const beforeLamps = await farmerCard();
+ assert.equal(beforeLamps.text[1], '胜率 62.0% · 斗地主分数 15721');
  assert.ok(beforeLamps.x + beforeLamps.width < 790,
   `the DDZ card stays inside the playfield, clear of the side hand: ${JSON.stringify(geometry(beforeLamps))}`);
  assert.equal(beforeLamps.height, 110, 'statistics already show while lamps are loading');
@@ -442,6 +449,7 @@ try {
  await page.waitForFunction(() => !seats[1].seatMoveTween && !seats[2].seatMoveTween);
  await page.evaluate(() => tick());
  const afterBidding = geometry(await farmerCard());
+ assert.equal((await farmerCard()).text[1], '胜率 62.0% · 斗地主分数 15721');
  assert.notDeepEqual(afterBidding, beforeBidding, 'card moves once after the native seats have reached their final locations');
  assert.ok(afterBidding.x + afterBidding.width < 875 && Math.abs(afterBidding.y - 340) <= 32, 'card is beside the new farmer portrait');
  assert.equal(await biddingLandlordButton.getAttribute('aria-expanded'), 'false', 'reseating preserves manual collapse');
@@ -454,6 +462,22 @@ try {
  });
  assert.deepEqual(geometry(await farmerCard()), afterBidding, 'later seat changes cannot reopen the placement for this match');
  await page.evaluate(() => seats.forEach(ui => { ui.seat.Figure = 0; delete ui.DisplayLocation; }));
+ await page.evaluate(() => {
+  changeTheme({});
+  seats[1].seat.PlayerInfo.ddz_score = -2147483648;
+  layout('landlord');
+  seats[1].seatAvatar.x = 230; session++; tick();
+  mgr.winRateDic.get('123456781_9').WinCount = 100; tick();
+ });
+ const narrow = (await values())[0];
+ assert.equal(narrow.width, 208);
+ assert.equal(narrow.text[1], '胜率 100.0% · 斗地主分数 -2147483648');
+ assert.ok(await page.evaluate(() => statCards()[0].getChildAt(0)._children.filter(c => c instanceof Laya.Text).every(t => t.textWidth <= t.width)), 'signed score fits the narrow DDZ card');
+ assert.ok(await page.evaluate(() => statCards().every(card => {
+  const line = card.getChildAt(0)._children.filter(c => c instanceof Laya.Text)[1];
+  return line._lines.length === 1 && line._lines[0] === line.text;
+ })), 'Laya renders every digit of the score');
+ await page.screenshot({ path: `${out}/ddz-score-narrow.png` });
  await page.evaluate(() => layout('single'));
  await page.evaluate(() => { modeId = 160; session++; });
  await page.waitForFunction(() => calls.filter(c => c.tab === 12).length === 2); await page.waitForTimeout(300);
@@ -501,6 +525,7 @@ try {
  assert.equal(await firstButton.count(), 0);
  assert.deepEqual(errors, []);
  await writeFile(`${out}/report.json`, JSON.stringify({ passed: true, errors, checks: ['native record request methods replay', 'current-season response', 'official raw rank config schema', 'three mode whitelist', 'combined hundred rate', 'streak order', 'robot no query', 'hand-strip no intersection', 'dark/light Laya render', 'in-scene ranked selection retains partial masks, three independent window variants win rendered overlap pixels',
+   'DDZ native score getter, missing, zero, late updates, narrow signed score, both modes and reseating',
    'animation, window, top UI and prompt layers cover the controls and receive clicks at default zOrder',
    'native zoom respects scene clipping, clears portraits, keeps +/- aligned and restores original layout',
    'clipped dot tries another visible spot, simultaneous DDZ dots stay outside their paired seats',

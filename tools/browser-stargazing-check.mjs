@@ -43,7 +43,7 @@ if (replay) {
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   await mkdir(output, { recursive: true });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 850 }, hasTouch: true });
   page.setDefaultTimeout(7000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -101,6 +101,8 @@ try {
   await page.getByRole('tab', { name: '工具' }).click();
   const trigger = page.getByRole('button', { name: '打开观星' });
   assert.equal(await isolate('calls.length'), 0, 'install and tools panel do not make requests');
+  assert.equal(await page.getByRole('button', { name: '皮肤前瞻', exact: true }).count(), 0);
+  await page.screenshot({ path: resolve(output, 'tools.png') });
   await trigger.press('Enter');
   const dialog = page.getByRole('dialog', { name: '自助观星' });
   const search = dialog.getByRole('searchbox');
@@ -110,6 +112,7 @@ try {
   const ready = () => dialog.getByRole('status').filter({ hasText: '已核对' }).waitFor();
   await ready();
   const cards = dialog.locator('.entry');
+  assert.doesNotMatch(await category.textContent(), /皮肤前瞻|即将上线|暂无排期/);
   const filter = name => dialog.getByRole('group', { name: '按上新和拥有状态筛选' }).getByRole('button', { name, exact: true });
   assert.equal(await cards.count(), replay ? 37 : 39);
   const jump = dialog.getByRole('combobox', { name: '跳转到分区' });
@@ -323,6 +326,15 @@ try {
     }, start);
     await refresh.click();
     await ready();
+    assert.doesNotMatch(await category.textContent(), /皮肤前瞻|皮肤图鉴/);
+    assert.equal(await dialog.getByRole('heading', { name: '皮肤图鉴' }).count(), 0);
+    await search.fill('界许褚');
+    assert.equal(await cards.count(), 2, 'only the two exchanges can list this skin');
+    assert.match(await cards.first().innerText(), /武动乾坤 · 界许褚.*上新/s);
+    await cards.first().click();
+    assert.match(await preview.innerText(), /开放 2026-12-19 00:00/);
+    await page.keyboard.press('Escape');
+    await search.fill('');
     await category.selectOption('兑换');
     assert.equal(await cards.count(), 7);
     assert.equal(await cards.locator('[data-state="上新"]').count(), 3);
@@ -365,6 +377,149 @@ try {
     await dialog.getByRole('button', { name: '关闭自助观星' }).click();
     await page.getByRole('button', { name: '放大面板' }).click();
     assert.doesNotMatch(await trigger.innerText(), /新增/);
+    await login(0);
+    // A catalogue update has no dependency on activity dates or the news site.
+    const changes = page.getByRole('button', { name: /^武将与皮肤/ });
+    const report = page.getByRole('dialog', { name: '武将与皮肤', exact: true });
+    const closeChanges = report.getByRole('button', { name: '关闭武将与皮肤' });
+    const check = report.getByRole('button', { name: '刷新武将与皮肤' });
+    const latest = () => report.getByRole('status').filter({ hasText: '款皮肤' }).waitFor();
+    await changes.press('Enter');
+    await report.getByText(/请先登录游戏/).waitFor();
+    await isolate("responseMode = 'error'");
+    await page.evaluate(() => {
+      window.resourceVersion = '2026121601';
+      const data = window.CtrUtil.AllDatas;
+      data.character = { GameCharacters: { character: [{ a: 631, b: '蔡瑁', j: 100, k: 103 }] } };
+      data.cha_spell = { GameSpells: { spell: [
+        { a: 100, c: '演练技能', o: '出牌阶段限一次，你可以摸一张牌，然后将一张手牌交给其他角色。' },
+        { a: 101, c: '密诏', o: '你可以将所有手牌交给一名其他角色。' },
+        { a: 103, c: '旧技能', o: '你摸一张牌。' },
+      ] } };
+      data.cha_gs_dbs_fs_skininfo = { root: { manu: { item: [{ skinID: 31505, name: '武动乾坤*界许褚' }] } } };
+    });
+    await login(51);
+    await latest();
+    await report.getByText(/已建立本机快照/).waitFor();
+    await closeChanges.click();
+    assert.doesNotMatch(await changes.innerText(), /新增/);
+    await login(0);
+    await page.clock.setFixedTime(new Date('2026-12-18T15:00:00+08:00'));
+    await page.evaluate(() => {
+      const data = window.CtrUtil.AllDatas;
+      window.resourceVersion = '2026121801';
+      data.character.GameCharacters.character.push({ a: 73, b: '刘协', j: 101 });
+      data.character.GameCharacters.character[0].k = 104;
+      data.cha_spell.GameSpells.spell.push({ a: 104, c: '新技能', o: '你可以弃置一张牌。' });
+      data.cha_spell.GameSpells.spell[0].o = '出牌阶段限一次，你可以摸两张牌，然后将一张手牌交给其他角色。';
+      data.cha_gs_dbs_fs_skininfo.root.manu.item.push({ skinID: 30504, name: '武动乾坤*界甘宁' });
+    });
+    await page.getByRole('button', { name: '折叠面板' }).click();
+    await login(51);
+    const alert = page.locator('.toast').filter({ hasText: '新武将 1 · 新皮肤 1 · 技能变更 1' });
+    await alert.waitFor();
+    const compact = page.locator('button.compact-summary-row').filter({ hasText: '武将与皮肤' });
+    await compact.waitFor();
+    await page.screenshot({ path: resolve(output, 'catalogue-alert.png') });
+    await login(52);
+    await alert.waitFor({ state: 'hidden' });
+    await compact.waitFor({ state: 'hidden' });
+    await login(51);
+    await compact.waitFor();
+    assert.equal(await alert.count(), 0, 'restoring unread does not send a second toast');
+    await compact.press('Enter');
+    await latest();
+    await compact.waitFor({ state: 'hidden' });
+    assert.equal(await report.locator('.entry').count(), 3);
+    assert.match(await report.innerText(), /新武将.*刘协.*密诏.*新皮肤.*界甘宁.*技能变更.*蔡瑁.*改前.*摸一张.*改后.*摸两张.*移除技能.*旧技能.*新增技能.*新技能/s);
+    assert.deepEqual(await report.locator('mark').allTextContents(), ['一', '两']);
+    await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].themes.select('core.black-gold'));
+    await page.screenshot({ path: resolve(output, 'catalogue.png') });
+    await report.getByRole('button', { name: '技能变更', exact: true }).press('Enter');
+    assert.equal(await report.locator('.entry').count(), 1);
+    const find = report.getByRole('searchbox');
+    await find.fill('蔡瑁 旧技能');
+    assert.equal(await report.locator('.entry').count(), 1);
+    await find.fill('刘协');
+    assert.equal(await report.locator('.entry').count(), 0);
+    await find.fill('');
+    await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].themes.select('themes.ricepaper'));
+    for (const [width, height] of [[768, 1024], [375, 640], [300, 310]]) {
+      await page.setViewportSize({ width, height });
+      const layout = await report.evaluate(el => {
+        const header = el.querySelector('header'), content = el.querySelector('.content');
+        return [header.scrollWidth <= header.clientWidth + 1, content.scrollWidth <= content.clientWidth + 1,
+          content.clientHeight > 40, [...header.querySelectorAll('button')].every(b => b.scrollWidth <= b.clientWidth + 1 && b.clientHeight >= 26)];
+      });
+      assert.ok(layout.every(Boolean), JSON.stringify({ width, height, layout }));
+      await page.screenshot({ path: resolve(output, 'catalogue-' + width + '.png') });
+    }
+    await page.setViewportSize({ width: 375, height: 740 });
+    await report.getByRole('button', { name: '新皮肤', exact: true }).tap();
+    await report.locator('.entry').tap();
+    await report.getByRole('dialog', { name: /界甘宁原画/ }).waitFor();
+    await page.keyboard.press('Escape');
+    await report.getByRole('button', { name: '全部', exact: true }).click();
+    await check.click();
+    await latest();
+    assert.equal(await report.locator('.entry').count(), 3, 'a repeat check preserves the last batch');
+    await page.evaluate(() => { window.CtrUtil.AllDatas.cha_spell.GameSpells.spell[0].o = '改为摸三张牌。'; });
+    await page.evaluate(() => { window.resourceVersion = '2026121501'; });
+    await check.click();
+    await report.getByRole('alert').filter({ hasText: '资源版本较旧' }).waitFor();
+    assert.doesNotMatch(await report.innerText(), /改为摸三/);
+    await page.evaluate(() => {
+      window.resourceVersion = '2026121901';
+      window.savedSpells = window.CtrUtil.AllDatas.cha_spell;
+      window.CtrUtil.AllDatas.cha_spell = {};
+    });
+    await check.click();
+    await report.getByRole('alert').filter({ hasText: '技能配置' }).waitFor();
+    assert.equal(await report.locator('.entry').count(), 3, 'failed reads preserve the last successful result');
+    await closeChanges.click();
+    await page.getByRole('button', { name: '放大面板' }).click();
+    await login(0);
+    await page.evaluate(() => { window.CtrUtil.AllDatas.cha_spell = window.savedSpells; });
+    await login(51);
+    await changes.filter({ hasText: '新增 1 条' }).waitFor();
+    await page.screenshot({ path: resolve(output, 'catalogue-trigger.png') });
+    await page.locator('.toast').filter({ hasText: '技能变更 1' }).click();
+    await latest();
+    assert.equal(await report.locator('.entry').count(), 1);
+    assert.match(await report.innerText(), /改前.*摸两张.*改后.*改为摸三张/s);
+    await closeChanges.click();
+    await changes.filter({ hasNotText: '新增' }).waitFor();
+    await login(0);
+    await isolate("responseMode = 'success'");
+    await page.clock.setFixedTime(new Date('2026-12-16T15:00:00+08:00'));
+    await login(60);
+    await changes.click();
+    await latest();
+    await closeChanges.click();
+    await page.waitForFunction(() => !!localStorage.getItem('sgstoolbox:stargazing:account:60:stars-v1'));
+    await login(0);
+    await page.evaluate(() => {
+      const data = window.CtrUtil.AllDatas;
+      data.sys_gs_dbs_fs_goodsbaseinfo.root.goodslist.goods.push({
+        ID: 91, name: '新增测试商品', PicID: 213609, SellTime: '2;20261219T000300;20261231T235959',
+      });
+      data.cha_gs_dbs_fs_skininfo.root.manu.item.push({ skinID: 30505, name: '同日收录*界甘宁' });
+    });
+    await login(60);
+    await toast.filter({ hasText: '新皮肤 1' }).waitFor();
+    assert.match(await trigger.innerText(), /新增 1 条/);
+    assert.match(await changes.innerText(), /新增 1 条/);
+    await page.screenshot({ path: resolve(output, 'catalogue-both.png') });
+    await toast.click();
+    await latest();
+    assert.match(await report.innerText(), /同日收录/);
+    await closeChanges.click();
+    await changes.filter({ hasNotText: '新增' }).waitFor();
+    assert.match(await trigger.innerText(), /新增 1 条/);
+    await trigger.click();
+    await ready();
+    assert.equal(await dialog.locator('.entry .new').count(), 1);
+    await page.keyboard.press('Escape');
     await login(0);
     await isolate("responseMode = 'slow'");
   }

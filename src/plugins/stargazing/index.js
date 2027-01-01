@@ -3,17 +3,18 @@ import { requestNative } from '../../shared/request-native.js';
 import { beijing, compareSections, describe, findEntries, rewardsOf } from './report.js';
 import { collection } from './collection.js';
 import { watchStars } from './watch.js';
+import { catalogueView } from './catalogue-view.js';
 import { STYLES } from './styles.js';
 
 export const manifest = {
   id: 'stargazing',
   name: '自助观星',
-  version: '0.3.4',
-  releaseNotes: '修复收起工具箱后从提醒打开观星报告时颜色异常的问题，报告会跟随当前主题切换。',
+  version: '0.4.0',
+  releaseNotes: '在「工具 → 自助观星 → 武将与皮肤」查看新增武将、皮肤和技能说明变化。首次按账号在本机留存对照记录，后续自动核对并提醒，不上传记录。收录不代表已上线，文字变化也不一定影响实际结算。',
   apiVersion: 1,
   contractVersion: 1,
   minCoreVersion: '0.6.555',
-  description: '上线自动观星，发现未公告的新活动时提醒',
+  description: '自动提醒未公告的活动、新武将、新皮肤和武将技能变更',
   icon: STARGAZING_ICON,
   priority: 32768,
   categories: ['tools'],
@@ -79,7 +80,7 @@ export function bindNewsLink(ctx, link, dialog) {
   return ['click', 'auxclick', 'keydown'].map(type => ctx.scope.listen(link, type, visit));
 }
 
-function openReport(ctx, overlayRoot, onClose, watcher) {
+function reportWindow(ctx, overlayRoot, onClose, watcher, name) {
   const doc = ctx.document;
   const el = (tag, cls, text) => {
     const element = node(doc, tag, text);
@@ -101,10 +102,10 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     offTheme = ctx.themes.subscribe(applyTheme);
   }
   const dialog = el('dialog', 'report');
-  dialog.setAttribute('aria-label', manifest.name);
+  dialog.setAttribute('aria-label', name);
   const header = el('header');
   const heading = el('div', 'heading');
-  const title = el('h1', '', manifest.name);
+  const title = el('h1', '', name);
   title.tabIndex = -1;
   title.prepend(ctx.ui.icon(manifest.icon));
   const iconButton = (icon, label) => {
@@ -115,38 +116,17 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     button.append(ctx.ui.icon(icon));
     return button;
   };
-  const refresh = iconButton('refresh', '刷新观星报告');
-  const close = iconButton('close', '关闭自助观星');
+  const refresh = iconButton('refresh', name === manifest.name ? '刷新观星报告' : '刷新武将与皮肤');
+  const close = iconButton('close', '关闭' + name);
   const status = el('div', 'meta');
   status.setAttribute('role', 'status');
   heading.append(title, refresh, close);
   const search = el('input', 'sgs-input');
   search.type = 'search';
-  const narrow = ctx.window.matchMedia('(max-width: 500px)');
-  const setPlaceholder = () => { search.placeholder = narrow.matches ? '搜索关键词' : '搜索活动、武将、道具或价格'; };
-  setPlaceholder();
-  search.setAttribute('aria-label', '搜索观星');
-  const category = el('select', 'sgs-select');
-  category.setAttribute('aria-label', '选择栏目');
   const filters = el('div', 'filters');
-  filters.append(search, category);
-  const jump = el('select', 'sgs-select jump');
-  jump.setAttribute('aria-label', '跳转到分区');
-  jump.disabled = true;
   const segment = el('div', 'sgs-segments collection');
   segment.setAttribute('role', 'group');
-  segment.setAttribute('aria-label', '按上新和拥有状态筛选');
-  let selectedState = '全部', labels;
-  const states = ['上新', '未拥有', '已拥有', '待确认'];
-  for (const value of ['全部', ...states.slice(0, 3)]) {
-    const button = el('button', '', value);
-    button.type = 'button';
-    button.value = value;
-    button.setAttribute('aria-pressed', String(value === selectedState));
-    if (value === '上新') button.title = '配置显示在活动开场当天或开场前 24 小时内开放';
-    segment.append(button);
-  }
-  header.append(heading, filters, segment, status, jump);
+  header.append(heading, filters, segment, status);
   const content = el('div', 'content');
   const error = el('p', 'error');
   error.setAttribute('role', 'alert');
@@ -154,8 +134,6 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
   const results = el('div');
   content.append(error, results);
   const footer = el('footer');
-  const link = el('a', '', '官网公告');
-  footer.append('来自游戏配置 · 北京时间 · 仅供参考，以', link, '为准');
   const preview = el('dialog', 'preview');
   const back = iconButton('close', '关闭详情');
   const detail = el('div', 'detail');
@@ -180,6 +158,71 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     }
     return frame;
   }
+
+  function mount(render, stop) {
+    const scope = ctx.scope;
+    let detach;
+    stop.push(
+      scope.listen(refresh, 'click', watcher.refresh),
+      scope.listen(shadow, 'error', e => {
+        const img = e.target;
+        if (img.tagName === 'IMG') {
+          img.parentElement?.classList.add('missing');
+          img.remove();
+        }
+      }, true),
+      scope.listen(back, 'click', () => preview.close()),
+      scope.listen(preview, 'close', () => detail.replaceChildren()),
+      scope.listen(close, 'click', () => release()),
+      scope.listen(dialog, 'cancel', event => { if (event.target === dialog) { event.preventDefault(); release(); } }),
+    );
+    const release = scope.add(() => {
+      detach?.();
+      for (const off of stop) off();
+      preview.close();
+      dialog.close();
+      offTheme?.();
+      offStyles();
+      host.remove();
+      onClose();
+    });
+    dialog.showModal();
+    title.focus();
+    detach = watcher.open(render);
+    return release;
+  }
+  return { dialog, el, header, filters, search, segment, refresh, status, content, error, results, footer, preview, detail, picture, mount };
+}
+
+function openReport(ctx, overlayRoot, onClose, watcher) {
+  const { dialog, el, header, filters, search, segment, refresh, status, content, error, results, footer, preview, detail, picture, mount }
+    = reportWindow(ctx, overlayRoot, onClose, watcher, manifest.name);
+  const category = el('select', 'sgs-select');
+  const narrow = ctx.window.matchMedia('(max-width: 500px)');
+  const setPlaceholder = () => {
+    search.placeholder = narrow.matches ? '搜索关键词' : '搜索活动、武将、道具或价格';
+  };
+  setPlaceholder();
+  search.setAttribute('aria-label', '搜索观星');
+  category.setAttribute('aria-label', '选择栏目');
+  filters.append(search, category);
+  const jump = el('select', 'sgs-select jump');
+  jump.setAttribute('aria-label', '跳转到分区');
+  jump.disabled = true;
+  segment.setAttribute('aria-label', '按上新和拥有状态筛选');
+  let selectedState = '全部', labels;
+  const states = ['上新', '未拥有', '已拥有', '待确认'];
+  for (const value of ['全部', ...states.slice(0, 3)]) {
+    const button = el('button', '', value);
+    button.type = 'button';
+    button.value = value;
+    button.setAttribute('aria-pressed', String(value === selectedState));
+    if (value === '上新') button.title = '配置显示在活动开场当天或开场前 24 小时内开放';
+    segment.append(button);
+  }
+  header.append(jump);
+  const link = el('a', '', '官网公告');
+  footer.append('来自游戏配置 · 北京时间 · 仅供参考，以', link, '为准');
   const cost = row => row.costs?.map(x => describe(x) + (x.count === 1 ? ' ×1' : '')).join(' + ') || '';
   function badges(items, button) {
     const counts = new Map();
@@ -332,8 +375,8 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     }
     cards = new WeakMap();
     results.replaceChildren();
-    status.textContent = beijing(checked).slice(11, 16) + ' 已核对 ' + articleCount + ' 篇公告 · ' + entries.length + ' 条未公告线索';
     if (showingPrizes) status.textContent = '本期奖品 · 含已公告内容 · ' + entries.length + ' 项';
+    else status.textContent = beijing(checked).slice(11, 16) + ' 已核对 ' + articleCount + ' 篇公告 · ' + entries.length + ' 条未公告线索';
     const count = entries.filter(row => marked?.has(row)).length;
     if (count) status.textContent += ' · 新增 ' + count + ' 条';
     jump.replaceChildren(el('option', '', '跳转到分区'));
@@ -366,9 +409,11 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     if (!entries.length) {
       const pending = ['已拥有', '未拥有'].includes(selectedState) &&
         findEntries(source, category.value, search.value, x => labels(x).includes('待确认')).length;
-      results.append(el('p', 'message', pending ? '未找到匹配项，部分收藏待确认。请在登录并加载背包后刷新。'
-        : selectedState !== '全部' ? '没有符合当前筛选条件的条目'
-        : showingPrizes || rows.length ? '没有符合关键词的条目' : '暂无尚未开场且未见公告的活动'));
+      let message = '没有符合关键词的条目';
+      if (pending) message = '未找到匹配项，部分收藏待确认。请在登录并加载背包后刷新。';
+      else if (selectedState !== '全部') message = '没有符合当前筛选条件的条目';
+      else if (!showingPrizes && !rows.length) message = '暂无尚未开场且未见公告的活动';
+      results.append(el('p', 'message', message));
     }
     content.scrollTop = 0;
   }
@@ -388,6 +433,7 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
     detail.replaceChildren();
     results.replaceChildren();
     jump.disabled = true;
+    category.disabled = !checked;
     refresh.disabled = !!state.message;
     content.setAttribute('aria-busy', String(refresh.disabled));
     status.textContent = state.message || '核对未完成，已暂停展示';
@@ -407,7 +453,6 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
   const stop = [
     ...bindNewsLink(ctx, link, dialog),
     scope.listen(narrow, 'change', setPlaceholder),
-    scope.listen(refresh, 'click', watcher.refresh),
     scope.listen(search, 'input', draw),
     scope.listen(segment, 'click', e => {
       const button = e.target.closest('button');
@@ -428,70 +473,60 @@ function openReport(ctx, overlayRoot, onClose, watcher) {
       const row = cards?.get(e.target.closest('.entry'));
       if (row?.category === '本期奖品' || row?.start > Date.now()) showDetail(row);
     }),
-    scope.listen(shadow, 'error', e => {
-      const img = e.target;
-      if (img.tagName === 'IMG') {
-        img.parentElement?.classList.add('missing');
-        img.remove();
-      }
-    }, true),
-    scope.listen(back, 'click', () => preview.close()),
-    scope.listen(preview, 'close', () => detail.replaceChildren()),
-    scope.listen(close, 'click', () => release()),
-    scope.listen(dialog, 'cancel', event => { if (event.target === dialog) { event.preventDefault(); release(); } }),
   ];
-  const release = scope.add(() => {
-    detach();
-    for (const off of stop) off();
-    preview.close();
-    dialog.close();
-    offTheme?.();
-    offStyles();
-    host.remove();
-    onClose();
-  });
   setOptions();
-  dialog.showModal();
-  title.focus();
-  const detach = watcher.open(render);
-  return release;
+  return mount(render, stop);
 }
 
 export function activate(ctx) {
   // A live report belongs to the plugin. Market checks can rebuild the HUD
   // panel while the dialog is open, so its host sits outside that panel.
-  let closeReport, currentTrigger, currentBadge, unread = 0;
-  const watcher = watchStars(ctx, count => {
-    unread = count;
-    if (currentBadge) {
-      currentBadge.hidden = !count;
-      currentBadge.textContent = count ? '新增 ' + count + ' 条' : '';
-    }
-  }, showReport);
-  function showReport() {
+  const activities = { name: '打开观星', icon: manifest.icon, count: 0 };
+  const catalogue = { name: '武将与皮肤', icon: 'skins', count: 0 };
+  let closeReport;
+  function update(entry, count) {
+    entry.count = count;
+    if (!entry.badge) return;
+    entry.badge.hidden = !count;
+    entry.badge.textContent = count ? '新增 ' + count + ' 条' : '';
+  }
+  const watcher = watchStars(ctx, (stars, changes) => {
+    update(activities, stars);
+    update(catalogue, changes);
+  }, () => show(activities), () => show(catalogue));
+  function show(entry) {
     if (ctx.scope.signal.aborted) return;
-    const root = currentTrigger?.getRootNode();
-    closeReport ??= openReport(ctx, root?.host ? root : ctx.document.body, () => {
+    const root = entry.trigger?.getRootNode();
+    const overlay = root?.host ? root : ctx.document.body;
+    const onClose = () => {
       closeReport = undefined;
-      if (currentTrigger?.isConnected) currentTrigger.focus();
-    }, watcher);
+      if (entry.trigger?.isConnected) entry.trigger.focus();
+    };
+    closeReport ??= entry === activities ? openReport(ctx, overlay, onClose, watcher)
+      : catalogueView(ctx.scope, reportWindow(ctx, overlay, onClose, watcher.catalogue, catalogue.name));
   }
   ctx.ui.registerPanel({
     id: 'main',
     category: 'tools',
     render(container) {
       const { root: panel, button, dispose } = ctx.ui.panel(container);
-      const trigger = button('打开观星', manifest.icon, showReport);
-      trigger.setAttribute('aria-haspopup', 'dialog');
-      currentBadge = node(ctx.document, 'span', unread ? '新增 ' + unread + ' 条' : '');
-      currentBadge.hidden = !unread;
-      currentBadge.className = 'primary';
-      currentBadge.style.whiteSpace = 'nowrap';
-      trigger.append(currentBadge);
-      panel.append(trigger);
-      currentTrigger = trigger;
+      panel.style.display = 'grid';
+      panel.style.gap = '6px';
+      panel.style.gridTemplateColumns = 'minmax(0,1fr)';
+      const entries = [activities, catalogue];
+      for (const entry of entries) {
+        const trigger = entry.trigger = button(entry.name, entry.icon, () => show(entry));
+        trigger.style.flexWrap = 'wrap';
+        trigger.setAttribute('aria-haspopup', 'dialog');
+        entry.badge = node(ctx.document, 'span');
+        entry.badge.className = 'primary';
+        entry.badge.style.whiteSpace = 'nowrap';
+        update(entry, entry.count);
+        trigger.append(entry.badge);
+        panel.append(trigger);
+      }
       return ctx.scope.add(() => {
-        if (currentTrigger === trigger) currentTrigger = currentBadge = undefined;
+        for (const entry of entries) if (entry.trigger?.parentNode === panel) entry.trigger = entry.badge = undefined;
         dispose();
       });
     },

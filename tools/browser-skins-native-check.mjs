@@ -24,7 +24,7 @@ const mobileMotionZip = process.env.SGS_MOBILE_MOTION_FIXTURE && await readFile(
 const client = await readFile(clientPath, 'utf8');
 const extract = name => { const start = client.indexOf(`class ${name} extends`), end = client.indexOf('class ', start + 10); assert.ok(start >= 0 && end > start); return client.slice(start, end); };
 const cii = extract('cii'), newPage = extract('_ii'), panelClass = extract('lk');
-const { nativeMethod } = await nativeWallpaperFixture(clientPath);
+const { nativeMethod, nativeClass } = await nativeWallpaperFixture(clientPath);
 const seatSkin = nativeMethod('Kjt', 'SetSkin');
 const staticSkin = ['loadSkinComplete', 'playEffect', 'clearEffect', 'clearTempStaticSkin'].map(name => nativeMethod('Kjt', name));
 const seatAudio = ['PlaySkillSound', 'PlaySkillHurtSound', 'PlayDeadSound', 'GetSkinStyleByGeneralID'].map(name => nativeMethod('Xas', name));
@@ -71,6 +71,7 @@ async function auditionFixture(filename) {
 const bundle = await build({ stdin: { contents: `
   export { ResourceScope } from './src/core/resources.js';
   export { Settings } from './src/core/storage.js';
+  export { ThemeRegistry } from './src/core/themes.js';
   export { createGameAdapter } from './src/core/game.js';
   export { createMobileSkinDownload } from './src/core/mobile-skin-download.js';
   export { createNativeTheme } from './src/ui/native-theme.js';
@@ -88,7 +89,7 @@ const bundle = await build({ stdin: { contents: `
   export { createYjcmPicker } from './src/plugins/skins/yjcm-picker.js';
   export { createGeneralSkinsEntry } from './src/plugins/skins/general-skins-entry.js';
   export { renderSkinPanel } from './src/plugins/skins/panel.js';
-  export { setupSkinFixture, createSkinFixtureOwner, provideSkinChromeTextures, measureSkinButtons } from './tests/fixtures/skins-native-browser.js';
+  export { setupSkinFixture, createSkinFixtureOwner, provideSkinChromeTextures, measureSkinButtons, prepareUpcomingSkins } from './tests/fixtures/skins-native-browser.js';
   import { createNativeTheme } from './src/ui/native-theme.js';
   import { mountPluginUI } from './src/ui/plugin-ui.js';
   import { createPluginNative } from './src/core/plugin-native.js';
@@ -182,6 +183,259 @@ async function checkImportedPortrait() {
     await writeFile(path.join(output, 'custom-portrait.json'), JSON.stringify({ passed: true,
       checks: ['import through the settings panel', 'next battle', 'page reload', 'account and general isolation', 'restore original'] }, null, 2));
   } finally { await testPage.close(); }
+}
+async function checkUpcomingSkins(click, searchPair, snapshot) {
+  const before = await snapshot();
+  const listeners = await page.evaluate(() => skinFixture.ctx.themes.listeners.size);
+  const untouched = await page.evaluate(() => NativeSkinCheck.prepareUpcomingSkins());
+  // Replay the native presale gate, card click and compose controls. Stub the
+  // window dispatcher so that opening a detail cannot reach a live account.
+  await page.addScriptTag({ content: `{
+    const f = skinFixture, p = f.presale;
+    const ZJt = { I: () => ({ GeneralSkinDict: p.catalogue, IsCollectSkin: () => false, ${nativeMethod('ZJt', 'GetGeneralSkin')} }) };
+    f.gsm.GetGeneralSkinIncludeHide = ({ ${nativeMethod('JJt', 'GetGeneralSkinIncludeHide')} }).GetGeneralSkinIncludeHide;
+    const jb = ${nativeClass('jb')};
+    const ue = { I: () => ({ _() { throw Error('preview bypassed the read-only skin detail'); } }) };
+    p.clicks = class extends class { onClick() {} } {
+      ${nativeMethod('pei', 'onClick')} ${nativeMethod('pei', 'onBaseClick')}
+    };
+    const JJt = { I: () => f.gsm }, IF = { I: () => ({ GetSkinGetOfficer: () => null }) };
+    const BNt = { I: () => ({ GetGeneralInfo: ItemID => ({ ItemID }) }) };
+    const bCt = { JUDGESKIN_DOUBLE_SPECIAL: 2 }, EM = { BOTTOM: 1 }, gNt = {};
+    class $jt extends Laya.Sprite { InitSkin(...keys) { this.keys = keys; } }
+    p.Detail = class extends class extends Laya.Sprite { enterWindow() {} } {
+      constructor() {
+        super();
+        this.drawerSpr = {};
+        this.contentSprite = { addDrawChild: button => this.addChild(button) };
+        this.skinImg = new Laya.EventDispatcher();
+        this.maxBgBtn = new Laya.EventDispatcher();
+        this.maxBgBtn.on('click', this, this.showMaxSkinWindow);
+      }
+      showMaxSkinWindow() { throw Error('unlisted ID sent to the native lookup'); }
+      reqGetWays() { p.details.push('query'); }
+      composeBtnClick() { p.details.push('compose'); }
+      decomposeSecPWWindow() { p.details.push('decompose'); }
+      showGetWays() { throw Error('acquisition routes should be unavailable'); }
+      updateSkinInfo() {} addFlagLvEffect() {} updateZhuShaCtn() {} showRightInfo() {}
+      showDynamicOrStaticSkin() {} onShowTryLastTime() {}
+      ${['enterWindow', 'showDynamicOpt', 'showOriSkinMulModeOpt', 'showComposeOpt', 'updateComposeSectionVisibility',
+        'updateComposeBtnStatue', 'nowUseSkin', 'loadSkin', 'onShowCollectName', 'onPreLoadDyRes'].map(name => nativeMethod('Mcs', name)).join('\n')}
+    };
+  }` });
+  const enter = async () => { await click('skin-filter'); await click('skin-preset-upcoming'); };
+  const hintText = () => page.evaluate(() => {
+    const controls = skinFixture.owner.getChildByName('sgs-toolbox-skin-controls');
+    const hint = controls.getChildByName('sgs-skin-upcoming-hint');
+    if (!hint.visible) return '';
+    const nav = controls.getChildByName('skin-category-tabs');
+    if (hint.textWidth > hint.width || hint.x < nav.x + nav.width || hint.x + hint.width > controls.getChildByName('skin-search').x ||
+        controls.getChildByName('skin-read-all').visible || skinFixture.owner.searchView.visible) throw Error('未排期提示与现有控件重叠');
+    return hint.text;
+  });
+  assert.equal(await hintText(), '');
+  const checkRows = async () => {
+    const current = await snapshot();
+    current.undated = await hintText();
+    assert.match(current.undated, /未排期.*仅供参考.*查看原画/, JSON.stringify(current));
+    assert.deepEqual(current.ids.slice().sort(), [10111, 10112, 10211, 10311, 10411, 22901]);
+    assert.deepEqual(current.ids.slice(-2), [10112, 22901], 'outside presale first, then unscheduled');
+    assert.deepEqual(current.ids.slice(0, 2).sort(), [10111, 10411], 'earliest date first, across countries');
+    assert.equal(current.originals, 0);
+    assert.match(current.stats, /已排期 5 款.*暂无排期 1 款/);
+    return current;
+  };
+  await click('skin-upcoming');
+  await checkRows();
+  await page.screenshot({ path: path.join(output, 'upcoming-tab.png') });
+  await click('skin-search');
+  assert.deepEqual(await page.evaluate(() => {
+    const view = skinFixture.owner.searchView;
+    return [view.x, view.searchInput.width];
+  }), [508, 170]);
+  await searchPair('神典韦');
+  assert.deepEqual((await snapshot()).ids, [22901]);
+  await click('skin-search');
+  await click('skin-reset-all');
+  await checkRows();
+  await click('skin-quality-3');
+  assert.deepEqual(await snapshot(), before, 'leaving the dedicated tab restores the quality page');
+  await click('skin-owned');
+  await click('skin-filter');
+  for (let i = 0; i < 8 && !await page.evaluate(() => Laya.stage.focus?.name === 'skin-preset-upcoming'); i++) {
+    await page.keyboard.press('Tab');
+  }
+  assert.equal(await page.evaluate(() => Laya.stage.focus?.name), 'skin-preset-upcoming');
+  await page.screenshot({ path: path.join(output, 'upcoming-filter.png') });
+  await page.keyboard.press('Enter');
+  const visible = await checkRows();
+  const originalShot = () => page.evaluate(() => {
+    NativeSkinCheck.hideNativeOverlays(Laya.stage, tx => skinFixture.enhancement.screenshot(tx))();
+  });
+  await assert.rejects(originalShot(), /即将上线/, 'do not pass a preview list off as the native game screen');
+  const point = await page.evaluate(() => {
+    const { owner, presale } = skinFixture, panel = owner.skinPanel;
+    const cards = () => owner.panelItem.flatMap(p => p.items || []);
+    const original = cards();
+    const readOnly = c => c.onBaseClick !== presale.clicks.prototype.onBaseClick;
+    if (!original.every(readOnly)) throw Error('首次展示未绑定预览');
+    panel.vScrollBar.value = 900; panel.UpdateDrawContent();
+    panel.vScrollBar.value = 0; panel.UpdateDrawContent();
+    if (!cards().every(c => !original.includes(c) && readOnly(c))) throw Error('重绘后未绑定预览');
+    if ([...owner.allSkinShows.values.values()].flat().some(r => presale.records.includes(r.skinBaseVo))) throw Error('预览进入原列表');
+    const stats = owner.getChildByName('sgs-toolbox-skin-controls').getChildByName('skin-summary');
+    if (stats.textWidth > stats.width) throw Error('预告摘要超出可用宽度');
+    const card = cards().find(c => c.data.skinID === 10111);
+    presale.previewCard = card;
+    const p = card.localToGlobal(new Laya.Point(35, 70), true);
+    return { x: p.x, y: p.y };
+  });
+  await page.screenshot({ path: path.join(output, 'upcoming.png') });
+  const themes = await page.evaluate(() => {
+    const f = skinFixture, titles = f.owner.skinPanel._children.filter(n => n.paintTheme).map(n => n.getChildAt(0));
+    const original = titles.map(t => t.color);
+    for (const t of titles.slice(0, -1)) if (!t.text.includes('15:00') || t.textWidth > t.width) throw Error('预告时间未完整显示');
+    if (!titles.at(-1).text.includes('暂无排期') || titles.at(-1).textWidth > titles.at(-1).width) throw Error('未排期标题未完整显示');
+    f.presale.restoreTheme = f.ctx.themes.override('preview', { scheme: 'light', bg: '#f8f3ec', accent: '#743813' });
+    return { original, light: titles.map(t => t.color) };
+  });
+  assert.deepEqual(themes.light, Array(4).fill('#743813'));
+  await page.screenshot({ path: path.join(output, 'upcoming-light.png') });
+  assert.deepEqual(await page.evaluate(() => {
+    skinFixture.presale.restoreTheme();
+    return skinFixture.owner.skinPanel._children.filter(n => n.paintTheme).map(n => n.getChildAt(0).color);
+  }), themes.original);
+  await page.mouse.click(point.x, point.y);
+  const readButtons = () => page.evaluate(() => {
+    const p = skinFixture.presale, detail = p.detail;
+    if (!detail) throw Error(p.prompt || '未打开详情');
+    const { skinBaseVo: vo, generalID } = detail.skinData;
+    detail.skinImg.event('complete');
+    const buttons = [detail.composeBtn, detail.decomposeBtn].map(button => {
+      button.event('click');
+      return [button.visible, button.enabled, button.keys.at(-1)];
+    });
+    return { id: vo.skinID, generalID, buttons, actions: p.details };
+  });
+  const disabled = [[true, false, 'skinInfo_makeBtn_disabled'], [true, false, 'skinInfo_decomposeBtn_disabled']];
+  const details = await readButtons();
+  assert.deepEqual(details, { id: 10111, generalID: 101, buttons: disabled, actions: [] });
+  await page.evaluate(() => skinFixture.presale.detail.Close());
+  await click('skin-search');
+  assert.equal(await hintText(), '');
+  for (const [term, ids] of [['刘备', [10211]], ['10411', [10411]], ['踏雪观梅*曹操', [10111]], ['暂无排期', [22901]],
+    ['有水晶配置', [22901]], ['尚无卡片', [10112]], ['枭雄天下0*曹操', []]]) {
+    await searchPair(term);
+    assert.deepEqual((await snapshot()).ids, ids, term);
+    if (term === '刘备') await page.screenshot({ path: path.join(output, 'upcoming-search.png') });
+  }
+  await click('skin-search');
+  assert.equal(await hintText(), visible.undated);
+  await click('skin-reset-all');
+  assert.equal(await hintText(), '');
+  await originalShot();
+  assert.deepEqual(await snapshot(), before, 'reset restores current quality and clears preview search');
+  assert.equal(await page.evaluate(() => skinFixture.presale.previewCard.onBaseClick === skinFixture.presale.clicks.prototype.onBaseClick), true);
+  await click('skin-search');
+  for (const term of ['神典韦', '力撼天地', '22901', '6200009', '力撼天地＊神典韦', '力撼天地·神典韦']) {
+    await searchPair(term);
+    assert.deepEqual((await snapshot()).ids, [22901], 'regular search ' + term);
+  }
+  const artPoint = await page.evaluate(() => {
+    const f = skinFixture, group = f.owner.panelItem[0], card = group.items[0];
+    if (f.enhancement.state.upcoming || !card.baseData.artOnly || !card.ToolTip.includes('有水晶配置')) throw Error('搜索预览数据缺失');
+    const undo = NativeSkinCheck.hideNativeOverlays(Laya.stage, tx => f.enhancement.screenshot(tx));
+    if (group.visible) throw Error('原版截图含预览结果');
+    undo();
+    if (!group.visible) throw Error('截图后预览未恢复');
+    const p = card.localToGlobal(new Laya.Point(35, 70), true);
+    return { x: p.x, y: p.y };
+  });
+  await page.mouse.click(artPoint.x, artPoint.y);
+  assert.match(await page.evaluate(() => skinFixture.presale.detail?.skinImg.skin ?? skinFixture.presale.prompt),
+    /big\/static\/22901\.png/);
+  assert.deepEqual(await readButtons(), { id: 22901, generalID: 229, buttons: disabled, actions: [] });
+  await page.evaluate(() => skinFixture.presale.detail.maxBgBtn.event('click'));
+  assert.match(await page.evaluate(() => skinFixture.presale.big?.skinImg.skin), /big\/static\/22901\.png/);
+  assert.deepEqual(await page.evaluate(() => skinFixture.presale.details), [], 'no native acquisition queries for art-only records');
+  await page.evaluate(() => {
+    const p = skinFixture.presale;
+    p.big.Close();
+    p.detail.Close();
+  });
+  await page.mouse.click(artPoint.x, artPoint.y);
+  assert.deepEqual(await page.evaluate(() => {
+    const p = skinFixture.presale;
+    p.detail.skinImg.event('error');
+    const data = [p.detail.skinData.artMissing, p.detail.maxBgBtn.visible, p.detail.hideComposeSection];
+    p.detail.Close();
+    return data;
+  }), [true, false, false], 'missing art leaves the native detail open without the magnifier');
+  await page.mouse.click(artPoint.x, artPoint.y);
+  await page.evaluate(() => skinFixture.presale.detail.maxBgBtn.event('click'));
+  await searchPair('踏雪观梅');
+  assert.deepEqual((await snapshot()).ids, [10111], 'regular search includes scheduled cards');
+  assert.equal(await page.evaluate(() => skinFixture.presale.big), null, 'changed search cancels pending image');
+  assert.equal(await page.evaluate(() => skinFixture.presale.detail), null, 'changed search also closes the native detail');
+  await searchPair('曹操');
+  const combined = await snapshot();
+  assert.ok(combined.ids.includes(10103), 'the original legendary Cao Cao card is still accessible');
+  assert.deepEqual(combined.ids.slice(-2), [10111, 10112], 'presale and art only appear below ordinary results');
+  assert.match(combined.stats, /常规.*预览 2 款/);
+  assert.equal(await page.evaluate(() => {
+    const panels = skinFixture.owner.panelItem;
+    return panels.slice(1).every((p, i) => p.y >= panels[i].y + panels[i].height);
+  }), true);
+  await page.screenshot({ path: path.join(output, 'upcoming-combined.png') });
+  await searchPair('神典韦');
+  await click('skin-owned');
+  assert.deepEqual((await snapshot()).ids, [], 'unlisted skins never count as owned');
+  await click('skin-reset-all');
+  await click('skin-search');
+  assert.deepEqual(await snapshot(), before);
+  await enter();
+  await checkRows();
+  await click('skin-quality-3');
+  assert.deepEqual(await snapshot(), before, 'category switch returns to ordinary cards');
+  await click('skin-quality-new');
+  // The new page is inserted after the controls. Wait for Laya's deferred
+  // z-order sort before driving a mouse through its overlapping card area.
+  await page.waitForFunction(() => {
+    const o = skinFixture.owner;
+    return o.newView?.visible && o.getChildIndex(o.newView) < o.getChildIndex(o.getChildByName('sgs-toolbox-skin-controls'));
+  }, null, { timeout: 2000 });
+  const newIds = (await snapshot()).newIds;
+  await searchPair('神典韦');
+  assert.deepEqual((await snapshot()).ids, [22901]);
+  assert.deepEqual((await snapshot()).newIds, [], 'previews never enter the new-skins feed');
+  assert.equal(await page.evaluate(() => skinFixture.owner.panelItem[0].parent === skinFixture.owner.newView.skinPanel), true);
+  await searchPair('');
+  assert.deepEqual((await snapshot()).newIds, newIds);
+  await enter();
+  await checkRows();
+  assert.equal(await page.evaluate(() => skinFixture.owner.newView.visible), false);
+  await click('skin-reset-all');
+  assert.deepEqual((await snapshot()).newIds, newIds, 'leaving the preview restores the new and recent lists');
+  await click('skin-quality-3');
+  assert.equal(await page.evaluate(() => skinFixture.presale.snapshot()), untouched, 'preview preserves catalogue, inventory and receipts');
+  const hints = [];
+  for (const [scenario, text] of [['missing', /已排期 1 款/], ['old', /暂无即将上线的皮肤/], ['failed', /皮肤配置暂不可用/]]) {
+    await page.evaluate(mode => {
+      const p = skinFixture.presale;
+      p.goods = skinFixture.crystalConfig;
+      p.config = mode === 'failed' ? null : { root: { manu: { item: mode === 'old' ? p.old : [p.missing] } } };
+    }, scenario);
+    await enter();
+    assert.deepEqual((await snapshot()).ids, scenario === 'missing' ? [10112] : []);
+    const hint = scenario === 'missing' ? (await snapshot()).stats
+      : await page.evaluate(() => skinFixture.owner.skinPanel._children.map(node => node.text).join(''));
+    assert.match(hint, text);
+    hints.push(hint);
+    await click('skin-reset-all');
+  }
+  await page.evaluate(() => { skinFixture.presale.restore(); });
+  assert.equal(await page.evaluate(() => skinFixture.ctx.themes.listeners.size), listeners);
+  await writeFile(path.join(output, 'upcoming.json'), JSON.stringify({ passed: true, visible, details, hints, themes }, null, 2));
 }
 try {
   await checkImportedPortrait();
@@ -634,6 +888,8 @@ try {
     f.owner.changeView(false);
     f.originalMaxChars = f.owner.searchView.searchInput.maxChars;
     f.originalBreakY = f.owner.breakSkinSp.y;
+    f.ctx.themes = new NativeSkinCheck.ThemeRegistry(f.ctx.settings);
+    f.ctx.ui = { nativeTheme: NativeSkinCheck.createNativeTheme(f.ctx) };
     f.enhancement = NativeSkinCheck.enhanceSkinWindow(f.ctx, f.owner);
   });
   const click = async name => {
@@ -786,6 +1042,7 @@ try {
   await click('skin-missing');
   assert.ok((await snapshot()).ids.length > 0);
   await click('skin-own-all');
+  await checkUpcomingSkins(click, searchPair, snapshot);
   // Test unified advanced filter popover, empty state self-rescue, and sort dropdown
   await click('skin-filter');
   await page.waitForTimeout(150);

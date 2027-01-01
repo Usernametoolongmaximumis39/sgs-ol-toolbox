@@ -47,6 +47,31 @@ test('desktop host refuses unknown native packages and reserved IDs before offer
   assert.equal((await entry()).record.active.sha256, pkg.sha256);
 });
 
+test('desktop file imports convert locally before the approval round trip and persist only isolated bytes', async t => {
+  const { run, ask, open, entry } = await setup(t);
+  const local = { manifest: { id: 'mine.note', name: '便签', permissions: ['panel'] }, code: 'return {activate(){}}' };
+  const file = { fromFile: true };
+  await assert.rejects(run('install', { ...local, fromFile: true }), /格式/);
+  const consent = await ask('install', local, file);
+  assert.equal(await entry(), undefined);
+  await assert.rejects(run('install', { ...local, code: local.code + ' ' }, consent), /重新确认/);
+  const { state } = await run('install', local, consent);
+  assert.equal(state.plugins[0].isolation, 'isolated');
+  assert.equal(state.plugins[0].trusted, false);
+  assert.deepEqual(state.plugins[0].permissionStates, {});
+  const saved = (await open().request({ action: 'list' })).entries[0];
+  assert.equal(saved.record.active.sha256, consent.approvedDigest);
+  assert.equal(saved.authorizedDigest, consent.approvedDigest);
+  assert.deepEqual(saved.record.active.manifest.permissions, ['panel']);
+  const old = await packet({ permissions: undefined });
+  await assert.rejects(run('install', old), /阻止页面执行/);
+  await assert.rejects(run('install', { ...old, code: old.code + ' ' }, file), /校验/);
+  const result = await run('install', old, await ask('install', old, file));
+  const imported = result.state.plugins.find(p => p.id === old.manifest.id);
+  assert.equal(imported.isolation, 'isolated');
+  assert.deepEqual(imported.permissions, []);
+});
+
 test('desktop checks the extended isolation contract before approval and never auto-grants it', async t => {
   const { run, store, ask, entry } = await setup(t);
   const permissions = ['panel', 'game', 'account', 'appearance', 'notify', 'files', 'clipboard'];

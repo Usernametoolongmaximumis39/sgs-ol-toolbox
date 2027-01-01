@@ -4,7 +4,7 @@ const fs = require('fs').promises;
 const path = require('path');
 const { createHash, randomBytes } = require('crypto');
 const { Script } = require('vm');
-const { PACKAGE_FORMAT, canonical, classifyPackage, snapshotPackage, validateManifest } = require('../src/core/packages.js');
+const { PACKAGE_FORMAT, canonical, classifyPackage, prepareFilePackage, snapshotPackage, validateManifest } = require('../src/core/packages.js');
 const { assertInstallVersion, compareVersions, isRolledBack } = require('../src/market/updates.js');
 const { MarketClient } = require('../src/market/client.js');
 const { usesRuntimePermissions } = require('../src/shared/plugin-permissions.js');
@@ -446,7 +446,8 @@ function createPluginStore(getDirectory, readBundled = () => [], nativePins = de
         const builtin = builtins().get(id);
         let pkg;
         if (operation === 'install') {
-          pkg = checkedPackage(key, id);
+          const file = options.fromFile === true && !options.updateOnly;
+          pkg = checkedPackage(file ? await prepareFilePackage(key, nativePins) : key, id);
           assertInstallVersion(active?.manifest.version, pkg.manifest.version, {
             updateOnly: value === true || value?.updateOnly === true, expectedVersion: value?.expectedVersion,
           });

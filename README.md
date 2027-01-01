@@ -10,7 +10,7 @@
 
 | 版本 | 首次安装包含 | 浏览器脚本 | Windows 微端 |
 | --- | --- | --- | --- |
-| Full | 核心和下表中的 22 个官方插件 | [安装 Full](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/full/toolbox.user.js) | [下载 Full EXE](https://github.com/Usernametoolongmaximumis39/sgs-ol-toolbox/releases/latest/download/sgs-toolbox-microclient-full.exe) |
+| Full | 核心和下表中的 24 个官方插件 | [安装 Full](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/full/toolbox.user.js) | [下载 Full EXE](https://github.com/Usernametoolongmaximumis39/sgs-ol-toolbox/releases/latest/download/sgs-toolbox-microclient-full.exe) |
 | Lite | 完整核心，插件按需安装 | [安装 Lite](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/main/lite/toolbox.user.js) | [下载 Lite EXE](https://github.com/Usernametoolongmaximumis39/sgs-ol-toolbox/releases/latest/download/sgs-toolbox-microclient-lite.exe) |
 | Max | Full 的全部内容，另含随包卡面、卡背、音乐和配音 | 仅微端提供 | [下载 Max EXE](https://github.com/Usernametoolongmaximumis39/sgs-ol-toolbox/releases/latest/download/sgs-toolbox-microclient-max.exe) |
 

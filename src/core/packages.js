@@ -1,6 +1,8 @@
-import { canonical } from './package-integrity.js';
+import { canonical, packageDigest, PACKAGE_FORMAT, validateManifest, verifyPackage } from './package-integrity.js';
+import { DEFAULT_PLUGIN_PRIORITY } from './plugin-contract.js';
+import { compareVersions } from '../shared/version-order.js';
 import { hasNativeSignature, isNativeSignature } from '../shared/native-signature.js';
-export { canonical, packageDigest, PACKAGE_FORMAT, validateManifest, verifyPackage } from './package-integrity.js';
+export { canonical, packageDigest, PACKAGE_FORMAT, validateManifest, verifyPackage };
 const pins = typeof __SGS_TOOLBOX_PACKAGE_PIN_ARCHIVE__ !== 'undefined'
   ? unpackPins(JSON.parse(__SGS_TOOLBOX_PACKAGE_PIN_ARCHIVE__))
   : typeof __SGS_TOOLBOX_PACKAGE_PINS__ === 'undefined' ? {} : JSON.parse(atob(__SGS_TOOLBOX_PACKAGE_PINS__));
@@ -39,6 +41,42 @@ export function classifyPackage(pkg, nativePins = pins) {
   }
   if (reserved && (nativePins[id].includes(sha256.toLowerCase()) || hasNativeSignature(pkg, updateKey))) return 'native';
   throw new Error('此版本未经核心核对，已阻止页面执行。请更新核心，或使用声明权限的隔离插件包。');
+}
+
+// Only the file picker opts into local authoring. Convert once to an ordinary
+// isolated package so storage, rollback and approvals all use the same bytes.
+export async function prepareFilePackage(input, nativePins = pins) {
+  const draft = input?.sha256 === undefined;
+  // Never synthesize a digest or change the code of a registered native ID.
+  if (!input?.manifest || Object.prototype.hasOwnProperty.call(nativePins, input.manifest.id) ||
+      (!draft && input.manifest.permissions !== undefined)) return snapshotPackage(input);
+  const pkg = snapshotPackage(draft ? { format: PACKAGE_FORMAT, ...input, sha256: '' } : input);
+  const { manifest: original, code, format } = pkg;
+  if (!draft) await verifyPackage(pkg);
+  if (format !== PACKAGE_FORMAT || typeof code !== 'string' || code.length > 10 * 1024 * 1024 ||
+      Array.isArray(original)) throw new Error('插件包格式不正确或超过 10 MB。');
+
+  const defaults = { apiVersion: 1, contractVersion: 1, version: '0.1.0', minCoreVersion: '0.7.83',
+    description: original.name, icon: 'package', priority: DEFAULT_PLUGIN_PRIORITY,
+    categories: Array.isArray(original.permissions) && original.permissions.includes('panel') ? ['tools'] : [],
+    permissions: original.journalEvents ? ['events'] : [] };
+  for (const key of Object.keys(original)) delete defaults[key];
+  const manifest = { ...defaults, ...original };
+  if (original.permissions === undefined && original.minCoreVersion !== undefined) {
+    if (draft) validateManifest({ ...manifest, permissions: undefined });
+    if (compareVersions(original.minCoreVersion, '0.7.78') < 0) manifest.minCoreVersion = '0.7.78';
+  }
+  validateManifest(manifest);
+
+  // This adapter is data until QuickJS starts. Apply the same defaults to
+  // the module's own manifest, leaving mismatches for the worker to reject.
+  const fallback = draft ? canonical(original) : 'undefined';
+  const wrapped = `return (function (plugin) {
+  const source = plugin.manifest === undefined ? ${fallback} : plugin.manifest;
+  if (!source || source.minCoreVersion !== ${JSON.stringify(original.minCoreVersion)}) throw Error("插件代码与清单不匹配。");
+  return {...plugin, manifest: {...${canonical(defaults)}, ...source, minCoreVersion:${JSON.stringify(manifest.minCoreVersion)}}};
+})((function(){\n${code}\n})());`;
+  return snapshotPackage({ format, manifest, code: wrapped, sha256: await packageDigest(manifest, wrapped) });
 }
 
 // Do not let an await during verification/confirmation change the bytes that

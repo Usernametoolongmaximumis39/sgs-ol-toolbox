@@ -1,4 +1,5 @@
 import { attachmentFrame } from './spine-layout.js';
+import { guardMobileLayerComposite } from './mobile-layer-composite.js';
 
 // The mobile character track also contains scenery, animated light and full
 // screen overlays. Only project pieces that cross the seat edge with the
@@ -8,12 +9,124 @@ const figure = /(?:^|[\/_.-])(?:tou(?:fa|guan|kui|jiao)?|lian|fa|houfa|maozi|gua
 const helmet = /(?:^|[\/_.-])(?:toukui|touguan|helmet)(?:$|[\/_.\d-])/i;
 export const mobileOverflowRatio = .28;
 
+// Atlas clipping renumbers vertices in triangle order. The original Spine
+// hullLength is then stale, even if the number of vertices did not change.
+// Cancel shared edges once, preserving the cheap sequential walk only when
+// the surviving boundary is still the original ring of indices.
+function meshBoundary(mesh) {
+  if (!mesh.triangles) return;
+  const edges = new Set(), indices = mesh.triangles;
+  for (let i = 0; i < indices.length; i += 3) {
+    let a = indices[i+2];
+    for (let j = i; j < i + 3; j++) {
+      const b = indices[j];
+      const edge = Math.min(a, b) * 65536 + Math.max(a, b);
+      if (!edges.delete(edge)) edges.add(edge);
+      a = b;
+    }
+  }
+  if (edges.size && edges.size * 2 === mesh.hullLength && edges.has(edges.size - 1)) {
+    let i = 1;
+    while (i < edges.size && edges.has((i - 1) * 65536 + i)) i++;
+    if (i === edges.size) return;
+  }
+  const boundary = new Uint32Array(edges.size * 2);
+  let i = 0;
+  for (const edge of edges) {
+    boundary[i++] = (edge >>> 16) * 2;
+    boundary[i++] = (edge & 65535) * 2;
+  }
+  return boundary;
+}
+
+// The idle envelope is only a broad phase. A diagonal ribbon may cross the
+// rim outside the viewport, and two parts can occupy the same position at
+// different times. Project the current outline into horizontal spans. Keep
+// the work buffers for the next pose; never read back the rendered canvas.
+function edgeProjection(spine, rotation, placement, width, height) {
+  const { x, y, scale } = placement;
+  const ox = width / 2 - x * scale, oy = height / 2 - y * scale;
+  const cos = Math.cos(rotation * Math.PI / 180) * scale;
+  const sin = Math.sin(rotation * Math.PI / 180) * scale;
+  const rows = Math.ceil(height * mobileOverflowRatio) + 1;
+  const buffers = new WeakMap();
+  const visible = new Set(), floating = [], connected = [];
+  function project(slot, key) {
+    const mesh = key instanceof spine.MeshAttachment;
+    let part = buffers.get(key);
+    if (!part) {
+      part = { key, vertices: new Float32Array(mesh ? key.worldVerticesLength : 8),
+        boundary: mesh && meshBoundary(key),
+        left: new Float32Array(rows), right: new Float32Array(rows) };
+      buffers.set(key, part);
+    }
+    const { vertices, boundary, left, right } = part;
+    if (mesh) key.computeWorldVertices(slot, 0, vertices.length, vertices, 0, 2);
+    else key.computeWorldVertices(slot.bone, vertices, 0, 2);
+    const n = boundary ? boundary.length : key.hullLength || vertices.length;
+    left.fill(Infinity);
+    right.fill(-Infinity);
+    let px = 0, py = 0;
+    for (let i = 0; i < n; i += 2) {
+      if (boundary || !i) {
+        const prev = boundary ? boundary[i] : n - 2;
+        px = ox + vertices[prev] * cos + vertices[prev+1] * sin;
+        py = vertices[prev+1] * cos - vertices[prev] * sin - oy;
+      }
+      const j = boundary ? boundary[i+1] : i;
+      const ax = ox + vertices[j] * cos + vertices[j+1] * sin;
+      const ay = vertices[j+1] * cos - vertices[j] * sin - oy;
+      const start = Math.max(0, Math.ceil(Math.min(py, ay)));
+      const end = Math.min(rows - 1, Math.max(py, ay));
+      for (let r = start; r <= end; r++) {
+        const u = ay === py ? ax : px + (ax - px) * (r - py) / (ay - py);
+        left[r] = Math.min(left[r], u);
+        right[r] = Math.max(right[r], u);
+      }
+      px = ax;
+      py = ay;
+    }
+    if (left[0] < width && right[0] > 0) {
+      connected.push(part);
+      visible.add(key);
+    } else floating.push(part);
+  }
+  function touches(a, b) {
+    for (let r = 1; r < rows; r++) {
+      if (Math.max(0, a.left[r], b.left[r]) <= Math.min(width, a.right[r], b.right[r])) return true;
+    }
+    return false;
+  }
+  return (layers, selected) => {
+    visible.clear();
+    floating.length = connected.length = 0;
+    for (const { actor } of layers) {
+      if (!actor.visible) continue;
+      for (const slot of actor.skeleton.drawOrder) {
+        const key = slot.getAttachment();
+        if (selected.has(key) && slot.color.a * key.color.a >= .1) project(slot, key);
+      }
+    }
+    // Grow from the rim so that attached tassels and companion ears can
+    // extend beyond it, even when their slot precedes the root in draw order.
+    for (const anchor of connected) {
+      for (let i = floating.length - 1; i >= 0; i--) {
+        if (!touches(anchor, floating[i])) continue;
+        const [part] = floating.splice(i, 1);
+        visible.add(part.key);
+        connected.push(part);
+      }
+    }
+    return visible;
+  };
+}
+
 function slotRenderer(laya, layer) {
   const { actor, textures } = layer;
   const { skeleton } = actor;
   const sprite = new laya.Sprite();
   sprite.graphics = new laya.GraphicsSpine();
-  const renderer = new laya.SpineSkeletonRenderer(false);
+  const renderer = guardMobileLayerComposite(new laya.SpineSkeletonRenderer(false));
   const pose = { color: skeleton.color, drawOrder: [] };
   return { render(context, selected) {
     if (!actor.visible || !selected?.size) return;
@@ -39,13 +152,34 @@ function companionPrefixes(skeleton) {
   });
 }
 
+// Hair and ears of a second figure can cross the rim while its head stays
+// off screen. Track the named head through the existing idle samples.
+function foregroundHeads(skeleton) {
+  const groups = new Map();
+  for (const slot of skeleton.slots) {
+    const ear = /^(.+[-_])(?:ear|erduo)(?:$|[_.\d-])/i.exec(slot.data.name);
+    if (ear) groups.set(ear[1].toLowerCase(), { left: Infinity, right: -Infinity, phases: new Set() });
+  }
+  if (!groups.size) return;
+  const owners = new Map();
+  for (const slot of skeleton.slots) {
+    const match = /^(.+[-_])(?:(tou|lian|head|face)$|(?:ear|erduo|fa|houfa|toufa|hair)(?:$|[_.\d-]))/i.exec(slot.data.name);
+    const group = match && groups.get(match[1].toLowerCase());
+    if (group) owners.set(slot, { group, head: Boolean(match[2]) });
+  }
+  return owners;
+}
+
+const idlePhases = [0, .2, .4, .6, .8];
+
 // Sample the idle, never the active entrance/skill. Reuse these bounds across
 // seat sizes. Rendering uses live Spine slots and does no pixel readback.
 function idleParts(spine, layer, rotation, prefixes) {
   const skeleton = new spine.Skeleton(layer.actor.skeleton.data);
   const animation = skeleton.data.findAnimation(layer.idle);
   const parts = new Map();
-  for (const phase of [0, .2, .4, .6, .8]) {
+  const owners = !prefixes && foregroundHeads(skeleton);
+  for (const phase of idlePhases) {
     skeleton.setToSetupPose();
     animation.apply(skeleton, -1, phase * animation.duration, false, null, 1, spine.MixBlend.setup, spine.MixDirection.mixIn);
     skeleton.updateWorldTransform();
@@ -64,6 +198,13 @@ function idleParts(spine, layer, rotation, prefixes) {
       part.top = Math.min(part.top, box.y);
       part.right = Math.max(part.right, box.x + box.width);
       part.bottom = Math.max(part.bottom, box.y + box.height);
+      const owner = owners && owners.get(slot);
+      if (owner?.head) {
+        const cx = box.x + box.width / 2;
+        owner.group.left = Math.min(owner.group.left, cx);
+        owner.group.right = Math.max(owner.group.right, cx);
+        owner.group.phases.add(phase);
+      } else if (owner) part.owner = owner.group;
       parts.set(attachment, part);
     }
   }
@@ -129,6 +270,13 @@ export function mobileEdgeParts(parts, face, placement, width, height) {
     // Larger faces reach the forehead margin sooner than small ones.
     lift = Math.max(0, Math.min(height * .12, (face.top - top) * scale - height * .10, center - height * .25));
   }
+  // Keep framing identical. Only the out-of-card replay is filtered.
+  for (const key of selected) {
+    const owner = parts.get(key).owner;
+    if (owner?.phases.size === idlePhases.length && ((owner.right - x) * scale < -width / 2 || (owner.left - x) * scale > width / 2)) {
+      selected.delete(key);
+    }
+  }
   return { selected, lift };
 }
 
@@ -139,10 +287,18 @@ export function createMobileOverhang(laya, spine, layers, rotation) {
   if (prefixes.length) for (const [key, part] of idleParts(spine, layers[0], rotation, prefixes)) parts.set(key, part);
   const companion = prefixes.length && slotRenderer(laya, layers[0]);
   const character = slotRenderer(laya, layers[1]);
+  const projections = new WeakMap();
+  const tracks = companion ? layers.slice(0, 2) : [layers[1]];
   return {
     companion: Boolean(companion),
-    plan(face, placement, width, height) { return mobileEdgeParts(parts, face, placement, width, height); },
+    plan(face, placement, width, height) {
+      const plan = mobileEdgeParts(parts, face, placement, width, height);
+      if (plan.selected.size) projections.set(plan.selected, edgeProjection(spine, rotation, placement, width, height));
+      return plan;
+    },
     render(context, selected) {
+      if (!selected?.size) return;
+      selected = projections.get(selected)(tracks, selected);
       if (companion) companion.render(context, selected);
       character.render(context, selected);
     },

@@ -43,6 +43,7 @@ const bundle = await build({
     export { previewSeatMotion } from './src/plugins/skins/yjcm-motion.js';
     export { openMobileZip } from './src/plugins/skins/mobile-cloud.js';
     export { readMobileSpine36 } from './src/plugins/skins/mobile-spine36.js';
+    export { prepareMobileAtlasRegions } from './src/plugins/skins/mobile-atlas-regions.js';
     export { attachmentFrame } from './src/plugins/skins/spine-layout.js';
     export { loadMobileMotion } from './src/plugins/skins/mobile-effects.js';
     export { createYjcmEffectPicker, EFFECT_PICKER_STYLES } from './src/plugins/skins/yjcm-effect-picker.js';
@@ -86,14 +87,43 @@ try {
         page.setTexture({ getImage: () => size, setFilters() {}, setWraps() {} });
       }
       const data = readMobileSpine36(await archive.read(stem + '.skel'));
-      const reference = new spine.SkeletonJson(new spine.AtlasAttachmentLoader(atlas)).readSkeletonData(data);
+      // Build a second rig against the original page dimensions. Preserve an
+      // uncut copy for a separate check of the vertex-to-UV interpolation.
+      const readRig = () => new spine.SkeletonJson(new spine.AtlasAttachmentLoader(atlas)).readSkeletonData(data);
+      const original = readRig(), reference = readRig();
+      MobileMotionCheck.prepareMobileAtlasRegions(spine, reference);
       const loaded = actor.skeleton.data;
-      let meshCount = 0, uvDelta = 0;
+      const originalCount = original.skins.flatMap(skin => skin.getAttachments())
+        .filter(({ attachment }) => attachment instanceof spine.MeshAttachment).length;
+      let meshCount = 0, clippedCount = 0, uvDelta = 0, interpolationDelta = 0, outsideRegion = 0;
+      const identity = { bone: { skeleton: {}, a: 1, b: 0, c: 0, d: 1, worldX: 0, worldY: 0 }, deform: [] };
       for (const skin of loaded.skins) {
         for (const { slotIndex, name, attachment } of skin.getAttachments()) {
           if (!(attachment instanceof spine.MeshAttachment)) continue;
-          const expected = reference.findSkin(skin.name).getAttachment(slotIndex, name).uvs;
-          for (const [i, value] of attachment.uvs.entries()) uvDelta = Math.max(uvDelta, Math.abs(value - expected[i]));
+          const expected = reference.findSkin(skin.name).getAttachment(slotIndex, name);
+          const raw = original.findSkin(skin.name).getAttachment(slotIndex, name);
+          const { u, u2, v, v2 } = raw.region;
+          if (!attachment.uvs.length || !attachment.triangles.length ||
+              attachment.uvs.length !== expected.uvs.length || attachment.worldVerticesLength !== expected.uvs.length ||
+              attachment.triangles.length !== expected.triangles.length ||
+              attachment.triangles.some((id, i) => id !== expected.triangles[i] || id * 2 >= attachment.uvs.length)) {
+            throw new Error('Resized atlas changed the mesh topology for ' + name);
+          }
+          // Make the original UVs the unweighted XY coordinates of an
+          // identity-pose mesh. Correct geometry must reproduce the new UVs
+          // through vertex interpolation alone, including every new edge.
+          const positions = new Float32Array(attachment.worldVerticesLength);
+          attachment.computeWorldVertices.call({ bones: null, vertices: raw.uvs }, identity, 0, positions.length, positions, 0, 2);
+          const excess = (value, i) => i % 2 ? Math.max(v - value, value - v2) : Math.max(u - value, value - u2);
+          const clipped = raw.uvs.some((value, i) => excess(value, i) >= 1e-6);
+          if (clipped) clippedCount++;
+          else if (raw.uvs.length !== attachment.uvs.length) throw new Error('In-bounds mesh changed for ' + name);
+          for (const [i, value] of attachment.uvs.entries()) {
+            uvDelta = Math.max(uvDelta, Math.abs(value - expected.uvs[i]));
+            if (!clipped) uvDelta = Math.max(uvDelta, Math.abs(value - raw.uvs[i]));
+            interpolationDelta = Math.max(interpolationDelta, Math.abs(value - positions[i]));
+            outsideRegion = Math.max(outsideRegion, excess(value, i));
+          }
           meshCount++;
         }
       }
@@ -110,7 +140,7 @@ try {
       const columns = Array.from(vertices).filter((_, index) => index % 2 === 0);
       const left = actor.x + Math.min(...columns) * actor.scaleX;
       const right = actor.x + Math.max(...columns) * actor.scaleX;
-      return { meshCount, uvDelta, atlasPixels, uploadedPixels, mipLevels,
+      return { meshCount, originalCount, clippedCount, uvDelta, interpolationDelta, outsideRegion, atlasPixels, uploadedPixels, mipLevels,
         faceDetail: [faceTexture.sourceWidth / facePage.width, faceTexture.sourceHeight / facePage.height],
         faceWidth: right - left, faceCenter: (left + right) / 2 };
     }
@@ -167,9 +197,47 @@ try {
   assert.ok(character.atlasPixels > 8 * 1024 * 1024 && character.uploadedPixels <= 8 * 1024 * 1024);
   assert.equal(character.mipLevels, 1, 'the resized character pages allocate only the base texture level');
   assert.deepEqual(character.faceDetail, [1, 1], 'the face uses the original atlas pixels');
-  assert.ok(character.meshCount > 0 && character.uvDelta < 1e-6, 'resized textures preserve the original mesh UVs');
+  assert.equal(character.meshCount, character.originalCount, 'all original meshes are still present');
+  assert.ok(character.meshCount > 0 && character.uvDelta < 1e-6, 'resized textures preserve full-resolution clipped mesh UVs');
+  assert.ok(character.clippedCount > 0 && character.interpolationDelta < 1e-6,
+    'clipped geometry interpolates the original untrimmed UVs without stretching');
+  assert.ok(character.outsideRegion < 1e-6, 'mesh UVs stay inside the assigned atlas region');
   assert.ok(character.faceWidth >= 16 && character.faceCenter >= 36 && character.faceCenter <= 110,
     'the face remains readable in the full and split seat');
+  // Run the independent 8 Mi-texel checks above unchanged. Separately
+  // account for every uploaded page when the owner opts into pooling.
+  const allocations = await page.evaluate(async inputs => {
+    const { createMobileMotion, openMobileZip } = MobileMotionCheck;
+    const rows = [];
+    for (const [id, base64, layout] of inputs) {
+      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+      const archive = openMobileZip(window, bytes.buffer);
+      const controller = new AbortController();
+      try {
+        const motion = await createMobileMotion(window, archive, controller.signal, '', layout,
+          undefined, undefined, { shareAtlasBudget: true });
+        const pages = index => Object.entries(motion.actor.getChildAt(index)._templet._textureDic)
+          .map(([name, texture]) => ({ name, pixels: texture.sourceWidth * texture.sourceHeight,
+            levels: texture.bitmap.mipmapCount }));
+        rows.push({ id, background: pages(0), character: pages(1) });
+      } finally { controller.abort(); }
+    }
+    return rows;
+  }, inputs);
+  const limit = 8 * 1024 ** 2;
+  const pixels = pages => pages.reduce((sum, p) => sum + p.pixels, 0);
+  let borrowed = 0;
+  for (const { background, character } of allocations) {
+    assert.ok(background.length && character.length);
+    assert.ok([...background, ...character].every(p => p.levels === 1 && p.pixels > 0));
+    const extra = character.length > 1 ? pixels(character.filter(p => p.name === 'seat.png')) : 0;
+    assert.ok(pixels(character) - extra <= limit);
+    assert.ok(extra <= 2 * 1024 ** 2 && pixels(background) + extra <= limit);
+    assert.ok(pixels(background) + pixels(character) <= 2 * limit);
+    borrowed += extra;
+  }
+  assert.ok(borrowed > 0, 'at least one dense rig must exercise a shared detail page');
+  await writeFile(path.join(output, 'seat-allocations.json'), JSON.stringify(allocations, null, 2));
   await page.screenshot({ path: path.join(output, 'idle-first.png') });
   const crops = [{ x: 42, y: 72, width: 124, height: 146 }, { x: 417, y: 72, width: 182, height: 214 },
     { x: 792, y: 72, width: 182, height: 214 }];

@@ -11,6 +11,9 @@ const colorChannels = (value, count) => Array.from({ length: count }, (_, i) => 
 const map = () => Object.create(null);
 const invalid = () => { throw new Error('移动版骨骼格式不支持或数据不完整'); };
 
+// Share the original 8 MiB decompression budget across the two skeletons.
+export const mobileSkeletonLimit = backdrop => (backdrop ? 3 : 5) * 1024 * 1024;
+
 function list(count, value) {
   return Array.from({ length: count }, (_, i) => value(i));
 }
@@ -20,12 +23,13 @@ function item(values, index) {
 }
 
 class Spine36Reader {
-  constructor(bytes) {
-    if (!(bytes.byteLength > 0 && bytes.byteLength <= 4 * 1024 * 1024)) invalid();
+  constructor(bytes, backdrop) {
+    if (!(bytes.byteLength > 0 && bytes.byteLength <= mobileSkeletonLimit(backdrop))) invalid();
     this.bytes = bytes;
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     this.position = 0;
     this.decoder = new TextDecoder('utf-8', { fatal: true });
+    this.branchChecks = 0;
   }
   byte() { return this.view.getUint8(this.position++); }
   bool() {
@@ -127,7 +131,9 @@ function readAttachment(reader, key, boneCount, slots, extra) {
       return index < count ? index : invalid();
     });
     const vertices = reader.vertices(count, boneCount);
-    const hull = reader.count();
+    // Hull is the number of existing boundary vertices, not a new array.
+    const hull = reader.varint();
+    if (hull > count) invalid();
     if (extra) {
       list(reader.count(65535), () => reader.short());
       reader.floats(2);
@@ -173,14 +179,26 @@ function bezierValues(points, first, next, from, to) {
 
 function readFrames(reader, count, properties, read, curves = true, channels = key => properties.map(name => key[name])) {
   const values = [], easing = [];
+  let unordered = false;
   for (let i = 0; i < count; i++) {
     const time = reader.float();
-    if (time < 0 || (i && time < values[i - 1].time) || time > 600) invalid();
-    values.push({ time, ...read() });
+    if (time < 0 || time > 600) invalid();
+    if (i && time < values[i - 1].time) unordered = true;
+    values.push({ time, ...read(i === count - 1 && !unordered ? values[i - 1] : undefined) });
     if (curves && i + 1 < count) {
       const curve = reader.byte();
       if (curve > 2) invalid();
       easing.push(curve === 2 ? reader.floats(4) : curve);
+    }
+  }
+  if (unordered) {
+    // Some exports concatenate overlapping key ranges. Keep the last key
+    // at a given time, moving its outgoing curve before converting to 4.0.
+    const keys = new Map(values.map((key, index) => [key.time, { key, curve: easing[index] }]));
+    values.length = easing.length = 0;
+    for (const { key, curve } of [...keys.values()].sort((a, b) => a.key.time - b.key.time)) {
+      values.push(key);
+      if (values.length < keys.size) easing.push(curve);
     }
   }
   for (const [i, curve] of easing.entries()) {
@@ -199,23 +217,49 @@ function readAnimation(reader, { bones, slots, ik, transform, path, skins, event
   const floats = names => Object.fromEntries(names.map(name => [name, reader.float()]));
   for (let n = reader.count(); n > 0; n--) {
     const timelines = animation.slots[item(slots, reader.varint()).name] = map();
-    for (let count = reader.count(3); count > 0; count--) {
+    const tracks = reader.count(4);
+    let firstType;
+    for (let count = tracks; count > 0; count--) {
       const type = reader.byte(), frames = reader.count(10000);
+      const field = item(['attachment', 'rgba', 'rgba2'], type);
+      const previous = timelines[field];
+      if (tracks === 4) {
+        firstType ??= type;
+        if (type > 1 || type !== (count % 2 ? 1 - firstType : firstType) ||
+            Boolean(previous) !== (count <= 2) || (previous && frames !== 1)) invalid();
+      }
       if (type === 0) timelines.attachment = readFrames(reader, frames, [], () => ({ name: reader.string() }), false);
       else if (type === 1) timelines.rgba = readFrames(reader, frames, [], () => ({ color: hex(reader.int(), 8) }),
         true, key => colorChannels(key.color, 4));
       else if (type === 2) timelines.rgba2 = readFrames(reader, frames, [], () => ({ light: hex(reader.int(), 8), dark: hex(reader.int(), 6) }),
         true, key => [...colorChannels(key.light, 4), ...colorChannels(key.dark, 3)]);
       else invalid();
+      // A duplicate attachment/color pair can end with an explicit reset
+      // at the start of the same particle range. The last track takes precedence.
+      if (tracks > 3 && previous && previous[0]?.time !== timelines[field][0]?.time) invalid();
     }
   }
   for (let n = reader.count(); n > 0; n--) {
-    const timelines = animation.bones[item(bones, reader.varint()).name] = map();
+    const bone = item(bones, reader.varint());
+    const timelines = animation.bones[bone.name] = map();
     for (let count = reader.count(4); count > 0; count--) {
       const type = reader.byte(), frames = reader.count(10000);
       const name = item(['rotate', 'translate', 'scale', 'shear'], type);
       const fields = type === 0 ? ['value'] : ['x', 'y'];
-      timelines[name] = readFrames(reader, frames, fields, () => floats(fields));
+      timelines[name] = readFrames(reader, frames, fields, previous => {
+        if (name === 'translate' && previous) {
+          const x = reader.view.getFloat32(reader.position), y = reader.view.getFloat32(reader.position + 4);
+          if (Number.isFinite(x) && Number.isFinite(y) && Math.abs(x) > 1e8 && Math.abs(y) > 1e8 &&
+              ++reader.branchChecks <= 4 &&
+              detachedBranch(bone, previous.time, bones, slots, animation.slots, skins, ik, transform, path)) {
+            // A detached particle may end with an off-stage sentinel. Never
+            // forward unbounded coordinates to the renderer.
+            reader.position += 8;
+            return { x: previous.x, y: previous.y };
+          }
+        }
+        return floats(fields);
+      });
     }
   }
   for (let n = reader.count(); n > 0; n--) {
@@ -282,8 +326,39 @@ function readAnimation(reader, { bones, slots, ik, transform, path, skins, event
   return animation;
 }
 
-export function readMobileSpine36(bytes) {
-  const reader = new Spine36Reader(bytes);
+function detachedBranch(root, time, bones, slots, tracks, skins, ik, transform, path) {
+  const branch = new Set([root.name]);
+  for (const bone of bones) if (branch.has(bone.parent)) branch.add(bone.name);
+  if ([...ik, ...transform, ...path].some(c => branch.has(c.target) || c.bones.some(name => branch.has(name)))) return false;
+  // A slot outside the subtree can still be influenced by it via mesh weights.
+  const influenced = new Set();
+  for (const skin of skins) for (const [name, entries] of Object.entries(skin.attachments)) {
+    for (const attachment of Object.values(entries)) {
+      const { vertices, uvs } = attachment;
+      if (attachment.type !== 'mesh' || vertices.length === uvs.length) continue;
+      for (let i = 0; i < vertices.length;) {
+        const count = vertices[i++];
+        for (let j = 0; j < count; j++, i += 4) if (branch.has(bones[vertices[i]].name)) influenced.add(name);
+      }
+    }
+  }
+  let detached = false;
+  for (const slot of slots) {
+    if (!branch.has(slot.bone) && !influenced.has(slot.name)) continue;
+    const keys = tracks[slot.name]?.attachment;
+    if (!keys?.length) {
+      if (slot.attachment) return false;
+      continue;
+    }
+    const last = keys[keys.length - 1];
+    if (last.name || last.time > time) return false;
+    detached = true;
+  }
+  return detached;
+}
+
+export function readMobileSpine36(bytes, backdrop = false) {
+  const reader = new Spine36Reader(bytes, backdrop);
   const hash = reader.string();
   if (reader.string() !== '3.6.38') invalid();
   const [width, height] = reader.floats(2);

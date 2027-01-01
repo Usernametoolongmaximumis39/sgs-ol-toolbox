@@ -1,7 +1,7 @@
 import { nativeSeat } from '../../core/seat.js';
 import { read } from '../../shared/info-runtime.js';
 import { playerId, roomController, roomMode } from './identity.js';
-import { statsMode, hundredRate, ddzRoleRates, currentStreak, rankSummary } from './stats-model.js';
+import { statsMode, hundredRate, ddzScore, ddzRoleRates, currentStreak, rankSummary } from './stats-model.js';
 import { createStatsView } from './stats-view.js';
 import { blacklistedCode } from './report-blacklist.js';
 
@@ -126,7 +126,9 @@ export function createPlayerStats(ctx, lamps = null, refresh, reports) {
       const streak = currentStreak(recentRows, { nativeOrder: true })
         ?? currentStreak(hundredRows, { nativeOrder: true });
       const rate = mode.kind === 'rank' ? rank?.rate : hundredRate(hundred);
-      const second = `胜率 ${rate ?? '未知'}${mode.kind === 'rank' ? ` · ${rank?.name ?? '段位未知'} ${rank?.stars == null ? '星数未知' : rank.stars + '星'}` : ''}`;
+      let second = `胜率 ${rate ?? '未知'}`;
+      if (mode.kind === 'rank') second += ` · ${rank?.name ?? '段位未知'} ${rank?.stars == null ? '星数未知' : rank.stars + '星'}`;
+      if (mode.kind === 'ddz' && !robot) second += ` · 斗地主分数 ${ddzScore(user) ?? '未知'}`;
       const failed = [...requests].some(([k, v]) => typeof v === 'string' && (k.includes(String(uuid)) || k === 'rank:' + nick));
       rows.push({ ...card, lamps: mode.kind === 'ddz' && !robot ? lamps?.rows(user, seat.Figure) : null,
         roles: mode.kind === 'ddz' ? ddzRoleRates(robot ? null : hundred) : null, second: robot ? '胜率 未知' : second,

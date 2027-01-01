@@ -11,7 +11,7 @@ let browser;
 try {
   for (const channel of ['chrome', 'msedge', undefined]) { try { browser = await chromium.launch({ ...(channel ? { channel } : {}), headless: true }); break; } catch {} }
   assert.ok(browser, 'Chromium browser available');
-  const context = await browser.newContext({ viewport: { width: 1120, height: 900 }, deviceScaleFactor: 1 });
+  const context = await browser.newContext({ viewport: { width: 1120, height: 900 }, deviceScaleFactor: 1, hasTouch: true });
   await context.route('**/*', async route => {
     const url = new URL(route.request().url()), base = resolve('release/market'), file = resolve(base, '.' + decodeURIComponent(url.pathname)), rel = relative(base, file);
     if (url.origin !== server.url || rel.startsWith('..') || !['.html', '.js', '.json', '.css', '.svg'].includes(extname(file))) return route.abort();
@@ -40,6 +40,11 @@ try {
       for (const offset of [-2, -1, 0, 2]) {
         await host.evaluate((node, offset) => node.style.setProperty('--sgs-font-offset', offset + 'px'), offset);
         if (pair) await details.scrollIntoViewIfNeeded();
+        if (view === 'review') {
+          await retry.scrollIntoViewIfNeeded();
+          assert.ok(await review.evaluate(node => [node, ...node.querySelectorAll('button,.sk-order,.sk-orders')].every(el =>
+            el.clientWidth && el.scrollWidth <= el.clientWidth + 1 && (el.tagName !== 'BUTTON' || el.offsetHeight >= 30))));
+        }
         assert.ok(await root.evaluate((node, { width, compact, trial, pair }) => {
           const host = node.getRootNode().host.getBoundingClientRect(), panel = node.getBoundingClientRect();
           const shell = node.getRootNode().querySelector('.shell').getBoundingClientRect();
@@ -117,7 +122,7 @@ try {
   assert.equal(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.length), 0);
   await root.getByRole('switch').focus(); await page.keyboard.press('Space');
   await page.waitForFunction(() => window.__SGS_TOOLBOX_DEMO__.requests.some(r => r[0] === 'buy'));
-  const details = root.locator('details').first(); await details.locator('summary').click();
+  const details = root.locator('details.sgs-fold'); await details.locator('summary').click();
   await root.getByText('本场已抢到', { exact: false }).waitFor();
   assert.equal(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'buy').length), 1);
   await root.getByRole('textbox', { name: '自定义秒杀关键词' }).fill('超长自定义关键词用于窄面板换行检查龙珠'); await root.getByRole('button', { name: '添加关键词', exact: true }).click();
@@ -149,6 +154,33 @@ try {
   assert.equal(await page.evaluate(() => window[Symbol.for('sgs.ol.toolbox.core')].manager.list()[0].version), bundle.manifest.version);
   const subscriptions = await page.evaluate(() => Object.fromEntries(Object.entries(window.__SGS_TOOLBOX_DEMO__.proxy._events).map(([k, v]) => [k, v.length])));
   assert.equal(subscriptions.DbsCBuyShopogoodsRep, 1);
+  await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.advance(16000));
+  const review = root.locator('.sk-review');
+  await review.waitFor();
+  await review.locator('summary').press('Enter');
+  await review.getByText(/皮肤包 ×1/).waitFor();
+  const retry = review.getByRole('button', { name: '未扣款，允许重试' });
+  await checkLayout('review');
+  page.once('dialog', async dialog => { assert.match(dialog.message(), /再次扣款/); await dialog.dismiss(); });
+  await retry.press('Enter');
+  assert.equal(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'buy').length), count);
+  page.once('dialog', dialog => dialog.accept());
+  await retry.click();
+  await page.waitForFunction(n => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'buy').length === n + 1, count);
+  await review.waitFor({ state: 'hidden' });
+  const removed = await page.evaluateHandle(() => {
+    const game = window.__SGS_TOOLBOX_DEMO__; game.advance(16000); return game.manager.CurrentSecKills.splice(0);
+  });
+  await review.locator('summary').click();
+  await review.getByText(/皮肤包 ×1/).waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await review.getByRole('button', { name: '本场跳过' }).tap();
+  await review.waitFor({ state: 'hidden' });
+  await page.evaluate(list => { window.__SGS_TOOLBOX_DEMO__.manager.CurrentSecKills = list; }, removed);
+  await removed.dispose();
+  await root.getByText(/本场已跳过/).waitFor({ state: 'attached' });
+  assert.equal(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'buy').length), count + 1);
+  checks.push('pending review after reload: cancel, explicit retry once, skip removed offer, no repeat when it reappears');
   await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.switchAccount(42)); await page.waitForTimeout(400);
   await root.getByText('等待商品列表同步').waitFor();
   assert.ok(await root.locator('.sk-options').isHidden());
@@ -250,6 +282,35 @@ try {
   await root.getByRole('status').filter({ hasText: '当前目标已完成' }).waitFor();
   assert.deepEqual(await pairBuys(), [21, 22]);
   checks.push('two selected cards in one activity: second confirmed before first stock check, late first reply reconciled without duplicate orders');
+  await page.evaluate(() => { const game = window.__SGS_TOOLBOX_DEMO__; game.result('unknown'); });
+  await trials.getByRole('button', { name: '添加体验卡武将 族诸葛果' }).click();
+  await page.waitForFunction(() => window.__SGS_TOOLBOX_DEMO__.requests.some(r => r[0] === 'buy' && r[1] === 43 && r[4] === 23));
+  await page.evaluate(() => {
+    const game = window.__SGS_TOOLBOX_DEMO__; game.advance(16000);
+    game.proxy.event('decodeClientNewSeckillStockRep', { Protocol: { Data: { ProtoObj: {
+      act_id: 3001, stock_info: [{ item_id: 1000103, my_buy_cnt: 1 }] } } } });
+  });
+  await confirmed('族诸葛果');
+  assert.deepEqual(await pairBuys(), [21, 22, 23]);
+  checks.push('late stock packet confirms the exact third card without a purchase reply or change to cached counts');
+  await page.evaluate(() => {
+    const game = window.__SGS_TOOLBOX_DEMO__; game.advance(60000); game.showTrials(); game.advance(60000);
+  });
+  await page.waitForFunction(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'buy' && r[1] === 43).length >= 4);
+  await root.getByRole('switch').click();
+  const beforeNext = await page.evaluate(() => {
+    const game = window.__SGS_TOOLBOX_DEMO__;
+    game.advance(7 * 86400000); game.showTrials();
+    return game.requests.filter(r => r[0] === 'stock').length;
+  });
+  await root.getByRole('switch').click(); await refresh.click();
+  await root.getByRole('status').filter({ hasText: /等待开抢/ }).waitFor();
+  assert.ok(await review.isHidden());
+  assert.equal(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.requests.filter(r => r[0] === 'stock').length), beforeNext);
+  await page.evaluate(() => { const game = window.__SGS_TOOLBOX_DEMO__; game.result('success'); game.advance(60000); });
+  await confirmed('孙翎鸾');
+  assert.deepEqual(await pairBuys(), [21, 22, 23, 21, 21]);
+  checks.push('a week-old unconfirmed order is excluded on refresh and the same item in a new sale can be bought');
   await page.evaluate(async () => { const api = window[Symbol.for('sgs.ol.toolbox.core')]; await api.manager.uninstall('seckill'); });
   assert.equal(await root.count(), 0);
   assert.equal(await page.evaluate(() => window.__SGS_TOOLBOX_DEMO__.proxy._events.DbsCBuyShopogoodsRep.length), 0);

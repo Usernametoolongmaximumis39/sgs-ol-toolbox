@@ -4,7 +4,7 @@ import { SessionJournal } from '../src/core/session.js';
 import { Settings } from '../src/core/storage.js';
 import { PluginManager } from '../src/core/plugins.js';
 import { checkedEffects } from '../src/core/isolation/runtime.js';
-import { PACKAGE_FORMAT, packageDigest, compilePackage, verifyPackage, validateManifest, snapshotPackage } from '../src/core/packages.js';
+import { PACKAGE_FORMAT, packageDigest, compilePackage, verifyPackage, validateManifest, snapshotPackage, prepareFilePackage, classifyPackage } from '../src/core/packages.js';
 import { MarketClient } from '../src/market/client.js';
 
 const manifest = {
@@ -73,6 +73,67 @@ test('no unpinned page code runs on direct, disabled, shared, rollback or bundle
   await assert.rejects(manager.rollback(row.id), /阻止页面执行/);
   assert.equal(globalThis[key], undefined);
   assert.equal(manager.slots.get(row.id).scope, null);
+});
+
+test('manual import of an unregistered v1 file converts it once and keeps authorization tied to the isolated copy', async t => {
+  const raw = await packet({ permissions: undefined, minCoreVersion: '0.5.0' }, '__handwrittenOnly');
+  const id = raw.manifest.id;
+  const { manager, store, settings } = setup(t, [{ id, active: await packet(), enabled: false }]);
+  await manager.init();
+  const file = { fromFile: true, expectedVersion: '1.0.0' };
+  await assert.rejects(manager.install(raw, { ...file, updateOnly: true }), /阻止页面执行/);
+  await assert.rejects(manager.install(raw, { ...file, requestPermissions: () => false }), /取消插件授权/);
+  assert.equal(store.records[0].active.sha256, (await packet()).sha256);
+  let accepted;
+  await manager.install(raw, { ...file, requestPermissions: request => {
+    accepted = request;
+    assert.ok(Object.isFrozen(request.manifest.permissions));
+    return true;
+  } });
+  const saved = store.records[0].active;
+  await verifyPackage(saved);
+  assert.deepEqual(saved.manifest.permissions, []);
+  assert.equal(saved.manifest.minCoreVersion, '0.7.78');
+  assert.equal(classifyPackage(saved), 'isolated');
+  assert.equal(saved.sha256, accepted.sha256);
+  assert.notEqual(saved.sha256, raw.sha256);
+  assert.deepEqual(await prepareFilePackage(saved), saved);
+  assert.deepEqual(await prepareFilePackage(raw), saved);
+  assert.deepEqual(settings.get('@isolated-grant:' + id), { sha256: saved.sha256, decisions: {} });
+  assert.throws(() => compilePackage(saved), /禁止在页面/);
+  assert.equal(manager.list()[0].enabled, false);
+  await assert.rejects(manager.install({ ...raw, code: raw.code + ' ' }, file), /校验失败/);
+  await assert.rejects(manager.install(await packet({ permissions: undefined }, '__newBytes'), file), /手动确认/);
+  assert.equal(store.records[0].active.sha256, saved.sha256);
+  assert.equal(globalThis.__handwrittenOnly, undefined);
+});
+
+test('only the local picker accepts drafts and cannot grant page access, claim a native ID or repair a supplied hash', async t => {
+  const draft = { manifest: { id: 'mine.note', name: '手写便签', permissions: ['panel'] },
+    code: 'return {activate() {}}', trusted: true, authorized: true, nativeSignature: 'x'.repeat(128) };
+  const { manager, store } = setup(t, [], { cards: ['0'.repeat(64)] });
+  await manager.init();
+  const file = { fromFile: true, requestPermissions: () => assert.fail('invalid files must not prompt') };
+  await assert.rejects(manager.install({ ...draft, fromFile: true }), /格式/);
+  const pkg = await prepareFilePackage(draft);
+  await verifyPackage(pkg);
+  assert.equal(pkg.nativeSignature, undefined);
+  assert.equal(pkg.trusted, undefined);
+  assert.equal(classifyPackage(pkg), 'isolated');
+  assert.deepEqual(pkg.manifest.categories, ['tools']);
+  assert.deepEqual(pkg.manifest.permissions, ['panel']);
+  const official = await packet({ id: 'cards', permissions: undefined });
+  assert.deepEqual(await prepareFilePackage(official, { cards: [official.sha256] }), official);
+  await assert.rejects(manager.install(official, file), /阻止页面执行/);
+  for (const changes of [{ id: 'cards' }, { id: 'core' }, { id: 'constructor' }, { trusted: true },
+    { permissions: ['page'] }, { permissions: null }, { dependencies: ['cards'] }, { minCoreVersion: '99.0.0' },
+    { permissions: undefined, minCoreVersion: 'broken' }, { apiVersion: 2 }, { contractVersion: 2 }]) {
+    await assert.rejects(manager.install({ ...draft, manifest: { ...draft.manifest, ...changes } }, file),
+      /格式|保留|字段|权限|依赖|核心|约定/);
+  }
+  await assert.rejects(manager.install({ ...draft, format: 'unknown' }, file), /格式/);
+  await assert.rejects(manager.install({ ...pkg, sha256: '' }, file), /校验/);
+  assert.equal(store.records.length, 0);
 });
 
 test('an exact replacement receipt can migrate an old package without granting it page access', async t => {

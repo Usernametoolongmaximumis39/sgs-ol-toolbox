@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compareRows, watchStars } from '../src/plugins/stargazing/watch.js';
+import { catalogueSnapshot, compareCatalogue } from '../src/plugins/stargazing/catalogue.js';
+import { watchCatalogue, catalogueSummary } from '../src/plugins/stargazing/catalogue-watch.js';
 import { collection } from '../src/plugins/stargazing/collection.js';
 import { ResourceScope } from '../src/core/resources.js';
 import { announced, article, indexNotice, listing } from '../src/plugins/stargazing/notices.js';
@@ -8,6 +10,88 @@ import { project, schedule, findEntries as select } from '../src/plugins/stargaz
 import { findEntries, normalizeReport } from './fixtures/stargazing-legacy.js';
 import { createGameAssetDownloads, mobileSkinRequest, toolboxDownloadRequest } from '../src/core/mobile-skin-download.js';
 import { STARGAZING_REPORT } from '../src/shared/stargazing-source.js';
+
+const catalogue = (characters, skills, skins = [{ skinID: 101, name: '仁君降世*刘备' }]) => catalogueSnapshot(
+  { GameCharacters: { character: characters } }, { root: { manu: { item: skins } } }, { GameSpells: { spell: skills } });
+const liu = { a: 1, b: '刘备', j: 31, k: 32 };
+const spells = [{ a: 31, c: '仁德', o: '摸一张牌。', b: '2,3' }, { a: 32, c: '激将', o: '旧描述' }];
+
+test('图鉴首份快照静默，按编号识别新将和新皮肤，未开放、重名和重复道具不混淆', () => {
+  const first = catalogue([liu], spells);
+  assert.deepEqual(compareCatalogue(null, first), []);
+  const second = catalogue([liu, { id: 2, name: '刘备', SpecifyName: '谋', spellId1: 33, spellId6: 34 }],
+    [...spells, { id: 33, name: '新技', desc: '效果' }],
+    [{ skinID: 101, name: '改名' }, { skinID: 102, name: '同名', baseID: 2 }, { skinID: '102', name: '同名', baseID: 3 }]);
+  const rows = compareCatalogue(first, second);
+  assert.deepEqual(rows.map(r => [r.kind, r.name]), [['新武将', '谋刘备'], ['新皮肤', '同名']]);
+  assert.match(rows[0].changes[0].after, /新技 #33\n效果/);
+  assert.match(rows[0].changes[1].after, /#34/);
+  assert.equal(catalogueSummary(rows), '新武将 1 · 新皮肤 1');
+  assert.deepEqual(compareCatalogue(structuredClone(second), second), []);
+  assert.deepEqual(compareCatalogue(second, first), []);
+});
+
+test('图鉴比较武将实际挂载的技能，忽略换序、样式、语音、未挂载技能和商店日期', () => {
+  const first = catalogue([liu], spells);
+  const second = catalogue([{ ...liu, j: 32, k: '31', l: 31 }], [
+    { ...spells[0], o: '  <font color="red">摸一张牌。</font>', b: '3,2', v: '提示' },
+    spells[1], { a: 56, c: '其他技能' },
+  ], [{ skinID: 101, name: '仁君降世*刘备', SellTime: '20261218T150000' }]);
+  assert.deepEqual(compareCatalogue(first, second), []);
+  const third = catalogue([{ ...liu, j: 33 }], [...spells, { a: 33, c: '仁德', o: '摸两张牌。' }]);
+  const [row] = compareCatalogue(second, third);
+  assert.equal(row.kind, '技能变更');
+  assert.deepEqual(row.changes.map(c => c.label), ['移除技能', '新增技能']);
+  assert.match(row.changes[0].before, /仁德 #31/);
+  assert.match(row.changes[1].after, /仁德 #33/);
+});
+
+test('图鉴保留旧文和新文，衍生循环终止，共用技能按受影响的武将计数', () => {
+  const generals = [liu, { a: 3, b: '关羽', j: 32 }];
+  const prev = catalogue(generals, [spells[0], { ...spells[1], m: '35' }, { a: 35, c: '衍生', m: 32 }]);
+  const next = catalogue(generals, [{ ...spells[0], c: '新名称', b: '4', aa: '国战效果' },
+    { ...spells[1], m: '35', o: '新描述' }, { a: 35, c: '衍生', m: 32, o: '追加效果' }]);
+  const rows = compareCatalogue(prev, next);
+  assert.equal(catalogueSummary(rows), '技能变更 2');
+  assert.deepEqual(rows[0].changes.map(c => c.label), ['技能名 #31', '新名称 #31 · 类型编号', '新名称 #31 · 国战', '激将 #32', '衍生 #35']);
+  assert.deepEqual(rows[1].changes[0], { label: '激将 #32', before: '旧描述', after: '新描述' });
+});
+
+test('图鉴未就绪或已挂载技能缺失时拒绝推进，允许首次见到只配置了编号的技能', () => {
+  assert.throws(() => catalogue([], spells), /武将/);
+  assert.throws(() => catalogue([liu], spells, []), /皮肤/);
+  assert.throws(() => catalogue([liu], []), /技能/);
+  assert.throws(() => catalogue([{ ...liu, k: '未知' }], spells), /编号/);
+  const full = catalogue([liu], spells), partial = catalogue([liu], [spells[0]]);
+  assert.throws(() => compareCatalogue(full, partial), /缺少已收录的技能 #32/);
+  assert.equal(compareCatalogue(partial, full)[0].changes[0].label, '补充技能资料');
+});
+
+test('图鉴核对共用请求，切号、停用后取消旧读取且不提交', async () => {
+  const scope = new ResourceScope(), calls = [], saved = [];
+  let id = '1';
+  const watcher = watchCatalogue({
+    native: { account: () => ({ id }) }, scope, document: {}, storage: { prefix: 'test:' },
+    window: { get indexedDB() { saved.push(1); } },
+    game: { loadConfigData(name, { signal }) {
+      calls.push({ name, signal });
+      return new Promise(resolve => signal.addEventListener('abort', () => resolve({})));
+    } },
+  }, 300000, count => assert.equal(count, 0));
+  watcher.tick('1');
+  const close = watcher.open(() => {});
+  await watcher.refresh();
+  assert.equal(calls.length, 3);
+  close();
+  id = '2';
+  watcher.tick('2');
+  assert.equal(calls.length, 6);
+  assert.ok(calls[0].signal.aborted && !calls[3].signal.aborted);
+  scope.dispose();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(calls.every(c => c.signal.aborted));
+  assert.deepEqual(saved, []);
+});
 
 test('观星报表按来源栏目与字段顺序显示，并筛选跨字段关键词', () => {
   const report = normalizeReport({
@@ -96,6 +180,23 @@ const sample = {
 };
 const notice = (title, ...parts) => indexNotice(title, parts, now - 1000);
 const filtered = (...docs) => project(sample, now).filter(r => !announced(r, docs, now)).map(r => r.name);
+
+test('独立皮肤排期和仅有道具的皮肤不会进入观星活动、搜索、未读或提醒', () => {
+  const data = structuredClone(sample);
+  const initial = project(data, now);
+  const baseline = compareRows(initial).snapshot;
+  data.cha_gs_dbs_fs_skininfo = { root: { manu: { item: [
+    { name: '雾隐狸颜*清河公主', skinID: 49805, baseID: 6197509, SellTime: '20261218T150000;20301231T235959' },
+  ] } } };
+  data.sys_gs_dbs_fs_goodsbaseinfo.root.goodslist.goods.push(
+    { a: 6200009, b: '力撼天地*神典韦', TypeID: 36, PicID: 22901, usedeffect: '22901', period: 315360000, PropPosID: 4 },
+    { a: 7074701, b: '力撼天地*神典韦', TypeID: 124, usedeffect: '22901' });
+  const rows = project(data, now);
+  assert.deepEqual(rows, initial);
+  assert.equal(compareRows(rows, baseline).added.size, 0);
+  assert.deepEqual(select(rows, '', '神典韦'), []);
+  assert.deepEqual(select(rows, '', '清河公主'), []);
+});
 
 test('观星以收藏配置识别同期上新，返场、缺日期、同名水晶及未读提醒各自独立', () => {
   const data = structuredClone(sample);

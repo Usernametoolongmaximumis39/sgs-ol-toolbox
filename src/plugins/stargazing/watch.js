@@ -1,5 +1,6 @@
 import { readSchedule } from './report.js';
 import { announced, createNoticeReader } from './notices.js';
+import { watchCatalogue } from './catalogue-watch.js';
 
 const INTERVAL = 5 * 60000;
 const identity = item => item.id || item.name;
@@ -30,17 +31,35 @@ export function compareRows(rows, previous) {
   return { snapshot: { keys: keys.sort(), unread: nextUnread.sort() }, added, marked };
 }
 
-export function watchStars(ctx, updateBadge, openReport) {
+export function watchStars(ctx, updateBadge, openReport, openCatalogue) {
   const { scope, game, storage } = ctx;
   const notices = createNoticeReader(game);
   const account = () => ctx.native.account().id;
   const compact = ctx.ui.registerCompactSummary();
   let owner = '', pending, state, view, retryAt = 0, retries = 0, deadline, dismiss;
   const storageKey = () => 'account:' + owner + ':stars-v1';
-  function badge(count) {
-    updateBadge(count);
-    compact(count ? [{ label: '观星', value: '+' + count, detail: '打开自助观星，新增 ' + count + ' 条', onClick: openReport }] : []);
-    if (!count) { dismiss?.(); dismiss = undefined; }
+  let stars = 0, changes = 0, summary = '';
+  const catalogue = watchCatalogue(ctx, INTERVAL, (count, message) => {
+    changes = count;
+    if (!count || message) summary = message || '';
+    badge(stars, message);
+  });
+  function badge(count, alert) {
+    stars = count;
+    updateBadge(stars, changes);
+    const items = [];
+    if (stars) items.push({ label: '观星', value: '+' + stars, detail: '打开自助观星，新增 ' + stars + ' 条', onClick: openReport });
+    if (changes) items.push({ label: '武将与皮肤', value: '+' + changes, detail: '查看武将、皮肤和技能的变化', onClick: openCatalogue });
+    compact(items);
+    if (!items.length || alert) { dismiss?.(); dismiss = undefined; }
+    if (alert) {
+      // The shell has only one toast. Keep both alerts visible when a single
+      // login finds an activity and a catalogue change at the same time.
+      const text = [stars && '观星新增 ' + stars + ' 条', changes && (summary || '武将与皮肤 ' + changes + ' 条')].filter(Boolean).join(' · ');
+      dismiss = ctx.notify(text + '，前往「工具 → 自助观星」查看', {
+        actionText: text + '，点击查看', onClick: changes ? openCatalogue : openReport,
+      });
+    }
   }
   function track() {
     if (!owner || state.missing.length) return;
@@ -57,14 +76,7 @@ export function watchStars(ctx, updateBadge, openReport) {
       return;
     }
     state.marked = marked;
-    badge(view ? 0 : marked.size);
-    if (!view && added.size) {
-      dismiss?.();
-      const message = '观星新增 ' + added.size + ' 条';
-      dismiss = ctx.notify(message + '，前往「工具 → 自助观星」查看', {
-        actionText: message + '，点击查看', onClick: openReport,
-      });
-    }
+    badge(view ? 0 : marked.size, !view && added.size);
   }
   function schedule() {
     ctx.window.clearTimeout(deadline);
@@ -83,15 +95,17 @@ export function watchStars(ctx, updateBadge, openReport) {
     retryAt = retries = 0;
     state = null;
     badge(0);
+    catalogue.tick(next);
     if (owner || view) void load();
   }
   function tick() {
     if (scope.signal.aborted) return;
     const next = account();
     if (owner !== next) return changeAccount(next);
+    catalogue.tick(next);
     if (pending || (!owner && !view)) return;
     const now = Date.now();
-    if (state?.rows && state.rows[0]?.start <= now) {
+    if (state?.rows?.[0]?.start <= now) {
       state.rows = state.rows.filter(row => row.start > now);
       track();
       view?.(state);
@@ -148,14 +162,16 @@ export function watchStars(ctx, updateBadge, openReport) {
   scope.listen(ctx.document, 'visibilitychange', tick);
   tick();
   return {
-    refresh: () => load(true),
+    catalogue,
+    refresh: () => { void catalogue.refresh(); return load(true); },
     open(render) {
       view = render;
       const next = account();
       if (owner !== next) changeAccount(next);
       else if (pending) view(state);
       else if (owner && state?.rows && Date.now() < state.checked + INTERVAL) {
-        state.rows = state.rows.filter(row => row.start > Date.now());
+        const now = Date.now();
+        state.rows = state.rows.filter(row => row.start > now);
         track();
         view(state);
         schedule();

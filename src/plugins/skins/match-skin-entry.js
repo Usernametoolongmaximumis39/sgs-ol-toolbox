@@ -1,3 +1,4 @@
+import { resolveWindowOpener } from './window-opener.js';
 import { isNativePokerTable } from '../../shared/poker-table-mode.js';
 import { cachedNativeWindow } from '../../shared/window-cache.js';
 import { attachOtherSeatSkin, canUseOtherSeatSkin, otherSeatSkinOwner } from './other-seat-skin.js';
@@ -12,21 +13,6 @@ export function ensureClassicCard(view) {
   view.initDefultItem().pos(0, 16);
   view.pannelContent.size(view.pannel.width, 16 + 183);
   view.pannel.refresh();
-}
-
-function resolveWindowOpener(dispatcher) {
-  if (typeof dispatcher?.ShowWindowAfterCloseOther === 'function') {
-    return (name, ...args) => dispatcher.ShowWindowAfterCloseOther(name, null, ...args);
-  }
-  if (typeof dispatcher?.ShowWindow === 'function') {
-    return (name, ...args) => dispatcher.ShowWindow(name, ...args);
-  }
-  if (typeof dispatcher?._ === 'function') {
-    return (name, ...args) => dispatcher._(name, ...args);
-  }
-  if (typeof dispatcher?.event === 'function' && read(() => dispatcher._events.OPEN_WINDOW)) {
-    return (name, ...args) => dispatcher.event('OPEN_WINDOW', { WindowName: name, Data: args });
-  }
 }
 
 export function createMatchSkinEntry(ctx, local, open, enterOther) {
@@ -101,10 +87,10 @@ export function createMatchSkinEntry(ctx, local, open, enterOther) {
     }
     return true;
   }
-  function withBorrowedList(owner, id, enter, allowBorrowed = true) {
+  function withBorrowedList(owner, id, enter, allowBorrowed = true, self = false) {
     const manager = resolveSkinManager(game), view = owner.selectView;
     if (typeof view?.updateContent !== 'function' || typeof manager?.GetOnlineSKinList !== 'function') return enter();
-    const rows = allowBorrowed && local.sameNameSkins(Number(id), []);
+    const rows = allowBorrowed && local.sameNameSkins(Number(id), [], self);
     if (!rows?.size && (!crossEnabled() || typeof view.initDefultItem !== 'function')) return enter();
     // Both native size checks close on an empty list. Discard the sizing row before drawing.
     const fallbackList = rows?.size ? [...rows.values()].map(option => option.vo) : [{ skinID: 0 }];
@@ -165,7 +151,7 @@ export function createMatchSkinEntry(ctx, local, open, enterOther) {
       if (!request || Number(id) !== request.target.id || request.account !== ctx.native.account().id ||
           !matches(request.owner, request.scene, request.target)) return enter();
       nativeRequest = undefined;
-      return withBorrowedList(this, id, enter, settings.get('unlockSkin', false) === true);
+      return withBorrowedList(this, id, enter, settings.get('unlockSkin', false) === true, true);
     });
   }
   function closePicker() {
@@ -215,7 +201,7 @@ export function createMatchSkinEntry(ctx, local, open, enterOther) {
         const hasSkin = Reflect.apply(stock, this, [id, ...rest]);
         if (this !== manager || hasSkin !== false || Number(id) !== target.id) return hasSkin;
         const portrait = crossEnabled() && local.ownPortraitTarget(target.id, target.deputy);
-        const native = Boolean(offEnter && (portrait || local.ownNativeTarget(target.id, target.deputy) && local.sameNameSkins(target.id, []).size));
+        const native = Boolean(offEnter && (portrait || local.ownNativeTarget(target.id, target.deputy) && local.sameNameSkins(target.id, [], true).size));
         if (!native && !portrait) return hasSkin;
         missingSkin = { native };
         return true;

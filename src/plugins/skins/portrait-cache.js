@@ -2,7 +2,7 @@ import { loadYjcmPortrait } from './yjcm.js';
 import { loadMobilePortrait } from './mobile-skins.js';
 import { createSkinCacheStore } from './cache-store.js';
 
-const keyFor = entry => JSON.stringify(entry.source === 'mobile' ? ['mobile', ...entry.assets] : entry.assets);
+const keyFor = entry => JSON.stringify(entry.source === 'mobile' ? ['mobile', 3, ...entry.assets, entry.head] : entry.assets);
 const diskEntries = 6, diskBytes = 24 * 1024 * 1024;
 const recordBytes = record => record.blob.size + (record.seat?.blob?.size ?? 0);
 
@@ -26,7 +26,8 @@ export function createPortraitCache(win, scope) {
       const image = new win.Image();
       image.src = url;
       await image.decode();
-      if (!signal.aborted) return { image, seatBounds: record.seatBounds, focus: record.focus, mobileFramed: record.mobileFramed };
+      if (!signal.aborted) return { image, seatBounds: record.seatBounds, focus: record.focus,
+        subjects: record.subjects, mobileFramed: record.mobileFramed };
     } finally { win.URL.revokeObjectURL(url); }
   }
   async function decode(record, signal) {
@@ -40,7 +41,7 @@ export function createPortraitCache(win, scope) {
   function warm() {
     return warmed ??= readRecent().then(async record => {
       if (!record?.key || images.has(record.key) || loading.has(record.key) ||
-          (record.key.startsWith('["mobile",') && !record.mobileFramed)) return;
+          (record.key.startsWith('["mobile",') && (!record.key.startsWith('["mobile",2,') || !record.mobileFramed))) return;
       const artwork = await decode(record, scope.signal);
       if (artwork && !images.has(record.key) && !loading.has(record.key)) retain(record.key, artwork);
     }).catch(() => {});
@@ -95,7 +96,8 @@ export function createPortraitCache(win, scope) {
     retain(key, artwork);
     if (cacheable && (!cached || artwork.mobileFramed)) {
       const seat = artwork.seat && { blob: artwork.seat.blob, seatBounds: artwork.seat.seatBounds };
-      write({ key, blob, seat, seatBounds: artwork.seatBounds, focus: artwork.focus, mobileFramed: artwork.mobileFramed });
+      write({ key, blob, seat, seatBounds: artwork.seatBounds, focus: artwork.focus,
+        subjects: artwork.subjects, mobileFramed: artwork.mobileFramed });
     }
     return artwork;
   }

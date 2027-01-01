@@ -263,11 +263,13 @@ export const pluginQuality = {
     "tests": [
       "tests/effects.test.js",
       "tests/effects-chain.test.js",
-      "tests/effects-skin.test.js"
+      "tests/effects-skin.test.js",
+      "tests/effects-draw.test.js"
     ],
     "browser": [
       "tools/effects-render-check.mjs",
-      "tools/browser-effects-battle-check.mjs"
+      "tools/browser-effects-battle-check.mjs",
+      "tools/browser-effects-draw-check.mjs"
     ]
   },
   "skins": {
@@ -287,9 +289,34 @@ export const pluginQuality = {
       "tests/mobile-overhang.test.js",
       "tests/skins-battle-effect.test.js",
       "tests/skins-art-registration.test.js",
+      "tests/mobile-animation-formats.test.js",
+      "tests/mobile-atlas-regions.test.js",
+      "tests/mobile-seat-coverage.test.js",
+      "tests/mobile-static-framing.test.js",
+      "tests/skins-mobile-effects.test.js",
+      "tests/mobile-next-static.test.js",
+      "tests/mobile-next-subject.test.js",
+      "tests/mobile-wide-recovery.test.js",
+      "tests/mobile-wallpaper-edges.test.js",
+      "tests/mobile-effect-framing.test.js",
+      "tests/mobile-exit-framing.test.js",
+      "tests/mobile-independent-preview.test.js",
+      "tests/mobile-seat-edge.test.js",
+      "tests/mobile-seat-atlas.test.js",
+      "tests/mobile-seat-atlas-guards.test.js",
       "tests/skins-picker-performance.test.js",
       "tests/skins-runtime-performance.test.js",
-      "tests/skins-motion-performance.test.js"
+      "tests/skins-motion-performance.test.js",
+      "tests/upcoming-skins.test.js",
+      "tests/skins-upcoming-art.test.js",
+      "tests/skins-upcoming-download.test.js",
+      "tests/skins-upcoming-voice.test.js",
+      "tests/skins-upcoming-battle.test.js",
+      "tests/skins-upcoming-detail.test.js",
+      "tests/skins-native-search.test.js",
+      "tests/skins-upcoming-tab.test.js",
+      "tests/skins-upcoming-motion.test.js",
+      "tests/skins-upcoming-seat-motion.test.js"
     ],
     "browser": [
       "tools/browser-local-show-check.mjs",

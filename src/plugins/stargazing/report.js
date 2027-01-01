@@ -1,3 +1,4 @@
+import { beijing, schedule, stamp } from '../../shared/schedule.js';
 import { findNativeListenerOwner } from '../../shared/native-manager.js';
 import { read } from '../../shared/safe-read.js';
 
@@ -5,24 +6,7 @@ const list = x => Array.isArray(x) ? x : x ? [x] : [];
 const split = x => String(x ?? '').split(';').filter(Boolean);
 const clean = x => String(x ?? '').replace(/<br\s*\/?>|####/gi, ' ').replace(/<[^>]*>|&nbsp;/g, '').replace(/\s+/g, ' ').trim();
 const positive = x => Number.isSafeInteger(+x) && +x > 0 ? +x : 0;
-export const beijing = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 19);
-
-function stamp(raw) {
-  const match = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d))?$/.exec(raw);
-  if (!match) return NaN;
-  const [, y, m, d, h = '00', i = '00', s = '00'] = match;
-  const text = y + '-' + m + '-' + d + 'T' + h + ':' + i + ':' + s;
-  const ms = Date.parse(text + '+08:00');
-  return Number.isFinite(ms) && beijing(ms) === text ? ms : NaN;
-}
-
-export function schedule(raw, now) {
-  const range = /^(?:2;)?(\d{8}(?:T\d{6})?)[,; ](\d{8}(?:T\d{6})?)$/.exec(String(raw ?? '').trim());
-  if (!range) return;
-  const start = stamp(range[1]), end = stamp(range[2]);
-  if (!(start > now && end >= start) || range[1] >= '20980101') return;
-  return { start, end: /^(?:20301231|20351231|209[89])/.test(range[2]) ? null : end };
-}
+export { beijing, schedule };
 
 export const tables = {
   sys_gs_dbs_fs_goodsbaseinfo: '道具', sys_h5_shop: '道具说明', ff_exchange_new: '兑换',
@@ -59,7 +43,8 @@ export async function readSchedule(game, signal) {
   const prayer = findNativeListenerOwner(proxy, events.filter(k => /secret.*info/i.test(k)),
     m => typeof m?.GetNowAwardDropInfo === 'function');
   const prizes = [];
-  return { rows: project(data, Date.now(), { treasure, prayer, prizes }), missing, prizes, upgrade };
+  const rows = project(data, Date.now(), { treasure, prayer, prizes });
+  return { rows, missing, prizes, upgrade };
 }
 
 function catalogue(data) {
@@ -142,7 +127,6 @@ export function sectionPriority({ group, category }) {
   const index = order.indexOf(group);
   if (index >= 0) return index;
   if (/新品|签到/.test(group)) return -1;
-  if (group === '皮肤图鉴') return 16;
   if (group === '商城表情') return 17;
   if (group === '夺宝其他兑换') return 18;
   return ({ 活动: 9, 充消: 10, 任务: 11, 兑换: 12, 商城: 13, 皮肤: 14, 玩法: 15 })[category] ?? 18;
@@ -287,7 +271,6 @@ export function project(data, now, { treasure, prayer, prizes = [] } = {}) {
         items: options.map(x => x[0]), detail: box.name + ' · ' + detail });
     }
   }
-  const sales = new Set();
   for (const { id, get } of offers) {
     const period = schedule(get('SellTime'), now);
     if (!period) continue;
@@ -302,14 +285,9 @@ export function project(data, now, { treasure, prayer, prizes = [] } = {}) {
       items: [product], detail, event, costs, contents: contents(get('returngoods')),
       limit: count && days && costs.length ? days + ' 天限购 ' + count + ' 个' : '',
     });
-    sales.add(id + '/' + period.start);
   }
-  const skins = list(data.cha_gs_dbs_fs_skininfo?.root?.manu?.item);
-  for (const skin of skins) {
-    const period = schedule(skin.SellTime, now);
-    if (!period || sales.has(skin.baseID + '/' + period.start) || !skin.name) continue;
-    add(period, '皮肤', '皮肤图鉴', { items: [{ ...item(skin.baseID), name: clean(skin.name), hero: positive(skin.skinID), kind: '皮肤' }] });
-  }
+  // Skin dates only label rewards already present in activities.
+  const skins = list(data.cha_gs_dbs_fs_skininfo?.root?.manu?.item).filter(Boolean);
   const characters = list(data.character?.GameCharacters?.character);
   const hero = c => ({ name: clean(c.b), hero: positive(c.a) * 100, kind: '武将' });
   const modes = list(data.sys_ss_gamelabel_config?.Root?.LimitModel);

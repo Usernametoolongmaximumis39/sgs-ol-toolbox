@@ -1,6 +1,7 @@
 // Focused ports of the 1.6.75 reference's visual/popup adapters. No reference
 // runtime, account settings, auto-play, reward requests or global timers.
-import { createDrawEffects, DRAW_REWARD_TYPES } from './draw.js';
+import { createDrawEffects } from './draw.js';
+import { DRAW_REWARD_TYPES } from './draw-pages.js';
 
 const SLOGANS = new Set([
   '中原人杰地灵，天下归心！', '一统中原，天下归心！', '赴此雄途，一统山河！', '对酒当歌，人生几何！',
@@ -38,13 +39,14 @@ const HALL_AD_MANAGERS = [
 ];
 
 export function createExtendedEffects(ctx, api) {
-  const { enabled, mask, patch, read, alive, items, propertyOwner, ready, hit, warn } = api;
+  const { enabled, drawPages, mask, patch, read, alive, items, propertyOwner, ready, hit, warn } = api;
   const draws = createDrawEffects(ctx, api);
   let probStates = new WeakMap(), inspected = new Set();
   const redTrees = new Set(), closing = new WeakSet();
   const getters = new Map(), noticeBars = new Set();
   const calendarViews = new Set();
   const probNodes = new Set();
+  const limitedRewards = new WeakMap();
   const treeBars = new Set(), blessManagers = new Set();
   const blockedTree = () => enabled('banner') && [...blessManagers].some(manager => alive(manager) && read(() => manager.FreeBlessItemEnough) === false);
   const openingDepth = new WeakMap();
@@ -260,12 +262,19 @@ export function createExtendedEffects(ctx, api) {
     if (!enabled('prob')) return;
     const open = (self, args, invoke) => {
       // Native -1 denotes a preview/share, not a newly obtained item.
-      const preview = name === 'GetNewGeneralWindow' && args[6] === -1 || name === 'SkinNewGetWin' && args[2] === -1;
+      let type = name === 'GetNewGeneralWindow' ? args[6] : name === 'SkinNewGetWin' ? args[2] : args[1];
+      // The limited-item window receives only the exact list carried by
+      // its parent. Do not take ownership of unrelated limited-item previews.
+      if (name === 'GetPropXianDingWindow' && args[0]) {
+        const pending = limitedRewards.get(args[0]);
+        if (pending && probStates.get(pending.parent) === pending.state) type = pending.type;
+        limitedRewards.delete(args[0]);
+      }
+      const preview = type === -1 || !drawPages.accepts(type);
       probStates.delete(self);
       probNodes.delete(self);
       if (preview) { mask(self, ''); mask(read(() => self.modalBg), ''); }
       if (!preview && enabled('prob') && probNodes.size < 128) {
-        const type = name === 'GetNewGeneralWindow' ? args[6] : args[1];
         probStates.set(self, { officerReady: !!args[5], name, quick: DRAW_REWARD_TYPES.has(type) });
         probNodes.add(self); hideProb(self);
       }
@@ -326,7 +335,10 @@ export function createExtendedEffects(ctx, api) {
         }
       });
       for (const [method, continuation] of [['delayShowSecondWindow', 'onShowSpeWin'], ['ContinuePropItemAnim', 'advanceSecondWindows']]) {
-        windowWrap(target, method, ['prob'], (self, _args, invoke) => {
+        windowWrap(target, method, ['prob'], (self, [params], invoke) => {
+          if (method === 'delayShowSecondWindow' && quick(self) && params?.[0] === 'GetPropXianDingWindow' && Array.isArray(params[1])) {
+            limitedRewards.set(params[1], { parent: self, state: probStates.get(self), type: self.closeEventParam });
+          }
           const result = invoke();
           if (quick(self) && typeof self[continuation] === 'function') advanceSoon(self, continuation);
           return result;
@@ -347,7 +359,7 @@ export function createExtendedEffects(ctx, api) {
         const result = invoke(); if (probStates.has(self)) finishProb(self); return result;
       });
     }
-    if (instance && !probStates.has(target) && read(() => target.isFinalResultShown) === true) {
+    if (instance && drawPages.accepts(target.closeEventParam) && !probStates.has(target) && read(() => target.isFinalResultShown) === true) {
       probStates.set(target, { name }); hideProb(target); finishProb(target);
     }
   }
@@ -589,10 +601,10 @@ export function createExtendedEffects(ctx, api) {
       draws.treasure(read(() => ctx.game.getClass('TreasureNewWindow').prototype));
       const common = read(() => ctx.game.getClass('GetPropCommonWindow').prototype);
       windowWrap(common, 'enterWindow', ['prob'], (_self, args, invoke) => {
-        return enabled('prob') && DRAW_REWARD_TYPES.has(args[1]) ? invoke([[], args[1]]) : invoke();
+        return drawPages.accepts(args[1]) && DRAW_REWARD_TYPES.has(args[1]) ? invoke([[], args[1]]) : invoke();
       });
       windowWrap(common, 'UpdateWindow', ['prob'], (_self, args, invoke) => {
-        if (!enabled('prob') || !DRAW_REWARD_TYPES.has(args[1])) return invoke();
+        if (!drawPages.accepts(args[1]) || !DRAW_REWARD_TYPES.has(args[1])) return invoke();
       });
     }
     if (enabled('version')) inspectHallAdManagers(proxy);

@@ -5,7 +5,11 @@ import {
 } from './native-model.js';
 import { bindOlAssets, markOlCard, olRows } from './ol-variants.js';
 import { createSkinControls, sectionTitle, textNode } from './controls.js';
+import { layoutSkinSearch, protectSkinSearch } from './native-search.js';
 import { skinWindowInk } from './game-chrome.js';
+import { artRow, bindUpcomingPanel, createUpcomingSource, upcomingRows } from './upcoming.js';
+import { createUpcomingDetail } from './upcoming-detail.js';
+import { beijing } from '../../shared/schedule.js';
 import { cachedNativeWindow, isMountedWindowNode, watchNativeWindowEvents } from '../../shared/window-cache.js';
 
 const SKIN_WINDOW = 'SkinWindow';
@@ -108,7 +112,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
   const normalize = text => String(text || '').replace(/\s+/g, '').replace(/[＊·]/g, '*').toLowerCase();
   const generalNames = new Map();
   const pair = () => normalize(state.query).match(/^([^*]+)\*([^*]+)$/);
-  const newPage = () => owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE && !pair();
+  const newPage = () => !state.upcoming && owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE && !pair();
   const allCountries = () => state.group === 'quality' || newPage() || !!pair();
   const statuses = new Map();
   const status = (vo, quality) => {
@@ -124,30 +128,48 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     if (!statuses.has(vo.skinID)) statuses.set(vo.skinID, nativeSkinState(vo, runtime, quality));
     return statuses.get(vo.skinID);
   };
-  function rowMatcher(qualityTab) {
+  function rowMatcher(qualityTab, preview = false) {
     const target = pair();
-    if (target) return row => {
+    if (target && !preview) return row => {
       if (row.isGeneral || !row.skinBaseVo || row.skinBaseVo.olOriginal) return false;
       const name = normalize(row.skinBaseVo.skinname);
       return name === target[0] || name === target[1] && generalNames.get(row.generalID) === target[2];
     };
-    const term = state.query.trim().toLocaleLowerCase(), generals = new Map();
+    const term = state.query.trim().toLocaleLowerCase(), normalizedTerm = normalize(term), generals = new Map();
     function search(row, query) {
       const { skinBaseVo: vo, generalID } = row;
+      if (row.upcoming) {
+        if (target) return [vo.skinname, row.upcoming.name].some(name => normalize(name) === target[0]);
+        const entry = row.upcoming;
+        if (row.motion && ('动态'.includes(term) || row.motion.actions.length && '动效'.includes(term))) return true;
+        if (normalize(entry.name).includes(normalizedTerm) || String(entry.baseId || '').includes(term) ||
+            entry.quality?.includes(term) || (!entry.start && '暂无排期'.includes(term)) || (entry.crystal && '有水晶配置'.includes(term))) return true;
+      }
       if (`${vo.skinname || ''} ${vo.skinID} ${generalID} ${vo.painter || ''}`.toLocaleLowerCase().includes(term)) return true;
       if (!generals.has(generalID)) generals.set(generalID, read(() => owner.checkSearchGeneral?.(generalID, query)) === true);
       return generals.get(generalID);
     }
-    return row => matchesSkin(row, status, state, search, qualityTab);
+    return row => {
+      if (!row.artOnly) return matchesSkin(row, status, state, search, qualityTab);
+      // Special-skin metadata can confirm motion but not crafting costs,
+      // upgrade eligibility or rarity.
+      if (!row.upcoming.quality && state.qualities.length) return false;
+      const info = { owned: runtime.ready ? false : null };
+      if (row.motion) Object.assign(info, { capable: true, dynamicOwned: false, dynamicType: 'unknown', methodUnknown: true });
+      return matchesSkin(row, info, state, search, qualityTab);
+    };
   }
   const flatten = groups => groups.flatMap(([, rows]) => rows);
   const groups = () => { const result = []; owner.allSkinShows?.forEach((key, rows) => { if (Array.isArray(rows)) result.push([key, rows]); }); return result; };
   function clearDecorations() { for (const item of decorations.splice(0)) if (alive(item)) item.destroy(true); }
-  function addTitle(panel, title, y) {
-    const node = virtualNode(sectionTitle(laya, title)); node.pos(25, y); panel.addChild(node); decorations.push(node); return node;
+  function addTitle(panel, title, y, labelWidth) {
+    const node = virtualNode(sectionTitle(laya, title, 790, ctx.ui?.nativeTheme?.palette, labelWidth));
+    node.pos(25, y); panel.addChild(node); decorations.push(node);
+    ctx.ui?.nativeTheme?.watch?.(palette => node.paintTheme(palette), { target: node });
+    return node;
   }
-  function emptyHint(panel, x, y, width, height, size = 12) {
-    const node = virtualNode(textNode(laya, '暂无符合条件的皮肤', x, y, width, height, skinWindowInk.muted, size));
+  function emptyHint(panel, x, y, width, height, size = 12, message = '暂无符合条件的皮肤') {
+    const node = virtualNode(textNode(laya, message, x, y, width, height, skinWindowInk.muted, size));
     node.stroke = 1; node.strokeColor = skinWindowInk.shadow;
     panel.addChild(node); decorations.push(node);
     if (hasFilters(state)) {
@@ -164,7 +186,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     }
     return node;
   }
-  function totals(rows) {
+  function totals(rows, previews) {
     const t = skinTotals(rows.filter(row => !row.skinBaseVo?.olOriginal), status);
     const localCount = rows.filter(row => row.skinBaseVo?.olOriginal).length;
     const fCount = activeFilterCount(state);
@@ -172,6 +194,12 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       ? `筛选 ${t.total} 款 · 已有 ${t.owned} 款 · 动态 ${t.dynamic} 款 · 已有 ${t.dynamicOwned} 款${t.unknown ? ` · ${t.unknown} 未知` : ''}${fCount ? ` (${fCount}项条件)` : ''}`
       : runtime.message;
     if (runtime.ready && localCount) controls.stats.text += ` · 本地 ${localCount}`;
+    if (previews.length) {
+      const first = previews[0].upcoming;
+      controls.stats.text = rows.length ? `常规 ${rows.length} 款 · 预览 ${previews.length} 款 · 预览不计入收藏`
+        : previews.length > 1 ? `预览 ${previews.length} 款 · 不计入收藏`
+        : `皮肤 #${first.skinId}${first.crystal ? ' · 有水晶配置' : ''} · 点击查看${previews[0].artOnly ? '原画' : '详情'}`;
+    }
   }
   function layout() {
     owner.typeRadioBtn.visible = false; owner.ownRadioBtn.visible = false;
@@ -181,8 +209,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       owner.newSkinEffect.visible = false;
     }
     if (owner.searchTab) owner.searchTab.visible = false;
-    owner.searchView.pos(477, 12); owner.searchView.SetActualSize?.(201, 24); owner.searchView.maxChars = 40;
-    owner.searchView.visible = state.searchOpen;
+    layoutSkinSearch(owner.searchView, state);
     controls.root.visible = true; controls.paint();
     if (owner.breakSkinSp) owner.breakSkinSp.y = 494;
     const panel = owner.newView?.skinPanel;
@@ -193,16 +220,66 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
   }
   function sectionRows(rows, panel, y) {
     for (let i = 0; i < rows.length; i += 7) {
-      owner.onCreateGeneralSkinPanelItem(25, y, rows.slice(i, i + 7)); y += 183;
+      owner.onCreateGeneralSkinPanelItem(25, y, rows.slice(i, i + 7));
+      // The New tab has its own scrolling panel. Keep previews out of the
+      // native "new"/"discount" data and its mark-as-read click handlers.
+      if (panel !== owner.skinPanel) panel.addChild(owner.panelItem.at(-1));
+      y += 183;
     }
     return y;
   }
-  function renderQuality(source) {
+  function renderQuality(source, previews) {
     owner.onClearPanelItems(); owner.clearLineBackItem(owner.lineItemUIs?.length || 0);
+    if (state.query.trim()) owner.skinPanel.scrollTo?.(0);
     const rows = sortSkinRows(source, state.sort, status, favoriteRank);
-    if (rows.length) sectionRows(rows, owner.skinPanel, 8);
-    else emptyHint(owner.skinPanel, 25, 16, 790, 30);
+    const y = sectionRows(rows, owner.skinPanel, 8);
+    if (previews.length) appendPreviews(owner.skinPanel, previews, y);
+    else if (!rows.length) emptyHint(owner.skinPanel, 25, 16, 790, 30);
     owner.skinPanel.UpdateDrawContent();
+  }
+  const wantsPreview = () => state.upcoming || Boolean(state.query.trim());
+  const upcoming = createUpcomingSource(ctx, accountId => {
+    if (!disposed && wantsPreview() && visible(owner) && resolveSkinRuntime(ctx.game).accountId === accountId) scheduleRefresh();
+  });
+  const detail = createUpcomingDetail(ctx, owner, message => {
+    const dispatcher = read(() => ctx.game.getDispatcher());
+    if (dispatcher?.ShowTextPrompt) dispatcher.ShowTextPrompt(message);
+    else if (ctx.notify) ctx.notify(message);
+    else controls.stats.text = message;
+  });
+  releases.push(upcoming.reset, detail.reset);
+  function previewResults() {
+    if (!wantsPreview()) { upcoming.reset(); return { selected: [] }; }
+    const { scheduled, undated, pending } = upcoming.current(runtime.accountId, catalogueSource);
+    const result = upcomingRows(scheduled || [], owner.gsm, undated || []);
+    const rows = [...result.rows, ...result.art.map(entry => artRow(ctx, entry))];
+    const selected = rows.filter(rowMatcher(undefined, true));
+    const message = pending ? '正在读取皮肤配置…' : !scheduled ? '皮肤配置暂不可用，请切换到其他页后重新打开「预告」'
+      : rows.length ? '暂无符合条件的皮肤' : !undated ? '暂无已排期皮肤，道具配置暂不可用' : '暂无即将上线的皮肤';
+    return { selected, message };
+  }
+  function appendPreviews(panel, selected, y) {
+    const times = new Map();
+    for (const row of selected) {
+      const start = row.upcoming.start ?? Infinity;
+      if (!times.has(start)) times.set(start, []);
+      times.get(start).push(row);
+    }
+    for (const [start, items] of [...times].sort(([a], [b]) => a - b)) {
+      const title = start === Infinity ? '暂无排期 · 仅供参考' : '预计 ' + beijing(start).slice(0, 16).replace('T', ' ');
+      y += addTitle(panel, title, y, 248).height;
+      y = sectionRows(sortSkinRows(items, state.sort, status, favoriteRank), panel, y);
+    }
+  }
+  function renderUpcoming({ selected, message }) {
+    const panel = owner.skinPanel;
+    owner.onClearPanelItems(); owner.clearLineBackItem(owner.lineItemUIs?.length || 0);
+    panel.scrollTo?.(0);
+    if (selected.length) appendPreviews(panel, selected, 6);
+    else emptyHint(panel, 25, 60, 790, 40, 16, message);
+    const dated = selected.filter(row => row.upcoming.start).length;
+    controls.stats.text = `已排期 ${dated} 款 · 暂无排期 ${selected.length - dated} 款 · 以公告为准`;
+    panel.UpdateDrawContent();
   }
   function clearNewPanel(panel) {
     for (const undo of itemPatches.splice(0)) undo();
@@ -258,7 +335,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     apply();
   }
   const recentNodes = new WeakSet(), discountOffsets = new WeakMap();
-  function renderNew(allGroups, matches) {
+  function renderNew(allGroups, matches, previews) {
     Reflect.apply(original.ShowNewView, owner, []);
     const view = owner.newView, panel = view?.skinPanel;
     if (!panel || typeof view.initItems !== 'function') throw new Error('新品皮肤布局接口不兼容');
@@ -310,8 +387,11 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       }
     } finally { view.initTitle = oldTitle; view.titleStr = titles; }
     for (let n = 0; n < panel.numChildren; n++) grayNewCard(panel.getChildAt(n));
-    if (!rows.length) emptyHint(panel, 30, 80, 760, 40, 16);
-    panel.scrollTo(0); panel.UpdateDrawContent(); totals(rows);
+    if (previews.length) {
+      owner.onClearPanelItems();
+      appendPreviews(panel, previews, y);
+    } else if (!rows.length) emptyHint(panel, 30, 80, 760, 40, 16);
+    panel.scrollTo(0); panel.UpdateDrawContent(); totals(rows, previews);
   }
   // Country and quality views both use the native virtualized panel. Its cards
   // are created lazily, sometimes only after a horizontal scroll.
@@ -322,6 +402,13 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     const create = patch(owner, 'onCreateGeneralSkinPanelItem', function (x, y, rows) {
       const result = create.call(this, x, y, rows);
       const panel = this.panelItem?.at(-1);
+      if (panel && rows?.some(row => row.upcoming)) {
+        // The game sorts each batch by rarity, even when the original order
+        // was chronological. Only override the preview panel's local copy.
+        if (Array.isArray(panel.skinVos)) panel.skinVos = rows.slice();
+        panelHooks.push(bindUpcomingPanel(ctx.scope, panel, detail.open));
+        return result;
+      }
       if (!rows?.some(row => row.skinBaseVo?.olOriginal) || !panel?.updateItemUIs) return result;
       const bound = new WeakSet();
       function markLocal() {
@@ -351,24 +438,39 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       return result;
     });
   }
+  let showingUpcoming = false, previewPanels = false;
   function draw() {
+    detail.reset();
     clearPanels();
     clearDecorations();
+    if (previewPanels || showingUpcoming) owner.onClearPanelItems();
+    showingUpcoming = state.upcoming;
+    const result = previewResults(), previews = result.selected;
+    previewPanels = previews.length > 0;
+    if (state.upcoming) {
+      renderUpcoming(result);
+      if (!running) layout();
+      return;
+    }
     const source = groups();
-    if (newPage()) renderNew(source, rowMatcher());
+    if (newPage()) renderNew(source, rowMatcher(), previews);
     else {
       const matches = rowMatcher(state.group === 'quality' ? state.quality : undefined);
       const selected = source.map(([key, rows]) => {
         const filtered = olRows(rows).filter(matches);
         return [key, state.group === 'country' ? sortSkinRows(filtered, state.sort, status, favoriteRank) : filtered];
       }).filter(([, rows]) => rows.length);
-      const rows = flatten(selected); totals(rows);
-      if (state.group === 'quality' && !pair()) renderQuality(rows);
+      const rows = flatten(selected); totals(rows, previews);
+      if (state.group === 'quality' && !pair()) renderQuality(rows, previews);
       else {
         const dictionary = owner.allSkinShows;
         owner.allSkinShows = { forEach(fn) { selected.forEach(([key, value]) => fn(key, value)); } };
         try { Reflect.apply(original.showGeneralSkinNew, owner, []); } finally { owner.allSkinShows = dictionary; }
-        if (!rows.length) { emptyHint(owner.skinPanel, 25, 60, 790, 40, 16); owner.skinPanel.UpdateDrawContent(); }
+        if (previews.length) {
+          const last = owner.panelItem?.at(-1);
+          appendPreviews(owner.skinPanel, previews, last ? last.y + 183 : 6);
+          owner.skinPanel.UpdateDrawContent();
+        } else if (!rows.length) { emptyHint(owner.skinPanel, 25, 60, 790, 40, 16); owner.skinPanel.UpdateDrawContent(); }
       }
     }
     // refresh() finishes layout after the native formData call returns.
@@ -381,13 +483,17 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       const config = read(() => ctx.game.getConfigData?.(GOODS_CONFIG));
       if (config && config !== catalogueSource) { catalogueSource = config; crystalCatalogue = readCrystalCatalogue(config); }
       const current = resolveSkinRuntime(ctx.game);
+      if (lastRuntime && lastRuntime.accountId !== current.accountId) {
+        controls.closeSearch();
+        owner.searchView.text = state.query = '';
+      }
       bindGoods(current.goodsManager);
       const savedFavs = current.accountId ? ctx.settings.get('cardFavorites:' + current.accountId, []) : [];
       const favIds = Array.isArray(savedFavs) ? savedFavs.filter(Number.isSafeInteger) : [];
       favoriteRank = new Map(favIds.map((id, i) => [id, i]));
       runtime = { ...current, crystalCatalogue, dynamicMaterials: readDynamicMaterials(current), favorites: new Set(favIds) };
       lastRuntime = runtime; statuses.clear();
-      if (runtime.ready) {
+      if (runtime.ready && !state.upcoming) {
         const activeIds = activeRecent();
         const old = receipts(runtime.accountId), active = old.filter(id => activeIds.has(id));
         if (active.length !== old.length) ctx.settings.set('readRecent:' + runtime.accountId, active);
@@ -400,19 +506,22 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       const allValue = owner.ownRadioBtn.childList?.[0]?.value ?? 0;
       owner.ownRadioBtn.SelectedValue = allValue;
       if (owner.gsm) owner.gsm.curSkinFilterType = allValue;
-      if (!newPage() && owner.tabGroup.SelectedValue <= 0) owner.tabGroup.SelectedValue = 1;
+      if (!state.upcoming && !newPage() && owner.tabGroup.SelectedValue <= 0) owner.tabGroup.SelectedValue = 1;
       if (owner.tabGroup.SelectedValue !== owner.NEW_TYPE_VALUE) state.lastCountry = owner.tabGroup.SelectedValue;
       Reflect.apply(original.changeView, owner, [!newPage()]);
       if (owner.newView) owner.newView.visible = newPage();
       const key = allCountries() ? 'all' : `country:${owner.tabGroup.SelectedValue}`;
-      if (rebuild || !owner.allSkinShows || key !== sourceKey) {
+      if (state.upcoming) {
+        sourceKey = null;
+        draw();
+      } else if (rebuild || !owner.allSkinShows || key !== sourceKey) {
         Reflect.apply(original.formData, owner, []); sourceKey = key;
       } else draw();
       layout();
     } finally { refreshReceipts = undefined; running = false; }
   }
   function resetAll() {
-    resetFilters(state);
+    resetFilters(state, { keepTab: true });
     if (alive(owner.searchView)) owner.searchView.text = '';
     changed();
   }
@@ -451,6 +560,8 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     return Reflect.apply(original.refreshNewSkinEntryState, this, []) || Boolean(this.gsm?.skinNewList?.length || this.gsm?.collectNewList?.length);
   });
   // Native events retain the function reference registered before attachment.
+  const releaseSearch = protectSkinSearch(owner.searchView, state, patch);
+  if (releaseSearch) releases.push(releaseSearch);
   const event = owner.searchView.constructor.SEARCH || 'search';
   const onSearch = () => { state.query = String(owner.searchView.text || ''); refresh(false); };
   owner.searchView.off(event, owner, original.onSearchChange);
@@ -489,6 +600,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
   owner.tabGroup.SetTabVisableByTabValue?.(owner.NEW_TYPE_VALUE, true);
   const attachment = { owner, state, refresh, screenshot(tx) {
     if (disposed || !visible(owner)) return;
+    if (detail.opened || showingUpcoming) throw new Error('请先退出「即将上线」预览，再截取原版画面。');
     tx.hide(controls.root);
     for (const node of decorations) tx.hide(node);
     // 可见性由当前页决定，不能沿用打开窗口时的页签。截图不调用切页、搜索或领用逻辑。
@@ -524,8 +636,9 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       owner.tabGroup.SetTabVisableByTabValue(owner.NEW_TYPE_VALUE, false);
     }
     if (searching && Number.isFinite(owner.tabGroup.x + owner.tabGroup.width)) tx.set(owner.searchTab, 'x', owner.tabGroup.x + owner.tabGroup.width);
-    for (const group of owner.panelItem ?? []) for (const card of group.items ?? []) {
-      if (card.baseData?.skinBaseVo?.olOriginal) tx.hide(card);
+    for (const group of owner.panelItem ?? []) {
+      if (group.skinVos?.some(row => row.upcoming)) tx.hide(group);
+      for (const card of group.items ?? []) if (card.baseData?.skinBaseVo?.olOriginal) tx.hide(card);
     }
     const panel = owner.newView?.skinPanel;
     for (let i = 0; i < panel?.numChildren; i++) {
@@ -538,7 +651,8 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
     }
   },
     check(isVisible = visible(owner)) {
-      if (!isVisible) { wasVisible = false; controls.closeMenus(); return; }
+      if (!isVisible) { wasVisible = false; detail.reset(); controls.closeMenus(); controls.closeSearch(); return; }
+      detail.check();
       const installed = ctx.backgrounds?.isInstalled?.() === true;
       if (installed !== backgroundInstalled) {
         backgroundInstalled = installed;
@@ -547,7 +661,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       }
       if (!wasVisible) { wasVisible = true; refresh(); return; }
       const next = resolveSkinRuntime(ctx.game);
-      if (next.accountId !== lastRuntime?.accountId || next.ready !== lastRuntime?.ready || next.skinManager !== lastRuntime?.skinManager || next.goodsManager !== lastRuntime?.goodsManager) refresh();
+      if (upcoming.expired() || next.accountId !== lastRuntime?.accountId || next.ready !== lastRuntime?.ready || next.skinManager !== lastRuntime?.skinManager || next.goodsManager !== lastRuntime?.goodsManager) refresh();
     },
     dispose() {
       if (disposed) return; disposed = true;
@@ -556,6 +670,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
       for (const off of releases.splice(0).reverse()) off();
       clearDecorations(); controls.dispose();
       if (!alive(owner)) return;
+      if (showingUpcoming || previewPanels) owner.onClearPanelItems();
       for (const [obj, key, value] of saved) if (alive(obj)) obj[key] = value;
       owner.searchView.SetActualSize?.(owner.searchView.width, owner.searchView.height);
       owner.rebuildNewView?.();
@@ -568,7 +683,7 @@ export function enhanceSkinWindow(ctx, owner, rememberVariant) {
   // A missing catalogue stays unknown; it is never read as "no crystal path".
   if (!crystalCatalogue.ready && !catalogueAttempted && typeof ctx.game.loadConfigData === 'function') {
     catalogueAttempted = true;
-    Promise.resolve().then(() => disposed ? null : ctx.game.loadConfigData(GOODS_CONFIG)).then(config => {
+    Promise.resolve().then(() => disposed ? null : ctx.game.loadConfigData(GOODS_CONFIG, { signal: ctx.scope.signal })).then(config => {
       if (!config || disposed || ctx.scope.signal.aborted) return;
       crystalCatalogue = readCrystalCatalogue(config); catalogueSource = config; refresh(false);
     }).catch(() => {});

@@ -338,7 +338,7 @@ export async function askPluginPermissions(options) {
   const runtime = usesRuntimePermissions(manifest);
   const prompt = permissionDialog(options, options, (runtime ? '确认插件启动' : '确认插件权限') + ' · ' + source);
   const { body, actions, cancel, action } = prompt;
-  if (runtime) body.append(el('div', '只允许此版本启动。以下权限不会自动授予，插件使用时将逐项询问。', 'permission-guidance'));
+  if (runtime && manifest.permissions.length) body.append(el('div', '只允许此版本启动。以下权限不会自动授予，插件使用时将逐项询问。', 'permission-guidance'));
   body.append(permissionList(el, manifest.permissions), el('div', '此插件将隔离运行。插件内容可能误导你，请勿泄露账号信息或转账。'),
     el('div', '可在「更多操作」中撤销授权并停用。', 'permission-meta'));
   actions.append(cancel, action('allow', runtime ? '允许启动' : '允许本版本', true));

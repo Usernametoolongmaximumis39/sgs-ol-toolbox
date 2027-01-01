@@ -1244,10 +1244,13 @@ try {
   await page.getByRole('button',{name:'恢复游戏背景'}).click();
   assert.equal(await readSaved(importedMobile.localImageId), false);
 
-  if (process.env.SGS_BACKGROUND_OFFICIAL_REPLAY === '1') {
-    const officialOutput = path.join(out, 'cross-server-framing');
+  const officialReplay = process.env.SGS_BACKGROUND_OFFICIAL_REPLAY === '1';
+  const mobileReplay = process.env.SGS_BACKGROUND_MOBILE_REPLAY === '1';
+  if (officialReplay || mobileReplay) {
+    const officialOutput = path.join(out, officialReplay ? 'cross-server-framing' : 'mobile-framing');
     await mkdir(officialOutput, { recursive: true });
     const mobileFixtures = process.env.SGS_BACKGROUND_MOBILE_FIXTURES;
+    if (mobileReplay) assert.ok(mobileFixtures, '手杀回放需要 SGS_BACKGROUND_MOBILE_FIXTURES 素材目录');
     const sources = new Map([
       ['8123801', { folder: 'ren-wan', still: '6123801', name: '春宵彩翼' }],
       ['8110801', { folder: 'official-yjcm', still: '6110801', name: '玉妃琼华' }],
@@ -1256,7 +1259,8 @@ try {
       ['55204', { name: '杜预 · 弼朝博虬', zip: '55204_2.zip', scale: .58, offsetX: -78.87, offsetY: -135.77, rotation: 0, face: 'tou' }],
       ['55204#1', { name: '杜预 · 弼朝博虬 · 第二形态', zip: '55204_2.zip', scale: .55, offsetX: -77.87, offsetY: -153.76, rotation: 0, face: 'tou' }],
       ['80602#1', { name: '司马昭 · 昭威淮南 · 第二形态', zip: '80602_1.zip', scale: .69, offsetX: -121.871, offsetY: -169.078, rotation: -24, face: 'tou' }],
-      ['58003#1', { name: '文鸯 · 破宇开天 · 第二形态', zip: '58003_2.zip', scale: .56, offsetX: -94.51, offsetY: -77.22, rotation: 0, lowFallback: true }],
+      ['58003#1', { name: '文鸯 · 破宇开天 · 第二形态', zip: '58003_2.zip', scale: .56, offsetX: -94.51, offsetY: -77.22, rotation: 0, checkLow: true }],
+      ['46902', { name: '神甘宁 · 战破无间', zip: '46902_1.zip', scale: .75, offsetX: -307.225, offsetY: -129.249, rotation: 0, reject: true }],
     ] : []);
     await page.route('https://backgrounds.fixture/official/*.png', route => {
       const id = path.basename(new URL(route.request().url()).pathname, '.png');
@@ -1308,10 +1312,12 @@ try {
         mobile: { current: { findSkin: id => mobileEntries.get(id)?.[0], skinForms: entry => mobileEntries.get(entry.number.split('#')[0]) } },
       });
     }, { yjcm: [...sources.keys()], mobile: [...mobileSources] });
-    const officialCases = ['8123801', '8110801', ...mobileSources.keys(), '8123801', '8110801'];
+    const officialCases = officialReplay
+      ? ['8123801', '8110801', ...mobileSources.keys(), '8123801', '8110801']
+      : [...mobileSources.keys()];
     for (const id of officialCases) {
       const mobile = mobileSources.get(id);
-      const { name, lowFallback, face } = mobile ?? sources.get(id);
+      const { name, checkLow, reject, face } = mobile ?? sources.get(id);
       const stem = id.replace('#', '-form');
       const key = JSON.stringify(mobile ? ['mobile', '', id.split('#')[0], id] : ['cross', '', id, '1']);
       await page.evaluate(async ({ id, name, key, mobile }) => {
@@ -1334,6 +1340,21 @@ try {
             y: (group.y + box.y * group.scaleY) / motion.height, width: box.width * group.scaleX / motion.width } };
       }, face);
       assert.equal(visible.previousReleased, true);
+      if (reject) {
+        assert.equal(visible.stillHidden, false);
+        assert.deepEqual(visible.tracks, []);
+        assert.match(visible.status, /无法可靠铺满/);
+        await page.screenshot({ path: path.join(officialOutput, stem + '-fallback.png') });
+        await page.evaluate(() => {
+          fixture.highBinding = fixture.registry.binding;
+          fixture.registry.setSkinQuality('backgrounds', 'low');
+        });
+        await page.waitForFunction(() => fixture.registry.binding !== fixture.highBinding &&
+          /无法可靠铺满/.test(fixture.registry.status) && fixture.native.bg.visible);
+        await page.screenshot({ path: path.join(officialOutput, stem + '-low-fallback.png') });
+        await page.evaluate(() => fixture.registry.setSkinQuality('backgrounds', 'high'));
+        continue;
+      }
       assert.equal(visible.stillHidden, true, `${id} ${JSON.stringify(visible)}`);
       assert.deepEqual(visible.tracks, mobile ? [['BeiJing', true], ['DaiJi', true]] : [['play', true], ['play', true]]);
       if (face) assert.ok(visible.face.x > .15 && visible.face.x < .82 && visible.face.y > .08 && visible.face.y < .52 &&
@@ -1345,12 +1366,25 @@ try {
       await page.waitForFunction(() =>
         fixture.native.getChildByName('sgs-background-motion').getChildAt(0).getChildAt(1).state.getCurrent(0).trackTime > fixture.lastTrack);
       await page.screenshot({ path: path.join(officialOutput, stem + '-dynamic.png') });
-      if (lowFallback) {
-        await page.evaluate(() => fixture.registry.setSkinQuality('backgrounds', 'low'));
-        await page.waitForFunction(() => /无法可靠铺满/.test(fixture.registry.status) && fixture.native.bg.visible);
-        await page.screenshot({ path: path.join(officialOutput, stem + '-fallback.png') });
+      if (checkLow) {
+        await page.evaluate(() => {
+          fixture.priorQualityMotion = fixture.native.getChildByName('sgs-background-motion');
+          fixture.registry.setSkinQuality('backgrounds', 'low');
+        });
+        await page.waitForFunction(() => fixture.priorQualityMotion.destroyed && !fixture.native.bg.visible &&
+          fixture.registry.status === '动态牌局背景已启用');
+        const loops = await page.evaluate(() => {
+          const group = fixture.native.getChildByName('sgs-background-motion').getChildAt(0);
+          const tracks = [0, 1].map(i => group.getChildAt(i).state.getCurrent(0));
+          fixture.lastTrack = tracks[1].trackTime;
+          return tracks.map(track => [track.animation.name, track.loop]);
+        });
+        assert.deepEqual(loops, visible.tracks);
+        await page.waitForFunction(() =>
+          fixture.native.getChildByName('sgs-background-motion').getChildAt(0).getChildAt(1).state.getCurrent(0).trackTime > fixture.lastTrack);
+        await page.screenshot({ path: path.join(officialOutput, stem + '-low-quality.png') });
         await page.evaluate(() => fixture.registry.setSkinQuality('backgrounds', 'high'));
-        await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用');
+        await page.waitForFunction(() => fixture.registry.status === '动态牌局背景已启用' && !fixture.native.bg.visible);
       }
       if (id === '55204#1' || id === '8110801') {
         const textures = () => page.evaluate(() => {

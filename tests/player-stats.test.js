@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { statsMode, hundredRate, ddzRoleRates, currentStreak, rankSummary, placeDdzStats, placeStats, placeStatsMarker, statsToggleOffset } from '../src/plugins/player-info/stats-model.js';
+import { statsMode, hundredRate, ddzScore, ddzRoleRates, currentStreak, rankSummary, placeDdzStats, placeStats, placeStatsMarker, statsToggleOffset } from '../src/plugins/player-info/stats-model.js';
 import { officerTone, officerColor } from '../src/plugins/player-info/officer-style.js';
 test('officer colors follow user groups including three commander ranks and separate golden protector', () => {
   for (const name of ['骁卒','校尉','郎将','偏将军']) assert.equal(officerTone(name), 'gray');
@@ -15,6 +15,14 @@ test('officer colors follow user groups including three commander ranks and sepa
 test('only native ranked, single rider and normal DDZ modes have player statistics', () => {
   for (const n of [132, 148, 149, 160]) assert.ok(statsMode(n));
   for (const n of [26, 35, 44, 73, 74, 175, 133, undefined]) assert.equal(statsMode(n), null);
+});
+test('DDZ reads only the seated player’s signed score and preserves a real zero', () => {
+  assert.equal(ddzScore({ Ddz_score: 0, ddz_score: 42 }), 0);
+  assert.equal(ddzScore({ ddz_score: -2147483648 }), -2147483648);
+  assert.equal(ddzScore({ get Ddz_score() { throw Error(); }, ddz_score: 2147483647 }), 2147483647);
+  assert.equal(ddzScore({ Score: 1, ddzWeeklyScore: 2, DDZScore: 3, total_score: 4 }), null);
+  for (const value of [null, undefined, '', '12', true, 1.5, NaN, Infinity, -2147483649, 2147483648])
+    assert.equal(ddzScore({ Ddz_score: value }), null);
 });
 test('hundred rate uses combined wins over total, never average of landlord and farmer percentages', () => {
   assert.equal(hundredRate({ WinCount: 62, TotalCount: 100, DiZhuWinRate: '72%', NongMinWinRate: '56%' }), '62.0%');

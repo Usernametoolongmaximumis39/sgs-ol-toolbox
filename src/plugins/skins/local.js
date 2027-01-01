@@ -21,9 +21,12 @@ import { allowsSkinEffects, createYjcmEffects, normalizeYjcmEffectBindings, reso
 import { createYjcmCatalogue } from './yjcm-catalogue.js';
 import { createMobileCatalogue, loadMobileAudio, loadMobileMotion, loadMobilePreview, resizeMobileArtwork } from './mobile-skins.js';
 import { playMobileBattleEffect } from './mobile-effects.js';
-import { mobileArtworkGuide, mobileCardPreview, mobileSeatLayout, nativeMobilePortraitFocus, staticMobilePlacement } from './mobile-portrait-layout.js';
+import { mobileArtworkGuide, mobileCardPreview, mobileSeatLayout, mobileSplitSubject, nativeMobilePortraitFocus, staticMobilePlacement } from './mobile-portrait-layout.js';
 import { mobileClipOffset } from './mobile-seat-framing.js';
 import { createPortraitCache } from './portrait-cache.js';
+import { createUpcomingBattle, loadUpcomingSeat, upcomingGeneral } from './upcoming-battle.js';
+import { bindUpcomingBattleVoice } from './upcoming-voice.js';
+import { createUpcomingSeatMotion } from './upcoming-seat-motion.js';
 import { createSeatFormButton } from './seat-form-button.js';
 import { createSeatNameToggle } from './seat-name.js';
 import { createChatRowToggle } from './chat-row.js';
@@ -57,13 +60,13 @@ async function loadCrossWindow(win, entry, signal) {
   if (image) return resizeMobileArtwork(win.document, image);
 }
 
-function seatArtwork(win, entry, { image, focus, seat }) {
+function seatArtwork(win, entry, { image, focus, subjects, seat }) {
   if (entry.source !== 'mobile') return { image, seat };
-  const { top, hasArtworkAbove } = mobileSeatLayout(win.document, image, entry.nativePortrait);
+  const { top, hasArtworkAbove, highCrest } = mobileSeatLayout(win.document, image, entry.nativePortrait);
   const artwork = resizeMobileArtwork(win.document, image);
   const seatTop = top ? top * (artwork.naturalHeight ?? artwork.height) / image.naturalHeight : 0;
   const guide = focus ?? (entry.nativePortrait ? nativeMobilePortraitFocus : mobileArtworkGuide(win.document, image));
-  return { image: artwork, seatTop, hasArtworkAbove, focus: guide };
+  return { image: artwork, seatTop, hasArtworkAbove, highCrest, focus: subjects ? { ...guide, subjects } : guide };
 }
 
 function currentSkin(target) {
@@ -113,6 +116,7 @@ export function createOriginalFormGuard(scope, getManager) {
 export function createLocalSkins(ctx) {
   const guardForms = createOriginalFormGuard(ctx.scope, () => resolveSkinManager(ctx.game));
   const choices = new Map(), imports = new Map(), pending = new Map(), rememberedAttempts = new Map();
+  const upcoming = createUpcomingBattle(ctx), upcomingRequests = new Map();
   const yjcm = createYjcmCatalogue(ctx);
   const mobile = createMobileCatalogue(ctx);
   const catalogueFor = kind => kind === 'mobile' ? mobile : yjcm;
@@ -176,6 +180,7 @@ export function createLocalSkins(ctx) {
     if (seatPreview?.portrait) restoreLayers(seatPreview.target);
     for (const attempt of rememberedAttempts.values()) if (attempt.cover) restoreLayers(attempt.target);
     for (const choice of choices.values()) {
+      choice.effects?.screenshot?.(tx);
       if (restoreLayers(choice.target) && !choice.portrait) drawNativePortrait(tx, ctx.window, choice, currentSkin(choice.target));
     }
   });
@@ -227,17 +232,25 @@ export function createLocalSkins(ctx) {
     });
   }
 
-  function allowsOthers(active = ctx.game.getScene?.()) {
-    if (!setting(ctx, 'otherPlayers') || isNativePokerTable(active) || ctx.game.isReplay?.(active) ||
-        read(() => active.IsViewer) === true) return false;
+  function participant(active) {
+    if (isNativePokerTable(active) || ctx.game.isReplay?.(active) || read(() => active.IsViewer) === true) return false;
     const mode = read(() => ctx.game.getClass('GameContext'));
     return !read(() => mode.IsViewerOrReplay()) && !read(() => mode.IsViewer);
+  }
+  function allowsOthers(active = ctx.game.getScene?.()) {
+    return setting(ctx, 'otherPlayers') && participant(active);
   }
   function allows(target) {
     return target.isSelf ? setting(ctx, 'unlockSkin') : allowsOthers();
   }
   function allowsPortrait(target) {
     return setting(ctx, 'crossServer') && (target.isSelf || allowsOthers());
+  }
+  function allowsUpcoming(target) {
+    if (!setting(ctx, 'unlockSkin') || !ctx.game.isInGame?.() || !participant(ctx.game.getScene?.())) return false;
+    if (target) return target.isSelf && target.seat.IsSelf !== false;
+    const ui = ctx.game.getSelfSeatUI?.();
+    return (ui?.Seat ?? ui?.seat)?.IsSelf !== false;
   }
   const memoryKey = (id, accountId = owner) => 'localSkin.' + accountId + '.' + id;
   const remembered = id => owner && ctx.settings.get(memoryKey(id), null);
@@ -306,6 +319,7 @@ export function createLocalSkins(ctx) {
   }
   function save(id, selection, accountId = owner) {
     if (!accountId) return;
+    upcomingRequests.get(id)?.abort();
     const key = memoryKey(id, accountId);
     const previous = ctx.settings.get(key, null);
     if (previous === selection) return;
@@ -372,8 +386,13 @@ export function createLocalSkins(ctx) {
     const forms = skinFormInfo(vo);
     return forms?.count === 2 && !forms.rule ? formData.rules?.get(Number(vo.skinID)) ?? forms : forms;
   }
-  function sameNameSkins(generalId, nativeList) {
+  function sameNameSkins(generalId, nativeList, includeUpcoming = false) {
     const skins = new Map();
+    if (includeUpcoming && allowsUpcoming()) {
+      for (const option of upcoming.options(ctx.native.account().id, resolveSkinManager(ctx.game), generalId)) {
+        skins.set(option.id, option);
+      }
+    }
     for (const vo of nativeList) {
       const option = olVariant(vo);
       if (option && Number(vo.generalID) === generalId) skins.set(option.id, option);
@@ -439,7 +458,8 @@ export function createLocalSkins(ctx) {
   const changedNative = choice => choice.option && !sameSkin(choice.original, choice.applied);
   const currentNative = choice => changedNative(choice) && isCurrent(choice.target) &&
     choice.target.avatar.skinItemID === choice.applied.id && sameSkin(currentSkin(choice.target), choice.original);
-  const currentPortrait = ({ target }) => isCurrentPortrait(target);
+  const currentPortrait = ({ target, kind }) => kind === 'upcoming' ?
+    isCurrent(target, allowsUpcoming(target)) : isCurrentPortrait(target);
   function replacesRoundEntrance(ui, deputy) {
     const seat = ui.Seat ?? ui.seat;
     if (!seat || seat.IsFull === false || seat.IsNameless || seat.destroyed) return false;
@@ -811,6 +831,9 @@ export function createLocalSkins(ctx) {
     const sameScene = scene === nextScene && playing === inGame;
     const nextOwner = ctx.native.account().id;
     const sameOwner = owner === nextOwner;
+    if (upcomingRequests.size && (!sameOwner || !sameScene || !setting(ctx, 'unlockSkin'))) {
+      for (const request of upcomingRequests.values()) request.abort();
+    }
     if (!sameOwner) {
       selfVoiceHistory.clear();
       nextCatalogueRetry.clear();
@@ -828,7 +851,8 @@ export function createLocalSkins(ctx) {
     watchEntry();
     for (const [key, attempt] of rememberedAttempts) {
       const portrait = attempt.kind === 'cross' || attempt.kind === 'image';
-      const enabled = portrait ? allowsPortrait(attempt.target) : allows(attempt.target);
+      const enabled = attempt.kind === 'upcoming' ? allowsUpcoming(attempt.target) :
+        portrait ? allowsPortrait(attempt.target) : allows(attempt.target);
       if ((ready || portrait) && sameScene && sameOwner &&
           matchesTarget(attempt.target, byKey.get(key)) && (attempt.manual || enabled)) {
         attempt.cover?.refresh();
@@ -857,7 +881,7 @@ export function createLocalSkins(ctx) {
         continue;
       }
       if (choice.portrait) {
-        if (allowsPortrait(target)) {
+        if (choice.kind === 'upcoming' ? allowsUpcoming(target) : allowsPortrait(target)) {
           choice.portrait.refresh();
           choice.effects?.refresh();
           if (choice.kind === 'mobile' && !allowsSkinEffects(ctx, target, choice.mobileEffectKind)) choice.portrait.stopMobileEffect();
@@ -881,8 +905,10 @@ export function createLocalSkins(ctx) {
       if (!target.isSelf) continue;
       const previous = remembered(target.id);
       const imported = isImportedSkin(previous);
+      const early = ready && previous?.kind === 'upcoming' && Number.isSafeInteger(previous.id) &&
+        Math.floor(previous.id / 100) === target.id && allowsUpcoming(target);
       const choice = choices.get(target.key);
-      if (choice && (!imported || choice.option || choice.portrait)) continue;
+      if (choice && (!(imported || early) || choice.option || choice.portrait)) continue;
       const original = currentSkin(target);
       const option = ready && pending.get(target.id);
       if (option) {
@@ -892,8 +918,14 @@ export function createLocalSkins(ctx) {
         catch (error) { ctx.notify?.(error.message); }
         continue;
       }
-      if (allowsPortrait(target) && !rememberedAttempts.has(target.key) && !imports.has(target.key) &&
+      if ((early || allowsPortrait(target)) && !rememberedAttempts.has(target.key) && !imports.has(target.key) &&
           target.avatar.skinTex && target.avatar.width > 0 && target.avatar.height > 0) {
+        // A default dynamic skin can finish before the seat has dimensions.
+        // Only a manual choice takes priority over the saved portrait.
+        if (early && target.avatar.skinItemID === original.id) {
+          restoreUpcoming(target, previous.id);
+          continue;
+        }
         if (imported) {
           restoreImportedPortrait(target, previous);
           continue;
@@ -1046,6 +1078,31 @@ export function createLocalSkins(ctx) {
       releaseEntryLayer = entryLayer = null;
       unpatch();
     };
+  }
+  function installUpcoming(target, image, skinId) {
+    const choice = installPortrait(target, image, { kind: 'upcoming', alignTop: true });
+    const current = () => choices.get(target.key) === choice && currentPortrait(choice);
+    bindUpcomingBattleVoice(ctx, choice, skinId, current);
+    choice.effects = createUpcomingSeatMotion(ctx, choice, skinId, current, () => cardMotion(skinId, false));
+    if (choice.effects) {
+      choice.playYjcmEffect = choice.effects.play;
+      choice.effects.refresh();
+    }
+    return choice;
+  }
+  function restoreUpcoming(target, id) {
+    const controller = new ctx.window.AbortController(), account = owner;
+    const attempt = { target, kind: 'upcoming', controller };
+    rememberedAttempts.set(target.key, attempt);
+    const valid = () => !controller.signal.aborted && account === ctx.native.account().id &&
+      rememberedAttempts.get(target.key) === attempt && currentPortrait(attempt);
+    void loadUpcomingSeat(ctx, id, controller.signal).then(image => {
+      const current = remembered(target.id);
+      if (valid() && current?.kind === 'upcoming' && current.id === id) {
+        installUpcoming(target, image, id);
+      }
+    }).catch(error => { if (valid()) ctx.notify?.(error.message); })
+      .finally(() => { attempt.controller = null; });
   }
   function restoreCrossPortrait(target, selection) {
     const controller = new ctx.window.AbortController();
@@ -1202,6 +1259,38 @@ export function createLocalSkins(ctx) {
     }
     chooseNative(target, option, config, voice);
     if (voice && nativeVoiceKey(generalId, option.id)) ctx.settings.set(nativeVoiceKey(generalId, option.id), voice);
+  }
+  async function selectUpcoming(entry, waitForSeat = false, active = () => true) {
+    const generalId = upcomingGeneral(entry), account = ctx.native.account().id;
+    if (!account) throw new Error('请先登录游戏。');
+    if (!setting(ctx, 'unlockSkin')) throw new Error('请先在皮肤管理中开启「本地解锁皮肤」。');
+    if (!generalId || ctx.scope.signal.aborted || !active()) throw new Error('皮肤选择已失效。');
+    const target = refresh().find(item => item.isSelf && item.id === generalId);
+    const selectedScene = scene;
+    if (!selectedScene || (!target && !waitForSeat) || !allowsUpcoming(target)) throw new Error('当前牌局不支持本地换肤。');
+    const controller = new ctx.window.AbortController();
+    upcomingRequests.get(generalId)?.abort();
+    upcomingRequests.set(generalId, controller);
+    try {
+      // Confirm the exact seat resource is usable before replacing an earlier
+      // selection (it might be a user-imported portrait) or touching the seat.
+      const image = await loadUpcomingSeat(ctx, entry.skinId, controller.signal);
+      if (controller.signal.aborted || ctx.scope.signal.aborted || !active() || account !== ctx.native.account().id ||
+          selectedScene !== ctx.game.getScene?.() || !allowsUpcoming(target) || (target && !isCurrent(target))) {
+        throw new Error('皮肤选择已失效，请重新选择。');
+      }
+      upcomingRequests.delete(generalId);
+      pending.delete(generalId);
+      if (target) {
+        cancelRemembered(target);
+        installUpcoming(target, image, entry.skinId);
+        rememberedAttempts.set(target.key, { target, kind: 'upcoming' });
+      }
+      save(generalId, { kind: 'upcoming', id: entry.skinId }, account);
+      return target ? 'applied' : 'saved';
+    } finally {
+      if (upcomingRequests.get(generalId) === controller) upcomingRequests.delete(generalId);
+    }
   }
   function clearNative(generalId) {
     save(generalId, null, ctx.native.account().id);
@@ -1523,7 +1612,7 @@ export function createLocalSkins(ctx) {
       portrait.refresh();
       choices.set(target.key, choice);
       choice.releaseAvatar = bindPortraitAvatar(ctx.scope, target, currentSkin(target),
-        () => choices.get(target.key) === choice && isCurrentPortrait(target), () => choice.portrait.refresh());
+        () => choices.get(target.key) === choice && currentPortrait(choice), () => choice.portrait.refresh());
       updatePresentation(target);
       clearPresentationEffects(target);
     } catch (error) {
@@ -1610,6 +1699,8 @@ export function createLocalSkins(ctx) {
     refreshPreviews([]);
     updateFormObservers([]);
     lobbyPreload?.abort();
+    for (const request of upcomingRequests.values()) request.abort();
+    upcomingRequests.clear();
     for (const attempt of rememberedAttempts.values()) { attempt.controller?.abort(); releaseCover(attempt); }
     rememberedAttempts.clear(); imports.clear(); pending.clear();
     const current = scene === ctx.game.getScene?.() ? targets() : [];
@@ -1635,6 +1726,7 @@ export function createLocalSkins(ctx) {
     if (base && base.id === entry.id && base.general === entry.general) return selection;
   }
   return { yjcm, mobile, refresh, allows, options, select, selectNative, selectOtherNative, clearNative, sameNameSkins,
+    selectUpcoming,
     cardMotion(id, native, auto) { loadMotionModes(); return cardMotion(id, native, auto); }, setCardMotion, ownsMotion,
     hasOwnGeneral, ownNativeTarget, ownPortraitTarget, otherTargets, otherTarget, allowsOthers, allowsPortrait,
     forgetOl(id, key) {
@@ -1819,8 +1911,9 @@ function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop
       staticDraw = [(placement?.x ?? (fullWidth - imageWidth) / 2) - x,
         (placement?.y ?? imageY - heightAbove) - y, imageWidth, texture.height * scale];
       if (placement) {
-        const cx = placement.x + focus.x * imageWidth, cy = placement.y + focus.y * texture.height * scale;
-        const rx = .31 * focus.width * imageWidth, ry = .31 * focus.height * texture.height * scale;
+        const subject = mobileSplitSubject(focus, x, width, fullWidth);
+        const cx = placement.x + (subject ?? focus).x * imageWidth, cy = placement.y + focus.y * texture.height * scale;
+        const rx = subject ? width / 2 : .31 * focus.width * imageWidth, ry = .31 * focus.height * texture.height * scale;
         core = { left: cx - rx, right: cx + rx, top: cy - ry, bottom: cy + ry };
       }
       if (placement && heightAbove) {
@@ -1888,6 +1981,15 @@ function createPortrait(laya, avatar, image, alignTop, preview, scene, { seatTop
     return !avatar.mask && overhang?.height > 0 && Boolean(motionVisible || hasArtworkAbove);
   },
     mobileEffects() { return motion?.effects; },
+    setUpcomingMotion(animation) {
+      if (sprite.destroyed) return;
+      motion?.actor.removeSelf();
+      motion = animation;
+      motionVisible = false;
+      if (motion) sprite.addChild(motion.actor);
+      lastBounds = null;
+      refresh();
+    },
     stopMobileEffect() { motion?.stopEffect?.(); },
     playMobileEffect(plan, options) { return motionVisible && (motion.playEffect?.(plan, options) ?? false); },
     effectAnchor(host) {

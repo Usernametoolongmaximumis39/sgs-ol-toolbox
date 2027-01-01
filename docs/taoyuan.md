@@ -2,7 +2,7 @@
 
 Windows 微端三版都内置桃园助手。从「核心 → 管理桃园」打开咸话，点左侧「我的」扫码登录。核对账号后，在桃园助手点「授权当前账号并开启」。首次授权会联网核对身份，默认开启签到、浏览、临时点赞后取消、领取已完成的任务奖励和更新活动。助手随微端底层更新，重启后生效。
 
-浏览器需在同一配置的脚本管理器中另装并启用[三国桃园 · 工具箱助手](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/v0.7.137/taoyuan.user.js)（taoyuan.user.js），允许在官服经典版游戏页和咸话运行。请停用旧桃园脚本。
+浏览器需在同一配置的脚本管理器中另装并启用[三国桃园 · 工具箱助手](https://raw.githubusercontent.com/Usernametoolongmaximumis39/sgs-ol-toolbox/v0.7.147/taoyuan.user.js)（taoyuan.user.js），允许在官服经典版游戏页和咸话运行。请停用旧桃园脚本。
 
 游戏里的「自动 → 桃园联动」需要联动插件，Full 和 Max 随附，Lite 可从市场安装。点「管理桃园」可登录、修改设置或解除授权。微端在内部窗口办理，授权加密保存在本机，各标签共用，切换游戏角色不会更换助手账号。浏览器与微端授权独立，请勿同时运行同一咸话账号。
 

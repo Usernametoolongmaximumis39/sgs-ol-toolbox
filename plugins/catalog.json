@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "core": {
-    "version": "0.7.137"
+    "version": "0.7.147"
   },
   "plugins": [
     {
@@ -31,7 +31,7 @@
     {
       "id": "player-info",
       "name": "资料与将池",
-      "version": "0.4.70",
+      "version": "0.4.71",
       "icon": {
         "paths": [
           "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
@@ -47,10 +47,10 @@
       "minCoreVersion": "0.6.297",
       "apiVersion": 1,
       "description": "玩家资料、将灯人机提示与将池方案",
-      "releaseNotes": "原版截图会隐藏座位附加信息、战绩和举报入口，暂时还原武将筛选与预览界面。",
-      "packageUrl": "packages/player-info/0.4.70.json",
-      "sha256": "f78a53ba5b4074662e285aa1005834b8ee549d62ecb5c04891956c5dfa57e3de",
-      "nativeSignature": "dfc9b1de50c6073e4244f46bbd570dee27082f3c04d2aaca8c236924cc51d7695033fd98647d0039acb0c92d47f0b222afc748a33828586de5da3369250e3d09"
+      "releaseNotes": "斗地主实战中，「玩家资料卡」默认开启，可在其他真人玩家的总胜率旁查看游戏提供的斗地主分数。",
+      "packageUrl": "packages/player-info/0.4.71.json",
+      "sha256": "0012d38bbf5a5e8b4bca7c120700e71d92a0dc3534f8b37d1faeb021125ec76c",
+      "nativeSignature": "bec1053efd6f707af543c12a7f6f3bfa891121171c1a612144c1481d517c36ce856c12073f18c4aa3a30a15ec9dad4ad7fabd25f176ba473bb83a9065479c50b"
     },
     {
       "id": "card-styles-extra",
@@ -222,7 +222,7 @@
     {
       "id": "seckill",
       "name": "自动秒杀",
-      "version": "0.1.13",
+      "version": "0.1.14",
       "icon": {
         "paths": [
           "M5 7h14l2 14H3ZM8 7V5a4 4 0 0 1 8 0v2",
@@ -237,10 +237,10 @@
       "minCoreVersion": "0.6.37",
       "apiVersion": 1,
       "description": "按条件自动抢购武将、武将体验卡和秒杀道具",
-      "releaseNotes": "下单前复核账号和消费权限。拒绝权限会暂停购买，启用自动秒杀仍会按设置消耗游戏货币。",
-      "packageUrl": "packages/seckill/0.1.13.json",
-      "sha256": "eb271c1ff1558d156a8dd237e597396285dadc1da46e394fce2d7b5ad5ddc160",
-      "nativeSignature": "ce72bf521fc7877bb017ea1167cc3572355dc188d0d2e204c366b94039f640f1f198b23f762fb9cc2e94e95219c821f2b2ff88a24eb3aaca57e4de437d8d3e07"
+      "releaseNotes": "下单后一分钟内自动核对已购数量。15 秒仍未确认可在「处理未确认订单」中跳过本场。仅在核实未扣款后再允许重试，开启自动购买时可能立即扣款。旧单不再挡住后续场次。",
+      "packageUrl": "packages/seckill/0.1.14.json",
+      "sha256": "f8f2b8c46dfa4d20f551aeeba10344376b414aa9c6aed773a140defa814f16bd",
+      "nativeSignature": "55c45930fe977abae3f60dc65578a9eba65df6ec4713f7d8649a2adc393f36a2e84f2d4dceb2c95ebfebc4bee1a2696d8e59909b3b283f3fb5c2488219b56d02"
     },
     {
       "id": "gaizhu",
@@ -272,7 +272,7 @@
     {
       "id": "effects",
       "name": "特效屏蔽",
-      "version": "0.5.28",
+      "version": "0.5.29",
       "icon": {
         "paths": [
           "M9 5 11 2l2.5 7.5L21 12l-4 1.5M14.5 16 12 22l-2.5-7.5L2 12l5-2",
@@ -287,15 +287,15 @@
       "minCoreVersion": "0.6.37",
       "apiVersion": 1,
       "description": "按需屏蔽对局特效与界面提醒",
-      "releaseNotes": "原版截图时暂时显示被屏蔽且仍在播放的特效，截图后继续按原设置屏蔽。",
-      "packageUrl": "packages/effects/0.5.28.json",
-      "sha256": "8cf732991986dc94e8fbfe0de6fa84fdab00a9576c4500c9c45345f75769fe20",
-      "nativeSignature": "001dbe4f6f7fee1f9a55ea7a3d2ec8fca18dc763ab902d3074fed9b9718bd715669b3a35c1a6cab3fac6e385ca6fc2ba9a624309ef8039cf90e4824f02ec120d"
+      "releaseNotes": "祈愿台、祈福、绘卷、翻翻、夺宝和寻宝阁可临时跳过出货动画，离开页面或切换奖池后恢复。每次点击都可能消耗道具。翻翻和新版夺宝可点「取消待抽」，已发出的抽取不能撤销。",
+      "packageUrl": "packages/effects/0.5.29.json",
+      "sha256": "5f2e5cf95f42f8f2047c0a75b18c749c9f2273aa32bde2ebab5b0a648e1600a3",
+      "nativeSignature": "3a0a994b102fb4936b2892f6e53290601acfa06b141ce36c3b1ae901545a4c2d006557eeaaaa02a46dc9e5b92d5c35872f691bfdd87859fd9b749fbaf852cd07"
     },
     {
       "id": "skins",
       "name": "皮肤管理",
-      "version": "0.4.174",
+      "version": "0.4.186",
       "icon": {
         "paths": [
           "M8 3 12 5l4-2 6 5-4 4-2-2v11H8V10l-2 2-4-4Z",
@@ -309,11 +309,11 @@
       "contractVersion": 1,
       "minCoreVersion": "0.6.206",
       "apiVersion": 1,
-      "description": "皮肤收藏、原图下载与本地换肤",
-      "releaseNotes": "可直接搜索活动帖里的「皮肤名*武将名」，也支持全角星号和间隔号，跨势力查找。原版截图会隐藏「新获得」分区并还原折扣区位置。",
-      "packageUrl": "packages/skins/0.4.174.json",
-      "sha256": "40ba892be384cb211e8910a1b00aeebcf2a9229d61c1b1c3a3467746ee8931ec",
-      "nativeSignature": "3c9bd099941ca2f6eaa1679007572b26fa9c6587728603cf3d93c61e95afb7e314a6cff41e88b984c06bad79fb9b07db00bb2cfadf77dc7281e35d67897cef05"
+      "description": "皮肤收藏、未上线皮肤预览、原图下载与本地换肤",
+      "releaseNotes": "开启「高级皮肤整理」后，可在皮肤管理的「预告」页搜索、预览皮肤，联网查看原画、动态和试听配音。开启本地解锁后可在牌局中选用，仅自己可见，不会购买或改变持有状态。优化手杀皮肤取景，修复部分横版动画回退成静图的问题。",
+      "packageUrl": "packages/skins/0.4.186.json",
+      "sha256": "43c4c68dc6107292e34c9e84c0f212abc5a5945f897dc08f03f270220b18a3ba",
+      "nativeSignature": "68aac1a4d969972fd7abd2cba6e54cec31231622fae8ce79c982c8354523263deb36b976626166c68676295a7f8ce1e5c81e905d55ec053e235ea0de87cd8c00"
     },
     {
       "id": "poker-lobby",
@@ -364,7 +364,7 @@
     {
       "id": "stargazing",
       "name": "自助观星",
-      "version": "0.3.4",
+      "version": "0.4.0",
       "icon": {
         "paths": [
           "M3.5 13.5 15.2 6l3 4.8-13 5.2Z",
@@ -380,11 +380,11 @@
       "contractVersion": 1,
       "minCoreVersion": "0.6.555",
       "apiVersion": 1,
-      "description": "上线自动观星，发现未公告的新活动时提醒",
-      "releaseNotes": "修复收起工具箱后从提醒打开观星报告时颜色异常的问题，报告会跟随当前主题切换。",
-      "packageUrl": "packages/stargazing/0.3.4.json",
-      "sha256": "68d428e81d908f7594dcbeda1eccd3e54b427cce39911418e1ed3658ad470871",
-      "nativeSignature": "9aa234a00dcb75bb80a95222bb55437abb10d68569c1aa8ac17df698514fedf87fc7477efa6e00a8fe255ae0c3cd92285dc068a511aa7f992efb73feb6efd20c"
+      "description": "自动提醒未公告的活动、新武将、新皮肤和武将技能变更",
+      "releaseNotes": "在「工具 → 自助观星 → 武将与皮肤」查看新增武将、皮肤和技能说明变化。首次按账号在本机留存对照记录，后续自动核对并提醒，不上传记录。收录不代表已上线，文字变化也不一定影响实际结算。",
+      "packageUrl": "packages/stargazing/0.4.0.json",
+      "sha256": "003ff9e936e1557bbade5cce35820d34017a54d22c16efec9364f195599b9bb2",
+      "nativeSignature": "cea1bb953b76a3ba307b0a5bb8539c89736478894bfa6d4d11835ba1f5395c4c9b16c9bc9bb18ccbee96e2d1d6a70e0d4ed553dbb5a39b414606be020fd0080d"
     },
     {
       "id": "baisheng",

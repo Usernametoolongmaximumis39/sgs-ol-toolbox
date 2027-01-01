@@ -6,8 +6,8 @@ const EVENTS = ['decodeClientNewSeckillInfoRep', 'decodeClientNewSeckillStockRep
 const isGeneral = (activity, goods) => read(() => activity.FirstGoods === goods && activity.IsGen === true) === true;
 // Match the unique native purchase method when its exported name is obfuscated.
 // Checked against z0t.tt in the cached official client; never instantiate managers.
-export function purchaseMethod(object) {
-  if (typeof read(() => object.ReqBuySeckillGoods) === 'function') return (goods, actId) => object.ReqBuySeckillGoods(goods, actId);
+function findPurchaseMethod(object) {
+  if (typeof read(() => object.ReqBuySeckillGoods) === 'function') return object.ReqBuySeckillGoods;
   const found = new Set();
   for (const owner of [object, read(() => Object.getPrototypeOf(object))]) {
     if (!owner) continue;
@@ -18,10 +18,42 @@ export function purchaseMethod(object) {
       if (text.length < 24000 && ['newSecKill_baseID', 'newSecKill_ItemID', 'GoodsCount'].every(s => text.includes(s))) found.add(fn);
     }
   }
-  return found.size === 1 ? (goods, actId) => Reflect.apply([...found][0], object, [goods, actId]) : null;
+  return found.size === 1 ? [...found][0] : null;
+}
+export function purchaseMethod(object) {
+  const fn = findPurchaseMethod(object);
+  return fn && ((goods, actId) => Reflect.apply(fn, object, [goods, actId]));
+}
+// In the classic client the native method returns void both on a local
+// limited-yuanbao refusal and on send. Only observe the known synchronous
+// call site, and preserve the conservative pre-call lock for other clients.
+function submit(scope, manager, fn, goods, actId, beforeSend) {
+  const source = Function.prototype.toString.call(fn);
+  const sender = source.includes('FreeLimitYuanBaoNum') &&
+    /\.newSecKill_ItemID=\w+\.itemId,this\.proxy\.(\w+)\(\w+\)\}$/.exec(source)?.[1];
+  const proxy = sender && read(() => manager.proxy);
+  if (!sender || typeof proxy?.[sender] !== 'function' || !scope.patch) {
+    beforeSend();
+    Reflect.apply(fn, manager, [goods, actId]);
+    return;
+  }
+  let sent = false;
+  const release = scope.patch(proxy, sender, original => function (...args) {
+    const order = args[0];
+    if (order?.newSecKill_baseID || order?.newSecKill_ItemID) {
+      if (sent || order.newSecKill_baseID !== actId || order.newSecKill_ItemID !== goods.itemId ||
+        order.GoodsList?.[0]?.ItemID !== goods.baseId) throw new Error('原生秒杀订单已变化');
+      beforeSend();
+      sent = true;
+    }
+    return Reflect.apply(original, this, args);
+  });
+  try { Reflect.apply(fn, manager, [goods, actId]); }
+  finally { release(); }
+  if (!sent) throw Object.assign(new Error('游戏未发送秒杀订单，请检查可用元宝和限时元宝限制'), { localRefusal: true });
 }
 export function createNativeAdapter(ctx) {
-  let previousAccount, awaitingInfo = false;
+  let previousAccount, awaitingInfo = false, bindProxy;
   function manager(name, events, guard) {
     const type = read(() => ctx.game.getClass(name));
     for (const candidate of [type, ...['instance', '_instance', 's_instance', 'Instance'].map(key => {
@@ -99,16 +131,38 @@ export function createNativeAdapter(ctx) {
       });
     });
   }
+  function personalCounts(event, data) {
+    const counts = [];
+    const add = (actId, itemId, baseId, startMs, bought) => {
+      if ([actId, itemId, baseId, startMs, bought].every(n => Number.isSafeInteger(n) && n > 0))
+        counts.push({ key: rowKey({ actId, itemId, baseId, startMs }), bought });
+    };
+    if (event === EVENTS[0] && Array.isArray(data?.all_seckill)) {
+      for (const a of data.all_seckill.slice(0, 512)) if (Array.isArray(a?.goods)) {
+        for (const g of a.goods.slice(0, 128)) add(a.act_id, g?.item_id, g?.base_id, a.buy_time_begin * 1000, g?.my_buy_cnt);
+      }
+    } else if (event === EVENTS[1] && !awaitingInfo && Array.isArray(data?.stock_info)) {
+      // Stock omits the base item and sale time. Resolve both from the native
+      // activity dictionary, including offers no longer shown in CurrentSecKills.
+      const a = read(() => seckill().GetDataVoByActId(data.act_id));
+      if (a && a.ActID === data.act_id) for (const stock of data.stock_info.slice(0, 128)) {
+        const g = read(() => a.GoodsDataDic.getNumberKey(stock.item_id));
+        if (g && g.itemId === stock.item_id) add(a.ActID, g.itemId, g.baseId, a.BuyTime * 1000, stock.my_buy_cnt);
+      }
+    }
+    return counts;
+  }
   return { account, now, rows,
     ready: () => Boolean(seckill()),
     async prepare() { await ctx.game.loadConfigData('sys_gs_dbs_fs_goodsbaseinfo'); },
     refresh() { const m = seckill(); if (!m) return false; m.SendNewSecKillInfoReq(); return true; },
     stock(row) { const m = seckill(); if (typeof m?.SendNewSecKillStockReq === 'function') m.SendNewSecKillStockReq(row.actId); },
     buy(row, beforeSend = () => {}) {
+      bindProxy?.();
       if (!account() || awaitingInfo) throw new Error('账号数据尚未同步，等待秒杀列表');
       const m = seckill(), activity = read(() => m.GetDataVoByActId(row.actId)) || read(() => m.CurrentSecKills.find(a => a.ActID === row.actId));
       const goods = read(() => activity.GoodsDataDic.getNumberKey(row.itemId)) || read(() => activity.GoodsDataDic.datum.find(g => g.itemId === row.itemId));
-      const fn = purchaseMethod(m);
+      const fn = findPurchaseMethod(m);
       if (!fn) throw new Error('未找到唯一可用的原生秒杀购买方法');
       if (!goods || activity.ActID !== row.actId || goods.itemId !== row.itemId || goods.baseId !== row.baseId || activity.BuyTime * 1000 !== row.startMs) throw new Error('秒杀商品已变化，等待列表更新');
       const current = classify(activity, goods);
@@ -118,8 +172,7 @@ export function createNativeAdapter(ctx) {
         || !Number.isFinite(goods.StockNow) || goods.StockNow <= 0 || goods.limitSumCount !== row.limit || goods.LimitSelfCount !== row.bought
         || goods.limitSumCount > 0 && goods.LimitSelfCount >= goods.limitSumCount
         || activity.BuyEndTime * 1000 !== row.endMs || now() < row.startMs || now() >= row.endMs) throw new Error('商品价格、库存或售卖时间已变化，等待列表更新');
-      beforeSend();
-      fn(goods, row.actId);
+      submit(ctx.scope, m, fn, goods, row.actId, beforeSend);
     },
     subscribe(fn) {
       let proxy, releases = [];
@@ -130,19 +183,22 @@ export function createNativeAdapter(ctx) {
         const caller = {};
         for (const event of [...EVENTS, 'DbsCBuyShopogoodsRep']) {
           const handler = message => {
-            if (ctx.scope.signal.aborted) return;
+            if (ctx.scope.signal.aborted || proxy !== next || next !== read(() => ctx.game.getServerProxy())) return;
             const eventAccount = account();
             if (event === 'decodeClientNewSeckillInfoRep') awaitingInfo = false;
             const p = read(() => message.Protocol) || message;
-            // Copy only response identity/result, never the complete protocol/account.
-            const reply = event === 'DbsCBuyShopogoodsRep' ? { baseId: read(() => p.GoodsBaseID), result: read(() => p.Result) } : null;
-            ctx.scope.timeout(() => { if (account() === eventAccount) fn(reply); }, 0);
+            const reply = event === 'DbsCBuyShopogoodsRep' ? { baseId: read(() => p.GoodsBaseID), result: read(() => p.Result) }
+              : { counts: read(() => personalCounts(event, p.Data.ProtoObj)) || [] };
+            if (!eventAccount || !reply.counts?.length && event !== 'DbsCBuyShopogoodsRep') return;
+            ctx.scope.timeout(() => {
+              if (proxy === next && next === read(() => ctx.game.getServerProxy()) && account() === eventAccount) fn(reply);
+            }, 0);
           };
           proxy.on(event, caller, handler); releases.push(() => proxy?.off(event, caller, handler));
         }
       };
-      bind(); ctx.scope.interval(bind, 1000);
-      return ctx.scope.add(() => { releases.splice(0).forEach(f => f()); proxy = null; });
+      bindProxy = bind; bind(); ctx.scope.interval(bind, 1000);
+      return ctx.scope.add(() => { bindProxy = null; releases.splice(0).forEach(f => f()); proxy = null; });
     },
   };
 }

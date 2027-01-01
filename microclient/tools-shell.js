@@ -178,8 +178,8 @@ function mountTools(slot, win, doc, request) {
       await Promise.all([refresh(), refreshMarket()]);
       return result;
     },
-    install: (pkg, { updateOnly = false, expectedVersion, requestPermissions } = {}) =>
-      changePackage('install', pkg, { updateOnly, expectedVersion }, requestPermissions),
+    install: (pkg, { updateOnly = false, expectedVersion, requestPermissions, fromFile = false } = {}) =>
+      changePackage('install', pkg, { updateOnly, expectedVersion, fromFile }, requestPermissions),
     enable: (id, enabled, { requestPermissions } = {}) => changePackage('enable', id, { enabled }, requestPermissions),
     rollback: (id, { requestPermissions } = {}) => changePackage('rollback', id, {}, requestPermissions),
     revokePermissions: id => mutate('enable', id, { enabled: false, revoke: true }),

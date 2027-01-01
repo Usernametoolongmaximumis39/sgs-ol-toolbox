@@ -6,7 +6,7 @@ import { mobileCatalogueVoices, mobileVoiceId } from './mobile-catalogue-voices.
 import { formLabel } from './form-label.js';
 import { mobileGeneralName, mobileOwner, mobileSkinName, mobileSearchName } from './mobile-skin-names.js';
 import { isMobileCardVoiceName } from './mobile-voice.js';
-import { detailedSeatPortrait, mobilePortraitFocus, wholeMobileArtwork } from './mobile-portrait-layout.js';
+import { detailedSeatPortrait, mobileLandscapeGuide, mobilePortraitFocus, mobileSplitSubjects } from './mobile-portrait-layout.js';
 import { rememberMobileHead, rememberMobilePortraitHead } from './mobile-motion-reference.js';
 
 const catalogueRoot = 'https://share.sanguosha.cn/api/skins/';
@@ -250,8 +250,12 @@ function createCloudCatalogue(index, download, legacy, { data: official, status:
     const original = form ? index.skins.get(base) : undefined;
     const portrait = row.portrait ?? original?.portrait;
     const characterArt = matchingArt.get(row.id);
+    // A voice-only form already shares both of its static references. Let
+    // the same family's illustration pass through normal seat registration.
+    // Never substitute it for a form-specific portrait or icon.
+    const sharedPreview = original?.portrait && !row.portrait && !row.head ? original.previews[0] : undefined;
     const art = row.previews[0] ?? row.landscapes[0] ?? characterArt?.previews[0] ?? characterArt?.landscapes[0] ??
-      row.standing ?? characterArt?.standing ?? portrait ?? original?.previews[0] ?? row.head;
+      row.standing ?? characterArt?.standing ?? sharedPreview ?? portrait ?? original?.previews[0] ?? row.head;
     const baseConfig = official?.skins.get(base);
     const exactConfig = official?.skins.get(row.id);
     const config = exactConfig ?? baseConfig;
@@ -279,6 +283,7 @@ function createCloudCatalogue(index, download, legacy, { data: official, status:
       backgroundArt: row.landscapes[0] ?? characterArt?.landscapes[0],
       source: 'mobile', assets: urls.length ? urls : [index.resources.get(mobileMotion).url],
       nativePortrait: Boolean(portrait), download, mobileMotion, mobileForm, mobileMotionLayout: exactConfig?.motion,
+      ...(exactConfig && { mobileGeneralId: exactConfig.generalId }),
       ...(attendant && { mobileFamily: attendant.family, formButtonLabel: attendant.label }),
       details: { voices }, searchable: normalize([general, mobileSearchName(general), ...ownerAliases,
         ...ownerAliases.map(mobileSearchName), name, config?.officialTitle, formName, row.id,
@@ -457,33 +462,47 @@ export async function loadMobilePortrait(win, entry, signal, cached) {
     if (seat.status === 'rejected') throw seat.reason;
     return;
   }
-  let focus;
+  let focus, subjects;
   const mobileFramed = seat.status === 'fulfilled' && art.status === 'fulfilled' && head.status === 'fulfilled';
   try {
     if (head.value && head.value !== result) {
-      focus = mobilePortraitFocus(win.document, result.image, head.value.image);
+      focus = mobilePortraitFocus(win.document, result.image, head.value.image, entry.nativePortrait);
       if (entry.mobileMotion) rememberMobileHead(win.document, entry, head.value.image);
       const icon = head.value.image;
-      if (!focus && !entry.nativePortrait && result.image.naturalWidth > result.image.naturalHeight * 1.4 &&
+      if (entry.nativePortrait && (!focus || focus.width > .84)) {
+        subjects = mobileSplitSubjects(win.document, result.image, icon);
+        // A matching wide icon is often one close-up. Only independent
+        // subjects at different heights justify overriding its narrow view.
+        if (focus && (!subjects?.[1] || Math.abs(subjects[0].y - subjects[1].y) < .09)) subjects = undefined;
+      } else if (!focus && !entry.nativePortrait && result.image.naturalWidth > result.image.naturalHeight * 1.4 &&
           Math.abs(icon.naturalWidth / icon.naturalHeight - 1) < .15) {
-        // A square official portrait can still show the subject of a wide
-        // group painting whose individual faces do not match the icon.
-        result = head.value;
-        focus = wholeMobileArtwork;
+        // Keep the illustration at its native resolution. A small catalogue
+        // icon is useful for registration, but cannot fill a full seat.
+        focus = mobileLandscapeGuide(win.document, result.image);
       }
     } else if (entry.mobileMotion && seat.value) {
       rememberMobilePortraitHead(win.document, entry, seat.value.image);
     }
     if (art.value && seat.value && mobileFramed) {
-      const detail = detailedSeatPortrait(win.document, result.image, art.value.image, focus);
+      const detail = detailedSeatPortrait(win.document, result.image, art.value.image, focus, true, entry.nativePortrait);
       const blob = detail && await new Promise(resolve => detail.canvas.toBlob(resolve, 'image/png'));
       if (blob && !signal.aborted) {
         result = await decodeMobileImage(win, blob, signal);
+        // Registration can change the crop. Project the secondary anchors
+        // into that same crop instead of losing the full-resolution source.
+        if (subjects && focus && detail.focus) {
+          const ratio = detail.focus.width / focus.width;
+          subjects = subjects.map(subject => ({
+            x: detail.focus.x + (subject.x - focus.x) * ratio,
+            y: detail.focus.y + (subject.y - focus.y) * ratio,
+            width: subject.width * ratio,
+          }));
+        }
         focus = detail.focus;
       }
     }
   } catch { /* The decoded seat remains usable if canvas readback is unavailable. */ }
-  if (!signal.aborted) return { ...result, focus, mobileFramed, cacheable: mobileFramed || result === seat.value };
+  if (!signal.aborted) return { ...result, focus, subjects, mobileFramed, cacheable: mobileFramed || result === seat.value };
 }
 
 export function resizeMobileArtwork(doc, image) {

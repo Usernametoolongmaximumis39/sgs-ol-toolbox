@@ -1,9 +1,17 @@
-import { readMobileSpine36 } from './mobile-spine36.js';
+import { mobileSkeletonLimit, readMobileSpine36 } from './mobile-spine36.js';
+import { prepareMobileAtlasRegions } from './mobile-atlas-regions.js';
+import { compositeCrops, createSeatBacking, insetTopStrip, mobileSeatLoss } from './mobile-seat-coverage.js';
 import { seatPortraitPanel } from './yjcm.js';
 import { attachmentFrame, checkedFrame, rotatedFrame } from './spine-layout.js';
 import { spineIdleRate } from './seat-idle-rate.js';
-import { measureMobileSeatFace, mobileSeatCandidates } from './mobile-seat-framing.js';
+import { measureMobileSeatFace, mobileActionFace, mobileSeatCandidates } from './mobile-seat-framing.js';
+import { mobileEffectOffset } from './mobile-effect-framing.js';
+import { coveredActionBackdrop } from './mobile-exit-framing.js';
+import { guardMobileLayerComposite } from './mobile-layer-composite.js';
+import { createMobileSeatEdge } from './mobile-seat-edge.js';
+import { prepareWallpaperEdges } from './mobile-wallpaper-edges.js';
 import { resizeAtlasPage, seatAtlasScales } from './motion-atlas.js';
+import { planSeatAtlas, seatAtlasCanvas } from './mobile-seat-atlas.js';
 import { foregroundSearchGuide, locateMobileHead } from './mobile-motion-reference.js';
 import { createMobileOverhang, mobileOverflowRatio } from './mobile-overhang.js';
 import { read } from '../../shared/safe-read.js';
@@ -11,14 +19,13 @@ import { read } from '../../shared/safe-read.js';
 const backgroundClips = ['beijing', 'background', 'play', 'daiji'];
 const idleClips = ['daiji', 'idle', 'standby', 'play'];
 const imageLimit = 8 * 1024 * 1024;
-const skeletonLimit = 4 * 1024 * 1024;
 const atlasLimit = 256 * 1024;
 const archiveForms = new WeakMap();
 // Reference portrait height when adapting the mobile composition to an OL seat.
 const seatDesignHeight = 410;
 const mobileWideWidth = 1534, mobileWideHeight = 750;
 const minimumSeatCoverage = .84;
-const maxEffectTime = 12000;
+const maxEffectTime = 20000;
 const mobileSoundName = /^effect_dynamicSkin_[1-9]\d{0,11}(?:#\d{1,3})?(?:_[A-Za-z0-9-]{1,30})?$/i;
 const defaultAttackMargins = [300, 400, 650, 650];
 const isPowerOfTwo = size => (size & (size - 1)) === 0;
@@ -39,7 +46,9 @@ async function imageFromBytes(win, bytes) {
 
 function paintedFrame(laya, actor, frame, rotation, minimumCoverage) {
   const root = new laya.Sprite();
-  const scale = Math.min(1, 320 / Math.max(frame.width, frame.height));
+  // Laya may cull attachments outside the host stage even on an off-stage
+  // canvas. Keep the measurement inside the smallest preview stage.
+  const scale = Math.min(1, 320 / frame.width, 216 / frame.height);
   let sample;
   try {
     root.addChild(actor);
@@ -127,7 +136,7 @@ function createIdleSample(laya, spine, layers, rotation) {
       const sprite = root.addChild(new laya.Sprite());
       sprite.graphics = new laya.GraphicsSpine();
       sprite.rotation = rotation;
-      tracks.push({ sprite, renderer: new laya.SpineSkeletonRenderer(false), textures: layer.textures,
+      tracks.push({ sprite, renderer: guardMobileLayerComposite(new laya.SpineSkeletonRenderer(false)), textures: layer.textures,
         skeleton: new spine.Skeleton(layer.actor.skeleton.data), animation: animations[i] });
     }
   } catch (error) {
@@ -135,11 +144,13 @@ function createIdleSample(laya, spine, layers, rotation) {
     throw error;
   }
   return {
-    read(phase, x, y, scale, width, height) {
+    read(phase, x, y, scale, width, height, clock) {
       try {
         for (const { skeleton, animation, sprite, renderer, textures } of tracks) {
           skeleton.setToSetupPose();
-          animation.apply(skeleton, -1, phase * animation.duration, false, null, 1, spine.MixBlend.setup, spine.MixDirection.mixIn);
+          const time = phase * (clock ?? animation.duration);
+          animation.apply(skeleton, -1, time, clock !== undefined && animation.duration > 0, null, 1,
+            spine.MixBlend.setup, spine.MixDirection.mixIn);
           skeleton.updateWorldTransform();
           sprite.graphics.clear();
           renderer.draw(skeleton, -1, -1, sprite, textures);
@@ -165,7 +176,7 @@ function coverageMask(read, candidates, width, height) {
   const top = Math.min(...rectangles.map(box => box.top));
   const w = Math.max(...rectangles.map(box => box.right)) - left;
   const h = Math.max(...rectangles.map(box => box.bottom)) - top;
-  const scale = Math.min(1, 288 / Math.max(w, h));
+  const scale = Math.min(1, 288 / w, 216 / h);
   const columns = Math.ceil(w * scale), rows = Math.ceil(h * scale);
   const uncovered = new Uint8Array(columns * rows);
   for (const phase of [0, .35, .7]) {
@@ -198,7 +209,7 @@ function coverageMask(read, candidates, width, height) {
   });
 }
 
-function filledViewport(pixels) {
+function filledViewport(pixels, camera) {
   if (!pixels) return false;
   const { data, width, height } = pixels;
   const limit = width * height * .004;
@@ -214,6 +225,7 @@ function filledViewport(pixels) {
     openEdge += transparent(1, y) + transparent(width - 2, y);
     if (openEdge > 1) return false;
   }
+  if (holes) camera.cover = true;
   return true;
 }
 
@@ -225,25 +237,30 @@ function backdropCoverage(frame, placement, width, height) {
   return Math.max(0, overlapX) * Math.max(0, overlapY) * scale * scale / (width * height);
 }
 
-async function loadLayer(win, laya, archive, stem, backdrop, signal, rotation, reference, backgroundQuality) {
+async function loadLayer(win, laya, archive, stem, backdrop, signal, rotation, reference, backgroundQuality, share, allowPack = true) {
   const [skeletonBytes, atlasBytes] = await Promise.all([
-    archive.read(stem + '.skel', { limit: skeletonLimit }),
+    archive.read(stem + '.skel', { limit: mobileSkeletonLimit(backdrop) }),
     archive.read(stem + '.atlas', { limit: atlasLimit }),
   ]);
   if (signal.aborted) return;
   const atlas = new win.spine.TextureAtlas(new TextDecoder('utf-8', { fatal: true }).decode(atlasBytes));
-  if (!atlas.pages.length || atlas.pages.length > 16 || atlas.pages.some(page => !/^[\w#-]+\.png$/i.test(page.name) ||
+  // Keep the two layers within 32 pages. Reserve more pages for the character
+  // and cap raw texels as well as page size before allocating textures.
+  if (!atlas.pages.length || atlas.pages.length > (backdrop ? 8 : 24) ||
+      new Set(atlas.pages.map(page => page.name)).size !== atlas.pages.length ||
+      atlas.pages.reduce((n, page) => n + page.width * page.height, 0) > 96 * 1024 * 1024 ||
+      atlas.pages.some(page => !/^[\w#-]+\.png$/i.test(page.name) ||
       !(page.width > 0 && page.height > 0 && page.width <= 4096 && page.height <= 4096))) {
     throw new Error('移动版动画图集路径无效');
   }
-  const data = readMobileSpine36(skeletonBytes);
+  const data = readMobileSpine36(skeletonBytes, backdrop);
   const clips = backdrop ? backgroundClips : idleClips;
   const names = Object.keys(data.animations);
   const clip = clips.map(clip => names.find(name => name.toLowerCase() === clip)).find(Boolean);
   if (!clip) throw new Error(backdrop ? '移动版动态皮肤没有背景循环' : '移动版动态皮肤没有待机循环');
   const directory = stem.slice(0, stem.lastIndexOf('/') + 1);
   const template = new laya.SpineTemplet(laya.SpineVersion.v4_0), bitmaps = [], textures = [];
-  let actor;
+  let actor, packFailed = false;
   function dispose() {
     if (actor && !actor.destroyed) {
       actor.paused();
@@ -258,6 +275,7 @@ async function loadLayer(win, laya, archive, stem, backdrop, signal, rotation, r
     // GPU textures after identifying the idle subject and its atlas page.
     for (const page of atlas.pages) page.setTexture({ getImage: () => page, setFilters() {}, setWraps() {} });
     template.skeletonData = new win.spine.SkeletonJson(new win.spine.AtlasAttachmentLoader(atlas)).readSkeletonData(data);
+    prepareMobileAtlasRegions(win.spine, template.skeletonData);
     const animation = template.skeletonData.findAnimation(clip);
     const duration = animation?.duration;
     if (!(Number.isFinite(duration) && (duration > 0 || (backdrop && duration === 0)))) throw new Error('移动版动画循环无效');
@@ -266,7 +284,32 @@ async function loadLayer(win, laya, archive, stem, backdrop, signal, rotation, r
       foregroundSearchGuide(win.spine, template.skeletonData, animation, rotation);
     const inferred = guide?.detail && measureMobileSeatFace(win.spine, template.skeletonData, animation, rotation, guide.detail);
     const subject = face || inferred;
-    const scales = seatAtlasScales(atlas.pages, !backgroundQuality && subject?.page);
+    let scales = seatAtlasScales(atlas.pages, !backgroundQuality && (subject?.anchorPage ?? subject?.page));
+    let spare = 0;
+    if (share) {
+      if (backdrop) {
+        const budget = 8 * 1024 ** 2;
+        const raw = atlas.pages.reduce((n, p) => n + p.width * p.height, 0);
+        // On backgrounds already reduced to fit the cap, allow at most
+        // 1/16 of that allocation to move to small foreground details.
+        // Never downsample an original-size page for this optimization.
+        const free = Math.max(budget - raw, raw > budget ? budget / 16 : 0);
+        share.report(free);
+        if (raw > budget) {
+          const used = await share.selected;
+          if (used) scales = atlas.pages.map(() => Math.sqrt((budget - used) / raw));
+        }
+      } else if (subject?.page && Math.min(...scales) < .6) spare = Math.min(2 * 1024 ** 2, await share.available);
+    }
+    const detail = allowPack && !backgroundQuality && !backdrop &&
+      read(() => planSeatAtlas(win.spine, template.skeletonData, animation, rotation, subject, atlas.pages, scales, spare));
+    const packed = detail && read(() => {
+      const gl = laya.LayaGL?.instance;
+      const limit = gl?.getParameter?.(gl.MAX_TEXTURE_SIZE);
+      if (limit && limit < Math.max(detail.width, detail.height)) return;
+      return seatAtlasCanvas(win.document, detail);
+    });
+    if (!backdrop && share) share.reserve(packed && detail.extra ? detail.width * detail.height : 0);
     for (const [index, page] of atlas.pages.entries()) {
       const bytes = await archive.read(directory + page.name, { limit: imageLimit });
       if (signal.aborted) { dispose(); return; }
@@ -274,11 +317,20 @@ async function loadLayer(win, laya, archive, stem, backdrop, signal, rotation, r
       if (signal.aborted) { dispose(); return; }
       if (image.naturalWidth !== page.width || image.naturalHeight !== page.height) throw new Error('移动版动画图集图片尺寸与索引不符');
       const scale = backgroundQuality === 'high' ? 1 : scales[index];
+      if (packed) {
+        packFailed = true;
+        packed.add(page, image);
+        packFailed = false;
+        if (!detail.extra) continue;
+      }
       const source = resizeAtlasPage(win.document, image, scale);
-      if (subject?.page === page.name) subject.texelWidth *= scale;
+      if (subject?.page === page.name && !(packed && detail.items.some(i => i.part.landmark))) subject.texelWidth *= scale;
       // Older Laya allocates mip levels before loadImageSource can disable them
       // for NPOT pages, which makes Chromium 85 reject the texture on D3D11.
       const mipmap = Boolean(backgroundQuality) && isPowerOfTwo(source.width) && isPowerOfTwo(source.height);
+      if (backdrop && mipmap && source === image) {
+        read(() => prepareWallpaperEdges(win.spine, template.skeletonData, page, image, atlas, win.document));
+      }
       const bitmap = new laya.Texture2D(source.width, source.height, undefined, mipmap);
       bitmaps.push(bitmap);
       bitmap.loadImageSource(source, true);
@@ -293,20 +345,61 @@ async function loadLayer(win, laya, archive, stem, backdrop, signal, rotation, r
       page.setTexture(texture);
       template._textureDic[page.name] = texture;
     }
+    if (packed) {
+      packFailed = true;
+      const source = packed.canvas;
+      const bitmap = new laya.Texture2D(source.width, source.height, undefined, false);
+      bitmaps.push(bitmap);
+      bitmap.loadImageSource(source, true);
+      const texture = new laya.SpineGLTexture(bitmap);
+      textures.push(texture);
+      template._textureDic[packed.bind(texture)] = texture;
+    }
     actor = template.buildArmature();
+    guardMobileLayerComposite(actor.skeletonRenderer);
     actor.forceUpdate = true;
-    actor.play(clip, duration > 0, true, 0, 0, true, false);
+    // Laya runs an update inside play(). Construction time would advance
+    // moving attachments before the bounds/painted-frame measurement.
+    // Pin only this actor's first synchronous tick, never the live loop.
+    const clock = actor.timeKeeper;
+    const limit = clock && Object.getOwnPropertyDescriptor(clock, 'maxDelta');
+    const pin = limit?.writable && Number.isFinite(limit.value) && limit.value > 0;
+    if (pin) clock.maxDelta = 0;
+    try {
+      actor.play(clip, duration > 0, true, 0, 0, true, false);
+    } finally {
+      if (pin) clock.maxDelta = limit.value;
+    }
     // Building one layer can finish well before the other layer's atlas.
     actor.paused();
+    packFailed = false;
     const measureSeatBackdrop = backdrop && !backgroundQuality;
     const frame = measureSeatBackdrop ? measureBackdrop(laya, win.spine, actor, rotation, .6) : undefined;
     if (measureSeatBackdrop && !frame) throw new Error('移动版动画画幅不可用');
-    return { actor, template, duration, frame, face, guide, inferred, idle: clip,
+    return { actor, template, duration, frame, face, guide, inferred, idle: clip, bitmaps,
       data: backgroundQuality ? undefined : data, textures: template._textureDic, dispose };
   } catch (error) {
     dispose();
+    // A small GPU or a failed canvas allocation must not cost a working
+    // portrait. Retry only the atlas operation, never invalid archive data.
+    if (packFailed && !signal.aborted) return loadLayer(win, laya, archive, stem, backdrop, signal, rotation, reference, backgroundQuality, undefined, false);
     throw error;
   }
+}
+
+// Some archives supply independent one-shot portraits without a seat rig.
+// Reuse the bounded decoder; these layers may only be requested for preview.
+export async function loadMobilePreviewLayer(win, archive, stem, signal) {
+  const laya = win.Laya ?? win.laya;
+  if (signal.aborted || !laya?.SpineTemplet || !laya.SpineVersion?.v4_0 || !laya.SpineGLTexture ||
+      !win.spine?.SkeletonJson || !win.spine.RegionAttachment || win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const layer = await loadLayer(win, laya, archive, stem, false, signal, 0);
+  if (!layer) return;
+  if (signal.aborted || layer.idle.toLowerCase() !== 'play' || Object.keys(layer.data.animations).length !== 1) {
+    layer.dispose();
+    return;
+  }
+  return layer;
 }
 
 function archiveLayer(archive, name, form) {
@@ -333,16 +426,19 @@ function hasTimedFrames(timeline) {
   return Object.values(timeline).some(hasTimedFrames);
 }
 
+export function isMobileAttack(plan) {
+  return /^mobile:attack(?:_[1-3])?$/.test(plan?.key);
+}
+
 function mobileEffectSpec(character, background) {
   const names = data => new Map(Object.keys(data.animations).map(name => [name.toLowerCase(), name]));
   const characterNames = names(character), backgroundNames = names(background);
-  function plan(key, name, id) {
-    const language = { enter: 'chuchang', attack: 'gongji', special: 'teshu' };
-    const type = language[key];
-    const candidates = key === 'attack' ? [type, 'gongji_1', 'gongji_2', 'gongji_3'] : [type];
-    const clip = candidates.map(name => characterNames.get(name)).find(name => name && hasTimedFrames(character.animations[name]));
+  function timedClips(candidates) {
+    return candidates.map(name => characterNames.get(name)).filter(name => name && hasTimedFrames(character.animations[name]));
+  }
+  function plan(key, name, clip, pairedNames, id) {
     if (!clip) return;
-    const paired = backgroundNames.get(clip.toLowerCase()) ?? backgroundNames.get(type);
+    const paired = backgroundNames.get(clip.toLowerCase()) ?? pairedNames.map(n => backgroundNames.get(n)).find(Boolean);
     const sounds = new Map();
     for (const [data, animation] of [[character, clip], [background, paired]]) {
       for (const event of data.animations[animation]?.events ?? []) {
@@ -354,8 +450,20 @@ function mobileEffectSpec(character, background) {
     return { key: 'mobile:' + key, id, name, character: clip, background: paired,
       bindable: key === 'special', sounds: [...sounds].map(([file, time]) => ({ path: 'audio/effect/' + file + '.mp3', time })) };
   }
-  const enter = plan('enter', '入场');
-  const actions = [plan('attack', '攻击', 1), plan('special', '特殊演出')].filter(Boolean);
+  const enter = plan('enter', '入场', timedClips(['chuchang'])[0], []);
+  const attacks = timedClips(['gongji', 'gongji_1', 'gongji_2', 'gongji_3']);
+  const specials = ['teshu', 'tesu', 'tushu'];
+  // A variant spelling is meaningful only when the paired rig identifies
+  // this action as TeShu. Do not promote unrelated clips into skill bindings.
+  const special = timedClips(backgroundNames.has('teshu') ? specials : ['teshu'])[0];
+  const actions = [plan('attack', '攻击', attacks[0], ['gongji'], 1),
+    plan('special', '特殊演出', special, specials)].filter(Boolean);
+  // Only the preferred attack gets the Slash ID. Other numbered clips are
+  // previewable but cannot override an automatic trigger or a saved skill.
+  for (const clip of attacks.slice(1)) {
+    const suffix = clip.slice(-1);
+    actions.push(plan('attack_' + suffix, '攻击 ' + suffix, clip, ['gongji']));
+  }
   return { enter, actions };
 }
 
@@ -363,8 +471,8 @@ export async function readMobileMotionEffects(archive, form = '') {
   const formLayers = effectLayers(archive, form);
   if (!formLayers) return { actions: [] };
   const { character, background } = formLayers;
-  const layers = await Promise.all([character, background].map(async stem =>
-    readMobileSpine36(await archive.read(stem + '.skel', { limit: skeletonLimit }))));
+  const layers = await Promise.all([character, background].map(async (stem, i) =>
+    readMobileSpine36(await archive.read(stem + '.skel', { limit: mobileSkeletonLimit(i === 1) }), i === 1)));
   return mobileEffectSpec(...layers);
 }
 
@@ -390,6 +498,7 @@ function mountAttack(laya, viewport, character, layout) {
     layer.scrollRect = new laya.Rectangle(0, 0, width, height);
     // The attack rig shares the seat's decoded atlas and has its own pose.
     actor = layer.addChild(character.template.buildArmature());
+    guardMobileLayerComposite(actor.skeletonRenderer);
     actor.name = 'sgs-mobile-attack-actor';
     actor.mouseEnabled = false;
     actor.forceUpdate = true;
@@ -419,7 +528,8 @@ function mountAttack(laya, viewport, character, layout) {
   } };
 }
 
-export async function createMobileMotion(win, archive, signal, form = '', layout, backgroundQuality, headReference) {
+export async function createMobileMotion(win, archive, signal, form = '', layout, backgroundQuality, headReference,
+  { shareAtlasBudget = false } = {}) {
   const laya = win.Laya ?? win.laya, spine = win.spine;
   if (signal.aborted || !laya?.SpineTemplet || !laya.SpineVersion?.v4_0 || !laya.SpineGLTexture ||
       !spine?.SkeletonJson || !spine.RegionAttachment || win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
@@ -431,21 +541,37 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
   const reference = layout && { x: -layout.offsetX / layout.scale, y: layout.offsetY / layout.scale,
     scale: layout.scale * 172 / seatDesignHeight };
   const layers = [];
-  let actor, effect, overhang, selectedParts, disposed = false;
+  const seatPlacements = new Map();
+  let actor, effect, overhang, selectedParts, activeBacking, disposed = false;
   function dispose() {
     if (disposed) return;
     disposed = true;
     signal.removeEventListener('abort', dispose);
     effect?.finish(false);
     overhang?.dispose();
+    if (actor && !actor.destroyed && activeBacking) actor.graphics.clear();
+    for (const placement of seatPlacements.values()) {
+      placement?.backing?.dispose();
+      placement?.action?.backing?.dispose();
+    }
+    seatPlacements.clear();
     for (const layer of layers.splice(0)) layer.dispose();
     actor?.destroy(true);
   }
   try {
     // Await both jobs so a successful sibling can still release its resources.
+    // Standalone callers own two independent 8 Mi-texel allocations.
+    // Only a caller budgeting the complete seat can transfer unused space.
+    const share = shareAtlasBudget && !backgroundQuality && {};
+    if (share) {
+      share.available = new Promise(resolve => { share.report = resolve; });
+      share.selected = new Promise(resolve => { share.reserve = resolve; });
+    }
     const results = await Promise.allSettled([
-      loadLayer(win, laya, archive, background, true, signal, rotation, reference, backgroundQuality),
-      loadLayer(win, laya, archive, character, false, signal, rotation, reference, backgroundQuality),
+      loadLayer(win, laya, archive, background, true, signal, rotation, reference, backgroundQuality, share)
+        .finally(() => { if (share) share.report(0); }),
+      loadLayer(win, laya, archive, character, false, signal, rotation, reference, backgroundQuality, share)
+        .finally(() => { if (share) share.reserve(0); }),
     ]);
     for (const result of results) if (result.status === 'fulfilled' && result.value) layers.push(result.value);
     if (signal.aborted) { dispose(); return; }
@@ -495,9 +621,12 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
       top: guide.y + .03 * 172 / guide.scale, bottom: guide.y + .21 * 172 / guide.scale,
       width: .16 * 146 / guide.scale,
     });
+    const fitEdges = read(() => createMobileSeatEdge(spine, layers, rotation, face));
     const effects = mobileEffectSpec(layers[1].data, layers[0].data);
+    const actionFace = (effects.enter || effects.actions.some(plan => plan.key === 'mobile:special')) && mobileActionFace(face);
     for (const layer of layers) layer.data = undefined;
     const plans = [effects.enter, ...effects.actions].filter(Boolean);
+    let viewportSeat;
     const setCharacterRate = spineIdleRate(layers[1].actor);
     let smoothIdle = false;
     function syncIdleRate() { if (!disposed) setCharacterRate?.(smoothIdle && !effect); }
@@ -515,31 +644,40 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
       const characterTrack = tracks.find(({ layer }) => layer === character);
       if (!characterTrack) return false;
       effect?.finish(false);
-      const attack = viewport && plan.key === 'mobile:attack' ? mountAttack(laya, viewport, character, layout) : undefined;
+      const attack = viewport && isMobileAttack(plan) ? mountAttack(laya, viewport, character, layout) : undefined;
+      if (viewport?.requireMount && isMobileAttack(plan) && !attack) return false;
       for (const track of tracks) track.actor = track === characterTrack && attack ? attack.actor : track.layer.actor;
       const timers = [];
-      const run = effect = { priority, finish };
-      syncIdleRate();
+      const run = effect = { priority, finish, cover: !isMobileAttack(plan), plan };
       let unfinished = tracks.length;
       function finish(completed = true) {
         if (effect !== run) return;
         effect = null;
-        for (const { actor } of tracks) if (!actor.destroyed) actor.off(laya.Event.STOPPED, run, stopped);
+        // A host may destroy its display tree between STOPPED and this
+        // microtask. Restore each remaining layer and always settle the preview.
+        function restore(fn) {
+          try { fn(); } catch { completed = false; }
+        }
         for (const timer of timers) win.clearTimeout(timer);
-        attack?.dispose();
-        try {
-          if (!disposed) for (const { layer, actor } of tracks) {
-            if (actor !== layer.actor || actor.destroyed) continue;
+        for (const { actor } of tracks) if (!actor.destroyed) restore(() => actor.off(laya.Event.STOPPED, run, stopped));
+        if (attack) restore(() => attack.dispose());
+        if (!disposed && run.offset) restore(syncSeatPosition);
+        if (!disposed && run.cover) restore(syncSeatBacking);
+        if (!disposed) for (const { layer, actor } of tracks) {
+          if (actor !== layer.actor || actor.destroyed) continue;
+          restore(() => {
             actor.play(layer.idle, layer.duration > 0, true, 0, 0, true, false);
             if (!layer.duration) actor.paused();
-          }
-        } finally {
-          if (smoothIdle && !disposed) queueMicrotask(syncIdleRate);
-          onFinish?.(completed);
+          });
         }
+        if (smoothIdle && !disposed) queueMicrotask(syncIdleRate);
+        onFinish?.(completed);
       }
       const stopped = () => { if (--unfinished === 0) queueMicrotask(() => finish()); };
       try {
+        syncIdleRate();
+        if (run.cover) syncSeatBacking();
+        if (run.cover) syncSeatPosition();
         for (const { actor, name } of tracks) {
           actor.play(name, false, true, 0, 0, true, false);
           actor.once(laya.Event.STOPPED, run, stopped);
@@ -562,7 +700,23 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
         child.pos(x, y);
       }
     }
-    const seatPlacements = new Map();
+    function currentSeat() {
+      const action = effect?.cover && viewportSeat?.placement.action;
+      return action ? { ...viewportSeat, placement: action } : viewportSeat;
+    }
+    function syncSeatPosition() {
+      if (!viewportSeat) return;
+      const seat = currentSeat();
+      const { placement, x, y, width, height } = seat;
+      const delta = mobileEffectOffset(spine, layers[1], effect?.plan, rotation, face, seat,
+        camera => coveredActionBackdrop(source => createIdleSample(laya, spine, source, rotation),
+          layers[0], effect.plan, camera, width, height));
+      const scale = placement.scale * (delta?.zoom ?? 1);
+      if (effect) effect.offset = Boolean(delta || seat !== viewportSeat);
+      fitEdges?.(placement, width, height);
+      positionLayers(x + (width / 2 - placement.x * scale) + (delta?.x ?? 0),
+        y + (height / 2 - placement.y * scale) + (delta?.y ?? 0), scale);
+    }
     let seatCore;
     function sampleSeat(placement, width, height, layer) {
       const factor = Math.min(1, 172 / Math.max(width, height));
@@ -582,7 +736,31 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
         if (hidden) hidden.visible = visible;
       }
     }
-    function planSeat(width, height, sample) {
+    function backingFor(candidate, width, height, backdropSample) {
+      const ratio = Math.min(1, 56 / Math.max(width, height)), scale = candidate.scale * ratio;
+      const cols = Math.max(3, Math.round(width * ratio)), rows = Math.max(3, Math.round(height * ratio));
+      const pixels = backdropSample?.read(0, cols / 2 - candidate.x * scale, rows / 2 - candidate.y * scale,
+        scale, cols, rows);
+      return createSeatBacking(win, laya, pixels);
+    }
+    function syncSeatBacking() {
+      // An entrance or skill can move a formerly opaque part off the card.
+      // Capture the idle scenery once, never the current effect or portrait.
+      const { placement, x, y, width, height } = currentSeat() ?? {};
+      const cover = placement && (placement.cover || effect?.cover);
+      if (cover && !placement.backing && !placement.sampled) {
+        placement.sampled = true;
+        const sample = createIdleSample(laya, spine, [layers[0]], rotation);
+        try { placement.backing = backingFor(placement, width, height, sample); }
+        finally { sample?.dispose(); }
+      }
+      if (activeBacking || (cover && placement.backing)) {
+        actor.graphics.clear();
+        activeBacking = cover ? placement.backing : undefined;
+        if (activeBacking) actor.graphics.drawTexture(activeBacking.texture, x, y, width, height);
+      }
+    }
+    function planSeat(width, height, sample, face, tallCrop = false) {
       if (!face) return;
       const { frame } = layers[0];
       const camera = reference ?? (verifySubject && (guide?.detail ?? guide));
@@ -593,9 +771,8 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
         y: authored?.y ?? frame.y + frame.height / 2,
         scale: baseScale,
       };
-      const candidates = mobileSeatCandidates(frame, width, height, preferred, face, authored, overhang?.companion);
+      const candidates = mobileSeatCandidates(frame, width, height, preferred, face, authored, overhang?.companion, tallCrop);
       if (!candidates.length) return;
-      if (effect && !verifySubject) return candidates[0];
       const subjectSample = verifySubject && sample([layers[1]]);
       const backdropSample = sample([layers[0]]);
       function showsSubject(candidate) {
@@ -621,7 +798,7 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
               rows / 2 - candidate.y * scale, scale, columns, rows);
             if (!pixels) return sampleSeat(candidate, width, height, 'background') >= .999 &&
               showsSubject(candidate);
-            if (!filledViewport(pixels)) return false;
+            if (!filledViewport(pixels, candidate)) return false;
           }
         } else if (!(sampleSeat(candidate, width, height, 'background') >= .999)) return false;
         return showsSubject(candidate);
@@ -657,16 +834,48 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
         for (const { candidate } of sorted.slice(0, 16)) if (check(candidate)) return candidate;
       }
       if (backdropSample) {
-        // Some rigs paint part of the scenery on the character track. Check
-        // the whole idle composite before using the original still underneath.
+        // Rank all crops against the registered composite. Use one clock for
+        // the two loops; a short background may repeat during a long idle.
         const compositeSample = sample(layers);
-        const factor = Math.min(1, 128 / Math.max(width, height));
+        if (!compositeSample) return;
+        const clock = layers[1].duration;
+        const composite = (...args) => compositeSample.read(...args, clock);
+        const compositeLosses = coverageMask(composite, candidates, width, height);
+        if (!compositeLosses) return;
+        const factor = Math.min(1, 225 / Math.max(width, height));
         const w = Math.max(3, Math.round(width * factor)), h = Math.max(3, Math.round(height * factor));
-        for (const candidate of candidates.slice(0, 5)) {
+        let best;
+        for (const candidate of compositeCrops(candidates, compositeLosses, width, height)) {
           const scale = candidate.scale * factor;
           if (!showsSubject(candidate)) continue;
-          if (coveragePhases.every(phase => filledViewport(compositeSample?.read(phase,
-            w / 2 - candidate.x * scale, h / 2 - candidate.y * scale, scale, w, h)))) return candidate;
+          let full = true, worst = 0;
+          for (const phase of coveragePhases) {
+            const pixels = composite(phase, w / 2 - candidate.x * scale, h / 2 - candidate.y * scale, scale, w, h);
+            if (!pixels) return;
+            if (filledViewport(pixels, candidate)) continue;
+            full = false;
+            const loss = mobileSeatLoss(pixels);
+            if (loss.area > .14 || loss.center > .003 || loss.longest > .08) { worst = Infinity; break; }
+            worst = Math.max(worst, loss.area);
+          }
+          if (full) return candidate;
+          const score = candidate.score + worst * 14;
+          if (Number.isFinite(score) && (!best || score < best.score)) best = { candidate, score, worst };
+        }
+        if (best) {
+          let { candidate } = best;
+          if (best.worst > .008) {
+            const scale = candidate.scale * factor, left = w / 2 - candidate.x * scale;
+            const inset = insetTopStrip(candidate, face, height, composite(0, left, h / 2 - candidate.y * scale, scale, w, h));
+            if (inset && showsSubject(inset) && coveragePhases.every(phase => {
+              const image = composite(phase, left, h / 2 - inset.y * scale, scale, w, h);
+              if (!image) return false;
+              const loss = mobileSeatLoss(image);
+              return loss.area < best.worst * .8 && loss.center <= .003 && loss.longest <= .08;
+            })) candidate = inset;
+          }
+          const backing = backingFor(candidate, width, height, backdropSample);
+          if (backing) return { ...candidate, cover: true, backing };
         }
         return;
       }
@@ -677,35 +886,75 @@ export async function createMobileMotion(win, archive, signal, form = '', layout
     function fit(x, y, width, height) {
       // Both skeletons share the same origin in the mobile client. Keep their
       // authored registration and adapt the viewport to OL's portrait clip.
+      if (disposed || ![x, y, width, height].every(Number.isFinite) || !(width > 0 && height > 0)) return;
       const size = width + '/' + height;
       let seatPlacement = seatPlacements.get(size);
       if (!seatPlacements.has(size)) {
-        // Only the placement is reused. Temporary skeletons and their last
-        // graphics commands can be released as soon as measurement ends.
-        const samples = [];
+        // Share only validated numerical transforms across previews of the
+        // same decoded archive and form. Artwork, quality, actor-specific
+        // slots and GPU resources never escape their owner's lifetime.
+        const renderers = formLayers.renderers ??= new WeakMap();
+        let poses = renderers.get(laya);
+        if (!poses) renderers.set(laya, poses = new Map());
+        const poseKey = JSON.stringify([width, height, rotation, reference, face, layers[0].frame,
+          verifySubject, overhang?.companion, guide?.detail]);
+        const cached = poses.get(poseKey);
+        const samples = new Map();
+        const sample = source => {
+          const key = source.length > 1 ? 'both' : source[0];
+          if (!samples.has(key)) samples.set(key, createIdleSample(laya, spine, source, rotation));
+          return samples.get(key);
+        };
         try {
-          seatPlacement = planSeat(width, height, source => {
-            const sample = createIdleSample(laya, spine, source, rotation);
-            if (sample) samples.push(sample);
-            return sample;
-          });
+          seatPlacement = cached && { ...cached };
+          if (!seatPlacement) seatPlacement = planSeat(width, height, sample, face);
+          if (!seatPlacement && width < height * .8) seatPlacement = planSeat(width, height, sample, face, true);
+          // Extra detail in idle poses must not crop an actor moving across
+          // the stage. Validate the wider action camera against the same art.
+          if (seatPlacement && actionFace) {
+            const action = planSeat(width, height, sample, actionFace);
+            if (action && action.scale < seatPlacement.scale) seatPlacement.action = action;
+            else action?.backing?.dispose();
+          }
+          if (seatPlacement && !cached && samples.get(layers[0])) {
+            const { x, y, scale, cover } = seatPlacement;
+            if (poses.size >= 16) poses.delete(poses.keys().next().value);
+            poses.set(poseKey, { x, y, scale, cover });
+          }
+          if (seatPlacement && overhang) seatPlacement.parts = overhang.plan(face, seatPlacement, width, height).selected;
+        } catch (error) {
+          seatPlacement?.backing?.dispose();
+          seatPlacement?.action?.backing?.dispose();
+          throw error;
         } finally {
-          for (const sample of samples) sample.dispose();
+          for (const value of samples.values()) value?.dispose();
         }
-        if (seatPlacement && overhang) seatPlacement.parts = overhang.plan(face, seatPlacement, width, height).selected;
-        if (!effect) {
-          if (seatPlacements.size === 4) seatPlacements.delete(seatPlacements.keys().next().value);
+        if (!effect || seatPlacement) {
+          if (seatPlacements.size === 4) {
+            const first = seatPlacements.keys().next().value;
+            const expired = seatPlacements.get(first);
+            if (activeBacking && (activeBacking === expired?.backing || activeBacking === expired?.action?.backing)) {
+              actor.graphics.clear();
+              activeBacking = undefined;
+            }
+            expired?.backing?.dispose();
+            expired?.action?.backing?.dispose();
+            seatPlacements.delete(first);
+          }
           seatPlacements.set(size, seatPlacement);
         }
       }
       seatCore = undefined;
       selectedParts = seatPlacement?.parts;
+      viewportSeat = seatPlacement && { placement: seatPlacement, x, y, width, height };
+      if (!seatPlacement) fitEdges?.(undefined, width, height);
+      syncSeatBacking();
       if (!seatPlacement) return;
       const { x: centerX, y: centerY, scale } = seatPlacement;
       const originX = width / 2 - centerX * scale, originY = height / 2 - centerY * scale;
       seatCore = { left: originX + face.left * scale, right: originX + face.right * scale,
         top: originY + face.top * scale, bottom: originY + face.bottom * scale };
-      positionLayers(originX + x, originY + y, scale);
+      syncSeatPosition();
       return selectedParts?.size ? height * mobileOverflowRatio : 0;
     }
     return { actor, dispose, effects, playEffect, fit, getSeatCore: () => seatCore, stopEffect: () => effect?.finish(false),

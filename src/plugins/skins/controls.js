@@ -1,26 +1,28 @@
 import {
   CRAFT_OPTIONS, DYNAMIC_GROUPS, FILTER_PRESETS, OWNERSHIP_OPTIONS, QUALITY_NAMES, SORT_OPTIONS, TRAIT_OPTIONS,
   activeFilterCount, dynamicFilterCount, emptyDynamicFilters, hasFilters, panelFilterCount, read, resetFilters,
-  resolveOwnership, setOwnership,
+  resolveOwnership, selectUpcomingTab, setOwnership,
 } from './native-model.js';
 import { badgePlacement, BADGE_WIDTH, BADGE_HEIGHT } from './badge.js';
 import { TIERS, loadOrdinaryBadge } from './art.js';
 import { DEFAULT_NATIVE_PALETTE } from '../../ui/native-theme.js';
 import { createSkinGameChrome, skinWindowInk as ink } from './game-chrome.js';
+import { nativeSearchButton } from './native-search.js';
 
 export function textNode(laya, text, x, y, width, height = 24, color = DEFAULT_NATIVE_PALETTE.text, size = 12) {
   const node = new laya.Text();
   Object.assign(node, { text, x, y, width, height, color, fontSize: size, font: 'Microsoft YaHei', valign: 'middle', align: 'center', mouseEnabled: false });
   return node;
 }
-export function sectionTitle(laya, title, width = 790, palette = DEFAULT_NATIVE_PALETTE) {
+export function sectionTitle(laya, title, width = 790, palette = DEFAULT_NATIVE_PALETTE, labelWidth = 92) {
   const root = new laya.Sprite(), cx = width / 2;
   root.size(width, 46); root.mouseEnabled = false;
-  const label = textNode(laya, title, cx - 46, 9, 92, 28, palette.accent, 18);
+  const label = textNode(laya, title, cx - labelWidth / 2, 9, labelWidth, 28, palette.accent, 18);
   label.font = 'KaiTi'; label.bold = true; root.addChild(label);
   root.paintTheme = colors => {
     root.graphics.clear();
-    for (const [x1, x2] of [[25, cx - 61], [cx + 61, width - 25]]) {
+    const gap = labelWidth / 2 + 15;
+    for (const [x1, x2] of [[25, cx - gap], [cx + gap, width - 25]]) {
       root.graphics.drawLine(x1, 23, x2, 23, colors.borderSoft, 1);
       root.graphics.drawLine(x1, 24, x2, 24, colors.shadow, 1);
     }
@@ -66,7 +68,7 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
   let paintVersion = 0;
   const doReset = () => {
     if (resetAll) resetAll();
-    else { resetFilters(state); changed(); }
+    else { resetFilters(state, { keepTab: true }); changed(); }
   };
   const caption = (text, x, y, width, height, role = 'muted', size = 11) => {
     const label = textNode(laya, text, x, y, width, height, ink[role], size);
@@ -105,15 +107,20 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
 
   // Top bar: group selector, category tabs, search, mark-all-read
   const grouping = popup(714, 44, 118, 77);
-  button('skin-group-country', '按势力划分', 7, 7, 104, () => { state.group = 'country'; closeMenus(); changed(); }, () => state.group === 'country', grouping, { kind: 'option', height: 29 });
-  button('skin-group-quality', '按品质划分', 7, 40, 104, () => { state.group = 'quality'; closeMenus(); changed(); }, () => state.group === 'quality', grouping, { kind: 'option', height: 29 });
+  function selectGroup(group) {
+    selectUpcomingTab(state, false); state.group = group;
+    closeMenus(); changed();
+  }
+  button('skin-group-country', '按势力划分', 7, 7, 104, () => selectGroup('country'), () => state.group === 'country', grouping, { kind: 'option', height: 29 });
+  button('skin-group-quality', '按品质划分', 7, 40, 104, () => selectGroup('quality'), () => state.group === 'quality', grouping, { kind: 'option', height: 29 });
   const groupBtn = button('skin-group', '', 724, 11, 108, () => { const next = !grouping.visible; closeMenus(); grouping.visible = next; }, () => grouping.visible, root, { kind: 'dropdown' });
   grouping.trigger = groupBtn;
   const groupArrow = new laya.Sprite(); groupBtn.addChild(groupArrow);
-  const categoryNav = new laya.Sprite(); categoryNav.name = 'skin-category-tabs'; categoryNav.pos(30, 4); categoryNav.size(404, 38); root.addChild(categoryNav);
+  const categoryNav = new laya.Sprite(); categoryNav.name = 'skin-category-tabs'; categoryNav.pos(30, 4); categoryNav.height = 38; root.addChild(categoryNav);
+  const tabStep = 67;
   const tabs = [];
   const tab = (name, title, index, mode, action, selected, count = () => 0, nativeValue = null) => {
-    const node = new laya.Sprite(); node.name = name; node.size(69, 38); node.pos(index * 67, 0); node.mouseEnabled = true; categoryNav.addChild(node);
+    const node = new laya.Sprite(); node.name = name; node.size(69, 38); node.pos(index * tabStep, 0); node.mouseEnabled = true; categoryNav.addChild(node);
     const label = textNode(laya, title, 4, 6, 61, 31, ink.muted, title.length === 1 ? 23 : 18);
     label.font = 'KaiTi'; label.bold = true; label.strokeColor = ink.shadow; node.addChild(label);
     const mark = new laya.Sprite(); mark.mouseEnabled = false; node.addChild(mark);
@@ -122,9 +129,10 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
     node.on('click', root, event => {
       event?.stopPropagation?.();
       if (stage) stage.focus = node;
-      closeMenus(); action(); changed();
+      closeMenus(); selectUpcomingTab(state, item === upcomingTab); action?.(); changed();
     });
     node.on('mouseover', root, () => { item.hover = true; paint(); }); node.on('mouseout', root, () => { item.hover = false; paint(); });
+    return item;
   };
   tab('skin-quality-new', '新品', 0, null, () => { owner.tabGroup.SelectedValue = owner.NEW_TYPE_VALUE; }, () => owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE,
     () => read(() => owner.gsm.SkinNewRedNode) ? -1 : 0, owner.NEW_TYPE_VALUE);
@@ -136,13 +144,34 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
     tab(`skin-quality-${i}`, title, i + 1, 'quality', () => { state.quality = i; owner.tabGroup.SelectedValue = state.lastCountry; },
       () => owner.tabGroup.SelectedValue !== owner.NEW_TYPE_VALUE && state.quality === i);
   });
+  // Use the same category control and game textures as the neighbouring tabs.
+  // The game has no country/rarity ID for this page. Leave its selection alone.
+  const upcomingTab = tab('skin-upcoming', '预告', 0, null, null, () => state.upcoming);
+  const search = owner.searchView, magnifier = nativeSearchButton(search);
+  function closeSearch() {
+    if (!state.searchOpen) return;
+    if (search.searchInput?.focus) search.searchInput.focus = false;
+    state.searchOpen = search.visible = false;
+  }
   const searchBtn = button('skin-search', '', 686, 11, 29, () => {
-    state.searchOpen = !state.searchOpen; owner.searchView.visible = state.searchOpen;
-    if (state.searchOpen && owner.searchView.searchInput) owner.searchView.searchInput.focus = true;
     closeMenus();
+    if (state.searchOpen) {
+      closeSearch();
+      search.event?.(search.constructor.SEARCH || 'search');
+    } else {
+      state.searchOpen = search.visible = true;
+      if (search.searchInput) search.searchInput.focus = true;
+    }
   }, () => state.searchOpen || Boolean(state.query));
+  // The native click handler already dispatched SEARCH. Collapse without
+  // clearing its results. Enter and incremental input leave the editor open.
+  function submitted() { closeSearch(); paint(); }
+  magnifier?.on('click', root, submitted);
   const searchIcon = new laya.Sprite(); searchIcon.mouseEnabled = false; searchBtn.addChild(searchIcon);
-  const readBtn = button('skin-read-all', '一键已读', 440, 11, 90, () => markAllRead?.());
+  const readBtn = button('skin-read-all', '一键已读', 440, 11, 90, () => { if (readBtn.visible) markAllRead?.(); });
+  const upcomingHint = caption('未排期仅供参考 · 点击查看原画', 440, 11, 242, 27, 'accent', 12);
+  upcomingHint.name = 'sgs-skin-upcoming-hint';
+  root.addChild(upcomingHint);
 
   // Bottom Row 1: 3-way ownership segmented control + unified filter popover + dynamic popover + sort dropdown
   // Starts at x=330 to stay strictly clear of native breakSkinSp (x=30, width=300 -> right edge 330).
@@ -167,6 +196,10 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
     const col = i % 3, row = Math.floor(i / 3);
     const node = button(`skin-preset-${preset.id}`, preset.label, 12 + col * 119, 57 + row * 27, 114, () => {
       preset.toggle(state);
+      if (preset.id === 'upcoming') {
+        owner.searchView.text = '';
+        closeMenus();
+      }
       changed();
     }, () => preset.isActive(state), filterMenu, { kind: 'option', height: 24, fontSize: 11.5 });
     presetNodes.set(preset.id, node);
@@ -280,12 +313,18 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
     }
     const bgPreset = presetNodes.get('background');
     if (bgPreset) bgPreset.visible = bgInstalled;
-    const qualityMode = state.group === 'quality';
+    const qualityMode = state.group === 'quality' && !state.upcoming;
     qualityClearBtn.visible = !qualityMode;
     for (const qBtn of qualityButtons) qBtn.visible = !qualityMode;
     qualityModeHint.visible = qualityMode;
 
-    readBtn.visible = owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE && !state.searchOpen;
+    upcomingTab.node.x = (state.group === 'quality' ? QUALITY_NAMES.length + 1 : 5) * tabStep;
+    categoryNav.width = upcomingTab.node.x + upcomingTab.node.width;
+    readBtn.x = upcomingHint.x = categoryNav.x + categoryNav.width + 6;
+    upcomingHint.width = searchBtn.x - upcomingHint.x - 4;
+    searchBtn.visible = !state.searchOpen || !nativeSearchButton(search);
+    readBtn.visible = !state.upcoming && owner.tabGroup.SelectedValue === owner.NEW_TYPE_VALUE && !state.searchOpen;
+    upcomingHint.visible = state.upcoming && !state.searchOpen;
     for (const popup of popups) if (popup.visible) chrome.surface(popup, 'panel');
     for (const item of buttons) {
       if (!item.node.visible || item.node.parent?.visible === false) continue;
@@ -316,7 +355,7 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
 
     const pCount = panelFilterCount(state);
     const filterItem = buttons.find(b => b.node === filterBtn);
-    filterItem.label.text = pCount ? `筛选 (${pCount})` : '筛选 · 预设';
+    filterItem.label.text = state.upcoming && !state.upcomingTab ? '即将上线' : pCount ? `筛选 (${pCount})` : '筛选 · 预设';
     filterItem.label.width = 114;
     arrow(filterArrow, 116, 11, filterMenu.visible);
 
@@ -335,7 +374,7 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
     tabs.forEach(item => {
       item.node.visible = !item.mode || item.mode === state.group;
       if (!item.node.visible) return;
-      const active = item.selected();
+      const active = (!state.upcoming || item === upcomingTab) && item.selected();
       const artwork = chrome.tab(item.node, item.nativeValue, active, item.hover);
       item.label.visible = !artwork;
       item.label.color = active ? ink.accent : item.hover ? ink.text : ink.muted;
@@ -383,7 +422,8 @@ export function createSkinControls(ctx, owner, state, changed, markAllRead, rese
   stage?.on('mousedown', root, outside);
   const offKeys = ctx.scope.listen(ctx.window, 'keydown', keydown);
   const offTheme = ctx.ui?.nativeTheme?.watch?.(() => paint(), { target: root });
-  return { root, paint, closeMenus, stats, dispose() {
+  return { root, paint, closeMenus, closeSearch, stats, dispose() {
+    if (magnifier && !magnifier.destroyed) magnifier.off('click', root, submitted);
     offTheme?.(); offKeys(); stage?.off('mousedown', root, outside);
     if (ownsFocus()) stage.focus = null;
     root.destroy(true); chrome.dispose();

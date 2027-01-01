@@ -1,6 +1,8 @@
 import { openMobileZip } from './mobile-cloud.js';
-import { createMobileMotion, readMobileMotionEffects } from './mobile-dynamic.js';
+import { createMobileMotion, isMobileAttack, readMobileMotionEffects } from './mobile-dynamic.js';
+import { isIndependentPreview, loadIndependentPreview, readIndependentPreviews } from './mobile-independent-preview.js';
 import { mobileHeadReference } from './mobile-motion-reference.js';
+import { drawMobilePreviewBacking } from './mobile-preview-backing.js';
 import { read } from './native-model.js';
 import { allowsSkinEffects, blocksBattleEffect, skinEffectVolume } from './yjcm-effects.js';
 
@@ -47,7 +49,10 @@ export async function loadMobileEffectSpec(win, entry, signal) {
   if (descriptions.has(entry)) return descriptions.get(entry);
   const archive = await openMotionArchive(win, entry, signal);
   if (!archive || signal.aborted) return;
-  const effects = await readMobileMotionEffects(archive, entry.mobileForm);
+  let effects = await readMobileMotionEffects(archive, entry.mobileForm);
+  if (!signal.aborted && !effects.enter && !effects.actions.length) {
+    effects = await readIndependentPreviews(archive, entry, signal) ?? effects;
+  }
   if (!signal.aborted) {
     descriptions.set(entry, effects);
     return effects;
@@ -92,7 +97,8 @@ export async function loadMobileMotion(win, entry, signal, backgroundQuality) {
   const [archive, guide] = await Promise.all([openMotionArchive(win, entry, signal),
     !backgroundQuality && mobileHeadReference(win, entry, signal).catch(() => undefined)]);
   if (!archive || signal.aborted) return;
-  const motion = await createMobileMotion(win, archive, signal, entry.mobileForm, entry.mobileMotionLayout, backgroundQuality, guide);
+  const motion = await createMobileMotion(win, archive, signal, entry.mobileForm, entry.mobileMotionLayout,
+    backgroundQuality, guide, { shareAtlasBudget: !backgroundQuality });
   if (!motion || signal.aborted) { motion?.dispose(); return; }
   if (backgroundQuality) return motion;
   descriptions.set(entry, motion.effects);
@@ -125,11 +131,12 @@ export function mobileBattleViewport(ctx, avatar) {
 }
 
 export function playMobileBattleEffect(ctx, choice, plan, kind) {
+  if (isIndependentPreview(plan)) return false;
   const { target } = choice;
   // Treat a canceled skill as handled so a virtual Slash cannot replay it.
   if (blocksBattleEffect(ctx, target, kind)) return true;
   if (!plan || !allowsSkinEffects(ctx)) return false;
-  const viewport = plan.key === 'mobile:attack' ? mobileBattleViewport(ctx, target.avatar) : undefined;
+  const viewport = isMobileAttack(plan) ? mobileBattleViewport(ctx, target.avatar) : undefined;
   const played = choice.portrait.playMobileEffect(plan, {
     // Mobile forms reuse the entrance clip with its original low priority.
     kind: kind === 'transition' ? 'enter' : kind, viewport,
@@ -140,27 +147,40 @@ export function playMobileBattleEffect(ctx, choice, plan, kind) {
   return played;
 }
 
-export async function previewMobileEffect(win, canvas, entry, plan, signal, onStart) {
-  const laya = win.Laya ?? win.laya;
-  const context = canvas.getContext('2d');
-  if (!context || !laya?.Sprite?.prototype.drawToCanvas) throw new Error('当前页面的游戏动画组件不可用。');
-  const motion = await loadMobileMotion(win, entry, signal);
-  if (signal.aborted) return;
-  if (!motion) throw new Error('当前页面无法载入移动版动效。');
-  const root = new laya.Sprite();
-  const { width, height } = canvas;
-  const attack = plan.key === 'mobile:attack';
+function fitPreview(laya, root, motion, plan, width, height) {
+  if (isIndependentPreview(plan)) {
+    root.addChild(motion.actor);
+    return;
+  }
+  const attack = isMobileAttack(plan);
   const cardHeight = attack ? height * .46 : height, cardWidth = Math.min(width, cardHeight * .85);
   const x = attack ? width - cardWidth - 12 : (width - cardWidth) / 2;
   const y = attack ? height - cardHeight - 12 : 0;
-  const viewport = attack ? { host: root, x: 0, y: 0, width, height, origin: { x: x + cardWidth / 2, y: y + cardHeight / 2 } } : undefined;
   const card = root.addChild(new laya.Sprite());
   card.pos(x, y);
   card.scrollRect = new laya.Rectangle(0, 0, cardWidth, cardHeight);
   card.addChild(motion.actor);
   root.scrollRect = new laya.Rectangle(0, 0, width, height);
-  motion.fit(0, 0, cardWidth, cardHeight);
-  let frameId, renderError, last = -Infinity;
+  // Zero means a valid crop with no overhang. Never draw an unpositioned rig.
+  const fitted = motion.fit(0, 0, cardWidth, cardHeight) !== undefined;
+  if (!fitted && !attack) throw new Error('当前动效无法正确取景，已取消预览。');
+  // Attacks can still play independently of the small seat in the corner.
+  if (!fitted) card.visible = false;
+  if (attack) return { host: root, x: 0, y: 0, width, height, requireMount: !fitted,
+    origin: { x: x + cardWidth / 2, y: y + cardHeight / 2 } };
+}
+
+export async function previewMobileEffect(win, canvas, entry, plan, signal, onStart) {
+  const laya = win.Laya ?? win.laya;
+  const context = canvas.getContext('2d');
+  if (!context || !laya?.Sprite?.prototype.drawToCanvas) throw new Error('当前页面的游戏动画组件不可用。');
+  const motion = isIndependentPreview(plan)
+    ? await loadIndependentPreview(win, await openMotionArchive(win, entry, signal), entry, plan, signal, canvas)
+    : await loadMobileMotion(win, entry, signal);
+  if (signal.aborted) { motion?.dispose(); return; }
+  if (!motion) throw new Error('当前页面无法载入移动版动效。');
+  const { width, height } = canvas;
+  let root, releaseBacking, frameId, renderError, last = -Infinity;
   function draw(time) {
     if (signal.aborted) return;
     try {
@@ -179,15 +199,20 @@ export async function previewMobileEffect(win, canvas, entry, plan, signal, onSt
     }
   }
   try {
+    root = new laya.Sprite();
+    const viewport = fitPreview(laya, root, motion, plan, width, height);
+    if (viewport) releaseBacking = drawMobilePreviewBacking(win, laya, canvas, root);
     await new Promise((resolve, reject) => {
       if (!motion.playEffect(plan, { viewport, onFinish: resolve })) return reject(new Error('未找到可播放的移动版动效。'));
-      onStart();
       draw(0);
+      if (!renderError && !signal.aborted) onStart();
     });
     if (renderError) throw renderError;
   } finally {
-    win.cancelAnimationFrame(frameId);
-    motion.dispose();
-    root.destroy(true);
+    if (frameId !== undefined) win.cancelAnimationFrame(frameId);
+    try {
+      motion.dispose();
+      root?.destroy(true);
+    } finally { releaseBacking?.(); }
   }
 }

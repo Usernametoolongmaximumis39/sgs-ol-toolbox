@@ -16,11 +16,15 @@ test('seckill: replay actual cached client activity/stock VOs and obfuscated pur
   }
   const scope = new ResourceScope(); t.after(() => scope.dispose());
   const owned = new Set();
+  let restricted = false;
+  const prompts = [];
   const requests = [], ctx = vm.createContext({ SNt: Dictionary, HNt: { I: () => ({ LocalStaticServerTime: 101 }) },
     IK: { I: () => ({ JumpATime: 5, JumpBTime: 1 }) },
     XJt: { I: () => ({ C: id => ({ IsGeneral: id === 13 || id === 9077202, firstUsedEffect: id === 9077202 ? 772 : id }) }) },
     M$t: { I: () => ({ HasGeneral: id => owned.has(id) }) },
-    PU: { HasBlackListGoods: () => false, HasBlackListBar: () => false },
+    PU: { HasBlackListGoods: () => restricted, HasBlackListBar: () => false },
+    V2t: { IsU3d: false }, NNt: { Self: { FreeLimitYuanBaoNum: 500, YuanBao: 0, BindYuanBao: 0 } },
+    ue: { I: () => ({ ShowTextPrompt: text => prompts.push(text) }) },
     Oq: class { GoodsList = []; }, EQ: class {}, z0t: { NEW_SECKILL_BUY_FORM: 2 },
   });
   vm.runInContext(`${fixture.regions.goods.source}\n${fixture.regions.activity.source}\nglobalThis.Activity=SK; globalThis.Goods=TK; globalThis.NativeManager=class { ${fixture.regions.purchase.source} };`, ctx);
@@ -36,7 +40,15 @@ test('seckill: replay actual cached client activity/stock VOs and obfuscated pur
     getConfigData: () => ({ root }) } });
   assert.equal(typeof purchaseMethod(manager), 'function');
   const row = adapter.rows()[0]; assert.equal(row.valid, true); assert.equal(row.stock, 18); assert.equal(row.limit, 0); assert.equal(row.count, 3);
+  const original = manager.proxy.L;
+  restricted = true;
+  assert.throws(() => adapter.buy(row, () => assert.fail('no order must be recorded')), /游戏未发送/);
+  assert.equal(prompts.length, 1); assert.equal(requests.length, 0); assert.equal(manager.proxy.L, original);
+  restricted = false;
+  assert.throws(() => adapter.buy(row, () => { throw new Error('save failed'); }), /save failed/);
+  assert.equal(requests.length, 0); assert.equal(manager.proxy.L, original);
   adapter.buy(row); assert.equal(requests.length, 1);
+  assert.equal(manager.proxy.L, original);
   const p = requests[0]; assert.equal(p.GoodsCount, 1); assert.equal(p.buyFrom, 2); assert.equal(p.newSecKill_baseID, 21); assert.equal(p.newSecKill_ItemID, 1000001);
   assert.equal(p.GoodsList[0].ItemID, 12); assert.equal(p.GoodsList[0].ItemNum, 3); assert.equal(p.GoodsList[0].PriceYuanBao, 500);
   activity.SetStockInfo({ item_id: 1000001, my_buy_cnt: 1, stock_bought: 3 });
@@ -82,4 +94,28 @@ test('seckill: replay actual cached client activity/stock VOs and obfuscated pur
   assert.equal(order.newSecKill_baseID, 24); assert.equal(order.newSecKill_ItemID, 1000103);
   assert.equal(order.GoodsList[0].ItemID, card.a); assert.equal(order.GoodsList[0].ItemNum, 1);
   assert.equal(order.GoodsList[0].PriceTongQian, 500); assert.equal(order.GoodsList[0].PriceYuanBao, undefined);
+});
+
+test('seckill: stock and info packets retain exact identity and count after removal, discard stale connections and accounts', async t => {
+  const scope = new ResourceScope(); t.after(() => scope.dispose());
+  const callbacks = new Map(), replies = [];
+  let proxy = { on: (name, owner, cb) => callbacks.set(name, cb), off() {} }, id = 41;
+  const manager = { SendNewSecKillInfoReq() {}, CurrentSecKills: [], GetDataVoByActId: actId => actId === 2 && {
+    ActID: 2, BuyTime: 100, GoodsDataDic: { getNumberKey: itemId => itemId === 3 && { itemId, baseId: 4 } } } };
+  const adapter = createNativeAdapter({ scope, game: { getSelf: () => ({ ClientId: id }), getServerProxy: () => proxy,
+    getClass: name => name === 'NewSecKillManager' ? manager : null } });
+  adapter.subscribe(reply => replies.push(reply));
+  const emit = (name, ProtoObj) => callbacks.get('decodeClientNewSeckill' + name + 'Rep')({ Protocol: { Data: { ProtoObj } } });
+  const stock = { item_id: 3, my_buy_cnt: 1 };
+  emit('Stock', { act_id: 2, stock_info: [stock, { item_id: 5, my_buy_cnt: 2 }] });
+  stock.my_buy_cnt = 0;
+  emit('Stock', { act_id: 2, stock_info: [{ item_id: 3, stock_bought: 40 }, stock] });
+  emit('Info', { all_seckill: [{ act_id: 7, buy_time_begin: 101, goods: [{ item_id: 8, base_id: 9, my_buy_cnt: 2 }] }] });
+  const flush = () => new Promise(resolve => setTimeout(resolve, 10));
+  await flush();
+  assert.deepEqual(replies, [{ counts: [{ key: '2|3|4|100000', bought: 1 }] }, { counts: [{ key: '7|8|9|101000', bought: 2 }] }]);
+  stock.my_buy_cnt = 3; emit('Stock', { act_id: 2, stock_info: [stock] }); id = 42;
+  await flush();
+  callbacks.get('DbsCBuyShopogoodsRep')({ Protocol: { GoodsBaseID: 4, Result: 1 } }); proxy = null;
+  await flush(); assert.equal(replies.length, 2);
 });

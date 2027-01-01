@@ -11,10 +11,136 @@ import { buildYjcmData } from '../src/plugins/skins/yjcm-data.js';
 import { mobileCloudVoice } from '../src/plugins/skins/mobile-voice.js';
 import { defaultNativeVoices } from '../src/plugins/skins/native-voice.js';
 import { ResourceScope } from '../src/core/resources.js';
+import { artRow, bindUpcomingPanel, createUpcomingSource, upcomingRows } from '../src/plugins/skins/upcoming.js';
 import { createSeatIdleRate, spineIdleRate } from '../src/plugins/skins/seat-idle-rate.js';
 import yjcmSource from './fixtures/yjcm-source.json' with { type: 'json' };
 
 const { findYjcmSkin, findYjcmVoice, hasYjcmVoices, searchYjcmSkins, yjcmSkillVoices, yjcmSkinVoices } = createYjcmIndex(buildYjcmData(yjcmSource));
+
+test('upcoming preset clears incompatible filters, keeps the category and allows narrowing by quality', () => {
+  const state = createFilterState({ group: 'quality', quality: 1, query: '不相关', craft: 'yes' });
+  const preset = FILTER_PRESETS.find(p => p.id === 'upcoming');
+  preset.toggle(state);
+  assert.equal(activeFilterCount(state), 1);
+  assert.equal(state.query, '');
+  assert.equal(state.craft, 'all');
+  state.qualities = [4];
+  const row = { skinBaseVo: { skinlevel1: () => 4 } };
+  assert.equal(matchesSkin(row, {}, state), true);
+  assert.equal(matchesSkin(row, { quality: 2 }, state), false);
+  resetFilters(state);
+  assert.equal(preset.isActive(state), false);
+  assert.equal(state.group, 'quality');
+  assert.equal(state.quality, 1);
+});
+
+test('upcoming skins use only matched native presale VOs and leave live, owned and unread skins alone', () => {
+  const requests = [], ids = [10101, 10102, 10103, 10104, 10105, 10106, 10107, 10201, 10202];
+  const cards = ids.map(skinID => Object.freeze({
+    skinID, generalID: 101, skinlevel1: () => 4, canUpdateDynamic: () => false,
+    IsSkinShow: skinID !== 10107, IsInComposeTime: skinID === 10102, SellRemainTime: skinID === 10103 ? 0 : 3600000,
+  }));
+  const gsm = {
+    skinNewList: [10104], collectNewList: [10105],
+    GetGeneralSkinIncludeHide(...args) { requests.push(args); return cards; },
+    GetSkinListBySkinID(id) { return id === 10106 ? [{ Count: 1 }] : []; },
+  };
+  const scheduled = ids.map(skinId => Object.freeze({ skinId, start: Date.now() + 3600000 }));
+  const { rows, art } = upcomingRows(scheduled, gsm);
+  assert.deepEqual(requests, [[101, true, false, true], [102, true, false, true]]);
+  assert.deepEqual(art, scheduled.slice(-2));
+  assert.deepEqual(rows, [{ isGeneral: false, isExistFlag: -1, generalID: 101, skinBaseVo: cards[0], upcoming: scheduled[0] }]);
+  assert.equal(rows[0].skinBaseVo, cards[0]);
+  assert.deepEqual(gsm.skinNewList, [10104]);
+  assert.deepEqual(upcomingRows(scheduled, {}).art, scheduled);
+  const lead = { skinId: 22901, baseId: 6200009, name: '力撼天地*神典韦' };
+  assert.deepEqual(upcomingRows([], gsm, [lead, { skinId: 10106 }, { skinId: 10104 }]), { rows: [], art: [lead] });
+  assert.equal(requests.length, 2, 'unlisted IDs never reach native presale lookup');
+});
+
+test('upcoming detail clicks survive virtual redraw and are restored before recycling', () => {
+  const scope = new ResourceScope(), original = () => {}, opened = [];
+  const card = { onBaseClick: original, baseData: { upcoming: {} } };
+  const panel = {
+    items: [],
+    onClearItems() { assert.equal(card.onBaseClick, original); this.items = []; },
+    updateItemUIs() { this.items = [card]; },
+  };
+  const update = panel.updateItemUIs, release = bindUpcomingPanel(scope, panel, row => opened.push(row));
+  panel.updateItemUIs();
+  card.onBaseClick();
+  assert.deepEqual(opened, [card.baseData]);
+  panel.onClearItems();
+  panel.updateItemUIs();
+  card.onBaseClick();
+  assert.deepEqual(opened, [card.baseData, card.baseData]);
+  const later = card.onBaseClick = () => {};
+  release();
+  assert.equal(card.onBaseClick, later);
+  assert.equal(panel.updateItemUIs, update);
+  assert.deepEqual(scope.dispose(), []);
+});
+
+test('a goods-only preview opens the native detail and keeps its changes on the recycled card instance only', () => {
+  const scope = new ResourceScope(), ctx = { window: {} }, opened = [];
+  const entry = { name: '力撼天地*神典韦', skinId: 22901, baseId: 6200009, crystal: true };
+  const row = artRow(ctx, entry);
+  const icon = Object.freeze({ skin: row.skinBaseVo.SkinUrlInWindow });
+  const click = () => { throw Error('art-only preview reached native acquisition details'); };
+  const card = { baseData: row, iconTet: icon, onBaseClick: click, generalName: {}, skinNum: { visible: true },
+    updateUI() { this.skinNum.visible = true; this.ToolTip = ''; } };
+  const panel = { items: [card], onClearItems() { this.items = []; } };
+  const release = bindUpcomingPanel(scope, panel, item => opened.push(item));
+  card.updateUI();
+  assert.equal(card.generalName.text, '神典韦');
+  assert.equal(card.skinNum.visible, false);
+  assert.match(card.ToolTip, /有水晶配置.*暂无排期/s);
+  assert.match(icon.skin, /skinWin\/22901p\.png$/);
+  card.onBaseClick();
+  assert.deepEqual(opened, [row]);
+  panel.onClearItems();
+  assert.equal(card.onBaseClick, click);
+  assert.equal(card.iconTet, icon);
+  release();
+  assert.equal(scope.cleanups.length, 0);
+  assert.deepEqual(scope.dispose(), []);
+});
+
+test('upcoming source deduplicates reads, ignores stale results and expires at presale and release', async t => {
+  let now = Date.parse('2026-12-01T00:00:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+  const config = { root: { manu: { item: [{ skinID: 10101, name: '新皮肤*曹操', SellTime: '20261218T150000;20301231T235959' }] } } };
+  const callbacks = [], loads = [], scope = new ResourceScope();
+  const source = createUpcomingSource({ scope, game: { loadConfigData(name, { signal }) {
+    assert.equal(name, 'cha_gs_dbs_fs_skininfo');
+    assert.equal(signal, scope.signal);
+    return new Promise(resolve => loads.push(resolve));
+  } } }, id => callbacks.push(id));
+  assert.equal(loads.length, 0);
+  assert.equal(source.current('first').pending, true);
+  source.current('first');
+  assert.equal(loads.length, 1);
+  source.reset();
+  source.current('second');
+  source.current('third');
+  for (const resolve of loads) resolve(config);
+  await Promise.resolve();
+  assert.deepEqual(callbacks, ['third']);
+  assert.equal(source.current('third').scheduled.length, 1);
+  assert.equal(source.expired(), false);
+  now = Date.parse('2026-12-03T15:00:00+08:00');
+  assert.equal(source.expired(), true);
+  assert.equal(source.current('third').scheduled.length, 1);
+  assert.equal(source.expired(), false);
+  now = Date.parse('2026-12-18T15:00:00+08:00');
+  assert.equal(source.expired(), true);
+  assert.deepEqual(source.current('third').scheduled, []);
+  source.current('fourth');
+  scope.dispose();
+  loads.at(-1)(config);
+  await Promise.resolve();
+  assert.deepEqual(callbacks, ['third']);
+});
 
 test('seat idle smoothness follows the game frame mode and backs off for the rest of the battle', () => {
   const callbacks = new Map(), document = new EventTarget(), stage = { frameRate: 'slow' };

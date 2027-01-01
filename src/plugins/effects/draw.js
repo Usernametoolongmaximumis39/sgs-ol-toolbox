@@ -1,12 +1,14 @@
 import { nativeEventPatchTarget } from '../../shared/native-event-hooks.js';
 import { findNativeListenerOwner } from '../../shared/native-manager.js';
+import { DRAW_REWARD_TYPES } from './draw-pages.js';
+import { finishChessCooldown, withNativeListener } from './draw-input.js';
 
-export const DRAW_REWARD_TYPES = new Set([2000, 2001, 2005, 2013]);
 const CHESS_REWARDS = new Set([17, 2005, 2013]); // Chest notification routed through the chess manager, small award, grand prize.
 const CHESS_REPLY = 'ClientChessExploreRep';
-const CHESS_COOLDOWNS = {
-  1: ['oneBtn', /this\.oneBtn\.on\(\s*Laya\.Event\.CLICK\s*,\s*this\s*,\s*this\.oneBtnClick\s*\)/],
-  10: ['tenBtn', /this\.tenBtn\.on\(\s*Laya\.Event\.CLICK\s*,\s*this\s*,\s*this\.tenBtnClick\s*\)/],
+const ACTIVITY_REWARDS = {
+  BLESSNEW_REWARD_REP: ['rewardsRep', 'ShowBlessOpenReplaceInfo'],
+  QIYUANTAI_REWARD_REP: ['rewardsRep', 'ShowQytOpenReplaceInfo'],
+  XUNBAOGE_REWARD_REP: ['RewardsRep', 'ShowXbgOpenReplaceInfo'],
 };
 
 // These child methods are called synchronously by the activity window. Keep
@@ -30,15 +32,15 @@ function during(scopes, run) {
 
 const noop = () => {};
 
-export function createDrawEffects(ctx, { enabled, patch, read, alive, ready, hit, warn }) {
-  const active = () => enabled('prob') && !ctx.scope.signal.aborted;
+export function createDrawEffects(ctx, { enabled, drawPages, patch, read, alive, ready, hit, warn }) {
+  const active = view => enabled('prob') && !ctx.scope.signal.aborted && (!view || drawPages.active(view));
   const timer = () => read(() => ctx.window.Laya.timer);
   let flips = new WeakMap();
   const resets = new Map();
   const canCall = (node, methods) => methods.every(method => typeof node?.[method] === 'function');
   const open = node => alive(node) && !!node.parent && node.visible !== false;
   const runSoon = (node, task) => queueMicrotask(() => {
-    if (!active() || !open(node)) return;
+    if (!active(node) || !open(node)) return;
     try { task(); } catch (error) { warn(error); }
   });
 
@@ -67,10 +69,10 @@ export function createDrawEffects(ctx, { enabled, patch, read, alive, ready, hit
       window.autoReset();
       timer().runTimer(window, window.autoResetTimerCB);
       window._isRequesting = true;
-      // The single-card handler in this client has no guard for a fully
-      // revealed round and would otherwise submit the invalid index -1.
-      patch(window.oneBtnBG, 'event', null, '', (_button, [event], invoke) => {
-        if (event === 'click' && active() && resets.has(window)) return false;
+      // A client without the window cache still needs the old reset guard.
+      // Mounted pages handle this in their ordered button listener.
+      if (drawPages.viewFor(2000) !== window) patch(window.oneBtnBG, 'event', null, '', (_button, [event], invoke) => {
+        if (event === 'click' && active(window) && resets.has(window) && drawPages.viewFor(2000) !== window) return false;
         return invoke();
       });
       // An error or lost reply must still allow the player to retry the reset.
@@ -81,6 +83,7 @@ export function createDrawEffects(ctx, { enabled, patch, read, alive, ready, hit
         window._isRequesting = false;
       });
     }
+    drawPages.settled(window, false);
     hit('prob');
   }
 
@@ -89,23 +92,24 @@ export function createDrawEffects(ctx, { enabled, patch, read, alive, ready, hit
       'playAllCardsOpenEffect', 'schedulePaikuangEarly', 'playAreaOnce', 'lockAllBtnForFlipAnimation',
       'scheduleCoinFly', 'playGiftCoinBurst', 'releaseGoodsPopAfterSettle', 'tryFlushPriceOwned', 'autoReset', 'autoResetTimerCB'])) return;
     patch(proto, 'refreshPaikuangLoops', null, '', (window, _args, invoke) => {
-      if (!active() || !Array.isArray(window.cardViews)) return invoke();
+      if (!active(window) || !Array.isArray(window.cardViews)) return invoke();
       for (const card of window.cardViews) if (card?.paikuangOn) card.setPaikuangLoop(false);
     });
     patch(proto, 'playGiftCoinBurst', null, '', (window, _args, invoke) => {
-      if (active() && flips.has(window)) return;
+      if (active(window) && flips.has(window)) return;
       return invoke();
     });
     patch(proto, 'rollPriceOwned', null, '', (window, _args, invoke) => {
       const price = window.priceRollTxt;
-      if (!active() || !flips.has(window) || !canCall(price, ['RollTo'])) return invoke();
+      if (!active(window) || !flips.has(window) || !canCall(price, ['RollTo'])) return invoke();
       const roll = price.RollTo;
       return during([[price, { RollTo: value => roll.call(price, value, 0) }]], invoke);
     });
     patch(proto, 'onUpdateCardsInfo', null, '', (window, _args, invoke) => {
+      const resetting = resets.has(window);
       releaseReset(window);
       const cards = window.cardViews, gift = window.giftItem, session = window.activityVo?.SessionId;
-      if (!active() || !session || !canCall(timer(), ['runTimer']) || window.hasActiveFlipChain()
+      if (!active(window) || !session || !canCall(timer(), ['runTimer']) || window.hasActiveFlipChain()
         || !Array.isArray(cards) || !cards.length || cards.length > 5
         || !cards.every(card => alive(card) && card.cardImg && canCall(card, ['playCardOpenEffect', 'onFlipEffectStop']))
         || !gift?.giftEffect || gift.effectMode || !canCall(gift, ['playGiftAnimation', 'onGiftEffectStop'])) return invoke();
@@ -131,6 +135,8 @@ export function createDrawEffects(ctx, { enabled, patch, read, alive, ready, hit
         flips.set(window, state);
         // onUpdateInfo calls updateGiftInfo after onUpdateCardsInfo.
         runSoon(window, () => finishFlip(window, state));
+      } else if (resetting && window.notOpenNum === cards.length) {
+        drawPages.settled(window, true);
       }
       return result;
     });
@@ -144,7 +150,7 @@ export function createDrawEffects(ctx, { enabled, patch, read, alive, ready, hit
 
   function isChess(window) {
     const Chess = read(() => ctx.game.getClass('ChessWindow'));
-    return typeof Chess === 'function' && window instanceof Chess && open(window) && window.mode === 0 && !!window.vo;
+    return typeof Chess === 'function' && window instanceof Chess && active(window) && open(window) && window.mode === 0 && !!window.vo;
   }
 
   // Laya captures methods when an activity opens. Substitute the exact Chess
@@ -176,26 +182,30 @@ export function createDrawEffects(ctx, { enabled, patch, read, alive, ready, hit
     window.updateChessTime();
     window.updateChessEffect();
     window.ShowGetItems();
+    window.finishFloorTimesDeferredUpdate?.();
     hit('prob');
   }
 
-  function finishChessCooldown(manager, protocol) {
-    const spec = CHESS_COOLDOWNS[protocol?.Times], clock = timer();
-    if (!spec || !Array.isArray(clock?._handlers) || !canCall(clock, ['runTimer'])) return;
-    const [key, match] = spec;
+  function skipShare(view, _args, original) {
+    const previous = view.shareWinParams;
+    // Keep native general acquisition numbers and skin counts. Only the
+    // parameters for the follow-up share window belong to the animation.
+    try { return original(); }
+    finally { view.shareWinParams = previous; }
+  }
+
+  function finishChessReply(manager, protocol) {
+    if (![1, 10].includes(protocol?.Times)) return;
     for (const { caller: window } of listeners(manager, 'EXPLORE_UPDATE').filter(Boolean)) {
       if (!isChess(window) || window.vo.Id !== protocol.ChessId) continue;
-      const button = window[key];
-      if (!alive(button)) continue;
-      const cooldown = clock._handlers.find(handler => handler.caller === button && !handler.repeat
-        && typeof handler.method === 'function' && match.test(Function.prototype.toString.call(handler.method)));
-      if (cooldown) clock.runTimer(button, cooldown.method);
+      const ten = protocol.Times === 10;
+      finishChessCooldown(timer(), ten ? window.tenBtn : window.oneBtn, ten ? 1 : 0);
     }
   }
 
   function refresh(proxy) {
     if (!active()) return;
-    const manager = findNativeListenerOwner(proxy, [CHESS_REPLY],
+    const manager = findNativeListenerOwner(proxy, [CHESS_REPLY, 26434],
       candidate => canCall(candidate, ['ClientChessExploreReq', 'clientChessExploreRep', 'event']));
     if (manager) {
       patch(manager, 'event', null, '', (self, [event], invoke) => {
@@ -212,18 +222,45 @@ export function createDrawEffects(ctx, { enabled, patch, read, alive, ready, hit
       if (typeof proxy?.event === 'function') {
         patch(nativeEventPatchTarget(proxy), 'event', null, '', (_self, [event, reply], invoke) => {
           const result = invoke();
-          if (event === CHESS_REPLY && active()) finishChessCooldown(manager, reply?.Protocol);
+          if (event === CHESS_REPLY && active()) finishChessReply(manager, reply?.Protocol);
           return result;
         });
       }
       ready('prob');
     }
-    const goods = findNativeListenerOwner(proxy, ['DbsCcUserGoodshintNtf'],
+    const goods = findNativeListenerOwner(proxy, ['DbsCcUserGoodshintNtf', 20819],
       candidate => canCall(candidate, ['ShowPopGoods', 'userGoodshintNfRep', 'event']));
-    if (goods) patch(goods, 'event', null, '', (self, [event, data], invoke) => {
-      if (!active() || !Array.isArray(data) || !CHESS_REWARDS.has(data[1])) return invoke();
+    if (!goods) return;
+    patch(goods, 'showPopGoodWindow', self => {
+      const type = self.showtype;
+      if (!self.winLock || self.delayPop || !DRAW_REWARD_TYPES.has(type) || !drawPages.accepts(type)) return;
+      // Let the native dispatch finish merging replacement items first.
+      queueMicrotask(() => {
+        if (!active() || !drawPages.accepts(type) || self.showtype !== type || !self.winLock || self.delayPop) return;
+        try { timer()?.runTimer?.(self, self.realShowGoodList); } catch (error) { warn(error); }
+      });
+    });
+    patch(goods, 'event', null, '', (self, [event, data], invoke) => {
+      if (!active() || !Array.isArray(data)) return invoke();
+      const type = data[1], view = drawPages.viewFor(type);
+      if (view && event === 'GET_AWARD_BY_ACT' && !CHESS_REWARDS.has(type)) {
+        return withNativeListener(self, event, view, 'checkShowShareWindow', (...args) =>
+          skipShare(view, args, () => view.checkShowShareWindow(...args)), invoke);
+      }
+      if (view && Object.hasOwn(ACTIVITY_REWARDS, event)) {
+        const [method, replace] = ACTIVITY_REWARDS[event];
+        if (!canCall(self, [replace])) return invoke();
+        // Only replace this page's animation listener. The goods queue still
+        // creates items, unlocks generals and processes replacement awards.
+        return withNativeListener(self, event, view, method, list => {
+          self.ShowPopGoods(list, type);
+          self[replace]();
+          hit('prob');
+        }, invoke);
+      }
+      if (!CHESS_REWARDS.has(type)) return invoke();
       if (event === 'GET_AWARD_BY_ACT' && DRAW_REWARD_TYPES.has(data[1])) {
-        return chessEvent(self, event, 'checkShowShareWindow', noop, invoke);
+        return chessEvent(self, event, 'checkShowShareWindow', skipShare, invoke);
       }
       if (event === 'CHESS_BIG_AWARD_REP') {
         return chessEvent(self, event, 'OnBigAwardRep', (window, _args, original) => {

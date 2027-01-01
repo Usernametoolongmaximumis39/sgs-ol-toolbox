@@ -4,7 +4,7 @@ import { createController } from './controller.js';
 import { GENERAL_RULE_LIMIT, ITEMS, TRIAL_PRICE, generalRule, generalRuleKey, normalize, rowLabel, trialKey, trialName } from './model.js';
 
 export default {
-  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.13', apiVersion: 1, contractVersion: 1, releaseNotes: '下单前复核账号和消费权限。拒绝权限会暂停购买，启用自动秒杀仍会按设置消耗游戏货币。', minCoreVersion: '0.6.37',
+  manifest: { id: 'seckill', name: '自动秒杀', version: '0.1.14', apiVersion: 1, contractVersion: 1, releaseNotes: '下单后一分钟内自动核对已购数量。15 秒仍未确认可在「处理未确认订单」中跳过本场。仅在核实未扣款后再允许重试，开启自动购买时可能立即扣款。旧单不再挡住后续场次。', minCoreVersion: '0.6.37',
     description: '按条件自动抢购武将、武将体验卡和秒杀道具', icon: SECKILL_ICON, priority: 21000, categories: ['automation'] },
   activate(ctx) {
     const reserved = ctx.core?.platform === 'microclient' && ctx.window.__SGS_TOOLBOX_SECKILL_RESERVATION__;
@@ -37,6 +37,11 @@ export default {
         [data-seckill] h3{font-size:13px;margin:0;display:flex;gap:6px;align-items:center}[data-seckill] .sk-power{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--sgs-muted)}
         [data-seckill] .sk-note{color:var(--sgs-muted);font-size:10px;margin:8px 0;overflow-wrap:anywhere}
         [data-seckill] .sk-icon[hidden]{display:none}
+        [data-seckill] .sk-review{overflow-wrap:anywhere}
+        [data-seckill] .sk-review summary{color:var(--sgs-accent);padding:5px 0}
+        [data-seckill] .sk-orders{max-height:260px;overflow:auto}
+        [data-seckill] .sk-order{padding:6px 0;border-top:1px solid var(--sgs-border)}
+        [data-seckill] .sk-order button{padding:4px 8px;min-height:30px;margin:4px 5px 0 0}
         [data-seckill] .sk-icon[aria-expanded=true]{color:var(--sgs-accent);background:var(--sgs-surface)}
         [data-seckill] .sk-general,[data-seckill] .sk-trial{margin:8px 0 10px;padding-bottom:8px;border-bottom:1px solid var(--sgs-border)}
         [data-seckill] .sk-trial-head{display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap;white-space:nowrap}
@@ -143,9 +148,21 @@ export default {
       status.setAttribute('role', 'status'); statusRow.append(status, edit, refresh);
       listen(tags, 'click', e => { const kw = e.target.closest('button')?.dataset.keyword; if (kw) controller.options({ custom: controller.snapshot().config.custom.filter(s => s !== kw) }); });
       const goodsDetails = el('details', undefined, 'sgs-fold'), summary = el('summary'), goods = el('div', undefined, 'sk-goods'); goodsDetails.append(summary, goods);
+      const review = el('details', undefined, 'sk-review'), reviewTitle = el('summary'), orders = el('div', undefined, 'sk-orders');
+      review.append(reviewTitle, el('p', '请先核对游戏里的扣款和到账情况。处理后，其他场次的同款商品可按设置继续购买。', 'sk-note'), orders);
+      let reviewSignature = '', displayedOrders = [];
+      listen(orders, 'click', event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        const order = displayedOrders[Number(button.dataset.index)], action = button.dataset.action;
+        if (!order) return;
+        const prompt = action === 'skip' ? '本场不再购买这件商品，其他场次的同款仍可购买。确认跳过？'
+          : '请确认这笔订单没有扣款。解除后，已开启的自动购买可能立即再次扣款。允许重试？';
+        if (ctx.window.confirm(order.label + '\n' + prompt)) controller.resolve(order, action);
+      });
       const errors = el('details'), errorSummary = el('summary', '查看完整错误'), errorText = el('pre'); errors.append(errorSummary, errorText);
       conditions.append(generals, trials, options, custom, tags);
-      root.append(style, heading, note, conditions, statusRow, goodsDetails, errors); container.append(root);
+      root.append(style, heading, note, conditions, statusRow, review, goodsDetails, errors); container.append(root);
       let rowSignature = '', tagSignature = '', generalSignature = '', trialSignature = '', shownAccount, dynamicCleanups = [];
       const redraw = () => {
         const s = controller.snapshot(); toggle.checked = s.config.enabled; toggle.disabled = !s.account; powerText.textContent = s.config.enabled ? '已开启' : '已关闭';
@@ -156,7 +173,7 @@ export default {
         if (goodsDetails.hidden !== compact) {
           goodsDetails.hidden = compact;
           // Keep the settings button above the form when configuring the next sale.
-          root.insertBefore(statusRow, compact ? conditions : goodsDetails);
+          root.insertBefore(statusRow, compact ? conditions : review);
         }
         edit.hidden = s.hasGoods || !s.account;
         edit.setAttribute('aria-expanded', String(editing));
@@ -184,6 +201,23 @@ export default {
         }
         for (const [id, { b, state }] of buttons) { b.disabled = !s.account; b.setAttribute('aria-pressed', String(s.config.items[id])); state.textContent = s.config.items[id] ? '已选 · 自动购买' : '未选择'; }
         status.textContent = s.status; statusRow.classList.toggle('is-error', Boolean(s.error)); errors.hidden = !s.error; errorText.textContent = s.error;
+        const reviewKey = JSON.stringify(s.unresolved);
+        if (reviewSignature !== reviewKey) {
+          reviewSignature = reviewKey; displayedOrders = s.unresolved; orders.replaceChildren();
+          review.hidden = !displayedOrders.length;
+          if (review.hidden) review.open = false;
+          reviewTitle.textContent = `处理未确认订单（${displayedOrders.length}）`;
+          displayedOrders.forEach((order, index) => {
+            const item = el('div', undefined, 'sk-order');
+            item.append(el('div', order.label), el('small', new Date(order.at).toLocaleString('zh-CN', { hour12: false })));
+            const actions = el('div');
+            for (const [action, label] of [['skip', '本场跳过'], ['retry', '未扣款，允许重试']]) {
+              const button = el('button', label, 'sk-suggest'); button.type = 'button';
+              button.dataset.index = String(index); button.dataset.action = action; actions.append(button);
+            }
+            item.append(actions); orders.append(item);
+          });
+        }
         const generalRules = JSON.stringify(s.config.generals);
         if (generalRules !== generalSignature) {
           generalSignature = generalRules; generalTags.replaceChildren();
@@ -211,7 +245,7 @@ export default {
           const item = el('div', undefined, 'sk-row'); item.dataset.selected = String(row.selected);
           const text = el('div', rowLabel(row)); text.append(el('small', `${row.state}${row.stockTotal === 0 ? ' · 库存不限' : Number.isFinite(row.stock) ? ` · 库存 ${row.stock}` : ' · 库存未知'}${row.limit === 0 ? ' · 限购不限' : Number.isFinite(row.limit) ? ` · 已购 ${row.bought}/${row.limit}` : ' · 限购未知'}`));
           const pick = el('button', s.manual === row.key ? '取消' : '优先', 'sk-icon'); pick.style.width = 'auto'; pick.type = 'button'; pick.title = s.manual === row.key ? '取消本场优先，暂停自动购买 10 分钟' : `优先购买 ${row.name}，仍需开启总开关`; pick.setAttribute('aria-label', pick.title); pick.setAttribute('aria-pressed', String(s.manual === row.key));
-          pick.disabled = !row.valid || ['已结束', '限购已满', '本场已抢到', '已抢到同一武将', '已拥有武将', '等待同步武将持有状态'].includes(row.state);
+          pick.disabled = !row.valid || ['已结束', '限购已满', '本场已抢到', '本场已跳过', '已抢到同一武将', '已拥有武将', '等待同步武将持有状态'].includes(row.state);
           dynamicCleanups.push(ctx.scope.listen(pick, 'click', () => controller.manual(row.key))); item.append(text, pick); goods.append(item);
         }
       };
