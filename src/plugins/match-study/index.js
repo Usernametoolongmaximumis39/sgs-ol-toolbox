@@ -1,4 +1,4 @@
-import { attachMatchStats } from '../../shared/stats/index.js';
+import { connectStudy } from './session.js';
 import { betaOrigin } from '../../shared/stats/config.js';
 import { mountStats } from '../../shared/stats/panel.js';
 import { offerResults } from '../../shared/stats/offer.js';
@@ -6,10 +6,10 @@ import { createRecording } from './recording.js';
 import { ResourceScope } from '../../core/resources.js';
 
 export const manifest = {
-  id: 'match-study', name: '对局研习台', version: '0.1.3', apiVersion: 1, contractVersion: 1,
+  id: 'match-study', name: '对局研习台', version: '0.1.4', apiVersion: 1, contractVersion: 1,
   minCoreVersion: '0.7.133', priority: 32100, categories: ['info'], journalEvents: [],
   icon: { paths: ['M3 4h5q4 0 4 4v13q0-3-4-3H3zM21 4h-5q-4 0-4 4v13q0-3 4-3h5z', 'M6 9h3M6 13h3M15 13l3-4'] },
-  releaseNotes: '修复部分开局和山河图座位加载较慢时漏录的问题，新增仅本机可见的录制诊断。AI 训练仍需单独同意，上传范围和撤回方式不变。',
+  releaseNotes: '加强隐藏信息过滤，修复部分山河图开局、出牌和增援漏录。录制诊断默认仅本机，可另选分享本次计数。旧版待传训练记录不再补传。',
   description: '独立服务。经同意跨境同步山河图、排位和斗地主战绩，可另选 AI 训练。旧授权已失效。',
 };
 
@@ -44,8 +44,8 @@ function preview(ctx, container) {
 export function activate(ctx) {
   const rehearsal = ctx.core?.distribution === 'dev' &&
     ['127.0.0.1', 'localhost', '[::1]', ''].includes(ctx.window.location.hostname);
-  const recording = createRecording();
-  const study = !rehearsal && attachMatchStats(ctx, { settingsPath, recording });
+  const recording = createRecording(ctx.window);
+  const study = !rehearsal && connectStudy(ctx, settingsPath, recording);
   ctx.ui.registerPanel({ id: 'study', category: 'info', render(container) {
     if (study) {
       const unmount = study.mount(container);

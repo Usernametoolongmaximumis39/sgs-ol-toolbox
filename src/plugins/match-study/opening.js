@@ -57,9 +57,12 @@ export function openingSeat(game, owner, at) {
 // Only keep numeric counts from early moves. A turn, play, or unknown
 // state change before the owner is verified makes the sample incomplete.
 export function advanceSeat(waiting, game, owner, at, type, rows, masked) {
-  if (at < waiting.at || at - waiting.at > 3000 || !waiting.scenes.has(game.getScene())) return 'reject';
+  const elapsed = at - waiting.at;
+  if (waiting.invalid || elapsed < 0 || elapsed > (waiting.verified ? 10000 : 3000) ||
+      !waiting.scenes.has(game.getScene())) return 'reject';
   const pending = openingSeat(game, owner, at);
-  if (pending === false || (pending && pending.me !== waiting.me)) return 'reject';
+  if (pending === false || (pending && (pending.me !== waiting.me || waiting.verified))) return 'reject';
+  if (!pending) waiting.verified = true;
   if (type === 'SmsgGameSetCharacter') return 'roster';
   if (!pending && !masked) return 'ready';
   if (type === 'GsCUpdateRoleDataExNtf' && !rows.length) return 'wait';
@@ -94,4 +97,37 @@ export function publicSeats(game, view) {
     if (id == null || id === visible.get(s)) occupied.add(s);
   }
   return occupied;
+}
+
+// Verify readiness during the original three seconds, even if the server is
+// silent. A timer cannot create a deal, take a hand snapshot or begin a game.
+export function seatWatch(valid, clock) {
+  let timer;
+  function cancel() {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+  function start(game, owner, at) {
+    cancel();
+    const pending = openingSeat(game, owner, at);
+    if (!pending) return pending;
+    function check() {
+      timer = undefined;
+      if (pending.verified || pending.invalid) return;
+      try {
+        const now = clock();
+        if (!valid() || now < at || now - at > 3000 || !pending.scenes.has(game.getScene())) {
+          pending.invalid = true;
+          return;
+        }
+        const next = openingSeat(game, owner, now);
+        if (next === false || (next && next.me !== pending.me)) pending.invalid = true;
+        else if (!next) pending.verified = true;
+        else timer = setTimeout(check, 80);
+      } catch { pending.invalid = true; }
+    }
+    timer = setTimeout(check, 80);
+    return pending;
+  }
+  return { start, cancel };
 }

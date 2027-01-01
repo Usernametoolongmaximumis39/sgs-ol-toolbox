@@ -23,5 +23,5 @@ export const officialPermissionGuide = [
   ['shanhe-run', '山河图挂机', '0.2.19'],
   ['studio', '新版座舱', '0.1.3'],
   ['taoyuan', '桃园联动', '0.1.8'],
-  ['match-study', '对局研习台', '0.1.3'],
+  ['match-study', '对局研习台', '0.1.4'],
 ];
